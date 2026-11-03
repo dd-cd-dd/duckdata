@@ -1,0 +1,5 @@
+{
+  "enabledPlugins": {
+    "polars@polars": true
+  }
+}

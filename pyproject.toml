@@ -1,0 +1,28 @@
+[project]
+name = "duckdata"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "cyclopts>=5.3.3",
+    "duckdb>=2.0.0",
+    "narwhals>=2.28.0",
+    "polars>=2.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pyrefly>=1.4.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.3",
+]
+
+[tool.uv.workspace]
+members = [
+    "packages/dd_scrape",
+]
+
+[tool.pyrefly]
+project-includes = [
+    "**/*.py*",
+    "**/*.ipynb",
+]
