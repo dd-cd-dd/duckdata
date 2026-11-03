@@ -12,23 +12,25 @@ import pytest
 
 from dd_scrape import bls
 from dd_scrape.bls import (
+    DATA_NULLABLE,
+    DATA_SCHEMA,
     CacheMeta,
     InvariantError,
     ListingEntry,
     PermanentError,
     convert,
+    data_file,
     download,
     parse_listing,
 )
 from dd_scrape.oews import (
     DEFAULT_TABLES,
-    NULLABLE,
     OE,
     SCHEMAS,
-    OeTable,
     SeriesId,
     parse_series_id,
 )
+from dd_scrape.schemas import OeTable
 
 META: Final = CacheMeta(
     url="https://download.bls.gov/pub/time.series/oe/test",
@@ -120,6 +122,7 @@ LISTING: Final = (
     ' 3/31/2021  9:00 AM         3154 <A HREF="/pub/time.series/oe/oe.contacts">oe.contacts</A><br>'
     '10/12/2018 12:21 PM           79 <A HREF="/pub/time.series/oe/oe.seasonal">oe.seasonal</A><br>'
     ' 5/15/2026  9:00 AM   1261438980 <A HREF="/pub/time.series/oe/oe.series">oe.series</A><br>'
+    ' 5/15/2026  9:00 AM    331509758 <A HREF="/pub/time.series/oe/oe.data.0.Current">oe.data.0.Current</A><br>'
     ' 5/15/2026  9:00 AM           12 <A HREF="/pub/time.series/oe/oe.newthing">oe.newthing</A><br></pre>'
 )
 
@@ -131,6 +134,7 @@ def test_parse_listing() -> None:
         ("oe.contacts", 3154, "doc"),
         ("oe.seasonal", 79, "table"),
         ("oe.series", 1261438980, "table"),
+        ("oe.data.0.Current", 331509758, "data"),
         ("oe.newthing", 12, "unknown"),
     ]
     # The listing is a fixed UTC-5 even in summer: these are the server's Last-Modified headers for the same files.
@@ -141,6 +145,9 @@ def test_parse_listing() -> None:
 def test_default_tables_skip_current_duplicate() -> None:
     assert "oe.data.0.Current" not in DEFAULT_TABLES
     assert {"oe.data.1.AllData", "oe.series", "oe.release"} <= set(DEFAULT_TABLES)
+    assert OE.all_data == "oe.data.1.AllData" and OE.all_data in DEFAULT_TABLES
+    assert set(DEFAULT_TABLES) - {OE.all_data} == set(SCHEMAS)  # every fixed table, and no data file among them
+    assert "oe.data.0.Current" not in SCHEMAS and "oe.data.1.AllData" not in SCHEMAS
 
 
 # --- convert: oe.data --------------------------------------------------------------------------------------------
@@ -158,14 +165,14 @@ def test_convert_data(tmp_path: Path) -> None:
         ),
     )
     out: Path = tmp_path / "raw"
-    assert convert(OE, "oe.data.1.AllData", src, out, META) == 4
+    assert convert(OE, OE.all_data, src, out, META) == 4
     df: pl.DataFrame = pl.read_parquet(out / "oe.data.1.AllData.parquet")
-    assert df.schema == SCHEMAS["oe.data.1.AllData"]
+    assert df.schema == DATA_SCHEMA
     assert df.get_column("series_id").str.len_chars().unique().to_list() == [25]
     assert df.get_column("value").to_list() == [75070.0, 36.09, None, 1.0]
     assert df.get_column("footnote_codes").to_list() == [None, None, "5", None]
-    assert set(df.null_count().row(0, named=True)) == set(SCHEMAS["oe.data.1.AllData"].names())
-    assert {c for c, n in df.null_count().row(0, named=True).items() if n} <= set(NULLABLE["oe.data.1.AllData"])
+    assert set(df.null_count().row(0, named=True)) == set(DATA_SCHEMA.names())
+    assert {c for c, n in df.null_count().row(0, named=True).items() if n} <= set(DATA_NULLABLE)
     assert pl.read_parquet_metadata(out / "oe.data.1.AllData.parquet")["source_url"] == META["url"]
     assert not list(out.glob("*.part"))
 
@@ -180,10 +187,10 @@ def test_convert_data(tmp_path: Path) -> None:
     ],
 )
 def test_convert_data_rejects(tmp_path: Path, value: str, fn: str, period: str, match: str) -> None:
-    src: Path = write(tmp_path, "oe.data.1.AllData", data_rows(("OEUM001018000000000000001", value, fn), period=period))
+    src: Path = write(tmp_path, "oe.data.0.Current", data_rows(("OEUM001018000000000000001", value, fn), period=period))
     out: Path = tmp_path / "raw"
     with pytest.raises((InvariantError, pl.exceptions.InvalidOperationError, pl.exceptions.ComputeError), match=match):
-        convert(OE, "oe.data.1.AllData", src, out, META)
+        convert(OE, data_file("oe", "oe.data.0.Current"), src, out, META)
     assert not list(out.glob("*"))  # neither the parquet nor its .part survives
 
 

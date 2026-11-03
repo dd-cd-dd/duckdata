@@ -1,29 +1,13 @@
 """The BLS OEWS ``time.series`` database (``/pub/time.series/oe/``) as a ``bls.Database`` descriptor: pure data.
 
-See ``docs/oews-extraction-plan.md`` for the reasoning behind every constant in this module.
+Schemas live in ``dd_scrape.schemas``. See ``docs/oews-extraction-plan.md`` for the reasoning behind every constant.
 """
 
 from typing import Final, Literal, NamedTuple
 
-import polars as pl
+from dd_scrape.bls import Database, DataFile, data_file
+from dd_scrape.schemas import OE_NULLABLE, OE_SCHEMAS, OeTable
 
-from dd_scrape.bls import DATA_NULLABLE, DATA_SCHEMA, Database
-
-type OeTable = Literal[
-    "oe.area",
-    "oe.areatype",
-    "oe.datatype",
-    "oe.footnote",
-    "oe.industry",
-    "oe.occupation",
-    "oe.release",
-    "oe.seasonal",
-    "oe.sector",
-    "oe.data.0.Current",
-    "oe.data.1.AllData",
-    "oe.series",
-]
-"""Every tabular file in ``/pub/time.series/oe/``; each has an exact schema in ``SCHEMAS``."""
 type OeDoc = Literal["oe.txt", "oe.contacts"]
 """Prose files in the directory: listed by ``discover``, never converted."""
 type Period = Literal["A01"]
@@ -38,6 +22,10 @@ type SeriesIdField = Literal[
     "survey", "seasonal", "areatype_code", "area_code", "industry_code", "occupation_code", "datatype_code"
 ]
 
+SCHEMAS: Final = OE_SCHEMAS
+"""``schemas.OE_SCHEMAS`` under its historical OEWS-only name."""
+NULLABLE: Final = OE_NULLABLE
+"""``schemas.OE_NULLABLE`` under its historical OEWS-only name."""
 DATA_FOOTNOTES: Final[tuple[DataFootnote, ...]] = ("4", "5", "8")
 SERIES_FOOTNOTES: Final[tuple[SeriesFootnote, ...]] = ("1", "2", "3")
 PERIODS: Final[tuple[Period, ...]] = ("A01",)
@@ -54,66 +42,10 @@ SERIES_ID_LAYOUT: Final[dict[SeriesIdField, tuple[int, int]]] = {
 """0-based ``[start, stop)`` slices of the 25-char ``series_id``; keys after ``survey`` are ``oe.series`` columns."""
 SERIES_ID_LEN: Final = 25
 
-SCHEMAS: Final[dict[OeTable, pl.Schema]] = {
-    "oe.area": pl.Schema(
-        {"state_code": pl.String, "area_code": pl.String, "areatype_code": pl.String, "area_name": pl.String}
-    ),
-    "oe.areatype": pl.Schema({"areatype_code": pl.String, "areatype_name": pl.String}),
-    "oe.datatype": pl.Schema({"datatype_code": pl.String, "datatype_name": pl.String}),
-    "oe.footnote": pl.Schema({"footnote_code": pl.String, "footnote_text": pl.String}),
-    "oe.industry": pl.Schema(
-        {
-            "industry_code": pl.String,
-            "industry_name": pl.String,
-            "display_level": pl.Int8,
-            "selectable": pl.Boolean,
-            "sort_sequence": pl.Int16,
-        }
-    ),
-    "oe.occupation": pl.Schema(
-        {
-            "occupation_code": pl.String,
-            "occupation_name": pl.String,
-            "occupation_description": pl.String,
-            "display_level": pl.Int8,
-            "selectable": pl.Boolean,
-            "sort_sequence": pl.Int16,
-        }
-    ),
-    "oe.release": pl.Schema({"release_date": pl.String, "description": pl.String}),
-    "oe.seasonal": pl.Schema({"seasonal_code": pl.String, "seasonal_text": pl.String}),
-    "oe.sector": pl.Schema({"sector_code": pl.String, "sector_name": pl.String}),
-    "oe.data.0.Current": DATA_SCHEMA,
-    "oe.data.1.AllData": DATA_SCHEMA,
-    "oe.series": pl.Schema(
-        {
-            "series_id": pl.String,
-            "seasonal": pl.String,
-            "areatype_code": pl.String,
-            "industry_code": pl.String,
-            "occupation_code": pl.String,
-            "datatype_code": pl.String,
-            "state_code": pl.String,
-            "area_code": pl.String,
-            "sector_code": pl.String,
-            "series_title": pl.String,
-            "footnote_codes": pl.String,
-            "begin_year": pl.Int16,
-            "begin_period": pl.String,
-            "end_year": pl.Int16,
-            "end_period": pl.String,
-        }
-    ),
-}
-"""Exact output schema per file. Codes stay String (leading zeros, ``11--12``); nothing uses ``pl.Enum``."""
-NULLABLE: Final[dict[OeTable, dict[str, str]]] = {
-    "oe.data.0.Current": DATA_NULLABLE,
-    "oe.data.1.AllData": DATA_NULLABLE,
-    "oe.series": {"footnote_codes": ""},
-}
-"""``{column: null token}``: the only columns allowed to hold nulls. Every other column is asserted null-free."""
-DEFAULT_TABLES: Final[tuple[OeTable, ...]] = tuple(t for t in SCHEMAS if t != "oe.data.0.Current")
+ALL_DATA: Final[DataFile] = data_file("oe", "oe.data.1.AllData")
 """``oe.data.0.Current`` is a byte-identical subset of ``oe.data.1.AllData``; fetch it only by name."""
+DEFAULT_TABLES: Final[tuple[OeTable | DataFile, ...]] = (*OE_SCHEMAS, ALL_DATA)
+"""Every fixed table (mappings, then ``oe.series``) and the one superset data file."""
 DOCS: Final[tuple[OeDoc, ...]] = ("oe.txt", "oe.contacts")
 
 
@@ -130,12 +62,12 @@ class SeriesId(NamedTuple):
 OE: Final[Database[OeTable, SeriesIdField]] = Database(
     prefix="oe",
     survey="OE",
-    schemas=SCHEMAS,
+    schemas=OE_SCHEMAS,
+    all_data=ALL_DATA,
     defaults=DEFAULT_TABLES,
-    data=frozenset({"oe.data.0.Current", "oe.data.1.AllData"}),
     series="oe.series",
     docs=frozenset(DOCS),
-    nullable=NULLABLE,
+    nullable=OE_NULLABLE,
     quoted=frozenset({"oe.occupation"}),  # 6 occupation descriptions are RFC-4180 quoted
     layout=SERIES_ID_LAYOUT,
     id_len=SERIES_ID_LEN,
@@ -145,6 +77,7 @@ OE: Final[Database[OeTable, SeriesIdField]] = Database(
     unfootnoted_gaps=(),
     series_footnotes=SERIES_FOOTNOTES,
     checks={},
+    data_checks=(),
     lookups={
         "seasonal": ("oe.seasonal", "seasonal_code", "seasonal_text"),
         "areatype_code": ("oe.areatype", "areatype_code", "areatype_name"),

@@ -99,6 +99,50 @@ def test_ces_fetch_stops_on_host_refusal_across_databases(
     assert calls == ["ce.datatype"]
 
 
+@pytest.mark.parametrize(
+    ("argv", "accepted"),
+    [
+        (
+            ["ces", "fetch", "ce.series", "sm.data.49.VirginIslands", "ce.data.Goog"],
+            ["ce.series", "ce.data.Goog", "sm.data.49.VirginIslands"],
+        ),
+        (["ces", "fetch", "sm.data.99.Atlantis"], ["sm.data.99.Atlantis"]),  # pattern only: a 404 at fetch time
+        (["oews", "fetch", "oe.data.0.Current", "oe.release"], ["oe.data.0.Current", "oe.release"]),
+        (["fetch", "oe.data.0.Current"], ["oe.data.0.Current"]),
+    ],
+)
+def test_fetch_accepts_fixed_tables_and_data_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], accepted: list[str]
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "fetch", fake_fetch({}, calls))
+    with pytest.raises(SystemExit) as e:  # cyclopts exits 0 once the command returns
+        cli.app([*argv, "--out", str(tmp_path)])
+    assert e.value.code == 0
+    assert calls == accepted  # ce files first, then sm, in the order given
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["ces", "fetch", "oe.series"],  # another database's fixed table
+        ["ces", "fetch", "oe.data.1.AllData"],  # another database's data file
+        ["ces", "fetch", "ce.data."],  # the pattern needs a name after the prefix
+        ["ces", "fetch", "ce.series", "ce.data.0/../x"],
+        ["oews", "fetch", "ce.series"],
+        ["oews", "fetch", "oe.data.0.Current", "sm.data.1.AllData"],
+        ["fetch", "oe.dat.1.AllData"],  # a typo in the fixed part is caught; one in the rest would 404
+    ],
+)
+def test_fetch_rejects_unknown_names(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "fetch", fake_fetch({}, calls))
+    with pytest.raises(SystemExit) as e:
+        cli.app(argv)
+    assert e.value.code == 2  # a usage error, before anything is fetched
+    assert calls == []
+
+
 def test_inspect_slices_by_layout(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     cli._inspect(CE, " CEU05000000RR ", tmp_path)  # nothing fetched: just the decoded parts
     out: str = capsys.readouterr().out

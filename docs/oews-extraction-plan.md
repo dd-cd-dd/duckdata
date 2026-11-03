@@ -29,13 +29,13 @@ predicate. The mapping files are part of "all OEWS data" and are included.
 
 | Kind | Files | Default `fetch` |
 |---|---|---|
-| data | `oe.data.1.AllData`, `oe.data.0.Current` | AllData only. By BLS convention, `0.Current` is a subset of `1.AllData`, and today the two are byte-identical (331,509,758 B). Pass `oe.data.0.Current` by name to fetch it too |
+| data | `oe.data.1.AllData`, `oe.data.0.Current` (any `oe.data.*` name, recognised by pattern, not listed in code) | AllData only (`OE.all_data`). By BLS convention, `0.Current` is a subset of `1.AllData`, and today the two are byte-identical (331,509,758 B). Pass `oe.data.0.Current` by name to fetch it too |
 | series | `oe.series` (1.26 GB, 15 cols) | yes |
 | mappings | `oe.area, oe.areatype, oe.datatype, oe.footnote, oe.industry, oe.occupation, oe.release, oe.seasonal, oe.sector` | yes |
 | docs | `oe.txt`, `oe.contacts` | no. These are prose, not tables. `discover` lists them |
-| unknown | anything else that appears in the listing | `discover` flags it, and `fetch` refuses it because there is no schema for it |
+| unknown | anything else that appears in the listing | `discover` flags it, and `fetch` refuses it because there is no schema for it (a new `oe.data.*` file is `data`, not `unknown`) |
 
-## 3. Schemas (`SCHEMAS: Final[dict[OeTable, pl.Schema]]`, enforced exactly)
+## 3. Schemas (`schemas.OE_SCHEMAS: Final[dict[OeTable, pl.Schema]]` for the fixed tables, `DATA_SCHEMA` for `oe.data.*`, enforced exactly)
 
 Read rules for every file: `separator="\t"`, `infer_schema=False` (everything is read as String),
 `with_column_names=lambda cs: [c.strip() for c in cs]`, `empty_string_is_null=False`, `truncate_ragged_lines=False`,
@@ -88,8 +88,8 @@ rows, not null, because the source field is genuinely empty. The raw layer adds 
 - **Discovery.** `discover()` GETs the directory index (an IIS `<pre>` listing) and parses each entry with the regex
   `(\d{1,2}/\d{1,2}/\d{4})\s+(\d{1,2}:\d{2} [AP]M)\s+(\d+)\s+<A HREF="[^"]+">([^<]+)</A>`. It returns
   `list[ListingEntry]`, where `ListingEntry(NamedTuple)` has `name: str, size: int, modified: datetime, kind: FileKind`, and
-  `FileKind = Literal["table", "doc", "unknown"]`. Names are narrowed with `def is_oe_table(n: str) -> TypeIs[OeTable]`,
-  which uses `get_args(OeTable.__value__)` and needs no cast.
+  `FileKind = Literal["table", "data", "doc", "unknown"]`. Names are narrowed with `bls.is_table(name, db) -> TypeIs[T | DataFile]`
+  (a fixed table in `db.schemas`, or a `<prefix>.data.*` name by pattern) and need no cast.
 - **Conditional fetch.** A sidecar file `<cache>/<name>.meta.json` is a `CacheMeta(TypedDict, closed=True)` with
   `url, last_modified, content_length, fetched_at`. The next request sends `If-Modified-Since`, and a `304` means skip. We do not use
   ETag, because one ETag value is shared by every file. We do not use Range, because the server ignores it and resume is impossible.
@@ -123,7 +123,7 @@ packages/dd_scrape/
   survey, seasonal, areatype_code, area_code, industry_code, occupation_code, datatype_code) and the polars invariant on `oe.series`.
 - CLI (`uv run dd-scrape ...`):
   - `discover`: prints a table with name, kind, size and modified date.
-  - `fetch [NAMES: list[OeTable]] --out raw --cache .cache/bls/oe --force`: with no names it fetches the default set from section 2. cyclopts validates names against the Literal, and `--force` drops the sidecar so the file is downloaded again.
+  - `fetch [NAMES ...] --out raw --cache .cache/bls/oe --force`: with no names it fetches the default set from section 2. A cyclopts validator accepts a fixed table or an `oe.data.*` name (a misspelt data file is a 404 at fetch time), and `--force` drops the sidecar so the file is downloaded again.
   - `inspect SERIES_ID --raw raw`: decodes the id offline. If `raw/` exists, it also prints the matching rows from `oe.series` and `oe.data.1.AllData` and the mapping names.
 - Python 3.15 typing: `type` aliases, `TypeIs`, `Final`, closed TypedDicts, `ReadOnly` where it helps. No enums and no dataclasses.
 

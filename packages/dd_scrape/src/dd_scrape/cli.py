@@ -23,6 +23,7 @@ from dd_scrape.bls import (
     HOST_REFUSALS,
     RAW,
     Database,
+    DataFile,
     InvariantError,
     ListingEntry,
     PermanentError,
@@ -31,8 +32,9 @@ from dd_scrape.bls import (
     fetch,
     is_table,
 )
-from dd_scrape.ces import CE, SM, CeSeriesId, CeTable, SmSeriesId, SmTable
-from dd_scrape.oews import OE, OeTable
+from dd_scrape.ces import CE, SM, CeSeriesId, SmSeriesId
+from dd_scrape.oews import OE
+from dd_scrape.schemas import CeTable, OeTable, SmTable
 
 type CesDb = Literal["ce", "sm"]
 
@@ -114,13 +116,19 @@ def _discover_report(listers: Sequence[tuple[str, Callable[[], list[ListingEntry
 
 
 def _fetch_report[T: str, F: str](
-    db: Database[T, F], names: Sequence[T], *, out: Path, cache: Path, force: bool, later: Sequence[str] = ()
-) -> list[T]:
+    db: Database[T, F],
+    names: Sequence[T | DataFile],
+    *,
+    out: Path,
+    cache: Path,
+    force: bool,
+    later: Sequence[str] = (),
+) -> list[str]:
     """Fetch each file on its own, printing one line per file; a failure is reported on stderr and returned.
 
     A host-level refusal exits at once, naming the files not attempted (the rest of ``names``, then ``later``).
     """
-    failed: list[T] = []
+    failed: list[str] = []
     for i, name in enumerate(names):
         try:
             for r in fetch(db, (name,), cache=cache, out=out, force=force):
@@ -149,7 +157,7 @@ def _inspect[T: str, F: str](db: Database[T, F], series_id: str, raw: Path) -> N
     parts: pl.LazyFrame = pl.LazyFrame(
         {"field": list(db.layout), "code": [s[start:stop] for start, stop in db.layout.values()]}
     )
-    data: list[Path] = [p for t in db.schemas if t in db.data and (p := raw / f"{t}.parquet").is_file()]
+    data: list[Path] = sorted(p for p in raw.glob(f"{db.prefix}.data.*.parquet") if p.is_file())
     with pl.Config(tbl_rows=-1, tbl_cols=-1, tbl_width_chars=200, fmt_str_lengths=80, tbl_hide_dataframe_shape=True):
         print(
             parts.join(pl.concat(labels), on=["field", "code"], how="left", maintain_order="left").collect()
@@ -176,15 +184,21 @@ def _inspect[T: str, F: str](db: Database[T, F], series_id: str, raw: Path) -> N
 
 
 def oews_discover() -> None:
-    """List the files in /pub/time.series/oe/ with their kind (table / doc / unknown), size and modified time.
+    """List the files in /pub/time.series/oe/ with their kind (table / data / doc / unknown), size and modified time.
 
     A failed listing is reported on stderr with exit status 1.
     """
     _discover_report([(OE.prefix, lambda: discover(OE))])
 
 
+def _check_oe_name(type_: type[object], value: str) -> None:
+    """cyclopts validator: a fixed oe table or an oe.data.* name, else a usage error listing what is accepted."""
+    if not is_table(value, OE):
+        raise ValueError(f"not an oe file: expected one of {', '.join(OE.schemas)} or oe.data.<name>")
+
+
 def oews_fetch(
-    *names: OeTable,
+    *names: Annotated[str, Parameter(validator=_check_oe_name)],
     out: Path = RAW,
     cache: Path = CACHE_ROOT / "oe",
     force: bool = False,
@@ -194,7 +208,9 @@ def oews_fetch(
     Parameters
     ----------
     names
-        Files to fetch. Defaults to every table except oe.data.0.Current (byte-identical to oe.data.1.AllData).
+        Files to fetch: a fixed table (oe.series, oe.area, ...) or any oe.data.* file as `oews discover` lists it.
+        Defaults to every fixed table plus oe.data.1.AllData (oe.data.0.Current is byte-identical to it). A data
+        file is validated by name pattern only, so a misspelt one fails at fetch time with HTTP 404.
     out
         Directory for the parquet files.
     cache
@@ -205,7 +221,7 @@ def oews_fetch(
     A failed file (HTTP, network, invariant, parse) is reported and skipped; the exit status is 1 if any failed.
     A 403 (or a 429/503 that outlives every retry) refuses the client, not one file, so it stops the whole run.
     """
-    todo: Sequence[OeTable] = names or OE.defaults
+    todo: Sequence[OeTable | DataFile] = [n for n in names if is_table(n, OE)] or OE.defaults
     if failed := _fetch_report(OE, todo, out=out, cache=cache, force=force):
         sys.exit(f"{len(failed)} of {len(todo)} files failed: {', '.join(failed)}")
 
@@ -242,7 +258,7 @@ for _app in (app, oews_app):
 
 @ces_app.command(name="discover")
 def ces_discover(*, db: Annotated[tuple[CesDb, ...], Parameter(negative=())] = ("ce", "sm")) -> None:
-    """List the files in /pub/time.series/ce/ and /sm/ with their kind (table / doc / unknown), size and modified time.
+    """List the files in /pub/time.series/ce/ and /sm/ with their kind (table / data / doc / unknown), size and mtime.
 
     Parameters
     ----------
@@ -256,9 +272,18 @@ def ces_discover(*, db: Annotated[tuple[CesDb, ...], Parameter(negative=())] = (
     _discover_report([(d, listers[d]) for d in dict.fromkeys(db)])
 
 
+def _check_ces_name(type_: type[object], value: str) -> None:
+    """cyclopts validator: a fixed ce/sm table or a ce.data.*/sm.data.* name, else a usage error."""
+    if not (is_table(value, CE) or is_table(value, SM)):
+        raise ValueError(
+            f"not a ce or sm file: expected one of {', '.join((*CE.schemas, *SM.schemas))}, ce.data.<name> or "
+            "sm.data.<name>"
+        )
+
+
 @ces_app.command(name="fetch")
 def ces_fetch(
-    *names: Annotated[CeTable | SmTable, Parameter(show_choices=False)],
+    *names: Annotated[str, Parameter(validator=_check_ces_name)],
     db: Annotated[tuple[CesDb, ...], Parameter(negative=())] = ("ce", "sm"),
     out: Path = RAW,
     cache_root: Path = CACHE_ROOT,
@@ -269,9 +294,11 @@ def ces_fetch(
     Parameters
     ----------
     names
-        BLS file names (`ce.*` or `sm.*`, exactly as `ces discover` lists them). Defaults to every mapping file,
-        the series file and the `All*` data file (ce.data.0.AllCESSeries, sm.data.1.AllData) of each database in
-        --db; every other data file is a subset of its `All*` file.
+        BLS file names: a fixed table (ce.series, sm.area, ...) or any ce.data.* / sm.data.* file as `ces discover`
+        lists it; each goes to its own database. Defaults to every mapping file, the series file and the `All*`
+        data file (ce.data.0.AllCESSeries, sm.data.1.AllData) of each database in --db; every other data file is a
+        subset of its `All*` file. A data file is validated by name pattern only, so a misspelt one fails at fetch
+        time with HTTP 404.
     db
         Databases whose defaults to fetch when no names are given (repeat the flag for both).
     out
@@ -284,8 +311,12 @@ def ces_fetch(
     A failed file (HTTP, network, invariant, parse) is reported and skipped; the exit status is 1 if any failed.
     A 403 (or a 429/503 that outlives every retry) refuses the client, not one file, so it stops both databases.
     """
-    ce_names: Sequence[CeTable] = [n for n in names if is_table(n, CE)] if names else CE.defaults if "ce" in db else ()
-    sm_names: Sequence[SmTable] = [n for n in names if is_table(n, SM)] if names else SM.defaults if "sm" in db else ()
+    ce_names: Sequence[CeTable | DataFile] = (
+        [n for n in names if is_table(n, CE)] if names else CE.defaults if "ce" in db else ()
+    )
+    sm_names: Sequence[SmTable | DataFile] = (
+        [n for n in names if is_table(n, SM)] if names else SM.defaults if "sm" in db else ()
+    )
     failed: list[str] = [
         *_fetch_report(CE, ce_names, out=out, cache=cache_root / CE.prefix, force=force, later=sm_names),
         *_fetch_report(SM, sm_names, out=out, cache=cache_root / SM.prefix, force=force),

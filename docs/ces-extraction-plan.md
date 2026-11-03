@@ -29,8 +29,10 @@ Subsets that are fetchable by name but not by default: the 54 other `ce.data.*` 
 428,618,444 B. The 85 other `sm.data.*` files (`0.Current` = AllData for 2006 and later, 61 per-state, `54`..`76` cross-state), 1,224,819,427 B.
 `ce.txt`, `ce.contacts`, `sm.txt` and `sm.contacts` are prose: `discover` lists them as `doc` and nothing converts them.
 **Out of scope:** `sm/arcsm/` and `ee/`. These are SIC-era archives, frozen in 2005 and 2003, with no series or mapping files and no join to NAICS codes.
-`LISTING_RE` already skips `<dir>` rows. The data-file names are copied **verbatim from the directory listing** into
-`CeData`/`SmData` Literals (55 and 86 names), never from the READMEs, which misspell several of them.
+`LISTING_RE` already skips `<dir>` rows. The data-file names are **not stored in code**: every `<prefix>.data.*` file has
+the same schema and checks, so `bls.is_data_file` recognises one by pattern (`<prefix>.data.[A-Za-z0-9.]+`), the live
+listing (`discover`, kind `data`) is their universe, and the READMEs (which misspell several) are never the source.
+Only the superset file is named, as `Database.all_data`.
 
 ## 2. Schemas (exact `pl.Schema`, all String unless typed; `?` = nullable)
 
@@ -79,7 +81,9 @@ The raw layer adds no derived columns: decomposing `series_id` is left to `parse
 `oews.py` and `ces.py` become pure data: Literals, schemas, layouts and one `parse_series_id` each.
 1. CES needs every engine function (HTTP, cache, scan, sink, invariants). Copying ~400 lines would mean two retry policies and two drifting caches.
 2. Every survey difference is data (paths, schemas, tokens, layouts, footnote sets), so the descriptor holds it and no flags or callbacks are needed.
-3. `T` (the table Literal) and `F` (the series_id field Literal) flow through `fetch[T, F](db, names: Sequence[T])`, which keeps names checked by pyrefly and validated by cyclopts.
+3. `T` (the fixed-table Literal) and `F` (the series_id field Literal) flow through `fetch[T, F](db, names: Sequence[T | DataFile])`: fixed
+   tables are checked by pyrefly, data files by pattern (`DataFile = NewType("DataFile", str)`, made only by `bls.data_file`/`is_data_file`),
+   and the CLI validates both with a cyclopts validator.
 4. The engine functions stay as dense as they are now (`download`, `scan_table`, `check_invariants`, `convert`, `fetch`). They gain one `db` parameter and no new helpers.
 5. OEWS keeps its paths, sidecars and outputs. Only call sites change (`convert(OE, ...)`), and the OEWS tests then prove the behaviour is the same.
 
@@ -87,9 +91,9 @@ The raw layer adds no derived columns: decomposing `series_id` is left to `parse
 class Database[T: str, F: str](NamedTuple):  # bls.py; no field named index/count (tuple methods)
     prefix: Literal["oe", "ce", "sm"]  # -> /pub/time.series/<prefix>/ and .cache/bls/<prefix>
     survey: Literal["OE", "CE", "SM"]  # series_id prefix
-    schemas: Mapping[T, pl.Schema]  # every tabular file; key order = fetch order
-    defaults: tuple[T, ...]  # All* + series + mappings
-    data: frozenset[T]  # files using DATA_SCHEMA
+    schemas: Mapping[T, pl.Schema]  # every fixed table (mappings + series); key order = fetch order
+    all_data: DataFile  # the superset data file; data files use DATA_SCHEMA and are recognised by pattern
+    defaults: tuple[T | DataFile, ...]  # mappings + series + all_data
     series: T
     docs: frozenset[str]
     nullable: Mapping[T, Mapping[str, str]]  # {column: null token}
@@ -100,16 +104,20 @@ class Database[T: str, F: str](NamedTuple):  # bls.py; no field named index/coun
     data_footnotes: tuple[str, ...]  # ("4","5","8") / A B D E F P / C P
     suppressed: tuple[str, ...]  # value null <=> footnote in this: 4 5 8 / A / ()
     series_footnotes: tuple[str, ...]  # 1 2 3 / I / ()
-    checks: Mapping[T, tuple[pl.Expr, ...]]  # survey-only extras: supersector slice, ce quarterly periods
+    checks: Mapping[T, tuple[pl.Expr, ...]]  # survey-only extras per fixed table: supersector slice
+    data_checks: tuple[pl.Expr, ...]  # survey-only extras on every data file: ce quarterly periods
     lookups: Mapping[F, tuple[T, str, str]]  # inspect: field -> (mapping file, code col, label col)
 ```
 
-- `bls.py` holds `Database`, `DATA_SCHEMA`, `ListingEntry`, `CacheMeta` (unchanged closed TypedDict), `Download`, `FetchResult[T]`, the 3 errors,
-  `_get`/`_RETRY`, `is_table(db, name) -> TypeIs[T]`, `parse_listing(db, html)`, `discover(db)`, `download(db, name, cache)`, `scan_table`,
-  `check_invariants`, `convert`, and `fetch(db, names=db.defaults, out=, cache=Path(".cache/bls")/db.prefix, force=)`.
-- `oews.py` keeps `OeTable`, `OeDoc`, `Period`, `AreaType`, the footnote Literals, `SCHEMAS`, `NULLABLE`, `DEFAULT_TABLES`, `SERIES_ID_LAYOUT`, `SeriesId` and
-  `parse_series_id` unchanged, plus `OE: Final = Database(...)` built from them.
-- `ces.py` holds `CeTable = CeMapping | Literal["ce.series"] | CeData` and `SmTable` likewise, `CeSeriesId(survey, seasonal, industry_code, data_type_code)`,
+- `schemas.py` (polars and typing only, so nothing cycles) holds every `pl.Schema` and null-token map: `DATA_SCHEMA`/`DATA_NULLABLE`, the shared CES
+  mapping schemas, `OE_SCHEMAS`/`CE_SCHEMAS`/`SM_SCHEMAS` and their `*_NULLABLE`, keyed by the fixed-table Literals `OeTable`, `CeTable`, `SmTable`, which live there too.
+- `bls.py` holds `Database`, `DataFile`, `ListingEntry`, `CacheMeta` (unchanged closed TypedDict), `Download`, `FetchResult[T]`, the 3 errors,
+  `_get`/`_RETRY`, `is_data_file(name, prefix) -> TypeIs[DataFile]`, `data_file(prefix, name) -> DataFile`, `is_table(name, db) -> TypeIs[T | DataFile]`,
+  `schema_of(db, name) -> (schema, nullable)` (a `ValueError` for another database's file), `parse_listing(db, html)` (kinds `table`, `data`, `doc`, `unknown`),
+  `discover(db)`, `download(db, name, cache)`, `scan_table`, `check_invariants`, `convert`, and `fetch(db, names, out=, cache=, force=)`.
+- `oews.py` keeps `OeDoc`, `Period`, `AreaType`, the footnote Literals, `DEFAULT_TABLES`, `SERIES_ID_LAYOUT`, `SeriesId` and `parse_series_id`, re-exports
+  `SCHEMAS`/`NULLABLE` from `schemas.py`, and builds `OE: Final = Database(...)` with `all_data = data_file("oe", "oe.data.1.AllData")`.
+- `ces.py` holds `CeSeriesId(survey, seasonal, industry_code, data_type_code)`,
   `SmSeriesId(survey, seasonal, state_code, area_code, industry_code, data_type_code)`, `CE`, `SM`, and one
   `parse_series_id(s) -> CeSeriesId | SmSeriesId` that matches on `(len, prefix, seasonal in S/U, slices alnum)`.
   `Seasonal = Literal["S", "U"]`, `CePeriod = Literal["M01", ..., "M13"]`, `CeDataFootnote`/`SmDataFootnote` and `CeSeriesFootnote` are Literals.
@@ -124,12 +132,14 @@ class Database[T: str, F: str](NamedTuple):  # bls.py; no field named index/coun
 dd-scrape [--verbose] discover | fetch | inspect           # unchanged: aliases of `oews ...`
 dd-scrape oews discover | fetch [OeTable...] [--out raw] [--cache .cache/bls/oe] [--force] | inspect ID
 dd-scrape ces discover [--db ce --db sm]                     # both listings by default, sorted kind, name
-dd-scrape ces fetch [NAMES: CeTable | SmTable ...] [--db ce|sm ...] [--out raw] [--cache-root .cache/bls] [--force]
+dd-scrape ces fetch [NAMES: ce/sm fixed table or <prefix>.data.* ...] [--db ce|sm ...] [--out raw] [--cache-root .cache/bls] [--force]
 dd-scrape ces inspect SERIES_ID [--raw raw]                  # 13-char CE or 20-char SM, decided by prefix
 ```
 
 - `oews_app`/`ces_app` are `App(name=...)` instances registered on `app`. The 3 OEWS functions are registered on both `app` and `oews_app`.
-- `ces fetch` with no names fetches `CE.defaults` and then `SM.defaults`, limited by `--db`. Named files go to their DB by `is_table(CE, n)`.
+- `ces fetch` with no names fetches `CE.defaults` and then `SM.defaults`, limited by `--db`. Names are `str` with a cyclopts validator
+  (`is_table(n, CE) or is_table(n, SM)`, a usage error otherwise) and go to their DB by `is_table(n, CE)`. A data file is validated by
+  pattern only, so a misspelt one is a 404 at fetch time rather than a usage error.
   `--cache-root` gets `/<prefix>` appended, which is why it is not called `--cache`.
 - One generic `_fetch_report[T, F](db, names, out, cache, force) -> list[str]` in `cli.py` holds today's print, catch and failed-list
   loop, and each `fetch` command calls it. One generic `_inspect(db, parts, raw)` replaces the OEWS-only body, using `db.lookups`.
@@ -145,7 +155,8 @@ dd-scrape ces inspect SERIES_ID [--raw raw]                  # 13-char CE or 20-
      Rejected: `-` without `A`, `A` with a value, `-` in sm, M13 on an S series, footnote `Z`, a 12-char id, dt `25` at `M05`.
    - `test_ces.py`, series and mappings: `ce.series` with `I` and with empty footnote, `sm.series` with `benchmark_year`, a tampered id or supersector that must fail,
      `ce.industry` keeping `naics_code` `-`, `part 238` and `21221,3,9` as strings, an LF-only `ce.period` with padded `JAN  ` stripped to `JAN`,
-     and `DEFAULT_TABLES` holding the All* files and no subsets.
+     and the defaults holding the All* files and no subsets; the data-file pattern on real listing rows (`sm.data.49.VirginIslands`
+     is `data`, an unseen `sm.data.99.Atlantis` too, `ce.data.0/../x` never), and `fetch(CE, [SM.all_data])` raising before any request.
    - `test_bls.py`: `download` against a real `socket.socketpair()`-backed `HTTPResponse`. Cases: a gzip body with Content-Length, a truncated gzip
      (`TransientError` and no `.part` left), and chunked identity. Plus `parse_listing` on an sm snippet whose `<dir> arcsm` row is skipped.
 3. OEWS regression: before refactoring, copy `raw/oe.*.parquet` to the scratchpad. After the refactor, `dd-scrape fetch` must report `not_modified` for all 11 files.

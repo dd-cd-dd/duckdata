@@ -11,14 +11,15 @@ BLS file, named after the file: `raw/oe.series.parquet`, `raw/ce.data.0.AllCESSe
 | `sm` | `/pub/time.series/sm/` | CES State and Metro Area: monthly, mostly from 1990, 20-char ids | `sm.data.1.AllData` + `sm.series` + 8 mappings, ~549 MB |
 
 Every other data file (the 54 per-supersector/re-slice `ce.data.*` files, the 85 per-state, per-supersector and
-`0.Current` `sm.data.*` files) is a subset of its `All*` file. Each can still be fetched by name.
+`0.Current` `sm.data.*` files) is a subset of its `All*` file. Each can still be fetched by name. No code lists them:
+any `<prefix>.data.*` name is a data file (they all share one schema), and `discover` shows which ones exist today.
 `sm/arcsm/` (the frozen SIC-era archive) is out of scope.
 
 ## CLI (run from the repo root)
 
 ```sh
 # OEWS. The bare discover/fetch/inspect commands are aliases of `oews ...` and behave exactly as before.
-uv run dd-scrape oews discover                    # list the directory: name, size, modified, kind (table/doc/unknown)
+uv run dd-scrape oews discover                    # list the directory: name, size, modified, kind (table/data/doc/unknown)
 uv run dd-scrape oews fetch                       # every table except oe.data.0.Current (identical to 1.AllData)
 uv run dd-scrape fetch oe.release oe.areatype     # same as `oews fetch oe.release oe.areatype`
 uv run dd-scrape oews fetch --out raw --cache .cache/bls/oe --force
@@ -52,8 +53,12 @@ oews.parse_series_id("OEUM001018000000000000001")  # SeriesId(survey='OE', seaso
 ```
 
 `bls` is the engine (HTTP, cache, scan, sink, invariants). `oews.OE`, `ces.CE` and `ces.SM` are `bls.Database`
-descriptors, which hold the file-name Literals, exact schemas, null tokens, `series_id` layout and footnote sets. Every
-engine function takes the descriptor first, so `fetch(CE, ["sm.series"], ...)` is a type error.
+descriptors, which hold the null tokens, `series_id` layout, footnote sets and the schemas of the *fixed* tables
+(mapping files and the series file, a Literal per database in `schemas.py`, which holds every `pl.Schema`). Data files
+are not enumerated: `bls.data_file("ce", "ce.data.Goog")` validates a name against the `<prefix>.data.*` pattern and
+returns a `DataFile`; every engine function takes `T | DataFile`. Every engine function takes the descriptor first, so
+`fetch(CE, ["sm.series"], ...)` is a type error, and a `DataFile` of another database is a `ValueError` before any
+request. A misspelt data file is a 404 at fetch time.
 
 ## Behaviour
 
@@ -74,7 +79,7 @@ engine function takes the descriptor first, so `fetch(CE, ["sm.series"], ...)` i
   to the next, and exit 1 if any failed. A 403, or a 429/503 that outlives every retry, refuses the client rather than
   one file, so it stops the whole run (both `ce` and `sm`) and names the requests it did not send.
 - **Atomic.** Downloads and parquet files are written as `.part` and renamed only after they pass the checks.
-- **Strict schemas** (`db.schemas`). Every column is read as a string, stripped (the ids and values are space-padded), then cast strictly, so an unseen token raises instead of becoming null.
+- **Strict schemas** (`schemas.py`: `db.schemas` per fixed table, `DATA_SCHEMA` for every data file). Every column is read as a string, stripped (the ids and values are space-padded), then cast strictly, so an unseen token raises instead of becoming null.
   Codes stay strings (`00000000`, `C1`, `11--12`). `ce.industry.naics_code` keeps its `-` sentinel.
   Nulls exist only where `db.nullable` documents them: `*.data.*.value` (`-` = suppressed) and `footnote_codes` (empty).
   Each written file is re-scanned to check that:

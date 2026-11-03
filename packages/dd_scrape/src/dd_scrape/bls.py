@@ -2,7 +2,10 @@
 
 One BLS tabular file becomes one parquet with the same name (``raw/oe.series.parquet``,
 ``raw/ce.data.0.AllCESSeries.parquet``). Every survey difference (paths, schemas, null tokens, ``series_id``
-layout, footnote sets) is data in the descriptor: ``oews.OE``, ``ces.CE`` and ``ces.SM``.
+layout, footnote sets) is data in the descriptor: ``oews.OE``, ``ces.CE`` and ``ces.SM``. A database has two kinds of
+tabular file: the *fixed* tables (mapping files and the series file, the ``T`` Literal, each with its own schema) and
+the ``<prefix>.data.*`` files, which all share ``DATA_SCHEMA`` and are recognised by name pattern (``DataFile``), so
+their universe comes from the directory listing, not from code.
 See ``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md``.
 """
 
@@ -19,7 +22,7 @@ from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Final, Literal, NamedTuple, TypedDict, TypeIs
+from typing import Final, Literal, NamedTuple, NewType, TypedDict, TypeIs
 
 import polars as pl
 from tenacity import (
@@ -31,6 +34,8 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
+from dd_scrape.schemas import DATA_NULLABLE, DATA_SCHEMA
+
 log: Final = logging.getLogger(__name__)
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -41,10 +46,17 @@ type Prefix = Literal["oe", "ce", "sm"]
 """The ``/pub/time.series/<prefix>/`` directory, the file-name prefix and the cache subdirectory."""
 type Survey = Literal["OE", "CE", "SM"]
 """The first two characters of every ``series_id`` in the database."""
-type FileKind = Literal["table", "doc", "unknown"]
+type FileKind = Literal["table", "data", "doc", "unknown"]
+"""How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a ``<prefix>.data.*`` file (by
+pattern), a prose file (in ``db.docs``), or something new that nothing converts."""
 type FetchStatus = Literal["downloaded", "not_modified"]
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 """What ``json.loads`` can actually return (typeshed says ``Any``): annotating it keeps the sidecar match typed."""
+DataFile = NewType("DataFile", str)
+"""A validated ``<prefix>.data.<rest>`` file name. Only ``data_file`` and ``is_data_file`` produce one, so a
+``DataFile`` in a signature means the name has the shape of a data file (``DATA_SCHEMA``, ``DATA_NULLABLE``,
+``db.data_checks``); which database it belongs to is checked at run time by ``schema_of``, since the type cannot carry
+the prefix."""
 
 HOST: Final = "download.bls.gov"
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
@@ -66,35 +78,34 @@ LISTING_RE: Final = re.compile(
     r'(\d{1,2}/\d{1,2}/\d{4})\s+(\d{1,2}:\d{2} [AP]M)\s+(\d+)\s+<A HREF="[^"]+">([^<]+)</A>', re.IGNORECASE
 )
 """One file row of the ``<pre>`` index. ``<dir>`` rows (``sm/arcsm/``) have no byte count and never match."""
-
-DATA_SCHEMA: Final = pl.Schema(
-    {"series_id": pl.String, "year": pl.Int16, "period": pl.String, "value": pl.Float64, "footnote_codes": pl.String}
-)
-"""Every ``<prefix>.data.*`` file in every database has exactly these five columns."""
-DATA_NULLABLE: Final[dict[str, str]] = {"value": "-", "footnote_codes": ""}
-"""``value`` ``-`` is a suppressed observation (the footnote says why); an empty ``footnote_codes`` is no footnote."""
+DATA_FILE_REST: Final = r"[A-Za-z0-9.]+"
+"""What may follow ``<prefix>.data.`` in a data file name (``0.AllCESSeries``, ``00a.TotalNonfarm.Employment``,
+``Goog``): no separators or spaces, so a name can never escape the database's directory in a URL or cache path."""
 
 
 class Database[T: str, F: str](NamedTuple):
     """Everything that differs between two BLS ``time.series`` databases.
 
-    ``T`` is the Literal of tabular file names and ``F`` the Literal of ``series_id`` fields, so a ``fetch`` of the
-    wrong database's file is a type error. (No field may be called ``index`` or ``count``: those are tuple methods.)
+    ``T`` is the Literal of the fixed tabular file names (mapping files and the series file) and ``F`` the Literal of
+    ``series_id`` fields, so a ``fetch`` of the wrong database's fixed table is a type error. Data files are not
+    enumerated here: any ``<prefix>.data.*`` name is a ``DataFile`` and the listing (``discover``) is their universe.
+    (No field may be called ``index`` or ``count``: those are tuple methods.)
     """
 
     prefix: Prefix
     survey: Survey
     schemas: Mapping[T, pl.Schema]
-    """Exact output schema of every tabular file. Codes stay String (leading zeros, ``11--12``, ``C1``)."""
-    defaults: tuple[T, ...]
-    """What a bare ``fetch`` pulls: the All* data file, the series file and every mapping file."""
-    data: frozenset[T]
-    """Files with ``DATA_SCHEMA`` (``series_id, year, period, value, footnote_codes``)."""
+    """Exact output schema of every fixed table. Codes stay String (leading zeros, ``11--12``, ``C1``)."""
+    all_data: DataFile
+    """The one data file that is the union of every other: the only data file a bare ``fetch`` pulls."""
+    defaults: tuple[T | DataFile, ...]
+    """What a bare ``fetch`` pulls: every mapping file, the series file and ``all_data``."""
     series: T
     docs: frozenset[str]
     """Prose files: ``discover`` lists them, nothing converts them."""
     nullable: Mapping[T, Mapping[str, str]]
-    """``{column: null token}``: the only columns allowed to hold nulls. Every other column is asserted null-free."""
+    """``{column: null token}`` per fixed table: the only columns allowed to hold nulls (data files use
+    ``DATA_NULLABLE``). Every other column is asserted null-free."""
     quoted: frozenset[T]
     """Files with RFC-4180 quoted fields: read with ``quote_char='"'`` and exempt from the raw tab-count pass."""
     layout: Mapping[F, tuple[int, int]]
@@ -110,7 +121,9 @@ class Database[T: str, F: str](NamedTuple):
     series_footnotes: tuple[str, ...]
     """Every code the series file's ``footnote_codes`` may hold (a different code set from the data files)."""
     checks: Mapping[T, tuple[pl.Expr, ...]]
-    """Survey-only extra invariants per file, each an aliased count of violating rows."""
+    """Survey-only extra invariants per fixed table, each an aliased count of violating rows."""
+    data_checks: tuple[pl.Expr, ...]
+    """Survey-only extra invariants applied to every data file, on top of the generic ones in ``check_invariants``."""
     lookups: Mapping[F, tuple[T, str, str]]
     """``series_id`` field -> (mapping file, code column, label column), used by ``inspect``."""
 
@@ -138,7 +151,7 @@ class Download(NamedTuple):
 
 
 class FetchResult[T: str](NamedTuple):
-    name: T
+    name: T | DataFile
     status: FetchStatus
     bytes: int
     rows: int
@@ -172,8 +185,32 @@ class InvariantError(Exception):
     """The parsed file does not match the schema or the documented invariants."""
 
 
-def is_table[T: str, F: str](name: str, db: Database[T, F]) -> TypeIs[T]:
-    return name in db.schemas
+def is_data_file(name: str, prefix: Prefix) -> TypeIs[DataFile]:
+    """True when ``name`` is ``<prefix>.data.<DATA_FILE_REST>``: the only test that makes a ``DataFile``."""
+    return re.fullmatch(rf"{prefix}\.data\.{DATA_FILE_REST}", name) is not None
+
+
+def data_file(prefix: Prefix, name: str) -> DataFile:
+    """``name`` as a ``DataFile`` of the ``prefix`` database, or ``ValueError``: how a descriptor names ``all_data``."""
+    if is_data_file(name, prefix):
+        return name
+    raise ValueError(f"not a {prefix} data file ({prefix}.data.<{DATA_FILE_REST}>): {name!r}")
+
+
+def is_table[T: str, F: str](name: str, db: Database[T, F]) -> TypeIs[T | DataFile]:
+    """True when ``name`` is something ``fetch(db, ...)`` converts: a fixed table of ``db`` or one of its data files."""
+    return name in db.schemas or is_data_file(name, db.prefix)
+
+
+def schema_of[T: str, F: str](db: Database[T, F], name: T | DataFile) -> tuple[pl.Schema, Mapping[str, str]]:
+    """``(schema, nullable)`` of one file: the shared ``DATA_SCHEMA``/``DATA_NULLABLE`` for a data file of ``db``, the
+    descriptor's for a fixed table, ``ValueError`` for anything else. That is how a ``DataFile`` of another database
+    (``sm.data.1.AllData`` handed to ``CE``: well typed, as the type cannot carry the prefix) is caught at run time."""
+    if is_data_file(name, db.prefix):
+        return DATA_SCHEMA, DATA_NULLABLE
+    if name in db.schemas:
+        return db.schemas[name], db.nullable.get(name, {})
+    raise ValueError(f"not a {db.prefix} file (one of {list(db.schemas)} or {db.prefix}.data.*): {name!r}")
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -234,7 +271,7 @@ def _get(path: str, headers: Mapping[str, str]) -> Generator[http.client.HTTPRes
 
 @_RETRY
 def discover[T: str, F: str](db: Database[T, F]) -> list[ListingEntry]:
-    """List every file in the database's directory, classifying each as table, doc or unknown."""
+    """List every file in the database's directory, classifying each as table, data, doc or unknown."""
     with _get(f"/pub/time.series/{db.prefix}/", {}) as resp:
         body: bytes = resp.read()
         html: bytes = zlib.decompress(body, wbits=31) if resp.getheader("Content-Encoding") == "gzip" else body
@@ -242,7 +279,10 @@ def discover[T: str, F: str](db: Database[T, F]) -> list[ListingEntry]:
 
 
 def parse_listing[T: str, F: str](db: Database[T, F], html: str) -> list[ListingEntry]:
-    """Parse the IIS ``<pre>`` directory index into entries (modified times are tz-aware, fixed ``LISTING_TZ``)."""
+    """Parse the IIS ``<pre>`` directory index into entries (modified times are tz-aware, fixed ``LISTING_TZ``).
+
+    The ``data`` entries are the database's data-file universe: the code never lists them, the listing does.
+    """
     entries: list[ListingEntry] = []
     for m in LISTING_RE.finditer(html):
         match m.groups():
@@ -252,7 +292,13 @@ def parse_listing[T: str, F: str](db: Database[T, F], html: str) -> list[Listing
                         name,
                         int(size),
                         datetime.strptime(f"{day} {clock}", "%m/%d/%Y %I:%M %p").replace(tzinfo=LISTING_TZ),
-                        "table" if is_table(name, db) else "doc" if name in db.docs else "unknown",
+                        "table"
+                        if name in db.schemas
+                        else "data"
+                        if is_data_file(name, db.prefix)
+                        else "doc"
+                        if name in db.docs
+                        else "unknown",
                     )
                 )
     return entries
@@ -277,7 +323,7 @@ def _read_sidecar(dest: Path, meta_path: Path) -> CacheMeta | None:
 
 
 @_RETRY
-def download[T: str, F: str](db: Database[T, F], name: T, cache: Path, *, force: bool = False) -> Download:
+def download[T: str, F: str](db: Database[T, F], name: T | DataFile, cache: Path, *, force: bool = False) -> Download:
     """Stream one file to ``cache/name`` (via ``.part`` + atomic rename), skipping it on ``304 Not Modified``.
 
     The request offers gzip. A gzip body is inflated on the fly and its trailer (CRC32 + length) proves completeness
@@ -366,12 +412,13 @@ def download[T: str, F: str](db: Database[T, F], name: T, cache: Path, *, force:
 # --------------------------------------------------------------------------------------------------------------------
 
 
-def scan_table[T: str, F: str](db: Database[T, F], name: T, src: Path) -> pl.LazyFrame:
-    """Lazily read one BLS file into exactly ``db.schemas[name]``: everything read as String, stripped, strictly cast.
+def scan_table[T: str, F: str](db: Database[T, F], name: T | DataFile, src: Path) -> pl.LazyFrame:
+    """Lazily read one BLS file into exactly its ``schema_of`` schema: all read as String, stripped, strictly cast.
 
-    Only the columns in ``db.nullable[name]`` can become null (from their single null token); an unseen token in a typed
-    column raises at collect time instead of being silently nulled.
+    Only the file's nullable columns (``schema_of``) can become null, from their single null token; an unseen token in
+    a typed column raises at collect time instead of being silently nulled.
     """
+    schema, nullable = schema_of(db, name)
     lf: pl.LazyFrame = pl.scan_csv(
         src,
         separator="\t",
@@ -382,8 +429,6 @@ def scan_table[T: str, F: str](db: Database[T, F], name: T, src: Path) -> pl.Laz
         truncate_ragged_lines=False,
         raise_if_empty=True,
     )
-    schema: pl.Schema = db.schemas[name]
-    nullable: Mapping[str, str] = db.nullable.get(name, {})
     if (got := lf.collect_schema().names()) != schema.names():
         raise InvariantError(f"{name}: header {got} != expected {schema.names()}")
     exprs: list[pl.Expr] = []
@@ -406,7 +451,7 @@ def scan_table[T: str, F: str](db: Database[T, F], name: T, src: Path) -> pl.Laz
     return out
 
 
-def check_invariants[T: str, F: str](db: Database[T, F], name: T, lf: pl.LazyFrame, src: Path) -> int:
+def check_invariants[T: str, F: str](db: Database[T, F], name: T | DataFile, lf: pl.LazyFrame, src: Path) -> int:
     """Run every invariant on the written parquet ``lf`` (plus a structural pass over ``src``) in one collect.
 
     Returns the row count; raises ``InvariantError`` listing each violated check with its count. The structural pass
@@ -414,14 +459,12 @@ def check_invariants[T: str, F: str](db: Database[T, F], name: T, lf: pl.LazyFra
     have exactly ``len(schema) - 1`` tabs, and the parquet must have one row per non-header line. Quoted files are
     exempt (RFC-4180 fields may hold tabs); a short row there still fails the strict casts of trailing typed columns.
     """
-    nullable: Mapping[str, str] = db.nullable.get(name, {})
+    schema, nullable = schema_of(db, name)
     sid: pl.Expr = pl.col("series_id")
-    checks: list[pl.Expr] = [
-        pl.col(c).null_count().alias(f"nulls in {c}") for c in db.schemas[name].names() if c not in nullable
-    ]
+    checks: list[pl.Expr] = [pl.col(c).null_count().alias(f"nulls in {c}") for c in schema.names() if c not in nullable]
     # footnote_codes is a comma-separated list ("E,F" on ce 2025 M10); null splits to null, which .sum() skips.
     codes: pl.Expr = pl.col("footnote_codes").str.split(",")
-    if name in db.data:
+    if is_data_file(name, db.prefix):
         suppressed: pl.Expr = codes.list.eval(pl.element().is_in(db.suppressed)).list.any().fill_null(False)
         checks.extend(
             (
@@ -443,8 +486,11 @@ def check_invariants[T: str, F: str](db: Database[T, F], name: T, lf: pl.LazyFra
                 ((sid.str.len_chars() != db.id_len) | ~sid.str.starts_with(db.survey))
                 .sum()
                 .alias(f"series_id not {db.id_len} chars starting {db.survey}"),
+                *db.data_checks,
             )
         )
+    else:
+        checks.extend(db.checks.get(name, ()))
     if name == db.series:
         fields: list[str] = [f for f in db.layout if f != "survey"]
         checks.extend(
@@ -462,14 +508,13 @@ def check_invariants[T: str, F: str](db: Database[T, F], name: T, lf: pl.LazyFra
                 .alias(f"footnote_codes not in {db.series_footnotes}"),
             )
         )
-    checks.extend(db.checks.get(name, ()))
     parsed: pl.LazyFrame = lf.select(pl.len().alias("rows"), *checks)
     if name not in db.quoted:
         lines: pl.LazyFrame = pl.scan_csv(
             src, has_header=False, separator="\x1f", quote_char=None, infer_schema=False, new_columns=["line"]
         ).select(
             # A blank line reads as null here but as a row of "" in scan_table: count it as 0 tabs so it is flagged.
-            (pl.col("line").fill_null("").str.count_matches("\t", literal=True) != len(db.schemas[name]) - 1)
+            (pl.col("line").fill_null("").str.count_matches("\t", literal=True) != len(schema) - 1)
             .sum()
             .alias("ragged lines"),
             (pl.len() - 1).alias("source lines"),
@@ -494,7 +539,7 @@ def check_invariants[T: str, F: str](db: Database[T, F], name: T, lf: pl.LazyFra
             raise InvariantError(f"{name}: row count is not an int: {other!r}")
 
 
-def convert[T: str, F: str](db: Database[T, F], name: T, src: Path, out_dir: Path, meta: CacheMeta) -> int:
+def convert[T: str, F: str](db: Database[T, F], name: T | DataFile, src: Path, out_dir: Path, meta: CacheMeta) -> int:
     """Stream ``src`` into ``out_dir/<name>.parquet`` (zstd, provenance in the file metadata) and return its row count.
 
     The parquet is written as ``.part``, re-scanned for the invariants, and only then renamed; any failure deletes it.
@@ -523,7 +568,7 @@ def convert[T: str, F: str](db: Database[T, F], name: T, src: Path, out_dir: Pat
 
 def fetch[T: str, F: str](
     db: Database[T, F],
-    names: Sequence[T],
+    names: Sequence[T | DataFile],
     *,
     cache: Path,
     out: Path = RAW,
@@ -532,7 +577,11 @@ def fetch[T: str, F: str](
     """Download (conditionally) into ``cache`` and convert each file in turn, yielding as each one lands in ``out``.
 
     ``cache`` is the database's download directory, by convention ``CACHE_ROOT / db.prefix`` (``.cache/bls/ce``).
+    Every name is checked against ``db`` first (``ValueError``), so a data file of another database never becomes a
+    request; a data file of this database that the server does not have is a 404 (``PermanentError``) when reached.
     """
+    for name in names:
+        schema_of(db, name)
     for name in names:
         dl: Download = download(db, name, cache, force=force)
         rows: int = convert(db, name, dl.path, out, dl.meta)

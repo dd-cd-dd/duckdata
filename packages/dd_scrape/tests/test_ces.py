@@ -2,25 +2,34 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, get_args
+from typing import Final
 
 import polars as pl
 import pytest
 
-from dd_scrape.bls import DATA_SCHEMA, CacheMeta, Database, InvariantError, ListingEntry, convert, parse_listing
-from dd_scrape.ces import (
-    CE,
-    CE_DATA,
-    SM,
-    SM_DATA,
-    CeData,
-    CeSeriesId,
-    SmData,
-    SmSeriesId,
-    SmTable,
-    parse_series_id,
+from dd_scrape.bls import (
+    DATA_NULLABLE,
+    DATA_SCHEMA,
+    CacheMeta,
+    Database,
+    DataFile,
+    InvariantError,
+    ListingEntry,
+    Prefix,
+    convert,
+    data_file,
+    fetch,
+    is_data_file,
+    is_table,
+    parse_listing,
+    schema_of,
 )
+from dd_scrape.ces import CE, SM, CeSeriesId, SmSeriesId, parse_series_id
 from dd_scrape.cli import CesDb
+from dd_scrape.schemas import SmTable
+
+SM_VIRGIN_ISLANDS: Final[DataFile] = data_file("sm", "sm.data.49.VirginIslands")
+CE_TOTAL_NONFARM: Final[DataFile] = data_file("ce", "ce.data.00a.TotalNonfarm.Employment")
 
 META: Final = CacheMeta(
     url="https://download.bls.gov/pub/time.series/ce/test",
@@ -94,24 +103,68 @@ def test_parse_series_id_rejects(bad: str) -> None:
 # --- descriptors -------------------------------------------------------------------------------------------------
 
 
-def test_data_names_match_literals() -> None:
-    ce_literal: set[object] = set(get_args(CeData.__value__))
-    sm_literal: set[object] = set(get_args(SmData.__value__))
-    assert (len(CE_DATA), len(set(CE_DATA)), len(SM_DATA), len(set(SM_DATA))) == (55, 55, 86, 86)
-    assert set(CE_DATA) == ce_literal
-    assert set(SM_DATA) == sm_literal
-    assert CE.data == frozenset(CE_DATA)
-    assert SM.data == frozenset(SM_DATA)
+@pytest.mark.parametrize(
+    ("prefix", "name"),
+    [
+        ("ce", "ce.data.0.AllCESSeries"),
+        ("ce", "ce.data.00a.TotalNonfarm.Employment"),
+        ("ce", "ce.data.Goog"),
+        ("sm", "sm.data.1.AllData"),
+        ("sm", "sm.data.59.PrivateSevcProviding.Current"),  # BLS's own spelling, verbatim
+        ("sm", "sm.data.99.Atlantis"),  # not (yet) on the server: the pattern accepts it, fetch would 404
+        ("oe", "oe.data.0.Current"),
+    ],
+)
+def test_data_file_pattern(prefix: Prefix, name: str) -> None:
+    assert is_data_file(name, prefix)
+    assert data_file(prefix, name) == name
+    assert not any(is_data_file(name, other) for other in ("oe", "ce", "sm") if other != prefix)  # wrong database
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "ce.data.",  # nothing after the prefix
+        "ce.data",
+        "ce.series",  # a fixed table is not a data file
+        "ce.datatype",
+        "sm.data.1.AllData",  # another database's data file
+        "ce.data.0.AllCESSeries ",  # padding
+        "ce.data.0/../../etc",  # can never leave the database directory in a URL or cache path
+        "ce.data.0.All CES",
+        "Ce.data.0.AllCESSeries",
+        "",
+    ],
+)
+def test_data_file_rejects(bad: str) -> None:
+    assert not is_data_file(bad, "ce")
+    with pytest.raises(ValueError, match="not a ce data file"):
+        data_file("ce", bad)
 
 
 @pytest.mark.parametrize(("db", "all_data"), [(CE, "ce.data.0.AllCESSeries"), (SM, "sm.data.1.AllData")])
 def test_defaults_are_all_star_series_and_mappings[T: str, F: str](db: Database[T, F], all_data: str) -> None:
     defaults: set[str] = set(db.defaults)
-    assert all_data in defaults
+    assert db.all_data == all_data
+    assert is_data_file(db.all_data, db.prefix) and db.all_data in defaults
     assert db.series in defaults
-    assert defaults & set(db.data) == {all_data}  # every other data file is a subset of the All* file
-    assert set(db.schemas) - set(db.data) == defaults - {all_data}  # every mapping file is fetched
-    assert all(db.schemas[n] == DATA_SCHEMA for n in db.data)
+    assert {n for n in defaults if is_data_file(n, db.prefix)} == {all_data}  # every other data file is a subset
+    assert defaults - {all_data} == set(db.schemas)  # every fixed table is fetched
+    assert not any(is_data_file(n, db.prefix) for n in db.schemas)  # and no data file is listed as one
+    assert schema_of(db, db.all_data) == (DATA_SCHEMA, DATA_NULLABLE)
+    assert schema_of(db, db.series) == (db.schemas[db.series], {"footnote_codes": ""})
+
+
+def test_schema_of_and_fetch_reject_other_database(tmp_path: Path) -> None:
+    """A ``DataFile`` carries no prefix in its type, so handing ``sm.data.1.AllData`` to ``CE`` is well typed and must
+    fail at run time before any request is sent."""
+    with pytest.raises(ValueError, match="not a ce file"):
+        schema_of(CE, SM.all_data)
+    with pytest.raises(ValueError, match="not a ce file"):
+        list(fetch(CE, [CE.series, SM.all_data], cache=tmp_path, out=tmp_path / "raw"))
+    assert not list(tmp_path.iterdir())  # nothing was downloaded or converted, not even ce.series
+    assert is_table("sm.data.1.AllData", SM) and not is_table("sm.data.1.AllData", CE)
+    assert is_table("ce.series", CE) and not is_table("ce.series", SM)
 
 
 SM_LISTING: Final = (
@@ -127,17 +180,19 @@ SM_LISTING: Final = (
 )
 
 
-def test_parse_listing_skips_dir() -> None:
+def test_parse_listing_skips_dir_and_finds_data_files() -> None:
+    """The listing is the data-file universe: any ``sm.data.*`` row is ``data``, known or not, with no list in code."""
     entries: list[ListingEntry] = parse_listing(SM, SM_LISTING)
     assert [(e.name, e.size, e.kind) for e in entries] == [
         ("sm.area", 12644, "table"),
         ("sm.contacts", 585, "doc"),
-        ("sm.data.1.AllData", 546929070, "table"),
-        ("sm.data.49.VirginIslands", 1356316, "table"),
-        ("sm.data.99.Atlantis", 12, "unknown"),
+        ("sm.data.1.AllData", 546929070, "data"),
+        ("sm.data.49.VirginIslands", 1356316, "data"),
+        ("sm.data.99.Atlantis", 12, "data"),
     ]
     assert entries[0].modified.astimezone(UTC) == datetime(2026, 10, 20, 14, 0, tzinfo=UTC)
-    assert [e.kind for e in parse_listing(CE, SM_LISTING)] == ["unknown"] * 5  # sm names are not ce tables
+    assert all(is_table(e.name, SM) for e in entries if e.kind in ("table", "data"))
+    assert [e.kind for e in parse_listing(CE, SM_LISTING)] == ["unknown"] * 5  # sm names are not ce tables or data
 
 
 # --- convert: data -----------------------------------------------------------------------------------------------
@@ -159,7 +214,7 @@ def test_convert_ce_data(tmp_path: Path) -> None:
         ),
     )
     out: Path = tmp_path / "raw"
-    assert convert(CE, "ce.data.0.AllCESSeries", src, out, META) == 7
+    assert convert(CE, CE.all_data, src, out, META) == 7
     df: pl.DataFrame = pl.read_parquet(out / "ce.data.0.AllCESSeries.parquet")
     assert df.schema == DATA_SCHEMA
     assert df.get_column("series_id").str.len_chars().unique().to_list() == [13]
@@ -183,7 +238,7 @@ def test_convert_sm_data(tmp_path: Path) -> None:
         ),
     )
     out: Path = tmp_path / "raw"
-    assert convert(SM, "sm.data.49.VirginIslands", src, out, META) == 5
+    assert convert(SM, SM_VIRGIN_ISLANDS, src, out, META) == 5
     df: pl.DataFrame = pl.read_parquet(out / "sm.data.49.VirginIslands.parquet")
     assert df.schema == DATA_SCHEMA
     assert df.get_column("series_id").str.len_chars().unique().to_list() == [20]
@@ -220,9 +275,9 @@ def test_convert_data_rejects(tmp_path: Path, prefix: CesDb, row: Row, match: st
         match prefix:
             case "ce":
                 src: Path = write(tmp_path, "ce", data_rows("ce", row))
-                convert(CE, "ce.data.00a.TotalNonfarm.Employment", src, out, META)
+                convert(CE, CE_TOTAL_NONFARM, src, out, META)
             case "sm":
-                convert(SM, "sm.data.1.AllData", write(tmp_path, "sm", data_rows("sm", row)), out, META)
+                convert(SM, SM.all_data, write(tmp_path, "sm", data_rows("sm", row)), out, META)
     assert not list(out.glob("*"))  # neither the parquet nor its .part survives
 
 
