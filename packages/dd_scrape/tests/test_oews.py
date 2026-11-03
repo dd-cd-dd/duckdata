@@ -1,12 +1,12 @@
 """Offline tests: series_id decomposition, listing parsing, schema and invariants on small inline fixtures."""
 
-import http.client
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+import niquests
 import polars as pl
 import pytest
 
@@ -248,9 +248,9 @@ def test_download_ignores_malformed_sidecar(tmp_path: Path, monkeypatch: pytest.
     sent: list[dict[str, str]] = []
 
     @contextmanager
-    def refuse(name: str, headers: Mapping[str, str]) -> Generator[http.client.HTTPResponse]:
+    def refuse(url: str, headers: Mapping[str, str]) -> Generator[niquests.Response]:
         sent.append(dict(headers))
-        raise PermanentError(f"GET {name}: offline test")
+        raise PermanentError(f"GET {url}: offline test")
         yield  # unreachable: makes this a generator
 
     (tmp_path / "oe.release").write_text("release_date\tdescription\r\n")

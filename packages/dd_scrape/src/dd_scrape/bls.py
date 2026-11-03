@@ -6,10 +6,8 @@ layout, footnote sets) is data in the descriptor: ``oews.OE``, ``ces.CE`` and ``
 See ``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md``.
 """
 
-import http.client
 import importlib.metadata
 import json
-import logging
 import os
 import re
 import ssl
@@ -18,20 +16,13 @@ import zlib
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, Literal, NamedTuple, TypedDict, TypeIs
 
+import niquests
 import polars as pl
-from tenacity import (
-    RetryCallState,
-    before_sleep_log,
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential_jitter,
-)
-
-log: Final = logging.getLogger(__name__)
+from loguru import logger
+from tenacity import RetryCallState, retry, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 
 # --------------------------------------------------------------------------------------------------------------------
 # Names, constants and the database descriptor
@@ -180,9 +171,16 @@ def is_table[T: str, F: str](name: str, db: Database[T, F]) -> TypeIs[T]:
 # HTTP
 # --------------------------------------------------------------------------------------------------------------------
 
-_RETRYABLE: Final = (TransientError, TimeoutError, ConnectionError, ssl.SSLError, http.client.HTTPException)
-"""Mid-body failures (reset, timeout, TLS EOF, ``IncompleteRead``) plus ``TransientError``. Connect-time ``OSError`` is
-classified in ``_get``; a local ``OSError`` (``ENOSPC`` writing ``.part``) is deliberately not retryable."""
+REMOTE_ROOT: Final = PurePosixPath("/pub/time.series")
+"""Each database is the directory ``REMOTE_ROOT / db.prefix`` on ``HOST``, its files ``REMOTE_ROOT / prefix / name``."""
+_SESSION: Final = niquests.Session()
+"""One session for the run: the connection to ``HOST`` is kept alive between the sequential, polite requests."""
+_BODY_FAILURES: Final = (niquests.exceptions.ChunkedEncodingError, niquests.exceptions.ConnectionError)
+"""What ``Response.iter_raw`` raises mid-body: a reset or truncated chunked body (``ChunkedEncodingError``), a read
+timeout or TLS error (``ConnectionError``, which ``niquests.exceptions.SSLError`` extends)."""
+_RETRYABLE: Final = (TransientError, *_BODY_FAILURES)
+"""``TransientError`` plus the mid-body failures. Connect-time failures are classified in ``_get``; a local ``OSError``
+(``ENOSPC`` writing ``.part``) is deliberately not retryable."""
 _BACKOFF: Final = wait_exponential_jitter(multiplier=5, max=MAX_WAIT_S)
 
 
@@ -192,52 +190,83 @@ def _wait(state: RetryCallState) -> float:
     return min(max(_BACKOFF(state), exc.retry_after if isinstance(exc, TransientError) else 0.0), MAX_WAIT_S)
 
 
+def _before_sleep(state: RetryCallState) -> None:
+    """Log the failed attempt, what it raised and how long the back-off is, before tenacity sleeps."""
+    exc: BaseException | None = state.outcome.exception() if state.outcome is not None else None
+    logger.warning(
+        "attempt {} failed, retrying in {:.0f}s: {}: {}",
+        state.attempt_number,
+        state.upcoming_sleep,
+        type(exc).__name__,
+        exc,
+    )
+
+
 _RETRY: Final = retry(
     stop=stop_after_attempt(5),
     wait=_wait,
     retry=retry_if_exception_type(_RETRYABLE),
-    before_sleep=before_sleep_log(log, logging.WARNING),
+    before_sleep=_before_sleep,
     reraise=True,
 )
 """The one retry policy shared by every request."""
 
 
 @contextmanager
-def _get(path: str, headers: Mapping[str, str]) -> Generator[http.client.HTTPResponse]:
-    """One polite GET of ``path``: yields 200/304 responses, classifies every other status and failure."""
-    conn: http.client.HTTPSConnection = http.client.HTTPSConnection(HOST, timeout=TIMEOUT_S)
+def _get(url: str, headers: Mapping[str, str]) -> Generator[niquests.Response]:
+    """One polite GET of ``url``: yields 200/304 responses, classifies every other status and failure.
+
+    The body is neither read nor decoded here (``stream=True``): callers pull wire bytes with ``resp.iter_raw`` so the
+    gzip trailer and ``Content-Length`` checks in ``download`` see exactly what the server sent.
+    """
+    logger.info("GET {} ({})", url, ", ".join(f"{k}: {v}" for k, v in headers.items()) or "unconditional")
     try:
-        log.info("GET %s (%s)", path, ", ".join(f"{k}: {v}" for k, v in headers.items()) or "unconditional")
         try:
-            conn.request("GET", path, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"} | dict(headers))
-            resp: http.client.HTTPResponse = conn.getresponse()
-        except ssl.SSLCertVerificationError as e:  # an SSLError and so an OSError, but a bad cert never fixes itself
-            raise PermanentError(f"GET {path}: {e}") from e
-        except OSError as e:  # DNS (gaierror), unreachable, refused, reset, timeout, TLS handshake
-            raise TransientError(f"GET {path}: {e!r}") from e
-        log.debug("GET %s: HTTP %d %s %s", path, resp.status, resp.reason, dict(resp.getheaders()))
-        match resp.status, resp.getheader("Retry-After", ""):
-            case ((200 | 304), _):
-                yield resp
-            case (429 | 503) as status, str(after) if after.isdigit():  # an HTTP-date Retry-After gets plain backoff
-                raise TransientError(
-                    f"GET {path}: HTTP {status} {resp.reason}, Retry-After {after}s", float(after), status=status
-                )
-            case (408 | 429 | 500 | 502 | 503 | 504) as status, _:
-                raise TransientError(f"GET {path}: HTTP {status} {resp.reason}", status=status)
-            case status, _:
-                raise PermanentError(f"GET {path}: HTTP {status} {resp.reason} (not retried)", status=status)
+            resp: niquests.Response = _SESSION.get(
+                url,
+                headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"} | dict(headers),
+                timeout=TIMEOUT_S,
+                stream=True,
+                allow_redirects=False,
+            )
+        except niquests.exceptions.SSLError as e:
+            # niquests wraps urllib3's SSLError, which wraps the ssl one: walk the chain, because a bad certificate
+            # never fixes itself while a TLS EOF or reset during the handshake might.
+            links: list[BaseException] = [e]
+            while (link := links[-1].__cause__ or links[-1].__context__) is not None and link not in links:
+                links.append(link)
+            if any(isinstance(link, ssl.SSLCertVerificationError) for link in links):
+                raise PermanentError(f"GET {url}: {e}") from e
+            raise TransientError(f"GET {url}: {e!r}") from e
+        except (niquests.exceptions.ConnectionError, niquests.exceptions.Timeout) as e:
+            # DNS, unreachable, refused, reset, connect or read timeout
+            raise TransientError(f"GET {url}: {e!r}") from e
+        with resp:
+            logger.debug("GET {}: HTTP {} {} {}", url, resp.status_code, resp.reason, dict(resp.headers))
+            match resp.status_code, resp.headers.get("Retry-After", ""):
+                case ((200 | 304), _):
+                    yield resp
+                case (429 | 503) as status, str(after) if after.isdigit():  # an HTTP-date Retry-After: plain backoff
+                    raise TransientError(
+                        f"GET {url}: HTTP {status} {resp.reason}, Retry-After {after}s", float(after), status=status
+                    )
+                case (408 | 429 | 500 | 502 | 503 | 504) as status, _:
+                    raise TransientError(f"GET {url}: HTTP {status} {resp.reason}", status=status)
+                case int(status), _:
+                    raise PermanentError(f"GET {url}: HTTP {status} {resp.reason} (not retried)", status=status)
+                case None, _:  # niquests types the status as optional; a response without one is not an HTTP response
+                    raise PermanentError(f"GET {url}: response without a status line")
     finally:
-        conn.close()
         time.sleep(POLITE_DELAY_S)
 
 
 @_RETRY
 def discover[T: str, F: str](db: Database[T, F]) -> list[ListingEntry]:
     """List every file in the database's directory, classifying each as table, doc or unknown."""
-    with _get(f"/pub/time.series/{db.prefix}/", {}) as resp:
-        body: bytes = resp.read()
-        html: bytes = zlib.decompress(body, wbits=31) if resp.getheader("Content-Encoding") == "gzip" else body
+    # pathlib drops the trailing slash, which the IIS index needs: without it the server redirects (not followed).
+    with _get(f"https://{HOST}{REMOTE_ROOT / db.prefix}/", {}) as resp:
+        body: bytes = b"".join(resp.iter_raw(CHUNK_BYTES))
+        html: bytes = zlib.decompress(body, wbits=31) if resp.headers.get("Content-Encoding") == "gzip" else body
         return parse_listing(db, html.decode("utf-8"))
 
 
@@ -272,7 +301,7 @@ def _read_sidecar(dest: Path, meta_path: Path) -> CacheMeta | None:
         ):
             return CacheMeta(url=url, last_modified=lm, content_length=n, fetched_at=at)
         case _:
-            log.warning("ignoring stale or malformed cache sidecar %s", meta_path)
+            logger.warning("ignoring stale or malformed cache sidecar {}", meta_path)
             return None
 
 
@@ -285,22 +314,22 @@ def download[T: str, F: str](db: Database[T, F], name: T, cache: Path, *, force:
     (files over a few hundred KB arrive chunked without it). The cache always holds the decompressed file. Range is
     ignored by the server, so every attempt fetches the whole file again.
     """
-    path: str = f"/pub/time.series/{db.prefix}/{name}"
+    url: str = f"https://{HOST}{REMOTE_ROOT / db.prefix / name}"
     dest: Path = cache / name
     meta_path: Path = cache / f"{name}.meta.json"
     part: Path = cache / f"{name}.part"
     prior: CacheMeta | None = None if force else _read_sidecar(dest, meta_path)
     cache.mkdir(parents=True, exist_ok=True)
-    with _get(path, {"If-Modified-Since": prior["last_modified"]} if prior else {}) as resp:
-        if resp.status == 304:
+    with _get(url, {"If-Modified-Since": prior["last_modified"]} if prior else {}) as resp:
+        if resp.status_code == 304:
             if prior is None:
                 raise PermanentError(f"GET {name}: 304 without a conditional request")
-            log.info("%s: not modified since %s, keeping %s", name, prior["last_modified"], dest)
+            logger.info("{}: not modified since {}, keeping {}", name, prior["last_modified"], dest)
             return Download(dest, "not_modified", prior)
         match (
-            resp.getheader("Content-Encoding", "identity"),
-            resp.getheader("Content-Length", ""),
-            resp.getheader("Last-Modified"),
+            resp.headers.get("Content-Encoding", "identity"),
+            resp.headers.get("Content-Length", ""),
+            resp.headers.get("Last-Modified"),
         ):
             case ("identity" | "gzip") as encoding, str(length), str(last_modified) if length.isdigit() or not length:
                 declared: int | None = int(length) if length else None  # wire bytes; absent when chunked
@@ -314,25 +343,23 @@ def download[T: str, F: str](db: Database[T, F], name: T, cache: Path, *, force:
         wire: int = 0
         try:
             with part.open("wb") as fh:
-                while chunk := resp.read(CHUNK_BYTES):
+                # iter_raw streams the wire bytes undecoded: niquests must not inflate, or the trailer check and the
+                # Content-Length comparison below would be meaningless.
+                for chunk in resp.iter_raw(CHUNK_BYTES):
                     wire += len(chunk)
                     fh.write(inflate.decompress(chunk) if encoding == "gzip" else chunk)
                 if encoding == "gzip":
                     fh.write(inflate.flush())
-        except zlib.error as e:  # corrupt gzip body: the next attempt fetches it again
+        except (zlib.error, *_BODY_FAILURES) as e:  # corrupt gzip, reset, timeout, truncated body: fetched again
             part.unlink(missing_ok=True)
-            raise TransientError(f"GET {name}: corrupt gzip body after {wire:,} bytes: {e}") from e
-        except BaseException:  # IncompleteRead, reset, Ctrl-C: never leave up to 1.26 GB of .part behind
+            what: str = "corrupt gzip body" if isinstance(e, zlib.error) else "body failed"
+            raise TransientError(f"GET {name}: {what} after {wire:,} bytes: {e}") from e
+        except BaseException:  # ENOSPC, Ctrl-C: never leave up to 1.26 GB of .part behind
             part.unlink(missing_ok=True)
             raise
         size: int = part.stat().st_size
-        log.info(
-            "%s: %s bytes (%s on the wire, %s) in %.1fs",
-            name,
-            f"{size:,}",
-            f"{wire:,}",
-            encoding,
-            time.monotonic() - started,
+        logger.info(
+            "{}: {:,} bytes ({:,} on the wire, {}) in {:.1f}s", name, size, wire, encoding, time.monotonic() - started
         )
     problem: str = (
         f"truncated gzip stream after {wire:,} bytes"
@@ -346,7 +373,7 @@ def download[T: str, F: str](db: Database[T, F], name: T, cache: Path, *, force:
         raise TransientError(f"GET {name}: {problem}")
     part.replace(dest)
     meta = CacheMeta(
-        url=f"https://{HOST}{path}",
+        url=url,
         last_modified=last_modified,
         content_length=size,
         fetched_at=datetime.now(UTC).isoformat(timespec="seconds"),

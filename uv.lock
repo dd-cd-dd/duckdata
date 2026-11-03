@@ -104,6 +104,8 @@ version = "0.1.0"
 source = { editable = "packages/dd_scrape" }
 dependencies = [
     { name = "cyclopts" },
+    { name = "loguru" },
+    { name = "niquests" },
     { name = "polars" },
     { name = "tenacity" },
 ]
@@ -111,6 +113,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cyclopts", specifier = ">=5.3.3" },
+    { name = "loguru", specifier = ">=0.7.3" },
+    { name = "niquests", specifier = ">=3.21.2" },
     { name = "polars", specifier = ">=2.1.0" },
     { name = "tenacity", specifier = ">=9.2.1" },
 ]
