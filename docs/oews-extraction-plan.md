@@ -80,9 +80,11 @@ rows, not null, because the source field is genuinely empty. The raw layer adds 
 
 ## 4. Download design
 
-- **HTTP client: stdlib `http.client.HTTPSConnection`.** `httpx` is not in `uv.lock`. pyrefly types `urllib.request.urlopen(...)`
-  as `Any` (verified), which breaks the zero-Any rule. `HTTPSConnection.getresponse()` is fully typed (`HTTPResponse`,
-  and `getheader` returns `str | None`). So the package needs no extra HTTP dependency.
+- **HTTP client: `niquests`** (originally stdlib `http.client.HTTPSConnection`; pyrefly types `urllib.request.urlopen(...)`
+  as `Any`, which breaks the zero-Any rule). One module-level `niquests.Session`, `stream=True`, `allow_redirects=False`;
+  the body is read undecoded with `Response.iter_raw` and inflated by `zlib` so the completeness checks see wire bytes.
+  Remote paths are `PurePosixPath`s under `REMOTE_ROOT = /pub/time.series`; the URL string is built from them.
+  Logging is `loguru` (configured once in the CLI launcher).
 - **Politeness.** Every request sends `User-Agent: dd-scrape/<importlib.metadata.version> ($DD_SCRAPE_CONTACT, default cd@mallard.fish)`. Generic UAs get a 403 from Akamai.
   Requests are sequential: one connection per request and one file at a time, with `time.sleep(1.0)` between requests. We also send `Accept-Encoding: identity`.
 - **Discovery.** `discover()` GETs the directory index (an IIS `<pre>` listing) and parses each entry with the regex
@@ -98,7 +100,7 @@ rows, not null, because the source field is genuinely empty. The raw layer adds 
   that only polars ever reads, and nothing is executed from it.
 - **Retries (tenacity).** We use `@retry(stop=stop_after_attempt(5), wait=wait_exponential_jitter(initial=5, max=300),
   retry=retry_if_exception_type(TransientError), reraise=True)` around one whole-file attempt.
-  `TransientError` covers 429, 5xx, a short body, `TimeoutError`, `ConnectionError` and `http.client.HTTPException`. **A 403 or 404 raises
+  `TransientError` covers 429, 5xx, a short body, and niquests' `ConnectionError`, `Timeout` and `ChunkedEncodingError`. **A 403 or 404 raises
   `PermanentError` right away**, because a 403 is a UA or policy block and retrying it risks getting the client banned. The socket timeout is 120 s.
 - **Convert.** We run `scan_csv` and then `sink_parquet(<out>/<name>.parquet.part, compression="zstd", metadata={source_url, last_modified,
   release})`, check the invariants, and then `os.replace`. Streaming keeps the 1.26 GB `oe.series` at about 2.3 GB peak RSS and about 1 s, provided nulling is elementwise (`pl.when(e != token).then(e)`): `Expr.replace` becomes a column-buffering node and peak RSS then grows with row count.

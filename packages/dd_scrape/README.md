@@ -62,8 +62,10 @@ request. A misspelt data file is a 404 at fetch time.
 
 ## Behaviour
 
-- **Polite.** Sequential, one connection per request, 1 s between requests, `User-Agent: dd-scrape/<version> (<contact>)`.
+- **Polite.** Sequential requests over one kept-alive [niquests](https://niquests.readthedocs.io/) session, 1 s between
+  requests, `User-Agent: dd-scrape/<version> (<contact>)`, redirects not followed.
   The contact defaults to the author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself.
+  Progress and retries are logged with [loguru](https://loguru.readthedocs.io/) to stderr (`--verbose` for DEBUG).
 - **Compressed transfer.** Requests send `Accept-Encoding: gzip`. A gzip body is inflated as it streams, and the
   gzip trailer (CRC32 + length) must check out, so a truncated download is caught even when the response is chunked with no
   `Content-Length`. Most files over a few hundred KB arrive that way. An identity body is checked against `Content-Length` when there is one.
@@ -74,6 +76,7 @@ request. A misspelt data file is a 404 at fetch time.
 - **Retries** (tenacity): 5 attempts with exponential backoff and jitter (capped at 300 s, never sooner than a numeric
   `Retry-After` on 429/503) on HTTP 408, 429, 500, 502, 503, 504; on network failures before the response (DNS, unreachable,
   refused, reset, timeout, TLS handshake); and on failures mid-body (reset, timeout, TLS errors, truncated, short or corrupt bodies).
+  The body is streamed undecoded (`Response.iter_raw`) and inflated by `zlib`, so the wire-byte count and the gzip trailer check see exactly what the server sent.
   Every other status (403, 404, ...) and TLS certificate errors fail immediately. A local disk error is never retried.
 - **Keeps going, except on a host refusal.** `fetch` and `discover` report a failed file or listing on stderr, move on
   to the next, and exit 1 if any failed. A 403, or a 429/503 that outlives every retry, refuses the client rather than

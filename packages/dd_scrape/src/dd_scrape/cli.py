@@ -4,16 +4,16 @@
 ``inspect`` commands are kept as aliases of ``oews ...`` so existing invocations keep working.
 """
 
-import http.client
-import logging
 import sys
 import zlib
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Final, Literal, Never
 
+import niquests
 import polars as pl
 from cyclopts import App, Parameter
+from loguru import logger
 
 from dd_scrape import ces, oews
 from dd_scrape.bls import (
@@ -54,10 +54,11 @@ _FAILURES: Final = (
     TransientError,
     InvariantError,
     OSError,
-    http.client.HTTPException,
+    niquests.exceptions.RequestException,
     pl.exceptions.PolarsError,
 )
-"""What one failed file can raise (tenacity reraises the original exception once its attempts are spent)."""
+"""What one failed file can raise (tenacity reraises the original exception once its attempts are spent).
+``RequestException`` is already an ``OSError``; it is listed so the dependency on niquests' hierarchy is explicit."""
 _DISCOVER_FAILURES: Final = (*_FAILURES, zlib.error, UnicodeDecodeError)
 """What one failed listing can raise: ``discover`` also inflates and decodes the body itself."""
 _LISTING_SCHEMA: Final = pl.Schema(
@@ -74,7 +75,12 @@ def _launcher(*tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen
     verbose
         Log at DEBUG instead of INFO.
     """
-    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logger.remove()
+    logger.add(
+        sys.stderr,
+        level="DEBUG" if verbose else "INFO",
+        format="<green>{time:HH:mm:ss}</green> <level>{level: <8}</level> {name}: {message}",
+    )
     app(tokens)
 
 
