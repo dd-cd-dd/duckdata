@@ -1,0 +1,5 @@
+- Change logging to loguru
+- use niquests for http
+- derive CES data from available API listing endpionts, don't store so much metadata as literals
+- move schemas to a dedicated schemas file
+- use pathlib instead of strings for filepaths

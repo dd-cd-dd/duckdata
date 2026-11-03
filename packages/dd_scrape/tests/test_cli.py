@@ -1,0 +1,105 @@
+"""Offline tests for the CLI's failure handling: listing and fetch failures, host-level refusals, ``inspect``."""
+
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from dd_scrape import cli
+from dd_scrape.bls import Database, FetchResult, ListingEntry, PermanentError, TransientError
+from dd_scrape.ces import CE
+
+
+def fake_discover(errors: dict[str, Exception], calls: list[str]) -> object:
+    def discover(db: Database[str, str]) -> list[ListingEntry]:
+        calls.append(db.prefix)
+        if db.prefix in errors:
+            raise errors[db.prefix]
+        return [ListingEntry(f"{db.prefix}.series", 1, datetime(2026, 10, 20, tzinfo=UTC), "table")]
+
+    return discover
+
+
+def fake_fetch(errors: dict[str, Exception], calls: list[str]) -> object:
+    def fetch(
+        db: Database[str, str], names: Sequence[str], *, cache: Path, out: Path, force: bool
+    ) -> Iterator[FetchResult[str]]:
+        for name in names:
+            calls.append(name)
+            if name in errors:
+                raise errors[name]
+            yield FetchResult(name, "downloaded", 1, 1, out / f"{name}.parquet")
+
+    return fetch
+
+
+def test_ces_discover_keeps_going_after_one_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "discover", fake_discover({"ce": PermanentError("HTTP 404", status=404)}, calls))
+    with pytest.raises(SystemExit, match="1 of 2 listings failed: ce"):
+        cli.app(["ces", "discover"])
+    out, err = capsys.readouterr()
+    assert calls == ["ce", "sm"]
+    assert "sm.series" in out
+    assert "ce" in err and "FAILED        PermanentError: HTTP 404" in err
+
+
+@pytest.mark.parametrize(
+    "error", [PermanentError("HTTP 403", status=403), TransientError("HTTP 429", status=429)], ids=["403", "429"]
+)
+def test_ces_discover_stops_on_host_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "discover", fake_discover({"ce": error}, calls))
+    with pytest.raises(SystemExit, match=r"stopped: .* 1 remaining request\(s\) not sent: sm listing"):
+        cli.app(["ces", "discover"])
+    assert calls == ["ce"]  # the sm listing would be refused too: never requested
+    assert "name" in capsys.readouterr().out  # the (empty) table still prints
+
+
+def test_ces_discover_rejects_empty_db() -> None:
+    with pytest.raises(SystemExit) as e:
+        cli.app(["ces", "discover", "--empty-db"])
+    assert e.value.code != 0
+
+
+def test_print_listing_empty(capsys: pytest.CaptureFixture[str]) -> None:
+    cli._print_listing([])
+    out: str = capsys.readouterr().out
+    assert all(c in out for c in ("name", "size", "modified", "kind"))
+
+
+def test_ces_fetch_keeps_going_after_one_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "fetch", fake_fetch({"ce.datatype": PermanentError("HTTP 404", status=404)}, calls))
+    with pytest.raises(SystemExit, match=r"1 of 3 files failed: ce\.datatype"):
+        cli.app(["ces", "fetch", "ce.datatype", "ce.footnote", "sm.area", "--out", str(tmp_path)])
+    assert calls == ["ce.datatype", "ce.footnote", "sm.area"]
+
+
+@pytest.mark.parametrize(
+    ("error", "hint"),
+    [
+        (PermanentError("HTTP 403", status=403), "Check DD_SCRAPE_CONTACT"),
+        (TransientError("HTTP 503", status=503), "Wait"),
+    ],
+    ids=["403", "503"],
+)
+def test_ces_fetch_stops_on_host_refusal_across_databases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception, hint: str
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "fetch", fake_fetch({"ce.datatype": error}, calls))
+    with pytest.raises(SystemExit, match=rf"2 remaining request\(s\) not sent: ce.footnote, sm.area. {hint}"):
+        cli.app(["ces", "fetch", "ce.datatype", "ce.footnote", "sm.area", "--out", str(tmp_path)])
+    assert calls == ["ce.datatype"]
+
+
+def test_inspect_slices_by_layout(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    cli._inspect(CE, " CEU05000000RR ", tmp_path)  # nothing fetched: just the decoded parts
+    out: str = capsys.readouterr().out
+    assert all(code in out for code in ("survey", "CE", "05000000", "RR"))

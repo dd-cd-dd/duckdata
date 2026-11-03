@@ -1,16 +1,20 @@
 [project]
 name = "duckdata"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "cyclopts>=5.3.3",
+    "dd-scrape",
     "duckdb>=2.0.0",
+    "loguru>=0.7.3",
     "narwhals>=2.28.0",
+    "niquests>=3.21.2",
     "polars>=2.1.0",
 ]
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.14",
     "pyrefly>=1.4.0",
     "pytest>=9.2.0",
     "ruff>=0.17.3",
@@ -21,8 +25,29 @@ members = [
     "packages/dd_scrape",
 ]
 
+[tool.uv.sources]
+dd-scrape = { workspace = true }
+
 [tool.pyrefly]
+preset = "strict"
 project-includes = [
     "**/*.py*",
     "**/*.ipynb",
 ]
+
+[tool.ruff]
+target-version = "py315"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ANN", "RUF", "SIM", "PTH", "PL", "FA", "PIE", "RET", "C4"]
+ignore = ["PLR2004", "PLR0913"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["PLR2004"]
+
+[tool.pytest.ini_options]
+testpaths = ["packages/dd_scrape/tests"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["dd_scrape"]
