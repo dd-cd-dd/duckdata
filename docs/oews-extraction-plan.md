@@ -1,5 +1,7 @@
 # OEWS extraction plan (`packages/dd_scrape`)
 
+> **Note (2026-11-06):** the implementation was simplified after this plan was written: `inspect`, `parse_series_id`, the `series_id` layouts and `check_invariants` are gone, the data checks are reduced to the schema and null tokens, and the CLI is now `dd-scrape bls discover|fetch`. See `packages/dd_scrape/README.md` for current behaviour.
+
 Decisions drawn from the four scout docs in `docs/` (checked 2026-11-03, release `2025A01`, i.e. May 2025).
 
 ## 1. Source: the time.series flat files at `download.bls.gov/pub/time.series/oe/`

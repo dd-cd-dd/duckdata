@@ -1,13 +1,12 @@
 """Exact output schemas and null tokens of every BLS ``time.series`` file this package converts: pure data.
 
 Imports only polars and typing, so ``_common``, ``_oews`` and ``_ces`` can all import from here without a cycle. The
-file-name Literals (``OeTable``, ``CeTable``, ``SmTable``) live here too because the schema dicts are keyed by them.
-They name the *fixed* tables only (mapping files and the series file): every ``<prefix>.data.*`` file shares
+schema dicts name the *fixed* tables only (mapping files and the series file): every ``<prefix>.data.*`` file shares
 ``DATA_SCHEMA`` and is recognised by name pattern in ``_common`` rather than listed here. See
 ``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md`` for the reasoning behind every column.
 """
 
-from typing import Final, Literal
+from typing import Final
 
 import polars as pl
 
@@ -19,31 +18,16 @@ DATA_SCHEMA: Final = pl.Schema(
     {"series_id": pl.String, "year": pl.Int16, "period": pl.String, "value": pl.Float64, "footnote_codes": pl.String}
 )
 """Every ``<prefix>.data.*`` file in every database has exactly these five columns."""
-DATA_NULLABLE: Final[dict[str, str]] = {"value": "-", "footnote_codes": ""}
-"""``value`` ``-`` is a suppressed observation (the footnote says why); an empty ``footnote_codes`` is no footnote."""
-SERIES_NULLABLE: Final[dict[str, str]] = {"footnote_codes": ""}
-"""The series file of every database: an empty ``footnote_codes`` is no series-level note."""
+NULL_TOKENS: Final[dict[str, str]] = {"value": "-", "footnote_codes": ""}
+"""``{column: null token}``, by column name, in whatever file the column appears: a ``value`` of ``-`` is a suppressed
+observation (the footnote says why) and an empty ``footnote_codes`` (data and series files) is no footnote. No other
+column may be null; ``ce.industry.naics_code`` keeps its ``-`` sentinel as text."""
 
 # --------------------------------------------------------------------------------------------------------------------
 # oe: OEWS
 # --------------------------------------------------------------------------------------------------------------------
 
-type OeTable = Literal[
-    "oe.area",
-    "oe.areatype",
-    "oe.datatype",
-    "oe.footnote",
-    "oe.industry",
-    "oe.occupation",
-    "oe.release",
-    "oe.seasonal",
-    "oe.sector",
-    "oe.series",
-]
-"""Every fixed tabular file in ``/pub/time.series/oe/``; the data files (``oe.data.0.Current``, ``oe.data.1.AllData``)
-are recognised by pattern and use ``DATA_SCHEMA``."""
-
-OE_SCHEMAS: Final[dict[OeTable, pl.Schema]] = {
+OE_SCHEMAS: Final[dict[str, pl.Schema]] = {
     "oe.area": pl.Schema(
         {"state_code": pl.String, "area_code": pl.String, "areatype_code": pl.String, "area_name": pl.String}
     ),
@@ -92,10 +76,9 @@ OE_SCHEMAS: Final[dict[OeTable, pl.Schema]] = {
         }
     ),
 }
-"""Exact output schema per fixed file; key order is fetch order. Codes stay String (leading zeros, ``11--12``); nothing
-uses ``pl.Enum``."""
-OE_NULLABLE: Final[dict[OeTable, dict[str, str]]] = {"oe.series": SERIES_NULLABLE}
-"""``{column: null token}``: the only columns allowed to hold nulls. Every other column is asserted null-free."""
+"""Every fixed tabular file in ``/pub/time.series/oe/`` (the data files ``oe.data.0.Current`` and
+``oe.data.1.AllData`` use ``DATA_SCHEMA``); key order is fetch order. Codes stay String (leading zeros, ``11--12``);
+nothing uses ``pl.Enum``."""
 
 # --------------------------------------------------------------------------------------------------------------------
 # Shared by both CES databases
@@ -118,11 +101,7 @@ DATA_TYPE_SCHEMA: Final = pl.Schema({"data_type_code": pl.String, "data_type_tex
 # ce: CES National
 # --------------------------------------------------------------------------------------------------------------------
 
-type CeMapping = Literal["ce.datatype", "ce.footnote", "ce.industry", "ce.period", "ce.seasonal", "ce.supersector"]
-type CeTable = CeMapping | Literal["ce.series"]
-"""Every fixed tabular file in ``/pub/time.series/ce/``; the 55 ``ce.data.*`` files are recognised by pattern."""
-
-CE_SCHEMAS: Final[dict[CeTable, pl.Schema]] = {
+CE_SCHEMAS: Final[dict[str, pl.Schema]] = {
     "ce.datatype": DATA_TYPE_SCHEMA,
     "ce.footnote": FOOTNOTE_SCHEMA,
     "ce.industry": pl.Schema(
@@ -152,20 +131,14 @@ CE_SCHEMAS: Final[dict[CeTable, pl.Schema]] = {
         | _SERIES_COLUMNS_TAIL
     ),
 }
-"""Exact output schema per fixed file; key order is fetch order (mappings, then the series file)."""
-CE_NULLABLE: Final[dict[CeTable, dict[str, str]]] = {"ce.series": SERIES_NULLABLE}
+"""Every fixed tabular file in ``/pub/time.series/ce/`` (the 55 ``ce.data.*`` files use ``DATA_SCHEMA``); key order is
+fetch order (mappings, then the series file)."""
 
 # --------------------------------------------------------------------------------------------------------------------
 # sm: CES State and Metro Area
 # --------------------------------------------------------------------------------------------------------------------
 
-type SmMapping = Literal[
-    "sm.area", "sm.data_type", "sm.footnote", "sm.industry", "sm.period", "sm.seasonal", "sm.state", "sm.supersector"
-]
-type SmTable = SmMapping | Literal["sm.series"]
-"""Every fixed tabular file in ``/pub/time.series/sm/``; the 86 ``sm.data.*`` files are recognised by pattern."""
-
-SM_SCHEMAS: Final[dict[SmTable, pl.Schema]] = {
+SM_SCHEMAS: Final[dict[str, pl.Schema]] = {
     "sm.area": pl.Schema({"area_code": pl.String, "area_name": pl.String}),
     "sm.data_type": DATA_TYPE_SCHEMA,
     "sm.footnote": FOOTNOTE_SCHEMA,
@@ -189,5 +162,5 @@ SM_SCHEMAS: Final[dict[SmTable, pl.Schema]] = {
         | _SERIES_COLUMNS_TAIL
     ),
 }
-"""Exact output schema per fixed file; key order is fetch order (mappings, then the series file)."""
-SM_NULLABLE: Final[dict[SmTable, dict[str, str]]] = {"sm.series": SERIES_NULLABLE}
+"""Every fixed tabular file in ``/pub/time.series/sm/`` (the 86 ``sm.data.*`` files use ``DATA_SCHEMA``); key order is
+fetch order (mappings, then the series file)."""

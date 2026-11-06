@@ -1,5 +1,7 @@
 # CES extraction plan (`packages/dd_scrape`)
 
+> **Note (2026-11-06):** the implementation was simplified after this plan was written: `inspect`, `parse_series_id`, the `series_id` layouts and `check_invariants` are gone, the data checks are reduced to the schema and null tokens, and the CLI is now `dd-scrape bls discover|fetch`. See `packages/dd_scrape/README.md` for current behaviour.
+
 Decisions drawn from `bls-ces-national-flat-files.md`, `bls-ces-state-metro-flat-files.md`, `ces-program.md` and
 `ces-series-id-and-parsing.md` (listings of 2026-11-03: `ce` stamped 2026-10-14, `sm` stamped 2026-10-20, latest period 2026 M09).
 OEWS conventions (`oews-extraction-plan.md`) carry over unless this doc says otherwise. **OEWS outputs must not change.**
