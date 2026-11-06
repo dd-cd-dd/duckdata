@@ -15,26 +15,32 @@ import polars as pl
 from cyclopts import App, Parameter
 from loguru import logger
 
-from dd_scrape import ces, oews
 from dd_scrape.bls import (
     CACHE_ROOT,
+    CE,
     CONTACT,
     HOST,
     HOST_REFUSALS,
+    OE,
     RAW,
+    SM,
+    CeSeriesId,
+    CeTable,
     Database,
     DataFile,
     InvariantError,
     ListingEntry,
+    OeTable,
     PermanentError,
+    SmSeriesId,
+    SmTable,
     TransientError,
+    ces,
     discover,
     fetch,
     is_table,
+    oews,
 )
-from dd_scrape.ces import CE, SM, CeSeriesId, SmSeriesId
-from dd_scrape.oews import OE
-from dd_scrape.schemas import CeTable, OeTable, SmTable
 
 type CesDb = Literal["ce", "sm"]
 
@@ -352,3 +358,7 @@ def ces_inspect(series_id: Annotated[str, Parameter(validator=_check_ces_id)], *
             _inspect(CE, series_id, raw)
         case SmSeriesId():
             _inspect(SM, series_id, raw)
+
+
+def main() -> None:
+    app.meta()

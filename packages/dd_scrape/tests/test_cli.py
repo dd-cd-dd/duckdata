@@ -7,8 +7,7 @@ from pathlib import Path
 import pytest
 
 from dd_scrape import cli
-from dd_scrape.bls import Database, FetchResult, ListingEntry, PermanentError, TransientError
-from dd_scrape.ces import CE
+from dd_scrape.bls import CE, Database, FetchResult, ListingEntry, PermanentError, TransientError
 
 
 def fake_discover(errors: dict[str, Exception], calls: list[str]) -> object:

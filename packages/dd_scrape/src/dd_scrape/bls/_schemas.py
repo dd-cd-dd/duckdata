@@ -1,10 +1,10 @@
 """Exact output schemas and null tokens of every BLS ``time.series`` file this package converts: pure data.
 
-Imports only polars and typing, so ``bls``, ``oews`` and ``ces`` can all import from here without a cycle. The file-name
-Literals (``OeTable``, ``CeTable``, ``SmTable``) live here too because the schema dicts are keyed by them. They name the
-*fixed* tables only (mapping files and the series file): every ``<prefix>.data.*`` file shares ``DATA_SCHEMA`` and is
-recognised by name pattern in ``bls`` rather than listed here. See ``docs/oews-extraction-plan.md`` and
-``docs/ces-extraction-plan.md`` for the reasoning behind every column.
+Imports only polars and typing, so ``_common``, ``_oews`` and ``_ces`` can all import from here without a cycle. The
+file-name Literals (``OeTable``, ``CeTable``, ``SmTable``) live here too because the schema dicts are keyed by them.
+They name the *fixed* tables only (mapping files and the series file): every ``<prefix>.data.*`` file shares
+``DATA_SCHEMA`` and is recognised by name pattern in ``_common`` rather than listed here. See
+``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md`` for the reasoning behind every column.
 """
 
 from typing import Final, Literal

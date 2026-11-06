@@ -16,6 +16,7 @@ from dd_scrape.bls import (
     InvariantError,
     ListingEntry,
     Prefix,
+    SmTable,
     convert,
     data_file,
     fetch,
@@ -24,9 +25,8 @@ from dd_scrape.bls import (
     parse_listing,
     schema_of,
 )
-from dd_scrape.ces import CE, SM, CeSeriesId, SmSeriesId, parse_series_id
+from dd_scrape.bls._ces import CE, SM, CeSeriesId, SmSeriesId, parse_series_id
 from dd_scrape.cli import CesDb
-from dd_scrape.schemas import SmTable
 
 SM_VIRGIN_ISLANDS: Final[DataFile] = data_file("sm", "sm.data.49.VirginIslands")
 CE_TOTAL_NONFARM: Final[DataFile] = data_file("ce", "ce.data.00a.TotalNonfarm.Employment")

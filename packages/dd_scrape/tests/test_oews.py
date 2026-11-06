@@ -10,27 +10,27 @@ import niquests
 import polars as pl
 import pytest
 
-from dd_scrape import bls
 from dd_scrape.bls import (
     DATA_NULLABLE,
     DATA_SCHEMA,
     CacheMeta,
     InvariantError,
     ListingEntry,
+    OeTable,
     PermanentError,
+    _common,
     convert,
     data_file,
     download,
     parse_listing,
 )
-from dd_scrape.oews import (
+from dd_scrape.bls._oews import (
     DEFAULT_TABLES,
     OE,
     SCHEMAS,
     SeriesId,
     parse_series_id,
 )
-from dd_scrape.schemas import OeTable
 
 META: Final = CacheMeta(
     url="https://download.bls.gov/pub/time.series/oe/test",
@@ -262,7 +262,7 @@ def test_download_ignores_malformed_sidecar(tmp_path: Path, monkeypatch: pytest.
 
     (tmp_path / "oe.release").write_text("release_date\tdescription\r\n")
     (tmp_path / "oe.release.meta.json").write_text(sidecar)
-    monkeypatch.setattr(bls, "_get", refuse)
+    monkeypatch.setattr(_common, "_get", refuse)
     with pytest.raises(PermanentError, match="offline test"):  # not JSONDecodeError
         download(OE, "oe.release", tmp_path)
     assert sent == [{}]  # a bad sidecar means an unconditional GET

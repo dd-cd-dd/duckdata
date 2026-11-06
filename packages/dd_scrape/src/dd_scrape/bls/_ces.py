@@ -1,9 +1,9 @@
-"""The two BLS CES ``time.series`` databases as ``bls.Database`` descriptors: pure data.
+"""The two BLS CES ``time.series`` databases as ``_common.Database`` descriptors: pure data.
 
 ``ce`` is CES National (``/pub/time.series/ce/``, 13-char ids, back to 1939) and ``sm`` is CES State and Metro Area
 (``/pub/time.series/sm/``, 20-char ids). Both are monthly (``M01``..``M12``) with annual averages (``M13``, on not
-seasonally adjusted series only). Schemas live in ``dd_scrape.schemas``; the data files (55 ``ce.data.*``, 86
-``sm.data.*``) are not listed anywhere in code: ``discover`` finds them and ``bls.is_data_file`` recognises them.
+seasonally adjusted series only). Schemas live in ``dd_scrape.bls._schemas``; the data files (55 ``ce.data.*``, 86
+``sm.data.*``) are not listed anywhere in code: ``discover`` finds them and ``_common.is_data_file`` recognises them.
 See ``docs/ces-extraction-plan.md`` for the reasoning behind every constant here.
 """
 
@@ -11,8 +11,8 @@ from typing import Final, Literal, NamedTuple, Never
 
 import polars as pl
 
-from dd_scrape.bls import Database, DataFile, data_file
-from dd_scrape.schemas import CE_NULLABLE, CE_SCHEMAS, SM_NULLABLE, SM_SCHEMAS, CeTable, SmTable
+from dd_scrape.bls._common import Database, DataFile, data_file
+from dd_scrape.bls._schemas import CE_NULLABLE, CE_SCHEMAS, SM_NULLABLE, SM_SCHEMAS, CeTable, SmTable
 
 # --------------------------------------------------------------------------------------------------------------------
 # Codes shared by both databases

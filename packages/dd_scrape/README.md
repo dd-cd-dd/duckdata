@@ -41,8 +41,7 @@ uv run dd-scrape --verbose ces fetch ...          # DEBUG: response status and h
 ```python
 from pathlib import Path
 
-from dd_scrape import CACHE_ROOT, CE, OE, SM, discover, fetch
-from dd_scrape import ces, oews
+from dd_scrape.bls import CACHE_ROOT, CE, OE, SM, ces, discover, fetch, oews
 
 # FetchResult(name, status, bytes, rows, parquet), one per file as it lands in raw/
 for result in fetch(CE, ["ce.footnote", "ce.series"], cache=CACHE_ROOT / CE.prefix):
@@ -52,10 +51,11 @@ ces.parse_series_id("SMU19197802023800001")  # SmSeriesId(survey='SM', seasonal=
 oews.parse_series_id("OEUM001018000000000000001")  # SeriesId(survey='OE', seasonal='U', areatype_code='M', ...)
 ```
 
-`bls` is the engine (HTTP, cache, scan, sink, invariants). `oews.OE`, `ces.CE` and `ces.SM` are `bls.Database`
+`dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
+`_common.py` is the engine (HTTP, cache, scan, sink, invariants). `oews.OE`, `ces.CE` and `ces.SM` are `Database`
 descriptors, which hold the null tokens, `series_id` layout, footnote sets and the schemas of the *fixed* tables
-(mapping files and the series file, a Literal per database in `schemas.py`, which holds every `pl.Schema`). Data files
-are not enumerated: `bls.data_file("ce", "ce.data.Goog")` validates a name against the `<prefix>.data.*` pattern and
+(mapping files and the series file, a Literal per database in `_schemas.py`, which holds every `pl.Schema`). Data files
+are not enumerated: `data_file("ce", "ce.data.Goog")` validates a name against the `<prefix>.data.*` pattern and
 returns a `DataFile`; every engine function takes `T | DataFile`. Every engine function takes the descriptor first, so
 `fetch(CE, ["sm.series"], ...)` is a type error, and a `DataFile` of another database is a `ValueError` before any
 request. A misspelt data file is a 404 at fetch time.
@@ -82,7 +82,7 @@ request. A misspelt data file is a 404 at fetch time.
   to the next, and exit 1 if any failed. A 403, or a 429/503 that outlives every retry, refuses the client rather than
   one file, so it stops the whole run (both `ce` and `sm`) and names the requests it did not send.
 - **Atomic.** Downloads and parquet files are written as `.part` and renamed only after they pass the checks.
-- **Strict schemas** (`schemas.py`: `db.schemas` per fixed table, `DATA_SCHEMA` for every data file). Every column is read as a string, stripped (the ids and values are space-padded), then cast strictly, so an unseen token raises instead of becoming null.
+- **Strict schemas** (`_schemas.py`: `db.schemas` per fixed table, `DATA_SCHEMA` for every data file). Every column is read as a string, stripped (the ids and values are space-padded), then cast strictly, so an unseen token raises instead of becoming null.
   Codes stay strings (`00000000`, `C1`, `11--12`). `ce.industry.naics_code` keeps its `-` sentinel.
   Nulls exist only where `db.nullable` documents them: `*.data.*.value` (`-` = suppressed) and `footnote_codes` (empty).
   Each written file is re-scanned to check that:

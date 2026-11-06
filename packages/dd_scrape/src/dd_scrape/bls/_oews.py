@@ -1,12 +1,13 @@
-"""The BLS OEWS ``time.series`` database (``/pub/time.series/oe/``) as a ``bls.Database`` descriptor: pure data.
+"""The BLS OEWS ``time.series`` database (``/pub/time.series/oe/``) as a ``_common.Database`` descriptor: pure data.
 
-Schemas live in ``dd_scrape.schemas``. See ``docs/oews-extraction-plan.md`` for the reasoning behind every constant.
+Schemas live in ``dd_scrape.bls._schemas``. See ``docs/oews-extraction-plan.md`` for the reasoning behind every
+constant.
 """
 
 from typing import Final, Literal, NamedTuple
 
-from dd_scrape.bls import Database, DataFile, data_file
-from dd_scrape.schemas import OE_NULLABLE, OE_SCHEMAS, OeTable
+from dd_scrape.bls._common import Database, DataFile, data_file
+from dd_scrape.bls._schemas import OE_NULLABLE, OE_SCHEMAS, OeTable
 
 type OeDoc = Literal["oe.txt", "oe.contacts"]
 """Prose files in the directory: listed by ``discover``, never converted."""
@@ -23,9 +24,9 @@ type SeriesIdField = Literal[
 ]
 
 SCHEMAS: Final = OE_SCHEMAS
-"""``schemas.OE_SCHEMAS`` under its historical OEWS-only name."""
+"""``_schemas.OE_SCHEMAS`` under its historical OEWS-only name."""
 NULLABLE: Final = OE_NULLABLE
-"""``schemas.OE_NULLABLE`` under its historical OEWS-only name."""
+"""``_schemas.OE_NULLABLE`` under its historical OEWS-only name."""
 DATA_FOOTNOTES: Final[tuple[DataFootnote, ...]] = ("4", "5", "8")
 SERIES_FOOTNOTES: Final[tuple[SeriesFootnote, ...]] = ("1", "2", "3")
 PERIODS: Final[tuple[Period, ...]] = ("A01",)

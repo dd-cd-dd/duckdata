@@ -23,9 +23,7 @@ from niquests.models import PreparedRequest
 from tenacity import RetryCallState
 from urllib3.response import HTTPResponse
 
-from dd_scrape import bls
-from dd_scrape.bls import Download, PermanentError, TransientError, download
-from dd_scrape.ces import CE
+from dd_scrape.bls import CE, Download, PermanentError, TransientError, _common, download
 
 BODY: Final = b"footnote_code\tfootnote_text\r\nA\tData unavailable due to the 2025 lapse in appropriations.\r\n" * 40
 LAST_MODIFIED: Final = "Wed, 14 Oct 2026 12:30:00 GMT"
@@ -110,7 +108,7 @@ class Failing(HTTPAdapter):
 def mount(monkeypatch: pytest.MonkeyPatch, adapter: HTTPAdapter) -> None:
     session = niquests.Session()
     session.mount("https://", adapter)
-    monkeypatch.setattr(bls, "_SESSION", session)
+    monkeypatch.setattr(_common, "_SESSION", session)
 
 
 def serve(
@@ -140,7 +138,7 @@ def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
         return 0.0
 
     slept: list[float] = []
-    monkeypatch.setattr(bls, "_BACKOFF", zero)
+    monkeypatch.setattr(_common, "_BACKOFF", zero)
     monkeypatch.setattr(time, "sleep", slept.append)
     return slept
 
@@ -160,8 +158,8 @@ def test_download_gzip_with_length(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         "Last-Modified": LAST_MODIFIED,
     }
     dl, sent = fetch_once(monkeypatch, tmp_path, headers, wire)
-    assert sent == [{"url": URL, "User-Agent": bls.USER_AGENT, "Accept-Encoding": "gzip"}]
-    assert naps == [bls.POLITE_DELAY_S]  # one request, one polite delay, no backoff
+    assert sent == [{"url": URL, "User-Agent": _common.USER_AGENT, "Accept-Encoding": "gzip"}]
+    assert naps == [_common.POLITE_DELAY_S]  # one request, one polite delay, no backoff
     assert dl.status == "downloaded"
     assert (tmp_path / "ce.footnote").read_bytes() == BODY  # the cache holds the decompressed file
     assert dl.meta["content_length"] == len(BODY) > len(wire)
@@ -243,7 +241,7 @@ def test_download_not_modified(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     sent: list[dict[str, str]] = serve(monkeypatch, 304, {"Last-Modified": LAST_MODIFIED})
     dl: Download = download(CE, "ce.footnote", tmp_path)
     assert sent == [
-        {"url": URL, "User-Agent": bls.USER_AGENT, "Accept-Encoding": "gzip", "If-Modified-Since": LAST_MODIFIED}
+        {"url": URL, "User-Agent": _common.USER_AGENT, "Accept-Encoding": "gzip", "If-Modified-Since": LAST_MODIFIED}
     ]
     assert dl.status == "not_modified"
     assert dl.meta["content_length"] == len(BODY)
@@ -255,7 +253,7 @@ def test_download_forbidden_is_not_retried(monkeypatch: pytest.MonkeyPatch, tmp_
     with pytest.raises(PermanentError, match="HTTP 403 Forbidden") as e:
         download(CE, "ce.footnote", tmp_path)
     assert e.value.status == 403
-    assert len(sent) == 1 and naps == [bls.POLITE_DELAY_S]  # a 403 risks a ban: never repeated
+    assert len(sent) == 1 and naps == [_common.POLITE_DELAY_S]  # a 403 risks a ban: never repeated
     assert list(tmp_path.iterdir()) == []
 
 
@@ -285,7 +283,7 @@ def test_download_throttled_waits_retry_after(
     assert (e.value.status, e.value.retry_after) == (status, retry_after)  # the original error, reraised
     assert len(sent) == 5
     # Five polite delays and, between attempts, four waits of at least Retry-After (the backoff itself is zeroed).
-    assert sorted(naps) == sorted([bls.POLITE_DELAY_S] * 5 + [retry_after] * 4)
+    assert sorted(naps) == sorted([_common.POLITE_DELAY_S] * 5 + [retry_after] * 4)
 
 
 @pytest.mark.parametrize(
@@ -318,7 +316,7 @@ def test_get_classifies_connection_failures(
 def test_discover_lists_directory_with_trailing_slash(monkeypatch: pytest.MonkeyPatch) -> None:
     html: bytes = b'<pre>10/14/2026  8:30 AM        12345 <A HREF="/pub/time.series/ce/ce.footnote">ce.footnote</A>'
     sent: list[dict[str, str]] = serve(monkeypatch, 200, {"Content-Encoding": "gzip"}, gzip.compress(html))
-    entries: list[bls.ListingEntry] = bls.discover(CE)
+    entries: list[_common.ListingEntry] = _common.discover(CE)
     # pathlib drops the trailing slash; the IIS index needs it (the server would otherwise redirect, which we refuse)
     assert [s["url"] for s in sent] == ["https://download.bls.gov/pub/time.series/ce/"]
     assert [(e.name, e.size, e.kind) for e in entries] == [("ce.footnote", 12345, "table")]
@@ -332,8 +330,8 @@ def test_convert_removes_part_on_interrupt(tmp_path: Path, monkeypatch: pytest.M
 
     src: Path = tmp_path / "ce.footnote"
     src.write_bytes(BODY)
-    monkeypatch.setattr(bls, "check_invariants", interrupt)
-    meta = bls.CacheMeta(url="u", last_modified=LAST_MODIFIED, content_length=len(BODY), fetched_at="t")
+    monkeypatch.setattr(_common, "check_invariants", interrupt)
+    meta = _common.CacheMeta(url="u", last_modified=LAST_MODIFIED, content_length=len(BODY), fetched_at="t")
     with pytest.raises(KeyboardInterrupt):
-        bls.convert(CE, "ce.footnote", src, tmp_path / "raw", meta)
+        _common.convert(CE, "ce.footnote", src, tmp_path / "raw", meta)
     assert not list((tmp_path / "raw").iterdir())

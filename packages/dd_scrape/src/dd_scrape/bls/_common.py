@@ -2,7 +2,7 @@
 
 One BLS tabular file becomes one parquet with the same name (``raw/oe.series.parquet``,
 ``raw/ce.data.0.AllCESSeries.parquet``). Every survey difference (paths, schemas, null tokens, ``series_id``
-layout, footnote sets) is data in the descriptor: ``oews.OE``, ``ces.CE`` and ``ces.SM``. A database has two kinds of
+layout, footnote sets) is data in the descriptor: ``_oews.OE``, ``_ces.CE`` and ``_ces.SM``. A database has two kinds of
 tabular file: the *fixed* tables (mapping files and the series file, the ``T`` Literal, each with its own schema) and
 the ``<prefix>.data.*`` files, which all share ``DATA_SCHEMA`` and are recognised by name pattern (``DataFile``), so
 their universe comes from the directory listing, not from code.
@@ -27,7 +27,7 @@ import polars as pl
 from loguru import logger
 from tenacity import RetryCallState, retry, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 
-from dd_scrape.schemas import DATA_NULLABLE, DATA_SCHEMA
+from dd_scrape.bls._schemas import DATA_NULLABLE, DATA_SCHEMA
 
 # --------------------------------------------------------------------------------------------------------------------
 # Names, constants and the database descriptor
