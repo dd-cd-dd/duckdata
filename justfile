@@ -11,3 +11,9 @@ check:
 # Run unit tests
 test:
     uv run pytest
+
+# Hatch and migrate the lake, then fetch the default BLS files into it
+seed:
+    uv run incubate init
+    uv run incubate migrate
+    uv run dd-scrape bls fetch

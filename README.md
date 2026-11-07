@@ -17,6 +17,6 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ### `incubator/`
 - The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
 - `egg.sql` hatches the ducklake; versioned migrations live alongside it: `V1__bls_raw_schema.sql` creates the `bls` schema and the `raw` schema nested in it, `bls.raw`, that `dd-scrape` writes into (its tables are created by `dd-scrape` itself), so run `uv run incubate init && uv run incubate migrate` before the first fetch
-- `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it
+- `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
 ### The rest is //TODO
