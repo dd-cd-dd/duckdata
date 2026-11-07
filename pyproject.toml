@@ -37,14 +37,25 @@ project-includes = [
 
 [tool.ruff]
 target-version = "py315"
-line-length = 120
+line-length = 100
+unsafe-fixes = true
+
+[tool.ruff.format]
+exclude = ["*.md"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "ANN", "RUF", "SIM", "PTH", "PL", "FA", "PIE", "RET", "C4"]
-ignore = ["PLR2004", "PLR0913"]
+extend-select = [
+    "E", "W", "F", "I", "UP", "B", "ANN", "RUF", "SIM", "PTH", "PL", "FA", "PIE", "RET", "C4",
+    "FBT", "COM", "DTZ", "FURB", "ERA", "D", "N", "ISC", "PERF", "TRY", "PGH", "ARG", "SLF",
+    "TID", "ICN", "LOG", "PT", "T10", "S", "BLE", "FLY", "RSE", "A",
+]
+ignore = ["PLR2004", "PLR0913", "COM812", "ISC001", "TRY003", "D401"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["PLR2004"]
+"**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages/dd_scrape/tests"]

@@ -49,7 +49,7 @@ fetch(OE, "oe.data.0.Current", run=run, out=Path("raw"), from_run=Path(".cache/b
 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
 `_common.py` is the engine (HTTP, runs, scan, sink), `_schemas.py` holds every `pl.Schema` and the null tokens, and
-`OE`, `CE` and `SM` are `Database` descriptors: the directory prefix, the fixed tables' schemas, the `All*` data file,
+`OE`, `CE` and `SM` are `BlsDatabase` descriptors: the directory prefix, the fixed tables' schemas, the `All*` data file,
 which files are quoted, and the prose files. A name that is not a file of the database is a `ValueError` before any
 request; a misspelt data file is an HTTP 404 at fetch time.
 

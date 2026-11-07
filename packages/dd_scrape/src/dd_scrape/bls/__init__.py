@@ -1,7 +1,10 @@
-"""BLS ``time.series`` flat files (OEWS ``oe``; CES ``ce`` and ``sm``) to raw parquet: one data source of ``dd_scrape``.
+"""BLS ``time.series`` flat files (OEWS ``oe``; CES ``ce`` and ``sm``) to raw parquet.
 
-``_common`` is the engine (HTTP, runs, scan, sink), ``_schemas`` holds every ``pl.Schema``, and ``_oews.OE``,
-``_ces.CE`` and ``_ces.SM`` are the ``Database`` descriptors the engine runs on. This module is the public surface.
+One data source of ``dd_scrape``.
+
+``_common`` is the engine (HTTP, runs, scan, sink), ``_schemas`` holds every ``pl.Schema``, and
+``_oews.OE``, ``_ces.CE`` and ``_ces.SM`` are the ``BlsDatabase`` descriptors the engine runs on.
+This module is the public surface.
 """
 
 from dd_scrape.bls._ces import CE, SM
@@ -14,7 +17,7 @@ from dd_scrape.bls._common import (
     RAW,
     SRC_MODIFIED_AT,
     USER_AGENT,
-    Database,
+    BlsDatabase,
     Download,
     FetchResult,
     FetchStatus,
@@ -48,7 +51,7 @@ __all__ = [
     "SM",
     "SRC_MODIFIED_AT",
     "USER_AGENT",
-    "Database",
+    "BlsDatabase",
     "Download",
     "FetchResult",
     "FetchStatus",

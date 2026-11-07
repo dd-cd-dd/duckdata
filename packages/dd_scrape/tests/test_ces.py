@@ -1,4 +1,6 @@
-"""Converting synthetic CES files (``ce`` and ``sm``): exact schema, null tokens, LF-only padded mappings."""
+"""Converting synthetic CES files (``ce`` and ``sm``): exact schema, null tokens, LF-only padded
+mappings.
+"""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -7,20 +9,25 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_scrape.bls import CE, DATA_SCHEMA, EXTRACTED_AT, SM, SRC_MODIFIED_AT, Database, convert
+from dd_scrape.bls import CE, DATA_SCHEMA, EXTRACTED_AT, SM, SRC_MODIFIED_AT, BlsDatabase, convert
 
 AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
-"""The two lineage columns every parquet ends with, and what ``convert`` is told to stamp them with here."""
+"""The two lineage columns every parquet ends with, and what ``convert`` is told to stamp them with
+here.
+"""
 
 
 @pytest.mark.parametrize(
     ("db", "name", "series_id"),
-    [(CE, "ce.data.0.AllCESSeries", "CES0000000001    "), (SM, "sm.data.1.AllData", "SMU53451040000000001          ")],
+    [
+        (CE, "ce.data.0.AllCESSeries", "CES0000000001    "),
+        (SM, "sm.data.1.AllData", "SMU53451040000000001          "),
+    ],
     ids=["ce", "sm"],
 )
-def test_convert_data(tmp_path: Path, db: Database, name: str, series_id: str) -> None:
+def test_convert_data(tmp_path: Path, db: BlsDatabase, name: str, series_id: str) -> None:
     src: Path = tmp_path / name
     src.write_text(
         "series_id        \tyear\tperiod\t       value\tfootnote_codes\r\n"
@@ -41,12 +48,23 @@ def test_convert_data(tmp_path: Path, db: Database, name: str, series_id: str) -
 
 
 @pytest.mark.parametrize("db", [CE, SM], ids=lambda db: db.prefix)
-def test_convert_period_lf_only_and_padded(tmp_path: Path, db: Database) -> None:
+def test_convert_period_lf_only_and_padded(tmp_path: Path, db: BlsDatabase) -> None:
     src: Path = tmp_path / f"{db.prefix}.period"
     src.write_text(
-        "period\tmm\tmonth\nM01\tJAN  \tJanuary             \nM13\tAN13 \tAnnual Average      \n", newline=""
+        "period\tmm\tmonth\nM01\tJAN  \tJanuary             \nM13\tAN13 \tAnnual Average      \n",
+        newline="",
     )
-    assert convert(db, f"{db.prefix}.period", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED) == 2
+    assert (
+        convert(
+            db,
+            f"{db.prefix}.period",
+            src,
+            tmp_path / "raw",
+            extracted_at=AT,
+            src_modified_at=MODIFIED,
+        )
+        == 2
+    )
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / f"{db.prefix}.period.parquet")
     assert df.schema == pl.Schema({**db.schemas[f"{db.prefix}.period"], **STAMP})
     assert df.drop(EXTRACTED_AT, SRC_MODIFIED_AT).to_dicts() == [
@@ -63,7 +81,10 @@ def test_convert_ce_industry_keeps_naics_sentinel(tmp_path: Path) -> None:
         "20236000\t236\tA\tConstruction of buildings\t3\tT\t60\r\n",
         newline="",
     )
-    assert convert(CE, "ce.industry", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED) == 2
+    assert (
+        convert(CE, "ce.industry", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
+        == 2
+    )
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "ce.industry.parquet")
     assert df.schema == pl.Schema({**CE.schemas["ce.industry"], **STAMP})
     assert df["naics_code"].to_list() == ["-", "236"]  # not a null token here
@@ -73,12 +94,17 @@ def test_convert_ce_industry_keeps_naics_sentinel(tmp_path: Path) -> None:
 def test_convert_sm_series(tmp_path: Path) -> None:
     src: Path = tmp_path / "sm.series"
     src.write_text(
-        "series_id                     \tstate_code\tarea_code\tsupersector_code\tindustry_code\tdata_type_code\t"
-        "seasonal\tbenchmark_year\tfootnote_codes\tbegin_year\tbegin_period\tend_year\tend_period\r\n"
-        "SMS00000000000000021          \t00\t00000\t00\t00000000\t21\tS\t2025\t\t1991\tM01\t2026\tM09\r\n",
+        "series_id                     \tstate_code\tarea_code\tsupersector_code\tindustry_code\t"
+        "data_type_code\tseasonal\tbenchmark_year\tfootnote_codes\tbegin_year\tbegin_period\t"
+        "end_year\tend_period\r\n"
+        "SMS00000000000000021          \t00\t00000\t00\t00000000\t21\tS\t2025\t\t1991\tM01\t"
+        "2026\tM09\r\n",
         newline="",
     )
-    assert convert(SM, "sm.series", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED) == 1
+    assert (
+        convert(SM, "sm.series", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
+        == 1
+    )
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "sm.series.parquet")
     assert df.schema == pl.Schema({**SM.schemas["sm.series"], **STAMP})
     assert df.row(0) == (
@@ -102,11 +128,20 @@ def test_convert_sm_series(tmp_path: Path) -> None:
 
 def test_convert_rejects_extra_column(tmp_path: Path) -> None:
     src: Path = tmp_path / "ce.datatype"
-    src.write_text("data_type_code\tdata_type_text\textra\r\n01\tALL EMPLOYEES, THOUSANDS\tx\r\n", newline="")
+    src.write_text(
+        "data_type_code\tdata_type_text\textra\r\n01\tALL EMPLOYEES, THOUSANDS\tx\r\n", newline=""
+    )
     with pytest.raises(ValueError, match="columns"):
         convert(CE, "ce.datatype", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
 
 
 def test_convert_rejects_file_of_other_database(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not a ce file"):
-        convert(CE, "sm.series", tmp_path / "sm.series", tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
+        convert(
+            CE,
+            "sm.series",
+            tmp_path / "sm.series",
+            tmp_path / "raw",
+            extracted_at=AT,
+            src_modified_at=MODIFIED,
+        )

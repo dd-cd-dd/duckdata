@@ -1,8 +1,8 @@
 """Shared offline fixtures: a canned niquests adapter in place of the socket, and no real sleeping.
 
-The canned body goes through a real urllib3 ``HTTPResponse`` (``Content-Length`` enforced, gzip decoded by niquests),
-so request headers, status handling, ``raise_for_status`` and tenacity's retries are all exercised; only the socket is
-missing. No test touches the network.
+The canned body goes through a real urllib3 ``HTTPResponse`` (``Content-Length`` enforced, gzip
+decoded by niquests), so request headers, status handling, ``raise_for_status`` and tenacity's
+retries are all exercised; only the socket is missing. No test touches the network.
 """
 
 import http
@@ -27,7 +27,9 @@ type Body = bytes | tuple[bytes, int]
 
 
 class Dropped(io.BytesIO):
-    """A body whose connection drops after ``after`` bytes: urllib3 raises ``IncompleteRead`` as on the wire."""
+    """A body whose connection drops after ``after`` bytes: urllib3 raises ``IncompleteRead`` as on
+    the wire.
+    """
 
     def __init__(self, data: bytes, after: int) -> None:
         super().__init__(data)
@@ -42,7 +44,9 @@ class Dropped(io.BytesIO):
 
 
 class Canned(HTTPAdapter):
-    """Answers every request with the same status, headers and body, served afresh for every attempt."""
+    """Answers every request with the same status, headers and body, served afresh for every
+    attempt.
+    """
 
     def __init__(self, status: int, headers: Mapping[str, str], body: Body, sent: Sent) -> None:
         super().__init__()
@@ -53,7 +57,8 @@ class Canned(HTTPAdapter):
 
     @override
     def send(self, request: PreparedRequest, *args: object, **kwargs: object) -> niquests.Response:
-        assert isinstance(request.url, str) and request.headers is not None
+        assert isinstance(request.url, str)
+        assert request.headers is not None
         headers: dict[str, str] = {
             k: v for k, v in request.headers.items() if isinstance(k, str) and isinstance(v, str)
         }
@@ -78,19 +83,25 @@ class Canned(HTTPAdapter):
 
 @pytest.fixture
 def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """Record every ``time.sleep`` (the polite delay and tenacity's back-off) instead of sleeping."""
+    """Record every ``time.sleep`` (the polite delay, tenacity's back-off) instead of sleeping."""
     slept: list[float] = []
     monkeypatch.setattr(time, "sleep", slept.append)
     return slept
 
 
 @pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Callable[[int, Mapping[str, str], Body], Sent]:
-    """``serve(status, headers, body)`` answers every request of the engine's session with that response."""
+def serve(
+    monkeypatch: pytest.MonkeyPatch, naps: list[float]
+) -> Callable[[int, Mapping[str, str], Body], Sent]:
+    """``serve(status, headers, body)`` answers every request of the engine's session with that
+    response.
+    """
 
     def _serve(status: int, headers: Mapping[str, str], body: Body = b"") -> Sent:
         sent: Sent = []
-        session = niquests.Session(base_url=f"https://{_common.HOST}", headers={"User-Agent": _common.USER_AGENT})
+        session = niquests.Session(
+            base_url=f"https://{_common.HOST}", headers={"User-Agent": _common.USER_AGENT}
+        )
         session.mount("https://", Canned(status, headers, body, sent))
         monkeypatch.setattr(_common, "SESSION", session)
         return sent
