@@ -65,30 +65,24 @@ testpaths = ["packages/dd_scrape/tests"]
 [tool.ruff.lint.isort]
 known-first-party = ["dd_scrape"]
 
-[tool.sqlfluff.core]
-dialect = "duckdb"
+[tool.sqlfluff]
+core.dialect = "duckdb"
 # SQL runs as-is through duckdb, so nothing is templated: don't let jinja trip over {'struct': literals}.
-templater = "raw"
-max_line_length = 125
+core.templater = "raw"
+core.max_line_length = 125
 # Lean on sqlfluff's curated core rules rather than every opinionated rule it ships.
-rules = "core"
+core.rules = "core"
 # sqlfluff's duckdb dialect lags DuckLake (ATTACH ... (DATA_PATH ...), SET PARTITIONED BY, AT (VERSION => n)).
 # Stay quiet about it; note sqlfluff can't resync after an unparsable statement, so the rest of that file goes unlinted.
-ignore = "parsing"
+core.ignore = "parsing"
 # ...and still let `sqlfluff fix` tidy the statements it could parse (it never touches the unparsable ones).
-fix_even_unparsable = true
-
-# Lowercase SQL. These can't be one shared [rules]-level key: sqlfluff's own per-rule defaults override it.
-[tool.sqlfluff.rules]
-capitalisation.keywords.capitalisation_policy = "lower"
-capitalisation.literals.capitalisation_policy = "lower"
-capitalisation.identifiers.extended_capitalisation_policy = "lower"
-capitalisation.functions.extended_capitalisation_policy = "lower"
-capitalisation.types.extended_capitalisation_policy = "lower"
-
+core.fix_even_unparsable = true
+# Lowercase SQL. These can't be one shared rules-level key: sqlfluff's own per-rule defaults override it.
+rules.capitalisation.keywords.capitalisation_policy = "lower"
+rules.capitalisation.literals.capitalisation_policy = "lower"
+rules.capitalisation.identifiers.extended_capitalisation_policy = "lower"
+rules.capitalisation.functions.extended_capitalisation_policy = "lower"
+rules.capitalisation.types.extended_capitalisation_policy = "lower"
 # DuckDB struct literals are written {'a': 1}, not { 'a': 1 }.
-[tool.sqlfluff.layout.type.start_curly_bracket]
-spacing_after = "touch"
-
-[tool.sqlfluff.layout.type.end_curly_bracket]
-spacing_before = "touch"
+layout.type.start_curly_bracket.spacing_after = "touch"
+layout.type.end_curly_bracket.spacing_before = "touch"
