@@ -24,11 +24,13 @@ uv run dd-scrape bls discover --db sm             # one database (repeat --db fo
 uv run dd-scrape bls fetch                        # the defaults of oe, ce and sm (~2.5 GB on disk)
 uv run dd-scrape bls fetch --db ce --db sm        # just the CES defaults
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
-uv run dd-scrape bls fetch --out raw --cache .cache --force               # this run's downloads land in .cache/bls_<timestamp>/
+uv run dd-scrape bls fetch --out raw --cache .cache                       # this run's downloads land in .cache/bls_<timestamp>/
+uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # skip files unchanged since that run's copies
 uv run dd-scrape --verbose bls fetch ...          # DEBUG: response status and headers
 ```
 
-`fetch` prints one line per file as it lands (`name  downloaded|not_modified  bytes  rows -> raw/name.parquet`), logs a
+`fetch` prints one line per file as it lands (`name  downloaded|not_modified  last-modified  bytes  rows ->
+raw/name.parquet`), logs a
 failed file and carries on, and exits 1 at the end if any file failed.
 
 ## Python
@@ -41,8 +43,8 @@ from dd_scrape.bls import CE, OE, SM, Run, discover, fetch
 [e.name for e in discover(SM) if e.kind == "data"]  # ['sm.data.0.Current', 'sm.data.1.AllData', ...]
 run = Run.start()  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
 for name in CE.defaults:  # the 7 fixed tables, then ce.data.0.AllCESSeries
-    print(fetch(CE, name, run=run))  # FetchResult(name, status, bytes, rows, parquet)
-fetch(OE, "oe.data.0.Current", run=run, out=Path("raw"), force=True)
+    print(fetch(CE, name, run=run))  # FetchResult(name, status, src_modified_at, bytes, rows, parquet)
+fetch(OE, "oe.data.0.Current", run=run, out=Path("raw"), from_run=Path(".cache/bls_20261014T123000Z"))
 ```
 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
@@ -58,14 +60,16 @@ request; a misspelt data file is an HTTP 404 at fetch time.
   author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself. Progress and retries are logged with
   [loguru](https://loguru.readthedocs.io/) to stderr (`--verbose` for DEBUG).
 - **One directory per run, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a fresh
-  `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`) and every parquet it writes carries that
-  same instant in a trailing `dd_extracted_at` column (`Datetime("us", "UTC")`), so any parquet can be traced to the
-  exact bytes it came from. Conversion always re-runs (it is fast), so `raw/` always matches the newest run.
-- **Cached against the previous run.** A downloaded file's mtime is the server's `Last-Modified`; the next run sends
-  the newest earlier copy's mtime as `If-Modified-Since` and a `304` hard-links that copy into the new run directory
-  (same bytes, no extra disk), so every run directory is complete. `--force` downloads unconditionally. A download that
-  fails part-way is deleted, so a partial file can never be the copy a later run compares against. Old run directories
-  can be deleted freely; a hard-linked file survives as long as any run still holds it.
+  `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`), each file named
+  `<name>_<timestamp>` after the server's `Last-Modified` (`ce.series_20261014T123000Z`). Every parquet carries two
+  trailing `Datetime("us", "UTC")` columns: `dd_extracted_at`, the run's start, and `dd_src_modified_at`, the
+  `Last-Modified` of the bytes it came from, so any parquet can be traced to the exact raw file. Conversion always
+  re-runs (it is fast), so `raw/` always matches the newest run.
+- **Caching is explicit.** Nothing is cached unless you say against what: `--from-existing DIR` names an earlier run
+  directory, and for each file its newest copy there (if any) sets `If-Modified-Since` from the stamp in its name. A
+  `304` converts that copy where it is (nothing is linked or copied, and the new run directory simply has no file for
+  it); anything else is downloaded afresh. A download streams to a `.part` sibling and is renamed onto its stamped
+  name only once complete, so a partial file never carries a valid stamp. Old run directories can be deleted freely.
 - **Retries.** niquests/urllib3 retry connection failures and 408/429/500/502/503/504 up to 5 times with backoff,
   honouring `Retry-After`; on top, [tenacity](https://tenacity.readthedocs.io/) retries the whole request up to 4 times
   (exponential backoff with jitter, 5 s to 120 s) when the body fails mid-stream. A final 403/404 is not retried: it is

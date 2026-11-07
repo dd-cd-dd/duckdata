@@ -1,24 +1,42 @@
-"""The engine: listing parsing, data-file names, run directories, the conditional download against the previous run
-and its retries."""
+"""The engine: listing parsing, data-file names, run directories, the conditional download against an explicit earlier
+copy and its retries."""
 
 import gzip
-import os
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from email.utils import formatdate, parsedate_to_datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Final
 
 import niquests
+import polars as pl
 import pytest
 
-from dd_scrape.bls import CE, OE, SM, Database, Prefix, Run, discover, download, is_data_file, parse_listing, schema_of
+from dd_scrape.bls import (
+    CE,
+    EXTRACTED_AT,
+    OE,
+    SM,
+    SRC_MODIFIED_AT,
+    Database,
+    Download,
+    Prefix,
+    Run,
+    discover,
+    download,
+    fetch,
+    is_data_file,
+    parse_listing,
+    schema_of,
+)
 from dd_scrape.bls._common import LISTING_TZ, RUN_STAMP
 
 type Serve = Callable[[int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, dict[str, str]]]]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(url, request headers)``."""
 LAST_MODIFIED: Final = "Wed, 14 Oct 2026 12:30:00 GMT"
+MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
+"""``LAST_MODIFIED`` parsed; its ``RUN_STAMP`` is ``20261014T123000Z``."""
 AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
 BODY: Final = b"footnote_code\tfootnote_text\r\nA\tData unavailable due to the 2025 lapse in appropriations.\r\n" * 40
 HTML: Final = """<html><body><H1>download.bls.gov - /pub/time.series/sm/</H1><hr><pre>
@@ -84,77 +102,122 @@ def test_discover_requests_trailing_slash_and_parses(serve: Serve) -> None:
     assert [url for url, _ in sent] == ["https://download.bls.gov/pub/time.series/sm/"]
 
 
-def run_in(tmp_path: Path, *earlier: str) -> Run:
-    """A run at ``AT`` under ``tmp_path`` whose earlier run directories (newest first) are created as named."""
-    for d in earlier:
-        (tmp_path / d).mkdir(exist_ok=True)
-    run = Run(AT, tmp_path / f"bls_{AT:{RUN_STAMP}}", tuple(tmp_path / d for d in earlier))
+def run_in(tmp_path: Path) -> Run:
+    """A run at ``AT`` under ``tmp_path``, its directory created."""
+    run = Run(AT, tmp_path / f"bls_{AT:{RUN_STAMP}}")
     run.dir.mkdir()
     return run
 
 
-def test_run_start_stamps_dir_and_lists_earlier_runs_newest_first(tmp_path: Path) -> None:
-    for name in ("bls_20260101T000000Z", "bls_20260301T120000Z", "other_20260401T000000Z"):
-        (tmp_path / name).mkdir()
-    (tmp_path / "bls_notadir").write_text("")
+def earlier_run(tmp_path: Path, *files: str) -> Path:
+    """An earlier run directory ``tmp_path/bls_20261101T000000Z`` holding ``files`` (each ``BODY``)."""
+    earlier: Path = tmp_path / "bls_20261101T000000Z"
+    earlier.mkdir()
+    for name in files:
+        (earlier / name).write_bytes(BODY)
+    return earlier
+
+
+def test_run_start_stamps_dir(tmp_path: Path) -> None:
+    (tmp_path / "bls_20260301T120000Z").mkdir()  # other runs are nothing to a new one
     run = Run.start(tmp_path)
+    assert run == Run(run.extracted_at, tmp_path / f"bls_{run.extracted_at:{RUN_STAMP}}")
     assert run.extracted_at.tzinfo is UTC and run.extracted_at.microsecond == 0
-    assert run.dir == tmp_path / f"bls_{run.extracted_at:{RUN_STAMP}}" and run.dir.is_dir()
-    assert re.fullmatch(r"bls_\d{8}T\d{6}Z", run.dir.name)
-    assert run.earlier == (tmp_path / "bls_20260301T120000Z", tmp_path / "bls_20260101T000000Z")
+    assert run.dir.is_dir() and re.fullmatch(r"bls_\d{8}T\d{6}Z", run.dir.name)
 
 
-def test_download_sets_mtime_from_last_modified(serve: Serve, tmp_path: Path, naps: list[float]) -> None:
+def test_download_names_file_after_last_modified(serve: Serve, tmp_path: Path, naps: list[float]) -> None:
     sent = serve(200, {"Content-Encoding": "gzip", "Last-Modified": LAST_MODIFIED}, gzip.compress(BODY))
     run = run_in(tmp_path)
-    path, status = download(CE, "ce.footnote", run)
-    assert (path, status) == (run.dir / "ce.footnote", "downloaded")
-    assert path.read_bytes() == BODY  # gzip decoded by niquests
-    assert formatdate(path.stat().st_mtime, usegmt=True) == LAST_MODIFIED
+    got = download(CE, "ce.footnote", run)
+    assert got == Download(run.dir / "ce.footnote_20261014T123000Z", "downloaded", MODIFIED)
+    assert got.src_modified_at == parsedate_to_datetime(LAST_MODIFIED) and got.src_modified_at.tzinfo is UTC
+    assert got.path.read_bytes() == BODY  # gzip decoded by niquests
+    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z"]  # no .part left behind
     assert sent == [
         ("https://download.bls.gov/pub/time.series/ce/ce.footnote", {"User-Agent": sent[0][1]["User-Agent"]})
     ]
-    assert sent[0][1]["User-Agent"].startswith("dd-scrape/")
+    assert sent[0][1]["User-Agent"].startswith("dd-scrape/")  # and no If-Modified-Since: unconditional
     assert naps == [1.0]  # the polite delay, nothing retried
 
 
-def test_download_not_modified_links_newest_earlier_copy(serve: Serve, tmp_path: Path) -> None:
-    run = run_in(tmp_path, "bls_20261101T000000Z", "bls_20261001T000000Z")
-    prior: Path = run.earlier[0] / "ce.footnote"
-    prior.write_bytes(BODY)
-    stamp: float = parsedate_to_datetime(LAST_MODIFIED).timestamp()
-    os.utime(prior, (stamp, stamp))
-    (run.earlier[1] / "ce.footnote").write_bytes(b"older")  # not the newest copy: ignored
-    sent = serve(304, {"Last-Modified": LAST_MODIFIED}, b"")
-    assert download(CE, "ce.footnote", run) == (run.dir / "ce.footnote", "not_modified")
-    assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED
-    assert (run.dir / "ce.footnote").read_bytes() == BODY
-    assert (run.dir / "ce.footnote").samefile(prior)  # a hard link: this run is complete at no extra disk
-
-
-def test_download_falls_back_to_an_older_run_that_has_the_file(serve: Serve, tmp_path: Path) -> None:
-    run = run_in(tmp_path, "bls_20261101T000000Z", "bls_20261001T000000Z")
-    (run.earlier[1] / "ce.footnote").write_bytes(BODY)
-    sent = serve(304, {}, b"")
-    assert download(CE, "ce.footnote", run)[1] == "not_modified"
-    assert sent[0][1]["If-Modified-Since"] == formatdate((run.earlier[1] / "ce.footnote").stat().st_mtime, usegmt=True)
-
-
-def test_download_force_is_unconditional(serve: Serve, tmp_path: Path) -> None:
-    run = run_in(tmp_path, "bls_20261101T000000Z")
-    (run.earlier[0] / "ce.footnote").write_bytes(b"old")
-    sent = serve(200, {"Content-Length": str(len(BODY))}, BODY)
-    assert download(CE, "ce.footnote", run, force=True)[1] == "downloaded"
-    assert "If-Modified-Since" not in sent[0][1]
-    assert (run.dir / "ce.footnote").read_bytes() == BODY
-    assert (run.earlier[0] / "ce.footnote").read_bytes() == b"old"  # earlier runs are never touched
-
-
-def test_download_first_run_is_unconditional(serve: Serve, tmp_path: Path) -> None:
+def test_download_not_modified_returns_from_existing_itself(serve: Serve, tmp_path: Path) -> None:
+    existing: Path = earlier_run(tmp_path, "ce.footnote_20261014T123000Z") / "ce.footnote_20261014T123000Z"
     run = run_in(tmp_path)
+    sent = serve(304, {"Last-Modified": LAST_MODIFIED}, b"")
+    assert download(CE, "ce.footnote", run, from_existing=existing) == Download(existing, "not_modified", MODIFIED)
+    assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED  # from the name, not the mtime (which is now)
+    assert list(run.dir.iterdir()) == []  # nothing linked or copied: convert reads the existing file where it is
+    assert existing.read_bytes() == BODY
+
+
+def test_download_modified_since_from_existing_downloads_afresh(serve: Serve, tmp_path: Path) -> None:
+    existing: Path = earlier_run(tmp_path, "ce.footnote_20261001T000000Z") / "ce.footnote_20261001T000000Z"
+    run = run_in(tmp_path)
+    sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
+    got = download(CE, "ce.footnote", run, from_existing=existing)
+    assert got == Download(run.dir / "ce.footnote_20261014T123000Z", "downloaded", MODIFIED)
+    assert sent[0][1]["If-Modified-Since"] == "Thu, 01 Oct 2026 00:00:00 GMT"
+    assert got.path.read_bytes() == BODY and existing.read_bytes() == BODY  # earlier runs are never touched
+
+
+@pytest.mark.parametrize(
+    "bad", ["ce.footnote", "ce.footnote_20261014T123000Z.part", "sm.area_20261014T123000Z", "ce.footnote_2026-10-14"]
+)
+def test_download_rejects_from_existing_without_a_stamp_before_any_request(
+    serve: Serve, tmp_path: Path, naps: list[float], bad: str
+) -> None:
+    existing: Path = earlier_run(tmp_path, bad) / bad
+    sent = serve(304, {}, b"")
+    with pytest.raises(ValueError, match=r"does not match format|unconverted data"):  # strptime, before any GET
+        download(CE, "ce.footnote", run_in(tmp_path), from_existing=existing)
+    assert sent == [] and naps == []
+
+
+def test_download_without_last_modified_is_an_error(serve: Serve, tmp_path: Path, naps: list[float]) -> None:
     sent = serve(200, {"Content-Length": str(len(BODY))}, BODY)
-    assert download(CE, "ce.footnote", run)[1] == "downloaded"
+    run = run_in(tmp_path)
+    with pytest.raises(ValueError, match="without a Last-Modified"):
+        download(CE, "ce.footnote", run)
+    assert len(sent) == 1 and naps == [1.0]  # not retried: the server will not grow a header
+    assert list(run.dir.iterdir()) == []
+
+
+def test_download_304_without_a_baseline_is_an_error(serve: Serve, tmp_path: Path) -> None:
+    serve(304, {}, b"")
+    with pytest.raises(ValueError, match="304"):
+        download(CE, "ce.footnote", run_in(tmp_path))
+
+
+def test_fetch_from_run_uses_its_newest_copy_of_the_file(serve: Serve, tmp_path: Path) -> None:
+    earlier: Path = earlier_run(
+        tmp_path, "ce.footnote_20261001T000000Z", "ce.footnote_20261014T123000Z", "sm.area_20261101T000000Z"
+    )
+    (earlier / "ce.footnote_20261101T000000Z.part").write_bytes(BODY[:50])  # a dead attempt: never a baseline
+    run = run_in(tmp_path)
+    sent = serve(304, {}, b"")
+    r = fetch(CE, "ce.footnote", run=run, out=tmp_path / "raw", from_run=earlier)
+    assert (r.status, r.src_modified_at, r.bytes, r.rows, r.parquet) == (
+        "not_modified",
+        MODIFIED,
+        len(BODY),
+        BODY.count(b"\r\n") - 1,  # every line but the first header is a row
+        tmp_path / "raw" / "ce.footnote.parquet",
+    )
+    assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED
+    df: pl.DataFrame = pl.read_parquet(r.parquet)
+    assert df[EXTRACTED_AT].unique().to_list() == [AT] and df[SRC_MODIFIED_AT].unique().to_list() == [MODIFIED]
+    assert [p.name for p in (tmp_path / "raw").iterdir()] == ["ce.footnote.parquet"]  # no .part left behind
+
+
+def test_fetch_from_run_without_the_file_is_unconditional(serve: Serve, tmp_path: Path) -> None:
+    earlier: Path = earlier_run(tmp_path, "sm.area_20261101T000000Z")
+    run = run_in(tmp_path)
+    sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
+    r = fetch(CE, "ce.footnote", run=run, out=tmp_path / "raw", from_run=earlier)
+    assert (r.status, r.src_modified_at) == ("downloaded", MODIFIED)
     assert "If-Modified-Since" not in sent[0][1]
+    assert (run.dir / "ce.footnote_20261014T123000Z").read_bytes() == BODY
 
 
 def test_download_http_error_is_not_retried(serve: Serve, tmp_path: Path, naps: list[float]) -> None:
@@ -164,7 +227,7 @@ def test_download_http_error_is_not_retried(serve: Serve, tmp_path: Path, naps: 
         download(CE, "ce.data.Nope", run)
     assert len(sent) == 1
     assert naps == [1.0]
-    assert not (run.dir / "ce.data.Nope").exists()
+    assert list(run.dir.iterdir()) == []
 
 
 def test_download_truncated_body_is_retried_and_leaves_nothing(serve: Serve, tmp_path: Path, naps: list[float]) -> None:
@@ -174,4 +237,4 @@ def test_download_truncated_body_is_retried_and_leaves_nothing(serve: Serve, tmp
         download(CE, "ce.footnote", run)
     assert len(sent) == 4  # every attempt
     assert len(naps) == 4 + 3  # a polite delay per attempt, a back-off between attempts
-    assert not (run.dir / "ce.footnote").exists()  # never the copy a later run compares against
+    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.part"]  # never a valid baseline

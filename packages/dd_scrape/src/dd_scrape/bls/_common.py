@@ -9,10 +9,11 @@ not from code.
 
 HTTP is one ``niquests.Session`` (gzip, keep-alive, connection-level retries with ``Retry-After``) plus one tenacity
 ``retry`` on each request for failures mid-body. Every extraction is a ``Run``: its raw files land in their own
-``<cache>/bls_<stamp>`` directory and every parquet it writes carries the run's start time in ``dd_extracted_at``, so a
-parquet can always be traced to the exact bytes it came from. The newest earlier run is the HTTP cache: a file's mtime
-is the server's ``Last-Modified`` and goes back as ``If-Modified-Since``; a ``304`` hard-links that file into the new
-run. See ``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md`` for the data.
+``<cache>/bls_<stamp>`` directory, each named ``<name>_<stamp>`` after the server's ``Last-Modified``, and every parquet
+it writes carries the run's start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a
+parquet can always be traced to the exact bytes it came from. Caching is explicit: given an earlier run's raw file
+(``from_existing``), a download sends the stamp in its name as ``If-Modified-Since`` and a ``304`` converts that file
+again instead of copying it. See ``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md`` for the data.
 """
 
 import importlib.metadata
@@ -21,7 +22,7 @@ import re
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta, timezone
-from email.utils import formatdate, parsedate_to_datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, Literal, NamedTuple
 
@@ -59,10 +60,15 @@ CACHE_ROOT: Final = Path(".cache")
 """Each run's raw downloads land in ``CACHE_ROOT / "bls_<stamp>"``: untrusted data that only polars ever reads."""
 RAW: Final = Path("raw")
 RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
-"""ISO 8601 basic format, UTC, whole seconds: run directories sort by time and carry no ``:``."""
+"""ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry no ``:``."""
+STAMP_GLOB: Final = "[0-9]" * 8 + "T" + "[0-9]" * 6 + "Z"
+"""A ``RUN_STAMP`` as a glob: ``<name>_<STAMP_GLOB>`` matches the raw copies of ``name`` and never a ``.part``."""
 EXTRACTED_AT: Final = "dd_extracted_at"
-"""The lineage column appended to every parquet, ``Datetime("us", "UTC")``: the start of the run that downloaded the
-file, the same instant as the run directory's stamp."""
+"""The first lineage column appended to every parquet, ``Datetime("us", "UTC")``: the start of the run that wrote it,
+the same instant as the run directory's stamp."""
+SRC_MODIFIED_AT: Final = "dd_src_modified_at"
+"""The second lineage column, ``Datetime("us", "UTC")``, never null: the server's ``Last-Modified`` of the bytes the
+parquet came from, the same instant as the raw file's stamp."""
 TIMEOUT_S: Final = 120.0
 POLITE_DELAY_S: Final = 1.0
 CHUNK_BYTES: Final = 1 << 20
@@ -101,26 +107,20 @@ class Database(NamedTuple):
 
 
 class Run(NamedTuple):
-    """One extraction: where its raw files go and when it started (``start`` creates both).
+    """One extraction: when it started and the directory its downloads land in (``start`` creates both).
 
-    ``earlier`` is every other run directory under the same cache, newest first: the newest copy of a file is what a
-    conditional download compares against, and what a ``304`` hard-links into this run.
+    A run knows nothing of other runs: what a download is compared against is passed in explicitly.
     """
 
     extracted_at: datetime
     """Whole UTC seconds: ``dd_extracted_at`` of every parquet this run writes, and the stamp of ``dir``."""
     dir: Path
-    earlier: tuple[Path, ...]
 
     @classmethod
     def start(cls, cache: Path = CACHE_ROOT) -> Run:
         """Create ``cache/bls_<now>`` (an existing one, from a run started this same second, is an error)."""
         at: datetime = datetime.now(UTC).replace(microsecond=0)
-        run: Run = cls(
-            at,
-            cache / f"{SOURCE}_{at:{RUN_STAMP}}",
-            tuple(sorted((p for p in cache.glob(f"{SOURCE}_*") if p.is_dir()), reverse=True)),
-        )
+        run: Run = cls(at, cache / f"{SOURCE}_{at:{RUN_STAMP}}")
         run.dir.mkdir(parents=True)
         logger.info("run {} started at {:%Y-%m-%dT%H:%M:%SZ}", run.dir, at)
         return run
@@ -133,9 +133,18 @@ class ListingEntry(NamedTuple):
     kind: FileKind
 
 
+class Download(NamedTuple):
+    """What ``download`` hands ``convert``: the raw file to read, how it got there, and its ``Last-Modified``."""
+
+    path: Path
+    status: FetchStatus
+    src_modified_at: datetime
+
+
 class FetchResult(NamedTuple):
     name: str
     status: FetchStatus
+    src_modified_at: datetime
     bytes: int
     rows: int
     parquet: Path
@@ -229,37 +238,38 @@ def parse_listing(db: Database, html: str) -> list[ListingEntry]:
 
 
 @RETRY
-def download(db: Database, name: str, run: Run, *, force: bool = False) -> tuple[Path, FetchStatus]:
-    """Stream one file to ``run.dir/name``, or hard-link an earlier run's copy when the server says it is current.
+def download(db: Database, name: str, run: Run, *, from_existing: Path | None = None) -> Download:
+    """Stream one file to ``run.dir/<name>_<Last-Modified stamp>``, unless ``from_existing`` is still current.
 
-    The newest earlier copy's mtime is the server's ``Last-Modified`` and goes back as ``If-Modified-Since``; a ``304``
-    links that copy in (same bytes, no extra disk), so every run directory holds everything its parquet came from. A
-    download that fails part-way is deleted, so a partial file can never be the copy a later run compares against.
+    ``from_existing`` is a raw copy of ``name`` that an earlier run downloaded: the stamp in its name goes back as
+    ``If-Modified-Since`` and a ``304`` returns that very path, so ``convert`` reads it where it is (nothing is linked
+    or copied). Without it the GET is unconditional. A ``from_existing`` whose name is not ``<name>_<RUN_STAMP>``, or a
+    ``200`` without a ``Last-Modified``, is a ``ValueError``. The body streams to a ``.part`` sibling that is renamed
+    onto the stamped name only once it is complete, so a partial download never carries a valid stamp.
     """
-    dest: Path = run.dir / name
-    priors: list[Path] = [] if force else [d / name for d in run.earlier if (d / name).is_file()]
-    headers: dict[str, str] = (
-        {"If-Modified-Since": formatdate(priors[0].stat().st_mtime, usegmt=True)} if priors else {}
+    since: datetime | None = (
+        None
+        if from_existing is None
+        else datetime.strptime(from_existing.name.removeprefix(f"{name}_"), RUN_STAMP).replace(tzinfo=UTC)
     )
+    headers: dict[str, str] = {} if since is None else {"If-Modified-Since": format_datetime(since, usegmt=True)}
     with _get(f"{REMOTE_ROOT / db.prefix / name}", headers) as resp:
         if resp.status_code == 304:
-            os.link(priors[0], dest)
-            logger.info(
-                "{}: not modified since {}, linked {} -> {}", name, headers["If-Modified-Since"], priors[0], dest
-            )
-            return dest, "not_modified"
-        try:
-            with dest.open("wb") as fh:
-                for chunk in resp.iter_content(CHUNK_BYTES):
-                    fh.write(chunk)
-        except BaseException:  # reset, timeout, truncated body, ENOSPC, Ctrl-C
-            dest.unlink(missing_ok=True)
-            raise
-        if last_modified := resp.headers.get("Last-Modified"):
-            stamp: float = parsedate_to_datetime(last_modified).timestamp()
-            os.utime(dest, (stamp, stamp))
+            if from_existing is None or since is None:
+                raise ValueError(f"{name}: HTTP 304 to an unconditional request")
+            logger.info("{}: not modified since {}, reading {}", name, headers["If-Modified-Since"], from_existing)
+            return Download(from_existing, "not_modified", since)
+        if (last_modified := resp.headers.get("Last-Modified")) is None:
+            raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
+        src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
+        dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}"
+        part: Path = dest.with_name(dest.name + ".part")
+        with part.open("wb") as fh:
+            for chunk in resp.iter_content(CHUNK_BYTES):
+                fh.write(chunk)
+        part.replace(dest)
     logger.info("{}: {:,} bytes -> {}", name, dest.stat().st_size, dest)
-    return dest, "downloaded"
+    return Download(dest, "downloaded", src_modified_at)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -296,20 +306,20 @@ def scan_table(db: Database, name: str, src: Path) -> pl.LazyFrame:
     return lf.select(exprs)
 
 
-def convert(db: Database, name: str, src: Path, out: Path, extracted_at: datetime) -> int:
-    """Stream ``src`` into ``out/<name>.parquet`` (zstd) and return its row count; a failed sink leaves no file.
+def convert(db: Database, name: str, src: Path, out: Path, *, extracted_at: datetime, src_modified_at: datetime) -> int:
+    """Stream ``src`` into ``out/<name>.parquet`` (zstd) and return its row count.
 
-    The parquet is ``schema_of(db, name)`` plus ``EXTRACTED_AT``, every row stamped with ``extracted_at`` (tz-aware).
+    The parquet is ``schema_of(db, name)`` plus ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT``, every row stamped with both
+    (tz-aware) datetimes. The sink writes a ``.part`` sibling that is renamed onto the parquet only once it is complete
+    (polars leaves a partial file behind when a sink fails), so ``out`` never holds a half-written parquet.
     """
     out.mkdir(parents=True, exist_ok=True)
     parquet: Path = out / f"{name}.parquet"
-    try:
-        scan_table(db, name, src).with_columns(pl.lit(extracted_at).alias(EXTRACTED_AT)).sink_parquet(
-            parquet, compression="zstd", engine="streaming"
-        )
-    except BaseException:  # parse error, Ctrl-C mid-sink
-        parquet.unlink(missing_ok=True)
-        raise
+    part: Path = parquet.with_name(parquet.name + ".part")
+    scan_table(db, name, src).with_columns(
+        pl.lit(extracted_at).alias(EXTRACTED_AT), pl.lit(src_modified_at).alias(SRC_MODIFIED_AT)
+    ).sink_parquet(part, compression="zstd", engine="streaming")
+    part.replace(parquet)
     match pl.scan_parquet(parquet).select(pl.len()).collect().item():
         case int(rows):
             return rows
@@ -317,13 +327,15 @@ def convert(db: Database, name: str, src: Path, out: Path, extracted_at: datetim
             raise ValueError(f"{name}: row count is not an int: {other!r}")
 
 
-def fetch(db: Database, name: str, *, run: Run, out: Path = RAW, force: bool = False) -> FetchResult:
-    """Download ``name`` (conditionally) into ``run.dir`` and convert it to ``out/<name>.parquet``.
+def fetch(db: Database, name: str, *, run: Run, out: Path = RAW, from_run: Path | None = None) -> FetchResult:
+    """Download ``name`` into ``run.dir`` and convert it to ``out/<name>.parquet``.
 
-    A name that is not a file of ``db`` is a ``ValueError`` before any request; a data file the server does not have is
-    an ``HTTPError``.
+    ``from_run`` is an earlier run's directory: its newest ``<name>_<stamp>`` copy, if it has one, is the conditional
+    baseline (``download(from_existing=)``), otherwise the GET is unconditional. A name that is not a file of ``db`` is
+    a ``ValueError`` before any request; a data file the server does not have is an ``HTTPError``.
     """
     schema_of(db, name)
-    path, status = download(db, name, run, force=force)
-    rows: int = convert(db, name, path, out, run.extracted_at)
-    return FetchResult(name, status, path.stat().st_size, rows, out / f"{name}.parquet")
+    existing: Path | None = None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}"), default=None)
+    got: Download = download(db, name, run, from_existing=existing)
+    rows: int = convert(db, name, got.path, out, extracted_at=run.extracted_at, src_modified_at=got.src_modified_at)
+    return FetchResult(name, got.status, got.src_modified_at, got.path.stat().st_size, rows, out / f"{name}.parquet")

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Final
 
 import polars as pl
-from cyclopts import App, Parameter
+from cyclopts import App, Parameter, validators
 from loguru import logger
 
 from dd_scrape import bls
@@ -87,10 +87,10 @@ def fetch(
     db: Annotated[tuple[Prefix, ...], Parameter(negative=())] = ("oe", "ce", "sm"),
     out: Path = RAW,
     cache: Path = CACHE_ROOT,
-    force: bool = False,
+    from_existing: Annotated[Path | None, Parameter(validator=validators.Path(exists=True, file_okay=False))] = None,
 ) -> None:
-    """Download each file (conditionally, sequentially) into a new CACHE/bls_<timestamp>/ and convert it to
-    OUT/NAME.parquet, every row stamped with that timestamp in dd_extracted_at.
+    """Download each file (sequentially) into a new CACHE/bls_TIMESTAMP/ and convert it to OUT/NAME.parquet, every
+    row stamped with that timestamp in dd_extracted_at and the server's Last-Modified in dd_src_modified_at.
 
     Parameters
     ----------
@@ -105,10 +105,12 @@ def fetch(
     out
         Directory for the parquet files.
     cache
-        Where run directories go: this run's raw files land in CACHE/bls_<timestamp>/ (untrusted data: only polars
-        reads it). A file the server reports unchanged since the newest earlier run is hard-linked from that run.
-    force
-        Download every file again even if an earlier run's copy is current.
+        Where run directories go: this run's raw files land in CACHE/bls_TIMESTAMP/, each named NAME_STAMP after its
+        Last-Modified (untrusted data: only polars reads it).
+    from_existing
+        An earlier run directory (e.g. .cache/bls_20261014T123000Z) to download conditionally against: a file whose
+        newest copy there the server reports unchanged is converted from that copy instead of downloaded again. A file
+        with no copy there, or every file when this is not given, is downloaded unconditionally.
 
     A failed file (HTTP, network, parse) is logged and skipped; the exit status is 1 if any failed.
     """
@@ -121,8 +123,11 @@ def fetch(
     failed: list[str] = []
     for database, name in todo:
         try:
-            r: bls.FetchResult = bls.fetch(database, name, run=run, out=out, force=force)
-            print(f"{r.name:<45} {r.status:<13} {r.bytes:>15,} B {r.rows:>12,} rows -> {r.parquet}")
+            r: bls.FetchResult = bls.fetch(database, name, run=run, out=out, from_run=from_existing)
+            print(
+                f"{r.name:<45} {r.status:<13} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} {r.bytes:>15,} B {r.rows:>12,} "
+                f"rows -> {r.parquet}"
+            )
         except _FAILURES as e:
             logger.error("{} FAILED: {}: {}", name, type(e).__name__, e)
             failed.append(name)
