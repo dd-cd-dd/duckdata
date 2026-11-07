@@ -201,10 +201,11 @@ def test_write_oews_replaces_its_years_idempotently_and_keeps_the_others(lake: E
             "update lake.bls.raw.oe_area set areatype_code = 'S' where area_code = '0010180'",
             "geo_name",
         ),
-        (  # an areatype the geo_type rule does not know, on the series and the area alike
+        (  # an areatype the geo_type rule does not know, in the series_id and on the area alike
             "oews_geo",
             (
-                "update lake.bls.raw.oe_series set areatype_code='X' where area_code='6600000'; "
+                "update lake.bls.raw.oe_data_1_alldata set series_id = 'OEUX' || "
+                "substr(series_id, 5) where series_id like 'OEUS6600000%'; "
                 "update lake.bls.raw.oe_area set areatype_code='X' where area_code='6600000'"
             ),
             "geo_type",
@@ -236,7 +237,10 @@ def test_a_null_label_fails_the_insert_and_rolls_back_the_delete(
         ),
         (  # a datatype _MEASURES does not know: its values would be left behind
             "oews_geo",
-            "update lake.bls.raw.oe_series set datatype_code = '18' where area_code = '3900002'",
+            (
+                "update lake.bls.raw.oe_data_1_alldata set series_id = "
+                "'OEUM390000200000000000018' where series_id = 'OEUM390000200000000000001'"
+            ),
             (24, 25),
         ),
     ],
@@ -254,16 +258,34 @@ def test_a_pivot_that_loses_a_value_fails_the_write(
         assert collect(scan_data(con, table)).is_empty()
 
 
-def test_a_duplicate_mapping_key_fails_the_write(lake: Execute) -> None:
-    lake(  # DuckLake has no UNIQUE, so nothing stops a second All Occupations row landing
-        "insert into lake.bls.raw.oe_occupation "
-        "from lake.bls.raw.oe_occupation where occupation_code = '000000'"
-    )
+@pytest.mark.parametrize(
+    ("table", "tamper"),
+    [
+        (  # DuckLake has no UNIQUE, so nothing stops a second All Occupations row landing
+            "oews_geo",
+            (
+                "insert into lake.bls.raw.oe_occupation "
+                "from lake.bls.raw.oe_occupation where occupation_code = '000000'"
+            ),
+        ),
+        (  # cross-industry under a second sector: the distinct industry -> sector map fans out
+            "oews_national",
+            (
+                "update lake.bls.raw.oe_series set sector_code = '22' where areatype_code = 'N' "
+                "and industry_code = '000000' and occupation_code = '291211'"
+            ),
+        ),
+    ],
+)
+def test_a_duplicate_mapping_key_fails_the_write(
+    lake: Execute, table: OewsTable, tamper: str
+) -> None:
+    lake(tamper)
     with open_lake(mode="write") as con:
         with pytest.raises(ValueError, match="a mapping table has a duplicate key") as e:
-            write_oews(con, "oews_geo", build_oews(con, "oews_geo"))
+            write_oews(con, table, build_oews(con, table))
         assert "'000000'" in str(e.value)
-        assert collect(scan_data(con, "oews_geo")).is_empty()
+        assert collect(scan_data(con, table)).is_empty()
         assert (
             con.sql("select * from duckdb_tables() where table_name = 'oews_stage'").fetchall()
             == []

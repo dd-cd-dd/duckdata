@@ -8,7 +8,7 @@ Two tables, declared by ``incubator/V2__bls_data_oews.sql`` and described column
 - ``oews_geo``: one row per year x area x occupation, cross-industry only (all BLS publishes below
   the nation), the same measures plus ``geo_type`` / ``geo_area`` / ``geo_name``.
 
-``build_oews`` is a lazy pivot of ``oe.data.1.AllData`` over the table's ``oe.series``, with the
+``build_oews`` is a lazy pivot of ``oe.data.1.AllData`` keyed by its ``series_id``, with the
 names left-joined on (a missing code gives a null name, which V2's NOT NULL refuses, rather than a
 dropped row); ``write_oews`` runs it once in DuckDB, checks it and swaps its years into the lake
 table in one transaction. Nothing passes through Python but schemas and a few counts.
@@ -155,20 +155,25 @@ Keys (unique, never null): ``(year, industry_code, occupation_code)`` in ``oews_
 - ``year``: the OEWS reference year; the estimates are for May of it.
 - ``industry_code``: BLS OEWS industry code, verbatim: ``000000`` cross-industry, ``000001``
   private, ``999001`` all government, ``31--34``, ``113300``, ``221111``. ``industry_name`` beside.
-- ``industry_level``: ``oe.industry.display_level``. 0 cross-industry; 1 ownership (private / all
-  government); 2 sector-style (with 999101/201/301 Federal/State/Local); 3, 4, 5 are 3-, 4- and
-  5/6-digit. Filter to one level before summing.
+- ``industry_level``: ``oe.industry.display_level``. 0 cross-industry; 1 ownership (``000001``
+  private, ``999001`` all government); 2 the NAICS sectors plus ``99-100`` plus ``999101``/``201``/
+  ``301`` (Federal/State/Local, which overlap ``99-100`` and sectors ``48-49``, ``61``, ``62``, so
+  drop them before summing level 2); 3 the 3-digit NAICS plus ``999000``; 4 the 4-digit plus
+  ``999100``/``200``/``300``; 5 the 5/6-digit. Only level 3 partitions the total; level 5 covers
+  only part of it.
 - ``sector_code`` / ``sector_name``: the parent sector, 1:1 with the industry (``00--01``,
   ``31--34``, ``99-100``, ...).
 - ``occupation_code``: 6-char SOC without the hyphen; ``000000`` is All Occupations.
-  ``occupation_name`` beside. ``occupation_level``: 0 the total and the 22 major groups, 1 minor,
-  2 broad, 3 detailed. Filter to one level before summing.
+  ``occupation_name`` beside. ``occupation_level``: 0 All Occupations (``000000``) and the 22 major
+  groups, so exclude ``000000`` before summing level 0; 1 minor and 2 broad, both partial; 3
+  detailed, the only other complete partition.
 - ``geo_type``: ``national``, ``state``, ``metro`` (a metropolitan statistical area, CBSA) or
   ``nonmetro`` (one of BLS's own nonmetropolitan areas, which group a state's counties outside any
   metro). There is no ``county``: OEWS publishes no county level.
 - ``geo_area``: the 7-char BLS ``area_code``, unique across every area (``0000000`` the nation,
-  ``0600000`` = state FIPS + ``00000``, ``0010180`` = ``00`` + CBSA, ``0100001`` a nonmetro =
-  FIPS + ``0000X``). ``geo_name``: ``oe.area.area_name``.
+  ``0600000`` = state FIPS + ``00000``, ``0010180`` = ``00`` + CBSA, a nonmetro = state FIPS + a
+  5-digit nonmetro number (``0100001``; Utah has ``4900010``, ``4900011``)). ``geo_name``:
+  ``oe.area.area_name``.
 - ``employment`` (datatype 01): jobs, excluding the self-employed. Totals include occupations not
   shown separately (series footnote 1). ``employment_rse_pct`` (02) and ``mean_wage_rse_pct`` (05):
   relative standard error of the estimate, percent (series footnote 3).
@@ -177,8 +182,9 @@ Keys (unique, never null): ``(year, industry_code, occupation_code)`` in ``oews_
 - ``hourly_*_wage`` (03, 06-10), USD per hour; ``annual_*_wage`` (04, 11-15), USD per year: hourly
   x 2,080 where an hourly wage exists, else reported directly (series footnote 2).
 - ``hourly_wages_top_coded`` / ``annual_wages_top_coded``: some measure of that unit in the row
-  carries observation footnote 5, so each null one is at or above the cap ($115.00/h,
-  $239,200/yr in 2025). Never null.
+  carries observation footnote 5, and the null ones are those cells. BLS words footnote 5 as
+  ">= $115.00 per hour or $239,200 per year" (2025), but that is its wording, not a fill value:
+  published, unflagged wages go well above it (up to $467.53/h in May 2025). Never null.
 - ``dd_extracted_at`` / ``dd_src_modified_at``: the latest lineage of the row's observations in
   ``oe.data.1.AllData``.
 
@@ -192,30 +198,46 @@ _KEYS: Final[Mapping[OewsTable, tuple[str, str, str]]] = {
 }
 """The key of each table (see ``OEWS_SCHEMAS``): the order ``build_oews`` sorts by, and what
 ``write_oews`` checks is unique before it writes. DuckLake cannot enforce UNIQUE. A mapping
-table with a duplicate key fans the left joins out; the reconciliation sees the extra measure
-cells, but not a fanned row whose measures are all null, and it cannot say which key."""
-_SERIES: Final[Mapping[OewsTable, tuple[nw.Expr, tuple[str, str, str]]]] = {
+table with a duplicate key fans the left joins out, and so does an industry with two
+``sector_code``s in ``oe.series``; the reconciliation sees the extra measure cells, but not a
+fanned row whose measures are all null, and it cannot say which key."""
+_SERIES_ID: Final[Mapping[str, nw.Expr]] = {
+    "areatype_code": nw.col("series_id").str.slice(3, 1),
+    "area_code": nw.col("series_id").str.slice(4, 7),
+    "industry_code": nw.col("series_id").str.slice(11, 6),
+    "occupation_code": nw.col("series_id").str.slice(17, 6),
+    "datatype_code": nw.col("series_id").str.slice(23, 2),
+}
+"""The codes in an observation's ``series_id``: ``OEU`` + areatype (1) + area (7) + industry (6) +
+occupation (6) + datatype (2), 25 chars (``docs/oews-program.md``), so no join to ``oe.series`` is
+needed to know an observation's key. Declared once: ``_SERIES`` filters on these and
+``build_oews`` keys on them."""
+_SERIES: Final[Mapping[OewsTable, tuple[nw.Expr, tuple[str, ...]]]] = {
     "oews_national": (
-        nw.col("areatype_code") == "N",
-        ("industry_code", "sector_code", "occupation_code"),
+        _SERIES_ID["areatype_code"] == "N",
+        ("industry_code", "occupation_code"),
     ),
     "oews_geo": (
-        nw.col("industry_code") == "000000",
+        _SERIES_ID["industry_code"] == "000000",
         ("areatype_code", "area_code", "occupation_code"),
     ),
 }
-"""The ``oe.series`` rows that feed each table (national: areatype ``N``, every industry; geo:
-cross-industry, every area) and the series columns that key its pivot. ``build_oews`` pivots
-exactly these series and ``write_oews`` counts their published values, so both read the same
-ones."""
+"""The observations of ``oe.data.1.AllData`` that feed each table, by its own ``series_id``
+(national: areatype ``N``, every industry; geo: cross-industry, every area), and the
+``_SERIES_ID`` codes that key its pivot. ``build_oews`` pivots exactly these observations and
+``write_oews`` counts their published values, so both read the same ones. ``sector_code`` is no
+pivot key: ``build_oews`` labels it on afterwards, like the names."""
 
 
 def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
     """The rows of ``lake.bls.data.<table>`` from ``bls.raw``, as a lazy frame over DuckDB.
 
     One row per key (see ``OEWS_SCHEMAS``) that has at least one observation, each measure the
-    ``value`` of the key's observation of that datatype (null where BLS published none). Nothing
-    runs: only the catalog is read.
+    ``value`` of the key's observation of that datatype (null where BLS published none). The key
+    and datatype come out of each observation's ``series_id``, so ``oe.data.1.AllData`` is
+    pivoted without joining the 6M-row ``oe.series``, which supplies only the national
+    ``sector_code`` (a 444-row distinct, joined after the pivot). Nothing runs: only the catalog
+    is read.
 
     Parameters
     ----------
@@ -238,20 +260,13 @@ def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
     """
     schema: nw.Schema = OEWS_SCHEMAS[table]
     where, keys = _SERIES[table]
-    top_coded: nw.Expr = (  # observation footnote 5: at or above the cap, so no value
+    top_coded: nw.Expr = (  # observation footnote 5: top-coded, so BLS published no value
         nw.col("footnote_codes").str.contains("5", literal=True).fill_null(value=False)
     )
     wide: LakeFrame = (
-        scan_raw(con, "oe.series")
+        scan_raw(con, "oe.data.1.AllData")
         .filter(where)
-        .select("series_id", "datatype_code", *keys)
-        .join(
-            scan_raw(con, "oe.data.1.AllData").select(
-                "series_id", "year", "value", "footnote_codes", EXTRACTED_AT, SRC_MODIFIED_AT
-            ),
-            on="series_id",
-            how="inner",
-        )
+        .select("year", "value", "footnote_codes", EXTRACTED_AT, SRC_MODIFIED_AT, **_SERIES_ID)
         .group_by("year", *keys)
         .agg(
             *(  # a key has at most one value per datatype: max picks it, or null if there is none
@@ -277,18 +292,30 @@ def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
     labelled: LakeFrame
     match table:
         case "oews_national":
-            labelled = wide.join(
-                scan_raw(con, "oe.industry").select(
-                    "industry_code",
-                    "industry_name",
-                    nw.col("display_level").alias("industry_level"),
-                ),
-                on="industry_code",
-                how="left",
-            ).join(
-                scan_raw(con, "oe.sector").select("sector_code", "sector_name"),
-                on="sector_code",
-                how="left",
+            labelled = (
+                wide.join(  # 444 rows; an industry with two sectors fans out, which the dupes
+                    # check in write_oews names
+                    scan_raw(con, "oe.series")
+                    .filter(nw.col("areatype_code") == "N")
+                    .select("industry_code", "sector_code")
+                    .unique(),
+                    on="industry_code",
+                    how="left",
+                )
+                .join(
+                    scan_raw(con, "oe.industry").select(
+                        "industry_code",
+                        "industry_name",
+                        nw.col("display_level").alias("industry_level"),
+                    ),
+                    on="industry_code",
+                    how="left",
+                )
+                .join(
+                    scan_raw(con, "oe.sector").select("sector_code", "sector_name"),
+                    on="sector_code",
+                    how="left",
+                )
             )
         case "oews_geo":
             # A metro's area_code is 00 + its 5-digit CBSA; a nonmetro's starts with its state
@@ -363,9 +390,11 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
     stage are exactly ``OEWS_SCHEMAS[table]``, the stage is unique on its key (DuckLake has no
     UNIQUE, and a duplicate key in a mapping table fans the label joins out) and, per year, holds
     as many non-null measure cells as ``bls.raw`` holds non-null values for the table's series
-    (the pivot merged or dropped nothing). One transaction then deletes the staged years and
-    inserts the stage: readers see one snapshot, re-runs are idempotent, other years stay, and any
-    failure keeps the previous rows.
+    (the pivot merged or dropped nothing). That raw-side count reads ``oe.data.1.AllData`` alone,
+    filtered on its ``series_id`` by ``_SERIES`` exactly as the build is, with no join, so it
+    stays an independent recount of the pivot for a fraction of its cost. One transaction then
+    deletes the staged years and inserts the stage: readers see one snapshot, re-runs are
+    idempotent, other years stay, and any failure keeps the previous rows.
 
     Parameters
     ----------
@@ -407,7 +436,8 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
         if dupes:
             raise ValueError(
                 f"{target}: repeated keys {_KEYS[table]} + rows {dupes!r}: "
-                "a mapping table has a duplicate key"
+                "a mapping table has a duplicate key (or an industry with two sector_codes in "
+                "oe.series)"
             )
         measures: list[str] = [m for m in _MEASURES.values() if m in expected]
         where, _ = _SERIES[table]
@@ -417,14 +447,8 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
             .sort("year")
         ).rows()
         published: list[tuple[object, ...]] = collect(  # (year, non-null values of its series)
-            scan_raw(con, "oe.series")
+            scan_raw(con, "oe.data.1.AllData")
             .filter(where)
-            .select("series_id")
-            .join(
-                scan_raw(con, "oe.data.1.AllData").select("series_id", "year", "value"),
-                on="series_id",
-                how="inner",
-            )
             .group_by("year")
             .agg(nw.col("value").count().alias("values"))
             .sort("year")

@@ -35,7 +35,7 @@ uv run dd-clean bls build oews_geo                    # just this one
 `describe` logs one line per table (`lake.bls.raw.oe_series  6,023,970 rows  series_id String, ...`); `build` logs each
 table's rows per year, and for `oews_geo` per year and geo_type (`lake.bls.data.oews_geo 2025 metro  150,023 rows`), as
 read back from the table. Both log a table that fails (`oews_geo: CatalogException: ...`) and carry on, and exit 1 at
-the end if any failed. On the May 2025 lake, `build` takes about 3 s and 1.3 GB peak RSS.
+the end if any failed. On the May 2025 lake, `build` takes about 2.5 s and 0.85 GB peak RSS.
 
 ## Python
 
@@ -65,8 +65,9 @@ lake and holds the one schema check; `_oews.py` holds the friendly tables.
   table's schema, column order included, and raise `ValueError` giving the differing columns and the actual order.
 - **Strict writes.** `write_oews` first checks the lake table's own schema (so V2 is applied), then runs the frame once
   into a temp table. Nothing is written unless the frame is exactly `OEWS_SCHEMAS[table]`, its key is unique (a
-  repeated key, from a duplicate row in a mapping table, is named), and per year its non-null measure cells equal the
-  non-null raw values of the table's series; an empty build is refused. One transaction then replaces the years it
+  repeated key, from a duplicate row in a mapping table or an industry under two sector_codes in `oe_series`, is
+  named), and per year its non-null measure cells equal the non-null raw values of the table's series; an empty build
+  is refused. One transaction then replaces the years it
   holds: re-runs are idempotent, other years stay, and a failure (a code missing from its mapping table fails V2's NOT
   NULL with `duckdb.ConstraintException`) keeps the previous rows. Design: `docs/oews-clean-schema.md` section 8.
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and `OEWS_SCHEMAS` must agree on names, order,

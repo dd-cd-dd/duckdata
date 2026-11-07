@@ -77,7 +77,8 @@ def build(*tables: OewsTable) -> None:
     earlier years stay and a failed table keeps its previous rows. Before writing, each table is
     checked: its key is unique and, per year, it holds exactly as many measure values as
     lake.bls.raw published for its series. Logs, per table, its rows per year (and per geo_type
-    for oews_geo).
+    for oews_geo). Replaced years' parquet files stay under duckdata/ as time-travel history until
+    ducklake_expire_snapshots / ducklake_cleanup_old_files.
 
     A table that fails is logged and the others still run; the exit status is 1 if any failed.
 
