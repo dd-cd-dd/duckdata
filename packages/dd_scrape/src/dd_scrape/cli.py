@@ -104,7 +104,7 @@ def fetch(
         Databases whose defaults to fetch when no names are given (repeat the flag for several).
     cache
         Where run directories go: this run's raw files land in CACHE/bls_TIMESTAMP/, each named
-        NAME_STAMP after its Last-Modified (untrusted data: only polars reads it).
+        NAME_STAMP.gz (gzipped) after its Last-Modified (untrusted data: only polars reads it).
     from_existing
         An earlier run directory (e.g. .cache/bls_20261014T123000Z) to download conditionally
         against: a file whose newest copy there the server reports unchanged is sunk from that

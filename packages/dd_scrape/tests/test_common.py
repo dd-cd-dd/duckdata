@@ -70,11 +70,12 @@ def started_run(tmp_path: Path) -> Run:
 
 
 def earlier_run(tmp_path: Path, *files: str) -> Path:
-    """An earlier run directory ``tmp_path/bls_20261101T000000Z`` holding ``files``, each BODY."""
+    """An earlier run directory ``tmp_path/bls_20261101T000000Z`` holding ``files``, each BODY
+    gzipped."""
     earlier: Path = tmp_path / "bls_20261101T000000Z"
     earlier.mkdir()
     for name in files:
-        (earlier / name).write_bytes(BODY)
+        (earlier / name).write_bytes(gzip.compress(BODY))
     return earlier
 
 
@@ -160,11 +161,12 @@ def test_download_names_file_after_last_modified(
     )
     run = started_run(tmp_path)
     got = download(CE, "ce.footnote", run)
-    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z", "downloaded", MODIFIED)
+    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", "downloaded", MODIFIED)
     assert got.src_modified_at == parsedate_to_datetime(LAST_MODIFIED)
     assert got.src_modified_at.tzinfo is UTC
-    assert got.path.read_bytes() == BODY  # gzip decoded by niquests
-    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z"]  # no .part
+    assert gzip.decompress(got.path.read_bytes()) == BODY  # decoded by niquests, gzipped again
+    assert got.path.read_bytes()[4:8] == int(MODIFIED.timestamp()).to_bytes(4, "little")  # mtime
+    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.gz"]  # no .part
     assert sent == [  # the User-Agent and nothing else: unconditional
         (
             "https://download.bls.gov/pub/time.series/ce/ce.footnote",
@@ -177,7 +179,7 @@ def test_download_names_file_after_last_modified(
 
 def test_download_not_modified_returns_from_existing_itself(serve: Serve, tmp_path: Path) -> None:
     existing: Path = (
-        earlier_run(tmp_path, "ce.footnote_20261014T123000Z") / "ce.footnote_20261014T123000Z"
+        earlier_run(tmp_path, "ce.footnote_20261014T123000Z.gz") / "ce.footnote_20261014T123000Z.gz"
     )
     run = started_run(tmp_path)
     sent = serve(304, {"Last-Modified": LAST_MODIFIED}, b"")
@@ -186,30 +188,31 @@ def test_download_not_modified_returns_from_existing_itself(serve: Serve, tmp_pa
     )
     assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED  # from the name, not the mtime
     assert list(run.dir.iterdir()) == []  # nothing linked or copied: converted where it is
-    assert existing.read_bytes() == BODY
+    assert gzip.decompress(existing.read_bytes()) == BODY
 
 
 def test_download_modified_since_from_existing_downloads_afresh(
     serve: Serve, tmp_path: Path
 ) -> None:
     existing: Path = (
-        earlier_run(tmp_path, "ce.footnote_20261001T000000Z") / "ce.footnote_20261001T000000Z"
+        earlier_run(tmp_path, "ce.footnote_20261001T000000Z.gz") / "ce.footnote_20261001T000000Z.gz"
     )
     run = started_run(tmp_path)
     sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
     got = download(CE, "ce.footnote", run, from_existing=existing)
-    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z", "downloaded", MODIFIED)
+    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", "downloaded", MODIFIED)
     assert sent[0][1]["If-Modified-Since"] == "Thu, 01 Oct 2026 00:00:00 GMT"
-    assert got.path.read_bytes() == BODY
-    assert existing.read_bytes() == BODY  # earlier runs are never touched
+    assert gzip.decompress(got.path.read_bytes()) == BODY
+    assert gzip.decompress(existing.read_bytes()) == BODY  # earlier runs are never touched
 
 
 @pytest.mark.parametrize(
     "bad",
     [
         "ce.footnote",
-        "ce.footnote_20261014T123000Z.part",
-        "sm.area_20261014T123000Z",
+        "ce.footnote_20261014T123000Z",  # not gzipped
+        "ce.footnote_20261014T123000Z.gz.part",
+        "sm.area_20261014T123000Z.gz",
         "ce.footnote_2026-10-14",
     ],
 )
@@ -259,18 +262,18 @@ def test_fetch_from_run_uses_its_newest_copy_of_the_file(
 ) -> None:
     earlier: Path = earlier_run(
         tmp_path,
-        "ce.footnote_20261001T000000Z",
-        "ce.footnote_20261014T123000Z",
-        "sm.area_20261101T000000Z",
+        "ce.footnote_20261001T000000Z.gz",
+        "ce.footnote_20261014T123000Z.gz",
+        "sm.area_20261101T000000Z.gz",
     )
-    (earlier / "ce.footnote_20261101T000000Z.part").write_bytes(BODY[:50])  # never a baseline
+    (earlier / "ce.footnote_20261101T000000Z.gz.part").write_bytes(BODY[:50])  # never a baseline
     run = started_run(tmp_path)
     sent = serve(304, {}, b"")
     r = fetch(CE, "ce.footnote", run=run, from_run=earlier)
     assert (r.status, r.src_modified_at, r.bytes, r.rows, r.table) == (
         "not_modified",
         MODIFIED,
-        len(BODY),
+        (earlier / "ce.footnote_20261014T123000Z.gz").stat().st_size,
         BODY.count(b"\r\n") - 1,  # every line but the header is a row
         "lake.bls.raw.ce_footnote",
     )
@@ -284,7 +287,7 @@ def test_fetch_from_run_uses_its_newest_copy_of_the_file(
 def test_fetch_from_run_without_the_file_is_unconditional(
     serve: Serve, lake: Lake, tmp_path: Path
 ) -> None:
-    earlier: Path = earlier_run(tmp_path, "sm.area_20261101T000000Z")
+    earlier: Path = earlier_run(tmp_path, "sm.area_20261101T000000Z.gz")
     run = started_run(tmp_path)
     sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
     r = fetch(CE, "ce.footnote", run=run, from_run=earlier)
@@ -295,7 +298,7 @@ def test_fetch_from_run_without_the_file_is_unconditional(
     )
     assert lake("select count(*) as n from lake.bls.raw.ce_footnote")["n"].to_list() == [r.rows]
     assert "If-Modified-Since" not in sent[0][1]
-    assert (run.dir / "ce.footnote_20261014T123000Z").read_bytes() == BODY
+    assert gzip.decompress((run.dir / "ce.footnote_20261014T123000Z.gz").read_bytes()) == BODY
 
 
 def test_download_http_error_is_not_retried(
@@ -321,4 +324,4 @@ def test_download_truncated_body_is_retried_and_leaves_only_a_part_file(
         download(CE, "ce.footnote", run)
     assert len(sent) == 4  # every attempt
     assert len(naps) == 4 + 3  # a polite delay per attempt, a back-off between attempts
-    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.part"]
+    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.gz.part"]

@@ -7,14 +7,15 @@ own schema in ``db.schemas``) and the ``<prefix>.data.*`` files, which all share
 and are recognised by name pattern, so their universe is the directory listing, not code. Every
 survey difference is data in the descriptor: ``_schemas.OE``, ``_schemas.CE`` and ``_schemas.SM``.
 
-Every extraction is a ``Run``: its raw files land in ``<cache>/bls_<stamp>``, each named
-``<name>_<stamp>`` after the server's ``Last-Modified``, and every row it sinks carries the run's
+Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
+``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
 start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a row can
 always be traced to the exact bytes it came from. Caching is explicit: given an earlier run's raw
 file (``from_existing``), a download sends the stamp in its name as ``If-Modified-Since`` and a
 ``304`` sinks that file where it is.
 """
 
+import gzip
 import importlib.metadata
 import os
 import re
@@ -69,8 +70,8 @@ RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
 """ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry
 no ``:``."""
 STAMP_GLOB: Final = "[0-9]" * 8 + "T" + "[0-9]" * 6 + "Z"
-"""A ``RUN_STAMP`` as a glob: ``<name>_<STAMP_GLOB>`` matches the raw copies of ``name`` and never a
-``.part``."""
+"""A ``RUN_STAMP`` as a glob: ``<name>_<STAMP_GLOB>.gz`` matches the raw copies of ``name`` and
+never a ``.part``."""
 EXTRACTED_AT: Final = "dd_extracted_at"
 """The first lineage column appended to every ``bls.raw`` table, ``Datetime("us", "UTC")``: the
 start of the run that wrote it, the same instant as the run directory's stamp."""
@@ -127,6 +128,7 @@ class FetchResult(NamedTuple):
     status: DownloadStatus
     src_modified_at: datetime
     bytes: int
+    """Size of the gzipped raw file on disk, not of the body the server sent."""
     rows: int
     table: str
     """Where the rows went: ``lake.bls.raw.<table>`` (``bls_table(name)``)."""
@@ -234,14 +236,16 @@ def discover(db: BlsDatabase) -> list[ListingEntry]:
 
 @RETRY
 def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None = None) -> RawFile:
-    """Stream one file to ``run.dir/<name>_<stamp>``, unless ``from_existing`` is still current.
+    """Stream one file into ``run.dir/<name>_<stamp>.gz`` unless ``from_existing`` is current.
 
     ``from_existing`` is a raw copy of ``name`` that an earlier run downloaded: the stamp in its
     name goes back as ``If-Modified-Since`` and a ``304`` returns that very path (nothing is linked
     or copied). Without it the GET is unconditional. A name that is not a file of ``db``, a
-    ``from_existing`` not named ``<name>_<RUN_STAMP>``, or a ``200`` without a ``Last-Modified``
-    is a ``ValueError``. The body streams to a ``.part`` sibling renamed onto the stamped name
-    only once complete, so a partial download never carries a valid stamp.
+    ``from_existing`` not named ``<name>_<RUN_STAMP>.gz``, or a ``200`` without a
+    ``Last-Modified`` is a ``ValueError``. The body streams through gzip (level 6, its header
+    stamped with ``Last-Modified``, so the same body always gives the same bytes) into a ``.part``
+    sibling renamed onto the stamped name only once complete, so a partial download never carries
+    a valid stamp. polars reads the ``.gz`` directly.
     """
     file_schema(db, name)
     baseline: tuple[Path, datetime] | None = (
@@ -249,9 +253,9 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
         if from_existing is None
         else (
             from_existing,
-            datetime.strptime(from_existing.name.removeprefix(f"{name}_"), RUN_STAMP).replace(
-                tzinfo=UTC
-            ),
+            datetime.strptime(
+                from_existing.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
+            ).replace(tzinfo=UTC),
         )
     )
     headers: dict[str, str] = (
@@ -265,9 +269,12 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
-        dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}"
+        dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
         part: Path = dest.with_name(dest.name + ".part")
-        with part.open("wb") as fh:
+        with (
+            part.open("wb") as out,
+            gzip.GzipFile(dest.name, "wb", 6, out, int(src_modified_at.timestamp())) as fh,
+        ):
             for chunk in resp.iter_content(CHUNK_BYTES):
                 fh.write(chunk)
         part.replace(dest)
@@ -293,6 +300,8 @@ def sink_bls_to_ducklake(
     src_modified_at: datetime,
 ) -> int:
     """Replace the lake table ``bls_table(name)`` with the BLS file ``src``; return its row count.
+
+    ``src`` may be plain or gzipped (``download`` writes ``.gz``): polars detects the compression.
 
     Every field is read as a String and stripped (headers, ids and values are space-padded), then
     cast strictly to ``file_schema(db, name)``, so an unexpected token raises instead of becoming
@@ -367,11 +376,11 @@ def sink_bls_to_ducklake(
 def fetch(db: BlsDatabase, name: str, *, run: Run, from_run: Path | None = None) -> FetchResult:
     """Download ``name`` into ``run.dir`` and sink it into the lake table ``bls_table(name)``.
 
-    ``from_run`` is an earlier run's directory: its newest ``<name>_<stamp>`` copy, if any, is the
-    conditional baseline (``download(from_existing=)``), otherwise the GET is unconditional.
+    ``from_run`` is an earlier run's directory: its newest ``<name>_<stamp>.gz`` copy, if any, is
+    the conditional baseline (``download(from_existing=)``), otherwise the GET is unconditional.
     """
     existing: Path | None = (
-        None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}"), default=None)
+        None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
     )
     raw: RawFile = download(db, name, run, from_existing=existing)
     rows: int = sink_bls_to_ducklake(
