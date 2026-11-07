@@ -66,9 +66,10 @@ time.
   [loguru](https://loguru.readthedocs.io/) to stderr.
 - **One directory per run, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a fresh
   `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`), each file named
-  `<name>_<timestamp>.gz` after the server's `Last-Modified` (`ce.series_20261014T123000Z.gz`), gzipped at level 6
-  (about 7x smaller; polars reads the `.gz` directly, and the gzip header carries `Last-Modified` rather than the
-  download time, so the same body always gives the same bytes). Every table carries two
+  `<name>_<timestamp>.gz` after the server's `Last-Modified` (`ce.series_20261014T123000Z.gz`), gzipped at level 1
+  (about 10x smaller; level 6 saves only another fifth at 4x the CPU). polars reads the `.gz` directly, and the gzip
+  header carries `Last-Modified` rather than the download time, so the same body always gives the same bytes. Every
+  table carries two
   trailing `timestamp with time zone` columns: `dd_extracted_at`, the run's start, and `dd_src_modified_at`, the
   `Last-Modified` of the bytes it came from, so any row can be traced to the exact raw file. Sinking always re-runs
   and replaces the table, so `bls.raw` always matches the newest run.

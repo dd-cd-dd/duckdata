@@ -242,7 +242,7 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
     name goes back as ``If-Modified-Since`` and a ``304`` returns that very path (nothing is linked
     or copied). Without it the GET is unconditional. A name that is not a file of ``db``, a
     ``from_existing`` not named ``<name>_<RUN_STAMP>.gz``, or a ``200`` without a
-    ``Last-Modified`` is a ``ValueError``. The body streams through gzip (level 6, its header
+    ``Last-Modified`` is a ``ValueError``. The body streams through gzip (level 1, its header
     stamped with ``Last-Modified``, so the same body always gives the same bytes) into a ``.part``
     sibling renamed onto the stamped name only once complete, so a partial download never carries
     a valid stamp. polars reads the ``.gz`` directly.
@@ -273,7 +273,7 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
         part: Path = dest.with_name(dest.name + ".part")
         with (
             part.open("wb") as out,
-            gzip.GzipFile(dest.name, "wb", 6, out, int(src_modified_at.timestamp())) as fh,
+            gzip.GzipFile(dest.name, "wb", 1, out, int(src_modified_at.timestamp())) as fh,
         ):
             for chunk in resp.iter_content(CHUNK_BYTES):
                 fh.write(chunk)
