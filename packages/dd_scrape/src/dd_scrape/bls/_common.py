@@ -4,7 +4,7 @@ One BLS tabular file becomes one parquet with the same name (``raw/oe.series.par
 has two kinds of tabular file: the *fixed* tables (mapping files and the series file, each with its
 own schema in ``db.schemas``) and the ``<prefix>.data.*`` files, which all share ``DATA_SCHEMA``
 and are recognised by name pattern, so their universe is the directory listing, not code. Every
-survey difference is data in the descriptor: ``_oews.OE``, ``_ces.CE`` and ``_ces.SM``.
+survey difference is data in the descriptor: ``_schemas.OE``, ``_schemas.CE`` and ``_schemas.SM``.
 
 Every extraction is a ``Run``: its raw files land in ``<cache>/bls_<stamp>``, each named
 ``<name>_<stamp>`` after the server's ``Last-Modified``, and every parquet it writes carries the
@@ -36,10 +36,8 @@ from tenacity import (
 )
 from urllib3 import Retry
 
-from dd_scrape.bls._schemas import DATA_SCHEMA, NULL_TOKENS
+from dd_scrape.bls._schemas import DATA_SCHEMA, NULL_TOKENS, BlsDatabase, Prefix
 
-type Prefix = Literal["oe", "ce", "sm"]
-"""The ``/pub/time.series/<prefix>/`` directory and the file-name prefix."""
 type FileKind = Literal["table", "data", "doc", "unknown"]
 """How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a
 ``<prefix>.data.*`` file (by pattern), a prose file (in ``db.docs``), or something new that nothing
@@ -80,32 +78,6 @@ LISTING_RE: Final = re.compile(
 )
 """One file row of the ``<pre>`` index. ``<dir>`` rows (``sm/arcsm/``) have no byte count and never
 match."""
-
-
-class BlsDatabase(NamedTuple):
-    """Everything that differs between two BLS ``time.series`` databases.
-
-    Data files are not enumerated here: any ``<prefix>.data.*`` name is one (``is_data_file``) and
-    the listing (``discover``) is their universe. (No field may be called ``index`` or ``count``:
-    those are tuple methods.)
-    """
-
-    prefix: Prefix
-    schemas: Mapping[str, pl.Schema]
-    """Exact output schema of every fixed table, in fetch order. Codes stay String (leading zeros,
-    ``11--12``)."""
-    all_data: str
-    """The one data file that is the union of every other: the only data file in ``defaults``."""
-    quoted: frozenset[str] = frozenset()
-    """Files with RFC-4180 quoted fields (read with ``quote_char='"'``); every other file has no
-    quoting at all."""
-    docs: frozenset[str] = frozenset()
-    """Prose files: ``discover`` lists them, nothing converts them."""
-
-    @property
-    def defaults(self) -> tuple[str, ...]:
-        """What a bare ``fetch`` pulls: every fixed table and ``all_data``."""
-        return (*self.schemas, self.all_data)
 
 
 class Run(NamedTuple):
@@ -278,7 +250,6 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
         if resp.status_code == 304:
             if baseline is None:
                 raise ValueError(f"{name}: HTTP 304 to an unconditional request")
-            logger.info(f"{name}: not modified, converting {baseline[0]}")
             return RawFile(baseline[0], "not_modified", baseline[1])
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
@@ -289,7 +260,6 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
             for chunk in resp.iter_content(CHUNK_BYTES):
                 fh.write(chunk)
         part.replace(dest)
-    logger.info(f"{name}: {dest.stat().st_size:,} bytes -> {dest}")
     return RawFile(dest, "downloaded", src_modified_at)
 
 

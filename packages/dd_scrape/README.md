@@ -47,7 +47,7 @@ fetch(OE, "oe.data.0.Current", run=run, out=Path("raw"), from_run=Path(".cache/b
 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
 `_common.py` is the engine (`discover`, `download`, `convert_to_parquet`, and `fetch` = download + convert),
-`_schemas.py` holds every `pl.Schema` and the null tokens, and `OE`, `CE` and `SM` are `BlsDatabase` descriptors: the
+`_schemas.py` holds every `pl.Schema`, the null tokens and the `BlsDatabase` descriptors `OE`, `CE` and `SM`: the
 directory prefix, the fixed tables' schemas, the `All*` data file, which files are quoted, and the prose files. A name
 that is not a file of the database is a `ValueError` before any request; a misspelt data file is an HTTP 404 at fetch
 time.
@@ -57,7 +57,7 @@ time.
 - **Polite.** Sequential requests over one kept-alive [niquests](https://niquests.readthedocs.io/) session, 1 s before each
   request, `User-Agent: dd-scrape/<version> (<contact>)` (Akamai 403s generic agents). The contact defaults to the
   author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself. Progress is logged with
-  [loguru](https://loguru.readthedocs.io/) to stderr at INFO.
+  [loguru](https://loguru.readthedocs.io/) to stderr.
 - **One directory per run, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a fresh
   `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`), each file named
   `<name>_<timestamp>` after the server's `Last-Modified` (`ce.series_20261014T123000Z`). Every parquet carries two

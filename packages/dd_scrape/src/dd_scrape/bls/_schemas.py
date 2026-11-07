@@ -1,16 +1,48 @@
-"""Exact output schemas and null tokens of every BLS ``time.series`` file converted: pure data.
+"""Every BLS ``time.series`` database this package converts, as pure data.
 
-Imports only polars and typing, so ``_common``, ``_oews`` and ``_ces`` can all import from here
-without a cycle. The schema dicts name the *fixed* tables only (mapping files and the series file):
-every ``<prefix>.data.*`` file shares ``DATA_SCHEMA`` and is recognised by name pattern in
-``_common`` rather than listed here. See ``docs/oews-extraction-plan.md`` and
-``docs/ces-extraction-plan.md`` for the reasoning behind every column.
+The ``BlsDatabase`` descriptors ``OE``, ``CE`` and ``SM``, the exact output schemas they wrap, and
+the null tokens. Imports only polars and typing, so ``_common`` (the engine that runs on a
+``BlsDatabase``) imports from here without a cycle. The schema dicts name the *fixed* tables only
+(mapping files and the series file): every ``<prefix>.data.*`` file shares ``DATA_SCHEMA`` and is
+listed nowhere in code (``_common.discover`` finds them and ``_common.is_data_file`` recognises
+them). See ``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md`` for the reasoning
+behind every column.
 """
 
 from collections.abc import Mapping
-from typing import Final
+from typing import Final, Literal, NamedTuple
 
 import polars as pl
+
+type Prefix = Literal["oe", "ce", "sm"]
+"""The ``/pub/time.series/<prefix>/`` directory and the file-name prefix."""
+
+
+class BlsDatabase(NamedTuple):
+    """Everything that differs between two BLS ``time.series`` databases.
+
+    Data files are not enumerated here: any ``<prefix>.data.*`` name is one
+    (``_common.is_data_file``) and the listing (``_common.discover``) is their universe. (No field
+    may be called ``index`` or ``count``: those are tuple methods.)
+    """
+
+    prefix: Prefix
+    schemas: Mapping[str, pl.Schema]
+    """Exact output schema of every fixed table, in fetch order. Codes stay String (leading zeros,
+    ``11--12``)."""
+    all_data: str
+    """The one data file that is the union of every other: the only data file in ``defaults``."""
+    quoted: frozenset[str] = frozenset()
+    """Files with RFC-4180 quoted fields (read with ``quote_char='"'``); every other file has no
+    quoting at all."""
+    docs: frozenset[str] = frozenset()
+    """Prose files: ``discover`` lists them, nothing converts them."""
+
+    @property
+    def defaults(self) -> tuple[str, ...]:
+        """What a bare ``fetch`` pulls: every fixed table and ``all_data``."""
+        return (*self.schemas, self.all_data)
+
 
 # Shared by every database
 
@@ -89,6 +121,16 @@ OE_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
 ``oe.data.1.AllData`` use ``DATA_SCHEMA``); key order is fetch order. Codes stay String (leading
 zeros, ``11--12``); nothing uses ``pl.Enum``.
 """
+OE: Final = BlsDatabase(
+    prefix="oe",
+    schemas=OE_SCHEMAS,
+    # oe.data.0.Current is a byte-identical subset: fetch it only by name
+    all_data="oe.data.1.AllData",
+    quoted=frozenset({"oe.occupation"}),  # 6 occupation descriptions are RFC-4180 quoted
+    docs=frozenset({"oe.txt", "oe.contacts"}),
+)
+"""OEWS, ``/pub/time.series/oe/``: occupational employment and wages, annual (``A01``), 25-char
+``series_id``."""
 
 # Shared by both CES databases
 
@@ -146,6 +188,14 @@ CE_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
 """Every fixed tabular file in ``/pub/time.series/ce/`` (the 55 ``ce.data.*`` files use
 ``DATA_SCHEMA``); key order is fetch order (mappings, then the series file).
 """
+CE: Final = BlsDatabase(
+    prefix="ce",
+    schemas=CE_SCHEMAS,
+    # the union of the 50 per-supersector files plus 4 rate series found only here
+    all_data="ce.data.0.AllCESSeries",
+    docs=frozenset({"ce.txt", "ce.contacts"}),
+)
+"""CES National, ``/pub/time.series/ce/``: 13-char ids, monthly from 1939."""
 
 # sm: CES State and Metro Area
 
@@ -175,4 +225,15 @@ SM_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
 }
 """Every fixed tabular file in ``/pub/time.series/sm/`` (the 86 ``sm.data.*`` files use
 ``DATA_SCHEMA``); key order is fetch order (mappings, then the series file).
+"""
+SM: Final = BlsDatabase(
+    prefix="sm",
+    schemas=SM_SCHEMAS,
+    # the union of the 61 per-state files; 0.Current is this from 2006 on
+    all_data="sm.data.1.AllData",
+    docs=frozenset({"sm.txt", "sm.contacts"}),
+)
+"""CES State and Metro Area, ``/pub/time.series/sm/``: 20-char ids, monthly, mostly from 1990.
+
+The number in a state file name is an index, not the FIPS code (``40.PuertoRico`` is state ``72``).
 """

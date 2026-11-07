@@ -29,7 +29,8 @@ app.command(bls_app)
 DATABASES: Final[Mapping[Prefix, BlsDatabase]] = {"oe": OE, "ce": CE, "sm": SM}
 _FAILURES: Final = (OSError, pl.exceptions.PolarsError, ValueError)
 """What one file can fail with and the run still goes on: HTTP and network
-(``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a bad name."""
+(``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a missing
+header or an unexpected column."""
 
 
 def database_of_file(name: str) -> BlsDatabase:
