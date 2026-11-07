@@ -8,4 +8,15 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - Knows nothing about ducklake, simply enumerates series, and pulls them back as raw parquet files to raw/
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars
 
+### `packages/incubate`
+- A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
+- Reads where the lake and the state live from a python module (default `incubator`): `lake_database() -> str` is the DuckDB `ATTACH` target, `migration_storage() -> tuple[str, str]` is the DuckDB file and schema holding `migrations` / `repeatables` (filename, applied_at, applied_at_git_commit); the module's directory is the migrations directory
+- Migration SQL runs as-is with the lake attached as `lake` (`CREATE TABLE lake.main.t ...`); no transaction wraps a file, so a failing file is not recorded but its earlier statements stay applied
+- CLI: `uv run incubate init | migrate | repeatable | step <n>` (from the repo root: paths are cwd-relative); also usable as a python library
+
+### `incubator/`
+- The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
+- `egg.sql` hatches the ducklake; versioned migrations will live alongside it
+- `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it
+
 ### The rest is //TODO

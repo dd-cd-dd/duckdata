@@ -6,6 +6,7 @@ requires-python = ">=3.15"
 members = [
     "dd-scrape",
     "duckdata",
+    "incubate",
 ]
 
 [[package]]
@@ -179,6 +180,7 @@ dependencies = [
     { name = "cyclopts" },
     { name = "dd-scrape" },
     { name = "duckdb" },
+    { name = "incubate" },
     { name = "loguru" },
     { name = "narwhals" },
     { name = "niquests" },
@@ -200,6 +202,7 @@ requires-dist = [
     { name = "cyclopts", specifier = ">=5.3.3" },
     { name = "dd-scrape", editable = "packages/dd_scrape" },
     { name = "duckdb", specifier = ">=2.0.0" },
+    { name = "incubate", editable = "packages/incubate" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "narwhals", specifier = ">=2.28.0" },
     { name = "niquests", specifier = ">=3.21.2" },
@@ -285,6 +288,23 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/cf/c7/1007bdaf517b086df3c54d06de6c47f099704fd8bd6c2b5013e749833ee4/hypothesis-6.170.14-cp315-abi3.abi3t-win32.whl", hash = "sha256:b1d9baaef909100fd1a6ba5457ecffa4a184e820c7f0bd3d4589f14870f5cade", size = 684627, upload-time = "2026-10-30T06:50:49.194Z" },
     { url = "https://files.pythonhosted.org/packages/51/d1/68539ecbe240de4afc03c5fa120ecf0875690708f2a97914352ae3172d36/hypothesis-6.170.14-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:a725b854c5df088c5a579f1c323657258abe5d8e32e16cd07beb48960f31c070", size = 690617, upload-time = "2026-10-30T06:51:42.268Z" },
     { url = "https://files.pythonhosted.org/packages/66/d7/9671c708cdab1c49ff96344f6730ccd76a7e1c2bdbbb2bed93bc9d6a18b4/hypothesis-6.170.14-cp315-abi3.abi3t-win_arm64.whl", hash = "sha256:75f60ef38c010742339a9b2ec2a44cb0aed6c6c8f1455ad6a6de48f5216a72b2", size = 688595, upload-time = "2026-10-30T06:51:37.945Z" },
+]
+
+[[package]]
+name = "incubate"
+version = "0.1.0"
+source = { editable = "packages/incubate" }
+dependencies = [
+    { name = "cyclopts" },
+    { name = "duckdb" },
+    { name = "loguru" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cyclopts", specifier = ">=5.3.3" },
+    { name = "duckdb", specifier = ">=2.0.0" },
+    { name = "loguru", specifier = ">=0.7.3" },
 ]
 
 [[package]]

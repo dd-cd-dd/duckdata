@@ -6,6 +6,7 @@ dependencies = [
     "cyclopts>=5.3.3",
     "dd-scrape",
     "duckdb>=2.0.0",
+    "incubate",
     "loguru>=0.7.3",
     "narwhals>=2.28.0",
     "niquests>=3.21.2",
@@ -25,10 +26,12 @@ dev = [
 [tool.uv.workspace]
 members = [
     "packages/dd_scrape",
+    "packages/incubate",
 ]
 
 [tool.uv.sources]
 dd-scrape = { workspace = true }
+incubate = { workspace = true }
 
 [tool.pyrefly]
 preset = "strict"
@@ -57,13 +60,13 @@ ignore = ["PLR2004", "PLR0913", "COM812", "ISC001", "TRY003", "D401"]
 convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004"]
+"**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/dd_scrape/tests"]
+testpaths = ["packages/dd_scrape/tests", "packages/incubate/tests"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["dd_scrape"]
+known-first-party = ["dd_scrape", "incubate"]
 
 [tool.sqlfluff]
 core.dialect = "duckdb"
