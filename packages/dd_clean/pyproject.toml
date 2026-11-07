@@ -1,0 +1,24 @@
+[project]
+name = "dd-clean"
+version = "0.1.0"
+description = "Turn the duckdata lake's raw tables (bls.raw) into friendly, analysis-ready ones (bls.data), wrangled in narwhals over DuckDB"
+readme = "README.md"
+authors = [
+    { name = "cd", email = "cd@mallard.fish" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "cyclopts>=5.3.3",
+    "dd-scrape",
+    "duckdb>=2.0.0",
+    "loguru>=0.7.3",
+    "narwhals>=2.28.0",
+    "polars>=2.1.0",
+]
+
+[project.scripts]
+dd-clean = "dd_clean.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"

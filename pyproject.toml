@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.15"
 dependencies = [
     "cyclopts>=5.3.3",
+    "dd-clean",
     "dd-scrape",
     "duckdb>=2.0.0",
     "incubate",
@@ -26,11 +27,13 @@ dev = [
 
 [tool.uv.workspace]
 members = [
+    "packages/dd_clean",
     "packages/dd_scrape",
     "packages/incubate",
 ]
 
 [tool.uv.sources]
+dd-clean = { workspace = true }
 dd-scrape = { workspace = true }
 incubate = { workspace = true }
 
@@ -45,6 +48,11 @@ project-includes = [
 # callable subtyping refuses, so `nw.from_native(pl.LazyFrame)` only type-checks without it.
 [[tool.pyrefly.sub-config]]
 matches = "packages/dd_scrape/src/dd_scrape/bls/_common.py"
+strict-callable-subtyping = false
+
+# The same for dd_clean's reading layer: `nw.from_native` over a DuckDB relation and a pl.DataFrame.
+[[tool.pyrefly.sub-config]]
+matches = "packages/dd_clean/src/dd_clean/bls/_raw.py"
 strict-callable-subtyping = false
 
 [tool.ruff]
@@ -70,10 +78,10 @@ convention = "numpy"
 "**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/dd_scrape/tests", "packages/incubate/tests"]
+testpaths = ["packages/dd_clean/tests", "packages/dd_scrape/tests", "packages/incubate/tests"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["dd_scrape", "incubate"]
+known-first-party = ["dd_clean", "dd_scrape", "incubate"]
 
 [tool.sqlfluff]
 core.dialect = "duckdb"

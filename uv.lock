@@ -4,6 +4,7 @@ requires-python = ">=3.15"
 
 [manifest]
 members = [
+    "dd-clean",
     "dd-scrape",
     "duckdata",
     "incubate",
@@ -128,6 +129,29 @@ wheels = [
 ]
 
 [[package]]
+name = "dd-clean"
+version = "0.1.0"
+source = { editable = "packages/dd_clean" }
+dependencies = [
+    { name = "cyclopts" },
+    { name = "dd-scrape" },
+    { name = "duckdb" },
+    { name = "loguru" },
+    { name = "narwhals" },
+    { name = "polars" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cyclopts", specifier = ">=5.3.3" },
+    { name = "dd-scrape", editable = "packages/dd_scrape" },
+    { name = "duckdb", specifier = ">=2.0.0" },
+    { name = "loguru", specifier = ">=0.7.3" },
+    { name = "narwhals", specifier = ">=2.28.0" },
+    { name = "polars", specifier = ">=2.1.0" },
+]
+
+[[package]]
 name = "dd-scrape"
 version = "0.1.0"
 source = { editable = "packages/dd_scrape" }
@@ -182,6 +206,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "cyclopts" },
+    { name = "dd-clean" },
     { name = "dd-scrape" },
     { name = "duckdb" },
     { name = "incubate" },
@@ -205,6 +230,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cyclopts", specifier = ">=5.3.3" },
+    { name = "dd-clean", editable = "packages/dd_clean" },
     { name = "dd-scrape", editable = "packages/dd_scrape" },
     { name = "duckdb", specifier = ">=2.0.0" },
     { name = "incubate", editable = "packages/incubate" },

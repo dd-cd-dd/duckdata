@@ -1,0 +1,73 @@
+"""The cyclopts wiring of ``dd-clean bls describe`` over a real seeded lake."""
+
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from dd_clean import cli
+from dd_scrape.bls import OE, bls_table
+
+type Execute = Callable[[str], None]
+
+
+def test_describe_logs_every_raw_oews_table(
+    seeded: Mapping[str, pl.DataFrame], logs: list[str]
+) -> None:
+    cli.app(["bls", "describe"], result_action="return_value")
+    assert [line.split()[:3] for line in logs] == [
+        [bls_table(name), f"{len(seeded[name]):,}", "rows"] for name in OE.defaults
+    ]
+    assert logs[-1].endswith(
+        "series_id String, year Int16, period String, value Float64, footnote_codes String, "
+        "dd_extracted_at Datetime(time_unit='us', time_zone='UTC'), "
+        "dd_src_modified_at Datetime(time_unit='us', time_zone='UTC')"
+    )
+
+
+def test_describe_named_tables_once_each(
+    seeded: Mapping[str, pl.DataFrame], logs: list[str]
+) -> None:
+    cli.app(
+        ["bls", "describe", "oe.industry", "oe.series", "oe.industry"],
+        result_action="return_value",
+    )
+    assert [line.split()[:2] for line in logs] == [
+        ["lake.bls.raw.oe_industry", "2"],
+        ["lake.bls.raw.oe_series", "2"],
+    ]
+
+
+def test_describe_keeps_going_and_exits_1(
+    seeded: Mapping[str, pl.DataFrame], lake: Execute, logs: list[str]
+) -> None:
+    lake("drop table lake.bls.raw.oe_area")
+    lake(
+        "create or replace table lake.bls.raw.oe_sector as "
+        "select *, 1 as extra from lake.bls.raw.oe_sector"
+    )
+    with pytest.raises(SystemExit, match=r"^2 of 3 tables failed: oe\.area, oe\.sector$"):
+        cli.app(["bls", "describe", "oe.area", "oe.sector", "oe.release"])
+    assert len(logs) == 3
+    assert logs[0].startswith("oe.area: CatalogException(")
+    assert logs[1].startswith("oe.sector: ValueError(")
+    assert "unexpected: extra" in logs[1]
+    assert logs[2].startswith("lake.bls.raw.oe_release ")
+
+
+def test_describe_without_a_lake_exits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match=r"^cannot open the lake ducklake:sqlite:"):
+        cli.app(["bls", "describe"])
+
+
+def test_describe_rejects_an_unknown_file(seeded: Mapping[str, pl.DataFrame]) -> None:
+    with pytest.raises(SystemExit):
+        cli.app(["bls", "describe", "oe.data.0.Current"])
+
+
+def test_help_says_it_keeps_going_and_exits_1(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.app(["bls", "describe", "--help"])
+    assert "exit status is 1" in " ".join(capsys.readouterr().out.split())
