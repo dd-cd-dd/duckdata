@@ -27,8 +27,8 @@ app.command(bls_app)
 
 DATABASES: Final[dict[Prefix, BlsDatabase]] = {"oe": OE, "ce": CE, "sm": SM}
 _FAILURES: Final = (OSError, pl.exceptions.PolarsError, ValueError)
-"""What one file can fail with: HTTP and network (``niquests.exceptions.RequestException`` is an
-``OSError``), disk, parse or cast, a name that is not a file of its database."""
+"""What one file can fail with and the run still goes on: HTTP and network
+(``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a bad name."""
 
 
 @app.meta.default
@@ -44,25 +44,18 @@ def _launcher(
     """
     logger.remove()
     logger.add(
-        sys.stderr,
-        level="DEBUG" if verbose else "INFO",
-        format="<green>{time:HH:mm:ss}</green> <level>{level: <8}</level> {name}: {message}",
+        sys.stderr, level="DEBUG" if verbose else "INFO", format="{time:HH:mm:ss} {level} {message}"
     )
     app(tokens)
 
 
-def database_of(name: str) -> BlsDatabase:
+def database_of_file(name: str) -> BlsDatabase:
     """The database a file name belongs to (a table or ``<prefix>.data.*``), else ``ValueError``."""
     for db in DATABASES.values():
         if name in db.schemas or bls.is_data_file(name, db.prefix):
             return db
     tables: str = ", ".join(name for db in DATABASES.values() for name in db.schemas)
     raise ValueError(f"not a BLS file: expected one of {tables}, or <oe|ce|sm>.data.<name>")
-
-
-def _check_name(_type: type[object], value: str) -> None:
-    """Validate a file name for cyclopts: a bad one is a usage error, not a traceback."""
-    database_of(value)
 
 
 @bls_app.command(name="discover")
@@ -80,21 +73,22 @@ def discover(
 
     A failed listing is logged and the others still run; the exit status is 1 if any failed.
     """
+    prefixes: list[Prefix] = list(dict.fromkeys(db))
     failed: list[str] = []
-    for prefix in dict.fromkeys(db):
+    for prefix in prefixes:
         try:
             for e in sorted(bls.discover(DATABASES[prefix]), key=lambda e: (e.kind, e.name)):
                 print(f"{e.name:<45} {e.kind:<8} {e.size:>15,} B  {e.modified:%Y-%m-%d %H:%M %z}")
         except _FAILURES as e:
-            logger.error("{} listing FAILED: {}: {}", prefix, type(e).__name__, e)
+            logger.error(f"{prefix} listing: {e!r}")
             failed.append(prefix)
     if failed:
-        sys.exit(f"{len(failed)} of {len(dict.fromkeys(db))} listings failed: {', '.join(failed)}")
+        sys.exit(f"{len(failed)} of {len(prefixes)} listings failed: {', '.join(failed)}")
 
 
 @bls_app.command(name="fetch")
 def fetch(
-    *names: Annotated[str, Parameter(validator=_check_name)],
+    *names: Annotated[str, Parameter(validator=lambda _, name: database_of_file(name))],
     db: Annotated[tuple[Prefix, ...], Parameter(negative=())] = ("oe", "ce", "sm"),
     out: Path = RAW,
     cache: Path = CACHE_ROOT,
@@ -132,11 +126,11 @@ def fetch(
     A failed file (HTTP, network, parse) is logged and skipped; the exit status is 1 if any failed.
     """
     todo: list[tuple[BlsDatabase, str]] = (
-        [(database_of(n), n) for n in names]
+        [(database_of_file(n), n) for n in names]
         if names
         else [(DATABASES[p], n) for p in dict.fromkeys(db) for n in DATABASES[p].defaults]
     )
-    run: Run = Run.start(cache)
+    run: Run = bls.start_run(cache)
     failed: list[str] = []
     for database, name in todo:
         try:
@@ -146,7 +140,7 @@ def fetch(
                 f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.parquet}"
             )
         except _FAILURES as e:
-            logger.error("{} FAILED: {}: {}", name, type(e).__name__, e)
+            logger.error(f"{name}: {e!r}")
             failed.append(name)
     if failed:
         sys.exit(f"{len(failed)} of {len(todo)} files failed: {', '.join(failed)}")

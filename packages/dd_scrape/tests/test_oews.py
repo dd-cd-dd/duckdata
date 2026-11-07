@@ -9,14 +9,12 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_scrape.bls import DATA_SCHEMA, EXTRACTED_AT, OE, SRC_MODIFIED_AT, convert
+from dd_scrape.bls import DATA_SCHEMA, EXTRACTED_AT, OE, SRC_MODIFIED_AT, convert_to_parquet
 
 AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
-"""The two lineage columns every parquet ends with, and what ``convert`` is told to stamp them with
-here.
-"""
+"""The two lineage columns every parquet ends with, and what they are stamped with here."""
 
 DATA: str = (
     "series_id                     \tyear\tperiod\t       value\tfootnote_codes\r\n"
@@ -29,7 +27,7 @@ DATA: str = (
 def test_convert_data(tmp_path: Path) -> None:
     (tmp_path / "oe.data.1.AllData").write_text(DATA, newline="")
     assert (
-        convert(
+        convert_to_parquet(
             OE,
             "oe.data.1.AllData",
             tmp_path / "oe.data.1.AllData",
@@ -83,7 +81,7 @@ def test_convert_data_rejects_unexpected_token(tmp_path: Path, bad_row: str, mat
     src: Path = tmp_path / "oe.data.0.Current"
     src.write_text(DATA + bad_row, newline="")
     with pytest.raises(pl.exceptions.PolarsError, match=match):
-        convert(
+        convert_to_parquet(
             OE,
             "oe.data.0.Current",
             src,
@@ -98,7 +96,7 @@ def test_convert_rejects_header_drift(tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA.replace("period", "periods"), newline="")
     with pytest.raises(ValueError, match=r"columns .* != expected"):
-        convert(
+        convert_to_parquet(
             OE,
             "oe.data.1.AllData",
             src,
@@ -121,7 +119,9 @@ def test_convert_series_null_footnote_and_ints(tmp_path: Path) -> None:
         newline="",
     )
     assert (
-        convert(OE, "oe.series", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
+        convert_to_parquet(
+            OE, "oe.series", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
+        )
         == 2
     )
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "oe.series.parquet")
@@ -141,7 +141,7 @@ def test_convert_occupation_quoted_and_empty_description(tmp_path: Path) -> None
         newline="",
     )
     assert (
-        convert(
+        convert_to_parquet(
             OE, "oe.occupation", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
         )
         == 2
@@ -163,4 +163,6 @@ def test_convert_industry_rejects_unknown_boolean(tmp_path: Path) -> None:
         newline="",
     )
     with pytest.raises(pl.exceptions.PolarsError):
-        convert(OE, "oe.industry", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
+        convert_to_parquet(
+            OE, "oe.industry", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
+        )

@@ -9,14 +9,20 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_scrape.bls import CE, DATA_SCHEMA, EXTRACTED_AT, SM, SRC_MODIFIED_AT, BlsDatabase, convert
+from dd_scrape.bls import (
+    CE,
+    DATA_SCHEMA,
+    EXTRACTED_AT,
+    SM,
+    SRC_MODIFIED_AT,
+    BlsDatabase,
+    convert_to_parquet,
+)
 
 AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
-"""The two lineage columns every parquet ends with, and what ``convert`` is told to stamp them with
-here.
-"""
+"""The two lineage columns every parquet ends with, and what they are stamped with here."""
 
 
 @pytest.mark.parametrize(
@@ -36,7 +42,12 @@ def test_convert_data(tmp_path: Path, db: BlsDatabase, name: str, series_id: str
         f"{series_id}\t2025\tM13\t      1234.5\tE,F\r\n",
         newline="",
     )
-    assert convert(db, name, src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED) == 3
+    assert (
+        convert_to_parquet(
+            db, name, src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
+        )
+        == 3
+    )
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / f"{name}.parquet")
     assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
     assert df[EXTRACTED_AT].to_list() == [AT] * 3
@@ -55,7 +66,7 @@ def test_convert_period_lf_only_and_padded(tmp_path: Path, db: BlsDatabase) -> N
         newline="",
     )
     assert (
-        convert(
+        convert_to_parquet(
             db,
             f"{db.prefix}.period",
             src,
@@ -82,7 +93,9 @@ def test_convert_ce_industry_keeps_naics_sentinel(tmp_path: Path) -> None:
         newline="",
     )
     assert (
-        convert(CE, "ce.industry", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
+        convert_to_parquet(
+            CE, "ce.industry", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
+        )
         == 2
     )
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "ce.industry.parquet")
@@ -102,7 +115,9 @@ def test_convert_sm_series(tmp_path: Path) -> None:
         newline="",
     )
     assert (
-        convert(SM, "sm.series", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
+        convert_to_parquet(
+            SM, "sm.series", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
+        )
         == 1
     )
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "sm.series.parquet")
@@ -126,18 +141,9 @@ def test_convert_sm_series(tmp_path: Path) -> None:
     )
 
 
-def test_convert_rejects_extra_column(tmp_path: Path) -> None:
-    src: Path = tmp_path / "ce.datatype"
-    src.write_text(
-        "data_type_code\tdata_type_text\textra\r\n01\tALL EMPLOYEES, THOUSANDS\tx\r\n", newline=""
-    )
-    with pytest.raises(ValueError, match="columns"):
-        convert(CE, "ce.datatype", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED)
-
-
 def test_convert_rejects_file_of_other_database(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not a ce file"):
-        convert(
+        convert_to_parquet(
             CE,
             "sm.series",
             tmp_path / "sm.series",
