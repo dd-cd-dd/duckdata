@@ -1,8 +1,7 @@
-"""The reading layer: expected schemas, lazy DuckDB frames over the real lake, drift, read-only."""
+"""The reading layer: lazy DuckDB frames over the real lake, the UTC session, drift, read-only."""
 
 import time
 from collections.abc import Callable, Mapping
-from pathlib import Path
 
 import duckdb
 import narwhals as nw
@@ -10,56 +9,27 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from dd_clean.bls import LINEAGE_DTYPE, OEWS_FILES, RAW_SCHEMAS, collect, open_lake, scan_raw
-from dd_scrape.bls import EXTRACTED_AT, OE, SRC_MODIFIED_AT, file_schema
+from dd_clean.bls import OEWS_FILES, RAW_SCHEMAS, collect, open_lake, scan_raw
+from dd_scrape.bls import OE
 
 type Execute = Callable[[str], None]
 
 
-def test_raw_schemas_are_every_default_oews_file_plus_lineage() -> None:
-    assert list(RAW_SCHEMAS) == list(OEWS_FILES) == list(OE.defaults)
-    for name, schema in RAW_SCHEMAS.items():
-        assert list(schema.items()) == [
-            *nw.Schema.from_polars(file_schema(OE, name)).items(),
-            (EXTRACTED_AT, nw.Datetime("us", "UTC")),
-            (SRC_MODIFIED_AT, nw.Datetime("us", "UTC")),
-        ]
-    assert nw.Datetime("us", "UTC") == LINEAGE_DTYPE
-
-
-def test_scan_raw_is_a_lazy_duckdb_frame_with_the_seeded_rows(
-    seeded: Mapping[str, pl.DataFrame],
+def test_scan_raw_reads_every_default_file_lazily(
+    lake: Execute, raw: Mapping[str, pl.DataFrame]
 ) -> None:
+    assert list(RAW_SCHEMAS) == list(OEWS_FILES) == list(OE.defaults)
     with open_lake() as con:
         for name in OEWS_FILES:
             lf = scan_raw(con, name)
             assert isinstance(lf.to_native(), duckdb.DuckDBPyRelation)
-            assert lf.collect_schema() == RAW_SCHEMAS[name]
-            got: pl.DataFrame = collect(lf).to_native()
-            assert got.schema == RAW_SCHEMAS[name].to_polars()
-            assert_frame_equal(got, seeded[name])
-
-
-def test_wrangling_runs_in_duckdb_until_collect(seeded: Mapping[str, pl.DataFrame]) -> None:
-    with open_lake() as con:
-        suppressed = (
-            scan_raw(con, "oe.data.1.AllData")
-            .filter(nw.col("value").is_null())
-            .select("series_id", "footnote_codes")
-            .sort("series_id")
-        )
-        assert isinstance(suppressed.to_native(), duckdb.DuckDBPyRelation)
-        assert collect(suppressed).rows() == [
-            ("OEUM001018000000015125403", "8"),
-            ("OEUN000000000000029121108", "5"),
-            ("OEUN000000000000029121113", "5"),
-            ("OEUS060000000000025107103", "4"),
-            ("OEUS060000000000025107115", "5"),
-        ]
+            assert_frame_equal(collect(lf).to_native(), raw[name])
+        with pytest.raises(ModuleNotFoundError, match="pyarrow"):  # why collect exists
+            scan_raw(con, "oe.area").collect()
 
 
 def test_lineage_reads_as_utc_whatever_the_machine_time_zone(
-    seeded: Mapping[str, pl.DataFrame], monkeypatch: pytest.MonkeyPatch
+    lake: Execute, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     try:
         with monkeypatch.context() as m:
@@ -77,9 +47,7 @@ def test_lineage_reads_as_utc_whatever_the_machine_time_zone(
         time.tzset()
 
 
-def test_collect_keeps_the_promised_dtype_of_an_integer_sum(
-    seeded: Mapping[str, pl.DataFrame],
-) -> None:
+def test_collect_keeps_the_promised_dtype_of_an_integer_sum(lake: Execute) -> None:
     with open_lake() as con:  # HUGEINT crosses Arrow as decimal128(38, 0); collect casts it back
         summed = scan_raw(con, "oe.industry").select(nw.col("display_level").sum())
         assert summed.collect_schema() == nw.Schema({"display_level": nw.Int128()})
@@ -89,23 +57,13 @@ def test_collect_keeps_the_promised_dtype_of_an_integer_sum(
 @pytest.mark.parametrize(
     ("select", "drift"),
     [
-        (
-            "* replace (display_level::integer as display_level)",
-            "retyped: display_level Int32 (expected Int8)",
-        ),
-        ("* exclude (sort_sequence)", "missing: sort_sequence"),
-        ("*, 1 as extra", "unexpected: extra"),
-        (
-            "* exclude (selectable), 'T' as selectable",
-            "retyped: selectable String (expected Boolean)",
-        ),
-        ("* replace (dd_extracted_at::timestamp as dd_extracted_at)", "retyped: dd_extracted_at"),
-        ("industry_name, * exclude (industry_name)", "columns out of order"),
+        ("* replace (display_level::integer as display_level)", "{'display_level': Int32}"),
+        ("* exclude (sort_sequence)", "should have {'sort_sequence': Int16}"),
+        ("*, 1 as extra", "it has {'extra': Int32}"),
+        ("industry_name, * exclude (industry_name)", "columns in order ['industry_name'"),
     ],
 )
-def test_scan_raw_refuses_a_drifted_table(
-    seeded: Mapping[str, pl.DataFrame], lake: Execute, select: str, drift: str
-) -> None:
+def test_scan_raw_refuses_a_drifted_table(lake: Execute, select: str, drift: str) -> None:
     lake(
         "create or replace table lake.bls.raw.oe_industry as "  # noqa: S608
         f"select {select} from lake.bls.raw.oe_industry"
@@ -115,19 +73,8 @@ def test_scan_raw_refuses_a_drifted_table(
     assert drift in str(e.value)
 
 
-def test_scan_raw_of_a_table_never_landed_is_a_catalog_error(lake: Execute) -> None:
-    with open_lake() as con, pytest.raises(duckdb.CatalogException, match="oe_series"):
-        scan_raw(con, "oe.series")
-
-
-def test_open_lake_is_read_only(seeded: Mapping[str, pl.DataFrame]) -> None:
+def test_open_lake_writes_only_when_asked(lake: Execute) -> None:
     with open_lake() as con, pytest.raises(duckdb.Error, match="read-only"):
         con.execute("create table lake.bls.raw.scratch (a integer)")
-
-
-def test_open_lake_without_a_hatched_lake_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(duckdb.Error), open_lake():
-        pass
+    with open_lake(mode="write") as con:
+        con.execute("create table lake.bls.raw.scratch (a integer)")

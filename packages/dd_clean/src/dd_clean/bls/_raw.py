@@ -7,10 +7,9 @@ trusted: ``scan_raw`` compares a table's schema with ``RAW_SCHEMAS`` before hand
 raises on any drift (a column added, dropped, retyped or reordered by a newer ``dd_scrape``, or a
 table written by hand), so a transformation never runs on columns it was not written for.
 
-It is also the one schema gate for everything else on the lake: ``scan`` (the only
-``nw.from_native`` over it, which is why only this module needs the pyrefly sub-config) and
-``check_schema`` back ``scan_data``, ``build_oews`` and ``write_oews`` too, and
-``open_lake(mode="write")`` is the writable attach ``dd-clean bls build`` uses.
+``scan`` and ``check_schema`` are the one schema gate for every table on the lake, raw or not:
+``scan`` is the only ``nw.from_native`` over it, which is why only this module needs the pyrefly
+sub-config.
 
 The engine is DuckDB, not polars. ``oe.series`` and ``oe.data.1.AllData`` are about six million
 rows each, and narwhals compiles every expression on an ``nw.LazyFrame[duckdb.DuckDBPyRelation]``
@@ -115,13 +114,8 @@ def open_lake(*, mode: Literal["read", "write"] = "read") -> Generator[duckdb.Du
         The connection, with the lake's tables at ``lake.bls.raw.<table>`` and
         ``lake.bls.data.<table>``.
     """
-    with duckdb.connect() as con:
-        con.execute("set timezone = 'UTC'")
-        match mode:
-            case "read":
-                con.execute("attach ? as lake (read_only)", [LAKE])
-            case "write":
-                con.execute("attach ? as lake", [LAKE])
+    with duckdb.connect(config={"TimeZone": "UTC"}) as con:
+        con.execute(f"attach ? as lake (read_only {mode == 'read'})", [LAKE])
         yield con
 
 
@@ -148,31 +142,17 @@ def check_schema(lf: LakeFrame, expected: nw.Schema, what: str) -> LakeFrame:
     Raises
     ------
     ValueError
-        The schema differs: the message names every missing, unexpected and retyped column, or
-        says only the order differs.
+        The schema differs; the message gives the differing (column, dtype) pairs on each side
+        and the actual column order.
     """
     got: nw.Schema = lf.collect_schema()
     if got != expected:
-        missing: list[str] = [c for c in expected if c not in got]
-        unexpected: list[str] = [c for c in got if c not in expected]
-        retyped: list[str] = [
-            f"{c} {got[c]} (expected {expected[c]})"
-            for c in expected
-            if c in got and got[c] != expected[c]
-        ]
-        drift: str = (
-            "; ".join(
-                f"{label}: {', '.join(cols)}"
-                for label, cols in (
-                    ("missing", missing),
-                    ("unexpected", unexpected),
-                    ("retyped", retyped),
-                )
-                if cols
-            )
-            or f"columns out of order: {got.names()} (expected {expected.names()})"
+        raise ValueError(
+            f"{what} has drifted from its expected schema: it has "
+            f"{ {c: d for c, d in got.items() if expected.get(c) != d} } where it should have "
+            f"{ {c: d for c, d in expected.items() if got.get(c) != d} }, "
+            f"columns in order {got.names()}"
         )
-        raise ValueError(f"{what} has drifted from its expected schema: {drift}")
     return lf
 
 
@@ -230,8 +210,8 @@ def scan_raw(con: duckdb.DuckDBPyConnection, name: OewsFile) -> LakeFrame:
     Raises
     ------
     ValueError
-        The table's schema is not ``RAW_SCHEMAS[name]``: the message names every missing,
-        unexpected and retyped column, or says only the order differs.
+        The table's schema is not ``RAW_SCHEMAS[name]``; the message gives the differing (column,
+        dtype) pairs on each side and the actual column order.
     duckdb.CatalogException
         The table does not exist (``dd-scrape bls fetch`` never landed it).
     """

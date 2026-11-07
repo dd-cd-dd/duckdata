@@ -1,13 +1,15 @@
-"""Shared fixtures: no pyarrow, a log sink, and a real lake in ``tmp_path`` with raw OEWS rows.
+"""Shared fixtures: no pyarrow, a log sink, and a real seeded lake in ``tmp_path``.
 
-The lake is hatched exactly as ``incubate`` would (the repo's ``egg.sql`` then every ``V*.sql``
-migration in order) and the raw tables are written the way ``dd_scrape`` writes them: a polars
-frame with the file's exact schema plus the two lineage columns, streamed into a DuckDB ``create
-or replace table``. Everything ``dd_clean`` reads is therefore the real catalog, the real DuckLake
-and the real dtypes; only the rows are small.
+The lake is hatched once per session exactly as ``incubate`` would (the repo's ``egg.sql`` then
+every ``V*.sql`` migration in order) and its raw tables are written the way ``dd_scrape`` writes
+them: a polars frame with the file's exact schema plus the two lineage columns, streamed into a
+DuckDB ``create or replace table``. Each test gets its own copy (DuckLake's ``data_path`` is
+relative, so a copied directory is an independent lake). Everything ``dd_clean`` reads is
+therefore the real catalog, the real DuckLake and the real dtypes; only the rows are small.
 """
 
 import importlib.abc
+import shutil
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
@@ -23,9 +25,6 @@ from loguru import logger
 
 from dd_scrape.bls import EXTRACTED_AT, LAKE, OE, SRC_MODIFIED_AT, bls_table, file_schema
 
-type Seed = Callable[[str, pl.DataFrame], pl.DataFrame]
-"""The ``seed`` fixture: ``seed(name, df)`` replaces the raw table of the BLS file ``name`` with
-``df`` (the file's columns only) plus the lineage columns, and returns exactly what it wrote."""
 type Execute = Callable[[str], None]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
 ``lake``."""
@@ -57,13 +56,6 @@ NATION_ALL: Final[Mapping[str, float]] = {
 """``datatype_code`` -> value of the nation's All Occupations, all industries, May 2025: the real
 numbers, every one of the 15 national datatypes, no two equal, so a swapped ``_MEASURES`` entry
 moves a value the tests see."""
-CALIFORNIA_ALL: Final[Mapping[str, float]] = {
-    "01": 18213700.0, "02": 0.0, "03": 38.79, "04": 80690.0, "05": 0.2, "06": 17.28, "07": 20.0,
-    "08": 28.0, "09": 47.06, "10": 76.48, "11": 35950.0, "12": 41600.0, "13": 58240.0,
-    "14": 97880.0, "15": 159080.0, "16": 1000.0, "17": 1.0,
-}  # fmt: skip
-"""The same for California's All Occupations: all 17 datatypes (16 and 17, the area-relative
-measures, exist only below the nation)."""
 OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # national, all industries: All Occupations with every national datatype ...
     *(
@@ -78,11 +70,11 @@ OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # national, one detailed (6-digit) industry
     Obs("N", "0000000", "00", "221111", "22", "000000", "01", 3520.0, None),
     Obs("N", "0000000", "00", "221111", "22", "000000", "03", 52.66, None),
-    # a state: All Occupations with every datatype ...
-    *(
-        Obs("S", "0600000", "06", "000000", "00--01", "000000", datatype, value, None)
-        for datatype, value in CALIFORNIA_ALL.items()
-    ),
+    # a state: All Occupations with the area-relative 16 and 17, which never exist nationally
+    # (01-15 are pinned by the nation, in both tables) ...
+    Obs("S", "0600000", "06", "000000", "00--01", "000000", "01", 18213700.0, None),
+    Obs("S", "0600000", "06", "000000", "00--01", "000000", "16", 1000.0, None),
+    Obs("S", "0600000", "06", "000000", "00--01", "000000", "17", 1.0, None),
     # ... and an annual-only occupation (hourly fn 4) whose annual p90 alone is top-coded
     Obs("S", "0600000", "06", "000000", "00--01", "251071", "01", 22030.0, None),
     Obs("S", "0600000", "06", "000000", "00--01", "251071", "03", None, "4"),
@@ -93,8 +85,7 @@ OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # a metro, its wages not released (fn 8)
     Obs("M", "0010180", "48", "000000", "00--01", "151254", "01", 60.0, None),
     Obs("M", "0010180", "48", "000000", "00--01", "151254", "03", None, "8"),
-    # a regular nonmetro, and the one whose name does not end in "nonmetropolitan area"
-    Obs("M", "0100001", "01", "000000", "00--01", "000000", "01", 92520.0, None),
+    # the nonmetro whose name does not end in "nonmetropolitan area"
     Obs("M", "3900002", "39", "000000", "00--01", "000000", "01", 126170.0, None),
 )
 """Real-looking OEWS observations (May 2025, ``A01``): every kind of key ``bls.data`` has, and the
@@ -112,9 +103,7 @@ SERIES: Final = pl.DataFrame(
             "area_code": o.area,
             "sector_code": o.sector,
             "series_title": f"Datatype {o.datatype} for {o.occupation} in {o.industry} in {o.area}",
-            "footnote_codes": {"01": "1", "02": "3", "05": "3"}.get(
-                o.datatype, "2" if o.datatype in {"04", "11", "12", "13", "14", "15"} else None
-            ),
+            "footnote_codes": None,  # dd_clean never reads oe.series footnotes
             "begin_year": 2025,
             "begin_period": "A01",
             "end_year": 2025,
@@ -138,15 +127,14 @@ DATA: Final = pl.DataFrame(
 """The ``oe.data.1.AllData`` row of every observation; ``value`` is null where BLS printed ``-``."""
 INDUSTRY: Final = pl.DataFrame(
     {
-        "industry_code": ["000000", "000001", "221111"],
+        "industry_code": ["000000", "221111"],
         "industry_name": [
             "Cross-Industry, Private, Federal, State, and Local",
-            "Cross-industry, Private Ownership only",
             "Hydroelectric Power Generation",
         ],
-        "display_level": [0, 1, 5],
-        "selectable": [True, True, True],
-        "sort_sequence": [0, 1, 52],
+        "display_level": [0, 5],
+        "selectable": [True, True],
+        "sort_sequence": [0, 52],
     },
     schema=file_schema(OE, "oe.industry"),
 )
@@ -180,21 +168,40 @@ OCCUPATION: Final = pl.DataFrame(
 """Real-looking ``oe.occupation`` rows: the total and three detailed occupations."""
 AREA: Final = pl.DataFrame(
     {
-        "state_code": ["00", "06", "66", "48", "01", "39"],
-        "area_code": ["0000000", "0600000", "6600000", "0010180", "0100001", "3900002"],
-        "areatype_code": ["N", "S", "S", "M", "M", "M"],
+        "state_code": ["00", "06", "66", "48", "39"],
+        "area_code": ["0000000", "0600000", "6600000", "0010180", "3900002"],
+        "areatype_code": ["N", "S", "S", "M", "M"],
         "area_name": [
             "National",
             "California",
             "Guam",
             "Abilene, TX",
-            "Northwest Alabama nonmetropolitan area",
             "North Northeastern Ohio nonmetropolitan area (noncontiguous)",
         ],
     },
     schema=file_schema(OE, "oe.area"),
 )
-"""Real ``oe.area`` rows: the nation, a state, a territory, a metro and two nonmetros."""
+"""Real ``oe.area`` rows: the nation, a state, a territory, a metro and a nonmetro."""
+RAW: Final[Mapping[str, pl.DataFrame]] = {
+    name: df.with_columns(
+        pl.lit(EXTRACTED, pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
+        pl.lit(SRC_MODIFIED, pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
+    )
+    for name, df in (
+        {name: pl.DataFrame(schema=file_schema(OE, name)) for name in OE.defaults}
+        | {
+            "oe.series": SERIES,
+            "oe.data.1.AllData": DATA,
+            "oe.industry": INDUSTRY,
+            "oe.sector": SECTOR,
+            "oe.occupation": OCCUPATION,
+            "oe.area": AREA,
+        }
+    ).items()
+}
+"""What every raw OEWS table of the seeded lake holds, lineage columns included: real-looking rows
+in ``oe.series``, ``oe.data.1.AllData`` and the mapping tables ``bls.data`` joins (industry,
+sector, occupation, area), the rest empty but with their exact schema."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):
@@ -230,19 +237,36 @@ def logs() -> Iterator[list[str]]:
     logger.remove(sink)
 
 
-@pytest.fixture
-def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Execute:
-    """Hatch the real lake (``egg.sql`` then every ``V<n>__*.sql`` in version order) in
-    ``tmp_path`` and chdir there, so ``LAKE`` resolves to it. ``bls.raw`` exists but is empty.
+@pytest.fixture(scope="session")
+def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Hatch the real lake (``egg.sql`` then every ``V<n>__*.sql`` in version order) once per
+    session and write every ``RAW`` frame to ``bls_table(name)`` as ``dd_scrape`` does (through the
+    Arrow C stream of ``collect_batches``, so no pyarrow). Returns its ``duckdata`` directory.
     """
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "duckdata").mkdir()
+    root: Path = tmp_path_factory.mktemp("hatched")
+    (root / "duckdata").mkdir()
     migrations: list[Path] = sorted(
         INCUBATOR.glob("V*__*.sql"), key=lambda p: int(p.name[1:].partition("__")[0])
     )
-    with duckdb.connect() as con:
-        for migration in [INCUBATOR / "egg.sql", *migrations]:
-            con.execute(migration.read_text(encoding="utf-8"))
+    with pytest.MonkeyPatch.context() as m:
+        m.chdir(root)
+        with duckdb.connect() as con:
+            for migration in [INCUBATOR / "egg.sql", *migrations]:
+                con.execute(migration.read_text(encoding="utf-8"))
+            for name, df in RAW.items():
+                con.register("src", df.lazy().collect_batches(lazy=True))
+                con.execute(f"create or replace table {bls_table(name)} as from src")
+                con.unregister("src")
+    return root / "duckdata"
+
+
+@pytest.fixture
+def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path) -> Execute:
+    """A copy of the seeded lake in ``tmp_path``, chdir'd into so ``LAKE`` resolves to it.
+    ``lake(sql)`` runs one statement on it, attached writable.
+    """
+    shutil.copytree(hatched, tmp_path / "duckdata")
+    monkeypatch.chdir(tmp_path)
 
     def _execute(sql: str) -> None:
         with duckdb.connect() as con:
@@ -254,40 +278,6 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Execute:
 
 
 @pytest.fixture
-def seed(lake: Execute) -> Seed:
-    """``seed(name, df)``: write ``df`` plus both lineage columns to ``bls_table(name)`` as
-    ``dd_scrape`` does (through the Arrow C stream of ``collect_batches``, so no pyarrow) and
-    return the stamped frame.
-    """
-
-    def _seed(name: str, df: pl.DataFrame) -> pl.DataFrame:
-        stamped: pl.DataFrame = df.with_columns(
-            pl.lit(EXTRACTED, pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
-            pl.lit(SRC_MODIFIED, pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
-        )
-        with duckdb.connect() as con:
-            con.execute("attach ? as lake", [LAKE])
-            con.register("src", stamped.lazy().collect_batches(lazy=True))
-            con.execute(f"create or replace table {bls_table(name)} as from src")
-        return stamped
-
-    return _seed
-
-
-@pytest.fixture
-def seeded(seed: Seed) -> Mapping[str, pl.DataFrame]:
-    """Every raw OEWS table: real-looking rows in ``oe.series``, ``oe.data.1.AllData`` and the
-    mapping tables ``bls.data`` joins (industry, sector, occupation, area), the rest empty but with
-    their exact schema. Returns what each table holds, lineage columns included.
-    """
-    frames: dict[str, pl.DataFrame] = {
-        name: pl.DataFrame(schema=file_schema(OE, name)) for name in OE.defaults
-    } | {
-        "oe.series": SERIES,
-        "oe.data.1.AllData": DATA,
-        "oe.industry": INDUSTRY,
-        "oe.sector": SECTOR,
-        "oe.occupation": OCCUPATION,
-        "oe.area": AREA,
-    }
-    return {name: seed(name, df) for name, df in frames.items()}
+def raw() -> Mapping[str, pl.DataFrame]:
+    """``RAW``: what each raw table of the ``lake`` fixture holds, lineage columns included."""
+    return RAW

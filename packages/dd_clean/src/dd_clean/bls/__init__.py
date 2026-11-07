@@ -11,7 +11,6 @@ from dd_clean.bls._oews import (
     BLS_DATA,
     OEWS_SCHEMAS,
     OEWS_TABLES,
-    GeoType,
     OewsMeasure,
     OewsTable,
     build_oews,
@@ -19,7 +18,6 @@ from dd_clean.bls._oews import (
     write_oews,
 )
 from dd_clean.bls._raw import (
-    LINEAGE_DTYPE,
     OEWS_FILES,
     RAW_SCHEMAS,
     LakeFrame,
@@ -31,12 +29,10 @@ from dd_clean.bls._raw import (
 
 __all__ = [
     "BLS_DATA",
-    "LINEAGE_DTYPE",
     "OEWS_FILES",
     "OEWS_SCHEMAS",
     "OEWS_TABLES",
     "RAW_SCHEMAS",
-    "GeoType",
     "LakeFrame",
     "OewsFile",
     "OewsMeasure",

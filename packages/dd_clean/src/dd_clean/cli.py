@@ -59,7 +59,7 @@ def describe(*names: OewsFile) -> None:
                             logger.error(f"{name}: no row count: {other!r}")
                             failed.append(name)
                 except (ValueError, duckdb.Error) as e:
-                    logger.error(f"{name}: {e!r}")
+                    logger.error(f"{name}: {type(e).__name__}: {e}")
                     failed.append(name)
     except duckdb.Error as e:
         sys.exit(f"cannot open the lake {LAKE}: {e}")
@@ -76,8 +76,8 @@ def build(*tables: OewsTable) -> None:
     Each table is built inside DuckDB, then the years it holds are replaced in one transaction, so
     earlier years stay and a failed table keeps its previous rows. Before writing, each table is
     checked: its key is unique and, per year, it holds exactly as many measure values as
-    lake.bls.raw published for its series. Logs one line per table, table then rows written, and
-    for oews_geo one more per year and geo_type in the table.
+    lake.bls.raw published for its series. Logs, per table, its rows per year (and per geo_type
+    for oews_geo).
 
     A table that fails is logged and the others still run; the exit status is 1 if any failed.
 
@@ -92,26 +92,16 @@ def build(*tables: OewsTable) -> None:
         with bls.open_lake(mode="write") as con:
             for table in todo:
                 try:
-                    rows: int = bls.write_oews(con, table, bls.build_oews(con, table))
-                    logger.info(f"{f'lake.{BLS_DATA}.{table}':<40} {rows:>12,} rows")
-                    if table == "oews_geo":
-                        for row in bls.collect(
-                            bls.scan_data(con, table)
-                            .group_by("year", "geo_type")
-                            .agg(nw.len())
-                            .sort("year", "geo_type")
-                        ).rows():
-                            match row:
-                                case (int(year), str(geo_type), int(n)):
-                                    logger.info(
-                                        f"{f'lake.{BLS_DATA}.{table}  {year} {geo_type}':<40} "
-                                        f"{n:>12,} rows"
-                                    )
-                                case other:  # written already: only the log line is lost
-                                    logger.error(f"{table}: no geo_type count: {other!r}")
-                                    break
+                    bls.write_oews(con, table, bls.build_oews(con, table))
+                    by: list[str] = ["year", "geo_type"] if table == "oews_geo" else ["year"]
+                    counts: list[tuple[object, ...]] = bls.collect(  # (year[, geo_type], rows)
+                        bls.scan_data(con, table).group_by(*by).agg(nw.len()).sort(*by)
+                    ).rows()
+                    for *labels, n in counts:
+                        name: str = " ".join(map(str, [f"lake.{BLS_DATA}.{table}", *labels]))
+                        logger.info(f"{name:<40} {n:>12,} rows")
                 except (ValueError, duckdb.Error) as e:
-                    logger.error(f"{table}: {e!r}")
+                    logger.error(f"{table}: {type(e).__name__}: {e}")
                     failed.append(table)
     except duckdb.Error as e:
         sys.exit(f"cannot open the lake {LAKE}: {e}")

@@ -1,9 +1,7 @@
 # OEWS clean schema (`packages/dd_clean`, lake schema `bls.data`)
 
-The design for the two analysis-ready OEWS tables, written 2026-11-07 against release `2025A01` (May 2025).
-Three candidate designs were scored by two judges, and both picked SIMPLICITY-FIRST as the base. This doc keeps that base,
-applies both judges' grafts, drops what they rejected, and settles the points where they disagreed (section 1). `packages/dd_clean`
-implements exactly this.
+The design of the two analysis-ready OEWS tables, written against release `2025A01` (May 2025). `packages/dd_clean`
+implements it.
 
 The user's brief: "oews_national should contain data in a wide format for all industries. oews_geo should be the same,
 except with some extra columns marking the level of geographic fidelity."
@@ -18,17 +16,17 @@ Derivation: there are 370,172 series keys in total. Subtracting S (37,408) and M
 (industry `000000`) + 37,408 state + 198,287 metro and nonmetro = 236,799. Out of 444 x 1,104 = 490,176 possible national
 cells, BLS publishes 134,477.
 
-## 1. Where the judges disagreed
+## 1. Decisions
 
-| Question | Judge 1 | Judge 2 | Decision | Why |
-|---|---|---|---|---|
-| Table ownership | V2 declares tables (NOT NULL) | V2 schema-only, create or replace | **V2 declares both tables** | CTAS drops NOT NULL. Declared NOT NULL is enforced by DuckLake for free, and `describe` then shows the true nullability. One parity test guards against drift |
-| History | Keep it: per-year delete + insert | Rely on DuckLake snapshots | **Keep it** | time.series only ever holds the current release. Time travel is not an analyst interface, and snapshot expiry would erase history |
-| Post-write check | None (DDL enforces) | Scan the written table, count nulls | **Checks before the write only: schema and unique key on the stage, one value reconciliation of the stage against `bls.raw`** | NOT NULL makes the null count redundant. The pipeline runs once. The reconciliation was added after both judges (section 11) |
-| `scan_data` | Rejected (2nd `from_native` site) | Add it | **Add it** | The stage check, the parity test and analysts all need a typed reader of `bls.data`. `from_native` stays in `_raw.py` behind a generic `scan` |
-| Measure names | Short (`hourly_median`) | Self-describing (`hourly_median_wage`) | **Self-describing** | Spelled out once, read forever. Both judges wanted the `_pct` suffix on the RSE columns |
-| Sector parent | `sector_code` (name optional) | No parent columns | **`sector_code` + `sector_name`** | The code is free from the `oe_series` we already join, and it is the only roll-up path from detail to sector. Every code column in these tables has its name next to it |
-| Whole-number guard on employment | Not raised | Guard in a check, or a test | **No runtime guard** | 0 of the published values are non-whole (re-checked on the May 2025 lake). The stage checks count values and never inspect them, so a guard would be one more check. Listed in section 11 |
+| Question | Decision | Why |
+|---|---|---|
+| Table ownership | **V2 declares both tables**, NOT NULL on every non-measure column | CTAS drops NOT NULL. Declared NOT NULL is enforced by DuckLake for free, and `describe` then shows the true nullability. One parity test guards against drift |
+| History | **Keep it: per-year delete + insert** | time.series only ever holds the current release. Time travel is not an analyst interface, and snapshot expiry would erase history |
+| Checks | **On the target and the stage, before the write; no post-write scan** | The target and the stage must be exactly `OEWS_SCHEMAS[t]`, the stage unique on its key, and one per-year reconciliation must match the stage against `bls.raw` (section 8). NOT NULL makes a null count redundant, and the pipeline runs once |
+| `scan_data` | **A typed reader of `bls.data`** | `write_oews`, the parity test and analysts all need one. `from_native` stays in `_raw.py` behind a generic `scan` |
+| Measure names | **Self-describing** (`hourly_median_wage`, not `hourly_median`) | Spelled out once, read forever. The RSE columns carry a `_pct` suffix |
+| Sector parent | **`sector_code` + `sector_name`** | The code is free from the `oe_series` we already join, and it is the only roll-up path from detail to sector. Every code column in these tables has its name next to it |
+| Whole-number guard on employment | **None** | 0 of the published values are non-whole (checked on the May 2025 lake). The checks count values and never inspect them, so a guard would be one more check. Listed in section 11 |
 
 ## 2. `oews_national` (28 columns, in this order)
 
@@ -72,7 +70,7 @@ Datatypes 16 and 17 are left out because BLS never publishes them for areatype N
 | Column | nw dtype [duckdb] | Nullable | Meaning | Source |
 |---|---|---|---|---|
 | `year` | `Int16` [smallint] | no | As in oews_national | `oe_data.year` |
-| `geo_type` | `String` [varchar], typed `GeoType` | no | `national` / `state` / `metro` / `nonmetro` (section 5) | `oe_series.areatype_code` + `area_code` |
+| `geo_type` | `String` [varchar] | no | `national` / `state` / `metro` / `nonmetro` (section 5) | `oe_series.areatype_code` + `area_code` |
 | `geo_area` | `String` | no | The 7-char BLS area_code, verbatim and unique across all 583 areas. geo_type is a function of it | `oe_series.area_code` |
 | `geo_name` | `String` | no | `National`, `California`, `Abilene, TX`, `North Northeastern Ohio nonmetropolitan area (noncontiguous)` | `oe_area.area_name` |
 | `occupation_code` | `String` | no | As in oews_national | `oe_series` |
@@ -124,13 +122,17 @@ with `industry_code = '000000'` on every shared column. The two tables join on `
 | 17 | Location Quotient | `location_quotient` | | x |
 
 Top-code flag code sets: hourly = `{03, 06, 07, 08, 09, 10}`, annual = `{04, 11, 12, 13, 14, 15}`, derived from `_MEASURES`
-(the `hourly_*` / `annual_*` columns) rather than spelled out again. The build asserts
-`collect_schema() == OEWS_SCHEMAS[t]`, which keeps `_MEASURES` and `OEWS_SCHEMAS` from drifting apart.
+(the `hourly_*` / `annual_*` columns) inside the pivot's `group_by` rather than spelled out again.
+
+`_MEASURES` and `OEWS_SCHEMAS` are kept in step by three checks, none of them a comparison of the two: a schema measure
+missing from `_MEASURES` fails the build's final `select` with `ColumnNotFoundError`; a `_MEASURES` entry the schema lacks
+is skipped by the pivot and fails `write_oews`'s reconciliation (its values are left behind); and the build's final
+`check_schema` catches dtype drift.
 
 ## 5. geo_type and geo_area
 
-The rule is a nested `nw.when` chain (`_GEO_TYPES`, folded) whose last `when` has **no `otherwise`**. An unknown areatype
-therefore gets no value, and the NOT NULL on `geo_type` fails the insert instead of the code guessing.
+The rule is one flat `nw.when` chain with **no `otherwise`**. An unknown areatype therefore gets no value, and the NOT NULL
+on `geo_type` fails the insert instead of the code guessing.
 
 | areatype_code | Condition | geo_type | geo_area example |
 |---|---|---|---|
@@ -141,8 +143,9 @@ therefore gets no value, and the NOT NULL on `geo_type` fails the insert instead
 
 - **Correction to the brief.** "nonmetro = name ends in 'nonmetropolitan area'" is wrong for `3900002`, "North Northeastern Ohio
   nonmetropolitan area (noncontiguous)". The `00` prefix gives exactly 393 metros and 135 nonmetros, and no state FIPS is `00`.
-  The cross-check `area_name contains 'nonmetropolitan area'` agrees on all 528 M areas. It runs in tests, not in the build.
-- `GeoType = Literal["national", "state", "metro", "nonmetro"]`. There is no `county`, because OEWS publishes no county level.
+  The cross-check `area_name contains 'nonmetropolitan area'` agrees on all 528 M areas on the May 2025 lake; it is not run
+  in the build.
+- There is no `county` geo_type, because OEWS publishes no county level.
 - Census joins: CBSA = `substr(geo_area, 3)` for metros, and state FIPS = `substr(geo_area, 1, 2)` for states and nonmetros. A
   metro's state is deliberately not carried: BLS records only a "primary state", so a state filter on it would silently drop
   multi-state CBSAs. `geo_name` already spells every state out (`New York-Newark-Jersey City, NY-NJ`).
@@ -165,8 +168,9 @@ therefore gets no value, and the NOT NULL on `geo_type` fails the insert instead
 - **Nullable: the measure columns only** (15 national, 17 geo). A null always means "BLS published no number for this cell". Nothing is filled
   or imputed: there is no 0 for a suppressed value, no cap for a top-coded value (16 genuine published values sit exactly at 115.00 / 239,200), no 1.0
   location quotient for the nation, and no annual = hourly x 2,080.
-- **Everything else is NOT NULL**, and DuckLake enforces it through the V2 DDL: keys, names, levels, geo columns, flags and lineage. The flags are
-  `fill_null(False)` at row level before `.any()`, because DuckDB's `bool_or` over all-null input returns NULL.
+- **Everything else is NOT NULL**, and DuckLake enforces it through the V2 DDL: keys, names, levels, geo columns, flags and lineage. The flags'
+  footnote-5 test is `fill_null(False)` before it is masked and `.any()`-ed, because DuckDB's `bool_or` over all-null input
+  returns NULL.
 - How to read a null, without any status columns (the footnote-8 blocks and footnote-4 basis are constant per key, verified):
 
 | Pattern in a row | Cause | Keys (May 2025) |
@@ -183,106 +187,39 @@ The footnotes explain all 191,336 raw null values, and no raw value is null with
 ## 8. V2 migration and the write
 
 `incubator/V2__bls_data_oews.sql` creates the schema and declares both tables. It uses lowercase SQL, is sqlfluff-clean, and has
-`not null` on every non-measure column. It has no PK, UNIQUE or CHECK, because DuckLake raises NotImplemented on them. The conftest
-`lake` fixture picks it up automatically.
+`not null` on every non-measure column. It has no PK, UNIQUE or CHECK, because DuckLake raises NotImplemented on them. The test lake
+is hatched from it like any other migration.
 
-```sql
--- Where `dd-clean bls build` writes the friendly OEWS tables. Declared here, not created by the
--- build, so DuckLake enforces NOT NULL and keeps earlier years: each build replaces only the
--- years it read. Column meanings: dd_clean.bls.OEWS_SCHEMAS. Measures are the only nullable
--- columns; a null means BLS published no number.
-create schema if not exists lake.bls.data;
-
-create table lake.bls.data.oews_national (
-    year smallint not null,
-    industry_code varchar not null,
-    industry_name varchar not null,
-    industry_level tinyint not null,
-    sector_code varchar not null,
-    sector_name varchar not null,
-    occupation_code varchar not null,
-    occupation_name varchar not null,
-    occupation_level tinyint not null,
-    employment bigint,             -- 01, excludes self-employed
-    employment_rse_pct double,     -- 02
-    hourly_mean_wage double,       -- 03
-    hourly_p10_wage double,        -- 06
-    hourly_p25_wage double,        -- 07
-    hourly_median_wage double,     -- 08
-    hourly_p75_wage double,        -- 09
-    hourly_p90_wage double,        -- 10
-    annual_mean_wage double,       -- 04, hourly x 2080 where hourly exists
-    annual_p10_wage double,        -- 11
-    annual_p25_wage double,        -- 12
-    annual_median_wage double,     -- 13
-    annual_p75_wage double,        -- 14
-    annual_p90_wage double,        -- 15
-    mean_wage_rse_pct double,      -- 05
-    hourly_wages_top_coded boolean not null,
-    annual_wages_top_coded boolean not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
-);
-
-create table lake.bls.data.oews_geo (
-    year smallint not null,
-    geo_type varchar not null,     -- national | state | metro | nonmetro
-    geo_area varchar not null,     -- BLS 7-char area_code
-    geo_name varchar not null,
-    occupation_code varchar not null,
-    occupation_name varchar not null,
-    occupation_level tinyint not null,
-    employment bigint,
-    employment_rse_pct double,
-    employment_per_1000_jobs double,  -- 16, null on national rows
-    location_quotient double,         -- 17, null on national rows
-    hourly_mean_wage double,
-    hourly_p10_wage double,
-    hourly_p25_wage double,
-    hourly_median_wage double,
-    hourly_p75_wage double,
-    hourly_p90_wage double,
-    annual_mean_wage double,
-    annual_p10_wage double,
-    annual_p25_wage double,
-    annual_median_wage double,
-    annual_p75_wage double,
-    annual_p90_wage double,
-    mean_wage_rse_pct double,
-    hourly_wages_top_coded boolean not null,
-    annual_wages_top_coded boolean not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
-);
-```
+The DDL lives only in that file, with a `--` comment per column (OEWS datatype code, meaning); this doc does not copy it.
+Its columns must equal `OEWS_SCHEMAS` in names, order and dtypes, and its nullability must be "measures only"; the parity
+test in section 10 checks both. Every later schema change ships as V3+.
 
 `write_oews(con, t, lf)` takes a connection from `open_lake(mode="write")` and the frame to write (normally `build_oews(con, t)`):
 
-1. `lf` is checked against `OEWS_SCHEMAS[t]` before anything runs, then `con.register("oews_build", lf.to_native())` and
-   `create or replace temp table oews_stage as from oews_build`.
-   The 6M-row pipeline runs **once**, before the lake transaction. This has to happen outside the transaction, because DuckDB lets one
-   transaction write to only one attached database.
-2. `scan(con, "oews_stage", OEWS_SCHEMAS[t])` checks the staged schema. Two one-row `collect`s give the row count and the
-   number of distinct keys (`_KEYS[t]`), which must be equal: DuckLake cannot enforce UNIQUE, and a duplicate key in a mapping
-   table would fan the left joins out into rows that pass every other check. A mismatch raises `ValueError` before the lake
-   transaction opens.
-3. **Reconciliation: the pivot lost nothing.** Two small collects, one row per year each: on the stage,
-   `group_by(year).agg(col(measures).count())` summed across the measures (the non-null measure cells); on `bls.raw`,
-   `oe_series` filtered by `_SERIES[t]`, inner-joined to `oe_data_1_alldata` rows whose `value` is not null, `group_by(year).agg(len())`.
-   They must be equal, else `ValueError` with both `(year, count)` lists, before the lake transaction opens. It catches what no
-   other check sees: a second observation of one key and datatype in a year (merged by `max`) and a datatype missing from
-   `_MEASURES` (left behind). The raw side re-reads the 6M-row join once more, but only to count it. May 2025: 1,960,686
-   national and 3,887,998 geo values, equal on both sides. Being a count, it cannot see a value in the wrong column (two
-   `_MEASURES` entries swapped); a test pins every entry instead (section 10).
-4. `begin; delete from lake.bls.data.<t> where year in (select year from oews_stage); insert into lake.bls.data.<t> by name from oews_stage;`
-   then `commit` only if the insert wrote every staged row (otherwise roll back and raise `ValueError`).
-   Any error rolls back, so the previous version stays. The result is one DuckLake snapshot, so readers never see a half-written year.
-   Re-runs are idempotent, and years that are no longer in `bls.raw` survive.
-5. Drop the stage, unregister, and return the row count.
-
-There are two sources of truth (V2 DDL and `OEWS_SCHEMAS`). One test keeps them in sync: on a hatched, empty test lake,
-`scan_data(con, t)` must succeed (exact names, order and dtypes), and `duckdb_columns().is_nullable` must be true exactly for the
-measure columns. Every later schema change ships as V3+.
+0. `scan_data(con, t)` checks the lake table itself is exactly `OEWS_SCHEMAS[t]` (and so that V2 is applied) before any work.
+1. `lf` is checked against `OEWS_SCHEMAS[t]`, registered as `oews_build` and staged with
+   `create or replace temp table oews_stage as from oews_build`. The 6M-row pipeline runs **once**, before the lake
+   transaction. This has to happen outside the transaction, because DuckDB lets one transaction write to only one attached
+   database.
+2. `scan(con, "oews_stage", OEWS_SCHEMAS[t])` checks the staged schema. One small collect groups the stage by its key
+   (`_KEYS[t]`) and returns up to five keys with more than one row; any makes `ValueError` name them. DuckLake cannot enforce
+   UNIQUE, and a duplicate key in a mapping table would fan the left joins out; the reconciliation would see the extra cells,
+   but not an all-null fanned row, and could not name the key.
+3. **Reconciliation: the pivot lost nothing.** Two small collects, one row per year each, both counting non-null values
+   with `count()`: on the stage, the non-null measure cells (`sum_horizontal` of each measure's `count()`); on `bls.raw`,
+   `oe_series` filtered by `_SERIES[t]`, inner-joined to `oe_data_1_alldata`, `count()` of `value`. A `bls.raw` with no
+   observations of the table's series (an empty build) raises `ValueError`; otherwise the two lists must be equal, else
+   `ValueError` with both `(year, count)` lists. It catches what no other check sees: a second observation of one key and
+   datatype in a year (merged by `max`) and a datatype missing from `_MEASURES` (left behind). A year BLS publishes only as
+   nulls counts 0 on both sides. The raw side re-reads the 6M-row join, but only to count it. May 2025: 1,960,686 national
+   and 3,887,998 geo values, equal on both sides. Being a count, it cannot see a value in the wrong column (two `_MEASURES`
+   entries swapped); a test pins every entry instead (section 10).
+4. `begin; delete from lake.bls.data.<t> where year in (select year from oews_stage); insert into lake.bls.data.<t> by name from oews_stage; commit`.
+   Any error (a null in a NOT NULL column is a `duckdb.ConstraintException`) rolls back, so the previous version stays.
+   The result is one DuckLake snapshot, so readers never see a half-written year. Re-runs are idempotent, and years that are
+   no longer in `bls.raw` survive.
+5. Drop the stage and unregister, whatever happened. It returns `None`; `dd-clean bls build` reads the counts back from the
+   table.
 
 ## 9. Pipeline shape (`build_oews(con, t) -> LakeFrame`, lazy: it only reads the catalog)
 
@@ -294,79 +231,63 @@ measure columns. Every later schema change ships as V3+.
 2. **Join the data.** `scan_raw(con, "oe.data.1.AllData")` selects `series_id, year, value, footnote_codes, dd_extracted_at, dd_src_modified_at`,
    and is **inner**-joined to the filtered series on `series_id`. Every data series_id exists in `oe_series`. series_id encodes the key plus
    the datatype, so a key has at most one value per datatype.
-3. **Row-level flags.** `with_columns` adds `hourly_wages_top_coded = (footnote_codes.str.contains("5", literal=True) & datatype_code.is_in(HOURLY)).fill_null(False)`,
-   and the same for annual.
-4. **Pivot: the only step of the build that touches about 6M rows** (`write_oews`'s reconciliation re-reads the join, but only to count it, section 8). `group_by(year, *keys).agg(...)` with one
+3. **Pivot: the only step of the build that touches about 6M rows** (`write_oews`'s reconciliation re-reads the join, but only to count it, section 8). `group_by(year, *keys).agg(...)` with one
    `nw.when(nw.col("datatype_code") == code).then(nw.col("value")).max().alias(column)` per `_MEASURES` entry (15 for national: 16 and 17 are left out),
-   the two flags `.any()`, and both lineage columns `.max()`, then `employment.cast(nw.Int64)` (DuckDB `max` over the
-   Float64 `value` gives Float64). Output: at most 237k rows. DuckDB runs it as one `GROUP BY` with
-   `max(CASE WHEN datatype_code = '01' THEN value END)` per measure: one pass over the joined rows, no second scan, no cross join.
-5. **Labels.** Left joins on the wide frame. National: `oe_industry` (name, display_level), `oe_sector` (name), `oe_occupation` (name, display_level).
+   the two flags, each `(top_coded & datatype_code.is_in(<that unit's codes>)).any()` where `top_coded` is
+   `footnote_codes.str.contains("5", literal=True).fill_null(False)`, and both lineage columns `.max()`. Output: at most 237k rows.
+   DuckDB runs it as one `GROUP BY` with `max(CASE WHEN datatype_code = '01' THEN value END)` per measure and `bool_or` over a
+   `CASE` per flag: one pass over the joined rows, no second scan, no cross join.
+4. **Table-specific labels.** Left joins on the wide frame. National: `oe_industry` (name, display_level) and `oe_sector` (name).
    Geo: `oe_area` on `(areatype_code, area_code)` for `area_name` (its key: an area whose series disagree on its areatype gets
-   no name and fails the insert), and `oe_occupation`. Each mapping frame selects only its key and the needed columns before the join.
-6. **Derive and shape.** Geo adds `geo_type` with the when chain from section 5. Then rename (`area_code` -> `geo_area`, `display_level` -> `*_level`, ...),
-   `select` in `OEWS_SCHEMAS[t]` order without casts (so step 7 compares real dtypes), and `sort` by
-   the key (`_KEYS[t]`).
-7. Check `collect_schema() == OEWS_SCHEMAS[t]` (catalog only) and raise `ValueError` on drift.
+   no name and fails the insert), then `geo_type` with the when chain from section 5, then `rename` `area_code` -> `geo_area` and
+   `area_name` -> `geo_name`. Each mapping frame selects only its key and the needed columns before the join.
+5. **Shared tail.** `oe_occupation` (name, display_level) is left-joined once, after the table-specific joins;
+   `employment.cast(nw.Int64)` (DuckDB `max` over the Float64 `value` gives Float64); then `select` in `OEWS_SCHEMAS[t]` order
+   without other casts (so step 6 compares real dtypes), and `sort` by the key (`_KEYS[t]`).
+6. Check `collect_schema() == OEWS_SCHEMAS[t]` (catalog only) and raise `ValueError` on drift.
 
 Nothing leaves DuckDB. `build_oews` never executes anything. `write_oews` materialises the result into a DuckDB temp table and
 collects a few rows of counts (section 8). Tests `collect` the small seeded results.
 
 ## 10. Public API and layout
 
-`dd_clean.bls` keeps every current export (`LINEAGE_DTYPE, OEWS_FILES, RAW_SCHEMAS, LakeFrame, OewsFile, collect, open_lake, scan_raw`) and adds:
+`dd_clean.bls` exports:
 
 | Name | Signature / type |
 |---|---|
+| `OEWS_FILES`, `OewsFile`, `RAW_SCHEMAS` | The raw OEWS files `dd_clean` reads, and each one's exact `nw.Schema` |
+| `LakeFrame` | `nw.LazyFrame[duckdb.DuckDBPyRelation]` |
+| `open_lake` | `(*, mode: Literal["read", "write"] = "read")`, a context manager; both modes pin the session to UTC |
+| `scan_raw` | `(con, name: OewsFile) -> LakeFrame`, checked against `RAW_SCHEMAS[name]` |
+| `collect` | `(lf: LakeFrame) -> nw.DataFrame[pl.DataFrame]`, through the Arrow C stream (no pyarrow) |
 | `OewsTable` | `type OewsTable = Literal["oews_national", "oews_geo"]` |
 | `OEWS_TABLES` | `Final[tuple[OewsTable, ...]] = ("oews_national", "oews_geo")` |
-| `GeoType` | `type GeoType = Literal["national", "state", "metro", "nonmetro"]` |
 | `OewsMeasure` | `type OewsMeasure = Literal[...]`, the 17 measure column names |
 | `BLS_DATA` | `Final = "bls.data"`, mirroring `dd_scrape`'s `BLS_RAW` |
 | `OEWS_SCHEMAS` | `Final[Mapping[OewsTable, nw.Schema]]`, written out literally. Its docstring holds every column's meaning, the series footnotes and the 2025 caps |
 | `build_oews` | `(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame` |
-| `write_oews` | `(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) -> int` (rows written) |
+| `write_oews` | `(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) -> None` |
 | `scan_data` | `(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame`, checked against `OEWS_SCHEMAS[table]` |
-
-Changed: `open_lake(*, mode: Literal["read", "write"] = "read")`. `"write"` attaches without `read_only`, and both modes pin the session to UTC.
 
 ```
 incubator/V2__bls_data_oews.sql   schema + both tables (section 8)
 packages/dd_clean/src/dd_clean/
-  bls/_raw.py     open_lake(mode=); check_schema(lf, expected, what), the one schema comparison;
-                  scan(con, table, expected) -> LakeFrame, the generalised scan_raw body (the only nw.from_native
-                  site, under the pyrefly sub-config); scan_raw = scan(..., RAW_SCHEMAS[name])
-  bls/_oews.py    OewsTable, OEWS_TABLES, GeoType, OewsMeasure, BLS_DATA, OEWS_SCHEMAS, private _MEASURES / _HOURLY /
-                  _ANNUAL / _GEO_TYPES / _KEYS / _SERIES, build_oews, write_oews, scan_data. Only uses the LakeFrame alias.
+  bls/_raw.py     open_lake; check_schema(lf, expected, what), the one schema comparison; scan(con, table, expected),
+                  the only nw.from_native site (under the pyrefly sub-config); scan_raw; collect
+  bls/_oews.py    OewsTable, OEWS_TABLES, OewsMeasure, BLS_DATA, OEWS_SCHEMAS, private _MEASURES / _KEYS / _SERIES,
+                  build_oews, write_oews, scan_data. Only uses the LakeFrame alias
   bls/__init__.py re-exports (scan and check_schema stay unexported)
-  cli.py          + `dd-clean bls build [TABLES...]` (default OEWS_TABLES): opens the lake with mode="write", logs
-                  "lake.bls.data.oews_national  134,477 rows", and for oews_geo one more line per year and geo_type
-                  ("lake.bls.data.oews_geo  2025 metro  150,023 rows"). A failed table is logged, the rest still run, exit 1
-packages/dd_clean/tests/test_clean_oews.py
+  cli.py          dd-clean bls describe [FILES...] and build [TABLES...]: build logs each table's rows per year, and for
+                  oews_geo per year and geo_type ("lake.bls.data.oews_geo 2025 metro  150,023 rows"). A failed table is
+                  logged, the rest still run, exit 1
 ```
 
-Tests extend the conftest seed with keys for national (a detailed industry and the `000000` row), a state, a territory, a metro,
-a regular nonmetro and `3900002` "(noncontiguous)", plus fn 4 (an annual-only key with only annual p90 top-coded), fn 5 and fn 8 rows.
-Two All Occupations keys, the nation's and California's, carry every datatype (15 and 17) with their real May 2025 values, no
-two equal.
-They assert:
-
-- `build_oews` matches `OEWS_SCHEMAS`.
-- V2 parity, as described in section 8.
-- Every `_MEASURES` entry lands in its column: on the two fully published keys each measure column is spelled out against
-  its real value, so swapping any two entries fails a test (the reconciliation, which only counts, would not notice).
-- Pivoted values land in their columns elsewhere too (a detailed industry, the `3900002` nonmetro, a top-coded null with
-  its flag, a fn-4 annual-only key, a footnote-8 null), Int64 employment, and no other cell is filled.
-- geo_type for every seeded area, plus the name-contains cross-check.
-- Flag semantics, including the 4-key annual-only case.
-- National geo rows equal oews_national where `industry_code = '000000'` on the shared columns.
-- `write_oews` is idempotent, and a row from another year survives.
-- A missing mapping row (or an area under another areatype than its series) makes the insert fail with
-  `duckdb.ConstraintException`, and a duplicate mapping key makes `write_oews` raise `ValueError`; either way the previous
-  rows stay.
-- The reconciliation passes on the seed, and a tampered `bls.raw` (a second observation of one key, a datatype outside
-  `_MEASURES`) makes `write_oews` raise `ValueError` with both counts, keeping the previous rows.
-- `dd-clean bls build` logs each table's rows and oews_geo's rows per geo_type.
+The tests (`packages/dd_clean/tests`) run on a real lake hatched from the repo's migrations, seeded once per session and copied
+per test. The seed has national keys (the `000000` row, a detailed industry), a state, a territory, a metro, the `3900002`
+nonmetro, and footnote 4, 5 and 8 rows; the nation's All Occupations carries all 15 national datatypes with their real May 2025
+values, no two equal, and California's carries 01, 16 and 17. They pin every `_MEASURES` entry to its column, the flags, all
+four geo_types, the NOT NULL rollback (naming the failing column), both reconciliation failures, a duplicate key, an empty
+build, an all-null year, idempotency, V2 parity, the pyarrow block, UTC lineage, the HUGEINT cast and the CLI.
 
 ## 11. Deliberately not done
 
@@ -374,7 +295,7 @@ They assert:
 - **oews_geo as a 370k superset with every national industry**: it would double-count, and national detail belongs to oews_national.
 - **Industry, sector or state columns in oews_geo**: they would be constant, or a lossy primary state.
 - **Rewriting codes** (hyphenated SOC, a mixed-format geo_area, Literal level labels): these break joins back to `bls.raw` and mislabel 999101/201/301 and the 5/6-digit levels.
-- **Build-time gates** (same fetch run across the 11 tables, `oe_datatype` vs `_MEASURES` equality, period/seasonal/release asserts, a footnote whitelist, pre-pivot uniqueness): both judges rejected them, and reconciliation counts with them. Two exceptions run on the staged (at most 237k-row) result in `write_oews`: the key-uniqueness check, which guards the only silent corruption the label joins can produce, and, added after the judges, the one per-year value reconciliation (section 8), which guards the only silent loss the pivot can produce. So a new BLS datatype, or a second period in a year (merged by `max`), now fails the build loudly instead of being ignored. Neither occurs in OEWS today; the fix for either is a `_MEASURES` / V3 change, or a period filter.
+- **Build-time gates** (same fetch run across the 11 tables, `oe_datatype` vs `_MEASURES` equality, period/seasonal/release asserts, a footnote whitelist, pre-pivot uniqueness): each guards something that does not happen in OEWS or that a cheaper check already catches. `write_oews` runs only the schema checks and two checks on the staged (at most 237k-row) result: key uniqueness, which names a fanned-out label join (and catches one the reconciliation cannot: a key whose measures are all null), and the per-year value reconciliation (section 8), which guards the only silent loss the pivot can produce. So a new BLS datatype, or a second period in a year (merged by `max`), fails the write loudly instead of being ignored. Neither occurs in OEWS today; the fix for either is a `_MEASURES` / V3 change, or a period filter.
 - **A whole-number guard before the employment Int64 cast**: 0 non-whole values today, and DuckDB rounds silently, so if BLS ever publishes fractional employment it would be rounded without notice.
 - **Int64 annual wages**: all money stays Float64, so there is one dtype and no migration the day cents appear.
 - **`dd_cleaned_at`, a stored release description, and a frozen footnote-text table**: DuckLake snapshots and `year` cover the first two. The 2025 caps live in the docstring.
