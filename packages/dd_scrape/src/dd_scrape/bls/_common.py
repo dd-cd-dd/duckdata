@@ -25,8 +25,8 @@ from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, Literal, NamedTuple
 
-import adbc_driver_duckdb
-import adbc_driver_manager.dbapi
+import duckdb
+import narwhals as nw
 import niquests
 import polars as pl
 from loguru import logger
@@ -296,52 +296,71 @@ def sink_bls_to_ducklake(
     Every field is read as a String and stripped (headers, ids and values are space-padded), then
     cast strictly to ``file_schema(db, name)``, so an unexpected token raises instead of becoming
     null; only the ``NULL_TOKENS`` columns can be null. ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT``
-    are appended, every row stamped with both. The frame is collected in full before the lake is
-    touched (``write_database`` takes no stream), so a bad file never reaches it; the replace is
-    then one DuckLake transaction over ADBC, committed only once every row is in, so the table is
-    always either the previous sink or this one. ``LAKE`` must already hold the ``raw_bls`` schema
-    (``incubate init`` then ``incubate migrate``). DuckLake keeps the replaced table's parquet files
-    as time-travel history until ``ducklake_expire_snapshots`` / ``ducklake_cleanup_old_files``.
+    are appended, every row stamped with both in UTC (each must be tz-aware: a naive one raises
+    ``ValueError`` rather than being guessed at). The pipeline is narwhals over the polars scan;
+    ``to_native()`` hands back the ``pl.LazyFrame``, whose ``collect_batches`` is an Arrow C stream
+    that DuckDB pulls batch by batch (no pyarrow) into one ``create or replace table``, so the file
+    is never in memory whole. That statement runs in an explicit DuckLake transaction, committed
+    only once the rows written equal an independent count of the file's rows: a token that fails
+    its cast anywhere in the file (it surfaces as ``duckdb.InvalidInputException``) rolls it back,
+    so the table is always either the previous sink or this one. ``LAKE`` must already hold the
+    ``raw_bls`` schema (``incubate init`` then ``incubate migrate``). DuckLake keeps the replaced
+    table's parquet files as time-travel history until ``ducklake_expire_snapshots`` /
+    ``ducklake_cleanup_old_files``.
     """
-    schema: pl.Schema = file_schema(db, name)
-    lf: pl.LazyFrame = pl.scan_csv(
-        src,
-        separator="\t",
-        quote_char='"' if name in db.quoted else None,
-        infer_schema=False,
-        with_column_names=lambda cols: [c.strip() for c in cols],
-        empty_string_is_null=False,
-        raise_if_empty=True,
+    for stamp in (extracted_at, src_modified_at):
+        if stamp.utcoffset() is None:
+            raise ValueError(f"{name}: lineage timestamp {stamp} is naive, it must be tz-aware")
+    schema: nw.Schema = nw.Schema.from_polars(file_schema(db, name))
+    lf: nw.LazyFrame[pl.LazyFrame] = nw.from_native(
+        pl.scan_csv(
+            src,
+            separator="\t",
+            quote_char='"' if name in db.quoted else None,
+            infer_schema=False,
+            with_column_names=lambda cols: [c.strip() for c in cols],
+            empty_string_is_null=False,
+            raise_if_empty=True,
+        )
     )
     if (got := lf.collect_schema().names()) != schema.names():
         raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
-    exprs: list[pl.Expr] = []
+    match lf.select(nw.len()).collect().rows():
+        case [(int(expected),)]:
+            pass
+        case _:
+            raise ValueError(f"{name}: counting the file's rows gave no row count")
+    exprs: list[nw.Expr] = []
     for col, dtype in schema.items():
-        e: pl.Expr = pl.col(col).str.strip_chars()
+        e: nw.Expr = nw.col(col).str.strip_chars()
         if col in NULL_TOKENS:
-            e = pl.when(e != NULL_TOKENS[col]).then(e)
-        if dtype == pl.Boolean:  # T / F
-            e = e.replace_strict({"T": True, "F": False}, return_dtype=pl.Boolean)
-        exprs.append(e.cast(dtype, strict=True).alias(col))
-    df: pl.DataFrame = (
+            e = nw.when(e != NULL_TOKENS[col]).then(e)
+        if dtype == nw.Boolean:  # T / F
+            e = e.replace_strict({"T": True, "F": False}, return_dtype=nw.Boolean())
+        exprs.append(e.cast(dtype).alias(col))
+    native: pl.LazyFrame = (
         lf.select(exprs)
         .with_columns(
-            pl.lit(extracted_at).alias(EXTRACTED_AT),
-            pl.lit(src_modified_at).alias(SRC_MODIFIED_AT),
+            nw.lit(extracted_at.astimezone(UTC), nw.Datetime("us", "UTC")).alias(EXTRACTED_AT),
+            nw.lit(src_modified_at.astimezone(UTC), nw.Datetime("us", "UTC")).alias(
+                SRC_MODIFIED_AT
+            ),
         )
-        .collect(engine="streaming")
+        .to_native()
     )
-    with (
-        adbc_driver_manager.dbapi.connect(
-            driver=adbc_driver_duckdb.driver_path(), entrypoint="duckdb_adbc_init"
-        ) as conn,
-        conn.cursor() as cur,
-    ):
-        cur.execute("attach ? as lake", (LAKE,))
-        rows: int = df.write_database(bls_table(name), conn, if_table_exists="replace")
-    if rows != df.height:
-        raise ValueError(f"{name}: wrote {rows} rows, expected {df.height}")
-    return rows
+    with duckdb.connect() as con:
+        con.execute("attach ? as lake", [LAKE])
+        con.register("bls_src", native.collect_batches(engine="streaming", lazy=True))
+        con.begin()
+        match con.execute(f"create or replace table {bls_table(name)} as from bls_src").fetchall():
+            case [(int(rows),)] if rows == expected:
+                con.commit()
+                return rows
+            # raising leaves the block, which closes the connection: the transaction rolls back
+            case [(int(rows),)]:
+                raise ValueError(f"{name}: wrote {rows} rows, counted {expected}")
+            case _:
+                raise ValueError(f"{name}: the lake reported no row count, counted {expected}")
 
 
 def fetch(db: BlsDatabase, name: str, *, run: Run, from_run: Path | None = None) -> FetchResult:

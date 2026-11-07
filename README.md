@@ -6,7 +6,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ### `packages/dd_scrape`
 - Uses the publicly accesible BLS APIs to pull comprehensive OEWS data for all available timeseries
 - Enumerates series and sinks each BLS file into its own table of the lake's `raw_bls` schema (`oe.series` -> `lake.raw_bls.oe_series`), replaced whole on every fetch; it knows the lake only as a DuckDB `ATTACH` target
-- CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars
+- CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars (through narwhals), streamed into the lake via DuckDB
 
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself

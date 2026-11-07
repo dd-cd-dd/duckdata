@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Protocol
 
+import duckdb
 import pytest
 
 from dd_scrape import bls, cli
@@ -136,17 +137,25 @@ def test_fetch_rejects_unknown_name(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert not (tmp_path / ".cache").exists()  # a usage error starts no run
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError("HTTP 404"),
+        duckdb.InvalidInputException("conversion from str to f64 failed in column 'value'"),
+        duckdb.TransactionException("Failed to commit DuckLake transaction"),
+    ],
+)
 def test_fetch_keeps_going_and_exits_1(
-    monkeypatch: pytest.MonkeyPatch, logs: list[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, logs: list[str], tmp_path: Path, error: Exception
 ) -> None:
     calls: Calls = []
-    monkeypatch.setattr(bls, "fetch", fake_fetch({"ce.series": OSError("HTTP 404")}, calls))
+    monkeypatch.setattr(bls, "fetch", fake_fetch({"ce.series": error}, calls))
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match=r"1 of 3 files failed: ce\.series"):
         cli.app(["bls", "fetch", "ce.footnote", "ce.series", "sm.area"])
     assert [n for _, n, *_ in calls] == ["ce.footnote", "ce.series", "sm.area"]
     assert [line.split()[0] for line in logs if "downloaded" in line] == ["ce.footnote", "sm.area"]
-    assert "ce.series: OSError('HTTP 404')" in logs
+    assert f"ce.series: {error!r}" in logs
 
 
 def test_discover_logs_each_database_and_exits_1_on_failure(

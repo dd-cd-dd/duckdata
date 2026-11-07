@@ -8,10 +8,10 @@ authors = [
 ]
 requires-python = ">=3.15"
 dependencies = [
-    "adbc-driver-manager>=1.13.0",
     "cyclopts>=5.3.3",
     "duckdb>=2.0.0",
     "loguru>=0.7.3",
+    "narwhals>=2.28.0",
     "niquests>=3.21.2",
     "polars>=2.1.0",
     "tenacity>=9.2.1",

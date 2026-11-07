@@ -48,7 +48,7 @@ def test_sink_data(lake: Lake, tmp_path: Path, db: BlsDatabase, name: str, serie
         newline="",
     )
     assert sink_bls_to_ducklake(db, name, src, extracted_at=AT, src_modified_at=MODIFIED) == 3
-    df: pl.DataFrame = lake(f"from {bls_table(name)}")
+    df: pl.DataFrame = lake(f"from {bls_table(name)} order by year, period")
     assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
     assert df[EXTRACTED_AT].to_list() == [AT] * 3
     assert df[SRC_MODIFIED_AT].to_list() == [MODIFIED] * 3
@@ -75,7 +75,7 @@ def test_sink_period_lf_only_and_padded(lake: Lake, tmp_path: Path, db: BlsDatab
         )
         == 2
     )
-    df: pl.DataFrame = lake(f"from lake.raw_bls.{db.prefix}_period")
+    df: pl.DataFrame = lake(f"from lake.raw_bls.{db.prefix}_period order by period")
     assert df.schema == pl.Schema({**db.schemas[f"{db.prefix}.period"], **STAMP})
     assert df.drop(EXTRACTED_AT, SRC_MODIFIED_AT).to_dicts() == [
         {"period": "M01", "mm": "JAN", "month": "January"},
@@ -94,7 +94,7 @@ def test_sink_ce_industry_keeps_naics_sentinel(lake: Lake, tmp_path: Path) -> No
     assert (
         sink_bls_to_ducklake(CE, "ce.industry", src, extracted_at=AT, src_modified_at=MODIFIED) == 2
     )
-    df: pl.DataFrame = lake("from lake.raw_bls.ce_industry")
+    df: pl.DataFrame = lake("from lake.raw_bls.ce_industry order by sort_sequence")
     assert df.schema == pl.Schema({**CE.schemas["ce.industry"], **STAMP})
     assert df["naics_code"].to_list() == ["-", "236"]  # not a null token here
     assert df["selectable"].to_list() == [True, True]

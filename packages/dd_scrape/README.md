@@ -3,9 +3,9 @@
 Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` into the lake's `raw_bls` schema,
 one table per BLS file, named after the file in lowercase with `_` for `.`: `lake.raw_bls.oe_series`,
 `lake.raw_bls.ce_data_0_allcesseries`, `lake.raw_bls.sm_series`, and so on. Every fetch replaces the whole table
-(`write_database(..., if_table_exists="replace")` over ADBC, one DuckLake transaction). The schema comes from the
-`incubator/V1__raw_bls_schema.sql` migration, so hatch and migrate the lake first: `uv run incubate init && uv run
-incubate migrate`. Run it from the repo root: the lake is `LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the
+(narwhals over a polars lazy scan, streamed through `collect_batches()` into one DuckDB `create or replace table`
+inside one DuckLake transaction). The schema comes from the `incubator/V1__raw_bls_schema.sql` migration, so hatch
+and migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is `LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the
 same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
 is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md` and `docs/ces-extraction-plan.md` for why.
 
@@ -70,11 +70,16 @@ time.
   trailing `timestamp with time zone` columns: `dd_extracted_at`, the run's start, and `dd_src_modified_at`, the
   `Last-Modified` of the bytes it came from, so any row can be traced to the exact raw file. Sinking always re-runs
   and replaces the table, so `raw_bls` always matches the newest run.
-- **All or nothing per table.** A file is parsed and cast in full (in memory: `write_database` takes no stream, so
-  `oe.data.1.AllData` needs a few GB of RAM) before the lake is touched, and the replace commits only once every row
-  is in, so a table is always either the previous fetch or this one. Each sink opens its own short-lived DuckDB
-  connection; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially. Replaced tables'
-  parquet files stay under `duckdata/` until `ducklake_expire_snapshots` / `ducklake_cleanup_old_files` clears them.
+- **All or nothing per table.** A file is streamed into the lake without ever being held in memory whole. Peak memory
+  is mostly per-thread buffers and grows far more slowly than the file: at 16 threads about 1.6-1.75 GB max RSS for a
+  350-550 MB data file, 2.8 GB for 4x that, and 3.9 GB for the 1.26 GB `oe.series` (that max RSS includes the file's
+  mapped pages from the row-count pass; `set memory_limit` / `threads` on DuckDB if a hard cap matters). The replace
+  commits only once every row has been cast and the rows written match an independent count, otherwise it rolls back,
+  so a table is always either the previous fetch or this one. A token that fails its cast surfaces as
+  `duckdb.InvalidInputException` (a `duckdb.Error`, as is a lake that refuses the write). Each sink opens its own
+  short-lived DuckDB connection; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
+  Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /
+  `ducklake_cleanup_old_files` clears them.
 - **Caching is explicit.** Nothing is cached unless you say against what: `--from-existing DIR` names an earlier run
   directory, and for each file its newest copy there (if any) sets `If-Modified-Since` from the stamp in its name. A
   `304` sinks that copy where it is (nothing is linked or copied, and the new run directory simply has no file for

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-import adbc_driver_manager
+import duckdb
 import polars as pl
 from cyclopts import App
 from loguru import logger
@@ -28,10 +28,10 @@ bls_app: Final = App(
 app.command(bls_app)
 
 DATABASES: Final[Mapping[Prefix, BlsDatabase]] = {"oe": OE, "ce": CE, "sm": SM}
-_FAILURES: Final = (OSError, pl.exceptions.PolarsError, ValueError, adbc_driver_manager.Error)
+_FAILURES: Final = (OSError, pl.exceptions.PolarsError, ValueError, duckdb.Error)
 """What one file can fail with and the run still goes on: HTTP and network
 (``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a missing
-header or an unexpected column, or the lake refusing the write (``adbc_driver_manager.Error``)."""
+header or an unexpected column, or the lake refusing the write (``duckdb.Error``)."""
 
 
 def database_of_file(name: str) -> BlsDatabase:

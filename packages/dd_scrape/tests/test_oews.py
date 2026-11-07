@@ -6,7 +6,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
+from zoneinfo import ZoneInfo
 
+import duckdb
+import narwhals as nw
 import polars as pl
 import pytest
 
@@ -41,7 +44,7 @@ def test_sink_data(lake: Lake, tmp_path: Path) -> None:
         )
         == 3
     )
-    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_1_alldata")
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_1_alldata order by series_id")
     assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
     assert df[EXTRACTED_AT].to_list() == [AT] * 3
     assert df[SRC_MODIFIED_AT].to_list() == [MODIFIED] * 3
@@ -93,7 +96,7 @@ def test_sink_data_rejects_unexpected_token(
         == 3
     )
     src.write_text(DATA + bad_row, newline="")
-    with pytest.raises(pl.exceptions.PolarsError, match=match):
+    with pytest.raises(duckdb.InvalidInputException, match=match):
         sink_bls_to_ducklake(
             OE, "oe.data.0.Current", src, extracted_at=LATER, src_modified_at=MODIFIED
         )
@@ -160,7 +163,7 @@ def test_sink_series_null_footnote_and_ints(lake: Lake, tmp_path: Path) -> None:
     assert (
         sink_bls_to_ducklake(OE, "oe.series", src, extracted_at=AT, src_modified_at=MODIFIED) == 2
     )
-    df: pl.DataFrame = lake("from lake.raw_bls.oe_series")
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_series order by series_id")
     assert df.schema == pl.Schema({**OE.schemas["oe.series"], **STAMP})
     assert df["footnote_codes"].to_list() == ["1", None]
     assert df["sector_code"].to_list() == ["00--01", "00--01"]
@@ -180,7 +183,7 @@ def test_sink_occupation_quoted_and_empty_description(lake: Lake, tmp_path: Path
         sink_bls_to_ducklake(OE, "oe.occupation", src, extracted_at=AT, src_modified_at=MODIFIED)
         == 2
     )
-    df: pl.DataFrame = lake("from lake.raw_bls.oe_occupation")
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_occupation order by sort_sequence desc")
     assert df.schema == pl.Schema({**OE.schemas["oe.occupation"], **STAMP})
     assert df["occupation_description"].to_list() == [
         'Examine, evaluate, and investigate eligibility, "permits" and so on.',
@@ -196,8 +199,104 @@ def test_sink_industry_rejects_unknown_boolean(lake: Lake, tmp_path: Path) -> No
         "industry_code\tindustry_name\tdisplay_level\tselectable\tsort_sequence\r\n000000\tCross-Industry\t0\tY\t0\r\n",
         newline="",
     )
-    with pytest.raises(pl.exceptions.PolarsError):
+    with pytest.raises(duckdb.InvalidInputException, match="replace_strict"):
         sink_bls_to_ducklake(OE, "oe.industry", src, extracted_at=AT, src_modified_at=MODIFIED)
+    assert lake(
+        "select count(*) as n from duckdb_tables() "
+        "where database_name = 'lake' and schema_name = 'raw_bls'"
+    )["n"].to_list() == [0]
+
+
+def test_sink_bad_token_deep_in_the_stream_keeps_the_previous_table(
+    lake: Lake, tmp_path: Path
+) -> None:
+    src: Path = tmp_path / "oe.data.1.AllData"
+    src.write_text(DATA, newline="")
+    assert (
+        sink_bls_to_ducklake(
+            OE, "oe.data.1.AllData", src, extracted_at=AT, src_modified_at=MODIFIED
+        )
+        == 3
+    )
+    rows: list[str] = [
+        f"OEUM{n:021d}\t2025\tA01\t{n:12d}\t\r\n" for n in range(200_000)
+    ]  # many batches, so the lake has started writing before the last one fails
+    src.write_text(
+        DATA.splitlines(keepends=True)[0] + "".join(rows) + rows[-1].replace("2025", "20x5"),
+        newline="",
+    )
+    with pytest.raises(duckdb.InvalidInputException, match="year"):
+        sink_bls_to_ducklake(
+            OE, "oe.data.1.AllData", src, extracted_at=LATER, src_modified_at=LATER
+        )
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_1_alldata")
+    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (3, [AT])
+    assert lake("from lake.snapshots()").height == 3  # egg, V1 schema, the first sink: nothing new
+    assert not list((tmp_path / "duckdata").rglob("*.parquet"))  # the rollback left no orphans
+
+
+def test_sink_count_mismatch_rolls_back(
+    lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src: Path = tmp_path / "oe.data.1.AllData"
+    src.write_text(DATA, newline="")
+    assert (
+        sink_bls_to_ducklake(
+            OE, "oe.data.1.AllData", src, extracted_at=AT, src_modified_at=MODIFIED
+        )
+        == 3
+    )
+    monkeypatch.setattr(nw, "len", lambda: nw.lit(4))  # the independent count disagrees
+    with pytest.raises(ValueError, match="wrote 3 rows, counted 4"):
+        sink_bls_to_ducklake(
+            OE, "oe.data.1.AllData", src, extracted_at=LATER, src_modified_at=LATER
+        )
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_1_alldata")
+    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (3, [AT])
+
+
+def test_sink_to_parquet_keeps_dtypes_and_stamps_in_utc(lake: Lake, tmp_path: Path) -> None:
+    """With inlining off, even 3 rows are written as parquet from the Arrow stream rather than
+    into the catalog, and tz-aware stamps in any zone land as the same instant in UTC.
+    """
+    lake("call lake.set_option('data_inlining_row_limit', 0)")
+    src: Path = tmp_path / "oe.data.1.AllData"
+    src.write_text(DATA, newline="")
+    new_york: ZoneInfo = ZoneInfo("America/New_York")
+    assert (
+        sink_bls_to_ducklake(
+            OE,
+            "oe.data.1.AllData",
+            src,
+            extracted_at=AT.astimezone(new_york),
+            src_modified_at=MODIFIED.astimezone(new_york),
+        )
+        == 3
+    )
+    assert lake(
+        "select count(*) as n from ducklake_list_files('lake', 'oe_data_1_alldata', "
+        "schema => 'raw_bls') where data_file like '%.parquet'"
+    )["n"].to_list() == [1]
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_1_alldata order by series_id")
+    assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
+    assert df.rows() == [
+        ("OEUM001018000000000000001", 2025, "A01", 75070.0, None, AT, MODIFIED),
+        ("OEUM001018000000000000002", 2025, "A01", 0.0, None, AT, MODIFIED),
+        ("OEUM001018000000011903203", 2025, "A01", None, "4", AT, MODIFIED),
+    ]
+
+
+def test_sink_rejects_naive_stamp(lake: Lake, tmp_path: Path) -> None:
+    src: Path = tmp_path / "oe.data.1.AllData"
+    src.write_text(DATA, newline="")
+    with pytest.raises(ValueError, match="naive"):
+        sink_bls_to_ducklake(
+            OE,
+            "oe.data.1.AllData",
+            src,
+            extracted_at=AT,
+            src_modified_at=MODIFIED.replace(tzinfo=None),
+        )
     assert lake(
         "select count(*) as n from duckdb_tables() "
         "where database_name = 'lake' and schema_name = 'raw_bls'"

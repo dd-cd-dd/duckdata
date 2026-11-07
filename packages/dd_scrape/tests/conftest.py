@@ -7,14 +7,16 @@ retries are all exercised; only the socket is missing. No test touches the netwo
 """
 
 import http
+import importlib.abc
 import io
+import sys
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from importlib.machinery import ModuleSpec
 from pathlib import Path
+from types import ModuleType
 from typing import Final, override
 
-import adbc_driver_duckdb
-import adbc_driver_manager.dbapi
 import duckdb
 import niquests
 import polars as pl
@@ -92,6 +94,30 @@ class Canned(HTTPAdapter):
         return self.build_response(request, raw)
 
 
+class NoPyarrow(importlib.abc.MetaPathFinder):
+    """Makes ``import pyarrow`` fail, as on a production install (dd-scrape doesn't depend on it;
+    the dev group drags it in through harlequin).
+    """
+
+    @override
+    def find_spec(
+        self, fullname: str, path: Sequence[str] | None, target: ModuleType | None = None
+    ) -> ModuleSpec | None:
+        if fullname.partition(".")[0] == "pyarrow":
+            raise ModuleNotFoundError(f"No module named {fullname!r} (blocked in tests)")
+        return None
+
+
+@pytest.fixture(autouse=True)
+def no_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test runs without pyarrow, so the sink and the lake reader are only ever tested on the
+    Arrow C stream path production uses: a fallback to pyarrow fails here, not in production.
+    """
+    for mod in [m for m in sys.modules if m.partition(".")[0] == "pyarrow"]:
+        monkeypatch.delitem(sys.modules, mod)
+    monkeypatch.setattr(sys, "meta_path", [NoPyarrow(), *sys.meta_path])
+
+
 @pytest.fixture
 def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record every ``time.sleep`` (the polite delay, tenacity's back-off) instead of sleeping."""
@@ -132,7 +158,8 @@ def logs() -> Iterator[list[str]]:
 @pytest.fixture
 def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Lake:
     """Hatch the real lake (``egg.sql`` then ``V1__raw_bls_schema.sql``) in ``tmp_path`` and chdir
-    there, so ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back over ADBC in UTC.
+    there, so ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back into polars in UTC
+    through DuckDB's Arrow C stream (no pyarrow).
     """
     monkeypatch.chdir(tmp_path)
     (tmp_path / "duckdata").mkdir()
@@ -141,14 +168,9 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Lake:
             con.execute((INCUBATOR / migration).read_text(encoding="utf-8"))
 
     def _query(sql: str) -> pl.DataFrame:
-        with (
-            adbc_driver_manager.dbapi.connect(
-                driver=adbc_driver_duckdb.driver_path(), entrypoint="duckdb_adbc_init"
-            ) as conn,
-            conn.cursor() as cur,
-        ):
-            cur.execute("set timezone = 'UTC'")
-            cur.execute("attach ? as lake", (_common.LAKE,))
-            return pl.read_database(sql, conn)
+        with duckdb.connect() as con:
+            con.execute("set timezone = 'UTC'")
+            con.execute("attach ? as lake", [_common.LAKE])
+            return pl.DataFrame(con.sql(sql))
 
     return _query
