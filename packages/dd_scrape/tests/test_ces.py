@@ -1,11 +1,16 @@
 """Converting synthetic CES files (``ce`` and ``sm``): exact schema, null tokens, LF-only padded mappings."""
 
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Final
 
 import polars as pl
 import pytest
 
-from dd_scrape.bls import CE, DATA_SCHEMA, SM, Database, convert
+from dd_scrape.bls import CE, DATA_SCHEMA, EXTRACTED_AT, SM, Database, convert
+
+AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
+STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC")}
 
 
 @pytest.mark.parametrize(
@@ -22,9 +27,10 @@ def test_convert_data(tmp_path: Path, db: Database, name: str, series_id: str) -
         f"{series_id}\t2025\tM13\t      1234.5\tE,F\r\n",
         newline="",
     )
-    assert convert(db, name, src, tmp_path / "raw") == 3
+    assert convert(db, name, src, tmp_path / "raw", AT) == 3
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / f"{name}.parquet")
-    assert df.schema == DATA_SCHEMA
+    assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
+    assert df[EXTRACTED_AT].to_list() == [AT] * 3
     assert df["series_id"].to_list() == [series_id.strip()] * 3
     assert df["value"].to_list() == [29923.0, None, 1234.5]
     assert df["footnote_codes"].to_list() == [None, "A", "E,F"]
@@ -37,10 +43,10 @@ def test_convert_period_lf_only_and_padded(tmp_path: Path, db: Database) -> None
     src.write_text(
         "period\tmm\tmonth\nM01\tJAN  \tJanuary             \nM13\tAN13 \tAnnual Average      \n", newline=""
     )
-    assert convert(db, f"{db.prefix}.period", src, tmp_path / "raw") == 2
+    assert convert(db, f"{db.prefix}.period", src, tmp_path / "raw", AT) == 2
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / f"{db.prefix}.period.parquet")
-    assert df.schema == db.schemas[f"{db.prefix}.period"]
-    assert df.to_dicts() == [
+    assert df.schema == pl.Schema({**db.schemas[f"{db.prefix}.period"], **STAMP})
+    assert df.drop(EXTRACTED_AT).to_dicts() == [
         {"period": "M01", "mm": "JAN", "month": "January"},
         {"period": "M13", "mm": "AN13", "month": "Annual Average"},
     ]
@@ -54,9 +60,9 @@ def test_convert_ce_industry_keeps_naics_sentinel(tmp_path: Path) -> None:
         "20236000\t236\tA\tConstruction of buildings\t3\tT\t60\r\n",
         newline="",
     )
-    assert convert(CE, "ce.industry", src, tmp_path / "raw") == 2
+    assert convert(CE, "ce.industry", src, tmp_path / "raw", AT) == 2
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "ce.industry.parquet")
-    assert df.schema == CE.schemas["ce.industry"]
+    assert df.schema == pl.Schema({**CE.schemas["ce.industry"], **STAMP})
     assert df["naics_code"].to_list() == ["-", "236"]  # not a null token here
     assert df["selectable"].to_list() == [True, True]
 
@@ -69,9 +75,9 @@ def test_convert_sm_series(tmp_path: Path) -> None:
         "SMS00000000000000021          \t00\t00000\t00\t00000000\t21\tS\t2025\t\t1991\tM01\t2026\tM09\r\n",
         newline="",
     )
-    assert convert(SM, "sm.series", src, tmp_path / "raw") == 1
+    assert convert(SM, "sm.series", src, tmp_path / "raw", AT) == 1
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "sm.series.parquet")
-    assert df.schema == SM.schemas["sm.series"]
+    assert df.schema == pl.Schema({**SM.schemas["sm.series"], **STAMP})
     assert df.row(0) == (
         "SMS00000000000000021",
         "00",
@@ -86,6 +92,7 @@ def test_convert_sm_series(tmp_path: Path) -> None:
         "M01",
         2026,
         "M09",
+        AT,
     )
 
 
@@ -93,9 +100,9 @@ def test_convert_rejects_extra_column(tmp_path: Path) -> None:
     src: Path = tmp_path / "ce.datatype"
     src.write_text("data_type_code\tdata_type_text\textra\r\n01\tALL EMPLOYEES, THOUSANDS\tx\r\n", newline="")
     with pytest.raises(ValueError, match="columns"):
-        convert(CE, "ce.datatype", src, tmp_path / "raw")
+        convert(CE, "ce.datatype", src, tmp_path / "raw", AT)
 
 
 def test_convert_rejects_file_of_other_database(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not a ce file"):
-        convert(CE, "sm.series", tmp_path / "sm.series", tmp_path / "raw")
+        convert(CE, "sm.series", tmp_path / "sm.series", tmp_path / "raw", AT)

@@ -10,7 +10,7 @@ from cyclopts import App, Parameter
 from loguru import logger
 
 from dd_scrape import bls
-from dd_scrape.bls import CACHE_ROOT, CE, OE, RAW, SM, Database, Prefix
+from dd_scrape.bls import CACHE_ROOT, CE, OE, RAW, SM, Database, Prefix, Run
 
 app: Final = App(name="dd-scrape", help="Pull external data sources into raw/, one parquet per source file.")
 bls_app: Final = App(
@@ -89,7 +89,8 @@ def fetch(
     cache: Path = CACHE_ROOT,
     force: bool = False,
 ) -> None:
-    """Download each file (conditionally, sequentially) and convert it to OUT/NAME.parquet.
+    """Download each file (conditionally, sequentially) into a new CACHE/bls_<timestamp>/ and convert it to
+    OUT/NAME.parquet, every row stamped with that timestamp in dd_extracted_at.
 
     Parameters
     ----------
@@ -104,9 +105,10 @@ def fetch(
     out
         Directory for the parquet files.
     cache
-        Raw downloads go to CACHE/oe, CACHE/ce and CACHE/sm (untrusted data: only polars reads it).
+        Where run directories go: this run's raw files land in CACHE/bls_<timestamp>/ (untrusted data: only polars
+        reads it). A file the server reports unchanged since the newest earlier run is hard-linked from that run.
     force
-        Download again even if the cached file is current.
+        Download every file again even if an earlier run's copy is current.
 
     A failed file (HTTP, network, parse) is logged and skipped; the exit status is 1 if any failed.
     """
@@ -115,10 +117,11 @@ def fetch(
         if names
         else [(DATABASES[p], n) for p in dict.fromkeys(db) for n in DATABASES[p].defaults]
     )
+    run: Run = Run.start(cache)
     failed: list[str] = []
     for database, name in todo:
         try:
-            r: bls.FetchResult = bls.fetch(database, name, cache=cache / database.prefix, out=out, force=force)
+            r: bls.FetchResult = bls.fetch(database, name, run=run, out=out, force=force)
             print(f"{r.name:<45} {r.status:<13} {r.bytes:>15,} B {r.rows:>12,} rows -> {r.parquet}")
         except _FAILURES as e:
             logger.error("{} FAILED: {}: {}", name, type(e).__name__, e)

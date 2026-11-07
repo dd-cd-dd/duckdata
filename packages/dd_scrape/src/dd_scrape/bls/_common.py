@@ -8,9 +8,11 @@ which all share ``DATA_SCHEMA`` and are recognised by name pattern, so their uni
 not from code.
 
 HTTP is one ``niquests.Session`` (gzip, keep-alive, connection-level retries with ``Retry-After``) plus one tenacity
-``retry`` on each request for failures mid-body; the cache is the raw file itself, its mtime set to the server's
-``Last-Modified`` and sent back as ``If-Modified-Since``. See ``docs/oews-extraction-plan.md`` and
-``docs/ces-extraction-plan.md`` for the data.
+``retry`` on each request for failures mid-body. Every extraction is a ``Run``: its raw files land in their own
+``<cache>/bls_<stamp>`` directory and every parquet it writes carries the run's start time in ``dd_extracted_at``, so a
+parquet can always be traced to the exact bytes it came from. The newest earlier run is the HTTP cache: a file's mtime
+is the server's ``Last-Modified`` and goes back as ``If-Modified-Since``; a ``304`` hard-links that file into the new
+run. See ``docs/oews-extraction-plan.md`` and ``docs/ces-extraction-plan.md`` for the data.
 """
 
 import importlib.metadata
@@ -18,7 +20,7 @@ import os
 import re
 import time
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, Literal, NamedTuple
@@ -39,7 +41,7 @@ from urllib3 import Retry
 from dd_scrape.bls._schemas import DATA_SCHEMA, NULL_TOKENS
 
 type Prefix = Literal["oe", "ce", "sm"]
-"""The ``/pub/time.series/<prefix>/`` directory, the file-name prefix and the cache subdirectory."""
+"""The ``/pub/time.series/<prefix>/`` directory and the file-name prefix."""
 type FileKind = Literal["table", "data", "doc", "unknown"]
 """How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a ``<prefix>.data.*`` file (by
 pattern), a prose file (in ``db.docs``), or something new that nothing converts."""
@@ -51,9 +53,16 @@ CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')} ({CONTACT})"
 REMOTE_ROOT: Final = PurePosixPath("/pub/time.series")
 """Each database is the directory ``REMOTE_ROOT / db.prefix`` on ``HOST``, its files ``REMOTE_ROOT / prefix / name``."""
-CACHE_ROOT: Final = Path(".cache/bls")
-"""Raw downloads land in ``CACHE_ROOT / db.prefix``: untrusted data that only polars ever reads."""
+SOURCE: Final = "bls"
+"""The data source's name: the prefix of every run directory."""
+CACHE_ROOT: Final = Path(".cache")
+"""Each run's raw downloads land in ``CACHE_ROOT / "bls_<stamp>"``: untrusted data that only polars ever reads."""
 RAW: Final = Path("raw")
+RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
+"""ISO 8601 basic format, UTC, whole seconds: run directories sort by time and carry no ``:``."""
+EXTRACTED_AT: Final = "dd_extracted_at"
+"""The lineage column appended to every parquet, ``Datetime("us", "UTC")``: the start of the run that downloaded the
+file, the same instant as the run directory's stamp."""
 TIMEOUT_S: Final = 120.0
 POLITE_DELAY_S: Final = 1.0
 CHUNK_BYTES: Final = 1 << 20
@@ -89,6 +98,32 @@ class Database(NamedTuple):
     def defaults(self) -> tuple[str, ...]:
         """What a bare ``fetch`` pulls: every fixed table and ``all_data``."""
         return (*self.schemas, self.all_data)
+
+
+class Run(NamedTuple):
+    """One extraction: where its raw files go and when it started (``start`` creates both).
+
+    ``earlier`` is every other run directory under the same cache, newest first: the newest copy of a file is what a
+    conditional download compares against, and what a ``304`` hard-links into this run.
+    """
+
+    extracted_at: datetime
+    """Whole UTC seconds: ``dd_extracted_at`` of every parquet this run writes, and the stamp of ``dir``."""
+    dir: Path
+    earlier: tuple[Path, ...]
+
+    @classmethod
+    def start(cls, cache: Path = CACHE_ROOT) -> Run:
+        """Create ``cache/bls_<now>`` (an existing one, from a run started this same second, is an error)."""
+        at: datetime = datetime.now(UTC).replace(microsecond=0)
+        run: Run = cls(
+            at,
+            cache / f"{SOURCE}_{at:{RUN_STAMP}}",
+            tuple(sorted((p for p in cache.glob(f"{SOURCE}_*") if p.is_dir()), reverse=True)),
+        )
+        run.dir.mkdir(parents=True)
+        logger.info("run {} started at {:%Y-%m-%dT%H:%M:%SZ}", run.dir, at)
+        return run
 
 
 class ListingEntry(NamedTuple):
@@ -194,22 +229,25 @@ def parse_listing(db: Database, html: str) -> list[ListingEntry]:
 
 
 @RETRY
-def download(db: Database, name: str, cache: Path, *, force: bool = False) -> tuple[Path, FetchStatus]:
-    """Stream one file to ``cache/name`` unless the server says the cached copy is current.
+def download(db: Database, name: str, run: Run, *, force: bool = False) -> tuple[Path, FetchStatus]:
+    """Stream one file to ``run.dir/name``, or hard-link an earlier run's copy when the server says it is current.
 
-    The cached file's mtime is the server's ``Last-Modified`` and goes back as ``If-Modified-Since``; a ``304`` keeps
-    the file. A download that fails part-way is deleted, so a partial file can never pass as the cached one.
+    The newest earlier copy's mtime is the server's ``Last-Modified`` and goes back as ``If-Modified-Since``; a ``304``
+    links that copy in (same bytes, no extra disk), so every run directory holds everything its parquet came from. A
+    download that fails part-way is deleted, so a partial file can never be the copy a later run compares against.
     """
-    dest: Path = cache / name
-    conditional: bool = dest.is_file() and not force
+    dest: Path = run.dir / name
+    priors: list[Path] = [] if force else [d / name for d in run.earlier if (d / name).is_file()]
     headers: dict[str, str] = (
-        {"If-Modified-Since": formatdate(dest.stat().st_mtime, usegmt=True)} if conditional else {}
+        {"If-Modified-Since": formatdate(priors[0].stat().st_mtime, usegmt=True)} if priors else {}
     )
     with _get(f"{REMOTE_ROOT / db.prefix / name}", headers) as resp:
         if resp.status_code == 304:
-            logger.info("{}: not modified since {}, keeping {}", name, headers["If-Modified-Since"], dest)
+            os.link(priors[0], dest)
+            logger.info(
+                "{}: not modified since {}, linked {} -> {}", name, headers["If-Modified-Since"], priors[0], dest
+            )
             return dest, "not_modified"
-        cache.mkdir(parents=True, exist_ok=True)
         try:
             with dest.open("wb") as fh:
                 for chunk in resp.iter_content(CHUNK_BYTES):
@@ -258,12 +296,17 @@ def scan_table(db: Database, name: str, src: Path) -> pl.LazyFrame:
     return lf.select(exprs)
 
 
-def convert(db: Database, name: str, src: Path, out: Path) -> int:
-    """Stream ``src`` into ``out/<name>.parquet`` (zstd) and return its row count; a failed sink leaves no file."""
+def convert(db: Database, name: str, src: Path, out: Path, extracted_at: datetime) -> int:
+    """Stream ``src`` into ``out/<name>.parquet`` (zstd) and return its row count; a failed sink leaves no file.
+
+    The parquet is ``schema_of(db, name)`` plus ``EXTRACTED_AT``, every row stamped with ``extracted_at`` (tz-aware).
+    """
     out.mkdir(parents=True, exist_ok=True)
     parquet: Path = out / f"{name}.parquet"
     try:
-        scan_table(db, name, src).sink_parquet(parquet, compression="zstd", engine="streaming")
+        scan_table(db, name, src).with_columns(pl.lit(extracted_at).alias(EXTRACTED_AT)).sink_parquet(
+            parquet, compression="zstd", engine="streaming"
+        )
     except BaseException:  # parse error, Ctrl-C mid-sink
         parquet.unlink(missing_ok=True)
         raise
@@ -274,13 +317,13 @@ def convert(db: Database, name: str, src: Path, out: Path) -> int:
             raise ValueError(f"{name}: row count is not an int: {other!r}")
 
 
-def fetch(db: Database, name: str, *, cache: Path, out: Path = RAW, force: bool = False) -> FetchResult:
-    """Download ``name`` (conditionally) into ``cache`` and convert it to ``out/<name>.parquet``.
+def fetch(db: Database, name: str, *, run: Run, out: Path = RAW, force: bool = False) -> FetchResult:
+    """Download ``name`` (conditionally) into ``run.dir`` and convert it to ``out/<name>.parquet``.
 
-    ``cache`` is the database's download directory, by convention ``CACHE_ROOT / db.prefix``. A name that is not a
-    file of ``db`` is a ``ValueError`` before any request; a data file the server does not have is an ``HTTPError``.
+    A name that is not a file of ``db`` is a ``ValueError`` before any request; a data file the server does not have is
+    an ``HTTPError``.
     """
     schema_of(db, name)
-    path, status = download(db, name, cache, force=force)
-    rows: int = convert(db, name, path, out)
+    path, status = download(db, name, run, force=force)
+    rows: int = convert(db, name, path, out, run.extracted_at)
     return FetchResult(name, status, path.stat().st_size, rows, out / f"{name}.parquet")

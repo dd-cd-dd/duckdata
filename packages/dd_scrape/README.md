@@ -24,7 +24,7 @@ uv run dd-scrape bls discover --db sm             # one database (repeat --db fo
 uv run dd-scrape bls fetch                        # the defaults of oe, ce and sm (~2.5 GB on disk)
 uv run dd-scrape bls fetch --db ce --db sm        # just the CES defaults
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
-uv run dd-scrape bls fetch --out raw --cache .cache/bls --force            # downloads land in .cache/bls/{oe,ce,sm}
+uv run dd-scrape bls fetch --out raw --cache .cache --force               # this run's downloads land in .cache/bls_<timestamp>/
 uv run dd-scrape --verbose bls fetch ...          # DEBUG: response status and headers
 ```
 
@@ -36,16 +36,17 @@ failed file and carries on, and exits 1 at the end if any file failed.
 ```python
 from pathlib import Path
 
-from dd_scrape.bls import CACHE_ROOT, CE, OE, SM, discover, fetch
+from dd_scrape.bls import CE, OE, SM, Run, discover, fetch
 
 [e.name for e in discover(SM) if e.kind == "data"]  # ['sm.data.0.Current', 'sm.data.1.AllData', ...]
+run = Run.start()  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
 for name in CE.defaults:  # the 7 fixed tables, then ce.data.0.AllCESSeries
-    print(fetch(CE, name, cache=CACHE_ROOT / CE.prefix))  # FetchResult(name, status, bytes, rows, parquet)
-fetch(OE, "oe.data.0.Current", cache=CACHE_ROOT / "oe", out=Path("raw"), force=True)
+    print(fetch(CE, name, run=run))  # FetchResult(name, status, bytes, rows, parquet)
+fetch(OE, "oe.data.0.Current", run=run, out=Path("raw"), force=True)
 ```
 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
-`_common.py` is the engine (HTTP, cache, scan, sink), `_schemas.py` holds every `pl.Schema` and the null tokens, and
+`_common.py` is the engine (HTTP, runs, scan, sink), `_schemas.py` holds every `pl.Schema` and the null tokens, and
 `OE`, `CE` and `SM` are `Database` descriptors: the directory prefix, the fixed tables' schemas, the `All*` data file,
 which files are quoted, and the prose files. A name that is not a file of the database is a `ValueError` before any
 request; a misspelt data file is an HTTP 404 at fetch time.
@@ -56,21 +57,26 @@ request; a misspelt data file is an HTTP 404 at fetch time.
   request, `User-Agent: dd-scrape/<version> (<contact>)` (Akamai 403s generic agents). The contact defaults to the
   author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself. Progress and retries are logged with
   [loguru](https://loguru.readthedocs.io/) to stderr (`--verbose` for DEBUG).
-- **Cached by mtime.** The raw download is kept at `.cache/bls/<db>/<name>` with its mtime set to the server's
-  `Last-Modified`; the next run sends it back as `If-Modified-Since` and a `304` keeps the file. `--force` downloads
-  unconditionally. Conversion always re-runs (it is fast), so `raw/` always matches the cache. A download that fails
-  part-way is deleted, so a partial file can never pass as the cached one.
+- **One directory per run, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a fresh
+  `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`) and every parquet it writes carries that
+  same instant in a trailing `dd_extracted_at` column (`Datetime("us", "UTC")`), so any parquet can be traced to the
+  exact bytes it came from. Conversion always re-runs (it is fast), so `raw/` always matches the newest run.
+- **Cached against the previous run.** A downloaded file's mtime is the server's `Last-Modified`; the next run sends
+  the newest earlier copy's mtime as `If-Modified-Since` and a `304` hard-links that copy into the new run directory
+  (same bytes, no extra disk), so every run directory is complete. `--force` downloads unconditionally. A download that
+  fails part-way is deleted, so a partial file can never be the copy a later run compares against. Old run directories
+  can be deleted freely; a hard-linked file survives as long as any run still holds it.
 - **Retries.** niquests/urllib3 retry connection failures and 408/429/500/502/503/504 up to 5 times with backoff,
   honouring `Retry-After`; on top, [tenacity](https://tenacity.readthedocs.io/) retries the whole request up to 4 times
   (exponential backoff with jitter, 5 s to 120 s) when the body fails mid-stream. A final 403/404 is not retried: it is
   logged, the file is skipped, and the run goes on.
-- **Untrusted downloads.** The cache directories hold only BLS bytes, and only polars reads them. Nothing executes from them.
+- **Untrusted downloads.** The run directories hold only BLS bytes, and only polars reads them. Nothing executes from them.
 - **Strict schemas** (`_schemas.py`: one `pl.Schema` per fixed table, `DATA_SCHEMA` for every data file). Every field is
   read as a string, stripped (headers, ids and values are space-padded), then cast strictly, so an unseen token raises
   instead of becoming null. Codes stay strings (`00000000`, `C1`, `11--12`); `ce.industry.naics_code` keeps its `-`
   sentinel; `oe.occupation` is the one file with RFC-4180 quoted fields. Nulls exist only where `NULL_TOKENS` says:
   `*.data.*.value` (`-` = suppressed) and `footnote_codes` (empty). Nothing else is checked: the parquet is the BLS
-  file, typed.
+  file, typed, plus `dd_extracted_at`.
 
 ## Development
 

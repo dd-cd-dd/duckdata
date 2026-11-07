@@ -1,11 +1,16 @@
 """Converting synthetic OEWS files: exact schema, null tokens, strict casts, the quoted occupation file."""
 
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Final
 
 import polars as pl
 import pytest
 
-from dd_scrape.bls import DATA_SCHEMA, OE, convert
+from dd_scrape.bls import DATA_SCHEMA, EXTRACTED_AT, OE, convert
+
+AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
+STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC")}
 
 DATA: str = (
     "series_id                     \tyear\tperiod\t       value\tfootnote_codes\r\n"
@@ -17,10 +22,11 @@ DATA: str = (
 
 def test_convert_data(tmp_path: Path) -> None:
     (tmp_path / "oe.data.1.AllData").write_text(DATA, newline="")
-    assert convert(OE, "oe.data.1.AllData", tmp_path / "oe.data.1.AllData", tmp_path / "raw") == 3
+    assert convert(OE, "oe.data.1.AllData", tmp_path / "oe.data.1.AllData", tmp_path / "raw", AT) == 3
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "oe.data.1.AllData.parquet")
-    assert df.schema == DATA_SCHEMA
-    assert df.to_dicts() == [
+    assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
+    assert df[EXTRACTED_AT].to_list() == [AT] * 3
+    assert df.drop(EXTRACTED_AT).to_dicts() == [
         {
             "series_id": "OEUM001018000000000000001",
             "year": 2025,
@@ -45,7 +51,7 @@ def test_convert_data_rejects_unexpected_token(tmp_path: Path, bad_row: str, mat
     src: Path = tmp_path / "oe.data.0.Current"
     src.write_text(DATA + bad_row, newline="")
     with pytest.raises(pl.exceptions.PolarsError, match=match):
-        convert(OE, "oe.data.0.Current", src, tmp_path / "raw")
+        convert(OE, "oe.data.0.Current", src, tmp_path / "raw", AT)
     assert not (tmp_path / "raw" / "oe.data.0.Current.parquet").exists()
 
 
@@ -53,7 +59,7 @@ def test_convert_rejects_header_drift(tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA.replace("period", "periods"), newline="")
     with pytest.raises(ValueError, match=r"columns .* != expected"):
-        convert(OE, "oe.data.1.AllData", src, tmp_path / "raw")
+        convert(OE, "oe.data.1.AllData", src, tmp_path / "raw", AT)
 
 
 def test_convert_series_null_footnote_and_ints(tmp_path: Path) -> None:
@@ -68,9 +74,9 @@ def test_convert_series_null_footnote_and_ints(tmp_path: Path) -> None:
         "\tA01\t2025\tA01\r\n",
         newline="",
     )
-    assert convert(OE, "oe.series", src, tmp_path / "raw") == 2
+    assert convert(OE, "oe.series", src, tmp_path / "raw", AT) == 2
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "oe.series.parquet")
-    assert df.schema == OE.schemas["oe.series"]
+    assert df.schema == pl.Schema({**OE.schemas["oe.series"], **STAMP})
     assert df["footnote_codes"].to_list() == ["1", None]
     assert df["sector_code"].to_list() == ["00--01", "00--01"]
     assert df["begin_year"].to_list() == [2025, 2025]
@@ -85,9 +91,9 @@ def test_convert_occupation_quoted_and_empty_description(tmp_path: Path) -> None
         "000000\tAll Occupations\t\t0\tF\t0\r\n",
         newline="",
     )
-    assert convert(OE, "oe.occupation", src, tmp_path / "raw") == 2
+    assert convert(OE, "oe.occupation", src, tmp_path / "raw", AT) == 2
     df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "oe.occupation.parquet")
-    assert df.schema == OE.schemas["oe.occupation"]
+    assert df.schema == pl.Schema({**OE.schemas["oe.occupation"], **STAMP})
     assert df["occupation_description"].to_list() == [
         'Examine, evaluate, and investigate eligibility, "permits" and so on.',
         "",  # an empty text field is empty, not null: only NULL_TOKENS columns can be null
@@ -103,4 +109,4 @@ def test_convert_industry_rejects_unknown_boolean(tmp_path: Path) -> None:
         newline="",
     )
     with pytest.raises(pl.exceptions.PolarsError):
-        convert(OE, "oe.industry", src, tmp_path / "raw")
+        convert(OE, "oe.industry", src, tmp_path / "raw", AT)
