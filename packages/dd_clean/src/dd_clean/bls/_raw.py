@@ -226,8 +226,8 @@ def collect(lf: LakeFrame) -> nw.DataFrame[pl.DataFrame]:
     narwhals promised: DuckDB ``HUGEINT`` (what every integer ``sum`` returns) crosses Arrow as
     ``decimal128(38, 0)``, which polars reads as ``Decimal`` where ``collect_schema()`` says
     ``Int128``, so every column is cast back to its promised dtype and the lazy and eager sides of a
-    check agree. Only ever collect something small (a count, a check, a sample): the point of the
-    DuckDB backend is that six-million-row tables stay in it.
+    check agree. Never collect a raw six-million-row table; a whole ``bls.data`` table (at most 237k
+    rows) collects in about 0.1 s.
 
     Parameters
     ----------

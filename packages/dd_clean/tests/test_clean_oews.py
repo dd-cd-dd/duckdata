@@ -1,7 +1,6 @@
 """The friendly OEWS tables: V2, the lazy build over the seeded lake, the write and its checks."""
 
 from collections.abc import Callable, Mapping
-from typing import Final, get_args
 
 import duckdb
 import narwhals as nw
@@ -10,9 +9,9 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from dd_clean.bls import (
+    OEWS_MEASURES,
     OEWS_SCHEMAS,
     OEWS_TABLES,
-    OewsMeasure,
     OewsTable,
     build_oews,
     collect,
@@ -24,8 +23,6 @@ from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT
 
 type Execute = Callable[[str], None]
 
-MEASURES: Final[tuple[str, ...]] = get_args(OewsMeasure.__value__)
-"""Every measure column: the only nullable columns of ``bls.data``."""
 NATIONAL: list[tuple[object, ...]] = [
     (2025, "000000", "Cross-Industry, Private, Federal, State, and Local", 0, "00--01",
      "Cross-industry", "000000", "All Occupations", 0, False, False),
@@ -133,7 +130,8 @@ def test_v2_declares_oews_schemas_not_null_on_all_but_the_measures(lake: Execute
                 "order by column_index",
                 [table],
             ).fetchall()
-            assert nullable == [(c, c in MEASURES) for c in OEWS_SCHEMAS[table]]
+            assert nullable == [(c, c in OEWS_MEASURES) for c in OEWS_SCHEMAS[table]]
+    assert len(set(OEWS_MEASURES)) == len(OEWS_MEASURES) == 17  # each measure once
 
 
 def test_build_oews_lazily_builds_every_seeded_key_and_value(
@@ -149,7 +147,7 @@ def test_build_oews_lazily_builds_every_seeded_key_and_value(
         raw["oe.data.1.AllData"].select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows()
     )
     for table, got in built.items():
-        measures: list[str] = [c for c in got.columns if c in MEASURES]
+        measures: list[str] = [c for c in got.columns if c in OEWS_MEASURES]
         assert got.drop(measures, EXTRACTED_AT, SRC_MODIFIED_AT).rows() == EXPECTED[table]
         assert got.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == lineage
     for table, key, expected in CELLS:

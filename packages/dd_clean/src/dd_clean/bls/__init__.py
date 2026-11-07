@@ -9,6 +9,7 @@ This module is the public surface.
 
 from dd_clean.bls._oews import (
     BLS_DATA,
+    OEWS_MEASURES,
     OEWS_SCHEMAS,
     OEWS_TABLES,
     OewsMeasure,
@@ -30,6 +31,7 @@ from dd_clean.bls._raw import (
 __all__ = [
     "BLS_DATA",
     "OEWS_FILES",
+    "OEWS_MEASURES",
     "OEWS_SCHEMAS",
     "OEWS_TABLES",
     "RAW_SCHEMAS",

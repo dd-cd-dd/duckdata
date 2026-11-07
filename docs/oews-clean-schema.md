@@ -37,12 +37,12 @@ DuckDB types are in brackets (shown once per dtype). Only the measures are nulla
 | `year` | `Int16` [smallint] | no | OEWS reference year. The estimates are for May of this year | `oe_data.year` |
 | `industry_code` | `String` [varchar] | no | BLS OEWS industry code, verbatim: `000000` cross-industry, `000001` private, `999001` all government, `31--34`, `113300`, `221111` | `series_id` chars 12-17 |
 | `industry_name` | `String` | no | | `oe_industry.industry_name` |
-| `industry_level` | `Int8` [tinyint] | no | 0 cross-industry; 1 ownership (`000001` private, `999001` all government); 2 the NAICS sectors plus `99-100` plus `999101`/`201`/`301` Federal/State/Local, which overlap `99-100` and sectors 48-49, 61 and 62, so drop 999101/201/301 before summing level 2; 3 the 3-digit NAICS plus `999000`; 4 the 4-digit plus `999100`/`200`/`300`; 5 the 5/6-digit. Only level 3 partitions the total; level 5 covers only part of it | `oe_industry.display_level` |
+| `industry_level` | `Int8` [tinyint] | no | 0 cross-industry (`000000`); 1 ownership (`000001` private, `999001` all government), which sums to the total; 2 the 20 sectors (`11--12` ... `81--82`, `99-100`) plus `999101`/`201`/`301` (Federal/State/Local by ownership, which overlap `99-100` and sectors 48-49, 61 and 62): drop those three and level 2 sums to the total; 3 the 3-digit NAICS plus `999000`, which sums to the total (levels 2 and 3 only to within BLS rounding: +10 and +100 jobs in May 2025); 4 the 4-digit NAICS plus `999100`/`200`/`300` plus 6 ownership splits of 611 and 622 (`611002`/`003`/`005`, `622002`/`003`/`005`; a last digit of 2 is state, 3 local, 5 private); 5 the 62 published 5/6-digit NAICS plus 24 ownership splits of 6111-6117 and 6221-6223 (`611102` ...). Levels 4 and 5 are partial, and their ownership splits overlap their NAICS siblings, so drop codes starting 611 or 622 whose last digit is 2, 3 or 5 before summing them | `oe_industry.display_level` |
 | `sector_code` | `String` | no | Parent sector, 1:1 with industry_code (21 values: `00--01`, `31--34`, `99-100` ...) | `oe_series.sector_code` via `industry_code` |
 | `sector_name` | `String` | no | | `oe_sector.sector_name` |
 | `occupation_code` | `String` | no | 6-char SOC without the hyphen. `000000` is All Occupations | `series_id` chars 18-23 |
 | `occupation_name` | `String` | no | | `oe_occupation.occupation_name` |
-| `occupation_level` | `Int8` | no | 0 is All Occupations (`000000`) plus the 22 major groups (`110000`), so exclude `000000` before summing level 0; 1 minor and 2 broad, both partial; 3 detailed, the only other complete partition | `oe_occupation.display_level` |
+| `occupation_level` | `Int8` | no | 0 All Occupations (`000000`) and the 22 major groups, so exclude `000000` before summing level 0; 1 the 88 published minor groups, partial; 11 of them carry the code of their only broad group (`195010` is minor group 19-5000; likewise `351010`, `371010`, `373010`, `396010`, `411010`, `414010`, `436010`, `473010`, `515110`, `531040`); 2 the 163 broad groups that have more than one detailed occupation, partial (a broad group with a single detailed occupation is published only under the detailed code); 3 the 830 detailed occupations, 7 of them broad groups published without detail (`131020`, `132020`, `292010`, `311120`, `397010`, `474090`, `512090`): the only other complete partition. These are BLS display levels, not the xlsx `O_GROUP` | `oe_occupation.display_level` |
 | `employment` | `Int64` [bigint] | yes | Jobs. Excludes self-employed; totals include occupations not shown (series fn 1) | dt 01 |
 | `employment_rse_pct` | `Float64` [double] | yes | Relative standard error of employment, percent (series fn 3) | dt 02 |
 | `hourly_mean_wage` | `Float64` | yes | USD/hour | dt 03 |
@@ -51,7 +51,7 @@ DuckDB types are in brackets (shown once per dtype). Only the measures are nulla
 | `hourly_median_wage` | `Float64` | yes | | dt 08 |
 | `hourly_p75_wage` | `Float64` | yes | | dt 09 |
 | `hourly_p90_wage` | `Float64` | yes | | dt 10 |
-| `annual_mean_wage` | `Float64` | yes | USD/year. Hourly x 2,080 where an hourly wage exists, else reported directly (series fn 2) | dt 04 |
+| `annual_mean_wage` | `Float64` | yes | USD/year, always a multiple of $10. BLS's unrounded hourly x 2,080, rounded, where an hourly wage exists (up to $15.20 off the published hourly x 2,080 in May 2025, so keep both units), else reported directly (series fn 2) | dt 04 |
 | `annual_p10_wage` | `Float64` | yes | (series fn 2) | dt 11 |
 | `annual_p25_wage` | `Float64` | yes | | dt 12 |
 | `annual_median_wage` | `Float64` | yes | | dt 13 |
@@ -146,9 +146,11 @@ on `geo_type` fails the insert instead of the code guessing.
   The cross-check `area_name contains 'nonmetropolitan area'` agrees on all 528 M areas on the May 2025 lake; it is not run
   in the build.
 - There is no `county` geo_type, because OEWS publishes no county level.
-- Census joins: CBSA = `substr(geo_area, 3)` for metros, and state FIPS = `substr(geo_area, 1, 2)` for states and nonmetros. A
-  metro's state is deliberately not carried: BLS records only a "primary state", so a state filter on it would silently drop
-  multi-state CBSAs. `geo_name` already spells every state out (`New York-Newark-Jersey City, NY-NJ`).
+- Census joins: CBSA = `substr(geo_area, 3)` for metros; state FIPS = `substr(geo_area, 1, 2)` for states and nonmetros only
+  (it is `00` for every metro). A metro's state is deliberately not carried: BLS records only a primary state
+  (`bls.raw.oe_area.state_code`), so a filter or rollup on it drops multi-state CBSAs from every other state. A metro's
+  states are the postal codes after the last `, ` in `geo_name`, split on `-` (`New York-Newark-Jersey City, NY-NJ`); all
+  393 metros follow this form, and 43 span more than one state.
 
 ## 6. Metadata flow
 
@@ -179,7 +181,8 @@ on `geo_type` fails the insert instead of the code guessing.
 | all 13 wage columns null incl. `mean_wage_rse_pct`, flags false | fn 8, wages not released | 3,938 |
 | all 6 `hourly_*` null, annual present | fn 4, annual-only occupation | 15,873 |
 | all 6 `annual_*` null, hourly present | fn 4, hourly-only occupation | 618 |
-| some `hourly_*` / `annual_*` null with that unit's flag true | fn 5, top-coded (BLS: ">= $115.00/h or $239,200/yr", its wording, not a fill value) | 374 |
+| all 12 wage columns null, `mean_wage_rse_pct` present, both flags true | fn 5, the whole distribution is top-coded | 359 |
+| some but not all `hourly_*` / `annual_*` null with that unit's flag true | fn 5, top-coded (BLS: ">= $115.00/h or $239,200/yr", its wording, not a fill value) | 15 |
 | `employment_per_1000_jobs`, `location_quotient` null and `geo_type = 'national'` | not produced nationally | 1,104 |
 
 The footnotes explain all 191,336 raw null values, and no raw value is null without one.
@@ -269,6 +272,7 @@ collects a few rows of counts (section 8). Tests `collect` the small seeded resu
 | `OewsTable` | `type OewsTable = Literal["oews_national", "oews_geo"]` |
 | `OEWS_TABLES` | `Final[tuple[OewsTable, ...]] = ("oews_national", "oews_geo")` |
 | `OewsMeasure` | `type OewsMeasure = Literal[...]`, the 17 measure column names |
+| `OEWS_MEASURES` | `Final[tuple[OewsMeasure, ...]]`, every measure in datatype-code order: the only nullable columns |
 | `BLS_DATA` | `Final = "bls.data"`, mirroring `dd_scrape`'s `BLS_RAW` |
 | `OEWS_SCHEMAS` | `Final[Mapping[OewsTable, nw.Schema]]`, written out literally. Its docstring holds every column's meaning, the series footnotes and BLS's 2025 footnote-5 wording |
 | `build_oews` | `(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame` |
@@ -280,8 +284,8 @@ incubator/V2__bls_data_oews.sql   schema + both tables (section 8)
 packages/dd_clean/src/dd_clean/
   bls/_raw.py     open_lake; check_schema(lf, expected, what), the one schema comparison; scan(con, table, expected),
                   the only nw.from_native site (under the pyrefly sub-config); scan_raw; collect
-  bls/_oews.py    OewsTable, OEWS_TABLES, OewsMeasure, BLS_DATA, OEWS_SCHEMAS, private _MEASURES / _KEYS / _SERIES,
-                  build_oews, write_oews, scan_data. Only uses the LakeFrame alias
+  bls/_oews.py    OewsTable, OEWS_TABLES, OewsMeasure, OEWS_MEASURES, BLS_DATA, OEWS_SCHEMAS, private _MEASURES /
+                  _KEYS / _SERIES, build_oews, write_oews, scan_data. Only uses the LakeFrame alias
   bls/__init__.py re-exports (scan and check_schema stay unexported)
   cli.py          dd-clean bls describe [FILES...] and build [TABLES...]: build logs each table's rows per year, and for
                   oews_geo per year and geo_type ("lake.bls.data.oews_geo 2025 metro  150,023 rows"). A failed table is
@@ -299,7 +303,7 @@ build, an all-null year, idempotency, V2 parity, the pyarrow block, UTC lineage,
 
 - **Per-measure `_status` columns, and the `*_released` / `wage_basis` columns**: the null pattern plus the two flags already tell the cause (section 7).
 - **oews_geo as a 370k superset with every national industry**: it would double-count, and national detail belongs to oews_national.
-- **Industry, sector or state columns in oews_geo**: they would be constant, or a lossy primary state.
+- **Industry, sector or state columns in oews_geo**: they would be constant, or a lossy primary state (rolling metros and nonmetros up by `oe_area.state_code` gives New Jersey 471,190 jobs against its state row's 4,285,720 in May 2025).
 - **Rewriting codes** (hyphenated SOC, a mixed-format geo_area, Literal level labels): these break joins back to `bls.raw` and mislabel 999101/201/301 and the 5/6-digit levels.
 - **Build-time gates** (same fetch run across the 11 tables, `oe_datatype` vs `_MEASURES` equality, period/seasonal/release asserts, a footnote whitelist, pre-pivot uniqueness): each guards something that does not happen in OEWS or that a cheaper check already catches. `write_oews` runs only the schema checks and two checks on the staged (at most 237k-row) result: key uniqueness, which names a fanned-out label join (and catches one the reconciliation cannot: a key whose measures are all null), and the per-year value reconciliation (section 8), which guards the only silent loss the pivot can produce. So a new BLS datatype, or a second period in a year (merged by `max`), fails the write loudly instead of being ignored. Neither occurs in OEWS today; the fix for either is a `_MEASURES` / V3 change, or a period filter.
 - **A whole-number guard before the employment Int64 cast**: 0 non-whole values today, and DuckDB rounds silently, so if BLS ever publishes fractional employment it would be rounded without notice.

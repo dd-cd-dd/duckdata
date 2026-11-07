@@ -76,6 +76,9 @@ table holds the measures its schema names (16 and 17 never exist nationally, so 
 has 15). A datatype BLS adds (or 16/17 published nationally) fails ``write_oews``'s reconciliation
 until it is added here, to ``OEWS_SCHEMAS`` and to a V3+. The reconciliation only counts, so it
 cannot see two entries swapped; a test pins each entry to a real value instead."""
+OEWS_MEASURES: Final[tuple[OewsMeasure, ...]] = tuple(_MEASURES.values())
+"""Every ``OewsMeasure``, in datatype_code order (01-17): the only nullable columns of
+``bls.data``. A table's measures are ``[c for c in OEWS_SCHEMAS[t] if c in OEWS_MEASURES]``."""
 
 OEWS_SCHEMAS: Final[Mapping[OewsTable, nw.Schema]] = {
     "oews_national": nw.Schema(
@@ -152,45 +155,66 @@ Keys (unique, never null): ``(year, industry_code, occupation_code)`` in ``oews_
 ``(year, occupation_code)``; the ``geo_type = 'national'`` rows of ``oews_geo`` are the
 ``industry_code = '000000'`` rows of ``oews_national``.
 
+Counts and code lists below are for the May 2025 release.
+
 - ``year``: the OEWS reference year; the estimates are for May of it.
 - ``industry_code``: BLS OEWS industry code, verbatim: ``000000`` cross-industry, ``000001``
   private, ``999001`` all government, ``31--34``, ``113300``, ``221111``. ``industry_name`` beside.
-- ``industry_level``: ``oe.industry.display_level``. 0 cross-industry; 1 ownership (``000001``
-  private, ``999001`` all government); 2 the NAICS sectors plus ``99-100`` plus ``999101``/``201``/
-  ``301`` (Federal/State/Local, which overlap ``99-100`` and sectors ``48-49``, ``61``, ``62``, so
-  drop them before summing level 2); 3 the 3-digit NAICS plus ``999000``; 4 the 4-digit plus
-  ``999100``/``200``/``300``; 5 the 5/6-digit. Only level 3 partitions the total; level 5 covers
-  only part of it.
+- ``industry_level``: ``oe.industry.display_level``. 0 cross-industry (``000000``); 1 ownership
+  (``000001`` private, ``999001`` all government), which sums to the total; 2 the 20 sectors
+  (``11--12`` ... ``81--82``, ``99-100``) plus ``999101``/``201``/``301`` (Federal/State/Local by
+  ownership, which overlap ``99-100`` and sectors 48-49, 61 and 62): drop those three and level 2
+  sums to the total; 3 the 3-digit NAICS plus ``999000``, which sums to the total (levels 2 and 3
+  only to within BLS rounding: +10 and +100 jobs); 4 the 4-digit NAICS plus
+  ``999100``/``200``/``300`` plus 6 ownership splits of 611 and 622 (``611002``/``003``/``005``,
+  ``622002``/``003``/``005``; a last digit of 2 is state, 3 local, 5 private); 5 the 62 published
+  5/6-digit NAICS plus 24 ownership splits of 6111-6117 and 6221-6223 (``611102`` ...). Levels 4
+  and 5 are partial, and their ownership splits overlap their NAICS siblings, so drop codes
+  starting 611 or 622 whose last digit is 2, 3 or 5 before summing them.
 - ``sector_code`` / ``sector_name``: the parent sector, 1:1 with the industry (``00--01``,
   ``31--34``, ``99-100``, ...).
 - ``occupation_code``: 6-char SOC without the hyphen; ``000000`` is All Occupations.
-  ``occupation_name`` beside. ``occupation_level``: 0 All Occupations (``000000``) and the 22 major
-  groups, so exclude ``000000`` before summing level 0; 1 minor and 2 broad, both partial; 3
-  detailed, the only other complete partition.
+  ``occupation_name`` beside. ``occupation_level`` (``oe.occupation.display_level``): 0 All
+  Occupations (``000000``) and the 22 major groups, so exclude ``000000`` before summing level 0;
+  1 the 88 published minor groups, partial; 11 of them carry the code of their only broad group
+  (``195010`` is minor group 19-5000; likewise ``351010``, ``371010``, ``373010``, ``396010``,
+  ``411010``, ``414010``, ``436010``, ``473010``, ``515110``, ``531040``); 2 the 163 broad groups
+  that have more than one detailed occupation, partial (a broad group with a single detailed
+  occupation is published only under the detailed code); 3 the 830 detailed occupations, 7 of them
+  broad groups published without detail (``131020``, ``132020``, ``292010``, ``311120``,
+  ``397010``, ``474090``, ``512090``): the only other complete partition. These are BLS display
+  levels, not the xlsx ``O_GROUP``.
 - ``geo_type``: ``national``, ``state``, ``metro`` (a metropolitan statistical area, CBSA) or
   ``nonmetro`` (one of BLS's own nonmetropolitan areas, which group a state's counties outside any
   metro). There is no ``county``: OEWS publishes no county level.
 - ``geo_area``: the 7-char BLS ``area_code``, unique across every area (``0000000`` the nation,
   ``0600000`` = state FIPS + ``00000``, ``0010180`` = ``00`` + CBSA, a nonmetro = state FIPS + a
   5-digit nonmetro number (``0100001``; Utah has ``4900010``, ``4900011``)). ``geo_name``:
-  ``oe.area.area_name``.
+  ``oe.area.area_name``. A metro has no state code (``substr(geo_area, 1, 2)`` is ``00``). Its
+  states are the postal codes after the last ``, `` in ``geo_name``, split on ``-``
+  (``New York-Newark-Jersey City, NY-NJ``; all 393 metros, 43 of them multi-state).
+  ``bls.raw.oe_area.state_code`` is only BLS's primary state, so a rollup on it drops multi-state
+  metros from every other state.
 - ``employment`` (datatype 01): jobs, excluding the self-employed. Totals include occupations not
   shown separately (series footnote 1). ``employment_rse_pct`` (02) and ``mean_wage_rse_pct`` (05):
   relative standard error of the estimate, percent (series footnote 3).
 - ``employment_per_1000_jobs`` (16) and ``location_quotient`` (17, area share of the occupation
   over the national share; 1.0 is average): ``oews_geo`` only, and null on its national rows.
-- ``hourly_*_wage`` (03, 06-10), USD per hour; ``annual_*_wage`` (04, 11-15), USD per year: hourly
-  x 2,080 where an hourly wage exists, else reported directly (series footnote 2).
+- ``hourly_*_wage`` (03, 06-10), USD per hour; ``annual_*_wage`` (04, 11-15), USD per year:
+  BLS's unrounded hourly x 2,080 rounded to $10 where an hourly wage exists (so up to about $15 off
+  the published hourly x 2,080; keep both units), else reported directly (series footnote 2).
 - ``hourly_wages_top_coded`` / ``annual_wages_top_coded``: some measure of that unit in the row
   carries observation footnote 5, and the null ones are those cells. BLS words footnote 5 as
   ">= $115.00 per hour or $239,200 per year" (2025), but that is its wording, not a fill value:
-  published, unflagged wages go well above it (up to $467.53/h in May 2025). Never null.
+  published, unflagged wages go well above it (up to $467.53/h). Never null.
 - ``dd_extracted_at`` / ``dd_src_modified_at``: the latest lineage of the row's observations in
   ``oe.data.1.AllData``.
 
 A null measure is always "BLS published no number" (never imputed): both employment columns null
-is "not released" (footnote 8), all wages null and no flag is wages not released (8), every
-``hourly_*`` or every ``annual_*`` null is a wage reported in only the other unit (footnote 4).
+is "not released" (footnote 8), all wages null and no flag is wages not released (8), all twelve
+wages null with both flags true (``mean_wage_rse_pct`` still published) is a wholly top-coded
+distribution (5), every ``hourly_*`` or every ``annual_*`` null is a wage reported in only the
+other unit (footnote 4).
 """
 _KEYS: Final[Mapping[OewsTable, tuple[str, str, str]]] = {
     "oews_national": ("year", "industry_code", "occupation_code"),
@@ -439,7 +463,7 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
                 "a mapping table has a duplicate key (or an industry with two sector_codes in "
                 "oe.series)"
             )
-        measures: list[str] = [m for m in _MEASURES.values() if m in expected]
+        measures: list[str] = [m for m in OEWS_MEASURES if m in expected]
         where, _ = _SERIES[table]
         staged: list[tuple[object, ...]] = collect(  # (year, non-null measure cells)
             stage.group_by("year")

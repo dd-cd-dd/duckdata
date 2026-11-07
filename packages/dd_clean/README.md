@@ -15,13 +15,45 @@ six-million-row `oe_series` and `oe_data_1_alldata` never pass through Python. R
 | `oews_national` | year x industry (444) x occupation, national | `(year, industry_code, occupation_code)` | 134,477 |
 | `oews_geo` | year x area x occupation, cross-industry only | `(year, geo_area, occupation_code)` | 236,799 |
 
-Both carry the occupation code, name and SOC level, the OEWS measures as typed columns (`employment`,
+Both carry the occupation code, name and BLS display level, the OEWS measures as typed columns (`employment`,
 `hourly_median_wage`, `annual_p90_wage`, ...), two top-code flags and the lineage pair `dd_extracted_at` /
 `dd_src_modified_at`.
 `oews_national` adds the industry (code, name, level) and its sector; `oews_geo` adds `geo_type` (`national`, `state`,
 `metro`, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
 `employment_per_1000_jobs` and `location_quotient`. Every column is described under `dd_clean.bls.OEWS_SCHEMAS`; the
 design and its reasons are in `docs/oews-clean-schema.md`.
+
+## Querying the tables
+
+Figures are from the May 2025 release.
+
+- **Pick one `geo_type` before summing `oews_geo`.** The four types nest, so All Occupations summed over the whole table
+  is 462,793,230 jobs, not the nation's 155,495,730.
+- **Totals are rows, not sums.** `occupation_code = '000000'` is All Occupations and `industry_code = '000000'` is
+  cross-industry: read them, don't add them up.
+- **Partitions that add to the total** (to within BLS rounding). Occupations: `occupation_level = 3` (detailed), or
+  `occupation_level = 0 and occupation_code <> '000000'` (the 22 major groups). Industries: `industry_level = 1`
+  (private + government), `industry_level = 2 and industry_code not in ('999101', '999201', '999301')` (sectors), or
+  `industry_level = 3`. Every level is described in `docs/oews-clean-schema.md` section 2. Suppressed cells are absent
+  or null, so detail can fall short of the published total (Registered Nurses across sectors: 3,379,300 vs 3,379,720).
+- **A detailed occupation's major group** is `left(occupation_code, 2) || '0000'` (all 830 detailed codes). Minor and
+  broad parents are not always published.
+- **The nation is in both tables.** `oews_geo` where `geo_type = 'national'` is `oews_national` where
+  `industry_code = '000000'` (all 1,104 rows identical), so a state-to-nation ratio is a self-join of `oews_geo` on
+  `(year, occupation_code)`.
+- **States and areas.** The 54 states include DC, Guam (`6600000`), Puerto Rico (`7200000`) and the Virgin Islands
+  (`7800000`); `geo_type = 'state' and geo_area < '6000000'` keeps the 50 states and DC. Metro and nonmetro areas add
+  up to neither a state nor the nation (150,764,350 vs 155,495,730 jobs). A metro's CBSA is `substr(geo_area, 3)` and
+  it has no state code (`substr(geo_area, 1, 2)` is `'00'`); its states are the postal codes at the end of `geo_name`
+  (`New York-Newark-Jersey City, NY-NJ`), while `bls.raw.oe_area.state_code` is only its primary state
+  (`docs/oews-clean-schema.md` section 5).
+- **Ranking by pay.** A wage that is null while its unit's flag is true is top-coded (BLS footnote 5), so rank it first:
+  `order by (annual_median_wage is null and annual_wages_top_coded) desc, annual_median_wage desc nulls last`. Plain
+  `desc nulls last` puts, for example, Texas's Pediatric Surgeons at the bottom. Ordering by the flag alone is wrong
+  too: p75 or p90 can set the flag while the median is published (Wisconsin's Orthopedic Surgeons, `291242`, a 572,060
+  median).
+- **Unpivot after `collect`.** narwhals' DuckDB `unpivot` runs on the default connection and cannot see `open_lake`'s
+  relation (`InvalidInputException: ... not suitable for replacement scan`).
 
 ## CLI (run from the repo root)
 

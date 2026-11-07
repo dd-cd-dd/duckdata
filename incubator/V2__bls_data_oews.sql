@@ -26,7 +26,7 @@ create table lake.bls.data.oews_national (
     hourly_median_wage double,     -- 08
     hourly_p75_wage double,        -- 09
     hourly_p90_wage double,        -- 10
-    annual_mean_wage double,       -- 04, hourly x 2080 where hourly exists
+    annual_mean_wage double,       -- 04, unrounded hourly x 2080 rounded to $10, else as reported
     annual_p10_wage double,        -- 11
     annual_p25_wage double,        -- 12
     annual_median_wage double,     -- 13
