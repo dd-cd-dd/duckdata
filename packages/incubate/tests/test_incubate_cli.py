@@ -1,4 +1,4 @@
-"""The cyclopts wiring: logging per file, step's current-migration line, exit statuses."""
+"""The cyclopts wiring: logging per file, step's current-migration line, errors."""
 
 from pathlib import Path
 
@@ -53,40 +53,38 @@ def test_step_on_fresh_storage(sandbox: Path, logs: list[str]) -> None:
     assert logs[-1] == "no versioned migration applied"
 
 
-@pytest.mark.parametrize("n", ["0", "x", "-1"])
-def test_step_usage_errors(sandbox: Path, logs: list[str], n: str) -> None:
+@pytest.mark.parametrize("n", ["0", "-1"])
+def test_step_below_one_exits(sandbox: Path, logs: list[str], n: str) -> None:
+    seed(sandbox)
+    with pytest.raises(SystemExit, match=rf"^step N must be at least 1, got {n}$"):
+        incubate.app(["step", n, "--module", sandbox.name], result_action="return_value")
+    assert not any(line.startswith("applying V") for line in logs)
+
+
+def test_step_not_an_int_is_a_usage_error(sandbox: Path, logs: list[str]) -> None:
     seed(sandbox)
     with pytest.raises(SystemExit) as e:
-        incubate.app(["step", n, "--module", sandbox.name], result_action="return_value")
+        incubate.app(["step", "x", "--module", sandbox.name], result_action="return_value")
     assert e.value.code == 2
     assert not any(line.startswith("applying V") for line in logs)
 
 
-def test_launcher_exit_statuses(sandbox: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_errors_propagate(sandbox: Path) -> None:
     seed(sandbox)
     (sandbox / "V0__early.sql").write_text("SELECT 1;", encoding="utf-8")
-    with pytest.raises(SystemExit) as ok:
-        incubate.app.meta(["migrate", "--module", sandbox.name])
-    assert ok.value.code == 0  # V0 is first: nothing applied yet, so no out-of-order
+    # V0 is first: nothing applied yet, so no out-of-order
+    incubate.app(["migrate", "--module", sandbox.name], result_action="return_value")
     (sandbox / "V1_5__late.sql").write_text("SELECT 1;", encoding="utf-8")  # below V2, applied
-    with pytest.raises(SystemExit) as bad:
-        incubate.app.meta(["migrate", "--module", sandbox.name])
-    assert bad.value.code == 1
-    assert "ERROR V1_5__late.sql is out of order" in capsys.readouterr().err
+    with pytest.raises(ValueError, match=r"^V1_5__late\.sql is out of order"):
+        incubate.app(["migrate", "--module", sandbox.name], result_action="return_value")
 
 
-def test_init_cli_and_missing_egg(
-    sandbox: Path, logs: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_init_cli_and_missing_egg(sandbox: Path, logs: list[str]) -> None:
     incubate.app(["init", "--module", sandbox.name], result_action="return_value")
     assert logs[-2:] == ["applying egg.sql", "applied egg.sql"]
     (sandbox / "egg.sql").unlink()
-    with pytest.raises(SystemExit) as e:
-        incubate.app.meta(["init", "--module", sandbox.name])
-    assert e.value.code == 1
-    err: str = capsys.readouterr().err
-    assert "ERROR" in err
-    assert "incubate init needs egg.sql" in err
+    with pytest.raises(FileNotFoundError, match=r"incubate init needs egg\.sql$"):
+        incubate.app(["init", "--module", sandbox.name], result_action="return_value")
 
 
 @pytest.mark.parametrize("tokens", [[], ["init"], ["migrate"], ["repeatable"], ["step"]])

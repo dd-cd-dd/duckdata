@@ -1,6 +1,5 @@
 """A throwaway incubator package on disk (plain DuckDB lake, tiny git repo) and a log sink."""
 
-import contextlib
 import secrets
 import subprocess
 from collections.abc import Iterator
@@ -54,13 +53,8 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def logs() -> Iterator[list[str]]:
-    """Every loguru message emitted during the test (the default sink is invisible to capsys).
-
-    The CLI launcher (``app.meta``) resets loguru and logs to ``sys.stderr``: read those lines with
-    ``capsys`` instead, and the sink may already be gone at teardown.
-    """
+    """Every loguru message emitted during the test (the default sink is invisible to capsys)."""
     lines: list[str] = []
     sink: int = logger.add(lambda m: lines.append(str(m).rstrip("\n")), format="{message}")
     yield lines
-    with contextlib.suppress(ValueError):
-        logger.remove(sink)
+    logger.remove(sink)

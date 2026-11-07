@@ -16,7 +16,7 @@ write the lake and the storage in one transaction, so a failing file raises befo
 is inserted while its earlier statements stay applied.
 
 ``app`` is the cyclopts CLI (``init`` | ``migrate`` | ``repeatable`` | ``step``) over ``run`` and
-``init``; ``main`` is the ``incubate`` console script.
+``init``, and the ``incubate`` console script.
 """
 
 import contextlib
@@ -28,13 +28,12 @@ import subprocess
 import sys
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Final, Literal, NamedTuple, Protocol
+from typing import Final, Literal, NamedTuple, Protocol
 
 import duckdb
-from cyclopts import App, Parameter, validators
+from cyclopts import App
 from loguru import logger
 
 type Version = tuple[int, ...]
@@ -119,21 +118,20 @@ class Applied(NamedTuple):
     git_commit: str
 
 
-@dataclass
-class MigrationState:
-    """A migrations directory lined up against its storage, mutated by ``apply_next``.
+class MigrationState(NamedTuple):
+    """A migrations directory lined up against its storage; ``apply_next`` mutates its containers.
 
     ``migrations`` holds every file in run order (versioned by version, then repeatables by
     filename) with its status: a versioned file is ``applied`` when the storage has a row for it,
-    a repeatable always starts ``pending`` because it re-runs. ``results`` accumulates what this
-    run applied; ``record`` writes each one to the storage.
+    a repeatable always starts ``pending`` because it re-runs. ``results`` (empty from
+    ``discover``) accumulates what this run applied; ``record`` writes each one to the storage.
     """
 
     directory: Path
     storage: Storage
     git_commit: str
     migrations: OrderedDict[Versioned | Repeatable, Status]
-    results: list[Applied] = field(default_factory=list)
+    results: list[Applied]
 
     def pending(self, kind: Kind) -> tuple[Versioned | Repeatable, ...]:
         """The files of ``kind`` still to run, in order."""
@@ -361,7 +359,7 @@ def discover(incubator: Incubator) -> MigrationState:
         migrations[v] = "applied" if v.filename in done else "pending"
     for r in repeatables:
         migrations[r] = "pending"
-    return MigrationState(directory, storage, commit, migrations)
+    return MigrationState(directory, storage, commit, migrations, [])
 
 
 def record(storage: Storage, applied: Applied) -> None:
@@ -421,88 +419,68 @@ app: Final = App(
     help="Apply flyway-style SQL migrations (V1__description.sql, R__description.sql) to the lake "
     "an incubator module describes; state lives in a DuckDB file.",
 )
-type Module = Annotated[
-    str,
-    Parameter(
-        help="Python module (importable from the cwd) exposing lake_database() and "
-        "migration_storage(); its directory holds the SQL files."
-    ),
-]
-_FAILURES: Final = (
-    IncubationDiscoveryError,
-    ValueError,
-    TypeError,
-    OSError,
-    RuntimeError,
-    duckdb.Error,
-)
-"""Everything a command reports as a one-line error and exit status 1."""
-
-
-@app.meta.default
-def _launcher(
-    *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)], verbose: bool = False
-) -> None:
-    """Configure logging, then dispatch.
-
-    Parameters
-    ----------
-    verbose
-        Log at DEBUG instead of INFO.
-    """
-    logger.remove()
-    logger.add(
-        sys.stderr, level="DEBUG" if verbose else "INFO", format="{time:HH:mm:ss} {level} {message}"
-    )
-    try:
-        app(tokens)
-    except _FAILURES as e:
-        logger.error(f"{e}")
-        sys.exit(1)
 
 
 @app.command(name="init")
-def _init(*, module: Module = MODULE) -> None:
+def _init(*, module: str = MODULE) -> None:
     """Create the lake: run egg.sql from the module's directory and ensure the state tables.
 
     Never calls lake_database(); safe to re-run.
+
+    Parameters
+    ----------
+    module
+        Python module (importable from the cwd) exposing lake_database() and migration_storage();
+        its directory holds the SQL files.
     """
     init(load_incubator(module))
 
 
 @app.command
-def migrate(*, module: Module = MODULE) -> None:
-    """Apply every pending versioned migration in order, then every repeatable."""
+def migrate(*, module: str = MODULE) -> None:
+    """Apply every pending versioned migration in order, then every repeatable.
+
+    Parameters
+    ----------
+    module
+        Python module (importable from the cwd) exposing lake_database() and migration_storage();
+        its directory holds the SQL files.
+    """
     state: MigrationState = run(load_incubator(module), limit=None, repeatables=True)
     logger.info(f"applied {len(state.results)} migration(s)")
 
 
 @app.command
-def repeatable(*, module: Module = MODULE) -> None:
-    """Apply only the repeatable migrations, in filename order."""
+def repeatable(*, module: str = MODULE) -> None:
+    """Apply only the repeatable migrations, in filename order.
+
+    Parameters
+    ----------
+    module
+        Python module (importable from the cwd) exposing lake_database() and migration_storage();
+        its directory holds the SQL files.
+    """
     state: MigrationState = run(load_incubator(module), limit=0, repeatables=True)
     logger.info(f"applied {len(state.results)} repeatable(s)")
 
 
 @app.command
-def step(
-    n: Annotated[int, Parameter(validator=validators.Number(gte=1))], *, module: Module = MODULE
-) -> None:
+def step(n: int, *, module: str = MODULE) -> None:
     """Apply the next N pending versioned migrations, then log the current migration.
 
     Parameters
     ----------
     n
-        How many to apply (fewer pending is fine).
+        How many to apply, at least 1 (fewer pending is fine).
+    module
+        Python module (importable from the cwd) exposing lake_database() and migration_storage();
+        its directory holds the SQL files.
     """
+    if n < 1:
+        sys.exit(f"step N must be at least 1, got {n}")
     state: MigrationState = run(load_incubator(module), limit=n, repeatables=False)
     logger.info(
         f"current migration: {state.version_path[-1].filename}"
         if state.version_path
         else "no versioned migration applied"
     )
-
-
-def main() -> None:
-    """The ``incubate`` console script."""
-    app.meta()

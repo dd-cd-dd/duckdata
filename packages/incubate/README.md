@@ -48,7 +48,8 @@ uv run incubate init          # run egg.sql; ensure the state tables; never call
 uv run incubate migrate       # every pending versioned migration in order, then every repeatable
 uv run incubate repeatable    # only the repeatables
 uv run incubate step 2        # the next two pending versioned migrations, then log the current one
-uv run incubate --verbose migrate --module other_incubator
+uv run incubate migrate --module other_incubator
 ```
 
-Errors exit 1 with a one-line message; usage errors exit 2.
+Progress is logged with [loguru](https://loguru.readthedocs.io/) to stderr. Usage errors exit 2 and `step` with
+N below 1 exits 1, each with a one-line message; any other error propagates as a traceback.
