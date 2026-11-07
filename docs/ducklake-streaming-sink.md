@@ -16,7 +16,7 @@ previous table untouched.
 ```
 pl.scan_csv ─ nw.from_native ─ nw exprs (strip, null token, T/F, strict cast, lineage) ─ .to_native()
   ─ .collect_batches(engine="streaming", lazy=True) ─ con.register("bls_src", …)
-  ─ begin; create or replace table lake.raw_bls.<t> as from bls_src ─ rows == independent count ? commit : close (= rollback)
+  ─ begin; create or replace table lake.bls.raw.<t> as from bls_src ─ rows == independent count ? commit : close (= rollback)
 ```
 
 ## Why this route, and not narwhals' own DuckDB hand-off

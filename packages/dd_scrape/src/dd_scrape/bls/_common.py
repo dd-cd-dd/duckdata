@@ -1,7 +1,7 @@
 """The BLS ``time.series`` flat-file engine: discover, download and sink any ``BlsDatabase``.
 
-One BLS tabular file becomes one table of the lake's ``raw_bls`` schema, named after it
-(``oe.series`` -> ``lake.raw_bls.oe_series``) and replaced whole on every sink. A database
+One BLS tabular file becomes one table of the lake's ``bls.raw`` schema, named after it
+(``oe.series`` -> ``lake.bls.raw.oe_series``) and replaced whole on every sink. A database
 has two kinds of tabular file: the *fixed* tables (mapping files and the series file, each with its
 own schema in ``db.schemas``) and the ``<prefix>.data.*`` files, which all share ``DATA_SCHEMA``
 and are recognised by name pattern, so their universe is the directory listing, not code. Every
@@ -62,8 +62,9 @@ LAKE: Final = "ducklake:sqlite:duckdata/catalog.sqlite"
 the working directory, so run from the repo root. ``incubate init`` hatches it and records its
 ``data_path`` (``duckdata/``), which is cwd-relative too: the only lake this package writes to is
 the one whose data lives under ``./duckdata/``, so it takes no other."""
-RAW_BLS: Final = "raw_bls"
-"""The lake schema every BLS table lives in, created by ``incubator/V1__raw_bls_schema.sql``."""
+BLS_RAW: Final = "bls.raw"
+"""The lake schema every BLS table lives in: DuckLake schema ``raw`` nested in ``bls``, both created
+by ``incubator/V1__bls_raw_schema.sql``."""
 RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
 """ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry
 no ``:``."""
@@ -71,7 +72,7 @@ STAMP_GLOB: Final = "[0-9]" * 8 + "T" + "[0-9]" * 6 + "Z"
 """A ``RUN_STAMP`` as a glob: ``<name>_<STAMP_GLOB>`` matches the raw copies of ``name`` and never a
 ``.part``."""
 EXTRACTED_AT: Final = "dd_extracted_at"
-"""The first lineage column appended to every ``raw_bls`` table, ``Datetime("us", "UTC")``: the
+"""The first lineage column appended to every ``bls.raw`` table, ``Datetime("us", "UTC")``: the
 start of the run that wrote it, the same instant as the run directory's stamp."""
 SRC_MODIFIED_AT: Final = "dd_src_modified_at"
 """The second lineage column, ``Datetime("us", "UTC")``, never null: the server's ``Last-Modified``
@@ -128,7 +129,7 @@ class FetchResult(NamedTuple):
     bytes: int
     rows: int
     table: str
-    """Where the rows went: ``lake.raw_bls.<table>`` (``bls_table(name)``)."""
+    """Where the rows went: ``lake.bls.raw.<table>`` (``bls_table(name)``)."""
 
 
 def start_run(cache: Path = CACHE_ROOT) -> Run:
@@ -276,11 +277,11 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
 def bls_table(name: str) -> str:
     """The lake table of the BLS file ``name``, lowercase with ``_`` for ``.``.
 
-    ``oe.data.1.AllData`` -> ``lake.raw_bls.oe_data_1_alldata``. ``file_schema`` only admits names
+    ``oe.data.1.AllData`` -> ``lake.bls.raw.oe_data_1_alldata``. ``file_schema`` only admits names
     of letters, digits, dots and underscores, so the table is ``[a-z0-9_]`` and needs no quoting.
     ``lake`` is the alias ``sink_bls_to_ducklake`` attaches the lake under, as ``egg.sql`` does.
     """
-    return f"lake.{RAW_BLS}.{name.lower().replace('.', '_')}"
+    return f"lake.{BLS_RAW}.{name.lower().replace('.', '_')}"
 
 
 def sink_bls_to_ducklake(
@@ -304,7 +305,7 @@ def sink_bls_to_ducklake(
     only once the rows written equal an independent count of the file's rows: a token that fails
     its cast anywhere in the file (it surfaces as ``duckdb.InvalidInputException``) rolls it back,
     so the table is always either the previous sink or this one. ``LAKE`` must already hold the
-    ``raw_bls`` schema (``incubate init`` then ``incubate migrate``). DuckLake keeps the replaced
+    ``bls.raw`` schema (``incubate init`` then ``incubate migrate``). DuckLake keeps the replaced
     table's parquet files as time-travel history until ``ducklake_expire_snapshots`` /
     ``ducklake_cleanup_old_files``.
     """

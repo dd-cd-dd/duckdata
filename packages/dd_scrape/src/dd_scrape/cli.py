@@ -23,7 +23,7 @@ app: Final = App(
 bls_app: Final = App(
     name="bls",
     help="BLS time.series flat files from download.bls.gov: oe (OEWS, annual), ce (CES national) "
-    "and sm (CES state and metro), one lake.raw_bls table per BLS file, named after it.",
+    "and sm (CES state and metro), one lake.bls.raw table per BLS file, named after it.",
 )
 app.command(bls_app)
 
@@ -80,14 +80,14 @@ def fetch(
     cache: Path = CACHE_ROOT,
     from_existing: Path | None = None,
 ) -> None:
-    """Download each file into a new CACHE/bls_TIMESTAMP/ and sink it into lake.raw_bls.
+    """Download each file into a new CACHE/bls_TIMESTAMP/ and sink it into lake.bls.raw.
 
-    Each file replaces its own table (oe.data.1.AllData -> lake.raw_bls.oe_data_1_alldata). Files
+    Each file replaces its own table (oe.data.1.AllData -> lake.bls.raw.oe_data_1_alldata). Files
     are fetched sequentially; every row is stamped with that timestamp in
     dd_extracted_at and the server's Last-Modified in dd_src_modified_at.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
-    duckdata/, both relative to the working directory, and must already hold the raw_bls schema
+    duckdata/, both relative to the working directory, and must already hold the bls.raw schema
     (run `incubate init` and `incubate migrate` first). A replaced table's parquet files stay under
     duckdata/ as time-travel history until ducklake_expire_snapshots / ducklake_cleanup_old_files.
 

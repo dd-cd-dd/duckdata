@@ -1,10 +1,10 @@
 # dd-scrape
 
-Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` into the lake's `raw_bls` schema,
-one table per BLS file, named after the file in lowercase with `_` for `.`: `lake.raw_bls.oe_series`,
-`lake.raw_bls.ce_data_0_allcesseries`, `lake.raw_bls.sm_series`, and so on. Every fetch replaces the whole table
+Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` into the lake's `bls.raw` schema,
+one table per BLS file, named after the file in lowercase with `_` for `.`: `lake.bls.raw.oe_series`,
+`lake.bls.raw.ce_data_0_allcesseries`, `lake.bls.raw.sm_series`, and so on. Every fetch replaces the whole table
 (narwhals over a polars lazy scan, streamed through `collect_batches()` into one DuckDB `create or replace table`
-inside one DuckLake transaction). The schema comes from the `incubator/V1__raw_bls_schema.sql` migration, so hatch
+inside one DuckLake transaction). The schema comes from the `incubator/V1__bls_raw_schema.sql` migration, so hatch
 and migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is `LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the
 same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
 is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md` and `docs/ces-extraction-plan.md` for why.
@@ -34,7 +34,7 @@ uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # skip
 ```
 
 `fetch` logs one line per file as it lands (`name  downloaded|not_modified  last-modified  bytes  rows ->
-lake.raw_bls.table`), logs a failed file (including a lake that refuses the write, e.g. one not yet migrated) and
+lake.bls.raw.table`), logs a failed file (including a lake that refuses the write, e.g. one not yet migrated) and
 carries on, and exits 1 at the end if any file failed.
 
 ## Python
@@ -69,7 +69,7 @@ time.
   `<name>_<timestamp>` after the server's `Last-Modified` (`ce.series_20261014T123000Z`). Every table carries two
   trailing `timestamp with time zone` columns: `dd_extracted_at`, the run's start, and `dd_src_modified_at`, the
   `Last-Modified` of the bytes it came from, so any row can be traced to the exact raw file. Sinking always re-runs
-  and replaces the table, so `raw_bls` always matches the newest run.
+  and replaces the table, so `bls.raw` always matches the newest run.
 - **All or nothing per table.** A file is streamed into the lake without ever being held in memory whole. Peak memory
   is mostly per-thread buffers and grows far more slowly than the file: at 16 threads about 1.6-1.75 GB max RSS for a
   350-550 MB data file, 2.8 GB for 4x that, and 3.9 GB for the 1.26 GB `oe.series` (that max RSS includes the file's

@@ -5,7 +5,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ## Packages
 ### `packages/dd_scrape`
 - Uses the publicly accesible BLS APIs to pull comprehensive OEWS data for all available timeseries
-- Enumerates series and sinks each BLS file into its own table of the lake's `raw_bls` schema (`oe.series` -> `lake.raw_bls.oe_series`), replaced whole on every fetch; it knows the lake only as a DuckDB `ATTACH` target
+- Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it knows the lake only as a DuckDB `ATTACH` target
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars (through narwhals), streamed into the lake via DuckDB
 
 ### `packages/incubate`
@@ -16,7 +16,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ### `incubator/`
 - The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
-- `egg.sql` hatches the ducklake; versioned migrations live alongside it: `V1__raw_bls_schema.sql` creates the `raw_bls` schema `dd-scrape` writes into (its tables are created by `dd-scrape` itself), so run `uv run incubate init && uv run incubate migrate` before the first fetch
+- `egg.sql` hatches the ducklake; versioned migrations live alongside it: `V1__bls_raw_schema.sql` creates the `bls` schema and the `raw` schema nested in it, `bls.raw`, that `dd-scrape` writes into (its tables are created by `dd-scrape` itself), so run `uv run incubate init && uv run incubate migrate` before the first fetch
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it
 
 ### The rest is //TODO

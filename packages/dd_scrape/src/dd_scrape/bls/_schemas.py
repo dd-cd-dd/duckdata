@@ -1,4 +1,4 @@
-"""Every BLS ``time.series`` database this package sinks into ``raw_bls``, as pure data.
+"""Every BLS ``time.series`` database this package sinks into ``bls.raw``, as pure data.
 
 The ``BlsDatabase`` descriptors ``OE``, ``CE`` and ``SM``, the exact output schemas they wrap, and
 the null tokens. Imports only polars and typing, so ``_common`` (the engine that runs on a

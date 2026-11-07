@@ -157,14 +157,14 @@ def logs() -> Iterator[list[str]]:
 
 @pytest.fixture
 def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Lake:
-    """Hatch the real lake (``egg.sql`` then ``V1__raw_bls_schema.sql``) in ``tmp_path`` and chdir
+    """Hatch the real lake (``egg.sql`` then ``V1__bls_raw_schema.sql``) in ``tmp_path`` and chdir
     there, so ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back into polars in UTC
     through DuckDB's Arrow C stream (no pyarrow).
     """
     monkeypatch.chdir(tmp_path)
     (tmp_path / "duckdata").mkdir()
     with duckdb.connect() as con:
-        for migration in ("egg.sql", "V1__raw_bls_schema.sql"):
+        for migration in ("egg.sql", "V1__bls_raw_schema.sql"):
             con.execute((INCUBATOR / migration).read_text(encoding="utf-8"))
 
     def _query(sql: str) -> pl.DataFrame:

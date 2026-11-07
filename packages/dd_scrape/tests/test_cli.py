@@ -57,7 +57,7 @@ def test_fetch_defaults_cover_every_database_in_order(
     assert all(from_run is None for *_, from_run in calls)  # no --from-existing: nothing is implied
     out: str = "\n".join(logs)
     assert out.count("downloaded") == out.count("2026-10-14T12:30:00Z") == len(calls)
-    assert "rows -> lake.raw_bls.sm_data_1_alldata" in out
+    assert "rows -> lake.bls.raw.sm_data_1_alldata" in out
 
 
 def test_fetch_db_flag_and_options(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

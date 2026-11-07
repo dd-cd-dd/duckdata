@@ -1,4 +1,4 @@
-"""BLS ``time.series`` flat files (OEWS ``oe``; CES ``ce`` and ``sm``) into the lake's ``raw_bls``.
+"""BLS ``time.series`` flat files (OEWS ``oe``; CES ``ce`` and ``sm``) into the lake's ``bls.raw``.
 
 One data source of ``dd_scrape``. ``_common`` is the engine (HTTP, runs, sink) and ``_schemas``
 is the data it runs on: every ``pl.Schema`` and the ``BlsDatabase`` descriptors ``OE``, ``CE`` and
@@ -6,10 +6,10 @@ is the data it runs on: every ``pl.Schema`` and the ``BlsDatabase`` descriptors 
 """
 
 from dd_scrape.bls._common import (
+    BLS_RAW,
     CACHE_ROOT,
     EXTRACTED_AT,
     LAKE,
-    RAW_BLS,
     SRC_MODIFIED_AT,
     FetchResult,
     ListingEntry,
@@ -27,13 +27,13 @@ from dd_scrape.bls._common import (
 from dd_scrape.bls._schemas import CE, DATA_SCHEMA, OE, SM, BlsDatabase, Prefix
 
 __all__ = [
+    "BLS_RAW",
     "CACHE_ROOT",
     "CE",
     "DATA_SCHEMA",
     "EXTRACTED_AT",
     "LAKE",
     "OE",
-    "RAW_BLS",
     "SM",
     "SRC_MODIFIED_AT",
     "BlsDatabase",

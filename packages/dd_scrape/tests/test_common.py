@@ -272,7 +272,7 @@ def test_fetch_from_run_uses_its_newest_copy_of_the_file(
         MODIFIED,
         len(BODY),
         BODY.count(b"\r\n") - 1,  # every line but the header is a row
-        "lake.raw_bls.ce_footnote",
+        "lake.bls.raw.ce_footnote",
     )
     assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED
     df: pl.DataFrame = lake(f"from {r.table}")
@@ -291,9 +291,9 @@ def test_fetch_from_run_without_the_file_is_unconditional(
     assert (r.status, r.src_modified_at, r.table) == (
         "downloaded",
         MODIFIED,
-        "lake.raw_bls.ce_footnote",
+        "lake.bls.raw.ce_footnote",
     )
-    assert lake("select count(*) as n from lake.raw_bls.ce_footnote")["n"].to_list() == [r.rows]
+    assert lake("select count(*) as n from lake.bls.raw.ce_footnote")["n"].to_list() == [r.rows]
     assert "If-Modified-Since" not in sent[0][1]
     assert (run.dir / "ce.footnote_20261014T123000Z").read_bytes() == BODY
 

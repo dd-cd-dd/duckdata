@@ -27,7 +27,7 @@ type Lake = Callable[[str], pl.DataFrame]
 AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
-"""The two lineage columns every raw_bls table ends with, and what they are stamped with here."""
+"""The two lineage columns every bls.raw table ends with, and what they are stamped with here."""
 
 
 @pytest.mark.parametrize(
@@ -75,7 +75,7 @@ def test_sink_period_lf_only_and_padded(lake: Lake, tmp_path: Path, db: BlsDatab
         )
         == 2
     )
-    df: pl.DataFrame = lake(f"from lake.raw_bls.{db.prefix}_period order by period")
+    df: pl.DataFrame = lake(f"from lake.bls.raw.{db.prefix}_period order by period")
     assert df.schema == pl.Schema({**db.schemas[f"{db.prefix}.period"], **STAMP})
     assert df.drop(EXTRACTED_AT, SRC_MODIFIED_AT).to_dicts() == [
         {"period": "M01", "mm": "JAN", "month": "January"},
@@ -94,7 +94,7 @@ def test_sink_ce_industry_keeps_naics_sentinel(lake: Lake, tmp_path: Path) -> No
     assert (
         sink_bls_to_ducklake(CE, "ce.industry", src, extracted_at=AT, src_modified_at=MODIFIED) == 2
     )
-    df: pl.DataFrame = lake("from lake.raw_bls.ce_industry order by sort_sequence")
+    df: pl.DataFrame = lake("from lake.bls.raw.ce_industry order by sort_sequence")
     assert df.schema == pl.Schema({**CE.schemas["ce.industry"], **STAMP})
     assert df["naics_code"].to_list() == ["-", "236"]  # not a null token here
     assert df["selectable"].to_list() == [True, True]
@@ -113,7 +113,7 @@ def test_sink_sm_series(lake: Lake, tmp_path: Path) -> None:
     assert (
         sink_bls_to_ducklake(SM, "sm.series", src, extracted_at=AT, src_modified_at=MODIFIED) == 1
     )
-    df: pl.DataFrame = lake("from lake.raw_bls.sm_series")
+    df: pl.DataFrame = lake("from lake.bls.raw.sm_series")
     assert df.schema == pl.Schema({**SM.schemas["sm.series"], **STAMP})
     assert df.row(0) == (
         "SMS00000000000000021",
@@ -144,6 +144,7 @@ def test_sink_rejects_file_of_other_database(lake: Lake, tmp_path: Path) -> None
             src_modified_at=MODIFIED,
         )
     assert lake(
-        "select count(*) as n from duckdb_tables() "
-        "where database_name = 'lake' and schema_name = 'raw_bls'"
+        "select count(*) as n from duckdb_tables() t "
+        "join duckdb_schemas() s on t.schema_oid = s.oid "
+        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw'"
     )["n"].to_list() == [0]

@@ -1,7 +1,7 @@
 [project]
 name = "dd-scrape"
 version = "0.1.0"
-description = "Discover and download BLS time.series flat files (OEWS, CES national, CES state and metro) into the duckdata lake (raw_bls)"
+description = "Discover and download BLS time.series flat files (OEWS, CES national, CES state and metro) into the duckdata lake (bls.raw)"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }
