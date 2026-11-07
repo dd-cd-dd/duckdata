@@ -1,4 +1,4 @@
-"""Every BLS ``time.series`` database this package converts, as pure data.
+"""Every BLS ``time.series`` database this package sinks into ``raw_bls``, as pure data.
 
 The ``BlsDatabase`` descriptors ``OE``, ``CE`` and ``SM``, the exact output schemas they wrap, and
 the null tokens. Imports only polars and typing, so ``_common`` (the engine that runs on a
@@ -36,7 +36,7 @@ class BlsDatabase(NamedTuple):
     """Files with RFC-4180 quoted fields (read with ``quote_char='"'``); every other file has no
     quoting at all."""
     docs: frozenset[str] = frozenset()
-    """Prose files: ``discover`` lists them, nothing converts them."""
+    """Prose files: ``discover`` lists them, nothing sinks them."""
 
     @property
     def defaults(self) -> tuple[str, ...]:

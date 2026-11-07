@@ -17,6 +17,7 @@ import pytest
 from dd_scrape.bls import (
     CE,
     EXTRACTED_AT,
+    LAKE,
     OE,
     SM,
     SRC_MODIFIED_AT,
@@ -32,7 +33,10 @@ from dd_scrape.bls import (
     start_run,
 )
 from dd_scrape.bls._common import LISTING_TZ
+from incubate import load_incubator
 
+type Lake = Callable[[str], pl.DataFrame]
+"""The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
 type Serve = Callable[
     [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, dict[str, str]]]
 ]
@@ -127,6 +131,14 @@ def test_discover_requests_trailing_slash_and_classifies_every_file(serve: Serve
     ]
     assert entries[-1].modified == datetime(2026, 5, 15, 9, 0, tzinfo=LISTING_TZ)
     assert entries[-1].modified == parsedate_to_datetime("Fri, 15 May 2026 14:00:00 GMT")
+
+
+def test_lake_is_the_incubators(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``LAKE`` copies ``incubator.lake_database()``: a change to either must fail here."""
+    repo: Path = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(repo)
+    monkeypatch.chdir(repo)
+    assert load_incubator().lake() == LAKE
 
 
 def test_start_run_creates_the_stamped_directory(tmp_path: Path) -> None:
@@ -242,7 +254,9 @@ def test_download_304_without_a_baseline_is_an_error(serve: Serve, tmp_path: Pat
         download(CE, "ce.footnote", started_run(tmp_path))
 
 
-def test_fetch_from_run_uses_its_newest_copy_of_the_file(serve: Serve, tmp_path: Path) -> None:
+def test_fetch_from_run_uses_its_newest_copy_of_the_file(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
     earlier: Path = earlier_run(
         tmp_path,
         "ce.footnote_20261001T000000Z",
@@ -252,27 +266,34 @@ def test_fetch_from_run_uses_its_newest_copy_of_the_file(serve: Serve, tmp_path:
     (earlier / "ce.footnote_20261101T000000Z.part").write_bytes(BODY[:50])  # never a baseline
     run = started_run(tmp_path)
     sent = serve(304, {}, b"")
-    r = fetch(CE, "ce.footnote", run=run, out=tmp_path / "raw", from_run=earlier)
-    assert (r.status, r.src_modified_at, r.bytes, r.rows, r.parquet) == (
+    r = fetch(CE, "ce.footnote", run=run, from_run=earlier)
+    assert (r.status, r.src_modified_at, r.bytes, r.rows, r.table) == (
         "not_modified",
         MODIFIED,
         len(BODY),
         BODY.count(b"\r\n") - 1,  # every line but the header is a row
-        tmp_path / "raw" / "ce.footnote.parquet",
+        "lake.raw_bls.ce_footnote",
     )
     assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED
-    df: pl.DataFrame = pl.read_parquet(r.parquet)
+    df: pl.DataFrame = lake(f"from {r.table}")
+    assert df.height == r.rows
     assert df[EXTRACTED_AT].unique().to_list() == [AT]
     assert df[SRC_MODIFIED_AT].unique().to_list() == [MODIFIED]
-    assert [p.name for p in (tmp_path / "raw").iterdir()] == ["ce.footnote.parquet"]  # no .part
 
 
-def test_fetch_from_run_without_the_file_is_unconditional(serve: Serve, tmp_path: Path) -> None:
+def test_fetch_from_run_without_the_file_is_unconditional(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
     earlier: Path = earlier_run(tmp_path, "sm.area_20261101T000000Z")
     run = started_run(tmp_path)
     sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
-    r = fetch(CE, "ce.footnote", run=run, out=tmp_path / "raw", from_run=earlier)
-    assert (r.status, r.src_modified_at) == ("downloaded", MODIFIED)
+    r = fetch(CE, "ce.footnote", run=run, from_run=earlier)
+    assert (r.status, r.src_modified_at, r.table) == (
+        "downloaded",
+        MODIFIED,
+        "lake.raw_bls.ce_footnote",
+    )
+    assert lake("select count(*) as n from lake.raw_bls.ce_footnote")["n"].to_list() == [r.rows]
     assert "If-Modified-Since" not in sent[0][1]
     assert (run.dir / "ce.footnote_20261014T123000Z").read_bytes() == BODY
 

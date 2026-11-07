@@ -11,7 +11,7 @@ from typing import Final, Protocol
 import pytest
 
 from dd_scrape import bls, cli
-from dd_scrape.bls import BlsDatabase, FetchResult, ListingEntry, Run
+from dd_scrape.bls import BlsDatabase, FetchResult, ListingEntry, Run, bls_table
 
 type Calls = list[tuple[str, str, Path, Path | None]]
 """Every ``bls.fetch`` call the fake saw: ``(prefix, name, run.dir, from_run)``."""
@@ -22,20 +22,18 @@ class Fetch(Protocol):
     """The shape of ``bls.fetch`` that the CLI calls."""
 
     def __call__(
-        self, db: BlsDatabase, name: str, *, run: Run, out: Path, from_run: Path | None
+        self, db: BlsDatabase, name: str, *, run: Run, from_run: Path | None
     ) -> FetchResult: ...
 
 
 def fake_fetch(errors: Mapping[str, Exception], calls: Calls) -> Fetch:
-    def fetch(
-        db: BlsDatabase, name: str, *, run: Run, out: Path, from_run: Path | None
-    ) -> FetchResult:
+    def fetch(db: BlsDatabase, name: str, *, run: Run, from_run: Path | None) -> FetchResult:
         assert run.dir.is_dir()
         assert run.dir.name == f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
         calls.append((db.prefix, name, run.dir, from_run))
         if name in errors:
             raise errors[name]
-        return FetchResult(name, "downloaded", MODIFIED, 10, 5, out / f"{name}.parquet")
+        return FetchResult(name, "downloaded", MODIFIED, 10, 5, bls_table(name))
 
     return fetch
 
@@ -47,18 +45,18 @@ def test_fetch_defaults_cover_every_database_in_order(
     monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
     monkeypatch.chdir(tmp_path)
     cli.app(["bls", "fetch"], result_action="return_value")
-    assert [(p, n) for p, n, _, _ in calls] == [
+    assert [(p, n) for p, n, *_ in calls] == [
         *(("oe", n) for n in bls.OE.defaults),
         *(("ce", n) for n in bls.CE.defaults),
         *(("sm", n) for n in bls.SM.defaults),
     ]
-    assert len({d for _, _, d, _ in calls}) == 1  # one run directory for the whole invocation
+    assert len({d for _, _, d, *_ in calls}) == 1  # one run directory for the whole invocation
     assert calls[0][2].parent == Path(".cache")
     assert re.fullmatch(r"bls_\d{8}T\d{6}Z", calls[0][2].name)
     assert all(from_run is None for *_, from_run in calls)  # no --from-existing: nothing is implied
     out: str = "\n".join(logs)
     assert out.count("downloaded") == out.count("2026-10-14T12:30:00Z") == len(calls)
-    assert "raw/sm.data.1.AllData.parquet" in out
+    assert "rows -> lake.raw_bls.sm_data_1_alldata" in out
 
 
 def test_fetch_db_flag_and_options(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -66,7 +64,16 @@ def test_fetch_db_flag_and_options(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
     monkeypatch.chdir(tmp_path)
     cli.app(
-        ["bls", "fetch", "--db", "sm", "--db", "sm", "--cache", "c", "--out", "o"],
+        [
+            "bls",
+            "fetch",
+            "--db",
+            "sm",
+            "--db",
+            "sm",
+            "--cache",
+            "c",
+        ],
         result_action="return_value",
     )
     assert [(p, n, d.parent, f) for p, n, d, f in calls] == [
@@ -112,7 +119,7 @@ def test_fetch_names_route_to_their_database(
         ["bls", "fetch", "sm.data.49.VirginIslands", "ce.series", "oe.data.0.Current"],
         result_action="return_value",
     )
-    assert [(p, n) for p, n, _, _ in calls] == [
+    assert [(p, n) for p, n, *_ in calls] == [
         ("sm", "sm.data.49.VirginIslands"),
         ("ce", "ce.series"),
         ("oe", "oe.data.0.Current"),
@@ -137,7 +144,7 @@ def test_fetch_keeps_going_and_exits_1(
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match=r"1 of 3 files failed: ce\.series"):
         cli.app(["bls", "fetch", "ce.footnote", "ce.series", "sm.area"])
-    assert [n for _, n, _, _ in calls] == ["ce.footnote", "ce.series", "sm.area"]
+    assert [n for _, n, *_ in calls] == ["ce.footnote", "ce.series", "sm.area"]
     assert [line.split()[0] for line in logs if "downloaded" in line] == ["ce.footnote", "sm.area"]
     assert "ce.series: OSError('HTTP 404')" in logs
 

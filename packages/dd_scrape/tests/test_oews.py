@@ -1,7 +1,8 @@
-"""Converting synthetic OEWS files: exact schema, null tokens, strict casts, the quoted occupation
-file.
+"""Sinking synthetic OEWS files into a real lake: exact schema, null tokens, strict casts, the
+quoted occupation file, replace not append.
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -9,12 +10,16 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_scrape.bls import DATA_SCHEMA, EXTRACTED_AT, OE, SRC_MODIFIED_AT, convert_to_parquet
+from dd_scrape.bls import DATA_SCHEMA, EXTRACTED_AT, OE, SRC_MODIFIED_AT, sink_bls_to_ducklake
+
+type Lake = Callable[[str], pl.DataFrame]
+"""The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
 
 AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
+LATER: Final = datetime(2026, 11, 8, 8, 0, 0, tzinfo=UTC)
 STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
-"""The two lineage columns every parquet ends with, and what they are stamped with here."""
+"""The two lineage columns every raw_bls table ends with, and what they are stamped with here."""
 
 DATA: str = (
     "series_id                     \tyear\tperiod\t       value\tfootnote_codes\r\n"
@@ -24,20 +29,19 @@ DATA: str = (
 )
 
 
-def test_convert_data(tmp_path: Path) -> None:
+def test_sink_data(lake: Lake, tmp_path: Path) -> None:
     (tmp_path / "oe.data.1.AllData").write_text(DATA, newline="")
     assert (
-        convert_to_parquet(
+        sink_bls_to_ducklake(
             OE,
             "oe.data.1.AllData",
             tmp_path / "oe.data.1.AllData",
-            tmp_path / "raw",
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
         == 3
     )
-    df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "oe.data.1.AllData.parquet")
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_1_alldata")
     assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
     assert df[EXTRACTED_AT].to_list() == [AT] * 3
     assert df[SRC_MODIFIED_AT].to_list() == [MODIFIED] * 3
@@ -77,36 +81,71 @@ def test_convert_data(tmp_path: Path) -> None:
         ),  # blank is not the null token
     ],
 )
-def test_convert_data_rejects_unexpected_token(tmp_path: Path, bad_row: str, match: str) -> None:
+def test_sink_data_rejects_unexpected_token(
+    lake: Lake, tmp_path: Path, bad_row: str, match: str
+) -> None:
     src: Path = tmp_path / "oe.data.0.Current"
+    src.write_text(DATA, newline="")
+    assert (
+        sink_bls_to_ducklake(
+            OE, "oe.data.0.Current", src, extracted_at=AT, src_modified_at=MODIFIED
+        )
+        == 3
+    )
     src.write_text(DATA + bad_row, newline="")
     with pytest.raises(pl.exceptions.PolarsError, match=match):
-        convert_to_parquet(
-            OE,
-            "oe.data.0.Current",
-            src,
-            tmp_path / "raw",
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
+        sink_bls_to_ducklake(
+            OE, "oe.data.0.Current", src, extracted_at=LATER, src_modified_at=MODIFIED
         )
-    assert not (tmp_path / "raw" / "oe.data.0.Current.parquet").exists()  # only its .part sibling
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_0_current")
+    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (3, [AT])  # the earlier sink stands
 
 
-def test_convert_rejects_header_drift(tmp_path: Path) -> None:
+def test_sink_replaces_the_table(lake: Lake, tmp_path: Path) -> None:
+    src: Path = tmp_path / "oe.data.1.AllData"
+    src.write_text(DATA, newline="")
+    assert (
+        sink_bls_to_ducklake(
+            OE, "oe.data.1.AllData", src, extracted_at=AT, src_modified_at=MODIFIED
+        )
+        == 3
+    )
+    src.write_text(
+        DATA.splitlines(keepends=True)[0] + DATA.splitlines(keepends=True)[2], newline=""
+    )
+    assert (
+        sink_bls_to_ducklake(
+            OE, "oe.data.1.AllData", src, extracted_at=LATER, src_modified_at=LATER
+        )
+        == 1
+    )
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_data_1_alldata")
+    assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
+    assert df.rows() == [("OEUM001018000000000000002", 2025, "A01", 0.0, None, LATER, LATER)]
+    assert lake(
+        "select table_name from duckdb_tables() "
+        "where database_name = 'lake' and schema_name = 'raw_bls'"
+    )["table_name"].to_list() == ["oe_data_1_alldata"]
+
+
+def test_sink_rejects_header_drift(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA.replace("period", "periods"), newline="")
     with pytest.raises(ValueError, match=r"columns .* != expected"):
-        convert_to_parquet(
+        sink_bls_to_ducklake(
             OE,
             "oe.data.1.AllData",
             src,
-            tmp_path / "raw",
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
+    assert lake(
+        "select count(*) as n from duckdb_tables() "
+        "where database_name = 'lake' and schema_name = 'raw_bls'"
+    )["n"].to_list() == [0]
 
 
-def test_convert_series_null_footnote_and_ints(tmp_path: Path) -> None:
+def test_sink_series_null_footnote_and_ints(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.series"
     src.write_text(
         "series_id                     \tseasonal\tareatype_code\tindustry_code\toccupation_code\t"
@@ -119,19 +158,16 @@ def test_convert_series_null_footnote_and_ints(tmp_path: Path) -> None:
         newline="",
     )
     assert (
-        convert_to_parquet(
-            OE, "oe.series", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
-        )
-        == 2
+        sink_bls_to_ducklake(OE, "oe.series", src, extracted_at=AT, src_modified_at=MODIFIED) == 2
     )
-    df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "oe.series.parquet")
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_series")
     assert df.schema == pl.Schema({**OE.schemas["oe.series"], **STAMP})
     assert df["footnote_codes"].to_list() == ["1", None]
     assert df["sector_code"].to_list() == ["00--01", "00--01"]
     assert df["begin_year"].to_list() == [2025, 2025]
 
 
-def test_convert_occupation_quoted_and_empty_description(tmp_path: Path) -> None:
+def test_sink_occupation_quoted_and_empty_description(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.occupation"
     src.write_text(
         "occupation_code\toccupation_name\toccupation_description\tdisplay_level\tselectable\tsort_sequence\r\n"
@@ -141,12 +177,10 @@ def test_convert_occupation_quoted_and_empty_description(tmp_path: Path) -> None
         newline="",
     )
     assert (
-        convert_to_parquet(
-            OE, "oe.occupation", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
-        )
+        sink_bls_to_ducklake(OE, "oe.occupation", src, extracted_at=AT, src_modified_at=MODIFIED)
         == 2
     )
-    df: pl.DataFrame = pl.read_parquet(tmp_path / "raw" / "oe.occupation.parquet")
+    df: pl.DataFrame = lake("from lake.raw_bls.oe_occupation")
     assert df.schema == pl.Schema({**OE.schemas["oe.occupation"], **STAMP})
     assert df["occupation_description"].to_list() == [
         'Examine, evaluate, and investigate eligibility, "permits" and so on.',
@@ -156,13 +190,15 @@ def test_convert_occupation_quoted_and_empty_description(tmp_path: Path) -> None
     assert df["sort_sequence"].to_list() == [62, 0]
 
 
-def test_convert_industry_rejects_unknown_boolean(tmp_path: Path) -> None:
+def test_sink_industry_rejects_unknown_boolean(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.industry"
     src.write_text(
         "industry_code\tindustry_name\tdisplay_level\tselectable\tsort_sequence\r\n000000\tCross-Industry\t0\tY\t0\r\n",
         newline="",
     )
     with pytest.raises(pl.exceptions.PolarsError):
-        convert_to_parquet(
-            OE, "oe.industry", src, tmp_path / "raw", extracted_at=AT, src_modified_at=MODIFIED
-        )
+        sink_bls_to_ducklake(OE, "oe.industry", src, extracted_at=AT, src_modified_at=MODIFIED)
+    assert lake(
+        "select count(*) as n from duckdb_tables() "
+        "where database_name = 'lake' and schema_name = 'raw_bls'"
+    )["n"].to_list() == [0]

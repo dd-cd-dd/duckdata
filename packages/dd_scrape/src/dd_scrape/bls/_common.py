@@ -1,17 +1,18 @@
-"""The BLS ``time.series`` flat-file engine: discover, download and convert any ``BlsDatabase``.
+"""The BLS ``time.series`` flat-file engine: discover, download and sink any ``BlsDatabase``.
 
-One BLS tabular file becomes one parquet with the same name (``raw/oe.series.parquet``). A database
+One BLS tabular file becomes one table of the lake's ``raw_bls`` schema, named after it
+(``oe.series`` -> ``lake.raw_bls.oe_series``) and replaced whole on every sink. A database
 has two kinds of tabular file: the *fixed* tables (mapping files and the series file, each with its
 own schema in ``db.schemas``) and the ``<prefix>.data.*`` files, which all share ``DATA_SCHEMA``
 and are recognised by name pattern, so their universe is the directory listing, not code. Every
 survey difference is data in the descriptor: ``_schemas.OE``, ``_schemas.CE`` and ``_schemas.SM``.
 
 Every extraction is a ``Run``: its raw files land in ``<cache>/bls_<stamp>``, each named
-``<name>_<stamp>`` after the server's ``Last-Modified``, and every parquet it writes carries the
-run's start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a
-parquet can always be traced to the exact bytes it came from. Caching is explicit: given an earlier
-run's raw file (``from_existing``), a download sends the stamp in its name as ``If-Modified-Since``
-and a ``304`` converts that file where it is.
+``<name>_<stamp>`` after the server's ``Last-Modified``, and every row it sinks carries the run's
+start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a row can
+always be traced to the exact bytes it came from. Caching is explicit: given an earlier run's raw
+file (``from_existing``), a download sends the stamp in its name as ``If-Modified-Since`` and a
+``304`` sinks that file where it is.
 """
 
 import importlib.metadata
@@ -24,6 +25,8 @@ from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, Literal, NamedTuple
 
+import adbc_driver_duckdb
+import adbc_driver_manager.dbapi
 import niquests
 import polars as pl
 from loguru import logger
@@ -41,7 +44,7 @@ from dd_scrape.bls._schemas import DATA_SCHEMA, NULL_TOKENS, BlsDatabase, Prefix
 type FileKind = Literal["table", "data", "doc", "unknown"]
 """How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a
 ``<prefix>.data.*`` file (by pattern), a prose file (in ``db.docs``), or something new that nothing
-converts."""
+sinks."""
 type DownloadStatus = Literal["downloaded", "not_modified"]
 
 HOST: Final = "download.bls.gov"
@@ -54,7 +57,13 @@ REMOTE_ROOT: Final = PurePosixPath("/pub/time.series")
 CACHE_ROOT: Final = Path(".cache")
 """Each run's raw downloads land in ``CACHE_ROOT / "bls_<stamp>"``: untrusted data that only polars
 ever reads."""
-RAW: Final = Path("raw")
+LAKE: Final = "ducklake:sqlite:duckdata/catalog.sqlite"
+"""The DuckDB ``ATTACH`` target of the lake, the same as ``incubator.lake_database()``: relative to
+the working directory, so run from the repo root. ``incubate init`` hatches it and records its
+``data_path`` (``duckdata/``), which is cwd-relative too: the only lake this package writes to is
+the one whose data lives under ``./duckdata/``, so it takes no other."""
+RAW_BLS: Final = "raw_bls"
+"""The lake schema every BLS table lives in, created by ``incubator/V1__raw_bls_schema.sql``."""
 RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
 """ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry
 no ``:``."""
@@ -62,11 +71,11 @@ STAMP_GLOB: Final = "[0-9]" * 8 + "T" + "[0-9]" * 6 + "Z"
 """A ``RUN_STAMP`` as a glob: ``<name>_<STAMP_GLOB>`` matches the raw copies of ``name`` and never a
 ``.part``."""
 EXTRACTED_AT: Final = "dd_extracted_at"
-"""The first lineage column appended to every parquet, ``Datetime("us", "UTC")``: the start of the
-run that wrote it, the same instant as the run directory's stamp."""
+"""The first lineage column appended to every ``raw_bls`` table, ``Datetime("us", "UTC")``: the
+start of the run that wrote it, the same instant as the run directory's stamp."""
 SRC_MODIFIED_AT: Final = "dd_src_modified_at"
 """The second lineage column, ``Datetime("us", "UTC")``, never null: the server's ``Last-Modified``
-of the bytes the parquet came from, the same instant as the raw file's stamp."""
+of the bytes the row came from, the same instant as the raw file's stamp."""
 POLITE_DELAY_S: Final = 1.0
 CHUNK_BYTES: Final = 1 << 20
 LISTING_TZ: Final = timezone(timedelta(hours=-5))
@@ -87,7 +96,7 @@ class Run(NamedTuple):
     """
 
     extracted_at: datetime
-    """Whole UTC seconds: ``dd_extracted_at`` of every parquet this run writes and the stamp of
+    """Whole UTC seconds: ``dd_extracted_at`` of every table this run sinks and the stamp of
     ``dir``."""
     cache: Path
 
@@ -105,7 +114,7 @@ class ListingEntry(NamedTuple):
 
 
 class RawFile(NamedTuple):
-    """What ``download`` hands ``convert_to_parquet``: the raw bytes to read and their lineage."""
+    """What ``download`` hands ``sink_bls_to_ducklake``: the raw bytes to read and their lineage."""
 
     path: Path
     status: DownloadStatus
@@ -118,7 +127,8 @@ class FetchResult(NamedTuple):
     src_modified_at: datetime
     bytes: int
     rows: int
-    parquet: Path
+    table: str
+    """Where the rows went: ``lake.raw_bls.<table>`` (``bls_table(name)``)."""
 
 
 def start_run(cache: Path = CACHE_ROOT) -> Run:
@@ -143,7 +153,7 @@ def file_schema(db: BlsDatabase, name: str) -> pl.Schema:
     """The exact schema of one file of ``db``, or ``ValueError`` for a name that is not its file.
 
     This is the one place a name is checked: ``download`` calls it before touching the network or
-    the disk, ``convert_to_parquet`` to know what to read.
+    the disk, ``sink_bls_to_ducklake`` to know what to read.
     """
     if is_data_file(name, db.prefix):
         return DATA_SCHEMA
@@ -263,23 +273,35 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
     return RawFile(dest, "downloaded", src_modified_at)
 
 
-def convert_to_parquet(
+def bls_table(name: str) -> str:
+    """The lake table of the BLS file ``name``, lowercase with ``_`` for ``.``.
+
+    ``oe.data.1.AllData`` -> ``lake.raw_bls.oe_data_1_alldata``. ``file_schema`` only admits names
+    of letters, digits, dots and underscores, so the table is ``[a-z0-9_]`` and needs no quoting.
+    ``lake`` is the alias ``sink_bls_to_ducklake`` attaches the lake under, as ``egg.sql`` does.
+    """
+    return f"lake.{RAW_BLS}.{name.lower().replace('.', '_')}"
+
+
+def sink_bls_to_ducklake(
     db: BlsDatabase,
     name: str,
     src: Path,
-    out: Path,
     *,
     extracted_at: datetime,
     src_modified_at: datetime,
 ) -> int:
-    """Stream the BLS file ``src`` into ``out/<name>.parquet`` (zstd) and return its row count.
+    """Replace the lake table ``bls_table(name)`` with the BLS file ``src``; return its row count.
 
     Every field is read as a String and stripped (headers, ids and values are space-padded), then
     cast strictly to ``file_schema(db, name)``, so an unexpected token raises instead of becoming
     null; only the ``NULL_TOKENS`` columns can be null. ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT``
-    are appended, every row stamped with both. The sink writes a ``.part`` sibling renamed onto the
-    parquet only once complete (polars leaves a partial file behind when a sink fails), so ``out``
-    never holds a half-written parquet.
+    are appended, every row stamped with both. The frame is collected in full before the lake is
+    touched (``write_database`` takes no stream), so a bad file never reaches it; the replace is
+    then one DuckLake transaction over ADBC, committed only once every row is in, so the table is
+    always either the previous sink or this one. ``LAKE`` must already hold the ``raw_bls`` schema
+    (``incubate init`` then ``incubate migrate``). DuckLake keeps the replaced table's parquet files
+    as time-travel history until ``ducklake_expire_snapshots`` / ``ducklake_cleanup_old_files``.
     """
     schema: pl.Schema = file_schema(db, name)
     lf: pl.LazyFrame = pl.scan_csv(
@@ -301,24 +323,29 @@ def convert_to_parquet(
         if dtype == pl.Boolean:  # T / F
             e = e.replace_strict({"T": True, "F": False}, return_dtype=pl.Boolean)
         exprs.append(e.cast(dtype, strict=True).alias(col))
-    out.mkdir(parents=True, exist_ok=True)
-    parquet: Path = out / f"{name}.parquet"
-    part: Path = parquet.with_name(parquet.name + ".part")
-    lf.select(exprs).with_columns(
-        pl.lit(extracted_at).alias(EXTRACTED_AT), pl.lit(src_modified_at).alias(SRC_MODIFIED_AT)
-    ).sink_parquet(part, compression="zstd", engine="streaming")
-    part.replace(parquet)
-    match pl.scan_parquet(parquet).select(pl.len()).collect().item():
-        case int(rows):
-            return rows
-        case other:
-            raise ValueError(f"{name}: row count is not an int: {other!r}")
+    df: pl.DataFrame = (
+        lf.select(exprs)
+        .with_columns(
+            pl.lit(extracted_at).alias(EXTRACTED_AT),
+            pl.lit(src_modified_at).alias(SRC_MODIFIED_AT),
+        )
+        .collect(engine="streaming")
+    )
+    with (
+        adbc_driver_manager.dbapi.connect(
+            driver=adbc_driver_duckdb.driver_path(), entrypoint="duckdb_adbc_init"
+        ) as conn,
+        conn.cursor() as cur,
+    ):
+        cur.execute("attach ? as lake", (LAKE,))
+        rows: int = df.write_database(bls_table(name), conn, if_table_exists="replace")
+    if rows != df.height:
+        raise ValueError(f"{name}: wrote {rows} rows, expected {df.height}")
+    return rows
 
 
-def fetch(
-    db: BlsDatabase, name: str, *, run: Run, out: Path = RAW, from_run: Path | None = None
-) -> FetchResult:
-    """Download ``name`` into ``run.dir`` and convert it to ``out/<name>.parquet``.
+def fetch(db: BlsDatabase, name: str, *, run: Run, from_run: Path | None = None) -> FetchResult:
+    """Download ``name`` into ``run.dir`` and sink it into the lake table ``bls_table(name)``.
 
     ``from_run`` is an earlier run's directory: its newest ``<name>_<stamp>`` copy, if any, is the
     conditional baseline (``download(from_existing=)``), otherwise the GET is unconditional.
@@ -327,14 +354,13 @@ def fetch(
         None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}"), default=None)
     )
     raw: RawFile = download(db, name, run, from_existing=existing)
-    rows: int = convert_to_parquet(
-        db, name, raw.path, out, extracted_at=run.extracted_at, src_modified_at=raw.src_modified_at
+    rows: int = sink_bls_to_ducklake(
+        db,
+        name,
+        raw.path,
+        extracted_at=run.extracted_at,
+        src_modified_at=raw.src_modified_at,
     )
     return FetchResult(
-        name,
-        raw.status,
-        raw.src_modified_at,
-        raw.path.stat().st_size,
-        rows,
-        out / f"{name}.parquet",
+        name, raw.status, raw.src_modified_at, raw.path.stat().st_size, rows, bls_table(name)
     )

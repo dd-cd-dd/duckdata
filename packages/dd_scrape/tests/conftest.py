@@ -1,4 +1,5 @@
-"""Shared offline fixtures: a canned niquests adapter in place of the socket, and no real sleeping.
+"""Shared offline fixtures: a canned niquests adapter in place of the socket, no real sleeping, and
+a real lake in ``tmp_path``.
 
 The canned body goes through a real urllib3 ``HTTPResponse`` (``Content-Length`` enforced, gzip
 decoded by niquests), so request headers, status handling, ``raise_for_status`` and tenacity's
@@ -9,9 +10,14 @@ import http
 import io
 import time
 from collections.abc import Callable, Iterator, Mapping
-from typing import override
+from pathlib import Path
+from typing import Final, override
 
+import adbc_driver_duckdb
+import adbc_driver_manager.dbapi
+import duckdb
 import niquests
+import polars as pl
 import pytest
 import urllib3
 from loguru import logger
@@ -25,6 +31,10 @@ type Sent = list[tuple[str, dict[str, str]]]
 """Every attempt the adapter saw: ``(url, request headers)``."""
 type Body = bytes | tuple[bytes, int]
 """A complete body, or ``(body, n)``: the connection drops after ``n`` of its bytes."""
+type Lake = Callable[[str], pl.DataFrame]
+"""The ``lake`` fixture: ``lake(sql)`` runs one query with the lake attached as ``lake``."""
+INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
+"""The repo's real egg and migrations: the test lake is hatched exactly as ``incubate`` would."""
 
 
 class Dropped(io.BytesIO):
@@ -117,3 +127,28 @@ def logs() -> Iterator[list[str]]:
     sink: int = logger.add(lambda m: lines.append(str(m).rstrip("\n")), format="{message}")
     yield lines
     logger.remove(sink)
+
+
+@pytest.fixture
+def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Lake:
+    """Hatch the real lake (``egg.sql`` then ``V1__raw_bls_schema.sql``) in ``tmp_path`` and chdir
+    there, so ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back over ADBC in UTC.
+    """
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "duckdata").mkdir()
+    with duckdb.connect() as con:
+        for migration in ("egg.sql", "V1__raw_bls_schema.sql"):
+            con.execute((INCUBATOR / migration).read_text(encoding="utf-8"))
+
+    def _query(sql: str) -> pl.DataFrame:
+        with (
+            adbc_driver_manager.dbapi.connect(
+                driver=adbc_driver_duckdb.driver_path(), entrypoint="duckdb_adbc_init"
+            ) as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute("set timezone = 'UTC'")
+            cur.execute("attach ? as lake", (_common.LAKE,))
+            return pl.read_database(sql, conn)
+
+    return _query
