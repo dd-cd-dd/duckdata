@@ -22,9 +22,6 @@ Both carry the occupation code, name and SOC level, the OEWS measures as typed c
 `employment_per_1000_jobs` and `location_quotient`. Every column is described under `dd_clean.bls.OEWS_SCHEMAS`; the
 design and its reasons are in `docs/oews-clean-schema.md`.
 
-The measure columns are typed nulls for now: the build already produces every key, label, flag and lineage value, and
-the pivot of the observations into the measures is the next step.
-
 ## CLI (run from the repo root)
 
 ```sh
@@ -35,8 +32,9 @@ uv run dd-clean bls build oews_geo                    # just this one
 ```
 
 `describe` logs one line per table (`lake.bls.raw.oe_series  6,023,970 rows  series_id String, ...`); `build` logs one
-line per table written (`lake.bls.data.oews_national  134,477 rows`). Both log a table that fails and carry on, and exit
-1 at the end if any failed.
+line per table written (`lake.bls.data.oews_national  134,477 rows`) and, for `oews_geo`, one per year and geo_type
+(`lake.bls.data.oews_geo  2025 metro  150,023 rows`). Both log a table that fails and carry on, and exit 1 at the end if
+any failed. On the May 2025 lake, `build` takes about 3 s and 1.3 GB peak RSS.
 
 ## Python
 
@@ -68,7 +66,8 @@ table, and the one schema check every reader and writer shares) and `_oews.py` t
   table's schema, column order included, and raise `ValueError` naming every missing, unexpected and retyped column.
 - **Strict writes.** `write_oews` refuses a frame that is not exactly `OEWS_SCHEMAS[table]` before running it, runs it
   once into a temp table, refuses a staged result whose key is not unique (DuckLake has no UNIQUE, and a duplicate row
-  in a mapping table would fan the label joins out), then in one transaction deletes the years it holds from the lake table and inserts it, and
+  in a mapping table would fan the label joins out) or whose non-null measure cells per year differ from the non-null
+  raw values of the table's series (the pivot merged or left a published number behind), then in one transaction deletes the years it holds from the lake table and inserts it, and
   commits only if every staged row was inserted. Re-runs are idempotent, other years stay, and a failure leaves the
   previous rows. V2 declares every non-measure column NOT NULL, so a code missing from its mapping table (a null name)
   fails the insert with `duckdb.ConstraintException` instead of dropping the row.

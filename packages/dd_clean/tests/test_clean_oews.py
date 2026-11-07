@@ -135,7 +135,7 @@ def test_v2_declares_bls_data_with_not_null_on_all_but_the_measures(lake: Execut
 
 
 @pytest.mark.parametrize("table", OEWS_TABLES)
-def test_build_oews_is_the_lazy_spine_of_the_seeded_rows(
+def test_build_oews_lazily_builds_one_row_per_seeded_key(
     seeded: Mapping[str, pl.DataFrame], table: OewsTable
 ) -> None:
     lineage: tuple[object, object] = (
@@ -149,7 +149,111 @@ def test_build_oews_is_the_lazy_spine_of_the_seeded_rows(
     assert got.schema == OEWS_SCHEMAS[table].to_polars()
     assert got.drop(measures(table), EXTRACTED_AT, SRC_MODIFIED_AT).rows() == EXPECTED[table]
     assert got.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [lineage]
-    assert got.select(measures(table)).null_count().row(0) == (len(got),) * len(measures(table))
+
+
+def test_build_oews_pins_every_datatype_to_its_column(seeded: Mapping[str, pl.DataFrame]) -> None:
+    """The reconciliation in ``write_oews`` only counts values, so it cannot see two ``_MEASURES``
+    entries swapped (p10 for p25, employment RSE for wage RSE). Two keys carry every datatype with
+    no two values equal, and each measure column is spelled out here against its real value."""
+    nation: dict[str, object] = {
+        "employment": 155495730,  # 01
+        "employment_rse_pct": 0.0,  # 02
+        "hourly_mean_wage": 33.54,  # 03
+        "annual_mean_wage": 69770.0,  # 04
+        "mean_wage_rse_pct": 0.1,  # 05
+        "hourly_p10_wage": 15.0,  # 06
+        "hourly_p25_wage": 18.07,  # 07
+        "hourly_median_wage": 24.51,  # 08
+        "hourly_p75_wage": 38.71,  # 09
+        "hourly_p90_wage": 61.81,  # 10
+        "annual_p10_wage": 31200.0,  # 11
+        "annual_p25_wage": 37590.0,  # 12
+        "annual_median_wage": 50980.0,  # 13
+        "annual_p75_wage": 80520.0,  # 14
+        "annual_p90_wage": 128560.0,  # 15
+    }
+    california: dict[str, object] = {
+        "employment": 18213700,
+        "employment_rse_pct": 0.0,
+        "hourly_mean_wage": 38.79,
+        "annual_mean_wage": 80690.0,
+        "mean_wage_rse_pct": 0.2,
+        "hourly_p10_wage": 17.28,
+        "hourly_p25_wage": 20.0,
+        "hourly_median_wage": 28.0,
+        "hourly_p75_wage": 47.06,
+        "hourly_p90_wage": 76.48,
+        "annual_p10_wage": 35950.0,
+        "annual_p25_wage": 41600.0,
+        "annual_median_wage": 58240.0,
+        "annual_p75_wage": 97880.0,
+        "annual_p90_wage": 159080.0,
+        "employment_per_1000_jobs": 1000.0,  # 16
+        "location_quotient": 1.0,  # 17
+    }
+    with open_lake() as con:
+        for table, key, expected in (
+            ("oews_national", {"industry_code": "000000", "occupation_code": "000000"}, nation),
+            (  # the nation in oews_geo: never the area-relative measures
+                "oews_geo",
+                {"geo_area": "0000000", "occupation_code": "000000"},
+                nation | {"employment_per_1000_jobs": None, "location_quotient": None},
+            ),
+            ("oews_geo", {"geo_area": "0600000", "occupation_code": "000000"}, california),
+        ):
+            got: pl.DataFrame = collect(build_oews(con, table)).to_native().filter(**key)
+            assert got.select(measures(table)).to_dicts() == [expected], (table, key)
+
+
+def test_build_oews_pivots_each_value_into_its_column(seeded: Mapping[str, pl.DataFrame]) -> None:
+    with open_lake() as con:
+        national: pl.DataFrame = collect(build_oews(con, "oews_national")).to_native()
+        geo: pl.DataFrame = collect(build_oews(con, "oews_geo")).to_native()
+    cells: list[tuple[pl.DataFrame, dict[str, str], dict[str, object]]] = [
+        (  # national, a detailed industry
+            national,
+            {"industry_code": "221111", "occupation_code": "000000"},
+            {"employment": 3520, "hourly_mean_wage": 52.66, "employment_rse_pct": None},
+        ),
+        (  # footnote 5: both medians top-coded, so null with their flags true
+            national,
+            {"industry_code": "000000", "occupation_code": "291211"},
+            {
+                "employment": 31220,
+                "hourly_mean_wage": 161.85,
+                "hourly_median_wage": None,
+                "annual_median_wage": None,
+                "hourly_wages_top_coded": True,
+                "annual_wages_top_coded": True,
+            },
+        ),
+        (  # footnote 4 (hourly not published) and 5 on annual p90 alone
+            geo,
+            {"geo_area": "0600000", "occupation_code": "251071"},
+            {
+                "hourly_mean_wage": None,
+                "annual_mean_wage": 151240.0,
+                "annual_p90_wage": None,
+                "hourly_wages_top_coded": False,
+                "annual_wages_top_coded": True,
+            },
+        ),
+        (  # footnote 8: wages not released, so null with no flag
+            geo,
+            {"geo_area": "0010180", "occupation_code": "151254"},
+            {"employment": 60, "hourly_mean_wage": None, "hourly_wages_top_coded": False},
+        ),
+        (  # the nonmetro whose name does not end in "nonmetropolitan area"
+            geo,
+            {"geo_area": "3900002", "occupation_code": "000000"},
+            {"geo_type": "nonmetro", "employment": 126170},
+        ),
+    ]
+    for frame, key, expected in cells:
+        assert frame.filter(**key).select(list(expected)).to_dicts() == [expected], key
+    # every other measure cell is null: one value per seeded non-null observation of each table
+    for frame, table, values in ((national, "oews_national", 19), (geo, "oews_geo", 40)):
+        assert frame.select(pl.col(measures(table)).count()).sum_horizontal().item() == values
 
 
 def test_geo_type_agrees_with_the_area_names(seeded: Mapping[str, pl.DataFrame]) -> None:
@@ -245,6 +349,43 @@ def test_a_missing_label_fails_the_insert_and_keeps_the_previous_rows(
     with open_lake(mode="write") as con:
         with pytest.raises(duckdb.ConstraintException, match="NOT NULL"):
             write_oews(con, table, build_oews(con, table))
+        assert len(collect(scan_data(con, table))) == len(EXPECTED[table])
+
+
+@pytest.mark.parametrize(
+    ("table", "tamper", "counts"),
+    [
+        (  # a second observation of one key and datatype in a year: max would keep only one
+            "oews_national",
+            (
+                "insert into lake.bls.raw.oe_data_1_alldata select * replace ('A02' as period, "
+                "value + 1 as value) from lake.bls.raw.oe_data_1_alldata where value = 3520"
+            ),
+            (19, 20),
+        ),
+        (  # a datatype _MEASURES does not know: its values would be left behind
+            "oews_geo",
+            "update lake.bls.raw.oe_series set datatype_code = '18' where area_code = '3900002'",
+            (39, 40),
+        ),
+    ],
+)
+def test_a_pivot_that_loses_a_value_fails_the_write_and_keeps_the_previous_rows(
+    seeded: Mapping[str, pl.DataFrame],
+    lake: Execute,
+    table: OewsTable,
+    tamper: str,
+    counts: tuple[int, int],
+) -> None:
+    staged, published = counts  # (year, values) on each side of the reconciliation
+    with open_lake(mode="write") as con:  # the untampered values reconcile
+        assert write_oews(con, table, build_oews(con, table)) == len(EXPECTED[table])
+    lake(tamper)
+    with open_lake(mode="write") as con:
+        with pytest.raises(ValueError, match="the pivot lost values") as e:
+            write_oews(con, table, build_oews(con, table))
+        assert f"(year, measure values) [(2025, {staged})]" in str(e.value)
+        assert f"published (year, values) [(2025, {published})]" in str(e.value)
         assert len(collect(scan_data(con, table))) == len(EXPECTED[table])
 
 

@@ -37,7 +37,7 @@ def test_describe_named_tables_once_each(
     )
     assert [line.split()[:2] for line in logs] == [
         ["lake.bls.raw.oe_industry", "3"],
-        ["lake.bls.raw.oe_series", "20"],
+        ["lake.bls.raw.oe_series", "47"],
     ]
 
 
@@ -82,6 +82,10 @@ def test_build_writes_both_tables_and_logs_their_rows(
     assert [line.split() for line in logs] == [
         ["lake.bls.data.oews_national", "3", "rows"],
         ["lake.bls.data.oews_geo", "8", "rows"],
+        ["lake.bls.data.oews_geo", "2025", "metro", "1", "rows"],
+        ["lake.bls.data.oews_geo", "2025", "national", "2", "rows"],
+        ["lake.bls.data.oews_geo", "2025", "nonmetro", "2", "rows"],
+        ["lake.bls.data.oews_geo", "2025", "state", "3", "rows"],
     ]
     with open_lake() as con:
         assert [len(collect(scan_data(con, t))) for t in OEWS_TABLES] == [3, 8]
@@ -89,7 +93,13 @@ def test_build_writes_both_tables_and_logs_their_rows(
 
 def test_build_named_tables_once_each(seeded: Mapping[str, pl.DataFrame], logs: list[str]) -> None:
     cli.app(["bls", "build", "oews_geo", "oews_geo"], result_action="return_value")
-    assert [line.split()[0] for line in logs] == ["lake.bls.data.oews_geo"]
+    assert [line.split()[:3] for line in logs] == [
+        ["lake.bls.data.oews_geo", "8", "rows"],
+        *(
+            ["lake.bls.data.oews_geo", "2025", geo_type]
+            for geo_type in ("metro", "national", "nonmetro", "state")
+        ),
+    ]
 
 
 def test_build_keeps_going_and_exits_1(

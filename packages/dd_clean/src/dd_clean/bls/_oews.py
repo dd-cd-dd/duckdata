@@ -9,15 +9,14 @@ Two tables, declared by ``incubator/V2__bls_data_oews.sql`` and described column
   the nation), the same measures plus ``geo_type`` / ``geo_area`` / ``geo_name``.
 
 ``build_oews`` is a lazy narwhals pipeline over ``scan_raw`` frames: it filters ``oe.series`` to
-the table's series, inner-joins ``oe.data.1.AllData`` to them, groups the six million observations
-to one row per key, then left-joins the names on (so a code missing from its mapping table gives a
-null name, which the NOT NULL of V2 refuses, instead of a dropped row). It only reads the catalog;
-``write_oews`` runs it once in DuckDB and swaps the years it holds into the lake table in one
-transaction. Nothing passes through Python but schemas and a row count.
-
-The measures are typed nulls for now: the group-by already yields the key, the top-code flags and
-the lineage, and the pivot of ``value`` into the ``_MEASURES`` columns slots into that same
-``agg``.
+the table's series, inner-joins ``oe.data.1.AllData`` to them, and pivots the six million
+observations to one row per key in a single group-by (one conditional ``max`` of ``value`` per
+``_MEASURES`` datatype, the top-code flags, the lineage), then left-joins the names on (so a code
+missing from its mapping table gives a null name, which the NOT NULL of V2 refuses, instead of a
+dropped row). It only reads the catalog; ``write_oews`` runs it once in DuckDB, checks the staged
+rows (schema, unique key, and that every value BLS published reached a measure column) and swaps
+the years it holds into the lake table in one transaction. Nothing passes through Python but
+schemas and a few counts.
 """
 
 from collections.abc import Mapping
@@ -83,7 +82,9 @@ _MEASURES: Final[Mapping[str, OewsMeasure]] = {
 }
 """``datatype_code`` -> measure column: the only place the 17 OEWS datatypes are spelled out. A
 table holds the measures its schema names (16 and 17 never exist nationally, so ``oews_national``
-has 15). A datatype BLS adds is ignored until it is added here, to ``OEWS_SCHEMAS`` and to a V3+."""
+has 15). A datatype BLS adds (or 16/17 published nationally) fails ``write_oews``'s reconciliation
+until it is added here, to ``OEWS_SCHEMAS`` and to a V3+. The reconciliation only counts, so it
+cannot see two entries swapped; a test pins each entry to a real value instead."""
 _HOURLY: Final[frozenset[str]] = frozenset(
     c for c, m in _MEASURES.items() if m.startswith("hourly_")
 )
@@ -221,13 +222,28 @@ _KEYS: Final[Mapping[OewsTable, tuple[str, str, str]]] = {
 ``write_oews`` checks is unique before it writes. DuckLake cannot enforce UNIQUE, and a mapping
 table with a duplicate key would fan the left joins out into duplicate rows that pass every other
 check."""
+_SERIES: Final[Mapping[OewsTable, tuple[nw.Expr, tuple[str, str, str]]]] = {
+    "oews_national": (
+        nw.col("areatype_code") == "N",
+        ("industry_code", "sector_code", "occupation_code"),
+    ),
+    "oews_geo": (
+        nw.col("industry_code") == "000000",
+        ("areatype_code", "area_code", "occupation_code"),
+    ),
+}
+"""The ``oe.series`` rows that feed each table (national: areatype ``N``, every industry; geo:
+cross-industry, every area) and the series columns that key its pivot. ``build_oews`` pivots
+exactly these series and ``write_oews`` counts their published values, so both read the same
+ones."""
 
 
 def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
     """The rows of ``lake.bls.data.<table>`` from ``bls.raw``, as a lazy frame over DuckDB.
 
-    One row per key (see ``OEWS_SCHEMAS``) that has at least one observation; the measures are
-    typed nulls for now (see the module docstring). Nothing runs: only the catalog is read.
+    One row per key (see ``OEWS_SCHEMAS``) that has at least one observation, each measure the
+    ``value`` of the key's observation of that datatype (null where BLS published none). Nothing
+    runs: only the catalog is read.
 
     Parameters
     ----------
@@ -249,15 +265,7 @@ def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
         A raw table was never landed.
     """
     schema: nw.Schema = OEWS_SCHEMAS[table]
-    where: nw.Expr
-    keys: tuple[str, str, str]
-    match table:
-        case "oews_national":
-            where = nw.col("areatype_code") == "N"
-            keys = ("industry_code", "sector_code", "occupation_code")
-        case "oews_geo":
-            where = nw.col("industry_code") == "000000"
-            keys = ("areatype_code", "area_code", "occupation_code")
+    where, keys = _SERIES[table]
     wide: LakeFrame = (
         scan_raw(con, "oe.series")
         .filter(where)
@@ -283,10 +291,15 @@ def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
         )
         .group_by("year", *keys)
         .agg(
+            *(  # a key has at most one value per datatype: max picks it, or null if there is none
+                nw.when(nw.col("datatype_code") == code).then(nw.col("value")).max().alias(column)
+                for code, column in _MEASURES.items()
+                if column in schema
+            ),
             nw.col("hourly_wages_top_coded", "annual_wages_top_coded").any(),
             nw.col(EXTRACTED_AT, SRC_MODIFIED_AT).max(),
         )
-        .with_columns(nw.lit(None, schema[m]).alias(m) for m in _MEASURES.values() if m in schema)
+        .with_columns(nw.col("employment").cast(nw.Int64()))  # a whole number of jobs
     )
     occupations: LakeFrame = scan_raw(con, "oe.occupation").select(
         "occupation_code", "occupation_name", nw.col("display_level").alias("occupation_level")
@@ -368,13 +381,15 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
     checked before anything runs. It is then run once, into a temp table, outside the lake
     transaction (DuckDB lets one transaction write to one attached database only), and the staged
     table is checked again, its key (``_KEYS[table]``) included: it must be unique, since a
-    duplicate key in a mapping table fans the joins out into rows no other check catches. One
-    transaction then deletes the staged years from the lake table and inserts the stage by name,
-    and commits only if the insert wrote every staged row: readers see one DuckLake snapshot,
-    never a half-written year, re-runs are idempotent and other years stay.
-    On any error it rolls back and the previous rows stay. A null in a NOT NULL column (a code
-    missing from its mapping table, an unknown areatype) fails the insert with a
-    ``duckdb.ConstraintException``.
+    duplicate key in a mapping table fans the joins out into rows no other check catches. Then the
+    pivot is reconciled: per year, the non-null measure cells staged must equal the non-null
+    ``value`` rows ``bls.raw`` holds for the table's series (``_SERIES[table]``), so no published
+    number was merged away or left behind by ``_MEASURES``. One transaction then deletes the staged
+    years from the lake table and inserts the stage by name, and commits only if the insert wrote
+    every staged row: readers see one DuckLake snapshot, never a half-written year, re-runs are
+    idempotent and other years stay. On any error it rolls back and the previous rows stay. A null
+    in a NOT NULL column (a code missing from its mapping table, an unknown areatype) fails the
+    insert with a ``duckdb.ConstraintException``.
 
     Parameters
     ----------
@@ -383,7 +398,8 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
     table
         The table to write.
     lf
-        Its rows, on ``con``.
+        Its rows, on ``con``: ``build_oews(con, table)``, or a frame that keeps every value it
+        pivoted (the reconciliation counts them against ``bls.raw``).
 
     Returns
     -------
@@ -393,8 +409,9 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
     Raises
     ------
     ValueError
-        ``lf`` or its staged rows are not ``OEWS_SCHEMAS[table]``, the staged key is not unique, or
-        the insert wrote a different number of rows than were staged.
+        ``lf`` or its staged rows are not ``OEWS_SCHEMAS[table]``, the staged key is not unique,
+        the staged measure values of a year do not reconcile with ``bls.raw`` (the message has both
+        counts), or the insert wrote a different number of rows than were staged.
     duckdb.Error
         DuckDB failed to run ``lf`` or to write it (``ConstraintException`` for a null in a NOT
         NULL column; the lake attached read-only).
@@ -418,6 +435,35 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
                     f"{target}: staged (rows, distinct keys) {other!r}: "
                     "a mapping table has a duplicate key"
                 )
+        measures: list[str] = [m for m in _MEASURES.values() if m in expected]
+        where, _ = _SERIES[table]
+        staged_values: list[tuple[object, ...]] = collect(  # (year, non-null measure cells)
+            stage.group_by("year")
+            .agg(nw.col(measures).count())
+            .select("year", nw.sum_horizontal(measures).alias("values"))
+            .sort("year")
+        ).rows()
+        published_values: list[tuple[object, ...]] = collect(  # (year, non-null raw values)
+            scan_raw(con, "oe.series")
+            .filter(where)
+            .select("series_id")
+            .join(
+                scan_raw(con, "oe.data.1.AllData")
+                .filter(~nw.col("value").is_null())
+                .select("series_id", "year"),
+                on="series_id",
+                how="inner",
+            )
+            .group_by("year")
+            .agg(nw.len().alias("values"))
+            .sort("year")
+        ).rows()
+        if staged_values != published_values:
+            raise ValueError(
+                f"{target}: staged (year, measure values) {staged_values!r}, but bls.raw "
+                f"published (year, values) {published_values!r} for its series: the pivot lost "
+                "values (two observations of one key and datatype, or a datatype not in _MEASURES)"
+            )
         con.begin()
         try:  # target is lake.bls.data + an OewsTable literal, never outside input
             con.execute(f"delete from {target} where year in (select year from oews_stage)")  # noqa: S608

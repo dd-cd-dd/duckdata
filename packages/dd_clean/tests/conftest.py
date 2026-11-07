@@ -49,10 +49,28 @@ class Obs(NamedTuple):
     footnote: str | None
 
 
+NATION_ALL: Final[Mapping[str, float]] = {
+    "01": 155495730.0, "02": 0.0, "03": 33.54, "04": 69770.0, "05": 0.1, "06": 15.0, "07": 18.07,
+    "08": 24.51, "09": 38.71, "10": 61.81, "11": 31200.0, "12": 37590.0, "13": 50980.0,
+    "14": 80520.0, "15": 128560.0,
+}  # fmt: skip
+"""``datatype_code`` -> value of the nation's All Occupations, all industries, May 2025: the real
+numbers, every one of the 15 national datatypes, no two equal, so a swapped ``_MEASURES`` entry
+moves a value the tests see."""
+CALIFORNIA_ALL: Final[Mapping[str, float]] = {
+    "01": 18213700.0, "02": 0.0, "03": 38.79, "04": 80690.0, "05": 0.2, "06": 17.28, "07": 20.0,
+    "08": 28.0, "09": 47.06, "10": 76.48, "11": 35950.0, "12": 41600.0, "13": 58240.0,
+    "14": 97880.0, "15": 159080.0, "16": 1000.0, "17": 1.0,
+}  # fmt: skip
+"""The same for California's All Occupations: all 17 datatypes (16 and 17, the area-relative
+measures, exist only below the nation)."""
 OBSERVATIONS: Final[tuple[Obs, ...]] = (
-    # national, all industries: All Occupations, and Anesthesiologists with both medians top-coded
-    Obs("N", "0000000", "00", "000000", "00--01", "000000", "01", 155495730.0, None),
-    Obs("N", "0000000", "00", "000000", "00--01", "000000", "04", 69770.0, None),
+    # national, all industries: All Occupations with every national datatype ...
+    *(
+        Obs("N", "0000000", "00", "000000", "00--01", "000000", datatype, value, None)
+        for datatype, value in NATION_ALL.items()
+    ),
+    # ... and Anesthesiologists with both medians top-coded
     Obs("N", "0000000", "00", "000000", "00--01", "291211", "01", 31220.0, None),
     Obs("N", "0000000", "00", "000000", "00--01", "291211", "03", 161.85, None),
     Obs("N", "0000000", "00", "000000", "00--01", "291211", "08", None, "5"),
@@ -60,10 +78,12 @@ OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # national, one detailed (6-digit) industry
     Obs("N", "0000000", "00", "221111", "22", "000000", "01", 3520.0, None),
     Obs("N", "0000000", "00", "221111", "22", "000000", "03", 52.66, None),
-    # a state, with an annual-only occupation (hourly fn 4) whose annual p90 alone is top-coded
-    Obs("S", "0600000", "06", "000000", "00--01", "000000", "01", 17923840.0, None),
-    Obs("S", "0600000", "06", "000000", "00--01", "000000", "16", 1000.0, None),
-    Obs("S", "0600000", "06", "000000", "00--01", "000000", "17", 1.0, None),
+    # a state: All Occupations with every datatype ...
+    *(
+        Obs("S", "0600000", "06", "000000", "00--01", "000000", datatype, value, None)
+        for datatype, value in CALIFORNIA_ALL.items()
+    ),
+    # ... and an annual-only occupation (hourly fn 4) whose annual p90 alone is top-coded
     Obs("S", "0600000", "06", "000000", "00--01", "251071", "01", 22030.0, None),
     Obs("S", "0600000", "06", "000000", "00--01", "251071", "03", None, "4"),
     Obs("S", "0600000", "06", "000000", "00--01", "251071", "04", 151240.0, None),
