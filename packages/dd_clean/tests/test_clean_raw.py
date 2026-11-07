@@ -42,10 +42,19 @@ def test_scan_raw_is_a_lazy_duckdb_frame_with_the_seeded_rows(
 
 def test_wrangling_runs_in_duckdb_until_collect(seeded: Mapping[str, pl.DataFrame]) -> None:
     with open_lake() as con:
-        suppressed = scan_raw(con, "oe.data.1.AllData").filter(nw.col("value").is_null())
+        suppressed = (
+            scan_raw(con, "oe.data.1.AllData")
+            .filter(nw.col("value").is_null())
+            .select("series_id", "footnote_codes")
+            .sort("series_id")
+        )
         assert isinstance(suppressed.to_native(), duckdb.DuckDBPyRelation)
-        assert collect(suppressed.select("series_id", "footnote_codes")).rows() == [
-            ("OEUM001018000000015125403", "8")
+        assert collect(suppressed).rows() == [
+            ("OEUM001018000000015125403", "8"),
+            ("OEUN000000000000029121108", "5"),
+            ("OEUN000000000000029121113", "5"),
+            ("OEUS060000000000025107103", "4"),
+            ("OEUS060000000000025107115", "5"),
         ]
 
 

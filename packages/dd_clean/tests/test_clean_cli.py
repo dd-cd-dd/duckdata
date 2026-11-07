@@ -1,4 +1,5 @@
-"""The cyclopts wiring of ``dd-clean bls describe`` over a real seeded lake."""
+"""The cyclopts wiring of ``dd-clean bls describe`` and ``dd-clean bls build`` over a real seeded
+lake."""
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -7,6 +8,7 @@ import polars as pl
 import pytest
 
 from dd_clean import cli
+from dd_clean.bls import OEWS_TABLES, collect, open_lake, scan_data
 from dd_scrape.bls import OE, bls_table
 
 type Execute = Callable[[str], None]
@@ -34,8 +36,8 @@ def test_describe_named_tables_once_each(
         result_action="return_value",
     )
     assert [line.split()[:2] for line in logs] == [
-        ["lake.bls.raw.oe_industry", "2"],
-        ["lake.bls.raw.oe_series", "2"],
+        ["lake.bls.raw.oe_industry", "3"],
+        ["lake.bls.raw.oe_series", "20"],
     ]
 
 
@@ -71,3 +73,42 @@ def test_help_says_it_keeps_going_and_exits_1(capsys: pytest.CaptureFixture[str]
     with pytest.raises(SystemExit):
         cli.app(["bls", "describe", "--help"])
     assert "exit status is 1" in " ".join(capsys.readouterr().out.split())
+
+
+def test_build_writes_both_tables_and_logs_their_rows(
+    seeded: Mapping[str, pl.DataFrame], logs: list[str]
+) -> None:
+    cli.app(["bls", "build"], result_action="return_value")
+    assert [line.split() for line in logs] == [
+        ["lake.bls.data.oews_national", "3", "rows"],
+        ["lake.bls.data.oews_geo", "8", "rows"],
+    ]
+    with open_lake() as con:
+        assert [len(collect(scan_data(con, t))) for t in OEWS_TABLES] == [3, 8]
+
+
+def test_build_named_tables_once_each(seeded: Mapping[str, pl.DataFrame], logs: list[str]) -> None:
+    cli.app(["bls", "build", "oews_geo", "oews_geo"], result_action="return_value")
+    assert [line.split()[0] for line in logs] == ["lake.bls.data.oews_geo"]
+
+
+def test_build_keeps_going_and_exits_1(
+    seeded: Mapping[str, pl.DataFrame], lake: Execute, logs: list[str]
+) -> None:
+    lake("drop table lake.bls.raw.oe_area")
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: oews_geo$"):
+        cli.app(["bls", "build", "oews_geo", "oews_national"])
+    assert len(logs) == 2
+    assert logs[0].startswith("oews_geo: CatalogException(")
+    assert logs[1].startswith("lake.bls.data.oews_national ")
+
+
+def test_build_without_a_lake_exits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match=r"^cannot open the lake ducklake:sqlite:"):
+        cli.app(["bls", "build"])
+
+
+def test_build_rejects_an_unknown_table(seeded: Mapping[str, pl.DataFrame]) -> None:
+    with pytest.raises(SystemExit):
+        cli.app(["bls", "build", "oews_county"])

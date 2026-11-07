@@ -8,6 +8,11 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it knows the lake only as a DuckDB `ATTACH` target
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars (through narwhals), streamed into the lake via DuckDB
 
+### `packages/dd_clean`
+- Turns `bls.raw` into friendly, analysis-ready tables in `bls.data`: `oews_national` (year x industry x occupation, all 444 national industries) and `oews_geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns
+- All wrangling is narwhals over DuckDB relations, so the six-million-row raw tables never leave DuckDB; every read and write is checked against an exact `nw.Schema`
+- CLI: `uv run dd-clean bls describe | build`; also usable as a python library (`dd_clean.bls`)
+
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
 - Reads where the lake and the state live from a python module (default `incubator`): `lake_database() -> str` is the DuckDB `ATTACH` target, `migration_storage() -> tuple[str, str]` is the DuckDB file and schema holding `migrations` / `repeatables` (filename, applied_at, applied_at_git_commit); the module's directory is the migrations directory
@@ -17,6 +22,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ### `incubator/`
 - The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
 - `egg.sql` hatches the ducklake; versioned migrations live alongside it: `V1__bls_raw_schema.sql` creates the `bls` schema and the `raw` schema nested in it, `bls.raw`, that `dd-scrape` writes into (its tables are created by `dd-scrape` itself), so run `uv run incubate init && uv run incubate migrate` before the first fetch
+- `V2__bls_data_oews.sql` creates `bls.data` and declares the two tables `dd-clean bls build` writes, `oews_national` and `oews_geo`, NOT NULL on every column but the measures; their columns must match `dd_clean.bls.OEWS_SCHEMAS` exactly, so a schema change ships as a V3+ alongside it
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
 ### The rest is //TODO

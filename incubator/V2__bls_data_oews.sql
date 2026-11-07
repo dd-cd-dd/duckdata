@@ -1,0 +1,73 @@
+-- Where `dd-clean bls build` writes the friendly OEWS tables. Declared here, not created by the
+-- build, so DuckLake enforces NOT NULL and keeps earlier years: each build replaces only the
+-- years it read. Column meanings: dd_clean.bls.OEWS_SCHEMAS, which must match these columns
+-- exactly (names, order, types). Measures are the only nullable columns; a null means BLS
+-- published no number. No primary key, unique or check: DuckLake does not support them.
+-- `data` is a DuckLake schema nested in `bls` (V1), beside `bls.raw`.
+create schema if not exists lake.bls.data;
+
+-- One row per year x industry x occupation, national (areatype N), all 444 industries.
+-- Key: (year, industry_code, occupation_code). The trailing comments are OEWS datatype codes.
+create table lake.bls.data.oews_national (
+    year smallint not null,
+    industry_code varchar not null,
+    industry_name varchar not null,
+    industry_level tinyint not null,
+    sector_code varchar not null,
+    sector_name varchar not null,
+    occupation_code varchar not null,
+    occupation_name varchar not null,
+    occupation_level tinyint not null,
+    employment bigint,             -- 01, excludes self-employed
+    employment_rse_pct double,     -- 02
+    hourly_mean_wage double,       -- 03
+    hourly_p10_wage double,        -- 06
+    hourly_p25_wage double,        -- 07
+    hourly_median_wage double,     -- 08
+    hourly_p75_wage double,        -- 09
+    hourly_p90_wage double,        -- 10
+    annual_mean_wage double,       -- 04, hourly x 2080 where hourly exists
+    annual_p10_wage double,        -- 11
+    annual_p25_wage double,        -- 12
+    annual_median_wage double,     -- 13
+    annual_p75_wage double,        -- 14
+    annual_p90_wage double,        -- 15
+    mean_wage_rse_pct double,      -- 05
+    hourly_wages_top_coded boolean not null,
+    annual_wages_top_coded boolean not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+-- One row per year x area x occupation, cross-industry (000000) only: national, state, metro
+-- and nonmetro areas. Key: (year, geo_area, occupation_code).
+create table lake.bls.data.oews_geo (
+    year smallint not null,
+    geo_type varchar not null,     -- national | state | metro | nonmetro
+    geo_area varchar not null,     -- BLS 7-char area_code
+    geo_name varchar not null,
+    occupation_code varchar not null,
+    occupation_name varchar not null,
+    occupation_level tinyint not null,
+    employment bigint,
+    employment_rse_pct double,
+    employment_per_1000_jobs double,  -- 16, null on national rows
+    location_quotient double,         -- 17, null on national rows
+    hourly_mean_wage double,
+    hourly_p10_wage double,
+    hourly_p25_wage double,
+    hourly_median_wage double,
+    hourly_p75_wage double,
+    hourly_p90_wage double,
+    annual_mean_wage double,
+    annual_p10_wage double,
+    annual_p25_wage double,
+    annual_median_wage double,
+    annual_p75_wage double,
+    annual_p90_wage double,
+    mean_wage_rse_pct double,
+    hourly_wages_top_coded boolean not null,
+    annual_wages_top_coded boolean not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
