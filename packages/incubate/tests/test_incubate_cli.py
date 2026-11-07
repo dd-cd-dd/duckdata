@@ -1,0 +1,95 @@
+"""The cyclopts wiring: logging per file, step's current-migration line, exit statuses."""
+
+from pathlib import Path
+
+import pytest
+
+from incubate import cli, init, load_incubator
+
+
+def seed(sandbox: Path) -> None:
+    (sandbox / "V1__a.sql").write_text("CREATE TABLE lake.a(x INT);", encoding="utf-8")
+    (sandbox / "V2__b.sql").write_text("CREATE TABLE lake.b(x INT);", encoding="utf-8")
+    (sandbox / "R__010_v.sql").write_text(
+        "CREATE OR REPLACE VIEW lake.v AS SELECT 1;", encoding="utf-8"
+    )
+    init(load_incubator(sandbox.name))
+
+
+def test_migrate_logs_each_file(sandbox: Path, logs: list[str]) -> None:
+    seed(sandbox)
+    cli.app(["migrate", "--module", sandbox.name], result_action="return_value")
+    assert logs[-7:] == [
+        "applying V1__a.sql",
+        "applied V1__a.sql",
+        "applying V2__b.sql",
+        "applied V2__b.sql",
+        "applying R__010_v.sql",
+        "applied R__010_v.sql",
+        "applied 3 migration(s)",
+    ]
+
+
+def test_repeatable_only(sandbox: Path, logs: list[str]) -> None:
+    seed(sandbox)
+    cli.app(["repeatable", "--module", sandbox.name], result_action="return_value")
+    assert logs[-3:] == ["applying R__010_v.sql", "applied R__010_v.sql", "applied 1 repeatable(s)"]
+
+
+def test_step_logs_current_migration(sandbox: Path, logs: list[str]) -> None:
+    seed(sandbox)
+    cli.app(["step", "1", "--module", sandbox.name], result_action="return_value")
+    assert logs[-1] == "current migration: V1__a.sql"
+    cli.app(["step", "1", "--module", sandbox.name], result_action="return_value")
+    assert logs[-1] == "current migration: V2__b.sql"
+    cli.app(["step", "3", "--module", sandbox.name], result_action="return_value")
+    assert logs[-2:] == ["no pending versioned migration", "current migration: V2__b.sql"]
+
+
+def test_step_on_fresh_storage(sandbox: Path, logs: list[str]) -> None:
+    init(load_incubator(sandbox.name))
+    cli.app(["step", "1", "--module", sandbox.name], result_action="return_value")
+    assert logs[-1] == "no versioned migration applied"
+
+
+@pytest.mark.parametrize("n", ["0", "x", "-1"])
+def test_step_usage_errors(sandbox: Path, logs: list[str], n: str) -> None:
+    seed(sandbox)
+    with pytest.raises(SystemExit) as e:
+        cli.app(["step", n, "--module", sandbox.name], result_action="return_value")
+    assert e.value.code == 2
+    assert not any(line.startswith("applying V") for line in logs)
+
+
+def test_launcher_exit_statuses(sandbox: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    seed(sandbox)
+    (sandbox / "V0__early.sql").write_text("SELECT 1;", encoding="utf-8")
+    with pytest.raises(SystemExit) as ok:
+        cli.app.meta(["migrate", "--module", sandbox.name])
+    assert ok.value.code == 0  # V0 is first: nothing applied yet, so no out-of-order
+    (sandbox / "V1_5__late.sql").write_text("SELECT 1;", encoding="utf-8")  # below V2, applied
+    with pytest.raises(SystemExit) as bad:
+        cli.app.meta(["migrate", "--module", sandbox.name])
+    assert bad.value.code == 1
+    assert "ERROR V1_5__late.sql is out of order" in capsys.readouterr().err
+
+
+def test_init_cli_and_missing_egg(
+    sandbox: Path, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.app(["init", "--module", sandbox.name], result_action="return_value")
+    assert logs[-2:] == ["applying egg.sql", "applied egg.sql"]
+    (sandbox / "egg.sql").unlink()
+    with pytest.raises(SystemExit) as e:
+        cli.app.meta(["init", "--module", sandbox.name])
+    assert e.value.code == 1
+    err: str = capsys.readouterr().err
+    assert "ERROR" in err
+    assert "incubate init needs egg.sql" in err
+
+
+@pytest.mark.parametrize("tokens", [[], ["init"], ["migrate"], ["repeatable"], ["step"]])
+def test_help_renders(tokens: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.app([*tokens, "--help"])
+    assert "Usage" in capsys.readouterr().out

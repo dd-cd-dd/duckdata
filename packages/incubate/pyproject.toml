@@ -1,0 +1,21 @@
+[project]
+name = "incubate"
+version = "0.1.0"
+description = "Lean flyway-style up-only SQL migrations into a DuckLake, with state in a DuckDB file"
+readme = "README.md"
+authors = [
+    { name = "cd", email = "cd@mallard.fish" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "cyclopts>=5.3.3",
+    "duckdb>=2.0.0",
+    "loguru>=0.7.3",
+]
+
+[project.scripts]
+incubate = "incubate.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
