@@ -6,6 +6,6 @@ Each source is a subpackage (``dd_scrape.bls`` for the BLS ``time.series`` datab
 CES ``ce`` and ``sm``); ``dd_scrape.cli`` is the thin cyclopts entrypoint over all of them.
 """
 
-from dd_scrape.cli import app, main
+from dd_scrape.cli import app
 
-__all__ = ["app", "main"]
+__all__ = ["app"]

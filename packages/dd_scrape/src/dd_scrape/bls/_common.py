@@ -213,7 +213,6 @@ def _polite_get(path: str, headers: Mapping[str, str]) -> niquests.Response:
     time.sleep(POLITE_DELAY_S)
     logger.info(f"GET {path}" + "".join(f" {k}: {v}" for k, v in headers.items()))
     resp: niquests.Response = SESSION.get(path, headers=dict(headers), stream=True)
-    logger.debug(f"HTTP {resp.status_code} {dict(resp.headers)}")
     return resp.raise_for_status()
 
 

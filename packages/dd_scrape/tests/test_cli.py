@@ -41,7 +41,7 @@ def fake_fetch(errors: Mapping[str, Exception], calls: Calls) -> Fetch:
 
 
 def test_fetch_defaults_cover_every_database_in_order(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, logs: list[str], tmp_path: Path
 ) -> None:
     calls: Calls = []
     monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
@@ -56,7 +56,7 @@ def test_fetch_defaults_cover_every_database_in_order(
     assert calls[0][2].parent == Path(".cache")
     assert re.fullmatch(r"bls_\d{8}T\d{6}Z", calls[0][2].name)
     assert all(from_run is None for *_, from_run in calls)  # no --from-existing: nothing is implied
-    out: str = capsys.readouterr().out
+    out: str = "\n".join(logs)
     assert out.count("downloaded") == out.count("2026-10-14T12:30:00Z") == len(calls)
     assert "raw/sm.data.1.AllData.parquet" in out
 
@@ -91,16 +91,15 @@ def test_fetch_from_existing_passes_the_run_directory(
 
 
 def test_fetch_from_existing_must_be_a_directory(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     calls: Calls = []
     monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match=r"--from-existing .*: not a directory"):
         cli.app(["bls", "fetch", "ce.footnote", "--from-existing", ".cache/bls_20261014T123000Z"])
     assert calls == []
     assert not (tmp_path / ".cache").exists()
-    assert "from-existing" in capsys.readouterr().err
 
 
 def test_fetch_names_route_to_their_database(
@@ -120,21 +119,18 @@ def test_fetch_names_route_to_their_database(
     ]
 
 
-def test_fetch_rejects_unknown_name(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
+def test_fetch_rejects_unknown_name(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: Calls = []
     monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match=r"'xx\.series' is not a BLS file"):
         cli.app(["bls", "fetch", "ce.series", "xx.series"])
     assert calls == []
-    assert "not a BLS file" in capsys.readouterr().err
     assert not (tmp_path / ".cache").exists()  # a usage error starts no run
 
 
 def test_fetch_keeps_going_and_exits_1(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, logs: list[str], tmp_path: Path
 ) -> None:
     calls: Calls = []
     monkeypatch.setattr(bls, "fetch", fake_fetch({"ce.series": OSError("HTTP 404")}, calls))
@@ -142,14 +138,12 @@ def test_fetch_keeps_going_and_exits_1(
     with pytest.raises(SystemExit, match=r"1 of 3 files failed: ce\.series"):
         cli.app(["bls", "fetch", "ce.footnote", "ce.series", "sm.area"])
     assert [n for _, n, _, _ in calls] == ["ce.footnote", "ce.series", "sm.area"]
-    out: str = capsys.readouterr().out
-    assert "ce.footnote" in out
-    assert "sm.area" in out
-    assert "ce.series" not in out
+    assert [line.split()[0] for line in logs if "downloaded" in line] == ["ce.footnote", "sm.area"]
+    assert "ce.series: OSError('HTTP 404')" in logs
 
 
-def test_discover_prints_each_database_and_exits_1_on_failure(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_discover_logs_each_database_and_exits_1_on_failure(
+    monkeypatch: pytest.MonkeyPatch, logs: list[str]
 ) -> None:
     calls: list[str] = []
 
@@ -163,9 +157,7 @@ def test_discover_prints_each_database_and_exits_1_on_failure(
     with pytest.raises(SystemExit, match="1 of 3 listings failed: ce"):
         cli.app(["bls", "discover"])
     assert calls == ["oe", "ce", "sm"]
-    out: str = capsys.readouterr().out
-    assert "oe.series" in out
-    assert "sm.series" in out
+    assert [line.split()[0] for line in logs] == ["oe.series", "ce", "sm.series"]
 
 
 def test_help_renders() -> None:

@@ -26,10 +26,9 @@ uv run dd-scrape bls fetch --db ce --db sm        # just the CES defaults
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch --out raw --cache .cache                       # this run's downloads land in .cache/bls_<timestamp>/
 uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # skip files unchanged since that run's copies
-uv run dd-scrape --verbose bls fetch ...          # also log each response's status and headers
 ```
 
-`fetch` prints one line per file as it lands (`name  downloaded|not_modified  last-modified  bytes  rows ->
+`fetch` logs one line per file as it lands (`name  downloaded|not_modified  last-modified  bytes  rows ->
 raw/name.parquet`), logs a failed file and carries on, and exits 1 at the end if any file failed.
 
 ## Python
@@ -58,7 +57,7 @@ time.
 - **Polite.** Sequential requests over one kept-alive [niquests](https://niquests.readthedocs.io/) session, 1 s before each
   request, `User-Agent: dd-scrape/<version> (<contact>)` (Akamai 403s generic agents). The contact defaults to the
   author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself. Progress is logged with
-  [loguru](https://loguru.readthedocs.io/) to stderr (`--verbose` for DEBUG).
+  [loguru](https://loguru.readthedocs.io/) to stderr at INFO.
 - **One directory per run, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a fresh
   `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`), each file named
   `<name>_<timestamp>` after the server's `Last-Modified` (`ce.series_20261014T123000Z`). Every parquet carries two

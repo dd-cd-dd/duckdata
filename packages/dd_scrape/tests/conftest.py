@@ -8,12 +8,13 @@ retries are all exercised; only the socket is missing. No test touches the netwo
 import http
 import io
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import override
 
 import niquests
 import pytest
 import urllib3
+from loguru import logger
 from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
@@ -107,3 +108,12 @@ def serve(
         return sent
 
     return _serve
+
+
+@pytest.fixture
+def logs() -> Iterator[list[str]]:
+    """Every loguru message emitted during the test (the default sink is invisible to capsys)."""
+    lines: list[str] = []
+    sink: int = logger.add(lambda m: lines.append(str(m).rstrip("\n")), format="{message}")
+    yield lines
+    logger.remove(sink)
