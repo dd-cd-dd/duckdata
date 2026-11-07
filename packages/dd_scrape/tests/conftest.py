@@ -29,8 +29,8 @@ from urllib3.response import HTTPResponse
 
 from dd_scrape.bls import _common
 
-type Sent = list[tuple[str, dict[str, str]]]
-"""Every attempt the adapter saw: ``(url, request headers)``."""
+type Sent = list[tuple[str, str, dict[str, str]]]
+"""Every attempt the adapter saw: ``(method, url, request headers)``."""
 type Body = bytes | tuple[bytes, int]
 """A complete body, or ``(body, n)``: the connection drops after ``n`` of its bytes."""
 type Lake = Callable[[str], pl.DataFrame]
@@ -70,12 +70,13 @@ class Canned(HTTPAdapter):
 
     @override
     def send(self, request: PreparedRequest, *args: object, **kwargs: object) -> niquests.Response:
+        assert isinstance(request.method, str)
         assert isinstance(request.url, str)
         assert request.headers is not None
         headers: dict[str, str] = {
             k: v for k, v in request.headers.items() if isinstance(k, str) and isinstance(v, str)
         }
-        self.sent.append((request.url, headers))
+        self.sent.append((request.method, request.url, headers))
         match self.body:
             case bytes(data):
                 fp: io.BytesIO = io.BytesIO(data)

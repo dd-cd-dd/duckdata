@@ -1,19 +1,22 @@
 # dd-scrape
 
-Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` into the lake's `bls.raw` schema,
-one table per BLS file, named after the file in lowercase with `_` for `.`: `lake.bls.raw.oe_series`,
-`lake.bls.raw.ce_data_0_allcesseries`, `lake.bls.raw.sm_series`, and so on. Every fetch replaces the whole table
+Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` and the QCEW CSV files from
+`https://data.bls.gov/cew/data/files/` into the lake's `bls.raw` schema, one table per BLS file, named after the file
+in lowercase with `_` for `.`: `lake.bls.raw.oe_series`, `lake.bls.raw.ce_data_0_allcesseries`,
+`lake.bls.raw.sm_series`, `lake.bls.raw.qcew_2025_qtrly_singlefile`, and so on. Every fetch replaces the whole table
 (narwhals over a polars lazy scan, streamed through `collect_batches()` into one DuckDB `create or replace table`
 inside one DuckLake transaction). The schema comes from the `incubator/V1__bls_raw_schema.sql` migration, so hatch
 and migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is `LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the
 same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
-is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md` and `docs/ces-extraction-plan.md` for why.
+is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md`,
+`docs/ces-extraction-plan.md` and `docs/qcew-extraction-plan.md` for why.
 
 | Database | Directory | What | Default `fetch` |
 |---|---|---|---|
 | `oe` | `/pub/time.series/oe/` | OEWS: occupational employment and wages, annual (`A01`), 25-char ids | 10 fixed tables + `oe.data.1.AllData`, ~1.6 GB |
 | `ce` | `/pub/time.series/ce/` | CES National: monthly from 1939 (`M01`..`M12`, `M13` = annual average), S/U, 13-char ids | 7 fixed tables + `ce.data.0.AllCESSeries`, ~356 MB |
 | `sm` | `/pub/time.series/sm/` | CES State and Metro Area: monthly, mostly from 1990, 20-char ids | 9 fixed tables + `sm.data.1.AllData`, ~549 MB |
+| `qcew` | `data.bls.gov/cew/data/files/<y>/csv/` | QCEW: quarterly (`qtr` 1-4) and annual (`A`) census of UI-covered establishments, employment and wages by area × ownership × NAICS, 1990-, no series_id | 5 titles + every listed `<y>_{qtrly,annual}_singlefile`, ~11 GB zipped / 76 GB CSV, **opt-in** |
 
 The *fixed* tables are the mapping files and the series file of each database, each with its own schema in
 `_schemas.py`. Every other data file (the 54 per-supersector/re-slice `ce.data.*` files, the 85 per-state, per-supersector
@@ -21,13 +24,29 @@ and `0.Current` `sm.data.*` files, `oe.data.0.Current`) is a subset of its `All*
 No code lists them: any `<prefix>.data.*` name is a data file (they all share one schema), and `discover` shows which
 ones exist today. `sm/arcsm/` (the frozen SIC-era archive) is out of scope.
 
+`qcew` is not a `time.series` database: BLS retired `time.series/en/` (404), and QCEW is now the program's zipped CSVs.
+Its listing is the links of `https://www.bls.gov/cew/downloadable-data-files.htm`: an href is a data file only when it
+is exactly the URL the descriptor would build for `qcew.<year>_{qtrly,annual}_singlefile`, so SIC, by-area, by-size
+and other products are never picked up, and one HEAD per file gives its size and `Last-Modified`. Each yearly file is
+the superset of that year's other products but no file spans years, so every year is its own table and every listed
+year is a default. The five title CSVs (`qcew.area_titles`, `industry_titles`, `ownership_titles`, `size_titles`,
+`agglevel_titles`) come from `www.bls.gov/cew/classifications/`. A zip's one member is CRC-checked and gzipped into the
+run directory like any other download (a second member is a `ValueError`, a bad CRC a `zipfile.BadZipFile`). The
+files are comma-separated with every code double-quoted. Suppression is `disclosure_code = "N"` with every measure
+written as `0`, kept as published; an empty `disclosure_code`, `lq_disclosure_code` or `oty_disclosure_code` (disclosed,
+no flag) is the only null. Because the full set is about 50 times anything else in the lake, `qcew` is **opt-in**:
+the default `--db` is still `oe`, `ce` and `sm`, so `just seed` does not pull it. A refresh should name the changed
+years: the current year's zip grows in place each quarter, and the previous year is finalised with the next Q1.
+
 ## CLI (run from the repo root)
 
 ```sh
-uv run dd-scrape bls discover                     # list all three directories: name, kind (table/data/doc/unknown), size, modified
+uv run dd-scrape bls discover                     # list the oe, ce and sm directories: name, kind (table/data/doc/unknown), size, modified
 uv run dd-scrape bls discover --db sm             # one database (repeat --db for several)
 uv run dd-scrape bls fetch                        # the defaults of oe, ce and sm (~2.5 GB of downloads)
 uv run dd-scrape bls fetch --db ce --db sm        # just the CES defaults
+uv run dd-scrape bls discover --db qcew           # the QCEW download page: 5 titles + every yearly singlefile, sized by HEAD
+uv run dd-scrape bls fetch qcew.2026_qtrly_singlefile qcew.area_titles   # QCEW is opt-in: name files, or --db qcew for all (~11 GB)
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls_<timestamp>/
 uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # skip files unchanged since that run's copies
@@ -42,21 +61,25 @@ carries on, and exits 1 at the end if any file failed.
 ```python
 from pathlib import Path
 
-from dd_scrape.bls import CE, OE, SM, discover, fetch, start_run
+from dd_scrape.bls import CE, OE, QCEW, SM, defaults, discover, fetch, start_run
 
 [e.name for e in discover(SM) if e.kind == "data"]  # ['sm.data.0.Current', 'sm.data.1.AllData', ...]
 run = start_run()  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
-for name in CE.defaults:  # the 7 fixed tables, then ce.data.0.AllCESSeries
+for name in defaults(CE):  # the 7 fixed tables, then ce.data.0.AllCESSeries (offline: CE has an All* file)
     print(fetch(CE, name, run=run))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
 fetch(OE, "oe.data.0.Current", run=run, from_run=Path(".cache/bls_20261014T123000Z"))
+fetch(QCEW, "qcew.2026_qtrly_singlefile", run=run)  # zip -> .gz -> lake.bls.raw.qcew_2026_qtrly_singlefile
 ```
 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
 `_common.py` is the engine (`discover`, `download`, `sink_bls_to_ducklake`, and `fetch` = download + sink),
-`_schemas.py` holds every `pl.Schema`, the null tokens and the `BlsDatabase` descriptors `OE`, `CE` and `SM`: the
-directory prefix, the fixed tables' schemas, the `All*` data file, which files are quoted, and the prose files. A name
-that is not a file of the database is a `ValueError` before any request; a misspelt data file is an HTTP 404 at fetch
-time.
+`_schemas.py` holds every `pl.Schema`, the null tokens and the `BlsDatabase` descriptors `OE`, `CE`, `SM` and `QCEW`:
+the prefix, the fixed tables' schemas, the data-file name patterns and their schemas, the `All*` data files (none for
+`qcew`), which files are quoted, the prose files, the dialect (TSV or CSV), the kind of listing (IIS directory or page
+of links) and where it is, and the URL template of each file. A name that is not a file of the database is a
+`ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. `defaults(db)` is the default
+file list; the older offline `BlsDatabase.defaults` property stays only because `dd_clean` reads `OE.defaults`, and
+it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can answer).
 
 ## Behaviour
 
@@ -87,19 +110,23 @@ time.
   directory, and for each file its newest copy there (if any) sets `If-Modified-Since` from the stamp in its name. A
   `304` sinks that copy where it is (nothing is linked or copied, and the new run directory simply has no file for
   it); anything else is downloaded afresh. A download streams to a `.part` sibling and is renamed onto its stamped
-  name only once complete, so a partial file never carries a valid stamp. Old run directories can be deleted freely.
+  name only once complete and deleted if it fails, so a partial file never carries a valid stamp nor lingers. Old
+  run directories can be deleted freely.
 - **Two retry layers, one each side of the response.** Before a response is returned, urllib3 retries connection
   failures and 408/429/500/502/503/504 up to 5 times with backoff, honouring `Retry-After`. After it is returned,
   [tenacity](https://tenacity.readthedocs.io/) repeats the whole request up to 4 times (exponential backoff with
   jitter, 5 s to 120 s) when the body fails mid-stream. A final 403/404 is not retried: it is logged, the file is
   skipped, and the run goes on.
 - **Untrusted downloads.** The run directories hold only BLS bytes, and only polars reads them. Nothing executes from them.
-- **Strict schemas** (`_schemas.py`: one `pl.Schema` per fixed table, `DATA_SCHEMA` for every data file). Every field is
-  read as a string, stripped (headers, ids and values are space-padded), then cast strictly, so an unseen token raises
-  instead of becoming null. Codes stay strings (`00000000`, `C1`, `11--12`); `ce.industry.naics_code` keeps its `-`
-  sentinel; `oe.occupation` is the one file with RFC-4180 quoted fields. Nulls exist only where `NULL_TOKENS` says:
-  `*.data.*.value` (`-` = suppressed) and `footnote_codes` (empty). Nothing else is checked: the table is the BLS
-  file, typed, plus the two lineage columns.
+- **Strict schemas** (`_schemas.py`: one `pl.Schema` per fixed table, and per data-file name pattern (`db.data`):
+  `DATA_SCHEMA` for every `time.series` `<prefix>.data.*`, `QCEW_QTRLY_SCHEMA`/`QCEW_ANNUAL_SCHEMA` for the qcew
+  singlefiles). Every field is read as a string, stripped (headers, ids and values are space-padded), then cast
+  strictly, so an unseen token raises instead of becoming null. Codes stay strings (`00000000`, `C1`, `11--12`);
+  `ce.industry.naics_code` keeps its `-` sentinel; `oe.occupation` is the one file with RFC-4180 quoted fields. Nulls
+  exist only where `NULL_TOKENS` says: `*.data.*.value` (`-` = suppressed), `footnote_codes` (empty), and in `qcew`
+  data files `disclosure_code`, `lq_disclosure_code` and `oty_disclosure_code` (empty = disclosed; `N` and `-` stay
+  text, suppressed measures stay `0`). Every `qcew` file is comma-separated and RFC-4180 quoted; QCEW wages are Int64
+  (they pass 2^31). Nothing else is checked: the table is the BLS file, typed, plus the two lineage columns.
 
 ## Development
 

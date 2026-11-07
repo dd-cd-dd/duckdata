@@ -12,7 +12,7 @@ import duckdb
 import pytest
 
 from dd_scrape import bls, cli
-from dd_scrape.bls import BlsDatabase, FetchResult, ListingEntry, Run, bls_table
+from dd_scrape.bls import BlsDatabase, FetchResult, ListingEntry, Run, _common, bls_table
 
 type Calls = list[tuple[str, str, Path, Path | None]]
 """Every ``bls.fetch`` call the fake saw: ``(prefix, name, run.dir, from_run)``."""
@@ -47,9 +47,9 @@ def test_fetch_defaults_cover_every_database_in_order(
     monkeypatch.chdir(tmp_path)
     cli.app(["bls", "fetch"], result_action="return_value")
     assert [(p, n) for p, n, *_ in calls] == [
-        *(("oe", n) for n in bls.OE.defaults),
-        *(("ce", n) for n in bls.CE.defaults),
-        *(("sm", n) for n in bls.SM.defaults),
+        *(("oe", n) for n in bls.defaults(bls.OE)),
+        *(("ce", n) for n in bls.defaults(bls.CE)),
+        *(("sm", n) for n in bls.defaults(bls.SM)),
     ]
     assert len({d for _, _, d, *_ in calls}) == 1  # one run directory for the whole invocation
     assert calls[0][2].parent == Path(".cache")
@@ -78,7 +78,7 @@ def test_fetch_db_flag_and_options(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         result_action="return_value",
     )
     assert [(p, n, d.parent, f) for p, n, d, f in calls] == [
-        ("sm", n, Path("c"), None) for n in bls.SM.defaults
+        ("sm", n, Path("c"), None) for n in bls.defaults(bls.SM)
     ]
 
 
@@ -179,3 +179,79 @@ def test_discover_logs_each_database_and_exits_1_on_failure(
 def test_help_renders() -> None:
     with pytest.raises(SystemExit):
         cli.app(["bls", "fetch", "--help"])
+
+
+def test_fetch_without_db_never_lists_or_fetches_qcew(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: Calls = []
+    monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
+
+    def discover(db: BlsDatabase) -> list[ListingEntry]:
+        raise AssertionError(f"listed {db.prefix}: the default databases are offline")
+
+    monkeypatch.setattr(_common, "discover", discover)  # what bls.defaults calls
+    monkeypatch.chdir(tmp_path)
+    cli.app(["bls", "fetch"], result_action="return_value")
+    assert {p for p, *_ in calls} == {"oe", "ce", "sm"}  # qcew is opt-in
+
+
+def test_fetch_qcew_names_route_to_qcew(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls: Calls = []
+    monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
+    monkeypatch.chdir(tmp_path)
+    cli.app(
+        ["bls", "fetch", "qcew.area_titles", "qcew.2025_annual_singlefile", "ce.footnote"],
+        result_action="return_value",
+    )
+    assert [(p, n) for p, n, *_ in calls] == [
+        ("qcew", "qcew.area_titles"),
+        ("qcew", "qcew.2025_annual_singlefile"),
+        ("ce", "ce.footnote"),
+    ]
+
+
+def test_fetch_rejects_an_out_of_scope_qcew_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: Calls = []
+    monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match=r"'qcew\.2025_by_area' is not a BLS file"):
+        cli.app(["bls", "fetch", "qcew.area_titles", "qcew.2025_by_area"])
+    assert calls == []
+    assert not (tmp_path / ".cache").exists()  # a usage error starts no run
+
+
+def test_fetch_db_qcew_uses_its_listed_defaults(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: Calls = []
+    monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
+    listed: tuple[str, ...] = ("qcew.area_titles", "qcew.2026_qtrly_singlefile")
+
+    def defaults(db: BlsDatabase) -> tuple[str, ...]:
+        assert db is bls.QCEW
+        return listed
+
+    monkeypatch.setattr(bls, "defaults", defaults)
+    monkeypatch.chdir(tmp_path)
+    cli.app(["bls", "fetch", "--db", "qcew"], result_action="return_value")
+    assert [(p, n) for p, n, *_ in calls] == [("qcew", n) for n in listed]
+
+
+def test_fetch_db_qcew_failing_listing_exits_with_the_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: Calls = []
+    monkeypatch.setattr(bls, "fetch", fake_fetch({}, calls))
+
+    def discover(db: BlsDatabase) -> list[ListingEntry]:
+        raise OSError(f"HTTP 503 listing {db.prefix}")
+
+    monkeypatch.setattr(_common, "discover", discover)  # what bls.defaults calls
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="HTTP 503 listing qcew"):
+        cli.app(["bls", "fetch", "--db", "qcew"])
+    assert calls == []
+    assert not (tmp_path / ".cache").exists()

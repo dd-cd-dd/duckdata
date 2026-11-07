@@ -19,16 +19,18 @@ from dd_scrape.bls import (
     EXTRACTED_AT,
     LAKE,
     OE,
+    QCEW,
     SM,
     SRC_MODIFIED_AT,
     BlsDatabase,
-    Prefix,
     RawFile,
     Run,
+    defaults,
     discover,
     download,
     fetch,
     file_schema,
+    file_url,
     is_data_file,
     start_run,
 )
@@ -38,10 +40,10 @@ from incubate import load_incubator
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
 type Serve = Callable[
-    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, dict[str, str]]]
+    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
 ]
-"""The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(url, request
-headers)``.
+"""The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
+request headers)``.
 """
 LAST_MODIFIED: Final = "Wed, 14 Oct 2026 12:30:00 GMT"
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
@@ -80,28 +82,89 @@ def earlier_run(tmp_path: Path, *files: str) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("name", "prefix", "expected"),
+    ("name", "db", "expected"),
     [
-        ("ce.data.0.AllCESSeries", "ce", True),
-        ("ce.data.00a.TotalNonfarm.Employment", "ce", True),
-        ("sm.data.1.AllData", "sm", True),
-        ("oe.data.0.Current", "oe", True),
-        ("sm.data.1.AllData", "ce", False),  # another database
-        ("ce.series", "ce", False),  # a fixed table
-        ("ce.data.", "ce", False),
-        ("ce.data.../etc", "ce", False),  # nothing that could leave the directory
-        ("ce.data.x y", "ce", False),
+        ("ce.data.0.AllCESSeries", CE, True),
+        ("ce.data.00a.TotalNonfarm.Employment", CE, True),
+        ("sm.data.1.AllData", SM, True),
+        ("oe.data.0.Current", OE, True),
+        ("qcew.1990_annual_singlefile", QCEW, True),
+        ("qcew.2026_qtrly_singlefile", QCEW, True),
+        ("sm.data.1.AllData", CE, False),  # another database
+        ("ce.series", CE, False),  # a fixed table
+        ("ce.data.", CE, False),
+        ("ce.data.../etc", CE, False),  # nothing that could leave the directory
+        ("ce.data.x y", CE, False),
+        ("qcew.2025_q1_by_size", QCEW, False),  # out of scope: no schema
+        ("qcew.20251_qtrly_singlefile", QCEW, False),
+        ("qcew.2025_qtrly_singlefile/../x", QCEW, False),
+        ("qcew.2025_qtrly_singlefile", CE, False),
+        ("ce.data.0.AllCESSeries", QCEW, False),
+        ("qcew.area_titles", QCEW, False),  # a fixed table
+        ("qcew.\uff12\uff10\uff12\uff15_qtrly_singlefile", QCEW, False),  # fullwidth digits
+        ("qcew.\u0662\u0660\u0662\u0665_annual_singlefile", QCEW, False),  # Arabic-Indic digits
     ],
 )
-def test_is_data_file(name: str, prefix: Prefix, expected: bool) -> None:
-    assert is_data_file(name, prefix) is expected
+def test_is_data_file(name: str, db: BlsDatabase, expected: bool) -> None:
+    assert is_data_file(name, db) is expected
 
 
 @pytest.mark.parametrize("db", [OE, CE, SM], ids=lambda db: db.prefix)
-def test_defaults_are_every_fixed_table_plus_all_data(db: BlsDatabase) -> None:
-    assert db.defaults == (*db.schemas, db.all_data)
-    assert is_data_file(db.all_data, db.prefix)
-    assert all(name.startswith(f"{db.prefix}.") for name in db.defaults)
+def test_defaults_are_every_fixed_table_plus_all_data(serve: Serve, db: BlsDatabase) -> None:
+    sent = serve(500, {}, b"")
+    assert defaults(db) == (*db.schemas, *db.all_data) == db.defaults
+    assert len(db.all_data) == 1
+    assert all(is_data_file(name, db) for name in db.all_data)
+    assert all(name.startswith(f"{db.prefix}.") for name in defaults(db))
+    assert sent == []  # offline: a superset needs no listing
+
+
+def test_the_offline_defaults_property_refuses_qcew() -> None:
+    """``BlsDatabase.defaults`` stays for ``dd_clean`` (``OE.defaults``) but cannot list qcew."""
+    with pytest.raises(ValueError, match="qcew has no all_data superset"):
+        _ = QCEW.defaults
+
+
+@pytest.mark.parametrize(
+    ("db", "name", "url"),
+    [
+        (OE, "oe.series", "https://download.bls.gov/pub/time.series/oe/oe.series"),
+        (
+            CE,
+            "ce.data.0.AllCESSeries",
+            "https://download.bls.gov/pub/time.series/ce/ce.data.0.AllCESSeries",
+        ),
+        (
+            QCEW,
+            "qcew.2025_qtrly_singlefile",
+            "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip",
+        ),
+        (
+            QCEW,
+            "qcew.1990_annual_singlefile",
+            "https://data.bls.gov/cew/data/files/1990/csv/1990_annual_singlefile.zip",
+        ),
+        (
+            QCEW,
+            "qcew.area_titles",
+            "https://www.bls.gov/cew/classifications/areas/area-titles-csv.csv",
+        ),
+        (
+            QCEW,
+            "qcew.agglevel_titles",
+            "https://www.bls.gov/cew/classifications/aggregation/agg-level-titles-csv.csv",
+        ),
+    ],
+)
+def test_file_url(db: BlsDatabase, name: str, url: str) -> None:
+    assert file_url(db, name) == url
+
+
+def test_file_url_rejects_a_name_that_is_not_a_file_of_the_database() -> None:
+    with pytest.raises(ValueError, match="not a qcew file"):
+        file_url(QCEW, "qcew.2025_q1_by_size")
+    with pytest.raises(ValueError, match="not a ce file"):
+        file_url(CE, "qcew.area_titles")
 
 
 def test_file_schema_is_data_schema_for_any_data_file_and_rejects_other_databases() -> None:
@@ -122,7 +185,7 @@ def test_file_schema_is_data_schema_for_any_data_file_and_rejects_other_database
 def test_discover_requests_trailing_slash_and_classifies_every_file(serve: Serve) -> None:
     sent = serve(200, {"Content-Encoding": "gzip"}, gzip.compress(HTML.encode()))
     entries = discover(SM)
-    assert [url for url, _ in sent] == ["https://download.bls.gov/pub/time.series/sm/"]
+    assert [url for _, url, _ in sent] == ["https://download.bls.gov/pub/time.series/sm/"]
     assert [(e.name, e.kind, e.size) for e in entries] == [  # <dir> rows are skipped
         ("sm.area", "table", 30133),
         ("sm.data.1.AllData", "data", 548863930),
@@ -169,11 +232,12 @@ def test_download_names_file_after_last_modified(
     assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.gz"]  # no .part
     assert sent == [  # the User-Agent and nothing else: unconditional
         (
+            "GET",
             "https://download.bls.gov/pub/time.series/ce/ce.footnote",
-            {"User-Agent": sent[0][1]["User-Agent"]},
+            {"User-Agent": sent[0][2]["User-Agent"]},
         )
     ]
-    assert sent[0][1]["User-Agent"].startswith("dd-scrape/")
+    assert sent[0][2]["User-Agent"].startswith("dd-scrape/")
     assert naps == [1.0]  # the polite delay, nothing retried
 
 
@@ -186,7 +250,7 @@ def test_download_not_modified_returns_from_existing_itself(serve: Serve, tmp_pa
     assert download(CE, "ce.footnote", run, from_existing=existing) == RawFile(
         existing, "not_modified", MODIFIED
     )
-    assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED  # from the name, not the mtime
+    assert sent[0][2]["If-Modified-Since"] == LAST_MODIFIED  # from the name, not the mtime
     assert list(run.dir.iterdir()) == []  # nothing linked or copied: converted where it is
     assert gzip.decompress(existing.read_bytes()) == BODY
 
@@ -201,7 +265,7 @@ def test_download_modified_since_from_existing_downloads_afresh(
     sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
     got = download(CE, "ce.footnote", run, from_existing=existing)
     assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", "downloaded", MODIFIED)
-    assert sent[0][1]["If-Modified-Since"] == "Thu, 01 Oct 2026 00:00:00 GMT"
+    assert sent[0][2]["If-Modified-Since"] == "Thu, 01 Oct 2026 00:00:00 GMT"
     assert gzip.decompress(got.path.read_bytes()) == BODY
     assert gzip.decompress(existing.read_bytes()) == BODY  # earlier runs are never touched
 
@@ -277,7 +341,7 @@ def test_fetch_from_run_uses_its_newest_copy_of_the_file(
         BODY.count(b"\r\n") - 1,  # every line but the header is a row
         "lake.bls.raw.ce_footnote",
     )
-    assert sent[0][1]["If-Modified-Since"] == LAST_MODIFIED
+    assert sent[0][2]["If-Modified-Since"] == LAST_MODIFIED
     df: pl.DataFrame = lake(f"from {r.table}")
     assert df.height == r.rows
     assert df[EXTRACTED_AT].unique().to_list() == [AT]
@@ -297,7 +361,7 @@ def test_fetch_from_run_without_the_file_is_unconditional(
         "lake.bls.raw.ce_footnote",
     )
     assert lake("select count(*) as n from lake.bls.raw.ce_footnote")["n"].to_list() == [r.rows]
-    assert "If-Modified-Since" not in sent[0][1]
+    assert "If-Modified-Since" not in sent[0][2]
     assert gzip.decompress((run.dir / "ce.footnote_20261014T123000Z.gz").read_bytes()) == BODY
 
 
@@ -313,7 +377,7 @@ def test_download_http_error_is_not_retried(
     assert list(run.dir.iterdir()) == []
 
 
-def test_download_truncated_body_is_retried_and_leaves_only_a_part_file(
+def test_download_truncated_body_is_retried_and_leaves_nothing(
     serve: Serve, tmp_path: Path, naps: list[float]
 ) -> None:
     sent = serve(
@@ -324,4 +388,4 @@ def test_download_truncated_body_is_retried_and_leaves_only_a_part_file(
         download(CE, "ce.footnote", run)
     assert len(sent) == 4  # every attempt
     assert len(naps) == 4 + 3  # a polite delay per attempt, a back-off between attempts
-    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.gz.part"]
+    assert list(run.dir.iterdir()) == []  # each failed attempt deletes its .part

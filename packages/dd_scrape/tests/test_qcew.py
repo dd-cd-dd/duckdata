@@ -1,0 +1,352 @@
+"""QCEW (``qcew``): sinking synthetic CSVs into a real lake (exact schemas, quoted codes, the three
+disclosure-code nulls), the zip download, and the download page as the listing.
+"""
+
+import gzip
+import io
+import tempfile
+import zipfile
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from io import BufferedRandom
+from pathlib import Path
+from typing import Final
+
+import duckdb
+import polars as pl
+import pytest
+
+from dd_scrape.bls import (
+    EXTRACTED_AT,
+    QCEW,
+    SRC_MODIFIED_AT,
+    ListingEntry,
+    RawFile,
+    Run,
+    _common,
+    bls_table,
+    defaults,
+    discover,
+    download,
+    sink_bls_to_ducklake,
+)
+from dd_scrape.bls._schemas import QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
+
+type Lake = Callable[[str], pl.DataFrame]
+"""The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
+type Serve = Callable[
+    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
+]
+"""The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
+request headers)``."""
+
+AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
+LATER: Final = datetime(2026, 11, 8, 8, 0, 0, tzinfo=UTC)
+LAST_MODIFIED: Final = "Fri, 21 Aug 2026 13:05:09 GMT"
+MODIFIED: Final = datetime(2026, 8, 21, 13, 5, 9, tzinfo=UTC)
+STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
+DISCLOSURE: Final = ("disclosure_code", "lq_disclosure_code", "oty_disclosure_code")
+"""The only columns of a qcew data file that may be null (``""`` = disclosed, no flag)."""
+QTRLY: Final = (
+    '"area_fips","own_code","industry_code","agglvl_code","size_code","year","qtr",'
+    '"disclosure_code","qtrly_estabs","month1_emplvl","month2_emplvl","month3_emplvl",'
+    '"total_qtrly_wages","taxable_qtrly_wages","qtrly_contributions","avg_wkly_wage",'
+    '"lq_disclosure_code","lq_qtrly_estabs","lq_month1_emplvl","lq_month2_emplvl",'
+    '"lq_month3_emplvl","lq_total_qtrly_wages","lq_taxable_qtrly_wages","lq_qtrly_contributions",'
+    '"lq_avg_wkly_wage","oty_disclosure_code","oty_qtrly_estabs_chg","oty_qtrly_estabs_pct_chg",'
+    '"oty_month1_emplvl_chg","oty_month1_emplvl_pct_chg","oty_month2_emplvl_chg",'
+    '"oty_month2_emplvl_pct_chg","oty_month3_emplvl_chg","oty_month3_emplvl_pct_chg",'
+    '"oty_total_qtrly_wages_chg","oty_total_qtrly_wages_pct_chg","oty_taxable_qtrly_wages_chg",'
+    '"oty_taxable_qtrly_wages_pct_chg","oty_qtrly_contributions_chg",'
+    '"oty_qtrly_contributions_pct_chg","oty_avg_wkly_wage_chg","oty_avg_wkly_wage_pct_chg"\r\n'
+    '"01000","5","31-33","55","0","2026","1","",1234,100,101,102,5000000,2000000,30000,950,'
+    '"",1.05,1.00,1.00,1.00,1.10,0.90,0.80,1.12,'
+    '"",-12,-2.4,3,0.1,4,0.2,5,0.3,-100000,-2.0,20000,1.0,300,1.0,10,1.1\r\n'
+    '"C1018","5","10","45","0","2026","1","N",10,0,0,0,0,0,0,0,'
+    '"N",0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,'
+    '"N",0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0\r\n'
+    '"01001","1","10","71","0","1990","1","-",0,0,0,0,0,0,0,0,'
+    '"",0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,'
+    '"",0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0\r\n'
+)
+"""A 2026 quarterly singlefile: every code quoted, measures bare, CRLF. A disclosed row (empty
+flags, a negative change and ``-2.4`` %), a suppressed one (``N`` and zeros) and a 1990-style
+``-`` cell."""
+ANNUAL: Final = (
+    '"area_fips","own_code","industry_code","agglvl_code","size_code","year","qtr",'
+    '"disclosure_code","annual_avg_estabs","annual_avg_emplvl","total_annual_wages",'
+    '"taxable_annual_wages","annual_contributions","annual_avg_wkly_wage","avg_annual_pay",'
+    '"lq_disclosure_code","lq_annual_avg_estabs","lq_annual_avg_emplvl","lq_total_annual_wages",'
+    '"lq_taxable_annual_wages","lq_annual_contributions","lq_annual_avg_wkly_wage",'
+    '"lq_avg_annual_pay","oty_disclosure_code","oty_annual_avg_estabs_chg",'
+    '"oty_annual_avg_estabs_pct_chg","oty_annual_avg_emplvl_chg","oty_annual_avg_emplvl_pct_chg",'
+    '"oty_total_annual_wages_chg","oty_total_annual_wages_pct_chg",'
+    '"oty_taxable_annual_wages_chg","oty_taxable_annual_wages_pct_chg",'
+    '"oty_annual_contributions_chg","oty_annual_contributions_pct_chg",'
+    '"oty_annual_avg_wkly_wage_chg","oty_annual_avg_wkly_wage_pct_chg","oty_avg_annual_pay_chg",'
+    '"oty_avg_annual_pay_pct_chg"\r\n'
+    '"US000","0","10","10","0","2025","A","",11950000,157600000,12553000000000,4800000000000,'
+    "61000000000,1532,79650,"
+    '"",1.00,1.00,1.00,1.00,1.00,1.00,1.00,'
+    '"",101000,0.9,1800000,1.2,520000000000,4.3,-9982526190,-100.0,-143901271,-100.0,57,3.9,'
+    "2964,3.9\r\n"
+)
+"""A 2025 annual singlefile row: ``qtr = "A"``, wages far past 2^31."""
+HTML: Final = """<html><body><table>
+<tr><td><a href="https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip">2026</a></td>
+<td><a href="https://data.bls.gov/cew/data/files/2025/csv/2025_annual_singlefile.zip">2025</a></td>
+<td><a href="https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip">again</a></td>
+<td><a href="https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_by_area.zip">by area</a></td>
+<td><a href="https://data.bls.gov/cew/data/files/2000/sic/csv/sic_2000_qtrly_singlefile.zip">SIC</a></td>
+<td><a href="/cew/data/files/2024/csv/2024_qtrly_singlefile.zip">relative</a></td>
+<td><a href="https://www.bls.gov/cew/classifications/areas/area-titles-csv.csv">areas</a></td>
+</tr></table></body></html>"""
+"""The download page: two NAICS singlefiles (one linked twice), and links that are not data files
+of ``qcew`` (a by-area zip, the SIC tree, a relative href ``file_url`` would not produce, a
+title)."""
+
+
+def started_run(tmp_path: Path) -> Run:
+    run = Run(AT, tmp_path)
+    run.dir.mkdir()
+    return run
+
+
+def zipped(*members: tuple[str, bytes]) -> bytes:
+    """A zip archive (stored, so a member's bytes appear verbatim) of ``members``."""
+    buf: io.BytesIO = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+        for name, data in members:
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_sink_qtrly(lake: Lake, tmp_path: Path) -> None:
+    name: str = "qcew.2026_qtrly_singlefile"
+    src: Path = tmp_path / name
+    src.write_text(QTRLY, newline="")
+    assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED) == 3
+    df: pl.DataFrame = lake(f"from {bls_table(name)} order by area_fips")
+    assert bls_table(name) == "lake.bls.raw.qcew_2026_qtrly_singlefile"
+    assert df.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
+    assert len(QCEW_QTRLY_SCHEMA) == 42
+    assert df["area_fips"].to_list() == ["01000", "01001", "C1018"]  # leading zeros kept
+    assert df["industry_code"].to_list() == ["31-33", "10", "10"]  # hyphens kept
+    assert df["year"].to_list() == [2026, 1990, 2026]
+    assert df["disclosure_code"].to_list() == [None, "-", "N"]  # "-" stays text
+    assert df["lq_disclosure_code"].to_list() == [None, None, "N"]
+    assert df["oty_disclosure_code"].to_list() == [None, None, "N"]
+    assert df["qtrly_estabs"].to_list() == [1234, 0, 10]
+    assert df["month1_emplvl"].to_list() == [100, 0, 0]  # suppressed stays 0
+    assert df["lq_qtrly_estabs"].to_list() == [1.05, 0.0, 0.0]
+    assert df["oty_qtrly_estabs_chg"].to_list() == [-12, 0, 0]
+    assert df["oty_qtrly_estabs_pct_chg"].to_list() == [-2.4, 0.0, 0.0]
+    assert {c: n for c, n in df.null_count().row(0, named=True).items() if n} == {
+        "disclosure_code": 1,
+        "lq_disclosure_code": 2,
+        "oty_disclosure_code": 2,
+    }
+
+
+def test_sink_annual(lake: Lake, tmp_path: Path) -> None:
+    name: str = "qcew.2025_annual_singlefile"
+    src: Path = tmp_path / name
+    src.write_text(ANNUAL, newline="")
+    assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED) == 1
+    df: pl.DataFrame = lake(f"from {bls_table(name)}")
+    assert df.schema == pl.Schema({**QCEW_ANNUAL_SCHEMA, **STAMP})
+    assert len(QCEW_ANNUAL_SCHEMA) == 38
+    row: dict[str, object] = df.row(0, named=True)
+    assert (row["area_fips"], row["year"], row["qtr"]) == ("US000", 2025, "A")
+    assert row["total_annual_wages"] == 12_553_000_000_000  # > 2^31
+    assert row["avg_annual_pay"] == 79650
+    assert row["oty_taxable_annual_wages_chg"] == -9_982_526_190
+    assert row["oty_taxable_annual_wages_pct_chg"] == -100.0
+    assert [c for c in DISCLOSURE if row[c] is None] == list(DISCLOSURE)
+    assert df.drop(*DISCLOSURE).null_count().row(0) == (0,) * (len(df.columns) - 3)
+
+
+def test_sink_titles_mixed_and_full_quoting(lake: Lake, tmp_path: Path) -> None:
+    areas: Path = tmp_path / "qcew.area_titles"
+    areas.write_text(
+        'area_fips,area_title\r\n01000,"Alabama -- Statewide"\r\n'
+        '01001,"Autauga County, Alabama"\r\nUS000,U.S. TOTAL\r\n',
+        newline="",
+    )
+    industries: Path = tmp_path / "qcew.industry_titles"
+    industries.write_text(
+        '"industry_code","industry_title"\r\n"10","10 Total, all industries"\r\n'
+        '"31-33","NAICS 31-33 Manufacturing"',  # no final newline, like the real file
+        newline="",
+    )
+    for name, src in (("qcew.area_titles", areas), ("qcew.industry_titles", industries)):
+        assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED)
+    a: pl.DataFrame = lake("from lake.bls.raw.qcew_area_titles order by area_fips")
+    assert a.schema == pl.Schema({**QCEW.schemas["qcew.area_titles"], **STAMP})
+    assert a.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == [
+        ("01000", "Alabama -- Statewide"),
+        ("01001", "Autauga County, Alabama"),  # the comma is inside the quotes
+        ("US000", "U.S. TOTAL"),
+    ]
+    i: pl.DataFrame = lake("from lake.bls.raw.qcew_industry_titles order by industry_code")
+    assert i.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == [
+        ("10", "10 Total, all industries"),
+        ("31-33", "NAICS 31-33 Manufacturing"),
+    ]
+
+
+@pytest.mark.parametrize("token", ["", "(D)"], ids=["blank", "D"])
+def test_sink_rejects_a_non_numeric_measure_and_keeps_the_previous_table(
+    lake: Lake, tmp_path: Path, token: str
+) -> None:
+    name: str = "qcew.2026_qtrly_singlefile"
+    src: Path = tmp_path / name
+    src.write_text(QTRLY, newline="")
+    assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED) == 3
+    src.write_text(QTRLY.replace('"",1234,100,', f'"",{token},100,'), newline="")
+    with pytest.raises(duckdb.InvalidInputException, match="qtrly_estabs"):
+        sink_bls_to_ducklake(QCEW, name, src, extracted_at=LATER, src_modified_at=MODIFIED)
+    df: pl.DataFrame = lake(f"from {bls_table(name)}")
+    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (3, [AT])  # the earlier sink stands
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        QTRLY.replace(",", "\t"),  # a TSV is not this database's dialect
+        QTRLY.replace('"avg_wkly_wage"', '"avg_weekly_wage"'),
+    ],
+    ids=["separator", "header"],
+)
+def test_sink_rejects_separator_or_header_drift(lake: Lake, tmp_path: Path, drift: str) -> None:
+    src: Path = tmp_path / "qcew.2026_qtrly_singlefile"
+    src.write_text(drift, newline="")
+    with pytest.raises(ValueError, match=r"columns .* != expected"):
+        sink_bls_to_ducklake(
+            QCEW, "qcew.2026_qtrly_singlefile", src, extracted_at=AT, src_modified_at=MODIFIED
+        )
+
+
+def test_download_zip_gzips_its_one_member(
+    serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body: bytes = zipped(("2025.q1-q4.singlefile.csv", QTRLY.encode()))
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    run = started_run(tmp_path)
+    spooled: list[tuple[dict[str, Path], BufferedRandom]] = []
+    real_temporary_file: Final = tempfile.TemporaryFile
+
+    def spy(**kwargs: Path) -> BufferedRandom:
+        tmp: BufferedRandom = real_temporary_file(dir=kwargs["dir"])
+        spooled.append((kwargs, tmp))
+        return tmp
+
+    monkeypatch.setattr(_common.tempfile, "TemporaryFile", spy)
+    got = download(QCEW, "qcew.2025_qtrly_singlefile", run)
+    stamped: str = "qcew.2025_qtrly_singlefile_20260821T130509Z.gz"
+    assert got == RawFile(run.dir / stamped, "downloaded", MODIFIED)
+    assert [url for _, url, _ in sent] == [
+        "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip"
+    ]
+    assert gzip.decompress(got.path.read_bytes()) == QTRLY.encode()
+    assert [p.name for p in run.dir.iterdir()] == [stamped]  # no .part left behind
+    # the zip was spooled on the cache disk (zips reach 324 MB), not the system /tmp, and closed
+    assert [(kw, f.closed) for kw, f in spooled] == [({"dir": run.dir}, True)]
+
+
+@pytest.mark.parametrize(
+    ("body", "error", "match"),
+    [
+        (zipped(("a.csv", b"x\r\n"), ("b.csv", b"y\r\n")), ValueError, "2 zip members"),
+        (zipped(), ValueError, "0 zip members"),
+        (
+            zipped(("a.csv", b"intact member bytes\r\n")).replace(b"intact", b"broken"),
+            zipfile.BadZipFile,
+            "CRC",
+        ),
+    ],
+    ids=["two-members", "empty", "bad-crc"],
+)
+def test_download_bad_zip_leaves_no_stamped_file(
+    serve: Serve, tmp_path: Path, body: bytes, error: type[Exception], match: str
+) -> None:
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    run = started_run(tmp_path)
+    with pytest.raises(error, match=match):
+        download(QCEW, "qcew.2025_annual_singlefile", run)
+    assert len(sent) == 1  # not retried: the same bytes would come back
+    assert list(run.dir.iterdir()) == []  # neither a stamped .gz nor the gzipped .part
+
+
+def test_download_title_is_fetched_as_is(serve: Serve, tmp_path: Path) -> None:
+    body: bytes = b"own_code,own_title\r\n0,Total Covered\r\n5,Private\r\n"
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    got = download(QCEW, "qcew.ownership_titles", started_run(tmp_path))
+    assert [url for _, url, _ in sent] == [
+        "https://www.bls.gov/cew/classifications/ownerships/ownership-titles-csv.csv"
+    ]
+    assert gzip.decompress(got.path.read_bytes()) == body
+
+
+def test_discover_reads_the_page_links_then_heads_every_file(serve: Serve) -> None:
+    sent = serve(
+        200, {"Content-Length": str(len(HTML)), "Last-Modified": LAST_MODIFIED}, HTML.encode()
+    )
+    entries: list[ListingEntry] = discover(QCEW)
+    titles: str = "https://www.bls.gov/cew/classifications"
+    index: str = "https://www.bls.gov/cew/downloadable-data-files.htm"
+    heads: list[str] = [
+        *(
+            f"{titles}/{path}"
+            for path in (
+                "areas/area-titles-csv.csv",
+                "industry/industry-titles.csv",
+                "ownerships/ownership-titles-csv.csv",
+                "size/size-titles-csv.csv",
+                "aggregation/agg-level-titles-csv.csv",
+            )
+        ),
+        "https://data.bls.gov/cew/data/files/2025/csv/2025_annual_singlefile.zip",
+        "https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip",
+    ]
+    # one GET of the page, then a HEAD per file: never a GET of a 324 MB zip
+    assert [(method, url) for method, url, _ in sent] == [
+        ("GET", index),
+        *(("HEAD", url) for url in heads),
+    ]
+    # the page GET leaves compression to the session (the server honours gzip); only HEADs pin it
+    assert sent[0][2].get("Accept-Encoding", "") != "identity"
+    assert [h.get("Accept-Encoding") for *_, h in sent[1:]] == ["identity"] * len(heads)
+    assert [(e.name, e.kind) for e in entries] == [
+        *((name, "table") for name in QCEW.schemas),
+        ("qcew.2025_annual_singlefile", "data"),
+        ("qcew.2026_qtrly_singlefile", "data"),
+    ]
+    assert {e.size for e in entries} == {len(HTML)}  # each HEAD's Content-Length
+    assert {e.modified for e in entries} == {MODIFIED}
+    assert entries[0].modified.tzinfo is UTC
+
+
+def test_discover_head_without_last_modified_is_an_error(serve: Serve) -> None:
+    serve(200, {"Content-Length": str(len(HTML))}, HTML.encode())
+    with pytest.raises(ValueError, match=r"qcew\.area_titles: HEAD without"):
+        discover(QCEW)
+
+
+def test_defaults_are_the_titles_plus_every_listed_data_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_discover(db: object) -> list[ListingEntry]:
+        assert db is QCEW
+        return [
+            ListingEntry("qcew.area_titles", 1, MODIFIED, "table"),
+            ListingEntry("qcew.1990_annual_singlefile", 1, MODIFIED, "data"),
+            ListingEntry("qcew.2026_qtrly_singlefile", 1, MODIFIED, "data"),
+        ]
+
+    monkeypatch.setattr(_common, "discover", fake_discover)
+    assert defaults(QCEW) == (
+        *QCEW.schemas,
+        "qcew.1990_annual_singlefile",
+        "qcew.2026_qtrly_singlefile",
+    )

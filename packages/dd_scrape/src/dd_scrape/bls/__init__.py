@@ -1,8 +1,8 @@
-"""BLS ``time.series`` flat files (OEWS ``oe``; CES ``ce`` and ``sm``) into the lake's ``bls.raw``.
+"""BLS flat files (``time.series`` OEWS, CES national and state; QCEW) into the lake's ``bls.raw``.
 
 One data source of ``dd_scrape``. ``_common`` is the engine (HTTP, runs, sink) and ``_schemas``
-is the data it runs on: every ``pl.Schema`` and the ``BlsDatabase`` descriptors ``OE``, ``CE`` and
-``SM``. This module is the public surface.
+is the data it runs on: every ``pl.Schema`` and the ``BlsDatabase`` descriptors ``OE``, ``CE``,
+``SM`` and ``QCEW``. This module is the public surface.
 """
 
 from dd_scrape.bls._common import (
@@ -16,15 +16,17 @@ from dd_scrape.bls._common import (
     RawFile,
     Run,
     bls_table,
+    defaults,
     discover,
     download,
     fetch,
     file_schema,
+    file_url,
     is_data_file,
     sink_bls_to_ducklake,
     start_run,
 )
-from dd_scrape.bls._schemas import CE, DATA_SCHEMA, OE, SM, BlsDatabase, Prefix
+from dd_scrape.bls._schemas import CE, DATA_SCHEMA, OE, QCEW, SM, BlsDatabase, Prefix
 
 __all__ = [
     "BLS_RAW",
@@ -34,6 +36,7 @@ __all__ = [
     "EXTRACTED_AT",
     "LAKE",
     "OE",
+    "QCEW",
     "SM",
     "SRC_MODIFIED_AT",
     "BlsDatabase",
@@ -43,10 +46,12 @@ __all__ = [
     "RawFile",
     "Run",
     "bls_table",
+    "defaults",
     "discover",
     "download",
     "fetch",
     "file_schema",
+    "file_url",
     "is_data_file",
     "sink_bls_to_ducklake",
     "start_run",
