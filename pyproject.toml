@@ -78,20 +78,13 @@ ignore = "parsing"
 # ...and still let `sqlfluff fix` tidy the statements it could parse (it never touches the unparsable ones).
 fix_even_unparsable = true
 
-[tool.sqlfluff.rules.capitalisation.keywords]
-capitalisation_policy = "lower"
-
-[tool.sqlfluff.rules.capitalisation.identifiers]
-extended_capitalisation_policy = "lower"
-
-[tool.sqlfluff.rules.capitalisation.functions]
-extended_capitalisation_policy = "lower"
-
-[tool.sqlfluff.rules.capitalisation.literals]
-capitalisation_policy = "lower"
-
-[tool.sqlfluff.rules.capitalisation.types]
-extended_capitalisation_policy = "lower"
+# Lowercase SQL. These can't be one shared [rules]-level key: sqlfluff's own per-rule defaults override it.
+[tool.sqlfluff.rules]
+capitalisation.keywords.capitalisation_policy = "lower"
+capitalisation.literals.capitalisation_policy = "lower"
+capitalisation.identifiers.extended_capitalisation_policy = "lower"
+capitalisation.functions.extended_capitalisation_policy = "lower"
+capitalisation.types.extended_capitalisation_policy = "lower"
 
 # DuckDB struct literals are written {'a': 1}, not { 'a': 1 }.
 [tool.sqlfluff.layout.type.start_curly_bracket]
