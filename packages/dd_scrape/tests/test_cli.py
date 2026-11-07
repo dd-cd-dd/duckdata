@@ -3,9 +3,10 @@ status.
 """
 
 import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 import pytest
 
@@ -17,7 +18,15 @@ type Calls = list[tuple[str, str, Path, Path | None]]
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 
 
-def fake_fetch(errors: dict[str, Exception], calls: Calls) -> object:
+class Fetch(Protocol):
+    """The shape of ``bls.fetch`` that the CLI calls."""
+
+    def __call__(
+        self, db: BlsDatabase, name: str, *, run: Run, out: Path, from_run: Path | None
+    ) -> FetchResult: ...
+
+
+def fake_fetch(errors: Mapping[str, Exception], calls: Calls) -> Fetch:
     def fetch(
         db: BlsDatabase, name: str, *, run: Run, out: Path, from_run: Path | None
     ) -> FetchResult:

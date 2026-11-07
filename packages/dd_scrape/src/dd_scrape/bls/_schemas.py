@@ -7,6 +7,7 @@ every ``<prefix>.data.*`` file shares ``DATA_SCHEMA`` and is recognised by name 
 ``docs/ces-extraction-plan.md`` for the reasoning behind every column.
 """
 
+from collections.abc import Mapping
 from typing import Final
 
 import polars as pl
@@ -23,14 +24,14 @@ DATA_SCHEMA: Final = pl.Schema(
     }
 )
 """Every ``<prefix>.data.*`` file in every database has exactly these five columns."""
-NULL_TOKENS: Final[dict[str, str]] = {"value": "-", "footnote_codes": ""}
+NULL_TOKENS: Final[Mapping[str, str]] = {"value": "-", "footnote_codes": ""}
 """``{column: null token}``, by column name, in whatever file the column appears: a ``value`` of
 ``-`` is a suppressed observation (the footnote says why) and an empty ``footnote_codes`` (data and
 series files) is no footnote. No other column may be null; ``ce.industry.naics_code`` keeps its
 ``-`` sentinel as text.
 """
 
-OE_SCHEMAS: Final[dict[str, pl.Schema]] = {
+OE_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
     "oe.area": pl.Schema(
         {
             "state_code": pl.String,
@@ -111,7 +112,7 @@ DATA_TYPE_SCHEMA: Final = pl.Schema({"data_type_code": pl.String, "data_type_tex
 
 # ce: CES National
 
-CE_SCHEMAS: Final[dict[str, pl.Schema]] = {
+CE_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
     "ce.datatype": DATA_TYPE_SCHEMA,
     "ce.footnote": FOOTNOTE_SCHEMA,
     "ce.industry": pl.Schema(
@@ -148,7 +149,7 @@ CE_SCHEMAS: Final[dict[str, pl.Schema]] = {
 
 # sm: CES State and Metro Area
 
-SM_SCHEMAS: Final[dict[str, pl.Schema]] = {
+SM_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
     "sm.area": pl.Schema({"area_code": pl.String, "area_name": pl.String}),
     "sm.data_type": DATA_TYPE_SCHEMA,
     "sm.footnote": FOOTNOTE_SCHEMA,

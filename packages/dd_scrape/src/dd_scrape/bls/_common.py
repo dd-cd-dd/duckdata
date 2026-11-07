@@ -262,22 +262,25 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
     only once complete, so a partial download never carries a valid stamp.
     """
     file_schema(db, name)
-    since: datetime | None = (
+    baseline: tuple[Path, datetime] | None = (
         None
         if from_existing is None
-        else datetime.strptime(from_existing.name.removeprefix(f"{name}_"), RUN_STAMP).replace(
-            tzinfo=UTC
+        else (
+            from_existing,
+            datetime.strptime(from_existing.name.removeprefix(f"{name}_"), RUN_STAMP).replace(
+                tzinfo=UTC
+            ),
         )
     )
     headers: dict[str, str] = (
-        {} if since is None else {"If-Modified-Since": format_datetime(since, usegmt=True)}
+        {} if baseline is None else {"If-Modified-Since": format_datetime(baseline[1], usegmt=True)}
     )
     with _polite_get(f"{REMOTE_ROOT / db.prefix / name}", headers) as resp:
         if resp.status_code == 304:
-            if from_existing is None or since is None:
+            if baseline is None:
                 raise ValueError(f"{name}: HTTP 304 to an unconditional request")
-            logger.info(f"{name}: not modified, converting {from_existing}")
-            return RawFile(from_existing, "not_modified", since)
+            logger.info(f"{name}: not modified, converting {baseline[0]}")
+            return RawFile(baseline[0], "not_modified", baseline[1])
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)

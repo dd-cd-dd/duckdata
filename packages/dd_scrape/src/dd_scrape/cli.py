@@ -5,6 +5,7 @@ and ``sm``) as one source.
 """
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Final
 
@@ -25,7 +26,7 @@ bls_app: Final = App(
 )
 app.command(bls_app)
 
-DATABASES: Final[dict[Prefix, BlsDatabase]] = {"oe": OE, "ce": CE, "sm": SM}
+DATABASES: Final[Mapping[Prefix, BlsDatabase]] = {"oe": OE, "ce": CE, "sm": SM}
 _FAILURES: Final = (OSError, pl.exceptions.PolarsError, ValueError)
 """What one file can fail with and the run still goes on: HTTP and network
 (``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a bad name."""
@@ -125,11 +126,10 @@ def fetch(
 
     A failed file (HTTP, network, parse) is logged and skipped; the exit status is 1 if any failed.
     """
-    todo: list[tuple[BlsDatabase, str]] = (
-        [(database_of_file(n), n) for n in names]
-        if names
-        else [(DATABASES[p], n) for p in dict.fromkeys(db) for n in DATABASES[p].defaults]
-    )
+    todo: list[tuple[BlsDatabase, str]] = [
+        (database_of_file(n), n)
+        for n in names or [n for p in dict.fromkeys(db) for n in DATABASES[p].defaults]
+    ]
     run: Run = bls.start_run(cache)
     failed: list[str] = []
     for database, name in todo:
