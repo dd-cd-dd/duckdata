@@ -156,31 +156,36 @@ def download(name: str, run: Run, *, from_existing: Path | None = None) -> RawFi
     """Stream one file into ``run.dir/<name>_<stamp>.gz`` unless ``from_existing`` is current.
 
     ``from_existing`` is a raw copy of ``name`` that an earlier run downloaded: the stamp in its
-    name goes back as ``If-Modified-Since`` and a ``304`` returns that very path (nothing is linked
-    or copied). Without it the GET is unconditional. A name that is not a file of ``OE``, a
-    ``from_existing`` not named ``<name>_<RUN_STAMP>.gz``, or a ``200`` without a ``Last-Modified``
-    is a ``ValueError``. The body goes straight to ``store_raw`` (gzipped through a ``.part``, so a
-    failed attempt leaves nothing behind).
+    name goes back as ``If-Modified-Since`` and a ``304`` returns that very path, ``not_modified``
+    at that stamp (nothing is linked or copied). Without it the GET is unconditional. A name that
+    is not a file of ``OE`` (checked first), a ``from_existing`` not named
+    ``<name>_<RUN_STAMP>.gz``, or a ``200`` without a ``Last-Modified`` is a ``ValueError``. The
+    body goes straight to ``store_raw`` (gzipped through a ``.part``, so a failed attempt leaves
+    nothing behind).
     """
     url: str = file_url(OE, name)
-    baseline: tuple[Path, datetime] | None = (
+    cached: RawFile | None = (
         None
         if from_existing is None
-        else (
+        else RawFile(
             from_existing,
+            "not_modified",
             datetime.strptime(
                 from_existing.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
             ).replace(tzinfo=UTC),
         )
     )
-    headers: dict[str, str] = (
-        {} if baseline is None else {"If-Modified-Since": format_datetime(baseline[1], usegmt=True)}
-    )
-    with polite("GET", url, headers) as resp:
+    with polite(
+        "GET",
+        url,
+        {}
+        if cached is None
+        else {"If-Modified-Since": format_datetime(cached.src_modified_at, usegmt=True)},
+    ) as resp:
         if resp.status_code == 304:
-            if baseline is None:
+            if cached is None:
                 raise ValueError(f"{name}: HTTP 304 to an unconditional request")
-            return RawFile(baseline[0], "not_modified", baseline[1])
+            return cached
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
@@ -195,19 +200,25 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
     ``<name>_<stamp>.gz`` copy, if any, is the conditional baseline (``download(from_existing=)``),
     otherwise the GET is unconditional. The file is read tab-separated, quoted only for ``QUOTED``.
     """
-    from_run: Path | None = args.from_existing
-    existing: Path | None = (
-        None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
-    )
-    raw: RawFile = download(name, run, from_existing=existing)
-    rows: int = replace_raw_table(
-        OE,
+    raw: RawFile = download(
         name,
-        raw.path,
-        quoted=name in QUOTED,
-        extracted_at=run.extracted_at,
-        src_modified_at=raw.src_modified_at,
+        run,
+        from_existing=None
+        if args.from_existing is None
+        else max(args.from_existing.glob(f"{name}_{STAMP_GLOB}.gz"), default=None),
     )
     return FetchResult(
-        name, raw.status, raw.src_modified_at, raw.path.stat().st_size, rows, bls_table(name)
+        name,
+        raw.status,
+        raw.src_modified_at,
+        raw.path.stat().st_size,
+        replace_raw_table(
+            OE,
+            name,
+            raw.path,
+            quoted=name in QUOTED,
+            extracted_at=run.extracted_at,
+            src_modified_at=raw.src_modified_at,
+        ),
+        bls_table(name),
     )
