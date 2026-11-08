@@ -49,7 +49,8 @@ uv run dd-scrape bls discover --db qcew           # the QCEW download page: 5 ti
 uv run dd-scrape bls fetch qcew.2026_qtrly_singlefile qcew.area_titles   # QCEW is opt-in: name files, or --db qcew for all (~11 GB)
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls_<timestamp>/
-uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # skip files unchanged since that run's copies
+uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # reuse that earlier run's raw files where the dataset can
+uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --cache and --from-existing are FetchArgs' fields
 ```
 
 `fetch` logs one line per file as it lands (`name  downloaded|not_modified  last-modified  bytes  rows ->
@@ -61,14 +62,14 @@ carries on, and exits 1 at the end if any file failed.
 ```python
 from pathlib import Path
 
-from dd_scrape.bls import CACHE_ROOT, CE, FetchArgs, ces, oews, qcew, start_run
+from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, ces, oews, qcew, start_run
 
 [e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
 run = start_run(CACHE_ROOT)  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
 for name in oews.defaults():  # the 10 fixed tables, then oe.data.1.AllData (offline: OE has an All* file)
-    print(oews.fetch(run, name, FetchArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
-ces.fetch(CE, run, "ce.footnote", FetchArgs(from_existing=Path(".cache/bls_20261014T123000Z")))
-qcew.fetch(run, "qcew.2026_qtrly_singlefile", FetchArgs())  # zip -> .gz -> lake.bls.raw.qcew_2026_qtrly_singlefile
+    print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
+ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", from_existing=Path(".cache/bls_20261014T123000Z")))
+qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz -> lake.bls.raw.qcew_2026_qtrly_singlefile
 qcew.defaults()  # the 5 titles, then every yearly singlefile the download page lists (this one makes requests)
 ```
 
@@ -76,15 +77,18 @@ qcew.defaults()  # the 5 titles, then every yearly singlefile the download page 
 each `--db` prefix through its `DATASETS` table to the module that owns the database. Each dataset module owns how its
 database is pulled, with the same four functions: `discover` (list the files), `defaults` (what a bare fetch pulls),
 `download` (one raw file into the run directory, conditionally against an earlier copy) and `fetch` (download, then
-sink). `oews` serves `OE`; `ces` serves `CE` and `SM` and takes the descriptor as its first argument; `qcew` serves
-`QCEW`. The differences between the datasets are code in those modules, not flags on a descriptor: `oews` and `ces`
+sink, taking the module's own args model). `oews` serves `OE` (`OewsArgs`); `ces` serves `CE` and `SM`, its `discover`
+and `defaults` taking the descriptor and its `fetch` reading `CesArgs.dataset`; `qcew` serves `QCEW` (`QcewArgs`).
+The `fetch` flags are the fields of the shared `FetchArgs` (`cache`, `from_existing`), which cyclopts exposes directly
+as `--cache` and `--from-existing` (`Parameter(name="*")` on the class; the flag help is its `Attributes` section), and
+each `DATASETS` row holds its module's model with `dataset` set, evolved with those flags before the call. The differences between the datasets are code in those modules, not flags on a descriptor: `oews` and `ces`
 parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews` alone reads `oe.occupation`
 quoted; `qcew` reads the links of its download page and HEADs each file, takes its defaults from that listing (no
 yearly file is a superset of another), unpacks the one member of each zip, and reads every file comma-separated and
 quoted. `_common.py` holds the primitives they share: the session and the polite, retried request (`polite`, `RETRY`),
 runs (`start_run`, `Run`), the gzipped raw file (`store_raw`), the sink (`sink_bls_to_ducklake`, which takes the
-file's `separator` and `quote_char` explicitly), `FetchArgs` (the `fetch` flags as cyclopts populates them: `cache`
-and `from_existing`, each present only when given), and the name checks (`is_data_file`, `file_schema`, `file_url`).
+file's `separator` and `quote_char` explicitly), the args models (`FetchArgs` and its per-dataset subclasses), and
+the name checks (`is_data_file`, `file_schema`, `file_url`).
 `_schemas.py` holds what every database shares (the `BlsDatabase` type, `DATA_SCHEMA`, the null tokens) and
 `_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors `OE`, `CE` and `SM`, and `QCEW` with their schemas: the
 prefix, the fixed tables' schemas, the data-file name patterns and their schemas, the `All*` data files (none for
@@ -120,7 +124,8 @@ answer).
   Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /
   `ducklake_cleanup_old_files` clears them.
 - **Caching is explicit.** Nothing is cached unless you say against what: `--from-existing DIR` names an earlier run
-  directory, and for each file its newest copy there (if any) sets `If-Modified-Since` from the stamp in its name. A
+  directory to reuse; for the `time.series` databases each file's newest copy there (if any) sets `If-Modified-Since`
+  from the stamp in its name. A
   `304` sinks that copy where it is (nothing is linked or copied, and the new run directory simply has no file for
   it); anything else is downloaded afresh. A download streams to a `.part` sibling and is renamed onto its stamped
   name only once complete and deleted if it fails, so a partial file never carries a valid stamp nor lingers. Old
