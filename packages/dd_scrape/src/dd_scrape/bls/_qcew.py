@@ -54,8 +54,6 @@ from dd_scrape.bls._common import (
 )
 from dd_scrape.bls._schemas import BlsDatabase
 
-# qcew: Quarterly Census of Employment and Wages
-
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
 file name (``qcew.2024_qtrly_singlefile``, ``qcew.area_titles``) on every row, so every QCEW
