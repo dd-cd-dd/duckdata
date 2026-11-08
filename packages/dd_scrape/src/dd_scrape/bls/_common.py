@@ -68,9 +68,6 @@ type DownloadStatus = Literal["downloaded", "not_modified", "reused", "skipped"]
 request); ``skipped`` (qcew: a complete ``from_existing`` copy that run had already sunk; nothing
 requested or sunk)."""
 
-HOST: Final = "download.bls.gov"
-"""The session's base host; every request names an absolute URL (``file_url``, a dataset's
-``INDEX_URL``)."""
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
 running this."""
@@ -224,7 +221,7 @@ class QcewArgs(FetchArgs):
     dataset: Literal["qcew"] = "qcew"
 
 
-def start_run(cache: Path = CACHE_ROOT) -> Run:
+def start_run(cache: Path) -> Run:
     """Create ``cache/bls_<now>`` and return the run; two runs in one second is an error."""
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
     run.dir.mkdir(parents=True)
@@ -276,16 +273,16 @@ def file_url(db: BlsDatabase, name: str) -> str:
 
 
 SESSION: Final = niquests.Session(
-    base_url=f"https://{HOST}",
     headers={"User-Agent": USER_AGENT},
     timeout=120.0,
     retries=Retry(
         total=5, backoff_factor=2, backoff_max=120, status_forcelist=(408, 429, 500, 502, 503, 504)
     ),
 )
-"""One keep-alive session for every request (gzip decoded by niquests). Its urllib3 ``Retry``
-covers everything *before* a response is returned: connection failures and 408/429/5xx statuses,
-with back-off and ``Retry-After``."""
+"""One keep-alive session for every request, each naming an absolute URL (``file_url``, a
+dataset's ``INDEX_URL``), gzip decoded by niquests. Its urllib3 ``Retry`` covers everything
+*before* a response is returned: connection failures and 408/429/5xx statuses, with back-off and
+``Retry-After``."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
@@ -309,8 +306,7 @@ def polite(
     """
     time.sleep(POLITE_DELAY_S)
     logger.info(f"{method} {url}" + "".join(f" {k}: {v}" for k, v in headers.items()))
-    resp: niquests.Response = SESSION.request(method, url, headers=dict(headers), stream=True)
-    return resp.raise_for_status()
+    return SESSION.request(method, url, headers=dict(headers), stream=True).raise_for_status()
 
 
 def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[bytes]) -> Path:

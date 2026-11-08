@@ -137,9 +137,7 @@ def serve(
 
     def _serve(status: int, headers: Mapping[str, str], body: Body = b"") -> Sent:
         sent: Sent = []
-        session = niquests.Session(
-            base_url=f"https://{_common.HOST}", headers={"User-Agent": _common.USER_AGENT}
-        )
+        session = niquests.Session(headers={"User-Agent": _common.USER_AGENT})
         session.mount("https://", Canned(status, headers, body, sent))
         monkeypatch.setattr(_common, "SESSION", session)
         return sent
