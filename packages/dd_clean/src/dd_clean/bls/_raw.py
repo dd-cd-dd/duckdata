@@ -1,7 +1,7 @@
 """The reading layer: the raw OEWS tables in ``lake.bls.raw`` as narwhals LazyFrames over DuckDB.
 
 ``dd_scrape`` lands every BLS file as one table of ``bls.raw`` with exactly the schema in
-``dd_scrape.bls._schemas`` plus two lineage columns. Everything ``dd_clean`` builds starts from
+``dd_scrape.bls._oews`` plus two lineage columns. Everything ``dd_clean`` builds starts from
 those tables, so this module is the one place they are opened and the one place their shape is
 trusted: ``scan_raw`` compares a table's schema with ``RAW_SCHEMAS`` before handing it out and
 raises on any drift (a column added, dropped, retyped or reordered by a newer ``dd_scrape``, or a

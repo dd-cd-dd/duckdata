@@ -1,10 +1,12 @@
 """BLS flat files (``time.series`` OEWS, CES national and state; QCEW) into the lake's ``bls.raw``.
 
-One data source of ``dd_scrape``. ``_common`` is the engine (HTTP, runs, sink) and ``_schemas``
-is the data it runs on: every ``pl.Schema`` and the ``BlsDatabase`` descriptors ``OE``, ``CE``,
-``SM`` and ``QCEW``. This module is the public surface.
+One data source of ``dd_scrape``. ``_common`` is the engine (HTTP, runs, sink); ``_schemas`` is
+what every database shares (the ``BlsDatabase`` descriptor type, ``DATA_SCHEMA``, the null tokens);
+each dataset's descriptor and schemas live in its own module: ``_oews`` (``OE``), ``_ces`` (``CE``
+and ``SM``) and ``_qcew`` (``QCEW``). This module is the public surface.
 """
 
+from dd_scrape.bls._ces import CE, SM
 from dd_scrape.bls._common import (
     BLS_RAW,
     CACHE_ROOT,
@@ -26,7 +28,9 @@ from dd_scrape.bls._common import (
     sink_bls_to_ducklake,
     start_run,
 )
-from dd_scrape.bls._schemas import CE, DATA_SCHEMA, OE, QCEW, SM, BlsDatabase, Prefix
+from dd_scrape.bls._oews import OE
+from dd_scrape.bls._qcew import QCEW
+from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
 
 __all__ = [
     "BLS_RAW",

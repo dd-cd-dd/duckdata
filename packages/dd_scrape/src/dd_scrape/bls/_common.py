@@ -6,7 +6,7 @@ has two kinds of tabular file: the *fixed* tables (mapping files and the series 
 own schema in ``db.schemas``) and the data files (``<prefix>.data.*`` in ``time.series``, sharing
 ``DATA_SCHEMA``; ``qcew.<year>_{qtrly,annual}_singlefile``), recognised by the name patterns of
 ``db.data``, so their universe is the listing, not code. Every survey difference is data in the
-descriptor: ``_schemas.OE``, ``_schemas.CE``, ``_schemas.SM`` and ``_schemas.QCEW``: where it is
+descriptor (``_oews.OE``, ``_ces.CE``, ``_ces.SM`` and ``_qcew.QCEW``): where it is
 listed (an IIS directory or an HTML page of links), where each file lives, its dialect (TSV or
 CSV) and whether it comes zipped.
 

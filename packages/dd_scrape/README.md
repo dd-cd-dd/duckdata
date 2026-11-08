@@ -19,7 +19,7 @@ is no option to point it elsewhere. `series_id` is a column, not a table name. S
 | `qcew` | `data.bls.gov/cew/data/files/<y>/csv/` | QCEW: quarterly (`qtr` 1-4) and annual (`A`) census of UI-covered establishments, employment and wages by area × ownership × NAICS, 1990-, no series_id | 5 titles + every listed `<y>_{qtrly,annual}_singlefile`, ~11 GB zipped / 76 GB CSV, **opt-in** |
 
 The *fixed* tables are the mapping files and the series file of each database, each with its own schema in
-`_schemas.py`. Every other data file (the 54 per-supersector/re-slice `ce.data.*` files, the 85 per-state, per-supersector
+its dataset module (`_oews.py`, `_ces.py`, `_qcew.py`). Every other data file (the 54 per-supersector/re-slice `ce.data.*` files, the 85 per-state, per-supersector
 and `0.Current` `sm.data.*` files, `oe.data.0.Current`) is a subset of its `All*` file. Each can still be fetched by name.
 No code lists them: any `<prefix>.data.*` name is a data file (they all share one schema), and `discover` shows which
 ones exist today. `sm/arcsm/` (the frozen SIC-era archive) is out of scope.
@@ -73,7 +73,8 @@ fetch(QCEW, "qcew.2026_qtrly_singlefile", run=run)  # zip -> .gz -> lake.bls.raw
 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
 `_common.py` is the engine (`discover`, `download`, `sink_bls_to_ducklake`, and `fetch` = download + sink),
-`_schemas.py` holds every `pl.Schema`, the null tokens and the `BlsDatabase` descriptors `OE`, `CE`, `SM` and `QCEW`:
+`_schemas.py` holds what every database shares (the `BlsDatabase` type, `DATA_SCHEMA`, the null tokens) and
+`_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors `OE`, `CE` and `SM`, and `QCEW` with their schemas:
 the prefix, the fixed tables' schemas, the data-file name patterns and their schemas, the `All*` data files (none for
 `qcew`), which files are quoted, the prose files, the dialect (TSV or CSV), the kind of listing (IIS directory or page
 of links) and where it is, and the URL template of each file. A name that is not a file of the database is a
@@ -118,7 +119,7 @@ it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can a
   jitter, 5 s to 120 s) when the body fails mid-stream. A final 403/404 is not retried: it is logged, the file is
   skipped, and the run goes on.
 - **Untrusted downloads.** The run directories hold only BLS bytes, and only polars reads them. Nothing executes from them.
-- **Strict schemas** (`_schemas.py`: one `pl.Schema` per fixed table, and per data-file name pattern (`db.data`):
+- **Strict schemas** (`_schemas.py` and the dataset modules: one `pl.Schema` per fixed table, and per data-file name pattern (`db.data`):
   `DATA_SCHEMA` for every `time.series` `<prefix>.data.*`, `QCEW_QTRLY_SCHEMA`/`QCEW_ANNUAL_SCHEMA` for the qcew
   singlefiles). Every field is read as a string, stripped (headers, ids and values are space-padded), then cast
   strictly, so an unseen token raises instead of becoming null. Codes stay strings (`00000000`, `C1`, `11--12`);

@@ -30,7 +30,7 @@ from dd_scrape.bls import (
     download,
     sink_bls_to_ducklake,
 )
-from dd_scrape.bls._schemas import QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
+from dd_scrape.bls._qcew import QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
 
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
