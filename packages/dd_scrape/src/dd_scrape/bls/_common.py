@@ -58,10 +58,6 @@ from urllib3 import Retry
 
 from dd_scrape.bls._schemas import BlsDatabase
 
-type FileKind = Literal["table", "data", "doc", "unknown"]
-"""How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a data file (by
-``db.data`` pattern), a prose file (in ``db.docs``), or something new that nothing sinks."""
-
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
 running this."""
@@ -123,7 +119,9 @@ class ListingEntry(NamedTuple):
     name: str
     size: int
     modified: datetime
-    kind: FileKind
+    kind: Literal["table", "data", "doc", "unknown"]
+    """How ``discover`` classifies the file: a fixed table (in ``db.schemas``), a data file (by
+    ``db.data`` pattern), a prose file (in ``db.docs``), or something new that nothing sinks."""
 
 
 class RawFile(NamedTuple):
