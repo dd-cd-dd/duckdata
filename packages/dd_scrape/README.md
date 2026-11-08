@@ -1,11 +1,14 @@
 # dd-scrape
 
 Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` and the QCEW CSV files from
-`https://data.bls.gov/cew/data/files/` into the lake's `bls.raw` schema, one table per BLS file, named after the file
-in lowercase with `_` for `.`: `lake.bls.raw.oe_series`, `lake.bls.raw.ce_data_0_allcesseries`,
-`lake.bls.raw.sm_series`, `lake.bls.raw.qcew_2025_qtrly_singlefile`, and so on. Every fetch replaces the whole table
-(narwhals over a polars lazy scan, streamed through `collect_batches()` into one DuckDB `create or replace table`
-inside one DuckLake transaction). The schema comes from the `incubator/V1__bls_raw_schema.sql` migration, so hatch
+`https://data.bls.gov/cew/data/files/` into the lake's `bls.raw` schema. A `time.series` file is one table named
+after the file in lowercase with `_` for `.` (`lake.bls.raw.oe_series`, `lake.bls.raw.ce_data_0_allcesseries`,
+`lake.bls.raw.sm_series`, ...), and every fetch replaces the whole table (narwhals over a polars lazy scan, streamed
+through `collect_batches()` into one DuckDB `create or replace table` inside one DuckLake transaction). A QCEW file
+lands in the one table of its schema, named without the year (every `qcew.<y>_qtrly_singlefile` in
+`lake.bls.raw.qcew_qtrly_singlefile`, every annual one in `lake.bls.raw.qcew_annual_singlefile`, each title in its own,
+e.g. `lake.bls.raw.qcew_area_titles`), partitioned by its `filename` column, and a fetch replaces only that file's rows
+(one DuckLake transaction: `delete ... where filename = <name>`, a whole-partition drop, then `insert`). The schema comes from the `incubator/V1__bls_raw_schema.sql` migration, so hatch
 and migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is `LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the
 same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
 is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md`,
@@ -28,13 +31,13 @@ ones exist today. `sm/arcsm/` (the frozen SIC-era archive) is out of scope.
 Its listing is the links of `https://www.bls.gov/cew/downloadable-data-files.htm`: an href is a data file only when it
 is exactly the URL the descriptor would build for `qcew.<year>_{qtrly,annual}_singlefile`, so SIC, by-area, by-size
 and other products are never picked up, and one HEAD per file gives its size and `Last-Modified`. Each yearly file is
-the superset of that year's other products but no file spans years, so every year is its own table and every listed
-year is a default. The five title CSVs (`qcew.area_titles`, `industry_titles`, `ownership_titles`, `size_titles`,
+the superset of that year's other products but no file spans years, so every listed year is a default, and the years
+of one kind share a table, one `filename` partition each. The five title CSVs (`qcew.area_titles`, `industry_titles`, `ownership_titles`, `size_titles`,
 `agglevel_titles`) come from `www.bls.gov/cew/classifications/`. A zip's one member is CRC-checked and gzipped into the
 run directory like any other download (a second member is a `ValueError`, a bad CRC a `zipfile.BadZipFile`), with one
 change on the way: every QCEW raw file gets a trailing `filename` column (header `"filename"`, every row the BLS file
 name, e.g. `"qcew.2024_qtrly_singlefile"`, appended before each line's terminator as the body streams), so every qcew
-schema ends in `filename: String` and the yearly files of one kind can share a table partitioned by it. The
+schema ends in `filename: String` and the yearly files of one kind share a table partitioned by it. The
 files are comma-separated with every code double-quoted. Suppression is `disclosure_code = "N"` with every measure
 written as `0`, kept as published; an empty `disclosure_code`, `lq_disclosure_code` or `oty_disclosure_code` (disclosed,
 no flag) is the only null. Because the full set is about 50 times anything else in the lake, `qcew` is **opt-in**:
@@ -75,7 +78,7 @@ run = start_run(CACHE_ROOT)  # creates .cache/bls_<timestamp>/; run.extracted_at
 for name in oews.defaults():  # the 10 fixed tables, then oe.data.1.AllData (offline: OE has an All* file)
     print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
 ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", from_existing=Path(".cache/bls_20261014T123000Z")))
-qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> lake.bls.raw.qcew_2026_qtrly_singlefile
+qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> its rows of lake.bls.raw.qcew_qtrly_singlefile
 qcew.fetch(run, "qcew.area_titles", QcewArgs(from_existing=Path(".cache/bls_20261014T123000Z")))  # continue that run: reused, skipped or downloaded
 qcew.defaults()  # the 5 titles, then every yearly singlefile the download page lists (this one makes requests)
 ```
@@ -91,15 +94,18 @@ as `--cache` and `--from-existing` (`Parameter(name="*")` on the class; the flag
 each `DATASETS` row holds its module's model with `dataset` set, evolved with those flags before the call. The differences between the datasets are code in those modules, not flags on a descriptor: `oews` and `ces`
 parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews` alone reads `oe.occupation`
 quoted; `qcew` reads the links of its download page and HEADs each file, takes its defaults from that listing (no
-yearly file is a superset of another), unpacks the one member of each zip, and reads every file comma-separated and
-quoted. `_common.py` holds the primitives they share: the session and the polite, retried request (`polite`, `RETRY`),
-runs (`start_run`, `Run`), the gzipped raw file (`store_raw`), the sink (`sink_bls_to_ducklake`, which takes the
-file's `separator` and `quote_char` explicitly), the args models (`FetchArgs` and its per-dataset subclasses), and
-the name checks (`is_data_file`, `file_schema`, `file_url`).
-`_schemas.py` holds what every database shares (the `BlsDatabase` type, `DATA_SCHEMA`, the null tokens) and
+yearly file is a superset of another), unpacks the one member of each zip, reads every file comma-separated and
+quoted, and sinks through its own `replace_file_partition` into `qcew_table(name)`. `_common.py` holds the primitives
+they share, none of which branches on the dataset: the session and the polite, retried request (`polite`, `RETRY`),
+runs (`start_run`, `Run`), the gzipped raw file (`store_raw`), the typed read of a file (`typed_file`, which takes the
+file's `separator` and whether it is `quoted` explicitly and nulls only its descriptor's `null_tokens`), the
+`time.series` sink (`replace_raw_table`, tab-separated, one table per file), the args models (`FetchArgs` and its
+per-dataset subclasses), and the name checks (`is_data_file`, `file_schema`, `file_url`).
+`_schemas.py` holds what every database shares (the `BlsDatabase` type, `DATA_SCHEMA`, the `time.series` URL and
+null-token defaults) and
 `_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors `OE`, `CE` and `SM`, and `QCEW` with their schemas: the
 prefix, the fixed tables' schemas, the data-file name patterns and their schemas, the `All*` data files (none for
-`qcew`), the prose files, and the URL template of each file. A name that is not a file of the database is a
+`qcew`), the prose files, the URL template of each file, and the columns that may be null. A name that is not a file of the database is a
 `ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. The offline
 `BlsDatabase.defaults` property is what `oews.defaults` and `ces.defaults` return; it stays on the type because
 `dd_clean` reads `OE.defaults`, and it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can
@@ -119,13 +125,15 @@ answer).
   table carries two
   trailing `timestamp with time zone` columns: `dd_extracted_at`, the run's start, and `dd_src_modified_at`, the
   `Last-Modified` of the bytes it came from, so any row can be traced to the exact raw file. Sinking always re-runs
-  and replaces the table, so `bls.raw` always matches the newest run.
+  and replaces the table (for qcew, the file's rows of it), so `bls.raw` always matches the newest run.
 - **All or nothing per table.** A file is streamed into the lake without ever being held in memory whole. Peak memory
   is mostly per-thread buffers and grows far more slowly than the file: at 16 threads about 1.6-1.75 GB max RSS for a
   350-550 MB data file, 2.8 GB for 4x that, and 3.9 GB for the 1.26 GB `oe.series` (that max RSS includes the file's
   mapped pages from the row-count pass; `set memory_limit` / `threads` on DuckDB if a hard cap matters). The replace
   commits only once every row has been cast and the rows written match an independent count, otherwise it rolls back,
-  so a table is always either the previous fetch or this one. A token that fails its cast surfaces as
+  so a table (for qcew, one file's partition of it) is always either the previous fetch or this one. A qcew table is
+  created and partitioned by `filename` on its first file; one left by an earlier, unpartitioned layout must be dropped
+  once. A token that fails its cast surfaces as
   `duckdb.InvalidInputException` (a `duckdb.Error`, as is a lake that refuses the write). Each sink opens its own
   short-lived DuckDB connection; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
   Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /
@@ -152,9 +160,9 @@ answer).
   singlefiles). Every field is read as a string, stripped (headers, ids and values are space-padded), then cast
   strictly, so an unseen token raises instead of becoming null. Codes stay strings (`00000000`, `C1`, `11--12`);
   `ce.industry.naics_code` keeps its `-` sentinel; `oe.occupation` is the one file with RFC-4180 quoted fields. Nulls
-  exist only where `NULL_TOKENS` says: `*.data.*.value` (`-` = suppressed), `footnote_codes` (empty), and in `qcew`
-  data files `disclosure_code`, `lq_disclosure_code` and `oty_disclosure_code` (empty = disclosed; `N` and `-` stay
-  text, suppressed measures stay `0`). Every `qcew` file is comma-separated and RFC-4180 quoted; QCEW wages are Int64
+  exist only where the descriptor's `null_tokens` says: for oe/ce/sm `*.data.*.value` (`-` = suppressed) and
+  `footnote_codes` (empty), and for `qcew` `disclosure_code`, `lq_disclosure_code` and `oty_disclosure_code`
+  (empty = disclosed; `N` and `-` stay text, suppressed measures stay `0`). Every `qcew` file is comma-separated and RFC-4180 quoted; QCEW wages are Int64
   (they pass 2^31). Nothing else is checked: the table is the BLS file, typed, plus the two lineage columns.
 
 ## Development

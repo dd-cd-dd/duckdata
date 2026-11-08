@@ -24,8 +24,8 @@ file (and, until §6, its own table). The universe is the index page, read the w
 
 | Default `fetch --db qcew` (78 files) | Name → table | Zip bytes | CSV bytes | Rows |
 |---|---|---:|---:|---:|
-| 37 × `<y>_qtrly_singlefile` (42 cols) | `qcew.2025_qtrly_singlefile` → `qcew_2025_qtrly_singlefile` | 8,798,082,105 | 61,965,695,115 | ~408 M |
-| 36 × `<y>_annual_singlefile` (38 cols) | `qcew.2025_annual_singlefile` → `qcew_2025_annual_singlefile` | 2,205,878,693 | 14,454,764,140 | ~101 M |
+| 37 × `<y>_qtrly_singlefile` (42 cols) | `qcew.2025_qtrly_singlefile` → `qcew_qtrly_singlefile` (§6) | 8,798,082,105 | 61,965,695,115 | ~408 M |
+| 36 × `<y>_annual_singlefile` (38 cols) | `qcew.2025_annual_singlefile` → `qcew_annual_singlefile` (§6) | 2,205,878,693 | 14,454,764,140 | ~101 M |
 | `areas/area-titles-csv.csv` | `qcew.area_titles` | | 159,000 | 4,649 |
 | `industry/industry-titles.csv` | `qcew.industry_titles` | | 164,248 | 2,678 |
 | `ownerships/ownership-titles-csv.csv` | `qcew.ownership_titles` | | 230 | 8 |
@@ -189,9 +189,9 @@ qcew null columns under "Strict schemas".
 ## 6. Download flow, revised 2026-11-08: a `filename` column and resuming a run (implemented)
 
 The 78 yearly files have two schemas between them, so one table per file is 78 tables with identical schemas and no
-way to query a kind without a 37-way `union all`. The sink will instead land every `*_qtrly_singlefile` in one table,
-every `*_annual_singlefile` in another and each title in its own (a later round), partitioned by the BLS file name and
-replacing one file's rows at a time. The download side is in place and is the contract that sink consumes.
+way to query a kind without a 37-way `union all`. The sink instead lands every `*_qtrly_singlefile` in one table,
+every `*_annual_singlefile` in another and each title in its own, partitioned by the BLS file name and replacing one
+file's rows at a time. The download side below is the contract that sink consumes.
 
 **On disk (`_qcew.with_filename`, applied inside `download` to the zip member and to a title CSV alike).** Every QCEW
 raw file `run.dir/<name>_<stamp>.gz` is the BLS CSV with one trailing column: `,"filename"` appended to the header
@@ -225,7 +225,19 @@ directory. `src_modified_at` is in every case the stamp in the raw file's name, 
 response's `Last-Modified`, so `dd_src_modified_at` always equals the file's stamp. oe/ce/sm keep their conditional
 GET; `DownloadStatus` is now `downloaded | not_modified | reused | skipped`, and `FetchResult` is unchanged.
 
-**Interaction with the coming sink.** `reused` re-sinks one file: with per-file replacement in a union table that is
+**The sink (`_qcew.replace_file_partition`, into `_qcew.qcew_table(name)`).** The table is the file name with its year
+dropped: `qcew.2024_qtrly_singlefile` → `lake.bls.raw.qcew_qtrly_singlefile`, `qcew.1990_annual_singlefile` →
+`lake.bls.raw.qcew_annual_singlefile`, a title → `bls_table(name)`. The file is read by `_common.typed_file` (the same
+strict typed read as oe/ce/sm, comma-separated and quoted, nulling only `QCEW.null_tokens`, the three disclosure
+codes), then one DuckLake transaction: if the table does not exist it is created from the typed frame's empty stream
+and `set partitioned by (filename)`; `delete ... where filename = <name>` (a whole-partition drop, no delete files);
+`insert into ... by name` from the stream; commit only when the rows inserted equal the independent count. So a bad
+token or count mismatch leaves the table as it was, and re-sinking a file replaces exactly its own rows. The
+time.series sink, `_common.replace_raw_table`, keeps one table per file replaced whole; neither sink knows the other's
+layout. A table from the earlier one-table-per-file or unpartitioned layout is not migrated: drop it (or the lake)
+once before the repull.
+
+**Interaction with the sink.** `reused` re-sinks one file: with per-file replacement in a union table that is
 one delete-and-insert transaction, cheap and idempotent. `skipped` relies on the previous run having sunk the file; a
 run killed between a file's rename and its commit leaves that file as the most recent, so it is the one re-sunk. The
 one gap: a run that completed file N's sink, then started file N+1's download and died before N+1's `.part` was
