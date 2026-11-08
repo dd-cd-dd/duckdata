@@ -56,9 +56,6 @@ from dd_scrape.bls._schemas import BlsDatabase
 
 # qcew: Quarterly Census of Employment and Wages
 
-type QcewKind = Literal["qtrly", "annual"]
-"""The two QCEW data-file kinds: ``<year>_qtrly_singlefile`` and ``<year>_annual_singlefile``."""
-
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
 file name (``qcew.2024_qtrly_singlefile``, ``qcew.area_titles``) on every row, so every QCEW
@@ -75,7 +72,7 @@ QCEW_KEYS: Final[Mapping[str, type[pl.DataType]]] = {
 }
 """The first 8 columns of both data kinds: the 7-column key (``qtr`` is ``1``..``4`` or ``A``) and
 the disclosure flag. Codes stay String (``01000``, ``C1018``, ``31-33``)."""
-QCEW_MEASURES: Final[Mapping[QcewKind, tuple[str, ...]]] = {
+QCEW_MEASURES: Final[Mapping[Literal["qtrly", "annual"], tuple[str, ...]]] = {
     "qtrly": (
         "qtrly_estabs",
         "month1_emplvl",
@@ -96,9 +93,9 @@ QCEW_MEASURES: Final[Mapping[QcewKind, tuple[str, ...]]] = {
         "avg_annual_pay",
     ),
 }
-"""The level measures of each data kind, in file column order; the ``lq_`` and ``oty_`` blocks
-repeat them."""
-_QCEW_SCHEMAS_BY_KIND: Final[Mapping[QcewKind, pl.Schema]] = {
+"""The level measures of each data kind (``<year>_qtrly_singlefile``, ``<year>_annual_singlefile``),
+in file column order; the ``lq_`` and ``oty_`` blocks repeat them."""
+_QCEW_SCHEMAS_BY_KIND: Final = {
     kind: pl.Schema(
         {**QCEW_KEYS, **dict.fromkeys(measures, pl.Int64)}
         | {"lq_disclosure_code": pl.String}
@@ -142,14 +139,6 @@ QCEW_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
 """The 5 title CSVs the ``www.bls.gov/cew/classifications/`` pages link (current vintage, so
 historic codes in the data may be orphans), each with the ``filename`` column ``download``
 appends; key order is fetch order."""
-QCEW_NULL_TOKENS: Final[Mapping[str, str]] = {
-    "disclosure_code": "",
-    "lq_disclosure_code": "",
-    "oty_disclosure_code": "",
-}
-"""QCEW's only nullable columns: an empty ``*disclosure_code`` is "disclosed, no flag". ``N`` (not
-disclosable, measures written as ``0``) and ``-`` (no such cell) stay text; every measure, code and
-title is never null."""
 _CLASSIFICATIONS: Final = "https://www.bls.gov/cew/classifications"
 QCEW: Final = BlsDatabase(
     prefix="qcew",
@@ -170,7 +159,10 @@ QCEW: Final = BlsDatabase(
         r"qcew\.size_titles": f"{_CLASSIFICATIONS}/size/size-titles-csv.csv",
         r"qcew\.agglevel_titles": f"{_CLASSIFICATIONS}/aggregation/agg-level-titles-csv.csv",
     },
-    null_tokens=QCEW_NULL_TOKENS,
+    # QCEW's only nullable columns: an empty ``*disclosure_code`` is "disclosed, no flag". ``N``
+    # (not disclosable, measures written as ``0``) and ``-`` (no such cell) stay text; every
+    # measure, code and title is never null.
+    null_tokens=dict.fromkeys(("disclosure_code", "lq_disclosure_code", "oty_disclosure_code"), ""),
 )
 """QCEW: the quarterly census of UI-covered establishments, employment and wages by area x
 ownership x NAICS industry, 1990 on. There is no ``time.series`` ``en`` database any more (404):
@@ -183,11 +175,6 @@ published. Opt-in: not in the CLI's default ``--db``.
 """
 INDEX_URL: Final = "https://www.bls.gov/cew/downloadable-data-files.htm"
 """The download page whose links ``discover`` reads: an HTML page, not a directory listing."""
-HREF_RE: Final = re.compile(r'href="([^"]+)"', re.IGNORECASE)
-"""One link of the download page."""
-YEAR_RE: Final = re.compile(r"\.[0-9]{4}_")
-"""The year of a data-file name, ``qcew.2024_qtrly_singlefile`` -> ``qcew.qtrly_singlefile``:
-what ``qcew_table`` drops so a kind's yearly files share one table."""
 
 
 @RETRY
@@ -204,7 +191,7 @@ def discover() -> list[ListingEntry]:
     with polite("GET", INDEX_URL, {}) as resp:
         html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     data: set[str] = set()
-    for m in HREF_RE.finditer(html):
+    for m in re.finditer(r'href="([^"]+)"', html, re.IGNORECASE):
         match m.groups():
             case (str(href),):
                 name: str = f"{QCEW.prefix}.{PurePosixPath(urlsplit(href).path).stem}"
@@ -328,7 +315,7 @@ def qcew_table(name: str) -> str:
     that is not a file of ``QCEW`` is a ``ValueError``.
     """
     file_schema(QCEW, name)
-    return bls_table(YEAR_RE.sub(".", name, count=1))
+    return bls_table(re.sub(r"\.[0-9]{4}_", ".", name, count=1))
 
 
 def replace_file_partition(
