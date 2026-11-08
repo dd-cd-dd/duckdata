@@ -1,6 +1,7 @@
 # CES extraction plan (`packages/dd_scrape`)
 
 > **Note (2026-11-06):** the implementation was simplified after this plan was written: `inspect`, `parse_series_id`, the `series_id` layouts and `check_invariants` are gone, the data checks are reduced to the schema and null tokens, and the CLI is now `dd-scrape bls discover|fetch`. See `packages/dd_scrape/README.md` for current behaviour.
+> **Note (2026-11-08):** the sidecar cache, the parquet outputs and `not_modified` are gone too: every file now lands in the lake's `bls.raw`, and what `fetch` downloads is decided against the lake (§6).
 
 Decisions drawn from `bls-ces-national-flat-files.md`, `bls-ces-state-metro-flat-files.md`, `ces-program.md` and
 `ces-series-id-and-parsing.md` (listings of 2026-11-03: `ce` stamped 2026-10-14, `sm` stamped 2026-10-20, latest period 2026 M09).
@@ -68,6 +69,7 @@ This matches how OEWS keeps `sector_code = "-"`. Every code column (`data_type_c
 The raw layer adds no derived columns: decomposing `series_id` is left to `parse_series_id` and to later layers.
 
 **Invariants**, run on the written parquet in one collect. A failure deletes the `.part`, and the cache stays, so a rerun is a 304 plus reconvert.
+*(Superseded by §6: a failed sink rolls back, and a rerun downloads that file again.)*
 - Every non-nullable column has 0 nulls. Every raw line has `len(schema)-1` tabs, and rows = source lines (the existing structural pass).
 - Data files: `footnote_codes` is a comma-separated list (`E,F` occurs once, ce 2025 M10) and every check splits it. `value` is null exactly when a listed code is in `suppressed`
   (ce `("A",)`, sm `()`), except that a null with no footnote passes on the series in `unfootnoted_gaps` (sm: Tacoma, above), so any other sm `-` fails loudly. On the ~1.1 M sampled ce rows,
@@ -127,6 +129,7 @@ class Database[T: str, F: str](NamedTuple):  # bls.py; no field named index/coun
   `zlib.decompressobj(wbits=31)`: wire bytes are checked against `Content-Length` when it is present, and the download must end with `eof and not unused_data`, so the gzip trailer's CRC32 and ISIZE
   prove the file is complete even when the response is chunked. `identity` keeps today's path. Any other encoding is a `PermanentError`. The cache always holds the **decompressed** file, and the
   sidecar `content_length` is still the on-disk size, so existing `.cache/bls/oe` sidecars stay valid and keep returning 304. AllCESSeries goes from 352 MB to a 47.5 MB transfer.
+  *(Superseded by §6: there are no sidecars and no conditional GET.)*
 
 ## 4. CLI (cyclopts sub-apps per survey; the top-level OEWS commands stay)
 
@@ -162,8 +165,9 @@ dd-scrape ces inspect SERIES_ID [--raw raw]                  # 13-char CE or 20-
    - `test_bls.py`: `download` against a real `socket.socketpair()`-backed `HTTPResponse`. Cases: a gzip body with Content-Length, a truncated gzip
      (`TransientError` and no `.part` left), and chunked identity. Plus `parse_listing` on an sm snippet whose `<dir> arcsm` row is skipped.
 3. OEWS regression: before refactoring, copy `raw/oe.*.parquet` to the scratchpad. After the refactor, `dd-scrape fetch` must report `not_modified` for all 11 files.
+   *(Now, §6: a rerun of `bls fetch --db oe` reports `unchanged` for all 11.)*
    Each reconverted frame must `.equals()` its copy, and the metadata may differ only in `fetched_at`.
-4. Smoke test on the smallest files: `dd-scrape ces fetch sm.footnote ce.seasonal`, run twice (the second run gives `not_modified`). Then `ce.period sm.period ce.industry
+4. Smoke test on the smallest files: `dd-scrape ces fetch sm.footnote ce.seasonal`, run twice (the second run gives `not_modified`; now `unchanged`, §6). Then `ce.period sm.period ce.industry
    sm.state ce.series sm.series ce.data.00a.TotalNonfarm.Employment sm.data.49.VirginIslands` (217 KB and 1.36 MB data files). Then `dd-scrape ces inspect CES0000000001`.
 5. Full pull: `dd-scrape ces fetch`. Expect 18 parquet files. Row counts: ce data 8.38 M and sm 9.94 M (both estimates within 0.1%), ce.series 22,049, sm.series
    22,927, and the mapping counts in section 1. Then run a one-off polars anti-join (`python -I`, script kept outside `.cache`): every data `series_id` must be in `*.series`, and the other way round.
@@ -179,3 +183,35 @@ dd-scrape ces inspect SERIES_ID [--raw raw]                  # 13-char CE or 20-
 - `class Database[T, F](NamedTuple)` under pyrefly strict is not yet proven. Fallback: a non-generic descriptor over `str` with the per-module `TypeIs` kept at the CLI.
 - Each pull overwrites a vintage. Benchmarks rewrite up to 5 years every Feb (national) and Apr (state), and ~900 sm series were deleted in 2026.
   `last_modified` is in the parquet metadata, and snapshotting vintages belongs to a later layer.
+
+## 6. Download flow, revised 2026-11-08: deciding against the lake (implemented)
+
+The same flow as QCEW's (`qcew-extraction-plan.md` §6), over whole tables instead of partitions. A bare `bls fetch`
+downloads only the oe, ce and sm files BLS has changed since the lake's copy. Every row of `lake.bls.raw.<table>`
+carries `dd_src_modified_at`, the `Last-Modified` of the upload it came from, constant across the table because
+`replace_raw_table` writes it whole from one raw file. So, per file, `_oews.fetch` / `_ces.fetch`:
+
+| Lake (`_common.table_modified(db, name)`: `max(dd_src_modified_at)` of `bls_table(name)`, read-only attach) | HEAD `Last-Modified` (`served_modified`) | `fetch` does | `status` | `bytes` / `rows` |
+|---|---|---|---|---|
+| a stamp | the same instant | nothing: no GET, no sink | `unchanged` | 0 / 0 |
+| a stamp | any other instant, earlier or later | downloads and sinks (the lake follows the server) | `downloaded` | the new file's size / the sink's count |
+| none: no such table yet (the sink creates it) or no rows | not sent | downloads and sinks | `downloaded` | the new file's size / the sink's count |
+| any, with `--force` | not sent, lake not read | downloads and sinks | `downloaded` | the new file's size / the sink's count |
+
+A missing `bls.raw` schema (V1 never applied) is a `duckdb.CatalogException` from the lookup, before any request.
+
+**Why a HEAD and equality, not `If-Modified-Since`.** The earlier download already sent `If-Modified-Since`, so a GET
+conditional on the lake's stamp was the obvious port, one request per file either way. But `download.bls.gov` answers
+`304` to any date at or after the file's `Last-Modified` (checked 2026-11-08 on `oe.release`: the exact stamp, +1 s
+and +1 day all give 304), so a 304 means "not newer", and a file BLS rolled back to an older upload would keep the
+lake's newer rows. A HEAD costs the same one request for a file that has not changed and one extra (plus the 1 s
+polite delay) only for a file that has, next to a download of megabytes to gigabytes. It also keeps `download`
+unconditional and makes `unchanged` mean what it means for qcew: the lake holds the very upload BLS serves.
+
+**`--from-existing` is gone.** It made each download conditional on the newest copy in an earlier run directory and
+sank that copy on a 304 (`not_modified`). With the lake as the baseline it is redundant, as it was for qcew: a sink
+cut short is one rolled-back transaction, so after a run dies each table holds its previous upload or its new one,
+and a plain rerun downloads exactly the files the lake lacks at their current upload. The cost is that the one file
+whose download completed but whose sink did not is downloaded again rather than re-sunk from disk. `RawFile` lost
+its `status` (always `downloaded` now), and `FetchResult.status` is `downloaded | unchanged` for every dataset. Run
+directories are lineage only: nothing reads them again.

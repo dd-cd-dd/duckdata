@@ -97,6 +97,8 @@ rows, not null, because the source field is genuinely empty. The raw layer adds 
 - **Conditional fetch.** A sidecar file `<cache>/<name>.meta.json` is a `CacheMeta(TypedDict, closed=True)` with
   `url, last_modified, content_length, fetched_at`. The next request sends `If-Modified-Since`, and a `304` means skip. We do not use
   ETag, because one ETag value is shared by every file. We do not use Range, because the server ignores it and resume is impossible.
+  *(Superseded 2026-11-08: no sidecars and no conditional GET; `fetch` compares a HEAD's `Last-Modified` with the lake's
+  `dd_src_modified_at` for the table. See `ces-extraction-plan.md` §6.)*
 - **Streaming.** We copy the response with `shutil.copyfileobj(resp, fh, 1 << 20)` into `<cache>/<name>.part`, check the byte count against
   `Content-Length`, and then `os.replace` it to `<cache>/<name>`. The cache dir defaults to `.cache/bls/oe/`. It is untrusted data
   that only polars ever reads, and nothing is executed from it.
@@ -108,6 +110,7 @@ rows, not null, because the source field is genuinely empty. The raw layer adds 
   release})`, check the invariants, and then `os.replace`. Streaming keeps the 1.26 GB `oe.series` at about 2.3 GB peak RSS and about 1 s, provided nulling is elementwise (`pl.when(e != token).then(e)`): `Expr.replace` becomes a column-buffering node and peak RSS then grows with row count.
   Conversion always re-runs because it is cheap, which keeps raw/ consistent with the cache.
 - **Result types.** `FetchResult(NamedTuple)` has `name: OeTable, status: Literal["downloaded", "not_modified"], bytes: int, rows: int, parquet: Path`.
+  *(Now `status: Literal["downloaded", "unchanged"]` and a lake `table` instead of `parquet`.)*
 
 ## 5. Module layout (dense)
 
@@ -152,7 +155,7 @@ packages/dd_scrape/
    - `convert` on a 2-row `oe.series` fixture passes the id-reconstruction invariant, and a tampered id raises.
    - `convert` on an `oe.occupation` fixture with a quoted `""` description and an empty description gives `""`, not null.
 4. Smoke test: `uv run dd-scrape discover`, then `uv run dd-scrape fetch oe.release` (44 B), then
-   `fetch oe.release` again, which should report `not_modified`. Then do the full `uv run dd-scrape fetch` and check the row counts:
+   `fetch oe.release` again, which should report `not_modified` (now `unchanged`). Then do the full `uv run dd-scrape fetch` and check the row counts:
    series and data have 6,023,970 rows, and occupation 1,104, industry 444 and area 583.
 
 ## Risks / open items

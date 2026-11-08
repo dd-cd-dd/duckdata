@@ -151,7 +151,7 @@ time." Use hostnames, not IPs. No numeric rate is published for download.bls.gov
 |---|---|
 | User-Agent | `dd-scrape/<version> (+https://github.com/<repo>; cd@mallard.fish)`. It must carry contact info, and generic library UAs get a 403 |
 | Concurrency | 1 connection per host, sequential files, >= 1 s between requests |
-| Freshness | store `Last-Modified` per file and send `If-Modified-Since`. Treat 304 as "skip". Don't rely on ETag |
+| Freshness | store `Last-Modified` per file and send `If-Modified-Since`. Treat 304 as "skip". Don't rely on ETag. *(2026-11-08: a later date also gives 304, so this cannot see a rollback; `dd_scrape` compares a HEAD's `Last-Modified` with the lake's `dd_src_modified_at` for equality instead.)* |
 | Resume | not possible (Range is ignored). Stream to `*.part`, then rename atomically, and on failure retry the whole file |
 | Retries (tenacity) | retry on 429/5xx/connection errors with exponential backoff and jitter (start ~5 s, max ~5 min). A **403 means a UA or policy block: fail fast, do not retry** |
 | Timeouts | long read timeout. `oe.series` is 1.26 GB |

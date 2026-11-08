@@ -14,7 +14,7 @@ Observed 2026-11-03. Data/series/mapping files `Last-Modified: Wed, 14 Oct 2026 
 | GET, `Accept-Encoding: gzip` | **Honoured** (unlike what `bls-oews-flat-files.md` says; `oe.industry` gzips too now). Response has `Content-Encoding: gzip` **and a Content-Length**, on HTTP/1.1 and 2. `ce.data.0.AllCESSeries`: 47,548,217 B gzip vs 352,073,266 B raw (7.4x). `ce.series`: 204,838 vs 3,941,924. Decompressed bytes `cmp`-identical to the identity body. |
 | Range | `-r 0-1023` returns `200` + full body (ignored). |
 | ETag | `"094bcbad75bdd1:0"` shared by every file from the 2026-10-14 drop; useless per file. |
-| If-Modified-Since | Honoured on GET and HEAD (exact `Last-Modified` gives **304**, one hour earlier gives 200), also with gzip. |
+| If-Modified-Since | Honoured on GET and HEAD (exact `Last-Modified` gives **304**, one hour earlier gives 200), also with gzip. A *later* date gives 304 too (2026-11-08, `oe.release`: +1 s and +1 day), so a 304 means "not newer", not "the same upload". |
 
 ## Directory listing (64 files)
 

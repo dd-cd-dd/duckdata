@@ -3,7 +3,7 @@
 Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` and the QCEW CSV files from
 `https://data.bls.gov/cew/data/files/` into the lake's `bls.raw` schema. A `time.series` file is one table named
 after the file in lowercase with `_` for `.` (`lake.bls.raw.oe_series`, `lake.bls.raw.ce_data_0_allcesseries`,
-`lake.bls.raw.sm_series`, ...), and every fetch replaces the whole table (narwhals over a polars lazy scan, streamed
+`lake.bls.raw.sm_series`, ...), and every sink replaces the whole table (narwhals over a polars lazy scan, streamed
 through `collect_batches()` into one DuckDB `create or replace table` inside one DuckLake transaction). A QCEW file
 lands in the one table of its schema, named without the year (every `qcew.<y>_qtrly_singlefile` in
 `lake.bls.raw.qcew_qtrly_singlefile`, every annual one in `lake.bls.raw.qcew_annual_singlefile`, each title in its own,
@@ -46,15 +46,16 @@ no flag) is the only null. Because the full set is about 50 times anything else 
 the default `--db` is still `oe`, `ce` and `sm`, so `just seed` does not pull it. A bare `--db qcew` downloads only
 what BLS has changed since the lake's copy: the current year's zip grows in place each quarter and the previous year
 is finalised with the next Q1, so a refresh is typically the page, 78 HEADs and two or three zips. Every other file
-is `unchanged`: its rows in the lake already carry the `Last-Modified` BLS serves now (see "Caching is explicit"
-below). `--force` downloads and sinks everything regardless; qcew ignores `--from-existing`.
+is `unchanged`: its rows in the lake already carry the `Last-Modified` BLS serves now (see "The lake is the
+baseline" below; oe, ce and sm work the same way). `--force` downloads and sinks everything regardless.
 
 ## CLI (run from the repo root)
 
 ```sh
 uv run dd-scrape bls discover                     # list the oe, ce and sm directories: name, kind (table/data/doc/unknown), size, modified
 uv run dd-scrape bls discover --db sm             # one database (repeat --db for several)
-uv run dd-scrape bls fetch                        # the defaults of oe, ce and sm (~2.5 GB of downloads)
+uv run dd-scrape bls fetch                        # the defaults of oe, ce and sm BLS changed since the lake's copy (~2.5 GB into an empty lake)
+uv run dd-scrape bls fetch --force                # the defaults of oe, ce and sm, whatever the lake holds
 uv run dd-scrape bls fetch --db ce --db sm        # just the CES defaults
 uv run dd-scrape bls discover --db qcew           # the QCEW download page: 5 titles + every yearly singlefile, sized by HEAD
 uv run dd-scrape bls fetch qcew.2026_qtrly_singlefile qcew.area_titles   # QCEW is opt-in: name files, or --db qcew for all
@@ -62,28 +63,27 @@ uv run dd-scrape bls fetch --db qcew              # every QCEW file BLS changed 
 uv run dd-scrape bls fetch --db qcew --force      # every QCEW file, whatever the lake holds
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls_<timestamp>/
-uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # oe/ce/sm: skip files unchanged since that run's copies
-uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --cache, --from-existing and --force are FetchArgs' fields
+uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --cache and --force are FetchArgs' fields
 ```
 
-`fetch` logs one line per file as it lands (`name  downloaded|not_modified|unchanged  last-modified  bytes  rows ->
-lake.bls.raw.table`): `downloaded` is a fresh raw file, sunk; `not_modified` (oe/ce/sm) a `304` against the
-`--from-existing` copy, which was sunk; `unchanged` (qcew) a file whose rows in the lake already came from the upload
-BLS serves now, neither downloaded nor sunk (0 B, 0 rows). It logs a failed file (including a lake that refuses the
-write or the qcew lookup, e.g. one not yet migrated) and carries on, and exits 1 at the end if any file failed.
+`fetch` logs one line per file as it lands (`name  downloaded|unchanged  last-modified  bytes  rows ->
+lake.bls.raw.table`): `downloaded` is a fresh raw file, sunk; `unchanged` a file whose rows in the lake already came
+from the upload BLS serves now, neither downloaded nor sunk (0 B, 0 rows). It logs a failed file (including a lake
+that refuses the write or the lookup, e.g. one not yet migrated) and carries on, and exits 1 at the end if any file
+failed.
 
 ## Python
 
 ```python
-from pathlib import Path
-
-from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, ces, oews, qcew, start_run
+from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, ces, oews, qcew, start_run, table_modified
 
 [e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
 run = start_run(CACHE_ROOT)  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
 for name in oews.defaults():  # the 10 fixed tables, then oe.data.1.AllData (offline: OE has an All* file)
     print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
-ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", from_existing=Path(".cache/bls_20261014T123000Z")))
+ces.fetch(run, "ce.footnote", CesArgs(dataset="ce"))  # "unchanged" when lake.bls.raw.ce_footnote came from the upload served now
+ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", force=True))  # downloaded and sunk whatever the lake holds
+table_modified(CE, "ce.footnote")  # the dd_src_modified_at of lake.bls.raw.ce_footnote (None: no such table yet)
 qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> its rows of lake.bls.raw.qcew_qtrly_singlefile, or "unchanged"
 qcew.fetch(run, "qcew.area_titles", QcewArgs(force=True))  # downloaded and sunk whatever the lake holds
 qcew.partition_modified("qcew.area_titles")  # the dd_src_modified_at the lake holds for that file (None: never sunk)
@@ -93,23 +93,24 @@ qcew.defaults()  # the 5 titles, then every yearly singlefile the download page 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint, which dispatches
 each `--db` prefix through its `DATASETS` table to the module that owns the database. Each dataset module owns how its
 database is pulled, with the same four functions: `discover` (list the files), `defaults` (what a bare fetch pulls),
-`download` (one raw file into the run directory, conditionally against an earlier copy) and `fetch` (download, then
-sink, taking the module's own args model). `oews` serves `OE` (`OewsArgs`); `ces` serves `CE` and `SM`, its `discover`
+`download` (one raw file into the run directory, unconditionally) and `fetch` (unless the lake already holds the
+upload BLS serves, download, then sink, taking the module's own args model). `oews` serves `OE` (`OewsArgs`); `ces` serves `CE` and `SM`, its `discover`
 and `defaults` taking the descriptor and its `fetch` reading `CesArgs.dataset`; `qcew` serves `QCEW` (`QcewArgs`).
-The `fetch` flags are the fields of the shared `FetchArgs` (`cache`, `from_existing`, `force`), which cyclopts exposes
-directly as `--cache`, `--from-existing` and `--force` (`Parameter(name="*")` on the class; the flag help is its
-`Attributes` section), and each `DATASETS` row holds its module's model with `dataset` set, evolved with those flags
-before the call. Not every module reads every flag yet: `from_existing` is oe/ce/sm's, `force` is qcew's, and the
-flag help says so. The differences between the datasets are code in those modules, not flags on a descriptor: `oews` and `ces`
-parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews` alone reads `oe.occupation`
-quoted; `qcew` takes its defaults from the links of its download page (no yearly file is a superset of another; its
-`discover` HEADs each), decides per file against the lake (`partition_modified`, then a `head` when the lake holds
-the file), unpacks the one member of each zip, reads every file comma-separated and quoted, and sinks through its own
-`replace_file_partition` into `qcew_table(name)`. `_common.py` holds the primitives
-they share, none of which branches on the dataset: the session and the polite, retried request (`polite`, `RETRY`),
-runs (`start_run`, `Run`), the gzipped raw file (`store_raw`), the typed read of a file (`typed_file`, which takes the
-file's `separator` and whether it is `quoted` explicitly and nulls only its descriptor's `null_tokens`), the
-`time.series` sink (`replace_raw_table`, tab-separated, one table per file), the args models (`FetchArgs` and its
+The `fetch` flags are the fields of the shared `FetchArgs` (`cache`, `force`), which cyclopts exposes directly as
+`--cache` and `--force` (`Parameter(name="*")` on the class; the flag help is its `Attributes` section), and each
+`DATASETS` row holds its module's model with `dataset` set, evolved with those flags before the call; every module
+reads both. Every `fetch` decides per file against the lake first: `oews` and `ces` through `table_modified`, then a
+`served_modified` HEAD when the lake holds the table; `qcew` through its own `partition_modified`, then a `head` when
+the lake holds the file's partition. The differences between the datasets are code in those modules, not flags on a
+descriptor: `oews` and `ces` parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews`
+alone reads `oe.occupation` quoted; `qcew` takes its defaults from the links of its download page (no yearly file is a
+superset of another; its `discover` HEADs each), unpacks the one member of each zip, reads every file comma-separated
+and quoted, and sinks through its own `replace_file_partition` into `qcew_table(name)`. `_common.py` holds the
+primitives they share, none of which branches on the dataset: the session and the polite, retried request (`polite`,
+`RETRY`), the HEAD of a `time.series` file (`served_modified`), runs (`start_run`, `Run`), the gzipped raw file
+(`store_raw`), the typed read of a file (`typed_file`, which takes the file's `separator` and whether it is `quoted`
+explicitly and nulls only its descriptor's `null_tokens`), the `time.series` sink and the lookup beside it
+(`replace_raw_table`, tab-separated, one table per file; `table_modified`), the args models (`FetchArgs` and its
 per-dataset subclasses), and the name checks (`is_data_file`, `file_schema`, `file_url`).
 `_schemas.py` holds what every database shares (the `BlsDatabase` type, `DATA_SCHEMA`, the `time.series` URL and
 null-token defaults) and
@@ -134,9 +135,10 @@ answer).
   header carries `Last-Modified` rather than the download time, so the same body always gives the same bytes. Every
   table carries two
   trailing `timestamp with time zone` columns: `dd_extracted_at`, the run's start, and `dd_src_modified_at`, the
-  `Last-Modified` of the bytes it came from, so any row can be traced to the exact raw file. Every file a run gets is
-  sunk again, replacing the table (for qcew, the file's rows of it), so `bls.raw` always matches the newest run; the
-  one exception is a qcew file that is `unchanged`, whose rows are already the upload BLS serves.
+  `Last-Modified` of the bytes it came from, so any row can be traced to the exact raw file. Every file a run
+  downloads is sunk, replacing the table (for qcew, the file's rows of it), so `bls.raw` always holds the upload BLS
+  served at the last fetch; a file that is `unchanged` is neither downloaded nor sunk, its rows already being that
+  upload, so a run directory holds only the files that changed.
 - **All or nothing per table.** A file is streamed into the lake without ever being held in memory whole. Peak memory
   is mostly per-thread buffers and grows far more slowly than the file: at 16 threads about 1.6-1.75 GB max RSS for a
   350-550 MB data file, 2.8 GB for 4x that, and 3.9 GB for the 1.26 GB `oe.series` (that max RSS includes the file's
@@ -150,20 +152,24 @@ answer).
   short-lived DuckDB connection; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
   Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /
   `ducklake_cleanup_old_files` clears them.
-- **Caching is explicit.** What a download is compared against is always named. For the `time.series` databases it
-  is an earlier run directory, `--from-existing DIR`: each file's newest copy there (if any) sets `If-Modified-Since`
-  from the stamp in its name. A `304` sinks that copy where it is (nothing is linked or copied, and the new run
-  directory simply has no file for it); anything else, and every file without the flag, is downloaded afresh (they
-  do not read `--force` yet). For `qcew` it is the lake itself, and `--from-existing` is ignored: before downloading a
-  file, `fetch` reads `max(dd_src_modified_at)` of its `filename` partition (`qcew.partition_modified`, a read-only
-  attach); when there is one, a HEAD gets the `Last-Modified` BLS serves now, and if the two are the same instant the
-  file is `unchanged` (no GET, no sink, 0 B, 0 rows). A different stamp, earlier or later, or an empty partition (no
-  HEAD then) is downloaded and sunk. `--force` skips the lookup and the HEAD and downloads and sinks every file. A
-  qcew sink cut short rolls back whole, so the lake always holds a file's previous upload, its new one, or none: a
-  run that died is resumed by running it again. A lake not migrated through V4 fails the lookup before any request
-  (with `--force`, the sink after the download). A download streams to a `.part` sibling and is renamed onto its
-  stamped name only once complete and deleted if it fails, so a partial file never carries a valid stamp nor
-  lingers. Old run directories can be deleted freely.
+- **The lake is the baseline.** What a download is compared against is what the lake already holds, never an earlier
+  run directory: every row carries the `Last-Modified` of the upload it came from (`dd_src_modified_at`), and one sink
+  writes a table (for qcew, a file's `filename` partition) whole, so that stamp is one per file. Before downloading a
+  file, `fetch` reads it on a read-only attach: `max(dd_src_modified_at)` of the file's table for oe, ce and sm
+  (`table_modified`; a table that does not exist yet, which the sink would create, holds nothing) and of its partition
+  for qcew (`qcew.partition_modified`). When there is one, a HEAD gets the `Last-Modified` BLS serves now, and if the
+  two are the same instant the file is `unchanged` (no GET, no sink, 0 B, 0 rows). A different stamp, earlier or
+  later, or nothing held (no HEAD then) is downloaded and sunk: the lake follows the server, rollbacks included. That
+  is why it is a HEAD and an equality test rather than an `If-Modified-Since` GET: `download.bls.gov` answers `304` to
+  any date at or after the file's, so a conditional GET would keep the newer rows of a file BLS rolled back. The HEAD
+  costs one request per file the lake holds, the same as a `304` for a file that has not changed, and one extra only
+  for a file that has. `--force` skips the lookup and the HEAD and downloads and sinks every file. A sink cut short
+  rolls back whole, so the lake always holds a file's previous upload, its new one, or none: a run that died is resumed
+  by running it again (the one file whose download completed but whose sink did not is downloaded again). A lake
+  without the `bls.raw` schema, or for qcew not migrated through V4, fails the lookup before any request (with
+  `--force`, the sink after the download). A download streams to a `.part` sibling and is renamed onto its stamped
+  name only once complete and deleted if it fails, so a partial file never carries a valid stamp nor lingers. Old run
+  directories can be deleted freely: nothing reads them again.
 - **Two retry layers, one each side of the response.** Before a response is returned, urllib3 retries connection
   failures and 408/429/500/502/503/504 up to 5 times with backoff, honouring `Retry-After`. After it is returned,
   [tenacity](https://tenacity.readthedocs.io/) repeats the whole request up to 4 times (exponential backoff with

@@ -232,8 +232,9 @@ This replaces the earlier resume of a run directory (`--from-existing DIR` for q
 cut short is one rolled-back transaction, so after a run dies the lake holds each file's previous upload, its new
 one, or none, and a plain rerun downloads exactly the files that are not in the lake at their current upload. The
 cost is that the one file whose download completed but whose sink did not is downloaded again rather than re-sunk
-from disk. qcew no longer reads `--from-existing` (oe/ce/sm keep it as their `If-Modified-Since` baseline);
-`FetchResult.status` is `downloaded | not_modified | unchanged`, `not_modified` being oe/ce/sm's 304.
+from disk. qcew no longer reads `--from-existing`, and since the same day neither do oe/ce/sm: the flag is gone,
+they decide against the lake the same way (`ces-extraction-plan.md` §6), and `FetchResult.status` is
+`downloaded | unchanged` for every dataset.
 
 **The sink (`_qcew.replace_file_partition`, into `_qcew.qcew_table(name)`).** The table is the file name with its year
 dropped: `qcew.2024_qtrly_singlefile` → `lake.bls.raw.qcew_qtrly_singlefile`, `qcew.1990_annual_singlefile` →
