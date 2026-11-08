@@ -9,9 +9,8 @@ import io
 import os
 import tempfile
 import zipfile
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from io import BufferedRandom
 from pathlib import Path
 from typing import Final
 
@@ -123,11 +122,9 @@ def started_run(tmp_path: Path) -> Run:
     return run
 
 
-def tagged(name: str, body: str, *chunks: Iterable[bytes]) -> bytes:
-    """``body`` as ``download`` would write it for ``name``: through ``with_filename``, in one
-    chunk unless ``chunks`` is given.
-    """
-    return b"".join(qcew.with_filename(name, chunks[0] if chunks else [body.encode()]))
+def tagged(name: str, body: str) -> bytes:
+    """``body`` as ``download`` would write it for ``name``: through ``with_filename``."""
+    return b"".join(qcew.with_filename(name, [body.encode()]))
 
 
 def zipped(*members: tuple[str, bytes]) -> bytes:
@@ -473,22 +470,23 @@ def test_with_filename_tags_the_header_and_every_row_before_its_terminator() -> 
     ids=["lf", "no-final-newline", "trailing-blank-lines", "inner-blank-line", "empty"],
 )
 def test_with_filename_line_endings_and_blank_lines(body: bytes, expected: bytes) -> None:
-    assert tagged("qcew.size_titles", "", [body]) == expected
+    assert b"".join(qcew.with_filename("qcew.size_titles", [body])) == expected
 
 
 def test_with_filename_is_the_same_whatever_the_chunking() -> None:
+    name: str = "qcew.2026_qtrly_singlefile"
     body: bytes = QTRLY.encode()
-    whole: bytes = tagged("qcew.2026_qtrly_singlefile", QTRLY)
+    whole: bytes = tagged(name, QTRLY)
     # every chunk size from 1 byte up: boundaries fall inside fields, before "\n" and between
     # "\r" and "\n"
     for size in (1, 2, 3, 7, 64, 1000, len(body)):
         chunks: list[bytes] = [body[i : i + size] for i in range(0, len(body), size)]
-        assert tagged("qcew.2026_qtrly_singlefile", "", chunks) == whole, size
+        assert b"".join(qcew.with_filename(name, chunks)) == whole, size
     # a chunk boundary exactly between \r and \n keeps the CRLF intact
     cr: int = body.index(b"\r\n") + 1
-    assert tagged("qcew.2026_qtrly_singlefile", "", [body[:cr], body[cr:]]) == whole
+    assert b"".join(qcew.with_filename(name, [body[:cr], body[cr:]])) == whole
     # an empty chunk in the stream changes nothing
-    assert tagged("qcew.2026_qtrly_singlefile", "", [b"", body[:cr], b"", body[cr:], b""]) == whole
+    assert b"".join(qcew.with_filename(name, [b"", body[:cr], b"", body[cr:], b""])) == whole
 
 
 def test_download_zip_gzips_its_one_member(
@@ -497,11 +495,11 @@ def test_download_zip_gzips_its_one_member(
     body: bytes = zipped(("2025.q1-q4.singlefile.csv", QTRLY.encode()))
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
-    spooled: list[tuple[dict[str, Path], BufferedRandom]] = []
+    spooled: list[tuple[dict[str, Path], io.BufferedRandom]] = []
     real_temporary_file: Final = tempfile.TemporaryFile
 
-    def spy(**kwargs: Path) -> BufferedRandom:
-        tmp: BufferedRandom = real_temporary_file(dir=kwargs["dir"])
+    def spy(**kwargs: Path) -> io.BufferedRandom:
+        tmp: io.BufferedRandom = real_temporary_file(dir=kwargs["dir"])
         spooled.append((kwargs, tmp))
         return tmp
 
