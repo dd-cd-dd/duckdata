@@ -38,6 +38,7 @@ import duckdb
 import narwhals as nw
 import niquests
 import polars as pl
+from cyclopts import Parameter
 from loguru import logger
 from tenacity import (
     retry,
@@ -150,22 +151,24 @@ class FetchResult(NamedTuple):
     """Where the rows went: ``lake.bls.raw.<table>`` (``bls_table(name)``)."""
 
 
+@Parameter(name="*")
 @attrs.frozen(kw_only=True)
 class FetchArgs:
-    """The flags every ``dd-scrape bls fetch`` shares, as cyclopts populates them.
+    """The flags every dataset's ``fetch`` shares; the ``dd-scrape bls fetch`` flag group.
 
-    The base of each dataset's own model (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which is what
-    its ``fetch`` reads; the CLI builds the dataset model from this one.
+    ``Parameter(name="*")`` makes cyclopts expose the fields as the command's own ``--cache`` and
+    ``--from-existing`` flags (the help below is theirs), and subclasses inherit it. Each dataset's
+    ``fetch`` reads its own subclass (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which adds
+    ``dataset``; the CLI evolves that from this one.
 
     Attributes
     ----------
     cache
-        Where run directories go: this run's raw files land in CACHE/bls_TIMESTAMP/, each named
-        NAME_STAMP.gz (gzipped) after its Last-Modified. Untrusted data: only polars reads it.
+        Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/, each
+        named after its Last-Modified.
     from_existing
-        An earlier run directory (e.g. .cache/bls_20261014T123000Z) to download conditionally
-        against: a file whose newest copy there the server reports unchanged is sunk from that
-        copy instead of downloaded again. Without it every file is downloaded unconditionally.
+        An earlier run directory (e.g. .cache/bls_20261014T123000Z) whose raw files this run reuses
+        where it can; each dataset's fetch says how. Without it every file is downloaded afresh.
     """
 
     cache: Path = CACHE_ROOT
@@ -174,21 +177,39 @@ class FetchArgs:
 
 @attrs.frozen(kw_only=True)
 class OewsArgs(FetchArgs):
-    """``FetchArgs`` for ``oews.fetch``: the one OEWS database, ``oe``."""
+    """``FetchArgs`` for ``oews.fetch``.
+
+    Attributes
+    ----------
+    dataset
+        The one OEWS database, ``oe``.
+    """
 
     dataset: Literal["oe"] = "oe"
 
 
 @attrs.frozen(kw_only=True)
 class CesArgs(FetchArgs):
-    """``FetchArgs`` for ``ces.fetch``: which of its two databases, ``ce`` or ``sm``."""
+    """``FetchArgs`` for ``ces.fetch``.
+
+    Attributes
+    ----------
+    dataset
+        Which of its two databases: ``ce`` (CES national) or ``sm`` (CES state and metro).
+    """
 
     dataset: Literal["ce", "sm"]
 
 
 @attrs.frozen(kw_only=True)
 class QcewArgs(FetchArgs):
-    """``FetchArgs`` for ``qcew.fetch``: the one QCEW database, ``qcew``."""
+    """``FetchArgs`` for ``qcew.fetch``.
+
+    Attributes
+    ----------
+    dataset
+        The one QCEW database, ``qcew``.
+    """
 
     dataset: Literal["qcew"] = "qcew"
 

@@ -1,7 +1,8 @@
-"""The cyclopts wiring: routing names to datasets, defaults, the flag group, keep-going failure
-handling, exit status.
+"""The cyclopts wiring: routing names to datasets, defaults, the shared flag group becoming each
+dataset's args model, keep-going failure handling, exit status, help.
 """
 
+import io
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from typing import Final
 
 import duckdb
 import pytest
+from rich.console import Console
 
 from dd_scrape import cli
 from dd_scrape.bls import (
@@ -17,10 +19,12 @@ from dd_scrape.bls import (
     OE,
     QCEW,
     SM,
-    FetchArgs,
+    CesArgs,
     FetchResult,
     ListingEntry,
+    OewsArgs,
     Prefix,
+    QcewArgs,
     Run,
     bls_table,
     ces,
@@ -28,18 +32,22 @@ from dd_scrape.bls import (
     qcew,
 )
 
-type Calls = list[tuple[str, str, Path, Path | None]]
-"""Every dataset ``fetch`` call the fakes saw: ``(prefix, name, run.dir, from_existing)``."""
-type Fetch = Callable[[Run, str, FetchArgs], FetchResult]
-"""The shape of a dataset module's ``fetch`` as the CLI calls it (``cli.Dataset.fetch``)."""
+type Calls = list[tuple[Prefix, str, Path, Path | None]]
+"""Every dataset ``fetch`` call the fake saw: ``(args.dataset, name, run.dir, args.from_existing)``.
+
+The prefix comes from the args model the CLI built, so it checks the routing end to end.
+"""
+type Fetch = Callable[[Run, str, OewsArgs | CesArgs | QcewArgs], FetchResult]
+"""One fake standing in for every module's ``fetch``: it accepts any dataset's args model."""
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 
 
-def fake_fetch(prefix: Prefix, errors: Mapping[str, Exception], calls: Calls) -> Fetch:
-    def fetch(run: Run, name: str, args: FetchArgs) -> FetchResult:
+def fake_fetch(errors: Mapping[str, Exception], calls: Calls) -> Fetch:
+    def fetch(run: Run, name: str, args: OewsArgs | CesArgs | QcewArgs) -> FetchResult:
         assert run.dir.is_dir()
         assert run.dir.name == f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
-        calls.append((prefix, name, run.dir, args.from_existing))
+        assert run.dir.parent == args.cache  # the run was started where --cache said
+        calls.append((args.dataset, name, run.dir, args.from_existing))
         if name in errors:
             raise errors[name]
         return FetchResult(name, "downloaded", MODIFIED, 10, 5, bls_table(name))
@@ -47,14 +55,26 @@ def fake_fetch(prefix: Prefix, errors: Mapping[str, Exception], calls: Calls) ->
     return fetch
 
 
-def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Prefix, cli.Dataset]:
-    """``cli.DATASETS`` with every dataset's ``fetch`` faked; discover and defaults stay real."""
-    return {p: d._replace(fetch=fake_fetch(p, errors, calls)) for p, d in cli.DATASETS.items()}
+def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Prefix, cli.AnyDataset]:
+    """``cli.DATASETS`` with every module's ``fetch`` faked; args, discover, defaults stay real."""
+    return {p: d._replace(fetch=fake_fetch(errors, calls)) for p, d in cli.DATASETS.items()}
 
 
 def test_datasets_bind_each_module_to_its_database() -> None:
     assert list(cli.DATASETS) == ["oe", "ce", "sm", "qcew"]
     assert [d.db for d in cli.DATASETS.values()] == [OE, CE, SM, QCEW]
+    assert [d.fetch for d in cli.DATASETS.values()] == [
+        oews.fetch,
+        ces.fetch,
+        ces.fetch,
+        qcew.fetch,
+    ]
+    assert [d.args for d in cli.DATASETS.values()] == [
+        OewsArgs(),
+        CesArgs(dataset="ce"),
+        CesArgs(dataset="sm"),
+        QcewArgs(),
+    ]
     assert cli.DATASETS["ce"].defaults() == ces.defaults(CE)
     assert cli.DATASETS["sm"].defaults() == ces.defaults(SM)
     assert cli.dataset_of_file("sm.data.49.VirginIslands") is cli.DATASETS["sm"]
@@ -205,9 +225,19 @@ def test_discover_logs_each_database_and_exits_1_on_failure(
     assert [line.split()[0] for line in logs] == ["oe.series", "ce", "sm.series"]
 
 
-def test_help_renders() -> None:
+def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
+    out = io.StringIO()
     with pytest.raises(SystemExit):
-        cli.app(["bls", "fetch", "--help"])
+        cli.app(["bls", "fetch", "--help"], console=Console(file=out, width=200))
+    text: str = re.sub(r"\s+", " ", out.getvalue())
+    assert text.count("--cache PATH") == text.count("--from-existing PATH") == 1
+    assert "[default: .cache]" in text  # the attrs field default, not a hand-written one
+    assert "An earlier run directory" in text  # FetchArgs' Attributes section is the flag help
+    assert "[choices: oe, ce, sm, qcew]" in text
+    assert "qcew is opt-in" in text
+    assert "--empty-db" not in text
+    assert "`" not in text
+    assert "oe.data.*" in text
 
 
 def test_fetch_without_db_never_lists_or_fetches_qcew(
@@ -257,7 +287,7 @@ def test_fetch_db_qcew_uses_its_listed_defaults(
 ) -> None:
     calls: Calls = []
     listed: tuple[str, ...] = ("qcew.area_titles", "qcew.2026_qtrly_singlefile")
-    datasets: Mapping[Prefix, cli.Dataset] = fake_datasets({}, calls)
+    datasets: Mapping[Prefix, cli.AnyDataset] = fake_datasets({}, calls)
     monkeypatch.setattr(
         cli, "DATASETS", {**datasets, "qcew": datasets["qcew"]._replace(defaults=lambda: listed)}
     )
