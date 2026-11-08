@@ -1,7 +1,14 @@
 """The primitives every BLS dataset module is built from: runs, the session, raw files, the sink.
 
-One BLS tabular file becomes one table of the lake's ``bls.raw`` schema, named after it
-(``oe.series`` -> ``lake.bls.raw.oe_series``) and replaced whole on every sink. A database
+Every BLS tabular file lands in the lake's ``bls.raw`` schema, typed exactly (``typed_file``: every
+field read as a String, stripped, cast strictly to ``file_schema``, the two lineage columns
+appended) and streamed in through the Arrow C stream inside one DuckLake transaction that commits
+only when the rows written equal an independent count. Two sinks share that step. A
+``time.series`` file (oe/ce/sm) becomes one table named after it (``oe.series`` ->
+``lake.bls.raw.oe_series``), replaced whole on every sink: ``replace_raw_table``, here. A QCEW file
+lands in one table per *schema* (``qcew.2024_qtrly_singlefile`` ->
+``lake.bls.raw.qcew_qtrly_singlefile``, partitioned by its ``filename`` column), only its own rows
+deleted and inserted: ``_qcew.replace_file_partition``, in its module. A database
 has two kinds of tabular file: the *fixed* tables (mapping files and the series file, each with its
 own schema in ``db.schemas``) and the data files (``<prefix>.data.*`` in ``time.series``, sharing
 ``DATA_SCHEMA``; ``qcew.<year>_{qtrly,annual}_singlefile``), recognised by the name patterns of
@@ -10,8 +17,8 @@ serves: how a database is listed (an IIS directory or an HTML page of links), ho
 (a plain stream or a zip) and how its files are read (TSV or CSV, quoted or not) is code in the
 dataset modules ``_oews``, ``_ces`` and ``_qcew``, each with its own ``discover``, ``defaults``,
 ``download`` and ``fetch`` over what is here: ``polite`` requests on ``SESSION`` under ``RETRY``,
-``store_raw`` for the gzipped raw file, ``sink_bls_to_ducklake`` for the lake. ``FetchArgs`` is
-what the CLI's ``fetch`` flags populate and every dataset's ``fetch`` reads.
+``store_raw`` for the gzipped raw file, ``typed_file`` and ``replace_raw_table`` for the lake.
+``FetchArgs`` is what the CLI's ``fetch`` flags populate and every dataset's ``fetch`` reads.
 
 Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
 ``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
@@ -129,7 +136,7 @@ class ListingEntry(NamedTuple):
 
 
 class RawFile(NamedTuple):
-    """What ``_oews.download`` and ``_ces.download`` hand ``sink_bls_to_ducklake``.
+    """What ``_oews.download`` and ``_ces.download`` hand ``replace_raw_table``.
 
     The raw bytes to read and their lineage. ``_qcew.download`` returns the path alone: its lineage
     is the stamp in the name.
@@ -236,7 +243,7 @@ def file_schema(db: BlsDatabase, name: str) -> pl.Schema:
     """The exact schema of one file of ``db``, or ``ValueError`` for a name that is not its file.
 
     This is the one place a name is checked: a dataset's ``download`` (through ``file_url``) calls
-    it before touching the network or the disk, ``sink_bls_to_ducklake`` to know what to read. A
+    it before touching the network or the disk, ``typed_file`` to know what to read. A
     fixed table has its own schema; a data file has that of the first ``db.data`` pattern it
     matches.
     """
@@ -333,12 +340,27 @@ def bls_table(name: str) -> str:
 
     ``oe.data.1.AllData`` -> ``lake.bls.raw.oe_data_1_alldata``. ``file_schema`` only admits names
     of letters, digits, dots and underscores, so the table is ``[a-z0-9_]`` and needs no quoting.
-    ``lake`` is the alias ``sink_bls_to_ducklake`` attaches the lake under, as ``egg.sql`` does.
+    ``lake`` is the alias both sinks attach the lake under, as ``egg.sql`` does. The QCEW data files
+    do not use this directly: ``_qcew.qcew_table`` drops the year first, so a kind's yearly files
+    share one table.
     """
     return f"lake.{BLS_RAW}.{name.lower().replace('.', '_')}"
 
 
-def sink_bls_to_ducklake(
+class TypedFile(NamedTuple):
+    """One BLS file read and typed (``typed_file``): what either sink streams into the lake."""
+
+    frame: pl.LazyFrame
+    """The file cast to ``file_schema(db, name)`` with ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT``
+    appended, still lazy: its ``collect_batches(engine="streaming", lazy=True)`` is the Arrow C
+    stream a sink registers with DuckDB, read once, batch by batch, never whole in memory."""
+    rows: int
+    """The file's row count, taken independently of ``frame`` (polars counts lines without
+    parsing, ~0.04 s on a 1.3 GB file): what the lake must report having written before a sink
+    commits."""
+
+
+def typed_file(
     db: BlsDatabase,
     name: str,
     src: Path,
@@ -347,28 +369,22 @@ def sink_bls_to_ducklake(
     quote_char: Literal['"'] | None,
     extracted_at: datetime,
     src_modified_at: datetime,
-) -> int:
-    """Replace the lake table ``bls_table(name)`` with the BLS file ``src``; return its row count.
+) -> TypedFile:
+    """Read the BLS file ``src`` as ``name`` of ``db``, typed and stamped: what both sinks share.
 
     ``src`` may be plain or gzipped (``store_raw`` writes ``.gz``): polars detects the compression.
-
     The caller states the file's dialect: ``separator`` (``time.series`` files are tab-separated,
     QCEW's comma-separated) and ``quote_char`` (``'"'`` for RFC-4180 quoted fields, ``None`` for a
-    file with no quoting at all, so a ``"`` in it is data). Every field is read as a String and
-    stripped (headers, ids and values are space-padded), then cast strictly to
-    ``file_schema(db, name)``, so an unexpected token raises instead of becoming null; only the
-    ``NULL_TOKENS`` columns can be null.
-    ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT`` are appended, every row stamped with both in UTC (each
-    must be tz-aware: a naive one raises ``ValueError`` rather than being guessed at). The pipeline
-    is narwhals over the polars scan; ``to_native()`` hands back the ``pl.LazyFrame``, whose
-    ``collect_batches`` is an Arrow C stream that DuckDB pulls batch by batch (no pyarrow) into one
-    ``create or replace table``, so the file is never in memory whole. That statement runs in an
-    explicit DuckLake transaction, committed only once the rows written equal an independent count
-    of the file's rows: a token that fails its cast anywhere in the file (it surfaces as
-    ``duckdb.InvalidInputException``) rolls it back, so the table is always either the previous sink
-    or this one. ``LAKE`` must already hold the ``bls.raw`` schema (``incubate init`` then
-    ``incubate migrate``). DuckLake keeps the replaced table's parquet files as time-travel history
-    until ``ducklake_expire_snapshots`` / ``ducklake_cleanup_old_files``.
+    file with no quoting at all, so a ``"`` in it is data). The header must be exactly the columns
+    of ``file_schema(db, name)`` (else ``ValueError``), and an empty file is a polars
+    ``NoDataError``. Every field is read as a String and stripped (headers, ids and values are
+    space-padded), then cast strictly to that schema, so an unexpected token raises instead of
+    becoming null (it surfaces when the stream is read, as ``duckdb.InvalidInputException``); only
+    the ``NULL_TOKENS`` columns can be null, and a Boolean column is ``T``/``F``. ``EXTRACTED_AT``
+    and ``SRC_MODIFIED_AT`` are appended, every row stamped with both in UTC (each must be
+    tz-aware: a naive one raises ``ValueError`` rather than being guessed at). The pipeline is
+    narwhals over the polars scan; ``to_native()`` hands back the ``pl.LazyFrame``. Nothing is read
+    but the row count: the frame is collected by the sink that registers it.
     """
     for stamp in (extracted_at, src_modified_at):
         if stamp.utcoffset() is None:
@@ -387,9 +403,10 @@ def sink_bls_to_ducklake(
     )
     if (got := lf.collect_schema().names()) != schema.names():
         raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
+    rows: int
     match lf.select(nw.len()).collect().rows():
-        case [(int(expected),)]:
-            pass
+        case [(int(n),)]:
+            rows = n
         case _:
             raise ValueError(f"{name}: counting the file's rows gave no row count")
     exprs: list[nw.Expr] = []
@@ -400,7 +417,7 @@ def sink_bls_to_ducklake(
         if dtype == nw.Boolean:  # T / F
             e = e.replace_strict({"T": True, "F": False}, return_dtype=nw.Boolean())
         exprs.append(e.cast(dtype).alias(col))
-    native: pl.LazyFrame = (
+    return TypedFile(
         lf.select(exprs)
         .with_columns(
             nw.lit(extracted_at.astimezone(UTC), nw.Datetime("us", "UTC")).alias(EXTRACTED_AT),
@@ -408,18 +425,56 @@ def sink_bls_to_ducklake(
                 SRC_MODIFIED_AT
             ),
         )
-        .to_native()
+        .to_native(),
+        rows,
+    )
+
+
+def replace_raw_table(
+    db: BlsDatabase,
+    name: str,
+    src: Path,
+    *,
+    separator: Literal[",", "\t"],
+    quote_char: Literal['"'] | None,
+    extracted_at: datetime,
+    src_modified_at: datetime,
+) -> int:
+    """Replace the lake table ``bls_table(name)`` with the BLS file ``src``; return its row count.
+
+    The sink of the ``time.series`` databases (``_oews.fetch``, ``_ces.fetch``): one table per
+    file, replaced whole. The file is read and typed by ``typed_file`` (its arguments are passed
+    through; see it for the dialect, the strict casts and the lineage stamps), and its
+    ``collect_batches`` Arrow C stream is pulled by DuckDB (no pyarrow) into one ``create or
+    replace table`` in an explicit DuckLake transaction, committed only once the rows written
+    equal ``TypedFile.rows``: a token that fails its cast anywhere in the file (it surfaces as
+    ``duckdb.InvalidInputException``) or a count mismatch (``ValueError``) leaves the block
+    uncommitted, which closes the connection and rolls back, so the table is always either the
+    previous sink or this one. ``LAKE`` must already hold the ``bls.raw`` schema (``incubate init``
+    then ``incubate migrate``). DuckLake keeps the replaced table's parquet files as time-travel
+    history until ``ducklake_expire_snapshots`` / ``ducklake_cleanup_old_files``. QCEW files go
+    through ``_qcew.replace_file_partition`` instead, which replaces one file's rows of a shared
+    table.
+    """
+    typed: TypedFile = typed_file(
+        db,
+        name,
+        src,
+        separator=separator,
+        quote_char=quote_char,
+        extracted_at=extracted_at,
+        src_modified_at=src_modified_at,
     )
     with duckdb.connect() as con:
         con.execute("attach ? as lake", [LAKE])
-        con.register("bls_src", native.collect_batches(engine="streaming", lazy=True))
+        con.register("bls_src", typed.frame.collect_batches(engine="streaming", lazy=True))
         con.begin()
         match con.execute(f"create or replace table {bls_table(name)} as from bls_src").fetchall():
-            case [(int(rows),)] if rows == expected:
+            case [(int(rows),)] if rows == typed.rows:
                 con.commit()
                 return rows
             # raising leaves the block, which closes the connection: the transaction rolls back
             case [(int(rows),)]:
-                raise ValueError(f"{name}: wrote {rows} rows, counted {expected}")
+                raise ValueError(f"{name}: wrote {rows} rows, counted {typed.rows}")
             case _:
-                raise ValueError(f"{name}: the lake reported no row count, counted {expected}")
+                raise ValueError(f"{name}: the lake reported no row count, counted {typed.rows}")

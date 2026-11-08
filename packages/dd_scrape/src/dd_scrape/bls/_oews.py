@@ -33,7 +33,7 @@ from dd_scrape.bls._common import (
     file_url,
     is_data_file,
     polite,
-    sink_bls_to_ducklake,
+    replace_raw_table,
     store_raw,
 )
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
@@ -201,7 +201,7 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
     )
     raw: RawFile = download(name, run, from_existing=existing)
     quote_char: Literal['"'] | None = '"' if name in QUOTED else None
-    rows: int = sink_bls_to_ducklake(
+    rows: int = replace_raw_table(
         OE,
         name,
         raw.path,

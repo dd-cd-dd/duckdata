@@ -27,7 +27,7 @@ from dd_scrape.bls import (
     bls_table,
     ces,
     is_data_file,
-    sink_bls_to_ducklake,
+    replace_raw_table,
 )
 from dd_scrape.bls._common import LISTING_TZ
 
@@ -127,7 +127,7 @@ def test_sink_data(lake: Lake, tmp_path: Path, db: BlsDatabase, name: str, serie
         newline="",
     )
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             db,
             name,
             src,
@@ -156,7 +156,7 @@ def test_sink_period_lf_only_and_padded(lake: Lake, tmp_path: Path, db: BlsDatab
         newline="",
     )
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             db,
             f"{db.prefix}.period",
             src,
@@ -184,7 +184,7 @@ def test_sink_ce_industry_keeps_naics_sentinel(lake: Lake, tmp_path: Path) -> No
         newline="",
     )
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             CE,
             "ce.industry",
             src,
@@ -212,7 +212,7 @@ def test_sink_sm_series(lake: Lake, tmp_path: Path) -> None:
         newline="",
     )
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             SM,
             "sm.series",
             src,
@@ -246,7 +246,7 @@ def test_sink_sm_series(lake: Lake, tmp_path: Path) -> None:
 
 def test_sink_rejects_file_of_other_database(lake: Lake, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not a ce file"):
-        sink_bls_to_ducklake(
+        replace_raw_table(
             CE,
             "sm.series",
             tmp_path / "sm.series",

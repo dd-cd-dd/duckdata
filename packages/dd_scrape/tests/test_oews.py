@@ -25,7 +25,7 @@ from dd_scrape.bls import (
     Run,
     is_data_file,
     oews,
-    sink_bls_to_ducklake,
+    replace_raw_table,
 )
 from dd_scrape.bls._common import LISTING_TZ
 
@@ -189,7 +189,7 @@ DATA: str = (
 def test_sink_data(lake: Lake, tmp_path: Path) -> None:
     (tmp_path / "oe.data.1.AllData").write_text(DATA, newline="")
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             tmp_path / "oe.data.1.AllData",
@@ -246,7 +246,7 @@ def test_sink_data_rejects_unexpected_token(
     src: Path = tmp_path / "oe.data.0.Current"
     src.write_text(DATA, newline="")
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.0.Current",
             src,
@@ -259,7 +259,7 @@ def test_sink_data_rejects_unexpected_token(
     )
     src.write_text(DATA + bad_row, newline="")
     with pytest.raises(duckdb.InvalidInputException, match=match):
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.0.Current",
             src,
@@ -276,7 +276,7 @@ def test_sink_replaces_the_table(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA, newline="")
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -291,7 +291,7 @@ def test_sink_replaces_the_table(lake: Lake, tmp_path: Path) -> None:
         DATA.splitlines(keepends=True)[0] + DATA.splitlines(keepends=True)[2], newline=""
     )
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -316,7 +316,7 @@ def test_sink_rejects_header_drift(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA.replace("period", "periods"), newline="")
     with pytest.raises(ValueError, match=r"columns .* != expected"):
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -345,7 +345,7 @@ def test_sink_series_null_footnote_and_ints(lake: Lake, tmp_path: Path) -> None:
         newline="",
     )
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.series",
             src,
@@ -373,7 +373,7 @@ def test_sink_occupation_quoted_and_empty_description(lake: Lake, tmp_path: Path
         newline="",
     )
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.occupation",
             src,
@@ -401,7 +401,7 @@ def test_sink_industry_rejects_unknown_boolean(lake: Lake, tmp_path: Path) -> No
         newline="",
     )
     with pytest.raises(duckdb.InvalidInputException, match="replace_strict"):
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.industry",
             src,
@@ -423,7 +423,7 @@ def test_sink_bad_token_deep_in_the_stream_keeps_the_previous_table(
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA, newline="")
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -443,7 +443,7 @@ def test_sink_bad_token_deep_in_the_stream_keeps_the_previous_table(
         newline="",
     )
     with pytest.raises(duckdb.InvalidInputException, match="year"):
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -464,7 +464,7 @@ def test_sink_count_mismatch_rolls_back(
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA, newline="")
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -477,7 +477,7 @@ def test_sink_count_mismatch_rolls_back(
     )
     monkeypatch.setattr(nw, "len", lambda: nw.lit(4))  # the independent count disagrees
     with pytest.raises(ValueError, match="wrote 3 rows, counted 4"):
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -499,7 +499,7 @@ def test_sink_to_parquet_keeps_dtypes_and_stamps_in_utc(lake: Lake, tmp_path: Pa
     src.write_text(DATA, newline="")
     new_york: ZoneInfo = ZoneInfo("America/New_York")
     assert (
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,
@@ -527,7 +527,7 @@ def test_sink_rejects_naive_stamp(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.data.1.AllData"
     src.write_text(DATA, newline="")
     with pytest.raises(ValueError, match="naive"):
-        sink_bls_to_ducklake(
+        replace_raw_table(
             OE,
             "oe.data.1.AllData",
             src,

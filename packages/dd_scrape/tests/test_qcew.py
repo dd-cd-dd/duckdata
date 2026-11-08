@@ -1,5 +1,6 @@
 """QCEW (``qcew``): the ``filename`` column appended as a file streams, sinking synthetic CSVs into
-a real lake (exact schemas, quoted codes, the three disclosure-code nulls), the zip download, fetch
+a real lake (one table per schema partitioned by ``filename``, a file's rows replaced in one
+transaction; exact schemas, quoted codes, the three disclosure-code nulls), the zip download, fetch
 and its resume of an earlier run, the download page as the listing, and the listed defaults.
 """
 
@@ -27,7 +28,6 @@ from dd_scrape.bls import (
     Run,
     bls_table,
     qcew,
-    sink_bls_to_ducklake,
 )
 from dd_scrape.bls._qcew import FILENAME, QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
 
@@ -127,24 +127,54 @@ def zipped(*members: tuple[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+def sink(name: str, src: Path, extracted_at: datetime = AT) -> int:
+    """``qcew.replace_file_partition`` of ``src`` as ``name``, stamped ``MODIFIED``."""
+    return qcew.replace_file_partition(
+        name, src, extracted_at=extracted_at, src_modified_at=MODIFIED
+    )
+
+
+def raw_tables(lake: Lake) -> list[str]:
+    """Every table of the lake's ``bls.raw`` schema, sorted."""
+    return sorted(
+        lake(
+            "select t.table_name from duckdb_tables() t "
+            "join duckdb_schemas() s on t.schema_oid = s.oid "
+            "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw'"
+        )["table_name"].to_list()
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "table"),
+    [
+        ("qcew.2026_qtrly_singlefile", "lake.bls.raw.qcew_qtrly_singlefile"),
+        ("qcew.1990_qtrly_singlefile", "lake.bls.raw.qcew_qtrly_singlefile"),
+        ("qcew.2025_annual_singlefile", "lake.bls.raw.qcew_annual_singlefile"),
+        ("qcew.area_titles", "lake.bls.raw.qcew_area_titles"),
+        ("qcew.agglevel_titles", "lake.bls.raw.qcew_agglevel_titles"),
+    ],
+)
+def test_qcew_table_is_one_per_schema(name: str, table: str) -> None:
+    assert qcew.qcew_table(name) == table
+    if name in QCEW.schemas:
+        assert table == bls_table(name)  # a title is its own table, named as every bls.raw table
+
+
+def test_qcew_table_rejects_a_name_that_is_not_a_qcew_file() -> None:
+    with pytest.raises(ValueError, match="not a qcew file"):
+        qcew.qcew_table("qcew.2025_q1_by_size")
+    with pytest.raises(ValueError, match="not a qcew file"):
+        qcew.qcew_table("ce.footnote")
+
+
 def test_sink_qtrly(lake: Lake, tmp_path: Path) -> None:
     name: str = "qcew.2026_qtrly_singlefile"
     src: Path = tmp_path / name
     src.write_bytes(tagged(name, QTRLY))
-    assert (
-        sink_bls_to_ducklake(
-            QCEW,
-            name,
-            src,
-            separator=",",
-            quote_char='"',
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
-        )
-        == 3
-    )
-    df: pl.DataFrame = lake(f"from {bls_table(name)} order by area_fips")
-    assert bls_table(name) == "lake.bls.raw.qcew_2026_qtrly_singlefile"
+    assert sink(name, src) == 3
+    df: pl.DataFrame = lake(f"from {qcew.qcew_table(name)} order by area_fips")
+    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]  # the kind's table, not the year's
     assert df.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
     assert len(QCEW_QTRLY_SCHEMA) == 43  # BLS's 42, then filename
     assert QCEW_QTRLY_SCHEMA.names()[-1] == FILENAME == "filename"
@@ -171,19 +201,8 @@ def test_sink_annual(lake: Lake, tmp_path: Path) -> None:
     name: str = "qcew.2025_annual_singlefile"
     src: Path = tmp_path / name
     src.write_bytes(tagged(name, ANNUAL))
-    assert (
-        sink_bls_to_ducklake(
-            QCEW,
-            name,
-            src,
-            separator=",",
-            quote_char='"',
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
-        )
-        == 1
-    )
-    df: pl.DataFrame = lake(f"from {bls_table(name)}")
+    assert sink(name, src) == 1
+    df: pl.DataFrame = lake("from lake.bls.raw.qcew_annual_singlefile")
     assert df.schema == pl.Schema({**QCEW_ANNUAL_SCHEMA, **STAMP})
     assert len(QCEW_ANNUAL_SCHEMA) == 39  # BLS's 38, then filename
     assert QCEW_ANNUAL_SCHEMA.names()[-1] == FILENAME
@@ -217,15 +236,8 @@ def test_sink_titles_mixed_and_full_quoting(lake: Lake, tmp_path: Path) -> None:
         )
     )
     for name, src in (("qcew.area_titles", areas), ("qcew.industry_titles", industries)):
-        assert sink_bls_to_ducklake(
-            QCEW,
-            name,
-            src,
-            separator=",",
-            quote_char='"',
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
-        )
+        assert sink(name, src)
+    assert raw_tables(lake) == ["qcew_area_titles", "qcew_industry_titles"]
     a: pl.DataFrame = lake("from lake.bls.raw.qcew_area_titles order by area_fips")
     assert a.schema == pl.Schema({**QCEW.schemas["qcew.area_titles"], **STAMP})
     assert a.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == [
@@ -241,37 +253,27 @@ def test_sink_titles_mixed_and_full_quoting(lake: Lake, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("token", ["", "(D)"], ids=["blank", "D"])
-def test_sink_rejects_a_non_numeric_measure_and_keeps_the_previous_table(
+def test_sink_rejects_a_non_numeric_measure_and_keeps_both_years(
     lake: Lake, tmp_path: Path, token: str
 ) -> None:
+    """A cast failure mid-file rolls the transaction back: the file's own earlier rows (deleted in
+    that transaction) and the other year's rows are both as they were.
+    """
     name: str = "qcew.2026_qtrly_singlefile"
+    other: str = "qcew.2024_qtrly_singlefile"
     src: Path = tmp_path / name
     src.write_bytes(tagged(name, QTRLY))
-    assert (
-        sink_bls_to_ducklake(
-            QCEW,
-            name,
-            src,
-            separator=",",
-            quote_char='"',
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
-        )
-        == 3
-    )
+    (tmp_path / other).write_bytes(tagged(other, QTRLY.replace('"2026"', '"2024"')))
+    assert (sink(other, tmp_path / other), sink(name, src)) == (3, 3)
+    snapshots: int = lake("select count(*) as n from lake.snapshots()")["n"].item()
     src.write_bytes(tagged(name, QTRLY.replace('"",1234,100,', f'"",{token},100,')))
     with pytest.raises(duckdb.InvalidInputException, match="qtrly_estabs"):
-        sink_bls_to_ducklake(
-            QCEW,
-            name,
-            src,
-            separator=",",
-            quote_char='"',
-            extracted_at=LATER,
-            src_modified_at=MODIFIED,
-        )
-    df: pl.DataFrame = lake(f"from {bls_table(name)}")
-    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (3, [AT])  # the earlier sink stands
+        sink(name, src, LATER)
+    df: pl.DataFrame = lake(f"from {qcew.qcew_table(name)}")
+    assert df.height == 6  # the earlier sinks stand, this file's rows included
+    assert df.group_by(FILENAME).len().sort(FILENAME).rows() == [(other, 3), (name, 3)]
+    assert df[EXTRACTED_AT].unique().to_list() == [AT]
+    assert lake("select count(*) as n from lake.snapshots()")["n"].item() == snapshots
 
 
 @pytest.mark.parametrize(
@@ -287,15 +289,91 @@ def test_sink_rejects_separator_or_header_drift(lake: Lake, tmp_path: Path, drif
     src: Path = tmp_path / "qcew.2026_qtrly_singlefile"
     src.write_bytes(drift)
     with pytest.raises(ValueError, match=r"columns .* != expected"):
-        sink_bls_to_ducklake(
-            QCEW,
-            "qcew.2026_qtrly_singlefile",
-            src,
-            separator=",",
-            quote_char='"',
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
-        )
+        sink("qcew.2026_qtrly_singlefile", src)
+    assert raw_tables(lake) == []  # nothing was created
+
+
+def test_sink_two_years_share_a_table_and_a_resink_replaces_only_its_rows(
+    lake: Lake, tmp_path: Path
+) -> None:
+    y2024: str = "qcew.2024_qtrly_singlefile"
+    y2025: str = "qcew.2025_qtrly_singlefile"
+    (tmp_path / y2024).write_bytes(tagged(y2024, QTRLY.replace('"2026"', '"2024"')))
+    (tmp_path / y2025).write_bytes(tagged(y2025, QTRLY.replace('"2026"', '"2025"')))
+    assert (sink(y2024, tmp_path / y2024), sink(y2025, tmp_path / y2025)) == (3, 3)
+    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]
+    table: str = qcew.qcew_table(y2024)
+    assert table == qcew.qcew_table(y2025) == "lake.bls.raw.qcew_qtrly_singlefile"
+    before: pl.DataFrame = lake(f"from {table} order by {FILENAME}, area_fips")
+    assert before.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
+    assert before.group_by(FILENAME).len().sort(FILENAME).rows() == [(y2024, 3), (y2025, 3)]
+    # BLS revises 2025: the one disclosed row is suppressed and the 1990-style row is gone
+    revised: str = "\r\n".join(QTRLY.replace('"2026"', '"2025"').split("\r\n")[:3]).replace(
+        '"",1234,100,101,102,', '"N",0,0,0,0,'
+    )
+    (tmp_path / y2025).write_bytes(tagged(y2025, revised + "\r\n"))
+    assert sink(y2025, tmp_path / y2025, LATER) == 2
+    after: pl.DataFrame = lake(f"from {table} order by {FILENAME}, area_fips")
+    assert after.filter(pl.col(FILENAME) == y2024).equals(before.filter(pl.col(FILENAME) == y2024))
+    rows_2025: pl.DataFrame = after.filter(pl.col(FILENAME) == y2025)
+    assert rows_2025["area_fips"].to_list() == ["01000", "C1018"]
+    assert rows_2025["disclosure_code"].to_list() == ["N", "N"]
+    assert rows_2025["qtrly_estabs"].to_list() == [0, 10]
+    assert rows_2025[EXTRACTED_AT].unique().to_list() == [LATER]
+    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]  # still the one table
+
+
+def test_sink_twice_is_idempotent(lake: Lake, tmp_path: Path) -> None:
+    """The ``"reused"`` path of ``fetch`` re-sinks a file an earlier run sank: same rows."""
+    name: str = "qcew.2026_qtrly_singlefile"
+    src: Path = tmp_path / name
+    src.write_bytes(tagged(name, QTRLY))
+    assert sink(name, src) == 3
+    once: pl.DataFrame = lake(f"from {qcew.qcew_table(name)} order by area_fips")
+    snapshots: int = lake("select count(*) as n from lake.snapshots()")["n"].item()
+    assert sink(name, src) == 3
+    twice: pl.DataFrame = lake(f"from {qcew.qcew_table(name)} order by area_fips")
+    assert twice.equals(once)
+    assert twice.height == 3  # replaced, not appended
+    assert lake("select count(*) as n from lake.snapshots()")["n"].item() == snapshots + 1
+
+
+def test_sink_partitions_the_table_by_filename(lake: Lake, tmp_path: Path) -> None:
+    """With inlining off even 3 rows go to parquet: each file's rows in its own
+    ``filename=<name>/`` directory, and replacing a file drops its files, leaving the other's.
+    """
+    lake("call lake.set_option('data_inlining_row_limit', 0)")
+    y2024: str = "qcew.2024_qtrly_singlefile"
+    y2025: str = "qcew.2025_qtrly_singlefile"
+    (tmp_path / y2024).write_bytes(tagged(y2024, QTRLY.replace('"2026"', '"2024"')))
+    (tmp_path / y2025).write_bytes(tagged(y2025, QTRLY.replace('"2026"', '"2025"')))
+    assert (sink(y2024, tmp_path / y2024), sink(y2025, tmp_path / y2025)) == (3, 3)
+    # the catalog records the partition on the table itself
+    assert lake(
+        "select t.table_name, c.column_name, pc.transform "
+        "from __ducklake_metadata_lake.ducklake_partition_column pc "
+        "join __ducklake_metadata_lake.ducklake_partition_info pi using (partition_id) "
+        "join __ducklake_metadata_lake.ducklake_table t on t.table_id = pc.table_id "
+        "join __ducklake_metadata_lake.ducklake_column c "
+        "on c.table_id = pc.table_id and c.column_id = pc.column_id "
+        "where pi.end_snapshot is null"
+    ).rows() == [("qcew_qtrly_singlefile", FILENAME, "identity")]
+    files: str = (
+        "select data_file from ducklake_list_files('lake', 'qcew_qtrly_singlefile', "
+        "schema => 'bls.raw') order by 1"
+    )
+    before: list[str] = lake(files)["data_file"].to_list()
+    assert [f.rsplit("/", 2)[1] for f in before] == [f"{FILENAME}={y2024}", f"{FILENAME}={y2025}"]
+    assert all(f.endswith(".parquet") for f in before)
+    assert sink(y2024, tmp_path / y2024, LATER) == 3
+    after: list[str] = lake(files)["data_file"].to_list()
+    assert [f.rsplit("/", 2)[1] for f in after] == [f"{FILENAME}={y2024}", f"{FILENAME}={y2025}"]
+    assert after[1] == before[1]  # 2025's parquet file is untouched
+    assert after[0] != before[0]  # 2024's was dropped whole and a new one written
+    assert lake(
+        "select delete_file_count from ducklake_table_info('lake') "
+        "where table_name = 'qcew_qtrly_singlefile'"
+    )["delete_file_count"].to_list() == [0]  # a partition drop, not a row-level delete file
 
 
 def test_with_filename_tags_the_header_and_every_row_before_its_terminator() -> None:
@@ -512,7 +590,7 @@ def test_fetch_unzips_and_reads_csv_into_the_lake(serve: Serve, lake: Lake, tmp_
         "downloaded",
         MODIFIED,
         3,
-        "lake.bls.raw.qcew_2026_qtrly_singlefile",
+        "lake.bls.raw.qcew_qtrly_singlefile",
     )
     assert r.bytes == (run.dir / "qcew.2026_qtrly_singlefile_20260821T130509Z.gz").stat().st_size
     df: pl.DataFrame = lake(f"from {r.table} order by area_fips")
@@ -585,27 +663,31 @@ def test_fetch_from_existing_skips_resinks_or_downloads(
         "reused",
         MODIFIED,
         3,
-        "lake.bls.raw.qcew_2024_qtrly_singlefile",
+        "lake.bls.raw.qcew_qtrly_singlefile",
     )
     assert sent == []  # neither the skip nor the re-sink asked the server anything
     assert list(run.dir.iterdir()) == []  # nothing linked or copied into the new run
 
     downloaded = qcew.fetch(run, "qcew.2025_qtrly_singlefile", args)
-    assert (downloaded.status, downloaded.rows) == ("downloaded", 3)
+    assert (downloaded.status, downloaded.rows, downloaded.table) == (
+        "downloaded",
+        3,
+        "lake.bls.raw.qcew_qtrly_singlefile",
+    )
     assert [(m, url, h.get("If-Modified-Since")) for m, url, h in sent] == [
         ("GET", "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip", None)
     ]
     assert [p.name for p in run.dir.iterdir()] == ["qcew.2025_qtrly_singlefile_20260821T130509Z.gz"]
-    tables: pl.DataFrame = lake(
-        "select table_name from duckdb_tables() where database_name = 'lake' order by 1"
-    )
-    assert tables["table_name"].to_list() == [
-        "qcew_2024_qtrly_singlefile",  # re-sunk from the earlier run's copy
-        "qcew_2025_qtrly_singlefile",  # downloaded
-    ]  # and no qcew_ownership_titles: skipped
-    df: pl.DataFrame = lake("from lake.bls.raw.qcew_2024_qtrly_singlefile")
+    # one table for both years (2024 re-sunk from the earlier run's copy, 2025 downloaded); the
+    # skipped ownership titles were never sunk, so they have no table
+    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]
+    all_rows: pl.DataFrame = lake("from lake.bls.raw.qcew_qtrly_singlefile")
+    assert all_rows.group_by(FILENAME).len().sort(FILENAME).rows() == [
+        ("qcew.2024_qtrly_singlefile", 3),
+        ("qcew.2025_qtrly_singlefile", 3),
+    ]
+    df: pl.DataFrame = all_rows.filter(pl.col(FILENAME) == "qcew.2024_qtrly_singlefile")
     assert sorted(df["year"].unique().to_list()) == [1990, 2024]  # the 2024 copy, not QTRLY
-    assert df[FILENAME].unique().to_list() == ["qcew.2024_qtrly_singlefile"]
     assert df[EXTRACTED_AT].unique().to_list() == [AT]  # this run's stamp, the copy's Last-Modified
     assert df[SRC_MODIFIED_AT].unique().to_list() == [MODIFIED]
 

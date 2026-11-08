@@ -8,9 +8,13 @@ QCEW a special case of the ``time.series`` engine is this module's own code over
 ``_common``: ``discover`` reads the links of the download page and HEADs each file, ``defaults``
 reads that listing (no yearly file is a superset of another), ``download`` unpacks the one member
 of a zip and appends a ``filename`` column to every line as it streams (``with_filename``: the
-on-disk contract every QCEW raw file keeps, so the yearly files of one kind can share one table
-partitioned by it), and ``fetch`` reads every file comma-separated and RFC-4180 quoted. QCEW never
-sends ``If-Modified-Since``: ``from_existing`` is an earlier run to *continue*, not a baseline
+on-disk contract every QCEW raw file keeps), and ``fetch`` sinks through this module's own
+``replace_file_partition`` rather than ``_common.replace_raw_table``: one lake table per *schema*
+(``qcew_table``: every ``qcew.<year>_qtrly_singlefile`` in ``lake.bls.raw.qcew_qtrly_singlefile``,
+every annual file in ``qcew_annual_singlefile``, each title in its own), partitioned by
+``filename``, each sink one DuckLake transaction that deletes the file's rows and inserts the new
+ones, so 78 yearly files are two tables rather than 78 with identical schemas. QCEW never sends
+``If-Modified-Since``: ``from_existing`` is an earlier run to *continue*, not a baseline
 (``fetch``). See ``docs/qcew-extraction-plan.md`` for the reasoning behind every column.
 """
 
@@ -24,10 +28,13 @@ from pathlib import Path, PurePosixPath
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
+import duckdb
 import polars as pl
 
 from dd_scrape.bls._common import (
+    BLS_RAW,
     CHUNK_BYTES,
+    LAKE,
     RETRY,
     RUN_STAMP,
     STAMP_GLOB,
@@ -36,13 +43,14 @@ from dd_scrape.bls._common import (
     ListingEntry,
     QcewArgs,
     Run,
+    TypedFile,
     bls_table,
     file_schema,
     file_url,
     is_data_file,
     polite,
-    sink_bls_to_ducklake,
     store_raw,
+    typed_file,
 )
 from dd_scrape.bls._schemas import BlsDatabase
 
@@ -168,6 +176,18 @@ INDEX_URL: Final = "https://www.bls.gov/cew/downloadable-data-files.htm"
 """The download page whose links ``discover`` reads: an HTML page, not a directory listing."""
 HREF_RE: Final = re.compile(r'href="([^"]+)"', re.IGNORECASE)
 """One link of the download page."""
+YEAR_RE: Final = re.compile(r"\.[0-9]{4}_")
+"""The year of a data-file name, ``qcew.2024_qtrly_singlefile`` -> ``qcew.qtrly_singlefile``:
+what ``qcew_table`` drops so a kind's yearly files share one table."""
+TABLE_EXISTS: Final = (
+    "select count(*) from duckdb_tables() t join duckdb_schemas() s on t.schema_oid = s.oid "
+    "where s.database_name = 'lake' and s.parent_schema = ? and s.schema_name = ? "
+    "and t.table_name = ?"
+)
+"""``1`` when the table ``<parent>.<schema>.<table>`` (the three parameters) exists in the attached
+lake, as seen by the current transaction: ``replace_file_partition`` creates and partitions a table
+only then. Nested DuckLake schemas show in ``duckdb_schemas`` as ``schema_name`` under
+``parent_schema``."""
 
 
 @RETRY
@@ -296,6 +316,88 @@ def download(name: str, run: Run) -> Path:
                         raise ValueError(f"{name}: {len(members)} zip members, expected 1")
 
 
+def qcew_table(name: str) -> str:
+    """The lake table the QCEW file ``name`` lands in: one per schema, not one per file.
+
+    The yearly data files of one kind share a table named without the year:
+    ``qcew.2024_qtrly_singlefile`` -> ``lake.bls.raw.qcew_qtrly_singlefile``,
+    ``qcew.1990_annual_singlefile`` -> ``lake.bls.raw.qcew_annual_singlefile``. A title keeps its
+    own, ``bls_table(name)``: ``qcew.area_titles`` -> ``lake.bls.raw.qcew_area_titles``. Every
+    one is partitioned by ``filename``, so a file's rows are a partition of their own, which
+    ``replace_file_partition`` replaces. A name that is not a file of ``QCEW`` is a ``ValueError``.
+    """
+    file_schema(QCEW, name)
+    return bls_table(YEAR_RE.sub(".", name, count=1))
+
+
+def replace_file_partition(
+    name: str, src: Path, *, extracted_at: datetime, src_modified_at: datetime
+) -> int:
+    """Replace the rows of the QCEW file ``name`` in ``qcew_table(name)``; return the count.
+
+    QCEW's sink, where ``_common.replace_raw_table`` is the ``time.series`` one: the table is
+    shared by every file of the schema, so this replaces one file's rows and leaves the others'.
+    ``src`` is read by ``typed_file`` (comma-separated, RFC-4180 quoted, cast strictly to
+    ``file_schema(QCEW, name)``, which ends in ``filename``, then the two lineage columns), and
+    everything below is one DuckLake transaction on a fresh connection:
+
+    1. If the table does not exist (``TABLE_EXISTS``) it is created from the typed frame's empty
+       Arrow stream, so its columns are exactly the frame's (``VARCHAR``, ``SMALLINT``, ``BIGINT``,
+       ``DOUBLE``, ``TIMESTAMP WITH TIME ZONE``, in the same order) with no second type mapping to
+       drift, and ``alter table ... set partitioned by (filename)`` is applied: DuckLake records
+       that on the table and lays every later insert out in ``filename=<name>/`` parquet files.
+       ``bls.raw`` tables are created on first file, not declared in a migration (``egg.sql``), so
+       an already-existing table (an earlier run's) is taken as is; it is never re-partitioned
+       here (re-issuing the ``alter`` on a partitioned table in the inserting transaction trips a
+       DuckLake internal error), so a table that predates partitioning must be dropped once.
+    2. ``delete from ... where filename = <name>``: with the partition, a whole-file drop of
+       metadata, no rows rewritten. For a single-file table (a title) this is the whole table.
+    3. ``insert into ... by name`` from the stream, which DuckDB pulls batch by batch (no pyarrow).
+
+    It commits only when the rows the insert reports equal ``TypedFile.rows``; a token that fails
+    its cast anywhere in the file (``duckdb.InvalidInputException``) or a count mismatch
+    (``ValueError``) leaves the block uncommitted, which closes the connection and rolls back, so
+    the table is always either its previous state or that with this file's rows replaced. Sinking
+    the same file twice (``fetch``'s ``"reused"``) gives the same rows as sinking it once, and a
+    yearly file BLS revised replaces only its own. ``LAKE`` must already hold the ``bls.raw``
+    schema (``incubate init`` then ``incubate migrate``); DuckLake keeps the deleted rows' parquet
+    files as time-travel history until ``ducklake_expire_snapshots`` /
+    ``ducklake_cleanup_old_files``.
+    """
+    table: str = qcew_table(name)
+    typed: TypedFile = typed_file(
+        QCEW,
+        name,
+        src,
+        separator=",",
+        quote_char='"',
+        extracted_at=extracted_at,
+        src_modified_at=src_modified_at,
+    )
+    with duckdb.connect() as con:
+        con.execute("attach ? as lake", [LAKE])
+        con.register("bls_src", typed.frame.collect_batches(engine="streaming", lazy=True))
+        con.begin()
+        parent, _, schema = BLS_RAW.partition(".")
+        match con.execute(TABLE_EXISTS, [parent, schema, table.rpartition(".")[2]]).fetchall():
+            case [(0,)]:
+                con.register(
+                    "bls_empty", typed.frame.clear().collect_batches(engine="streaming", lazy=True)
+                )
+                con.execute(f"create table {table} as from bls_empty")
+                con.execute(f"alter table {table} set partitioned by ({FILENAME})")
+        con.execute(f"delete from {table} where {FILENAME} = ?", [name])  # noqa: S608
+        match con.execute(f"insert into {table} by name from bls_src").fetchall():
+            case [(int(rows),)] if rows == typed.rows:
+                con.commit()
+                return rows
+            # raising leaves the block, which closes the connection: the transaction rolls back
+            case [(int(rows),)]:
+                raise ValueError(f"{name}: wrote {rows} rows, counted {typed.rows}")
+            case _:
+                raise ValueError(f"{name}: the lake reported no row count, counted {typed.rows}")
+
+
 def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     """Download ``name`` into ``run.dir`` and sink it, or continue the run ``args.from_existing``.
 
@@ -314,8 +416,9 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     dataset holds no ``qcew.*`` file, so everything is downloaded; a name that is not a file of
     ``QCEW`` is a ``ValueError`` before anything is read. In every case ``src_modified_at`` is the
     stamp in the raw file's name, which ``store_raw`` set from the response's ``Last-Modified``.
-    Every QCEW file is read comma-separated and RFC-4180 quoted (every code double-quoted, measures
-    bare, ``filename`` quoted).
+    The sink is ``replace_file_partition``: the file's rows replace their own partition of
+    ``qcew_table(name)`` (the table shared by its schema, which ``FetchResult.table`` names) in
+    one transaction, so a ``"reused"`` re-sink is idempotent and a revised year touches no other.
     """
     file_schema(QCEW, name)
     src: Path
@@ -338,14 +441,8 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     rows: int = (
         0
         if status == "skipped"
-        else sink_bls_to_ducklake(
-            QCEW,
-            name,
-            src,
-            separator=",",
-            quote_char='"',
-            extracted_at=run.extracted_at,
-            src_modified_at=src_modified_at,
+        else replace_file_partition(
+            name, src, extracted_at=run.extracted_at, src_modified_at=src_modified_at
         )
     )
-    return FetchResult(name, status, src_modified_at, src.stat().st_size, rows, bls_table(name))
+    return FetchResult(name, status, src_modified_at, src.stat().st_size, rows, qcew_table(name))

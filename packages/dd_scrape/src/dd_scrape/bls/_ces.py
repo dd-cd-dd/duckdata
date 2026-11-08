@@ -35,7 +35,7 @@ from dd_scrape.bls._common import (
     file_url,
     is_data_file,
     polite,
-    sink_bls_to_ducklake,
+    replace_raw_table,
     store_raw,
 )
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
@@ -250,7 +250,7 @@ def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
         None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
     )
     raw: RawFile = download(db, name, run, from_existing=existing)
-    rows: int = sink_bls_to_ducklake(
+    rows: int = replace_raw_table(
         db,
         name,
         raw.path,

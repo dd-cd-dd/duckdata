@@ -44,13 +44,14 @@ from dd_scrape.bls import (
 
 app: Final = App(
     name="dd-scrape",
-    help="Pull external data into the lake, one table per source file.",
+    help="Pull external data into the lake's raw schemas, typed exactly as published.",
     default_parameter=Parameter(negative_iterable=()),
 )
 bls_app: Final = App(
     name="bls",
-    help="BLS flat files into lake.bls.raw, one table per file: the time.series databases oe "
-    "(OEWS), ce (CES national) and sm (CES state and metro), and the QCEW CSVs (qcew, opt-in).",
+    help="BLS flat files into lake.bls.raw: the time.series databases oe (OEWS), ce (CES national) "
+    "and sm (CES state and metro), one table per file, and the QCEW CSVs (qcew, opt-in), one table "
+    "per schema partitioned by filename.",
 )
 app.command(bls_app)
 
@@ -153,10 +154,12 @@ def fetch(
 ) -> None:
     """Download files into a new CACHE/bls_TIMESTAMP/ run and sink each into lake.bls.raw.
 
-    Files are fetched one at a time; each replaces its own table (oe.data.1.AllData ->
-    lake.bls.raw.oe_data_1_alldata), every row stamped with the run's start (dd_extracted_at) and
-    the file's Last-Modified (dd_src_modified_at). A file that fails (HTTP, network, parse, lake)
-    is logged and skipped; the exit status is 1 if any failed.
+    Files are fetched one at a time. An oe, ce or sm file replaces its own table
+    (oe.data.1.AllData -> lake.bls.raw.oe_data_1_alldata); a qcew file replaces its own rows of the
+    table its schema shares (qcew.2024_qtrly_singlefile -> lake.bls.raw.qcew_qtrly_singlefile,
+    partitioned by filename). Every row is stamped with the run's start (dd_extracted_at) and the
+    file's Last-Modified (dd_src_modified_at). A file that fails (HTTP, network, parse, lake) is
+    logged and skipped; the exit status is 1 if any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
     duckdata/, and must already hold the bls.raw schema (`incubate init && incubate migrate`).
