@@ -17,3 +17,7 @@ seed:
     uv run incubate init
     uv run incubate migrate
     uv run dd-scrape bls fetch
+
+clean-slate:
+    rm -rf .cache/
+    rm -rf duckdata/
