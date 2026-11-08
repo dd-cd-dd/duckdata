@@ -193,8 +193,7 @@ def test_sink_data(lake: Lake, tmp_path: Path) -> None:
             OE,
             "oe.data.1.AllData",
             tmp_path / "oe.data.1.AllData",
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -250,8 +249,7 @@ def test_sink_data_rejects_unexpected_token(
             OE,
             "oe.data.0.Current",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -263,8 +261,7 @@ def test_sink_data_rejects_unexpected_token(
             OE,
             "oe.data.0.Current",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=LATER,
             src_modified_at=MODIFIED,
         )
@@ -280,8 +277,7 @@ def test_sink_replaces_the_table(lake: Lake, tmp_path: Path) -> None:
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -295,8 +291,7 @@ def test_sink_replaces_the_table(lake: Lake, tmp_path: Path) -> None:
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=LATER,
             src_modified_at=LATER,
         )
@@ -320,8 +315,7 @@ def test_sink_rejects_header_drift(lake: Lake, tmp_path: Path) -> None:
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -349,8 +343,7 @@ def test_sink_series_null_footnote_and_ints(lake: Lake, tmp_path: Path) -> None:
             OE,
             "oe.series",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -377,8 +370,7 @@ def test_sink_occupation_quoted_and_empty_description(lake: Lake, tmp_path: Path
             OE,
             "oe.occupation",
             src,
-            separator="\t",
-            quote_char='"',
+            quoted=True,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -388,7 +380,7 @@ def test_sink_occupation_quoted_and_empty_description(lake: Lake, tmp_path: Path
     assert df.schema == pl.Schema({**OE.schemas["oe.occupation"], **STAMP})
     assert df["occupation_description"].to_list() == [
         'Examine, evaluate, and investigate eligibility, "permits" and so on.',
-        "",  # an empty text field is empty, not null: only NULL_TOKENS columns can be null
+        "",  # an empty text field is empty, not null: only OE.null_tokens columns can be null
     ]
     assert df["selectable"].to_list() == [True, False]
     assert df["sort_sequence"].to_list() == [62, 0]
@@ -405,8 +397,7 @@ def test_sink_industry_rejects_unknown_boolean(lake: Lake, tmp_path: Path) -> No
             OE,
             "oe.industry",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -427,8 +418,7 @@ def test_sink_bad_token_deep_in_the_stream_keeps_the_previous_table(
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -447,8 +437,7 @@ def test_sink_bad_token_deep_in_the_stream_keeps_the_previous_table(
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=LATER,
             src_modified_at=LATER,
         )
@@ -468,8 +457,7 @@ def test_sink_count_mismatch_rolls_back(
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -481,8 +469,7 @@ def test_sink_count_mismatch_rolls_back(
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=LATER,
             src_modified_at=LATER,
         )
@@ -503,8 +490,7 @@ def test_sink_to_parquet_keeps_dtypes_and_stamps_in_utc(lake: Lake, tmp_path: Pa
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT.astimezone(new_york),
             src_modified_at=MODIFIED.astimezone(new_york),
         )
@@ -531,8 +517,7 @@ def test_sink_rejects_naive_stamp(lake: Lake, tmp_path: Path) -> None:
             OE,
             "oe.data.1.AllData",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED.replace(tzinfo=None),
         )

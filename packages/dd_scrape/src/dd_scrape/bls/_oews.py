@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final
 
 import polars as pl
 
@@ -200,13 +200,11 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
         None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
     )
     raw: RawFile = download(name, run, from_existing=existing)
-    quote_char: Literal['"'] | None = '"' if name in QUOTED else None
     rows: int = replace_raw_table(
         OE,
         name,
         raw.path,
-        separator="\t",
-        quote_char=quote_char,
+        quoted=name in QUOTED,
         extracted_at=run.extracted_at,
         src_modified_at=raw.src_modified_at,
     )

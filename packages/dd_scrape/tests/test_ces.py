@@ -131,8 +131,7 @@ def test_sink_data(lake: Lake, tmp_path: Path, db: BlsDatabase, name: str, serie
             db,
             name,
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -160,8 +159,7 @@ def test_sink_period_lf_only_and_padded(lake: Lake, tmp_path: Path, db: BlsDatab
             db,
             f"{db.prefix}.period",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -188,8 +186,7 @@ def test_sink_ce_industry_keeps_naics_sentinel(lake: Lake, tmp_path: Path) -> No
             CE,
             "ce.industry",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -216,8 +213,7 @@ def test_sink_sm_series(lake: Lake, tmp_path: Path) -> None:
             SM,
             "sm.series",
             src,
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
@@ -250,8 +246,7 @@ def test_sink_rejects_file_of_other_database(lake: Lake, tmp_path: Path) -> None
             CE,
             "sm.series",
             tmp_path / "sm.series",
-            separator="\t",
-            quote_char=None,
+            quoted=False,
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )

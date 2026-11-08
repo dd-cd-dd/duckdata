@@ -1,15 +1,15 @@
 """What every BLS database shares: the ``BlsDatabase`` descriptor type and the common schemas.
 
 ``BlsDatabase`` is pure data (the prefix, where each file lives, its schemas); the code that lists,
-downloads and sinks one lives with its dataset: ``_oews`` (``OE``), ``_ces`` (``CE`` and ``SM``,
-the ``time.series`` databases) and ``_qcew`` (``QCEW``, the program's zipped CSVs), over the
-primitives of ``_common``. This module holds only what they share: ``Prefix``,
-``TIME_SERIES_URLS``, ``DATA_SCHEMA`` (the five columns of every ``time.series`` data file) and
-``NULL_TOKENS``. Imports only polars and typing, so both the dataset modules and ``_common`` import
-from here without a cycle. A descriptor's schema dict names the *fixed* tables only (mapping files
-and the series file): data files are recognised by name pattern (``BlsDatabase.data``) and listed
-nowhere in code (each dataset's ``discover`` finds them and ``_common.is_data_file`` recognises
-them).
+downloads and sinks one lives with its dataset: ``_oews`` (``OE``), ``_ces`` (``CE`` and ``SM``, the
+``time.series`` databases) and ``_qcew`` (``QCEW``, the program's zipped CSVs), over the primitives
+of ``_common``. This module holds only what they share: ``Prefix`` and the ``time.series`` defaults
+of a descriptor, ``TIME_SERIES_URLS``, ``TIME_SERIES_NULL_TOKENS`` and ``DATA_SCHEMA`` (the five
+columns of every ``time.series`` data file). Imports only polars and typing, so both the dataset
+modules and ``_common`` import from here without a cycle. A descriptor's schema dict names the
+*fixed* tables only (mapping files and the series file): data files are recognised by name pattern
+(``BlsDatabase.data``) and listed nowhere in code (each dataset's ``discover`` finds them and
+``_common.is_data_file`` recognises them).
 """
 
 from collections.abc import Mapping
@@ -24,6 +24,11 @@ TIME_SERIES_URLS: Final[Mapping[str, str]] = {
     r"(?P<prefix>[a-z]+)\..+": r"https://download.bls.gov/pub/time.series/\g<prefix>/\g<0>"
 }
 """A ``time.series`` file lives in the directory named after its prefix, under its own name."""
+TIME_SERIES_NULL_TOKENS: Final[Mapping[str, str]] = {"value": "-", "footnote_codes": ""}
+"""``{column: null token}`` of every ``time.series`` database, by column name in whatever file the
+column appears: a ``value`` of ``-`` is a suppressed observation (the footnote says why) and an
+empty ``footnote_codes`` (data and series files) is no footnote. No other column may be null;
+``ce.industry.naics_code`` keeps its ``-`` sentinel as text."""
 
 
 class BlsDatabase(NamedTuple):
@@ -52,6 +57,10 @@ class BlsDatabase(NamedTuple):
     """Prose files: ``discover`` lists them, nothing sinks them."""
     urls: Mapping[str, str] = TIME_SERIES_URLS
     """``{full-match name regex: re.Match.expand template}``: the first match is the file's URL."""
+    null_tokens: Mapping[str, str] = TIME_SERIES_NULL_TOKENS
+    """``{column: token}``: the only columns of this database's files that can be null, each null
+    exactly where its stripped field equals the token (``_common.typed_file``). Every other column
+    is cast strictly and never null."""
 
     @property
     def defaults(self) -> tuple[str, ...]:
@@ -84,17 +93,3 @@ DATA_SCHEMA: Final = pl.Schema(
 )
 """Every ``<prefix>.data.*`` file in every ``time.series`` database has exactly these five
 columns."""
-NULL_TOKENS: Final[Mapping[str, str]] = {
-    "value": "-",
-    "footnote_codes": "",
-    "disclosure_code": "",
-    "lq_disclosure_code": "",
-    "oty_disclosure_code": "",
-}
-"""``{column: null token}``, by column name, in whatever file the column appears: a ``value`` of
-``-`` is a suppressed observation (the footnote says why) and an empty ``footnote_codes`` (data and
-series files) is no footnote. An empty QCEW ``*disclosure_code`` is "disclosed, no flag" (these
-names occur only in qcew files, so oe/ce/sm reads are untouched); ``N`` (not disclosable, measures
-written as ``0``) and ``-`` (no such cell) stay text. No other column may be null;
-``ce.industry.naics_code`` keeps its ``-`` sentinel as text.
-"""

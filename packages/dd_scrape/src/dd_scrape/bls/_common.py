@@ -56,7 +56,7 @@ from tenacity import (
 )
 from urllib3 import Retry
 
-from dd_scrape.bls._schemas import NULL_TOKENS, BlsDatabase
+from dd_scrape.bls._schemas import BlsDatabase
 
 type FileKind = Literal["table", "data", "doc", "unknown"]
 """How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a data file (by
@@ -143,7 +143,9 @@ class RawFile(NamedTuple):
     """
 
     path: Path
-    status: DownloadStatus
+    status: Literal["downloaded", "not_modified"]
+    """The two outcomes of a ``time.series`` conditional GET; ``reused`` and ``skipped`` are
+    ``_qcew.fetch``'s and never come from a download."""
     src_modified_at: datetime
 
 
@@ -155,7 +157,8 @@ class FetchResult(NamedTuple):
     """Size of the gzipped raw file on disk, not of the body the server sent."""
     rows: int
     table: str
-    """Where the rows went: ``lake.bls.raw.<table>`` (``bls_table(name)``)."""
+    """Where the rows went: ``lake.bls.raw.<table>``, ``bls_table(name)`` for oe/ce/sm and
+    ``_qcew.qcew_table(name)`` (the table its schema shares) for qcew."""
 
 
 @Parameter(name="*")
@@ -366,7 +369,7 @@ def typed_file(
     src: Path,
     *,
     separator: Literal[",", "\t"],
-    quote_char: Literal['"'] | None,
+    quoted: bool,
     extracted_at: datetime,
     src_modified_at: datetime,
 ) -> TypedFile:
@@ -374,17 +377,17 @@ def typed_file(
 
     ``src`` may be plain or gzipped (``store_raw`` writes ``.gz``): polars detects the compression.
     The caller states the file's dialect: ``separator`` (``time.series`` files are tab-separated,
-    QCEW's comma-separated) and ``quote_char`` (``'"'`` for RFC-4180 quoted fields, ``None`` for a
-    file with no quoting at all, so a ``"`` in it is data). The header must be exactly the columns
-    of ``file_schema(db, name)`` (else ``ValueError``), and an empty file is a polars
-    ``NoDataError``. Every field is read as a String and stripped (headers, ids and values are
-    space-padded), then cast strictly to that schema, so an unexpected token raises instead of
-    becoming null (it surfaces when the stream is read, as ``duckdb.InvalidInputException``); only
-    the ``NULL_TOKENS`` columns can be null, and a Boolean column is ``T``/``F``. ``EXTRACTED_AT``
-    and ``SRC_MODIFIED_AT`` are appended, every row stamped with both in UTC (each must be
-    tz-aware: a naive one raises ``ValueError`` rather than being guessed at). The pipeline is
-    narwhals over the polars scan; ``to_native()`` hands back the ``pl.LazyFrame``. Nothing is read
-    but the row count: the frame is collected by the sink that registers it.
+    QCEW's comma-separated) and ``quoted`` (RFC-4180 ``"``-quoted fields, or no quoting at all, so a
+    ``"`` in the file is data). The header must be exactly the columns of ``file_schema(db, name)``
+    (else ``ValueError``), and an empty file is a polars ``NoDataError``. Every field is read as a
+    String and stripped (headers, ids and values are space-padded), then cast strictly to that
+    schema, so an unexpected token raises instead of becoming null (it surfaces when the stream is
+    read, as ``duckdb.InvalidInputException``); only the ``db.null_tokens`` columns can be null, and
+    a Boolean column is ``T``/``F``. ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT`` are appended, every
+    row stamped with both in UTC (each must be tz-aware: a naive one raises ``ValueError`` rather
+    than being guessed at). The pipeline is narwhals over the polars scan; ``to_native()`` hands
+    back the ``pl.LazyFrame``. Nothing is read but the row count: the frame is collected by the sink
+    that registers it.
     """
     for stamp in (extracted_at, src_modified_at):
         if stamp.utcoffset() is None:
@@ -394,7 +397,7 @@ def typed_file(
         pl.scan_csv(
             src,
             separator=separator,
-            quote_char=quote_char,
+            quote_char='"' if quoted else None,
             infer_schema=False,
             with_column_names=lambda cols: [c.strip() for c in cols],
             empty_string_is_null=False,
@@ -412,8 +415,8 @@ def typed_file(
     exprs: list[nw.Expr] = []
     for col, dtype in schema.items():
         e: nw.Expr = nw.col(col).str.strip_chars()
-        if col in NULL_TOKENS:
-            e = nw.when(e != NULL_TOKENS[col]).then(e)
+        if col in db.null_tokens:
+            e = nw.when(e != db.null_tokens[col]).then(e)
         if dtype == nw.Boolean:  # T / F
             e = e.replace_strict({"T": True, "F": False}, return_dtype=nw.Boolean())
         exprs.append(e.cast(dtype).alias(col))
@@ -435,16 +438,16 @@ def replace_raw_table(
     name: str,
     src: Path,
     *,
-    separator: Literal[",", "\t"],
-    quote_char: Literal['"'] | None,
+    quoted: bool,
     extracted_at: datetime,
     src_modified_at: datetime,
 ) -> int:
     """Replace the lake table ``bls_table(name)`` with the BLS file ``src``; return its row count.
 
     The sink of the ``time.series`` databases (``_oews.fetch``, ``_ces.fetch``): one table per
-    file, replaced whole. The file is read and typed by ``typed_file`` (its arguments are passed
-    through; see it for the dialect, the strict casts and the lineage stamps), and its
+    file, replaced whole. Every ``time.series`` file is tab-separated; ``quoted`` is whether its
+    fields are RFC-4180 quoted (``oe.occupation`` alone). The file is read and typed by
+    ``typed_file`` (see it for the dialect, the strict casts and the lineage stamps), and its
     ``collect_batches`` Arrow C stream is pulled by DuckDB (no pyarrow) into one ``create or
     replace table`` in an explicit DuckLake transaction, committed only once the rows written
     equal ``TypedFile.rows``: a token that fails its cast anywhere in the file (it surfaces as
@@ -460,8 +463,8 @@ def replace_raw_table(
         db,
         name,
         src,
-        separator=separator,
-        quote_char=quote_char,
+        separator="\t",
+        quoted=quoted,
         extracted_at=extracted_at,
         src_modified_at=src_modified_at,
     )

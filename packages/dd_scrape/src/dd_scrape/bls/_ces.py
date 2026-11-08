@@ -254,8 +254,7 @@ def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
         db,
         name,
         raw.path,
-        separator="\t",
-        quote_char=None,
+        quoted=False,
         extracted_at=run.extracted_at,
         src_modified_at=raw.src_modified_at,
     )

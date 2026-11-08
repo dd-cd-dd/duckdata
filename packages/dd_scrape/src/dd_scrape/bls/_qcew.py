@@ -142,6 +142,14 @@ QCEW_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
 """The 5 title CSVs the ``www.bls.gov/cew/classifications/`` pages link (current vintage, so
 historic codes in the data may be orphans), each with the ``filename`` column ``download``
 appends; key order is fetch order."""
+QCEW_NULL_TOKENS: Final[Mapping[str, str]] = {
+    "disclosure_code": "",
+    "lq_disclosure_code": "",
+    "oty_disclosure_code": "",
+}
+"""QCEW's only nullable columns: an empty ``*disclosure_code`` is "disclosed, no flag". ``N`` (not
+disclosable, measures written as ``0``) and ``-`` (no such cell) stay text; every measure, code and
+title is never null."""
 _CLASSIFICATIONS: Final = "https://www.bls.gov/cew/classifications"
 QCEW: Final = BlsDatabase(
     prefix="qcew",
@@ -162,6 +170,7 @@ QCEW: Final = BlsDatabase(
         r"qcew\.size_titles": f"{_CLASSIFICATIONS}/size/size-titles-csv.csv",
         r"qcew\.agglevel_titles": f"{_CLASSIFICATIONS}/aggregation/agg-level-titles-csv.csv",
     },
+    null_tokens=QCEW_NULL_TOKENS,
 )
 """QCEW: the quarterly census of UI-covered establishments, employment and wages by area x
 ownership x NAICS industry, 1990 on. There is no ``time.series`` ``en`` database any more (404):
@@ -253,7 +262,7 @@ def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
     to its header line and ``,"<name>"`` (e.g. ``,"qcew.2024_qtrly_singlefile"``) to every other
     line, inserted before the line's terminator, which is kept as sent (``\r\n`` on every BLS
     file today; ``\n`` is handled alike, and a terminator split across two chunks is rejoined). The
-    value is double-quoted like every BLS code (the sink reads with ``quote_char='"'``, so it reads
+    value is double-quoted like every BLS code (the sink reads it ``quoted``, so it reads
     the same bare, but the text columns of a data file stay uniformly quoted). A final line without
     a terminator gets the column and still no terminator. Blank lines (empty, or a lone ``\r``,
     anywhere in the file) are dropped: polars would read one as an all-null row, which no QCEW
@@ -370,7 +379,7 @@ def replace_file_partition(
         name,
         src,
         separator=",",
-        quote_char='"',
+        quoted=True,
         extracted_at=extracted_at,
         src_modified_at=src_modified_at,
     )
