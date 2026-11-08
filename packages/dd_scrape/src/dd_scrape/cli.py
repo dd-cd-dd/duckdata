@@ -162,7 +162,8 @@ def fetch(
     logged and skipped; the exit status is 1 if any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
-    duckdata/, and must already hold the bls.raw schema (`incubate init && incubate migrate`).
+    duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates the
+    bls.raw schema, V4 the qcew tables.
 
     Parameters
     ----------
