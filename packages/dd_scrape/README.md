@@ -8,9 +8,11 @@ through `collect_batches()` into one DuckDB `create or replace table` inside one
 lands in the one table of its schema, named without the year (every `qcew.<y>_qtrly_singlefile` in
 `lake.bls.raw.qcew_qtrly_singlefile`, every annual one in `lake.bls.raw.qcew_annual_singlefile`, each title in its own,
 e.g. `lake.bls.raw.qcew_area_titles`), partitioned by its `filename` column, and a fetch replaces only that file's rows
-(one DuckLake transaction: `delete ... where filename = <name>`, a whole-partition drop, then `insert`). The schema comes from the `incubator/V1__bls_raw_schema.sql` migration, so hatch
-and migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is `LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the
-same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
+(one DuckLake transaction: `delete ... where filename = <name>`, a whole-partition drop, then `insert`). The `bls.raw`
+schema comes from the `incubator/V1__bls_raw_schema.sql` migration and the seven QCEW tables, typed and partitioned by
+`filename`, from `incubator/V4__bls_raw_qcew.sql` (the time.series tables are created by their sink), so hatch and
+migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is
+`LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
 is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md`,
 `docs/ces-extraction-plan.md` and `docs/qcew-extraction-plan.md` for why.
 
@@ -132,8 +134,9 @@ answer).
   mapped pages from the row-count pass; `set memory_limit` / `threads` on DuckDB if a hard cap matters). The replace
   commits only once every row has been cast and the rows written match an independent count, otherwise it rolls back,
   so a table (for qcew, one file's partition of it) is always either the previous fetch or this one. A qcew table is
-  created and partitioned by `filename` on its first file; one left by an earlier, unpartitioned layout must be dropped
-  once. A token that fails its cast surfaces as
+  never created by the sink: `V4__bls_raw_qcew.sql` declares all seven (columns exactly the typed frame's, NOT NULL
+  but the three `*disclosure_code`, partitioned by `filename`), so a lake not migrated through V4 fails the sink with
+  `duckdb.CatalogException`. A token that fails its cast surfaces as
   `duckdb.InvalidInputException` (a `duckdb.Error`, as is a lake that refuses the write). Each sink opens its own
   short-lived DuckDB connection; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
   Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /

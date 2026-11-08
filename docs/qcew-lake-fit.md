@@ -35,8 +35,8 @@ lineage, the polite single session, the tenacity layer, and `sink_bls_to_ducklak
 `collect_batches` → one-transaction CTAS with an independent row count. `Last-Modified` is present on every QCEW file,
 so the stamp and `If-Modified-Since` logic apply. A 304 was **not tested** against data.bls.gov. *(Update 2026-11-08:
 qcew sends no conditional GET at all; `--from-existing` resumes an earlier run instead, and every raw file carries a
-trailing `filename` column, so the yearly files of a kind share one table partitioned by it. See
-`qcew-extraction-plan.md` §6.)*
+trailing `filename` column, so the yearly files of a kind share one table partitioned by it, declared by
+`incubator/V4__bls_raw_qcew.sql` rather than created by the sink. See `qcew-extraction-plan.md` §6.)*
 
 ## Sizes (HEAD `Content-Length`, 2026-11-07)
 
@@ -98,7 +98,7 @@ Every other year (and every `annual_singlefile`) should be fetchable by name. Th
 | In the CLI default `--db` tuple / `just seed`? | **No.** The host, container, format and size all differ. Make it opt-in (e.g. its own `--db qcew`, or a sibling `dd-scrape qcew fetch`) so `just seed` stays ~2.5 GB and fully `time.series`. |
 | Does global `NULL_TOKENS` survive? | Vacuously: QCEW has no `value` / `footnote_codes` column, so nothing is nulled. Per BLS docs, suppressed cells carry `disclosure_code = "N"` with zeroed measures, and a blank disclosure code means disclosed. Keeping `""` as text matches the `naics_code = "-"` precedent. Whether any numeric field is ever blank needs a sample (open question). |
 | `BlsDatabase` field changes? | Bending it would need host/base path, archive kind, separator, quoting, a year→URL rule and no `discover`. **Recommend a separate NamedTuple descriptor** (e.g. `QcewSource`) beside `BlsDatabase`, sharing `Run`, `RETRY`, `SESSION` (its `base_url` is `download.bls.gov`, so absolute URLs are needed) and the sink body. `all_data: str` → tuple is moot. |
-| Schema migration? | **None needed.** Tables land in `bls.raw` (V1), created by CTAS; V3's 20 MB target applies automatically. |
+| Schema migration? | **None needed.** Tables land in `bls.raw` (V1), created by CTAS; V3's 20 MB target applies automatically. *(Superseded 2026-11-08: `incubator/V4__bls_raw_qcew.sql` declares the seven QCEW tables, typed and partitioned by `filename`, and the sink no longer creates them; plan §6.)* |
 | Table naming | One table per BLS file, prefixed: `lake.bls.raw.qcew_2024_qtrly_singlefile`, `lake.bls.raw.qcew_industry_titles`, ... *(Superseded 2026-11-08: one table per kind, `lake.bls.raw.qcew_qtrly_singlefile`, partitioned by `filename`; plan §6.)* |
 
 ## How OEWS/CES were committed (to mirror)

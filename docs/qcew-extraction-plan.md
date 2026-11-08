@@ -3,6 +3,7 @@
 Decisions from `bls-qcew-flat-files.md`, `qcew-program.md`, `qcew-series-id-and-parsing.md` and `qcew-lake-fit.md`
 (2026-11-07), rechecked with Range GETs of 5 zip heads (1990/2001/2026 qtrly, 1990/2025 annual) and every title CSV.
 OEWS/CES conventions carry over unless stated. **No oe/ce/sm table may change**; no `dd_clean`, `bls.data` or migration.
+*(Revised 2026-11-08: the QCEW tables are now declared by the migration `incubator/V4__bls_raw_qcew.sql`; §6.)*
 
 ## 0. The premise changes: there is no `en` database
 
@@ -229,13 +230,24 @@ GET; `DownloadStatus` is now `downloaded | not_modified | reused | skipped`, and
 dropped: `qcew.2024_qtrly_singlefile` → `lake.bls.raw.qcew_qtrly_singlefile`, `qcew.1990_annual_singlefile` →
 `lake.bls.raw.qcew_annual_singlefile`, a title → `bls_table(name)`. The file is read by `_common.typed_file` (the same
 strict typed read as oe/ce/sm, comma-separated and quoted, nulling only `QCEW.null_tokens`, the three disclosure
-codes), then one DuckLake transaction: if the table does not exist it is created from the typed frame's empty stream
-and `set partitioned by (filename)`; `delete ... where filename = <name>` (a whole-partition drop, no delete files);
+codes), then one DuckLake transaction: `delete ... where filename = <name>` (a whole-partition drop, no delete files);
 `insert into ... by name` from the stream; commit only when the rows inserted equal the independent count. So a bad
 token or count mismatch leaves the table as it was, and re-sinking a file replaces exactly its own rows. The
 time.series sink, `_common.replace_raw_table`, keeps one table per file replaced whole; neither sink knows the other's
-layout. A table from the earlier one-table-per-file or unpartitioned layout is not migrated: drop it (or the lake)
-once before the repull.
+layout.
+
+**The tables are a migration (`incubator/V4__bls_raw_qcew.sql`).** The sink never creates a table: V4 declares all
+seven in `bls.raw` (`qcew_qtrly_singlefile`, `qcew_annual_singlefile`, `qcew_{area,industry,ownership,size,agglevel}_titles`),
+each column exactly the typed frame's (names, order, types: String `varchar`, Int16 `smallint`, Int64 `bigint`,
+Float64 `double`, the lineage stamps `timestamptz`), `not null` on every column but the three `*disclosure_code`, and
+`set partitioned by (filename)` on each. So the schema is versioned like `bls.data`'s (a change ships as a V5+ beside
+the polars schema), a lake not migrated through V4 fails the sink with `duckdb.CatalogException` rather than getting an
+undeclared table, and `insert ... by name` never meets a table it would have to cast into (tests pin each table to the
+frame). V1's comment, "no table is declared here", still holds for V1 itself and the time.series tables; V1 is not
+edited (an applied migration's checksum must not change). A lake from before V4 holds either the per-year tables of
+the first layout (`qcew_<year>_*`; V4 applies beside them, and they are orphans to drop) or the sink-created shared
+tables of the interim one (V4's `create table` then fails): drop those tables, or the whole lake, before
+`incubate migrate`.
 
 **Interaction with the sink.** `reused` re-sinks one file: with per-file replacement in a union table that is
 one delete-and-insert transaction, cheap and idempotent. `skipped` relies on the previous run having sunk the file; a

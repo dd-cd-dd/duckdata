@@ -21,8 +21,10 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ### `incubator/`
 - The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
-- `egg.sql` hatches the ducklake; versioned migrations live alongside it: `V1__bls_raw_schema.sql` creates the `bls` schema and the `raw` schema nested in it, `bls.raw`, that `dd-scrape` writes into (its tables are created by `dd-scrape` itself), so run `uv run incubate init && uv run incubate migrate` before the first fetch
+- `egg.sql` hatches the ducklake; versioned migrations live alongside it: `V1__bls_raw_schema.sql` creates the `bls` schema and the `raw` schema nested in it, `bls.raw`, that `dd-scrape` writes into (its `time.series` tables are created by `dd-scrape` itself; QCEW's by V4), so run `uv run incubate init && uv run incubate migrate` before the first fetch
 - `V2__bls_data_oews.sql` creates `bls.data` and declares the two tables `dd-clean bls build` writes, `oews_national` and `oews_geo`, NOT NULL on every column but the measures; their columns must match `dd_clean.bls.OEWS_SCHEMAS` exactly, so a schema change ships as a V3+ alongside it
+- `V3__lake_target_file_size.sql` sets DuckLake's `target_file_size` to 20 MB for every table
+- `V4__bls_raw_qcew.sql` declares the seven `bls.raw.qcew_*` tables `dd-scrape bls fetch --db qcew` writes (one per file kind: `qcew_qtrly_singlefile`, `qcew_annual_singlefile` and the five titles), NOT NULL on every column but the three `*disclosure_code`, each partitioned by `filename`; their columns must match the sink's typed frame (`file_schema(QCEW, name)` then the two lineage stamps) exactly, so a schema change ships as a V5+ alongside it
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
 ### The rest is //TODO
