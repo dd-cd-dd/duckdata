@@ -33,7 +33,9 @@ does not fit it (see the next section).
 What *does* carry over unchanged: the `Run` directory and stamped raw names, `dd_extracted_at` / `dd_src_modified_at`
 lineage, the polite single session, the tenacity layer, and `sink_bls_to_ducklake`'s strict-cast →
 `collect_batches` → one-transaction CTAS with an independent row count. `Last-Modified` is present on every QCEW file,
-so the stamp and `If-Modified-Since` logic apply. A 304 was **not tested** against data.bls.gov.
+so the stamp and `If-Modified-Since` logic apply. A 304 was **not tested** against data.bls.gov. *(Update 2026-11-08:
+qcew sends no conditional GET at all; `--from-existing` resumes an earlier run instead, and every raw file carries a
+trailing `filename` column so the yearly files of a kind can share one table. See `qcew-extraction-plan.md` §6.)*
 
 ## Sizes (HEAD `Content-Length`, 2026-11-07)
 
@@ -118,5 +120,6 @@ Every other year (and every `annual_singlefile`) should be fetchable by name. Th
 4. Exact rows/bytes per file, CRLF vs LF, which fields are quoted, and whether any numeric field is ever blank or `-`:
    this needs one sampled file, read with `python -I` from a fresh scratch directory.
 5. Does `If-Modified-Since` give 304 on `data.bls.gov`? It has a real ETag, so `If-None-Match` is an option too.
+   *(Moot since 2026-11-08: qcew never sends a conditional request; `--from-existing` continues an earlier run.)*
 6. Do the other scouts' schema findings change the `NULL_TOKENS` answer (e.g. blank `lq_*` / `oty_*` fields on rows
    with no prior year)?

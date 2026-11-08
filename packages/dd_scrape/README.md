@@ -31,12 +31,17 @@ and other products are never picked up, and one HEAD per file gives its size and
 the superset of that year's other products but no file spans years, so every year is its own table and every listed
 year is a default. The five title CSVs (`qcew.area_titles`, `industry_titles`, `ownership_titles`, `size_titles`,
 `agglevel_titles`) come from `www.bls.gov/cew/classifications/`. A zip's one member is CRC-checked and gzipped into the
-run directory like any other download (a second member is a `ValueError`, a bad CRC a `zipfile.BadZipFile`). The
+run directory like any other download (a second member is a `ValueError`, a bad CRC a `zipfile.BadZipFile`), with one
+change on the way: every QCEW raw file gets a trailing `filename` column (header `"filename"`, every row the BLS file
+name, e.g. `"qcew.2024_qtrly_singlefile"`, appended before each line's terminator as the body streams), so every qcew
+schema ends in `filename: String` and the yearly files of one kind can share a table partitioned by it. The
 files are comma-separated with every code double-quoted. Suppression is `disclosure_code = "N"` with every measure
 written as `0`, kept as published; an empty `disclosure_code`, `lq_disclosure_code` or `oty_disclosure_code` (disclosed,
 no flag) is the only null. Because the full set is about 50 times anything else in the lake, `qcew` is **opt-in**:
 the default `--db` is still `oe`, `ce` and `sm`, so `just seed` does not pull it. A refresh should name the changed
-years: the current year's zip grows in place each quarter, and the previous year is finalised with the next Q1.
+years: the current year's zip grows in place each quarter, and the previous year is finalised with the next Q1. For
+qcew, `--from-existing DIR` does not ask the server what changed: it *continues* the run in DIR (see "Caching is
+explicit" below).
 
 ## CLI (run from the repo root)
 
@@ -49,10 +54,11 @@ uv run dd-scrape bls discover --db qcew           # the QCEW download page: 5 ti
 uv run dd-scrape bls fetch qcew.2026_qtrly_singlefile qcew.area_titles   # QCEW is opt-in: name files, or --db qcew for all (~11 GB)
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls_<timestamp>/
-uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # skip files unchanged since that run's copies
+uv run dd-scrape bls fetch --from-existing .cache/bls_20261014T123000Z    # oe/ce/sm: skip files unchanged since that run's copies
+uv run dd-scrape bls fetch --db qcew --from-existing .cache/bls_20261014T123000Z   # qcew: continue that run where it died
 ```
 
-`fetch` logs one line per file as it lands (`name  downloaded|not_modified  last-modified  bytes  rows ->
+`fetch` logs one line per file as it lands (`name  downloaded|not_modified|reused|skipped  last-modified  bytes  rows ->
 lake.bls.raw.table`), logs a failed file (including a lake that refuses the write, e.g. one not yet migrated) and
 carries on, and exits 1 at the end if any file failed.
 
@@ -61,14 +67,15 @@ carries on, and exits 1 at the end if any file failed.
 ```python
 from pathlib import Path
 
-from dd_scrape.bls import CACHE_ROOT, CE, FetchArgs, ces, oews, qcew, start_run
+from dd_scrape.bls import CACHE_ROOT, CE, FetchArgs, QcewArgs, ces, oews, qcew, start_run
 
 [e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
 run = start_run(CACHE_ROOT)  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
 for name in oews.defaults():  # the 10 fixed tables, then oe.data.1.AllData (offline: OE has an All* file)
     print(oews.fetch(run, name, FetchArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
 ces.fetch(CE, run, "ce.footnote", FetchArgs(from_existing=Path(".cache/bls_20261014T123000Z")))
-qcew.fetch(run, "qcew.2026_qtrly_singlefile", FetchArgs())  # zip -> .gz -> lake.bls.raw.qcew_2026_qtrly_singlefile
+qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> lake.bls.raw.qcew_2026_qtrly_singlefile
+qcew.fetch(run, "qcew.area_titles", QcewArgs(from_existing=Path(".cache/bls_20261014T123000Z")))  # continue that run: reused, skipped or downloaded
 qcew.defaults()  # the 5 titles, then every yearly singlefile the download page lists (this one makes requests)
 ```
 
@@ -122,9 +129,13 @@ answer).
 - **Caching is explicit.** Nothing is cached unless you say against what: `--from-existing DIR` names an earlier run
   directory, and for each file its newest copy there (if any) sets `If-Modified-Since` from the stamp in its name. A
   `304` sinks that copy where it is (nothing is linked or copied, and the new run directory simply has no file for
-  it); anything else is downloaded afresh. A download streams to a `.part` sibling and is renamed onto its stamped
-  name only once complete and deleted if it fails, so a partial file never carries a valid stamp nor lingers. Old
-  run directories can be deleted freely.
+  it); anything else is downloaded afresh. For `qcew` the same flag *continues* that run instead, with no conditional
+  request at all (78 files of ~1 GB each are too big to re-sink on a `304`): the CLI fetches names in order, each
+  downloaded then sunk, so of the complete `qcew.*.gz` files in DIR the most recently completed one is re-sunk from
+  where it is (`reused`: its sink may have been cut short), every other name with a complete copy is `skipped` (no
+  request, no sink, 0 rows) and the rest are `downloaded`; a `.part` never counts. A download streams to a `.part`
+  sibling and is renamed onto its stamped name only once complete and deleted if it fails, so a partial file never
+  carries a valid stamp nor lingers. Old run directories can be deleted freely.
 - **Two retry layers, one each side of the response.** Before a response is returned, urllib3 retries connection
   failures and 408/429/500/502/503/504 up to 5 times with backoff, honouring `Retry-After`. After it is returned,
   [tenacity](https://tenacity.readthedocs.io/) repeats the whole request up to 4 times (exponential backoff with

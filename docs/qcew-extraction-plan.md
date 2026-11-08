@@ -18,7 +18,7 @@ NAICS-based single files hold every area × ownership × industry × agglvl cell
 `<y>_qtrly_singlefile` is the **superset** of that year's `by_area`/`by_industry` zips, the slice API and the ENB
 fixed-width files (same rows, verified on area 01001, 2026 Q1). `<y>_annual_singlefile` is a **separate**
 published superset (annual averages, `qtr = "A"`). There is no superset across years, so each year is its own BLS
-file and its own table. The universe is the index page, read the way an IIS listing is: links matching
+file (and, until §6, its own table). The universe is the index page, read the way an IIS listing is: links matching
 `data.bls.gov/cew/data/files/<y>/csv/<y>_{qtrly,annual}_singlefile.zip` (today 37 qtrly 1990-2026 and 36 annual
 1990-2025; `2026_annual` arrives with Q4). No year is hard-coded.
 
@@ -119,6 +119,7 @@ file; 0 is also a real value, so no by-name token can null them). Any unseen tok
    `tempfile.TemporaryFile(dir=run.dir)` (≤324 MB, gone on close), then `zipfile.ZipFile(tmp)` and
    `match zf.infolist(): case [member]:` → `shutil.copyfileobj(zf.open(member), fh, CHUNK_BYTES)` into the same gzip
    `.part` (CRC32 checked → `BadZipFile`; other member counts → `ValueError`). Stamp, rename and 304 logic unchanged.
+   **Superseded by §6:** the member now streams through `with_filename`, and there is no 304 logic for qcew.
 7. `sink_bls_to_ducklake`: `separator=","` if `db.dialect == "csv"` else `"\t"`;
    `quote_char='"' if db.dialect == "csv" or name in db.quoted else None`. Nothing else changes.
 
@@ -173,7 +174,8 @@ qcew null columns under "Strict schemas".
    bytes. Then `bls fetch qcew.ownership_titles qcew.size_titles qcew.agglevel_titles qcew.industry_titles
    qcew.area_titles qcew.1990_annual_singlefile qcew.2026_qtrly_singlefile` gives **8 / 10 / 56 / 2,678 / 4,649 /
    930,835 / 3,050,251** rows (the last two hold until 2026 Q2 lands on 2026-12-02). A rerun with
-   `--from-existing <that run>` is all `not_modified`. Record wall time and peak RSS (`/usr/bin/time -v`).
+   `--from-existing <that run>` is `skipped` for every file but the last, which is `reused` (§6). Record wall time and
+   peak RSS (`/usr/bin/time -v`).
 5. **Full pull, only after the user confirms scope** (11 GB down, ~76 GB CSV): `bls fetch --db qcew`. Expect 78 tables:
    qtrly 1990 ~3.69 M, 1991-2000 4.4-4.7 M each, 2001 ~12.6 M, 2002-2025 14.1-14.8 M each, 2026 3,050,251; annual 1990
    930,835, 1991-2000 1.11-1.19 M, 2001 ~3.17 M, 2002-2024 3.5-3.7 M, 2025 3,089,813. That is ~408 M + ~101 M rows,
@@ -184,13 +186,59 @@ qcew null columns under "Strict schemas".
    `size_code = '0'`; the 7-column key is unique per table; orphan codes against the titles are reported, not failed.
    Report the `duckdata/` and run-cache growth.
 
+## 6. Download flow, revised 2026-11-08: a `filename` column and resuming a run (implemented)
+
+The 78 yearly files have two schemas between them, so one table per file is 78 tables with identical schemas and no
+way to query a kind without a 37-way `union all`. The sink will instead land every `*_qtrly_singlefile` in one table,
+every `*_annual_singlefile` in another and each title in its own (a later round), partitioned by the BLS file name and
+replacing one file's rows at a time. The download side is in place and is the contract that sink consumes.
+
+**On disk (`_qcew.with_filename`, applied inside `download` to the zip member and to a title CSV alike).** Every QCEW
+raw file `run.dir/<name>_<stamp>.gz` is the BLS CSV with one trailing column: `,"filename"` appended to the header
+line and `,"<name>"` (e.g. `,"qcew.2024_qtrly_singlefile"`) to every other line, inserted before the line's
+terminator, which is kept as sent (CRLF on every BLS file today; LF is handled alike; a CRLF split across two chunks is
+rejoined). The value is double-quoted like every BLS code: the sink reads with `quote_char='"'`, so it reads the same
+bare, but a data file's text columns stay uniformly quoted. A final line without a terminator gets the column and no
+terminator. Blank lines (empty, or a lone CR, anywhere) are dropped, because polars reads a blank line as an all-null
+row and no QCEW schema admits one. Every QCEW schema ends in `filename: String` (`QCEW_QTRLY_SCHEMA` is 43 columns,
+`QCEW_ANNUAL_SCHEMA` 39, each title 3), so `file_schema(QCEW, name)` describes the file on disk and the existing
+whole-table sink reads it unchanged; the untagged BLS file now fails the sink's column check. The appender is a
+per-line Python loop over 1 MB chunks: ~2-3 ms per MB, so a few minutes over the whole 76 GB pull.
+
+**Resuming (`_qcew.fetch`; `download(name, run) -> Path` is unconditional).** `--from-existing DIR` means, for qcew,
+an earlier run directory to *continue*, not a baseline for `If-Modified-Since`: qcew sends no conditional GET, parses
+no baseline stamp and never sees a 304 (re-sinking 76 GB on 78 304s was the pointless part). The reasoning: the CLI
+fetches names one at a time in `defaults()` order (titles, then years ascending), each downloaded then sunk, so a run
+that died left exactly the complete `.gz` files it had already sunk, except possibly the last one completed, whose sink
+may have been cut short. Hence, over the complete `qcew.*_<stamp>.gz` files in DIR (a `.part` never counts;
+`store_raw` renames the `.part` onto its stamped name at completion, so mtime is completion time):
+
+| The name's copy in DIR | `fetch` does | `status` | `rows` | `bytes` |
+|---|---|---|---|---|
+| is the most recently completed file of all | sinks that copy where it is, no request | `reused` | the sink's count | the copy's size |
+| exists but an older one | nothing: no request, no sink | `skipped` | 0 | the copy's size |
+| none | downloads and sinks | `downloaded` | the sink's count | the new file's size |
+
+Two copies of one name (the run fetched it twice): the newer by mtime is the one that counts. A DIR from a run of
+another dataset holds no `qcew.*` file, so everything is downloaded. Nothing is linked or copied into the new run
+directory. `src_modified_at` is in every case the stamp in the raw file's name, which `store_raw` set from the
+response's `Last-Modified`, so `dd_src_modified_at` always equals the file's stamp. oe/ce/sm keep their conditional
+GET; `DownloadStatus` is now `downloaded | not_modified | reused | skipped`, and `FetchResult` is unchanged.
+
+**Interaction with the coming sink.** `reused` re-sinks one file: with per-file replacement in a union table that is
+one delete-and-insert transaction, cheap and idempotent. `skipped` relies on the previous run having sunk the file; a
+run killed between a file's rename and its commit leaves that file as the most recent, so it is the one re-sunk. The
+one gap: a run that completed file N's sink, then started file N+1's download and died before N+1's `.part` was
+renamed, leaves N as "most recent" and re-sinks it needlessly (one file, harmless).
+
 ## Risks / open items
 
 - **Scope:** every scout asked for confirmation. The default pull is ~50× anything in the lake, so get the user's OK
   before step 5. Steps 1-4 are cheap and safe.
 - 78 tables (one per yearly file) keep "one table per BLS file" and atomic replaces. Cross-year queries need a
   `union all by name`, which belongs to a later clean layer. A refresh should name the changed years: a bare
-  `--db qcew` re-sinks all 76 GB even when every file is a 304.
+  `--db qcew` re-sinks all 76 GB even when every file is a 304. **Revised in §6:** one table per kind, partitioned by
+  `filename`, and no conditional GET at all; a refresh still names the changed years.
 - The current-year zip grows in place (member `2026.q1-q1…` becomes `q1-q2…`), and the engine takes whatever single
   member is there. A second member is a loud `ValueError`; a bad CRC is a `BadZipFile`.
 - Disclosure `-` (undocumented; "non-existent cell" per Q&A #13) stays text; only 5 heads were sampled, so unseen
