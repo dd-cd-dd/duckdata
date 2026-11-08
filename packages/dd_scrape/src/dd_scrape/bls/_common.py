@@ -384,7 +384,8 @@ def typed_file(
     back the ``pl.LazyFrame``. Nothing is read but the row count: the frame is collected by the sink
     that registers it.
     """
-    for stamp in (extracted_at, src_modified_at):
+    lineage: dict[str, datetime] = {EXTRACTED_AT: extracted_at, SRC_MODIFIED_AT: src_modified_at}
+    for stamp in lineage.values():
         if stamp.utcoffset() is None:
             raise ValueError(f"{name}: lineage timestamp {stamp} is naive, it must be tz-aware")
     schema: nw.Schema = nw.Schema.from_polars(file_schema(db, name))
@@ -418,10 +419,10 @@ def typed_file(
     return TypedFile(
         lf.select(exprs)
         .with_columns(
-            nw.lit(extracted_at.astimezone(UTC), nw.Datetime("us", "UTC")).alias(EXTRACTED_AT),
-            nw.lit(src_modified_at.astimezone(UTC), nw.Datetime("us", "UTC")).alias(
-                SRC_MODIFIED_AT
-            ),
+            [
+                nw.lit(stamp.astimezone(UTC), nw.Datetime("us", "UTC")).alias(col)
+                for col, stamp in lineage.items()
+            ]
         )
         .to_native(),
         rows,
