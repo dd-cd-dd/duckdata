@@ -52,6 +52,14 @@ OCCUPATION: Final = (
     "000000\tAll Occupations\t\t0\tF\t0\r\n"
 )
 """``oe.occupation``: the one OEWS file with RFC-4180 quoted fields (and an empty description)."""
+RAW_TABLES: Final = (
+    "select t.table_name from duckdb_tables() t "
+    "join duckdb_schemas() s on t.schema_oid = s.oid "
+    "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
+    "and not starts_with(t.table_name, 'qcew_')"
+)
+"""Every table a sink has created in ``lake.bls.raw``: V4 declares QCEW's, which no sink here
+creates."""
 HTML: Final = """<html><body><H1>download.bls.gov - /pub/time.series/oe/</H1><hr><pre>
 <A HREF="/pub/time.series/">[To Parent Directory]</A><br><br>
     10/20/2026  2:00 PM        24733 <A HREF="/pub/time.series/oe/oe.area">oe.area</A><br>
@@ -178,7 +186,7 @@ def test_fetch_from_existing_uses_its_newest_copy(serve: Serve, lake: Lake, tmp_
     ].to_list() == [True, False]
 
 
-DATA: str = (
+DATA: Final = (
     "series_id                     \tyear\tperiod\t       value\tfootnote_codes\r\n"
     "OEUM001018000000000000001     \t2025\tA01\t       75070\t\r\n"
     "OEUM001018000000000000002     \t2025\tA01\t         0.0\t\r\n"
@@ -300,12 +308,7 @@ def test_sink_replaces_the_table(lake: Lake, tmp_path: Path) -> None:
     df: pl.DataFrame = lake("from lake.bls.raw.oe_data_1_alldata")
     assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
     assert df.rows() == [("OEUM001018000000000000002", 2025, "A01", 0.0, None, LATER, LATER)]
-    assert lake(
-        "select t.table_name from duckdb_tables() t "
-        "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
-        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
-    )["table_name"].to_list() == ["oe_data_1_alldata"]
+    assert lake(RAW_TABLES)["table_name"].to_list() == ["oe_data_1_alldata"]
 
 
 def test_sink_rejects_header_drift(lake: Lake, tmp_path: Path) -> None:
@@ -320,12 +323,7 @@ def test_sink_rejects_header_drift(lake: Lake, tmp_path: Path) -> None:
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
-    assert lake(
-        "select count(*) as n from duckdb_tables() t "
-        "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
-        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
-    )["n"].to_list() == [0]
+    assert lake(RAW_TABLES)["table_name"].to_list() == []
 
 
 def test_sink_series_null_footnote_and_ints(lake: Lake, tmp_path: Path) -> None:
@@ -360,13 +358,7 @@ def test_sink_series_null_footnote_and_ints(lake: Lake, tmp_path: Path) -> None:
 
 def test_sink_occupation_quoted_and_empty_description(lake: Lake, tmp_path: Path) -> None:
     src: Path = tmp_path / "oe.occupation"
-    src.write_text(
-        "occupation_code\toccupation_name\toccupation_description\tdisplay_level\tselectable\tsort_sequence\r\n"
-        "131041\tCompliance Officers\t"
-        '"Examine, evaluate, and investigate eligibility, ""permits"" and so on."\t2\tT\t62\r\n'
-        "000000\tAll Occupations\t\t0\tF\t0\r\n",
-        newline="",
-    )
+    src.write_text(OCCUPATION, newline="")
     assert (
         replace_raw_table(
             OE,
@@ -403,12 +395,7 @@ def test_sink_industry_rejects_unknown_boolean(lake: Lake, tmp_path: Path) -> No
             extracted_at=AT,
             src_modified_at=MODIFIED,
         )
-    assert lake(
-        "select count(*) as n from duckdb_tables() t "
-        "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
-        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
-    )["n"].to_list() == [0]
+    assert lake(RAW_TABLES)["table_name"].to_list() == []
 
 
 def test_sink_bad_token_deep_in_the_stream_keeps_the_previous_table(
@@ -524,9 +511,4 @@ def test_sink_rejects_naive_stamp(lake: Lake, tmp_path: Path) -> None:
             extracted_at=AT,
             src_modified_at=MODIFIED.replace(tzinfo=None),
         )
-    assert lake(
-        "select count(*) as n from duckdb_tables() t "
-        "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
-        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
-    )["n"].to_list() == [0]
+    assert lake(RAW_TABLES)["table_name"].to_list() == []
