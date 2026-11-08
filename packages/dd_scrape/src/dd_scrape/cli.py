@@ -74,14 +74,7 @@ class Dataset[A: FetchArgs](NamedTuple):
     def fetch_with(self, run: Run, name: str, shared: FetchArgs) -> FetchResult:
         """``fetch`` one file with the shared ``bls fetch`` flags: ``args`` evolved with them."""
         return self.fetch(
-            run,
-            name,
-            attrs.evolve(
-                self.args,
-                cache=shared.cache,
-                from_existing=shared.from_existing,
-                force=shared.force,
-            ),
+            run, name, attrs.evolve(self.args, cache=shared.cache, force=shared.force)
         )
 
 
@@ -163,10 +156,10 @@ def fetch(
     (oe.data.1.AllData -> lake.bls.raw.oe_data_1_alldata); a qcew file replaces its own rows of the
     table its schema shares (qcew.2024_qtrly_singlefile -> lake.bls.raw.qcew_qtrly_singlefile,
     partitioned by filename). Every row is stamped with the run's start (dd_extracted_at) and the
-    file's Last-Modified (dd_src_modified_at). A qcew file whose rows in the lake already carry the
+    file's Last-Modified (dd_src_modified_at). A file whose rows in the lake already carry the
     Last-Modified BLS serves now is unchanged: one HEAD, no download, no sink (--force downloads
-    it anyway). A file that fails (HTTP, network, parse, lake) is logged and skipped; the exit
-    status is 1 if any failed.
+    it anyway), so a rerun after a run that died fetches only what the lake lacks. A file that
+    fails (HTTP, network, parse, lake) is logged and skipped; the exit status is 1 if any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
     duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates the
@@ -191,15 +184,13 @@ def fetch(
         ]
     except _FAILURES as e:
         sys.exit(str(e))
-    if (from_existing := args.from_existing) is not None and not from_existing.is_dir():
-        sys.exit(f"--from-existing {from_existing}: not a directory")
     run: Run = start_run(args.cache)
     failed: list[str] = []
     for dataset, name in todo:
         try:
             r: FetchResult = dataset.fetch_with(run, name, args)
             logger.info(
-                f"{r.name:<45} {r.status:<13} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
+                f"{r.name:<45} {r.status:<10} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
                 f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}"
             )
         except _FAILURES as e:

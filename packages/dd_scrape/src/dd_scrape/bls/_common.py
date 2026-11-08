@@ -17,18 +17,20 @@ serves: how a database is listed (an IIS directory or an HTML page of links), ho
 (a plain stream or a zip) and how its files are read (TSV or CSV, quoted or not) is code in the
 dataset modules ``_oews``, ``_ces`` and ``_qcew``, each with its own ``discover``, ``defaults``,
 ``download`` and ``fetch`` over what is here: ``polite`` requests on ``SESSION`` under ``RETRY``,
-``store_raw`` for the gzipped raw file, ``typed_file`` and ``replace_raw_table`` for the lake.
-``FetchArgs`` is what the CLI's ``fetch`` flags populate and every dataset's ``fetch`` reads.
+``served_modified`` for the ``Last-Modified`` a ``time.series`` file is served with now,
+``store_raw`` for the gzipped raw file, ``typed_file``, ``replace_raw_table`` and ``table_modified``
+for the lake. ``FetchArgs`` is what the CLI's ``fetch`` flags populate and every dataset's ``fetch``
+reads.
 
 Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
 ``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
 start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a row can
-always be traced to the exact bytes it came from. What a ``fetch`` compares against differs by
-dataset for now. A ``time.series`` download is conditional only against an earlier run's directory
-(``from_existing``): it sends the stamp in its copy's name as ``If-Modified-Since`` and a ``304``
-sinks that copy where it is. ``_qcew.fetch`` asks the lake instead: a file whose partition already
-carries the ``Last-Modified`` BLS serves now is ``unchanged`` (neither downloaded nor sunk) unless
-``FetchArgs.force``, and it never reads ``from_existing``.
+always be traced to the exact bytes it came from. What a ``fetch`` compares against is the lake,
+never an earlier run: a file whose rows already carry the ``Last-Modified`` BLS serves now is
+``unchanged`` (one HEAD, neither downloaded nor sunk) unless ``FetchArgs.force``. A ``time.series``
+file's rows are its whole table (``table_modified`` beside ``replace_raw_table``, then
+``served_modified``); a QCEW file's are its partition (``_qcew.partition_modified``, then
+``_qcew.head``). Every download is unconditional, so a run directory is lineage, never a cache.
 """
 
 import gzip
@@ -38,6 +40,7 @@ import re
 import time
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Final, Literal, NamedTuple
 
@@ -133,20 +136,17 @@ class RawFile(NamedTuple):
     """
 
     path: Path
-    status: Literal["downloaded", "not_modified"]
-    """The two outcomes of a ``time.series`` conditional GET; ``unchanged`` is ``_qcew.fetch``'s and
-    never comes from a download."""
+    """``run.dir/<name>_<stamp>.gz``, freshly written by ``store_raw``."""
     src_modified_at: datetime
+    """The response's ``Last-Modified`` in UTC: the stamp in ``path``'s name."""
 
 
 class FetchResult(NamedTuple):
     name: str
-    status: Literal["downloaded", "not_modified", "unchanged"]
-    """What ``fetch`` did for the file: ``downloaded`` (a fresh raw file in ``run.dir``, sunk);
-    ``not_modified`` (oe/ce/sm: the server answered ``304`` to ``If-Modified-Since`` and the
-    ``from_existing`` copy was sunk); ``unchanged`` (qcew: the lake already holds the file's rows
-    from the very upload BLS serves now, so nothing was downloaded or sunk: ``bytes`` and ``rows``
-    are 0)."""
+    status: Literal["downloaded", "unchanged"]
+    """What ``fetch`` did for the file: ``downloaded`` (a fresh raw file in ``run.dir``, sunk), or
+    ``unchanged`` (the lake already holds the file's rows from the very upload BLS serves now, so
+    nothing was downloaded or sunk: ``bytes`` and ``rows`` are 0)."""
     src_modified_at: datetime
     bytes: int
     """Size of the gzipped raw file on disk, not of the body the server sent; 0 when ``unchanged``
@@ -163,29 +163,22 @@ class FetchResult(NamedTuple):
 class FetchArgs:
     """The flags every dataset's ``fetch`` shares; the ``dd-scrape bls fetch`` flag group.
 
-    ``Parameter(name="*")`` makes cyclopts expose the fields as the command's own ``--cache``,
-    ``--from-existing`` and ``--force`` flags (the help below is theirs), and subclasses inherit it.
-    Each dataset's ``fetch`` reads its own subclass (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which
-    adds ``dataset``; the CLI evolves that from this one. Not every dataset reads every field yet:
-    ``from_existing`` is oe/ce/sm's alone and ``force`` qcew's alone, and the help says so.
+    ``Parameter(name="*")`` makes cyclopts expose the fields as the command's own ``--cache`` and
+    ``--force`` flags (the help below is theirs), and subclasses inherit it. Each dataset's
+    ``fetch`` reads its own subclass (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which adds
+    ``dataset``; the CLI evolves that from this one. Every dataset reads every field.
 
     Attributes
     ----------
     cache
         Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/, each
         named after its Last-Modified.
-    from_existing
-        oe, ce and sm only: an earlier run directory (e.g. .cache/bls_20261014T123000Z) whose raw
-        copies make each download conditional (If-Modified-Since); a 304 sinks the copy. Without it
-        every oe, ce and sm file is downloaded afresh. qcew ignores it: it asks the lake instead.
     force
-        qcew only: download and sink every file even when the lake already holds its rows from the
-        upload BLS serves now (without it such a file is unchanged: not downloaded, not sunk).
-        oe, ce and sm do not read it yet.
+        Download and sink every file even when the lake already holds its rows from the upload BLS
+        serves now (without it such a file is unchanged: one HEAD, not downloaded, not sunk).
     """
 
     cache: Path = CACHE_ROOT
-    from_existing: Path | None = None
     force: bool = False
 
 
@@ -314,6 +307,22 @@ def polite(
     time.sleep(POLITE_DELAY_S)
     logger.info(f"{method} {url}" + "".join(f" {k}: {v}" for k, v in headers.items()))
     return SESSION.request(method, url, headers=dict(headers), stream=True).raise_for_status()
+
+
+@RETRY
+def served_modified(db: BlsDatabase, name: str) -> datetime:
+    """One HEAD of the ``time.series`` file ``name`` of ``db``: the ``Last-Modified`` served now.
+
+    In UTC: the instant a ``download`` now would stamp the raw file and every sunk row with, which
+    ``_oews.fetch`` and ``_ces.fetch`` compare with ``table_modified``. A HEAD without a
+    ``Last-Modified`` is a ``ValueError``, and so is a name that is not a file of ``db``, before any
+    request. QCEW has its own ``_qcew.head``, which also reads the size its ``discover`` lists.
+    """
+    with polite("HEAD", file_url(db, name), {}) as resp:
+        last_modified: str | None = resp.headers.get("Last-Modified")
+    if last_modified is None:
+        raise ValueError(f"{name}: HEAD without a Last-Modified")
+    return parsedate_to_datetime(last_modified).astimezone(UTC)
 
 
 def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[bytes]) -> Path:
@@ -485,3 +494,47 @@ def replace_raw_table(
                 raise ValueError(f"{name}: wrote {rows} rows, counted {typed.rows}")
             case _:
                 raise ValueError(f"{name}: the lake reported no row count, counted {typed.rows}")
+
+
+def table_modified(db: BlsDatabase, name: str) -> datetime | None:
+    """The ``dd_src_modified_at`` of the lake table ``bls_table(name)``, if it holds any rows.
+
+    The lookup ``_oews.fetch`` and ``_ces.fetch`` make before they download, the read beside
+    ``replace_raw_table``'s write: ``max(dd_src_modified_at)`` of the whole table (constant across
+    it: one sink writes it whole, from one raw file), so the ``Last-Modified`` of the upload it was
+    sunk from, in UTC. ``None`` when the table does not exist yet (the sink creates it: a first
+    pull, or a data file never fetched by name before) or has no rows. It runs on a fresh
+    connection that attaches ``LAKE`` read only, and reads ``epoch_us`` (DuckDB hands a
+    ``timestamptz`` to Python only through pytz, which this package does not depend on). A lake
+    without the ``bls.raw`` schema (not migrated through V1) is a ``duckdb.CatalogException``, a
+    missing catalog a ``duckdb.Error`` (attached read only, it is never created), and a name that is
+    not a file of ``db`` a ``ValueError`` before the lake is opened.
+    """
+    file_schema(db, name)
+    table: str = bls_table(name)
+    parent, schema, bare = table.removeprefix("lake.").split(".")
+    with duckdb.connect() as con:
+        con.execute("attach ? as lake (read_only)", [LAKE])
+        match con.execute(
+            "select count(*), count(t.table_name) from duckdb_schemas() s "
+            "left join duckdb_tables() t on t.schema_oid = s.oid and t.table_name = ? "
+            "where s.database_name = 'lake' and s.parent_schema = ? and s.schema_name = ?",
+            [bare, parent, schema],
+        ).fetchall():
+            case [(0, 0)]:
+                raise duckdb.CatalogException(
+                    f"{name}: the lake has no {BLS_RAW} schema: run `incubate migrate`"
+                )
+            case [(1, 0)]:
+                return None
+            case [(1, 1)]:
+                pass
+            case got:
+                raise ValueError(f"{name}: the lake's catalog answered {got!r} for {table}")
+        match con.execute(f"select epoch_us(max({SRC_MODIFIED_AT})) from {table}").fetchall():  # noqa: S608
+            case [(int(us),)]:
+                return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
+            case [(None,)]:
+                return None
+            case got:
+                raise ValueError(f"{name}: the lake answered {got!r} for its {SRC_MODIFIED_AT}")

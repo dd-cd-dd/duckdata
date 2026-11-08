@@ -33,8 +33,10 @@ from dd_scrape.bls._common import (
     file_url,
     is_data_file,
     replace_raw_table,
+    served_modified,
     start_run,
     store_raw,
+    table_modified,
 )
 from dd_scrape.bls._oews import OE
 from dd_scrape.bls._qcew import QCEW
@@ -69,6 +71,8 @@ __all__ = [
     "oews",
     "qcew",
     "replace_raw_table",
+    "served_modified",
     "start_run",
     "store_raw",
+    "table_modified",
 ]

@@ -37,9 +37,8 @@ type Serve = Callable[
 ]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
 request headers)``."""
-type Calls = list[tuple[Prefix, str, Path, Path | None, bool]]
-"""Every dataset ``fetch`` call the fake saw: ``(args.dataset, name, run.dir, args.from_existing,
-args.force)``.
+type Calls = list[tuple[Prefix, str, Path, bool]]
+"""Every dataset ``fetch`` call the fake saw: ``(args.dataset, name, run.dir, args.force)``.
 
 The prefix comes from the args model the CLI built, so it checks the routing end to end.
 """
@@ -54,7 +53,7 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Pref
         assert run.dir.is_dir()
         assert run.dir.name == f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
         assert run.dir.parent == args.cache  # the run was started where --cache said
-        calls.append((args.dataset, name, run.dir, args.from_existing, args.force))
+        calls.append((args.dataset, name, run.dir, args.force))
         if name in errors:
             raise errors[name]
         return FetchResult(name, "downloaded", MODIFIED, 10, 5, bls_table(name))
@@ -102,8 +101,7 @@ def test_fetch_defaults_cover_every_database_in_order(calls: Calls, logs: list[s
     assert len({d for _, _, d, *_ in calls}) == 1  # one run directory for the whole invocation
     assert calls[0][2].parent == Path(".cache")
     assert re.fullmatch(r"bls_\d{8}T\d{6}Z", calls[0][2].name)
-    # neither --from-existing nor --force: nothing is implied
-    assert all(from_run is None and not force for *_, from_run, force in calls)
+    assert not any(force for *_, force in calls)  # nothing is implied
     out: str = "\n".join(logs)
     assert out.count("downloaded") == out.count("2026-10-14T12:30:00Z") == len(calls)
     assert "rows -> lake.bls.raw.sm_data_1_alldata" in out
@@ -113,36 +111,28 @@ def test_fetch_db_flag_and_options(calls: Calls) -> None:
     cli.app(
         ["bls", "fetch", "--db", "sm", "--db", "sm", "--cache", "c"], result_action="return_value"
     )
-    assert [(p, n, d.parent, f, force) for p, n, d, f, force in calls] == [
-        ("sm", n, Path("c"), None, False) for n in ces.defaults(SM)
+    assert [(p, n, d.parent, force) for p, n, d, force in calls] == [
+        ("sm", n, Path("c"), False) for n in ces.defaults(SM)
     ]
-
-
-def test_fetch_from_existing_passes_the_run_directory(calls: Calls) -> None:
-    earlier: Path = Path(".cache") / "bls_20261014T123000Z"
-    earlier.mkdir(parents=True)
-    cli.app(
-        ["bls", "fetch", "ce.footnote", "--from-existing", str(earlier)],
-        result_action="return_value",
-    )
-    assert [(n, f) for _, n, _, f, _ in calls] == [("ce.footnote", earlier)]
-    assert calls[0][2] != earlier  # a new run directory, the earlier one is only read
 
 
 def test_fetch_force_reaches_every_dataset(calls: Calls) -> None:
-    """The shared flag reaches every args model; only ``qcew.fetch`` reads it so far."""
+    """The shared flag reaches every args model, and every module's ``fetch`` reads it."""
     cli.app(
-        ["bls", "fetch", "qcew.area_titles", "ce.footnote", "--force"],
+        ["bls", "fetch", "qcew.area_titles", "ce.footnote", "oe.release", "sm.area", "--force"],
         result_action="return_value",
     )
-    assert [(p, n, force) for p, n, _, _, force in calls] == [
+    assert [(p, n, force) for p, n, _, force in calls] == [
         ("qcew", "qcew.area_titles", True),
         ("ce", "ce.footnote", True),
+        ("oe", "oe.release", True),
+        ("sm", "sm.area", True),
     ]
 
 
-def test_fetch_from_existing_must_be_a_directory(calls: Calls, tmp_path: Path) -> None:
-    with pytest.raises(SystemExit, match=r"--from-existing .*: not a directory"):
+def test_fetch_from_existing_is_gone(calls: Calls, tmp_path: Path) -> None:
+    """The lake is the baseline: an earlier run directory is no flag any more."""
+    with pytest.raises(SystemExit):
         cli.app(["bls", "fetch", "ce.footnote", "--from-existing", ".cache/bls_20261014T123000Z"])
     assert calls == []
     assert not (tmp_path / ".cache").exists()
@@ -216,15 +206,15 @@ def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
     with pytest.raises(SystemExit):
         cli.app(["bls", "fetch", "--help"], console=Console(file=out, width=200))
     text: str = re.sub(r"\s+", " ", out.getvalue())
-    assert text.count("--cache PATH") == text.count("--from-existing PATH") == 1
+    assert text.count("--cache PATH") == 1
+    assert "--from-existing" not in text
     assert text.count("--force") == 2  # the flag, and the command help's mention of it
     assert "--no-force" not in text
     assert "[default: .cache]" in text  # the attrs field default, not a hand-written one
-    # FetchArgs' Attributes section is the flag help, and says which datasets read each flag
-    assert "oe, ce and sm only: an earlier run directory" in text
-    assert "qcew ignores it" in text
-    assert "qcew only: download and sink every file" in text
-    assert "oe, ce and sm do not read it yet" in text
+    # FetchArgs' Attributes section is the flag help, and every dataset reads every flag
+    assert "Download and sink every file even when the lake already holds" in text
+    assert "qcew only" not in text
+    assert "do not read it yet" not in text
     assert "[choices: oe, ce, sm, qcew]" in text
     assert "qcew is opt-in" in text
     assert "V4 the qcew tables" in text  # the sink writes into migrated tables, never creates

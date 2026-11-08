@@ -3,16 +3,16 @@
 The descriptor and the schemas of its fixed tables are data over ``_schemas`` (``BlsDatabase``,
 ``DATA_SCHEMA``); the data files ``oe.data.0.Current`` and ``oe.data.1.AllData`` are recognised by
 name pattern and share ``DATA_SCHEMA``. ``discover`` (the IIS directory listing), ``defaults``,
-``download`` (a conditional GET streamed straight to gzip) and ``fetch`` (download, then sink) are
-this database's own over the primitives of ``_common``; the one thing peculiar to OEWS in them is
-that ``oe.occupation`` is RFC-4180 quoted. ``_ces`` is the same shape over ``ce`` and ``sm``. See
-``docs/oews-extraction-plan.md`` for the reasoning behind every column.
+``download`` (a GET streamed straight to gzip) and ``fetch`` (unless the lake already holds the
+upload BLS serves, download, then sink) are this database's own over the primitives of ``_common``;
+the one thing peculiar to OEWS in them is that ``oe.occupation`` is RFC-4180 quoted. ``_ces`` is
+the same shape over ``ce`` and ``sm``. See ``docs/oews-extraction-plan.md`` for the reasoning
+behind every column.
 """
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from email.utils import format_datetime, parsedate_to_datetime
-from pathlib import Path
+from email.utils import parsedate_to_datetime
 from typing import Final
 
 import polars as pl
@@ -22,8 +22,6 @@ from dd_scrape.bls._common import (
     LISTING_RE,
     LISTING_TZ,
     RETRY,
-    RUN_STAMP,
-    STAMP_GLOB,
     FetchResult,
     ListingEntry,
     OewsArgs,
@@ -34,7 +32,9 @@ from dd_scrape.bls._common import (
     is_data_file,
     polite,
     replace_raw_table,
+    served_modified,
     store_raw,
+    table_modified,
 )
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
 
@@ -152,64 +152,47 @@ def defaults() -> tuple[str, ...]:
 
 
 @RETRY
-def download(name: str, run: Run, *, from_existing: Path | None = None) -> RawFile:
-    """Stream one file into ``run.dir/<name>_<stamp>.gz`` unless ``from_existing`` is current.
+def download(name: str, run: Run) -> RawFile:
+    """Stream one file into ``run.dir/<name>_<stamp>.gz``; the stamp is its ``Last-Modified``.
 
-    ``from_existing`` is a raw copy of ``name`` that an earlier run downloaded: the stamp in its
-    name goes back as ``If-Modified-Since`` and a ``304`` returns that very path, ``not_modified``
-    at that stamp (nothing is linked or copied). Without it the GET is unconditional. A name that
-    is not a file of ``OE`` (checked first), a ``from_existing`` not named
-    ``<name>_<RUN_STAMP>.gz``, or a ``200`` without a ``Last-Modified`` is a ``ValueError``. The
-    body goes straight to ``store_raw`` (gzipped through a ``.part``, so a failed attempt leaves
-    nothing behind).
+    The GET is unconditional: whether to make it at all is ``fetch``'s to decide. A name that is
+    not a file of ``OE`` (checked first) or a response without a ``Last-Modified`` is a
+    ``ValueError``. The body goes straight to ``store_raw`` (gzipped through a ``.part``, so a
+    failed attempt leaves nothing behind).
     """
-    url: str = file_url(OE, name)
-    cached: RawFile | None = (
-        None
-        if from_existing is None
-        else RawFile(
-            from_existing,
-            "not_modified",
-            datetime.strptime(
-                from_existing.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
-            ).replace(tzinfo=UTC),
-        )
-    )
-    with polite(
-        "GET",
-        url,
-        {}
-        if cached is None
-        else {"If-Modified-Since": format_datetime(cached.src_modified_at, usegmt=True)},
-    ) as resp:
-        if resp.status_code == 304:
-            if cached is None:
-                raise ValueError(f"{name}: HTTP 304 to an unconditional request")
-            return cached
+    with polite("GET", file_url(OE, name), {}) as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
-        dest: Path = store_raw(run, name, src_modified_at, resp.iter_content(CHUNK_BYTES))
-    return RawFile(dest, "downloaded", src_modified_at)
+        return RawFile(
+            store_raw(run, name, src_modified_at, resp.iter_content(CHUNK_BYTES)), src_modified_at
+        )
 
 
 def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
-    """Download ``name`` into ``run.dir`` and sink it into the lake table ``bls_table(name)``.
+    """Download ``name`` into ``run.dir`` and sink it, unless the lake already holds that upload.
 
-    ``args.from_existing``, when given, is an earlier run's directory: its newest
-    ``<name>_<stamp>.gz`` copy, if any, is the conditional baseline (``download(from_existing=)``),
-    otherwise the GET is unconditional. The file is read tab-separated, quoted only for ``QUOTED``.
+    Without ``args.force`` the lake is asked first (``table_modified``). When the table
+    ``bls_table(name)`` holds rows, one HEAD (``served_modified``) gives the ``Last-Modified`` BLS
+    serves now, and when that is the very instant the rows carry, nothing is downloaded or sunk:
+    ``"unchanged"``, ``src_modified_at`` that instant, ``bytes`` and ``rows`` 0, ``run.dir``
+    untouched. Otherwise the file is downloaded and sunk (``"downloaded"``): when the table does not
+    exist yet (no HEAD is sent) or its stamp differs either way (BLS re-uploaded the file, or rolled
+    it back: the lake follows the server). ``args.force`` skips the lookup and the HEAD. The sink is
+    ``replace_raw_table``, one transaction, so a run cut short leaves each table its previous
+    upload or its new one and a rerun downloads exactly what the lake lacks. The file is read
+    tab-separated, quoted only for ``QUOTED``.
     """
-    raw: RawFile = download(
-        name,
-        run,
-        from_existing=None
-        if args.from_existing is None
-        else max(args.from_existing.glob(f"{name}_{STAMP_GLOB}.gz"), default=None),
-    )
+    if (
+        not args.force
+        and (held := table_modified(OE, name)) is not None
+        and served_modified(OE, name) == held
+    ):
+        return FetchResult(name, "unchanged", held, 0, 0, bls_table(name))
+    raw: RawFile = download(name, run)
     return FetchResult(
         name,
-        raw.status,
+        "downloaded",
         raw.src_modified_at,
         raw.path.stat().st_size,
         replace_raw_table(

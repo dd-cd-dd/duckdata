@@ -1,6 +1,6 @@
-"""CES (``ce`` and ``sm``): the IIS directory listing, the offline defaults, the conditional
-download against an explicit earlier copy and its retries, fetch, and sinking synthetic files into
-a real lake (exact schema, null tokens, LF-only padded mappings).
+"""CES (``ce`` and ``sm``): the IIS directory listing, the offline defaults, the download and its
+retries, fetch against what the lake already holds, and sinking synthetic files into a real lake
+(exact schema, null tokens, LF-only padded mappings).
 """
 
 import gzip
@@ -8,8 +8,9 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
+import duckdb
 import niquests
 import polars as pl
 import pytest
@@ -22,12 +23,14 @@ from dd_scrape.bls import (
     SRC_MODIFIED_AT,
     BlsDatabase,
     CesArgs,
+    FetchResult,
     RawFile,
     Run,
     bls_table,
     ces,
     is_data_file,
     replace_raw_table,
+    table_modified,
 )
 from dd_scrape.bls._common import LISTING_TZ
 
@@ -66,16 +69,6 @@ def started_run(tmp_path: Path) -> Run:
     run = Run(AT, tmp_path)
     run.dir.mkdir()
     return run
-
-
-def earlier_run(tmp_path: Path, *files: str) -> Path:
-    """An earlier run directory ``tmp_path/bls_20261101T000000Z`` holding ``files``, each BODY
-    gzipped."""
-    earlier: Path = tmp_path / "bls_20261101T000000Z"
-    earlier.mkdir()
-    for name in files:
-        (earlier / name).write_bytes(gzip.compress(BODY))
-    return earlier
 
 
 @pytest.mark.parametrize("db", [CE, SM], ids=lambda db: db.prefix)
@@ -266,7 +259,7 @@ def test_download_names_file_after_last_modified(
     )
     run = started_run(tmp_path)
     got = ces.download(CE, "ce.footnote", run)
-    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", "downloaded", MODIFIED)
+    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", MODIFIED)
     assert got.src_modified_at == parsedate_to_datetime(LAST_MODIFIED)
     assert got.src_modified_at.tzinfo is UTC
     assert gzip.decompress(got.path.read_bytes()) == BODY  # decoded by niquests, gzipped again
@@ -281,56 +274,6 @@ def test_download_names_file_after_last_modified(
     ]
     assert sent[0][2]["User-Agent"].startswith("dd-scrape/")
     assert naps == [1.0]  # the polite delay, nothing retried
-
-
-def test_download_not_modified_returns_from_existing_itself(serve: Serve, tmp_path: Path) -> None:
-    existing: Path = (
-        earlier_run(tmp_path, "ce.footnote_20261014T123000Z.gz") / "ce.footnote_20261014T123000Z.gz"
-    )
-    run = started_run(tmp_path)
-    sent = serve(304, {"Last-Modified": LAST_MODIFIED}, b"")
-    assert ces.download(CE, "ce.footnote", run, from_existing=existing) == RawFile(
-        existing, "not_modified", MODIFIED
-    )
-    assert sent[0][2]["If-Modified-Since"] == LAST_MODIFIED  # from the name, not the mtime
-    assert list(run.dir.iterdir()) == []  # nothing linked or copied: converted where it is
-    assert gzip.decompress(existing.read_bytes()) == BODY
-
-
-def test_download_modified_since_from_existing_downloads_afresh(
-    serve: Serve, tmp_path: Path
-) -> None:
-    existing: Path = (
-        earlier_run(tmp_path, "ce.footnote_20261001T000000Z.gz") / "ce.footnote_20261001T000000Z.gz"
-    )
-    run = started_run(tmp_path)
-    sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
-    got = ces.download(CE, "ce.footnote", run, from_existing=existing)
-    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", "downloaded", MODIFIED)
-    assert sent[0][2]["If-Modified-Since"] == "Thu, 01 Oct 2026 00:00:00 GMT"
-    assert gzip.decompress(got.path.read_bytes()) == BODY
-    assert gzip.decompress(existing.read_bytes()) == BODY  # earlier runs are never touched
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        "ce.footnote",
-        "ce.footnote_20261014T123000Z",  # not gzipped
-        "ce.footnote_20261014T123000Z.gz.part",
-        "sm.area_20261014T123000Z.gz",
-        "ce.footnote_2026-10-14",
-    ],
-)
-def test_download_rejects_from_existing_without_a_stamp_before_any_request(
-    serve: Serve, tmp_path: Path, naps: list[float], bad: str
-) -> None:
-    existing: Path = earlier_run(tmp_path, bad) / bad
-    sent = serve(304, {}, b"")
-    with pytest.raises(ValueError, match=r"does not match format|unconverted data"):  # strptime
-        ces.download(CE, "ce.footnote", started_run(tmp_path), from_existing=existing)
-    assert sent == []
-    assert naps == []
 
 
 def test_download_rejects_file_of_other_database_before_any_request(
@@ -357,56 +300,6 @@ def test_download_without_last_modified_is_an_error(
     assert list(run.dir.iterdir()) == []
 
 
-def test_download_304_without_a_baseline_is_an_error(serve: Serve, tmp_path: Path) -> None:
-    serve(304, {}, b"")
-    with pytest.raises(ValueError, match="304"):
-        ces.download(CE, "ce.footnote", started_run(tmp_path))
-
-
-def test_fetch_from_run_uses_its_newest_copy_of_the_file(
-    serve: Serve, lake: Lake, tmp_path: Path
-) -> None:
-    earlier: Path = earlier_run(
-        tmp_path,
-        "ce.footnote_20261001T000000Z.gz",
-        "ce.footnote_20261014T123000Z.gz",
-        "sm.area_20261101T000000Z.gz",
-    )
-    (earlier / "ce.footnote_20261101T000000Z.gz.part").write_bytes(BODY[:50])  # never a baseline
-    run = started_run(tmp_path)
-    sent = serve(304, {}, b"")
-    r = ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", from_existing=earlier))
-    assert (r.status, r.src_modified_at, r.bytes, r.rows, r.table) == (
-        "not_modified",
-        MODIFIED,
-        (earlier / "ce.footnote_20261014T123000Z.gz").stat().st_size,
-        BODY.count(b"\r\n") - 1,  # every line but the header is a row
-        "lake.bls.raw.ce_footnote",
-    )
-    assert sent[0][2]["If-Modified-Since"] == LAST_MODIFIED
-    df: pl.DataFrame = lake(f"from {r.table}")
-    assert df.height == r.rows
-    assert df[EXTRACTED_AT].unique().to_list() == [AT]
-    assert df[SRC_MODIFIED_AT].unique().to_list() == [MODIFIED]
-
-
-def test_fetch_from_run_without_the_file_is_unconditional(
-    serve: Serve, lake: Lake, tmp_path: Path
-) -> None:
-    earlier: Path = earlier_run(tmp_path, "sm.area_20261101T000000Z.gz")
-    run = started_run(tmp_path)
-    sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
-    r = ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", from_existing=earlier))
-    assert (r.status, r.src_modified_at, r.table) == (
-        "downloaded",
-        MODIFIED,
-        "lake.bls.raw.ce_footnote",
-    )
-    assert lake("select count(*) as n from lake.bls.raw.ce_footnote")["n"].to_list() == [r.rows]
-    assert "If-Modified-Since" not in sent[0][2]
-    assert gzip.decompress((run.dir / "ce.footnote_20261014T123000Z.gz").read_bytes()) == BODY
-
-
 def test_download_http_error_is_not_retried(
     serve: Serve, tmp_path: Path, naps: list[float]
 ) -> None:
@@ -431,3 +324,112 @@ def test_download_truncated_body_is_retried_and_leaves_nothing(
     assert len(sent) == 4  # every attempt
     assert len(naps) == 4 + 3  # a polite delay per attempt, a back-off between attempts
     assert list(run.dir.iterdir()) == []  # each failed attempt deletes its .part
+
+
+LATER: Final = datetime(2026, 11, 8, 8, 0, 0, tzinfo=UTC)
+DATA: Final = (
+    b"series_id        \tyear\tperiod\t       value\tfootnote_codes\r\n"
+    b"CES0000000001    \t2026\tM09\t      159626\t\r\n"
+)
+
+
+def sunk(db: BlsDatabase, name: str, tmp_path: Path, body: bytes) -> int:
+    """Sink ``body`` as ``name`` straight into the lake, at ``AT`` from the ``MODIFIED`` upload: the
+    table an earlier run left."""
+    (tmp_path / name).write_bytes(body)
+    return replace_raw_table(
+        db, name, tmp_path / name, quoted=False, extracted_at=AT, src_modified_at=MODIFIED
+    )
+
+
+def later_run(tmp_path: Path) -> Run:
+    """A run after the ``AT`` one whose sink the lake holds, its directory created."""
+    run = Run(LATER, tmp_path)
+    run.dir.mkdir()
+    return run
+
+
+@pytest.mark.parametrize("dataset", ["ce", "sm"])
+def test_fetch_unchanged_file_is_neither_downloaded_nor_sunk(
+    serve: Serve, lake: Lake, tmp_path: Path, dataset: Literal["ce", "sm"]
+) -> None:
+    """The lake holds the footnotes from the very upload BLS still serves: one HEAD, no GET."""
+    db: BlsDatabase = ces.DATABASES[dataset]
+    name: str = f"{dataset}.footnote"
+    assert sunk(db, name, tmp_path, BODY) == BODY.count(b"\r\n") - 1
+    before: pl.DataFrame = lake(f"from {bls_table(name)}")
+    snapshots: int = lake("select count(*) as n from lake.snapshots()")["n"].item()
+    sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
+    run = later_run(tmp_path)
+    r = ces.fetch(run, name, CesArgs(dataset=dataset))
+    assert r == FetchResult(name, "unchanged", MODIFIED, 0, 0, bls_table(name))
+    assert [(m, u) for m, u, _ in sent] == [
+        ("HEAD", f"https://download.bls.gov/pub/time.series/{dataset}/{name}")
+    ]
+    assert list(run.dir.iterdir()) == []
+    assert lake(f"from {bls_table(name)}").equals(before)
+    assert lake("select count(*) as n from lake.snapshots()")["n"].item() == snapshots
+
+
+def test_fetch_changed_file_is_downloaded_and_replaces_the_table(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """BLS re-uploaded ``sm.footnote`` since the lake's sink: HEAD, then GET, table replaced."""
+    assert sunk(SM, "sm.footnote", tmp_path, BODY[: BODY.index(b"\r\n", 30) + 2]) == 1
+    served: datetime = datetime(2026, 11, 6, 13, 30, 0, tzinfo=UTC)
+    sent = serve(
+        200,
+        {"Content-Length": str(len(BODY)), "Last-Modified": "Fri, 06 Nov 2026 13:30:00 GMT"},
+        BODY,
+    )
+    run = later_run(tmp_path)
+    r = ces.fetch(run, "sm.footnote", CesArgs(dataset="sm"))
+    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", served, BODY.count(b"\r\n") - 1)
+    assert [m for m, *_ in sent] == ["HEAD", "GET"]
+    assert [p.name for p in run.dir.iterdir()] == ["sm.footnote_20261106T133000Z.gz"]
+    df: pl.DataFrame = lake("from lake.bls.raw.sm_footnote")
+    assert df.height == r.rows  # replaced, not appended
+    assert df.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [(LATER, served)]
+    assert table_modified(SM, "sm.footnote") == served
+
+
+def test_fetch_a_data_file_without_a_table_is_downloaded_without_a_head(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """Other tables are in the lake but not this data file's (never fetched by name): one GET."""
+    assert sunk(CE, "ce.footnote", tmp_path, BODY) > 0
+    name: str = "ce.data.00a.TotalNonfarm.Employment"
+    sent = serve(200, {"Content-Length": str(len(DATA)), "Last-Modified": LAST_MODIFIED}, DATA)
+    r = ces.fetch(later_run(tmp_path), name, CesArgs(dataset="ce"))
+    assert (r.status, r.rows, r.table) == ("downloaded", 1, bls_table(name))
+    assert [(m, u) for m, u, _ in sent] == [
+        ("GET", f"https://download.bls.gov/pub/time.series/ce/{name}")
+    ]
+    assert lake(f"from {r.table}")["value"].to_list() == [159626.0]
+
+
+def test_fetch_force_downloads_and_resinks_an_unchanged_file(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """``force`` asks neither the lake nor the server: straight to the GET, then the sink."""
+    assert sunk(CE, "ce.data.0.AllCESSeries", tmp_path, DATA) == 1
+    sent = serve(200, {"Content-Length": str(len(DATA)), "Last-Modified": LAST_MODIFIED}, DATA)
+    run = later_run(tmp_path)
+    r = ces.fetch(run, "ce.data.0.AllCESSeries", CesArgs(dataset="ce", force=True))
+    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", MODIFIED, 1)
+    assert [m for m, *_ in sent] == ["GET"]
+    assert [p.name for p in run.dir.iterdir()] == ["ce.data.0.AllCESSeries_20261014T123000Z.gz"]
+    df: pl.DataFrame = lake("from lake.bls.raw.ce_data_0_allcesseries")
+    assert df.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [(LATER, MODIFIED)]
+
+
+def test_fetch_on_a_lake_without_bls_raw_fails_before_any_request(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    lake("drop schema lake.bls.raw cascade")  # as if V1 had never run
+    sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
+    run = later_run(tmp_path)
+    with pytest.raises(duckdb.CatalogException, match=r"no bls\.raw schema"):
+        ces.fetch(run, "sm.footnote", CesArgs(dataset="sm"))
+    assert sent == []
+    assert list(run.dir.iterdir()) == []

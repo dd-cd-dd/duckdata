@@ -419,9 +419,8 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     every file is downloaded and sunk. Equality is safe because both stamps are one header: the
     sink stamps every row with the download's ``Last-Modified``, and the HEAD reads the same header
     of the same URL. A sink cut short is one rolled-back transaction, so the partition is the
-    previous upload or none, and a rerun downloads exactly what is not in the lake: that is why
-    ``args.from_existing`` (oe/ce/sm's conditional baseline, an earlier run directory) is not read,
-    and why a run that died needs no resuming, only rerunning. A lake not migrated through V4
+    previous upload or none, and a rerun downloads exactly what is not in the lake: that is why a
+    run that died needs no resuming, only rerunning. A lake not migrated through V4
     fails the lookup (``duckdb.CatalogException``) before any request, or with ``force`` the sink
     after the download. A name that is not a file of ``QCEW`` is a ``ValueError`` before anything is
     read. ``src_modified_at`` of a download is the stamp in the raw file's name, which

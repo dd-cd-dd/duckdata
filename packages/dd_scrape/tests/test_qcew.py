@@ -700,8 +700,7 @@ def test_fetch_unchanged_file_is_neither_downloaded_nor_sunk(
     body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = later_run(tmp_path)
-    # from_existing is oe/ce/sm's: qcew never reads it (here it is not even a directory)
-    r = qcew.fetch(run, name, QcewArgs(from_existing=tmp_path / "nowhere"))
+    r = qcew.fetch(run, name, QcewArgs())
     assert r == FetchResult(name, "unchanged", MODIFIED, 0, 0, table)
     assert [(m, url, h.get("Accept-Encoding")) for m, url, h in sent] == [
         ("HEAD", ZIP_2026, "identity")
