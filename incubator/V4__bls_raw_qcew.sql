@@ -1,0 +1,160 @@
+-- Where `dd-scrape bls fetch --db qcew` lands QCEW. Unlike the time.series files (V1: one
+-- `bls.raw` table per file, created or replaced whole by its sink), QCEW's tables are declared
+-- here, one per file *kind*, and the sink (dd_scrape.bls._qcew.replace_file_partition) only ever
+-- deletes and inserts one file's rows: every `qcew.<year>_qtrly_singlefile` in
+-- `qcew_qtrly_singlefile`, every `qcew.<year>_annual_singlefile` in `qcew_annual_singlefile`, each
+-- of the five titles in its own. Each table is partitioned by `filename` (the BLS file name,
+-- appended to every row by the download), so replacing one file is a whole-partition drop.
+-- Columns are each file as `download` writes it (BLS's columns, then `filename`), then the two
+-- lineage stamps, and must match dd_scrape.bls.file_schema(QCEW, name) plus `dd_extracted_at` /
+-- `dd_src_modified_at` exactly (names, order, types: String varchar, Int16 smallint, Int64 bigint,
+-- Float64 double, Datetime(us, UTC) timestamptz). Only the three `*disclosure_code` columns are
+-- nullable (empty = disclosed, no flag); codes stay varchar (`01000`, `C1018`, `31-33`). No
+-- primary key, unique or check: DuckLake does not support them. Lives in V1's `bls.raw`.
+
+-- One row per area x ownership x industry x aggregation level x size x year x quarter, 1990 on:
+-- the 42 columns of every `<year>_qtrly_singlefile` (header identical 1990-2026), then `filename`.
+-- Measures are published as 0 where `disclosure_code` is N.
+create table lake.bls.raw.qcew_qtrly_singlefile (
+    area_fips varchar not null,
+    own_code varchar not null,
+    industry_code varchar not null,
+    agglvl_code varchar not null,
+    size_code varchar not null,
+    year smallint not null,
+    qtr varchar not null,
+    disclosure_code varchar,
+    qtrly_estabs bigint not null,
+    month1_emplvl bigint not null,
+    month2_emplvl bigint not null,
+    month3_emplvl bigint not null,
+    total_qtrly_wages bigint not null,
+    taxable_qtrly_wages bigint not null,
+    qtrly_contributions bigint not null,
+    avg_wkly_wage bigint not null,
+    lq_disclosure_code varchar,
+    lq_qtrly_estabs double not null,
+    lq_month1_emplvl double not null,
+    lq_month2_emplvl double not null,
+    lq_month3_emplvl double not null,
+    lq_total_qtrly_wages double not null,
+    lq_taxable_qtrly_wages double not null,
+    lq_qtrly_contributions double not null,
+    lq_avg_wkly_wage double not null,
+    oty_disclosure_code varchar,
+    oty_qtrly_estabs_chg bigint not null,
+    oty_qtrly_estabs_pct_chg double not null,
+    oty_month1_emplvl_chg bigint not null,
+    oty_month1_emplvl_pct_chg double not null,
+    oty_month2_emplvl_chg bigint not null,
+    oty_month2_emplvl_pct_chg double not null,
+    oty_month3_emplvl_chg bigint not null,
+    oty_month3_emplvl_pct_chg double not null,
+    oty_total_qtrly_wages_chg bigint not null,
+    oty_total_qtrly_wages_pct_chg double not null,
+    oty_taxable_qtrly_wages_chg bigint not null,
+    oty_taxable_qtrly_wages_pct_chg double not null,
+    oty_qtrly_contributions_chg bigint not null,
+    oty_qtrly_contributions_pct_chg double not null,
+    oty_avg_wkly_wage_chg bigint not null,
+    oty_avg_wkly_wage_pct_chg double not null,
+    filename varchar not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+-- The annual counterpart (`qtr` is always A): the same layout over the 7 annual measures.
+create table lake.bls.raw.qcew_annual_singlefile (
+    area_fips varchar not null,
+    own_code varchar not null,
+    industry_code varchar not null,
+    agglvl_code varchar not null,
+    size_code varchar not null,
+    year smallint not null,
+    qtr varchar not null,
+    disclosure_code varchar,
+    annual_avg_estabs bigint not null,
+    annual_avg_emplvl bigint not null,
+    total_annual_wages bigint not null,
+    taxable_annual_wages bigint not null,
+    annual_contributions bigint not null,
+    annual_avg_wkly_wage bigint not null,
+    avg_annual_pay bigint not null,
+    lq_disclosure_code varchar,
+    lq_annual_avg_estabs double not null,
+    lq_annual_avg_emplvl double not null,
+    lq_total_annual_wages double not null,
+    lq_taxable_annual_wages double not null,
+    lq_annual_contributions double not null,
+    lq_annual_avg_wkly_wage double not null,
+    lq_avg_annual_pay double not null,
+    oty_disclosure_code varchar,
+    oty_annual_avg_estabs_chg bigint not null,
+    oty_annual_avg_estabs_pct_chg double not null,
+    oty_annual_avg_emplvl_chg bigint not null,
+    oty_annual_avg_emplvl_pct_chg double not null,
+    oty_total_annual_wages_chg bigint not null,
+    oty_total_annual_wages_pct_chg double not null,
+    oty_taxable_annual_wages_chg bigint not null,
+    oty_taxable_annual_wages_pct_chg double not null,
+    oty_annual_contributions_chg bigint not null,
+    oty_annual_contributions_pct_chg double not null,
+    oty_annual_avg_wkly_wage_chg bigint not null,
+    oty_annual_avg_wkly_wage_pct_chg double not null,
+    oty_avg_annual_pay_chg bigint not null,
+    oty_avg_annual_pay_pct_chg double not null,
+    filename varchar not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+-- The five title CSVs of www.bls.gov/cew/classifications/ (current vintage), one table each.
+create table lake.bls.raw.qcew_area_titles (
+    area_fips varchar not null,
+    area_title varchar not null,
+    filename varchar not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+create table lake.bls.raw.qcew_industry_titles (
+    industry_code varchar not null,
+    industry_title varchar not null,
+    filename varchar not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+create table lake.bls.raw.qcew_ownership_titles (
+    own_code varchar not null,
+    own_title varchar not null,
+    filename varchar not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+create table lake.bls.raw.qcew_size_titles (
+    size_code varchar not null,
+    size_title varchar not null,
+    filename varchar not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+create table lake.bls.raw.qcew_agglevel_titles (
+    agglvl_code varchar not null,
+    agglvl_title varchar not null,
+    filename varchar not null,
+    dd_extracted_at timestamptz not null,
+    dd_src_modified_at timestamptz not null
+);
+
+-- Partition every table by `filename`. Last because sqlfluff's duckdb dialect cannot parse
+-- `set partitioned by` and stops linting the file at the first one.
+alter table lake.bls.raw.qcew_qtrly_singlefile set partitioned by (filename);
+alter table lake.bls.raw.qcew_annual_singlefile set partitioned by (filename);
+alter table lake.bls.raw.qcew_area_titles set partitioned by (filename);
+alter table lake.bls.raw.qcew_industry_titles set partitioned by (filename);
+alter table lake.bls.raw.qcew_ownership_titles set partitioned by (filename);
+alter table lake.bls.raw.qcew_size_titles set partitioned by (filename);
+alter table lake.bls.raw.qcew_agglevel_titles set partitioned by (filename);
