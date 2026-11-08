@@ -277,7 +277,7 @@ SESSION: Final = niquests.Session(
     ),
 )
 """One keep-alive session for every request, each naming an absolute URL (``file_url``, a
-dataset's ``INDEX_URL``), gzip decoded by niquests. Its urllib3 ``Retry`` covers everything
+dataset's index page), gzip decoded by niquests. Its urllib3 ``Retry`` covers everything
 *before* a response is returned: connection failures and 408/429/5xx statuses, with back-off and
 ``Retry-After``."""
 
