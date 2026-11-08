@@ -174,9 +174,9 @@ qcew null columns under "Strict schemas".
 4. Smoke, smallest first: `bls discover --db qcew` lists 5 tables plus 73 data files, with sizes equal to the §1 zip
    bytes. Then `bls fetch qcew.ownership_titles qcew.size_titles qcew.agglevel_titles qcew.industry_titles
    qcew.area_titles qcew.1990_annual_singlefile qcew.2026_qtrly_singlefile` gives **8 / 10 / 56 / 2,678 / 4,649 /
-   930,835 / 3,050,251** rows (the last two hold until 2026 Q2 lands on 2026-12-02). A rerun with
-   `--from-existing <that run>` is `skipped` for every file but the last, which is `reused` (§6). Record wall time and
-   peak RSS (`/usr/bin/time -v`).
+   930,835 / 3,050,251** rows (the last two hold until 2026 Q2 lands on 2026-12-02). A rerun of the same names is
+   `unchanged` for every file (one HEAD each, no GET, no sink; §6), and with `--force` downloads and re-sinks them all.
+   Record wall time and peak RSS (`/usr/bin/time -v`).
 5. **Full pull, only after the user confirms scope** (11 GB down, ~76 GB CSV): `bls fetch --db qcew`. Expect 78 tables:
    qtrly 1990 ~3.69 M, 1991-2000 4.4-4.7 M each, 2001 ~12.6 M, 2002-2025 14.1-14.8 M each, 2026 3,050,251; annual 1990
    930,835, 1991-2000 1.11-1.19 M, 2001 ~3.17 M, 2002-2024 3.5-3.7 M, 2025 3,089,813. That is ~408 M + ~101 M rows,
@@ -187,7 +187,7 @@ qcew null columns under "Strict schemas".
    `size_code = '0'`; the 7-column key is unique per table; orphan codes against the titles are reported, not failed.
    Report the `duckdata/` and run-cache growth.
 
-## 6. Download flow, revised 2026-11-08: a `filename` column and resuming a run (implemented)
+## 6. Download flow, revised 2026-11-08: a `filename` column, and deciding against the lake (implemented)
 
 The 78 yearly files have two schemas between them, so one table per file is 78 tables with identical schemas and no
 way to query a kind without a 37-way `union all`. The sink instead lands every `*_qtrly_singlefile` in one table,
@@ -206,25 +206,34 @@ row and no QCEW schema admits one. Every QCEW schema ends in `filename: String` 
 whole-table sink reads it unchanged; the untagged BLS file now fails the sink's column check. The appender is a
 per-line Python loop over 1 MB chunks: ~2-3 ms per MB, so a few minutes over the whole 76 GB pull.
 
-**Resuming (`_qcew.fetch`; `download(name, run) -> Path` is unconditional).** `--from-existing DIR` means, for qcew,
-an earlier run directory to *continue*, not a baseline for `If-Modified-Since`: qcew sends no conditional GET, parses
-no baseline stamp and never sees a 304 (re-sinking 76 GB on 78 304s was the pointless part). The reasoning: the CLI
-fetches names one at a time in `defaults()` order (titles, then years ascending), each downloaded then sunk, so a run
-that died left exactly the complete `.gz` files it had already sunk, except possibly the last one completed, whose sink
-may have been cut short. Hence, over the complete `qcew.*_<stamp>.gz` files in DIR (a `.part` never counts;
-`store_raw` renames the `.part` onto its stamped name at completion, so mtime is completion time):
+**Deciding against the lake (`_qcew.fetch`; `download(name, run) -> Path` is unconditional).** A bare `--db qcew`
+downloads only the files BLS has changed since the lake's copy. The lake already records which upload each file's
+rows came from: every row carries `dd_src_modified_at` (that download's `Last-Modified`), constant within a
+`filename` partition because one sink writes the partition whole. So, per file, in `defaults()` order:
 
-| The name's copy in DIR | `fetch` does | `status` | `rows` | `bytes` |
+| Lake (`partition_modified(name)`: `max(dd_src_modified_at) where filename = name`, read-only attach) | HEAD `Last-Modified` | `fetch` does | `status` | `bytes` / `rows` |
 |---|---|---|---|---|
-| is the most recently completed file of all | sinks that copy where it is, no request | `reused` | the sink's count | the copy's size |
-| exists but an older one | nothing: no request, no sink | `skipped` | 0 | the copy's size |
-| none | downloads and sinks | `downloaded` | the sink's count | the new file's size |
+| a stamp | the same instant | nothing: no GET, no sink | `unchanged` | 0 / 0 |
+| a stamp | any other instant, earlier or later | downloads and sinks (the lake follows the server) | `downloaded` | the new file's size / the sink's count |
+| none (never sunk: a first pull, a new year) | not sent | downloads and sinks | `downloaded` | the new file's size / the sink's count |
+| any, with `--force` | not sent, lake not read | downloads and sinks | `downloaded` | the new file's size / the sink's count |
 
-Two copies of one name (the run fetched it twice): the newer by mtime is the one that counts. A DIR from a run of
-another dataset holds no `qcew.*` file, so everything is downloaded. Nothing is linked or copied into the new run
-directory. `src_modified_at` is in every case the stamp in the raw file's name, which `store_raw` set from the
-response's `Last-Modified`, so `dd_src_modified_at` always equals the file's stamp. oe/ce/sm keep their conditional
-GET; `DownloadStatus` is now `downloaded | not_modified | reused | skipped`, and `FetchResult` is unchanged.
+Equality is sound because both stamps are the same header of the same URL (the sink stamps rows from the GET's
+`Last-Modified`; the check reads the HEAD's). `data.bls.gov` also answers an exact `If-Modified-Since` with 304
+(`qcew-program.md`), but the title CSVs' server (`www.bls.gov`) was never tested for it, and an explicit comparison
+says "same upload" rather than "not newer".
+`defaults()` reads only the page (one GET, no HEAD), so the per-file HEAD moved from the listing into `fetch` rather
+than doubling; `discover` still HEADs every file to size it. A lake not migrated through V4 fails the lookup with
+`duckdb.CatalogException` before any request (with `--force`, the sink after the download, as before), which the CLI
+logs per file and carries on from.
+
+This replaces the earlier resume of a run directory (`--from-existing DIR` for qcew: the most recently completed
+`.gz` in DIR re-sunk as `reused`, every older one `skipped`, the rest downloaded). The lake check subsumes it: a sink
+cut short is one rolled-back transaction, so after a run dies the lake holds each file's previous upload, its new
+one, or none, and a plain rerun downloads exactly the files that are not in the lake at their current upload. The
+cost is that the one file whose download completed but whose sink did not is downloaded again rather than re-sunk
+from disk. qcew no longer reads `--from-existing` (oe/ce/sm keep it as their `If-Modified-Since` baseline);
+`FetchResult.status` is `downloaded | not_modified | unchanged`, `not_modified` being oe/ce/sm's 304.
 
 **The sink (`_qcew.replace_file_partition`, into `_qcew.qcew_table(name)`).** The table is the file name with its year
 dropped: `qcew.2024_qtrly_singlefile` → `lake.bls.raw.qcew_qtrly_singlefile`, `qcew.1990_annual_singlefile` →
@@ -249,11 +258,9 @@ the first layout (`qcew_<year>_*`; V4 applies beside them, and they are orphans 
 tables of the interim one (V4's `create table` then fails): drop those tables, or the whole lake, before
 `incubate migrate`.
 
-**Interaction with the sink.** `reused` re-sinks one file: with per-file replacement in a union table that is
-one delete-and-insert transaction, cheap and idempotent. `skipped` relies on the previous run having sunk the file; a
-run killed between a file's rename and its commit leaves that file as the most recent, so it is the one re-sunk. The
-one gap: a run that completed file N's sink, then started file N+1's download and died before N+1's `.part` was
-renamed, leaves N as "most recent" and re-sinks it needlessly (one file, harmless).
+**Interaction with the sink.** A forced re-sink is one delete-and-insert transaction on the file's own partition,
+cheap and idempotent. `unchanged` relies on nothing but the lake: there is no window in which a file counts as sunk
+without its rows having committed.
 
 ## Risks / open items
 
@@ -262,7 +269,9 @@ renamed, leaves N as "most recent" and re-sinks it needlessly (one file, harmles
 - 78 tables (one per yearly file) keep "one table per BLS file" and atomic replaces. Cross-year queries need a
   `union all by name`, which belongs to a later clean layer. A refresh should name the changed years: a bare
   `--db qcew` re-sinks all 76 GB even when every file is a 304. **Revised in §6:** one table per kind, partitioned by
-  `filename`, and no conditional GET at all; a refresh still names the changed years.
+  `filename`, and no conditional GET at all. **Revised again:** a bare `--db qcew` now compares each file's
+  `Last-Modified` with its partition's `dd_src_modified_at` and skips the unchanged ones, so a refresh need not name
+  the changed years.
 - The current-year zip grows in place (member `2026.q1-q1…` becomes `q1-q2…`), and the engine takes whatever single
   member is there. A second member is a loud `ValueError`; a bad CRC is a `BadZipFile`.
 - Disclosure `-` (undocumented; "non-existent cell" per Q&A #13) stays text; only 5 heads were sampled, so unseen
