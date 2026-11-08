@@ -234,8 +234,9 @@ def discover(db: BlsDatabase) -> list[ListingEntry]:
     times are tz-aware, fixed ``LISTING_TZ``. A ``links`` listing is an HTML page: each href is
     named ``<prefix>.<file stem>`` and kept when that is a data file whose ``file_url`` is that
     very href (so an SIC or by-area zip, or a redesigned link, is never taken for a data file);
-    then one HEAD per fixed table and per data file gives its size and ``Last-Modified`` (UTC), and
-    a missing header is a ``ValueError``.
+    then one HEAD per fixed table and per data file gives its size and ``Last-Modified`` (UTC); a
+    HEAD without a size is followed by an identity GET whose body is counted and dropped, and a
+    missing ``Last-Modified`` is a ``ValueError``.
     """
     with _polite("GET", db.index_url.format(prefix=db.prefix), {}) as resp:
         html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
@@ -270,15 +271,24 @@ def discover(db: BlsDatabase) -> list[ListingEntry]:
                         if is_data_file(name, db) and file_url(db, name) == href:
                             data.add(name)
             for name in (*db.schemas, *sorted(data)):
-                with _polite("HEAD", file_url(db, name), {"Accept-Encoding": "identity"}) as resp:
+                url: str = file_url(db, name)
+                with _polite("HEAD", url, {"Accept-Encoding": "identity"}) as resp:
                     size_header: str | None = resp.headers.get("Content-Length")
                     modified_header: str | None = resp.headers.get("Last-Modified")
-                if size_header is None or modified_header is None:
-                    raise ValueError(f"{name}: HEAD without a Content-Length or Last-Modified")
+                if modified_header is None:
+                    raise ValueError(f"{name}: HEAD without a Last-Modified")
+                size: int
+                if size_header is None:
+                    # www.bls.gov withholds the identity Content-Length of its smallest title
+                    # CSVs (agg-level-titles, 2,750 B) while sending it for the rest: count the body
+                    with _polite("GET", url, {"Accept-Encoding": "identity"}) as resp:
+                        size = sum(len(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
+                else:
+                    size = int(size_header)
                 entries.append(
                     ListingEntry(
                         name,
-                        int(size_header),
+                        size,
                         parsedate_to_datetime(modified_header).astimezone(UTC),
                         "table" if name in db.schemas else "data",
                     )

@@ -327,6 +327,16 @@ def test_discover_reads_the_page_links_then_heads_every_file(serve: Serve) -> No
     assert entries[0].modified.tzinfo is UTC
 
 
+def test_discover_sizes_a_file_whose_head_has_no_content_length_by_a_get(serve: Serve) -> None:
+    # www.bls.gov does this for agg-level-titles-csv.csv: the body is counted and dropped
+    sent = serve(200, {"Last-Modified": LAST_MODIFIED}, HTML.encode())
+    entries: list[ListingEntry] = discover(QCEW)
+    assert [m for m, *_ in sent] == ["GET", *["HEAD", "GET"] * (len(QCEW.schemas) + 2)]
+    assert [h.get("Accept-Encoding") for *_, h in sent[1:]] == ["identity"] * (len(sent) - 1)
+    assert {e.size for e in entries} == {len(HTML)}
+    assert [(e.name, e.kind) for e in entries][-1] == ("qcew.2026_qtrly_singlefile", "data")
+
+
 def test_discover_head_without_last_modified_is_an_error(serve: Serve) -> None:
     serve(200, {"Content-Length": str(len(HTML))}, HTML.encode())
     with pytest.raises(ValueError, match=r"qcew\.area_titles: HEAD without"):
