@@ -407,21 +407,22 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     ``qcew_table(name)`` (the table shared by its schema, which ``FetchResult.table`` names) in
     one transaction, so a ``"reused"`` re-sink is idempotent and a revised year touches no other.
     """
-    file_schema(QCEW, name)
-    src: Path
-    status: Literal["downloaded", "reused", "skipped"]
-    if args.from_existing is None:
-        src, status = download(name, run), "downloaded"
-    else:
-        done: list[Path] = sorted(
+    table: str = qcew_table(name)
+    done: list[Path] = (
+        []
+        if args.from_existing is None
+        else sorted(
             args.from_existing.glob(f"{QCEW.prefix}.*_{STAMP_GLOB}.gz"),
             key=lambda p: p.stat().st_mtime_ns,
         )
-        mine: list[Path] = [p for p in done if p.match(f"{name}_{STAMP_GLOB}.gz")]
-        if not mine:
+    )
+    src: Path
+    status: Literal["downloaded", "reused", "skipped"]
+    match [p for p in done if p.match(f"{name}_{STAMP_GLOB}.gz")]:
+        case [*_, newest]:
+            src, status = newest, "reused" if newest == done[-1] else "skipped"
+        case _:  # no complete copy
             src, status = download(name, run), "downloaded"
-        else:
-            src, status = mine[-1], "reused" if mine[-1] == done[-1] else "skipped"
     src_modified_at: datetime = datetime.strptime(
         src.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
     ).replace(tzinfo=UTC)
@@ -432,4 +433,4 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
             name, src, extracted_at=run.extracted_at, src_modified_at=src_modified_at
         )
     )
-    return FetchResult(name, status, src_modified_at, src.stat().st_size, rows, qcew_table(name))
+    return FetchResult(name, status, src_modified_at, src.stat().st_size, rows, table)
