@@ -1,5 +1,8 @@
 {
   "enabledPlugins": {
     "polars@polars": true
+  },
+  "env": {
+    "ENABLE_TOOL_SEARCH": "true"
   }
 }
