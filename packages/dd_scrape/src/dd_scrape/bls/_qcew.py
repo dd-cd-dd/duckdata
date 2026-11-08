@@ -7,16 +7,19 @@ by name pattern and typed by ``QCEW_QTRLY_SCHEMA`` / ``QCEW_ANNUAL_SCHEMA``. Eve
 QCEW a special case of the ``time.series`` engine is this module's own code over the primitives of
 ``_common``: ``discover`` reads the links of the download page and HEADs each file, ``defaults``
 reads that listing (no yearly file is a superset of another), ``download`` unpacks the one member
-of a zip, and ``fetch`` reads every file comma-separated and RFC-4180 quoted. See
-``docs/qcew-extraction-plan.md`` for the reasoning behind every column.
+of a zip and appends a ``filename`` column to every line as it streams (``with_filename``: the
+on-disk contract every QCEW raw file keeps, so the yearly files of one kind can share one table
+partitioned by it), and ``fetch`` reads every file comma-separated and RFC-4180 quoted. QCEW never
+sends ``If-Modified-Since``: ``from_existing`` is an earlier run to *continue*, not a baseline
+(``fetch``). See ``docs/qcew-extraction-plan.md`` for the reasoning behind every column.
 """
 
 import re
 import tempfile
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
-from email.utils import format_datetime, parsedate_to_datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, Literal
 from urllib.parse import urlsplit
@@ -28,12 +31,13 @@ from dd_scrape.bls._common import (
     RETRY,
     RUN_STAMP,
     STAMP_GLOB,
+    DownloadStatus,
     FetchResult,
     ListingEntry,
     QcewArgs,
-    RawFile,
     Run,
     bls_table,
+    file_schema,
     file_url,
     is_data_file,
     polite,
@@ -47,6 +51,10 @@ from dd_scrape.bls._schemas import BlsDatabase
 type QcewKind = Literal["qtrly", "annual"]
 """The two QCEW data-file kinds: ``<year>_qtrly_singlefile`` and ``<year>_annual_singlefile``."""
 
+FILENAME: Final = "filename"
+"""The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
+file name (``qcew.2024_qtrly_singlefile``, ``qcew.area_titles``) on every row, so every QCEW
+schema ends in ``filename: String`` and a table holding several files can be partitioned by it."""
 QCEW_KEYS: Final[Mapping[str, type[pl.DataType]]] = {
     "area_fips": pl.String,
     "own_code": pl.String,
@@ -93,26 +101,39 @@ _QCEW_SCHEMAS_BY_KIND: Final[Mapping[QcewKind, pl.Schema]] = {
             for m in measures
             for col, dtype in ((f"oty_{m}_chg", pl.Int64), (f"oty_{m}_pct_chg", pl.Float64))
         }
+        | {FILENAME: pl.String}
     )
     for kind, measures in QCEW_MEASURES.items()
 }
 QCEW_QTRLY_SCHEMA: Final = _QCEW_SCHEMAS_BY_KIND["qtrly"]
-"""Every ``qcew.<year>_qtrly_singlefile`` (42 columns, header identical 1990-2026): the keys, the 8
-quarterly measures (Int64: wages reach ~3e12), ``lq_disclosure_code`` and 8 location quotients
-(Float64), ``oty_disclosure_code`` and each measure's over-the-year ``_chg`` (Int64) and
-``_pct_chg`` (Float64), interleaved."""
+"""Every ``qcew.<year>_qtrly_singlefile`` as ``download`` writes it (43 columns: BLS's 42, header
+identical 1990-2026, then ``filename``): the keys, the 8 quarterly measures (Int64: wages reach
+~3e12), ``lq_disclosure_code`` and 8 location quotients (Float64), ``oty_disclosure_code`` and each
+measure's over-the-year ``_chg`` (Int64) and ``_pct_chg`` (Float64), interleaved, then
+``filename``."""
 QCEW_ANNUAL_SCHEMA: Final = _QCEW_SCHEMAS_BY_KIND["annual"]
-"""Every ``qcew.<year>_annual_singlefile`` (38 columns, ``qtr = "A"``): the same layout over the 7
-annual measures."""
+"""Every ``qcew.<year>_annual_singlefile`` as ``download`` writes it (39 columns, ``qtr = "A"``):
+the same layout over the 7 annual measures, then ``filename``."""
 QCEW_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
-    "qcew.area_titles": pl.Schema({"area_fips": pl.String, "area_title": pl.String}),
-    "qcew.industry_titles": pl.Schema({"industry_code": pl.String, "industry_title": pl.String}),
-    "qcew.ownership_titles": pl.Schema({"own_code": pl.String, "own_title": pl.String}),
-    "qcew.size_titles": pl.Schema({"size_code": pl.String, "size_title": pl.String}),
-    "qcew.agglevel_titles": pl.Schema({"agglvl_code": pl.String, "agglvl_title": pl.String}),
+    "qcew.area_titles": pl.Schema(
+        {"area_fips": pl.String, "area_title": pl.String, FILENAME: pl.String}
+    ),
+    "qcew.industry_titles": pl.Schema(
+        {"industry_code": pl.String, "industry_title": pl.String, FILENAME: pl.String}
+    ),
+    "qcew.ownership_titles": pl.Schema(
+        {"own_code": pl.String, "own_title": pl.String, FILENAME: pl.String}
+    ),
+    "qcew.size_titles": pl.Schema(
+        {"size_code": pl.String, "size_title": pl.String, FILENAME: pl.String}
+    ),
+    "qcew.agglevel_titles": pl.Schema(
+        {"agglvl_code": pl.String, "agglvl_title": pl.String, FILENAME: pl.String}
+    ),
 }
 """The 5 title CSVs the ``www.bls.gov/cew/classifications/`` pages link (current vintage, so
-historic codes in the data may be orphans); key order is fetch order."""
+historic codes in the data may be orphans), each with the ``filename`` column ``download``
+appends; key order is fetch order."""
 _CLASSIFICATIONS: Final = "https://www.bls.gov/cew/classifications"
 QCEW: Final = BlsDatabase(
     prefix="qcew",
@@ -137,9 +158,11 @@ QCEW: Final = BlsDatabase(
 """QCEW: the quarterly census of UI-covered establishments, employment and wages by area x
 ownership x NAICS industry, 1990 on. There is no ``time.series`` ``en`` database any more (404):
 the data are the program's zipped CSVs on ``data.bls.gov``, one ``<year>_qtrly_singlefile`` and one
-``<year>_annual_singlefile`` per year, each the superset of that year's other products, each its
-own table. The universe is the links of ``INDEX_URL``. Suppression is ``disclosure_code = "N"`` with
-every measure written as ``0``, kept as published. Opt-in: not in the CLI's default ``--db``.
+``<year>_annual_singlefile`` per year, each the superset of that year's other products. Every file
+of one kind has the same schema (``file_schema(QCEW, name)``, ``filename`` last), so the yearly
+files of a kind belong in one table partitioned by ``filename``. The universe is the links of
+``INDEX_URL``. Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as
+published. Opt-in: not in the CLI's default ``--db``.
 """
 INDEX_URL: Final = "https://www.bls.gov/cew/downloadable-data-files.htm"
 """The download page whose links ``discover`` reads: an HTML page, not a directory listing."""
@@ -203,86 +226,126 @@ def defaults() -> tuple[str, ...]:
     return (*QCEW.schemas, *[e.name for e in discover() if e.kind == "data"])
 
 
-@RETRY
-def download(name: str, run: Run, *, from_existing: Path | None = None) -> RawFile:
-    """Fetch one file, unzipped, into ``run.dir/<name>_<stamp>.gz`` unless ``from_existing`` holds.
+def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
+    r"""The CSV ``chunks`` of the BLS file ``name`` with a trailing ``filename`` column appended.
 
-    ``from_existing`` is a raw copy of ``name`` that an earlier run downloaded: the stamp in its
-    name goes back as ``If-Modified-Since`` and a ``304`` returns that very path (nothing is linked
-    or copied). Without it the GET is unconditional. A name that is not a file of ``QCEW``, a
-    ``from_existing`` not named ``<name>_<RUN_STAMP>.gz``, or a ``200`` without a ``Last-Modified``
-    is a ``ValueError``. A title CSV streams straight to ``store_raw``. A ``.zip`` URL (every
-    singlefile) is first streamed into an anonymous temporary file in ``run.dir`` (gone on close:
-    zips reach 324 MB, so the cache disk, not ``/tmp``), and its one member, CRC-checked as it is
-    read (``zipfile.BadZipFile``), is what ``store_raw`` gzips; any other member count is a
-    ``ValueError``. Either way a failed attempt leaves nothing behind.
+    This is the on-disk contract of every QCEW raw file: the BLS CSV with ``,"filename"`` appended
+    to its header line and ``,"<name>"`` (e.g. ``,"qcew.2024_qtrly_singlefile"``) to every other
+    line, inserted before the line's terminator, which is kept as sent (``\r\n`` on every BLS
+    file today; ``\n`` is handled alike, and a terminator split across two chunks is rejoined). The
+    value is double-quoted like every BLS code (the sink reads with ``quote_char='"'``, so it reads
+    the same bare, but the text columns of a data file stay uniformly quoted). A final line without
+    a terminator gets the column and still no terminator. Blank lines (empty, or a lone ``\r``,
+    anywhere in the file) are dropped: polars would read one as an all-null row, which no QCEW
+    schema admits. Rechunked by output line batch; ``store_raw`` gzips whatever it is given.
+    """
+    tag: bytes = f',"{FILENAME}"'.encode()
+    row: bytes = f',"{name}"'.encode()
+    tail: bytes = b""
+    for chunk in chunks:
+        *lines, tail = (tail + chunk).split(b"\n")
+        out: list[bytes] = []
+        for line in lines:
+            if line.rstrip(b"\r"):
+                out.append(
+                    line[:-1] + tag + b"\r\n" if line.endswith(b"\r") else line + tag + b"\n"
+                )
+                tag = row
+        yield b"".join(out)
+    if tail.rstrip(b"\r"):
+        yield tail.rstrip(b"\r") + tag
+
+
+@RETRY
+def download(name: str, run: Run) -> Path:
+    """Fetch one file, unzipped and with its ``filename`` column, into ``run.dir``; return the path.
+
+    The GET is unconditional. The path is ``run.dir/<name>_<stamp>.gz``, the stamp the response's
+    ``Last-Modified`` in UTC (``store_raw``), so the file's lineage is its name and nothing else
+    needs returning. A name that is not a file of ``QCEW`` or a response without a
+    ``Last-Modified`` is a ``ValueError``. A title CSV streams through ``with_filename`` straight to
+    ``store_raw``. A ``.zip`` URL (every singlefile) is first streamed into an anonymous temporary
+    file in ``run.dir`` (gone on close: zips reach 324 MB, so the cache disk, not ``/tmp``), and
+    its one member, CRC-checked as it is read (``zipfile.BadZipFile``), goes through the same
+    ``with_filename`` into ``store_raw``; any other member count is a ``ValueError``. Either way a
+    failed attempt leaves nothing behind.
     """
     url: str = file_url(QCEW, name)
-    baseline: tuple[Path, datetime] | None = (
-        None
-        if from_existing is None
-        else (
-            from_existing,
-            datetime.strptime(
-                from_existing.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
-            ).replace(tzinfo=UTC),
-        )
-    )
-    headers: dict[str, str] = (
-        {} if baseline is None else {"If-Modified-Since": format_datetime(baseline[1], usegmt=True)}
-    )
-    with polite("GET", url, headers) as resp:
-        if resp.status_code == 304:
-            if baseline is None:
-                raise ValueError(f"{name}: HTTP 304 to an unconditional request")
-            return RawFile(baseline[0], "not_modified", baseline[1])
+    with polite("GET", url, {}) as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
-        dest: Path
         if not url.endswith(".zip"):
-            dest = store_raw(run, name, src_modified_at, resp.iter_content(CHUNK_BYTES))
-        else:
-            with tempfile.TemporaryFile(dir=run.dir) as tmp:
-                for chunk in resp.iter_content(CHUNK_BYTES):
-                    tmp.write(chunk)
-                with zipfile.ZipFile(tmp) as zf:
-                    match zf.infolist():
-                        case [member]:
-                            with zf.open(member) as body:
-                                dest = store_raw(
-                                    run,
-                                    name,
-                                    src_modified_at,
-                                    iter(lambda: body.read(CHUNK_BYTES), b""),
-                                )
-                        case members:
-                            raise ValueError(f"{name}: {len(members)} zip members, expected 1")
-    return RawFile(dest, "downloaded", src_modified_at)
+            return store_raw(
+                run, name, src_modified_at, with_filename(name, resp.iter_content(CHUNK_BYTES))
+            )
+        with tempfile.TemporaryFile(dir=run.dir) as tmp:
+            for chunk in resp.iter_content(CHUNK_BYTES):
+                tmp.write(chunk)
+            with zipfile.ZipFile(tmp) as zf:
+                match zf.infolist():
+                    case [member]:
+                        with zf.open(member) as body:
+                            return store_raw(
+                                run,
+                                name,
+                                src_modified_at,
+                                with_filename(name, iter(lambda: body.read(CHUNK_BYTES), b"")),
+                            )
+                    case members:
+                        raise ValueError(f"{name}: {len(members)} zip members, expected 1")
 
 
 def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
-    """Download ``name`` into ``run.dir`` and sink it into the lake table ``bls_table(name)``.
+    """Download ``name`` into ``run.dir`` and sink it, or continue the run ``args.from_existing``.
 
-    ``args.from_existing``, when given, is an earlier run's directory: its newest
-    ``<name>_<stamp>.gz`` copy, if any, is the conditional baseline (``download(from_existing=)``),
-    otherwise the GET is unconditional. Every QCEW file is read comma-separated and RFC-4180 quoted
-    (every code is double-quoted, measures are bare).
+    Without ``args.from_existing`` every file is downloaded then sunk (``"downloaded"``). With it,
+    the flag is an earlier run's directory to continue from, not a baseline for a conditional GET:
+    QCEW never sends ``If-Modified-Since`` (a bare ``--db qcew`` is 78 files and ~11 GB, and
+    re-sinking 76 GB of CSV on 78 ``304``s is the cost this exists to avoid). The CLI fetches the
+    names one at a time in ``defaults()`` order, each downloaded then sunk, so a run that died left
+    exactly the complete ``.gz`` files it had sunk, except possibly the last one completed, whose
+    sink may have been cut short. Hence, over the complete ``qcew.*_<stamp>.gz`` files there (a
+    ``.part`` never counts; ``store_raw`` renames the ``.part`` onto its stamped name at
+    completion, so mtime is completion time): the most recently completed one is re-sunk from
+    where it is (``"reused"``, no request); any other name with a complete copy is ``"skipped"``
+    (no request, no sink, ``rows`` 0, ``bytes`` that copy's size); a name with no copy is
+    downloaded. Nothing is linked or copied into ``run.dir``. A directory from a run of another
+    dataset holds no ``qcew.*`` file, so everything is downloaded; a name that is not a file of
+    ``QCEW`` is a ``ValueError`` before anything is read. In every case ``src_modified_at`` is the
+    stamp in the raw file's name, which ``store_raw`` set from the response's ``Last-Modified``.
+    Every QCEW file is read comma-separated and RFC-4180 quoted (every code double-quoted, measures
+    bare, ``filename`` quoted).
     """
-    from_run: Path | None = args.from_existing
-    existing: Path | None = (
-        None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
+    file_schema(QCEW, name)
+    src: Path
+    status: DownloadStatus
+    if args.from_existing is None:
+        src, status = download(name, run), "downloaded"
+    else:
+        done: list[Path] = sorted(
+            args.from_existing.glob(f"{QCEW.prefix}.*_{STAMP_GLOB}.gz"),
+            key=lambda p: p.stat().st_mtime_ns,
+        )
+        mine: list[Path] = [p for p in done if p.match(f"{name}_{STAMP_GLOB}.gz")]
+        if not mine:
+            src, status = download(name, run), "downloaded"
+        else:
+            src, status = mine[-1], "reused" if mine[-1] == done[-1] else "skipped"
+    src_modified_at: datetime = datetime.strptime(
+        src.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
+    ).replace(tzinfo=UTC)
+    rows: int = (
+        0
+        if status == "skipped"
+        else sink_bls_to_ducklake(
+            QCEW,
+            name,
+            src,
+            separator=",",
+            quote_char='"',
+            extracted_at=run.extracted_at,
+            src_modified_at=src_modified_at,
+        )
     )
-    raw: RawFile = download(name, run, from_existing=existing)
-    rows: int = sink_bls_to_ducklake(
-        QCEW,
-        name,
-        raw.path,
-        separator=",",
-        quote_char='"',
-        extracted_at=run.extracted_at,
-        src_modified_at=raw.src_modified_at,
-    )
-    return FetchResult(
-        name, raw.status, raw.src_modified_at, raw.path.stat().st_size, rows, bls_table(name)
-    )
+    return FetchResult(name, status, src_modified_at, src.stat().st_size, rows, bls_table(name))

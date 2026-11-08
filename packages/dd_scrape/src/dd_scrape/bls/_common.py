@@ -16,9 +16,11 @@ what the CLI's ``fetch`` flags populate and every dataset's ``fetch`` reads.
 Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
 ``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
 start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a row can
-always be traced to the exact bytes it came from. Caching is explicit: given an earlier run's raw
-file (``from_existing``), a download sends the stamp in its name as ``If-Modified-Since`` and a
-``304`` sinks that file where it is.
+always be traced to the exact bytes it came from. Caching is explicit: given an earlier run's
+directory (``from_existing``), a ``time.series`` download sends the stamp in its copy's name as
+``If-Modified-Since`` and a ``304`` sinks that copy where it is; ``_qcew.fetch`` instead *continues*
+that run (its most recently completed raw file is re-sunk, every older one is skipped, the rest are
+downloaded), because 78 files of ~1 GB each are too big to re-sink on a ``304``.
 """
 
 import gzip
@@ -51,7 +53,12 @@ from dd_scrape.bls._schemas import NULL_TOKENS, BlsDatabase
 type FileKind = Literal["table", "data", "doc", "unknown"]
 """How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a data file (by
 ``db.data`` pattern), a prose file (in ``db.docs``), or something new that nothing sinks."""
-type DownloadStatus = Literal["downloaded", "not_modified"]
+type DownloadStatus = Literal["downloaded", "not_modified", "reused", "skipped"]
+"""What ``fetch`` did for one file: ``downloaded`` (a fresh raw file in ``run.dir``);
+``not_modified`` (oe/ce/sm: the server answered ``304`` to ``If-Modified-Since`` and the
+``from_existing`` copy was sunk); ``reused`` (qcew: the ``from_existing`` copy was sunk, no
+request); ``skipped`` (qcew: a complete ``from_existing`` copy that run had already sunk; nothing
+requested or sunk)."""
 
 HOST: Final = "download.bls.gov"
 """The session's base host; every request names an absolute URL (``file_url``, a dataset's
@@ -121,7 +128,11 @@ class ListingEntry(NamedTuple):
 
 
 class RawFile(NamedTuple):
-    """What ``download`` hands ``sink_bls_to_ducklake``: the raw bytes to read and their lineage."""
+    """What ``_oews.download`` and ``_ces.download`` hand ``sink_bls_to_ducklake``.
+
+    The raw bytes to read and their lineage. ``_qcew.download`` returns the path alone: its lineage
+    is the stamp in the name.
+    """
 
     path: Path
     status: DownloadStatus
