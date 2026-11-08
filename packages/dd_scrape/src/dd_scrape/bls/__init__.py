@@ -5,8 +5,9 @@ same four functions: ``discover`` (list the files), ``defaults`` (what a bare fe
 ``download`` (one raw file into the run directory) and ``fetch`` (download, then sink): ``oews``
 over ``OE``, ``ces`` over ``CE`` and ``SM`` (which it takes as an argument), ``qcew`` over
 ``QCEW``. ``_common`` holds the primitives they share and ``_schemas`` the types and schemas
-every database shares (``BlsDatabase``, ``Prefix``, ``DATA_SCHEMA``). This module is the public surface: the dataset modules under their public
-names, the descriptors, and the primitives the CLI, the tests and ``dd_clean`` use.
+every database shares (``BlsDatabase``, ``Prefix``, ``DATA_SCHEMA``). This module is the public
+surface: the dataset modules under their public names, the descriptors, and the primitives the
+CLI, the tests and ``dd_clean`` use.
 """
 
 from dd_scrape.bls import _ces as ces
