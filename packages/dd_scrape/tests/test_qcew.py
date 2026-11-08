@@ -21,8 +21,8 @@ from dd_scrape.bls import (
     EXTRACTED_AT,
     QCEW,
     SRC_MODIFIED_AT,
-    FetchArgs,
     ListingEntry,
+    QcewArgs,
     RawFile,
     Run,
     bls_table,
@@ -425,7 +425,7 @@ def test_fetch_unzips_and_reads_csv_into_the_lake(serve: Serve, lake: Lake, tmp_
     body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
     serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
-    r = qcew.fetch(run, "qcew.2026_qtrly_singlefile", FetchArgs())
+    r = qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())
     assert (r.status, r.src_modified_at, r.rows, r.table) == (
         "downloaded",
         MODIFIED,

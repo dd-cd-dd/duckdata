@@ -24,9 +24,9 @@ from dd_scrape.bls._common import (
     RETRY,
     RUN_STAMP,
     STAMP_GLOB,
-    FetchArgs,
     FetchResult,
     ListingEntry,
+    OewsArgs,
     RawFile,
     Run,
     bls_table,
@@ -188,14 +188,14 @@ def download(name: str, run: Run, *, from_existing: Path | None = None) -> RawFi
     return RawFile(dest, "downloaded", src_modified_at)
 
 
-def fetch(run: Run, name: str, args: FetchArgs) -> FetchResult:
+def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
     """Download ``name`` into ``run.dir`` and sink it into the lake table ``bls_table(name)``.
 
-    ``args["from_existing"]``, when given, is an earlier run's directory: its newest
+    ``args.from_existing``, when given, is an earlier run's directory: its newest
     ``<name>_<stamp>.gz`` copy, if any, is the conditional baseline (``download(from_existing=)``),
     otherwise the GET is unconditional. The file is read tab-separated, quoted only for ``QUOTED``.
     """
-    from_run: Path | None = args.get("from_existing")
+    from_run: Path | None = args.from_existing
     existing: Path | None = (
         None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
     )

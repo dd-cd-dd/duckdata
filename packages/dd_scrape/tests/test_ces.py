@@ -21,7 +21,7 @@ from dd_scrape.bls import (
     SM,
     SRC_MODIFIED_AT,
     BlsDatabase,
-    FetchArgs,
+    CesArgs,
     RawFile,
     Run,
     bls_table,
@@ -379,7 +379,7 @@ def test_fetch_from_run_uses_its_newest_copy_of_the_file(
     (earlier / "ce.footnote_20261101T000000Z.gz.part").write_bytes(BODY[:50])  # never a baseline
     run = started_run(tmp_path)
     sent = serve(304, {}, b"")
-    r = ces.fetch(CE, run, "ce.footnote", FetchArgs(from_existing=earlier))
+    r = ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", from_existing=earlier))
     assert (r.status, r.src_modified_at, r.bytes, r.rows, r.table) == (
         "not_modified",
         MODIFIED,
@@ -400,7 +400,7 @@ def test_fetch_from_run_without_the_file_is_unconditional(
     earlier: Path = earlier_run(tmp_path, "sm.area_20261101T000000Z.gz")
     run = started_run(tmp_path)
     sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
-    r = ces.fetch(CE, run, "ce.footnote", FetchArgs(from_existing=earlier))
+    r = ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", from_existing=earlier))
     assert (r.status, r.src_modified_at, r.table) == (
         "downloaded",
         MODIFIED,

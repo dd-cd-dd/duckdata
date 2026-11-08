@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 import polars as pl
 
@@ -26,7 +26,7 @@ from dd_scrape.bls._common import (
     RETRY,
     RUN_STAMP,
     STAMP_GLOB,
-    FetchArgs,
+    CesArgs,
     FetchResult,
     ListingEntry,
     RawFile,
@@ -147,6 +147,8 @@ SM: Final = BlsDatabase(
 
 The number in a state file name is an index, not the FIPS code (``40.PuertoRico`` is state ``72``).
 """
+DATABASES: Final[Mapping[Literal["ce", "sm"], BlsDatabase]] = {"ce": CE, "sm": SM}
+"""The two CES databases by prefix: what ``CesArgs.dataset`` selects."""
 
 # Both
 
@@ -233,15 +235,17 @@ def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None
     return RawFile(dest, "downloaded", src_modified_at)
 
 
-def fetch(db: BlsDatabase, run: Run, name: str, args: FetchArgs) -> FetchResult:
-    """Download ``name`` of ``db`` into ``run.dir`` and sink it into the lake table of that name.
+def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
+    """Download ``name`` into ``run.dir`` and sink it into the lake table of that name.
 
-    ``db`` is ``CE`` or ``SM``. ``args["from_existing"]``, when given, is an earlier run's
+    ``args.dataset`` names the database, ``CE`` or ``SM``. ``args.from_existing``, when given, is
+    an earlier run's
     directory: its newest ``<name>_<stamp>.gz`` copy, if any, is the conditional baseline
     (``download(from_existing=)``), otherwise the GET is unconditional. Every CES file is read
     tab-separated with no quoting.
     """
-    from_run: Path | None = args.get("from_existing")
+    db: BlsDatabase = DATABASES[args.dataset]
+    from_run: Path | None = args.from_existing
     existing: Path | None = (
         None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
     )

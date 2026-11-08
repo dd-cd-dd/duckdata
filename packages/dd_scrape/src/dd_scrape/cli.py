@@ -10,7 +10,7 @@ import sys
 import zipfile
 from collections.abc import Callable, Mapping
 from functools import partial
-from typing import Annotated, Final, NamedTuple
+from typing import Annotated, Final, Literal, NamedTuple
 
 import duckdb
 import polars as pl
@@ -18,16 +18,18 @@ from cyclopts import App, Parameter
 from loguru import logger
 
 from dd_scrape.bls import (
-    CACHE_ROOT,
     CE,
     OE,
     QCEW,
     SM,
     BlsDatabase,
+    CesArgs,
     FetchArgs,
     FetchResult,
     ListingEntry,
+    OewsArgs,
     Prefix,
+    QcewArgs,
     Run,
     ces,
     is_data_file,
@@ -60,16 +62,33 @@ class Dataset(NamedTuple):
     fetch: Callable[[Run, str, FetchArgs], FetchResult]
 
 
+def _fetch_oe(run: Run, name: str, args: FetchArgs) -> FetchResult:
+    return oews.fetch(run, name, OewsArgs(cache=args.cache, from_existing=args.from_existing))
+
+
+def _fetch_ces(db: Literal["ce", "sm"], run: Run, name: str, args: FetchArgs) -> FetchResult:
+    return ces.fetch(
+        run, name, CesArgs(cache=args.cache, from_existing=args.from_existing, dataset=db)
+    )
+
+
+def _fetch_qcew(run: Run, name: str, args: FetchArgs) -> FetchResult:
+    return qcew.fetch(run, name, QcewArgs(cache=args.cache, from_existing=args.from_existing))
+
+
 DATASETS: Final[Mapping[Prefix, Dataset]] = {
-    "oe": Dataset(OE, oews.discover, oews.defaults, oews.fetch),
-    "ce": Dataset(CE, partial(ces.discover, CE), partial(ces.defaults, CE), partial(ces.fetch, CE)),
-    "sm": Dataset(SM, partial(ces.discover, SM), partial(ces.defaults, SM), partial(ces.fetch, SM)),
-    "qcew": Dataset(QCEW, qcew.discover, qcew.defaults, qcew.fetch),
+    "oe": Dataset(OE, oews.discover, oews.defaults, _fetch_oe),
+    "ce": Dataset(
+        CE, partial(ces.discover, CE), partial(ces.defaults, CE), partial(_fetch_ces, "ce")
+    ),
+    "sm": Dataset(
+        SM, partial(ces.discover, SM), partial(ces.defaults, SM), partial(_fetch_ces, "sm")
+    ),
+    "qcew": Dataset(QCEW, qcew.discover, qcew.defaults, _fetch_qcew),
 }
 """Every database by prefix, in the order a bare ``fetch`` or ``discover`` runs them."""
 NO_FETCH_ARGS: Final[FetchArgs] = FetchArgs()
-"""The ``fetch`` flag group when no flag is given: every key absent, every default applies.
-(cyclopts needs a default on the group; a TypedDict has no immutable form.)"""
+"""The ``fetch`` flag group when no flag is given: every default applies."""
 _FAILURES: Final = (
     OSError,
     pl.exceptions.PolarsError,
@@ -156,7 +175,7 @@ def fetch(
         Databases whose defaults to fetch when no names are given (repeat the flag for several).
         qcew is opt-in: --db qcew (78 files, ~11 GB zipped, ~76 GB of CSV).
 
-    --cache and --from-existing are the keys of FetchArgs; see their help. A failed file (HTTP,
+    --cache and --from-existing are the fields of FetchArgs; see their help. A failed file (HTTP,
     network, parse, lake) is logged and skipped; the exit status is 1 if any failed.
     """
     try:
@@ -166,9 +185,9 @@ def fetch(
         ]
     except _FAILURES as e:
         sys.exit(str(e))
-    if (from_existing := args.get("from_existing")) is not None and not from_existing.is_dir():
+    if (from_existing := args.from_existing) is not None and not from_existing.is_dir():
         sys.exit(f"--from-existing {from_existing}: not a directory")
-    run: Run = start_run(args.get("cache", CACHE_ROOT))
+    run: Run = start_run(args.cache)
     failed: list[str] = []
     for dataset, name in todo:
         try:

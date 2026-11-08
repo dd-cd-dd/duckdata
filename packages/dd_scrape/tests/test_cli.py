@@ -39,7 +39,7 @@ def fake_fetch(prefix: Prefix, errors: Mapping[str, Exception], calls: Calls) ->
     def fetch(run: Run, name: str, args: FetchArgs) -> FetchResult:
         assert run.dir.is_dir()
         assert run.dir.name == f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
-        calls.append((prefix, name, run.dir, args.get("from_existing")))
+        calls.append((prefix, name, run.dir, args.from_existing))
         if name in errors:
             raise errors[name]
         return FetchResult(name, "downloaded", MODIFIED, 10, 5, bls_table(name))
@@ -55,7 +55,6 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Pref
 def test_datasets_bind_each_module_to_its_database() -> None:
     assert list(cli.DATASETS) == ["oe", "ce", "sm", "qcew"]
     assert [d.db for d in cli.DATASETS.values()] == [OE, CE, SM, QCEW]
-    assert (cli.DATASETS["oe"].fetch, cli.DATASETS["qcew"].fetch) == (oews.fetch, qcew.fetch)
     assert cli.DATASETS["ce"].defaults() == ces.defaults(CE)
     assert cli.DATASETS["sm"].defaults() == ces.defaults(SM)
     assert cli.dataset_of_file("sm.data.49.VirginIslands") is cli.DATASETS["sm"]

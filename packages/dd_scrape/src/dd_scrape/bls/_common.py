@@ -29,13 +29,13 @@ import time
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Annotated, Final, Literal, NamedTuple, NotRequired, TypedDict
+from typing import Final, Literal, NamedTuple
 
+import attrs
 import duckdb
 import narwhals as nw
 import niquests
 import polars as pl
-from cyclopts import Parameter
 from loguru import logger
 from tenacity import (
     retry,
@@ -139,31 +139,47 @@ class FetchResult(NamedTuple):
     """Where the rows went: ``lake.bls.raw.<table>`` (``bls_table(name)``)."""
 
 
-class FetchArgs(TypedDict):
-    """The ``dd-scrape bls fetch`` flags, as cyclopts populates them (``Parameter(name="*")``).
+@attrs.frozen(kw_only=True)
+class FetchArgs:
+    """The flags every ``dd-scrape bls fetch`` shares, as cyclopts populates them.
 
-    A key is present only when its flag was given: a TypedDict key cannot carry a default, so each
-    default lives in its ``help`` and is resolved where the key is read (``cache`` once, when the
-    CLI starts the run; ``from_existing`` in each dataset's ``fetch``).
+    The base of each dataset's own model (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which is what
+    its ``fetch`` reads; the CLI builds the dataset model from this one.
+
+    Attributes
+    ----------
+    cache
+        Where run directories go: this run's raw files land in CACHE/bls_TIMESTAMP/, each named
+        NAME_STAMP.gz (gzipped) after its Last-Modified. Untrusted data: only polars reads it.
+    from_existing
+        An earlier run directory (e.g. .cache/bls_20261014T123000Z) to download conditionally
+        against: a file whose newest copy there the server reports unchanged is sunk from that
+        copy instead of downloaded again. Without it every file is downloaded unconditionally.
     """
 
-    cache: Annotated[
-        NotRequired[Path],
-        Parameter(
-            help="Where run directories go: this run's raw files land in CACHE/bls_TIMESTAMP/, "
-            "each named NAME_STAMP.gz (gzipped) after its Last-Modified (untrusted data: only "
-            "polars reads it). [default: .cache]"
-        ),
-    ]
-    from_existing: Annotated[
-        NotRequired[Path],
-        Parameter(
-            help="An earlier run directory (e.g. .cache/bls_20261014T123000Z) to download "
-            "conditionally against: a file whose newest copy there the server reports unchanged "
-            "is sunk from that copy instead of downloaded again. A file with no copy there, or "
-            "every file when this is not given, is downloaded unconditionally."
-        ),
-    ]
+    cache: Path = CACHE_ROOT
+    from_existing: Path | None = None
+
+
+@attrs.frozen(kw_only=True)
+class OewsArgs(FetchArgs):
+    """``FetchArgs`` for ``oews.fetch``: the one OEWS database, ``oe``."""
+
+    dataset: Literal["oe"] = "oe"
+
+
+@attrs.frozen(kw_only=True)
+class CesArgs(FetchArgs):
+    """``FetchArgs`` for ``ces.fetch``: which of its two databases, ``ce`` or ``sm``."""
+
+    dataset: Literal["ce", "sm"]
+
+
+@attrs.frozen(kw_only=True)
+class QcewArgs(FetchArgs):
+    """``FetchArgs`` for ``qcew.fetch``: the one QCEW database, ``qcew``."""
+
+    dataset: Literal["qcew"] = "qcew"
 
 
 def start_run(cache: Path = CACHE_ROOT) -> Run:

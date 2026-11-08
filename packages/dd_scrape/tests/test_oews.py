@@ -20,7 +20,7 @@ from dd_scrape.bls import (
     EXTRACTED_AT,
     OE,
     SRC_MODIFIED_AT,
-    FetchArgs,
+    OewsArgs,
     RawFile,
     Run,
     is_data_file,
@@ -136,7 +136,7 @@ def test_fetch_reads_occupation_quoted(serve: Serve, lake: Lake, tmp_path: Path)
     body: bytes = OCCUPATION.encode()
     serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
-    r = oews.fetch(run, "oe.occupation", FetchArgs())
+    r = oews.fetch(run, "oe.occupation", OewsArgs())
     assert (r.status, r.src_modified_at, r.rows, r.table) == (
         "downloaded",
         MODIFIED,
@@ -155,7 +155,7 @@ def test_fetch_reads_occupation_quoted(serve: Serve, lake: Lake, tmp_path: Path)
 def test_fetch_reads_every_other_file_unquoted(serve: Serve, lake: Lake, tmp_path: Path) -> None:
     body: bytes = b'release_date\tdescription\r\n2026-03-31\tMay 2025 "final" estimates\r\n'
     serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
-    r = oews.fetch(started_run(tmp_path), "oe.release", FetchArgs())
+    r = oews.fetch(started_run(tmp_path), "oe.release", OewsArgs())
     assert (r.rows, r.table) == (1, "lake.bls.raw.oe_release")
     assert lake("from lake.bls.raw.oe_release")["description"].to_list() == [
         'May 2025 "final" estimates'  # a quote in an unquoted file is data
@@ -169,7 +169,7 @@ def test_fetch_from_existing_uses_its_newest_copy(serve: Serve, lake: Lake, tmp_
         (earlier / f"oe.occupation_{stamp}.gz").write_bytes(gzip.compress(OCCUPATION.encode()))
     run = started_run(tmp_path)
     sent = serve(304, {}, b"")
-    r = oews.fetch(run, "oe.occupation", FetchArgs(from_existing=earlier))
+    r = oews.fetch(run, "oe.occupation", OewsArgs(from_existing=earlier))
     assert (r.status, r.src_modified_at, r.rows) == ("not_modified", MODIFIED, 2)
     assert sent[0][2]["If-Modified-Since"] == LAST_MODIFIED
     assert list(run.dir.iterdir()) == []
