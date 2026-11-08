@@ -27,6 +27,7 @@ from dd_scrape.bls import (
     QcewArgs,
     Run,
     bls_table,
+    file_schema,
     qcew,
 )
 from dd_scrape.bls._qcew import FILENAME, QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
@@ -46,6 +47,17 @@ MODIFIED: Final = datetime(2026, 8, 21, 13, 5, 9, tzinfo=UTC)
 STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
 DISCLOSURE: Final = ("disclosure_code", "lq_disclosure_code", "oty_disclosure_code")
 """The only columns of a qcew data file that may be null (``""`` = disclosed, no flag)."""
+MIGRATED: Final = [
+    "qcew_agglevel_titles",
+    "qcew_annual_singlefile",
+    "qcew_area_titles",
+    "qcew_industry_titles",
+    "qcew_ownership_titles",
+    "qcew_qtrly_singlefile",
+    "qcew_size_titles",
+]
+"""Every table of a migrated lake's ``bls.raw``, sorted: the seven ``V4__bls_raw_qcew.sql``
+declares (V1 declares none). A sink adds none: a kind's yearly files share its one table."""
 QTRLY: Final = (
     '"area_fips","own_code","industry_code","agglvl_code","size_code","year","qtr",'
     '"disclosure_code","qtrly_estabs","month1_emplvl","month2_emplvl","month3_emplvl",'
@@ -134,6 +146,22 @@ def sink(name: str, src: Path, extracted_at: datetime = AT) -> int:
     )
 
 
+def partitions(lake: Lake) -> list[tuple[str, str, str]]:
+    """Every current ``(table, column, transform)`` partition key of the lake, sorted: what the
+    catalog records on the table itself."""
+    return sorted(
+        lake(
+            "select t.table_name, c.column_name, pc.transform "
+            "from __ducklake_metadata_lake.ducklake_partition_column pc "
+            "join __ducklake_metadata_lake.ducklake_partition_info pi using (partition_id) "
+            "join __ducklake_metadata_lake.ducklake_table t on t.table_id = pc.table_id "
+            "join __ducklake_metadata_lake.ducklake_column c "
+            "on c.table_id = pc.table_id and c.column_id = pc.column_id "
+            "where pi.end_snapshot is null and t.end_snapshot is null"
+        ).rows()
+    )
+
+
 def raw_tables(lake: Lake) -> list[str]:
     """Every table of the lake's ``bls.raw`` schema, sorted."""
     return sorted(
@@ -168,13 +196,55 @@ def test_qcew_table_rejects_a_name_that_is_not_a_qcew_file() -> None:
         qcew.qcew_table("ce.footnote")
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["qcew.1990_qtrly_singlefile", "qcew.2026_annual_singlefile", *QCEW.schemas],
+)
+def test_v4_declares_each_table_as_the_sink_writes_it(lake: Lake, name: str) -> None:
+    """The migrated, still empty table is exactly the typed frame ``replace_file_partition``
+    inserts (names, order, dtypes: no implicit cast by ``insert ... by name``), NOT NULL on every
+    column but the disclosure codes, and partitioned by ``filename``.
+    """
+    table: str = qcew.qcew_table(name)
+    short: str = table.removeprefix("lake.bls.raw.")
+    empty: pl.DataFrame = lake(f"from {table}")
+    assert empty.height == 0
+    assert empty.schema == pl.Schema({**file_schema(QCEW, name), **STAMP})
+    columns: pl.DataFrame = lake(
+        "select c.table_name, c.column_name, c.is_nullable from duckdb_columns() c "
+        "join duckdb_schemas() s on c.schema_oid = s.oid "
+        "where c.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
+        "order by c.table_name, c.column_index"
+    )
+    assert columns.filter(pl.col("table_name") == short).drop("table_name").rows() == [
+        (c, c in DISCLOSURE) for c in empty.columns
+    ]
+    assert (short, FILENAME, "identity") in partitions(lake)
+
+
+def test_v4_partitions_exactly_its_seven_tables(lake: Lake) -> None:
+    assert raw_tables(lake) == MIGRATED
+    assert partitions(lake) == [(t, FILENAME, "identity") for t in MIGRATED]
+
+
+def test_sink_without_the_migration_fails_and_creates_nothing(lake: Lake, tmp_path: Path) -> None:
+    """The sink never creates its table: on a lake not migrated through V4 it is a catalog error."""
+    name: str = "qcew.2026_qtrly_singlefile"
+    src: Path = tmp_path / name
+    src.write_bytes(tagged(name, QTRLY))
+    lake(f"drop table {qcew.qcew_table(name)}")
+    with pytest.raises(duckdb.CatalogException, match="qcew_qtrly_singlefile"):
+        sink(name, src)
+    assert raw_tables(lake) == [t for t in MIGRATED if t != "qcew_qtrly_singlefile"]
+
+
 def test_sink_qtrly(lake: Lake, tmp_path: Path) -> None:
     name: str = "qcew.2026_qtrly_singlefile"
     src: Path = tmp_path / name
     src.write_bytes(tagged(name, QTRLY))
     assert sink(name, src) == 3
     df: pl.DataFrame = lake(f"from {qcew.qcew_table(name)} order by area_fips")
-    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]  # the kind's table, not the year's
+    assert raw_tables(lake) == MIGRATED  # the kind's table, no year's table created
     assert df.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
     assert len(QCEW_QTRLY_SCHEMA) == 43  # BLS's 42, then filename
     assert QCEW_QTRLY_SCHEMA.names()[-1] == FILENAME == "filename"
@@ -237,7 +307,7 @@ def test_sink_titles_mixed_and_full_quoting(lake: Lake, tmp_path: Path) -> None:
     )
     for name, src in (("qcew.area_titles", areas), ("qcew.industry_titles", industries)):
         assert sink(name, src)
-    assert raw_tables(lake) == ["qcew_area_titles", "qcew_industry_titles"]
+    assert raw_tables(lake) == MIGRATED
     a: pl.DataFrame = lake("from lake.bls.raw.qcew_area_titles order by area_fips")
     assert a.schema == pl.Schema({**QCEW.schemas["qcew.area_titles"], **STAMP})
     assert a.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == [
@@ -290,7 +360,8 @@ def test_sink_rejects_separator_or_header_drift(lake: Lake, tmp_path: Path, drif
     src.write_bytes(drift)
     with pytest.raises(ValueError, match=r"columns .* != expected"):
         sink("qcew.2026_qtrly_singlefile", src)
-    assert raw_tables(lake) == []  # nothing was created
+    assert raw_tables(lake) == MIGRATED  # nothing was created ...
+    assert lake("select count(*) as n from lake.bls.raw.qcew_qtrly_singlefile")["n"].item() == 0
 
 
 def test_sink_two_years_share_a_table_and_a_resink_replaces_only_its_rows(
@@ -301,7 +372,7 @@ def test_sink_two_years_share_a_table_and_a_resink_replaces_only_its_rows(
     (tmp_path / y2024).write_bytes(tagged(y2024, QTRLY.replace('"2026"', '"2024"')))
     (tmp_path / y2025).write_bytes(tagged(y2025, QTRLY.replace('"2026"', '"2025"')))
     assert (sink(y2024, tmp_path / y2024), sink(y2025, tmp_path / y2025)) == (3, 3)
-    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]
+    assert raw_tables(lake) == MIGRATED
     table: str = qcew.qcew_table(y2024)
     assert table == qcew.qcew_table(y2025) == "lake.bls.raw.qcew_qtrly_singlefile"
     before: pl.DataFrame = lake(f"from {table} order by {FILENAME}, area_fips")
@@ -320,7 +391,7 @@ def test_sink_two_years_share_a_table_and_a_resink_replaces_only_its_rows(
     assert rows_2025["disclosure_code"].to_list() == ["N", "N"]
     assert rows_2025["qtrly_estabs"].to_list() == [0, 10]
     assert rows_2025[EXTRACTED_AT].unique().to_list() == [LATER]
-    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]  # still the one table
+    assert raw_tables(lake) == MIGRATED  # still the one table
 
 
 def test_sink_twice_is_idempotent(lake: Lake, tmp_path: Path) -> None:
@@ -348,16 +419,7 @@ def test_sink_partitions_the_table_by_filename(lake: Lake, tmp_path: Path) -> No
     (tmp_path / y2024).write_bytes(tagged(y2024, QTRLY.replace('"2026"', '"2024"')))
     (tmp_path / y2025).write_bytes(tagged(y2025, QTRLY.replace('"2026"', '"2025"')))
     assert (sink(y2024, tmp_path / y2024), sink(y2025, tmp_path / y2025)) == (3, 3)
-    # the catalog records the partition on the table itself
-    assert lake(
-        "select t.table_name, c.column_name, pc.transform "
-        "from __ducklake_metadata_lake.ducklake_partition_column pc "
-        "join __ducklake_metadata_lake.ducklake_partition_info pi using (partition_id) "
-        "join __ducklake_metadata_lake.ducklake_table t on t.table_id = pc.table_id "
-        "join __ducklake_metadata_lake.ducklake_column c "
-        "on c.table_id = pc.table_id and c.column_id = pc.column_id "
-        "where pi.end_snapshot is null"
-    ).rows() == [("qcew_qtrly_singlefile", FILENAME, "identity")]
+    assert partitions(lake) == [(t, FILENAME, "identity") for t in MIGRATED]  # still V4's alone
     files: str = (
         "select data_file from ducklake_list_files('lake', 'qcew_qtrly_singlefile', "
         "schema => 'bls.raw') order by 1"
@@ -679,8 +741,9 @@ def test_fetch_from_existing_skips_resinks_or_downloads(
     ]
     assert [p.name for p in run.dir.iterdir()] == ["qcew.2025_qtrly_singlefile_20260821T130509Z.gz"]
     # one table for both years (2024 re-sunk from the earlier run's copy, 2025 downloaded); the
-    # skipped ownership titles were never sunk, so they have no table
-    assert raw_tables(lake) == ["qcew_qtrly_singlefile"]
+    # skipped ownership titles were never sunk, so their table is as V4 declared it: empty
+    assert raw_tables(lake) == MIGRATED
+    assert lake("select count(*) as n from lake.bls.raw.qcew_ownership_titles")["n"].item() == 0
     all_rows: pl.DataFrame = lake("from lake.bls.raw.qcew_qtrly_singlefile")
     assert all_rows.group_by(FILENAME).len().sort(FILENAME).rows() == [
         ("qcew.2024_qtrly_singlefile", 3),

@@ -303,7 +303,8 @@ def test_sink_replaces_the_table(lake: Lake, tmp_path: Path) -> None:
     assert lake(
         "select t.table_name from duckdb_tables() t "
         "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw'"
+        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
+        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
     )["table_name"].to_list() == ["oe_data_1_alldata"]
 
 
@@ -322,7 +323,8 @@ def test_sink_rejects_header_drift(lake: Lake, tmp_path: Path) -> None:
     assert lake(
         "select count(*) as n from duckdb_tables() t "
         "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw'"
+        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
+        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
     )["n"].to_list() == [0]
 
 
@@ -404,7 +406,8 @@ def test_sink_industry_rejects_unknown_boolean(lake: Lake, tmp_path: Path) -> No
     assert lake(
         "select count(*) as n from duckdb_tables() t "
         "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw'"
+        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
+        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
     )["n"].to_list() == [0]
 
 
@@ -524,5 +527,6 @@ def test_sink_rejects_naive_stamp(lake: Lake, tmp_path: Path) -> None:
     assert lake(
         "select count(*) as n from duckdb_tables() t "
         "join duckdb_schemas() s on t.schema_oid = s.oid "
-        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw'"
+        "where s.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
+        "and not starts_with(t.table_name, 'qcew_')"  # V4 declares QCEW's; no sink creates them
     )["n"].to_list() == [0]

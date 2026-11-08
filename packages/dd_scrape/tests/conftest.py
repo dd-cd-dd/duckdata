@@ -158,15 +158,19 @@ def logs() -> Iterator[list[str]]:
 
 @pytest.fixture
 def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Lake:
-    """Hatch the real lake (``egg.sql`` then ``V1__bls_raw_schema.sql``) in ``tmp_path`` and chdir
-    there, so ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back into polars in UTC
-    through DuckDB's Arrow C stream (no pyarrow).
+    """Hatch and migrate the real lake (``egg.sql`` then every ``V<n>__*.sql`` in version order, as
+    ``incubate init`` and ``incubate migrate`` would) in ``tmp_path`` and chdir there, so
+    ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back into polars in UTC through
+    DuckDB's Arrow C stream (no pyarrow).
     """
     monkeypatch.chdir(tmp_path)
     (tmp_path / "duckdata").mkdir()
+    migrations: list[Path] = sorted(
+        INCUBATOR.glob("V*__*.sql"), key=lambda p: int(p.name[1:].partition("__")[0])
+    )
     with duckdb.connect() as con:
-        for migration in ("egg.sql", "V1__bls_raw_schema.sql"):
-            con.execute((INCUBATOR / migration).read_text(encoding="utf-8"))
+        for migration in [INCUBATOR / "egg.sql", *migrations]:
+            con.execute(migration.read_text(encoding="utf-8"))
 
     def _query(sql: str) -> pl.DataFrame:
         with duckdb.connect() as con:
