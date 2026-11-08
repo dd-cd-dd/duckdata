@@ -120,25 +120,18 @@ QCEW_ANNUAL_SCHEMA: Final = _QCEW_SCHEMAS_BY_KIND["annual"]
 """Every ``qcew.<year>_annual_singlefile`` as ``download`` writes it (39 columns, ``qtr = "A"``):
 the same layout over the 7 annual measures, then ``filename``."""
 QCEW_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
-    "qcew.area_titles": pl.Schema(
-        {"area_fips": pl.String, "area_title": pl.String, FILENAME: pl.String}
-    ),
-    "qcew.industry_titles": pl.Schema(
-        {"industry_code": pl.String, "industry_title": pl.String, FILENAME: pl.String}
-    ),
-    "qcew.ownership_titles": pl.Schema(
-        {"own_code": pl.String, "own_title": pl.String, FILENAME: pl.String}
-    ),
-    "qcew.size_titles": pl.Schema(
-        {"size_code": pl.String, "size_title": pl.String, FILENAME: pl.String}
-    ),
-    "qcew.agglevel_titles": pl.Schema(
-        {"agglvl_code": pl.String, "agglvl_title": pl.String, FILENAME: pl.String}
-    ),
+    name: pl.Schema(dict.fromkeys((code, title, FILENAME), pl.String))
+    for name, code, title in (
+        ("qcew.area_titles", "area_fips", "area_title"),
+        ("qcew.industry_titles", "industry_code", "industry_title"),
+        ("qcew.ownership_titles", "own_code", "own_title"),
+        ("qcew.size_titles", "size_code", "size_title"),
+        ("qcew.agglevel_titles", "agglvl_code", "agglvl_title"),
+    )
 }
 """The 5 title CSVs the ``www.bls.gov/cew/classifications/`` pages link (current vintage, so
-historic codes in the data may be orphans), each with the ``filename`` column ``download``
-appends; key order is fetch order."""
+historic codes in the data may be orphans): a code and its title, both String, then the
+``filename`` column ``download`` appends; key order is fetch order."""
 _CLASSIFICATIONS: Final = "https://www.bls.gov/cew/classifications"
 QCEW: Final = BlsDatabase(
     prefix="qcew",
