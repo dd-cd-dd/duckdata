@@ -1,12 +1,12 @@
 """QCEW (``qcew``): the ``filename`` column appended as a file streams, sinking synthetic CSVs into
 a real lake (one table per schema partitioned by ``filename``, a file's rows replaced in one
 transaction; exact schemas, quoted codes, the three disclosure-code nulls), the zip download, fetch
-and its resume of an earlier run, the download page as the listing, and the listed defaults.
+against the lake (unchanged, changed, never sunk, forced, not migrated), the download page as the
+defaults, and the listing that HEADs them.
 """
 
 import gzip
 import io
-import os
 import tempfile
 import zipfile
 from collections.abc import Callable, Mapping
@@ -22,6 +22,7 @@ from dd_scrape.bls import (
     EXTRACTED_AT,
     QCEW,
     SRC_MODIFIED_AT,
+    FetchResult,
     ListingEntry,
     QcewArgs,
     Run,
@@ -29,7 +30,7 @@ from dd_scrape.bls import (
     file_schema,
     qcew,
 )
-from dd_scrape.bls._qcew import FILENAME, QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
+from dd_scrape.bls._qcew import FILENAME, INDEX_URL, QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
 
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
@@ -392,7 +393,7 @@ def test_sink_two_years_share_a_table_and_a_resink_replaces_only_its_rows(
 
 
 def test_sink_twice_is_idempotent(lake: Lake, tmp_path: Path) -> None:
-    """The ``"reused"`` path of ``fetch`` re-sinks a file an earlier run sank: same rows."""
+    """A forced ``fetch`` re-sinks a file the lake already holds: same rows."""
     name: str = "qcew.2026_qtrly_singlefile"
     src: Path = tmp_path / name
     src.write_bytes(tagged(name, QTRLY))
@@ -617,22 +618,17 @@ def test_discover_head_without_last_modified_is_an_error(serve: Serve) -> None:
         qcew.discover()
 
 
-def test_defaults_are_the_titles_plus_every_listed_data_file(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def fake_discover() -> list[ListingEntry]:
-        return [
-            ListingEntry("qcew.area_titles", 1, MODIFIED, "table"),
-            ListingEntry("qcew.1990_annual_singlefile", 1, MODIFIED, "data"),
-            ListingEntry("qcew.2026_qtrly_singlefile", 1, MODIFIED, "data"),
-        ]
-
-    monkeypatch.setattr(qcew, "discover", fake_discover)
+def test_defaults_are_the_titles_plus_every_linked_data_file_from_one_get(serve: Serve) -> None:
+    sent = serve(
+        200, {"Content-Length": str(len(HTML)), "Last-Modified": LAST_MODIFIED}, HTML.encode()
+    )
     assert qcew.defaults() == (
         *QCEW.schemas,
-        "qcew.1990_annual_singlefile",
+        "qcew.2025_annual_singlefile",
         "qcew.2026_qtrly_singlefile",
     )
+    # the page alone, no HEAD: fetch HEADs only the files the lake already holds
+    assert [(m, url) for m, url, _ in sent] == [("GET", INDEX_URL)]
 
 
 def test_the_offline_defaults_property_refuses_qcew() -> None:
@@ -643,8 +639,9 @@ def test_the_offline_defaults_property_refuses_qcew() -> None:
 
 def test_fetch_unzips_and_reads_csv_into_the_lake(serve: Serve, lake: Lake, tmp_path: Path) -> None:
     body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
-    serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
+    assert qcew.partition_modified("qcew.2026_qtrly_singlefile") is None  # an empty lake
     r = qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())
     assert (r.status, r.src_modified_at, r.rows, r.table) == (
         "downloaded",
@@ -653,6 +650,7 @@ def test_fetch_unzips_and_reads_csv_into_the_lake(serve: Serve, lake: Lake, tmp_
         "lake.bls.raw.qcew_qtrly_singlefile",
     )
     assert r.bytes == (run.dir / "qcew.2026_qtrly_singlefile_20260821T130509Z.gz").stat().st_size
+    assert [(m, url) for m, url, _ in sent] == [("GET", ZIP_2026)]  # nothing held: no HEAD
     df: pl.DataFrame = lake(f"from {r.table} order by area_fips")
     assert df.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
     assert df["area_fips"].to_list() == ["01000", "01001", "C1018"]  # quotes stripped, zeros kept
@@ -660,6 +658,7 @@ def test_fetch_unzips_and_reads_csv_into_the_lake(serve: Serve, lake: Lake, tmp_
     assert df[FILENAME].unique().to_list() == ["qcew.2026_qtrly_singlefile"]
     assert df[EXTRACTED_AT].unique().to_list() == [AT]
     assert df[SRC_MODIFIED_AT].unique().to_list() == [MODIFIED]
+    assert qcew.partition_modified("qcew.2026_qtrly_singlefile") == MODIFIED
 
 
 def test_fetch_rejects_a_name_that_is_not_a_qcew_file_before_any_request(
@@ -670,129 +669,136 @@ def test_fetch_rejects_a_name_that_is_not_a_qcew_file_before_any_request(
     with pytest.raises(ValueError, match="not a qcew file"):
         qcew.fetch(run, "qcew.2025_q1_by_size", QcewArgs())
     with pytest.raises(ValueError, match="not a qcew file"):
-        qcew.fetch(run, "ce.footnote", QcewArgs(from_existing=tmp_path))
+        qcew.fetch(run, "ce.footnote", QcewArgs(force=True))
+    with pytest.raises(ValueError, match="not a qcew file"):
+        qcew.partition_modified("ce.footnote")
     assert sent == []
     assert list(run.dir.iterdir()) == []
 
 
-def previous_run(cache: Path, *complete: tuple[str, str, int], parts: tuple[str, ...] = ()) -> Path:
-    """An earlier run directory holding, for each ``(name, body, order)`` of ``complete``, the
-    stamped ``.gz`` ``download`` would have written, completed in ``order`` (its mtime), and a
-    ``.part`` for each name in ``parts``.
-    """
-    prev: Path = cache / "bls_20261101T000000Z"
-    prev.mkdir()
-    for name, body, order in complete:
-        dest: Path = prev / f"{name}_20260821T130509Z.gz"
-        dest.write_bytes(gzip.compress(tagged(name, body)))
-        os.utime(dest, ns=(order * 10**9, order * 10**9))
-    for name in parts:
-        (prev / f"{name}_20260821T130509Z.gz.part").write_bytes(b"cut short")
-    return prev
+ZIP_2026: Final = "https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip"
 
 
-def test_fetch_from_existing_skips_resinks_or_downloads(
+def later_run(tmp_path: Path) -> Run:
+    """A run after the ``AT`` one whose sink the lake holds, so its rows are told apart by
+    ``dd_extracted_at``."""
+    run = Run(LATER, tmp_path)
+    run.dir.mkdir()
+    return run
+
+
+def test_fetch_unchanged_file_is_neither_downloaded_nor_sunk(
     serve: Serve, lake: Lake, tmp_path: Path
 ) -> None:
-    """The earlier run fetched the titles, then 2024 qtrly, then died downloading 2025 qtrly; its
-    2024 copy is the most recently completed file, so it alone is re-sunk.
-    """
-    titles: str = "own_code,own_title\r\n0,Total Covered\r\n5,Private\r\n"
-    prev: Path = previous_run(
-        tmp_path,
-        ("qcew.ownership_titles", titles, 1),
-        ("qcew.2024_qtrly_singlefile", QTRLY.replace('"2026"', '"2024"'), 2),
-        parts=("qcew.2025_qtrly_singlefile",),
-    )
-    body: bytes = zipped(("2025.q1-q4.singlefile.csv", QTRLY.encode()))
+    """The lake holds 2026 qtrly from the very upload BLS still serves: one HEAD, no GET."""
+    name: str = "qcew.2026_qtrly_singlefile"
+    (tmp_path / name).write_bytes(tagged(name, QTRLY))
+    assert sink(name, tmp_path / name) == 3  # dd_src_modified_at MODIFIED, dd_extracted_at AT
+    table: str = qcew.qcew_table(name)
+    before: pl.DataFrame = lake(f"from {table} order by area_fips")
+    snapshots: int = lake("select count(*) as n from lake.snapshots()")["n"].item()
+    body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
-    run = started_run(tmp_path)
-    args = QcewArgs(from_existing=prev)
-
-    skipped = qcew.fetch(run, "qcew.ownership_titles", args)
-    assert skipped == (
-        "qcew.ownership_titles",
-        "skipped",
-        MODIFIED,
-        (prev / "qcew.ownership_titles_20260821T130509Z.gz").stat().st_size,
-        0,
-        "lake.bls.raw.qcew_ownership_titles",
-    )
-    reused = qcew.fetch(run, "qcew.2024_qtrly_singlefile", args)
-    assert (reused.status, reused.src_modified_at, reused.rows, reused.table) == (
-        "reused",
-        MODIFIED,
-        3,
-        "lake.bls.raw.qcew_qtrly_singlefile",
-    )
-    assert sent == []  # neither the skip nor the re-sink asked the server anything
-    assert list(run.dir.iterdir()) == []  # nothing linked or copied into the new run
-
-    downloaded = qcew.fetch(run, "qcew.2025_qtrly_singlefile", args)
-    assert (downloaded.status, downloaded.rows, downloaded.table) == (
-        "downloaded",
-        3,
-        "lake.bls.raw.qcew_qtrly_singlefile",
-    )
-    assert [(m, url, h.get("If-Modified-Since")) for m, url, h in sent] == [
-        ("GET", "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip", None)
+    run = later_run(tmp_path)
+    # from_existing is oe/ce/sm's: qcew never reads it (here it is not even a directory)
+    r = qcew.fetch(run, name, QcewArgs(from_existing=tmp_path / "nowhere"))
+    assert r == FetchResult(name, "unchanged", MODIFIED, 0, 0, table)
+    assert [(m, url, h.get("Accept-Encoding")) for m, url, h in sent] == [
+        ("HEAD", ZIP_2026, "identity")
     ]
-    assert [p.name for p in run.dir.iterdir()] == ["qcew.2025_qtrly_singlefile_20260821T130509Z.gz"]
-    # one table for both years (2024 re-sunk from the earlier run's copy, 2025 downloaded); the
-    # skipped ownership titles were never sunk, so their table is as V4 declared it: empty
-    assert raw_tables(lake) == MIGRATED
-    assert lake("select count(*) as n from lake.bls.raw.qcew_ownership_titles")["n"].item() == 0
-    all_rows: pl.DataFrame = lake("from lake.bls.raw.qcew_qtrly_singlefile")
-    assert all_rows.group_by(FILENAME).len().sort(FILENAME).rows() == [
-        ("qcew.2024_qtrly_singlefile", 3),
-        ("qcew.2025_qtrly_singlefile", 3),
-    ]
-    df: pl.DataFrame = all_rows.filter(pl.col(FILENAME) == "qcew.2024_qtrly_singlefile")
-    assert sorted(df["year"].unique().to_list()) == [1990, 2024]  # the 2024 copy, not QTRLY
-    assert df[EXTRACTED_AT].unique().to_list() == [AT]  # this run's stamp, the copy's Last-Modified
-    assert df[SRC_MODIFIED_AT].unique().to_list() == [MODIFIED]
+    assert list(run.dir.iterdir()) == []
+    assert lake(f"from {table} order by area_fips").equals(before)  # still the AT run's rows
+    # the lookup attached read only: not even an empty snapshot was committed
+    assert lake("select count(*) as n from lake.snapshots()")["n"].item() == snapshots
 
 
-def test_fetch_from_existing_a_part_is_never_a_copy_and_a_foreign_run_downloads_everything(
+@pytest.mark.parametrize(
+    ("last_modified", "served"),
+    [
+        ("Wed, 02 Dec 2026 15:00:00 GMT", datetime(2026, 12, 2, 15, 0, 0, tzinfo=UTC)),
+        ("Thu, 21 May 2026 13:05:09 GMT", datetime(2026, 5, 21, 13, 5, 9, tzinfo=UTC)),
+    ],
+    ids=["re-uploaded", "rolled-back"],
+)
+def test_fetch_changed_file_is_downloaded_and_replaces_only_its_partition(
+    serve: Serve, lake: Lake, tmp_path: Path, last_modified: str, served: datetime
+) -> None:
+    """BLS serves 2026 qtrly with another ``Last-Modified`` than the lake's (later: Q2 landed;
+    earlier: a rollback, which the lake follows too): HEAD, then GET, and only 2026's rows go."""
+    y2025: str = "qcew.2025_qtrly_singlefile"
+    y2026: str = "qcew.2026_qtrly_singlefile"
+    (tmp_path / y2025).write_bytes(tagged(y2025, QTRLY.replace('"2026"', '"2025"')))
+    (tmp_path / y2026).write_bytes(tagged(y2026, "\r\n".join(QTRLY.split("\r\n")[:2]) + "\r\n"))
+    assert (sink(y2025, tmp_path / y2025), sink(y2026, tmp_path / y2026)) == (3, 1)
+    table: str = qcew.qcew_table(y2026)
+    kept: pl.DataFrame = lake(f"from {table} where {FILENAME} = '{y2025}' order by area_fips")
+    body: bytes = zipped(("2026.q1-q2.singlefile.csv", QTRLY.encode()))
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": last_modified}, body)
+    run = later_run(tmp_path)
+    r = qcew.fetch(run, y2026, QcewArgs())
+    assert (r.status, r.src_modified_at, r.rows, r.table) == ("downloaded", served, 3, table)
+    assert [(m, url) for m, url, _ in sent] == [("HEAD", ZIP_2026), ("GET", ZIP_2026)]
+    assert [p.name for p in run.dir.iterdir()] == [f"{y2026}_{served:%Y%m%dT%H%M%SZ}.gz"]
+    rows: pl.DataFrame = lake(f"from {table} where {FILENAME} = '{y2026}'")
+    assert rows.height == 3
+    assert rows.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [(LATER, served)]
+    assert lake(f"from {table} where {FILENAME} = '{y2025}' order by area_fips").equals(kept)
+    assert qcew.partition_modified(y2026) == served
+    assert qcew.partition_modified(y2025) == MODIFIED
+
+
+def test_fetch_another_years_partition_is_not_this_files(
     serve: Serve, lake: Lake, tmp_path: Path
 ) -> None:
-    """The one qcew file of the earlier run is a ``.part`` (it died mid-download), so the
-    directory holds no complete copy: everything is downloaded, as from a run of another dataset.
-    """
-    prev: Path = previous_run(tmp_path, parts=("qcew.ownership_titles",))
-    (prev / "oe.release_20260821T130509Z.gz").write_bytes(
-        gzip.compress(b"release_date\tdescription\n")
-    )
-    body: bytes = b"own_code,own_title\r\n0,Total Covered\r\n"
+    """2025 is in the shared table but 2026 is not (a year BLS just added): no HEAD, one GET."""
+    y2025: str = "qcew.2025_qtrly_singlefile"
+    (tmp_path / y2025).write_bytes(tagged(y2025, QTRLY.replace('"2026"', '"2025"')))
+    assert sink(y2025, tmp_path / y2025) == 3
+    body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
-    run = started_run(tmp_path)
-    r = qcew.fetch(run, "qcew.ownership_titles", QcewArgs(from_existing=prev))
-    assert (r.status, r.rows) == ("downloaded", 1)
-    assert len(sent) == 1
-    assert [p.name for p in run.dir.iterdir()] == ["qcew.ownership_titles_20260821T130509Z.gz"]
+    r = qcew.fetch(later_run(tmp_path), "qcew.2026_qtrly_singlefile", QcewArgs())
+    assert (r.status, r.rows) == ("downloaded", 3)
+    assert [(m, url) for m, url, _ in sent] == [("GET", ZIP_2026)]
+    assert lake(f"from {r.table}").group_by(FILENAME).len().sort(FILENAME).rows() == [
+        (y2025, 3),
+        ("qcew.2026_qtrly_singlefile", 3),
+    ]
 
 
-def test_fetch_from_existing_newest_copy_of_a_name_decides(lake: Lake, tmp_path: Path) -> None:
-    """Two complete copies of one name (the run fetched it twice): the newer one is what counts,
-    and it is the most recent file of all, so it is re-sunk.
-    """
-    prev: Path = previous_run(
-        tmp_path,
-        ("qcew.size_titles", "size_code,size_title\r\n0,All\r\n", 1),
-        ("qcew.agglevel_titles", "agglvl_code,agglvl_title\r\n10,National\r\n", 2),
-    )
-    newer: Path = prev / "qcew.size_titles_20260901T000000Z.gz"
-    newer.write_bytes(
-        gzip.compress(tagged("qcew.size_titles", "size_code,size_title\r\n1,Small\r\n"))
-    )
-    os.utime(newer, ns=(3 * 10**9, 3 * 10**9))
-    run = started_run(tmp_path)
-    r = qcew.fetch(run, "qcew.size_titles", QcewArgs(from_existing=prev))
-    assert (r.status, r.src_modified_at, r.rows) == (
-        "reused",
-        datetime(2026, 9, 1, tzinfo=UTC),  # the stamp of the copy that was sunk
-        1,
-    )
-    assert lake("from lake.bls.raw.qcew_size_titles")["size_title"].to_list() == ["Small"]
-    older = qcew.fetch(run, "qcew.agglevel_titles", QcewArgs(from_existing=prev))
-    assert (older.status, older.rows) == ("skipped", 0)
+def test_fetch_force_downloads_and_resinks_an_unchanged_file(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """``force`` asks neither the lake nor the server: straight to the GET, then the sink."""
+    name: str = "qcew.2026_qtrly_singlefile"
+    (tmp_path / name).write_bytes(tagged(name, QTRLY))
+    assert sink(name, tmp_path / name) == 3
+    body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    run = later_run(tmp_path)
+    r = qcew.fetch(run, name, QcewArgs(force=True))
+    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", MODIFIED, 3)
+    assert [(m, url) for m, url, _ in sent] == [("GET", ZIP_2026)]
+    assert [p.name for p in run.dir.iterdir()] == [f"{name}_20260821T130509Z.gz"]
+    rows: pl.DataFrame = lake(f"from {r.table}")
+    assert rows.height == 3  # replaced, not appended
+    assert rows.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [(LATER, MODIFIED)]
+
+
+def test_fetch_on_a_lake_without_the_table_fails_before_any_request(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """Not migrated through V4: the lookup is a catalog error before the HEAD or the GET, so no
+    zip is downloaded only to be refused; with ``force`` it is the sink that refuses, as ever."""
+    name: str = "qcew.2026_qtrly_singlefile"
+    lake(f"drop table {qcew.qcew_table(name)}")
+    body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    run = later_run(tmp_path)
+    with pytest.raises(duckdb.CatalogException, match="qcew_qtrly_singlefile"):
+        qcew.fetch(run, name, QcewArgs())
+    assert sent == []
+    assert list(run.dir.iterdir()) == []
+    with pytest.raises(duckdb.CatalogException, match="qcew_qtrly_singlefile"):
+        qcew.fetch(run, name, QcewArgs(force=True))
+    assert [m for m, *_ in sent] == ["GET"]
+    assert raw_tables(lake) == [t for t in MIGRATED if t != "qcew_qtrly_singlefile"]

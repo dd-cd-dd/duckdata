@@ -5,8 +5,8 @@ of ``www.bls.gov/cew/classifications/``. The descriptor and schemas are data ove
 (``BlsDatabase``); the yearly ``qcew.<year>_{qtrly,annual}_singlefile`` data files are recognised
 by name pattern and typed by ``QCEW_QTRLY_SCHEMA`` / ``QCEW_ANNUAL_SCHEMA``. Everything that made
 QCEW a special case of the ``time.series`` engine is this module's own code over the primitives of
-``_common``: ``discover`` reads the links of the download page and HEADs each file, ``defaults``
-reads that listing (no yearly file is a superset of another), ``download`` unpacks the one member
+``_common``: ``defaults`` reads the links of the download page (no yearly file is a superset of
+another), ``discover`` HEADs each of them (``head``), ``download`` unpacks the one member
 of a zip and appends a ``filename`` column to every line as it streams (``with_filename``: the
 on-disk contract every QCEW raw file keeps), and ``fetch`` sinks through this module's own
 ``replace_file_partition`` rather than ``_common.replace_raw_table``: one lake table per *schema*
@@ -15,16 +15,17 @@ every annual file in ``qcew_annual_singlefile``, each title in its own), partiti
 ``filename``, each sink one DuckLake transaction that deletes the file's rows and inserts the new
 ones, so 78 yearly files are two tables rather than 78 with identical schemas. Those seven tables
 and their partitioning are declared by the ``incubator/V4__bls_raw_qcew.sql`` migration, never
-created here. QCEW never sends ``If-Modified-Since``: ``from_existing`` is an earlier run to
-*continue*, not a baseline (``fetch``). See ``docs/qcew-extraction-plan.md`` for the reasoning
-behind every column.
+created here. What a bare run downloads is decided against the lake, not an earlier run: ``fetch``
+skips a file whose partition already carries the ``Last-Modified`` BLS serves now
+(``partition_modified`` against ``head``) unless ``force``. See ``docs/qcew-extraction-plan.md`` for
+the reasoning behind every column.
 """
 
 import re
 import tempfile
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, Literal
@@ -38,7 +39,7 @@ from dd_scrape.bls._common import (
     LAKE,
     RETRY,
     RUN_STAMP,
-    STAMP_GLOB,
+    SRC_MODIFIED_AT,
     FetchResult,
     ListingEntry,
     QcewArgs,
@@ -165,19 +166,19 @@ files of a kind belong in one table partitioned by ``filename``. The universe is
 published. Opt-in: not in the CLI's default ``--db``.
 """
 INDEX_URL: Final = "https://www.bls.gov/cew/downloadable-data-files.htm"
-"""The download page whose links ``discover`` reads: an HTML page, not a directory listing."""
+"""The download page whose links ``defaults`` reads: an HTML page, not a directory listing."""
 
 
 @RETRY
-def discover() -> list[ListingEntry]:
-    """List the title CSVs and every yearly singlefile the download page links, sized by HEAD.
+def defaults() -> tuple[str, ...]:
+    """What a bare ``fetch --db qcew`` pulls: the five titles, then every yearly singlefile linked.
 
-    Each href of ``INDEX_URL`` is named ``qcew.<file stem>`` and kept when that is a data file
-    whose ``file_url`` is that very href (so an SIC or by-area zip, or a redesigned link, is never
-    taken for a data file); then one HEAD per fixed table and per data file gives its size and
-    ``Last-Modified`` (UTC); a HEAD without a size is followed by an identity GET whose body is
-    counted and dropped, and a missing ``Last-Modified`` is a ``ValueError``. Nothing here is a
-    ``doc`` or ``unknown``: the page links far more than QCEW's files and only these are listed.
+    No yearly file is a superset of another (``QCEW.all_data`` is empty), so this is the one
+    ``defaults`` that makes a request: one GET of ``INDEX_URL``, and no HEAD (``fetch`` HEADs a file
+    only when the lake already holds it; ``discover`` HEADs them all). Each href is named
+    ``qcew.<file stem>`` and kept when that is a data file whose ``file_url`` is that very href (so
+    an SIC or by-area zip, or a redesigned link, is never taken for a data file); the data files
+    follow the titles in name order (years ascending, each year's annual before its qtrly).
     """
     with polite("GET", INDEX_URL, {}) as resp:
         html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
@@ -188,40 +189,53 @@ def discover() -> list[ListingEntry]:
                 name: str = f"{QCEW.prefix}.{PurePosixPath(urlsplit(href).path).stem}"
                 if is_data_file(name, QCEW) and file_url(QCEW, name) == href:
                     data.add(name)
+    return (*QCEW.schemas, *sorted(data))
+
+
+@RETRY
+def head(name: str) -> tuple[int | None, datetime]:
+    """One identity HEAD of the QCEW file ``name``: its ``Content-Length`` and ``Last-Modified``.
+
+    The size is ``None`` when the server withholds it (``discover`` then counts the body); the
+    ``Last-Modified`` is BLS's upload time in UTC, the instant ``download`` stamps the raw file and
+    every sunk row with, and a HEAD without one is a ``ValueError``. A name that is not a file of
+    ``QCEW`` is a ``ValueError`` before any request.
+    """
+    with polite("HEAD", file_url(QCEW, name), {"Accept-Encoding": "identity"}) as resp:
+        size_header: str | None = resp.headers.get("Content-Length")
+        modified_header: str | None = resp.headers.get("Last-Modified")
+    if modified_header is None:
+        raise ValueError(f"{name}: HEAD without a Last-Modified")
+    return (
+        None if size_header is None else int(size_header),
+        parsedate_to_datetime(modified_header).astimezone(UTC),
+    )
+
+
+@RETRY
+def discover() -> list[ListingEntry]:
+    """List the title CSVs and every yearly singlefile the download page links, sized by HEAD.
+
+    The names are ``defaults()`` (one GET of the page); then one ``head`` per file gives its size
+    and ``Last-Modified`` (UTC); a HEAD without a size is followed by an identity GET whose body is
+    counted and dropped, and a missing ``Last-Modified`` is a ``ValueError``. Nothing here is a
+    ``doc`` or ``unknown``: the page links far more than QCEW's files and only these are listed.
+    """
     entries: list[ListingEntry] = []
-    for name in (*QCEW.schemas, *sorted(data)):
-        url: str = file_url(QCEW, name)
-        with polite("HEAD", url, {"Accept-Encoding": "identity"}) as resp:
-            size_header: str | None = resp.headers.get("Content-Length")
-            modified_header: str | None = resp.headers.get("Last-Modified")
-        if modified_header is None:
-            raise ValueError(f"{name}: HEAD without a Last-Modified")
+    for name in defaults():
+        sent_size, modified = head(name)
         size: int
-        if size_header is None:
+        if sent_size is None:
             # www.bls.gov withholds the identity Content-Length of its smallest title CSVs
             # (agg-level-titles, 2,750 B) while sending it for the rest: count the body
-            with polite("GET", url, {"Accept-Encoding": "identity"}) as resp:
+            with polite("GET", file_url(QCEW, name), {"Accept-Encoding": "identity"}) as resp:
                 size = sum(len(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
         else:
-            size = int(size_header)
+            size = sent_size
         entries.append(
-            ListingEntry(
-                name,
-                size,
-                parsedate_to_datetime(modified_header).astimezone(UTC),
-                "table" if name in QCEW.schemas else "data",
-            )
+            ListingEntry(name, size, modified, "table" if name in QCEW.schemas else "data")
         )
     return entries
-
-
-def defaults() -> tuple[str, ...]:
-    """What a bare ``fetch --db qcew`` pulls: the five titles, then every listed yearly singlefile.
-
-    No yearly file is a superset of another (``QCEW.all_data`` is empty), so this is the one
-    ``defaults`` that makes requests: a ``discover`` (one GET, then one HEAD per file).
-    """
-    return (*QCEW.schemas, *[e.name for e in discover() if e.kind == "data"])
 
 
 def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
@@ -331,7 +345,7 @@ def replace_file_partition(
     its cast anywhere in the file (``duckdb.InvalidInputException``) or a count mismatch
     (``ValueError``) leaves the block uncommitted, which closes the connection and rolls back, so
     the table is always either its previous state or that with this file's rows replaced. Sinking
-    the same file twice (``fetch``'s ``"reused"``) gives the same rows as sinking it once, and a
+    the same file twice (``fetch`` with ``force``) gives the same rows as sinking it once, and a
     yearly file BLS revised replaces only its own. ``LAKE`` must already be migrated through V4
     (``incubate init`` then ``incubate migrate``), else the ``delete`` is a
     ``duckdb.CatalogException``. DuckLake keeps the deleted rows' parquet files as time-travel
@@ -363,52 +377,75 @@ def replace_file_partition(
                 raise ValueError(f"{name}: the lake reported no row count, counted {typed.rows}")
 
 
-def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
-    """Download ``name`` into ``run.dir`` and sink it, or continue the run ``args.from_existing``.
+def partition_modified(name: str) -> datetime | None:
+    """The ``dd_src_modified_at`` of the rows the lake holds for the QCEW file ``name``, if any.
 
-    Without ``args.from_existing`` every file is downloaded then sunk (``"downloaded"``). With it,
-    the flag is an earlier run's directory to continue from, not a baseline for a conditional GET:
-    QCEW never sends ``If-Modified-Since`` (a bare ``--db qcew`` is 78 files and ~11 GB, and
-    re-sinking 76 GB of CSV on 78 ``304``s is the cost this exists to avoid). The CLI fetches the
-    names one at a time in ``defaults()`` order, each downloaded then sunk, so a run that died left
-    exactly the complete ``.gz`` files it had sunk, except possibly the last one completed, whose
-    sink may have been cut short. Hence, over the complete ``qcew.*_<stamp>.gz`` files there (a
-    ``.part`` never counts; ``store_raw`` renames the ``.part`` onto its stamped name at
-    completion, so mtime is completion time): the most recently completed one is re-sunk from
-    where it is (``"reused"``, no request); any other name with a complete copy is ``"skipped"``
-    (no request, no sink, ``rows`` 0, ``bytes`` that copy's size); a name with no copy is
-    downloaded. Nothing is linked or copied into ``run.dir``. A directory from a run of another
-    dataset holds no ``qcew.*`` file, so everything is downloaded; a name that is not a file of
-    ``QCEW`` is a ``ValueError`` before anything is read. In every case ``src_modified_at`` is the
-    stamp in the raw file's name, which ``store_raw`` set from the response's ``Last-Modified``.
-    The sink is ``replace_file_partition``: the file's rows replace their own partition of
-    ``qcew_table(name)`` (the table shared by its schema, which ``FetchResult.table`` names) in
-    one transaction, so a ``"reused"`` re-sink is idempotent and a revised year touches no other.
+    The lookup ``fetch`` asks before it downloads, the read beside ``replace_file_partition``'s
+    write: ``max(dd_src_modified_at)`` of ``qcew_table(name)`` where ``filename = name`` (one
+    partition, so pruned to it), on a fresh connection that attaches ``LAKE`` read only. Within a
+    partition the stamp is constant (one sink writes it whole, from one raw file), so this is the
+    ``Last-Modified`` of the upload the partition was sunk from, in UTC; ``None`` when the
+    partition is empty (never sunk: a first pull, or a year BLS has just added). It is read as
+    ``epoch_us`` (DuckDB hands a ``timestamptz`` to Python only through pytz, which this package
+    does not depend on). A lake not migrated through V4 is a ``duckdb.CatalogException``, as for
+    the sink, and a missing catalog a ``duckdb.Error`` (attached read only, it is never created); a
+    name that is not a file of ``QCEW`` is a ``ValueError`` before the lake is opened.
     """
     table: str = qcew_table(name)
-    done: list[Path] = (
-        []
-        if args.from_existing is None
-        else sorted(
-            args.from_existing.glob(f"{QCEW.prefix}.*_{STAMP_GLOB}.gz"),
-            key=lambda p: p.stat().st_mtime_ns,
-        )
-    )
-    src: Path
-    status: Literal["downloaded", "reused", "skipped"]
-    match [p for p in done if p.match(f"{name}_{STAMP_GLOB}.gz")]:
-        case [*_, newest]:
-            src, status = newest, "reused" if newest == done[-1] else "skipped"
-        case _:  # no complete copy
-            src, status = download(name, run), "downloaded"
+    with duckdb.connect() as con:
+        con.execute("attach ? as lake (read_only)", [LAKE])
+        match con.execute(
+            f"select epoch_us(max({SRC_MODIFIED_AT})) from {table} where {FILENAME} = ?",  # noqa: S608
+            [name],
+        ).fetchall():
+            case [(int(us),)]:
+                return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
+            case [(None,)]:
+                return None
+            case got:
+                raise ValueError(f"{name}: the lake answered {got!r} for its {SRC_MODIFIED_AT}")
+
+
+def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
+    """Download ``name`` into ``run.dir`` and sink it, unless the lake already holds that upload.
+
+    Without ``args.force`` the lake is asked first (``partition_modified``). When it holds rows of
+    ``name``, one ``head`` gives the ``Last-Modified`` BLS serves now, and when that is the very
+    instant the rows carry, nothing is downloaded or sunk: ``"unchanged"``, ``src_modified_at``
+    that instant, ``bytes`` and ``rows`` 0, ``run.dir`` untouched. Otherwise the file is downloaded
+    and sunk (``"downloaded"``): when the partition is empty (a first pull, a new year; no HEAD is
+    sent) or its stamp differs either way (BLS re-uploaded the file, or rolled it back: the lake
+    follows the server, it does not keep the newest). ``args.force`` skips the lookup and the HEAD:
+    every file is downloaded and sunk. Equality is safe because both stamps are one header: the
+    sink stamps every row with the download's ``Last-Modified``, and the HEAD reads the same header
+    of the same URL. A sink cut short is one rolled-back transaction, so the partition is the
+    previous upload or none, and a rerun downloads exactly what is not in the lake: that is why
+    ``args.from_existing`` (oe/ce/sm's conditional baseline, an earlier run directory) is not read,
+    and why a run that died needs no resuming, only rerunning. A lake not migrated through V4
+    fails the lookup (``duckdb.CatalogException``) before any request, or with ``force`` the sink
+    after the download. A name that is not a file of ``QCEW`` is a ``ValueError`` before anything is
+    read. ``src_modified_at`` of a download is the stamp in the raw file's name, which
+    ``store_raw`` set from the response's ``Last-Modified``. The sink is
+    ``replace_file_partition``: the file's rows replace their own partition of ``qcew_table(name)``
+    (the table shared by its schema, which ``FetchResult.table`` names) in one transaction, so a
+    forced re-sink is idempotent and a revised year touches no other.
+    """
+    table: str = qcew_table(name)
+    if not args.force and (held := partition_modified(name)) is not None:
+        _, served = head(name)
+        if served == held:
+            return FetchResult(name, "unchanged", held, 0, 0, table)
+    src: Path = download(name, run)
     src_modified_at: datetime = datetime.strptime(
         src.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
     ).replace(tzinfo=UTC)
-    rows: int = (
-        0
-        if status == "skipped"
-        else replace_file_partition(
+    return FetchResult(
+        name,
+        "downloaded",
+        src_modified_at,
+        src.stat().st_size,
+        replace_file_partition(
             name, src, extracted_at=run.extracted_at, src_modified_at=src_modified_at
-        )
+        ),
+        table,
     )
-    return FetchResult(name, status, src_modified_at, src.stat().st_size, rows, table)

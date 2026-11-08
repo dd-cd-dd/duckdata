@@ -23,11 +23,12 @@ dataset modules ``_oews``, ``_ces`` and ``_qcew``, each with its own ``discover`
 Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
 ``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
 start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a row can
-always be traced to the exact bytes it came from. Caching is explicit: given an earlier run's
-directory (``from_existing``), a ``time.series`` download sends the stamp in its copy's name as
-``If-Modified-Since`` and a ``304`` sinks that copy where it is; ``_qcew.fetch`` instead *continues*
-that run (its most recently completed raw file is re-sunk, every older one is skipped, the rest are
-downloaded), because 78 files of ~1 GB each are too big to re-sink on a ``304``.
+always be traced to the exact bytes it came from. What a ``fetch`` compares against differs by
+dataset for now. A ``time.series`` download is conditional only against an earlier run's directory
+(``from_existing``): it sends the stamp in its copy's name as ``If-Modified-Since`` and a ``304``
+sinks that copy where it is. ``_qcew.fetch`` asks the lake instead: a file whose partition already
+carries the ``Last-Modified`` BLS serves now is ``unchanged`` (neither downloaded nor sunk) unless
+``FetchArgs.force``, and it never reads ``from_existing``.
 """
 
 import gzip
@@ -133,23 +134,25 @@ class RawFile(NamedTuple):
 
     path: Path
     status: Literal["downloaded", "not_modified"]
-    """The two outcomes of a ``time.series`` conditional GET; ``reused`` and ``skipped`` are
-    ``_qcew.fetch``'s and never come from a download."""
+    """The two outcomes of a ``time.series`` conditional GET; ``unchanged`` is ``_qcew.fetch``'s and
+    never comes from a download."""
     src_modified_at: datetime
 
 
 class FetchResult(NamedTuple):
     name: str
-    status: Literal["downloaded", "not_modified", "reused", "skipped"]
-    """What ``fetch`` did for the file: ``downloaded`` (a fresh raw file in ``run.dir``);
+    status: Literal["downloaded", "not_modified", "unchanged"]
+    """What ``fetch`` did for the file: ``downloaded`` (a fresh raw file in ``run.dir``, sunk);
     ``not_modified`` (oe/ce/sm: the server answered ``304`` to ``If-Modified-Since`` and the
-    ``from_existing`` copy was sunk); ``reused`` (qcew: the ``from_existing`` copy was sunk, no
-    request); ``skipped`` (qcew: a complete ``from_existing`` copy that run had already sunk;
-    nothing requested or sunk)."""
+    ``from_existing`` copy was sunk); ``unchanged`` (qcew: the lake already holds the file's rows
+    from the very upload BLS serves now, so nothing was downloaded or sunk: ``bytes`` and ``rows``
+    are 0)."""
     src_modified_at: datetime
     bytes: int
-    """Size of the gzipped raw file on disk, not of the body the server sent."""
+    """Size of the gzipped raw file on disk, not of the body the server sent; 0 when ``unchanged``
+    (no file)."""
     rows: int
+    """Rows written to ``table``; 0 when ``unchanged`` (nothing written)."""
     table: str
     """Where the rows went: ``lake.bls.raw.<table>``, ``bls_table(name)`` for oe/ce/sm and
     ``_qcew.qcew_table(name)`` (the table its schema shares) for qcew."""
@@ -160,10 +163,11 @@ class FetchResult(NamedTuple):
 class FetchArgs:
     """The flags every dataset's ``fetch`` shares; the ``dd-scrape bls fetch`` flag group.
 
-    ``Parameter(name="*")`` makes cyclopts expose the fields as the command's own ``--cache`` and
-    ``--from-existing`` flags (the help below is theirs), and subclasses inherit it. Each dataset's
-    ``fetch`` reads its own subclass (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which adds
-    ``dataset``; the CLI evolves that from this one.
+    ``Parameter(name="*")`` makes cyclopts expose the fields as the command's own ``--cache``,
+    ``--from-existing`` and ``--force`` flags (the help below is theirs), and subclasses inherit it.
+    Each dataset's ``fetch`` reads its own subclass (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which
+    adds ``dataset``; the CLI evolves that from this one. Not every dataset reads every field yet:
+    ``from_existing`` is oe/ce/sm's alone and ``force`` qcew's alone, and the help says so.
 
     Attributes
     ----------
@@ -171,12 +175,18 @@ class FetchArgs:
         Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/, each
         named after its Last-Modified.
     from_existing
-        An earlier run directory (e.g. .cache/bls_20261014T123000Z) whose raw files this run reuses
-        where it can; each dataset's fetch says how. Without it every file is downloaded afresh.
+        oe, ce and sm only: an earlier run directory (e.g. .cache/bls_20261014T123000Z) whose raw
+        copies make each download conditional (If-Modified-Since); a 304 sinks the copy. Without it
+        every oe, ce and sm file is downloaded afresh. qcew ignores it: it asks the lake instead.
+    force
+        qcew only: download and sink every file even when the lake already holds its rows from the
+        upload BLS serves now (without it such a file is unchanged: not downloaded, not sunk).
+        oe, ce and sm do not read it yet.
     """
 
     cache: Path = CACHE_ROOT
     from_existing: Path | None = None
+    force: bool = False
 
 
 @attrs.frozen(kw_only=True)

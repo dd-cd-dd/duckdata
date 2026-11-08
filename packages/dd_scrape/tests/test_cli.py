@@ -32,8 +32,14 @@ from dd_scrape.bls import (
     qcew,
 )
 
-type Calls = list[tuple[Prefix, str, Path, Path | None]]
-"""Every dataset ``fetch`` call the fake saw: ``(args.dataset, name, run.dir, args.from_existing)``.
+type Serve = Callable[
+    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
+]
+"""The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
+request headers)``."""
+type Calls = list[tuple[Prefix, str, Path, Path | None, bool]]
+"""Every dataset ``fetch`` call the fake saw: ``(args.dataset, name, run.dir, args.from_existing,
+args.force)``.
 
 The prefix comes from the args model the CLI built, so it checks the routing end to end.
 """
@@ -48,7 +54,7 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Pref
         assert run.dir.is_dir()
         assert run.dir.name == f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
         assert run.dir.parent == args.cache  # the run was started where --cache said
-        calls.append((args.dataset, name, run.dir, args.from_existing))
+        calls.append((args.dataset, name, run.dir, args.from_existing, args.force))
         if name in errors:
             raise errors[name]
         return FetchResult(name, "downloaded", MODIFIED, 10, 5, bls_table(name))
@@ -96,7 +102,8 @@ def test_fetch_defaults_cover_every_database_in_order(calls: Calls, logs: list[s
     assert len({d for _, _, d, *_ in calls}) == 1  # one run directory for the whole invocation
     assert calls[0][2].parent == Path(".cache")
     assert re.fullmatch(r"bls_\d{8}T\d{6}Z", calls[0][2].name)
-    assert all(from_run is None for *_, from_run in calls)  # no --from-existing: nothing is implied
+    # neither --from-existing nor --force: nothing is implied
+    assert all(from_run is None and not force for *_, from_run, force in calls)
     out: str = "\n".join(logs)
     assert out.count("downloaded") == out.count("2026-10-14T12:30:00Z") == len(calls)
     assert "rows -> lake.bls.raw.sm_data_1_alldata" in out
@@ -106,8 +113,8 @@ def test_fetch_db_flag_and_options(calls: Calls) -> None:
     cli.app(
         ["bls", "fetch", "--db", "sm", "--db", "sm", "--cache", "c"], result_action="return_value"
     )
-    assert [(p, n, d.parent, f) for p, n, d, f in calls] == [
-        ("sm", n, Path("c"), None) for n in ces.defaults(SM)
+    assert [(p, n, d.parent, f, force) for p, n, d, f, force in calls] == [
+        ("sm", n, Path("c"), None, False) for n in ces.defaults(SM)
     ]
 
 
@@ -118,8 +125,20 @@ def test_fetch_from_existing_passes_the_run_directory(calls: Calls) -> None:
         ["bls", "fetch", "ce.footnote", "--from-existing", str(earlier)],
         result_action="return_value",
     )
-    assert [(n, f) for _, n, _, f in calls] == [("ce.footnote", earlier)]
+    assert [(n, f) for _, n, _, f, _ in calls] == [("ce.footnote", earlier)]
     assert calls[0][2] != earlier  # a new run directory, the earlier one is only read
+
+
+def test_fetch_force_reaches_every_dataset(calls: Calls) -> None:
+    """The shared flag reaches every args model; only ``qcew.fetch`` reads it so far."""
+    cli.app(
+        ["bls", "fetch", "qcew.area_titles", "ce.footnote", "--force"],
+        result_action="return_value",
+    )
+    assert [(p, n, force) for p, n, _, _, force in calls] == [
+        ("qcew", "qcew.area_titles", True),
+        ("ce", "ce.footnote", True),
+    ]
 
 
 def test_fetch_from_existing_must_be_a_directory(calls: Calls, tmp_path: Path) -> None:
@@ -198,8 +217,14 @@ def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
         cli.app(["bls", "fetch", "--help"], console=Console(file=out, width=200))
     text: str = re.sub(r"\s+", " ", out.getvalue())
     assert text.count("--cache PATH") == text.count("--from-existing PATH") == 1
+    assert text.count("--force") == 2  # the flag, and the command help's mention of it
+    assert "--no-force" not in text
     assert "[default: .cache]" in text  # the attrs field default, not a hand-written one
-    assert "An earlier run directory" in text  # FetchArgs' Attributes section is the flag help
+    # FetchArgs' Attributes section is the flag help, and says which datasets read each flag
+    assert "oe, ce and sm only: an earlier run directory" in text
+    assert "qcew ignores it" in text
+    assert "qcew only: download and sink every file" in text
+    assert "oe, ce and sm do not read it yet" in text
     assert "[choices: oe, ce, sm, qcew]" in text
     assert "qcew is opt-in" in text
     assert "V4 the qcew tables" in text  # the sink writes into migrated tables, never creates
@@ -208,15 +233,11 @@ def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
     assert "oe.data.*" in text
 
 
-def test_fetch_without_db_never_lists_or_fetches_qcew(
-    calls: Calls, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def discover() -> list[ListingEntry]:
-        raise AssertionError("listed qcew: the default databases are offline")
-
-    monkeypatch.setattr(qcew, "discover", discover)  # what qcew.defaults calls
+def test_fetch_without_db_never_lists_or_fetches_qcew(calls: Calls, serve: Serve) -> None:
+    sent = serve(200, {"Content-Length": "0"}, b"")
     cli.app(["bls", "fetch"], result_action="return_value")
     assert {p for p, *_ in calls} == {"oe", "ce", "sm"}  # qcew is opt-in
+    assert sent == []  # the default databases are offline: qcew's page was never read
 
 
 def test_fetch_qcew_names_route_to_qcew(calls: Calls) -> None:
@@ -252,13 +273,11 @@ def test_fetch_db_qcew_uses_its_listed_defaults(
 
 
 def test_fetch_db_qcew_failing_listing_exits_with_the_message(
-    calls: Calls, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    calls: Calls, serve: Serve, tmp_path: Path
 ) -> None:
-    def discover() -> list[ListingEntry]:
-        raise OSError("HTTP 503 listing qcew")
-
-    monkeypatch.setattr(qcew, "discover", discover)  # what qcew.defaults calls
-    with pytest.raises(SystemExit, match="HTTP 503 listing qcew"):
+    sent = serve(404, {"Content-Length": "0"}, b"")  # the page qcew.defaults reads
+    with pytest.raises(SystemExit, match=r"404 .*downloadable-data-files\.htm"):
         cli.app(["bls", "fetch", "--db", "qcew"])
+    assert [(m, url) for m, url, _ in sent] == [("GET", qcew.INDEX_URL)]  # a 404 is not retried
     assert calls == []
     assert not (tmp_path / ".cache").exists()
