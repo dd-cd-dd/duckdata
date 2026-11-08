@@ -1,11 +1,18 @@
 """BLS flat files (``time.series`` OEWS, CES national and state; QCEW) into the lake's ``bls.raw``.
 
-One data source of ``dd_scrape``. ``_common`` is the engine (HTTP, runs, sink); ``_schemas`` is
-what every database shares (the ``BlsDatabase`` descriptor type, ``DATA_SCHEMA``, the null tokens);
-each dataset's descriptor and schemas live in its own module: ``_oews`` (``OE``), ``_ces`` (``CE``
-and ``SM``) and ``_qcew`` (``QCEW``). This module is the public surface.
+One data source of ``dd_scrape``. Each dataset module owns how its database is pulled, with the
+same four functions: ``discover`` (list the files), ``defaults`` (what a bare fetch pulls),
+``download`` (one raw file into the run directory) and ``fetch`` (download, then sink): ``oews``
+over ``OE``, ``ces`` over ``CE`` and ``SM`` (which it takes as an argument), ``qcew`` over
+``QCEW``. ``_common`` holds the primitives they share (HTTP, runs, raw files, the sink, the
+``FetchArgs`` the CLI's flags populate); ``_schemas`` what every database shares (the
+``BlsDatabase`` descriptor type, ``DATA_SCHEMA``, the null tokens). This module is the public
+surface: the dataset modules under their public names, the descriptors, and the primitives.
 """
 
+from dd_scrape.bls import _ces as ces
+from dd_scrape.bls import _oews as oews
+from dd_scrape.bls import _qcew as qcew
 from dd_scrape.bls._ces import CE, SM
 from dd_scrape.bls._common import (
     BLS_RAW,
@@ -13,20 +20,19 @@ from dd_scrape.bls._common import (
     EXTRACTED_AT,
     LAKE,
     SRC_MODIFIED_AT,
+    FetchArgs,
     FetchResult,
     ListingEntry,
     RawFile,
     Run,
     bls_table,
-    defaults,
-    discover,
-    download,
-    fetch,
     file_schema,
     file_url,
     is_data_file,
+    polite,
     sink_bls_to_ducklake,
     start_run,
+    store_raw,
 )
 from dd_scrape.bls._oews import OE
 from dd_scrape.bls._qcew import QCEW
@@ -44,19 +50,21 @@ __all__ = [
     "SM",
     "SRC_MODIFIED_AT",
     "BlsDatabase",
+    "FetchArgs",
     "FetchResult",
     "ListingEntry",
     "Prefix",
     "RawFile",
     "Run",
     "bls_table",
-    "defaults",
-    "discover",
-    "download",
-    "fetch",
+    "ces",
     "file_schema",
     "file_url",
     "is_data_file",
+    "oews",
+    "polite",
+    "qcew",
     "sink_bls_to_ducklake",
     "start_run",
+    "store_raw",
 ]

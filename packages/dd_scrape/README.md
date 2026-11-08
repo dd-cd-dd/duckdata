@@ -61,26 +61,38 @@ carries on, and exits 1 at the end if any file failed.
 ```python
 from pathlib import Path
 
-from dd_scrape.bls import CE, OE, QCEW, SM, defaults, discover, fetch, start_run
+from dd_scrape.bls import CACHE_ROOT, CE, FetchArgs, ces, oews, qcew, start_run
 
-[e.name for e in discover(SM) if e.kind == "data"]  # ['sm.data.0.Current', 'sm.data.1.AllData', ...]
-run = start_run()  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
-for name in defaults(CE):  # the 7 fixed tables, then ce.data.0.AllCESSeries (offline: CE has an All* file)
-    print(fetch(CE, name, run=run))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
-fetch(OE, "oe.data.0.Current", run=run, from_run=Path(".cache/bls_20261014T123000Z"))
-fetch(QCEW, "qcew.2026_qtrly_singlefile", run=run)  # zip -> .gz -> lake.bls.raw.qcew_2026_qtrly_singlefile
+[e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
+run = start_run(CACHE_ROOT)  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
+for name in oews.defaults():  # the 10 fixed tables, then oe.data.1.AllData (offline: OE has an All* file)
+    print(oews.fetch(run, name, FetchArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
+ces.fetch(CE, run, "ce.footnote", FetchArgs(from_existing=Path(".cache/bls_20261014T123000Z")))
+qcew.fetch(run, "qcew.2026_qtrly_singlefile", FetchArgs())  # zip -> .gz -> lake.bls.raw.qcew_2026_qtrly_singlefile
+qcew.defaults()  # the 5 titles, then every yearly singlefile the download page lists (this one makes requests)
 ```
 
-`dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint. Inside it,
-`_common.py` is the engine (`discover`, `download`, `sink_bls_to_ducklake`, and `fetch` = download + sink),
+`dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint, which dispatches
+each `--db` prefix through its `DATASETS` table to the module that owns the database. Each dataset module owns how its
+database is pulled, with the same four functions: `discover` (list the files), `defaults` (what a bare fetch pulls),
+`download` (one raw file into the run directory, conditionally against an earlier copy) and `fetch` (download, then
+sink). `oews` serves `OE`; `ces` serves `CE` and `SM` and takes the descriptor as its first argument; `qcew` serves
+`QCEW`. The differences between the datasets are code in those modules, not flags on a descriptor: `oews` and `ces`
+parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews` alone reads `oe.occupation`
+quoted; `qcew` reads the links of its download page and HEADs each file, takes its defaults from that listing (no
+yearly file is a superset of another), unpacks the one member of each zip, and reads every file comma-separated and
+quoted. `_common.py` holds the primitives they share: the session and the polite, retried request (`polite`, `RETRY`),
+runs (`start_run`, `Run`), the gzipped raw file (`store_raw`), the sink (`sink_bls_to_ducklake`, which takes the
+file's `separator` and `quote_char` explicitly), `FetchArgs` (the `fetch` flags as cyclopts populates them: `cache`
+and `from_existing`, each present only when given), and the name checks (`is_data_file`, `file_schema`, `file_url`).
 `_schemas.py` holds what every database shares (the `BlsDatabase` type, `DATA_SCHEMA`, the null tokens) and
-`_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors `OE`, `CE` and `SM`, and `QCEW` with their schemas:
-the prefix, the fixed tables' schemas, the data-file name patterns and their schemas, the `All*` data files (none for
-`qcew`), which files are quoted, the prose files, the dialect (TSV or CSV), the kind of listing (IIS directory or page
-of links) and where it is, and the URL template of each file. A name that is not a file of the database is a
-`ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. `defaults(db)` is the default
-file list; the older offline `BlsDatabase.defaults` property stays only because `dd_clean` reads `OE.defaults`, and
-it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can answer).
+`_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors `OE`, `CE` and `SM`, and `QCEW` with their schemas: the
+prefix, the fixed tables' schemas, the data-file name patterns and their schemas, the `All*` data files (none for
+`qcew`), the prose files, and the URL template of each file. A name that is not a file of the database is a
+`ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. The offline
+`BlsDatabase.defaults` property is what `oews.defaults` and `ces.defaults` return; it stays on the type because
+`dd_clean` reads `OE.defaults`, and it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can
+answer).
 
 ## Behaviour
 

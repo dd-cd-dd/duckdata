@@ -1,5 +1,6 @@
 """QCEW (``qcew``): sinking synthetic CSVs into a real lake (exact schemas, quoted codes, the three
-disclosure-code nulls), the zip download, and the download page as the listing.
+disclosure-code nulls), the zip download, fetch, the download page as the listing, and the listed
+defaults.
 """
 
 import gzip
@@ -20,14 +21,12 @@ from dd_scrape.bls import (
     EXTRACTED_AT,
     QCEW,
     SRC_MODIFIED_AT,
+    FetchArgs,
     ListingEntry,
     RawFile,
     Run,
-    _common,
     bls_table,
-    defaults,
-    discover,
-    download,
+    qcew,
     sink_bls_to_ducklake,
 )
 from dd_scrape.bls._qcew import QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
@@ -125,7 +124,18 @@ def test_sink_qtrly(lake: Lake, tmp_path: Path) -> None:
     name: str = "qcew.2026_qtrly_singlefile"
     src: Path = tmp_path / name
     src.write_text(QTRLY, newline="")
-    assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED) == 3
+    assert (
+        sink_bls_to_ducklake(
+            QCEW,
+            name,
+            src,
+            separator=",",
+            quote_char='"',
+            extracted_at=AT,
+            src_modified_at=MODIFIED,
+        )
+        == 3
+    )
     df: pl.DataFrame = lake(f"from {bls_table(name)} order by area_fips")
     assert bls_table(name) == "lake.bls.raw.qcew_2026_qtrly_singlefile"
     assert df.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
@@ -152,7 +162,18 @@ def test_sink_annual(lake: Lake, tmp_path: Path) -> None:
     name: str = "qcew.2025_annual_singlefile"
     src: Path = tmp_path / name
     src.write_text(ANNUAL, newline="")
-    assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED) == 1
+    assert (
+        sink_bls_to_ducklake(
+            QCEW,
+            name,
+            src,
+            separator=",",
+            quote_char='"',
+            extracted_at=AT,
+            src_modified_at=MODIFIED,
+        )
+        == 1
+    )
     df: pl.DataFrame = lake(f"from {bls_table(name)}")
     assert df.schema == pl.Schema({**QCEW_ANNUAL_SCHEMA, **STAMP})
     assert len(QCEW_ANNUAL_SCHEMA) == 38
@@ -180,7 +201,15 @@ def test_sink_titles_mixed_and_full_quoting(lake: Lake, tmp_path: Path) -> None:
         newline="",
     )
     for name, src in (("qcew.area_titles", areas), ("qcew.industry_titles", industries)):
-        assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED)
+        assert sink_bls_to_ducklake(
+            QCEW,
+            name,
+            src,
+            separator=",",
+            quote_char='"',
+            extracted_at=AT,
+            src_modified_at=MODIFIED,
+        )
     a: pl.DataFrame = lake("from lake.bls.raw.qcew_area_titles order by area_fips")
     assert a.schema == pl.Schema({**QCEW.schemas["qcew.area_titles"], **STAMP})
     assert a.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == [
@@ -202,10 +231,29 @@ def test_sink_rejects_a_non_numeric_measure_and_keeps_the_previous_table(
     name: str = "qcew.2026_qtrly_singlefile"
     src: Path = tmp_path / name
     src.write_text(QTRLY, newline="")
-    assert sink_bls_to_ducklake(QCEW, name, src, extracted_at=AT, src_modified_at=MODIFIED) == 3
+    assert (
+        sink_bls_to_ducklake(
+            QCEW,
+            name,
+            src,
+            separator=",",
+            quote_char='"',
+            extracted_at=AT,
+            src_modified_at=MODIFIED,
+        )
+        == 3
+    )
     src.write_text(QTRLY.replace('"",1234,100,', f'"",{token},100,'), newline="")
     with pytest.raises(duckdb.InvalidInputException, match="qtrly_estabs"):
-        sink_bls_to_ducklake(QCEW, name, src, extracted_at=LATER, src_modified_at=MODIFIED)
+        sink_bls_to_ducklake(
+            QCEW,
+            name,
+            src,
+            separator=",",
+            quote_char='"',
+            extracted_at=LATER,
+            src_modified_at=MODIFIED,
+        )
     df: pl.DataFrame = lake(f"from {bls_table(name)}")
     assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (3, [AT])  # the earlier sink stands
 
@@ -223,7 +271,13 @@ def test_sink_rejects_separator_or_header_drift(lake: Lake, tmp_path: Path, drif
     src.write_text(drift, newline="")
     with pytest.raises(ValueError, match=r"columns .* != expected"):
         sink_bls_to_ducklake(
-            QCEW, "qcew.2026_qtrly_singlefile", src, extracted_at=AT, src_modified_at=MODIFIED
+            QCEW,
+            "qcew.2026_qtrly_singlefile",
+            src,
+            separator=",",
+            quote_char='"',
+            extracted_at=AT,
+            src_modified_at=MODIFIED,
         )
 
 
@@ -241,8 +295,8 @@ def test_download_zip_gzips_its_one_member(
         spooled.append((kwargs, tmp))
         return tmp
 
-    monkeypatch.setattr(_common.tempfile, "TemporaryFile", spy)
-    got = download(QCEW, "qcew.2025_qtrly_singlefile", run)
+    monkeypatch.setattr(qcew.tempfile, "TemporaryFile", spy)
+    got = qcew.download("qcew.2025_qtrly_singlefile", run)
     stamped: str = "qcew.2025_qtrly_singlefile_20260821T130509Z.gz"
     assert got == RawFile(run.dir / stamped, "downloaded", MODIFIED)
     assert [url for _, url, _ in sent] == [
@@ -273,7 +327,7 @@ def test_download_bad_zip_leaves_no_stamped_file(
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
     with pytest.raises(error, match=match):
-        download(QCEW, "qcew.2025_annual_singlefile", run)
+        qcew.download("qcew.2025_annual_singlefile", run)
     assert len(sent) == 1  # not retried: the same bytes would come back
     assert list(run.dir.iterdir()) == []  # neither a stamped .gz nor the gzipped .part
 
@@ -281,7 +335,7 @@ def test_download_bad_zip_leaves_no_stamped_file(
 def test_download_title_is_fetched_as_is(serve: Serve, tmp_path: Path) -> None:
     body: bytes = b"own_code,own_title\r\n0,Total Covered\r\n5,Private\r\n"
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
-    got = download(QCEW, "qcew.ownership_titles", started_run(tmp_path))
+    got = qcew.download("qcew.ownership_titles", started_run(tmp_path))
     assert [url for _, url, _ in sent] == [
         "https://www.bls.gov/cew/classifications/ownerships/ownership-titles-csv.csv"
     ]
@@ -292,7 +346,7 @@ def test_discover_reads_the_page_links_then_heads_every_file(serve: Serve) -> No
     sent = serve(
         200, {"Content-Length": str(len(HTML)), "Last-Modified": LAST_MODIFIED}, HTML.encode()
     )
-    entries: list[ListingEntry] = discover(QCEW)
+    entries: list[ListingEntry] = qcew.discover()
     titles: str = "https://www.bls.gov/cew/classifications"
     index: str = "https://www.bls.gov/cew/downloadable-data-files.htm"
     heads: list[str] = [
@@ -330,7 +384,7 @@ def test_discover_reads_the_page_links_then_heads_every_file(serve: Serve) -> No
 def test_discover_sizes_a_file_whose_head_has_no_content_length_by_a_get(serve: Serve) -> None:
     # www.bls.gov does this for agg-level-titles-csv.csv: the body is counted and dropped
     sent = serve(200, {"Last-Modified": LAST_MODIFIED}, HTML.encode())
-    entries: list[ListingEntry] = discover(QCEW)
+    entries: list[ListingEntry] = qcew.discover()
     assert [m for m, *_ in sent] == ["GET", *["HEAD", "GET"] * (len(QCEW.schemas) + 2)]
     assert [h.get("Accept-Encoding") for *_, h in sent[1:]] == ["identity"] * (len(sent) - 1)
     assert {e.size for e in entries} == {len(HTML)}
@@ -340,23 +394,48 @@ def test_discover_sizes_a_file_whose_head_has_no_content_length_by_a_get(serve: 
 def test_discover_head_without_last_modified_is_an_error(serve: Serve) -> None:
     serve(200, {"Content-Length": str(len(HTML))}, HTML.encode())
     with pytest.raises(ValueError, match=r"qcew\.area_titles: HEAD without"):
-        discover(QCEW)
+        qcew.discover()
 
 
 def test_defaults_are_the_titles_plus_every_listed_data_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fake_discover(db: object) -> list[ListingEntry]:
-        assert db is QCEW
+    def fake_discover() -> list[ListingEntry]:
         return [
             ListingEntry("qcew.area_titles", 1, MODIFIED, "table"),
             ListingEntry("qcew.1990_annual_singlefile", 1, MODIFIED, "data"),
             ListingEntry("qcew.2026_qtrly_singlefile", 1, MODIFIED, "data"),
         ]
 
-    monkeypatch.setattr(_common, "discover", fake_discover)
-    assert defaults(QCEW) == (
+    monkeypatch.setattr(qcew, "discover", fake_discover)
+    assert qcew.defaults() == (
         *QCEW.schemas,
         "qcew.1990_annual_singlefile",
         "qcew.2026_qtrly_singlefile",
     )
+
+
+def test_the_offline_defaults_property_refuses_qcew() -> None:
+    """``BlsDatabase.defaults`` stays for ``dd_clean`` (``OE.defaults``) but cannot list qcew."""
+    with pytest.raises(ValueError, match="qcew has no all_data superset"):
+        _ = QCEW.defaults
+
+
+def test_fetch_unzips_and_reads_csv_into_the_lake(serve: Serve, lake: Lake, tmp_path: Path) -> None:
+    body: bytes = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
+    serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    run = started_run(tmp_path)
+    r = qcew.fetch(run, "qcew.2026_qtrly_singlefile", FetchArgs())
+    assert (r.status, r.src_modified_at, r.rows, r.table) == (
+        "downloaded",
+        MODIFIED,
+        3,
+        "lake.bls.raw.qcew_2026_qtrly_singlefile",
+    )
+    assert r.bytes == (run.dir / "qcew.2026_qtrly_singlefile_20260821T130509Z.gz").stat().st_size
+    df: pl.DataFrame = lake(f"from {r.table} order by area_fips")
+    assert df.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
+    assert df["area_fips"].to_list() == ["01000", "01001", "C1018"]  # quotes stripped, zeros kept
+    assert df["disclosure_code"].to_list() == [None, "-", "N"]
+    assert df[EXTRACTED_AT].unique().to_list() == [AT]
+    assert df[SRC_MODIFIED_AT].unique().to_list() == [MODIFIED]

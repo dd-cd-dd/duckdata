@@ -1,18 +1,43 @@
-"""CES: the ``BlsDatabase`` descriptors ``CE`` (national) and ``SM`` (state and metro area).
+"""CES: the descriptors ``CE`` (national) and ``SM`` (state and metro), their schemas, their pull.
 
 Both databases share mapping-file layouts (``FOOTNOTE_SCHEMA``, ``PERIOD_SCHEMA``,
 ``SEASONAL_SCHEMA``, ``SUPERSECTOR_SCHEMA``, ``DATA_TYPE_SCHEMA``) and the tail of their series
-files, so they live in one module. Pure data over ``_schemas`` (``BlsDatabase``, ``DATA_SCHEMA``);
-``_common`` runs on it. The ``ce.data.*`` and ``sm.data.*`` files are recognised by name pattern
-and share ``DATA_SCHEMA``. See ``docs/ces-extraction-plan.md`` for the reasoning behind every
-column.
+files, so they live in one module; the descriptors and schemas are data over ``_schemas``
+(``BlsDatabase``, ``DATA_SCHEMA``), and the ``ce.data.*`` and ``sm.data.*`` files are recognised by
+name pattern and share ``DATA_SCHEMA``. ``discover`` (the IIS directory listing), ``defaults``,
+``download`` (a conditional GET streamed straight to gzip) and ``fetch`` (download, then sink) take
+the database (``CE`` or ``SM``) as their first argument rather than existing twice; they are the
+same shape as ``_oews``'s, over the primitives of ``_common``, and nothing in a CES file is quoted.
+See ``docs/ces-extraction-plan.md`` for the reasoning behind every column.
 """
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
+from email.utils import format_datetime, parsedate_to_datetime
+from pathlib import Path
 from typing import Final
 
 import polars as pl
 
+from dd_scrape.bls._common import (
+    CHUNK_BYTES,
+    LISTING_RE,
+    LISTING_TZ,
+    RETRY,
+    RUN_STAMP,
+    STAMP_GLOB,
+    FetchArgs,
+    FetchResult,
+    ListingEntry,
+    RawFile,
+    Run,
+    bls_table,
+    file_url,
+    is_data_file,
+    polite,
+    sink_bls_to_ducklake,
+    store_raw,
+)
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
 
 # Shared by both CES databases
@@ -122,3 +147,114 @@ SM: Final = BlsDatabase(
 
 The number in a state file name is an index, not the FIPS code (``40.PuertoRico`` is state ``72``).
 """
+
+# Both
+
+INDEX_URL: Final = "https://download.bls.gov/pub/time.series/{prefix}/"
+"""The IIS directory ``discover`` lists, ``.format(prefix=)``-ed. The trailing slash matters:
+without it the server redirects."""
+
+
+@RETRY
+def discover(db: BlsDatabase) -> list[ListingEntry]:
+    """List every file of ``/pub/time.series/<prefix>/`` as table, data, doc or unknown.
+
+    ``db`` is ``CE`` or ``SM``. The listing is the IIS ``<pre>`` index of the directory, parsed by
+    ``LISTING_RE``; modified times are tz-aware, fixed ``LISTING_TZ``.
+    """
+    with polite("GET", INDEX_URL.format(prefix=db.prefix), {}) as resp:
+        html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
+    entries: list[ListingEntry] = []
+    for m in LISTING_RE.finditer(html):
+        match m.groups():
+            case (str(day), str(clock), str(size), str(name)):
+                entries.append(
+                    ListingEntry(
+                        name,
+                        int(size),
+                        datetime.strptime(f"{day} {clock}", "%m/%d/%Y %I:%M %p").replace(
+                            tzinfo=LISTING_TZ
+                        ),
+                        "table"
+                        if name in db.schemas
+                        else "data"
+                        if is_data_file(name, db)
+                        else "doc"
+                        if name in db.docs
+                        else "unknown",
+                    )
+                )
+    return entries
+
+
+def defaults(db: BlsDatabase) -> tuple[str, ...]:
+    """What a bare ``fetch`` of ``CE`` or ``SM`` pulls: every fixed table, then its ``All*`` file.
+
+    ``ce.data.0.AllCESSeries`` or ``sm.data.1.AllData``; offline.
+    """
+    return db.defaults
+
+
+@RETRY
+def download(db: BlsDatabase, name: str, run: Run, *, from_existing: Path | None = None) -> RawFile:
+    """Stream one file of ``db`` into ``run.dir/<name>_<stamp>.gz`` unless ``from_existing`` holds.
+
+    ``db`` is ``CE`` or ``SM``. ``from_existing`` is a raw copy of ``name`` that an earlier run
+    downloaded: the stamp in its name goes back as ``If-Modified-Since`` and a ``304`` returns that
+    very path (nothing is linked or copied). Without it the GET is unconditional. A name that is
+    not a file of ``db``, a
+    ``from_existing`` not named ``<name>_<RUN_STAMP>.gz``, or a ``200`` without a ``Last-Modified``
+    is a ``ValueError``. The body goes straight to ``store_raw`` (gzipped through a ``.part``, so a
+    failed attempt leaves nothing behind).
+    """
+    url: str = file_url(db, name)
+    baseline: tuple[Path, datetime] | None = (
+        None
+        if from_existing is None
+        else (
+            from_existing,
+            datetime.strptime(
+                from_existing.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
+            ).replace(tzinfo=UTC),
+        )
+    )
+    headers: dict[str, str] = (
+        {} if baseline is None else {"If-Modified-Since": format_datetime(baseline[1], usegmt=True)}
+    )
+    with polite("GET", url, headers) as resp:
+        if resp.status_code == 304:
+            if baseline is None:
+                raise ValueError(f"{name}: HTTP 304 to an unconditional request")
+            return RawFile(baseline[0], "not_modified", baseline[1])
+        if (last_modified := resp.headers.get("Last-Modified")) is None:
+            raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
+        src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
+        dest: Path = store_raw(run, name, src_modified_at, resp.iter_content(CHUNK_BYTES))
+    return RawFile(dest, "downloaded", src_modified_at)
+
+
+def fetch(db: BlsDatabase, run: Run, name: str, args: FetchArgs) -> FetchResult:
+    """Download ``name`` of ``db`` into ``run.dir`` and sink it into the lake table of that name.
+
+    ``db`` is ``CE`` or ``SM``. ``args["from_existing"]``, when given, is an earlier run's
+    directory: its newest ``<name>_<stamp>.gz`` copy, if any, is the conditional baseline
+    (``download(from_existing=)``), otherwise the GET is unconditional. Every CES file is read
+    tab-separated with no quoting.
+    """
+    from_run: Path | None = args.get("from_existing")
+    existing: Path | None = (
+        None if from_run is None else max(from_run.glob(f"{name}_{STAMP_GLOB}.gz"), default=None)
+    )
+    raw: RawFile = download(db, name, run, from_existing=existing)
+    rows: int = sink_bls_to_ducklake(
+        db,
+        name,
+        raw.path,
+        separator="\t",
+        quote_char=None,
+        extracted_at=run.extracted_at,
+        src_modified_at=raw.src_modified_at,
+    )
+    return FetchResult(
+        name, raw.status, raw.src_modified_at, raw.path.stat().st_size, rows, bls_table(name)
+    )

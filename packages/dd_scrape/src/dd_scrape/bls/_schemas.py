@@ -1,14 +1,15 @@
 """What every BLS database shares: the ``BlsDatabase`` descriptor type and the common schemas.
 
-``BlsDatabase`` is pure data (where a database is listed, where each file lives, its dialect, its
-schemas); ``_common`` is the engine that runs on one. The descriptors themselves live with their
-dataset: ``_oews.OE``, ``_ces.CE`` and ``_ces.SM`` (``time.series`` databases) and ``_qcew.QCEW``
-(the program's zipped CSVs). This module holds only what they share: ``Prefix``,
+``BlsDatabase`` is pure data (the prefix, where each file lives, its schemas); the code that lists,
+downloads and sinks one lives with its dataset: ``_oews`` (``OE``), ``_ces`` (``CE`` and ``SM``,
+the ``time.series`` databases) and ``_qcew`` (``QCEW``, the program's zipped CSVs), over the
+primitives of ``_common``. This module holds only what they share: ``Prefix``,
 ``TIME_SERIES_URLS``, ``DATA_SCHEMA`` (the five columns of every ``time.series`` data file) and
 ``NULL_TOKENS``. Imports only polars and typing, so both the dataset modules and ``_common`` import
 from here without a cycle. A descriptor's schema dict names the *fixed* tables only (mapping files
 and the series file): data files are recognised by name pattern (``BlsDatabase.data``) and listed
-nowhere in code (``_common.discover`` finds them and ``_common.is_data_file`` recognises them).
+nowhere in code (each dataset's ``discover`` finds them and ``_common.is_data_file`` recognises
+them).
 """
 
 from collections.abc import Mapping
@@ -26,11 +27,13 @@ TIME_SERIES_URLS: Final[Mapping[str, str]] = {
 
 
 class BlsDatabase(NamedTuple):
-    """Everything that differs between two BLS databases.
+    """Everything that differs between two BLS databases and is data: names, schemas, URLs.
 
-    Data files are not enumerated here: any name matching a ``data`` pattern is one
-    (``_common.is_data_file``) and the listing (``_common.discover``) is their universe. (No field
-    may be called ``index`` or ``count``: those are tuple methods.)
+    How a database is listed, downloaded and read (an IIS directory or a page of links, a plain
+    stream or a zip, TSV or CSV) is code in its dataset module, not a field here. Data files are
+    not enumerated here: any name matching a ``data`` pattern is one (``_common.is_data_file``) and
+    the dataset's listing (its ``discover``) is their universe. (No field may be called ``index``
+    or ``count``: those are tuple methods.)
     """
 
     prefix: Prefix
@@ -43,22 +46,10 @@ class BlsDatabase(NamedTuple):
     letter), so a data-file name is ASCII and can never escape a URL or a cache path."""
     all_data: tuple[str, ...]
     """The data files that are the union of every other: the only data files in a bare ``fetch``.
-    Empty means there is no superset, so every listed data file is a default
-    (``_common.defaults``)."""
-    quoted: frozenset[str] = frozenset()
-    """Files with RFC-4180 quoted fields (read with ``quote_char='"'``); every other file has no
-    quoting at all (unless ``dialect`` is ``csv``)."""
+    Empty means there is no superset, so every listed data file is a default (``_qcew.defaults``
+    reads the listing)."""
     docs: frozenset[str] = frozenset()
     """Prose files: ``discover`` lists them, nothing sinks them."""
-    dialect: Literal["tsv", "csv"] = "tsv"
-    """``tsv``: tab-separated, quoting only in ``quoted``. ``csv``: comma-separated with RFC-4180
-    quoting in every file."""
-    listing: Literal["iis", "links"] = "iis"
-    """``iis``: ``index_url`` is an IIS ``<pre>`` directory listing with sizes and times. ``links``:
-    an HTML page whose hrefs name the data files, sized and dated by a HEAD per file."""
-    index_url: str = "https://download.bls.gov/pub/time.series/{prefix}/"
-    """Where ``discover`` lists the database, ``.format(prefix=)``-ed. The trailing slash matters:
-    without it the IIS server redirects."""
     urls: Mapping[str, str] = TIME_SERIES_URLS
     """``{full-match name regex: re.Match.expand template}``: the first match is the file's URL."""
 
@@ -67,14 +58,15 @@ class BlsDatabase(NamedTuple):
         """Every fixed table and ``all_data``, offline: oe/ce/sm only, kept for ``dd_clean``.
 
         That is what a bare ``fetch`` pulls when there is an ``all_data`` superset (``dd_clean``
-        reads ``OE.defaults`` for its raw contract). Without one (``qcew``) the data files come
-        from the listing, which only ``_common.defaults`` (what the CLI uses) reads, so this raises
-        ``ValueError`` rather than quietly answer with the fixed tables alone.
+        reads ``OE.defaults`` for its raw contract; ``_oews.defaults`` and ``_ces.defaults`` return
+        it). Without one (``qcew``) the data files come from the listing, which only
+        ``_qcew.defaults`` reads, so this raises ``ValueError`` rather than quietly answer with the
+        fixed tables alone.
         """
         if not self.all_data:
             raise ValueError(
-                f"{self.prefix} has no all_data superset: use _common.defaults(db), which reads "
-                "the listing"
+                f"{self.prefix} has no all_data superset: use _qcew.defaults(), which reads the "
+                "listing"
             )
         return (*self.schemas, *self.all_data)
 

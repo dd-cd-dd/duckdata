@@ -1,22 +1,40 @@
 """``dd-scrape``: the cyclopts entrypoint over every data source.
 
 ``dd-scrape bls discover|fetch`` covers the BLS flat files as one source: the ``time.series``
-databases (OEWS ``oe``; CES ``ce`` and ``sm``) and the QCEW CSV files (``qcew``).
+databases (OEWS ``oe``; CES ``ce`` and ``sm``) and the QCEW CSV files (``qcew``). Each command
+dispatches by prefix through ``DATASETS`` to the dataset module that owns the database
+(``bls.oews``, ``bls.ces``, ``bls.qcew``); the ``fetch`` flags land in one ``bls.FetchArgs``.
 """
 
 import sys
 import zipfile
-from collections.abc import Mapping
-from pathlib import Path
-from typing import Final
+from collections.abc import Callable, Mapping
+from functools import partial
+from typing import Annotated, Final, NamedTuple
 
 import duckdb
 import polars as pl
-from cyclopts import App
+from cyclopts import App, Parameter
 from loguru import logger
 
-from dd_scrape import bls
-from dd_scrape.bls import CACHE_ROOT, CE, OE, QCEW, SM, BlsDatabase, Prefix, Run
+from dd_scrape.bls import (
+    CACHE_ROOT,
+    CE,
+    OE,
+    QCEW,
+    SM,
+    BlsDatabase,
+    FetchArgs,
+    FetchResult,
+    ListingEntry,
+    Prefix,
+    Run,
+    ces,
+    is_data_file,
+    oews,
+    qcew,
+    start_run,
+)
 
 app: Final = App(
     name="dd-scrape", help="Pull external data sources into the lake, one table per source file."
@@ -29,7 +47,29 @@ bls_app: Final = App(
 )
 app.command(bls_app)
 
-DATABASES: Final[Mapping[Prefix, BlsDatabase]] = {"oe": OE, "ce": CE, "sm": SM, "qcew": QCEW}
+
+class Dataset(NamedTuple):
+    """One BLS database as the CLI drives it: its descriptor and its module's entry points.
+
+    ``ces`` serves two databases, so its functions take the descriptor; ``partial`` binds it.
+    """
+
+    db: BlsDatabase
+    discover: Callable[[], list[ListingEntry]]
+    defaults: Callable[[], tuple[str, ...]]
+    fetch: Callable[[Run, str, FetchArgs], FetchResult]
+
+
+DATASETS: Final[Mapping[Prefix, Dataset]] = {
+    "oe": Dataset(OE, oews.discover, oews.defaults, oews.fetch),
+    "ce": Dataset(CE, partial(ces.discover, CE), partial(ces.defaults, CE), partial(ces.fetch, CE)),
+    "sm": Dataset(SM, partial(ces.discover, SM), partial(ces.defaults, SM), partial(ces.fetch, SM)),
+    "qcew": Dataset(QCEW, qcew.discover, qcew.defaults, qcew.fetch),
+}
+"""Every database by prefix, in the order a bare ``fetch`` or ``discover`` runs them."""
+NO_FETCH_ARGS: Final[FetchArgs] = FetchArgs()
+"""The ``fetch`` flag group when no flag is given: every key absent, every default applies.
+(cyclopts needs a default on the group; a TypedDict has no immutable form.)"""
 _FAILURES: Final = (
     OSError,
     pl.exceptions.PolarsError,
@@ -39,16 +79,17 @@ _FAILURES: Final = (
 )
 """What one file can fail with and the run still goes on: HTTP and network
 (``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a missing
-header or an unexpected column, a corrupt zip, or the lake refusing the write (``duckdb.Error``)."""
+header or an unexpected column, a corrupt zip (qcew), or the lake refusing the write
+(``duckdb.Error``)."""
 
 
-def database_of_file(name: str) -> BlsDatabase:
-    """The database a file name belongs to (a table or a data file), else ``ValueError``."""
-    for db in DATABASES.values():
-        if name in db.schemas or bls.is_data_file(name, db):
-            return db
-    tables: str = ", ".join(name for db in DATABASES.values() for name in db.schemas)
-    patterns: str = " | ".join(p for db in DATABASES.values() for p in db.data)
+def dataset_of_file(name: str) -> Dataset:
+    """The dataset a file name belongs to (a table or a data file), else ``ValueError``."""
+    for dataset in DATASETS.values():
+        if name in dataset.db.schemas or is_data_file(name, dataset.db):
+            return dataset
+    tables: str = ", ".join(name for d in DATASETS.values() for name in d.db.schemas)
+    patterns: str = " | ".join(p for d in DATASETS.values() for p in d.db.data)
     raise ValueError(
         f"{name!r} is not a BLS file: expected one of {tables}, or a name matching {patterns}"
     )
@@ -72,7 +113,7 @@ def discover(*, db: tuple[Prefix, ...] = ("oe", "ce", "sm")) -> None:
     failed: list[str] = []
     for prefix in prefixes:
         try:
-            for e in sorted(bls.discover(DATABASES[prefix]), key=lambda e: (e.kind, e.name)):
+            for e in sorted(DATASETS[prefix].discover(), key=lambda e: (e.kind, e.name)):
                 logger.info(
                     f"{e.name:<45} {e.kind:<8} {e.size:>15,} B  {e.modified:%Y-%m-%d %H:%M %z}"
                 )
@@ -87,8 +128,7 @@ def discover(*, db: tuple[Prefix, ...] = ("oe", "ce", "sm")) -> None:
 def fetch(
     *names: str,
     db: tuple[Prefix, ...] = ("oe", "ce", "sm"),
-    cache: Path = CACHE_ROOT,
-    from_existing: Path | None = None,
+    args: Annotated[FetchArgs, Parameter(name="*")] = NO_FETCH_ARGS,
 ) -> None:
     """Download each file into a new CACHE/bls_TIMESTAMP/ and sink it into lake.bls.raw.
 
@@ -115,32 +155,24 @@ def fetch(
     db
         Databases whose defaults to fetch when no names are given (repeat the flag for several).
         qcew is opt-in: --db qcew (78 files, ~11 GB zipped, ~76 GB of CSV).
-    cache
-        Where run directories go: this run's raw files land in CACHE/bls_TIMESTAMP/, each named
-        NAME_STAMP.gz (gzipped) after its Last-Modified (untrusted data: only polars reads it).
-    from_existing
-        An earlier run directory (e.g. .cache/bls_20261014T123000Z) to download conditionally
-        against: a file whose newest copy there the server reports unchanged is sunk from that
-        copy instead of downloaded again. A file with no copy there, or every file when this is not
-        given, is downloaded unconditionally.
 
-    A failed file (HTTP, network, parse, lake) is logged and skipped; the exit status is 1 if any
-    failed.
+    --cache and --from-existing are the keys of FetchArgs; see their help. A failed file (HTTP,
+    network, parse, lake) is logged and skipped; the exit status is 1 if any failed.
     """
     try:
-        todo: list[tuple[BlsDatabase, str]] = [
-            (database_of_file(n), n)
-            for n in names or [n for p in dict.fromkeys(db) for n in bls.defaults(DATABASES[p])]
+        todo: list[tuple[Dataset, str]] = [
+            (dataset_of_file(n), n)
+            for n in names or [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]
         ]
     except _FAILURES as e:
         sys.exit(str(e))
-    if from_existing is not None and not from_existing.is_dir():
+    if (from_existing := args.get("from_existing")) is not None and not from_existing.is_dir():
         sys.exit(f"--from-existing {from_existing}: not a directory")
-    run: Run = bls.start_run(cache)
+    run: Run = start_run(args.get("cache", CACHE_ROOT))
     failed: list[str] = []
-    for database, name in todo:
+    for dataset, name in todo:
         try:
-            r: bls.FetchResult = bls.fetch(database, name, run=run, from_run=from_existing)
+            r: FetchResult = dataset.fetch(run, name, args)
             logger.info(
                 f"{r.name:<45} {r.status:<13} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
                 f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}"
