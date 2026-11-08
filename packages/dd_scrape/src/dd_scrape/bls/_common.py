@@ -61,12 +61,6 @@ from dd_scrape.bls._schemas import BlsDatabase
 type FileKind = Literal["table", "data", "doc", "unknown"]
 """How ``discover`` classifies a listed file: a fixed table (in ``db.schemas``), a data file (by
 ``db.data`` pattern), a prose file (in ``db.docs``), or something new that nothing sinks."""
-type DownloadStatus = Literal["downloaded", "not_modified", "reused", "skipped"]
-"""What ``fetch`` did for one file: ``downloaded`` (a fresh raw file in ``run.dir``);
-``not_modified`` (oe/ce/sm: the server answered ``304`` to ``If-Modified-Since`` and the
-``from_existing`` copy was sunk); ``reused`` (qcew: the ``from_existing`` copy was sunk, no
-request); ``skipped`` (qcew: a complete ``from_existing`` copy that run had already sunk; nothing
-requested or sunk)."""
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
@@ -148,7 +142,12 @@ class RawFile(NamedTuple):
 
 class FetchResult(NamedTuple):
     name: str
-    status: DownloadStatus
+    status: Literal["downloaded", "not_modified", "reused", "skipped"]
+    """What ``fetch`` did for the file: ``downloaded`` (a fresh raw file in ``run.dir``);
+    ``not_modified`` (oe/ce/sm: the server answered ``304`` to ``If-Modified-Since`` and the
+    ``from_existing`` copy was sunk); ``reused`` (qcew: the ``from_existing`` copy was sunk, no
+    request); ``skipped`` (qcew: a complete ``from_existing`` copy that run had already sunk;
+    nothing requested or sunk)."""
     src_modified_at: datetime
     bytes: int
     """Size of the gzipped raw file on disk, not of the body the server sent."""

@@ -39,7 +39,6 @@ from dd_scrape.bls._common import (
     RETRY,
     RUN_STAMP,
     STAMP_GLOB,
-    DownloadStatus,
     FetchResult,
     ListingEntry,
     QcewArgs,
@@ -410,7 +409,7 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     """
     file_schema(QCEW, name)
     src: Path
-    status: DownloadStatus
+    status: Literal["downloaded", "reused", "skipped"]
     if args.from_existing is None:
         src, status = download(name, run), "downloaded"
     else:
