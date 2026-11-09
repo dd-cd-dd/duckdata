@@ -557,16 +557,26 @@ def test_sink_refuses_a_naive_stamp_before_the_lake(tmp_path: Path) -> None:
 def test_sink_replaces_only_its_partition_and_rolls_back_whole(
     lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Snapshot and dynamic of one year coexist; a bad year, another year, a bad count or a count
-    mismatch leaves the previous partition and the snapshot count as they were."""
+    """Snapshot and dynamic of one year coexist; a bad year, another year, a short or long row, a
+    bad count or a count mismatch leaves the previous partition and the snapshot count as they
+    were."""
     dynamic: str = "hmda.dynamic_2025_lar"
     assert sink(tmp_path, LAR_2025, lar({}, {})) == 2
     assert sink(tmp_path, dynamic, lar({}, {}, {})) == 3
     held: pl.DataFrame = lake("from lake.hmda.raw.lar order by filename")
     count: int = snapshots(lake)
-    for year in ("20x5", "2024", "", "2025.0"):
-        with pytest.raises(duckdb.InvalidInputException, match=r"activity_year|replace_strict"):
+    for year in ("20x5", "2024", "", "2025.0", '"2025"'):
+        with pytest.raises(ValueError, match=r"of 2 rows, 0 .* and 1 are not activity_year 2025"):
             sink(tmp_path, LAR_2025, lar({}, {"activity_year": year}), LATER)
+    full: str = lar({}).splitlines()[1]
+    for row in (
+        full.rsplit("|", 1)[0],  # 98 fields: polars alone would pad the last with ""
+        "|".join(full.split("|")[:5]),
+        full + "|1",  # 100 fields
+        full.replace("|1|", '|"1|1"|', 1),  # a pipe inside quotes: not in any file seen
+    ):
+        with pytest.raises(ValueError, match=r"of 2 rows, 1 have not 99 fields and 0 are not"):
+            sink(tmp_path, LAR_2025, lar({}) + row + "\n", LATER)
     for lar_count in ("1.5", "", "NA"):
         with pytest.raises(duckdb.InvalidInputException):
             sink(tmp_path, TS_2025, TS.replace("|570\n", f"|{lar_count}\n"), LATER)

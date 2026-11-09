@@ -43,19 +43,26 @@ def replace_file_partition(
 ) -> int:
     """Replace the ``filename = name`` partition of ``name``'s table with ``src``; count it.
 
-    ``src`` is the gzipped member ``download`` wrote.
-    polars streams the ``.gz`` (pipe-separated, ``"`` quoting so the 2018/2019 snapshots' ``""``
-    reads as the empty string, everything String, empty strings kept, strict UTF-8). The header
-    must be the kind's ``COLUMNS`` exactly, or the 2018 snapshot's ``LAR_2018_COLUMNS``, whose
-    ``loan_to_value_ratio`` is renamed ``combined_loan_to_value_ratio``; anything else is a
-    ``ValueError`` before the lake is opened, as is a naive stamp. ``activity_year`` must be the
-    name's year exactly (``replace_strict`` to Int16: anything else fails the stream) and TS
-    ``lar_count`` an integer (strict Int64 cast); every other column passes through verbatim, so no
-    value can become null. Then in one transaction: register the batch stream, delete the
-    partition, insert by name, and commit only if the insert's count equals an independent
-    ``pl.len()`` (a stream can be read once; a short one would otherwise commit). A failed cast
-    arrives as ``duckdb.InvalidInputException`` and rolls back, leaving the previous partition. The
-    table is never created here: a lake not migrated through V5 raises ``duckdb.CatalogException``.
+    ``src`` is the gzipped member ``download`` wrote. Before the lake is opened (each a
+    ``ValueError``): a naive stamp; a header that is not the kind's ``COLUMNS`` exactly, or the
+    2018 snapshot's ``LAR_2018_COLUMNS``, whose ``loan_to_value_ratio`` is renamed
+    ``combined_loan_to_value_ratio``; and, in one pass over the physical lines (no quoting, so it
+    is independent of the parser), any row without exactly ``len(columns) - 1`` pipes or not
+    starting ``<year>|`` (``activity_year`` is the first column of both kinds). A short row is
+    caught here because polars pads a missing trailing field with ``""``, which would otherwise
+    commit invented empty strings; a ``|`` inside a quoted field is refused the same way (none
+    seen). That pass also counts the rows the insert must equal.
+
+    polars then streams the ``.gz`` (pipe-separated, ``"`` quoting so the 2018/2019 snapshots'
+    ``""`` reads as the empty string, everything String, empty strings kept, strict UTF-8):
+    ``activity_year`` strict to Int16, TS ``lar_count`` strict to Int64, every other column
+    verbatim, so no value can become null. In one transaction: register the batch stream, delete
+    the partition, insert by name, and commit only if the insert's count equals the line count. A
+    failed cast arrives as ``duckdb.InvalidInputException`` and rolls back, leaving the previous
+    partition. The connection runs with 2 threads and a 65,536-row partitioned-write flush: at
+    DuckDB's defaults (16 threads x 524,288 rows buffered per partition) the partitioned insert
+    holds about 6 GB per million rows (``docs/ducklake-streaming-sink.md``). The table is never
+    created here: a lake not migrated through V5 raises ``duckdb.CatalogException``.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
         raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
@@ -76,28 +83,51 @@ def replace_file_partition(
         lf = lf.rename({"loan_to_value_ratio": "combined_loan_to_value_ratio"})
     elif got != columns:
         raise ValueError(f"{name}: columns {list(got)} != expected {list(columns)}")
-    if not isinstance(rows := lf.select(pl.len()).collect().item(), int):
-        raise TypeError(f"{name}: counting the file's rows gave {rows!r}")
+    line: pl.Expr = pl.col("line")
+    match (
+        pl.scan_csv(
+            src,
+            separator="\x1f",
+            quote_char=None,
+            infer_schema=False,
+            encoding="utf8",
+            new_columns=["line"],
+        )
+        .select(
+            pl.len().alias("rows"),
+            (line.str.count_matches("|", literal=True) != len(columns) - 1).sum().alias("ragged"),
+            line.str.starts_with(f"{file.year}|").not_().sum().alias("other_year"),
+        )
+        .collect()
+        .rows()
+    ):
+        case [(int(rows), 0, 0)]:
+            pass
+        case [(int(rows), int(ragged), int(other_year))]:
+            raise ValueError(
+                f"{name}: of {rows:,} rows, {ragged:,} have not {len(columns)} fields and "
+                f"{other_year:,} are not activity_year {file.year}"
+            )
+        case counted:
+            raise ValueError(f"{name}: counting the file's lines gave {counted!r}")
     frame: pl.LazyFrame = lf.select(
-        *(
-            pl.col(c).replace_strict({str(file.year): file.year}, return_dtype=pl.Int16)
-            if c == "activity_year"
-            else pl.col(c).cast(TYPED.get(c, pl.String), strict=True)
-            for c in columns
-        ),
+        *(pl.col(c).cast(TYPED.get(c, pl.String), strict=True) for c in columns),
         pl.lit(name, pl.String).alias(FILENAME),
         pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
         pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
     )
-    with open_lake("write") as con, transaction(con):
-        con.register("hmda_src", frame.collect_batches(engine="streaming", lazy=True))
-        con.execute(f"delete from {table} where {FILENAME} = ?", [name])  # noqa: S608
-        wrote: list[tuple[object, ...]] = con.execute(
-            f"insert into {table} by name from hmda_src"
-        ).fetchall()
-        # raising inside the transaction rolls back the delete too
-        if wrote != [(rows,)]:
-            raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
+    with open_lake("write") as con:
+        con.execute("set threads = 2")
+        con.execute("set partitioned_write_flush_threshold = 65536")
+        with transaction(con):
+            con.register("hmda_src", frame.collect_batches(engine="streaming", lazy=True))
+            con.execute(f"delete from {table} where {FILENAME} = ?", [name])  # noqa: S608
+            wrote: list[tuple[object, ...]] = con.execute(
+                f"insert into {table} by name from hmda_src"
+            ).fetchall()
+            # raising inside the transaction rolls back the delete too
+            if wrote != [(rows,)]:
+                raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
     return rows
 
 
