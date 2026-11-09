@@ -33,6 +33,7 @@ from typing import Final, Literal
 from urllib.parse import urlsplit
 
 import duckdb
+import niquests
 import polars as pl
 
 from dd_scrape.bls._common import (
@@ -40,6 +41,7 @@ from dd_scrape.bls._common import (
     LAKE,
     RETRY,
     RUN_STAMP,
+    SESSION,
     SRC_MODIFIED_AT,
     FetchResult,
     ListingEntry,
@@ -47,7 +49,6 @@ from dd_scrape.bls._common import (
     Run,
     TypedFile,
     bls_table,
-    polite,
     store_raw,
     typed_file,
 )
@@ -228,7 +229,7 @@ def defaults() -> tuple[str, ...]:
     an SIC or by-area zip, or a redesigned link, is never taken for a data file); the data files
     follow the titles in name order (years ascending, each year's annual before its qtrly).
     """
-    with polite("GET", INDEX_URL, {}) as resp:
+    with SESSION.get(INDEX_URL, stream=True).raise_for_status() as resp:
         html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     data: set[str] = set()
     for m in re.finditer(r'href="([^"]+)"', html, re.IGNORECASE):
@@ -249,9 +250,11 @@ def head(name: str) -> tuple[int | None, datetime]:
     every sunk row with, and a HEAD without one is a ``ValueError``. A name that is not a file of
     ``QCEW`` is a ``ValueError`` before any request.
     """
-    with polite("HEAD", file_url(name), {"Accept-Encoding": "identity"}) as resp:
-        size_header: str | None = resp.headers.get("Content-Length")
-        modified_header: str | None = resp.headers.get("Last-Modified")
+    resp: niquests.Response = SESSION.head(
+        file_url(name), headers={"Accept-Encoding": "identity"}, allow_redirects=True
+    ).raise_for_status()
+    size_header: str | None = resp.headers.get("Content-Length")
+    modified_header: str | None = resp.headers.get("Last-Modified")
     if modified_header is None:
         raise ValueError(f"{name}: HEAD without a Last-Modified")
     return (
@@ -276,7 +279,9 @@ def discover() -> list[ListingEntry]:
         if sent_size is None:
             # www.bls.gov withholds the identity Content-Length of its smallest title CSVs
             # (agg-level-titles, 2,750 B) while sending it for the rest: count the body
-            with polite("GET", file_url(name), {"Accept-Encoding": "identity"}) as resp:
+            with SESSION.get(
+                file_url(name), headers={"Accept-Encoding": "identity"}, stream=True
+            ).raise_for_status() as resp:
                 size = sum(len(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
         else:
             size = sent_size
@@ -331,7 +336,7 @@ def download(name: str, run: Run) -> Path:
     failed attempt leaves nothing behind.
     """
     url: str = file_url(name)
-    with polite("GET", url, {}) as resp:
+    with SESSION.get(url, stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)

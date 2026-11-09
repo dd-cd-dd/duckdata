@@ -121,7 +121,9 @@ def no_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """Record every ``time.sleep`` (the polite delay, tenacity's back-off) instead of sleeping."""
+    """Record every ``time.sleep`` (the polite delay, ``SESSION``'s ``pre_request`` hook; tenacity's
+    back-off) instead of sleeping.
+    """
     slept: list[float] = []
     monkeypatch.setattr(time, "sleep", slept.append)
     return slept
@@ -131,15 +133,15 @@ def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 def serve(
     monkeypatch: pytest.MonkeyPatch, naps: list[float]
 ) -> Callable[[int, Mapping[str, str], Body], Sent]:
-    """``serve(status, headers, body)`` answers every request of the engine's session with that
-    response.
+    """``serve(status, headers, body)`` answers every request of the real ``SESSION`` with that
+    response: the canned adapter is mounted on it, so its hooks, User-Agent and timeout are tested.
     """
 
     def _serve(status: int, headers: Mapping[str, str], body: Body = b"") -> Sent:
         sent: Sent = []
-        session = niquests.Session(headers={"User-Agent": _common.USER_AGENT})
-        session.mount("https://", Canned(status, headers, body, sent))
-        monkeypatch.setattr(_common, "SESSION", session)
+        monkeypatch.setitem(
+            _common.SESSION.adapters, "https://", Canned(status, headers, body, sent)
+        )
         return sent
 
     return _serve

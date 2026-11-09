@@ -25,6 +25,7 @@ from dd_scrape.bls._common import (
     LISTING_RE,
     LISTING_TZ,
     RETRY,
+    SESSION,
     CesArgs,
     FetchResult,
     ListingEntry,
@@ -33,7 +34,6 @@ from dd_scrape.bls._common import (
     bls_table,
     file_url,
     is_data_file,
-    polite,
     replace_raw_table,
     served_modified,
     store_raw,
@@ -156,7 +156,9 @@ def discover(db: BlsDatabase) -> list[ListingEntry]:
     the server redirects), parsed by ``LISTING_RE``; modified times are tz-aware, fixed
     ``LISTING_TZ``.
     """
-    with polite("GET", f"https://download.bls.gov/pub/time.series/{db.prefix}/", {}) as resp:
+    with SESSION.get(
+        f"https://download.bls.gov/pub/time.series/{db.prefix}/", stream=True
+    ).raise_for_status() as resp:
         html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     entries: list[ListingEntry] = []
     for m in LISTING_RE.finditer(html):
@@ -198,7 +200,7 @@ def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
     ``ValueError``. The body goes straight to ``store_raw`` (gzipped through a ``.part``, so a
     failed attempt leaves nothing behind).
     """
-    with polite("GET", file_url(db, name), {}) as resp:
+    with SESSION.get(file_url(db, name), stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)

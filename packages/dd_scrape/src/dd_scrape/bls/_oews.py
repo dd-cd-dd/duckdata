@@ -22,6 +22,7 @@ from dd_scrape.bls._common import (
     LISTING_RE,
     LISTING_TZ,
     RETRY,
+    SESSION,
     FetchResult,
     ListingEntry,
     OewsArgs,
@@ -30,7 +31,6 @@ from dd_scrape.bls._common import (
     bls_table,
     file_url,
     is_data_file,
-    polite,
     replace_raw_table,
     served_modified,
     store_raw,
@@ -120,7 +120,7 @@ def discover() -> list[ListingEntry]:
     The listing is the IIS ``<pre>`` index of the directory, parsed by ``LISTING_RE``; modified
     times are tz-aware, fixed ``LISTING_TZ``.
     """
-    with polite("GET", INDEX_URL, {}) as resp:
+    with SESSION.get(INDEX_URL, stream=True).raise_for_status() as resp:
         html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     entries: list[ListingEntry] = []
     for m in LISTING_RE.finditer(html):
@@ -159,7 +159,7 @@ def download(name: str, run: Run) -> RawFile:
     ``ValueError``. The body goes straight to ``store_raw`` (gzipped through a ``.part``, so a
     failed attempt leaves nothing behind).
     """
-    with polite("GET", file_url(OE, name), {}) as resp:
+    with SESSION.get(file_url(OE, name), stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)

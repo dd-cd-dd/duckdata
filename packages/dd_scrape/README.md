@@ -109,10 +109,10 @@ descriptor: `oews` and `ces` parse the IIS `<pre>` directory listing and stream 
 alone reads `oe.occupation` quoted; `qcew` takes its defaults from the links of its download page (no yearly file is a
 superset of another; its `discover` HEADs each), unpacks the one member of each zip, reads every file comma-separated
 and quoted, and sinks through its own `replace_file_partition` into `qcew_table(name)`. `_common.py` holds the
-primitives they share, none of which branches on the dataset: the session and the polite, retried request (`polite`,
-`RETRY`), the HEAD of a `time.series` file (`served_modified`), runs (`Run`), the gzipped raw file
-(`store_raw`), the typed read of a file (`typed_file`, which takes the file's `separator` and whether it is `quoted`
-explicitly and nulls only its descriptor's `null_tokens`), the `time.series` sink and the lookup beside it
+primitives they share, none of which branches on the dataset: the session and the polite, retried request
+(`SESSION`, whose hook waits the polite delay before every request, and `RETRY`), the HEAD of a `time.series` file
+(`served_modified`), runs (`Run`), the gzipped raw file (`store_raw`), the typed read of a file (`typed_file`, which
+takes the file's `separator` and whether it is `quoted` explicitly and nulls only its descriptor's `null_tokens`), the `time.series` sink and the lookup beside it
 (`replace_raw_table`, tab-separated, one table per file; `table_modified`), the args models (`FetchArgs` and its
 per-dataset subclasses), and the `time.series` name checks (`is_data_file`, `file_schema`, `file_url`): a data file
 is `<prefix>.data.<stem>`, the stem ASCII letters, digits and dots, read with `DATA_SCHEMA`, and every file lives at

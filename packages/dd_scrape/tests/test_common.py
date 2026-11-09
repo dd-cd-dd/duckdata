@@ -133,7 +133,9 @@ def test_store_raw_failing_chunks_leave_nothing(tmp_path: Path) -> None:
     assert list(run.dir.iterdir()) == []  # neither the stamped .gz nor its .part
 
 
-def test_served_modified_is_one_head_of_the_file(serve: Serve, naps: list[float]) -> None:
+def test_served_modified_is_one_head_of_the_file(
+    serve: Serve, naps: list[float], logs: list[str]
+) -> None:
     sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
     served: datetime = served_modified(SM, "sm.footnote")
     assert served == MODIFIED
@@ -141,7 +143,8 @@ def test_served_modified_is_one_head_of_the_file(serve: Serve, naps: list[float]
     assert [(m, u) for m, u, _ in sent] == [
         ("HEAD", "https://download.bls.gov/pub/time.series/sm/sm.footnote")
     ]
-    assert naps == [1.0]
+    assert naps == [1.0]  # SESSION's pre_request hook
+    assert "HEAD https://download.bls.gov/pub/time.series/sm/sm.footnote" in logs
 
 
 def test_served_modified_without_last_modified_or_of_another_database_is_an_error(

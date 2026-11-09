@@ -17,10 +17,11 @@ listing. Nothing here branches on which dataset it serves: how a database is lis
 directory or an HTML page of links), how its bytes arrive (a plain stream or a zip) and how its
 files are read (TSV or CSV, quoted or not) is code in the dataset modules ``_oews``, ``_ces`` and
 ``_qcew``, each with its own ``discover``, ``defaults``, ``download`` and ``fetch`` over what is
-here: ``polite`` requests on ``SESSION`` under ``RETRY``, ``served_modified`` for the
-``Last-Modified`` a ``time.series`` file is served with now, ``store_raw`` for the gzipped raw file,
-``typed_file``, ``replace_raw_table`` and ``table_modified`` for the lake. ``FetchArgs`` is what the
-CLI's ``fetch`` flags populate and every dataset's ``fetch`` reads.
+here: requests on ``SESSION`` (whose hook waits the polite delay) under ``RETRY``,
+``served_modified`` for the ``Last-Modified`` a ``time.series`` file is served with now,
+``store_raw`` for the gzipped raw file, ``typed_file``, ``replace_raw_table`` and
+``table_modified`` for the lake. ``FetchArgs`` is what the CLI's ``fetch`` flags populate and every
+dataset's ``fetch`` reads.
 
 Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
 ``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
@@ -38,7 +39,7 @@ import importlib.metadata
 import os
 import re
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -90,6 +91,7 @@ SRC_MODIFIED_AT: Final = "dd_src_modified_at"
 """The second lineage column, ``Datetime("us", "UTC")``, never null: the server's ``Last-Modified``
 of the bytes the row came from, the same instant as the raw file's stamp."""
 POLITE_DELAY_S: Final = 1.0
+"""Seconds ``SESSION`` waits before each request it sends (its ``pre_request`` hook)."""
 CHUNK_BYTES: Final = 1 << 20
 LISTING_TZ: Final = timezone(timedelta(hours=-5))
 """The ``time.series`` IIS listing prints a fixed UTC-5 all year, no DST: ``5/15/2026 9:00 AM`` ==
@@ -275,11 +277,22 @@ SESSION: Final = niquests.Session(
     retries=Retry(
         total=5, backoff_factor=2, backoff_max=120, status_forcelist=(408, 429, 500, 502, 503, 504)
     ),
+    hooks={
+        "pre_request": [
+            lambda _: time.sleep(POLITE_DELAY_S),
+            lambda req: logger.info(f"{req.method} {req.url}"),
+        ]
+    },
 )
 """One keep-alive session for every request, each naming an absolute URL (``file_url``, a
-dataset's index page), gzip decoded by niquests. Its urllib3 ``Retry`` covers everything
-*before* a response is returned: connection failures and 408/429/5xx statuses, with back-off and
-``Retry-After``."""
+dataset's index page), gzip decoded by niquests. Its two ``pre_request`` hooks wait
+``POLITE_DELAY_S`` and then log the method and URL before every request it sends, so no request
+skips the polite delay: every redirect hop and every ``RETRY`` attempt waits too, while its urllib3
+``Retry`` retries happen inside one send and back off on their own. Each caller streams
+(``stream=True``) a GET whose body it reads and calls ``.raise_for_status()`` itself: a
+``response`` hook is typed over ``PreparedRequest | Response``, so it cannot. Its urllib3 ``Retry``
+covers everything *before* a response is returned: connection failures and 408/429/5xx statuses,
+with back-off and ``Retry-After``."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
@@ -294,19 +307,6 @@ back-off. A final HTTP error status (403, 404, a 503 that outlived ``Retry``) is
 repeating a 403 risks a ban. A local ``OSError`` (disk full) is not retried either."""
 
 
-def polite(
-    method: Literal["GET", "HEAD"], url: str, headers: Mapping[str, str]
-) -> niquests.Response:
-    """One streaming request of ``url`` after the polite delay; raises on any 4xx/5xx.
-
-    Every request a dataset module makes goes through here, under its ``RETRY``.
-    """
-    time.sleep(POLITE_DELAY_S)
-    # Ditch this helper function. Handle the friendly sleep with a niquests pre-request hook of lambda *_, **__ : time.sleep(POLITE_DELAY) when creating the session
-    logger.info(f"{method} {url}" + "".join(f" {k}: {v}" for k, v in headers.items()))
-    return SESSION.request(method, url, headers=dict(headers), stream=True).raise_for_status()
-
-
 @RETRY
 def served_modified(db: BlsDatabase, name: str) -> datetime:
     """One HEAD of the ``time.series`` file ``name`` of ``db``: the ``Last-Modified`` served now.
@@ -316,8 +316,11 @@ def served_modified(db: BlsDatabase, name: str) -> datetime:
     ``Last-Modified`` is a ``ValueError``, and so is a name that is not a file of ``db``, before any
     request. QCEW has its own ``_qcew.head``, which also reads the size its ``discover`` lists.
     """
-    with polite("HEAD", file_url(db, name), {}) as resp:
-        last_modified: str | None = resp.headers.get("Last-Modified")
+    last_modified: str | None = (
+        SESSION.head(file_url(db, name), allow_redirects=True)
+        .raise_for_status()
+        .headers.get("Last-Modified")
+    )
     if last_modified is None:
         raise ValueError(f"{name}: HEAD without a Last-Modified")
     return parsedate_to_datetime(last_modified).astimezone(UTC)
