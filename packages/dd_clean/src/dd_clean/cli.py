@@ -2,6 +2,8 @@
 
 ``dd-clean bls describe`` checks the raw BLS OEWS tables ``dd_clean`` reads; ``dd-clean bls
 build`` writes the friendly ones, ``lake.bls.data.oews_national`` and ``lake.bls.data.oews_geo``.
+Each command ``print``s what it returns, one record per line on stdout; failures are loguru's, on
+stderr.
 """
 
 import sys
@@ -29,14 +31,14 @@ app.command(bls_app)
 
 @bls_app.command(name="describe")
 def describe(*names: OewsFile) -> None:
-    """Log the row count and schema of each raw OEWS table, checking it is what dd-clean expects.
+    """Print the row count and schema of each raw OEWS table, checking it is what dd-clean expects.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite, relative to the
-    working directory, and is only read. Logs one line per table: table, rows, then every column
-    and its dtype.
+    working directory, and is only read. Prints one line per table on stdout: table, rows, then
+    every column and its dtype.
 
-    A table that is missing or whose schema has drifted is logged and the others still run; the
-    exit status is 1 if any failed.
+    A table that is missing or whose schema has drifted is logged (stderr) and the others still
+    run; the exit status is 1 if any failed.
 
     Parameters
     ----------
@@ -52,9 +54,10 @@ def describe(*names: OewsFile) -> None:
                     lf: LakeFrame = bls.scan_raw(con, name)
                     match bls.collect(lf.select(nw.len())).rows():
                         case [(int() as rows,)]:
-                            logger.info(
+                            print(
                                 f"{bls_table(name):<35} {rows:>12,} rows  "
-                                + ", ".join(f"{c} {d}" for c, d in lf.collect_schema().items())
+                                + ", ".join(f"{c} {d}" for c, d in lf.collect_schema().items()),
+                                flush=True,
                             )
                         case other:
                             logger.error(f"{name}: no row count: {other!r}")
@@ -77,11 +80,12 @@ def build(*tables: OewsTable) -> None:
     Each table is built inside DuckDB, then the years it holds are replaced in one transaction, so
     earlier years stay and a failed table keeps its previous rows. Before writing, each table is
     checked: its key is unique and, per year, it holds exactly as many measure values as
-    lake.bls.raw published for its series. Logs, per table, its rows per year (and per geo_type
-    for oews_geo). Replaced years' parquet files stay under duckdata/ as time-travel history until
-    ducklake_expire_snapshots / ducklake_cleanup_old_files.
+    lake.bls.raw published for its series. Prints on stdout, per table, one line per year (and
+    per geo_type for oews_geo) with its rows. Replaced years' parquet files stay under duckdata/
+    as time-travel history until ducklake_expire_snapshots / ducklake_cleanup_old_files.
 
-    A table that fails is logged and the others still run; the exit status is 1 if any failed.
+    A table that fails is logged (stderr) and the others still run; the exit status is 1 if any
+    failed.
 
     Parameters
     ----------
@@ -101,7 +105,7 @@ def build(*tables: OewsTable) -> None:
                     ).rows()
                     for *labels, n in counts:
                         name: str = " ".join(map(str, [f"lake.{BLS_DATA}.{table}", *labels]))
-                        logger.info(f"{name:<40} {n:>12,} rows")
+                        print(f"{name:<40} {n:>12,} rows", flush=True)
                 except (ValueError, duckdb.Error) as e:
                     logger.error(f"{table}: {type(e).__name__}: {e}")
                     failed.append(table)

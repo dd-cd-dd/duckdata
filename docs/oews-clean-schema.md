@@ -286,9 +286,9 @@ packages/dd_clean/src/dd_clean/
   bls/_oews.py    OewsTable, OEWS_TABLES, OewsMeasure, OEWS_MEASURES, BLS_DATA, OEWS_SCHEMAS, private _MEASURES /
                   _KEYS / _SERIES, build_oews, write_oews, scan_data. Only uses the LakeFrame alias
   bls/__init__.py re-exports (scan and check_schema stay unexported)
-  cli.py          dd-clean bls describe [FILES...] and build [TABLES...]: build logs each table's rows per year, and for
-                  oews_geo per year and geo_type ("lake.bls.data.oews_geo 2025 metro  150,023 rows"). A failed table is
-                  logged, the rest still run, exit 1
+  cli.py          dd-clean bls describe [FILES...] and build [TABLES...]: build prints each table's rows per year, and for
+                  oews_geo per year and geo_type ("lake.bls.data.oews_geo 2025 metro  150,023 rows"). Results are
+                  printed to stdout; a failed table is logged (stderr), the rest still run, exit 1
 ```
 
 The tests (`packages/dd_clean/tests`) run on a real lake hatched from the repo's migrations, seeded once per session and copied

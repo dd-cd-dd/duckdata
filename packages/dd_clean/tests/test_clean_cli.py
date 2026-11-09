@@ -15,14 +15,19 @@ from duckdata import open_lake
 type Execute = Callable[[str], None]
 
 
-def test_describe_logs_every_raw_oews_table(
-    lake: Execute, raw: Mapping[str, pl.DataFrame], logs: list[str]
+def test_describe_prints_every_raw_oews_table(
+    lake: Execute,
+    raw: Mapping[str, pl.DataFrame],
+    logs: list[str],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     cli.app(["bls", "describe"], result_action="return_value")
-    assert [line.split()[:3] for line in logs] == [
+    out: list[str] = capsys.readouterr().out.splitlines()
+    assert [line.split()[:3] for line in out] == [
         [bls_table(name), f"{len(raw[name]):,}", "rows"] for name in OE.defaults
     ]
-    assert logs[-1].endswith(
+    assert logs == []  # nothing failed: every line is a result, on stdout
+    assert out[-1].endswith(
         "series_id String, year Int16, period String, value Float64, footnote_codes String, "
         "dd_extracted_at Datetime(time_unit='us', time_zone='UTC'), "
         "dd_src_modified_at Datetime(time_unit='us', time_zone='UTC')"
@@ -30,7 +35,7 @@ def test_describe_logs_every_raw_oews_table(
 
 
 def test_describe_runs_each_table_once_keeps_going_and_exits_1(
-    lake: Execute, logs: list[str]
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     lake("drop table lake.bls.raw.oe_area")
     lake(
@@ -39,16 +44,20 @@ def test_describe_runs_each_table_once_keeps_going_and_exits_1(
     )
     with pytest.raises(SystemExit, match=r"^2 of 3 tables failed: oe\.area, oe\.sector$"):
         cli.app(["bls", "describe", "oe.area", "oe.sector", "oe.release", "oe.area"])
-    assert len(logs) == 3
+    assert len(logs) == 2  # the failures: the log, and only they
     assert logs[0].startswith("oe.area: CatalogException: ")
     assert logs[1].startswith("oe.sector: ValueError: ")
     assert "'extra'" in logs[1]
-    assert logs[2].startswith("lake.bls.raw.oe_release ")
+    (line,) = capsys.readouterr().out.splitlines()  # the table that passed: stdout, and only it
+    assert line.startswith("lake.bls.raw.oe_release ")
 
 
-def test_build_writes_both_tables_and_logs_their_rows(lake: Execute, logs: list[str]) -> None:
+def test_build_writes_both_tables_and_prints_their_rows(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     cli.app(["bls", "build"], result_action="return_value")
-    assert [line.split() for line in logs] == [
+    assert logs == []
+    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
         ["lake.bls.data.oews_national", "2025", "3", "rows"],
         ["lake.bls.data.oews_geo", "2025", "metro", "1", "rows"],
         ["lake.bls.data.oews_geo", "2025", "national", "2", "rows"],
@@ -59,13 +68,16 @@ def test_build_writes_both_tables_and_logs_their_rows(lake: Execute, logs: list[
         assert [len(collect(scan_data(con, t))) for t in OEWS_TABLES] == [3, 7]
 
 
-def test_build_runs_each_table_once_keeps_going_and_exits_1(lake: Execute, logs: list[str]) -> None:
+def test_build_runs_each_table_once_keeps_going_and_exits_1(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     lake("drop table lake.bls.raw.oe_area")
     with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: oews_geo$"):
         cli.app(["bls", "build", "oews_geo", "oews_national", "oews_geo"])
-    assert len(logs) == 2
-    assert logs[0].startswith("oews_geo: CatalogException: ")
-    assert logs[1].startswith("lake.bls.data.oews_national 2025 ")
+    (failure,) = logs  # the failure: the log, and only it
+    assert failure.startswith("oews_geo: CatalogException: ")
+    (line,) = capsys.readouterr().out.splitlines()  # the table that built: stdout, and only it
+    assert line.startswith("lake.bls.data.oews_national 2025 ")
 
 
 @pytest.mark.parametrize("command", ["describe", "build"])

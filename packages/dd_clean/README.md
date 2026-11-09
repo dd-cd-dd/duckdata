@@ -64,10 +64,11 @@ uv run dd-clean bls build                             # build and write lake.bls
 uv run dd-clean bls build oews_geo                    # just this one
 ```
 
-`describe` logs one line per table (`lake.bls.raw.oe_series  6,023,970 rows  series_id String, ...`); `build` logs each
-table's rows per year, and for `oews_geo` per year and geo_type (`lake.bls.data.oews_geo 2025 metro  150,023 rows`), as
-read back from the table. Both log a table that fails (`oews_geo: CatalogException: ...`) and carry on, and exit 1 at
-the end if any failed. On the May 2025 lake, `build` takes about 2.5 s and 0.85 GB peak RSS.
+`describe` prints one line per table (`lake.bls.raw.oe_series  6,023,970 rows  series_id String, ...`); `build` prints
+each table's rows per year, and for `oews_geo` per year and geo_type (`lake.bls.data.oews_geo 2025 metro  150,023
+rows`), as read back from the table. Those lines are the commands' results and go to stdout, bare, so they pipe
+(`dd-clean bls describe | sort -k2`, `... > tables.txt`). Both log a table that fails (`oews_geo: CatalogException:
+...`) to stderr through [loguru](https://loguru.readthedocs.io/) and carry on, and exit 1 at the end if any failed. On the May 2025 lake, `build` takes about 2.5 s and 0.85 GB peak RSS.
 
 ## Python
 
