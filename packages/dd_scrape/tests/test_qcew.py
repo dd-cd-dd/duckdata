@@ -330,7 +330,8 @@ def test_v4_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
             "join __ducklake_metadata_lake.ducklake_table t on t.table_id = pc.table_id "
             "join __ducklake_metadata_lake.ducklake_column c "
             "on c.table_id = pc.table_id and c.column_id = pc.column_id "
-            "where pi.end_snapshot is null and t.end_snapshot is null"
+            "where pi.end_snapshot is null and t.end_snapshot is null "
+            "and t.table_name like 'qcew%'"  # V5's hmda tables are partitioned too
         ).rows()
     ) == [(t, FILENAME, "identity") for t in sorted(expected)]
 

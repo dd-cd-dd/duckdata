@@ -76,7 +76,7 @@ ignore = ["PLR2004", "PLR0912", "PLR0913", "COM812", "ISC001", "TRY003", "D401"]
 convention = "numpy"
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["dd_scrape.bls.FetchArgs"]  # frozen attrs: a cyclopts flag group's default
+extend-immutable-calls = ["dd_scrape.bls.FetchArgs", "dd_scrape.hmda.FetchArgs"]  # frozen attrs: a cyclopts flag group's default
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]

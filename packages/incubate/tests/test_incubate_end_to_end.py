@@ -71,19 +71,21 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
 ) -> None:
     """``incubate init`` then ``incubate migrate`` with the repo's own ``incubator`` in an empty
     directory: every shipped migration applies, in version order, and a second run has nothing to
-    do. The lake ends up with ``bls.raw`` holding exactly V4's seven QCEW tables, each partitioned
-    by ``filename``, and ``bls.data`` V2's two OEWS tables.
+    do. The lake ends up with ``bls.raw`` holding exactly V4's seven QCEW tables, ``bls.data`` V2's
+    two OEWS tables and ``hmda.raw`` V5's two HMDA tables, each QCEW and HMDA table partitioned by
+    ``filename``.
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(REPO))
     inc: Incubator = load_incubator("incubator")
     assert inc.directory == REPO / "incubator"
     init(inc)
-    assert [a.filename for a in run(inc, limit=None, repeatables=True).results][:4] == [
+    assert [a.filename for a in run(inc, limit=None, repeatables=True).results][:5] == [
         "V1__bls_raw_schema.sql",
         "V2__bls_data_oews.sql",
         "V3__lake_target_file_size.sql",
         "V4__bls_raw_qcew.sql",
+        "V5__hmda_raw.sql",
     ]
     assert run(inc, limit=None, repeatables=False).results == []
 
@@ -92,10 +94,11 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
         assert con.execute(
             "SELECT s.schema_name, t.table_name FROM duckdb_tables() t "
             "JOIN duckdb_schemas() s ON t.schema_oid = s.oid "
-            "WHERE s.database_name = 'lake' AND s.parent_schema = 'bls' ORDER BY ALL"
+            "WHERE s.database_name = 'lake' AND s.parent_schema IN ('bls', 'hmda') ORDER BY ALL"
         ).fetchall() == [
             ("data", "oews_geo"),
             ("data", "oews_national"),
+            ("raw", "lar"),
             ("raw", "qcew_agglevel_titles"),
             ("raw", "qcew_annual_singlefile"),
             ("raw", "qcew_area_titles"),
@@ -103,10 +106,11 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             ("raw", "qcew_ownership_titles"),
             ("raw", "qcew_qtrly_singlefile"),
             ("raw", "qcew_size_titles"),
+            ("raw", "ts"),
         ]
-        assert con.execute(  # every partition key in the lake: filename, once per QCEW table
+        assert con.execute(  # every partition key in the lake: filename, per QCEW and HMDA table
             "SELECT c.column_name, count(DISTINCT pc.table_id) "
             "FROM __ducklake_metadata_lake.ducklake_partition_column pc "
             "JOIN __ducklake_metadata_lake.ducklake_column c "
             "ON c.table_id = pc.table_id AND c.column_id = pc.column_id GROUP BY ALL"
-        ).fetchall() == [("filename", 7)]
+        ).fetchall() == [("filename", 9)]
