@@ -155,22 +155,17 @@ def discover(db: BlsDatabase) -> list[ListingEntry]:
     for m in LISTING_RE.finditer(html):
         match m.groups():
             case (str(day), str(clock), str(size), str(name)):
-                entries.append(
-                    ListingEntry(
-                        name,
-                        int(size),
-                        datetime.strptime(f"{day} {clock}", "%m/%d/%Y %I:%M %p").replace(
-                            tzinfo=LISTING_TZ
-                        ),
-                        "table"
-                        if name in db.schemas
-                        else "data"
-                        if is_data_file(name, db)
-                        else "doc"
-                        if name in db.docs
-                        else "unknown",
-                    )
-                )
+                modified: datetime = datetime.strptime(
+                    f"{day} {clock}", "%m/%d/%Y %I:%M %p"
+                ).replace(tzinfo=LISTING_TZ)
+                kind: Literal["table", "data", "doc", "unknown"] = "unknown"
+                if name in db.schemas:
+                    kind = "table"
+                elif is_data_file(name, db):
+                    kind = "data"
+                elif name in db.docs:
+                    kind = "doc"
+                entries.append(ListingEntry(name, int(size), modified, kind))
     return entries
 
 
@@ -184,13 +179,7 @@ def defaults(db: BlsDatabase) -> tuple[str, ...]:
 
 @RETRY
 def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
-    """Stream one file of ``db`` into ``run.dir/<name>_<stamp>.gz``; the stamp is its Last-Modified.
-
-    The GET is unconditional: whether to make it at all is ``fetch``'s to decide. A name that is
-    not a file of ``db`` (checked first) or a response without a ``Last-Modified`` is a
-    ``ValueError``. The body goes straight to ``store_raw`` (gzipped as it streams; a failed
-    attempt leaves nothing behind).
-    """
+    """GET one ``db`` file into ``run.dir``, stamped with its ``Last-Modified``; unconditional."""
     with SESSION.get(file_url(db, name), stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
@@ -201,19 +190,10 @@ def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
 
 
 def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
-    """Download ``name`` into ``run.dir`` and sink it, unless the lake already holds that upload.
+    """Download ``name`` and replace its table, unless the lake holds the upload BLS serves.
 
-    ``args.dataset`` names the database, ``CE`` or ``SM``. Without ``args.force`` the lake is asked
-    first (``table_modified``). When the table ``bls_table(name)`` holds rows, one HEAD
-    (``served_modified``) gives the ``Last-Modified`` BLS serves now, and when that is the very
-    instant the rows carry, nothing is downloaded or sunk: ``"unchanged"``, ``src_modified_at``
-    that instant, ``bytes`` and ``rows`` 0, ``run.dir`` untouched. Otherwise the file is downloaded
-    and sunk (``"downloaded"``): when the table does not exist yet (no HEAD is sent) or its stamp
-    differs either way (BLS re-uploaded the file, or rolled it back: the lake follows the server).
-    ``args.force`` skips the lookup and the HEAD. The sink is ``replace_raw_table``, one
-    transaction, so a run cut short leaves each table its previous upload or its new one and a
-    rerun downloads exactly what the lake lacks. Every CES file is read tab-separated with no
-    quoting.
+    Equality, not "newer": a file BLS rolled back is re-sunk too. ``args.force`` skips the lookup
+    and the HEAD.
     """
     db: BlsDatabase = DATABASES[args.dataset]
     if (
