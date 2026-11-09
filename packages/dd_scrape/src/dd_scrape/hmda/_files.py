@@ -39,8 +39,6 @@ schemas (and the 2017 pipe zips are 404 anyway), so a name before it is refused.
 LAST_YEAR: Final = 2099
 """The last year the name grammar admits (``20[0-9]{2}``): where discovery would give up."""
 PRODUCTS: Final[tuple[Product, ...]] = ("snapshot", "dynamic")
-DEFAULT_PRODUCTS: Final[tuple[Product, ...]] = ("snapshot",)
-"""What ``defaults`` and a bare ``hmda fetch`` pull: the frozen yearly dataset."""
 KINDS: Final[tuple[Kind, ...]] = ("ts", "lar")
 """Fetch order within a year: the ~200 KB TS before the ~0.7-1.5 GB LAR, so a broken setup fails
 in a second, not after a gigabyte."""
@@ -212,24 +210,6 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[ListingEntry]
             if not published:
                 break
             yield from published
-
-
-def defaults(products: tuple[Product, ...] = DEFAULT_PRODUCTS) -> tuple[str, ...]:
-    """What a bare ``hmda fetch`` pulls: per product, its newest published year's TS, then its LAR.
-
-    The newest year is found by HEADing the product's LAR downwards from next year (by the UTC
-    clock) to the first that exists: three HEADs today (2027 and 2026 are 404, 2025 is not). A
-    product with no LAR from ``FIRST_YEAR`` on is a ``ValueError``.
-    """
-    names: list[str] = []
-    for product in dict.fromkeys(products):
-        for year in range(datetime.now(UTC).year + 1, FIRST_YEAR - 1, -1):
-            if head(HmdaFile(product, year, "lar").name) is not None:
-                names.extend(HmdaFile(product, year, kind).name for kind in KINDS)
-                break
-        else:
-            raise ValueError(f"no {product} LAR published from {FIRST_YEAR} on")
-    return tuple(names)
 
 
 @RETRY

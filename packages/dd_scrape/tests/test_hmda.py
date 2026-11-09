@@ -308,28 +308,6 @@ def test_a_head_without_its_headers_or_failing_is_an_error(site: Site) -> None:
     assert hmda.head(LAR_2025) is None  # a 404: not published
 
 
-def test_defaults_are_the_newest_published_years_ts_then_lar(site: Site) -> None:
-    """HEADs walk down from next year; nothing else is requested."""
-    publish_years(site, 2025, hmda.PRODUCTS)
-    site.put("hmda.dynamic_2026_lar", b"dynamic runs ahead")
-    site.put("hmda.dynamic_2026_ts", b"dynamic runs ahead")
-    assert hmda.defaults() == (TS_2025, LAR_2025)
-    next_year: int = datetime.now(UTC).year + 1
-    assert site.sent == [
-        ("HEAD", hmda.HmdaFile.parse(f"hmda.snapshot_{y}_lar").url)
-        for y in range(next_year, 2024, -1)
-    ]
-    assert hmda.defaults(("dynamic", "snapshot")) == (
-        "hmda.dynamic_2026_ts",
-        "hmda.dynamic_2026_lar",
-        TS_2025,
-        LAR_2025,
-    )
-    site.files.clear()
-    with pytest.raises(ValueError, match="no snapshot LAR published from 2018 on"):
-        hmda.defaults()
-
-
 # download
 
 
@@ -725,39 +703,48 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Calls:
     return recorded
 
 
-def test_bare_fetch_is_the_newest_snapshot_year_only(
-    calls: Calls, site: Site, logs: list[str]
-) -> None:
-    publish_years(site, 2025, hmda.PRODUCTS)
+def test_bare_fetch_is_every_published_file(calls: Calls, site: Site, logs: list[str]) -> None:
+    """Both products, every year, as ``discover`` yields them (the fake fails 2019's LAR, so 2019
+    is published for dynamic only)."""
+    publish_years(site, 2018, ("snapshot",))
+    publish_years(site, 2019, ("dynamic",))
     cli.app(["hmda", "fetch"], result_action="return_value")
-    assert [n for n, *_ in calls] == [TS_2025, LAR_2025]
-    assert {m for m, _ in site.sent} == {"HEAD"}  # no GET: only the newest year was looked for
+    assert [n for n, *_ in calls] == [
+        "hmda.snapshot_2018_ts",
+        "hmda.snapshot_2018_lar",
+        *(f"hmda.dynamic_{y}_{k}" for y in (2018, 2019) for k in ("ts", "lar")),
+    ]
+    assert [m for m, _ in site.sent] == ["HEAD"] * 10  # discovery alone: 6 files and 4 404s
     (run_dir,) = {d for _, d, _ in calls}
     assert run_dir.parent == Path(".cache")
     assert re.fullmatch(r"hmda_\d{8}T\d{6}Z", run_dir.name)
     assert not any(force for *_, force in calls)
-    assert f"{LAR_2025:<25} downloaded 2026-06-23T13:29:40Z" in "\n".join(logs)
+    assert f"{'hmda.dynamic_2019_lar':<25} downloaded 2026-06-23T13:29:40Z" in "\n".join(logs)
 
 
 @pytest.mark.parametrize(
     ("argv", "names"),
     [
-        (["--product", "dynamic"], ["hmda.dynamic_2025_ts", "hmda.dynamic_2025_lar"]),
+        (
+            ["--product", "dynamic", "--product", "dynamic"],
+            [f"hmda.dynamic_{y}_{k}" for y in range(2018, 2026) for k in ("ts", "lar")],
+        ),
         (
             ["--year", "2024", "--year", "2023", "--year", "2024", "--force"],
-            [f"hmda.snapshot_{y}_{k}" for y in (2024, 2023) for k in ("ts", "lar")],
+            [
+                f"hmda.{p}_{y}_{k}"
+                for p in hmda.PRODUCTS
+                for y in (2023, 2024)
+                for k in ("ts", "lar")
+            ],
         ),
         (
             ["--year", "2025", "--product", "dynamic", "--product", "snapshot", "--cache", "c"],
             ["hmda.dynamic_2025_ts", "hmda.dynamic_2025_lar", TS_2025, LAR_2025],
         ),
-        (
-            ["--all-years", "--product", "dynamic"],
-            [f"hmda.dynamic_{y}_{k}" for y in range(2018, 2026) for k in ("ts", "lar")],
-        ),
         ([LAR_2025, "hmda.dynamic_2018_ts", LAR_2025], [LAR_2025, "hmda.dynamic_2018_ts"]),
     ],
-    ids=["product", "years", "both-products", "all-years", "names"],
+    ids=["product", "years", "year-and-products", "names"],
 )
 def test_fetch_selects_ts_before_lar(
     calls: Calls, site: Site, argv: list[str], names: list[str]
@@ -768,6 +755,7 @@ def test_fetch_selects_ts_before_lar(
     assert {d.parent for _, d, _ in calls} == {Path("c" if "--cache" in argv else ".cache")}
     assert {f for *_, f in calls} == {"--force" in argv}
     assert {m for m, _ in site.sent} <= {"HEAD"}
+    assert bool(site.sent) == (LAR_2025 not in argv)  # names are taken as given: no discovery
 
 
 @pytest.mark.parametrize(
@@ -775,11 +763,9 @@ def test_fetch_selects_ts_before_lar(
     [
         (["hmda.snapshot_2025_lar", "hmda.oneyear_2024_lar"], "not an hmda file"),
         (["hmda.snapshot_2017_lar"], "not an hmda file"),
-        (["--year", "2017"], "not an hmda file"),
-        ([LAR_2025, "--year", "2025"], "not with --product, --year or --all-years"),
+        ([LAR_2025, "--year", "2025"], "not with --product or --year"),
         ([LAR_2025, "--product", "dynamic"], "not with --product"),
-        ([LAR_2025, "--all-years"], "not with --product"),
-        (["--year", "2025", "--all-years"], "give one, not both"),
+        (["--all-years"], "Unknown option"),
         (["--product", "oneyear"], "Invalid value"),
         (["--year", "x"], "Invalid value"),
     ],
@@ -795,16 +781,20 @@ def test_fetch_usage_errors_start_no_run_and_send_nothing(
     assert not Path(".cache").exists()
 
 
-def test_fetch_with_nothing_published_starts_no_run(calls: Calls, site: Site) -> None:
-    """``discover`` stops at a 404 for 2018: an empty selection is an error, not a silent 0."""
+@pytest.mark.parametrize("published", [2017, 2025], ids=["nothing-published", "no-such-year"])
+def test_fetch_selecting_nothing_starts_no_run(calls: Calls, site: Site, published: int) -> None:
+    """``discover`` stops at 2018's 404s, or publishes no 2017 or 2026: an empty selection is an
+    error, not a silent 0."""
+    publish_years(site, published, hmda.PRODUCTS)
     with pytest.raises(SystemExit, match="no HMDA files selected"):
-        cli.app(["hmda", "fetch", "--all-years", "--product", "dynamic"])
+        cli.app(["hmda", "fetch", "--product", "dynamic", "--year", "2017", "--year", "2026"])
     assert calls == []
     assert {m for m, _ in site.sent} == {"HEAD"}
     assert not Path(".cache").exists()
 
 
 def test_fetch_keeps_going_and_exits_1(calls: Calls, site: Site, logs: list[str]) -> None:
+    publish_years(site, 2020, ("snapshot",))
     with pytest.raises(SystemExit, match=r"^1 of 4 files failed: hmda\.snapshot_2019_lar$"):
         cli.app(["hmda", "fetch", "--year", "2019", "--year", "2020"])
     assert [n for n, *_ in calls] == [

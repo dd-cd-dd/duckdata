@@ -171,7 +171,7 @@ lake's `hmda.raw` schema: the 2018+ public LAR (99 columns, one row per loan or 
 sheet (TS, 10 columns, one row per filer), for the frozen yearly `snapshot` product and the weekly rebuilt `dynamic`
 one. Files are named `hmda.<snapshot|dynamic>_<year>_<lar|ts>`, a grammar every name passes, matched whole, before
 any request or write. There is no listing: URLs are built from fixed patterns and discovery HEADs each product's TS
-and LAR from 2018 up to the first 404. Every LAR file lands in `lake.hmda.raw.lar`, every TS in `lake.hmda.raw.ts`
+and LAR year by year from 2018 up to the first year with neither. Every LAR file lands in `lake.hmda.raw.lar`, every TS in `lake.hmda.raw.ts`
 (both declared by `incubator/V5__hmda_raw.sql`), one `filename` partition per file, so snapshot and dynamic rows of
 one year sit side by side. The module is self-contained (own session, retry, run directory `.cache/hmda_<stamp>/`
 and sink; nothing from `dd_scrape.bls`). See `docs/hmda-extraction-plan.md` and `docs/hmda-bulk-lar-files.md`.
@@ -198,21 +198,21 @@ and sink; nothing from `dd_scrape.bls`). See `docs/hmda-extraction-plan.md` and 
   `sum(lar_count)`): 1 min 27 s and 4.33 GB peak RSS for the whole `fetch`. **Lake as baseline**: a file whose partition already carries
   the `Last-Modified` served now is `unchanged` (one HEAD, no GET); `--force` skips that check (the lake is still read first, so an unmigrated lake
   fails before any GET).
-- **Nothing big by default.** A bare `hmda fetch` is the newest snapshot year only (today 2025: one ~0.74 GB zip and a
-  ~190 KB TS), found by HEADing the LAR from next year downwards; `--all-years` is the only way to pull 2018-2025
-  (~7.7 GB of zips per product). TS goes before LAR. Names exclude `--product`, `--year` and `--all-years`, and
-  `--year` excludes `--all-years`; a selection that comes out empty is an error.
+- **Everything by default.** A bare `hmda fetch` is every published file: both products, 2018-2025 today, 32 zips and
+  ~15.4 GB (~7.7 GB per product). `--product` and `--year` filter what discovery finds (so they cost its HEADs, and
+  an unpublished year selects nothing); names are taken as given, with no discovery, and exclude both options. Per
+  product, year by year, TS before LAR. A selection that comes out empty is an error.
 - **Polite, retried, logged** as bls, with its own niquests session: 0.25 s before each request (no rate limit was
   seen), the same urllib3 `Retry` and tenacity layers. A failed file is logged and the run goes on, exit 1 at the end.
 
 ```sh
-uv run dd-scrape hmda discover                                  # HEAD every snapshot and dynamic TS/LAR zip, 2018 up to the first 404 (36 HEADs, no GET)
+uv run dd-scrape hmda discover                                  # HEAD every snapshot and dynamic TS/LAR zip, 2018 up to the first unpublished year (36 HEADs, no GET)
 uv run dd-scrape hmda discover --product dynamic                # one product
 uv run dd-scrape hmda fetch hmda.snapshot_2025_ts               # exactly the named files
-uv run dd-scrape hmda fetch                                     # the newest snapshot year's TS then LAR
-uv run dd-scrape hmda fetch --year 2023 --year 2024             # those years' snapshot TS + LAR
-uv run dd-scrape hmda fetch --product dynamic --year 2025       # that year's dynamic TS + LAR (--product alone: its newest year)
-uv run dd-scrape hmda fetch --all-years --product snapshot      # every published year: ~7.7 GB of zips
+uv run dd-scrape hmda fetch                                     # EVERYTHING: both products, every published year, ~15.4 GB of zips
+uv run dd-scrape hmda fetch --product snapshot                  # every published snapshot year: ~7.7 GB of zips
+uv run dd-scrape hmda fetch --year 2023 --year 2024             # those years' TS + LAR, both products
+uv run dd-scrape hmda fetch --product dynamic --year 2025       # that year's dynamic TS + LAR
 uv run dd-scrape hmda fetch --force hmda.snapshot_2025_ts       # whatever the lake holds
 ```
 
@@ -221,7 +221,7 @@ from datetime import UTC, datetime
 
 from dd_scrape import hmda
 
-hmda.discover(("snapshot",))  # [ListingEntry(name='hmda.snapshot_2018_ts', size=228057, modified=...), ...]
+next(hmda.discover(("snapshot",)))  # ListingEntry(name='hmda.snapshot_2018_ts', size=228057, modified=...): a generator
 run = hmda.Run(datetime.now(UTC).replace(microsecond=0), hmda.CACHE_ROOT)
 run.dir.mkdir(parents=True)  # .cache/hmda_<timestamp>/
 hmda.fetch(run, "hmda.snapshot_2025_ts")  # FetchResult(name, status, src_modified_at, bytes, rows, table)

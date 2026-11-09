@@ -47,7 +47,7 @@ What the three static products and dynamic have in common for 2018+: the same 99
 layout. (Three-year 2017 is the 47-column old schema.) They
 differ in row counts (late filings and resubmissions): TS 2018 has 5,684 lines in the snapshot vs 5,736 in dynamic;
 2025 has 4,783 vs 4,796. **Pulling every product would multiply the download about 4x for near-identical rows**, so
-the extraction plan takes snapshot by default and dynamic only on request.
+the extraction plan takes only snapshot and dynamic (a bare `fetch` pulls both; `--product` picks one).
 
 ### Observed update behaviour (Last-Modified, 2026-11-09)
 

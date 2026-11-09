@@ -2,7 +2,7 @@
 
 Decisions from `hmda-program.md` and `hmda-bulk-lar-files.md` (four probes, 2026-11-09), as built in
 `packages/dd_scrape/src/dd_scrape/hmda/` (`_schemas.py` columns and `SCHEMAS`; `_files.py` names, session,
-`head`/`discover`/`defaults`/`download`; `_lake.py` `replace_file_partition`, `partition_modified`, `fetch`),
+`head`/`discover`/`download`; `_lake.py` `replace_file_partition`, `partition_modified`, `fetch`),
 `dd-scrape hmda` in the package's `__init__.py` (registered on the root app in `cli.py`), `incubator/V5__hmda_raw.sql` and `packages/dd_scrape/tests/test_hmda.py`. The shape is
 QCEW's (`qcew-extraction-plan.md` §6): discover -> HEAD compared with the lake's `dd_src_modified_at` -> streamed
 download, the member's deflate stream rewrapped as gzip in the run dir -> a line pass, then a polars scan -> one
@@ -30,7 +30,7 @@ DuckLake transaction replacing one `filename` partition. Lake access goes throug
 |---|---|---|
 | Snapshot LAR 2018-2025 | `hmda.snapshot_<Y>_lar` | `lake.hmda.raw.lar` |
 | Snapshot TS 2018-2025 | `hmda.snapshot_<Y>_ts` | `lake.hmda.raw.ts` |
-| Dynamic LAR 2018-2025 (`--product dynamic` or by name) | `hmda.dynamic_<Y>_lar` | `lake.hmda.raw.lar` |
+| Dynamic LAR 2018-2025 | `hmda.dynamic_<Y>_lar` | `lake.hmda.raw.lar` |
 | Dynamic TS 2018-2025 | `hmda.dynamic_<Y>_ts` | `lake.hmda.raw.ts` |
 
 Name grammar (`HmdaFile.parse`): `hmda\.(snapshot|dynamic)_(20[0-9]{2})_(lar|ts)`, matched whole (the name is
@@ -50,37 +50,34 @@ are within 0.1%, and pipe needs almost no quoting: only the 2018/2019 snapshot `
   `state` column; derivable). Leaving these out drops filer attributes (RSSD, assets, parent).
 - The Data Browser API and Modified LAR: never for bulk.
 
-**Product choice.** Snapshot is the default (`DEFAULT_PRODUCTS`): frozen, stable Last-Modified, the dataset the CFPB
-"publishes" per year. Dynamic is opt-in because it is rebuilt weekly for the last three years (2023-2025 on
-2026-11-08) and has slightly more rows; both land in the same tables, told apart by `filename`, so they can be
-compared.
+**Products.** Both are fetched unless `--product` picks one. Snapshot is frozen, with a stable Last-Modified: the
+dataset the CFPB "publishes" per year. Dynamic is rebuilt weekly for the last three years (2023-2025 on 2026-11-08)
+and has slightly more rows; both land in the same tables, told apart by `filename`, so they can be compared.
 
-## 2. Selection: nothing big by default
+## 2. Selection: everything by default, filtered on request
 
 | Command | Files |
 |---|---|
-| `dd-scrape hmda discover [--product snapshot\|dynamic]...` | `discover`: HEAD every pattern URL from 2018 up to the first 404 per product and kind; logs name, size, Last-Modified. No GET |
-| `dd-scrape hmda fetch` (no args) | `defaults`: **the newest published snapshot year only**, `hmda.snapshot_<latest>_ts` then `_lar` (today 2025: one 737 MB zip) |
-| `dd-scrape hmda fetch --product dynamic` | The newest published dynamic year's TS + LAR |
-| `dd-scrape hmda fetch --year 2023 --year 2024` | Those years' snapshot TS + LAR |
+| `dd-scrape hmda discover [--product snapshot\|dynamic]...` | `discover`: per product, HEAD each year's TS then LAR from 2018 up to the first year with neither; logs name, size, Last-Modified as each is found. No GET |
+| `dd-scrape hmda fetch` (no args) | **Everything `discover` finds**: both products, every published year (today 2018-2025: 32 zips, ~15.4 GB) |
+| `dd-scrape hmda fetch --product dynamic` | Every published dynamic year (~7.7 GB) |
+| `dd-scrape hmda fetch --year 2023 --year 2024` | Those years' TS + LAR, both products |
 | `dd-scrape hmda fetch --product dynamic --year 2025` | That year's dynamic TS + LAR |
-| `dd-scrape hmda fetch --all-years [--product ...]` | Every discovered year: **the only way to pull 2018-2025** (7.7 GB per product) |
 | `dd-scrape hmda fetch hmda.snapshot_2021_lar ...` | Exactly the named files (a name not matching the grammar is a usage error before any request) |
 | `--force` | Download and sink even an `unchanged` file (§6) |
 | `--cache DIR` | Where run directories go (default `.cache`) |
 
-- **Exclusions.** `--year` and `--all-years` are mutually exclusive; names exclude `--product`, `--year` and
-  `--all-years` (a name carries its product). Every name, typed or built from `--year`, passes the same grammar gate
-  before any run starts, so `--year 2017` is a usage error too.
+- **One path.** Without names the selection is `discover`'s output filtered by `--product` and `--year`, so the
+  options cost discovery's HEADs (18 per product) and can only select what is published: `--year 2017` or a year
+  not out yet selects nothing. Names are taken as given, with no discovery, each through the grammar gate before any
+  run starts; they exclude `--product` and `--year` (a name carries both).
 - **Order.** Product, then year, then TS before LAR (`KINDS`): small first, so a broken setup fails in a second, not
-  after a gigabyte.
-- **`defaults` walks down.** It HEADs each product's LAR from next year (UTC clock) downwards to the first that
-  exists (two 404s today, 2027 and 2026, then 2025), rather than discovering upwards from 2018 (9 HEADs).
+  after a gigabyte. It is the order `discover` yields in, so `fetch` does not sort.
 - **An empty selection is an error** (`no HMDA files selected`, exit 1, no run directory): `discover` stops at the
-  first 404, so a withdrawn 2018 would otherwise be a silent exit 0.
+  first unpublished year, so a withdrawn 2018 would otherwise be a silent exit 0.
 - `hmda` is its own subcommand app (`dd-scrape hmda ...`), not a `--db` of `bls`; `just seed` does not fetch HMDA.
 
-Discovery cost: per product and kind, 9 HEADs (2018-2025 plus the first 404), each after the session's 0.25 s polite
+Discovery cost: per product, 18 HEADs (2018-2025's TS and LAR plus the two 404s of 2026), each after the session's 0.25 s polite
 delay (`POLITE_DELAY_S`): a live `hmda discover` made 36 HEADs in 16.9 s.
 
 ## 3. Download (`download(name, run) -> RawFile`)
@@ -235,7 +232,7 @@ transaction, so a run that died needs only rerunning.
 | Connect errors, 408/429/5xx | niquests/urllib3 `Retry(total=5, backoff_factor=2, backoff_max=120, status_forcelist=(408, 429, 500, 502, 503, 504))` (honours `Retry-After`; none seen) |
 | Body breaks mid-download (`ChunkedEncodingError`, `ContentDecodingError`, `ConnectionError`) | tenacity `RETRY`: up to 4 attempts of the whole request with jittered back-off (5-120 s). No Range resume: a file is ~1 min; resume adds `If-Range` logic and the server's 404-not-416 quirk for no real gain |
 | 404 on a named file | `HTTPError`, the CLI logs it per file and carries on (exit 1) |
-| 404 in discovery | The year is not published: stop that product/kind's loop |
+| 404 in discovery | That file is not published; a year with neither TS nor LAR ends the product's loop |
 | 404 on the HEAD of a file the lake holds | `FileNotFoundError` (logged, the run goes on, exit 1) |
 | Spool shorter than Content-Length / 0 or 2+ members / not plain deflate / not a zip | `ValueError` / `BadZipFile`; no `.gz` left |
 | Bad CRC or deflate stream | `OSError` from the sink's line pass, before the lake is opened |
@@ -272,11 +269,12 @@ and the 65,536-row flush of §4):
 | Run | Wall | Peak RSS | Requests | Downloaded | `.gz` on disk | Rows written |
 |---|---:|---:|---|---:|---:|---:|
 | `hmda fetch hmda.snapshot_2025_ts` | 1.9 s | 235 MB | 1 GET | 191,539 B | 191,341 B | 4,782 (TS lines 4,783 incl. header) |
-| `hmda fetch` (2025 TS `unchanged`, 2025 LAR) | **1 min 27 s** | **4.33 GB** | 4 HEAD, 1 GET | 737,088,066 B | 737,087,842 B | **13,543,606** |
-| `hmda fetch` again | 3.9 s | 183 MB | 5 HEAD, 0 GET | 0 | 0 | 0 (both `unchanged`) |
+| `hmda fetch`, then the newest snapshot year only (2025 TS `unchanged`, 2025 LAR) | **1 min 27 s** | **4.33 GB** | 4 HEAD, 1 GET | 737,088,066 B | 737,087,842 B | **13,543,606** |
+| the same again | 3.9 s | 183 MB | 5 HEAD, 0 GET | 0 | 0 | 0 (both `unchanged`) |
 
-- Requests: `defaults` HEADs the snapshot LAR for 2027, 2026, 2025 (3), then each file the lake holds gets one HEAD
-  (the TS on the first `fetch`, TS and LAR on the rerun).
+- Requests: measured when a bare `fetch` was the newest snapshot year, found with 3 HEADs (the LAR of 2027, 2026,
+  2025); `--product snapshot --year 2025` now selects the same two files after discovery's 18. Then each file the
+  lake holds gets one HEAD (the TS on the first `fetch`, TS and LAR on the rerun).
 - LAR phases (5 s RSS samples): GET + spool + gzip rewrap ~22 s (~34 MB/s, RSS ~190 MB); line pass + streaming
   insert ~62 s at ~250% CPU, RSS 3.1-3.75 GB while inserting (4.33 GB peak). 184 s user + 34 s system CPU.
 - The `.gz` is the zip minus its headers and central directory (224 B smaller): §3's rewrap.
@@ -290,8 +288,8 @@ and the 65,536-row flush of §4):
   `conforming_loan_limit` C/NC/U/NA; TS `calendar_quarter` `4` only. Source quirk kept: 4 `census_tract` values
   are `na`/`Na` rather than `NA`.
 - Extrapolation from 2025 (13.5M rows in 87 s, peak 4.33 GB; RSS grew 2.78 -> 3.24 GB from 1M to 3M synthetic rows,
-  so it is not linear in rows): the 26M-row 2020/2021 snapshots ~3 min each; `--all-years` (137.7M rows, 7.7 GB down)
-  ~15-20 min per product, unmeasured. The peak RSS of a 26M-row year is unmeasured.
+  so it is not linear in rows): the 26M-row 2020/2021 snapshots ~3 min each; every year (137.7M rows, 7.7 GB down)
+  ~15-20 min per product, so a bare `fetch` ~30-40 min, unmeasured. The peak RSS of a 26M-row year is unmeasured.
 - Disk headroom per file: the spool (≤1.52 GB) and its `.gz` coexist until the `.gz` is complete.
 
 ## 9. Tests (`test_hmda.py`: offline, `tmp_path` lake, in-memory zips served by a fake session)
@@ -299,8 +297,8 @@ and the 65,536-row flush of §4):
 - Names: parse to URL and table; anything outside the grammar (2017, 1999, `oneyear`, `panel`, a missing prefix,
   padding, `\n`, `/../`, five digits, fullwidth and Arabic-Indic digits) is a `ValueError` from every entry point,
   with no request and no write. `LAR_COLUMNS` and `LAR_2018_COLUMNS` reproduce both header md5s.
-- Discovery: HEADs 2018 up to the first 404 per product and kind, the 404 page's headers unread; a HEAD without its
-  headers or failing is an error; `defaults` is the newest year's TS then LAR, walking down.
+- Discovery: a lazy generator, each year's TS then LAR from 2018 up to the first year with neither, the 404 page's
+  headers unread; a HEAD without its headers or failing is an error.
 - Download: plain, ZIP64 + data descriptor (a fixture checked to carry GP bit 3 and a zip64 extra), and `__MACOSX/`
   junk each give a `.gz` that inflates to the member, stamped with Last-Modified, the same bytes on a second run, the
   spool gone; two members, only junk, not a zip, a stored member and a short body leave nothing and are not retried;
@@ -315,8 +313,8 @@ and the 65,536-row flush of §4):
   own partition (snapshot and dynamic of one year coexist); `partition_modified` is the one stamp or `None`.
 - `fetch`: unchanged (HEAD only, no GET), changed (GET + sink), never-sunk (no HEAD), `force`; a lake without V5 fails
   before any request, even forced.
-- CLI: bare `fetch` touches only the newest snapshot year; TS before LAR; usage errors start no run and send nothing;
-  nothing published starts no run; a failed file is logged, the rest still run, exit 1; `discover` logs each file and
+- CLI: bare `fetch` is every published file of both products; `--product` and `--year` filter it, TS before LAR;
+  names send no discovery HEAD; usage errors start no run and send nothing; an empty selection starts no run; a failed file is logged, the rest still run, exit 1; `discover` logs each file and
   exits 1 on a failed product.
 
 ## 10. Verification
@@ -324,14 +322,14 @@ and the 65,536-row flush of §4):
 1. `just check` (pyrefly 0 errors, no `cast`/`Any`/`type: ignore`, ruff, sqlfluff) and `just test`: green.
 2. `uv run incubate migrate` applied V5 (102 and 13 columns); live `hmda discover` listed 2018-2025 for each product
    and kind (32 files, 36 HEADs, no GET) with exactly the sizes in `hmda-bulk-lar-files.md`.
-3. `hmda fetch hmda.snapshot_2025_ts`, then `hmda fetch` (2025 LAR), then `hmda fetch` again: done 2026-11-09, §8.
-4. **Not yet run, and only with the user's go-ahead:** `--all-years`. Then, per table in one read-only query:
+3. `hmda fetch hmda.snapshot_2025_ts`, then the 2025 snapshot LAR, then the same again: done 2026-11-09, §8.
+4. **Not yet run, and only with the user's go-ahead:** a bare `hmda fetch` (everything). Then, per table in one read-only query:
    `count(*)` by `filename`; `activity_year` equals the name's year; distinct sentinel report for the coded columns;
    TS `sum(lar_count)` vs LAR rows per file (report).
 
 ## Open items
 
-- Product default (snapshot) and the Panel/MSA-MD omission are decisions for the user to confirm.
+- The Panel/MSA-MD omission is a decision for the user to confirm.
 - Timings are measured for the 2025 snapshot only (§8); other years' rows rest on TS `lar_count`, and the
   2020/2021 (26M-row) peak RSS is unmeasured.
 - Licence wording not found (`hmda-program.md`).

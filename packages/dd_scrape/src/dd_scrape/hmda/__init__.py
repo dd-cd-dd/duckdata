@@ -24,7 +24,6 @@ from loguru import logger
 from dd_scrape.hmda._files import (
     BASE,
     CACHE_ROOT,
-    DEFAULT_PRODUCTS,
     FIRST_YEAR,
     KINDS,
     PRODUCTS,
@@ -33,7 +32,6 @@ from dd_scrape.hmda._files import (
     ListingEntry,
     RawFile,
     Run,
-    defaults,
     discover,
     download,
     head,
@@ -61,7 +59,6 @@ __all__ = [
     "BASE",
     "CACHE_ROOT",
     "COLUMNS",
-    "DEFAULT_PRODUCTS",
     "EXTRACTED_AT",
     "FILENAME",
     "FIRST_YEAR",
@@ -81,7 +78,6 @@ __all__ = [
     "RawFile",
     "Run",
     "app",
-    "defaults",
     "discover",
     "download",
     "fetch",
@@ -140,11 +136,14 @@ def hmda_fetch(
     *names: str,
     product: Annotated[tuple[Product, ...], Parameter(show_default=False)] = (),
     year: Annotated[tuple[int, ...], Parameter(metavar="YYYY", show_default=False)] = (),
-    all_years: bool = False,
     cache: Path = CACHE_ROOT,
     force: bool = False,
 ) -> None:
     """Download HMDA files into a new CACHE/hmda_TIMESTAMP/ run and sink each into lake.hmda.raw.
+
+    With no names and no options this fetches EVERYTHING published: every year from 2018 of both
+    products, TS and LAR (today 2018-2025: 32 zips, ~15.4 GB, ~275 million LAR rows). Narrow it
+    with --product and --year, or name the files.
 
     Each file replaces its own filename partition of lake.hmda.raw.lar or lake.hmda.raw.ts, every
     row stamped with the run's start (dd_extracted_at) and the zip's Last-Modified
@@ -161,16 +160,13 @@ def hmda_fetch(
     names
         Files as `hmda discover` lists them, `hmda.<snapshot|dynamic>_<year>_<lar|ts>`, from
         2018; a name outside that grammar is a usage error before any request. Not with
-        --product, --year or --all-years. Default: the newest published year's TS and LAR of each
-        --product (bare: the newest snapshot year only, ~0.74 GB today).
+        --product or --year. Default: every published file (found as `hmda discover` finds them)
+        that --product and --year let through.
     product
-        snapshot (default: frozen, the yearly published dataset) or dynamic (rebuilt weekly for the
-        latest years); repeat for both. Not with names.
+        Only this product: snapshot (frozen, the yearly published dataset) or dynamic (rebuilt
+        weekly for the latest years). Default: both, ~7.7 GB of zips each.
     year
-        Fetch this year's TS and LAR of each --product; repeat for several. Not with --all-years.
-    all_years
-        Fetch every published year of each --product (HEADs from 2018 up to the first unpublished
-        year): the only way to pull them all, ~7.7 GB of zips per product.
+        Only this year's files; repeat for several. Default: every published year.
     cache
         Where run directories go: this run's files land gzipped in CACHE/hmda_TIMESTAMP/, each
         named after its Last-Modified.
@@ -178,29 +174,18 @@ def hmda_fetch(
         Download and sink even when the lake already holds the file's rows from the upload served
         now (without it such a file is unchanged: one HEAD, no download, no sink).
     """
-    todo: list[str] = []
     try:
-        if names and (product or year or all_years):
+        if names and (product or year):
             raise ValueError(
-                "names choose their own product and year: not with --product, --year or --all-years"
+                "names choose their own product and year: not with --product or --year"
             )
-        if year and all_years:
-            raise ValueError("--year and --all-years: give one, not both")
-        products: tuple[Product, ...] = tuple(dict.fromkeys(product)) or DEFAULT_PRODUCTS
-        if names:
-            todo = list(names)
-        elif year:
-            todo = [
-                HmdaFile(p, y, k).name for p in products for y in dict.fromkeys(year) for k in KINDS
-            ]
-        elif all_years:
-            todo = [e.name for e in discover(products)]
-        else:
-            todo = list(defaults(products))
-        # one gate for every name, typed or built from --year: the grammar, before any run
-        todo = list(dict.fromkeys(HmdaFile.parse(n).name for n in todo))
+        todo: list[str] = list(dict.fromkeys(HmdaFile.parse(n).name for n in names)) or [
+            e.name
+            for e in discover(product or PRODUCTS)
+            if not year or HmdaFile.parse(e.name).year in year
+        ]
         if not todo:
-            raise ValueError("no HMDA files selected: nothing is published for these products")
+            raise ValueError("no HMDA files selected: nothing is published for --product/--year")
     except _FAILURES as e:
         sys.exit(str(e))
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
