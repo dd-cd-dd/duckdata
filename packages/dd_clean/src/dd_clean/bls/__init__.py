@@ -1,46 +1,44 @@
-"""The BLS tables of the lake: from ``bls.raw`` (landed by ``dd_scrape``) to ``bls.data``.
+"""BLS in the lake: ``lake.bls.raw`` (landed by ``dd_scrape``) to ``lake.bls.data``."""
 
-One data source of ``dd_clean``. ``_raw`` holds the one schema check: each raw
-OEWS table as a narwhals LazyFrame over DuckDB, checked against its expected schema.
-``_oews`` is the friendly layer: the schemas of ``bls.data.oews_national`` and
-``bls.data.oews_geo``, the lazy pipeline that builds them and the transaction that writes them.
-This module is the public surface.
-"""
-
+from dd_clean._lake import LakeFrame, collect
 from dd_clean.bls._oews import (
     BLS_DATA,
+    OEWS_BUILDS,
+    OEWS_FILES,
+    OEWS_KEYS,
     OEWS_MEASURES,
     OEWS_SCHEMAS,
     OEWS_TABLES,
+    RAW_SCHEMAS,
+    Check,
+    OewsFile,
     OewsMeasure,
     OewsTable,
-    build_oews,
-    scan_data,
+    build_oews_geo,
+    build_oews_national,
+    oews_checks,
+    scan_oews,
     write_oews,
-)
-from dd_clean.bls._raw import (
-    OEWS_FILES,
-    RAW_SCHEMAS,
-    LakeFrame,
-    OewsFile,
-    collect,
-    scan_raw,
 )
 
 __all__ = [
     "BLS_DATA",
+    "OEWS_BUILDS",
     "OEWS_FILES",
+    "OEWS_KEYS",
     "OEWS_MEASURES",
     "OEWS_SCHEMAS",
     "OEWS_TABLES",
     "RAW_SCHEMAS",
+    "Check",
     "LakeFrame",
     "OewsFile",
     "OewsMeasure",
     "OewsTable",
-    "build_oews",
+    "build_oews_geo",
+    "build_oews_national",
     "collect",
-    "scan_data",
-    "scan_raw",
+    "oews_checks",
+    "scan_oews",
     "write_oews",
 ]

@@ -1,0 +1,39 @@
+"""Lake tables as lazy narwhals frames over DuckDB: ``scan`` in, ``collect`` out.
+
+Every narwhals operation on a ``LakeFrame`` compiles to SQL that DuckDB runs over the lake's
+parquet files, so nothing reaches Python until ``collect``. The one module under the pyrefly
+sub-config (``pyproject.toml``) that lets a DuckDB relation pass as a narwhals native frame.
+"""
+
+import duckdb
+import narwhals as nw
+import polars as pl
+
+type LakeFrame = nw.LazyFrame[duckdb.DuckDBPyRelation]
+
+
+def scan(con: duckdb.DuckDBPyConnection, table: str, schema: nw.Schema) -> LakeFrame:
+    """``table`` as a lazy frame; ``ValueError`` unless its schema, order included, is ``schema``.
+
+    Only the catalog is read. ``con`` must come from ``duckdata.open_lake``: its UTC session is
+    what makes ``timestamptz`` columns read as ``Datetime("us", "UTC")`` on every machine.
+    """
+    lf: LakeFrame = nw.from_native(con.table(table))
+    got: nw.Schema = lf.collect_schema()
+    if got != schema:
+        raise ValueError(
+            f"{table} has drifted from its expected schema: it has "
+            f"{ {c: d for c, d in got.items() if schema.get(c) != d} } where it should have "
+            f"{ {c: d for c, d in schema.items() if got.get(c) != d} }, "
+            f"columns in order {got.names()}"
+        )
+    return lf
+
+
+def collect(lf: LakeFrame) -> pl.DataFrame:
+    """Run ``lf`` in DuckDB and return its rows, with the dtypes ``lf.collect_schema()`` promises.
+
+    Reads the relation's Arrow C stream, because narwhals' own ``collect`` needs pyarrow. The cast
+    is for DuckDB ``HUGEINT`` (any integer ``sum``), which crosses Arrow as ``Decimal(38, 0)``.
+    """
+    return pl.DataFrame(lf.to_native()).cast(lf.collect_schema().to_polars())

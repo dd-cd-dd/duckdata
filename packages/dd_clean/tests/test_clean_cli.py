@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from dd_clean import cli
-from dd_clean.bls import OEWS_TABLES, collect, scan_data
+from dd_clean.bls import OEWS_TABLES, collect, scan_oews
 from dd_scrape.bls import OE, bls_table
 from duckdata import open_lake
 
@@ -65,7 +65,7 @@ def test_build_writes_both_tables_and_prints_their_rows(
         ["lake.bls.data.oews_geo", "2025", "state", "3", "rows"],
     ]
     with open_lake() as con:
-        assert [len(collect(scan_data(con, t))) for t in OEWS_TABLES] == [3, 7]
+        assert [len(collect(scan_oews(con, t))) for t in OEWS_TABLES] == [3, 7]
 
 
 def test_build_runs_each_table_once_keeps_going_and_exits_1(
