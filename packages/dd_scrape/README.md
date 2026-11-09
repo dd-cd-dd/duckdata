@@ -93,38 +93,11 @@ qcew.partition_modified("qcew.area_titles")  # the dd_src_modified_at the lake h
 qcew.defaults()  # the 5 titles, then every yearly singlefile the download page links (one GET, no HEAD)
 ```
 
-`dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint, which dispatches
-each `--db` prefix, and each named file by the prefix before its first dot, through its `DATASETS` table to the module
-that owns the database; that database's `file_schema` rejects a name it does not have before the run starts. Each dataset module owns how its
-database is pulled, with the same four functions: `discover` (list the files), `defaults` (what a bare fetch pulls),
-`download` (one raw file into the run directory, unconditionally) and `fetch` (unless the lake already holds the
-upload BLS serves, download, then sink, taking the module's own args model). `oews` serves `OE` (`OewsArgs`); `ces` serves `CE` and `SM`, its `discover`
-and `defaults` taking the descriptor and its `fetch` reading `CesArgs.dataset`; `qcew` serves QCEW (`QcewArgs`).
-`--force` is the field of the shared `FetchArgs`, which cyclopts exposes directly (`Parameter(name="*")` on the
-class; the flag help is its `Attributes` section), and each `DATASETS` row holds its module's model with `dataset`
-set, evolved with that flag before the call; `--cache` is the CLI's own, read only to start the `Run`. Every `fetch` decides per file against the lake first: `oews` and `ces` through `table_modified`, then a
-`served_modified` HEAD when the lake holds the table; `qcew` through its own `partition_modified`, then a `head` when
-the lake holds the file's partition. The differences between the datasets are code in those modules, not flags on a
-descriptor: `oews` and `ces` parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews`
-alone reads `oe.occupation` quoted; `qcew` takes its defaults from the links of its download page (no yearly file is a
-superset of another; its `discover` HEADs each), unpacks the one member of each zip, and reads every file comma-separated
-and quoted inside its own sink, `replace_file_partition`, into `qcew_table(name)`. `_common.py` holds the
-primitives they share, none of which branches on the dataset: the session and the polite, retried request
-(`SESSION`, whose hook waits the polite delay before every request, and `RETRY`), the HEAD of a `time.series` file
-(`served_modified`), runs (`Run`), the gzipped raw file (`store_raw`), the `time.series` sink and the lookup beside it
-(`replace_raw_table`, which reads the file tab-separated, `quoted` only for `oe.occupation`, and nulls only `value`
-(`-`) and `footnote_codes` (empty); `table_modified`), the args models (`FetchArgs` and its
-per-dataset subclasses), and the `time.series` name checks (`is_data_file`, `file_schema`, `file_url`): a data file
-is `<prefix>.data.<stem>`, the stem ASCII letters, digits and dots, read with `DATA_SCHEMA`, and every file lives at
-`/pub/time.series/<prefix>/<name>`. `qcew` has its own `is_data_file`, `file_schema` and `file_url`: its data files
-are the two yearly kinds `qcew.<year>_{qtrly,annual}_singlefile`, each with its own schema, and its titles live on
-`www.bls.gov/cew/classifications/`. `_schemas.py` holds what the `time.series` databases share (the `BlsDatabase`
-type, `DATA_SCHEMA`) and `_oews.py` and `_ces.py` hold the descriptors `OE`, `CE` and `SM`: the prefix, the fixed
-tables' schemas, the `All*` data file, and the prose files. `_qcew.py` has no descriptor, only its own schemas
-(`QCEW_SCHEMAS` for the titles, one per data kind). A name that is not a file of the database is a
-`ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. The offline
-`BlsDatabase.defaults` property is what `oews.defaults` and `ces.defaults` return; it stays on the type because
-`dd_clean` reads `OE.defaults`.
+`dd_scrape.cli` sends each `--db` prefix, and each named file by the text before its first dot, to the module that owns
+its database (`oews`, `ces`, `qcew`). Before the run starts, that database's `file_schema` (`_common.file_schema` for
+`oe`, `ce` and `sm`, `qcew.file_schema` for `qcew`) rejects any name it does not have. Each module has `discover`,
+`defaults`, `download` and `fetch`; how the datasets differ is code in those modules, not flags on a descriptor.
+`_common.py` holds what they share.
 
 ## Behaviour
 
