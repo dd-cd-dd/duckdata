@@ -132,6 +132,15 @@ def zipped(*members: tuple[str, bytes], zip64: bool = False, stream: bool = Fals
     return out.buf.getvalue() if isinstance(out, Unseekable) else out.getvalue()
 
 
+def stored(*members: tuple[str, bytes]) -> bytes:
+    """A zip whose members are stored, not deflated: no deflate stream to rewrap."""
+    out: io.BytesIO = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zf:
+        for name, data in members:
+            zf.writestr(name, data)
+    return out.getvalue()
+
+
 def lar(*rows: dict[str, str], header: tuple[str, ...] = hmda.LAR_COLUMNS) -> str:
     """A pipe LAR: ``header`` then one line per row, every unnamed cell ``1`` and the year 2025."""
     base: dict[str, str] = dict.fromkeys(hmda.LAR_COLUMNS, "1") | {"activity_year": "2025"}
@@ -365,6 +374,7 @@ def test_the_zip64_fixture_has_data_descriptors_and_a_zip64_extra() -> None:
         (zipped(("a.txt", b"x"), ("b.txt", b"y")), {}, ValueError, r"\['a.txt', 'b.txt'\]"),
         (zipped(("__MACOSX/", b""), ("__MACOSX/._a.txt", b"j")), {}, ValueError, r"got \[\]"),
         (b"", {}, zipfile.BadZipFile, "not a zip file"),
+        (stored(("a.txt", b"x")), {}, ValueError, r"a.txt is not plain deflate \(method 0"),
         (
             zipped(("a.txt", b"x")),
             {"Content-Length": "999999"},
@@ -372,7 +382,7 @@ def test_the_zip64_fixture_has_data_descriptors_and_a_zip64_extra() -> None:
             "Content-Length 999,999",
         ),
     ],
-    ids=["two-members", "only-junk", "empty", "short-body"],
+    ids=["two-members", "only-junk", "empty", "stored", "short-body"],
 )
 def test_download_failures_leave_nothing(
     site: Site,
@@ -391,17 +401,31 @@ def test_download_failures_leave_nothing(
     assert len(site.sent) == 1  # none of these is retried
 
 
-def test_a_bad_crc_is_found_at_the_members_end_and_the_gz_deleted(
-    site: Site, tmp_path: Path
+@pytest.mark.parametrize("field", ["crc", "body"])
+def test_a_corrupt_member_is_found_by_the_sink_before_the_lake(
+    site: Site, lake: Lake, tmp_path: Path, field: str
 ) -> None:
-    buf: io.BytesIO = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
-        zf.writestr("a.txt", b"intact" * 400_000)  # past one CHUNK_BYTES: the .gz exists by then
-    site.put(LAR_2025, buf.getvalue().replace(b"intact" * 2, b"broken" * 2, 1))
-    run: hmda.Run = started(tmp_path)
-    with pytest.raises(zipfile.BadZipFile, match="CRC"):
-        hmda.download(LAR_2025, run)
-    assert list(run.dir.iterdir()) == []
+    """``download`` copies the deflate stream unchecked; the sink's line pass inflates it all and
+    checks the CRC before opening the lake, so the partition and the snapshots stay as they were."""
+    body: bytes = zipped(
+        ("2025_public_lar_pipe.txt", lar(*({"lei": str(i)} for i in range(500))).encode())
+    )
+    cd: int = body.index(b"PK\x01\x02")  # the central directory's entry: its CRC is at +16
+    (crc,) = struct.unpack("<I", body[cd + 16 : cd + 20])
+    site.put(
+        LAR_2025,
+        body[: cd + 16] + struct.pack("<I", crc ^ 1) + body[cd + 20 :]
+        if field == "crc"
+        else body[:200] + bytes(b ^ 0x55 for b in body[200:260]) + body[260:],
+    )
+    count: int = snapshots(lake)
+    raw: hmda.RawFile = hmda.download(LAR_2025, started(tmp_path))
+    with pytest.raises(OSError, match=r"corrupt (gzip|deflate) stream"):
+        hmda.replace_file_partition(
+            LAR_2025, raw.path, extracted_at=AT, src_modified_at=raw.src_modified_at
+        )
+    assert snapshots(lake) == count
+    assert hmda.partition_modified(LAR_2025) is None
 
 
 def test_download_needs_both_headers_and_a_published_file(site: Site, tmp_path: Path) -> None:

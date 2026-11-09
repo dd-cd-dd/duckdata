@@ -1,13 +1,13 @@
 """HMDA's files on ``files.ffiec.cfpb.gov``: names, URLs, the HTTP session, discovery, download.
 
-Self-contained: nothing here comes from ``dd_scrape.bls`` (its session, retry and gzip writer are
-duplicated on purpose, a few dozen lines). There is no listing to read: URLs are built from fixed
+Self-contained: nothing here comes from ``dd_scrape.bls`` (its session and retry are duplicated on
+purpose, a few dozen lines). There is no listing to read: URLs are built from fixed
 patterns and their existence is established by HEAD. See ``docs/hmda-extraction-plan.md``.
 """
 
-import gzip
 import importlib.metadata
 import os
+import struct
 import tempfile
 import time
 import zipfile
@@ -135,7 +135,7 @@ class RawFile(NamedTuple):
     """What ``download`` returns: the gzipped member and its lineage."""
 
     path: Path
-    """``run.dir/<name>_<stamp>.gz``: the zip's one member, gzip level 1."""
+    """``run.dir/<name>_<stamp>.gz``: the zip's one member, its deflate stream in a gzip wrapper."""
     src_modified_at: datetime
     """The response's ``Last-Modified`` in UTC: the stamp in ``path``'s name and the gzip mtime."""
 
@@ -231,17 +231,23 @@ def defaults(products: tuple[Product, ...] = DEFAULT_PRODUCTS) -> tuple[str, ...
 
 @RETRY
 def download(name: str, run: Run) -> RawFile:
-    """GET the zip of ``name`` and gzip its one member into ``run.dir``; unconditional.
+    """GET the zip of ``name`` and rewrap its one member's deflate stream as a gzip in ``run.dir``.
 
     The body is spooled in ``CHUNK_BYTES`` chunks into an anonymous ``TemporaryFile`` in
     ``run.dir`` (up to ~1.52 GB of disk, no RAM; removed on close) and must be exactly
     ``Content-Length`` bytes, else ``ValueError``. ``zipfile`` then reads the central directory
     (ZIP64 and data descriptors need nothing special); the member is the one entry that is not a
     directory and not under ``__MACOSX/`` (0 or 2+ such is a ``ValueError``: its name is never
-    derived, 2020 and 2021 differ). The member streams through gzip level 1, header mtime =
-    ``Last-Modified`` (same body, same bytes), into ``run.dir/<name>_<stamp>.gz``; ``zipfile``
-    checks the CRC at the end (``BadZipFile``). On any exception the partial ``.gz`` is deleted:
-    the member is never on disk un-gzipped.
+    derived, 2020 and 2021 differ), and it must be deflated and unencrypted (``ValueError``).
+
+    A gzip file is a 10-byte header, a raw deflate stream and the CRC-32 and size mod 2**32; a
+    deflated zip member is the same stream. So ``run.dir/<name>_<stamp>.gz`` is a gzip header
+    (mtime = ``Last-Modified``: same body, same bytes), the member's ``compress_size`` bytes copied
+    from after its local header (whose name and extra lengths are its own, not the central
+    directory's), and the central directory's CRC and size: no inflate, no recompression (0.3 s
+    instead of 14 s per uncompressed GB). Nothing checks the stream here: a corrupt one fails the
+    sink's line pass (polars checks the deflate stream and the CRC) before the lake is opened. On
+    any exception the partial ``.gz`` is deleted: the member is never on disk un-gzipped.
     """
     url: str = HmdaFile.parse(name).url
     with tempfile.TemporaryFile(dir=run.dir) as spool:
@@ -263,20 +269,39 @@ def download(name: str, run: Run) -> RawFile:
                 for m in zf.infolist()
                 if not m.is_dir() and not m.filename.startswith("__MACOSX/")
             ]:
-                case [member]:
+                case [member] if member.compress_type == zipfile.ZIP_DEFLATED and not (
+                    member.flag_bits & 0x1
+                ):
                     pass
+                case [member]:
+                    raise ValueError(
+                        f"{name}: {member.filename} is not plain deflate (method "
+                        f"{member.compress_type}, flags {member.flag_bits:#x})"
+                    )
                 case members:
                     raise ValueError(
                         f"{name}: expected one data member, got {[m.filename for m in members]}"
                     )
-            dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
-            try:
-                with (
-                    zf.open(member) as body,
-                    gzip.GzipFile(dest, "wb", 1, mtime=int(src_modified_at.timestamp())) as gz,
-                ):
-                    gz.writelines(iter(lambda: body.read(CHUNK_BYTES), b""))
-            except BaseException:
-                dest.unlink(missing_ok=True)
-                raise
+        spool.seek(member.header_offset)
+        local: bytes = spool.read(30)
+        match struct.unpack("<4s22xHH", local) if len(local) == 30 else ():
+            case (b"PK\x03\x04", int(name_len), int(extra_len)):
+                spool.seek(name_len + extra_len, os.SEEK_CUR)
+            case _:
+                raise ValueError(f"{name}: no local header at {member.header_offset}: {local!r}")
+        dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
+        try:
+            with dest.open("wb") as gz:
+                gz.write(
+                    b"\x1f\x8b\x08\x00"  # magic, deflate, no flags
+                    + struct.pack("<I", int(src_modified_at.timestamp()))
+                    + b"\x00\xff"  # no extra flags, OS unknown
+                )
+                left: int = member.compress_size
+                while left and (chunk := spool.read(min(CHUNK_BYTES, left))):
+                    left -= gz.write(chunk)  # a short member makes a truncated gzip
+                gz.write(struct.pack("<II", member.CRC, member.file_size & 0xFFFFFFFF))
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
     return RawFile(dest, src_modified_at)
