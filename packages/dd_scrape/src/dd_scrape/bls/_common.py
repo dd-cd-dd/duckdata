@@ -279,15 +279,12 @@ SESSION: Final = niquests.Session(
         ]
     },
 )
-"""One keep-alive session for every request, each naming an absolute URL (``file_url``, a
-dataset's index page), gzip decoded by niquests. Its two ``pre_request`` hooks wait
-``POLITE_DELAY_S`` and then log the method and URL before every request it sends, so no request
-skips the polite delay: every redirect hop and every ``RETRY`` attempt waits too, while its urllib3
-``Retry`` retries happen inside one send and back off on their own. Each caller streams
-(``stream=True``) a GET whose body it reads and calls ``.raise_for_status()`` itself: a
-``response`` hook is typed over ``PreparedRequest | Response``, so it cannot. Its urllib3 ``Retry``
-covers everything *before* a response is returned: connection failures and 408/429/5xx statuses,
-with back-off and ``Retry-After``."""
+"""One keep-alive session for every request, gzip decoded by niquests. Its ``pre_request`` hooks
+wait ``POLITE_DELAY_S`` and log every request it sends, each redirect hop and ``RETRY`` attempt
+included (urllib3's own retries happen inside one send and back off instead). Callers call
+``.raise_for_status()`` themselves: a ``response`` hook is typed over ``PreparedRequest |
+Response``, so it cannot. Its urllib3 ``Retry`` covers everything *before* a response is returned:
+connection failures and 408/429/5xx statuses, with back-off and ``Retry-After``."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
