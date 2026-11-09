@@ -179,8 +179,8 @@ answer).
 - **Two retry layers, one each side of the response.** Before a response is returned, urllib3 retries connection
   failures and 408/429/500/502/503/504 up to 5 times with backoff, honouring `Retry-After`. After it is returned,
   [tenacity](https://tenacity.readthedocs.io/) repeats the whole request up to 4 times (exponential backoff with
-  jitter, 5 s to 120 s) when the body fails mid-stream. A final 403/404 is not retried: it is logged, the file is
-  skipped, and the run goes on.
+  jitter, 5 s to 120 s) when the body fails mid-stream. A final 403/404, or a 429/503 urllib3 gave up on, is not
+  retried: it is logged, the file is skipped, and the run goes on.
 - **Untrusted downloads.** The run directories hold only BLS bytes, and only polars reads them. Nothing executes from them.
 - **Strict schemas** (`_schemas.py` and the dataset modules: one `pl.Schema` per fixed table, and per kind of data
   file: `DATA_SCHEMA` for every `time.series` `<prefix>.data.<stem>`, `QCEW_QTRLY_SCHEMA`/`QCEW_ANNUAL_SCHEMA` for the

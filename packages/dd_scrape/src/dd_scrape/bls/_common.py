@@ -53,7 +53,6 @@ from loguru import logger
 from tenacity import (
     retry,
     retry_if_exception_type,
-    retry_if_not_exception_type,
     stop_after_attempt,
     wait_exponential_jitter,
 )
@@ -289,14 +288,20 @@ connection failures and 408/429/5xx statuses, with back-off and ``Retry-After``.
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
     wait=wait_exponential_jitter(multiplier=5, max=120),
-    retry=retry_if_exception_type(niquests.exceptions.RequestException)
-    & retry_if_not_exception_type(niquests.exceptions.HTTPError),
+    retry=retry_if_exception_type(
+        (
+            niquests.exceptions.ChunkedEncodingError,
+            niquests.exceptions.ContentDecodingError,
+            niquests.exceptions.ConnectionError,
+        )
+    ),
     reraise=True,
 )
-"""Covers what ``SESSION`` cannot: a body that fails *after* the response was returned (reset,
-read timeout, truncated chunked body), by repeating the whole request up to 4 times with jittered
-back-off. A final HTTP error status (403, 404, a 503 that outlived ``Retry``) is not retried:
-repeating a 403 risks a ban. A local ``OSError`` (disk full) is not retried either."""
+"""Repeats a request whose body broke after the response arrived, up to 4 times with jittered
+back-off: what ``iter_content`` raises (``ChunkedEncodingError``, ``ContentDecodingError``, or a
+``ConnectionError`` for a read timeout or SSL error). A final status ``Retry`` gave up on
+(``RetryError``, ``HTTPError``) is not repeated: repeating a 403 or a 429 risks a ban. A connect
+failure that exhausted ``Retry`` is also a ``ConnectionError``, so it is repeated."""
 
 
 @RETRY
