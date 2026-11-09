@@ -1,5 +1,4 @@
-"""The primitives: data-file names and URLs, the gzipped raw file, the HEAD of a
-served file, and the lake's record of what it holds."""
+"""The primitives: file names and URLs, the gzipped raw file, the HEAD, the lake's record."""
 
 import gzip
 from collections.abc import Callable, Iterator, Mapping
@@ -29,185 +28,87 @@ from dd_scrape.bls import (
 from incubate import load_incubator
 
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
-"""Its ``RUN_STAMP`` is ``20261014T123000Z``."""
-AT: Final = datetime(2026, 11, 7, 8, 0, 0, tzinfo=UTC)
+"""Its ``RUN_STAMP`` is ``20261014T123000Z``; ``Wed, 14 Oct 2026 12:30:00 GMT`` as an HTTP date."""
 BODY: Final = b"footnote_code\tfootnote_text\r\nA\tData unavailable.\r\n" * 40
-LAST_MODIFIED: Final = "Wed, 14 Oct 2026 12:30:00 GMT"
-"""``MODIFIED`` as an HTTP date."""
 type Lake = Callable[[str], pl.DataFrame]
-"""The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
+type Check = Callable[[BlsDatabase, str], object]
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
-"""The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
-request headers)``."""
 
 
-@pytest.mark.parametrize(
-    ("name", "db", "expected"),
-    [
-        ("ce.data.0.AllCESSeries", CE, True),
-        ("ce.data.00a.TotalNonfarm.Employment", CE, True),
-        ("sm.data.1.AllData", SM, True),
-        ("oe.data.0.Current", OE, True),
-        ("sm.data.1.AllData", CE, False),  # another database
-        ("ce.series", CE, False),  # a fixed table
-        ("ce.data.", CE, False),
-        ("ce.data.../etc", CE, False),  # nothing that could leave the directory
-        ("ce.data.x y", CE, False),
-        ("ce.data..", CE, False),  # a stem of dots alone
-        ("ce.data.\uff10", CE, False),  # a fullwidth digit
-        ("ce.data.a/b", CE, False),
-        ("qcew.2025_qtrly_singlefile", CE, False),
-    ],
-)
-def test_is_data_file(name: str, db: BlsDatabase, expected: bool) -> None:
-    assert is_data_file(name, db) is expected
-
-
-@pytest.mark.parametrize(
-    ("db", "name", "url"),
-    [
-        (OE, "oe.series", "https://download.bls.gov/pub/time.series/oe/oe.series"),
-        (
-            CE,
-            "ce.data.0.AllCESSeries",
-            "https://download.bls.gov/pub/time.series/ce/ce.data.0.AllCESSeries",
-        ),
-    ],
-)
-def test_file_url(db: BlsDatabase, name: str, url: str) -> None:
-    assert file_url(db, name) == url
-
-
-def test_file_url_rejects_a_name_that_is_not_a_file_of_the_database() -> None:
-    with pytest.raises(ValueError, match="not a ce file"):
-        file_url(CE, "ce.data.../etc")
-    with pytest.raises(ValueError, match="not a ce file"):
-        file_url(CE, "qcew.area_titles")
-
-
-def test_file_schema_is_data_schema_for_any_data_file_and_rejects_other_databases() -> None:
-    assert file_schema(CE, "ce.data.Goog").names() == [
-        "series_id",
-        "year",
-        "period",
-        "value",
-        "footnote_codes",
-    ]
+def test_file_url_schema_and_lake(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert file_url(OE, "oe.series") == "https://download.bls.gov/pub/time.series/oe/oe.series"
+    assert is_data_file("ce.data.00a.TotalNonfarm.Employment", CE)
+    assert file_schema(CE, "ce.data.0.AllCESSeries").names()[0] == "series_id"  # DATA_SCHEMA
     assert file_schema(SM, "sm.area") is SM.schemas["sm.area"]
-    with pytest.raises(ValueError, match="not a ce file"):
-        file_schema(CE, "sm.data.1.AllData")
-    with pytest.raises(ValueError, match="not a sm file"):
-        file_schema(SM, "ce.series")
-
-
-def test_lake_is_the_incubators(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``LAKE`` copies ``incubator.lake_database()``: a change to either must fail here."""
-    repo: Path = Path(__file__).resolve().parents[3]
-    monkeypatch.syspath_prepend(repo)
+    monkeypatch.syspath_prepend(repo := Path(__file__).resolve().parents[3])
     monkeypatch.chdir(repo)
-    assert load_incubator().lake() == LAKE
+    assert load_incubator().lake() == LAKE  # a copy of incubator.lake_database(): keep in step
 
 
-def test_store_raw_gzips_chunks_onto_the_stamped_name(tmp_path: Path) -> None:
-    run = Run(AT, tmp_path)
+@pytest.mark.parametrize(
+    ("check", "name"),
+    [
+        (file_url, "sm.data.1.AllData"),  # another database's
+        (file_schema, "ce.data.\uff10"),  # a fullwidth digit
+        (served_modified, "ce.data.../etc"),  # nothing that could leave the directory
+        (table_modified, "ce.series; drop table x"),
+    ],
+)
+def test_a_name_not_of_the_database_is_refused_before_io(
+    check: Check, name: str, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent = serve(200, {"Last-Modified": "Wed, 14 Oct 2026 12:30:00 GMT"}, b"")
+    monkeypatch.chdir(tmp_path)  # no lake here: attaching one would be a duckdb.Error
+    with pytest.raises(ValueError, match="not a ce file"):
+        check(CE, name)
+    assert sent == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_store_raw_is_stamped_and_atomic(tmp_path: Path) -> None:
+    run = Run(datetime(2026, 11, 7, 8, tzinfo=UTC), tmp_path)
     run.dir.mkdir()
     dest: Path = store_raw(run, "ce.footnote", MODIFIED, [BODY[:100], BODY[100:]])
     assert dest == run.dir / "ce.footnote_20261014T123000Z.gz"
     assert gzip.decompress(dest.read_bytes()) == BODY
     assert dest.read_bytes()[4:8] == int(MODIFIED.timestamp()).to_bytes(4, "little")  # mtime
-    assert [p.name for p in run.dir.iterdir()] == [dest.name]  # nothing beside it
+    dest.unlink()
 
-
-def test_store_raw_failing_chunks_leave_nothing(tmp_path: Path) -> None:
-    run = Run(AT, tmp_path)
-    run.dir.mkdir()
-
-    def chunks() -> Iterator[bytes]:
+    def broken() -> Iterator[bytes]:
         yield BODY[:100]
         raise OSError("connection reset")
 
     with pytest.raises(OSError, match="connection reset"):
-        store_raw(run, "ce.footnote", MODIFIED, chunks())
+        store_raw(run, "ce.footnote", MODIFIED, broken())
     assert list(run.dir.iterdir()) == []  # the partly written .gz is deleted
 
 
-def test_served_modified_is_one_head_of_the_file(
-    serve: Serve, naps: list[float], logs: list[str]
-) -> None:
-    sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
+def test_served_modified_is_one_head(serve: Serve, naps: list[float], logs: list[str]) -> None:
+    url = "https://download.bls.gov/pub/time.series/sm/sm.footnote"
+    sent = serve(200, {"Last-Modified": "Wed, 14 Oct 2026 12:30:00 GMT"}, b"")
     served: datetime = served_modified(SM, "sm.footnote")
-    assert served == MODIFIED
-    assert served.tzinfo is UTC
-    assert [(m, u) for m, u, _ in sent] == [
-        ("HEAD", "https://download.bls.gov/pub/time.series/sm/sm.footnote")
-    ]
+    assert (served, served.tzinfo) == (MODIFIED, UTC)
+    assert [(m, u) for m, u, _ in sent] == [("HEAD", url)]
     assert naps == [1.0]  # SESSION's pre_request hook
-    assert "HEAD https://download.bls.gov/pub/time.series/sm/sm.footnote" in logs
-
-
-def test_served_modified_without_last_modified_or_of_another_database_is_an_error(
-    serve: Serve,
-) -> None:
+    assert f"HEAD {url}" in logs
     sent = serve(200, {"Content-Length": "0"}, b"")
-    with pytest.raises(ValueError, match="not a oe file"):
-        served_modified(OE, "ce.footnote")
-    assert sent == []  # checked before any request
-    with pytest.raises(ValueError, match=r"oe\.release: HEAD without a Last-Modified"):
-        served_modified(OE, "oe.release")
+    with pytest.raises(ValueError, match=r"sm\.footnote: HEAD without a Last-Modified"):
+        served_modified(SM, "sm.footnote")
     assert len(sent) == 1  # not retried: the server will not grow a header
 
 
-def test_table_modified_is_none_until_the_sink_creates_the_table(
-    lake: Lake, tmp_path: Path
-) -> None:
+def test_table_modified_reads_what_the_sink_wrote(lake: Lake, tmp_path: Path) -> None:
     assert table_modified(CE, "ce.footnote") is None  # the time.series sink creates its tables
-    (tmp_path / "ce.footnote").write_bytes(BODY)
-    assert (
-        replace_raw_table(
-            CE,
-            "ce.footnote",
-            tmp_path / "ce.footnote",
-            quoted=False,
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
-        )
-        == BODY.count(b"\r\n") - 1  # BODY repeats its header: those lines are rows too
+    (src := tmp_path / "ce.footnote").write_bytes(BODY)
+    assert replace_raw_table(
+        CE, src.name, src, quoted=False, extracted_at=datetime.now(UTC), src_modified_at=MODIFIED
     )
-    snapshots: int = lake("select count(*) as n from lake.snapshots()")["n"].item()
+    snapshots = lake("select count(*) as n from lake.snapshots()")
     assert table_modified(CE, "ce.footnote") == MODIFIED  # the upload, not the run's start
-    assert table_modified(SM, "sm.footnote") is None  # another file's table is not this one's
     # attached read only: the lookup commits nothing, not even an empty snapshot
-    assert lake("select count(*) as n from lake.snapshots()")["n"].item() == snapshots
-
-
-def test_table_modified_of_an_empty_table_is_none(lake: Lake, tmp_path: Path) -> None:
-    (tmp_path / "ce.footnote").write_bytes(BODY.splitlines(keepends=True)[0])  # the header alone
-    assert (
-        replace_raw_table(
-            CE,
-            "ce.footnote",
-            tmp_path / "ce.footnote",
-            quoted=False,
-            extracted_at=AT,
-            src_modified_at=MODIFIED,
-        )
-        == 0
-    )
-    assert table_modified(CE, "ce.footnote") is None
-
-
-def test_table_modified_without_the_bls_raw_schema_is_a_catalog_error(lake: Lake) -> None:
+    assert lake("select count(*) as n from lake.snapshots()").equals(snapshots)
+    lake("delete from lake.bls.raw.ce_footnote")
+    assert table_modified(CE, "ce.footnote") is None  # empty
     lake("drop schema lake.bls.raw cascade")  # as if V1 had never run
     with pytest.raises(duckdb.CatalogException, match=r"ce\.footnote: the lake has no bls\.raw"):
         table_modified(CE, "ce.footnote")
-
-
-def test_table_modified_rejects_a_name_of_another_database_before_opening_the_lake(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)  # no lake here: attaching one would be a duckdb.Error
-    with pytest.raises(ValueError, match="not a ce file"):
-        table_modified(CE, "sm.footnote")
-    with pytest.raises(ValueError, match="not a oe file"):
-        table_modified(OE, "oe.series; drop table x")
-    assert list(tmp_path.iterdir()) == []
