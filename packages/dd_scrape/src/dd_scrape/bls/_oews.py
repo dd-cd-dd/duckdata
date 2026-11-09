@@ -1,6 +1,6 @@
 """OEWS (``oe``): the descriptor ``OE``, its schemas and its pull.
 
-``oe.occupation`` is its one quoted file. See ``docs/oews-extraction-plan.md``.
+``oe.occupation`` is its one quoted file. See ``docs/dev/oews-extraction-plan.md``.
 """
 
 from datetime import UTC, datetime

@@ -5,13 +5,13 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ## Packages
 ### `packages/duckdata`
 - The library every other package shares for whatever is not extraction, cleaning or analysis; for now only the lake: `LAKE` (its `ATTACH` target, which `incubator.lake_database()` must match), `open_lake(mode="read" | "write")` (a UTC connection with the lake attached as `lake`) and `transaction(con)` (begin, commit, or roll back on any exception)
-- See `docs/duckdata-lake-tooling.md`
+- See `docs/dev/duckdata-lake-tooling.md`
 
 ### `packages/dd_scrape`
 - Pulls the publicly accessible BLS flat files (the OEWS, CES national and CES state and metro `time.series` databases, and the opt-in QCEW CSVs) from bls.gov
 - Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it reaches the lake only through `duckdata` (`open_lake`, `transaction`)
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars, streamed into the lake via DuckDB
-- `dd-scrape hmda` pulls the HMDA national loan-level files (2018+ public LAR and transmittal sheet, snapshot and dynamic) from `files.ffiec.cfpb.gov` into `lake.hmda.raw.lar` / `lake.hmda.raw.ts`, one `filename` partition per file, kept close to source (text but the year and `lar_count`, no nulls); a bare `fetch` is every published year of both products (~15.4 GB of zips; `--product` and `--year` narrow it; the 2025 snapshot alone is 13,543,606 LAR rows in 1 min 27 s). It shares nothing with the BLS code. See `docs/hmda-extraction-plan.md`
+- `dd-scrape hmda` pulls the HMDA national loan-level files (2018+ public LAR and transmittal sheet, snapshot and dynamic) from `files.ffiec.cfpb.gov` into `lake.hmda.raw.lar` / `lake.hmda.raw.ts`, one `filename` partition per file, kept close to source (text but the year and `lar_count`, no nulls); a bare `fetch` is every published year of both products (~15.4 GB of zips; `--product` and `--year` narrow it; the 2025 snapshot alone is 13,543,606 LAR rows in 1 min 27 s). It shares nothing with the BLS code. See `docs/dev/hmda-extraction-plan.md`
 
 ### `packages/dd_clean`
 - Turns `bls.raw` into friendly, analysis-ready tables in `bls.data`: `oews_national` (year x industry x occupation, all 444 national industries) and `oews_geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns
@@ -32,5 +32,10 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V4__bls_raw_qcew.sql` declares the seven `bls.raw.qcew_*` tables `dd-scrape bls fetch --db qcew` writes (one per file kind: `qcew_qtrly_singlefile`, `qcew_annual_singlefile` and the five titles), NOT NULL on every column but the three `*disclosure_code`, each partitioned by `filename`; their columns must match the sink's typed frame (`qcew.file_schema(name)` then the two lineage stamps) exactly, so a schema change ships as a V5+ alongside it
 - `V5__hmda_raw.sql` creates `hmda` and `hmda.raw` and declares the two tables `dd-scrape hmda fetch` writes: `hmda.raw.lar` (the 99 public LAR columns) and `hmda.raw.ts` (the 10 transmittal sheet columns), each followed by `filename` and the two lineage stamps, every column NOT NULL, varchar but `activity_year` (smallint) and `lar_count` (bigint), each partitioned by `filename`; their columns must match `dd_scrape.hmda.SCHEMAS` exactly, so a schema change ships as a V6+
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
+
+## Documentation
+- `docs/dev/`: how this project is built. Start with `docs/dev/ARCHITECTURE.md`; the per-dataset extraction plans, the cleaning design and the lake tooling notes sit beside it
+- `docs/sourcing/<producer>/`: how each dataset is extracted. A `README.md` per producer (`bls`, `ffiec`) with its access rules, and one `<DATASET>_<long_name>.md` per dataset: where the files are, their format and quirks, sizes, update cadence and what is not collected
+- `docs/knowledge-base/<producer>/<dataset>/`: what the data means. A `README.md`, a `<dataset>_data_dictionary.md` for the lake tables, and detail files on identifiers, methodology, suppression, revisions and comparability
 
 ### The rest is //TODO

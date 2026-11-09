@@ -21,7 +21,7 @@ Both carry the occupation code, name and BLS display level, the OEWS measures as
 `oews_national` adds the industry (code, name, level) and its sector; `oews_geo` adds `geo_type` (`national`, `state`,
 `metro`, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
 `employment_per_1000_jobs` and `location_quotient`. Every column is described under `dd_clean.bls.OEWS_SCHEMAS`; the
-design and its reasons are in `docs/oews-clean-schema.md`.
+design and its reasons are in `docs/dev/oews-clean-schema.md`.
 
 ## Querying the tables
 
@@ -34,8 +34,9 @@ Figures are from the May 2025 release.
 - **Partitions that add to the total** (to within BLS rounding). Occupations: `occupation_level = 3` (detailed), or
   `occupation_level = 0 and occupation_code <> '000000'` (the 22 major groups). Industries: `industry_level = 1`
   (private + government), `industry_level = 2 and industry_code not in ('999101', '999201', '999301')` (sectors), or
-  `industry_level = 3`. Every level is described in `docs/oews-clean-schema.md` section 2. Suppressed cells are absent
-  or null, so detail can fall short of the published total (Registered Nurses across sectors: 3,379,300 vs 3,379,720).
+  `industry_level = 3`. Every level is described in `docs/dev/oews-clean-schema.md` section 2. Suppressed cells are
+  absent or null, so detail can fall short of the published total (Registered Nurses across sectors: 3,379,300 vs
+  3,379,720).
 - **A detailed occupation's major group** is `left(occupation_code, 2) || '0000'` (all 830 detailed codes). Minor and
   broad parents are not always published.
 - **The nation is in both tables.** `oews_geo` where `geo_type = 'national'` is `oews_national` where
@@ -46,7 +47,7 @@ Figures are from the May 2025 release.
   up to neither a state nor the nation (150,764,350 vs 155,495,730 jobs). A metro's CBSA is `substr(geo_area, 3)` and
   it has no state code (`substr(geo_area, 1, 2)` is `'00'`); its states are the postal codes at the end of `geo_name`
   (`New York-Newark-Jersey City, NY-NJ`), while `bls.raw.oe_area.state_code` is only its primary state
-  (`docs/oews-clean-schema.md` section 5).
+  (`docs/dev/oews-clean-schema.md` section 5).
 - **Ranking by pay.** A wage that is null while its unit's flag is true is top-coded (BLS footnote 5), so rank it first:
   `order by (annual_median_wage is null and annual_wages_top_coded) desc, annual_median_wage desc nulls last`. Plain
   `desc nulls last` puts, for example, Texas's Pediatric Surgeons at the bottom. Ordering by the flag alone is wrong
@@ -103,7 +104,7 @@ with open_lake("write") as con:  # the lake attached writable
   named), and per year its non-null measure cells equal the non-null raw values of the table's series; an empty build
   is refused. One transaction then replaces the years it
   holds: re-runs are idempotent, other years stay, and a failure (a code missing from its mapping table fails V2's NOT
-  NULL with `duckdb.ConstraintException`) keeps the previous rows. Design: `docs/oews-clean-schema.md` section 8.
+  NULL with `duckdb.ConstraintException`) keeps the previous rows. Design: `docs/dev/oews-clean-schema.md` section 8.
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and `OEWS_SCHEMAS` must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake.
 - **Read-only by default.** `duckdata.open_lake()` attaches the lake `read_only`; only `open_lake("write")` can write.

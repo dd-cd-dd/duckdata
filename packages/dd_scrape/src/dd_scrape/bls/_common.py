@@ -325,7 +325,7 @@ def replace_raw_table(
     pulls the stream) instead of becoming null, so only ``value`` and ``footnote_codes`` can be
     null. A naive stamp raises because polars would read it as UTC. The count is taken apart from
     the stream: an Arrow stream can be read only once, so a short one would otherwise commit
-    (``docs/ducklake-streaming-sink.md``). The lake (``duckdata.LAKE``) must be migrated through
+    (``docs/dev/ducklake-streaming-sink.md``). The lake (``duckdata.LAKE``) must be migrated through
     V1.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:

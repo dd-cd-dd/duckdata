@@ -3,7 +3,7 @@
 The 2018+ LAR and TS of the snapshot and dynamic products.
 
 Self-contained: its own session, retry, run directory and sink; nothing from ``dd_scrape.bls``.
-See ``docs/hmda-extraction-plan.md``.
+See ``docs/dev/hmda-extraction-plan.md``.
 
 ``app`` is the ``dd-scrape hmda`` cyclopts sub-app (``discover`` | ``fetch``), which
 ``dd_scrape.cli`` registers; its commands are ``hmda_discover`` and ``hmda_fetch`` here, the

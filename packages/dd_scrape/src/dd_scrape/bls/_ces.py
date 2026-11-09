@@ -1,7 +1,7 @@
 """CES: ``CE`` (national) and ``SM`` (state and metro), in one module.
 
 They share mapping layouts and the series tail, so ``discover``, ``defaults`` and ``download`` take
-the database and ``fetch`` reads ``args.dataset``. See ``docs/ces-extraction-plan.md``.
+the database and ``fetch`` reads ``args.dataset``. See ``docs/dev/ces-extraction-plan.md``.
 """
 
 from collections.abc import Mapping

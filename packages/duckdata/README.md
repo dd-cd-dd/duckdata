@@ -21,4 +21,4 @@ with open_lake("write") as con, transaction(con):
         raise ValueError(f"the lake wrote {wrote}, counted {rows}")  # rolls back
 ```
 
-See `docs/duckdata-lake-tooling.md`.
+See `docs/dev/duckdata-lake-tooling.md`.

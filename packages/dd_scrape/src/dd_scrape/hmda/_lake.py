@@ -61,7 +61,7 @@ def replace_file_partition(
     failed cast arrives as ``duckdb.InvalidInputException`` and rolls back, leaving the previous
     partition. The connection runs with 2 threads and a 65,536-row partitioned-write flush: at
     DuckDB's defaults (16 threads x 524,288 rows buffered per partition) the partitioned insert
-    holds about 6 GB per million rows (``docs/ducklake-streaming-sink.md``). The table is never
+    holds about 6 GB per million rows (``docs/dev/ducklake-streaming-sink.md``). The table is never
     created here: a lake not migrated through V5 raises ``duckdb.CatalogException``.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:

@@ -2,7 +2,7 @@
 
 Self-contained: nothing here comes from ``dd_scrape.bls`` (its session and retry are duplicated on
 purpose, a few dozen lines). There is no listing to read: URLs are built from fixed
-patterns and their existence is established by HEAD. See ``docs/hmda-extraction-plan.md``.
+patterns and their existence is established by HEAD. See ``docs/dev/hmda-extraction-plan.md``.
 """
 
 import importlib.metadata

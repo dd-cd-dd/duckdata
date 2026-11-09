@@ -253,7 +253,8 @@ def test_a_name_outside_the_grammar_gets_no_url_request_or_write(
 
 
 def test_lar_columns_are_the_observed_headers() -> None:
-    """The md5s of the header lines ``docs/hmda-bulk-lar-files.md`` records (with the ``\\n``)."""
+    """The md5s of the header lines (with the ``\\n``) that
+    ``docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md`` records."""
 
     def md5(columns: tuple[str, ...]) -> str:
         return hashlib.md5(("|".join(columns) + "\n").encode(), usedforsecurity=False).hexdigest()

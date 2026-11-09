@@ -1,8 +1,8 @@
 """The HMDA file kinds and their columns: the 99 public LAR columns and the 10 TS columns, 2018+.
 
 Imports nothing from ``dd_scrape``, so every other ``hmda`` module can import it without a cycle.
-The names are the file headers (``docs/hmda-bulk-lar-files.md``), not the documentation's
-hyphenated anchors.
+The names are the file headers (``docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md``), not
+the documentation's hyphenated anchors.
 """
 
 from collections.abc import Mapping

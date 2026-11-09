@@ -13,8 +13,8 @@ schema comes from the `incubator/V1__bls_raw_schema.sql` migration and the seven
 `filename`, from `incubator/V4__bls_raw_qcew.sql` (the time.series tables are created by their sink), so hatch and
 migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
-is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md`,
-`docs/ces-extraction-plan.md` and `docs/qcew-extraction-plan.md` for why. HMDA has its own section below.
+is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/dev/oews-extraction-plan.md`,
+`docs/dev/ces-extraction-plan.md` and `docs/dev/qcew-extraction-plan.md` for why. HMDA has its own section below.
 
 | Database | Directory | What | Default `fetch` |
 |---|---|---|---|
@@ -179,7 +179,8 @@ any request or write. There is no listing: URLs are built from fixed patterns an
 and LAR year by year from 2018 up to the first year with neither. Every LAR file lands in `lake.hmda.raw.lar`, every TS in `lake.hmda.raw.ts`
 (both declared by `incubator/V5__hmda_raw.sql`), one `filename` partition per file, so snapshot and dynamic rows of
 one year sit side by side. The module is self-contained (own session, retry, run directory `.cache/hmda_<stamp>/`
-and sink; nothing from `dd_scrape.bls`). See `docs/hmda-extraction-plan.md` and `docs/hmda-bulk-lar-files.md`.
+and sink; nothing from `dd_scrape.bls`). See `docs/dev/hmda-extraction-plan.md` and
+`docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md`.
 
 - **Download.** One streamed GET, spooled in 1 MiB chunks into an anonymous temporary file in the run directory
   (up to ~1.5 GB of disk, no RAM) and checked against `Content-Length`; `zipfile` then picks the one member that is

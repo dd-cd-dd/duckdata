@@ -1,7 +1,7 @@
 """The friendly OEWS tables of ``lake.bls.data``: their schemas, how they are built, how they land.
 
 Two tables, declared by ``incubator/V2__bls_data_oews.sql`` and described column by column under
-``OEWS_SCHEMAS`` (the design and its reasons: ``docs/oews-clean-schema.md``):
+``OEWS_SCHEMAS`` (the design and its reasons: ``docs/dev/oews-clean-schema.md``):
 
 - ``oews_national``: one row per year x industry x occupation for the nation, every one of the
   444 industries, the OEWS datatypes as typed measure columns.
@@ -234,8 +234,9 @@ _SERIES_ID: Final[Mapping[str, nw.Expr]] = {
     "datatype_code": nw.col("series_id").str.slice(23, 2),
 }
 """The codes in an observation's ``series_id``: ``OEU`` + areatype (1) + area (7) + industry (6) +
-occupation (6) + datatype (2), 25 chars (``docs/oews-program.md``), so no join to ``oe.series`` is
-needed to know an observation's key. Declared once: ``_SERIES`` filters on these and
+occupation (6) + datatype (2), 25 chars
+(``docs/knowledge-base/bls/oews/identifiers_and_classifications.md``), so no join to ``oe.series``
+is needed to know an observation's key. Declared once: ``_SERIES`` filters on these and
 ``build_oews`` keys on them."""
 _SERIES: Final[Mapping[OewsTable, tuple[nw.Expr, tuple[str, ...]]]] = {
     "oews_national": (
