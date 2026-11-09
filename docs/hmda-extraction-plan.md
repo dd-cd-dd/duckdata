@@ -192,10 +192,10 @@ logic beyond Retry (none observed), resume.
 
 ## 8. Expected rows, sizes and time
 
-Expected LAR rows are the snapshot TS `sum(lar_count)` (every TS file downloaded and summed). That this equals the
-LAR row count is **unverified on a whole file**; the 2024 one-year TS sum does equal the Data Browser's 2024 count
-exactly. The sink's count is the truth; record it after the first pull and report (don't fail on) a mismatch with
-the TS sum.
+Expected LAR rows are the snapshot TS `sum(lar_count)` (every TS file downloaded and summed). **Measured
+2026-11-09 on the 2025 snapshot: equal** (LAR 13,543,606 rows = TS `sum(lar_count)` 13,543,606); the 2024 one-year
+TS sum also equals the Data Browser's 2024 count. The other years are still the TS expectation. The sink's count is
+the truth; report (don't fail on) a mismatch with the TS sum.
 
 | Snapshot year | Zip | Member | Expected LAR rows (TS sum) | TS lines (incl. header) |
 |---|---:|---:|---:|---:|
@@ -209,13 +209,31 @@ the TS sum.
 | 2025 | 737,088,066 | 5,114,449,258 | 13,543,606 | 4,783 |
 | **All** | **7.69 GB** | **53.0 GB** | **137,679,093** | |
 
-Time (estimates; measure on the first runs with `/usr/bin/time -v`):
-- Download at ~16-22 MB/s (two measured 32 MiB Range GETs): 2025 ~35-46 s, 2021 ~70-95 s, all eight ~6-8 min.
-- Inflate + gzip-1 of the member: probably 0.5-1.5 min per year (unmeasured; gzip-1 throughput on this data unknown).
-- Sink: unmeasured for HMDA. bls's oe.series (1.26 GB) took 2.8 s; 5-10 GB gz members with 99 string columns
-  will be far slower, guess 1-3 min per year.
-- Default `hmda fetch` (2025 TS + LAR): **~3-5 min**, ~0.74 GB down. `--all-years`: **~30-50 min**, 7.7 GB down,
-  ~10-12 GB of run cache (estimate), lake parquet unknown (strings with heavy repetition compress well; guess 5-10 GB).
+**Measured 2026-11-09** (`/usr/bin/time -v`, 16 cores, 31 GB RAM, from the repo root; polars 2.1.0, threads = 2
+and the 65,536-row flush of round 3):
+
+| Run | Wall | Peak RSS | Requests | Downloaded | `.gz` on disk | Rows written |
+|---|---:|---:|---|---:|---:|---:|
+| `hmda fetch hmda.snapshot_2025_ts` | 1.9 s | 235 MB | 1 GET | 191,539 B | 191,341 B | 4,782 (TS lines 4,783 incl. header) |
+| `hmda fetch` (2025 TS `unchanged`, 2025 LAR) | **1 min 27 s** | **4.33 GB** | 4 HEAD, 1 GET | 737,088,066 B | 737,087,842 B | **13,543,606** |
+| `hmda fetch` again | 3.9 s | 183 MB | 5 HEAD, 0 GET | 0 | 0 | 0 (both `unchanged`) |
+
+- LAR phases (5 s RSS samples): GET + spool + gzip rewrap ~22 s (~34 MB/s, RSS ~190 MB); line pass + streaming
+  insert ~62 s at ~250% CPU, RSS 3.1-3.75 GB while inserting (4.33 GB peak). 184 s user + 34 s system CPU.
+- The `.gz` is the zip minus its headers and central directory (224 B smaller): round 3's rewrap, not the 1.2-1.6x
+  of §3's gzip-1 estimate.
+- Lake: `lar/filename=hmda.snapshot_2025_lar` 29 parquet files, 678,090,664 B (0.92x the zip; 0.13x the 5.11 GB
+  member); `ts` 1 file, 269,439 B.
+- Lake checks (read-only `open_lake`, all < 1 s): one `filename` per table, `activity_year` 2025 only, one
+  `dd_src_modified_at` per partition (2026-06-23 13:29:40/50 UTC); 0 nulls in every column of both tables
+  (`count(*) - count(COLUMNS(*))` summed, and `where not (COLUMNS(*) is not null)`); sentinels kept verbatim:
+  `reverse_mortgage` 1/2/`1111` (316,317), `applicant_age` ranges + `8888` (1,825,649), `debt_to_income_ratio`
+  ranges, `36`..`49`, `NA`, `Exempt`; `discount_points` `""` 2,999,586 / `NA` 7,137,810 / `Exempt` 320,003;
+  `conforming_loan_limit` C/NC/U/NA; TS `calendar_quarter` `4` only. Source quirk kept: 4 `census_tract` values
+  are `na`/`Na` rather than `NA`.
+- Extrapolation from 2025 (13.5M rows in 87 s, peak 4.33 GB; RSS grew 2.78 -> 3.24 GB from 1M to 3M synthetic rows,
+  so it is not linear in rows): the 26M-row 2020/2021 snapshots ~3 min each; `--all-years` (137.7M rows, 7.7 GB down)
+  ~15-20 min per product, unmeasured. The peak RSS of a 26M-row year is unmeasured.
 - Disk headroom per file: the spool (≤1.52 GB) and its `.gz` coexist briefly.
 
 ## 9. Tests (offline, `tmp_path` lake, in-memory zips served by a fake session)
@@ -308,5 +326,6 @@ After five reviews. Where the code now differs from the text above (and from rou
 ## Open items
 
 - Product default (snapshot) and the Panel/MSA-MD omission are decisions for the user to confirm in round 3.
-- All timings are from samples or synthetic data, not whole-file runs; row expectations rest on TS `lar_count`.
+- Timings are measured for the 2025 snapshot only (§8); other years' rows rest on TS `lar_count`, and the
+  2020/2021 (26M-row) peak RSS is unmeasured.
 - Licence wording not found (`hmda-program.md`).
