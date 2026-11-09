@@ -9,6 +9,7 @@ retries are all exercised; only the socket is missing. No test touches the netwo
 import http
 import importlib.abc
 import io
+import shutil
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -131,21 +132,31 @@ def logs() -> Iterator[list[str]]:
     logger.remove(sink)
 
 
-@pytest.fixture
-def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Lake:
-    """Hatch and migrate the real lake (``egg.sql`` then every ``V<n>__*.sql`` in version order, as
-    ``incubate init`` and ``incubate migrate`` would) in ``tmp_path`` and chdir there, so
-    ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back into polars in UTC through
-    DuckDB's Arrow C stream (no pyarrow).
+@pytest.fixture(scope="session")
+def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The real lake hatched and migrated once per session (``egg.sql`` then every ``V<n>__*.sql``
+    in version order, as ``incubate init`` and ``incubate migrate`` would); ``lake`` copies it.
     """
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "duckdata").mkdir()
+    root: Path = tmp_path_factory.mktemp("hatched")
+    (root / "duckdata").mkdir()
     migrations: list[Path] = sorted(
         INCUBATOR.glob("V*__*.sql"), key=lambda p: int(p.name[1:].partition("__")[0])
     )
-    with duckdb.connect() as con:
+    with pytest.MonkeyPatch.context() as mp, duckdb.connect() as con:
+        mp.chdir(root)
         for migration in [INCUBATOR / "egg.sql", *migrations]:
             con.execute(migration.read_text(encoding="utf-8"))
+    return root / "duckdata"
+
+
+@pytest.fixture
+def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path) -> Lake:
+    """A fresh copy of the session's migrated lake in ``tmp_path``, chdir'd into so
+    ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back into polars in UTC through
+    DuckDB's Arrow C stream (no pyarrow).
+    """
+    shutil.copytree(hatched, tmp_path / "duckdata")
+    monkeypatch.chdir(tmp_path)
 
     def _query(sql: str) -> pl.DataFrame:
         with duckdb.connect() as con:
