@@ -47,8 +47,12 @@ DuckLake snapshot per sink, all or nothing.
   transaction, and `rollback()` would then raise `no transaction is active` and hide it (trap 6 of
   the streaming-sink doc). So `transaction` only rolls back an exception from the body.
 - **A registered stream can be read once.** A second read returns 0 rows with no error, so count
-  the rows independently (`lf.select(pl.len())`) and compare that with what the write returned,
-  inside the block, before it commits.
+  the rows independently (`lf.select(pl.len())` in the bls sinks; a pass over the physical lines in
+  `hmda.replace_file_partition`, which also catches the short rows polars would pad) and compare that
+  with what the write returned, inside the block, before it commits.
+- **Session settings go before the transaction.** `hmda.replace_file_partition` runs `set threads = 2`
+  and `set partitioned_write_flush_threshold = 65536` on the `open_lake("write")` connection before
+  `transaction(con)`: they are per connection, and each sink opens its own.
 - **No nesting.** `con` must have no transaction open; DuckDB has no savepoints.
 
 ## Where the lake is: two places that must agree

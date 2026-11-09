@@ -215,7 +215,7 @@ def defaults(products: tuple[Product, ...] = DEFAULT_PRODUCTS) -> tuple[str, ...
     """What a bare ``hmda fetch`` pulls: per product, its newest published year's TS, then its LAR.
 
     The newest year is found by HEADing the product's LAR downwards from next year (by the UTC
-    clock) to the first that exists: two HEADs today (2027 and 2026 are 404, 2025 is not). A
+    clock) to the first that exists: three HEADs today (2027 and 2026 are 404, 2025 is not). A
     product with no LAR from ``FIRST_YEAR`` on is a ``ValueError``.
     """
     names: list[str] = []

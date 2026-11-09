@@ -80,7 +80,7 @@ pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   (16 threads, `partitioned_write_flush_threshold` 524,288 rows per thread) an insert into a table
   partitioned by `filename` buffers rows until a thread's partition reaches the threshold: about
   5-6 GB of RSS per million 99-column rows, growing linearly (reviewer probes: 3.9 GB at 0.5M,
-  7.1 GB at 1M, 12.2 GB at 2M), so a 15-26M-row HMDA LAR year would need tens of GB or spill into
+  7.1 GB at 1M, 12.2 GB at 2M), so an 11-26M-row HMDA LAR year would need tens of GB or spill into
   `.tmp` under the cwd. `memory_limit` alone either fails (`OutOfMemoryException` at 2 GB) or
   crawls (4 GB: 5-9x the wall time). `hmda.replace_file_partition` sets `threads = 2` and
   `partitioned_write_flush_threshold = 65536` on its connection. Measured on a synthetic 99-column
@@ -91,7 +91,10 @@ pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   | 1,000,000 (162 MB .gz) | 7.88 GB, 9.7 s | 2.78 GB, 9.9 s |
   | 3,000,000 (486 MB .gz) | | 3.24 GB, 30.3 s |
 
-  The reviewer's probes: threads 4 levels off at about 4.2 GB by 4M rows, threads 1 is about 0.4 GB
+  The real 2025 snapshot LAR (13,543,606 rows, 5.11 GB uncompressed) peaked at 4.33 GB for the whole `fetch`,
+  3.1-3.75 GB while inserting, in 1 min 27 s (`hmda-extraction-plan.md` §8). The HMDA count is not
+  `select(pl.len())` but a pass over the `.gz`'s physical lines that also checks each row's field count, because
+  polars pads a short row with `""`. The reviewer's probes: threads 4 levels off at about 4.2 GB by 4M rows, threads 1 is about 0.4 GB
   lower and 25% slower, and the parquet layout (9-12 files of 13-38 MB per 2M rows) is unchanged.
   `replace_strict` on the stream is a whole-column node that buffers every other column until it
   has the column (2 GB per million rows); element-wise casts stream. The QCEW sink also writes a

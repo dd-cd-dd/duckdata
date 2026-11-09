@@ -179,9 +179,10 @@ and sink; nothing from `dd_scrape.bls`). See `docs/hmda-extraction-plan.md` and 
   (up to ~1.5 GB of disk, no RAM) and checked against `Content-Length`; `zipfile` then picks the one member that is
   not a directory or under `__MACOSX/` (ZIP64 and data descriptors need nothing special), and its deflate stream is
   copied as is between a gzip header (stamped with `Last-Modified`) and the central directory's CRC and size into
-  `<name>_<Last-Modified>.gz`: no inflate, no recompression. A member is never on disk un-gzipped; a short body, a
-  member that is not plain deflate or 0/2+ members deletes the partial `.gz`; a corrupt stream or CRC is found by
-  the sink's line pass, before the lake is opened.
+  `<name>_<Last-Modified>.gz`: no inflate, no recompression, and the `.gz` is the zip's size less its headers (224 B
+  less for the 2025 snapshot LAR). A member is never on disk un-gzipped; a short body, a member that is not plain
+  deflate, or 0/2+ members is a `ValueError` and leaves no `.gz`; a corrupt stream or CRC passes the download and is
+  found by the sink's line pass, before the lake is opened.
 - **Close to source.** Every column is text but `activity_year` (Int16, and it must be the name's year) and the TS
   `lar_count` (Int64). Sentinels (`NA`, `Exempt`, `1111`, `8888`, `9999`), ranges (`20%-<30%`), leading zeros and
   unnormalised numbers (`275000.0`, `36.2800000000000011`) are kept verbatim, empty fields stay `""` (the 2018/2019
@@ -190,13 +191,18 @@ and sink; nothing from `dd_scrape.bls`). See `docs/hmda-extraction-plan.md` and 
 - **Sink.** One pass over the `.gz`'s physical lines first counts the rows and refuses, before the lake is opened,
   any row without exactly the kind's number of fields (polars alone would pad a short row with `""`) or not of the
   name's year. polars then streams the `.gz` into one DuckLake transaction (`delete` the partition, `insert ... by
-  name`, DuckDB at 2 threads and a 65,536-row partitioned flush: about 3 GB whatever the file's size), committed only
-  when the rows written equal that count; a non-integer `lar_count` or a count mismatch rolls back and leaves the
-  previous partition. **Lake as baseline**: a file whose partition already carries
+  name`, DuckDB at 2 threads and a 65,536-row partitioned flush, which at its defaults would hold about 6 GB per
+  million rows), committed only when the rows written equal that count; a non-integer `lar_count` or a count mismatch
+  rolls back and leaves the previous partition. Measured on the 2025 snapshot LAR (13,543,606 rows, equal to the TS
+  `sum(lar_count)`): 1 min 27 s and 4.33 GB peak RSS for the whole `fetch`. **Lake as baseline**: a file whose partition already carries
   the `Last-Modified` served now is `unchanged` (one HEAD, no GET); `--force` skips that check (the lake is still read first, so an unmigrated lake
   fails before any GET).
 - **Nothing big by default.** A bare `hmda fetch` is the newest snapshot year only (today 2025: one ~0.74 GB zip and a
-  ~190 KB TS); `--all-years` is the only way to pull 2018-2025 (~7.7 GB of zips per product). TS goes before LAR.
+  ~190 KB TS), found by HEADing the LAR from next year downwards; `--all-years` is the only way to pull 2018-2025
+  (~7.7 GB of zips per product). TS goes before LAR. Names exclude `--product`, `--year` and `--all-years`, and
+  `--year` excludes `--all-years`; a selection that comes out empty is an error.
+- **Polite, retried, logged** as bls, with its own niquests session: 0.25 s before each request (no rate limit was
+  seen), the same urllib3 `Retry` and tenacity layers. A failed file is logged and the run goes on, exit 1 at the end.
 
 ```sh
 uv run dd-scrape hmda discover                                  # HEAD every snapshot and dynamic TS/LAR zip, 2018 up to the first 404 (36 HEADs, no GET)

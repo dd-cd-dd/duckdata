@@ -2,8 +2,9 @@
 
 Observed 2026-11-09 by four probes (curl HEAD and Range GETs, python `zipfile` over an HTTP-Range file object, raw
 inflate of 64 KiB-16 MB heads) and re-verified by a fifth (`hmda-probe-refute/`: `heads.tsv` for every pattern URL
-2017-2026, `cd.tsv` central directories, 4 MiB heads of 17 LAR zips). **No LAR file was downloaded whole** (TS, panel
-and MSA/MD zips were, they are < 330 KB). Samples and scripts are in the session scratchpad
+2017-2026, `cd.tsv` central directories, 4 MiB heads of 17 LAR zips). **No LAR file was downloaded whole by the
+probes** (TS, panel and MSA/MD zips were, they are < 330 KB); since then `dd-scrape hmda fetch` has read the whole 2025
+snapshot LAR once (`hmda-extraction-plan.md` §8), and the whole-file facts below say so. Samples and scripts are in the session scratchpad
 (`hmda-probe-site/`, `hmda-probe-api/`, `hmda-probe-schema/`, `hmda-probe-transfer/`, `hmda-probe-refute/`). Program background:
 `hmda-program.md`. How `dd_scrape` uses this: `hmda-extraction-plan.md`.
 
@@ -68,7 +69,7 @@ cdn-cache; desc=MISS` and an origin time of ~50-300 ms: the CDN does not cache, 
 | `If-Range` | Correct ETag -> 206; correct Last-Modified -> 206; wrong (`"deadbeef"`) -> 200 full body |
 | `If-Modified-Since` | Equal to Last-Modified -> **304** (HEAD and GET); older -> 200 |
 | `If-None-Match` | **Ignored**: HEAD 200, GET 200 with the full body (one probe paid ~664 MB to learn this; re-checked on the 196,516 B 2024 TS). Never send it expecting a 304 |
-| Throughput | Range GETs of 33,554,432 B: 2.10 s and 1.51 s (~16-22 MB/s): a 0.9 GB zip is about a minute |
+| Throughput | Range GETs of 33,554,432 B: 2.10 s and 1.51 s (~16-22 MB/s); the whole 737,088,066 B 2025 snapshot LAR zip: ~22 s including spool and rewrap (~34 MB/s). A 0.9 GB zip is well under a minute |
 
 ## Sizes (HEAD `Content-Length`; uncompressed from the zip central directory)
 
@@ -87,7 +88,8 @@ cdn-cache; desc=MISS` and an origin time of ~50-300 ms: the CDN does not cache, 
 - Expected LAR rows = TS `sum(lar_count)` (all 16 TS files downloaded and summed). Snapshot: 2018 15,120,213; 2019
   17,545,457; 2020 25,551,868; 2021 26,124,552; 2022 16,080,210; 2023 11,483,889; 2024 12,229,298; 2025 13,543,606
   (**137,679,093**). Dynamic: 2018 15,139,059; 2019 17,573,963; 2020 25,699,043; 2021 26,269,980; 2022 16,125,975;
-  2023 11,588,020; 2024 12,260,661; 2025 13,558,724. Equality with the LAR row count is unverified on a whole file.
+  2023 11,588,020; 2024 12,260,661; 2025 13,558,724. Equal to the LAR row count for the 2025 snapshot (13,543,606,
+  the one whole LAR file read, 2026-11-09); unverified for the others.
 - `_csv.zip` sizes are within ~0.1% of pipe (2018 csv 823,719,647; 2023 csv 624,535,331; 2024 csv 664,242,987).
 - Other LAR zips seen: one-year 2022 890,351,920 (member 6,076,750,324), one-year 2024 666,439,564, three-year 2022
   892,692,397, three-year 2018 827,994,867 (member 5,878,429,835), three-year 2017 605,384,394.
@@ -109,8 +111,8 @@ cdn-cache; desc=MISS` and an origin time of ~50-300 ms: the CDN does not cache, 
 | GP flags | Pipe snapshot 2018 `0x0` (ver 45); 2019 `0x0`; 2020/2021 `0x808` (data descriptor + UTF-8 name); 2022-2025 `0x8`; dynamic `0x808`; 2017 `0x2`. The `_csv` twin can differ (2018 csv is `0x8`). With bit 3 set the local header has no CRC or sizes: read them from the central directory (or the data descriptor after the stream) |
 | Member names (do not derive them) | Snapshot pipe `Y_public_lar_pipe.txt`, but **2020 `2020_lar_pipe.txt`, 2021 `2021_public_lar_psv.txt`**; snapshot csv `Y_public_lar_csv.csv` but 2020 `2020_lar_csv.csv`, 2021 `2021_public_lar.csv`; dynamic `Y_lar.txt` / `Y_ts.txt`; TS `Y_public_ts_pipe.txt`, 2020 `2020_ts_pipe.txt`, 2021 `2021_ts.txt`; one-year `Y_public_lar_one_year_pipe.txt` but 2019/2020 `Y_public_lar_one_year_psv.txt`; three-year `Y_public_lar_three_year_pipe.txt` but 2018 `2018_public__lar_three_year_psv.txt` (double underscore), 2017 `2017_public_lar_three_year.txt`; 2017 snapshot `2017_public_lar.txt` / `.csv` |
 | Member timestamps | Original build times, not the upload: snapshot 2018 2019-08-22, 2024 2025-08-11, 2022 2023-05-10 03:50:38; dynamic 2022 2026-04-30 11:59:56, dynamic 2023/2024/2025 2026-11-08 05:00/06:00/07:00; dynamic 2018 built 2022-01-02 |
-| CRC | Present in the central directory (e.g. snapshot 2022 `0x59b4bef5`); python `zipfile` checks it at the member's end |
-| Streaming | Verified: parse the 30-byte local header, skip name + extra (2022 snapshot: data at byte 30+24+52 = 106), feed `zlib.decompressobj(-15)`; 64 KiB of compressed input gave 483,922 B and 1,299 complete lines. Possible, but the extraction plan spools the zip and uses `zipfile` instead (simpler, CRC and ZIP64 handled) |
+| CRC | Present in the central directory (e.g. snapshot 2022 `0x59b4bef5`). `dd_scrape.hmda` copies it into the gzip trailer it writes, and polars checks it when it inflates the `.gz` |
+| Streaming | Verified: parse the 30-byte local header, skip name + extra (2022 snapshot: data at byte 30+24+52 = 106), feed `zlib.decompressobj(-15)`; 64 KiB of compressed input gave 483,922 B and 1,299 complete lines. Possible, but the extraction plan spools the zip, reads the central directory with `zipfile`, and copies the member's raw deflate stream into a gzip wrapper without inflating it (the same local-header skip; the `.gz` is the zip less 224 B for the 2025 snapshot LAR) |
 
 **Selecting the member:** the single `ZipInfo` that is not a directory and whose name does not start with
 `__MACOSX/`. Anything else (0 or 2+ such members) is an error.
@@ -123,7 +125,7 @@ cdn-cache; desc=MISS` and an origin time of ~50-300 ms: the CDN does not cache, 
 | Header | Yes, every file. Trust the file header, not the docs: doc anchors use hyphens (`derived_msa-md`, `aus-1`, `open-end_line_of_credit`), files use underscores |
 | Encoding | UTF-8, no BOM. TS contains U+FFFD in source data (`Cr\xef\xbf\xbddito`) and literal backslashes (`A\C Aibonite\xc3\xb1a`): valid UTF-8, read strictly (`encoding="utf8"`, not lossy) |
 | Line endings | LF only (0 CR bytes), trailing newline present |
-| Width | Exactly 99 fields on every LAR row: 0 bad rows in 298,444 (2023 snapshot), 216,230 (2018 snapshot), 231,622 (2025 dynamic) sampled rows |
+| Width | Exactly 99 fields on every LAR row: 0 bad rows in 298,444 (2023 snapshot), 216,230 (2018 snapshot), 231,622 (2025 dynamic) sampled rows, and in all 13,543,606 rows of the whole 2025 snapshot (the sink's line pass refuses any other) |
 | Quoting | Essentially none. Exceptions: the **2018 and 2019 snapshot LAR** write `""` as the whole value of `discount_points` (2018: 31,282 of 216k rows; 2019: 26,242 of 76k) and `lender_credits` (25,981; 20,942), where every other sampled file (incl. 2018/2019 dynamic, one-year and three-year) writes an empty field; with polars' default `quote_char='"'` it reads as `""` -> empty string (wanted; `quote_char=None` would keep the 2 characters). Panel 2020-2023 writes `""` for empty names/ids; MSA/MD 2023 has `99999\|""\|""`. 2021 TS has one RFC-quoted name, `"Home Financing Center, Inc."` |
 | Numbers | Not canonical and not consistent between products or years: the **2020 snapshot writes `loan_amount` as `275000.0`** (71,987 of 71,995 sampled rows; every other sampled file writes integers such as `235000`), and 2020/2021 snapshot write `tract_to_msa_income_percentage` and some money/CLTV values as `90.0`; dynamic 2025 has trailing zeros (`10.50000`, `-6.990000`, `8623.7000`) and long decimals (CLTV `80.643036622583`); snapshot 2023 is trimmed; 2018 has float noise (`36.2800000000000011`, `9.9999999999989E-4`) and one CLTV `1.4E8`. **Keep as text in raw** |
 | Bytes per row | 372-398 B in 4 MiB heads of 17 files (2022 snapshot first 64 KiB: 483,922 B / 1,299 lines = 372.4). Member bytes / TS `sum(lar_count)` gives 376.8-392.5 per snapshot year. For row counts use the TS sum, not a byte estimate |
@@ -143,7 +145,8 @@ schema markdown in `cfpb/hmda-documentation` (`markdown/{2018,2019,2020}/public-
 Doc types / max lengths from the live public LAR schema page (Num = Numeric, Alnum = Alphanumeric; a blank length
 is blank on the page). Max lengths are not limits the data respects (`purchaser_type` is Numeric(1) but holds `71`,
 `72`). Values are what ~878k sampled rows (4 MiB heads of the 2018-2025 snapshots and 2018/2023/2025 dynamic)
-showed. Every column is read as text in raw (see the extraction plan for the one exception, `activity_year`).
+showed. Every column is read as text in raw (see the extraction plan for the one LAR exception, `activity_year`;
+the TS's `lar_count` is the other).
 
 | # | Column | Doc type | Values / sentinels observed |
 |---:|---|---|---|
@@ -152,7 +155,7 @@ showed. Every column is read as text in raw (see the extraction plan for the one
 | 3 | `derived_msa_md` | Alnum(5) | `99999` = not in an MSA; also `0` (2018-2022 samples, up to 2,807 of 78k rows) |
 | 4 | `state_code` | Alnum(2) | ~55 values incl. DC, PR, VI, GU; `NA` |
 | 5 | `county_code` | Alnum(5) | 5-digit FIPS with leading zeros (`06071`); `NA` |
-| 6 | `census_tract` | Alnum(11) | leading zeros; `NA` |
+| 6 | `census_tract` | Alnum(11) | leading zeros; `NA` (the whole 2025 snapshot also has 4 `na`/`Na`) |
 | 7 | `conforming_loan_limit` | Alnum(2) | `C`, `NC`, `U`, `NA` |
 | 8 | `derived_loan_product_type` | Alnum(29) | `{Conventional\|FHA\|VA\|FSA/RHS}:{First Lien\|Subordinate Lien}` |
 | 9 | `derived_dwelling_category` | Alnum(38) | `Single Family (1-4 Units):Site-Built`, `...:Manufactured`, `Multifamily:Site-Built`, `Multifamily:Manufactured` (docs say `(5+ Units)`; data has no suffix) |
@@ -251,8 +254,8 @@ showed. Every column is read as text in raw (see the extraction plan for the one
 ## Detecting a changed file
 
 1. `HEAD` the URL. Status 404 = not published (do not read its Last-Modified/ETag: they are the error page's).
-2. Compare `Last-Modified` (and, as a cross-check, `Content-Length`) with what the lake recorded at the last sink.
-   Equal = unchanged. `If-Modified-Since` -> 304 also works; `If-None-Match` does not.
+2. Compare `Last-Modified` with what the lake recorded at the last sink (`dd_src_modified_at`; `Content-Length` is
+   not stored). Equal = unchanged. `If-Modified-Since` -> 304 also works; `If-None-Match` does not.
 3. Expect false positives: the November 2025 bulk re-upload moved every 2018-2024 snapshot's Last-Modified without
    changing the members. A Last-Modified change costs one re-download; that is accepted rather than comparing
    member CRCs (possible with three ~200 B Range requests per file, not adopted).

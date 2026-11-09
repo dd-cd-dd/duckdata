@@ -8,10 +8,10 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - See `docs/duckdata-lake-tooling.md`
 
 ### `packages/dd_scrape`
-- Uses the publicly accesible BLS APIs to pull comprehensive OEWS data for all available timeseries
+- Pulls the publicly accessible BLS flat files (the OEWS, CES national and CES state and metro `time.series` databases, and the opt-in QCEW CSVs) from bls.gov
 - Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it reaches the lake only through `duckdata` (`open_lake`, `transaction`)
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars, streamed into the lake via DuckDB
-- `dd-scrape hmda` pulls the HMDA national loan-level files (2018+ public LAR and transmittal sheet, snapshot and dynamic) from `files.ffiec.cfpb.gov` into `lake.hmda.raw.lar` / `lake.hmda.raw.ts`, one `filename` partition per file, kept close to source (text but the year and `lar_count`, no nulls); a bare `fetch` is only the newest snapshot year. See `docs/hmda-extraction-plan.md`
+- `dd-scrape hmda` pulls the HMDA national loan-level files (2018+ public LAR and transmittal sheet, snapshot and dynamic) from `files.ffiec.cfpb.gov` into `lake.hmda.raw.lar` / `lake.hmda.raw.ts`, one `filename` partition per file, kept close to source (text but the year and `lar_count`, no nulls); a bare `fetch` is only the newest snapshot year (2025: 13,543,606 LAR rows in 1 min 27 s). It shares nothing with the BLS code. See `docs/hmda-extraction-plan.md`
 
 ### `packages/dd_clean`
 - Turns `bls.raw` into friendly, analysis-ready tables in `bls.data`: `oews_national` (year x industry x occupation, all 444 national industries) and `oews_geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns

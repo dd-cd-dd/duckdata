@@ -86,7 +86,8 @@ Last-Modified change does not prove the rows changed (the November 2025 re-uploa
 ## Open questions (not answered by the probes)
 
 - Exact dynamic cadence: the page says weekly (Mondays), one rebuild was observed.
-- Whether TS `lar_count` summed over filers equals the LAR row count of the same product and year (a free
-  completeness check if it does). Not tested against a whole LAR file; circumstantial support: the 2024 one-year TS
-  sums to 12,259,199, exactly the Data Browser's 2024 count over all `action_taken` values.
+- Whether TS `lar_count` summed over filers equals the LAR row count of the same product and year for every year
+  (a free completeness check). It does for the one whole LAR file read so far: the 2025 snapshot, 13,543,606 rows
+  (`hmda-extraction-plan.md` §8). Also the 2024 one-year TS sums to 12,259,199, exactly the Data Browser's 2024 count
+  over all `action_taken` values. The other years are unchecked.
 - Licence wording (see table above).
