@@ -7,7 +7,6 @@ defaults, and the listing that HEADs them.
 
 import gzip
 import io
-import tempfile
 import zipfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -586,21 +585,10 @@ def test_with_filename_is_the_same_whatever_the_chunking() -> None:
     assert b"".join(qcew.with_filename(name, [b"", body[:cr], b"", body[cr:], b""])) == whole
 
 
-def test_download_zip_gzips_its_one_member(
-    serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_download_zip_gzips_its_one_member(serve: Serve, tmp_path: Path) -> None:
     body: bytes = zipped(("2025.q1-q4.singlefile.csv", QTRLY.encode()))
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
-    spooled: list[tuple[dict[str, Path], io.BufferedRandom]] = []
-    real_temporary_file: Final = tempfile.TemporaryFile
-
-    def spy(**kwargs: Path) -> io.BufferedRandom:
-        tmp: io.BufferedRandom = real_temporary_file(dir=kwargs["dir"])
-        spooled.append((kwargs, tmp))
-        return tmp
-
-    monkeypatch.setattr(qcew.tempfile, "TemporaryFile", spy)
     got: Path = qcew.download("qcew.2025_qtrly_singlefile", run)
     stamped: str = "qcew.2025_qtrly_singlefile_20260821T130509Z.gz"
     assert got == run.dir / stamped
@@ -609,9 +597,7 @@ def test_download_zip_gzips_its_one_member(
     ]
     # the member's bytes with the filename column appended as they streamed out of the zip
     assert gzip.decompress(got.read_bytes()) == tagged("qcew.2025_qtrly_singlefile", QTRLY)
-    assert [p.name for p in run.dir.iterdir()] == [stamped]  # no .part left behind
-    # the zip was spooled on the cache disk (zips reach 324 MB), not the system /tmp, and closed
-    assert [(kw, f.closed) for kw, f in spooled] == [({"dir": run.dir}, True)]
+    assert [p.name for p in run.dir.iterdir()] == [stamped]  # nothing beside it
 
 
 @pytest.mark.parametrize(
@@ -635,7 +621,7 @@ def test_download_bad_zip_leaves_no_stamped_file(
     with pytest.raises(error, match=match):
         qcew.download("qcew.2025_annual_singlefile", run)
     assert len(sent) == 1  # not retried: the same bytes would come back
-    assert list(run.dir.iterdir()) == []  # neither a stamped .gz nor the gzipped .part
+    assert list(run.dir.iterdir()) == []  # the partly written .gz is deleted
 
 
 def test_download_title_is_fetched_as_is(serve: Serve, tmp_path: Path) -> None:

@@ -172,9 +172,9 @@ answer).
   rolls back whole, so the lake always holds a file's previous upload, its new one, or none: a run that died is resumed
   by running it again (the one file whose download completed but whose sink did not is downloaded again). A lake
   without the `bls.raw` schema, or for qcew not migrated through V4, fails the lookup before any request (with
-  `--force`, the sink after the download). A download streams to a `.part` sibling and is renamed onto its stamped
-  name only once complete and deleted if it fails, so a partial file never carries a valid stamp nor lingers. Old run
-  directories can be deleted freely: nothing reads them again.
+  `--force`, the sink after the download). A download streams through gzip onto its stamped name and is deleted if
+  it fails, so a failed download leaves nothing behind. Old run directories can be deleted freely: nothing reads them
+  again.
 - **Two retry layers, one each side of the response.** Before a response is returned, urllib3 retries connection
   failures and 408/429/500/502/503/504 up to 5 times with backoff, honouring `Retry-After`. After it is returned,
   [tenacity](https://tenacity.readthedocs.io/) repeats the whole request up to 4 times (exponential backoff with

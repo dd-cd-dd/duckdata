@@ -264,7 +264,7 @@ def test_download_names_file_after_last_modified(
     assert got.src_modified_at.tzinfo is UTC
     assert gzip.decompress(got.path.read_bytes()) == BODY  # decoded by niquests, gzipped again
     assert got.path.read_bytes()[4:8] == int(MODIFIED.timestamp()).to_bytes(4, "little")  # mtime
-    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.gz"]  # no .part
+    assert [p.name for p in run.dir.iterdir()] == ["ce.footnote_20261014T123000Z.gz"]  # alone
     assert sent == [  # the User-Agent and nothing else: unconditional
         (
             "GET",
@@ -323,7 +323,7 @@ def test_download_truncated_body_is_retried_and_leaves_nothing(
         ces.download(CE, "ce.footnote", run)
     assert len(sent) == 4  # every attempt
     assert len(naps) == 4 + 3  # a polite delay per attempt, a back-off between attempts
-    assert list(run.dir.iterdir()) == []  # each failed attempt deletes its .part
+    assert list(run.dir.iterdir()) == []  # each failed attempt deletes its .gz
 
 
 LATER: Final = datetime(2026, 11, 8, 8, 0, 0, tzinfo=UTC)

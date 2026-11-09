@@ -197,8 +197,8 @@ def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
 
     The GET is unconditional: whether to make it at all is ``fetch``'s to decide. A name that is
     not a file of ``db`` (checked first) or a response without a ``Last-Modified`` is a
-    ``ValueError``. The body goes straight to ``store_raw`` (gzipped through a ``.part``, so a
-    failed attempt leaves nothing behind).
+    ``ValueError``. The body goes straight to ``store_raw`` (gzipped as it streams; a failed
+    attempt leaves nothing behind).
     """
     with SESSION.get(file_url(db, name), stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:

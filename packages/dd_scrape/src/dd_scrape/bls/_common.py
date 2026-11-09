@@ -79,9 +79,6 @@ by ``incubator/V1__bls_raw_schema.sql``."""
 RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
 """ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry
 no ``:``."""
-STAMP_GLOB: Final = "[0-9]" * 8 + "T" + "[0-9]" * 6 + "Z"
-"""A ``RUN_STAMP`` as a glob: ``<name>_<STAMP_GLOB>.gz`` matches the raw copies of ``name`` and
-never a ``.part``."""
 EXTRACTED_AT: Final = "dd_extracted_at"
 """The first lineage column appended to every ``bls.raw`` table, ``Datetime("us", "UTC")``: the
 start of the run that wrote it, the same instant as the run directory's stamp."""
@@ -327,28 +324,26 @@ def served_modified(db: BlsDatabase, name: str) -> datetime:
 def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[bytes]) -> Path:
     """Gzip ``chunks`` into ``run.dir/<name>_<stamp>.gz`` and return it; nothing is left on failure.
 
-    The body streams through gzip (level 1, its header stamped with ``src_modified_at`` rather than
-    the download time, so the same body always gives the same bytes) into a ``.part`` sibling
-    renamed onto the stamped name only once complete (and deleted on any failure, including one
-    raised while producing ``chunks``: a bad zip CRC is found only after the whole member is
-    gzipped, up to ~450 MB), so a partial download never carries a valid stamp nor lingers on disk.
-    polars reads the ``.gz`` directly.
+    On any failure, including one raised while producing ``chunks`` (a zip CRC is found only at
+    the member's end) or a Ctrl-C, the file is deleted. It takes chunks, not a whole body, because
+    the bodies are big: the largest QCEW member is the 2023 quarterly CSV, 2,244,163,685 B, and
+    ``_qcew.with_filename`` over one whole chunk allocates about 4.4x its input on top of it
+    (665 MB for a 150 MB body, against 7.5 MB fed in ``CHUNK_BYTES`` chunks), so read whole it
+    would peak around 12 GB where streamed it stays at a few MiB; ``sm.data.1.AllData`` is 547 MB.
+    Streaming is also the None-free way to read a niquests body (``iter_content`` is
+    ``Generator[bytes]``, ``content`` is ``bytes | None``). Gzip level 1, its header stamped with
+    ``src_modified_at`` rather than the download time, so the same body always gives the same
+    bytes. It writes straight to the stamped name, with no ``.part`` to rename: no run reads
+    another run's raw files, so a file cut short by a hard kill is only a truncated ``.gz`` in a
+    dead run directory, which gzip refuses (``EOFError``). polars reads the ``.gz`` directly.
     """
     dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
-    part: Path = dest.with_name(dest.name + ".part")
-    # CHANGEME: is there any reason to bother with the streaming request here?
-    # even if yes, wouldn't it make more sense to read the entire thing as a single file rather
-    # than manually juggling parts
     try:
-        with (
-            part.open("wb") as out,
-            gzip.GzipFile(dest.name, "wb", 1, out, int(src_modified_at.timestamp())) as fh,
-        ):
-            for chunk in chunks:
-                fh.write(chunk)
-        part.replace(dest)
-    finally:
-        part.unlink(missing_ok=True)  # once renamed there is no .part
+        with gzip.GzipFile(dest, "wb", 1, mtime=int(src_modified_at.timestamp())) as fh:
+            fh.writelines(chunks)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
     return dest
 
 

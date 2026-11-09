@@ -121,6 +121,8 @@ file; 0 is also a real value, so no by-name token can null them). Any unseen tok
    `match zf.infolist(): case [member]:` → `shutil.copyfileobj(zf.open(member), fh, CHUNK_BYTES)` into the same gzip
    `.part` (CRC32 checked → `BadZipFile`; other member counts → `ValueError`). Stamp, rename and 304 logic unchanged.
    **Superseded by §6:** the member now streams through `with_filename`, and there is no 304 logic for qcew.
+   **Superseded:** the zip (≤324 MB) is now read into memory, not spooled to a temporary file, and `store_raw` writes
+   straight to the stamped name with no `.part` or rename.
 7. `sink_bls_to_ducklake`: `separator=","` if `db.dialect == "csv"` else `"\t"`;
    `quote_char='"' if db.dialect == "csv" or name in db.quoted else None`. Nothing else changes.
 

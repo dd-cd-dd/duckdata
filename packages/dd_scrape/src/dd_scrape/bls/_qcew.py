@@ -22,8 +22,8 @@ the ``Last-Modified`` BLS serves now (``partition_modified`` against ``head``) u
 ``docs/qcew-extraction-plan.md`` for the reasoning behind every column.
 """
 
+import io
 import re
-import tempfile
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
@@ -328,11 +328,11 @@ def download(name: str, run: Run) -> Path:
     ``Last-Modified`` in UTC (``store_raw``), so the file's lineage is its name and nothing else
     needs returning. A name that is not a file of ``QCEW`` or a response without a
     ``Last-Modified`` is a ``ValueError``. A title CSV streams through ``with_filename`` straight to
-    ``store_raw``. A ``.zip`` URL (every singlefile) is first streamed into an anonymous temporary
-    file in ``run.dir`` (gone on close: zips reach 324 MB, so the cache disk, not ``/tmp``), and
-    its one member, CRC-checked as it is read (``zipfile.BadZipFile``), goes through the same
-    ``with_filename`` into ``store_raw``; any other member count is a ``ValueError``. Either way a
-    failed attempt leaves nothing behind.
+    ``store_raw``. A ``.zip`` URL (every singlefile) is read into memory whole, since ``zipfile``
+    needs to seek: at most 323,674,437 B (the 2023 quarterly), below the sink's peak that follows.
+    Its one member (up to 2,244,163,685 B of CSV), CRC-checked as it is read
+    (``zipfile.BadZipFile``), streams through the same ``with_filename`` into ``store_raw``; any
+    other member count is a ``ValueError``. Either way a failed attempt leaves nothing behind.
     """
     url: str = file_url(name)
     with SESSION.get(url, stream=True).raise_for_status() as resp:
@@ -343,21 +343,18 @@ def download(name: str, run: Run) -> Path:
             return store_raw(
                 run, name, src_modified_at, with_filename(name, resp.iter_content(CHUNK_BYTES))
             )
-        with tempfile.TemporaryFile(dir=run.dir) as tmp:
-            for chunk in resp.iter_content(CHUNK_BYTES):
-                tmp.write(chunk)
-            with zipfile.ZipFile(tmp) as zf:
-                match zf.infolist():
-                    case [member]:
-                        with zf.open(member) as body:
-                            return store_raw(
-                                run,
-                                name,
-                                src_modified_at,
-                                with_filename(name, iter(lambda: body.read(CHUNK_BYTES), b"")),
-                            )
-                    case members:
-                        raise ValueError(f"{name}: {len(members)} zip members, expected 1")
+        with zipfile.ZipFile(io.BytesIO(b"".join(resp.iter_content(CHUNK_BYTES)))) as zf:
+            match zf.infolist():
+                case [member]:
+                    with zf.open(member) as body:
+                        return store_raw(
+                            run,
+                            name,
+                            src_modified_at,
+                            with_filename(name, iter(lambda: body.read(CHUNK_BYTES), b"")),
+                        )
+                case members:
+                    raise ValueError(f"{name}: {len(members)} zip members, expected 1")
 
 
 def qcew_table(name: str) -> str:
