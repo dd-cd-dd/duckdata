@@ -55,7 +55,7 @@ NATION_ALL: Final[Mapping[str, float]] = {
     "14": 80520.0, "15": 128560.0,
 }  # fmt: skip
 """``datatype_code`` -> value of the nation's All Occupations, all industries, May 2025: the real
-numbers, every one of the 15 national datatypes, no two equal, so a swapped ``_MEASURES`` entry
+numbers, every one of the 15 national datatypes, no two equal, so a swapped ``OEWS_MEASURES`` entry
 moves a value the tests see."""
 OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # national, all industries: All Occupations with every national datatype ...

@@ -69,7 +69,7 @@ NATION: dict[str, object] = {
     "annual_p90_wage": 128560.0,  # 15
 }
 """The nation's All Occupations, every national datatype, no two values equal: the reconciliation
-only counts, so it cannot see two ``_MEASURES`` entries swapped, but this can."""
+only counts, so it cannot see two ``OEWS_MEASURES`` entries swapped, but this can."""
 CELLS: list[tuple[OewsTable, dict[str, str], dict[str, object]]] = [
     ("oews_national", {"industry_code": "000000", "occupation_code": "000000"}, NATION),
     (  # the nation in oews_geo: never the area-relative measures
@@ -134,7 +134,7 @@ def test_v2_declares_oews_schemas_not_null_on_all_but_the_measures(lake: Execute
                 [table],
             ).fetchall()
             assert nullable == [(c, c in OEWS_MEASURES) for c in OEWS_SCHEMAS[table]]
-    assert len(set(OEWS_MEASURES)) == len(OEWS_MEASURES) == 17  # each measure once
+    assert sorted(OEWS_MEASURES.values()) == [f"{code:02}" for code in range(1, 18)]
 
 
 def test_build_oews_lazily_builds_every_seeded_key_and_value(
@@ -264,15 +264,15 @@ def test_v2_not_null_still_refuses_a_null_label(lake: Execute) -> None:
                 "insert into lake.bls.raw.oe_data_1_alldata select * replace ('A02' as period, "
                 "value + 1 as value) from lake.bls.raw.oe_data_1_alldata where value = 3520"
             ),
-            '{"year":2025,"built":19,"year_published":2025,"published":20}',
+            '{"year":2025,"built":19,"published":20}',
         ),
-        (  # a datatype _MEASURES does not know: its values would be left behind
+        (  # a datatype OEWS_MEASURES does not know: its values would be left behind
             "oews_geo",
             (
                 "update lake.bls.raw.oe_data_1_alldata set series_id = "
                 "'OEUM390000200000000000018' where series_id = 'OEUM390000200000000000001'"
             ),
-            '{"year":2025,"built":24,"year_published":2025,"published":25}',
+            '{"year":2025,"built":24,"published":25}',
         ),
     ],
 )
@@ -285,6 +285,13 @@ def test_a_pivot_that_loses_a_value_fails_values_reconcile(
             write_oews(con, table, OEWS_BUILDS[table](con))
         assert offending in str(e.value)
         assert collect(scan_oews(con, table)).is_empty()
+
+
+def test_values_reconcile_reports_a_year_only_one_side_holds(lake: Execute) -> None:
+    with open_lake() as con:
+        moved = build_oews_geo(con).with_columns(year=nw.col("year") + 1)
+        (*_, reconcile) = oews_checks(con, "oews_geo", moved)
+        assert collect(reconcile.violations.sort("year")).rows() == [(2025, 0, 25), (2026, 25, 0)]
 
 
 def test_a_duplicate_mapping_key_fails_unique_key(lake: Execute) -> None:

@@ -48,49 +48,28 @@ OEWS_FILES: Final[tuple[OewsFile, ...]] = (
 type OewsTable = Literal["oews_national", "oews_geo"]
 """A table of ``lake.bls.data``."""
 OEWS_TABLES: Final[tuple[OewsTable, ...]] = ("oews_national", "oews_geo")
-type OewsMeasure = Literal[
-    "employment",
-    "employment_rse_pct",
-    "hourly_mean_wage",
-    "annual_mean_wage",
-    "mean_wage_rse_pct",
-    "hourly_p10_wage",
-    "hourly_p25_wage",
-    "hourly_median_wage",
-    "hourly_p75_wage",
-    "hourly_p90_wage",
-    "annual_p10_wage",
-    "annual_p25_wage",
-    "annual_median_wage",
-    "annual_p75_wage",
-    "annual_p90_wage",
-    "employment_per_1000_jobs",
-    "location_quotient",
-]
-"""A measure column: one OEWS datatype. The only nullable columns; null is "BLS published none"."""
 BLS_DATA: Final = "bls.data"
-
-_MEASURES: Final[Mapping[str, OewsMeasure]] = {
-    "01": "employment",
-    "02": "employment_rse_pct",
-    "03": "hourly_mean_wage",
-    "04": "annual_mean_wage",
-    "05": "mean_wage_rse_pct",
-    "06": "hourly_p10_wage",
-    "07": "hourly_p25_wage",
-    "08": "hourly_median_wage",
-    "09": "hourly_p75_wage",
-    "10": "hourly_p90_wage",
-    "11": "annual_p10_wage",
-    "12": "annual_p25_wage",
-    "13": "annual_median_wage",
-    "14": "annual_p75_wage",
-    "15": "annual_p90_wage",
-    "16": "employment_per_1000_jobs",
-    "17": "location_quotient",
+OEWS_MEASURES: Final[Mapping[str, str]] = {
+    "employment": "01",
+    "employment_rse_pct": "02",
+    "hourly_mean_wage": "03",
+    "annual_mean_wage": "04",
+    "mean_wage_rse_pct": "05",
+    "hourly_p10_wage": "06",
+    "hourly_p25_wage": "07",
+    "hourly_median_wage": "08",
+    "hourly_p75_wage": "09",
+    "hourly_p90_wage": "10",
+    "annual_p10_wage": "11",
+    "annual_p25_wage": "12",
+    "annual_median_wage": "13",
+    "annual_p75_wage": "14",
+    "annual_p90_wage": "15",
+    "employment_per_1000_jobs": "16",
+    "location_quotient": "17",
 }
-"""OEWS ``datatype_code`` -> measure column. A table holds the measures its schema names."""
-OEWS_MEASURES: Final[tuple[OewsMeasure, ...]] = tuple(_MEASURES.values())
+"""Measure column -> its OEWS ``datatype_code``. The only nullable columns: null is "BLS published
+none". A table holds the measures its schema names."""
 
 _LINEAGE: Final = nw.Datetime("us", "UTC")
 RAW_SCHEMAS: Final[Mapping[OewsFile, nw.Schema]] = {
@@ -104,6 +83,26 @@ RAW_SCHEMAS: Final[Mapping[OewsFile, nw.Schema]] = {
     for name in OEWS_FILES
 }
 """The exact schema of each raw table: the file's ``dd_scrape`` schema plus the lineage columns."""
+_SHARED: Final[Mapping[str, nw.dtypes.DType]] = {
+    "hourly_mean_wage": nw.Float64(),
+    "hourly_p10_wage": nw.Float64(),
+    "hourly_p25_wage": nw.Float64(),
+    "hourly_median_wage": nw.Float64(),
+    "hourly_p75_wage": nw.Float64(),
+    "hourly_p90_wage": nw.Float64(),
+    "annual_mean_wage": nw.Float64(),
+    "annual_p10_wage": nw.Float64(),
+    "annual_p25_wage": nw.Float64(),
+    "annual_median_wage": nw.Float64(),
+    "annual_p75_wage": nw.Float64(),
+    "annual_p90_wage": nw.Float64(),
+    "mean_wage_rse_pct": nw.Float64(),
+    "hourly_wages_top_coded": nw.Boolean(),
+    "annual_wages_top_coded": nw.Boolean(),
+    EXTRACTED_AT: _LINEAGE,
+    SRC_MODIFIED_AT: _LINEAGE,
+}
+"""The columns both tables end with: wages, top-code flags, lineage."""
 OEWS_SCHEMAS: Final[Mapping[OewsTable, nw.Schema]] = {
     "oews_national": nw.Schema(
         {
@@ -118,23 +117,7 @@ OEWS_SCHEMAS: Final[Mapping[OewsTable, nw.Schema]] = {
             "occupation_level": nw.Int8(),
             "employment": nw.Int64(),
             "employment_rse_pct": nw.Float64(),
-            "hourly_mean_wage": nw.Float64(),
-            "hourly_p10_wage": nw.Float64(),
-            "hourly_p25_wage": nw.Float64(),
-            "hourly_median_wage": nw.Float64(),
-            "hourly_p75_wage": nw.Float64(),
-            "hourly_p90_wage": nw.Float64(),
-            "annual_mean_wage": nw.Float64(),
-            "annual_p10_wage": nw.Float64(),
-            "annual_p25_wage": nw.Float64(),
-            "annual_median_wage": nw.Float64(),
-            "annual_p75_wage": nw.Float64(),
-            "annual_p90_wage": nw.Float64(),
-            "mean_wage_rse_pct": nw.Float64(),
-            "hourly_wages_top_coded": nw.Boolean(),
-            "annual_wages_top_coded": nw.Boolean(),
-            EXTRACTED_AT: _LINEAGE,
-            SRC_MODIFIED_AT: _LINEAGE,
+            **_SHARED,
         }
     ),
     "oews_geo": nw.Schema(
@@ -150,23 +133,7 @@ OEWS_SCHEMAS: Final[Mapping[OewsTable, nw.Schema]] = {
             "employment_rse_pct": nw.Float64(),
             "employment_per_1000_jobs": nw.Float64(),
             "location_quotient": nw.Float64(),
-            "hourly_mean_wage": nw.Float64(),
-            "hourly_p10_wage": nw.Float64(),
-            "hourly_p25_wage": nw.Float64(),
-            "hourly_median_wage": nw.Float64(),
-            "hourly_p75_wage": nw.Float64(),
-            "hourly_p90_wage": nw.Float64(),
-            "annual_mean_wage": nw.Float64(),
-            "annual_p10_wage": nw.Float64(),
-            "annual_p25_wage": nw.Float64(),
-            "annual_median_wage": nw.Float64(),
-            "annual_p75_wage": nw.Float64(),
-            "annual_p90_wage": nw.Float64(),
-            "mean_wage_rse_pct": nw.Float64(),
-            "hourly_wages_top_coded": nw.Boolean(),
-            "annual_wages_top_coded": nw.Boolean(),
-            EXTRACTED_AT: _LINEAGE,
-            SRC_MODIFIED_AT: _LINEAGE,
+            **_SHARED,
         }
     ),
 }
@@ -245,14 +212,18 @@ def _pivot(con: duckdb.DuckDBPyConnection, table: OewsTable, *keys: str) -> Lake
                 .max()
                 .cast(schema[measure])  # employment is a whole number of jobs: Int64
                 .alias(measure)
-                for code, measure in _MEASURES.items()
+                for measure, code in OEWS_MEASURES.items()
                 if measure in schema
             ),
             *(
                 (
                     top_coded
                     & nw.col("datatype_code").is_in(
-                        [code for code, measure in _MEASURES.items() if measure.startswith(unit)]
+                        [
+                            code
+                            for measure, code in OEWS_MEASURES.items()
+                            if measure.startswith(unit)
+                        ]
                     )
                 )
                 .any()
@@ -265,10 +236,10 @@ def _pivot(con: duckdb.DuckDBPyConnection, table: OewsTable, *keys: str) -> Lake
 
 
 def build_oews_national(con: duckdb.DuckDBPyConnection) -> LakeFrame:
-    """The rows of ``oews_national`` from ``lake.bls.raw``, lazily: nothing runs until collected.
+    """The rows of ``oews_national``, lazily.
 
-    Labels are left-joined, so a code missing from its mapping table gives a null label for the
-    ``labels_found`` check to report, not a dropped row.
+    Labels are left-joined: a code missing from its mapping table keeps its row with a null label,
+    which the ``labels_found`` check reports.
     """
     # Only oe.series says which sector an industry is in. Taking the sector where min == max keeps
     # the join one row per industry whatever oe.series holds: an industry filed under two sectors
@@ -309,11 +280,7 @@ def build_oews_national(con: duckdb.DuckDBPyConnection) -> LakeFrame:
 
 
 def build_oews_geo(con: duckdb.DuckDBPyConnection) -> LakeFrame:
-    """The rows of ``oews_geo`` from ``lake.bls.raw``, lazily: nothing runs until collected.
-
-    Labels are left-joined, so a code missing from its mapping table gives a null label for the
-    ``labels_found`` check to report, not a dropped row.
-    """
+    """The rows of ``oews_geo``, lazily; labels left-joined as in ``build_oews_national``."""
     return (
         _pivot(con, "oews_geo", "areatype_code", "area_code", "occupation_code")
         .join(  # on both: an area filed under another areatype than its series gets no name
@@ -358,10 +325,9 @@ OEWS_BUILDS: Final[Mapping[OewsTable, Callable[[duckdb.DuckDBPyConnection], Lake
 def oews_checks(
     con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFrame
 ) -> tuple[Check, ...]:
-    """The invariants ``built`` must hold to be written to ``table``; nothing runs here.
+    """The invariants ``built`` must hold to be written to ``table``, each one lazy query over it.
 
-    Each ``violations`` frame is one small query over ``built``, so hand in a staged (materialised)
-    build, as ``write_oews`` does, not the lazy pipeline.
+    Hand in a staged build, as ``write_oews`` does: over the lazy pipeline every check re-runs it.
     """
     key: tuple[str, str, str] = OEWS_KEYS[table]
     measures: list[str] = [c for c in OEWS_SCHEMAS[table] if c in OEWS_MEASURES]
@@ -392,7 +358,12 @@ def oews_checks(
                 how="full",
                 suffix="_published",
             )
-            .filter(nw.col("built").fill_null(0) != nw.col("published").fill_null(0)),
+            .select(  # full join: a year on one side only still shows, counted 0 on the other
+                year=nw.coalesce("year", "year_published"),
+                built=nw.col("built").fill_null(0),
+                published=nw.col("published").fill_null(0),
+            )
+            .filter(nw.col("built") != nw.col("published")),
         ),
     )
 
@@ -404,12 +375,13 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFram
     previous rows. ``ValueError`` names the failed check with up to five offending rows.
     """
     target: str = f"lake.{BLS_DATA}.{table}"
+    staged: str = f"{table}_stage"
     scan_oews(con, table)  # the migration is applied and agrees with OEWS_SCHEMAS: before any work
     con.register("oews_built", built.to_native())
     try:
         # Staged outside the transaction: DuckDB lets one write to a single attached database.
-        con.execute(f"create or replace temp table {table}_stage as from oews_built")
-        stage: LakeFrame = scan(con, f"{table}_stage", OEWS_SCHEMAS[table])
+        con.execute(f"create or replace temp table {staged} as from oews_built")
+        stage: LakeFrame = scan(con, staged, OEWS_SCHEMAS[table])
         if collect(stage.head(1)).is_empty():
             raise ValueError(f"{target}: nothing to write, bls.raw holds no observations for it")
         for check in oews_checks(con, table, stage):
@@ -419,9 +391,9 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFram
                     f"{target} failed check {check.name}: {check.invariant}. "
                     f"Offending rows (up to 5):\n{broken.write_ndjson()}"
                 )
-        with transaction(con):  # table is an OewsTable literal, never input
-            con.execute(f"delete from {target} where year in (select year from {table}_stage)")  # noqa: S608
-            con.execute(f"insert into {target} by name from {table}_stage")
+        with transaction(con):  # both names come from an OewsTable literal, never input
+            con.execute(f"delete from {target} where year in (select year from {staged})")  # noqa: S608
+            con.execute(f"insert into {target} by name from {staged}")
     finally:
-        con.execute(f"drop table if exists {table}_stage")
+        con.execute(f"drop table if exists {staged}")
         con.unregister("oews_built")
