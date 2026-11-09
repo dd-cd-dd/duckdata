@@ -1,11 +1,9 @@
 """Shared fixtures: no pyarrow, a log sink, and a real seeded lake in ``tmp_path``.
 
-The lake is hatched once per session exactly as ``incubate`` would (the repo's ``egg.sql`` then
-every ``V*.sql`` migration in order) and its raw tables are written the way ``dd_scrape`` writes
-them: a polars frame with the file's exact schema plus the two lineage columns, streamed into a
-DuckDB ``create or replace table``. Each test gets its own copy (DuckLake's ``data_path`` is
-relative, so a copied directory is an independent lake). Everything ``dd_clean`` reads is
-therefore the real catalog, the real DuckLake and the real dtypes; only the rows are small.
+The lake is hatched once per session as ``incubate`` would (``egg.sql``, then every migration) and
+its raw tables are written as ``dd_scrape`` writes them, so ``dd_clean`` reads the real catalog and
+dtypes; only the rows are small. Each test gets its own copy: DuckLake's ``data_path`` is relative,
+so a copied directory is an independent lake.
 """
 
 import importlib.abc
@@ -30,7 +28,7 @@ type Execute = Callable[[str], None]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
 ``lake``."""
 INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
-"""The repo's real egg and migrations: the test lake is hatched exactly as ``incubate`` would."""
+"""The repo's real egg and migrations."""
 EXTRACTED: Final = datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC)
 SRC_MODIFIED: Final = datetime(2026, 5, 15, 14, 0, 0, tzinfo=UTC)
 
@@ -114,7 +112,6 @@ SERIES: Final = pl.DataFrame(
     ],
     schema=file_schema(OE, "oe.series"),
 )
-"""One ``oe.series`` row per observation, its ``series_id`` built as BLS builds it."""
 DATA: Final = pl.DataFrame(
     {
         "series_id": SERIES["series_id"],
@@ -139,12 +136,10 @@ INDUSTRY: Final = pl.DataFrame(
     },
     schema=file_schema(OE, "oe.industry"),
 )
-"""Real ``oe.industry`` rows."""
 SECTOR: Final = pl.DataFrame(
     {"sector_code": ["00--01", "22"], "sector_name": ["Cross-industry", "Utilities"]},
     schema=file_schema(OE, "oe.sector"),
 )
-"""Real-looking ``oe.sector`` rows."""
 OCCUPATION: Final = pl.DataFrame(
     {
         "occupation_code": ["000000", "151254", "251071", "291211"],
@@ -166,7 +161,6 @@ OCCUPATION: Final = pl.DataFrame(
     },
     schema=file_schema(OE, "oe.occupation"),
 )
-"""Real-looking ``oe.occupation`` rows: the total and three detailed occupations."""
 AREA: Final = pl.DataFrame(
     {
         "state_code": ["00", "06", "66", "48", "39"],
@@ -182,7 +176,6 @@ AREA: Final = pl.DataFrame(
     },
     schema=file_schema(OE, "oe.area"),
 )
-"""Real ``oe.area`` rows: the nation, a state, a territory, a metro and a nonmetro."""
 RAW: Final[Mapping[str, pl.DataFrame]] = {
     name: df.with_columns(
         pl.lit(EXTRACTED, pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
@@ -200,9 +193,8 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
         }
     ).items()
 }
-"""What every raw OEWS table of the seeded lake holds, lineage columns included: real-looking rows
-in ``oe.series``, ``oe.data.1.AllData`` and the mapping tables ``bls.data`` joins (industry,
-sector, occupation, area), the rest empty but with their exact schema."""
+"""Every raw OEWS table of the seeded lake, lineage columns included; the files ``bls.data`` is
+not built from are empty, with their exact schema."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):
@@ -221,9 +213,7 @@ class NoPyarrow(importlib.abc.MetaPathFinder):
 
 @pytest.fixture(autouse=True)
 def no_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test runs without pyarrow, so reads are only ever tested on the Arrow C stream path
-    production uses: narwhals' own DuckDB ``collect()`` (pyarrow) fails here, not in production.
-    """
+    """Every test runs without pyarrow, so reads are tested on the Arrow C stream path only."""
     for mod in [m for m in sys.modules if m.partition(".")[0] == "pyarrow"]:
         monkeypatch.delitem(sys.modules, mod)
     monkeypatch.setattr(sys, "meta_path", [NoPyarrow(), *sys.meta_path])
@@ -240,10 +230,7 @@ def logs() -> Iterator[list[str]]:
 
 @pytest.fixture(scope="session")
 def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Hatch the real lake (``egg.sql`` then every ``V<n>__*.sql`` in version order) once per
-    session and write every ``RAW`` frame to ``bls_table(name)`` as ``dd_scrape`` does (through the
-    Arrow C stream of ``collect_batches``, so no pyarrow). Returns its ``duckdata`` directory.
-    """
+    """The seeded lake's ``duckdata`` directory, hatched and filled from ``RAW`` once a session."""
     root: Path = tmp_path_factory.mktemp("hatched")
     (root / "duckdata").mkdir()
     migrations: list[Path] = sorted(
