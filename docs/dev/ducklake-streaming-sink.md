@@ -144,7 +144,7 @@ pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
 ## Typing
 
 *Historical: the narwhals bullets below describe the pipeline before 2026-11-09. dd_scrape no longer
-uses narwhals and has no pyrefly sub-config; dd_clean's `_raw.py` keeps its own.*
+uses narwhals and has no pyrefly sub-config; dd_clean's `_lake.py` keeps its own.*
 
 - **Under the repo's strict preset, `nw.from_native(pl.LazyFrame)` doesn't type-check.** pyrefly
   reports `no-matching-overload`, and annotating `nw.LazyFrame[pl.LazyFrame]` gives

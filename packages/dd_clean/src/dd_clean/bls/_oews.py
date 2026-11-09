@@ -30,7 +30,8 @@ type OewsFile = Literal[
     "oe.series",
     "oe.data.1.AllData",
 ]
-"""A BLS OEWS file ``dd-scrape bls fetch`` lands by default, one ``lake.bls.raw`` table each."""
+"""A BLS OEWS file ``dd-scrape bls fetch`` lands by default, one ``lake.bls.raw`` table each.
+``oe.data.0.Current`` is not one: it is a subset of ``oe.data.1.AllData``."""
 OEWS_FILES: Final[tuple[OewsFile, ...]] = (
     "oe.area",
     "oe.areatype",

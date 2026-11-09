@@ -20,8 +20,9 @@ Both carry the occupation code, name and BLS display level, the OEWS measures as
 `dd_src_modified_at`.
 `oews_national` adds the industry (code, name, level) and its sector; `oews_geo` adds `geo_type` (`national`, `state`,
 `metro`, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
-`employment_per_1000_jobs` and `location_quotient`. Every column is described under `dd_clean.bls.OEWS_SCHEMAS`; the
-design and its reasons are in `docs/dev/oews-clean-schema.md`.
+`employment_per_1000_jobs` and `location_quotient`. Every column is described in
+`docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md`; the design and its reasons are in
+`docs/dev/oews-clean-schema.md`.
 
 ## Querying the tables
 
@@ -67,51 +68,57 @@ uv run dd-clean bls build oews_geo                    # just this one
 
 `describe` prints one line per table (`lake.bls.raw.oe_series  6,023,970 rows  series_id String, ...`); `build` prints
 each table's rows per year, and for `oews_geo` per year and geo_type (`lake.bls.data.oews_geo 2025 metro  150,023
-rows`), as read back from the table. Those lines are the commands' results and go to stdout, bare, so they pipe
-(`dd-clean bls describe | sort -k2`, `... > tables.txt`). Both log a table that fails (`oews_geo: CatalogException:
-...`) to stderr through [loguru](https://loguru.readthedocs.io/) and carry on, and exit 1 at the end if any failed. On the May 2025 lake, `build` takes about 2.5 s and 0.85 GB peak RSS.
+rows`). Results go to stdout, so they pipe. A table that fails is logged to stderr through
+[loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed. On the May 2025
+lake, `build` takes about 2.5 s and 0.85 GB peak RSS.
 
 ## Python
 
 ```python
 import narwhals as nw
 
-from dd_clean.bls import build_oews, collect, scan_data, scan_raw, write_oews
+from dd_clean.bls import build_oews_national, collect, scan_oews, write_oews
 from duckdata import open_lake
 
 with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `lake`, session time zone UTC
-    series = scan_raw(con, "oe.series")  # a LakeFrame (lazy, over DuckDB), checked == RAW_SCHEMAS["oe.series"]
-    national = series.filter(nw.col("areatype_code") == "N").select("series_id", "industry_code")
-    collect(national.head(5))  # nw.DataFrame[pl.DataFrame]: the only point anything leaves DuckDB
-    geo = scan_data(con, "oews_geo")  # checked == OEWS_SCHEMAS["oews_geo"]
-    collect(geo.filter(nw.col("geo_type") == "metro").select(nw.len()))
+    geo = scan_oews(con, "oews_geo")  # a LakeFrame: lazy, over DuckDB, schema verified
+    collect(geo.filter(nw.col("geo_type") == "metro").select(nw.len()))  # pl.DataFrame: only this leaves DuckDB
+    scan_oews(con, "oe.series")  # raw tables open the same way, by BLS file name
 
-with open_lake("write") as con:  # the lake attached writable
-    write_oews(con, "oews_national", build_oews(con, "oews_national"))
+with open_lake("write") as con:
+    write_oews(con, "oews_national", build_oews_national(con))
 ```
 
-`dd_clean.bls` is one data source of `dd_clean`; `dd_clean.cli` is the thin cyclopts entrypoint. The lake is opened by
-`duckdata.open_lake` (and written in `duckdata.transaction`); `_raw.py` holds the one schema check; `_oews.py` holds the friendly tables.
+| Module | Holds |
+|---|---|
+| `dd_clean/_lake.py` | `LakeFrame`; `scan(con, table, schema)`, any table as a lazy frame, refusing schema drift; `collect(lf)`, a `pl.DataFrame` |
+| `dd_clean/bls/_oews.py` | `RAW_SCHEMAS`, `OEWS_SCHEMAS`, `OEWS_KEYS`; `scan_oews(con, name)`; `build_oews_national(con)`, `build_oews_geo(con)` (also by table in `OEWS_BUILDS`); `oews_checks(con, table, built)`; `write_oews(con, table, built)` |
+| `dd_clean/cli.py` | The cyclopts entrypoint |
 
 ## Behaviour
 
-- **Strict reads.** `RAW_SCHEMAS` is each BLS file's `pl.Schema` from `dd_scrape` as an `nw.Schema`, plus the lineage
-  columns `dd_extracted_at` and `dd_src_modified_at` (`Datetime("us", "UTC")`). `scan_raw` and `scan_data` compare the
-  table's schema, column order included, and raise `ValueError` giving the differing columns and the actual order.
-- **Strict writes.** `write_oews` first checks the lake table's own schema (so V2 is applied), then runs the frame once
-  into a temp table. Nothing is written unless the frame is exactly `OEWS_SCHEMAS[table]`, its key is unique (a
-  repeated key, from a duplicate row in a mapping table or an industry under two sector_codes in `oe_series`, is
-  named), and per year its non-null measure cells equal the non-null raw values of the table's series; an empty build
-  is refused. One transaction then replaces the years it
-  holds: re-runs are idempotent, other years stay, and a failure (a code missing from its mapping table fails V2's NOT
-  NULL with `duckdb.ConstraintException`) keeps the previous rows. Design: `docs/dev/oews-clean-schema.md` section 8.
+- **Lazy until staged.** The builds are narwhals expressions over DuckDB relations, so they compile to SQL that streams
+  over the lake's parquet files. Each observation's key is sliced out of its `series_id`, so the 6M-row `oe_series` is
+  never joined (it is read once, for the 444-row industry -> sector map).
+- **Verified schemas.** `scan_oews` raises `ValueError` unless the table is exactly `RAW_SCHEMAS[name]` or
+  `OEWS_SCHEMAS[name]`, column order included, naming the columns that differ.
+- **Stage once, check, swap.** `write_oews` runs the build once into a temp table and runs `oews_checks` on it:
+
+  | Check | Invariant |
+  |---|---|
+  | `unique_key` | One row per `OEWS_KEYS[table]`. DuckLake has no UNIQUE, and a duplicate key in a mapping table would repeat rows |
+  | `labels_found` | Only measures are null: no code missing from its mapping table, no industry under two sectors, no unknown areatype |
+  | `values_reconcile` | Per year, as many non-null measure cells as `bls.raw` publishes values for the table's series: the pivot merged or dropped nothing |
+
+  A failed check raises `ValueError` naming the check, with up to five offending rows as JSON lines; an empty build is
+  refused too. Otherwise one transaction replaces the years the build holds: re-runs are idempotent, other years stay,
+  and any failure keeps the previous rows.
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and `OEWS_SCHEMAS` must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake.
-- **Read-only by default.** `duckdata.open_lake()` attaches the lake `read_only`; only `open_lake("write")` can write.
-- **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone, which depends on the machine; the
-  session is pinned to `UTC` so the lineage columns always read as `Datetime("us", "UTC")`.
-- **No pyarrow.** narwhals' own `collect()` on DuckDB goes through pyarrow, which is not a dependency; `collect` reads
-  the relation's Arrow C stream straight into polars instead.
+- **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`
+  so the lineage columns always read as `Datetime("us", "UTC")`.
+- **No pyarrow.** narwhals' own `collect()` on DuckDB needs pyarrow, which is not a dependency; `collect` reads the
+  relation's Arrow C stream straight into polars instead.
 
 ## Development
 
