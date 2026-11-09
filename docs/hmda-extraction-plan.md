@@ -3,7 +3,7 @@
 Decisions from `hmda-program.md` and `hmda-bulk-lar-files.md` (four probes, 2026-11-09), as built in
 `packages/dd_scrape/src/dd_scrape/hmda/` (`_schemas.py` columns and `SCHEMAS`; `_files.py` names, session,
 `head`/`discover`/`defaults`/`download`; `_lake.py` `replace_file_partition`, `partition_modified`, `fetch`),
-`dd-scrape hmda` in `cli.py`, `incubator/V5__hmda_raw.sql` and `packages/dd_scrape/tests/test_hmda.py`. The shape is
+`dd-scrape hmda` in the package's `__init__.py` (registered on the root app in `cli.py`), `incubator/V5__hmda_raw.sql` and `packages/dd_scrape/tests/test_hmda.py`. The shape is
 QCEW's (`qcew-extraction-plan.md` §6): discover -> HEAD compared with the lake's `dd_src_modified_at` -> streamed
 download, the member's deflate stream rewrapped as gzip in the run dir -> a line pass, then a polars scan -> one
 DuckLake transaction replacing one `filename` partition. Lake access goes through `duckdata` (`open_lake`,

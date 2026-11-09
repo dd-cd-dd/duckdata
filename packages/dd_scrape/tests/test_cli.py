@@ -1,5 +1,6 @@
-"""The cyclopts wiring: routing names to datasets, defaults, shared flags reaching each dataset's
-args, keep-going failures, usage errors, help. ``fetch`` is faked; the modules have their own tests.
+"""The ``bls`` cyclopts wiring (``dd_scrape.bls.app``, driven through the root ``cli.app``): routing
+names to datasets, defaults, shared flags reaching each dataset's args, keep-going failures, usage
+errors, help. ``fetch`` is faked; the modules have their own tests.
 """
 
 import io
@@ -29,8 +30,8 @@ PAGE: Final = b"""<a href="https://data.bls.gov/cew/data/files/2025/csv/2025_ann
 """A QCEW download page: 2025 complete, 2026 quarterly only."""
 
 
-def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> cli.Datasets:
-    """``cli.DATASETS`` with one recording ``fetch`` that raises ``errors[name]``."""
+def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> bls.Datasets:
+    """``bls.DATASETS`` with one recording ``fetch`` that raises ``errors[name]``."""
 
     def fetch(run: bls.Run, name: str, args: Args) -> bls.FetchResult:
         qtr: bls.Qtr | None = args.qtr if isinstance(args, bls.QcewArgs) else None
@@ -39,7 +40,7 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> cli.Datasets
             raise errors[name]
         return bls.FetchResult(name, "downloaded", MODIFIED, 10, 5, bls.bls_table(name))
 
-    d: cli.Datasets = cli.DATASETS
+    d: bls.Datasets = bls.DATASETS
     return {
         "oe": d["oe"]._replace(fetch=fetch),
         "ce": d["ce"]._replace(fetch=fetch),
@@ -51,21 +52,21 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> cli.Datasets
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Calls:
     recorded: Calls = []
-    monkeypatch.setattr(cli, "DATASETS", fake_datasets({}, recorded))
+    monkeypatch.setattr(bls, "DATASETS", fake_datasets({}, recorded))
     monkeypatch.chdir(tmp_path)
     return recorded
 
 
 def test_datasets_bind_each_module_to_its_database() -> None:
-    assert tuple(cli.DATASETS) == PREFIXES
-    assert [(p, cli.DATASETS[p].fetch, cli.DATASETS[p].args) for p in PREFIXES] == [
+    assert tuple(bls.DATASETS) == PREFIXES
+    assert [(p, bls.DATASETS[p].fetch, bls.DATASETS[p].args) for p in PREFIXES] == [
         ("oe", bls.oews.fetch, bls.OewsArgs()),
         ("ce", bls.ces.fetch, bls.CesArgs(dataset="ce")),
         ("sm", bls.ces.fetch, bls.CesArgs(dataset="sm")),
         ("qcew", bls.qcew.fetch, bls.QcewArgs()),
     ]
-    assert cli.DATASETS["ce"].defaults() == bls.ces.defaults(bls.CE)
-    assert cli.DATASETS["sm"].defaults() == bls.ces.defaults(bls.SM)
+    assert bls.DATASETS["ce"].defaults() == bls.ces.defaults(bls.CE)
+    assert bls.DATASETS["sm"].defaults() == bls.ces.defaults(bls.SM)
 
 
 @pytest.mark.parametrize(
@@ -80,7 +81,7 @@ def test_fetch_defaults(
     calls: Calls, serve: Serve, logs: list[str], argv: list[str], dbs: tuple[bls.Prefix, ...]
 ) -> None:
     sent = serve(200, {"Content-Length": str(len(PAGE))}, PAGE)
-    want: list[tuple[bls.Prefix, str]] = [(p, n) for p in dbs for n in cli.DATASETS[p].defaults()]
+    want: list[tuple[bls.Prefix, str]] = [(p, n) for p in dbs for n in bls.DATASETS[p].defaults()]
     cli.app(["bls", "fetch", *argv], result_action="return_value")
     assert [(p, n) for p, n, *_ in calls] == want
     assert len(sent) == 2 * ("qcew" in dbs)  # once for want, once for the run
@@ -145,7 +146,7 @@ def test_fetch_usage_errors_start_no_run(
 def test_fetch_keeps_going_and_exits_1(
     calls: Calls, monkeypatch: pytest.MonkeyPatch, logs: list[str], error: Exception
 ) -> None:
-    monkeypatch.setattr(cli, "DATASETS", fake_datasets({"ce.series": error}, calls))
+    monkeypatch.setattr(bls, "DATASETS", fake_datasets({"ce.series": error}, calls))
     with pytest.raises(SystemExit, match=r"^1 of 3 files failed: ce\.series$"):
         cli.app(["bls", "fetch", "ce.footnote", "ce.series", "sm.area"])
     assert [n for _, n, *_ in calls] == ["ce.footnote", "ce.series", "sm.area"]
@@ -160,9 +161,9 @@ def test_discover_logs_each_database_and_exits_1_on_failure(
             raise OSError("HTTP 503")
         return [bls.ListingEntry(f"{prefix}.x", 1, MODIFIED, "table")]
 
-    d: cli.Datasets = cli.DATASETS
+    d: bls.Datasets = bls.DATASETS
     monkeypatch.setattr(
-        cli, "DATASETS", {p: d[p]._replace(discover=partial(listing, p)) for p in PREFIXES}
+        bls, "DATASETS", {p: d[p]._replace(discover=partial(listing, p)) for p in PREFIXES}
     )
     with pytest.raises(SystemExit, match=r"^1 of 3 listings failed: ce$"):
         cli.app(["bls", "discover"])

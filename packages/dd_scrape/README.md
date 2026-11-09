@@ -93,8 +93,9 @@ qcew.partition_modified("qcew.area_titles")  # the dd_src_modified_at the lake h
 qcew.defaults()  # the 5 titles, then every yearly singlefile the download page links (one GET, no HEAD)
 ```
 
-`dd_scrape.cli` sends each `--db` prefix, and each named file by the text before its first dot, to the module that owns
-its database (`oews`, `ces`, `qcew`). Before the run starts, that database's `file_schema` (`_common.file_schema` for
+`dd_scrape.bls`'s `app` (the `dd-scrape bls` commands, registered on the root app in `dd_scrape.cli`) sends each `--db`
+prefix, and each named file by the text before its first dot, to the module that owns its database (`oews`, `ces`,
+`qcew`). Before the run starts, that database's `file_schema` (`_common.file_schema` for
 `oe`, `ce` and `sm`, `qcew.file_schema` for `qcew`) rejects any name it does not have. Each module has `discover`,
 `defaults`, `download` and `fetch`; how the datasets differ is code in those modules, not flags on a descriptor.
 `_common.py` holds what they share.
