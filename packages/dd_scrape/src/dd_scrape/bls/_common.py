@@ -152,11 +152,25 @@ class CesArgs(FetchArgs):
     dataset: Literal["ce", "sm"]
 
 
+type Qtr = Literal["1", "2", "3", "4"]
+"""A calendar quarter as QCEW's ``qtr`` column writes it (the annual files' ``A`` is not one)."""
+
+
 @attrs.frozen(kw_only=True)
 class QcewArgs(FetchArgs):
-    """``FetchArgs`` for ``qcew.fetch``."""
+    """``FetchArgs`` for ``qcew.fetch``.
+
+    Attributes
+    ----------
+    qtr
+        Only this quarter of a ``qcew.<year>_qtrly_singlefile`` (``bls fetch --quarter``): the
+        whole yearly zip is still downloaded (BLS publishes no smaller one), but only that
+        quarter's rows are compared, sunk and replaced, the file's other quarters untouched.
+        ``None`` is the whole file. Set on a title or an annual file, the fetch is a ``ValueError``.
+    """
 
     dataset: Literal["qcew"] = "qcew"
+    qtr: Qtr | None = None
 
 
 def is_data_file(name: str, db: BlsDatabase) -> bool:

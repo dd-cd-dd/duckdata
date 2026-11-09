@@ -23,6 +23,7 @@ from dd_scrape.bls import (
     OewsArgs,
     Prefix,
     QcewArgs,
+    Qtr,
     Run,
     bls_table,
     ces,
@@ -33,15 +34,17 @@ from dd_scrape.bls import (
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
 request headers)``."""
-type Calls = list[tuple[Prefix, str, Path, bool]]
-"""Every dataset ``fetch`` call the fake saw: ``(args.dataset, name, run.dir, args.force)``.
+type Calls = list[tuple[Prefix, str, Path, bool, Qtr | None]]
+"""Every dataset ``fetch`` call the fake saw: ``(args.dataset, name, run.dir, args.force,
+args.qtr)``, the last ``None`` for every dataset but qcew.
 
 The prefix comes from the args model the CLI built, so it checks the routing end to end.
 """
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
+PREFIXES: Final[tuple[Prefix, ...]] = ("oe", "ce", "sm", "qcew")
 
 
-def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Prefix, cli.AnyDataset]:
+def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> cli.Datasets:
     """``cli.DATASETS`` with every module's ``fetch`` one fake that records into ``calls`` and
     raises ``errors[name]``; args, discover and defaults stay real."""
 
@@ -50,12 +53,25 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Pref
         assert run.dir.name == f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
         assert run.extracted_at.tzinfo is UTC
         assert run.extracted_at.microsecond == 0  # whole seconds, as the stamp in the name
-        calls.append((args.dataset, name, run.dir, args.force))
+        calls.append(
+            (
+                args.dataset,
+                name,
+                run.dir,
+                args.force,
+                args.qtr if isinstance(args, QcewArgs) else None,
+            )
+        )
         if name in errors:
             raise errors[name]
         return FetchResult(name, "downloaded", MODIFIED, 10, 5, bls_table(name))
 
-    return {p: d._replace(fetch=fetch) for p, d in cli.DATASETS.items()}
+    return {
+        "oe": cli.DATASETS["oe"]._replace(fetch=fetch),
+        "ce": cli.DATASETS["ce"]._replace(fetch=fetch),
+        "sm": cli.DATASETS["sm"]._replace(fetch=fetch),
+        "qcew": cli.DATASETS["qcew"]._replace(fetch=fetch),
+    }
 
 
 @pytest.fixture
@@ -68,14 +84,14 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Calls:
 
 
 def test_datasets_bind_each_module_to_its_database() -> None:
-    assert list(cli.DATASETS) == ["oe", "ce", "sm", "qcew"]
-    assert [d.fetch for d in cli.DATASETS.values()] == [
+    assert tuple(cli.DATASETS) == PREFIXES
+    assert [cli.DATASETS[p].fetch for p in PREFIXES] == [
         oews.fetch,
         ces.fetch,
         ces.fetch,
         qcew.fetch,
     ]
-    assert [d.args for d in cli.DATASETS.values()] == [
+    assert [cli.DATASETS[p].args for p in PREFIXES] == [
         OewsArgs(),
         CesArgs(dataset="ce"),
         CesArgs(dataset="sm"),
@@ -109,7 +125,7 @@ def test_fetch_db_flag_and_options(calls: Calls) -> None:
     cli.app(
         ["bls", "fetch", "--db", "sm", "--db", "sm", "--cache", "c"], result_action="return_value"
     )
-    assert [(p, n, d.parent, force) for p, n, d, force in calls] == [
+    assert [(p, n, d.parent, force) for p, n, d, force, _ in calls] == [
         ("sm", n, Path("c"), False) for n in ces.defaults(SM)
     ]
 
@@ -120,7 +136,7 @@ def test_fetch_force_reaches_every_dataset(calls: Calls) -> None:
         ["bls", "fetch", "qcew.area_titles", "ce.footnote", "oe.release", "sm.area", "--force"],
         result_action="return_value",
     )
-    assert [(p, n, force) for p, n, _, force in calls] == [
+    assert [(p, n, force) for p, n, _, force, _ in calls] == [
         ("qcew", "qcew.area_titles", True),
         ("ce", "ce.footnote", True),
         ("oe", "oe.release", True),
@@ -203,7 +219,7 @@ def test_discover_logs_each_database_and_exits_1_on_failure(
         return discover
 
     monkeypatch.setattr(
-        cli, "DATASETS", {p: d._replace(discover=discover_of(p)) for p, d in cli.DATASETS.items()}
+        cli, "DATASETS", {p: cli.DATASETS[p]._replace(discover=discover_of(p)) for p in PREFIXES}
     )
     with pytest.raises(SystemExit, match="1 of 3 listings failed: ce"):
         cli.app(["bls", "discover"])
@@ -249,5 +265,84 @@ def test_fetch_db_qcew_failing_listing_exits_with_the_message(
     with pytest.raises(SystemExit, match=r"404 .*downloadable-data-files\.htm"):
         cli.app(["bls", "fetch", "--db", "qcew"])
     assert [(m, url) for m, url, _ in sent] == [("GET", qcew.INDEX_URL)]  # a 404 is not retried
+    assert calls == []
+    assert not (tmp_path / ".cache").exists()
+
+
+PAGE: Final = """<a href="https://data.bls.gov/cew/data/files/2025/csv/2025_annual_singlefile.zip">a</a>
+<a href="https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip">q</a>
+<a href="https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip">q</a>"""
+"""A QCEW download page: 2025 complete, 2026 quarterly only."""
+
+
+def test_fetch_year_fetches_the_years_files_the_page_lists(calls: Calls, serve: Serve) -> None:
+    """``--year`` reads the page once and takes that year's files, annual first; nothing else
+    runs, not even --db's defaults."""
+    sent = serve(200, {"Content-Length": str(len(PAGE))}, PAGE.encode())
+    cli.app(
+        ["bls", "fetch", "--year", "2026", "--year", "2025", "--year", "2026", "--force"],
+        result_action="return_value",
+    )
+    assert [(m, url) for m, url, _ in sent] == [("GET", qcew.INDEX_URL)] * 2  # once per year
+    assert [(p, n, force, q) for p, n, _, force, q in calls] == [
+        ("qcew", "qcew.2026_qtrly_singlefile", True, None),
+        ("qcew", "qcew.2025_annual_singlefile", True, None),
+        ("qcew", "qcew.2025_qtrly_singlefile", True, None),
+    ]
+
+
+def test_fetch_quarter_fetches_its_years_file_with_the_quarter_set(
+    calls: Calls, serve: Serve
+) -> None:
+    """``--quarter`` needs no page: the file is the year's quarterly one, and the qcew args carry
+    the quarter; the shared --force still reaches it."""
+    sent = serve(200, {"Content-Length": "0"}, b"")
+    cli.app(
+        ["bls", "fetch", "--quarter", "2026-Q2", "--quarter=2024-Q4", "--quarter", "2026-Q2"],
+        result_action="return_value",
+    )
+    assert sent == []
+    assert [(p, n, force, q) for p, n, _, force, q in calls] == [
+        ("qcew", "qcew.2026_qtrly_singlefile", False, "2"),
+        ("qcew", "qcew.2024_qtrly_singlefile", False, "4"),
+    ]
+    calls.clear()
+    cli.app(  # its own cache: a second run in the same second cannot share the directory
+        ["bls", "fetch", "--quarter", "2026-Q1", "--force", "--cache", "c"],
+        result_action="return_value",
+    )
+    assert [(p, n, force, q) for p, n, _, force, q in calls] == [
+        ("qcew", "qcew.2026_qtrly_singlefile", True, "1")
+    ]
+
+
+def test_fetch_year_and_quarter_together_and_with_names(calls: Calls, serve: Serve) -> None:
+    serve(200, {"Content-Length": str(len(PAGE))}, PAGE.encode())
+    cli.app(
+        ["bls", "fetch", "--year", "2025", "--quarter", "2026-Q1"], result_action="return_value"
+    )
+    assert [(n, q) for _, n, _, _, q in calls] == [
+        ("qcew.2025_annual_singlefile", None),
+        ("qcew.2025_qtrly_singlefile", None),
+        ("qcew.2026_qtrly_singlefile", "1"),
+    ]
+    calls.clear()
+    with pytest.raises(SystemExit, match="not both"):
+        cli.app(["bls", "fetch", "qcew.area_titles", "--quarter", "2026-Q1"])
+    with pytest.raises(SystemExit, match="not both"):
+        cli.app(["bls", "fetch", "ce.series", "--year", "2025"])
+    assert calls == []
+
+
+@pytest.mark.parametrize("bad", ["2026-Q5", "2026-Q0", "2026Q1", "26-Q1", "2026-q1", "Q1-2026"])
+def test_fetch_rejects_a_malformed_quarter(
+    calls: Calls, tmp_path: Path, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.app(["bls", "fetch", "--quarter", bad])
+    captured = capsys.readouterr()
+    assert f"not a quarter (YYYY-Q1 .. YYYY-Q4): '{bad}'" in re.sub(
+        r"\s+", " ", captured.out + captured.err
+    )
     assert calls == []
     assert not (tmp_path / ".cache").exists()

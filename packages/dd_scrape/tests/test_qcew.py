@@ -878,3 +878,73 @@ def test_fetch_on_a_lake_without_the_table_fails_before_any_request(
         qcew.fetch(run, name, QcewArgs(force=True))
     assert [m for m, *_ in sent] == ["GET"]
     assert raw_tables(lake) == [t for t in MIGRATED if t != "qcew_qtrly_singlefile"]
+
+
+@pytest.mark.parametrize(
+    ("text", "quarter"),
+    [("2026-Q1", qcew.Quarter(2026, "1")), ("1990-Q4", qcew.Quarter(1990, "4"))],
+)
+def test_quarter_parse(text: str, quarter: qcew.Quarter) -> None:
+    assert qcew.Quarter.parse(text) == quarter
+    assert quarter.name == f"qcew.{quarter.year}_qtrly_singlefile"
+    assert qcew.is_data_file(quarter.name)
+
+
+@pytest.mark.parametrize("text", ["2026-Q5", "2026Q1", "2026-q1", "26-Q1", ""])
+def test_quarter_parse_rejects(text: str) -> None:
+    with pytest.raises(ValueError, match="not a quarter"):
+        qcew.Quarter.parse(text)
+
+
+def test_year_files_are_the_pages_files_of_that_year(serve: Serve) -> None:
+    serve(200, {"Content-Length": str(len(HTML))}, HTML.encode())
+    assert qcew.year_files(2025) == ("qcew.2025_annual_singlefile",)
+    with pytest.raises(ValueError, match=f"no qcew data file for 2024 on {INDEX_URL}"):
+        qcew.year_files(2024)  # linked relatively, which is not a data file of qcew
+
+
+def test_file_rows_refuses_a_quarter_of_a_file_that_has_none() -> None:
+    assert qcew.file_rows("qcew.2026_qtrly_singlefile", "3") == (
+        "filename = ? and qtr = ?",
+        ["qcew.2026_qtrly_singlefile", "3"],
+    )
+    for name in ("qcew.2025_annual_singlefile", "qcew.area_titles"):
+        with pytest.raises(ValueError, match=r"a quarter \(2\) is only of a qcew\.<year>_qtrly"):
+            qcew.file_rows(name, "2")
+
+
+def with_q2(body: str, estabs: int) -> str:
+    """``body`` plus a Q2 copy of its first data row with ``qtrly_estabs = estabs``."""
+    _header, first, *_ = body.split("\r\n")
+    return body + first.replace('"1","",1234', f'"2","",{estabs}') + "\r\n"
+
+
+def test_sink_a_quarter_replaces_only_that_quarters_rows(lake: Lake, tmp_path: Path) -> None:
+    """Q1 is in the lake from upload A; sinking Q2 of upload B leaves A's Q1 rows, and the
+    partition's stamp is no longer one upload's. A quarter the file lacks writes nothing."""
+    name: str = "qcew.2026_qtrly_singlefile"
+    table: str = qcew.qcew_table(name)
+    src: Path = tmp_path / name
+    src.write_bytes(tagged(name, QTRLY))
+    assert sink(name, src) == 3  # all Q1, stamped MODIFIED
+    assert qcew.partition_modified(name) == qcew.partition_modified(name, "1") == MODIFIED
+    assert qcew.partition_modified(name, "2") is None
+    with pytest.raises(ValueError, match=f"{name}: no rows of quarter 3"):
+        qcew.replace_file_partition(name, src, extracted_at=LATER, src_modified_at=LATER, qtr="3")
+    before: pl.DataFrame = lake(f"from {table} where qtr = '1' order by area_fips")
+    src.write_bytes(tagged(name, with_q2(QTRLY.replace('"",1234,', '"N",0,'), 77)))
+    assert (
+        qcew.replace_file_partition(name, src, extracted_at=LATER, src_modified_at=LATER, qtr="2")
+        == 1
+    )
+    after: pl.DataFrame = lake(f"from {table} order by qtr, area_fips")
+    assert after.filter(pl.col("qtr") == "1").equals(before)  # A's Q1, not B's revised one
+    assert after.filter(pl.col("qtr") == "2").select(
+        "area_fips", "qtrly_estabs", EXTRACTED_AT, SRC_MODIFIED_AT
+    ).rows() == [("01000", 77, LATER, LATER)]
+    assert qcew.partition_modified(name, "2") == LATER
+    assert qcew.partition_modified(name) is None  # two uploads: no one stamp
+    # a whole-file sink takes every quarter back to one upload
+    src.write_bytes(tagged(name, with_q2(QTRLY, 78)))
+    assert sink(name, src, LATER) == 4
+    assert qcew.partition_modified(name) == MODIFIED

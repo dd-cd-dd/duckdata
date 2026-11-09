@@ -2,16 +2,16 @@
 
 import sys
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Final, NamedTuple
+from typing import Annotated, Final, NamedTuple, TypedDict
 
 import attrs
 import duckdb
 import polars as pl
-from cyclopts import App, Parameter
+from cyclopts import App, Parameter, Token
 from loguru import logger
 
 from dd_scrape.bls import (
@@ -62,7 +62,22 @@ class Dataset[A: FetchArgs](NamedTuple):
 
 type AnyDataset = Dataset[OewsArgs] | Dataset[CesArgs] | Dataset[QcewArgs]
 """A ``DATASETS`` row: each module's ``fetch`` takes its own args model, so the table is a union."""
-DATASETS: Final[Mapping[Prefix, AnyDataset]] = {
+
+
+class Datasets(TypedDict):
+    """Every database by prefix (the keys are ``Prefix``), each typed by its own args model.
+
+    So ``DATASETS["qcew"]`` is known to take ``QcewArgs`` while ``DATASETS[prefix]`` is an
+    ``AnyDataset``.
+    """
+
+    oe: Dataset[OewsArgs]
+    ce: Dataset[CesArgs]
+    sm: Dataset[CesArgs]
+    qcew: Dataset[QcewArgs]
+
+
+DATASETS: Final[Datasets] = {
     "oe": Dataset(oews.discover, oews.defaults, oews.fetch, OewsArgs()),
     "ce": Dataset(
         partial(ces.discover, CE),
@@ -90,6 +105,11 @@ _FAILURES: Final = (
 (``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a missing
 header or an unexpected column, a corrupt zip (qcew), or the lake refusing the write
 (``duckdb.Error``)."""
+
+
+def quarters(_type: object, tokens: Sequence[Token]) -> tuple[qcew.Quarter, ...]:
+    """``--quarter``'s cyclopts converter: each token a ``YYYY-Q<1-4>``, else a usage error."""
+    return tuple(qcew.Quarter.parse(token.value) for token in tokens)
 
 
 @bls_app.command(name="discover")
@@ -124,6 +144,11 @@ def discover(*, db: tuple[Prefix, ...] = ("oe", "ce", "sm")) -> None:
 def fetch(
     *names: str,
     db: tuple[Prefix, ...] = ("oe", "ce", "sm"),
+    year: Annotated[tuple[int, ...], Parameter(metavar="YYYY", show_default=False)] = (),
+    quarter: Annotated[
+        tuple[qcew.Quarter, ...],
+        Parameter(converter=quarters, n_tokens=1, metavar="YYYY-Qn", show_default=False),
+    ] = (),
     cache: Path = CACHE_ROOT,
     args: FetchArgs = FetchArgs(),
 ) -> None:
@@ -156,13 +181,39 @@ def fetch(
     db
         Databases to fetch at their defaults when no names are given; repeat for several. qcew is
         opt-in: --db qcew (~11 GB zipped, ~76 GB of CSV).
+    year
+        Fetch only this year of qcew: its data files the download page lists
+        (qcew.YYYY_annual_singlefile then qcew.YYYY_qtrly_singlefile; the current year has no
+        annual until its Q4 lands), each replacing its own rows as usual. Repeat for several
+        years. Instead of names and --db, not with names.
+    quarter
+        Fetch only this quarter of qcew, YYYY-Q1 .. YYYY-Q4. BLS publishes no file smaller than the
+        year's qcew.YYYY_qtrly_singlefile, so that zip is downloaded whole, but only the quarter's
+        rows are compared with the lake, sunk and replaced; the file's other quarters keep their
+        rows. A quarter the file has no rows of yet fails. Repeat for several quarters. Instead
+        of names and --db, not with names.
     cache
         Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/, each
         named after its Last-Modified.
     """
     todo: list[tuple[AnyDataset, str]] = []
     try:
-        for name in names or [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]:
+        if names and (year or quarter):
+            raise ValueError(
+                "--year and --quarter choose the qcew files: give them or names, not both"
+            )
+        for y in dict.fromkeys(year):
+            todo.extend((DATASETS["qcew"], n) for n in qcew.year_files(y))
+        todo.extend(
+            (DATASETS["qcew"]._replace(args=QcewArgs(qtr=q.qtr)), q.name)
+            for q in dict.fromkeys(quarter)
+        )
+        defaults: list[str] = (
+            []
+            if year or quarter
+            else [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]
+        )
+        for name in names or defaults:
             match name.partition(".")[0]:  # each database rejects a name it does not have
                 case "oe":
                     file_schema(OE, name)

@@ -14,7 +14,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, NamedTuple, Self
 
 import duckdb
 import niquests
@@ -30,6 +30,7 @@ from dd_scrape.bls._common import (
     FetchResult,
     ListingEntry,
     QcewArgs,
+    Qtr,
     RawFile,
     Run,
     bls_table,
@@ -124,6 +125,39 @@ INDEX_URL: Final = "https://www.bls.gov/cew/downloadable-data-files.htm"
 """The download page whose links ``defaults`` reads: an HTML page, not a directory listing."""
 
 
+class Quarter(NamedTuple):
+    """One calendar quarter, ``bls fetch --quarter YYYY-Q<1-4>`` parsed.
+
+    The rows of ``name`` whose ``qtr`` column is ``qtr``.
+    """
+
+    year: int
+    qtr: Qtr
+
+    @classmethod
+    def parse(cls, text: str) -> Self:
+        """``2026-Q2`` -> ``Quarter(2026, "2")``; anything else is a ``ValueError``.
+
+        The year is four ASCII digits (as ``is_data_file`` wants it), the quarter ``1``..``4``.
+        """
+        year, sep, qtr = text.partition("-Q")
+        match qtr:
+            case "1" | "2" | "3" | "4" if (
+                sep and len(year) == 4 and year.isascii() and year.isdigit()
+            ):
+                return cls(int(year), qtr)
+            case _:
+                raise ValueError(f"not a quarter (YYYY-Q1 .. YYYY-Q4): {text!r}")
+
+    @property
+    def name(self) -> str:
+        """The one file holding this quarter, its year's ``qcew.<year>_qtrly_singlefile``.
+
+        BLS publishes no smaller one.
+        """
+        return f"qcew.{self.year}_qtrly_singlefile"
+
+
 def is_data_file(name: str) -> bool:
     """True for ``qcew.<year>_qtrly_singlefile`` and ``qcew.<year>_annual_singlefile``.
 
@@ -194,6 +228,20 @@ def defaults() -> tuple[str, ...]:
         if is_data_file(name) and file_url(name) == href:
             data.add(name)
     return (*QCEW_SCHEMAS, *sorted(data))
+
+
+def year_files(year: int) -> tuple[str, ...]:
+    """The data files of ``year`` the download page links: what ``bls fetch --year`` pulls.
+
+    ``defaults()`` (one GET of ``INDEX_URL``) narrowed to ``qcew.<year>_*``, so the annual comes
+    before the quarterly and a year whose annual BLS has not published yet (the current one, until
+    its Q4 lands) is just its quarterly. No title. A year the page links nothing for (before 1990,
+    or not yet started) is a ``ValueError``.
+    """
+    files: tuple[str, ...] = tuple(n for n in defaults() if n.startswith(f"qcew.{year}_"))
+    if not files:
+        raise ValueError(f"no qcew data file for {year} on {INDEX_URL}")
+    return files
 
 
 @RETRY
@@ -328,21 +376,46 @@ def qcew_table(name: str) -> str:
     return bls_table(name if name in QCEW_SCHEMAS else f"qcew.{name.partition('_')[2]}")
 
 
-def replace_file_partition(
-    name: str, src: Path, *, extracted_at: datetime, src_modified_at: datetime
-) -> int:
-    """Replace the rows of the QCEW file ``name`` in ``qcew_table(name)``; return the count.
+def file_rows(name: str, qtr: Qtr | None) -> tuple[str, list[str]]:
+    """The SQL predicate and parameters for the rows of ``name`` in ``qcew_table(name)``.
 
-    The table is shared by every yearly file of a kind (a title has its own) and is never created
-    here: ``incubator/V4__bls_raw_qcew.sql`` partitions it by ``filename``, so the ``delete`` drops
-    whole parquet files and rewrites no rows. A bad token raises when DuckDB pulls the stream
-    instead of becoming null. Commits only when the insert's count equals an independent count,
-    because an Arrow stream can be read only once and a short one would otherwise commit. A cast
-    failure or a mismatch rolls back. ``LAKE`` must be migrated through V4, else the ``delete`` is a
-    ``duckdb.CatalogException``.
+    Its whole ``filename`` partition, or one quarter of it when ``qtr`` is given. The one gate a
+    quarter passes before the lake or the network: a quarter of anything but a
+    ``qcew.<year>_qtrly_singlefile`` (a title, an annual file whose ``qtr`` is ``A``) is a
+    ``ValueError``, as is a name that is not a QCEW file (``file_schema``).
+    """
+    if qtr is None or file_schema(name) is QCEW_QTRLY_SCHEMA:
+        return (
+            f"{FILENAME} = ?" if qtr is None else f"{FILENAME} = ? and qtr = ?",
+            [name] if qtr is None else [name, qtr],
+        )
+    raise ValueError(f"{name}: a quarter ({qtr}) is only of a qcew.<year>_qtrly_singlefile")
+
+
+def replace_file_partition(
+    name: str,
+    src: Path,
+    *,
+    extracted_at: datetime,
+    src_modified_at: datetime,
+    qtr: Qtr | None = None,
+) -> int:
+    """Replace the rows of ``name`` (or of its quarter ``qtr``) in ``qcew_table(name)``.
+
+    Returns the count. The table is shared by every yearly file of a kind (a title has its own)
+    and is never created here: ``incubator/V4__bls_raw_qcew.sql`` partitions it by ``filename``,
+    so a whole file's ``delete`` drops whole parquet files and rewrites no rows. With ``qtr`` the
+    file is read whole (it is the year's) but only the rows of that quarter are counted, deleted
+    and inserted, the other quarters' rows of the partition untouched; a quarter the file has no
+    rows of (not yet published) is a ``ValueError`` before any write. A bad token raises when
+    DuckDB pulls the stream instead of becoming null. Commits only when the insert's count equals
+    an independent count, because an Arrow stream can be read only once and a short one would
+    otherwise commit. A cast failure or a mismatch rolls back. ``LAKE`` must be migrated through
+    V4, else the ``delete`` is a ``duckdb.CatalogException``.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
         raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
+    where, params = file_rows(name, qtr)
     table: str = qcew_table(name)
     schema: pl.Schema = file_schema(name)
     lf: pl.LazyFrame = pl.scan_csv(
@@ -355,8 +428,12 @@ def replace_file_partition(
     )
     if (got := lf.collect_schema().names()) != schema.names():
         raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
+    if qtr is not None:
+        lf = lf.filter(pl.col("qtr").str.strip_chars() == qtr)
     if not isinstance(rows := lf.select(pl.len()).collect().item(), int):
         raise TypeError(f"{name}: counting the file's rows gave {rows!r}")
+    if rows == 0 and qtr is not None:
+        raise ValueError(f"{name}: no rows of quarter {qtr}")
     exprs: list[pl.Expr] = []
     for col, dtype in schema.items():
         e: pl.Expr = pl.col(col).str.strip_chars()
@@ -373,7 +450,7 @@ def replace_file_partition(
         con.execute("attach ? as lake", [LAKE])
         con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
         con.begin()
-        con.execute(f"delete from {table} where {FILENAME} = ?", [name])  # noqa: S608
+        con.execute(f"delete from {table} where {where}", params)  # noqa: S608
         wrote: list[tuple[object, ...]] = con.execute(
             f"insert into {table} by name from bls_src"
         ).fetchall()
@@ -384,22 +461,31 @@ def replace_file_partition(
         return rows
 
 
-def partition_modified(name: str) -> datetime | None:
-    """``max(dd_src_modified_at)`` of ``name``'s partition; ``None`` if never sunk.
+def partition_modified(name: str, qtr: Qtr | None = None) -> datetime | None:
+    """The one ``dd_src_modified_at`` of ``name``'s partition, or of its quarter ``qtr``.
 
-    Constant within a partition: one sink writes it whole. Read as ``epoch_us``, as in
-    ``_common.table_modified``.
+    ``None`` if never sunk, or if its rows came from several uploads. One sink writes a whole
+    file, or a whole quarter of one, from one upload, so a file sunk whole has one stamp and so
+    has each quarter; but a file some quarter of which was later re-sunk from a newer upload
+    (``fetch --quarter``) has two, and then no one upload is what the lake holds, which ``fetch``
+    must treat as changed. Read as ``epoch_us``, as in ``_common.table_modified``.
     """
+    where, params = file_rows(name, qtr)
     table: str = qcew_table(name)
     with duckdb.connect() as con:
         con.execute("attach ? as lake (read_only)", [LAKE])
         match con.execute(
-            f"select epoch_us(max({SRC_MODIFIED_AT})) from {table} where {FILENAME} = ?",  # noqa: S608
-            [name],
+            f"select epoch_us(min({SRC_MODIFIED_AT})), epoch_us(max({SRC_MODIFIED_AT})) "  # noqa: S608
+            f"from {table} where {where}",
+            params,
         ).fetchall():
-            case [(int(us),)]:
-                return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
-            case [(None,)]:
+            case [(int(first), int(last))]:
+                return (
+                    datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=last)
+                    if first == last
+                    else None
+                )
+            case [(None, None)]:
                 return None
             case got:
                 raise ValueError(f"{name}: the lake answered {got!r} for its {SRC_MODIFIED_AT}")
@@ -408,12 +494,15 @@ def partition_modified(name: str) -> datetime | None:
 def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     """Download ``name`` and replace its partition, unless the lake holds the upload BLS serves.
 
-    Equality, not "newer": a file BLS rolled back is re-sunk too, and the two stamps are the same
-    ``Last-Modified`` header of the same URL. ``args.force`` skips the lookup and the HEAD. The sink
-    is one transaction, so a run that died needs no resuming, only rerunning.
+    With ``args.qtr`` only that quarter's rows of the partition are compared and replaced: the
+    whole yearly zip is still downloaded (there is no smaller one) and ``rows`` counts only that
+    quarter's. Equality, not "newer": a file BLS rolled back is re-sunk too, and the two stamps are
+    the same ``Last-Modified`` header of the same URL. ``args.force`` skips the lookup and the
+    HEAD. The sink is one transaction, so a run that died needs no resuming, only rerunning.
     """
+    file_rows(name, args.qtr)  # a quarter of a title or an annual file fails before any request
     table: str = qcew_table(name)
-    if not args.force and (held := partition_modified(name)) is not None:
+    if not args.force and (held := partition_modified(name, args.qtr)) is not None:
         _, served = head(name)
         if served == held:
             return FetchResult(name, "unchanged", held, 0, 0, table)
@@ -424,7 +513,11 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
         raw.src_modified_at,
         raw.path.stat().st_size,
         replace_file_partition(
-            name, raw.path, extracted_at=run.extracted_at, src_modified_at=raw.src_modified_at
+            name,
+            raw.path,
+            extracted_at=run.extracted_at,
+            src_modified_at=raw.src_modified_at,
+            qtr=args.qtr,
         ),
         table,
     )
