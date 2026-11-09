@@ -95,11 +95,7 @@ class ListingEntry(NamedTuple):
 
 
 class RawFile(NamedTuple):
-    """What ``_oews.download`` and ``_ces.download`` hand ``replace_raw_table``.
-
-    The raw bytes to read and their lineage. ``_qcew.download`` returns the path alone: its lineage
-    is the stamp in the name.
-    """
+    """What each dataset's ``download`` returns: the raw bytes to read and their lineage."""
 
     path: Path
     """``run.dir/<name>_<stamp>.gz``, freshly written by ``store_raw``."""
@@ -278,9 +274,8 @@ def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[b
     Streaming is also the None-free way to read a niquests body (``iter_content`` is
     ``Generator[bytes]``, ``content`` is ``bytes | None``). Gzip level 1, its header stamped with
     ``src_modified_at`` rather than the download time, so the same body always gives the same
-    bytes. It writes straight to the stamped name, with no ``.part`` to rename: no run reads
-    another run's raw files, so a file cut short by a hard kill is only a truncated ``.gz`` in a
-    dead run directory, which gzip refuses (``EOFError``). polars reads the ``.gz`` directly.
+    bytes. A hard kill can leave a truncated ``.gz``, but only in a dead run directory, which
+    nothing reads.
     """
     dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
     try:
@@ -316,13 +311,11 @@ def replace_raw_table(
 ) -> int:
     """Replace the lake table ``bls_table(name)`` with the ``time.series`` file ``src``; count it.
 
-    ``time.series`` files are tab-separated, space-padded (headers too), with ``T``/``F`` booleans;
-    ``quoted`` is for ``oe.occupation`` alone, anywhere else a ``"`` is data. ``src`` may be plain
-    or gzipped. Every field is read as a String and cast strictly, so a bad token raises
-    (``duckdb.InvalidInputException``, when DuckDB pulls the stream) instead of becoming null: only
-    ``value`` and ``footnote_codes`` can be null. A naive lineage stamp raises, since polars would
-    silently read it as UTC. The rows are counted first, apart from the stream: the Arrow stream can
-    be read only once, and a short one would otherwise commit silently
+    Headers are space-padded too. ``quoted`` is for ``oe.occupation`` alone; anywhere else a ``"``
+    is data. The cast is strict: a bad token raises (``duckdb.InvalidInputException``, when DuckDB
+    pulls the stream) instead of becoming null, so only ``value`` and ``footnote_codes`` can be
+    null. A naive stamp raises because polars would read it as UTC. The count is taken apart from
+    the stream: an Arrow stream can be read only once, so a short one would otherwise commit
     (``docs/ducklake-streaming-sink.md``). ``LAKE`` must be migrated through V1.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:

@@ -16,8 +16,6 @@ from rich.console import Console
 from dd_scrape import cli
 from dd_scrape.bls import (
     CE,
-    OE,
-    QCEW,
     SM,
     CesArgs,
     FetchResult,
@@ -73,7 +71,6 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Calls:
 
 def test_datasets_bind_each_module_to_its_database() -> None:
     assert list(cli.DATASETS) == ["oe", "ce", "sm", "qcew"]
-    assert [d.db for d in cli.DATASETS.values()] == [OE, CE, SM, QCEW]
     assert [d.fetch for d in cli.DATASETS.values()] == [
         oews.fetch,
         ces.fetch,

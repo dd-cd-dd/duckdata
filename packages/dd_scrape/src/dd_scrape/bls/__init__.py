@@ -28,7 +28,6 @@ from dd_scrape.bls._common import (
     table_modified,
 )
 from dd_scrape.bls._oews import OE
-from dd_scrape.bls._qcew import QCEW
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
 
 __all__ = [
@@ -39,7 +38,6 @@ __all__ = [
     "EXTRACTED_AT",
     "LAKE",
     "OE",
-    "QCEW",
     "SM",
     "SRC_MODIFIED_AT",
     "BlsDatabase",

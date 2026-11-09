@@ -18,9 +18,7 @@ from dd_scrape.bls import (
     CACHE_ROOT,
     CE,
     OE,
-    QCEW,
     SM,
-    BlsDatabase,
     CesArgs,
     FetchArgs,
     FetchResult,
@@ -50,9 +48,8 @@ app.command(bls_app)
 
 
 class Dataset[A: FetchArgs](NamedTuple):
-    """One database: its descriptor, its module's entry points, its args with ``dataset`` set."""
+    """One database: its module's entry points, its args with ``dataset`` set."""
 
-    db: BlsDatabase
     discover: Callable[[], list[ListingEntry]]
     defaults: Callable[[], tuple[str, ...]]
     fetch: Callable[[Run, str, A], FetchResult]
@@ -66,22 +63,20 @@ class Dataset[A: FetchArgs](NamedTuple):
 type AnyDataset = Dataset[OewsArgs] | Dataset[CesArgs] | Dataset[QcewArgs]
 """A ``DATASETS`` row: each module's ``fetch`` takes its own args model, so the table is a union."""
 DATASETS: Final[Mapping[Prefix, AnyDataset]] = {
-    "oe": Dataset(OE, oews.discover, oews.defaults, oews.fetch, OewsArgs()),
+    "oe": Dataset(oews.discover, oews.defaults, oews.fetch, OewsArgs()),
     "ce": Dataset(
-        CE,
         partial(ces.discover, CE),
         partial(ces.defaults, CE),
         ces.fetch,
         CesArgs(dataset="ce"),
     ),
     "sm": Dataset(
-        SM,
         partial(ces.discover, SM),
         partial(ces.defaults, SM),
         ces.fetch,
         CesArgs(dataset="sm"),
     ),
-    "qcew": Dataset(QCEW, qcew.discover, qcew.defaults, qcew.fetch, QcewArgs()),
+    "qcew": Dataset(qcew.discover, qcew.defaults, qcew.fetch, QcewArgs()),
 }
 """Every database by prefix, in the order a bare ``fetch`` or ``discover`` runs them."""
 _FAILURES: Final = (
@@ -169,9 +164,15 @@ def fetch(
     try:
         for name in names or [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]:
             match name.partition(".")[0]:  # each database rejects a name it does not have
-                case "oe" | "ce" | "sm" as prefix:
-                    file_schema(DATASETS[prefix].db, name)
-                    todo.append((DATASETS[prefix], name))
+                case "oe":
+                    file_schema(OE, name)
+                    todo.append((DATASETS["oe"], name))
+                case "ce":
+                    file_schema(CE, name)
+                    todo.append((DATASETS["ce"], name))
+                case "sm":
+                    file_schema(SM, name)
+                    todo.append((DATASETS["sm"], name))
                 case "qcew":
                     qcew.file_schema(name)
                     todo.append((DATASETS["qcew"], name))

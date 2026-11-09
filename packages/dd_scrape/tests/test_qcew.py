@@ -19,16 +19,22 @@ import pytest
 
 from dd_scrape.bls import (
     EXTRACTED_AT,
-    QCEW,
     SRC_MODIFIED_AT,
     FetchResult,
     ListingEntry,
     QcewArgs,
+    RawFile,
     Run,
     bls_table,
     qcew,
 )
-from dd_scrape.bls._qcew import FILENAME, INDEX_URL, QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
+from dd_scrape.bls._qcew import (
+    FILENAME,
+    INDEX_URL,
+    QCEW_ANNUAL_SCHEMA,
+    QCEW_QTRLY_SCHEMA,
+    QCEW_SCHEMAS,
+)
 
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
@@ -181,7 +187,7 @@ def raw_tables(lake: Lake) -> list[str]:
 )
 def test_qcew_table_is_one_per_schema(name: str, table: str) -> None:
     assert qcew.qcew_table(name) == table
-    if name in QCEW.schemas:
+    if name in QCEW_SCHEMAS:
         assert table == bls_table(name)  # a title is its own table, named as every bls.raw table
 
 
@@ -251,14 +257,14 @@ def test_file_url_rejects_a_name_that_is_not_a_qcew_file() -> None:
 def test_file_schema_picks_the_kind() -> None:
     assert qcew.file_schema("qcew.2024_qtrly_singlefile") is QCEW_QTRLY_SCHEMA
     assert qcew.file_schema("qcew.1990_annual_singlefile") is QCEW_ANNUAL_SCHEMA
-    assert qcew.file_schema("qcew.area_titles") is QCEW.schemas["qcew.area_titles"]
+    assert qcew.file_schema("qcew.area_titles") is QCEW_SCHEMAS["qcew.area_titles"]
     with pytest.raises(ValueError, match="not a qcew file"):
         qcew.file_schema("qcew.2025_q1_by_size")
 
 
 @pytest.mark.parametrize(
     "name",
-    ["qcew.1990_qtrly_singlefile", "qcew.2026_annual_singlefile", *QCEW.schemas],
+    ["qcew.1990_qtrly_singlefile", "qcew.2026_annual_singlefile", *QCEW_SCHEMAS],
 )
 def test_v4_declares_each_table_as_the_sink_writes_it(lake: Lake, name: str) -> None:
     """The migrated, still empty table is exactly the typed frame ``replace_file_partition``
@@ -345,7 +351,7 @@ def test_sink_annual(lake: Lake, tmp_path: Path) -> None:
     assert [c for c in DISCLOSURE if row[c] is None] == list(DISCLOSURE)
     assert df.drop(*DISCLOSURE).null_count().row(0) == (0,) * (len(df.columns) - 3)
     # every title schema ends in filename too: file_schema describes the file on disk
-    assert [QCEW.schemas[n].names()[-1] for n in QCEW.schemas] == [FILENAME] * 5
+    assert [QCEW_SCHEMAS[n].names()[-1] for n in QCEW_SCHEMAS] == [FILENAME] * 5
 
 
 def test_sink_titles_mixed_and_full_quoting(lake: Lake, tmp_path: Path) -> None:
@@ -369,7 +375,7 @@ def test_sink_titles_mixed_and_full_quoting(lake: Lake, tmp_path: Path) -> None:
         assert sink(name, src)
     assert raw_tables(lake) == MIGRATED
     a: pl.DataFrame = lake("from lake.bls.raw.qcew_area_titles order by area_fips")
-    assert a.schema == pl.Schema({**QCEW.schemas["qcew.area_titles"], **STAMP})
+    assert a.schema == pl.Schema({**QCEW_SCHEMAS["qcew.area_titles"], **STAMP})
     assert a.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == [
         ("01000", "Alabama -- Statewide", "qcew.area_titles"),
         ("01001", "Autauga County, Alabama", "qcew.area_titles"),  # the comma is inside the quotes
@@ -589,14 +595,14 @@ def test_download_zip_gzips_its_one_member(serve: Serve, tmp_path: Path) -> None
     body: bytes = zipped(("2025.q1-q4.singlefile.csv", QTRLY.encode()))
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
-    got: Path = qcew.download("qcew.2025_qtrly_singlefile", run)
+    got: RawFile = qcew.download("qcew.2025_qtrly_singlefile", run)
     stamped: str = "qcew.2025_qtrly_singlefile_20260821T130509Z.gz"
-    assert got == run.dir / stamped
+    assert got == RawFile(run.dir / stamped, MODIFIED)
     assert [(m, url, h.get("If-Modified-Since")) for m, url, h in sent] == [
         ("GET", "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip", None)
     ]
     # the member's bytes with the filename column appended as they streamed out of the zip
-    assert gzip.decompress(got.read_bytes()) == tagged("qcew.2025_qtrly_singlefile", QTRLY)
+    assert gzip.decompress(got.path.read_bytes()) == tagged("qcew.2025_qtrly_singlefile", QTRLY)
     assert [p.name for p in run.dir.iterdir()] == [stamped]  # nothing beside it
 
 
@@ -627,11 +633,12 @@ def test_download_bad_zip_leaves_no_stamped_file(
 def test_download_title_is_fetched_as_is(serve: Serve, tmp_path: Path) -> None:
     body: bytes = b"own_code,own_title\r\n0,Total Covered\r\n5,Private\r\n"
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
-    got: Path = qcew.download("qcew.ownership_titles", started_run(tmp_path))
+    got: RawFile = qcew.download("qcew.ownership_titles", started_run(tmp_path))
+    assert got.src_modified_at == MODIFIED
     assert [url for _, url, _ in sent] == [
         "https://www.bls.gov/cew/classifications/ownerships/ownership-titles-csv.csv"
     ]
-    assert gzip.decompress(got.read_bytes()) == (
+    assert gzip.decompress(got.path.read_bytes()) == (
         b'own_code,own_title,"filename"\r\n0,Total Covered,"qcew.ownership_titles"\r\n'
         b'5,Private,"qcew.ownership_titles"\r\n'
     )
@@ -675,7 +682,7 @@ def test_discover_reads_the_page_links_then_heads_every_file(serve: Serve) -> No
     assert sent[0][2].get("Accept-Encoding", "") != "identity"
     assert [h.get("Accept-Encoding") for *_, h in sent[1:]] == ["identity"] * len(heads)
     assert [(e.name, e.kind) for e in entries] == [
-        *((name, "table") for name in QCEW.schemas),
+        *((name, "table") for name in QCEW_SCHEMAS),
         ("qcew.2025_annual_singlefile", "data"),
         ("qcew.2026_qtrly_singlefile", "data"),
     ]
@@ -688,7 +695,7 @@ def test_discover_sizes_a_file_whose_head_has_no_content_length_by_a_get(serve: 
     # www.bls.gov does this for agg-level-titles-csv.csv: the body is counted and dropped
     sent = serve(200, {"Last-Modified": LAST_MODIFIED}, HTML.encode())
     entries: list[ListingEntry] = qcew.discover()
-    assert [m for m, *_ in sent] == ["GET", *["HEAD", "GET"] * (len(QCEW.schemas) + 2)]
+    assert [m for m, *_ in sent] == ["GET", *["HEAD", "GET"] * (len(QCEW_SCHEMAS) + 2)]
     assert [h.get("Accept-Encoding") for *_, h in sent[1:]] == ["identity"] * (len(sent) - 1)
     assert {e.size for e in entries} == {len(HTML)}
     assert [(e.name, e.kind) for e in entries][-1] == ("qcew.2026_qtrly_singlefile", "data")
@@ -705,18 +712,12 @@ def test_defaults_are_the_titles_plus_every_linked_data_file_from_one_get(serve:
         200, {"Content-Length": str(len(HTML)), "Last-Modified": LAST_MODIFIED}, HTML.encode()
     )
     assert qcew.defaults() == (
-        *QCEW.schemas,
+        *QCEW_SCHEMAS,
         "qcew.2025_annual_singlefile",
         "qcew.2026_qtrly_singlefile",
     )
     # the page alone, no HEAD: fetch HEADs only the files the lake already holds
     assert [(m, url) for m, url, _ in sent] == [("GET", INDEX_URL)]
-
-
-def test_the_offline_defaults_property_refuses_qcew() -> None:
-    """``BlsDatabase.defaults`` stays for ``dd_clean`` (``OE.defaults``) but cannot list qcew."""
-    with pytest.raises(ValueError, match="qcew has no all_data superset"):
-        _ = QCEW.defaults
 
 
 def test_fetch_unzips_and_reads_csv_into_the_lake(serve: Serve, lake: Lake, tmp_path: Path) -> None:

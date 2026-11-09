@@ -1,4 +1,4 @@
-"""``BlsDatabase``, the descriptor each dataset module fills in, and the schemas they share.
+"""``BlsDatabase``, the descriptor each ``time.series`` module fills in, and ``DATA_SCHEMA``.
 
 Imports nothing from ``dd_scrape``, so ``_common`` and the dataset modules can both import it
 without a cycle.
@@ -16,32 +16,22 @@ type Prefix = Literal["oe", "ce", "sm", "qcew"]
 
 @attrs.frozen(kw_only=True)
 class BlsDatabase:
-    """The data that differs between BLS databases.
+    """The data that differs between BLS ``time.series`` databases (QCEW is not one).
 
     How each one is listed, downloaded and parsed is code in its dataset module, not a field.
     """
 
-    prefix: Prefix
+    prefix: Literal["oe", "ce", "sm"]
     schemas: Mapping[str, pl.Schema]
     """The fixed tables (mappings and series file), not the data files; key order is fetch order."""
     all_data: tuple[str, ...]
-    """The data files whose union is every other one: a bare fetch pulls only these. Empty when
-    there is no superset (qcew)."""
-    docs: frozenset[str] = frozenset()
+    """The data files whose union is every other one: a bare fetch pulls only these."""
+    docs: frozenset[str]
     """Prose files: listed, never sunk."""
 
     @property
     def defaults(self) -> tuple[str, ...]:
-        """Every fixed table, then ``all_data``; offline.
-
-        Here only because ``dd_clean`` reads ``OE.defaults``. Raises for qcew, whose defaults come
-        from the listing (``_qcew.defaults``).
-        """
-        if not self.all_data:
-            raise ValueError(
-                f"{self.prefix} has no all_data superset: use _qcew.defaults(), which reads the "
-                "listing"
-            )
+        """Every fixed table, then ``all_data``; offline. Kept because ``dd_clean`` reads it."""
         return (*self.schemas, *self.all_data)
 
 

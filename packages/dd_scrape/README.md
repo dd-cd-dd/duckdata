@@ -31,7 +31,7 @@ ones exist today. `sm/arcsm/` (the frozen SIC-era archive) is out of scope.
 
 `qcew` is not a `time.series` database: BLS retired `time.series/en/` (404), and QCEW is now the program's zipped CSVs.
 Its listing is the links of `https://www.bls.gov/cew/downloadable-data-files.htm`: an href is a data file only when it
-is exactly the URL the descriptor would build for `qcew.<year>_{qtrly,annual}_singlefile`, so SIC, by-area, by-size
+is exactly the URL `_qcew.file_url` builds for `qcew.<year>_{qtrly,annual}_singlefile`, so SIC, by-area, by-size
 and other products are never picked up, and one HEAD per file gives its size and `Last-Modified`. Each yearly file is
 the superset of that year's other products but no file spans years, so every listed year is a default, and the years
 of one kind share a table, one `filename` partition each. The five title CSVs (`qcew.area_titles`, `industry_titles`, `ownership_titles`, `size_titles`,
@@ -99,7 +99,7 @@ that owns the database; that database's `file_schema` rejects a name it does not
 database is pulled, with the same four functions: `discover` (list the files), `defaults` (what a bare fetch pulls),
 `download` (one raw file into the run directory, unconditionally) and `fetch` (unless the lake already holds the
 upload BLS serves, download, then sink, taking the module's own args model). `oews` serves `OE` (`OewsArgs`); `ces` serves `CE` and `SM`, its `discover`
-and `defaults` taking the descriptor and its `fetch` reading `CesArgs.dataset`; `qcew` serves `QCEW` (`QcewArgs`).
+and `defaults` taking the descriptor and its `fetch` reading `CesArgs.dataset`; `qcew` serves QCEW (`QcewArgs`).
 `--force` is the field of the shared `FetchArgs`, which cyclopts exposes directly (`Parameter(name="*")` on the
 class; the flag help is its `Attributes` section), and each `DATASETS` row holds its module's model with `dataset`
 set, evolved with that flag before the call; `--cache` is the CLI's own, read only to start the `Run`. Every `fetch` decides per file against the lake first: `oews` and `ces` through `table_modified`, then a
@@ -118,14 +118,13 @@ per-dataset subclasses), and the `time.series` name checks (`is_data_file`, `fil
 is `<prefix>.data.<stem>`, the stem ASCII letters, digits and dots, read with `DATA_SCHEMA`, and every file lives at
 `/pub/time.series/<prefix>/<name>`. `qcew` has its own `is_data_file`, `file_schema` and `file_url`: its data files
 are the two yearly kinds `qcew.<year>_{qtrly,annual}_singlefile`, each with its own schema, and its titles live on
-`www.bls.gov/cew/classifications/`. `_schemas.py` holds what every database shares (the `BlsDatabase` type,
-`DATA_SCHEMA`) and `_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors
-`OE`, `CE` and `SM`, and `QCEW` with their schemas: the prefix, the fixed tables' schemas, the `All*` data files (none
-for `qcew`), and the prose files. A name that is not a file of the database is a
+`www.bls.gov/cew/classifications/`. `_schemas.py` holds what the `time.series` databases share (the `BlsDatabase`
+type, `DATA_SCHEMA`) and `_oews.py` and `_ces.py` hold the descriptors `OE`, `CE` and `SM`: the prefix, the fixed
+tables' schemas, the `All*` data file, and the prose files. `_qcew.py` has no descriptor, only its own schemas
+(`QCEW_SCHEMAS` for the titles, one per data kind). A name that is not a file of the database is a
 `ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. The offline
 `BlsDatabase.defaults` property is what `oews.defaults` and `ces.defaults` return; it stays on the type because
-`dd_clean` reads `OE.defaults`, and it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can
-answer).
+`dd_clean` reads `OE.defaults`.
 
 ## Behaviour
 

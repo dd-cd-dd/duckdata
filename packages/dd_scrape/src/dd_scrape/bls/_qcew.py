@@ -1,36 +1,20 @@
-"""QCEW (``qcew``): the ``BlsDatabase`` descriptor ``QCEW``, its CSV schemas, and how it is pulled.
+"""QCEW (``qcew``): the program's zipped yearly CSVs and the classification title CSVs.
 
-Not a ``time.series`` database: the program's zipped CSVs on ``data.bls.gov`` and the title CSVs of
-``www.bls.gov/cew/classifications/``. The descriptor and schemas are data over ``_schemas``
-(``BlsDatabase``); the yearly ``qcew.<year>_{qtrly,annual}_singlefile`` data files are recognised by
-name (``is_data_file``) and typed by ``QCEW_QTRLY_SCHEMA`` / ``QCEW_ANNUAL_SCHEMA``
-(``file_schema``), and every file's URL is ``file_url``: this module's own, not ``_common``'s.
-Everything that made QCEW a special case of the ``time.series`` engine is this module's own code
-over the primitives of ``_common``: ``defaults`` reads the links of the download page (no yearly
-file is a superset of another), ``discover`` HEADs each of them (``head``), ``download`` unpacks the
-one member of a zip and appends a ``filename`` column to every line as it streams
-(``with_filename``: the on-disk contract every QCEW raw file keeps), and ``fetch`` sinks through
-this module's own ``replace_file_partition`` rather than ``_common.replace_raw_table``: one lake
-table per *schema* (``qcew_table``: every ``qcew.<year>_qtrly_singlefile`` in
-``lake.bls.raw.qcew_qtrly_singlefile``, every annual file in ``qcew_annual_singlefile``, each title
-in its own), partitioned by ``filename``, each sink one DuckLake transaction that deletes the file's
-rows and inserts the new ones, so 78 yearly files are two tables rather than 78 with identical
-schemas. Those seven tables and their partitioning are declared by the
-``incubator/V4__bls_raw_qcew.sql`` migration, never created here. What a bare run downloads is
-decided against the lake, not an earlier run: ``fetch`` skips a file whose partition already carries
-the ``Last-Modified`` BLS serves now (``partition_modified`` against ``head``) unless ``force``. See
-``docs/qcew-extraction-plan.md`` for the reasoning behind every column.
+Not a ``time.series`` database: BLS retired ``time.series/en/`` (404), so its names, URLs and sink
+are its own. From 1990, one ``<year>_qtrly_singlefile`` and one ``<year>_annual_singlefile`` per
+year, each that year's superset. The yearly files of one kind share one lake table partitioned by
+``filename`` (declared by ``incubator/V4__bls_raw_qcew.sql``); a fetch replaces only that file's
+partition. Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as
+published. Opt-in: not in the CLI's default ``--db``. See ``docs/qcew-extraction-plan.md``.
 """
 
 import io
-import re
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Final, Literal
-from urllib.parse import urlsplit
 
 import duckdb
 import niquests
@@ -41,17 +25,16 @@ from dd_scrape.bls._common import (
     EXTRACTED_AT,
     LAKE,
     RETRY,
-    RUN_STAMP,
     SESSION,
     SRC_MODIFIED_AT,
     FetchResult,
     ListingEntry,
     QcewArgs,
+    RawFile,
     Run,
     bls_table,
     store_raw,
 )
-from dd_scrape.bls._schemas import BlsDatabase
 
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
@@ -137,21 +120,6 @@ TITLE_URLS: Final[Mapping[str, str]] = {
     name: f"{_CLASSIFICATIONS}/{path}" for name, _, _, path in _TITLES
 }
 """Where each title CSV lives: ``file_url`` of a title."""
-QCEW: Final = BlsDatabase(
-    prefix="qcew",
-    schemas=QCEW_SCHEMAS,
-    # no superset across years: every listed yearly file is a default
-    all_data=(),
-)
-"""QCEW: the quarterly census of UI-covered establishments, employment and wages by area x
-ownership x NAICS industry, 1990 on. There is no ``time.series`` ``en`` database any more (404):
-the data are the program's zipped CSVs on ``data.bls.gov``, one ``<year>_qtrly_singlefile`` and one
-``<year>_annual_singlefile`` per year, each the superset of that year's other products. Every file
-of one kind has the same schema (``file_schema(name)``, ``filename`` last), so the yearly
-files of a kind belong in one table partitioned by ``filename``. The universe is the links of
-``INDEX_URL``. Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as
-published. Opt-in: not in the CLI's default ``--db``.
-"""
 INDEX_URL: Final = "https://www.bls.gov/cew/downloadable-data-files.htm"
 """The download page whose links ``defaults`` reads: an HTML page, not a directory listing."""
 
@@ -179,22 +147,16 @@ def is_data_file(name: str) -> bool:
 def file_schema(name: str) -> pl.Schema:
     """The exact schema of the QCEW file ``name`` as ``download`` writes it, else ``ValueError``.
 
-    A title has its own (``QCEW.schemas``), a data file (``is_data_file``) that of its kind. This is
+    A title has its own (``QCEW_SCHEMAS``), a data file (``is_data_file``) that of its kind. This is
     the one gate a name passes before the network or the disk: ``file_url``, ``qcew_table`` and the
     sink call it.
     """
-    if name in QCEW.schemas:
-        return QCEW.schemas[name]
+    if name in QCEW_SCHEMAS:
+        return QCEW_SCHEMAS[name]
     if is_data_file(name):
-        match name.removesuffix("_singlefile").partition("_")[2]:
-            case "qtrly":
-                return QCEW_QTRLY_SCHEMA
-            case "annual":
-                return QCEW_ANNUAL_SCHEMA
-            case _:
-                pass
+        return QCEW_QTRLY_SCHEMA if name.endswith("_qtrly_singlefile") else QCEW_ANNUAL_SCHEMA
     raise ValueError(
-        f"not a qcew file (one of {', '.join(QCEW.schemas)} or "
+        f"not a qcew file (one of {', '.join(QCEW_SCHEMAS)} or "
         f"qcew.<year>_{{qtrly,annual}}_singlefile): {name!r}"
     )
 
@@ -204,7 +166,7 @@ def file_url(name: str) -> str:
 
     ``qcew.2025_qtrly_singlefile`` ->
     ``https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip``. ``file_schema``
-    checks the name first, so only a file of ``QCEW`` ever gets a URL.
+    checks the name first, so only a QCEW file ever gets a URL.
     """
     if name in TITLE_URLS:
         return TITLE_URLS[name]
@@ -217,23 +179,21 @@ def file_url(name: str) -> str:
 def defaults() -> tuple[str, ...]:
     """What a bare ``fetch --db qcew`` pulls: the five titles, then every yearly singlefile linked.
 
-    No yearly file is a superset of another (``QCEW.all_data`` is empty), so this is the one
-    ``defaults`` that makes a request: one GET of ``INDEX_URL``, and no HEAD (``fetch`` HEADs a file
-    only when the lake already holds it; ``discover`` HEADs them all). Each href is named
-    ``qcew.<file stem>`` and kept when that is a data file whose ``file_url`` is that very href (so
-    an SIC or by-area zip, or a redesigned link, is never taken for a data file); the data files
-    follow the titles in name order (years ascending, each year's annual before its qtrly).
+    No yearly file is a superset of another, so this is the one ``defaults`` that makes a request:
+    one GET of ``INDEX_URL``. An href is named ``qcew.`` plus its last path segment without
+    ``.zip``, and kept when that is a data file whose ``file_url`` is that very href (so an SIC or
+    by-area zip, or a redesigned link, is never taken for a data file); the data files follow the
+    titles in name order (years ascending, each year's annual before its qtrly).
     """
     with SESSION.get(INDEX_URL, stream=True).raise_for_status() as resp:
         html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     data: set[str] = set()
-    for m in re.finditer(r'href="([^"]+)"', html, re.IGNORECASE):
-        match m.groups():
-            case (str(href),):
-                name: str = f"{QCEW.prefix}.{PurePosixPath(urlsplit(href).path).stem}"
-                if is_data_file(name) and file_url(name) == href:
-                    data.add(name)
-    return (*QCEW.schemas, *sorted(data))
+    for piece in html.split('href="')[1:]:
+        href: str = piece.partition('"')[0]
+        name: str = f"qcew.{href.rpartition('/')[2].removesuffix('.zip')}"
+        if is_data_file(name) and file_url(name) == href:
+            data.add(name)
+    return (*QCEW_SCHEMAS, *sorted(data))
 
 
 @RETRY
@@ -242,8 +202,8 @@ def head(name: str) -> tuple[int | None, datetime]:
 
     The size is ``None`` when the server withholds it (``discover`` then counts the body); the
     ``Last-Modified`` is BLS's upload time in UTC, the instant ``download`` stamps the raw file and
-    every sunk row with, and a HEAD without one is a ``ValueError``. A name that is not a file of
-    ``QCEW`` is a ``ValueError`` before any request.
+    every sunk row with, and a HEAD without one is a ``ValueError``. A name that is not a QCEW file
+    is a ``ValueError`` before any request.
     """
     resp: niquests.Response = SESSION.head(
         file_url(name), headers={"Accept-Encoding": "identity"}, allow_redirects=True
@@ -258,7 +218,6 @@ def head(name: str) -> tuple[int | None, datetime]:
     )
 
 
-@RETRY
 def discover() -> list[ListingEntry]:
     """List the title CSVs and every yearly singlefile the download page links, sized by HEAD.
 
@@ -281,7 +240,7 @@ def discover() -> list[ListingEntry]:
         else:
             size = sent_size
         entries.append(
-            ListingEntry(name, size, modified, "table" if name in QCEW.schemas else "data")
+            ListingEntry(name, size, modified, "table" if name in QCEW_SCHEMAS else "data")
         )
     return entries
 
@@ -317,18 +276,12 @@ def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
 
 
 @RETRY
-def download(name: str, run: Run) -> Path:
-    """Fetch one file, unzipped and with its ``filename`` column, into ``run.dir``; return the path.
+def download(name: str, run: Run) -> RawFile:
+    """GET one QCEW file into ``run.dir``, unzipped and with its ``filename`` column; unconditional.
 
-    The GET is unconditional. The path is ``run.dir/<name>_<stamp>.gz``, the stamp the response's
-    ``Last-Modified`` in UTC (``store_raw``), so the file's lineage is its name and nothing else
-    needs returning. A name that is not a file of ``QCEW`` or a response without a
-    ``Last-Modified`` is a ``ValueError``. A title CSV streams through ``with_filename`` straight to
-    ``store_raw``. A ``.zip`` URL (every singlefile) is read into memory whole, since ``zipfile``
-    needs to seek: at most 323,674,437 B (the 2023 quarterly), below the sink's peak that follows.
-    Its one member (up to 2,244,163,685 B of CSV), CRC-checked as it is read
-    (``zipfile.BadZipFile``), streams through the same ``with_filename`` into ``store_raw``; any
-    other member count is a ``ValueError``. Either way a failed attempt leaves nothing behind.
+    A zip is read into memory whole because ``zipfile`` must seek: one copy of about 323,674,437 B
+    (the 2023 quarterly), below the sink's peak. Its one member (up to 2,244,163,685 B of CSV)
+    streams out CRC-checked.
     """
     url: str = file_url(name)
     with SESSION.get(url, stream=True).raise_for_status() as resp:
@@ -336,21 +289,28 @@ def download(name: str, run: Run) -> Path:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
         if not url.endswith(".zip"):
-            return store_raw(
-                run, name, src_modified_at, with_filename(name, resp.iter_content(CHUNK_BYTES))
+            return RawFile(
+                store_raw(
+                    run, name, src_modified_at, with_filename(name, resp.iter_content(CHUNK_BYTES))
+                ),
+                src_modified_at,
             )
-        with zipfile.ZipFile(io.BytesIO(b"".join(resp.iter_content(CHUNK_BYTES)))) as zf:
-            match zf.infolist():
-                case [member]:
-                    with zf.open(member) as body:
-                        return store_raw(
-                            run,
-                            name,
-                            src_modified_at,
-                            with_filename(name, iter(lambda: body.read(CHUNK_BYTES), b"")),
-                        )
-                case members:
-                    raise ValueError(f"{name}: {len(members)} zip members, expected 1")
+        buf: io.BytesIO = io.BytesIO()
+        buf.writelines(resp.iter_content(CHUNK_BYTES))
+        with zipfile.ZipFile(buf) as zf:
+            members: list[zipfile.ZipInfo] = zf.infolist()
+            if len(members) != 1:
+                raise ValueError(f"{name}: {len(members)} zip members, expected 1")
+            with zf.open(members[0]) as body:
+                return RawFile(
+                    store_raw(
+                        run,
+                        name,
+                        src_modified_at,
+                        with_filename(name, iter(lambda: body.read(CHUNK_BYTES), b"")),
+                    ),
+                    src_modified_at,
+                )
 
 
 def qcew_table(name: str) -> str:
@@ -362,10 +322,10 @@ def qcew_table(name: str) -> str:
     own, ``bls_table(name)``: ``qcew.area_titles`` -> ``lake.bls.raw.qcew_area_titles``. All
     seven are declared, each partitioned by ``filename``, by ``incubator/V4__bls_raw_qcew.sql``, so
     a file's rows are a partition of their own, which ``replace_file_partition`` replaces. A name
-    that is not a file of ``QCEW`` is a ``ValueError``.
+    that is not a QCEW file is a ``ValueError``.
     """
     file_schema(name)
-    return bls_table(name if name in QCEW.schemas else f"qcew.{name.partition('_')[2]}")
+    return bls_table(name if name in QCEW_SCHEMAS else f"qcew.{name.partition('_')[2]}")
 
 
 def replace_file_partition(
@@ -373,31 +333,13 @@ def replace_file_partition(
 ) -> int:
     """Replace the rows of the QCEW file ``name`` in ``qcew_table(name)``; return the count.
 
-    QCEW's sink, where ``_common.replace_raw_table`` is the ``time.series`` one: the table is
-    shared by every file of the schema, so this replaces one file's rows and leaves the others'.
-    ``src`` is comma-separated, RFC-4180 quoted; the three ``*disclosure_code`` columns are null
-    when empty. Every field is read as a String, stripped and cast strictly to
-    ``file_schema(name)``, which ends in ``filename``, then the two lineage columns are appended
-    (a naive stamp raises). The table is not created here: ``incubator/V4__bls_raw_qcew.sql``
-    declares all seven, their columns exactly the typed frame's (names, order, types; NOT NULL but
-    the three ``*disclosure_code``) and each ``set partitioned by (filename)``, so DuckLake lays
-    every insert out in ``filename=<name>/`` parquet files. Then, in one DuckLake transaction on a
-    fresh connection:
-
-    1. ``delete from ... where filename = <name>``: with the partition, a whole-file drop of
-       metadata, no rows rewritten. For a single-file table (a title) this is the whole table.
-    2. ``insert into ... by name`` from the stream, which DuckDB pulls batch by batch (no pyarrow).
-
-    It commits only when the rows the insert reports equal an independent count of the file's rows
-    (the Arrow stream can be read once, so a short one would otherwise commit); a token that fails
-    its cast anywhere in the file (``duckdb.InvalidInputException``) or a count mismatch
-    (``ValueError``) leaves the block uncommitted, which closes the connection and rolls back, so
-    the table is always either its previous state or that with this file's rows replaced. Sinking
-    the same file twice (``fetch`` with ``force``) gives the same rows as sinking it once, and a
-    yearly file BLS revised replaces only its own. ``LAKE`` must already be migrated through V4
-    (``incubate init`` then ``incubate migrate``), else the ``delete`` is a
-    ``duckdb.CatalogException``. DuckLake keeps the deleted rows' parquet files as time-travel
-    history until ``ducklake_expire_snapshots`` / ``ducklake_cleanup_old_files``.
+    The table is shared by every yearly file of a kind (a title has its own) and is never created
+    here: ``incubator/V4__bls_raw_qcew.sql`` partitions it by ``filename``, so the ``delete`` drops
+    whole parquet files and rewrites no rows. A bad token raises when DuckDB pulls the stream
+    instead of becoming null. Commits only when the insert's count equals an independent count,
+    because an Arrow stream can be read only once and a short one would otherwise commit. A cast
+    failure or a mismatch rolls back. ``LAKE`` must be migrated through V4, else the ``delete`` is a
+    ``duckdb.CatalogException``.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
         raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
@@ -464,44 +406,25 @@ def partition_modified(name: str) -> datetime | None:
 
 
 def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
-    """Download ``name`` into ``run.dir`` and sink it, unless the lake already holds that upload.
+    """Download ``name`` and replace its partition, unless the lake holds the upload BLS serves.
 
-    Without ``args.force`` the lake is asked first (``partition_modified``). When it holds rows of
-    ``name``, one ``head`` gives the ``Last-Modified`` BLS serves now, and when that is the very
-    instant the rows carry, nothing is downloaded or sunk: ``"unchanged"``, ``src_modified_at``
-    that instant, ``bytes`` and ``rows`` 0, ``run.dir`` untouched. Otherwise the file is downloaded
-    and sunk (``"downloaded"``): when the partition is empty (a first pull, a new year; no HEAD is
-    sent) or its stamp differs either way (BLS re-uploaded the file, or rolled it back: the lake
-    follows the server, it does not keep the newest). ``args.force`` skips the lookup and the HEAD:
-    every file is downloaded and sunk. Equality is safe because both stamps are one header: the
-    sink stamps every row with the download's ``Last-Modified``, and the HEAD reads the same header
-    of the same URL. A sink cut short is one rolled-back transaction, so the partition is the
-    previous upload or none, and a rerun downloads exactly what is not in the lake: that is why a
-    run that died needs no resuming, only rerunning. A lake not migrated through V4
-    fails the lookup (``duckdb.CatalogException``) before any request, or with ``force`` the sink
-    after the download. A name that is not a file of ``QCEW`` is a ``ValueError`` before anything is
-    read. ``src_modified_at`` of a download is the stamp in the raw file's name, which
-    ``store_raw`` set from the response's ``Last-Modified``. The sink is
-    ``replace_file_partition``: the file's rows replace their own partition of ``qcew_table(name)``
-    (the table shared by its schema, which ``FetchResult.table`` names) in one transaction, so a
-    forced re-sink is idempotent and a revised year touches no other.
+    Equality, not "newer": a file BLS rolled back is re-sunk too, and the two stamps are the same
+    ``Last-Modified`` header of the same URL. ``args.force`` skips the lookup and the HEAD. The sink
+    is one transaction, so a run that died needs no resuming, only rerunning.
     """
     table: str = qcew_table(name)
     if not args.force and (held := partition_modified(name)) is not None:
         _, served = head(name)
         if served == held:
             return FetchResult(name, "unchanged", held, 0, 0, table)
-    src: Path = download(name, run)
-    src_modified_at: datetime = datetime.strptime(
-        src.name.removeprefix(f"{name}_"), f"{RUN_STAMP}.gz"
-    ).replace(tzinfo=UTC)
+    raw: RawFile = download(name, run)
     return FetchResult(
         name,
         "downloaded",
-        src_modified_at,
-        src.stat().st_size,
+        raw.src_modified_at,
+        raw.path.stat().st_size,
         replace_file_partition(
-            name, src, extracted_at=run.extracted_at, src_modified_at=src_modified_at
+            name, raw.path, extracted_at=run.extracted_at, src_modified_at=raw.src_modified_at
         ),
         table,
     )
