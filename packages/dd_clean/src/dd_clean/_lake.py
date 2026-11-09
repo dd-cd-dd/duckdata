@@ -21,11 +21,13 @@ def scan(con: duckdb.DuckDBPyConnection, table: str, schema: nw.Schema) -> LakeF
     lf: LakeFrame = nw.from_native(con.table(table))
     got: nw.Schema = lf.collect_schema()
     if got != schema:
+        unexpected: dict[str, nw.dtypes.DType] = {
+            c: d for c, d in got.items() if schema.get(c) != d
+        }
+        missing: dict[str, nw.dtypes.DType] = {c: d for c, d in schema.items() if got.get(c) != d}
         raise ValueError(
-            f"{table} has drifted from its expected schema: it has "
-            f"{ {c: d for c, d in got.items() if schema.get(c) != d} } where it should have "
-            f"{ {c: d for c, d in schema.items() if got.get(c) != d} }, "
-            f"columns in order {got.names()}"
+            f"{table} has drifted from its expected schema: it has {unexpected} "
+            f"where it should have {missing}, columns in order {got.names()}"
         )
     return lf
 
