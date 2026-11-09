@@ -1,15 +1,13 @@
 """What every BLS database shares: the ``BlsDatabase`` descriptor type and the common schemas.
 
-``BlsDatabase`` is pure data (the prefix, where each file lives, its schemas); the code that lists,
+``BlsDatabase`` is pure data (the prefix, its schemas, its null tokens); the code that lists,
 downloads and sinks one lives with its dataset: ``_oews`` (``OE``), ``_ces`` (``CE`` and ``SM``, the
 ``time.series`` databases) and ``_qcew`` (``QCEW``, the program's zipped CSVs), over the primitives
-of ``_common``. This module holds only what they share: ``Prefix``, the descriptor (whose ``urls``
-and ``null_tokens`` default to the ``time.series`` ones) and ``DATA_SCHEMA`` (the five columns of
-every ``time.series`` data file). Imports only polars and typing, so both the dataset modules and
+of ``_common``. This module holds only what they share: ``Prefix``, the descriptor (whose
+``null_tokens`` default to the ``time.series`` ones) and ``DATA_SCHEMA`` (the five columns of every
+``time.series`` data file). Imports only polars and typing, so both the dataset modules and
 ``_common`` import from here without a cycle. A descriptor's schema dict names the *fixed* tables
-only (mapping files and the series file): data files are recognised by name pattern
-(``BlsDatabase.data``) and listed nowhere in code (each dataset's ``discover`` finds them and
-``_common.is_data_file`` recognises them).
+only (mapping files and the series file).
 """
 
 from collections.abc import Mapping
@@ -21,36 +19,27 @@ type Prefix = Literal["oe", "ce", "sm", "qcew"]
 """The directory/listing and file-name prefix."""
 
 
+# CHANGEME: make this a attrs dataclass
+# simplify all of the docstrings here, they ought ot be much shorter - and only explain things which are non-obvious or counter-intuitive
 class BlsDatabase(NamedTuple):
-    """Everything that differs between two BLS databases and is data: names, schemas, URLs.
+    """Everything that differs between two BLS databases and is data: names, schemas, nulls.
 
     How a database is listed, downloaded and read (an IIS directory or a page of links, a plain
-    stream or a zip, TSV or CSV) is code in its dataset module, not a field here. Data files are
-    not enumerated here: any name matching a ``data`` pattern is one (``_common.is_data_file``) and
-    the dataset's listing (its ``discover``) is their universe. (No field may be called ``index``
-    or ``count``: those are tuple methods.)
+    stream or a zip, TSV or CSV) is code in its dataset module, not a field here, and so is how
+    a data file is recognised and where a file lives (``is_data_file``, ``file_url``). (No field may
+    be called ``index`` or ``count``: those are tuple methods.)
     """
 
     prefix: Prefix
     schemas: Mapping[str, pl.Schema]
     """Exact output schema of every fixed table, in fetch order. Codes stay String (leading zeros,
     ``11--12``)."""
-    data: Mapping[str, pl.Schema]
-    """``{full-match name regex: schema}`` of the data files. Every pattern admits only
-    ``[A-Za-z0-9._]``, spelt out (never ``\\d`` or ``\\w``, which match any Unicode digit or
-    letter), so a data-file name is ASCII and can never escape a URL or a cache path."""
     all_data: tuple[str, ...]
     """The data files that are the union of every other: the only data files in a bare ``fetch``.
     Empty means there is no superset, so every listed data file is a default (``_qcew.defaults``
     reads the listing)."""
     docs: frozenset[str] = frozenset()
     """Prose files: ``discover`` lists them, nothing sinks them."""
-    urls: Mapping[str, str] = {
-        r"(?P<prefix>[a-z]+)\..+": r"https://download.bls.gov/pub/time.series/\g<prefix>/\g<0>"
-    }
-    """``{full-match name regex: re.Match.expand template}``: the first match is the file's URL. By
-    default a ``time.series`` file lives in the directory named after its prefix, under its own
-    name."""
     null_tokens: Mapping[str, str] = {"value": "-", "footnote_codes": ""}
     """``{column: token}``: the only columns of this database's files that can be null, each null
     exactly where its stripped field equals the token (``_common.typed_file``). Every other column

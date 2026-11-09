@@ -6,7 +6,7 @@
 -- of the five titles in its own. Each table is partitioned by `filename` (the BLS file name,
 -- appended to every row by the download), so replacing one file is a whole-partition drop.
 -- Columns are each file as `download` writes it (BLS's columns, then `filename`), then the two
--- lineage stamps, and must match dd_scrape.bls.file_schema(QCEW, name) plus `dd_extracted_at` /
+-- lineage stamps, and must match dd_scrape.bls.qcew.file_schema(name) plus `dd_extracted_at` /
 -- `dd_src_modified_at` exactly (names, order, types: String varchar, Int16 smallint, Int64 bigint,
 -- Float64 double, Datetime(us, UTC) timestamptz). Only the three `*disclosure_code` columns are
 -- nullable (empty = disclosed, no flag); codes stay varchar (`01000`, `C1018`, `31-33`). No

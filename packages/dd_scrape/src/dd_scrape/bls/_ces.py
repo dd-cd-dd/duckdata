@@ -4,12 +4,12 @@ Both databases share mapping-file layouts (``FOOTNOTE_SCHEMA``, ``PERIOD_SCHEMA`
 ``SEASONAL_SCHEMA``, ``SUPERSECTOR_SCHEMA``, ``DATA_TYPE_SCHEMA``) and the tail of their series
 files, so they live in one module; the descriptors and schemas are data over ``_schemas``
 (``BlsDatabase``, ``DATA_SCHEMA``), and the ``ce.data.*`` and ``sm.data.*`` files are recognised by
-name pattern and share ``DATA_SCHEMA``. ``discover`` (the IIS directory listing), ``defaults``,
-``download`` (a GET streamed straight to gzip) and ``fetch`` (unless the lake already holds the
-upload BLS serves, download, then sink) take
-the database (``CE`` or ``SM``) as their first argument (``fetch`` as ``args.dataset``) rather than
-existing twice; they are the same shape as ``_oews``'s, over the primitives of ``_common``, and
-nothing in a CES file is quoted.
+name (``_common.is_data_file``) and share ``DATA_SCHEMA``. ``discover`` (the IIS directory
+listing), ``defaults``, ``download`` (a GET streamed straight to gzip) and ``fetch`` (unless the
+lake already holds the upload BLS serves, download, then sink) take the database (``CE`` or
+``SM``) as their first argument (``fetch`` as ``args.dataset``) rather than existing twice; they
+are the same shape as ``_oews``'s, over the primitives of ``_common``, and nothing in a CES file is
+quoted.
 See ``docs/ces-extraction-plan.md`` for the reasoning behind every column.
 """
 
@@ -39,7 +39,7 @@ from dd_scrape.bls._common import (
     store_raw,
     table_modified,
 )
-from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
+from dd_scrape.bls._schemas import BlsDatabase
 
 # Shared by both CES databases
 
@@ -98,7 +98,6 @@ CE: Final = BlsDatabase(
             | _SERIES_COLUMNS_TAIL
         ),
     },
-    data={r"ce\.data\.[A-Za-z0-9.]+": DATA_SCHEMA},
     # the union of the 50 per-supersector files plus 4 rate series found only here
     all_data=("ce.data.0.AllCESSeries",),
     docs=frozenset({"ce.txt", "ce.contacts"}),
@@ -135,7 +134,6 @@ SM: Final = BlsDatabase(
             | _SERIES_COLUMNS_TAIL
         ),
     },
-    data={r"sm\.data\.[A-Za-z0-9.]+": DATA_SCHEMA},
     # the union of the 61 per-state files; 0.Current is this from 2006 on
     all_data=("sm.data.1.AllData",),
     docs=frozenset({"sm.txt", "sm.contacts"}),

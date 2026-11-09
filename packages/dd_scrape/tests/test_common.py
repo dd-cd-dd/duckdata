@@ -16,7 +16,6 @@ from dd_scrape.bls import (
     CE,
     LAKE,
     OE,
-    QCEW,
     SM,
     BlsDatabase,
     Run,
@@ -53,21 +52,15 @@ request headers)``."""
         ("ce.data.00a.TotalNonfarm.Employment", CE, True),
         ("sm.data.1.AllData", SM, True),
         ("oe.data.0.Current", OE, True),
-        ("qcew.1990_annual_singlefile", QCEW, True),
-        ("qcew.2026_qtrly_singlefile", QCEW, True),
         ("sm.data.1.AllData", CE, False),  # another database
         ("ce.series", CE, False),  # a fixed table
         ("ce.data.", CE, False),
         ("ce.data.../etc", CE, False),  # nothing that could leave the directory
         ("ce.data.x y", CE, False),
-        ("qcew.2025_q1_by_size", QCEW, False),  # out of scope: no schema
-        ("qcew.20251_qtrly_singlefile", QCEW, False),
-        ("qcew.2025_qtrly_singlefile/../x", QCEW, False),
+        ("ce.data..", CE, False),  # a stem of dots alone
+        ("ce.data.\uff10", CE, False),  # a fullwidth digit
+        ("ce.data.a/b", CE, False),
         ("qcew.2025_qtrly_singlefile", CE, False),
-        ("ce.data.0.AllCESSeries", QCEW, False),
-        ("qcew.area_titles", QCEW, False),  # a fixed table
-        ("qcew.\uff12\uff10\uff12\uff15_qtrly_singlefile", QCEW, False),  # fullwidth digits
-        ("qcew.\u0662\u0660\u0662\u0665_annual_singlefile", QCEW, False),  # Arabic-Indic digits
     ],
 )
 def test_is_data_file(name: str, db: BlsDatabase, expected: bool) -> None:
@@ -83,26 +76,6 @@ def test_is_data_file(name: str, db: BlsDatabase, expected: bool) -> None:
             "ce.data.0.AllCESSeries",
             "https://download.bls.gov/pub/time.series/ce/ce.data.0.AllCESSeries",
         ),
-        (
-            QCEW,
-            "qcew.2025_qtrly_singlefile",
-            "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip",
-        ),
-        (
-            QCEW,
-            "qcew.1990_annual_singlefile",
-            "https://data.bls.gov/cew/data/files/1990/csv/1990_annual_singlefile.zip",
-        ),
-        (
-            QCEW,
-            "qcew.area_titles",
-            "https://www.bls.gov/cew/classifications/areas/area-titles-csv.csv",
-        ),
-        (
-            QCEW,
-            "qcew.agglevel_titles",
-            "https://www.bls.gov/cew/classifications/aggregation/agg-level-titles-csv.csv",
-        ),
     ],
 )
 def test_file_url(db: BlsDatabase, name: str, url: str) -> None:
@@ -110,8 +83,8 @@ def test_file_url(db: BlsDatabase, name: str, url: str) -> None:
 
 
 def test_file_url_rejects_a_name_that_is_not_a_file_of_the_database() -> None:
-    with pytest.raises(ValueError, match="not a qcew file"):
-        file_url(QCEW, "qcew.2025_q1_by_size")
+    with pytest.raises(ValueError, match="not a ce file"):
+        file_url(CE, "ce.data.../etc")
     with pytest.raises(ValueError, match="not a ce file"):
         file_url(CE, "qcew.area_titles")
 

@@ -1,24 +1,25 @@
 """QCEW (``qcew``): the ``BlsDatabase`` descriptor ``QCEW``, its CSV schemas, and how it is pulled.
 
-Not a ``time.series`` database: the program's zipped CSVs on ``data.bls.gov`` and the title CSVs
-of ``www.bls.gov/cew/classifications/``. The descriptor and schemas are data over ``_schemas``
-(``BlsDatabase``); the yearly ``qcew.<year>_{qtrly,annual}_singlefile`` data files are recognised
-by name pattern and typed by ``QCEW_QTRLY_SCHEMA`` / ``QCEW_ANNUAL_SCHEMA``. Everything that made
-QCEW a special case of the ``time.series`` engine is this module's own code over the primitives of
-``_common``: ``defaults`` reads the links of the download page (no yearly file is a superset of
-another), ``discover`` HEADs each of them (``head``), ``download`` unpacks the one member
-of a zip and appends a ``filename`` column to every line as it streams (``with_filename``: the
-on-disk contract every QCEW raw file keeps), and ``fetch`` sinks through this module's own
-``replace_file_partition`` rather than ``_common.replace_raw_table``: one lake table per *schema*
-(``qcew_table``: every ``qcew.<year>_qtrly_singlefile`` in ``lake.bls.raw.qcew_qtrly_singlefile``,
-every annual file in ``qcew_annual_singlefile``, each title in its own), partitioned by
-``filename``, each sink one DuckLake transaction that deletes the file's rows and inserts the new
-ones, so 78 yearly files are two tables rather than 78 with identical schemas. Those seven tables
-and their partitioning are declared by the ``incubator/V4__bls_raw_qcew.sql`` migration, never
-created here. What a bare run downloads is decided against the lake, not an earlier run: ``fetch``
-skips a file whose partition already carries the ``Last-Modified`` BLS serves now
-(``partition_modified`` against ``head``) unless ``force``. See ``docs/qcew-extraction-plan.md`` for
-the reasoning behind every column.
+Not a ``time.series`` database: the program's zipped CSVs on ``data.bls.gov`` and the title CSVs of
+``www.bls.gov/cew/classifications/``. The descriptor and schemas are data over ``_schemas``
+(``BlsDatabase``); the yearly ``qcew.<year>_{qtrly,annual}_singlefile`` data files are recognised by
+name (``is_data_file``) and typed by ``QCEW_QTRLY_SCHEMA`` / ``QCEW_ANNUAL_SCHEMA``
+(``file_schema``), and every file's URL is ``file_url``: this module's own, not ``_common``'s.
+Everything that made QCEW a special case of the ``time.series`` engine is this module's own code
+over the primitives of ``_common``: ``defaults`` reads the links of the download page (no yearly
+file is a superset of another), ``discover`` HEADs each of them (``head``), ``download`` unpacks the
+one member of a zip and appends a ``filename`` column to every line as it streams
+(``with_filename``: the on-disk contract every QCEW raw file keeps), and ``fetch`` sinks through
+this module's own ``replace_file_partition`` rather than ``_common.replace_raw_table``: one lake
+table per *schema* (``qcew_table``: every ``qcew.<year>_qtrly_singlefile`` in
+``lake.bls.raw.qcew_qtrly_singlefile``, every annual file in ``qcew_annual_singlefile``, each title
+in its own), partitioned by ``filename``, each sink one DuckLake transaction that deletes the file's
+rows and inserts the new ones, so 78 yearly files are two tables rather than 78 with identical
+schemas. Those seven tables and their partitioning are declared by the
+``incubator/V4__bls_raw_qcew.sql`` migration, never created here. What a bare run downloads is
+decided against the lake, not an earlier run: ``fetch`` skips a file whose partition already carries
+the ``Last-Modified`` BLS serves now (``partition_modified`` against ``head``) unless ``force``. See
+``docs/qcew-extraction-plan.md`` for the reasoning behind every column.
 """
 
 import re
@@ -46,9 +47,6 @@ from dd_scrape.bls._common import (
     Run,
     TypedFile,
     bls_table,
-    file_schema,
-    file_url,
-    is_data_file,
     polite,
     store_raw,
     typed_file,
@@ -118,39 +116,32 @@ measure's over-the-year ``_chg`` (Int64) and ``_pct_chg`` (Float64), interleaved
 QCEW_ANNUAL_SCHEMA: Final = _QCEW_SCHEMAS_BY_KIND["annual"]
 """Every ``qcew.<year>_annual_singlefile`` as ``download`` writes it (39 columns, ``qtr = "A"``):
 the same layout over the 7 annual measures, then ``filename``."""
+_CLASSIFICATIONS: Final = "https://www.bls.gov/cew/classifications"
+_TITLES: Final[tuple[tuple[str, str, str, str], ...]] = (
+    ("qcew.area_titles", "area_fips", "area_title", "areas/area-titles-csv.csv"),
+    ("qcew.industry_titles", "industry_code", "industry_title", "industry/industry-titles.csv"),
+    ("qcew.ownership_titles", "own_code", "own_title", "ownerships/ownership-titles-csv.csv"),
+    ("qcew.size_titles", "size_code", "size_title", "size/size-titles-csv.csv"),
+    ("qcew.agglevel_titles", "agglvl_code", "agglvl_title", "aggregation/agg-level-titles-csv.csv"),
+)
+"""``(name, code column, title column, path under _CLASSIFICATIONS)`` of each title CSV, in fetch
+order: the one source of ``QCEW_SCHEMAS`` and ``TITLE_URLS``, so both have the same keys."""
 QCEW_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
     name: pl.Schema(dict.fromkeys((code, title, FILENAME), pl.String))
-    for name, code, title in (
-        ("qcew.area_titles", "area_fips", "area_title"),
-        ("qcew.industry_titles", "industry_code", "industry_title"),
-        ("qcew.ownership_titles", "own_code", "own_title"),
-        ("qcew.size_titles", "size_code", "size_title"),
-        ("qcew.agglevel_titles", "agglvl_code", "agglvl_title"),
-    )
+    for name, code, title, _ in _TITLES
 }
 """The 5 title CSVs the ``www.bls.gov/cew/classifications/`` pages link (current vintage, so
 historic codes in the data may be orphans): a code and its title, both String, then the
 ``filename`` column ``download`` appends; key order is fetch order."""
-_CLASSIFICATIONS: Final = "https://www.bls.gov/cew/classifications"
+TITLE_URLS: Final[Mapping[str, str]] = {
+    name: f"{_CLASSIFICATIONS}/{path}" for name, _, _, path in _TITLES
+}
+"""Where each title CSV lives: ``file_url`` of a title."""
 QCEW: Final = BlsDatabase(
     prefix="qcew",
     schemas=QCEW_SCHEMAS,
-    data={
-        r"qcew\.[0-9]{4}_qtrly_singlefile": QCEW_QTRLY_SCHEMA,
-        r"qcew\.[0-9]{4}_annual_singlefile": QCEW_ANNUAL_SCHEMA,
-    },
     # no superset across years: every listed yearly file is a default
     all_data=(),
-    urls={
-        r"qcew\.(?P<y>[0-9]{4})_(?P<k>qtrly|annual)_singlefile": (
-            r"https://data.bls.gov/cew/data/files/\g<y>/csv/\g<y>_\g<k>_singlefile.zip"
-        ),
-        r"qcew\.area_titles": f"{_CLASSIFICATIONS}/areas/area-titles-csv.csv",
-        r"qcew\.industry_titles": f"{_CLASSIFICATIONS}/industry/industry-titles.csv",
-        r"qcew\.ownership_titles": f"{_CLASSIFICATIONS}/ownerships/ownership-titles-csv.csv",
-        r"qcew\.size_titles": f"{_CLASSIFICATIONS}/size/size-titles-csv.csv",
-        r"qcew\.agglevel_titles": f"{_CLASSIFICATIONS}/aggregation/agg-level-titles-csv.csv",
-    },
     # QCEW's only nullable columns: an empty ``*disclosure_code`` is "disclosed, no flag". ``N``
     # (not disclosable, measures written as ``0``) and ``-`` (no such cell) stay text; every
     # measure, code and title is never null.
@@ -160,13 +151,70 @@ QCEW: Final = BlsDatabase(
 ownership x NAICS industry, 1990 on. There is no ``time.series`` ``en`` database any more (404):
 the data are the program's zipped CSVs on ``data.bls.gov``, one ``<year>_qtrly_singlefile`` and one
 ``<year>_annual_singlefile`` per year, each the superset of that year's other products. Every file
-of one kind has the same schema (``file_schema(QCEW, name)``, ``filename`` last), so the yearly
+of one kind has the same schema (``file_schema(name)``, ``filename`` last), so the yearly
 files of a kind belong in one table partitioned by ``filename``. The universe is the links of
 ``INDEX_URL``. Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as
 published. Opt-in: not in the CLI's default ``--db``.
 """
 INDEX_URL: Final = "https://www.bls.gov/cew/downloadable-data-files.htm"
 """The download page whose links ``defaults`` reads: an HTML page, not a directory listing."""
+
+
+def is_data_file(name: str) -> bool:
+    """True for ``qcew.<year>_qtrly_singlefile`` and ``qcew.<year>_annual_singlefile``.
+
+    The year is four ASCII digits. These are the two products this sinks, each year's superset of
+    the others. The download page links many other zips (by area, by size, SIC...): ``defaults``
+    keeps an href only when its name passes here and ``file_url`` rebuilds that very href. The same
+    check guards a name typed at the CLI before it reaches a URL or a cache path, which is why the
+    name is rebuilt from its parts and compared whole: ``qcew.area_titles``, ``.../../x``,
+    ``qcew.20251_...`` and fullwidth or Arabic-Indic digits all fail.
+    """
+    year, _, kind = name.removeprefix("qcew.").removesuffix("_singlefile").partition("_")
+    return (
+        name == f"qcew.{year}_{kind}_singlefile"
+        and len(year) == 4
+        and year.isascii()
+        and year.isdigit()
+        and kind in QCEW_MEASURES
+    )
+
+
+def file_schema(name: str) -> pl.Schema:
+    """The exact schema of the QCEW file ``name`` as ``download`` writes it, else ``ValueError``.
+
+    A title has its own (``QCEW.schemas``), a data file (``is_data_file``) that of its kind. This is
+    the one gate a name passes before the network or the disk: ``file_url``, ``qcew_table`` and the
+    sink call it.
+    """
+    if name in QCEW.schemas:
+        return QCEW.schemas[name]
+    if is_data_file(name):
+        match name.removesuffix("_singlefile").partition("_")[2]:
+            case "qtrly":
+                return QCEW_QTRLY_SCHEMA
+            case "annual":
+                return QCEW_ANNUAL_SCHEMA
+            case _:
+                pass
+    raise ValueError(
+        f"not a qcew file (one of {', '.join(QCEW.schemas)} or "
+        f"qcew.<year>_{{qtrly,annual}}_singlefile): {name!r}"
+    )
+
+
+def file_url(name: str) -> str:
+    """The URL of the QCEW file ``name``: a title's CSV, or a data file's yearly zip.
+
+    ``qcew.2025_qtrly_singlefile`` ->
+    ``https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip``. ``file_schema``
+    checks the name first, so only a file of ``QCEW`` ever gets a URL.
+    """
+    if name in TITLE_URLS:
+        return TITLE_URLS[name]
+    file_schema(name)
+    year, _, product = name.removeprefix("qcew.").partition("_")
+    return f"https://data.bls.gov/cew/data/files/{year}/csv/{year}_{product}.zip"
 
 
 @RETRY
@@ -187,7 +235,7 @@ def defaults() -> tuple[str, ...]:
         match m.groups():
             case (str(href),):
                 name: str = f"{QCEW.prefix}.{PurePosixPath(urlsplit(href).path).stem}"
-                if is_data_file(name, QCEW) and file_url(QCEW, name) == href:
+                if is_data_file(name) and file_url(name) == href:
                     data.add(name)
     return (*QCEW.schemas, *sorted(data))
 
@@ -201,7 +249,7 @@ def head(name: str) -> tuple[int | None, datetime]:
     every sunk row with, and a HEAD without one is a ``ValueError``. A name that is not a file of
     ``QCEW`` is a ``ValueError`` before any request.
     """
-    with polite("HEAD", file_url(QCEW, name), {"Accept-Encoding": "identity"}) as resp:
+    with polite("HEAD", file_url(name), {"Accept-Encoding": "identity"}) as resp:
         size_header: str | None = resp.headers.get("Content-Length")
         modified_header: str | None = resp.headers.get("Last-Modified")
     if modified_header is None:
@@ -228,7 +276,7 @@ def discover() -> list[ListingEntry]:
         if sent_size is None:
             # www.bls.gov withholds the identity Content-Length of its smallest title CSVs
             # (agg-level-titles, 2,750 B) while sending it for the rest: count the body
-            with polite("GET", file_url(QCEW, name), {"Accept-Encoding": "identity"}) as resp:
+            with polite("GET", file_url(name), {"Accept-Encoding": "identity"}) as resp:
                 size = sum(len(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
         else:
             size = sent_size
@@ -282,7 +330,7 @@ def download(name: str, run: Run) -> Path:
     ``with_filename`` into ``store_raw``; any other member count is a ``ValueError``. Either way a
     failed attempt leaves nothing behind.
     """
-    url: str = file_url(QCEW, name)
+    url: str = file_url(name)
     with polite("GET", url, {}) as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
@@ -319,8 +367,8 @@ def qcew_table(name: str) -> str:
     a file's rows are a partition of their own, which ``replace_file_partition`` replaces. A name
     that is not a file of ``QCEW`` is a ``ValueError``.
     """
-    file_schema(QCEW, name)
-    return bls_table(re.sub(r"\.[0-9]{4}_", ".", name, count=1))
+    file_schema(name)
+    return bls_table(name if name in QCEW.schemas else f"qcew.{name.partition('_')[2]}")
 
 
 def replace_file_partition(
@@ -331,7 +379,7 @@ def replace_file_partition(
     QCEW's sink, where ``_common.replace_raw_table`` is the ``time.series`` one: the table is
     shared by every file of the schema, so this replaces one file's rows and leaves the others'.
     ``src`` is read by ``typed_file`` (comma-separated, RFC-4180 quoted, cast strictly to
-    ``file_schema(QCEW, name)``, which ends in ``filename``, then the two lineage columns). The
+    ``file_schema(name)``, which ends in ``filename``, then the two lineage columns). The
     table is not created here: ``incubator/V4__bls_raw_qcew.sql`` declares all seven, their columns
     exactly the typed frame's (names, order, types; NOT NULL but the three ``*disclosure_code``)
     and each ``set partitioned by (filename)``, so DuckLake lays every insert out in
@@ -356,6 +404,7 @@ def replace_file_partition(
         QCEW,
         name,
         src,
+        schema=file_schema(name),
         separator=",",
         quoted=True,
         extracted_at=extracted_at,

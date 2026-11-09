@@ -62,10 +62,13 @@ class Dataset[A: FetchArgs](NamedTuple):
     ``args`` is the module's own args model (``OewsArgs``, ``CesArgs``, ``QcewArgs``) with
     ``dataset`` set and every shared field at its default; ``fetch`` is the module function that
     reads it. ``ces`` serves two databases, so its ``discover`` and ``defaults`` take the
-    descriptor (``partial`` binds it) and its ``fetch`` reads ``args.dataset``.
+    descriptor (``partial`` binds it) and its ``fetch`` reads ``args.dataset``. ``is_data_file``
+    tells this database's data files by name: the ``time.series`` check (``bls.is_data_file``) with
+    the descriptor bound, or ``qcew.is_data_file``.
     """
 
     db: BlsDatabase
+    is_data_file: Callable[[str], bool]
     discover: Callable[[], list[ListingEntry]]
     defaults: Callable[[], tuple[str, ...]]
     fetch: Callable[[Run, str, A], FetchResult]
@@ -81,14 +84,26 @@ class Dataset[A: FetchArgs](NamedTuple):
 type AnyDataset = Dataset[OewsArgs] | Dataset[CesArgs] | Dataset[QcewArgs]
 """A ``DATASETS`` row: each module's ``fetch`` takes its own args model, so the table is a union."""
 DATASETS: Final[Mapping[Prefix, AnyDataset]] = {
-    "oe": Dataset(OE, oews.discover, oews.defaults, oews.fetch, OewsArgs()),
+    "oe": Dataset(
+        OE, partial(is_data_file, db=OE), oews.discover, oews.defaults, oews.fetch, OewsArgs()
+    ),
     "ce": Dataset(
-        CE, partial(ces.discover, CE), partial(ces.defaults, CE), ces.fetch, CesArgs(dataset="ce")
+        CE,
+        partial(is_data_file, db=CE),
+        partial(ces.discover, CE),
+        partial(ces.defaults, CE),
+        ces.fetch,
+        CesArgs(dataset="ce"),
     ),
     "sm": Dataset(
-        SM, partial(ces.discover, SM), partial(ces.defaults, SM), ces.fetch, CesArgs(dataset="sm")
+        SM,
+        partial(is_data_file, db=SM),
+        partial(ces.discover, SM),
+        partial(ces.defaults, SM),
+        ces.fetch,
+        CesArgs(dataset="sm"),
     ),
-    "qcew": Dataset(QCEW, qcew.discover, qcew.defaults, qcew.fetch, QcewArgs()),
+    "qcew": Dataset(QCEW, qcew.is_data_file, qcew.discover, qcew.defaults, qcew.fetch, QcewArgs()),
 }
 """Every database by prefix, in the order a bare ``fetch`` or ``discover`` runs them."""
 _FAILURES: Final = (
@@ -106,13 +121,14 @@ header or an unexpected column, a corrupt zip (qcew), or the lake refusing the w
 
 def dataset_of_file(name: str) -> AnyDataset:
     """The dataset a file name belongs to (a table or a data file), else ``ValueError``."""
+    # CHANGEME: I hate this function, it feels obscurely specific and not likely to be particularly generalizable - just duplicate it for each dataset
     for dataset in DATASETS.values():
-        if name in dataset.db.schemas or is_data_file(name, dataset.db):
+        if name in dataset.db.schemas or dataset.is_data_file(name):
             return dataset
     tables: str = ", ".join(name for d in DATASETS.values() for name in d.db.schemas)
-    patterns: str = " | ".join(p for d in DATASETS.values() for p in d.db.data)
     raise ValueError(
-        f"{name!r} is not a BLS file: expected one of {tables}, or a name matching {patterns}"
+        f"{name!r} is not a BLS file: expected one of {tables}, or a data file oe.data.*, "
+        "ce.data.*, sm.data.*, qcew.<year>_{qtrly,annual}_singlefile"
     )
 
 
@@ -170,7 +186,7 @@ def fetch(
     names
         BLS files as `bls discover` lists them: a fixed table (oe.series, ce.industry, sm.area,
         qcew.area_titles, ...) or a data file (`oe.data.*`, `ce.data.*`, `sm.data.*`,
-        `qcew.<year>_{qtrly,annual}_singlefile`; checked by name pattern, so a misspelt one is an
+        `qcew.<year>_{qtrly,annual}_singlefile`; checked by name shape, so a misspelt one is an
         HTTP 404). Each goes to its own database. Default: every database in --db at its defaults,
         its fixed tables plus its `All*` data file (for qcew, every yearly file its page lists).
     db

@@ -2,12 +2,12 @@
 
 The descriptor and the schemas of its fixed tables are data over ``_schemas`` (``BlsDatabase``,
 ``DATA_SCHEMA``); the data files ``oe.data.0.Current`` and ``oe.data.1.AllData`` are recognised by
-name pattern and share ``DATA_SCHEMA``. ``discover`` (the IIS directory listing), ``defaults``,
-``download`` (a GET streamed straight to gzip) and ``fetch`` (unless the lake already holds the
-upload BLS serves, download, then sink) are this database's own over the primitives of ``_common``;
-the one thing peculiar to OEWS in them is that ``oe.occupation`` is RFC-4180 quoted. ``_ces`` is
-the same shape over ``ce`` and ``sm``. See ``docs/oews-extraction-plan.md`` for the reasoning
-behind every column.
+name (``_common.is_data_file``) and share ``DATA_SCHEMA``. ``discover`` (the IIS directory
+listing), ``defaults``, ``download`` (a GET streamed straight to gzip) and ``fetch`` (unless the
+lake already holds the upload BLS serves, download, then sink) are this database's own over the
+primitives of ``_common``; the one thing peculiar to OEWS in them is that ``oe.occupation`` is
+RFC-4180 quoted. ``_ces`` is the same shape over ``ce`` and ``sm``. See
+``docs/oews-extraction-plan.md`` for the reasoning behind every column.
 """
 
 from collections.abc import Mapping
@@ -36,7 +36,7 @@ from dd_scrape.bls._common import (
     store_raw,
     table_modified,
 )
-from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
+from dd_scrape.bls._schemas import BlsDatabase
 
 OE_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
     "oe.area": pl.Schema(
@@ -99,7 +99,6 @@ zeros, ``11--12``); nothing uses ``pl.Enum``.
 OE: Final = BlsDatabase(
     prefix="oe",
     schemas=OE_SCHEMAS,
-    data={r"oe\.data\.[A-Za-z0-9.]+": DATA_SCHEMA},
     # oe.data.0.Current is a byte-identical subset: fetch it only by name
     all_data=("oe.data.1.AllData",),
     docs=frozenset({"oe.txt", "oe.contacts"}),

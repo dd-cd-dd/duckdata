@@ -1,26 +1,26 @@
 """The primitives every BLS dataset module is built from: runs, the session, raw files, the sink.
 
 Every BLS tabular file lands in the lake's ``bls.raw`` schema, typed exactly (``typed_file``: every
-field read as a String, stripped, cast strictly to ``file_schema``, the two lineage columns
-appended) and streamed in through the Arrow C stream inside one DuckLake transaction that commits
-only when the rows written equal an independent count. Two sinks share that step. A
+field read as a String, stripped, cast strictly to its database's ``file_schema``, the two lineage
+columns appended) and streamed in through the Arrow C stream inside one DuckLake transaction that
+commits only when the rows written equal an independent count. Two sinks share that step. A
 ``time.series`` file (oe/ce/sm) becomes one table named after it (``oe.series`` ->
 ``lake.bls.raw.oe_series``), replaced whole on every sink: ``replace_raw_table``, here. A QCEW file
 lands in one table per *schema* (``qcew.2024_qtrly_singlefile`` ->
 ``lake.bls.raw.qcew_qtrly_singlefile``, partitioned by its ``filename`` column), only its own rows
-deleted and inserted: ``_qcew.replace_file_partition``, in its module. A database
-has two kinds of tabular file: the *fixed* tables (mapping files and the series file, each with its
-own schema in ``db.schemas``) and the data files (``<prefix>.data.*`` in ``time.series``, sharing
-``DATA_SCHEMA``; ``qcew.<year>_{qtrly,annual}_singlefile``), recognised by the name patterns of
-``db.data``, so their universe is the listing, not code. Nothing here branches on which dataset it
-serves: how a database is listed (an IIS directory or an HTML page of links), how its bytes arrive
-(a plain stream or a zip) and how its files are read (TSV or CSV, quoted or not) is code in the
-dataset modules ``_oews``, ``_ces`` and ``_qcew``, each with its own ``discover``, ``defaults``,
-``download`` and ``fetch`` over what is here: ``polite`` requests on ``SESSION`` under ``RETRY``,
-``served_modified`` for the ``Last-Modified`` a ``time.series`` file is served with now,
-``store_raw`` for the gzipped raw file, ``typed_file``, ``replace_raw_table`` and ``table_modified``
-for the lake. ``FetchArgs`` is what the CLI's ``fetch`` flags populate and every dataset's ``fetch``
-reads.
+deleted and inserted: ``_qcew.replace_file_partition``, in its module. A database has two kinds of
+tabular file: the *fixed* tables (mapping files and the series file, each with its own schema in
+``db.schemas``) and the data files, listed nowhere in code and recognised by name
+(``<prefix>.data.<stem>`` in ``time.series``, sharing ``DATA_SCHEMA``: ``is_data_file``, here;
+``qcew.<year>_{qtrly,annual}_singlefile``: ``_qcew.is_data_file``), so their universe is the
+listing. Nothing here branches on which dataset it serves: how a database is listed (an IIS
+directory or an HTML page of links), how its bytes arrive (a plain stream or a zip) and how its
+files are read (TSV or CSV, quoted or not) is code in the dataset modules ``_oews``, ``_ces`` and
+``_qcew``, each with its own ``discover``, ``defaults``, ``download`` and ``fetch`` over what is
+here: ``polite`` requests on ``SESSION`` under ``RETRY``, ``served_modified`` for the
+``Last-Modified`` a ``time.series`` file is served with now, ``store_raw`` for the gzipped raw file,
+``typed_file``, ``replace_raw_table`` and ``table_modified`` for the lake. ``FetchArgs`` is what the
+CLI's ``fetch`` flags populate and every dataset's ``fetch`` reads.
 
 Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
 ``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
@@ -60,7 +60,7 @@ from tenacity import (
 )
 from urllib3 import Retry
 
-from dd_scrape.bls._schemas import BlsDatabase
+from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
@@ -125,7 +125,7 @@ class ListingEntry(NamedTuple):
     modified: datetime
     kind: Literal["table", "data", "doc", "unknown"]
     """How ``discover`` classifies the file: a fixed table (in ``db.schemas``), a data file (by
-    ``db.data`` pattern), a prose file (in ``db.docs``), or something new that nothing sinks."""
+    ``is_data_file``), a prose file (in ``db.docs``), or something new that nothing sinks."""
 
 
 class RawFile(NamedTuple):
@@ -223,6 +223,7 @@ class QcewArgs(FetchArgs):
 
 def start_run(cache: Path) -> Run:
     """Create ``cache/bls_<now>`` and return the run; two runs in one second is an error."""
+    # CHANGEME: another terrible helper function - the exact kind of hting that we should be repeating - the role
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
     run.dir.mkdir(parents=True)
     logger.info(f"run directory {run.dir}")
@@ -230,46 +231,48 @@ def start_run(cache: Path) -> Run:
 
 
 def is_data_file(name: str, db: BlsDatabase) -> bool:
-    """True when ``name`` fully matches one of ``db.data``'s patterns.
+    """True when ``name`` is a data file of the ``time.series`` database ``db``.
 
-    ``ce.data.0.AllCESSeries`` and ``qcew.2025_qtrly_singlefile`` are data files. Every pattern
-    admits ASCII letters, digits, dots and underscores only, with no separators, so a data-file
-    name can never escape the database's directory in a URL or a cache path.
+    A data file is named ``<prefix>.data.<stem>``, the stem ASCII letters, digits and dots
+    (``ce.data.0.AllCESSeries``, ``sm.data.1.AllData``). Data files are not listed in code (2 in
+    oe, 55 in ce, 86 in sm, and BLS adds and renames them), so the directory listing is their
+    universe and a name is recognised by its shape: ``discover`` uses this to tell data from unknown
+    files, the CLI to route a name. It is also the guard on a name typed at the CLI: the name
+    becomes the last segment of the file's URL and of its cache path, so anything with a ``/``, a
+    space or a non-ASCII digit is refused before any request or write. QCEW has its own
+    ``_qcew.is_data_file``.
     """
-    return any(re.fullmatch(pattern, name) for pattern in db.data)
+    stem: str = name.removeprefix(f"{db.prefix}.data.")
+    return stem != name and stem.isascii() and stem.replace(".", "").isalnum()
 
 
 def file_schema(db: BlsDatabase, name: str) -> pl.Schema:
-    """The exact schema of one file of ``db``, or ``ValueError`` for a name that is not its file.
+    """The exact schema of the ``time.series`` file ``name`` of ``db``, else ``ValueError``.
 
-    This is the one place a name is checked: a dataset's ``download`` (through ``file_url``) calls
-    it before touching the network or the disk, ``typed_file`` to know what to read. A
-    fixed table has its own schema; a data file has that of the first ``db.data`` pattern it
-    matches.
+    A fixed table has its own schema (``db.schemas``), a data file (``is_data_file``)
+    ``DATA_SCHEMA``. This is the one gate a name passes before the network or the disk: a dataset's
+    ``download`` and ``served_modified`` call it through ``file_url``, ``table_modified`` and the
+    sink directly. QCEW has its own ``_qcew.file_schema``.
     """
     if name in db.schemas:
         return db.schemas[name]
-    for pattern, schema in db.data.items():
-        if re.fullmatch(pattern, name):
-            return schema
+    if is_data_file(name, db):
+        return DATA_SCHEMA
     raise ValueError(
         f"not a {db.prefix} file "
-        f"(one of {', '.join(db.schemas)} or a name matching {' | '.join(db.data)}): {name!r}"
+        f"(one of {', '.join(db.schemas)} or {db.prefix}.data.<letters, digits, dots>): {name!r}"
     )
 
 
 def file_url(db: BlsDatabase, name: str) -> str:
-    """The absolute URL of the file ``name`` of ``db``: the first ``db.urls`` match, expanded.
+    """The URL of the ``time.series`` file ``name`` of ``db``: its name in the prefix's directory.
 
-    ``ce.footnote`` -> ``https://download.bls.gov/pub/time.series/ce/ce.footnote``.
-    ``file_schema`` checks the name first, so only a file of ``db`` ever gets a URL; a file with no
-    matching template is a ``ValueError``.
+    ``ce.footnote`` -> ``https://download.bls.gov/pub/time.series/ce/ce.footnote``. ``file_schema``
+    checks the name first, so only a file of ``db`` ever gets a URL. QCEW has its own
+    ``_qcew.file_url``.
     """
     file_schema(db, name)
-    for pattern, template in db.urls.items():
-        if (m := re.fullmatch(pattern, name)) is not None:
-            return m.expand(template)
-    raise ValueError(f"{name}: no URL template of {db.prefix} matches it")
+    return f"https://download.bls.gov/pub/time.series/{db.prefix}/{name}"
 
 
 SESSION: Final = niquests.Session(
@@ -305,6 +308,7 @@ def polite(
     Every request a dataset module makes goes through here, under its ``RETRY``.
     """
     time.sleep(POLITE_DELAY_S)
+    # Ditch this helper function. Handle the friendly sleep with a niquests pre-request hook of lambda *_, **__ : time.sleep(POLITE_DELAY) when creating the session
     logger.info(f"{method} {url}" + "".join(f" {k}: {v}" for k, v in headers.items()))
     return SESSION.request(method, url, headers=dict(headers), stream=True).raise_for_status()
 
@@ -337,6 +341,9 @@ def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[b
     """
     dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
     part: Path = dest.with_name(dest.name + ".part")
+    # CHANGEME: is there any reason to bother with the streaming request here?
+    # even if yes, wouldn't it make more sense to read the entire thing as a single file rather
+    # than manually juggling parts
     try:
         with (
             part.open("wb") as out,
@@ -353,8 +360,9 @@ def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[b
 def bls_table(name: str) -> str:
     """The lake table of the BLS file ``name``, lowercase with ``_`` for ``.``.
 
-    ``oe.data.1.AllData`` -> ``lake.bls.raw.oe_data_1_alldata``. ``file_schema`` only admits names
-    of letters, digits, dots and underscores, so the table is ``[a-z0-9_]`` and needs no quoting.
+    ``oe.data.1.AllData`` -> ``lake.bls.raw.oe_data_1_alldata``. ``file_schema`` (and
+    ``_qcew.file_schema``) only admit names of ASCII letters, digits, dots and underscores, so the
+    table is ``[a-z0-9_]`` and needs no quoting.
     ``lake`` is the alias both sinks attach the lake under, as ``egg.sql`` does. The QCEW data files
     do not use this directly: ``_qcew.qcew_table`` drops the year first, so a kind's yearly files
     share one table.
@@ -366,7 +374,7 @@ class TypedFile(NamedTuple):
     """One BLS file read and typed (``typed_file``): what either sink streams into the lake."""
 
     frame: pl.LazyFrame
-    """The file cast to ``file_schema(db, name)`` with ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT``
+    """The file cast to its exact schema with ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT``
     appended, still lazy: its ``collect_batches(engine="streaming", lazy=True)`` is the Arrow C
     stream a sink registers with DuckDB, read once, batch by batch, never whole in memory."""
     rows: int
@@ -380,6 +388,7 @@ def typed_file(
     name: str,
     src: Path,
     *,
+    schema: pl.Schema,
     separator: Literal[",", "\t"],
     quoted: bool,
     extracted_at: datetime,
@@ -390,22 +399,25 @@ def typed_file(
     ``src`` may be plain or gzipped (``store_raw`` writes ``.gz``): polars detects the compression.
     The caller states the file's dialect: ``separator`` (``time.series`` files are tab-separated,
     QCEW's comma-separated) and ``quoted`` (RFC-4180 ``"``-quoted fields, or no quoting at all, so a
-    ``"`` in the file is data). The header must be exactly the columns of ``file_schema(db, name)``
-    (else ``ValueError``), and an empty file is a polars ``NoDataError``. Every field is read as a
-    String and stripped (headers, ids and values are space-padded), then cast strictly to that
-    schema, so an unexpected token raises instead of becoming null (it surfaces when the stream is
-    read, as ``duckdb.InvalidInputException``); only the ``db.null_tokens`` columns can be null, and
-    a Boolean column is ``T``/``F``. ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT`` are appended, every
+    ``"`` in the file is data). The header must be exactly the columns of ``schema``, the file's
+    exact schema as its database's ``file_schema`` gives it (else ``ValueError``), and an empty
+    file is a polars ``NoDataError``. Every field is read as a String and stripped (headers, ids
+    and values are space-padded), then cast strictly to that schema, so an unexpected token raises
+    instead of becoming null (it surfaces when the stream is read, as
+    ``duckdb.InvalidInputException``); only the ``db.null_tokens`` columns can be null, and a
+    Boolean column is ``T``/``F``. ``EXTRACTED_AT`` and ``SRC_MODIFIED_AT`` are appended, every
     row stamped with both in UTC (each must be tz-aware: a naive one raises ``ValueError`` rather
     than being guessed at). The pipeline is narwhals over the polars scan; ``to_native()`` hands
     back the ``pl.LazyFrame``. Nothing is read but the row count: the frame is collected by the sink
     that registers it.
     """
+    # CHANGEME: this feels much more complicated than it needs to be.
+    # it shouldn't be generalized to _common.py given that it's clearly very different between qcew/oews/ce
     lineage: dict[str, datetime] = {EXTRACTED_AT: extracted_at, SRC_MODIFIED_AT: src_modified_at}
     for stamp in lineage.values():
         if stamp.utcoffset() is None:
             raise ValueError(f"{name}: lineage timestamp {stamp} is naive, it must be tz-aware")
-    schema: nw.Schema = nw.Schema.from_polars(file_schema(db, name))
+    exact: nw.Schema = nw.Schema.from_polars(schema)
     lf: nw.LazyFrame[pl.LazyFrame] = nw.from_native(
         pl.scan_csv(
             src,
@@ -417,16 +429,18 @@ def typed_file(
             raise_if_empty=True,
         )
     )
-    if (got := lf.collect_schema().names()) != schema.names():
-        raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
+    if (got := lf.collect_schema().names()) != exact.names():
+        raise ValueError(f"{name}: columns {got} != expected {exact.names()}")
     rows: int
-    match lf.select(nw.len()).collect().rows():
+    match (
+        lf.select(nw.len()).collect().rows()
+    ):  # CHANGEME - i don't see why this is a match not an if
         case [(int(n),)]:
             rows = n
         case _:
             raise ValueError(f"{name}: counting the file's rows gave no row count")
     exprs: list[nw.Expr] = []
-    for col, dtype in schema.items():
+    for col, dtype in exact.items():
         e: nw.Expr = nw.col(col).str.strip_chars()
         if col in db.null_tokens:
             e = nw.when(e != db.null_tokens[col]).then(e)
@@ -476,6 +490,7 @@ def replace_raw_table(
         db,
         name,
         src,
+        schema=file_schema(db, name),
         separator="\t",
         quoted=quoted,
         extracted_at=extracted_at,

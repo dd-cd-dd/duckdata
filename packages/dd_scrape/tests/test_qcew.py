@@ -27,7 +27,6 @@ from dd_scrape.bls import (
     QcewArgs,
     Run,
     bls_table,
-    file_schema,
     qcew,
 )
 from dd_scrape.bls._qcew import FILENAME, INDEX_URL, QCEW_ANNUAL_SCHEMA, QCEW_QTRLY_SCHEMA
@@ -195,6 +194,70 @@ def test_qcew_table_rejects_a_name_that_is_not_a_qcew_file() -> None:
 
 
 @pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("qcew.1990_annual_singlefile", True),
+        ("qcew.2026_qtrly_singlefile", True),
+        ("qcew.2025_q1_by_size", False),  # out of scope: no schema
+        ("qcew.20251_qtrly_singlefile", False),
+        ("qcew.2025_qtrly_singlefile/../x", False),
+        ("ce.data.0.AllCESSeries", False),
+        ("qcew.area_titles", False),  # a fixed table
+        ("qcew.\uff12\uff10\uff12\uff15_qtrly_singlefile", False),  # fullwidth digits
+        ("qcew.\u0662\u0660\u0662\u0665_annual_singlefile", False),  # Arabic-Indic digits
+    ],
+)
+def test_is_data_file(name: str, expected: bool) -> None:
+    assert qcew.is_data_file(name) is expected
+
+
+@pytest.mark.parametrize(
+    ("name", "url"),
+    [
+        (
+            "qcew.2025_qtrly_singlefile",
+            "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip",
+        ),
+        (
+            "qcew.1990_annual_singlefile",
+            "https://data.bls.gov/cew/data/files/1990/csv/1990_annual_singlefile.zip",
+        ),
+        ("qcew.area_titles", "https://www.bls.gov/cew/classifications/areas/area-titles-csv.csv"),
+        (
+            "qcew.industry_titles",
+            "https://www.bls.gov/cew/classifications/industry/industry-titles.csv",
+        ),
+        (
+            "qcew.ownership_titles",
+            "https://www.bls.gov/cew/classifications/ownerships/ownership-titles-csv.csv",
+        ),
+        ("qcew.size_titles", "https://www.bls.gov/cew/classifications/size/size-titles-csv.csv"),
+        (
+            "qcew.agglevel_titles",
+            "https://www.bls.gov/cew/classifications/aggregation/agg-level-titles-csv.csv",
+        ),
+    ],
+)
+def test_file_url(name: str, url: str) -> None:
+    assert qcew.file_url(name) == url
+
+
+def test_file_url_rejects_a_name_that_is_not_a_qcew_file() -> None:
+    with pytest.raises(ValueError, match="not a qcew file"):
+        qcew.file_url("qcew.2025_q1_by_size")
+    with pytest.raises(ValueError, match="not a qcew file"):
+        qcew.file_url("ce.series")
+
+
+def test_file_schema_picks_the_kind() -> None:
+    assert qcew.file_schema("qcew.2024_qtrly_singlefile") is QCEW_QTRLY_SCHEMA
+    assert qcew.file_schema("qcew.1990_annual_singlefile") is QCEW_ANNUAL_SCHEMA
+    assert qcew.file_schema("qcew.area_titles") is QCEW.schemas["qcew.area_titles"]
+    with pytest.raises(ValueError, match="not a qcew file"):
+        qcew.file_schema("qcew.2025_q1_by_size")
+
+
+@pytest.mark.parametrize(
     "name",
     ["qcew.1990_qtrly_singlefile", "qcew.2026_annual_singlefile", *QCEW.schemas],
 )
@@ -207,7 +270,7 @@ def test_v4_declares_each_table_as_the_sink_writes_it(lake: Lake, name: str) -> 
     short: str = table.removeprefix("lake.bls.raw.")
     empty: pl.DataFrame = lake(f"from {table}")
     assert empty.height == 0
-    assert empty.schema == pl.Schema({**file_schema(QCEW, name), **STAMP})
+    assert empty.schema == pl.Schema({**qcew.file_schema(name), **STAMP})
     columns: pl.DataFrame = lake(
         "select c.table_name, c.column_name, c.is_nullable from duckdb_columns() c "
         "join duckdb_schemas() s on c.schema_oid = s.oid "

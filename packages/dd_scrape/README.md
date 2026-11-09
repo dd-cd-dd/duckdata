@@ -111,12 +111,14 @@ primitives they share, none of which branches on the dataset: the session and th
 (`store_raw`), the typed read of a file (`typed_file`, which takes the file's `separator` and whether it is `quoted`
 explicitly and nulls only its descriptor's `null_tokens`), the `time.series` sink and the lookup beside it
 (`replace_raw_table`, tab-separated, one table per file; `table_modified`), the args models (`FetchArgs` and its
-per-dataset subclasses), and the name checks (`is_data_file`, `file_schema`, `file_url`).
-`_schemas.py` holds what every database shares (the `BlsDatabase` type, `DATA_SCHEMA`, the `time.series` URL and
-null-token defaults) and
-`_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors `OE`, `CE` and `SM`, and `QCEW` with their schemas: the
-prefix, the fixed tables' schemas, the data-file name patterns and their schemas, the `All*` data files (none for
-`qcew`), the prose files, the URL template of each file, and the columns that may be null. A name that is not a file of the database is a
+per-dataset subclasses), and the `time.series` name checks (`is_data_file`, `file_schema`, `file_url`): a data file
+is `<prefix>.data.<stem>`, the stem ASCII letters, digits and dots, read with `DATA_SCHEMA`, and every file lives at
+`/pub/time.series/<prefix>/<name>`. `qcew` has its own `is_data_file`, `file_schema` and `file_url`: its data files
+are the two yearly kinds `qcew.<year>_{qtrly,annual}_singlefile`, each with its own schema, and its titles live on
+`www.bls.gov/cew/classifications/`. `_schemas.py` holds what every database shares (the `BlsDatabase` type,
+`DATA_SCHEMA`, the `time.series` null-token defaults) and `_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors
+`OE`, `CE` and `SM`, and `QCEW` with their schemas: the prefix, the fixed tables' schemas, the `All*` data files (none
+for `qcew`), the prose files, and the columns that may be null. A name that is not a file of the database is a
 `ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. The offline
 `BlsDatabase.defaults` property is what `oews.defaults` and `ces.defaults` return; it stays on the type because
 `dd_clean` reads `OE.defaults`, and it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can
@@ -176,9 +178,9 @@ answer).
   jitter, 5 s to 120 s) when the body fails mid-stream. A final 403/404 is not retried: it is logged, the file is
   skipped, and the run goes on.
 - **Untrusted downloads.** The run directories hold only BLS bytes, and only polars reads them. Nothing executes from them.
-- **Strict schemas** (`_schemas.py` and the dataset modules: one `pl.Schema` per fixed table, and per data-file name pattern (`db.data`):
-  `DATA_SCHEMA` for every `time.series` `<prefix>.data.*`, `QCEW_QTRLY_SCHEMA`/`QCEW_ANNUAL_SCHEMA` for the qcew
-  singlefiles). Every field is read as a string, stripped (headers, ids and values are space-padded), then cast
+- **Strict schemas** (`_schemas.py` and the dataset modules: one `pl.Schema` per fixed table, and per kind of data
+  file: `DATA_SCHEMA` for every `time.series` `<prefix>.data.<stem>`, `QCEW_QTRLY_SCHEMA`/`QCEW_ANNUAL_SCHEMA` for the
+  two yearly qcew kinds, which `_qcew` recognises). Every field is read as a string, stripped (headers, ids and values are space-padded), then cast
   strictly, so an unseen token raises instead of becoming null. Codes stay strings (`00000000`, `C1`, `11--12`);
   `ce.industry.naics_code` keeps its `-` sentinel; `oe.occupation` is the one file with RFC-4180 quoted fields. Nulls
   exist only where the descriptor's `null_tokens` says: for oe/ce/sm `*.data.*.value` (`-` = suppressed) and
