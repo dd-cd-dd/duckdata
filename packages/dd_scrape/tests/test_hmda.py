@@ -12,7 +12,7 @@ import io
 import re
 import struct
 import zipfile
-from collections.abc import Buffer, Callable
+from collections.abc import Buffer, Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, override
@@ -276,23 +276,29 @@ def publish_years(site: Site, last: int, products: tuple[hmda.Product, ...]) -> 
                 site.put(hmda.HmdaFile(product, year, kind).name, body)
 
 
-def test_discover_heads_up_to_the_first_404_per_product_and_kind(site: Site) -> None:
+def test_discover_yields_each_year_ts_then_lar_up_to_the_first_unpublished(site: Site) -> None:
     publish_years(site, 2025, hmda.PRODUCTS)
     site.put("hmda.snapshot_2027_lar", b"a gap is never reached")
-    entries: list[hmda.ListingEntry] = hmda.discover()
+    found: Iterator[hmda.ListingEntry] = hmda.discover()
+    assert next(found) == hmda.ListingEntry(TS_2025.replace("2025", "2018"), 14, MODIFIED)
+    assert len(site.sent) == 2  # lazily: only 2018's TS and LAR have been asked for
+    entries: list[hmda.ListingEntry] = list(found)
     assert [e.name for e in entries] == [
         hmda.HmdaFile(p, y, k).name
         for p in hmda.PRODUCTS
-        for k in hmda.KINDS
         for y in range(2018, 2026)
-    ]
+        for k in hmda.KINDS
+    ][1:]
     assert {e.modified for e in entries} == {MODIFIED}  # never the 404 page's
-    assert entries[0] == hmda.ListingEntry(TS_2025.replace("2025", "2018"), 14, MODIFIED)
-    assert [m for m, _ in site.sent] == ["HEAD"] * 36  # 4 x (8 + the 404)
+    assert [m for m, _ in site.sent] == ["HEAD"] * 36  # 2 x 2 x (8 + the 404)
     assert hmda.HmdaFile.parse("hmda.dynamic_2026_lar").url in {u for _, u in site.sent}
     site.sent.clear()
-    assert len(hmda.discover(("dynamic",))) == 16
-    assert len(site.sent) == 18
+    site.put("hmda.dynamic_2026_ts", b"a TS ahead of its LAR is listed")
+    assert [e.name for e in hmda.discover(("dynamic", "dynamic"))][-2:] == [
+        "hmda.dynamic_2025_lar",
+        "hmda.dynamic_2026_ts",
+    ]
+    assert len(site.sent) == 20
 
 
 def test_a_head_without_its_headers_or_failing_is_an_error(site: Site) -> None:
@@ -818,7 +824,7 @@ def test_discover_logs_each_file_and_exits_1_on_a_failed_product(
     with pytest.raises(SystemExit, match=r"^1 of 2 listings failed: dynamic$"):
         cli.app(["hmda", "discover"])
     listed: list[str] = [line.split()[0] for line in logs if line.startswith("hmda.")]
-    assert listed == [f"hmda.snapshot_{y}_{k}" for k in ("ts", "lar") for y in (2018, 2019)]
+    assert listed == [f"hmda.snapshot_{y}_{k}" for y in (2018, 2019) for k in ("ts", "lar")]
     assert {m for m, _ in site.sent} == {"HEAD"}
     logs.clear()
     cli.app(["hmda", "discover", "--product", "snapshot"], result_action="return_value")

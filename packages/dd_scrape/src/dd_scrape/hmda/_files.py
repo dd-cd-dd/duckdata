@@ -11,6 +11,7 @@ import struct
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -194,21 +195,23 @@ def head(name: str) -> ListingEntry | None:
     return ListingEntry(name, int(size), parsedate_to_datetime(modified).astimezone(UTC))
 
 
-def discover(products: tuple[Product, ...] = PRODUCTS) -> list[ListingEntry]:
-    """Every published file of ``products``, sized and dated by HEAD.
+def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[ListingEntry]:
+    """Yield every published file of ``products`` as its HEAD answers, sized and dated; no GET.
 
-    Per product and kind, HEAD from ``FIRST_YEAR`` up to the first 404; no GET.
-    Today 2018-2025 for both products and kinds, 9 HEADs each (8 plus the 404). Ordered by
-    product, then kind (TS first), then year.
+    Per product, HEAD each year's TS then LAR from ``FIRST_YEAR`` up to the first year with
+    neither. Today 2018-2025 for both products: 18 HEADs each (16 files plus the two 404s). The
+    order (product, year, TS before LAR) is the order ``hmda fetch`` works in.
     """
-    entries: list[ListingEntry] = []
     for product in dict.fromkeys(products):
-        for kind in KINDS:
-            for year in range(FIRST_YEAR, LAST_YEAR + 1):
-                if (entry := head(HmdaFile(product, year, kind).name)) is None:
-                    break
-                entries.append(entry)
-    return entries
+        for year in range(FIRST_YEAR, LAST_YEAR + 1):
+            published: list[ListingEntry] = [
+                entry
+                for kind in KINDS
+                if (entry := head(HmdaFile(product, year, kind).name)) is not None
+            ]
+            if not published:
+                break
+            yield from published
 
 
 def defaults(products: tuple[Product, ...] = DEFAULT_PRODUCTS) -> tuple[str, ...]:

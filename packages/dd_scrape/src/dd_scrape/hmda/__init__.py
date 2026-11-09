@@ -113,9 +113,9 @@ The same set as ``dd_scrape.bls``'s, kept here so this package stays self-contai
 def hmda_discover(*, product: tuple[Product, ...] = PRODUCTS) -> None:
     """List every published HMDA file: name, size, Last-Modified.
 
-    HEADs each product's TS and LAR zips from 2018 up to the first 404 (9 per product and kind
-    today); never a GET. A product that fails is logged and the rest still run; the exit status is
-    1 if any failed.
+    HEADs each product's TS and LAR zips year by year from 2018 up to the first year with neither
+    (18 per product today), logging each file as it is found; never a GET. A product that fails is
+    logged and the rest still run; the exit status is 1 if any failed.
 
     Parameters
     ----------
@@ -169,8 +169,8 @@ def hmda_fetch(
     year
         Fetch this year's TS and LAR of each --product; repeat for several. Not with --all-years.
     all_years
-        Fetch every published year of each --product (HEADs from 2018 up to the first 404): the
-        only way to pull them all, ~7.7 GB of zips per product.
+        Fetch every published year of each --product (HEADs from 2018 up to the first unpublished
+        year): the only way to pull them all, ~7.7 GB of zips per product.
     cache
         Where run directories go: this run's files land gzipped in CACHE/hmda_TIMESTAMP/, each
         named after its Last-Modified.
@@ -194,14 +194,7 @@ def hmda_fetch(
                 HmdaFile(p, y, k).name for p in products for y in dict.fromkeys(year) for k in KINDS
             ]
         elif all_years:
-            files: list[HmdaFile] = [HmdaFile.parse(e.name) for e in discover(products)]
-            todo = [
-                f.name
-                for f in sorted(
-                    files,
-                    key=lambda f: (products.index(f.product), f.year, KINDS.index(f.kind)),
-                )
-            ]
+            todo = [e.name for e in discover(products)]
         else:
             todo = list(defaults(products))
         # one gate for every name, typed or built from --year: the grammar, before any run
