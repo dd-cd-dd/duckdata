@@ -1,5 +1,13 @@
 # Streaming BLS files into DuckLake: narwhals, `to_native()`, Arrow C stream
 
+> **2026-11-09: the pipeline is now plain polars.** narwhals was dropped from dd_scrape: it took a
+> `pl.LazyFrame` in and handed one back, and it needed a pyrefly `strict-callable-subtyping`
+> exception for `_common.py`. The polars expressions are the ones narwhals compiled to, so every
+> measurement below still holds. The independent count is `lf.select(pl.len()).collect().item()`,
+> narrowed to `int` with `isinstance`. Each sink owns its read: `_common.replace_raw_table`
+> (tab-separated `time.series`) and `_qcew.replace_file_partition` (comma-separated QCEW); there is
+> no shared `typed_file` any more. The narwhals sections below are kept as the record of why.
+
 Checked on 2026-11-07 with narwhals 2.28.0, polars 2.1.0, duckdb 2.0.0, pyrefly 1.4.0, against the
 raw files of run `bls_20261107T080828Z` and throwaway lakes hatched from `egg.sql` + V1. Replaces
 the collect-then-`write_database` sink of commit 188ebf0.
@@ -14,7 +22,7 @@ file (mostly per-thread buffers, see below). The lake gets the same dtypes and c
 previous table untouched.
 
 ```
-pl.scan_csv ─ nw.from_native ─ nw exprs (strip, null token, T/F, strict cast, lineage) ─ .to_native()
+pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   ─ .collect_batches(engine="streaming", lazy=True) ─ con.register("bls_src", …)
   ─ begin; create or replace table lake.bls.raw.<t> as from bls_src ─ rows == independent count ? commit : close (= rollback)
 ```
@@ -61,13 +69,13 @@ pl.scan_csv ─ nw.from_native ─ nw exprs (strip, null token, T/F, strict cast
   16 threads. On top of that the DuckDB/DuckLake write adds about 0.45 GB of anonymous memory per
   doubling of the input: ce.data goes from 1.59 GB to 2.76 GB at 4x the rows (+77%), and oe.series
   from 3.93 GB to 4.66 GB at 3x. Max RSS also counts the source file's mapped pages (about one file
-  size of `RssFile`) from the `select(nw.len())` count pass, so the oe.series figure mixes about
+  size of `RssFile`) from the `select(pl.len())` count pass, so the oe.series figure mixes about
   1.2 GB of mapped file with about 4 GB of anonymous memory. Cap DuckDB with `set memory_limit` /
   `threads` if a hard bound matters. With `POLARS_MAX_THREADS=4` and
   DuckDB `threads=4`, ce.data peaks at 0.72 GB and the ×4 copy at 0.85 GB, with the same wall
   time. polars reads that variable only before import, so it is a deployment knob, not code.
   `chunk_size`, `maintain_order` and `preserve_insertion_order` change nothing.
-- **The independent row count is close to free.** `select(nw.len())` on the same scan takes
+- **The independent row count is close to free.** `select(pl.len())` on the same scan takes
   0.04 s on oe.series and 0.03 s on sm.data, because polars counts lines without parsing.
 
 ## Atomicity
@@ -84,7 +92,7 @@ pl.scan_csv ─ nw.from_native ─ nw exprs (strip, null token, T/F, strict cast
   `with duckdb.connect()` block uncommitted, and DuckDB rolls the transaction back. Both cases
   were checked on the same lake:
   - Cast failure deep in the stream: nothing changed.
-  - A stream cut to 2,000,000 rows: `ValueError: wrote 2000000 rows, counted 9943746`, and
+  - A stream cut to 2,000,000 rows: `ValueError: the lake wrote [(2000000,)], counted 9943746`, and
     nothing changed, no orphan files.
 
   A good sink afterwards adds exactly one snapshot and one file.
@@ -109,6 +117,9 @@ pl.scan_csv ─ nw.from_native ─ nw exprs (strip, null token, T/F, strict cast
 
 ## Typing
 
+*Historical: the narwhals bullets below describe the pipeline before 2026-11-09. dd_scrape no longer
+uses narwhals and has no pyrefly sub-config; dd_clean's `_raw.py` keeps its own.*
+
 - **Under the repo's strict preset, `nw.from_native(pl.LazyFrame)` doesn't type-check.** pyrefly
   reports `no-matching-overload`, and annotating `nw.LazyFrame[pl.LazyFrame]` gives
   `bad-specialization`. The cause is that the strict preset turns on `strict-callable-subtyping`.
@@ -124,15 +135,16 @@ pl.scan_csv ─ nw.from_native ─ nw exprs (strip, null token, T/F, strict cast
   `.to_native()` with `match … case pl.LazyFrame()`. That needs no config change, but it is typed
   `LazyFrame[Any]`, so `Any` flows through the whole pipeline. The `with_column_names` lambda also
   goes through `**kwargs: Any` and trips `implicit-any-lambda`.
-- **DuckDB results are `tuple[Any, ...]`.** Narrow them with `match …: case [(int(rows),)]`, never
-  by assigning them to an `int`.
+- **DuckDB results are `tuple[Any, ...]`.** Never assign them to an `int`. The sinks annotate the
+  insert's result `list[tuple[object, ...]]` and compare it with `[(rows,)]`, where `rows` is the
+  polars count narrowed by `isinstance`.
 
 ## Traps
 
 1. **The batch stream can be read only once.** A second read of the registered view returns
    **0 rows with no error**. A stray `count()` or probe before the CTAS would replace the table
    with an empty one. This is why the CTAS count is checked against an independent
-   `select(nw.len())` before commit.
+   `select(pl.len())` before commit.
 2. **Use `collect_batches(lazy=True)`.** The default starts the query at once. An abandoned eager
    stream kept running and used 1.8 GB and 1.3 s of CPU, where the lazy one stayed at 69 MB.
 3. **Register the stream by name.** Use `con.register("bls_src", …)`. Don't rely on a replacement
@@ -155,7 +167,7 @@ pl.scan_csv ─ nw.from_native ─ nw exprs (strip, null token, T/F, strict cast
    stream with no pyarrow and gives `Datetime("us", "UTC")` after `set timezone = 'UTC'`, or use
    `epoch_us()`. That polars read makes nanobind print "leaked N instances" at interpreter exit.
    The message is harmless and the exit code stays 0.
-8. **Lineage timestamps must be tz-aware.** `nw.lit(…, nw.Datetime("us", "UTC"))` pins the type
+8. **Lineage timestamps must be tz-aware.** `pl.lit(…, pl.Datetime("us", "UTC"))` pins the type
    on the polars backend, but polars then raises `TypeError` for a value in any other zone and
    silently reads a naive value as UTC. The sink rejects a naive stamp with `ValueError` and passes
    `.astimezone(UTC)` of an aware one, so any zone lands as the same instant.

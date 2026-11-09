@@ -42,11 +42,12 @@ class BlsDatabase(NamedTuple):
     """Prose files: ``discover`` lists them, nothing sinks them."""
     null_tokens: Mapping[str, str] = {"value": "-", "footnote_codes": ""}
     """``{column: token}``: the only columns of this database's files that can be null, each null
-    exactly where its stripped field equals the token (``_common.typed_file``). Every other column
-    is cast strictly and never null. By default the ``time.series`` tokens, by column name in
-    whatever file the column appears: a ``value`` of ``-`` is a suppressed observation (the footnote
-    says why) and an empty ``footnote_codes`` (data and series files) is no footnote;
-    ``ce.industry.naics_code`` keeps its ``-`` sentinel as text."""
+    exactly where its stripped field equals the token (``_common.replace_raw_table``,
+    ``_qcew.replace_file_partition``). Every other column is cast strictly and never null. By
+    default the ``time.series`` tokens, by column name in whatever file the column appears: a
+    ``value`` of ``-`` is a suppressed observation (the footnote says why) and an empty
+    ``footnote_codes`` (data and series files) is no footnote; ``ce.industry.naics_code`` keeps its
+    ``-`` sentinel as text."""
 
     @property
     def defaults(self) -> tuple[str, ...]:

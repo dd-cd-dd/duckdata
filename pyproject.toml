@@ -47,12 +47,8 @@ project-includes = [
 ]
 
 # narwhals' Native* protocols declare methods as `(*args: Any, **kwargs: Any) -> Any`, which strict
-# callable subtyping refuses, so `nw.from_native(pl.LazyFrame)` only type-checks without it.
-[[tool.pyrefly.sub-config]]
-matches = "packages/dd_scrape/src/dd_scrape/bls/_common.py"
-strict-callable-subtyping = false
-
-# The same for dd_clean's reading layer: `nw.from_native` over a DuckDB relation and a pl.DataFrame.
+# callable subtyping refuses, so dd_clean's reading layer (`nw.from_native` over a DuckDB relation
+# and a pl.DataFrame) only type-checks without it.
 [[tool.pyrefly.sub-config]]
 matches = "packages/dd_clean/src/dd_clean/bls/_raw.py"
 strict-callable-subtyping = false

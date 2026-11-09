@@ -3,7 +3,7 @@
 Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` and the QCEW CSV files from
 `https://data.bls.gov/cew/data/files/` into the lake's `bls.raw` schema. A `time.series` file is one table named
 after the file in lowercase with `_` for `.` (`lake.bls.raw.oe_series`, `lake.bls.raw.ce_data_0_allcesseries`,
-`lake.bls.raw.sm_series`, ...), and every sink replaces the whole table (narwhals over a polars lazy scan, streamed
+`lake.bls.raw.sm_series`, ...), and every sink replaces the whole table (a polars lazy scan, streamed
 through `collect_batches()` into one DuckDB `create or replace table` inside one DuckLake transaction). A QCEW file
 lands in the one table of its schema, named without the year (every `qcew.<y>_qtrly_singlefile` in
 `lake.bls.raw.qcew_qtrly_singlefile`, every annual one in `lake.bls.raw.qcew_annual_singlefile`, each title in its own,
@@ -107,13 +107,13 @@ reads both. Every `fetch` decides per file against the lake first: `oews` and `c
 the lake holds the file's partition. The differences between the datasets are code in those modules, not flags on a
 descriptor: `oews` and `ces` parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews`
 alone reads `oe.occupation` quoted; `qcew` takes its defaults from the links of its download page (no yearly file is a
-superset of another; its `discover` HEADs each), unpacks the one member of each zip, reads every file comma-separated
-and quoted, and sinks through its own `replace_file_partition` into `qcew_table(name)`. `_common.py` holds the
+superset of another; its `discover` HEADs each), unpacks the one member of each zip, and reads every file comma-separated
+and quoted inside its own sink, `replace_file_partition`, into `qcew_table(name)`. `_common.py` holds the
 primitives they share, none of which branches on the dataset: the session and the polite, retried request
 (`SESSION`, whose hook waits the polite delay before every request, and `RETRY`), the HEAD of a `time.series` file
-(`served_modified`), runs (`Run`), the gzipped raw file (`store_raw`), the typed read of a file (`typed_file`, which
-takes the file's `separator` and whether it is `quoted` explicitly and nulls only its descriptor's `null_tokens`), the `time.series` sink and the lookup beside it
-(`replace_raw_table`, tab-separated, one table per file; `table_modified`), the args models (`FetchArgs` and its
+(`served_modified`), runs (`Run`), the gzipped raw file (`store_raw`), the `time.series` sink and the lookup beside it
+(`replace_raw_table`, which reads the file tab-separated, `quoted` only for `oe.occupation`, and nulls only its
+descriptor's `null_tokens`; `table_modified`), the args models (`FetchArgs` and its
 per-dataset subclasses), and the `time.series` name checks (`is_data_file`, `file_schema`, `file_url`): a data file
 is `<prefix>.data.<stem>`, the stem ASCII letters, digits and dots, read with `DATA_SCHEMA`, and every file lives at
 `/pub/time.series/<prefix>/<name>`. `qcew` has its own `is_data_file`, `file_schema` and `file_url`: its data files

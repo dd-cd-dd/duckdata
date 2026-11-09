@@ -12,7 +12,6 @@ from typing import Final
 from zoneinfo import ZoneInfo
 
 import duckdb
-import narwhals as nw
 import polars as pl
 import pytest
 
@@ -529,8 +528,8 @@ def test_sink_count_mismatch_rolls_back(
         )
         == 3
     )
-    monkeypatch.setattr(nw, "len", lambda: nw.lit(4))  # the independent count disagrees
-    with pytest.raises(ValueError, match="wrote 3 rows, counted 4"):
+    monkeypatch.setattr(pl, "len", lambda: pl.lit(4))  # the independent count disagrees
+    with pytest.raises(ValueError, match=r"wrote \[\(3,\)\], counted 4"):
         replace_raw_table(
             OE,
             "oe.data.1.AllData",

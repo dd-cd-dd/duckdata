@@ -38,6 +38,7 @@ import polars as pl
 
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
+    EXTRACTED_AT,
     LAKE,
     RETRY,
     RUN_STAMP,
@@ -47,10 +48,8 @@ from dd_scrape.bls._common import (
     ListingEntry,
     QcewArgs,
     Run,
-    TypedFile,
     bls_table,
     store_raw,
-    typed_file,
 )
 from dd_scrape.bls._schemas import BlsDatabase
 
@@ -383,18 +382,21 @@ def replace_file_partition(
 
     QCEW's sink, where ``_common.replace_raw_table`` is the ``time.series`` one: the table is
     shared by every file of the schema, so this replaces one file's rows and leaves the others'.
-    ``src`` is read by ``typed_file`` (comma-separated, RFC-4180 quoted, cast strictly to
-    ``file_schema(name)``, which ends in ``filename``, then the two lineage columns). The
-    table is not created here: ``incubator/V4__bls_raw_qcew.sql`` declares all seven, their columns
-    exactly the typed frame's (names, order, types; NOT NULL but the three ``*disclosure_code``)
-    and each ``set partitioned by (filename)``, so DuckLake lays every insert out in
-    ``filename=<name>/`` parquet files. Then, in one DuckLake transaction on a fresh connection:
+    ``src`` is comma-separated, RFC-4180 quoted; the three ``*disclosure_code`` columns are null
+    when empty. Every field is read as a String, stripped and cast strictly to
+    ``file_schema(name)``, which ends in ``filename``, then the two lineage columns are appended
+    (a naive stamp raises). The table is not created here: ``incubator/V4__bls_raw_qcew.sql``
+    declares all seven, their columns exactly the typed frame's (names, order, types; NOT NULL but
+    the three ``*disclosure_code``) and each ``set partitioned by (filename)``, so DuckLake lays
+    every insert out in ``filename=<name>/`` parquet files. Then, in one DuckLake transaction on a
+    fresh connection:
 
     1. ``delete from ... where filename = <name>``: with the partition, a whole-file drop of
        metadata, no rows rewritten. For a single-file table (a title) this is the whole table.
     2. ``insert into ... by name`` from the stream, which DuckDB pulls batch by batch (no pyarrow).
 
-    It commits only when the rows the insert reports equal ``TypedFile.rows``; a token that fails
+    It commits only when the rows the insert reports equal an independent count of the file's rows
+    (the Arrow stream can be read once, so a short one would otherwise commit); a token that fails
     its cast anywhere in the file (``duckdb.InvalidInputException``) or a count mismatch
     (``ValueError``) leaves the block uncommitted, which closes the connection and rolls back, so
     the table is always either its previous state or that with this file's rows replaced. Sinking
@@ -404,31 +406,45 @@ def replace_file_partition(
     ``duckdb.CatalogException``. DuckLake keeps the deleted rows' parquet files as time-travel
     history until ``ducklake_expire_snapshots`` / ``ducklake_cleanup_old_files``.
     """
+    if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
+        raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
     table: str = qcew_table(name)
-    typed: TypedFile = typed_file(
-        QCEW,
-        name,
+    schema: pl.Schema = file_schema(name)
+    lf: pl.LazyFrame = pl.scan_csv(
         src,
-        schema=file_schema(name),
         separator=",",
-        quoted=True,
-        extracted_at=extracted_at,
-        src_modified_at=src_modified_at,
+        infer_schema=False,
+        with_column_names=lambda cols: [c.strip() for c in cols],
+        empty_string_is_null=False,
+        raise_if_empty=True,
+    )
+    if (got := lf.collect_schema().names()) != schema.names():
+        raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
+    if not isinstance(rows := lf.select(pl.len()).collect().item(), int):
+        raise TypeError(f"{name}: counting the file's rows gave {rows!r}")
+    exprs: list[pl.Expr] = []
+    for col, dtype in schema.items():
+        e: pl.Expr = pl.col(col).str.strip_chars()
+        if col in QCEW.null_tokens:
+            e = pl.when(e != QCEW.null_tokens[col]).then(e)
+        exprs.append(e.cast(dtype).alias(col))
+    frame: pl.LazyFrame = lf.select(exprs).with_columns(
+        pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
+        pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
     )
     with duckdb.connect() as con:
         con.execute("attach ? as lake", [LAKE])
-        con.register("bls_src", typed.frame.collect_batches(engine="streaming", lazy=True))
+        con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
         con.begin()
         con.execute(f"delete from {table} where {FILENAME} = ?", [name])  # noqa: S608
-        match con.execute(f"insert into {table} by name from bls_src").fetchall():
-            case [(int(rows),)] if rows == typed.rows:
-                con.commit()
-                return rows
-            # raising leaves the block, which closes the connection: the transaction rolls back
-            case [(int(rows),)]:
-                raise ValueError(f"{name}: wrote {rows} rows, counted {typed.rows}")
-            case _:
-                raise ValueError(f"{name}: the lake reported no row count, counted {typed.rows}")
+        wrote: list[tuple[object, ...]] = con.execute(
+            f"insert into {table} by name from bls_src"
+        ).fetchall()
+        # raising leaves the block, which closes the connection: the transaction rolls back
+        if wrote != [(rows,)]:
+            raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
+        con.commit()
+        return rows
 
 
 def partition_modified(name: str) -> datetime | None:

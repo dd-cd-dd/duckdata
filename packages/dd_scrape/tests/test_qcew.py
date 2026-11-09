@@ -470,6 +470,39 @@ def test_sink_twice_is_idempotent(lake: Lake, tmp_path: Path) -> None:
     assert lake("select count(*) as n from lake.snapshots()")["n"].item() == snapshots + 1
 
 
+def test_sink_count_mismatch_rolls_back(
+    lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name: str = "qcew.2026_qtrly_singlefile"
+    src: Path = tmp_path / name
+    src.write_bytes(tagged(name, QTRLY))
+    assert sink(name, src) == 3
+    monkeypatch.setattr(pl, "len", lambda: pl.lit(4))  # the independent count disagrees
+    with pytest.raises(ValueError, match=r"wrote \[\(3,\)\], counted 4"):
+        qcew.replace_file_partition(name, src, extracted_at=LATER, src_modified_at=LATER)
+    df: pl.DataFrame = lake(f"from {qcew.qcew_table(name)}")
+    assert (
+        df.height,
+        df[EXTRACTED_AT].unique().to_list(),
+        df[SRC_MODIFIED_AT].unique().to_list(),
+    ) == (
+        3,
+        [AT],
+        [MODIFIED],
+    )
+
+
+def test_sink_rejects_naive_stamp(lake: Lake, tmp_path: Path) -> None:
+    name: str = "qcew.2026_qtrly_singlefile"
+    src: Path = tmp_path / name
+    src.write_bytes(tagged(name, QTRLY))
+    with pytest.raises(ValueError, match="naive"):
+        qcew.replace_file_partition(
+            name, src, extracted_at=AT, src_modified_at=MODIFIED.replace(tzinfo=None)
+        )
+    assert lake(f"from {qcew.qcew_table(name)}").height == 0
+
+
 def test_sink_partitions_the_table_by_filename(lake: Lake, tmp_path: Path) -> None:
     """With inlining off even 3 rows go to parquet: each file's rows in its own
     ``filename=<name>/`` directory, and replacing a file drops its files, leaving the other's.
