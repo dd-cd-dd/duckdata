@@ -294,7 +294,7 @@ def hmda_fetch(
     year: Annotated[tuple[int, ...], Parameter(metavar="YYYY", show_default=False)] = (),
     all_years: bool = False,
     cache: Path = hmda.CACHE_ROOT,
-    args: hmda.FetchArgs = hmda.FetchArgs(),
+    force: bool = False,
 ) -> None:
     """Download HMDA files into a new CACHE/hmda_TIMESTAMP/ run and sink each into lake.hmda.raw.
 
@@ -326,6 +326,9 @@ def hmda_fetch(
     cache
         Where run directories go: this run's files land gzipped in CACHE/hmda_TIMESTAMP/, each
         named after its Last-Modified.
+    force
+        Download and sink even when the lake already holds the file's rows from the upload served
+        now (without it such a file is unchanged: one HEAD, no download, no sink).
     """
     todo: list[str] = []
     try:
@@ -335,7 +338,7 @@ def hmda_fetch(
             )
         if year and all_years:
             raise ValueError("--year and --all-years: give one, not both")
-        products: tuple[hmda.Product, ...] = tuple(dict.fromkeys(product)) or ("snapshot",)
+        products: tuple[hmda.Product, ...] = tuple(dict.fromkeys(product)) or hmda.DEFAULT_PRODUCTS
         if names:
             todo = list(names)
         elif year:
@@ -360,6 +363,8 @@ def hmda_fetch(
             todo = list(hmda.defaults(products))
         # one gate for every name, typed or built from --year: the grammar, before any run
         todo = list(dict.fromkeys(hmda.HmdaFile.parse(n).name for n in todo))
+        if not todo:
+            raise ValueError("no HMDA files selected: nothing is published for these products")
     except _FAILURES as e:
         sys.exit(str(e))
     run: hmda.Run = hmda.Run(datetime.now(UTC).replace(microsecond=0), cache)
@@ -368,7 +373,7 @@ def hmda_fetch(
     failed: list[str] = []
     for name in todo:
         try:
-            r: hmda.FetchResult = hmda.fetch(run, name, args)
+            r: hmda.FetchResult = hmda.fetch(run, name, force=force)
             logger.info(
                 f"{r.name:<25} {r.status:<10} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
                 f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}"

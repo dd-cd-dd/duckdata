@@ -211,7 +211,7 @@ from dd_scrape import hmda
 hmda.discover(("snapshot",))  # [ListingEntry(name='hmda.snapshot_2018_ts', size=228057, modified=...), ...]
 run = hmda.Run(datetime.now(UTC).replace(microsecond=0), hmda.CACHE_ROOT)
 run.dir.mkdir(parents=True)  # .cache/hmda_<timestamp>/
-hmda.fetch(run, "hmda.snapshot_2025_ts", hmda.FetchArgs())  # FetchResult(name, status, src_modified_at, bytes, rows, table)
+hmda.fetch(run, "hmda.snapshot_2025_ts")  # FetchResult(name, status, src_modified_at, bytes, rows, table)
 hmda.partition_modified("hmda.snapshot_2025_ts")  # the Last-Modified the partition holds (None: never sunk)
 ```
 

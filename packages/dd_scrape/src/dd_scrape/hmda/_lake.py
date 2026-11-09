@@ -8,11 +8,9 @@ the one served now, never an earlier run directory.
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final, Literal, NamedTuple
+from typing import Literal, NamedTuple
 
-import attrs
 import polars as pl
-from cyclopts import Parameter
 
 from dd_scrape.hmda._files import HmdaFile, RawFile, Run, download, head
 from dd_scrape.hmda._schemas import (
@@ -20,14 +18,10 @@ from dd_scrape.hmda._schemas import (
     EXTRACTED_AT,
     FILENAME,
     LAR_2018_COLUMNS,
-    SCHEMAS,
     SRC_MODIFIED_AT,
     TYPED,
 )
 from duckdata import open_lake, transaction
-
-HMDA_RAW: Final = "hmda.raw"
-"""The lake schema both tables live in: ``raw`` nested in ``hmda``, created by V5."""
 
 
 class FetchResult(NamedTuple):
@@ -44,33 +38,10 @@ class FetchResult(NamedTuple):
     """``lake.hmda.raw.lar`` or ``lake.hmda.raw.ts``."""
 
 
-@Parameter(name="*")
-@attrs.frozen(kw_only=True)
-class FetchArgs:
-    """The flags ``hmda.fetch`` reads, flattened into ``dd-scrape hmda fetch``'s own.
-
-    Attributes
-    ----------
-    force
-        Download and sink even when the lake already holds the file's rows from the upload served
-        now (without it such a file is unchanged: one HEAD, no download, no sink).
-    """
-
-    force: bool = False
-
-
-def hmda_table(name: str) -> str:
-    """The lake table of the HMDA file ``name``: ``lake.hmda.raw.<kind>``.
-
-    A name outside the grammar is a ``ValueError``.
-    """
-    return f"lake.{HMDA_RAW}.{HmdaFile.parse(name).kind}"
-
-
 def replace_file_partition(
     name: str, src: Path, *, extracted_at: datetime, src_modified_at: datetime
 ) -> int:
-    """Replace the ``filename = name`` partition of ``hmda_table(name)`` with ``src``; count it.
+    """Replace the ``filename = name`` partition of ``name``'s table with ``src``; count it.
 
     ``src`` is the gzipped member ``download`` wrote.
     polars streams the ``.gz`` (pipe-separated, ``"`` quoting so the 2018/2019 snapshots' ``""``
@@ -89,7 +60,7 @@ def replace_file_partition(
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
         raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
     file: HmdaFile = HmdaFile.parse(name)
-    table: str = hmda_table(name)
+    table: str = file.table
     columns: tuple[str, ...] = COLUMNS[file.kind]
     lf: pl.LazyFrame = pl.scan_csv(
         src,
@@ -118,8 +89,6 @@ def replace_file_partition(
         pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
         pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
     )
-    if (schema := frame.collect_schema()) != SCHEMAS[file.kind]:
-        raise TypeError(f"{name}: the sink's frame is {schema}, not {SCHEMAS[file.kind]}")
     with open_lake("write") as con, transaction(con):
         con.register("hmda_src", frame.collect_batches(engine="streaming", lazy=True))
         con.execute(f"delete from {table} where {FILENAME} = ?", [name])  # noqa: S608
@@ -140,7 +109,7 @@ def partition_modified(name: str) -> datetime | None:
     ``fetch`` must treat it as changed). Read as ``epoch_us``: DuckDB hands a ``timestamptz`` to
     Python only through pytz. A lake without the table raises ``duckdb.CatalogException``.
     """
-    table: str = hmda_table(name)
+    table: str = HmdaFile.parse(name).table
     with open_lake("read") as con:
         match con.execute(
             f"select epoch_us(min({SRC_MODIFIED_AT})), epoch_us(max({SRC_MODIFIED_AT})) "  # noqa: S608
@@ -159,7 +128,7 @@ def partition_modified(name: str) -> datetime | None:
                 raise ValueError(f"{name}: the lake answered {got!r} for its {SRC_MODIFIED_AT}")
 
 
-def fetch(run: Run, name: str, args: FetchArgs) -> FetchResult:
+def fetch(run: Run, name: str, *, force: bool = False) -> FetchResult:
     """Download ``name`` and replace its partition, unless the lake holds the upload served now.
 
     | lake partition | HEAD | action |
@@ -167,14 +136,16 @@ def fetch(run: Run, name: str, args: FetchArgs) -> FetchResult:
     | one stamp | same ``Last-Modified`` | nothing: ``unchanged`` |
     | one stamp | any other instant | download + sink: ``downloaded`` |
     | none (or mixed) | not sent | download + sink |
-    | ``args.force`` | not sent | download + sink |
+    | ``force`` | not sent | download + sink |
 
     Equality, not "newer": a rolled-back upload is re-sunk too. A HEAD that is a 404 for a file the
-    lake holds is a ``FileNotFoundError``. The sink is one transaction, so a run that died needs
-    only rerunning.
+    lake holds is a ``FileNotFoundError``. The lake is read first even under ``force``, so a lake
+    not migrated through V5 fails before any request. The sink is one transaction, so a run that
+    died needs only rerunning.
     """
-    table: str = hmda_table(name)
-    if not args.force and (held := partition_modified(name)) is not None:
+    table: str = HmdaFile.parse(name).table
+    held: datetime | None = partition_modified(name)
+    if not force and held is not None:
         if (served := head(name)) is None:
             raise FileNotFoundError(f"{name}: HTTP 404, no longer published")
         if served.modified == held:

@@ -38,6 +38,8 @@ schemas (and the 2017 pipe zips are 404 anyway), so a name before it is refused.
 LAST_YEAR: Final = 2099
 """The last year the name grammar admits (``20[0-9]{2}``): where discovery would give up."""
 PRODUCTS: Final[tuple[Product, ...]] = ("snapshot", "dynamic")
+DEFAULT_PRODUCTS: Final[tuple[Product, ...]] = ("snapshot",)
+"""What ``defaults`` and a bare ``hmda fetch`` pull: the frozen yearly dataset."""
 KINDS: Final[tuple[Kind, ...]] = ("ts", "lar")
 """Fetch order within a year: the ~200 KB TS before the ~0.7-1.5 GB LAR, so a broken setup fails
 in a second, not after a gigabyte."""
@@ -98,10 +100,10 @@ class HmdaFile(NamedTuple):
             case "dynamic":
                 return f"{BASE}/dynamic-data/{self.year}/{self.year}_{self.kind}.zip"
 
-
-def file_url(name: str) -> str:
-    """The URL of the HMDA file ``name``; a name outside the grammar is a ``ValueError``."""
-    return HmdaFile.parse(name).url
+    @property
+    def table(self) -> str:
+        """``lake.hmda.raw.<kind>``: the table holding this file's ``filename`` partition."""
+        return f"lake.hmda.raw.{self.kind}"
 
 
 class Run(NamedTuple):
@@ -180,7 +182,7 @@ def head(name: str) -> ListingEntry | None:
     and are never read. Any other non-2xx raises; a 2xx without ``Content-Length`` or
     ``Last-Modified`` is a ``ValueError``. The name is checked before any request.
     """
-    url: str = file_url(name)
+    url: str = HmdaFile.parse(name).url
     resp: niquests.Response = SESSION.head(url, allow_redirects=True)
     if resp.status_code == 404:
         return None
@@ -209,7 +211,7 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> list[ListingEntry]:
     return entries
 
 
-def defaults(products: tuple[Product, ...] = ("snapshot",)) -> tuple[str, ...]:
+def defaults(products: tuple[Product, ...] = DEFAULT_PRODUCTS) -> tuple[str, ...]:
     """What a bare ``hmda fetch`` pulls: per product, its newest published year's TS, then its LAR.
 
     The newest year is found by HEADing the product's LAR downwards from next year (by the UTC
@@ -241,7 +243,7 @@ def download(name: str, run: Run) -> RawFile:
     checks the CRC at the end (``BadZipFile``). On any exception the partial ``.gz`` is deleted:
     the member is never on disk un-gzipped.
     """
-    url: str = file_url(name)
+    url: str = HmdaFile.parse(name).url
     with tempfile.TemporaryFile(dir=run.dir) as spool:
         with SESSION.get(url, stream=True).raise_for_status() as resp:
             modified: str | None = resp.headers.get("Last-Modified")

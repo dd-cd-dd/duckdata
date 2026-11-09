@@ -56,7 +56,7 @@ class Site(HTTPAdapter):
     def put(self, name: str, body: bytes, modified: str = LAST_MODIFIED, **extra: str) -> None:
         """Publish ``body`` at ``name``'s URL with a matching ``Content-Length``."""
         headers: dict[str, str] = {"Last-Modified": modified, "Content-Length": str(len(body))}
-        self.files[hmda.file_url(name)] = (headers | extra, body)
+        self.files[hmda.HmdaFile.parse(name).url] = (headers | extra, body)
 
     @override
     def send(self, request: PreparedRequest, *args: object, **kwargs: object) -> niquests.Response:
@@ -192,15 +192,15 @@ def snapshots(lake: Lake) -> int:
 
 def test_a_name_parses_to_its_url_and_table() -> None:
     assert hmda.HmdaFile.parse(LAR_2025) == hmda.HmdaFile("snapshot", 2025, "lar")
-    assert [hmda.file_url(n) for n in (LAR_2025, TS_2025, "hmda.dynamic_2018_lar")] == [
+    assert [hmda.HmdaFile.parse(n).url for n in (LAR_2025, TS_2025, "hmda.dynamic_2018_lar")] == [
         "https://files.ffiec.cfpb.gov/static-data/snapshot/2025/2025_public_lar_pipe.zip",
         "https://files.ffiec.cfpb.gov/static-data/snapshot/2025/2025_public_ts_pipe.zip",
         "https://files.ffiec.cfpb.gov/dynamic-data/2018/2018_lar.zip",
     ]
-    assert hmda.file_url("hmda.dynamic_2024_ts") == (
+    assert hmda.HmdaFile.parse("hmda.dynamic_2024_ts").url == (
         "https://files.ffiec.cfpb.gov/dynamic-data/2024/2024_ts.zip"
     )
-    assert (hmda.hmda_table(LAR_2025), hmda.hmda_table(TS_2025)) == (
+    assert (hmda.HmdaFile.parse(LAR_2025).table, hmda.HmdaFile.parse(TS_2025).table) == (
         "lake.hmda.raw.lar",
         "lake.hmda.raw.ts",
     )
@@ -227,12 +227,11 @@ def test_a_name_outside_the_grammar_gets_no_url_request_or_write(
 ) -> None:
     run: hmda.Run = started(tmp_path)
     calls: tuple[Callable[[str], object], ...] = (
-        hmda.file_url,
-        hmda.hmda_table,
+        hmda.HmdaFile.parse,
         hmda.head,
         hmda.partition_modified,
         lambda n: hmda.download(n, run),
-        lambda n: hmda.fetch(run, n, hmda.FetchArgs(force=True)),
+        lambda n: hmda.fetch(run, n, force=True),
         lambda n: hmda.replace_file_partition(
             n, tmp_path / "x.gz", extracted_at=AT, src_modified_at=MODIFIED
         ),
@@ -281,14 +280,14 @@ def test_discover_heads_up_to_the_first_404_per_product_and_kind(site: Site) -> 
     assert {e.modified for e in entries} == {MODIFIED}  # never the 404 page's
     assert entries[0] == hmda.ListingEntry(TS_2025.replace("2025", "2018"), 14, MODIFIED)
     assert [m for m, _ in site.sent] == ["HEAD"] * 36  # 4 x (8 + the 404)
-    assert hmda.file_url("hmda.dynamic_2026_lar") in {u for _, u in site.sent}
+    assert hmda.HmdaFile.parse("hmda.dynamic_2026_lar").url in {u for _, u in site.sent}
     site.sent.clear()
     assert len(hmda.discover(("dynamic",))) == 16
     assert len(site.sent) == 18
 
 
 def test_a_head_without_its_headers_or_failing_is_an_error(site: Site) -> None:
-    site.files[hmda.file_url(TS_2025)] = ({"Content-Length": "3"}, b"abc")
+    site.files[hmda.HmdaFile.parse(TS_2025).url] = ({"Content-Length": "3"}, b"abc")
     with pytest.raises(ValueError, match="without Content-Length or Last-Modified"):
         hmda.head(TS_2025)
     assert hmda.head(LAR_2025) is None  # a 404: not published
@@ -302,7 +301,8 @@ def test_defaults_are_the_newest_published_years_ts_then_lar(site: Site) -> None
     assert hmda.defaults() == (TS_2025, LAR_2025)
     next_year: int = datetime.now(UTC).year + 1
     assert site.sent == [
-        ("HEAD", hmda.file_url(f"hmda.snapshot_{y}_lar")) for y in range(next_year, 2024, -1)
+        ("HEAD", hmda.HmdaFile.parse(f"hmda.snapshot_{y}_lar").url)
+        for y in range(next_year, 2024, -1)
     ]
     assert hmda.defaults(("dynamic", "snapshot")) == (
         "hmda.dynamic_2026_ts",
@@ -344,14 +344,15 @@ def test_download_gzips_the_one_member(site: Site, tmp_path: Path, body: bytes) 
     assert gzip.decompress(got.path.read_bytes()) == MEMBER
     assert struct.unpack("<I", got.path.read_bytes()[4:8]) == (int(MODIFIED.timestamp()),)
     assert list(run.dir.iterdir()) == [got.path]  # the spool is gone
-    assert site.sent == [("GET", hmda.file_url(LAR_2025))]
+    assert site.sent == [("GET", hmda.HmdaFile.parse(LAR_2025).url)]
     # the same body is the same bytes, whenever it is downloaded
     again: hmda.RawFile = hmda.download(LAR_2025, started(tmp_path, LATER))
     assert again.path.read_bytes() == got.path.read_bytes()
 
 
-def test_a_zip64_member_is_read_whatever_its_local_header_says() -> None:
-    """The fixture really has what the 2020+ zips have: GP flag bit 3 and a ZIP64 extra."""
+def test_the_zip64_fixture_has_data_descriptors_and_a_zip64_extra() -> None:
+    """``zip64-data-descriptor`` above really has what the 2020+ zips have: GP flag bit 3 (sizes and
+    CRC zero in the local header) and a ZIP64 extra, so the local header is longer than its name."""
     body: bytes = zipped(("m.txt", MEMBER), zip64=True, stream=True)
     (flags,) = struct.unpack("<H", body[6:8])
     assert flags & 0x8
@@ -407,7 +408,7 @@ def test_download_needs_both_headers_and_a_published_file(site: Site, tmp_path: 
     run: hmda.Run = started(tmp_path)
     with pytest.raises(niquests.exceptions.HTTPError, match="404"):
         hmda.download(LAR_2025, run)
-    site.files[hmda.file_url(LAR_2025)] = ({"Content-Length": "1"}, b"x")
+    site.files[hmda.HmdaFile.parse(LAR_2025).url] = ({"Content-Length": "1"}, b"x")
     with pytest.raises(ValueError, match="without Last-Modified or Content-Length"):
         hmda.download(LAR_2025, run)
     assert list(run.dir.iterdir()) == []
@@ -537,10 +538,20 @@ def test_sink_refuses_header_drift_before_the_lake(tmp_path: Path, text: str) ->
     """No lake fixture: the header is checked before the sink attaches one."""
     with pytest.raises(ValueError, match=r"columns .* != expected"):
         sink(tmp_path, LAR_2025, text)
-    with pytest.raises(ValueError, match="naive"):
-        hmda.replace_file_partition(
-            LAR_2025, tmp_path / "x.gz", extracted_at=AT.replace(tzinfo=None), src_modified_at=AT
-        )
+
+
+def test_sink_refuses_a_naive_stamp_before_the_lake(tmp_path: Path) -> None:
+    for extracted_at, src_modified_at in (
+        (AT.replace(tzinfo=None), AT),
+        (AT, AT.replace(tzinfo=None)),
+    ):
+        with pytest.raises(ValueError, match="naive"):
+            hmda.replace_file_partition(
+                LAR_2025,
+                tmp_path / "x.gz",
+                extracted_at=extracted_at,
+                src_modified_at=src_modified_at,
+            )
 
 
 def test_sink_replaces_only_its_partition_and_rolls_back_whole(
@@ -594,9 +605,9 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     """Never sunk: GET, no HEAD. The same upload again: one HEAD, no write. Another upload
     (equality, not "newer"): HEAD then GET. ``force``: GET, no HEAD."""
     site.put(TS_2025, zipped(("2025_public_ts_pipe.txt", TS.encode())))
-    url: str = hmda.file_url(TS_2025)
+    url: str = hmda.HmdaFile.parse(TS_2025).url
     first: hmda.Run = started(tmp_path)
-    r: hmda.FetchResult = hmda.fetch(first, TS_2025, hmda.FetchArgs())
+    r: hmda.FetchResult = hmda.fetch(first, TS_2025)
     gz: Path = first.dir / f"{TS_2025}_20260623T132940Z.gz"
     assert r == hmda.FetchResult(
         TS_2025, "downloaded", MODIFIED, gz.stat().st_size, 3, "lake.hmda.raw.ts"
@@ -606,9 +617,7 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     site.sent.clear()
     count: int = snapshots(lake)
     run: hmda.Run = started(tmp_path, LATER)
-    assert hmda.fetch(run, TS_2025, hmda.FetchArgs()) == r._replace(
-        status="unchanged", bytes=0, rows=0
-    )
+    assert hmda.fetch(run, TS_2025) == r._replace(status="unchanged", bytes=0, rows=0)
     assert site.sent == [("HEAD", url)]
     assert (list(run.dir.iterdir()), snapshots(lake)) == ([], count)
 
@@ -617,7 +626,7 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     site.put(
         TS_2025, zipped(("2025_public_ts_pipe.txt", TS.encode())), "Fri, 21 Nov 2025 18:27:51 GMT"
     )
-    r = hmda.fetch(run, TS_2025, hmda.FetchArgs())
+    r = hmda.fetch(run, TS_2025)
     assert (r.status, r.src_modified_at, r.rows) == ("downloaded", earlier, 3)
     assert site.sent == [("HEAD", url), ("GET", url)]
     assert hmda.partition_modified(TS_2025) == earlier
@@ -627,7 +636,7 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
         hmda.fetch(
             started(tmp_path, datetime(2026, 11, 11, tzinfo=UTC)),
             TS_2025,
-            hmda.FetchArgs(force=True),
+            force=True,
         ).rows
         == 3
     )
@@ -636,16 +645,18 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     site.files.clear()
     site.sent.clear()
     with pytest.raises(FileNotFoundError, match="404"):
-        hmda.fetch(run, TS_2025, hmda.FetchArgs())
+        hmda.fetch(run, TS_2025)
     assert site.sent == [("HEAD", url)]
 
 
-def test_fetch_on_a_lake_without_v5_fails_before_any_request(
+def test_fetch_on_a_lake_without_v5_fails_before_any_request_even_forced(
     site: Site, lake: Lake, tmp_path: Path
 ) -> None:
     lake("drop table lake.hmda.raw.lar")
-    with pytest.raises(duckdb.CatalogException, match="lar"):
-        hmda.fetch(started(tmp_path), LAR_2025, hmda.FetchArgs())
+    run: hmda.Run = started(tmp_path)
+    for force in (False, True):
+        with pytest.raises(duckdb.CatalogException, match="lar"):
+            hmda.fetch(run, LAR_2025, force=force)
     assert site.sent == []
 
 
@@ -661,11 +672,13 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Calls:
     the CLI reaches it as ``hmda.fetch``."""
     recorded: Calls = []
 
-    def fetch(run: hmda.Run, name: str, args: hmda.FetchArgs) -> hmda.FetchResult:
-        recorded.append((name, run.dir, args.force))
+    def fetch(run: hmda.Run, name: str, *, force: bool = False) -> hmda.FetchResult:
+        recorded.append((name, run.dir, force))
         if name == "hmda.snapshot_2019_lar":
             raise OSError("HTTP 503")
-        return hmda.FetchResult(name, "downloaded", MODIFIED, 10, 5, hmda.hmda_table(name))
+        return hmda.FetchResult(
+            name, "downloaded", MODIFIED, 10, 5, hmda.HmdaFile.parse(name).table
+        )
 
     monkeypatch.setattr(hmda, "fetch", fetch)
     monkeypatch.chdir(tmp_path)
@@ -742,6 +755,15 @@ def test_fetch_usage_errors_start_no_run_and_send_nothing(
     assert not Path(".cache").exists()
 
 
+def test_fetch_with_nothing_published_starts_no_run(calls: Calls, site: Site) -> None:
+    """``discover`` stops at a 404 for 2018: an empty selection is an error, not a silent 0."""
+    with pytest.raises(SystemExit, match="no HMDA files selected"):
+        cli.app(["hmda", "fetch", "--all-years", "--product", "dynamic"])
+    assert calls == []
+    assert {m for m, _ in site.sent} == {"HEAD"}
+    assert not Path(".cache").exists()
+
+
 def test_fetch_keeps_going_and_exits_1(calls: Calls, site: Site, logs: list[str]) -> None:
     with pytest.raises(SystemExit, match=r"^1 of 4 files failed: hmda\.snapshot_2019_lar$"):
         cli.app(["hmda", "fetch", "--year", "2019", "--year", "2020"])
@@ -752,10 +774,13 @@ def test_fetch_keeps_going_and_exits_1(calls: Calls, site: Site, logs: list[str]
 
 
 def test_discover_logs_each_file_and_exits_1_on_a_failed_product(
-    site: Site, monkeypatch: pytest.MonkeyPatch, logs: list[str]
+    site: Site, logs: list[str]
 ) -> None:
     publish_years(site, 2019, ("snapshot",))
-    site.files[hmda.file_url("hmda.dynamic_2018_ts")] = ({}, b"")  # no headers: ValueError
+    site.files[hmda.HmdaFile.parse("hmda.dynamic_2018_ts").url] = (
+        {},
+        b"",
+    )  # no headers: ValueError
     with pytest.raises(SystemExit, match=r"^1 of 2 listings failed: dynamic$"):
         cli.app(["hmda", "discover"])
     listed: list[str] = [line.split()[0] for line in logs if line.startswith("hmda.")]

@@ -9,6 +9,7 @@ See ``docs/hmda-extraction-plan.md``.
 from dd_scrape.hmda._files import (
     BASE,
     CACHE_ROOT,
+    DEFAULT_PRODUCTS,
     FIRST_YEAR,
     KINDS,
     PRODUCTS,
@@ -20,15 +21,11 @@ from dd_scrape.hmda._files import (
     defaults,
     discover,
     download,
-    file_url,
     head,
 )
 from dd_scrape.hmda._lake import (
-    HMDA_RAW,
-    FetchArgs,
     FetchResult,
     fetch,
-    hmda_table,
     partition_modified,
     replace_file_partition,
 )
@@ -49,10 +46,10 @@ __all__ = [
     "BASE",
     "CACHE_ROOT",
     "COLUMNS",
+    "DEFAULT_PRODUCTS",
     "EXTRACTED_AT",
     "FILENAME",
     "FIRST_YEAR",
-    "HMDA_RAW",
     "KINDS",
     "LAR_2018_COLUMNS",
     "LAR_COLUMNS",
@@ -61,7 +58,6 @@ __all__ = [
     "SESSION",
     "SRC_MODIFIED_AT",
     "TS_COLUMNS",
-    "FetchArgs",
     "FetchResult",
     "HmdaFile",
     "Kind",
@@ -73,9 +69,7 @@ __all__ = [
     "discover",
     "download",
     "fetch",
-    "file_url",
     "head",
-    "hmda_table",
     "partition_modified",
     "replace_file_partition",
 ]
