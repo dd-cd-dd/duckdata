@@ -4,23 +4,31 @@
 
 ```mermaid
 flowchart LR
-    src(["source"])
+    src(["source<br/>one publisher, many datasets"])
     cache[/".cache/"/]
 
     subgraph lake["lake"]
-        subgraph source["&lt;source&gt;"]
-            subgraph raw["raw"]
-                raw_ds[("&lt;dataset&gt;")]
+        subgraph source["schema lake.&lt;source&gt;"]
+            subgraph raw["nested schema lake.&lt;source&gt;.raw"]
+                raw_a[("&lt;dataset a&gt;<br/>tables as published")]
+                raw_b[("&lt;dataset b&gt;<br/>tables as published")]
+                raw_n[("...")]
             end
-            subgraph data["data"]
-                data_ds[("&lt;dataset&gt;")]
+            subgraph data["nested schema lake.&lt;source&gt;.data"]
+                data_a[("&lt;dataset a&gt;<br/>analysis-ready tables")]
+                data_b[("&lt;dataset b&gt;<br/>analysis-ready tables")]
+                data_n[("...")]
             end
         end
     end
 
     src -- "dd-scrape" --> cache
-    cache --> raw_ds
-    raw_ds -- "dd-clean" --> data_ds
+    cache --> raw_a
+    cache --> raw_b
+    cache --> raw_n
+    raw_a -- "dd-clean" --> data_a
+    raw_b -- "dd-clean" --> data_b
+    raw_n -- "dd-clean" --> data_n
 ```
 
 ## Materialized
