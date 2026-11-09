@@ -1,0 +1,118 @@
+# BLS: U.S. Bureau of Labor Statistics
+
+The Bureau of Labor Statistics (<https://www.bls.gov/>) is the U.S. Department of Labor's statistical agency for employment, wages, prices and productivity. It publishes on a fixed [release calendar](https://www.bls.gov/schedule/news_release/) and offers the same statistics through three machine-readable channels: the LABSTAT `time.series` flat files on `download.bls.gov`, program-specific bulk files on `www.bls.gov` and `data.bls.gov` (QCEW zips, OEWS spreadsheets), and the Public Data API on `api.bls.gov`. No channel needs an account; only the API has an optional key. We source from flat and bulk files only. Code: `packages/dd_scrape/src/dd_scrape/bls/`; CLI: `dd-scrape bls discover|fetch`.
+
+Checked 2026-11-09 unless stated otherwise.
+
+## Access rules common to every dataset
+
+| Rule | Detail |
+|---|---|
+| User-Agent | Must identify the operator. `download.bls.gov` and `www.bls.gov` (Akamai-fronted) answer 403 to missing or generic agents (`curl`, `python-requests`, `python-httpx`, bare `Mozilla/5.0`; tested 2026-11-03). `data.bls.gov/cew/data/` accepted generic agents. We send `dd-scrape/<version> (<contact>)`, the contact from `$DD_SCRAPE_CONTACT` |
+| Robot policy | [BLS robot policy](https://www.bls.gov/bls/pss.htm): excessive robot activity is prohibited; robots that download "multiple times per second", or that carry no information to contact the owner, may be blocked, possibly in real time. Use host names, not IP addresses. No numeric rate limit is published |
+| Our pacing | One keep-alive session, files fetched sequentially, 1 s pause before every request, 120 s timeout (`_common.SESSION`) |
+| Retries | Up to 5 with back-off on connection failures and 408/429/5xx, honouring `Retry-After`; a body broken mid-stream is re-requested up to 4 times. A 403 is never retried: it means a User-Agent or policy block |
+| Change detection | One `HEAD` per file; its `Last-Modified` is compared for equality with the `dd_src_modified_at` stored on the file's rows in the lake. `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
+| robots.txt | `download.bls.gov` has none (404). [`www.bls.gov/robots.txt`](https://www.bls.gov/robots.txt) has no crawl delay and no rule for the paths we use. [`data.bls.gov/robots.txt`](https://data.bls.gov/robots.txt) is `Disallow: /`, although BLS links the QCEW download URLs itself |
+| Publication | Files are overwritten in place at release time under the same name. BLS keeps no vintages, so a release we never fetch is not recoverable from these files |
+
+Every raw row carries two lineage columns: `dd_extracted_at` (run start, UTC) and `dd_src_modified_at` (the file's `Last-Modified`, UTC). Raw downloads are kept gzipped under `.cache/bls_<run stamp>/`.
+
+## `time.series` flat-file conventions
+
+LABSTAT is one directory per survey under <https://download.bls.gov/pub/time.series/>, named by a two-letter prefix (`oe`, `ce`, `sm`, ...). [`overview.txt`](https://download.bls.gov/pub/time.series/overview.txt) describes the layout; each directory has its own `<xx>.txt` with the survey's file structure and update schedule. OEWS, CES and SAE are sourced this way; QCEW is not (it has no `time.series` directory).
+
+| File | Content |
+|---|---|
+| `<xx>.series` | One row per series: the series ID, its component codes, and usually `begin_year`/`begin_period`/`end_year`/`end_period` |
+| `<xx>.data.<n>.<Name>` | Observations: `series_id`, `year`, `period`, `value`, `footnote_codes`. Often partitioned (by industry, state, ...) alongside one all-series file that repeats the partitions |
+| `<xx>.<mapping>` | Code-to-name tables (`<xx>.area`, `<xx>.industry`, `<xx>.footnote`, ...). Names and columns differ per survey |
+| `<xx>.txt`, `<xx>.contacts` | Prose documentation and contacts. Can be out of date; verify against the files |
+
+- Format: tab-separated text with one header line, no archive, served uncompressed. Quoting is not used, with rare exceptions (`oe.occupation`).
+- Padding: some files pad fields with spaces, header included (`oe.series` and `oe.data.*` pad `series_id` to 30 characters and left-pad `value`). We strip every header name and value.
+- Null tokens: `value` of `-` is a number that was not published; an empty `footnote_codes` is no footnote. We map only these two to null and cast everything else strictly.
+- `period`: `M01`-`M12` monthly, `M13` annual average, `A01` annual. Other surveys use further codes (e.g. `Q`, `S`), unverified for the ones we do not collect.
+- Series ID: the survey prefix followed by fixed-width codes; the width and layout are survey-specific and documented in each `<xx>.txt` and in our knowledge-base entries.
+- Directory listing: an IIS `<pre>` index giving name, size and a timestamp in fixed UTC-5 all year (no DST). `discover` parses it. Request the directory with its trailing slash.
+- Lake mapping: one table per file, `lake.bls.raw.<file name lowercased, "." -> "_">`, replaced whole on each fetch.
+
+## Public Data API (alternative channel, not used)
+
+JSON API at `https://api.bls.gov/publicAPI/v2/` that returns observations for series IDs the caller already knows. Documentation: [developers home](https://www.bls.gov/developers/), [v2 signatures](https://www.bls.gov/developers/api_signature_v2.htm), [FAQ](https://www.bls.gov/developers/api_faqs.htm), [terms of service](https://www.bls.gov/developers/termsOfService.htm). A free key ([registration](https://data.bls.gov/registrationEngine/), renewed yearly) raises the limits.
+
+| Signature | Request |
+|---|---|
+| One series, last 3 years | `GET .../timeseries/data/<SERIES_ID>` (optional `?latest=true`, `?registrationkey=`) |
+| Several series, year range | `POST .../timeseries/data/`, `Content-Type: application/json`, body `{"seriesid": [...], "startyear": "2025", "endyear": "2025", "catalog": false, "calculations": false, "annualaverage": false, "aspects": false, "registrationkey": "..."}`; only `seriesid` is required |
+| Survey list / survey metadata | `GET .../surveys`, `GET .../surveys/<XX>` |
+| Popular series | `GET .../timeseries/popular?survey=<XX>` |
+
+Limits, from the [FAQ](https://www.bls.gov/developers/api_faqs.htm):
+
+| | Registered (key) | Unregistered |
+|---|---:|---:|
+| Queries per day | 500 | 25 |
+| Series per query | 50 | 25 |
+| Years per query | 20 | 10 |
+| Request rate | 50 per 10 s | 50 per 10 s |
+| Net/percent change, annual averages, catalog | yes | no |
+
+Behaviour observed 2026-11-03 without a key:
+
+- Application errors come back as HTTP 200 with `status` other than `REQUEST_SUCCEEDED` (e.g. `REQUEST_NOT_PROCESSED` for an invalid key). Check `status`, not only the HTTP code. Documented HTTP codes include 429 for rate excess; no rate-limit headers are sent.
+- `Results` is an object `{"series": [...]}`. Every scalar is a string (`year`, `value`, `latest: "true"`). A series without footnotes has `footnotes: [{}]`. An unknown series is returned with `data: []` and a message.
+- A year range over the limit is silently truncated, with a message; `catalog`, `calculations` and `annualaverage` are silently dropped without a key.
+- The terms of service allow BLS to block clients that exceed or circumvent the limits.
+
+Why we do not use it: there is no series-discovery endpoint ("We do not currently have a catalogue of series IDs", FAQ), so the IDs must come from `<xx>.series` anyway, and the limits rule out bulk pulls. OEWS has 6,023,970 series: 120,480 keyed queries, about 241 days at 500 per day, against one 332 MB flat-file download. The API is suitable for spot checks of a few series against the lake.
+
+## Datasets we source
+
+| Dataset | Sourcing file | Knowledge base | Lake tables | Cadence |
+|---|---|---|---|---|
+| OEWS, Occupational Employment and Wage Statistics (`oe`) | [OEWS](OEWS_occupational_employment_and_wage_statistics.md) | [oews](../../knowledge-base/bls/oews/README.md) | `lake.bls.raw.oe_*` (11 tables, one per file); derived `lake.bls.data.oews_national`, `lake.bls.data.oews_geo` | Annual (May reference period, normally released the following spring) |
+| CES National, Current Employment Statistics (`ce`) | [CES](CES_current_employment_statistics_national.md) | [ces](../../knowledge-base/bls/ces/README.md) | `lake.bls.raw.ce_*` (8 tables by default) | Monthly, two uploads per month (Employment Situation, Real Earnings) |
+| SAE, State and Metro Area Employment, Hours and Earnings (`sm`) | [SAE](SAE_state_and_metro_area_employment_hours_and_earnings.md) | [sae](../../knowledge-base/bls/sae/README.md) | `lake.bls.raw.sm_*` (10 tables by default) | Monthly |
+| QCEW, Quarterly Census of Employment and Wages (`qcew`) | [QCEW](QCEW_quarterly_census_of_employment_and_wages.md) | [qcew](../../knowledge-base/bls/qcew/README.md) | `lake.bls.raw.qcew_qtrly_singlefile`, `qcew_annual_singlefile`, and five `qcew_*_titles` tables | Quarterly, about 5-6 months after the reference quarter |
+
+A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). Schemas come from `incubator/V1__bls_raw_schema.sql` (schema `bls.raw`), `V2__bls_data_oews.sql` and `V4__bls_raw_qcew.sql`.
+
+## Discovering more
+
+| Resource | Use |
+|---|---|
+| [`time.series` directory](https://download.bls.gov/pub/time.series/) | Every LABSTAT database as a two-letter directory; the authoritative list of what is downloadable as flat files |
+| [`overview.txt`](https://download.bls.gov/pub/time.series/overview.txt) | Prefix-to-survey names and the common file layout. Incomplete: the directory holds prefixes it does not list (e.g. `ep`, `fa`) |
+| `https://download.bls.gov/pub/time.series/<xx>/<xx>.txt` | Per-database file structure, field definitions and update schedule |
+| [API survey list](https://api.bls.gov/publicAPI/v2/surveys) | JSON list of survey abbreviations and names known to the API; it includes surveys with no `time.series` directory (e.g. `EN`, QCEW) |
+| [Databases, Tables & Calculators by Subject](https://www.bls.gov/data/) | Human index of every database by topic, with links to each one's query tools and flat files |
+| [Data Retrieval Tools](https://www.bls.gov/data/tools.htm) | Index of the retrieval tools (series report, one-screen and multi-screen search) |
+| [BLS Data Finder](https://www.bls.gov/bls/data_finder.htm) | Search for individual series and their IDs across surveys |
+| [Series ID formats](https://www.bls.gov/help/hlpforma.htm) | Layout of the series ID for each survey |
+| [Programs and surveys](https://www.bls.gov/bls/proghome.htm) | Home pages of all programs; each links its own data, documentation and notices |
+| [Handbook of Methods](https://www.bls.gov/opub/hom/) | Methodology per program: concepts, sample design, estimation, revisions |
+| [Release calendar](https://www.bls.gov/schedule/news_release/) | Scheduled release dates and times by month ([2026 full year](https://www.bls.gov/schedule/2026/home.htm), [archived schedules](https://www.bls.gov/bls/archived_sched.htm)) |
+| [News releases](https://www.bls.gov/bls/newsrels.htm) | Current and archived releases by program |
+| [Topics A-Z](https://www.bls.gov/bls/topicsaz.htm), [Glossary](https://www.bls.gov/bls/glossary.htm) | Find the program that covers a concept; standard definitions |
+| [Errata](https://www.bls.gov/errata/) | Corrections to published data, across programs |
+
+Notable BLS datasets we do not collect (prefix is the `time.series` directory, all present in the listing on 2026-11-09):
+
+- [CPS, Current Population Survey](https://www.bls.gov/cps/) labor force statistics (`ln`; also `le` earnings, `lu` union affiliation): the household-survey unemployment rate.
+- [LAUS, Local Area Unemployment Statistics](https://www.bls.gov/lau/) (`la`): state, county and city labor force and unemployment.
+- [CPI, Consumer Price Index](https://www.bls.gov/cpi/) (`cu`, `cw`, `su`; average prices in `ap`).
+- [PPI, Producer Price Index](https://www.bls.gov/ppi/) (`pc`, `wp`).
+- [Import/Export Price Indexes](https://www.bls.gov/mxp/) (`ei`).
+- [JOLTS, Job Openings and Labor Turnover Survey](https://www.bls.gov/jlt/) (`jt`).
+- [BED, Business Employment Dynamics](https://www.bls.gov/bdm/) (`bd`): gross job gains and losses, derived from QCEW.
+- [ECI, Employment Cost Index](https://www.bls.gov/eci/) (`ci`) and Employer Costs for Employee Compensation (`cm`).
+- [Employment Projections](https://www.bls.gov/emp/) (`ep`).
+- [Productivity](https://www.bls.gov/productivity/) (`pr`, `ip`, `mp`).
+- [Consumer Expenditure Surveys](https://www.bls.gov/cex/) (`cx`); public-use microdata is published separately on the program site.
+- [Injuries, Illnesses and Fatalities](https://www.bls.gov/iif/) (several prefixes, e.g. `ii`, `cs`, `fw`).
+- [American Time Use Survey](https://www.bls.gov/tus/) (`tu`).
+
+Within the programs we do source, also not collected: OEWS history before the current release ([per-year spreadsheet zips](https://www.bls.gov/oes/tables.htm), 2003 onward), the partitioned `ce.data.*` and `sm.data.*` files (their rows are in the all-series files we fetch), and the QCEW by-area, by-industry, by-size and SIC-based files. Each dataset's sourcing file lists these under "Not collected".
+
+Adding another `time.series` database needs a `BlsDatabase` descriptor (prefix, fixed-table schemas, all-series data files, doc files; the `prefix` literal must be widened) in `_schemas.py`, a dataset module beside `_ces.py`, and a `DATASETS` entry in `bls/__init__.py`; the session, raw-file store and sink in `_common.py` are shared.
