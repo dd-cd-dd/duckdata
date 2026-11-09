@@ -94,7 +94,8 @@ qcew.defaults()  # the 5 titles, then every yearly singlefile the download page 
 ```
 
 `dd_scrape.bls` is one data source of `dd_scrape`; `dd_scrape.cli` is the thin cyclopts entrypoint, which dispatches
-each `--db` prefix through its `DATASETS` table to the module that owns the database. Each dataset module owns how its
+each `--db` prefix, and each named file by the prefix before its first dot, through its `DATASETS` table to the module
+that owns the database; that database's `file_schema` rejects a name it does not have before the run starts. Each dataset module owns how its
 database is pulled, with the same four functions: `discover` (list the files), `defaults` (what a bare fetch pulls),
 `download` (one raw file into the run directory, unconditionally) and `fetch` (unless the lake already holds the
 upload BLS serves, download, then sink, taking the module's own args model). `oews` serves `OE` (`OewsArgs`); `ces` serves `CE` and `SM`, its `discover`

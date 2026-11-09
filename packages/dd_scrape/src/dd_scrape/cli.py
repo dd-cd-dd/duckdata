@@ -37,7 +37,7 @@ from dd_scrape.bls import (
     QcewArgs,
     Run,
     ces,
-    is_data_file,
+    file_schema,
     oews,
     qcew,
 )
@@ -62,13 +62,10 @@ class Dataset[A: FetchArgs](NamedTuple):
     ``args`` is the module's own args model (``OewsArgs``, ``CesArgs``, ``QcewArgs``) with
     ``dataset`` set and every shared field at its default; ``fetch`` is the module function that
     reads it. ``ces`` serves two databases, so its ``discover`` and ``defaults`` take the
-    descriptor (``partial`` binds it) and its ``fetch`` reads ``args.dataset``. ``is_data_file``
-    tells this database's data files by name: the ``time.series`` check (``bls.is_data_file``) with
-    the descriptor bound, or ``qcew.is_data_file``.
+    descriptor (``partial`` binds it) and its ``fetch`` reads ``args.dataset``.
     """
 
     db: BlsDatabase
-    is_data_file: Callable[[str], bool]
     discover: Callable[[], list[ListingEntry]]
     defaults: Callable[[], tuple[str, ...]]
     fetch: Callable[[Run, str, A], FetchResult]
@@ -84,12 +81,9 @@ class Dataset[A: FetchArgs](NamedTuple):
 type AnyDataset = Dataset[OewsArgs] | Dataset[CesArgs] | Dataset[QcewArgs]
 """A ``DATASETS`` row: each module's ``fetch`` takes its own args model, so the table is a union."""
 DATASETS: Final[Mapping[Prefix, AnyDataset]] = {
-    "oe": Dataset(
-        OE, partial(is_data_file, db=OE), oews.discover, oews.defaults, oews.fetch, OewsArgs()
-    ),
+    "oe": Dataset(OE, oews.discover, oews.defaults, oews.fetch, OewsArgs()),
     "ce": Dataset(
         CE,
-        partial(is_data_file, db=CE),
         partial(ces.discover, CE),
         partial(ces.defaults, CE),
         ces.fetch,
@@ -97,13 +91,12 @@ DATASETS: Final[Mapping[Prefix, AnyDataset]] = {
     ),
     "sm": Dataset(
         SM,
-        partial(is_data_file, db=SM),
         partial(ces.discover, SM),
         partial(ces.defaults, SM),
         ces.fetch,
         CesArgs(dataset="sm"),
     ),
-    "qcew": Dataset(QCEW, qcew.is_data_file, qcew.discover, qcew.defaults, qcew.fetch, QcewArgs()),
+    "qcew": Dataset(QCEW, qcew.discover, qcew.defaults, qcew.fetch, QcewArgs()),
 }
 """Every database by prefix, in the order a bare ``fetch`` or ``discover`` runs them."""
 _FAILURES: Final = (
@@ -117,19 +110,6 @@ _FAILURES: Final = (
 (``niquests.exceptions.RequestException`` is an ``OSError``), disk, parse or cast, a missing
 header or an unexpected column, a corrupt zip (qcew), or the lake refusing the write
 (``duckdb.Error``)."""
-
-
-def dataset_of_file(name: str) -> AnyDataset:
-    """The dataset a file name belongs to (a table or a data file), else ``ValueError``."""
-    # CHANGEME: I hate this function, it feels obscurely specific and not likely to be particularly generalizable - just duplicate it for each dataset
-    for dataset in DATASETS.values():
-        if name in dataset.db.schemas or dataset.is_data_file(name):
-            return dataset
-    tables: str = ", ".join(name for d in DATASETS.values() for name in d.db.schemas)
-    raise ValueError(
-        f"{name!r} is not a BLS file: expected one of {tables}, or a data file oe.data.*, "
-        "ce.data.*, sm.data.*, qcew.<year>_{qtrly,annual}_singlefile"
-    )
 
 
 @bls_app.command(name="discover")
@@ -186,18 +166,31 @@ def fetch(
     names
         BLS files as `bls discover` lists them: a fixed table (oe.series, ce.industry, sm.area,
         qcew.area_titles, ...) or a data file (`oe.data.*`, `ce.data.*`, `sm.data.*`,
-        `qcew.<year>_{qtrly,annual}_singlefile`; checked by name shape, so a misspelt one is an
-        HTTP 404). Each goes to its own database. Default: every database in --db at its defaults,
-        its fixed tables plus its `All*` data file (for qcew, every yearly file its page lists).
+        `qcew.<year>_{qtrly,annual}_singlefile`). Each goes to the database its prefix names (the
+        text before the first dot), and a name that database does not have (not one of its tables,
+        not shaped as one of its data files) is a usage error before any run starts; a data file
+        of the right shape that BLS does not serve is an HTTP 404. Default: every database in --db
+        at its defaults, its fixed tables plus its `All*` data file (for qcew, every yearly file its
+        page lists).
     db
         Databases to fetch at their defaults when no names are given; repeat for several. qcew is
         opt-in: --db qcew (~11 GB zipped, ~76 GB of CSV).
     """
+    todo: list[tuple[AnyDataset, str]] = []
     try:
-        todo: list[tuple[AnyDataset, str]] = [
-            (dataset_of_file(n), n)
-            for n in names or [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]
-        ]
+        for name in names or [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]:
+            match name.partition(".")[0]:  # each database rejects a name it does not have
+                case "oe" | "ce" | "sm" as prefix:
+                    file_schema(DATASETS[prefix].db, name)
+                    todo.append((DATASETS[prefix], name))
+                case "qcew":
+                    qcew.file_schema(name)
+                    todo.append((DATASETS["qcew"], name))
+                case other:
+                    raise ValueError(
+                        f"{name!r} is not a BLS file: {other!r} is not a database prefix "
+                        f"({', '.join(DATASETS)})"
+                    )
     except _FAILURES as e:
         sys.exit(str(e))
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), args.cache)

@@ -228,7 +228,7 @@ def is_data_file(name: str, db: BlsDatabase) -> bool:
     (``ce.data.0.AllCESSeries``, ``sm.data.1.AllData``). Data files are not listed in code (2 in
     oe, 55 in ce, 86 in sm, and BLS adds and renames them), so the directory listing is their
     universe and a name is recognised by its shape: ``discover`` uses this to tell data from unknown
-    files, the CLI to route a name. It is also the guard on a name typed at the CLI: the name
+    files, ``file_schema`` to accept one. It is also the guard on a name typed at the CLI: the name
     becomes the last segment of the file's URL and of its cache path, so anything with a ``/``, a
     space or a non-ASCII digit is refused before any request or write. QCEW has its own
     ``_qcew.is_data_file``.

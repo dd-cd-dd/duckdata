@@ -89,8 +89,6 @@ def test_datasets_bind_each_module_to_its_database() -> None:
     ]
     assert cli.DATASETS["ce"].defaults() == ces.defaults(CE)
     assert cli.DATASETS["sm"].defaults() == ces.defaults(SM)
-    assert cli.dataset_of_file("sm.data.49.VirginIslands") is cli.DATASETS["sm"]
-    assert cli.dataset_of_file("qcew.2025_annual_singlefile") is cli.DATASETS["qcew"]
 
 
 def test_fetch_defaults_cover_every_database_in_order(calls: Calls, logs: list[str]) -> None:
@@ -152,9 +150,18 @@ def test_fetch_names_route_to_their_dataset(calls: Calls) -> None:
     ]
 
 
-def test_fetch_rejects_unknown_name(calls: Calls, tmp_path: Path) -> None:
-    with pytest.raises(SystemExit, match=r"'xx\.series' is not a BLS file"):
-        cli.app(["bls", "fetch", "ce.series", "xx.series"])
+@pytest.mark.parametrize(
+    ("name", "match"),
+    [
+        ("xx.series", r"'xx\.series' is not a BLS file: 'xx' is not a database prefix"),
+        ("series", r"'series' is not a BLS file"),
+        ("oe.bogus", r"not a oe file .*'oe\.bogus'"),  # its own database's check, not every one's
+        ("sm.data.1/../x", r"not a sm file .*'sm\.data\.1/\.\./x'"),
+    ],
+)
+def test_fetch_rejects_unknown_name(calls: Calls, tmp_path: Path, name: str, match: str) -> None:
+    with pytest.raises(SystemExit, match=match):
+        cli.app(["bls", "fetch", "ce.series", name])
     assert calls == []
     assert not (tmp_path / ".cache").exists()  # a usage error starts no run
 
@@ -245,7 +252,7 @@ def test_fetch_qcew_names_route_to_qcew(calls: Calls) -> None:
 
 
 def test_fetch_rejects_an_out_of_scope_qcew_file(calls: Calls, tmp_path: Path) -> None:
-    with pytest.raises(SystemExit, match=r"'qcew\.2025_by_area' is not a BLS file"):
+    with pytest.raises(SystemExit, match=r"not a qcew file .*'qcew\.2025_by_area'"):
         cli.app(["bls", "fetch", "qcew.area_titles", "qcew.2025_by_area"])
     assert calls == []
     assert not (tmp_path / ".cache").exists()  # a usage error starts no run
