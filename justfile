@@ -21,3 +21,7 @@ seed:
 clean-slate:
     rm -rf .cache/
     rm -rf duckdata/
+
+# Browse the lake in harlequin
+ducklake-harlequin:
+    uv run harlequin -a duckdb ducklake:sqlite:duckdata/catalog.sqlite
