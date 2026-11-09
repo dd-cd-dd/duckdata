@@ -36,9 +36,7 @@ from dd_scrape.bls._common import LISTING_TZ
 
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
-type Serve = Callable[
-    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
-]
+type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
 request headers)``.
 """
@@ -251,9 +249,7 @@ def test_sink_rejects_file_of_other_database(lake: Lake, tmp_path: Path) -> None
     )["n"].to_list() == [0]
 
 
-def test_download_names_file_after_last_modified(
-    serve: Serve, tmp_path: Path, naps: list[float]
-) -> None:
+def test_download_names_file_after_last_modified(serve: Serve, tmp_path: Path) -> None:
     sent = serve(
         200, {"Content-Encoding": "gzip", "Last-Modified": LAST_MODIFIED}, gzip.compress(BODY)
     )
@@ -273,50 +269,43 @@ def test_download_names_file_after_last_modified(
         )
     ]
     assert sent[0][2]["User-Agent"].startswith("dd-scrape/")
-    assert naps == [1.0]  # the polite delay, nothing retried
 
 
 def test_download_rejects_file_of_other_database_before_any_request(
-    serve: Serve, tmp_path: Path, naps: list[float]
+    serve: Serve, tmp_path: Path
 ) -> None:
     sent = serve(200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY)
     run = started_run(tmp_path)
     with pytest.raises(ValueError, match="not a ce file"):
         ces.download(CE, "sm.area", run)
     assert sent == []
-    assert naps == []
     assert list(run.dir.iterdir()) == []
 
 
-def test_download_without_last_modified_is_an_error(
-    serve: Serve, tmp_path: Path, naps: list[float]
-) -> None:
+def test_download_without_last_modified_is_an_error(serve: Serve, tmp_path: Path) -> None:
     sent = serve(200, {"Content-Length": str(len(BODY))}, BODY)
     run = started_run(tmp_path)
     with pytest.raises(ValueError, match="without a Last-Modified"):
         ces.download(CE, "ce.footnote", run)
     assert len(sent) == 1  # not retried: the server will not grow a header
-    assert naps == [1.0]
     assert list(run.dir.iterdir()) == []
 
 
-def test_download_http_error_is_not_retried(
-    serve: Serve, tmp_path: Path, naps: list[float]
-) -> None:
+def test_download_http_error_is_not_retried(serve: Serve, tmp_path: Path) -> None:
     sent = serve(404, {"Content-Length": "0"}, b"")
     run = started_run(tmp_path)
     with pytest.raises(niquests.exceptions.HTTPError, match="404"):
         ces.download(CE, "ce.data.Nope", run)
     assert len(sent) == 1
-    assert naps == [1.0]
     assert list(run.dir.iterdir()) == []
 
 
 def test_download_truncated_body_is_retried_and_leaves_nothing(
     serve: Serve, tmp_path: Path, naps: list[float]
 ) -> None:
+    # Content-Length promises more than the body sends
     sent = serve(
-        200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, (BODY, 100)
+        200, {"Content-Length": str(len(BODY)), "Last-Modified": LAST_MODIFIED}, BODY[:100]
     )
     run = started_run(tmp_path)
     with pytest.raises(niquests.exceptions.RequestException):

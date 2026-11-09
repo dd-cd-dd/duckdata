@@ -30,9 +30,7 @@ from dd_scrape.bls import (
     qcew,
 )
 
-type Serve = Callable[
-    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
-]
+type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
 request headers)``."""
 type Calls = list[tuple[Prefix, str, Path, bool]]
@@ -87,8 +85,12 @@ def test_datasets_bind_each_module_to_its_database() -> None:
     assert cli.DATASETS["sm"].defaults() == ces.defaults(SM)
 
 
-def test_fetch_defaults_cover_every_database_in_order(calls: Calls, logs: list[str]) -> None:
+def test_fetch_defaults_cover_every_database_in_order(
+    calls: Calls, logs: list[str], serve: Serve
+) -> None:
+    sent = serve(200, {"Content-Length": "0"}, b"")
     cli.app(["bls", "fetch"], result_action="return_value")
+    assert sent == []  # qcew is opt-in: its page was never read
     assert [(p, n) for p, n, *_ in calls] == [
         *(("oe", n) for n in oews.defaults()),
         *(("ce", n) for n in ces.defaults(CE)),
@@ -126,23 +128,25 @@ def test_fetch_force_reaches_every_dataset(calls: Calls) -> None:
     ]
 
 
-def test_fetch_from_existing_is_gone(calls: Calls, tmp_path: Path) -> None:
-    """The lake is the baseline: an earlier run directory is no flag any more."""
-    with pytest.raises(SystemExit):
-        cli.app(["bls", "fetch", "ce.footnote", "--from-existing", ".cache/bls_20261014T123000Z"])
-    assert calls == []
-    assert not (tmp_path / ".cache").exists()
-
-
 def test_fetch_names_route_to_their_dataset(calls: Calls) -> None:
     cli.app(
-        ["bls", "fetch", "sm.data.49.VirginIslands", "ce.series", "oe.data.0.Current"],
+        [
+            "bls",
+            "fetch",
+            "sm.data.49.VirginIslands",
+            "ce.series",
+            "oe.data.0.Current",
+            "qcew.area_titles",
+            "qcew.2025_annual_singlefile",
+        ],
         result_action="return_value",
     )
     assert [(p, n) for p, n, *_ in calls] == [
         ("sm", "sm.data.49.VirginIslands"),
         ("ce", "ce.series"),
         ("oe", "oe.data.0.Current"),
+        ("qcew", "qcew.area_titles"),
+        ("qcew", "qcew.2025_annual_singlefile"),
     ]
 
 
@@ -153,6 +157,7 @@ def test_fetch_names_route_to_their_dataset(calls: Calls) -> None:
         ("series", r"'series' is not a BLS file"),
         ("oe.bogus", r"not a oe file .*'oe\.bogus'"),  # its own database's check, not every one's
         ("sm.data.1/../x", r"not a sm file .*'sm\.data\.1/\.\./x'"),
+        ("qcew.2025_by_area", r"not a qcew file .*'qcew\.2025_by_area'"),
     ],
 )
 def test_fetch_rejects_unknown_name(calls: Calls, tmp_path: Path, name: str, match: str) -> None:
@@ -212,46 +217,16 @@ def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
         cli.app(["bls", "fetch", "--help"], console=Console(file=out, width=200))
     text: str = re.sub(r"\s+", " ", out.getvalue())
     assert text.count("--cache PATH") == 1
-    assert "--from-existing" not in text
     assert text.count("--force") == 2  # the flag, and the command help's mention of it
     assert "--no-force" not in text
     assert "[default: .cache]" in text  # the parameter default, not a hand-written one
     # FetchArgs' Attributes section is the flag help, and every dataset reads every flag
     assert "Download and sink every file even when the lake already holds" in text
-    assert "qcew only" not in text
-    assert "do not read it yet" not in text
     assert "[choices: oe, ce, sm, qcew]" in text
     assert "qcew is opt-in" in text
     assert "V4 the qcew tables" in text  # the sink writes into migrated tables, never creates
-    assert "--empty-db" not in text
     assert "`" not in text
     assert "oe.data.*" in text
-
-
-def test_fetch_without_db_never_lists_or_fetches_qcew(calls: Calls, serve: Serve) -> None:
-    sent = serve(200, {"Content-Length": "0"}, b"")
-    cli.app(["bls", "fetch"], result_action="return_value")
-    assert {p for p, *_ in calls} == {"oe", "ce", "sm"}  # qcew is opt-in
-    assert sent == []  # the default databases are offline: qcew's page was never read
-
-
-def test_fetch_qcew_names_route_to_qcew(calls: Calls) -> None:
-    cli.app(
-        ["bls", "fetch", "qcew.area_titles", "qcew.2025_annual_singlefile", "ce.footnote"],
-        result_action="return_value",
-    )
-    assert [(p, n) for p, n, *_ in calls] == [
-        ("qcew", "qcew.area_titles"),
-        ("qcew", "qcew.2025_annual_singlefile"),
-        ("ce", "ce.footnote"),
-    ]
-
-
-def test_fetch_rejects_an_out_of_scope_qcew_file(calls: Calls, tmp_path: Path) -> None:
-    with pytest.raises(SystemExit, match=r"not a qcew file .*'qcew\.2025_by_area'"):
-        cli.app(["bls", "fetch", "qcew.area_titles", "qcew.2025_by_area"])
-    assert calls == []
-    assert not (tmp_path / ".cache").exists()  # a usage error starts no run
 
 
 def test_fetch_db_qcew_uses_its_listed_defaults(

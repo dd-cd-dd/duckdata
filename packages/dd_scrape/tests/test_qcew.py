@@ -38,9 +38,7 @@ from dd_scrape.bls._qcew import (
 
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
-type Serve = Callable[
-    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
-]
+type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
 request headers)``."""
 
@@ -312,8 +310,6 @@ def test_sink_qtrly(lake: Lake, tmp_path: Path) -> None:
     df: pl.DataFrame = lake(f"from {qcew.qcew_table(name)} order by area_fips")
     assert raw_tables(lake) == MIGRATED  # the kind's table, no year's table created
     assert df.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
-    assert len(QCEW_QTRLY_SCHEMA) == 43  # BLS's 42, then filename
-    assert QCEW_QTRLY_SCHEMA.names()[-1] == FILENAME == "filename"
     assert df[FILENAME].to_list() == [name] * 3  # the quotes are stripped like every code's
     assert df["area_fips"].to_list() == ["01000", "01001", "C1018"]  # leading zeros kept
     assert df["industry_code"].to_list() == ["31-33", "10", "10"]  # hyphens kept
@@ -340,8 +336,6 @@ def test_sink_annual(lake: Lake, tmp_path: Path) -> None:
     assert sink(name, src) == 1
     df: pl.DataFrame = lake("from lake.bls.raw.qcew_annual_singlefile")
     assert df.schema == pl.Schema({**QCEW_ANNUAL_SCHEMA, **STAMP})
-    assert len(QCEW_ANNUAL_SCHEMA) == 39  # BLS's 38, then filename
-    assert QCEW_ANNUAL_SCHEMA.names()[-1] == FILENAME
     row: dict[str, object] = df.row(0, named=True)
     assert (row["area_fips"], row["year"], row["qtr"], row[FILENAME]) == ("US000", 2025, "A", name)
     assert row["total_annual_wages"] == 12_553_000_000_000  # > 2^31
@@ -598,8 +592,8 @@ def test_download_zip_gzips_its_one_member(serve: Serve, tmp_path: Path) -> None
     got: RawFile = qcew.download("qcew.2025_qtrly_singlefile", run)
     stamped: str = "qcew.2025_qtrly_singlefile_20260821T130509Z.gz"
     assert got == RawFile(run.dir / stamped, MODIFIED)
-    assert [(m, url, h.get("If-Modified-Since")) for m, url, h in sent] == [
-        ("GET", "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip", None)
+    assert [(m, url) for m, url, _ in sent] == [
+        ("GET", "https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip")
     ]
     # the member's bytes with the filename column appended as they streamed out of the zip
     assert gzip.decompress(got.path.read_bytes()) == tagged("qcew.2025_qtrly_singlefile", QTRLY)

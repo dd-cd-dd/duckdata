@@ -21,7 +21,6 @@ import duckdb
 import niquests
 import polars as pl
 import pytest
-import urllib3
 from loguru import logger
 from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
@@ -31,29 +30,10 @@ from dd_scrape.bls import _common
 
 type Sent = list[tuple[str, str, dict[str, str]]]
 """Every attempt the adapter saw: ``(method, url, request headers)``."""
-type Body = bytes | tuple[bytes, int]
-"""A complete body, or ``(body, n)``: the connection drops after ``n`` of its bytes."""
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` runs one query with the lake attached as ``lake``."""
 INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
 """The repo's real egg and migrations: the test lake is hatched exactly as ``incubate`` would."""
-
-
-class Dropped(io.BytesIO):
-    """A body whose connection drops after ``after`` bytes: urllib3 raises ``IncompleteRead`` as on
-    the wire.
-    """
-
-    def __init__(self, data: bytes, after: int) -> None:
-        super().__init__(data)
-        self.after: int = after
-
-    @override
-    def read(self, size: int | None = -1, /) -> bytes:
-        left: int = self.after - self.tell()
-        if left <= 0:
-            raise urllib3.exceptions.IncompleteRead(self.tell(), 1)
-        return super().read(left if size is None or size < 0 else min(size, left))
 
 
 class Canned(HTTPAdapter):
@@ -61,11 +41,11 @@ class Canned(HTTPAdapter):
     attempt.
     """
 
-    def __init__(self, status: int, headers: Mapping[str, str], body: Body, sent: Sent) -> None:
+    def __init__(self, status: int, headers: Mapping[str, str], body: bytes, sent: Sent) -> None:
         super().__init__()
         self.status: int = status
         self.headers: dict[str, str] = dict(headers)
-        self.body: Body = body
+        self.body: bytes = body
         self.sent: Sent = sent
 
     @override
@@ -77,13 +57,8 @@ class Canned(HTTPAdapter):
             k: v for k, v in request.headers.items() if isinstance(k, str) and isinstance(v, str)
         }
         self.sent.append((request.method, request.url, headers))
-        match self.body:
-            case bytes(data):
-                fp: io.BytesIO = io.BytesIO(data)
-            case (data, after):
-                fp = Dropped(data, after)
         raw = HTTPResponse(
-            body=fp,
+            body=io.BytesIO(self.body),
             headers=self.headers,
             status=self.status,
             reason=http.HTTPStatus(self.status).phrase,
@@ -132,12 +107,12 @@ def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 @pytest.fixture
 def serve(
     monkeypatch: pytest.MonkeyPatch, naps: list[float]
-) -> Callable[[int, Mapping[str, str], Body], Sent]:
+) -> Callable[[int, Mapping[str, str], bytes], Sent]:
     """``serve(status, headers, body)`` answers every request of the real ``SESSION`` with that
-    response: the canned adapter is mounted on it, so its hooks, User-Agent and timeout are tested.
+    response: the canned adapter is mounted on it, so its hooks and User-Agent are tested.
     """
 
-    def _serve(status: int, headers: Mapping[str, str], body: Body = b"") -> Sent:
+    def _serve(status: int, headers: Mapping[str, str], body: bytes = b"") -> Sent:
         sent: Sent = []
         monkeypatch.setitem(
             _common.SESSION.adapters, "https://", Canned(status, headers, body, sent)

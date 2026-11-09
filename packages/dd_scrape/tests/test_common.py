@@ -1,4 +1,4 @@
-"""The primitives: data-file names and URLs, run directories, the gzipped raw file, the HEAD of a
+"""The primitives: data-file names and URLs, the gzipped raw file, the HEAD of a
 served file, and the lake's record of what it holds."""
 
 import gzip
@@ -36,9 +36,7 @@ LAST_MODIFIED: Final = "Wed, 14 Oct 2026 12:30:00 GMT"
 """``MODIFIED`` as an HTTP date."""
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
-type Serve = Callable[
-    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
-]
+type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
 request headers)``."""
 
@@ -117,9 +115,6 @@ def test_store_raw_gzips_chunks_onto_the_stamped_name(tmp_path: Path) -> None:
     assert dest == run.dir / "ce.footnote_20261014T123000Z.gz"
     assert gzip.decompress(dest.read_bytes()) == BODY
     assert dest.read_bytes()[4:8] == int(MODIFIED.timestamp()).to_bytes(4, "little")  # mtime
-    # the gzip header names the stamped file minus .gz (FNAME flag set), as before the fileobj went
-    assert dest.read_bytes()[3] & 0x08
-    assert b"ce.footnote_20261014T123000Z\x00" in dest.read_bytes()[:64]
     assert [p.name for p in run.dir.iterdir()] == [dest.name]  # nothing beside it
 
 

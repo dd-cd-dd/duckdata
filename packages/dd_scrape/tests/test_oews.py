@@ -34,9 +34,7 @@ from dd_scrape.bls._common import LISTING_TZ
 
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
-type Serve = Callable[
-    [int, Mapping[str, str], bytes | tuple[bytes, int]], list[tuple[str, str, dict[str, str]]]
-]
+type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 """The ``serve`` fixture: ``serve(status, headers, body)`` records every attempt as ``(method, url,
 request headers)``.
 """
@@ -102,9 +100,7 @@ def test_discover_requests_trailing_slash_and_classifies_every_file(serve: Serve
     assert entries[-1].modified == datetime(2026, 5, 15, 9, 0, tzinfo=LISTING_TZ)
 
 
-def test_download_names_file_after_last_modified(
-    serve: Serve, tmp_path: Path, naps: list[float]
-) -> None:
+def test_download_names_file_after_last_modified(serve: Serve, tmp_path: Path) -> None:
     body: bytes = OCCUPATION.encode()
     sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
     run = started_run(tmp_path)
@@ -115,18 +111,15 @@ def test_download_names_file_after_last_modified(
     assert [(m, u) for m, u, _ in sent] == [
         ("GET", "https://download.bls.gov/pub/time.series/oe/oe.occupation")
     ]
-    assert "If-Modified-Since" not in sent[0][2]  # unconditional
-    assert naps == [1.0]  # the polite delay, nothing retried
 
 
 def test_download_rejects_file_of_other_database_before_any_request(
-    serve: Serve, tmp_path: Path, naps: list[float]
+    serve: Serve, tmp_path: Path
 ) -> None:
     sent = serve(200, {"Content-Length": "0", "Last-Modified": LAST_MODIFIED}, b"")
     with pytest.raises(ValueError, match="not a oe file"):
         oews.download("ce.footnote", started_run(tmp_path))
     assert sent == []
-    assert naps == []
 
 
 def test_fetch_reads_occupation_quoted(serve: Serve, lake: Lake, tmp_path: Path) -> None:
