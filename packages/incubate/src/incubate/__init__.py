@@ -16,7 +16,9 @@ write the lake and the storage in one transaction, so a failing file raises befo
 is inserted while its earlier statements stay applied.
 
 ``app`` is the cyclopts CLI (``init`` | ``migrate`` | ``repeatable`` | ``step``) over ``run`` and
-``init``, and the ``incubate`` console script.
+``init``, and the ``incubate`` console script. The library only logs (loguru, stderr: ``applying``
+/ ``applied`` per file and the summaries); a command ``print``s what it returns, one filename per
+line on stdout: the files ``migrate`` / ``repeatable`` applied, ``step``'s current migration.
 """
 
 import contextlib
@@ -440,6 +442,9 @@ def _init(*, module: str = MODULE) -> None:
 def migrate(*, module: str = MODULE) -> None:
     """Apply every pending versioned migration in order, then every repeatable.
 
+    Prints the filename of each file applied, one per line in run order, on stdout once all have
+    run (nothing when a file fails: the error propagates); progress is logged (stderr).
+
     Parameters
     ----------
     module
@@ -448,11 +453,16 @@ def migrate(*, module: str = MODULE) -> None:
     """
     state: MigrationState = run(load_incubator(module), limit=None, repeatables=True)
     logger.info(f"applied {len(state.results)} migration(s)")
+    for applied in state.results:
+        print(applied.filename)
 
 
 @app.command
 def repeatable(*, module: str = MODULE) -> None:
     """Apply only the repeatable migrations, in filename order.
+
+    Prints the filename of each one applied, one per line, on stdout once all have run; progress is
+    logged (stderr).
 
     Parameters
     ----------
@@ -462,11 +472,16 @@ def repeatable(*, module: str = MODULE) -> None:
     """
     state: MigrationState = run(load_incubator(module), limit=0, repeatables=True)
     logger.info(f"applied {len(state.results)} repeatable(s)")
+    for applied in state.results:
+        print(applied.filename)
 
 
 @app.command
 def step(n: int, *, module: str = MODULE) -> None:
-    """Apply the next N pending versioned migrations, then log the current migration.
+    """Apply the next N pending versioned migrations, then print the current migration.
+
+    The current migration's filename is the one line on stdout; with none applied yet stdout is
+    empty and that is logged. Progress is logged (stderr).
 
     Parameters
     ----------
@@ -479,8 +494,7 @@ def step(n: int, *, module: str = MODULE) -> None:
     if n < 1:
         sys.exit(f"step N must be at least 1, got {n}")
     state: MigrationState = run(load_incubator(module), limit=n, repeatables=False)
-    logger.info(
-        f"current migration: {state.version_path[-1].filename}"
-        if state.version_path
-        else "no versioned migration applied"
-    )
+    if state.version_path:
+        print(state.version_path[-1].filename)
+    else:
+        logger.info("no versioned migration applied")

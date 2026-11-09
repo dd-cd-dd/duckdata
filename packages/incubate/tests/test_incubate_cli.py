@@ -1,4 +1,5 @@
-"""The cyclopts wiring: logging per file, step's current-migration line, errors."""
+"""The cyclopts wiring: progress logged per file, results printed (the files applied, step's
+current migration), errors."""
 
 from pathlib import Path
 
@@ -17,9 +18,16 @@ def seed(sandbox: Path) -> None:
     init(load_incubator(sandbox.name))
 
 
-def test_migrate_logs_each_file(sandbox: Path, logs: list[str]) -> None:
+def test_migrate_logs_each_file_and_prints_what_it_applied(
+    sandbox: Path, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     seed(sandbox)
+    logs.clear()
     incubate.app(["migrate", "--module", sandbox.name], result_action="return_value")
+    out: str = capsys.readouterr().out
+    assert out.splitlines() == ["V1__a.sql", "V2__b.sql", "R__010_v.sql"]  # the result, bare
+    assert not {"V1__a.sql", "V2__b.sql", "R__010_v.sql"} & set(logs)
+    assert "appl" not in out  # progress and the summary: the log, not stdout
     assert logs[-7:] == [
         "applying V1__a.sql",
         "applied V1__a.sql",
@@ -31,26 +39,36 @@ def test_migrate_logs_each_file(sandbox: Path, logs: list[str]) -> None:
     ]
 
 
-def test_repeatable_only(sandbox: Path, logs: list[str]) -> None:
+def test_repeatable_only(
+    sandbox: Path, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     seed(sandbox)
     incubate.app(["repeatable", "--module", sandbox.name], result_action="return_value")
+    assert capsys.readouterr().out.splitlines() == ["R__010_v.sql"]
     assert logs[-3:] == ["applying R__010_v.sql", "applied R__010_v.sql", "applied 1 repeatable(s)"]
 
 
-def test_step_logs_current_migration(sandbox: Path, logs: list[str]) -> None:
+def test_step_prints_current_migration(
+    sandbox: Path, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     seed(sandbox)
     incubate.app(["step", "1", "--module", sandbox.name], result_action="return_value")
-    assert logs[-1] == "current migration: V1__a.sql"
+    assert capsys.readouterr().out == "V1__a.sql\n"
+    assert logs[-1] == "applied V1__a.sql"
     incubate.app(["step", "1", "--module", sandbox.name], result_action="return_value")
-    assert logs[-1] == "current migration: V2__b.sql"
+    assert capsys.readouterr().out == "V2__b.sql\n"
     incubate.app(["step", "3", "--module", sandbox.name], result_action="return_value")
-    assert logs[-2:] == ["no pending versioned migration", "current migration: V2__b.sql"]
+    assert capsys.readouterr().out == "V2__b.sql\n"
+    assert logs[-1] == "no pending versioned migration"
 
 
-def test_step_on_fresh_storage(sandbox: Path, logs: list[str]) -> None:
+def test_step_on_fresh_storage(
+    sandbox: Path, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     init(load_incubator(sandbox.name))
     incubate.app(["step", "1", "--module", sandbox.name], result_action="return_value")
     assert logs[-1] == "no versioned migration applied"
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize("n", ["0", "-1"])
@@ -79,9 +97,12 @@ def test_errors_propagate(sandbox: Path) -> None:
         incubate.app(["migrate", "--module", sandbox.name], result_action="return_value")
 
 
-def test_init_cli_and_missing_egg(sandbox: Path, logs: list[str]) -> None:
+def test_init_cli_and_missing_egg(
+    sandbox: Path, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     incubate.app(["init", "--module", sandbox.name], result_action="return_value")
     assert logs[-2:] == ["applying egg.sql", "applied egg.sql"]
+    assert capsys.readouterr().out == ""  # init returns nothing: progress only
     (sandbox / "egg.sql").unlink()
     with pytest.raises(FileNotFoundError, match=r"incubate init needs egg\.sql$"):
         incubate.app(["init", "--module", sandbox.name], result_action="return_value")

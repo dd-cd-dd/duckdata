@@ -254,7 +254,7 @@ def _launcher(*tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen
 @app.command
 def init(*, module: Module = MODULE) -> None            # incubate.init(load_incubator(module))
 @app.command
-def migrate(*, module: Module = MODULE) -> None         # run(limit=None, repeatables=True); logs "applied N migration(s)"
+def migrate(*, module: Module = MODULE) -> None         # run(limit=None, repeatables=True); logs "applied N migration(s)", prints each applied filename
 @app.command
 def repeatable(*, module: Module = MODULE) -> None      # run(limit=0, repeatables=True)
 @app.command
@@ -281,7 +281,7 @@ Command flows (failures happen before any side effect they can):
   pending (missing / out-of-order) -> apply each pending versioned, logging each -> apply each
   repeatable, logging each -> close.
 - `repeatable`: same with `limit=0`: no versioned applied, every repeatable applied.
-- `step n`: same as migrate with `todo[:n]` and no repeatables, then logs the current migration.
+- `step n`: same as migrate with `todo[:n]` and no repeatables, then prints the current migration's filename to stdout.
   Fewer than n pending is fine (applies what is there).
 
 Every command opens its own connection and closes it: the storage file is exclusively locked
@@ -356,9 +356,10 @@ across processes (v) and `ATTACH` does not survive a reconnect (v).
     mentioning `incubate init` (ATTACH wrapped).
 
 `test_incubate_cli.py` (via `cli.app([...], result_action="return_value")` + `logs`)
-16. `migrate --module <name>` logs `applying V1__a.sql`, `applied V1__a.sql`, ... then the repeatables.
-17. `step 1 --module <name>` logs `current migration: V1__a.sql`; with nothing pending logs
-    `no versioned migration applied`.
+16. `migrate --module <name>` logs `applying V1__a.sql`, `applied V1__a.sql`, ... then the repeatables,
+    and prints the applied filenames to stdout (`capsys`), one per line, none of them in the log as bare lines.
+17. `step 1 --module <name>` prints `V1__a.sql` to stdout; with no versioned migration applied it prints nothing
+    and logs `no versioned migration applied`.
 18. `step 0` and `step x` -> SystemExit code 2, nothing applied.
 19. launcher error path: `app.meta(["migrate", "--module", name])` on an out-of-order dir ->
     SystemExit code 1 and the message in `logs`; success path -> SystemExit code 0.

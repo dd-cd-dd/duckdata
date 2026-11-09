@@ -47,9 +47,13 @@ writes it to the state table. `run` and `init` compose these, which is all the C
 uv run incubate init          # run egg.sql; ensure the state tables; never calls lake_database(); re-runnable
 uv run incubate migrate       # every pending versioned migration in order, then every repeatable
 uv run incubate repeatable    # only the repeatables
-uv run incubate step 2        # the next two pending versioned migrations, then log the current one
+uv run incubate step 2        # the next two pending versioned migrations, then print the current one
 uv run incubate migrate --module other_incubator
 ```
 
-Progress is logged with [loguru](https://loguru.readthedocs.io/) to stderr. Usage errors exit 2 and `step` with
+Progress (`applying <file>` / `applied <file>`, `applied N migration(s)`, `no pending versioned migration`) is
+logged with [loguru](https://loguru.readthedocs.io/) to stderr. What a command returns is printed to stdout, one
+bare filename per line: `migrate` and `repeatable` print the files they applied, in run order, once all have run
+(nothing if one fails); `step` prints the current migration (nothing, and a log line, when none is applied yet);
+`init` prints nothing. So `incubate migrate 2>/dev/null | wc -l` counts what ran. Usage errors exit 2 and `step` with
 N below 1 exits 1, each with a one-line message; any other error propagates as a traceback.
