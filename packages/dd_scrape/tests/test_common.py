@@ -2,7 +2,6 @@
 served file, and the lake's record of what it holds."""
 
 import gzip
-import re
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +23,6 @@ from dd_scrape.bls import (
     is_data_file,
     replace_raw_table,
     served_modified,
-    start_run,
     store_raw,
     table_modified,
 )
@@ -110,17 +108,6 @@ def test_lake_is_the_incubators(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(repo)
     monkeypatch.chdir(repo)
     assert load_incubator().lake() == LAKE
-
-
-def test_start_run_creates_the_stamped_directory(tmp_path: Path) -> None:
-    (tmp_path / "bls_20260301T120000Z").mkdir()  # other runs are nothing to a new one
-    run = start_run(tmp_path)
-    assert run.cache == tmp_path
-    assert run.extracted_at.tzinfo is UTC
-    assert run.extracted_at.microsecond == 0
-    assert run.dir == tmp_path / f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
-    assert run.dir.is_dir()
-    assert re.fullmatch(r"bls_\d{8}T\d{6}Z", run.dir.name)
 
 
 def test_store_raw_gzips_chunks_onto_the_stamped_name(tmp_path: Path) -> None:

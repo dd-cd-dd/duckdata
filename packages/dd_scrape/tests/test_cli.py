@@ -53,6 +53,8 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> Mapping[Pref
         assert run.dir.is_dir()
         assert run.dir.name == f"bls_{run.extracted_at:%Y%m%dT%H%M%SZ}"
         assert run.dir.parent == args.cache  # the run was started where --cache said
+        assert run.extracted_at.tzinfo is UTC
+        assert run.extracted_at.microsecond == 0  # whole seconds, as the stamp in the name
         calls.append((args.dataset, name, run.dir, args.force))
         if name in errors:
             raise errors[name]

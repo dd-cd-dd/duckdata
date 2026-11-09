@@ -12,6 +12,7 @@ shared flags before calling the module's ``fetch``.
 import sys
 import zipfile
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from functools import partial
 from typing import Final, NamedTuple
 
@@ -39,7 +40,6 @@ from dd_scrape.bls import (
     is_data_file,
     oews,
     qcew,
-    start_run,
 )
 
 app: Final = App(
@@ -200,7 +200,9 @@ def fetch(
         ]
     except _FAILURES as e:
         sys.exit(str(e))
-    run: Run = start_run(args.cache)
+    run: Run = Run(datetime.now(UTC).replace(microsecond=0), args.cache)
+    run.dir.mkdir(parents=True)  # no exist_ok: two runs in one second must not share a directory
+    logger.info(f"run directory {run.dir}")
     failed: list[str] = []
     for dataset, name in todo:
         try:

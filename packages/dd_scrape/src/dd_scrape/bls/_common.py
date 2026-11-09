@@ -106,6 +106,9 @@ class Run(NamedTuple):
     """One extraction: when it started and the cache its run directory lives in.
 
     A run knows nothing of other runs: what a download is compared against is passed in explicitly.
+    Starting one is the CLI's job: ``Run(datetime.now(UTC).replace(microsecond=0), cache)``, then
+    ``run.dir.mkdir(parents=True)``, which raises ``FileExistsError`` when two runs start in the
+    same second.
     """
 
     extracted_at: datetime
@@ -219,15 +222,6 @@ class QcewArgs(FetchArgs):
     """
 
     dataset: Literal["qcew"] = "qcew"
-
-
-def start_run(cache: Path) -> Run:
-    """Create ``cache/bls_<now>`` and return the run; two runs in one second is an error."""
-    # CHANGEME: another terrible helper function - the exact kind of hting that we should be repeating - the role
-    run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
-    run.dir.mkdir(parents=True)
-    logger.info(f"run directory {run.dir}")
-    return run
 
 
 def is_data_file(name: str, db: BlsDatabase) -> bool:

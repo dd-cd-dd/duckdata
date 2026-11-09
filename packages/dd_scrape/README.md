@@ -75,10 +75,13 @@ failed.
 ## Python
 
 ```python
-from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, ces, oews, qcew, start_run, table_modified
+from datetime import UTC, datetime
+
+from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, Run, ces, oews, qcew, table_modified
 
 [e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
-run = start_run(CACHE_ROOT)  # creates .cache/bls_<timestamp>/; run.extracted_at is the dd_extracted_at of everything it writes
+run = Run(datetime.now(UTC).replace(microsecond=0), CACHE_ROOT)  # run.extracted_at is the dd_extracted_at of everything it writes
+run.dir.mkdir(parents=True)  # .cache/bls_<timestamp>/, where its raw files land
 for name in oews.defaults():  # the 10 fixed tables, then oe.data.1.AllData (offline: OE has an All* file)
     print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
 ces.fetch(run, "ce.footnote", CesArgs(dataset="ce"))  # "unchanged" when lake.bls.raw.ce_footnote came from the upload served now
@@ -107,7 +110,7 @@ alone reads `oe.occupation` quoted; `qcew` takes its defaults from the links of 
 superset of another; its `discover` HEADs each), unpacks the one member of each zip, reads every file comma-separated
 and quoted, and sinks through its own `replace_file_partition` into `qcew_table(name)`. `_common.py` holds the
 primitives they share, none of which branches on the dataset: the session and the polite, retried request (`polite`,
-`RETRY`), the HEAD of a `time.series` file (`served_modified`), runs (`start_run`, `Run`), the gzipped raw file
+`RETRY`), the HEAD of a `time.series` file (`served_modified`), runs (`Run`), the gzipped raw file
 (`store_raw`), the typed read of a file (`typed_file`, which takes the file's `separator` and whether it is `quoted`
 explicitly and nulls only its descriptor's `null_tokens`), the `time.series` sink and the lookup beside it
 (`replace_raw_table`, tab-separated, one table per file; `table_modified`), the args models (`FetchArgs` and its

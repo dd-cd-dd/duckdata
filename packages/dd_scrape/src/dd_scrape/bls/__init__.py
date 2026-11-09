@@ -34,7 +34,6 @@ from dd_scrape.bls._common import (
     is_data_file,
     replace_raw_table,
     served_modified,
-    start_run,
     store_raw,
     table_modified,
 )
@@ -72,7 +71,6 @@ __all__ = [
     "qcew",
     "replace_raw_table",
     "served_modified",
-    "start_run",
     "store_raw",
     "table_modified",
 ]
