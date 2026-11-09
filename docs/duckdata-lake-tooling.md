@@ -9,9 +9,12 @@ is, a connection to it, and a transaction on that connection. It depends on `duc
 | name | signature | meaning |
 |---|---|---|
 | `LAKE` | `Final[str]` = `"ducklake:sqlite:duckdata/catalog.sqlite"` | The DuckDB `ATTACH` target of the lake. |
-| `ALIAS` | `Final[str]` = `"lake"` | The name the lake is attached under: `lake.<schema>.<table>`. |
 | `open_lake` | `(mode: Literal["read", "write"] = "read", *, target: str = LAKE) -> ContextManager[duckdb.DuckDBPyConnection]` | A fresh in-memory connection, session `TimeZone` `UTC`, with `target` attached as `lake`, `read_only` unless `"write"`; closed on exit. |
 | `transaction` | `(con: duckdb.DuckDBPyConnection) -> ContextManager[duckdb.DuckDBPyConnection]` | `begin` on `con`; `commit` when the block finishes, `rollback` and re-raise when it raises. Yields `con`. |
+
+The alias `lake` is not exported or configurable: `incubator/egg.sql`, every migration and every
+pipeline query spell `lake.<schema>.<table>` literally, so a constant for it would only be one more
+place to keep in step.
 
 ```python
 from duckdata import open_lake, transaction
@@ -52,14 +55,14 @@ DuckLake snapshot per sink, all or nothing.
 
 `incubate` is data-agnostic and does not depend on `duckdata`: it reads the target from the repo's
 `incubator` module (`incubator/__init__.py`, `lake_database()`), and `incubator/egg.sql` hatches
-the lake at that same string with `data_path 'duckdata/'`. So the target is spelled in exactly
-three places, which must agree:
+the lake at that same string with `data_path 'duckdata/'`. So in code the target is spelled in
+exactly three places, which must agree (CLI help text, READMEs and docs repeat it as prose):
 
 1. `duckdata.LAKE`, which every pipeline package uses;
 2. `incubator.lake_database()`, which `incubate` uses;
 3. the `attach` in `incubator/egg.sql` (and `just ducklake-harlequin`).
 
-No other package spells it. The target and its `data_path` are relative to the working directory,
+No other package spells it in code; `dd_scrape`'s `test_common.py` asserts 1 and 2 agree. The target and its `data_path` are relative to the working directory,
 so every tool runs from the repo root; tests `chdir` into a temporary directory holding a hatched
 `duckdata/`, or pass their own `target`.
 

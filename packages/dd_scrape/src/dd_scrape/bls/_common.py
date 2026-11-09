@@ -31,7 +31,7 @@ from tenacity import (
 from urllib3 import Retry
 
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
-from duckdata import ALIAS, open_lake, transaction
+from duckdata import open_lake, transaction
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
@@ -302,11 +302,11 @@ def bls_table(name: str) -> str:
 
     ``oe.data.1.AllData`` -> ``lake.bls.raw.oe_data_1_alldata``. ``file_schema`` (and
     ``_qcew.file_schema``) only admit names of ASCII letters, digits, dots and underscores, so the
-    table is ``[a-z0-9_]`` and needs no quoting. ``lake`` is ``duckdata.ALIAS``, the alias
-    ``open_lake`` attaches the lake under. The QCEW data files do not use this directly:
+    table is ``[a-z0-9_]`` and needs no quoting. ``lake`` is the alias
+    ``duckdata.open_lake`` attaches the lake under. The QCEW data files do not use this directly:
     ``_qcew.qcew_table`` drops the year first, so a kind's yearly files share one table.
     """
-    return f"{ALIAS}.{BLS_RAW}.{name.lower().replace('.', '_')}"
+    return f"lake.{BLS_RAW}.{name.lower().replace('.', '_')}"
 
 
 def replace_raw_table(
@@ -377,13 +377,13 @@ def table_modified(db: BlsDatabase, name: str) -> datetime | None:
     """
     file_schema(db, name)
     table: str = bls_table(name)
-    parent, schema, bare = table.removeprefix(f"{ALIAS}.").split(".")
+    parent, schema, bare = table.removeprefix("lake.").split(".")
     with open_lake("read") as con:
         match con.execute(
             "select count(*), count(t.table_name) from duckdb_schemas() s "
             "left join duckdb_tables() t on t.schema_oid = s.oid and t.table_name = ? "
             "where s.database_name = ? and s.parent_schema = ? and s.schema_name = ?",
-            [bare, ALIAS, parent, schema],
+            [bare, "lake", parent, schema],
         ).fetchall():
             case [(0, 0)]:
                 raise duckdb.CatalogException(

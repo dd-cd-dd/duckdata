@@ -5,7 +5,6 @@ analysis. For now that is only the lake:
 
 - `LAKE`: the DuckDB `ATTACH` target, `ducklake:sqlite:duckdata/catalog.sqlite` (cwd-relative: run
   from the repo root). `incubator.lake_database()` must return the same string.
-- `ALIAS`: `"lake"`, the name it is attached under (`lake.<schema>.<table>`).
 - `open_lake(mode="read" | "write", *, target=LAKE)`: a context manager yielding a fresh in-memory
   DuckDB connection, session `TimeZone` `UTC`, with the lake attached as `lake` (read-only unless
   `"write"`).

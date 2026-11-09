@@ -1,7 +1,7 @@
 """What every duckdata package shares that is not extraction, cleaning or analysis: the lake.
 
-``LAKE`` is where the lake is, ``ALIAS`` the name it is attached under, ``open_lake`` a connection
-with it attached and ``transaction`` an explicit transaction on that connection. Nothing else in
+``LAKE`` is where the lake is, ``open_lake`` a connection with it attached as ``lake`` and
+``transaction`` an explicit transaction on that connection. Nothing else in
 the workspace spells the target or calls ``attach`` on the lake itself, except ``incubate``: it is
 data-agnostic and reads the target from the repo's ``incubator`` module, whose
 ``lake_database()`` must return exactly ``LAKE`` (``incubate`` does not depend on this package).
@@ -20,9 +20,6 @@ import duckdb
 LAKE: Final = "ducklake:sqlite:duckdata/catalog.sqlite"
 """The DuckDB ``ATTACH`` target of the lake: a DuckLake over a SQLite catalog in ``./duckdata/``.
 ``incubator.lake_database()`` must return the same string."""
-ALIAS: Final = "lake"
-"""The name ``open_lake`` attaches the lake under: its tables are ``lake.<schema>.<table>``, as in
-the migrations ``incubate`` runs."""
 
 
 @contextmanager
@@ -30,6 +27,9 @@ def open_lake(
     mode: Literal["read", "write"] = "read", *, target: str = LAKE
 ) -> Generator[duckdb.DuckDBPyConnection]:
     """A fresh in-memory DuckDB connection with the lake attached as ``lake``, closed on exit.
+
+    ``lake`` is fixed, not a parameter: ``incubator/egg.sql`` and every migration spell
+    ``lake.<schema>.<table>`` too.
 
     The session time zone is ``UTC``, so ``timestamp with time zone`` columns read back as
     ``Datetime("us", "UTC")`` whatever the machine's zone. Closing the connection rolls back any
@@ -49,7 +49,7 @@ def open_lake(
         The connection, the lake's tables at ``lake.<schema>.<table>``.
     """
     with duckdb.connect(config={"TimeZone": "UTC"}) as con:
-        con.execute(f"attach ? as {ALIAS} (read_only {mode == 'read'})", [target])
+        con.execute(f"attach ? as lake (read_only {mode == 'read'})", [target])
         yield con
 
 
