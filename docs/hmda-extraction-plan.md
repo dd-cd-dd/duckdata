@@ -181,9 +181,10 @@ once. ETag is not used (S3 multipart, not a content hash; `If-None-Match` ignore
 | Body breaks mid-download (`ChunkedEncodingError`, `ConnectionError`) | tenacity: up to 4 attempts of the whole download with jittered back-off. No Range resume: a file is ~1 min; resume adds `If-Range` logic and the server's 404-not-416 quirk for no real gain |
 | 404 on a named file | `HTTPError`, the CLI logs it per file and carries on (non-zero exit) |
 | 404 in discovery | The year is not published: stop that product/kind's loop |
-| Spool shorter than Content-Length / bad CRC / 0 or 2+ members | `ValueError` / `BadZipFile`; partial `.gz` deleted |
-| Header drift | `ValueError` before any write |
-| Bad `activity_year`/`lar_count`, count mismatch | raised inside the transaction -> rollback; the previous partition stays |
+| Spool shorter than Content-Length / 0 or 2+ members / not plain deflate | `ValueError` / `BadZipFile`; partial `.gz` deleted |
+| Bad CRC or deflate stream | `OSError` from the sink's line pass, before the lake is opened (round 3) |
+| Header drift, a row without exactly the kind's field count, a row of another year | `ValueError` before any write |
+| Bad `lar_count`, count mismatch | raised inside the transaction -> rollback; the previous partition stays |
 | Lake not migrated through V5 | `duckdb.CatalogException` |
 
 Not handled on purpose: content-type checks (they vary), If-None-Match, member-CRC change detection, rate-limit
@@ -251,10 +252,6 @@ in `cli.py`, `incubator/V5__hmda_raw.sql` (generated from `SCHEMAS`), tests in `
 `LAR_COLUMNS` reproduces both header md5s of `hmda-bulk-lar-files.md` (a test pins them). Where the code differs
 from the text above, and why:
 
-- **Year check in the stream, not in the count query.** `activity_year` is `replace_strict({"<Y>": Y}, Int16)`:
-  the strict Int16 cast and "equals the name's year" in one expression, failing the stream (rollback) on anything
-  else. Asserting it in the count query would make that query parse a column of the whole file; `pl.len()` stays a
-  line count.
 - **Name grammar refuses years before 2018** (`FIRST_YEAR`): 2017 is another schema and its pipe zips are 404, so
   `hmda.snapshot_2017_lar` is a usage error rather than a request. The upper bound is the grammar's 2099.
 - **`defaults` walks down, and takes products.** It HEADs the product's LAR from next year (UTC) downwards to the
@@ -268,8 +265,6 @@ from the text above, and why:
 - **A held file whose HEAD is now 404** is a `FileNotFoundError` (logged, the run goes on, exit 1); the plan's table
   had no row for it.
 - **Polite delay 0.25 s** before each request (bls uses 1 s): live `hmda discover` made 36 HEADs in 16.9 s.
-- **The sink also checks its own frame** against `SCHEMAS[kind]` before opening the lake (`TypeError`), so the
-  "frame equals table" contract is enforced at run time as well as by the V5 test.
 - **Short body.** urllib3 may itself refuse a body shorter than `Content-Length` (a retried `ChunkedEncodingError`)
   before `download`'s own check; that check is the backstop and is what the tests exercise (their fake site does not
   enforce the length).
@@ -277,6 +272,38 @@ from the text above, and why:
 Verified: `just check` and `just test` green; `uv run incubate migrate` applied V5 to the local lake; live
 `uv run dd-scrape hmda discover` listed 2018-2025 for each product and kind (32 files) with exactly the sizes in
 `hmda-bulk-lar-files.md` and no GET. Not yet run: §10 steps 3-4 (any GET of a real file).
+
+## Implementation notes (round 3, 2026-11-09)
+
+After five reviews. Where the code now differs from the text above (and from round 2), and why:
+
+- **The count is a line pass that also checks field counts and the year, before the lake.** polars pads a row with
+  fewer fields than the header with `""` (with `empty_string_is_null=False`), so a short LAR row would commit
+  invented empty strings past NOT NULL and a `pl.len()` from the same parser. The count is now one scan of the
+  `.gz` as whole lines (`separator="\x1f"`, no quoting): `len()`, rows whose `|` count is not `len(columns) - 1`,
+  and rows not starting `<year>|` (`activity_year` is the first column of both kinds). Any of the last two is a
+  `ValueError` before the lake is opened. A `|` inside a quoted field is refused the same way: none in any sampled
+  file. This is the plan's original "year in the count query", not round 2's `replace_strict`, which on the
+  streaming engine is a whole-column node that buffered the file (about 2 GB per million rows); the stream now
+  casts `activity_year` with a plain strict cast.
+- **DuckDB runs the insert with `threads = 2` and `partitioned_write_flush_threshold = 65536`.** At the defaults the
+  partitioned insert held about 6 GB per million rows (7.88 GB at 1M synthetic rows); now 2.78 GB at 1M and
+  3.24 GB at 3M with the same wall time (`ducklake-streaming-sink.md`). The real years are 11-26M rows.
+- **No inflate, no gzip-1 (§3 step 4).** A deflated zip member is a raw deflate stream and a gzip file is that
+  stream between a 10-byte header and the CRC/size trailer, so `download` copies the member's `compress_size` bytes
+  from after its local header (its own name and extra lengths, which differ from the central directory's) between
+  a header stamped with `Last-Modified` and the central directory's CRC and size: 0.3 s instead of 14 s for a
+  1.13 GB member (reviewer bench), and the `.gz` is the zip's size, not larger. A stored or encrypted member is a
+  `ValueError`. `download` no longer checks the CRC; polars checks the stream and the CRC in the sink's line pass
+  (`OSError: corrupt gzip stream ...` / `corrupt deflate stream`), which reads the whole `.gz` before the lake is
+  opened, so a corrupt member still writes nothing (the bad `.gz` stays in the run directory as its record).
+- **`fetch(run, name, *, force=False)`**, not a `FetchArgs` group: HMDA has one dataset, so the bls flag-group
+  pattern bought nothing. `fetch` reads the lake's partition stamp even under `force`, so a lake without V5 fails
+  before any GET. `HmdaFile.table` replaces `hmda_table`/`HMDA_RAW`, and `HmdaFile.parse(name).url` replaces
+  `file_url`. The frame-vs-`SCHEMAS` check is gone: the frame's schema depends only on code, and the V5 test pins it.
+- **An empty selection is an error** (`no HMDA files selected`, exit 1, no run directory): `discover` stops at a
+  2018 404, so a withdrawn first year would otherwise mean a silent exit 0. `DEFAULT_PRODUCTS` is the one snapshot
+  default for `defaults` and the CLI.
 
 ## Open items
 
