@@ -10,6 +10,7 @@ requires-python = ">=3.15"
 dependencies = [
     "attrs>=26.1.0",
     "cyclopts>=5.3.3",
+    "duckdata",
     "duckdb>=2.0.0",
     "loguru>=0.7.3",
     "niquests>=3.21.2",

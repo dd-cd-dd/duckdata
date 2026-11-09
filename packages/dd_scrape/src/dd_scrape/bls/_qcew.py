@@ -16,14 +16,12 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Final, Literal, NamedTuple, Self
 
-import duckdb
 import niquests
 import polars as pl
 
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
     EXTRACTED_AT,
-    LAKE,
     RETRY,
     SESSION,
     SRC_MODIFIED_AT,
@@ -36,6 +34,7 @@ from dd_scrape.bls._common import (
     bls_table,
     store_raw,
 )
+from duckdata import open_lake, transaction
 
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
@@ -410,8 +409,8 @@ def replace_file_partition(
     rows of (not yet published) is a ``ValueError`` before any write. A bad token raises when
     DuckDB pulls the stream instead of becoming null. Commits only when the insert's count equals
     an independent count, because an Arrow stream can be read only once and a short one would
-    otherwise commit. A cast failure or a mismatch rolls back. ``LAKE`` must be migrated through
-    V4, else the ``delete`` is a ``duckdb.CatalogException``.
+    otherwise commit. A cast failure or a mismatch rolls back. The lake (``duckdata.LAKE``) must be
+    migrated through V4, else the ``delete`` is a ``duckdb.CatalogException``.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
         raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
@@ -446,19 +445,16 @@ def replace_file_partition(
         pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
         pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
     )
-    with duckdb.connect() as con:
-        con.execute("attach ? as lake", [LAKE])
+    with open_lake("write") as con, transaction(con):
         con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
-        con.begin()
         con.execute(f"delete from {table} where {where}", params)  # noqa: S608
         wrote: list[tuple[object, ...]] = con.execute(
             f"insert into {table} by name from bls_src"
         ).fetchall()
-        # raising leaves the block, which closes the connection: the transaction rolls back
+        # raising inside the transaction rolls back the delete too
         if wrote != [(rows,)]:
             raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
-        con.commit()
-        return rows
+    return rows
 
 
 def partition_modified(name: str, qtr: Qtr | None = None) -> datetime | None:
@@ -472,8 +468,7 @@ def partition_modified(name: str, qtr: Qtr | None = None) -> datetime | None:
     """
     where, params = file_rows(name, qtr)
     table: str = qcew_table(name)
-    with duckdb.connect() as con:
-        con.execute("attach ? as lake (read_only)", [LAKE])
+    with open_lake("read") as con:
         match con.execute(
             f"select epoch_us(min({SRC_MODIFIED_AT})), epoch_us(max({SRC_MODIFIED_AT})) "  # noqa: S608
             f"from {table} where {where}",

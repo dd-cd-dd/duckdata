@@ -31,6 +31,7 @@ from tenacity import (
 from urllib3 import Retry
 
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
+from duckdata import ALIAS, open_lake, transaction
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
@@ -39,11 +40,6 @@ USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')} ({CONT
 CACHE_ROOT: Final = Path(".cache")
 """Each run's raw downloads land in ``CACHE_ROOT / "bls_<stamp>"``: untrusted data that only polars
 ever reads."""
-LAKE: Final = "ducklake:sqlite:duckdata/catalog.sqlite"
-"""The DuckDB ``ATTACH`` target of the lake, the same as ``incubator.lake_database()``: relative to
-the working directory, so run from the repo root. ``incubate init`` hatches it and records its
-``data_path`` (``duckdata/``), which is cwd-relative too: the only lake this package writes to is
-the one whose data lives under ``./duckdata/``, so it takes no other."""
 BLS_RAW: Final = "bls.raw"
 """The lake schema every BLS table lives in: DuckLake schema ``raw`` nested in ``bls``, both created
 by ``incubator/V1__bls_raw_schema.sql``."""
@@ -306,12 +302,11 @@ def bls_table(name: str) -> str:
 
     ``oe.data.1.AllData`` -> ``lake.bls.raw.oe_data_1_alldata``. ``file_schema`` (and
     ``_qcew.file_schema``) only admit names of ASCII letters, digits, dots and underscores, so the
-    table is ``[a-z0-9_]`` and needs no quoting.
-    ``lake`` is the alias both sinks attach the lake under, as ``egg.sql`` does. The QCEW data files
-    do not use this directly: ``_qcew.qcew_table`` drops the year first, so a kind's yearly files
-    share one table.
+    table is ``[a-z0-9_]`` and needs no quoting. ``lake`` is ``duckdata.ALIAS``, the alias
+    ``open_lake`` attaches the lake under. The QCEW data files do not use this directly:
+    ``_qcew.qcew_table`` drops the year first, so a kind's yearly files share one table.
     """
-    return f"lake.{BLS_RAW}.{name.lower().replace('.', '_')}"
+    return f"{ALIAS}.{BLS_RAW}.{name.lower().replace('.', '_')}"
 
 
 def replace_raw_table(
@@ -330,7 +325,8 @@ def replace_raw_table(
     pulls the stream) instead of becoming null, so only ``value`` and ``footnote_codes`` can be
     null. A naive stamp raises because polars would read it as UTC. The count is taken apart from
     the stream: an Arrow stream can be read only once, so a short one would otherwise commit
-    (``docs/ducklake-streaming-sink.md``). ``LAKE`` must be migrated through V1.
+    (``docs/ducklake-streaming-sink.md``). The lake (``duckdata.LAKE``) must be migrated through
+    V1.
     """
     if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
         raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
@@ -362,18 +358,15 @@ def replace_raw_table(
         pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
         pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
     )
-    with duckdb.connect() as con:
-        con.execute("attach ? as lake", [LAKE])
+    with open_lake("write") as con, transaction(con):
         con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
-        con.begin()
         wrote: list[tuple[object, ...]] = con.execute(
             f"create or replace table {bls_table(name)} as from bls_src"
         ).fetchall()
-        # raising leaves the block, which closes the connection: the transaction rolls back
+        # raising inside the transaction rolls it back
         if wrote != [(rows,)]:
             raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
-        con.commit()
-        return rows
+    return rows
 
 
 def table_modified(db: BlsDatabase, name: str) -> datetime | None:
@@ -384,14 +377,13 @@ def table_modified(db: BlsDatabase, name: str) -> datetime | None:
     """
     file_schema(db, name)
     table: str = bls_table(name)
-    parent, schema, bare = table.removeprefix("lake.").split(".")
-    with duckdb.connect() as con:
-        con.execute("attach ? as lake (read_only)", [LAKE])
+    parent, schema, bare = table.removeprefix(f"{ALIAS}.").split(".")
+    with open_lake("read") as con:
         match con.execute(
             "select count(*), count(t.table_name) from duckdb_schemas() s "
             "left join duckdb_tables() t on t.schema_oid = s.oid and t.table_name = ? "
-            "where s.database_name = 'lake' and s.parent_schema = ? and s.schema_name = ?",
-            [bare, parent, schema],
+            "where s.database_name = ? and s.parent_schema = ? and s.schema_name = ?",
+            [bare, ALIAS, parent, schema],
         ).fetchall():
             case [(0, 0)]:
                 raise duckdb.CatalogException(

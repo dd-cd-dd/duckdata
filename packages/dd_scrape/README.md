@@ -12,7 +12,7 @@ e.g. `lake.bls.raw.qcew_area_titles`), partitioned by its `filename` column, and
 schema comes from the `incubator/V1__bls_raw_schema.sql` migration and the seven QCEW tables, typed and partitioned by
 `filename`, from `incubator/V4__bls_raw_qcew.sql` (the time.series tables are created by their sink), so hatch and
 migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is
-`LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
+`duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
 is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md`,
 `docs/ces-extraction-plan.md` and `docs/qcew-extraction-plan.md` for why.
 
@@ -126,7 +126,7 @@ its database (`oews`, `ces`, `qcew`). Before the run starts, that database's `fi
   but the three `*disclosure_code`, partitioned by `filename`), so a lake not migrated through V4 fails the sink with
   `duckdb.CatalogException`. A token that fails its cast surfaces as
   `duckdb.InvalidInputException` (a `duckdb.Error`, as is a lake that refuses the write). Each sink opens its own
-  short-lived DuckDB connection; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
+  short-lived connection (`duckdata.open_lake("write")`) and writes in one `duckdata.transaction`; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
   Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /
   `ducklake_cleanup_old_files` clears them.
 - **The lake is the baseline.** What a download is compared against is what the lake already holds, never an earlier

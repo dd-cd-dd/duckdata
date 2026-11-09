@@ -12,7 +12,6 @@ import pytest
 
 from dd_scrape.bls import (
     CE,
-    LAKE,
     OE,
     SM,
     BlsDatabase,
@@ -25,6 +24,7 @@ from dd_scrape.bls import (
     store_raw,
     table_modified,
 )
+from duckdata import LAKE
 from incubate import load_incubator
 
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)

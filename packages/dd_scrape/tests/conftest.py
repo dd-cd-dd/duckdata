@@ -28,6 +28,7 @@ from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
 from dd_scrape.bls import _common
+from duckdata import open_lake
 
 type Sent = list[tuple[str, str, dict[str, str]]]
 """Every attempt the adapter saw: ``(method, url, request headers)``."""
@@ -152,16 +153,14 @@ def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture
 def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path) -> Lake:
     """A fresh copy of the session's migrated lake in ``tmp_path``, chdir'd into so
-    ``_common.LAKE`` resolves to it; ``lake(sql)`` reads it back into polars in UTC through
-    DuckDB's Arrow C stream (no pyarrow).
+    ``duckdata.LAKE`` resolves to it; ``lake(sql)`` runs on a writable ``open_lake`` (UTC session)
+    and reads the result back into polars through DuckDB's Arrow C stream (no pyarrow).
     """
     shutil.copytree(hatched, tmp_path / "duckdata")
     monkeypatch.chdir(tmp_path)
 
     def _query(sql: str) -> pl.DataFrame:
-        with duckdb.connect() as con:
-            con.execute("set timezone = 'UTC'")
-            con.execute("attach ? as lake", [_common.LAKE])
+        with open_lake("write") as con:
             return pl.DataFrame(con.sql(sql))
 
     return _query

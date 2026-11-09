@@ -24,7 +24,8 @@ previous table untouched.
 ```
 pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   ─ .collect_batches(engine="streaming", lazy=True) ─ con.register("bls_src", …)
-  ─ begin; create or replace table lake.bls.raw.<t> as from bls_src ─ rows == independent count ? commit : close (= rollback)
+  ─ with duckdata.open_lake("write") as con, duckdata.transaction(con):
+      create or replace table lake.bls.raw.<t> as from bls_src ─ rows == independent count ? commit : raise (= rollback)
 ```
 
 ## Why this route, and not narwhals' own DuckDB hand-off
@@ -87,10 +88,12 @@ pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   `dd_extracted_at` stamp, the snapshot count, the catalog's data files and the parquet files on
   disk are all unchanged. A directory watcher saw DuckLake write 21 MB of the new parquet file
   before the error, and the rollback deleted it.
-- **Closing the connection is the rollback.** The sink calls `begin`, runs the CTAS, checks the
-  count and commits only on a match. Any exception, from the CTAS or the count check, leaves the
-  `with duckdb.connect()` block uncommitted, and DuckDB rolls the transaction back. Both cases
-  were checked on the same lake:
+- **Raising inside the transaction is the rollback.** The sink opens the lake with
+  `duckdata.open_lake("write")`, registers the stream, and inside `duckdata.transaction(con)` runs
+  the CTAS and checks the count, so the block commits only on a match. Any exception, from the CTAS
+  or the count check, makes `transaction` roll back and re-raise it unchanged (and closing the
+  connection on leaving `open_lake` would roll back an open transaction anyway). Both cases were
+  checked on the same lake:
   - Cast failure deep in the stream: nothing changed.
   - A stream cut to 2,000,000 rows: `ValueError: the lake wrote [(2000000,)], counted 9943746`, and
     nothing changed, no orphan files.
@@ -159,12 +162,13 @@ uses narwhals and has no pyrefly sub-config; dd_clean's `_raw.py` keeps its own.
    either: 20,001 of 22,049 ce.series rows were out of place, and 5.79M of 6.02M for oe.series.
    Tests must read back with `order by`. Only `threads = 1` keeps order, and it doubles the wall
    time.
-6. **Don't call `rollback()` in an `except`.** After a failed DuckLake commit the transaction is
+6. **Don't call `rollback()` around the commit.** After a failed DuckLake commit the transaction is
    already gone, so `rollback()` raises `cannot rollback - no transaction is active` and hides the
-   real error. Letting the connection close is enough.
+   real error. `duckdata.transaction` therefore rolls back only an exception from its body and
+   commits outside that `except`; use it rather than calling `begin`/`commit`/`rollback` by hand.
 7. **Reading TIMESTAMPTZ into Python fails without pytz.** DuckDB's `fetchone`/`fetchall` raise
    on those columns. Read back with `pl.DataFrame(con.sql(…))`, which goes through the Arrow C
-   stream with no pyarrow and gives `Datetime("us", "UTC")` after `set timezone = 'UTC'`, or use
+   stream with no pyarrow and gives `Datetime("us", "UTC")` in a UTC session (as `open_lake` sets), or use
    `epoch_us()`. That polars read makes nanobind print "leaked N instances" at interpreter exit.
    The message is harmless and the exit code stays 0.
 8. **Lineage timestamps must be tz-aware.** `pl.lit(…, pl.Datetime("us", "UTC"))` pins the type
