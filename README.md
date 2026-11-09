@@ -3,6 +3,10 @@
 This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed to showcase the end-to-end data lifecycle.
 
 ## Packages
+### `packages/duckdata`
+- The library every other package shares for whatever is not extraction, cleaning or analysis; for now only the lake: `LAKE` (its `ATTACH` target, which `incubator.lake_database()` must match), `open_lake(mode="read" | "write")` (a UTC connection with the lake attached as `lake`) and `transaction(con)` (begin, commit, or roll back on any exception)
+- See `docs/duckdata-lake-tooling.md`
+
 ### `packages/dd_scrape`
 - Uses the publicly accesible BLS APIs to pull comprehensive OEWS data for all available timeseries
 - Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it knows the lake only as a DuckDB `ATTACH` target

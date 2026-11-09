@@ -1,5 +1,5 @@
 [project]
-name = "duckdata"
+name = "duckdata-workspace"
 version = "0.1.0"
 requires-python = ">=3.15"
 dependencies = [
@@ -7,6 +7,7 @@ dependencies = [
     "cyclopts>=5.3.3",
     "dd-clean",
     "dd-scrape",
+    "duckdata",
     "duckdb>=2.0.0",
     "incubate",
     "loguru>=0.7.3",
@@ -31,12 +32,14 @@ dev = [
 members = [
     "packages/dd_clean",
     "packages/dd_scrape",
+    "packages/duckdata",
     "packages/incubate",
 ]
 
 [tool.uv.sources]
 dd-clean = { workspace = true }
 dd-scrape = { workspace = true }
+duckdata = { workspace = true }
 incubate = { workspace = true }
 
 [tool.pyrefly]
@@ -79,10 +82,10 @@ extend-immutable-calls = ["dd_scrape.bls.FetchArgs"]  # frozen attrs: a cyclopts
 "**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/dd_clean/tests", "packages/dd_scrape/tests", "packages/incubate/tests"]
+testpaths = ["packages/dd_clean/tests", "packages/dd_scrape/tests", "packages/duckdata/tests", "packages/incubate/tests"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["dd_clean", "dd_scrape", "incubate"]
+known-first-party = ["dd_clean", "dd_scrape", "duckdata", "incubate"]
 
 [tool.sqlfluff]
 core.dialect = "duckdb"
