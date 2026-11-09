@@ -7,7 +7,9 @@ See ``docs/hmda-extraction-plan.md``.
 
 ``app`` is the ``dd-scrape hmda`` cyclopts sub-app (``discover`` | ``fetch``), which
 ``dd_scrape.cli`` registers; its commands are ``hmda_discover`` and ``hmda_fetch`` here, the
-plain names being the functions they call.
+plain names being the functions they call. As in ``dd_scrape.bls``, a command ``print``s what it
+returns, one record per line on stdout (a listing entry, a fetched file); progress and failures are
+loguru's, on stderr.
 """
 
 import sys
@@ -110,8 +112,9 @@ def hmda_discover(*, product: tuple[Product, ...] = PRODUCTS) -> None:
     """List every published HMDA file: name, size, Last-Modified.
 
     HEADs each product's TS and LAR zips year by year from 2018 up to the first year with neither
-    (18 per product today), logging each file as it is found; never a GET. A product that fails is
-    logged and the rest still run; the exit status is 1 if any failed.
+    (18 per product today), printing each file on stdout as it is found, one per line; never a GET.
+    A product that fails is logged (stderr) and the rest still run; the exit status is 1 if any
+    failed.
 
     Parameters
     ----------
@@ -123,7 +126,9 @@ def hmda_discover(*, product: tuple[Product, ...] = PRODUCTS) -> None:
     for p in products:
         try:
             for e in discover((p,)):
-                logger.info(f"{e.name:<25} {e.size:>15,} B  {e.modified:%Y-%m-%d %H:%M:%S %z}")
+                print(
+                    f"{e.name:<25} {e.size:>15,} B  {e.modified:%Y-%m-%d %H:%M:%S %z}", flush=True
+                )
         except _FAILURES as e:
             logger.error(f"{p} listing: {e!r}")
             failed.append(p)
@@ -149,8 +154,10 @@ def hmda_fetch(
     row stamped with the run's start (dd_extracted_at) and the zip's Last-Modified
     (dd_src_modified_at). Within a year the TS (~200 KB) goes before the LAR (0.6-1.5 GB zipped).
     A file whose partition already carries the Last-Modified served now is unchanged: one HEAD, no
-    download, no sink (--force downloads it anyway). A file that fails (HTTP, network, zip, parse,
-    lake) is logged and skipped; the exit status is 1 if any failed.
+    download, no sink (--force downloads it anyway). Each file is one line on stdout as it lands
+    (name, downloaded | unchanged, Last-Modified, bytes, rows, table); the run directory and each
+    request are logged (stderr). A file that fails (HTTP, network, zip, parse, lake) is logged and
+    skipped; the exit status is 1 if any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
     duckdata/, migrated through V5 (`incubate init && incubate migrate`).
@@ -195,9 +202,10 @@ def hmda_fetch(
     for name in todo:
         try:
             r: FetchResult = fetch(run, name, force=force)
-            logger.info(
+            print(
                 f"{r.name:<25} {r.status:<10} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
-                f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}"
+                f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}",
+                flush=True,
             )
         except _FAILURES as e:
             logger.error(f"{name}: {e!r}")

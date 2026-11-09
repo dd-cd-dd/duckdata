@@ -58,7 +58,7 @@ and has slightly more rows; both land in the same tables, told apart by `filenam
 
 | Command | Files |
 |---|---|
-| `dd-scrape hmda discover [--product snapshot\|dynamic]...` | `discover`: per product, HEAD each year's TS then LAR from 2018 up to the first year with neither; logs name, size, Last-Modified as each is found. No GET |
+| `dd-scrape hmda discover [--product snapshot\|dynamic]...` | `discover`: per product, HEAD each year's TS then LAR from 2018 up to the first year with neither; prints name, size, Last-Modified to stdout as each is found. No GET |
 | `dd-scrape hmda fetch` (no args) | **Everything `discover` finds**: both products, every published year (today 2018-2025: 32 zips, ~15.4 GB) |
 | `dd-scrape hmda fetch --product dynamic` | Every published dynamic year (~7.7 GB) |
 | `dd-scrape hmda fetch --year 2023 --year 2024` | Those years' TS + LAR, both products |
@@ -314,8 +314,8 @@ and the 65,536-row flush of §4):
 - `fetch`: unchanged (HEAD only, no GET), changed (GET + sink), never-sunk (no HEAD), `force`; a lake without V5 fails
   before any request, even forced.
 - CLI: bare `fetch` is every published file of both products; `--product` and `--year` filter it, TS before LAR;
-  names send no discovery HEAD; usage errors start no run and send nothing; an empty selection starts no run; a failed file is logged, the rest still run, exit 1; `discover` logs each file and
-  exits 1 on a failed product.
+  names send no discovery HEAD; usage errors start no run and send nothing; an empty selection starts no run; a failed file is logged, the rest still run, exit 1; `discover` prints each file and
+  exits 1 on a failed product; result lines are on stdout only, requests, the run directory and failures in the log only.
 
 ## 10. Verification
 

@@ -1,7 +1,8 @@
 """The public surface of BLS flat files (``time.series`` OEWS and CES; QCEW) into ``bls.raw``.
 
 ``app`` is the ``dd-scrape bls`` cyclopts sub-app (``discover`` | ``fetch``) over ``DATASETS``,
-which ``dd_scrape.cli`` registers.
+which ``dd_scrape.cli`` registers. Its commands ``print`` what they return, one record per line on
+stdout (a listing entry, a fetched file); progress and failures are loguru's, on stderr.
 """
 
 import sys
@@ -164,8 +165,8 @@ def discover(*, db: tuple[Prefix, ...] = ("oe", "ce", "sm")) -> None:
     """List each database's files: name, kind (table / data / doc / unknown), size, modified.
 
     oe, ce and sm list their time.series directory; qcew the links of its download page, sized by
-    one HEAD per file. A listing that fails is logged and the rest still run; the exit status is 1
-    if any failed.
+    one HEAD per file. One line per file on stdout; a listing that fails is logged (stderr) and the
+    rest still run; the exit status is 1 if any failed.
 
     Parameters
     ----------
@@ -177,8 +178,9 @@ def discover(*, db: tuple[Prefix, ...] = ("oe", "ce", "sm")) -> None:
     for prefix in prefixes:
         try:
             for e in sorted(DATASETS[prefix].discover(), key=lambda e: (e.kind, e.name)):
-                logger.info(
-                    f"{e.name:<45} {e.kind:<8} {e.size:>15,} B  {e.modified:%Y-%m-%d %H:%M %z}"
+                print(
+                    f"{e.name:<45} {e.kind:<8} {e.size:>15,} B  {e.modified:%Y-%m-%d %H:%M %z}",
+                    flush=True,
                 )
         except _FAILURES as e:
             logger.error(f"{prefix} listing: {e!r}")
@@ -207,8 +209,10 @@ def fetch(
     partitioned by filename). Every row is stamped with the run's start (dd_extracted_at) and the
     file's Last-Modified (dd_src_modified_at). A file whose rows in the lake already carry the
     Last-Modified BLS serves now is unchanged: one HEAD, no download, no sink (--force downloads
-    it anyway), so a rerun after a run that died fetches only what the lake lacks. A file that
-    fails (HTTP, network, parse, lake) is logged and skipped; the exit status is 1 if any failed.
+    it anyway), so a rerun after a run that died fetches only what the lake lacks. Each file is
+    one line on stdout as it lands (name, downloaded | unchanged, Last-Modified, bytes, rows,
+    table); the run directory and each request are logged (stderr). A file that fails (HTTP,
+    network, parse, lake) is logged and skipped; the exit status is 1 if any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
     duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates the
@@ -288,9 +292,10 @@ def fetch(
     for dataset, name in todo:
         try:
             r: FetchResult = dataset.fetch_with(run, name, args)
-            logger.info(
+            print(
                 f"{r.name:<45} {r.status:<10} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
-                f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}"
+                f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}",
+                flush=True,
             )
         except _FAILURES as e:
             logger.error(f"{name}: {e!r}")

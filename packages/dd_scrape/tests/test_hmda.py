@@ -703,7 +703,9 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Calls:
     return recorded
 
 
-def test_bare_fetch_is_every_published_file(calls: Calls, site: Site, logs: list[str]) -> None:
+def test_bare_fetch_is_every_published_file(
+    calls: Calls, site: Site, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     """Both products, every year, as ``discover`` yields them (the fake fails 2019's LAR, so 2019
     is published for dynamic only)."""
     publish_years(site, 2018, ("snapshot",))
@@ -719,7 +721,14 @@ def test_bare_fetch_is_every_published_file(calls: Calls, site: Site, logs: list
     assert run_dir.parent == Path(".cache")
     assert re.fullmatch(r"hmda_\d{8}T\d{6}Z", run_dir.name)
     assert not any(force for *_, force in calls)
-    assert f"{'hmda.dynamic_2019_lar':<25} downloaded 2026-06-23T13:29:40Z" in "\n".join(logs)
+    out: list[str] = capsys.readouterr().out.splitlines()
+    assert [line.split()[:3] for line in out] == [  # stdout: one line per file and nothing else
+        [n, "downloaded", "2026-06-23T13:29:40Z"] for n, *_ in calls
+    ]
+    assert out[-1].startswith(f"{'hmda.dynamic_2019_lar':<25} downloaded 2026-06-23T13:29:40Z ")
+    assert f"run directory {run_dir}" in logs  # progress and requests: the log, not stdout
+    assert f"HEAD {hmda.HmdaFile.parse('hmda.dynamic_2019_lar').url}" in logs
+    assert not any("downloaded" in line for line in logs)
 
 
 @pytest.mark.parametrize(
@@ -793,7 +802,9 @@ def test_fetch_selecting_nothing_starts_no_run(calls: Calls, site: Site, publish
     assert not Path(".cache").exists()
 
 
-def test_fetch_keeps_going_and_exits_1(calls: Calls, site: Site, logs: list[str]) -> None:
+def test_fetch_keeps_going_and_exits_1(
+    calls: Calls, site: Site, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     publish_years(site, 2020, ("snapshot",))
     with pytest.raises(SystemExit, match=r"^1 of 4 files failed: hmda\.snapshot_2019_lar$"):
         cli.app(["hmda", "fetch", "--year", "2019", "--year", "2020"])
@@ -801,10 +812,17 @@ def test_fetch_keeps_going_and_exits_1(calls: Calls, site: Site, logs: list[str]
         f"hmda.snapshot_{y}_{k}" for y in (2019, 2020) for k in ("ts", "lar")
     ]
     assert "hmda.snapshot_2019_lar: OSError('HTTP 503')" in logs
+    out: str = capsys.readouterr().out
+    assert [line.split()[0] for line in out.splitlines()] == [
+        "hmda.snapshot_2019_ts",
+        "hmda.snapshot_2020_ts",
+        "hmda.snapshot_2020_lar",
+    ]
+    assert "OSError" not in out
 
 
-def test_discover_logs_each_file_and_exits_1_on_a_failed_product(
-    site: Site, logs: list[str]
+def test_discover_prints_each_file_and_exits_1_on_a_failed_product(
+    site: Site, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     publish_years(site, 2019, ("snapshot",))
     site.files[hmda.HmdaFile.parse("hmda.dynamic_2018_ts").url] = (
@@ -813,9 +831,17 @@ def test_discover_logs_each_file_and_exits_1_on_a_failed_product(
     )  # no headers: ValueError
     with pytest.raises(SystemExit, match=r"^1 of 2 listings failed: dynamic$"):
         cli.app(["hmda", "discover"])
-    listed: list[str] = [line.split()[0] for line in logs if line.startswith("hmda.")]
+    listed: list[str] = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
     assert listed == [f"hmda.snapshot_{y}_{k}" for y in (2018, 2019) for k in ("ts", "lar")]
     assert {m for m, _ in site.sent} == {"HEAD"}
+    # the log holds the requests and the failure, never a listing line
+    assert [line for line in logs if not line.startswith("HEAD https://")] == [
+        next(line for line in logs if line.startswith("dynamic listing: ValueError("))
+    ]
     logs.clear()
     cli.app(["hmda", "discover", "--product", "snapshot"], result_action="return_value")
-    assert f"{TS_2025.replace('2025', '2018'):<25} {14:>15,} B  2026-06-23 13:29:40 +0000" in logs
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f"{TS_2025.replace('2025', '2018'):<25} {14:>15,} B  2026-06-23 13:29:40 +0000"
+    )
+    assert logs
+    assert all(line.startswith("HEAD https://") for line in logs)

@@ -66,11 +66,16 @@ uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls
 uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --force is FetchArgs' field
 ```
 
-`fetch` logs one line per file as it lands (`name  downloaded|unchanged  last-modified  bytes  rows ->
-lake.bls.raw.table`): `downloaded` is a fresh raw file, sunk; `unchanged` a file whose rows in the lake already came
-from the upload BLS serves now, neither downloaded nor sunk (0 B, 0 rows). It logs a failed file (including a lake
-that refuses the write or the lookup, e.g. one not yet migrated) and carries on, and exits 1 at the end if any file
-failed.
+What a command returns goes to stdout, one record per line with no log prefix, so it pipes
+(`dd-scrape bls discover | sort`, `... > files.txt`, `... 2>/dev/null`); progress (the run directory, each
+`GET`/`HEAD`) and failures go to stderr through [loguru](https://loguru.readthedocs.io/). `dd-scrape hmda` does
+the same.
+
+`discover` prints one line per file (`name  kind  bytes  last-modified`). `fetch` prints one line per file as it
+lands (`name  downloaded|unchanged  last-modified  bytes  rows -> lake.bls.raw.table`): `downloaded` is a fresh raw
+file, sunk; `unchanged` a file whose rows in the lake already came from the upload BLS serves now, neither downloaded
+nor sunk (0 B, 0 rows). It logs a failed file (including a lake that refuses the write or the lookup, e.g. one not
+yet migrated) and carries on, and exits 1 at the end if any file failed.
 
 ## Python
 
@@ -104,8 +109,8 @@ prefix, and each named file by the text before its first dot, to the module that
 
 - **Polite.** Sequential requests over one kept-alive [niquests](https://niquests.readthedocs.io/) session, 1 s before each
   request, `User-Agent: dd-scrape/<version> (<contact>)` (Akamai 403s generic agents). The contact defaults to the
-  author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself. Progress is logged with
-  [loguru](https://loguru.readthedocs.io/) to stderr.
+  author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself. Progress (each request, the run directory)
+  is logged with [loguru](https://loguru.readthedocs.io/) to stderr; results are printed to stdout.
 - **One directory per run, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a fresh
   `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`), each file named
   `<name>_<timestamp>.gz` after the server's `Last-Modified` (`ce.series_20261014T123000Z.gz`), gzipped at level 1
@@ -204,6 +209,9 @@ and sink; nothing from `dd_scrape.bls`). See `docs/hmda-extraction-plan.md` and 
   product, year by year, TS before LAR. A selection that comes out empty is an error.
 - **Polite, retried, logged** as bls, with its own niquests session: 0.25 s before each request (no rate limit was
   seen), the same urllib3 `Retry` and tenacity layers. A failed file is logged and the run goes on, exit 1 at the end.
+  Stdout carries only the results, as bls: `discover` one line per file as its HEAD answers (`name  bytes
+  last-modified`), `fetch` one per file as it lands (`name  downloaded|unchanged  last-modified  bytes  rows ->
+  lake.hmda.raw.table`); requests, the run directory and failures are on stderr.
 
 ```sh
 uv run dd-scrape hmda discover                                  # HEAD every snapshot and dynamic TS/LAR zip, 2018 up to the first unpublished year (36 HEADs, no GET)

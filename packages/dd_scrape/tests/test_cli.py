@@ -78,7 +78,11 @@ def test_datasets_bind_each_module_to_its_database() -> None:
     ],
 )
 def test_fetch_defaults(
-    calls: Calls, serve: Serve, logs: list[str], argv: list[str], dbs: tuple[bls.Prefix, ...]
+    calls: Calls,
+    serve: Serve,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    dbs: tuple[bls.Prefix, ...],
 ) -> None:
     sent = serve(200, {"Content-Length": str(len(PAGE))}, PAGE)
     want: list[tuple[bls.Prefix, str]] = [(p, n) for p in dbs for n in bls.DATASETS[p].defaults()]
@@ -89,7 +93,11 @@ def test_fetch_defaults(
     assert run_dir.parent == Path("c" if "--cache" in argv else ".cache")
     assert re.fullmatch(r"bls_\d{8}T\d{6}Z", run_dir.name)
     assert not any(force for *_, force, _ in calls)
-    assert f"{calls[-1][1]:<45} downloaded 2026-10-14T12:30:00Z" in "\n".join(logs)
+    out: list[str] = capsys.readouterr().out.splitlines()
+    assert [line.split()[:3] for line in out] == [  # stdout: one line per file and nothing else
+        [n, "downloaded", "2026-10-14T12:30:00Z"] for _, n in want
+    ]
+    assert out[-1].startswith(f"{calls[-1][1]:<45} downloaded 2026-10-14T12:30:00Z ")
 
 
 def test_fetch_names_route_to_their_dataset_with_the_shared_flags(calls: Calls) -> None:
@@ -144,17 +152,26 @@ def test_fetch_usage_errors_start_no_run(
     [OSError("HTTP 404"), ValueError("bad header"), duckdb.TransactionException("commit failed")],
 )
 def test_fetch_keeps_going_and_exits_1(
-    calls: Calls, monkeypatch: pytest.MonkeyPatch, logs: list[str], error: Exception
+    calls: Calls,
+    monkeypatch: pytest.MonkeyPatch,
+    logs: list[str],
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
 ) -> None:
     monkeypatch.setattr(bls, "DATASETS", fake_datasets({"ce.series": error}, calls))
     with pytest.raises(SystemExit, match=r"^1 of 3 files failed: ce\.series$"):
         cli.app(["bls", "fetch", "ce.footnote", "ce.series", "sm.area"])
     assert [n for _, n, *_ in calls] == ["ce.footnote", "ce.series", "sm.area"]
-    assert f"ce.series: {error!r}" in logs
+    # progress and the failure: the log, and nothing else in it; the files that landed: stdout
+    assert re.fullmatch(r"run directory \.cache/bls_\d{8}T\d{6}Z", logs[0])
+    assert logs[1:] == [f"ce.series: {error!r}"]
+    out: str = capsys.readouterr().out
+    assert [line.split()[0] for line in out.splitlines()] == ["ce.footnote", "sm.area"]
+    assert "run directory" not in out
 
 
-def test_discover_logs_each_database_and_exits_1_on_failure(
-    monkeypatch: pytest.MonkeyPatch, logs: list[str]
+def test_discover_prints_each_database_and_exits_1_on_failure(
+    monkeypatch: pytest.MonkeyPatch, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     def listing(prefix: bls.Prefix) -> list[bls.ListingEntry]:
         if prefix == "ce":
@@ -167,7 +184,11 @@ def test_discover_logs_each_database_and_exits_1_on_failure(
     )
     with pytest.raises(SystemExit, match=r"^1 of 3 listings failed: ce$"):
         cli.app(["bls", "discover"])
-    assert [line.split()[0] for line in logs] == ["oe.x", "ce", "sm.x"]
+    assert capsys.readouterr().out.splitlines() == [  # the listing: stdout, bare lines
+        f"{f'{p}.x':<45} {'table':<8} {1:>15,} B  {MODIFIED:%Y-%m-%d %H:%M %z}"
+        for p in ("oe", "sm")
+    ]
+    assert logs == ["ce listing: OSError('HTTP 503')"]  # the failure: the log, and only it
 
 
 def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
