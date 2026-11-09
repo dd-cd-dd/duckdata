@@ -243,6 +243,41 @@ Time (estimates; measure on the first runs with `/usr/bin/time -v`):
    `filename`; `activity_year` equals the name's year; distinct sentinel report for the coded columns; TS
    `sum(lar_count)` vs LAR rows per file (report).
 
+## Implementation notes (round 2, 2026-11-09)
+
+Built as above in `packages/dd_scrape/src/dd_scrape/hmda/` (`_schemas.py` columns and `SCHEMAS`, `_files.py` names,
+session, `head`/`discover`/`defaults`/`download`, `_lake.py` sink, `partition_modified`, `fetch`), `dd-scrape hmda`
+in `cli.py`, `incubator/V5__hmda_raw.sql` (generated from `SCHEMAS`), tests in `packages/dd_scrape/tests/test_hmda.py`.
+`LAR_COLUMNS` reproduces both header md5s of `hmda-bulk-lar-files.md` (a test pins them). Where the code differs
+from the text above, and why:
+
+- **Year check in the stream, not in the count query.** `activity_year` is `replace_strict({"<Y>": Y}, Int16)`:
+  the strict Int16 cast and "equals the name's year" in one expression, failing the stream (rollback) on anything
+  else. Asserting it in the count query would make that query parse a column of the whole file; `pl.len()` stays a
+  line count.
+- **Name grammar refuses years before 2018** (`FIRST_YEAR`): 2017 is another schema and its pipe zips are 404, so
+  `hmda.snapshot_2017_lar` is a usage error rather than a request. The upper bound is the grammar's 2099.
+- **`defaults` walks down, and takes products.** It HEADs the product's LAR from next year (UTC) downwards to the
+  first 200 (2 HEADs today) instead of discovering upwards from 2018 (9). `--product dynamic` with no `--year` /
+  `--all-years` therefore means the newest dynamic year (the plan only defined the bare, snapshot case).
+- **Names exclude `--product` too**, not only `--year` / `--all-years`: a name carries its product. `--year`-built
+  names pass the same grammar gate as typed ones (so `--year 2017` is a usage error before any request). With
+  several products the order is product, year, then TS before LAR.
+- **`Content-Length` is required on the GET** (missing -> `ValueError`, like `Last-Modified`), and the session sends
+  `Accept-Encoding: identity`, so the spooled byte count is comparable with it by contract, not by observation.
+- **A held file whose HEAD is now 404** is a `FileNotFoundError` (logged, the run goes on, exit 1); the plan's table
+  had no row for it.
+- **Polite delay 0.25 s** before each request (bls uses 1 s): live `hmda discover` made 36 HEADs in 16.9 s.
+- **The sink also checks its own frame** against `SCHEMAS[kind]` before opening the lake (`TypeError`), so the
+  "frame equals table" contract is enforced at run time as well as by the V5 test.
+- **Short body.** urllib3 may itself refuse a body shorter than `Content-Length` (a retried `ChunkedEncodingError`)
+  before `download`'s own check; that check is the backstop and is what the tests exercise (their fake site does not
+  enforce the length).
+
+Verified: `just check` and `just test` green; `uv run incubate migrate` applied V5 to the local lake; live
+`uv run dd-scrape hmda discover` listed 2018-2025 for each product and kind (32 files) with exactly the sizes in
+`hmda-bulk-lar-files.md` and no GET. Not yet run: §10 steps 3-4 (any GET of a real file).
+
 ## Open items
 
 - Product default (snapshot) and the Panel/MSA-MD omission are decisions for the user to confirm in round 3.

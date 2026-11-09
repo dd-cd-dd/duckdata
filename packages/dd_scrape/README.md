@@ -14,7 +14,7 @@ schema comes from the `incubator/V1__bls_raw_schema.sql` migration and the seven
 migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
 is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/oews-extraction-plan.md`,
-`docs/ces-extraction-plan.md` and `docs/qcew-extraction-plan.md` for why.
+`docs/ces-extraction-plan.md` and `docs/qcew-extraction-plan.md` for why. HMDA has its own section below.
 
 | Database | Directory | What | Default `fetch` |
 |---|---|---|---|
@@ -162,6 +162,58 @@ its database (`oews`, `ces`, `qcew`). Before the run starts, that database's `fi
   `footnote_codes` (empty), and for `qcew` `disclosure_code`, `lq_disclosure_code` and `oty_disclosure_code`
   (empty = disclosed; `N` and `-` stay text, suppressed measures stay `0`). Every `qcew` file is comma-separated and RFC-4180 quoted; QCEW wages are Int64
   (they pass 2^31). Nothing else is checked: the table is the BLS file, typed, plus the two lineage columns.
+
+## HMDA (`dd-scrape hmda`, `dd_scrape.hmda`)
+
+The national loan-level HMDA files from `https://files.ffiec.cfpb.gov` (anonymous HTTPS, no account) into the
+lake's `hmda.raw` schema: the 2018+ public LAR (99 columns, one row per loan or application) and its transmittal
+sheet (TS, 10 columns, one row per filer), for the frozen yearly `snapshot` product and the weekly rebuilt `dynamic`
+one. Files are named `hmda.<snapshot|dynamic>_<year>_<lar|ts>`, a grammar every name passes, matched whole, before
+any request or write. There is no listing: URLs are built from fixed patterns and discovery HEADs each product's TS
+and LAR from 2018 up to the first 404. Every LAR file lands in `lake.hmda.raw.lar`, every TS in `lake.hmda.raw.ts`
+(both declared by `incubator/V5__hmda_raw.sql`), one `filename` partition per file, so snapshot and dynamic rows of
+one year sit side by side. The module is self-contained (own session, retry, run directory `.cache/hmda_<stamp>/`
+and sink; nothing from `dd_scrape.bls`). See `docs/hmda-extraction-plan.md` and `docs/hmda-bulk-lar-files.md`.
+
+- **Download.** One streamed GET, spooled in 1 MiB chunks into an anonymous temporary file in the run directory
+  (up to ~1.5 GB of disk, no RAM) and checked against `Content-Length`; `zipfile` then picks the one member that is
+  not a directory or under `__MACOSX/` (ZIP64 and data descriptors need nothing special) and streams it through
+  gzip level 1 into `<name>_<Last-Modified>.gz`, its header stamped with `Last-Modified`. A member is never on disk
+  un-gzipped; a bad CRC, a short body or 0/2+ members deletes the partial `.gz`.
+- **Close to source.** Every column is text but `activity_year` (Int16, and it must be the name's year) and the TS
+  `lar_count` (Int64). Sentinels (`NA`, `Exempt`, `1111`, `8888`, `9999`), ranges (`20%-<30%`), leading zeros and
+  unnormalised numbers (`275000.0`, `36.2800000000000011`) are kept verbatim, empty fields stay `""` (the 2018/2019
+  snapshots' literal `""` reads as `""` too), and every lake column is NOT NULL. The one header difference, the 2018
+  snapshot's `loan_to_value_ratio`, is renamed `combined_loan_to_value_ratio`; any other drift is refused.
+- **Sink.** polars streams the `.gz` into one DuckLake transaction (`delete` the partition, `insert ... by name`),
+  committed only when the rows written equal an independent count; a bad year, a non-integer `lar_count` or a count
+  mismatch rolls back and leaves the previous partition. **Lake as baseline**: a file whose partition already carries
+  the `Last-Modified` served now is `unchanged` (one HEAD, no GET); `--force` skips that check.
+- **Nothing big by default.** A bare `hmda fetch` is the newest snapshot year only (today 2025: one ~0.74 GB zip and a
+  ~190 KB TS); `--all-years` is the only way to pull 2018-2025 (~7.7 GB of zips per product). TS goes before LAR.
+
+```sh
+uv run dd-scrape hmda discover                                  # HEAD every snapshot and dynamic TS/LAR zip, 2018 up to the first 404 (36 HEADs, no GET)
+uv run dd-scrape hmda discover --product dynamic                # one product
+uv run dd-scrape hmda fetch hmda.snapshot_2025_ts               # exactly the named files
+uv run dd-scrape hmda fetch                                     # the newest snapshot year's TS then LAR
+uv run dd-scrape hmda fetch --year 2023 --year 2024             # those years' snapshot TS + LAR
+uv run dd-scrape hmda fetch --product dynamic --year 2025       # that year's dynamic TS + LAR (--product alone: its newest year)
+uv run dd-scrape hmda fetch --all-years --product snapshot      # every published year: ~7.7 GB of zips
+uv run dd-scrape hmda fetch --force hmda.snapshot_2025_ts       # whatever the lake holds
+```
+
+```python
+from datetime import UTC, datetime
+
+from dd_scrape import hmda
+
+hmda.discover(("snapshot",))  # [ListingEntry(name='hmda.snapshot_2018_ts', size=228057, modified=...), ...]
+run = hmda.Run(datetime.now(UTC).replace(microsecond=0), hmda.CACHE_ROOT)
+run.dir.mkdir(parents=True)  # .cache/hmda_<timestamp>/
+hmda.fetch(run, "hmda.snapshot_2025_ts", hmda.FetchArgs())  # FetchResult(name, status, src_modified_at, bytes, rows, table)
+hmda.partition_modified("hmda.snapshot_2025_ts")  # the Last-Modified the partition holds (None: never sunk)
+```
 
 ## Development
 
