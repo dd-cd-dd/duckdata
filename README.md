@@ -9,12 +9,12 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ### `packages/dd_scrape`
 - Uses the publicly accesible BLS APIs to pull comprehensive OEWS data for all available timeseries
-- Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it knows the lake only as a DuckDB `ATTACH` target
+- Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it reaches the lake only through `duckdata` (`open_lake`, `transaction`)
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars, streamed into the lake via DuckDB
 
 ### `packages/dd_clean`
 - Turns `bls.raw` into friendly, analysis-ready tables in `bls.data`: `oews_national` (year x industry x occupation, all 444 national industries) and `oews_geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns
-- All wrangling is narwhals over DuckDB relations, so the six-million-row raw tables never leave DuckDB; every read and write is checked against an exact `nw.Schema`
+- Reads and writes the lake through `duckdata` (`open_lake`, `transaction`); all wrangling is narwhals over DuckDB relations, so the six-million-row raw tables never leave DuckDB; every read and write is checked against an exact `nw.Schema`
 - CLI: `uv run dd-clean bls describe | build`; also usable as a python library (`dd_clean.bls`)
 
 ### `packages/incubate`

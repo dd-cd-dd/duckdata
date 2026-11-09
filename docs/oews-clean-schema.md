@@ -197,7 +197,7 @@ The DDL lives only in that file, with a `--` comment per column (OEWS datatype c
 Its columns must equal `OEWS_SCHEMAS` in names, order and dtypes, and its nullability must be "measures only"; the parity
 test in section 10 checks both. Every later schema change ships as V3+.
 
-`write_oews(con, t, lf)` takes a connection from `open_lake(mode="write")` and the frame to write (normally `build_oews(con, t)`):
+`write_oews(con, t, lf)` takes a connection from `duckdata.open_lake("write")` and the frame to write (normally `build_oews(con, t)`):
 
 0. `scan_data(con, t)` checks the lake table itself is exactly `OEWS_SCHEMAS[t]` (and so that V2 is applied) before any work.
 1. `lf` is checked against `OEWS_SCHEMAS[t]`, registered as `oews_build` and staged with
@@ -217,7 +217,7 @@ test in section 10 checks both. Every later schema change ships as V3+.
    nulls counts 0 on both sides. The raw side is one filtered scan of the data file (0.05 s national, 0.09 s geo). May 2025: 1,960,686 national
    and 3,887,998 geo values, equal on both sides. Being a count, it cannot see a value in the wrong column (two `_MEASURES`
    entries swapped); a test pins every entry instead (section 10).
-4. `begin; delete from lake.bls.data.<t> where year in (select year from oews_stage); insert into lake.bls.data.<t> by name from oews_stage; commit`.
+4. Inside `duckdata.transaction(con)`: `delete from lake.bls.data.<t> where year in (select year from oews_stage); insert into lake.bls.data.<t> by name from oews_stage`, then commit.
    Any error (a null in a NOT NULL column is a `duckdb.ConstraintException`) rolls back, so the previous version stays.
    The result is one DuckLake snapshot, so readers never see a half-written year. Re-runs are idempotent, and years that are
    no longer in `bls.raw` survive.
@@ -260,13 +260,12 @@ collects a few rows of counts (section 8). Tests `collect` the small seeded resu
 
 ## 10. Public API and layout
 
-`dd_clean.bls` exports:
+`dd_clean.bls` exports the following; connections come from `duckdata.open_lake` (`docs/duckdata-lake-tooling.md`), which `dd_clean` does not re-export:
 
 | Name | Signature / type |
 |---|---|
 | `OEWS_FILES`, `OewsFile`, `RAW_SCHEMAS` | The raw OEWS files `dd_clean` reads, and each one's exact `nw.Schema` |
 | `LakeFrame` | `nw.LazyFrame[duckdb.DuckDBPyRelation]` |
-| `open_lake` | `(*, mode: Literal["read", "write"] = "read")`, a context manager; both modes pin the session to UTC |
 | `scan_raw` | `(con, name: OewsFile) -> LakeFrame`, checked against `RAW_SCHEMAS[name]` |
 | `collect` | `(lf: LakeFrame) -> nw.DataFrame[pl.DataFrame]`, through the Arrow C stream (no pyarrow) |
 | `OewsTable` | `type OewsTable = Literal["oews_national", "oews_geo"]` |
@@ -282,7 +281,7 @@ collects a few rows of counts (section 8). Tests `collect` the small seeded resu
 ```
 incubator/V2__bls_data_oews.sql   schema + both tables (section 8)
 packages/dd_clean/src/dd_clean/
-  bls/_raw.py     open_lake; check_schema(lf, expected, what), the one schema comparison; scan(con, table, expected),
+  bls/_raw.py     check_schema(lf, expected, what), the one schema comparison; scan(con, table, expected),
                   the only nw.from_native site (under the pyrefly sub-config); scan_raw; collect
   bls/_oews.py    OewsTable, OEWS_TABLES, OewsMeasure, OEWS_MEASURES, BLS_DATA, OEWS_SCHEMAS, private _MEASURES /
                   _KEYS / _SERIES, build_oews, write_oews, scan_data. Only uses the LakeFrame alias

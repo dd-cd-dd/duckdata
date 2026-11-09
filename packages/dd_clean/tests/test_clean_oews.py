@@ -15,11 +15,11 @@ from dd_clean.bls import (
     OewsTable,
     build_oews,
     collect,
-    open_lake,
     scan_data,
     write_oews,
 )
 from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT
+from duckdata import open_lake
 
 type Execute = Callable[[str], None]
 
@@ -158,7 +158,7 @@ def test_build_oews_lazily_builds_every_seeded_key_and_value(
 
 
 def test_write_oews_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         lf = build_oews(con, "oews_geo").with_columns(nw.col("employment").cast(nw.Float64()))
         with pytest.raises(ValueError, match=r"lake\.bls\.data\.oews_geo has drifted") as e:
             write_oews(con, "oews_geo", lf)
@@ -167,13 +167,13 @@ def test_write_oews_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
 
 
 def test_write_oews_replaces_its_years_idempotently_and_keeps_the_others(lake: Execute) -> None:
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         write_oews(con, "oews_geo", build_oews(con, "oews_geo"))
     lake(  # a year that is no longer in bls.raw
         "insert into lake.bls.data.oews_geo by name "
         "select 2024::smallint as year, * exclude (year) from lake.bls.data.oews_geo limit 1"
     )
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         for _ in range(2):
             write_oews(con, "oews_geo", build_oews(con, "oews_geo"))
         written: pl.DataFrame = collect(scan_data(con, "oews_geo")).to_native()
@@ -213,10 +213,10 @@ def test_write_oews_replaces_its_years_idempotently_and_keeps_the_others(lake: E
 def test_a_null_label_fails_the_insert_and_rolls_back_the_delete(
     lake: Execute, table: OewsTable, break_raw: str, column: str
 ) -> None:
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         write_oews(con, table, build_oews(con, table))
     lake(break_raw)
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         with pytest.raises(duckdb.ConstraintException, match=rf"NOT NULL .*{table}\.{column}$"):
             write_oews(con, table, build_oews(con, table))
         assert len(collect(scan_data(con, table))) == len(EXPECTED[table])
@@ -248,7 +248,7 @@ def test_a_pivot_that_loses_a_value_fails_the_write(
 ) -> None:
     staged, published = counts  # (year, values) on each side of the reconciliation
     lake(tamper)
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         with pytest.raises(ValueError, match="the pivot lost values") as e:
             write_oews(con, table, build_oews(con, table))
         assert f"(year, measure values) [(2025, {staged})]" in str(e.value)
@@ -279,7 +279,7 @@ def test_a_duplicate_mapping_key_fails_the_write(
     lake: Execute, table: OewsTable, tamper: str
 ) -> None:
     lake(tamper)
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         with pytest.raises(ValueError, match="a mapping table has a duplicate key") as e:
             write_oews(con, table, build_oews(con, table))
         assert "'000000'" in str(e.value)
@@ -292,7 +292,7 @@ def test_a_duplicate_mapping_key_fails_the_write(
 
 def test_write_oews_refuses_an_empty_build(lake: Execute) -> None:
     lake("delete from lake.bls.raw.oe_data_1_alldata")  # an aborted fetch, say
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         with pytest.raises(ValueError, match="holds no observations"):
             write_oews(con, "oews_national", build_oews(con, "oews_national"))
         assert collect(scan_data(con, "oews_national")).is_empty()
@@ -303,7 +303,7 @@ def test_a_year_bls_published_only_nulls_still_writes(lake: Execute) -> None:
         "insert into lake.bls.raw.oe_data_1_alldata select * replace "
         "(2024::smallint as year, null::double as value) from lake.bls.raw.oe_data_1_alldata"
     )
-    with open_lake(mode="write") as con:
+    with open_lake("write") as con:
         write_oews(con, "oews_national", build_oews(con, "oews_national"))
         written: pl.DataFrame = collect(scan_data(con, "oews_national")).to_native()
     assert written.group_by("year").len().sort("year", descending=True).rows() == [

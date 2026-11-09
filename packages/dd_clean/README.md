@@ -5,7 +5,7 @@ Builds friendly, analysis-ready tables from the lake's raw tables. For BLS it re
 `bls.data` (`oews_national`, `oews_geo`). All wrangling is [narwhals](https://narwhals-dev.github.io/narwhals/) over
 DuckDB relations: every expression compiles to SQL that runs inside DuckDB over the DuckLake's parquet files, so the
 six-million-row `oe_series` and `oe_data_1_alldata` never pass through Python. Run it from the repo root: the lake is
-`dd_scrape.bls.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`), relative to the working directory, must be migrated
+`duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`), relative to the working directory, must be migrated
 (`incubate migrate`, which runs `incubator/V2__bls_data_oews.sql`) and must already hold the raw tables (`just seed`).
 
 ## Tables (`lake.bls.data`)
@@ -74,7 +74,8 @@ the end if any failed. On the May 2025 lake, `build` takes about 2.5 s and 0.85 
 ```python
 import narwhals as nw
 
-from dd_clean.bls import build_oews, collect, open_lake, scan_data, scan_raw, write_oews
+from dd_clean.bls import build_oews, collect, scan_data, scan_raw, write_oews
+from duckdata import open_lake
 
 with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `lake`, session time zone UTC
     series = scan_raw(con, "oe.series")  # a LakeFrame (lazy, over DuckDB), checked == RAW_SCHEMAS["oe.series"]
@@ -83,12 +84,12 @@ with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `la
     geo = scan_data(con, "oews_geo")  # checked == OEWS_SCHEMAS["oews_geo"]
     collect(geo.filter(nw.col("geo_type") == "metro").select(nw.len()))
 
-with open_lake(mode="write") as con:  # the lake attached writable
+with open_lake("write") as con:  # the lake attached writable
     write_oews(con, "oews_national", build_oews(con, "oews_national"))
 ```
 
-`dd_clean.bls` is one data source of `dd_clean`; `dd_clean.cli` is the thin cyclopts entrypoint. `_raw.py` opens the
-lake and holds the one schema check; `_oews.py` holds the friendly tables.
+`dd_clean.bls` is one data source of `dd_clean`; `dd_clean.cli` is the thin cyclopts entrypoint. The lake is opened by
+`duckdata.open_lake` (and written in `duckdata.transaction`); `_raw.py` holds the one schema check; `_oews.py` holds the friendly tables.
 
 ## Behaviour
 
@@ -104,7 +105,7 @@ lake and holds the one schema check; `_oews.py` holds the friendly tables.
   NULL with `duckdb.ConstraintException`) keeps the previous rows. Design: `docs/oews-clean-schema.md` section 8.
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and `OEWS_SCHEMAS` must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake.
-- **Read-only by default.** `open_lake()` attaches the lake `read_only`; only `open_lake(mode="write")` can write.
+- **Read-only by default.** `duckdata.open_lake()` attaches the lake `read_only`; only `open_lake("write")` can write.
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone, which depends on the machine; the
   session is pinned to `UTC` so the lineage columns always read as `Datetime("us", "UTC")`.
 - **No pyarrow.** narwhals' own `collect()` on DuckDB goes through pyarrow, which is not a dependency; `collect` reads

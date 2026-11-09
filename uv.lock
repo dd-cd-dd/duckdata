@@ -136,6 +136,7 @@ source = { editable = "packages/dd_clean" }
 dependencies = [
     { name = "cyclopts" },
     { name = "dd-scrape" },
+    { name = "duckdata" },
     { name = "duckdb" },
     { name = "loguru" },
     { name = "narwhals" },
@@ -146,6 +147,7 @@ dependencies = [
 requires-dist = [
     { name = "cyclopts", specifier = ">=5.3.3" },
     { name = "dd-scrape", editable = "packages/dd_scrape" },
+    { name = "duckdata", editable = "packages/duckdata" },
     { name = "duckdb", specifier = ">=2.0.0" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "narwhals", specifier = ">=2.28.0" },

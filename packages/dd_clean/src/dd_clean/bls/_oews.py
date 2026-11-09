@@ -22,6 +22,7 @@ import narwhals as nw
 
 from dd_clean.bls._raw import LINEAGE_DTYPE, LakeFrame, check_schema, collect, scan, scan_raw
 from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT
+from duckdata import transaction
 
 type OewsTable = Literal["oews_national", "oews_geo"]
 """A table of ``lake.bls.data`` that ``dd_clean`` builds."""
@@ -266,7 +267,7 @@ def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
     Parameters
     ----------
     con
-        A connection from ``open_lake``.
+        A connection from ``duckdata.open_lake``.
     table
         The table to build.
 
@@ -387,7 +388,7 @@ def scan_data(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
     Parameters
     ----------
     con
-        A connection from ``open_lake``.
+        A connection from ``duckdata.open_lake``.
     table
         The table to read.
 
@@ -423,7 +424,7 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
     Parameters
     ----------
     con
-        A connection from ``open_lake(mode="write")``.
+        A connection from ``duckdata.open_lake("write")``.
     table
         The table to write.
     lf
@@ -485,14 +486,9 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, lf: LakeFrame) 
                 f"published (year, values) {published!r} for its series: the pivot lost "
                 "values (two observations of one key and datatype, or a datatype not in _MEASURES)"
             )
-        con.begin()
-        try:  # target is lake.bls.data + an OewsTable literal, never outside input
+        with transaction(con):  # target is lake.bls.data + an OewsTable literal, never input
             con.execute(f"delete from {target} where year in (select year from oews_stage)")  # noqa: S608
             con.execute(f"insert into {target} by name from oews_stage")
-        except BaseException:
-            con.rollback()
-            raise
-        con.commit()
     finally:
         con.execute("drop table if exists oews_stage")
         con.unregister("oews_build")

@@ -14,7 +14,8 @@ from loguru import logger
 
 from dd_clean import bls
 from dd_clean.bls import BLS_DATA, OEWS_FILES, OEWS_TABLES, LakeFrame, OewsFile, OewsTable
-from dd_scrape.bls import LAKE, bls_table
+from dd_scrape.bls import bls_table
+from duckdata import LAKE, open_lake
 
 app: Final = App(
     name="dd-clean", help="Build friendly, analysis-ready tables from the lake's raw tables."
@@ -45,7 +46,7 @@ def describe(*names: OewsFile) -> None:
     todo: list[OewsFile] = list(dict.fromkeys(names or OEWS_FILES))
     failed: list[str] = []
     try:
-        with bls.open_lake() as con:
+        with open_lake() as con:
             for name in todo:
                 try:
                     lf: LakeFrame = bls.scan_raw(con, name)
@@ -90,7 +91,7 @@ def build(*tables: OewsTable) -> None:
     todo: list[OewsTable] = list(dict.fromkeys(tables or OEWS_TABLES))
     failed: list[str] = []
     try:
-        with bls.open_lake(mode="write") as con:
+        with open_lake("write") as con:
             for table in todo:
                 try:
                     bls.write_oews(con, table, bls.build_oews(con, table))

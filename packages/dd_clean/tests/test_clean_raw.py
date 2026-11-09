@@ -1,4 +1,4 @@
-"""The reading layer: lazy DuckDB frames over the real lake, the UTC session, drift, read-only."""
+"""The reading layer: lazy DuckDB frames over the real lake, the UTC session, drift."""
 
 import time
 from collections.abc import Callable, Mapping
@@ -9,8 +9,9 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from dd_clean.bls import OEWS_FILES, RAW_SCHEMAS, collect, open_lake, scan_raw
+from dd_clean.bls import OEWS_FILES, RAW_SCHEMAS, collect, scan_raw
 from dd_scrape.bls import OE
+from duckdata import open_lake
 
 type Execute = Callable[[str], None]
 
@@ -71,10 +72,3 @@ def test_scan_raw_refuses_a_drifted_table(lake: Execute, select: str, drift: str
     with open_lake() as con, pytest.raises(ValueError, match=r"oe_industry has drifted") as e:
         scan_raw(con, "oe.industry")
     assert drift in str(e.value)
-
-
-def test_open_lake_writes_only_when_asked(lake: Execute) -> None:
-    with open_lake() as con, pytest.raises(duckdb.Error, match="read-only"):
-        con.execute("create table lake.bls.raw.scratch (a integer)")
-    with open_lake(mode="write") as con:
-        con.execute("create table lake.bls.raw.scratch (a integer)")

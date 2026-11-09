@@ -8,8 +8,9 @@ import polars as pl
 import pytest
 
 from dd_clean import cli
-from dd_clean.bls import OEWS_TABLES, collect, open_lake, scan_data
+from dd_clean.bls import OEWS_TABLES, collect, scan_data
 from dd_scrape.bls import OE, bls_table
+from duckdata import open_lake
 
 type Execute = Callable[[str], None]
 

@@ -1,6 +1,6 @@
 """The BLS tables of the lake: from ``bls.raw`` (landed by ``dd_scrape``) to ``bls.data``.
 
-One data source of ``dd_clean``. ``_raw`` opens the lake and holds the one schema check: each raw
+One data source of ``dd_clean``. ``_raw`` holds the one schema check: each raw
 OEWS table as a narwhals LazyFrame over DuckDB, checked against its expected schema.
 ``_oews`` is the friendly layer: the schemas of ``bls.data.oews_national`` and
 ``bls.data.oews_geo``, the lazy pipeline that builds them and the transaction that writes them.
@@ -24,7 +24,6 @@ from dd_clean.bls._raw import (
     LakeFrame,
     OewsFile,
     collect,
-    open_lake,
     scan_raw,
 )
 
@@ -41,7 +40,6 @@ __all__ = [
     "OewsTable",
     "build_oews",
     "collect",
-    "open_lake",
     "scan_data",
     "scan_raw",
     "write_oews",

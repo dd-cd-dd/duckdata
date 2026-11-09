@@ -19,25 +19,26 @@ nothing reaches Python until ``collect``. The relation (``to_native()``) can be 
 
 Two traps decide the shape of the code. First, DuckDB reports a ``timestamp with time zone`` in the
 *session* time zone (``Etc/UTC`` or ``Europe/London`` depending on the machine), and narwhals'
-``Datetime("us", "UTC")`` is not equal to ``Datetime("us", "Etc/UTC")``, so ``open_lake`` pins the
-session to ``UTC`` and the lineage columns compare equal everywhere. Second, narwhals'
+``Datetime("us", "UTC")`` is not equal to ``Datetime("us", "Etc/UTC")``, so every connection comes
+from ``duckdata.open_lake``, which pins the session to ``UTC``, and the lineage columns compare
+equal everywhere. Second, narwhals'
 ``LazyFrame.collect`` on DuckDB goes through pyarrow, whatever backend is asked for, and pyarrow is
 not a dependency of this package (only the dev group drags it in), so ``collect`` reads the
 relation's Arrow C stream straight into polars instead.
 
-The lake is ``dd_scrape.bls.LAKE``, relative to the working directory like every other duckdata
-tool, so run from the repo root.
+This module does not open the lake: ``duckdata.open_lake()`` attaches ``duckdata.LAKE`` (relative
+to the working directory, so run from the repo root) read-only as ``lake``, ``open_lake("write")``
+writable, and every function here takes that connection.
 """
 
-from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from typing import Final, Literal
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_scrape.bls import EXTRACTED_AT, LAKE, OE, SRC_MODIFIED_AT, bls_table, file_schema
+from dd_scrape.bls import EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema
 
 type LakeFrame = nw.LazyFrame[duckdb.DuckDBPyRelation]
 """A lazy narwhals frame over a DuckDB relation on the lake: what ``scan`` returns and every
@@ -75,8 +76,8 @@ OEWS_FILES: Final[tuple[OewsFile, ...]] = (
 """Every ``OewsFile``, in ``OE.defaults`` (fetch) order: mappings, the series file, the data."""
 LINEAGE_DTYPE: Final = nw.Datetime("us", "UTC")
 """The dtype of both lineage columns ``dd_scrape`` appends, ``EXTRACTED_AT`` then
-``SRC_MODIFIED_AT``: DuckDB ``timestamp with time zone``, read in the UTC session ``open_lake``
-sets, never null."""
+``SRC_MODIFIED_AT``: DuckDB ``timestamp with time zone``, read in the UTC session
+``duckdata.open_lake`` sets, never null."""
 RAW_SCHEMAS: Final[Mapping[OewsFile, nw.Schema]] = {
     name: nw.Schema(
         {
@@ -90,33 +91,6 @@ RAW_SCHEMAS: Final[Mapping[OewsFile, nw.Schema]] = {
 """The exact schema, column order included, of the table ``bls_table(name)`` of every OEWS file:
 the file's ``pl.Schema`` from ``dd_scrape`` as narwhals dtypes, then the two lineage columns.
 ``scan_raw`` refuses a table that differs."""
-
-
-@contextmanager
-def open_lake(*, mode: Literal["read", "write"] = "read") -> Generator[duckdb.DuckDBPyConnection]:
-    """A fresh in-memory DuckDB connection with ``LAKE`` attached as ``lake``.
-
-    The session time zone is ``UTC`` (see the module docstring), so ``timestamp with time zone``
-    columns read as ``Datetime("us", "UTC")``. A lake that was never hatched fails here with a
-    ``duckdb.Error``. The connection closes when the block exits, and every frame on it dies with
-    it.
-
-    Parameters
-    ----------
-    mode
-        ``"read"`` attaches the lake ``read_only``, so nothing on the connection can write to it.
-        ``"write"`` attaches it writable, for ``write_oews``: only ``dd-clean bls build`` asks for
-        it.
-
-    Yields
-    ------
-    duckdb.DuckDBPyConnection
-        The connection, with the lake's tables at ``lake.bls.raw.<table>`` and
-        ``lake.bls.data.<table>``.
-    """
-    with duckdb.connect(config={"TimeZone": "UTC"}) as con:
-        con.execute(f"attach ? as lake (read_only {mode == 'read'})", [LAKE])
-        yield con
 
 
 def check_schema(lf: LakeFrame, expected: nw.Schema, what: str) -> LakeFrame:
@@ -166,7 +140,7 @@ def scan(con: duckdb.DuckDBPyConnection, table: str, expected: nw.Schema) -> Lak
     Parameters
     ----------
     con
-        A connection from ``open_lake``.
+        A connection from ``duckdata.open_lake``.
     table
         Any table name DuckDB resolves on ``con``: ``lake.bls.raw.oe_series``, a temp table.
     expected
@@ -197,8 +171,8 @@ def scan_raw(con: duckdb.DuckDBPyConnection, name: OewsFile) -> LakeFrame:
     Parameters
     ----------
     con
-        A connection from ``open_lake`` (any connection with the lake attached as ``lake`` in a
-        UTC session will do).
+        A connection from ``duckdata.open_lake`` (any connection with the lake attached as
+        ``lake`` in a UTC session will do).
     name
         The BLS file whose table to read.
 

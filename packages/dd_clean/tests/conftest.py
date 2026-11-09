@@ -23,7 +23,8 @@ import polars as pl
 import pytest
 from loguru import logger
 
-from dd_scrape.bls import EXTRACTED_AT, LAKE, OE, SRC_MODIFIED_AT, bls_table, file_schema
+from dd_scrape.bls import EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema
+from duckdata import open_lake
 
 type Execute = Callable[[str], None]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
@@ -262,16 +263,14 @@ def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture
 def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path) -> Execute:
-    """A copy of the seeded lake in ``tmp_path``, chdir'd into so ``LAKE`` resolves to it.
-    ``lake(sql)`` runs one statement on it, attached writable.
+    """A copy of the seeded lake in ``tmp_path``, chdir'd into so ``duckdata.LAKE`` resolves to
+    it. ``lake(sql)`` runs one statement on it through ``open_lake("write")`` (UTC session).
     """
     shutil.copytree(hatched, tmp_path / "duckdata")
     monkeypatch.chdir(tmp_path)
 
     def _execute(sql: str) -> None:
-        with duckdb.connect() as con:
-            con.execute("set timezone = 'UTC'")
-            con.execute("attach ? as lake", [LAKE])
+        with open_lake("write") as con:
             con.execute(sql)
 
     return _execute
