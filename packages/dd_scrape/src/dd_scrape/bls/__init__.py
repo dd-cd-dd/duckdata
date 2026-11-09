@@ -1,14 +1,4 @@
-"""BLS flat files (``time.series`` OEWS, CES national and state; QCEW) into the lake's ``bls.raw``.
-
-One data source of ``dd_scrape``. Each dataset module owns how its database is pulled, with the
-same four functions: ``discover`` (list the files), ``defaults`` (what a bare fetch pulls),
-``download`` (one raw file into the run directory) and ``fetch`` (download, then sink): ``oews``
-over ``OE``, ``ces`` over ``CE`` and ``SM`` (which it takes as an argument), ``qcew`` over
-``QCEW``. ``_common`` holds the primitives they share and ``_schemas`` the types and schemas
-every database shares (``BlsDatabase``, ``Prefix``, ``DATA_SCHEMA``). This module is the public
-surface: the dataset modules under their public names, the descriptors, and the primitives the
-CLI, the tests and ``dd_clean`` use.
-"""
+"""The public surface of BLS flat files (``time.series`` OEWS and CES; QCEW) into ``bls.raw``."""
 
 from dd_scrape.bls import _ces as ces
 from dd_scrape.bls import _oews as oews

@@ -1,36 +1,8 @@
-"""The primitives every BLS dataset module is built from: runs, the session, raw files, the sink.
+"""What the BLS dataset modules share: the session, runs, raw files, and the ``time.series`` sink.
 
-Every BLS tabular file lands in the lake's ``bls.raw`` schema, typed exactly (every field read as a
-String, stripped, cast strictly to its database's ``file_schema``, the two lineage columns appended)
-and streamed in through the Arrow C stream inside one DuckLake transaction that commits only when
-the rows written equal an independent count. Each sink reads its own files. A ``time.series`` file
-(oe/ce/sm, tab-separated) becomes one table named after it (``oe.series`` ->
-``lake.bls.raw.oe_series``), replaced whole on every sink: ``replace_raw_table``, here. A QCEW file
-(comma-separated) lands in one table per *schema* (``qcew.2024_qtrly_singlefile`` ->
-``lake.bls.raw.qcew_qtrly_singlefile``, partitioned by its ``filename`` column), only its own rows
-deleted and inserted: ``_qcew.replace_file_partition``, in its module. A database has two kinds of
-tabular file: the *fixed* tables (mapping files and the series file, each with its own schema in
-``db.schemas``) and the data files, listed nowhere in code and recognised by name
-(``<prefix>.data.<stem>`` in ``time.series``, sharing ``DATA_SCHEMA``: ``is_data_file``, here;
-``qcew.<year>_{qtrly,annual}_singlefile``: ``_qcew.is_data_file``), so their universe is the
-listing. Nothing here branches on which dataset it serves: how a database is listed (an IIS
-directory or an HTML page of links) and how its bytes arrive (a plain stream or a zip) is code in
-the dataset modules ``_oews``, ``_ces`` and ``_qcew``, each with its own ``discover``,
-``defaults``, ``download`` and ``fetch`` over what is here: requests on ``SESSION`` (whose hook
-waits the polite delay) under ``RETRY``, ``served_modified`` for the ``Last-Modified`` a
-``time.series`` file is served with now, ``store_raw`` for the gzipped raw file,
-``replace_raw_table`` and ``table_modified`` for the lake. ``FetchArgs`` is what the CLI's
-``fetch`` flags populate and every dataset's ``fetch`` reads.
-
-Every extraction is a ``Run``: its raw files land gzipped in ``<cache>/bls_<stamp>``, each named
-``<name>_<stamp>.gz`` after the server's ``Last-Modified``, and every row it sinks carries the run's
-start in ``dd_extracted_at`` and that ``Last-Modified`` in ``dd_src_modified_at``, so a row can
-always be traced to the exact bytes it came from. What a ``fetch`` compares against is the lake,
-never an earlier run: a file whose rows already carry the ``Last-Modified`` BLS serves now is
-``unchanged`` (one HEAD, neither downloaded nor sunk) unless ``FetchArgs.force``. A ``time.series``
-file's rows are its whole table (``table_modified`` beside ``replace_raw_table``, then
-``served_modified``); a QCEW file's are its partition (``_qcew.partition_modified``, then
-``_qcew.head``). Every download is unconditional, so a run directory is lineage, never a cache.
+Nothing here branches on the dataset (QCEW's checks and sink live in ``_qcew``). A run directory is
+lineage only: ``fetch`` compares against the ``Last-Modified`` the lake's rows carry, never an
+earlier run.
 """
 
 import gzip
@@ -38,7 +10,7 @@ import importlib.metadata
 import os
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -99,22 +71,17 @@ LISTING_RE: Final = re.compile(
 
 
 class Run(NamedTuple):
-    """One extraction: when it started and the cache its run directory lives in.
+    """One extraction: its start and the cache root ``dir`` lives in.
 
-    A run knows nothing of other runs: what a download is compared against is passed in explicitly.
-    Starting one is the CLI's job: ``Run(datetime.now(UTC).replace(microsecond=0), cache)``, then
-    ``run.dir.mkdir(parents=True)``, which raises ``FileExistsError`` when two runs start in the
-    same second.
+    The start is whole UTC seconds: every row's ``dd_extracted_at`` and the stamp of ``dir``.
     """
 
     extracted_at: datetime
-    """Whole UTC seconds: ``dd_extracted_at`` of every table this run sinks and the stamp of
-    ``dir``."""
     cache: Path
 
     @property
     def dir(self) -> Path:
-        """``cache/bls_<stamp>``: where this run's raw downloads land."""
+        """Where this run's raw downloads land."""
         return self.cache / f"bls_{self.extracted_at:{RUN_STAMP}}"
 
 
@@ -160,62 +127,38 @@ class FetchResult(NamedTuple):
 @Parameter(name="*")
 @attrs.frozen(kw_only=True)
 class FetchArgs:
-    """The flags every dataset's ``fetch`` shares; the ``dd-scrape bls fetch`` flag group.
+    """The flags every dataset's ``fetch`` reads; each dataset's subclass adds ``dataset``.
 
-    ``Parameter(name="*")`` makes cyclopts expose the fields as the command's own ``--cache`` and
-    ``--force`` flags (the help below is theirs), and subclasses inherit it. Each dataset's
-    ``fetch`` reads its own subclass (``OewsArgs``, ``CesArgs``, ``QcewArgs``), which adds
-    ``dataset``; the CLI evolves that from this one. Every dataset reads every field.
+    ``Parameter(name="*")`` flattens the fields into ``dd-scrape bls fetch``'s own flags, so the
+    Attributes below are their help.
 
     Attributes
     ----------
-    cache
-        Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/, each
-        named after its Last-Modified.
     force
         Download and sink every file even when the lake already holds its rows from the upload BLS
         serves now (without it such a file is unchanged: one HEAD, not downloaded, not sunk).
     """
 
-    cache: Path = CACHE_ROOT
     force: bool = False
 
 
 @attrs.frozen(kw_only=True)
 class OewsArgs(FetchArgs):
-    """``FetchArgs`` for ``oews.fetch``.
-
-    Attributes
-    ----------
-    dataset
-        The one OEWS database, ``oe``.
-    """
+    """``FetchArgs`` for ``oews.fetch``."""
 
     dataset: Literal["oe"] = "oe"
 
 
 @attrs.frozen(kw_only=True)
 class CesArgs(FetchArgs):
-    """``FetchArgs`` for ``ces.fetch``.
-
-    Attributes
-    ----------
-    dataset
-        Which of its two databases: ``ce`` (CES national) or ``sm`` (CES state and metro).
-    """
+    """``FetchArgs`` for ``ces.fetch``: ``ce`` national, ``sm`` state and metro."""
 
     dataset: Literal["ce", "sm"]
 
 
 @attrs.frozen(kw_only=True)
 class QcewArgs(FetchArgs):
-    """``FetchArgs`` for ``qcew.fetch``.
-
-    Attributes
-    ----------
-    dataset
-        The one QCEW database, ``qcew``.
-    """
+    """``FetchArgs`` for ``qcew.fetch``."""
 
     dataset: Literal["qcew"] = "qcew"
 
@@ -377,7 +320,7 @@ def replace_raw_table(
     ``quoted`` is for ``oe.occupation`` alone, anywhere else a ``"`` is data. ``src`` may be plain
     or gzipped. Every field is read as a String and cast strictly, so a bad token raises
     (``duckdb.InvalidInputException``, when DuckDB pulls the stream) instead of becoming null: only
-    the ``db.null_tokens`` columns can be null. A naive lineage stamp raises, since polars would
+    ``value`` and ``footnote_codes`` can be null. A naive lineage stamp raises, since polars would
     silently read it as UTC. The rows are counted first, apart from the stream: the Arrow stream can
     be read only once, and a short one would otherwise commit silently
     (``docs/ducklake-streaming-sink.md``). ``LAKE`` must be migrated through V1.
@@ -398,11 +341,13 @@ def replace_raw_table(
         raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
     if not isinstance(rows := lf.select(pl.len()).collect().item(), int):
         raise TypeError(f"{name}: counting the file's rows gave {rows!r}")
+    # a ``value`` of ``-`` is a suppressed observation, an empty ``footnote_codes`` no footnote
+    null_tokens: Mapping[str, str] = {"value": "-", "footnote_codes": ""}
     exprs: list[pl.Expr] = []
     for col, dtype in schema.items():
         e: pl.Expr = pl.col(col).str.strip_chars()
-        if col in db.null_tokens:
-            e = pl.when(e != db.null_tokens[col]).then(e)
+        if col in null_tokens:
+            e = pl.when(e != null_tokens[col]).then(e)
         if dtype == pl.Boolean:
             e = e.replace_strict({"T": True, "F": False}, return_dtype=pl.Boolean)
         exprs.append(e.cast(dtype).alias(col))
@@ -425,18 +370,10 @@ def replace_raw_table(
 
 
 def table_modified(db: BlsDatabase, name: str) -> datetime | None:
-    """The ``dd_src_modified_at`` of the lake table ``bls_table(name)``, if it holds any rows.
+    """``max(dd_src_modified_at)`` of ``bls_table(name)``; ``None`` if it is missing or empty.
 
-    The lookup ``_oews.fetch`` and ``_ces.fetch`` make before they download, the read beside
-    ``replace_raw_table``'s write: ``max(dd_src_modified_at)`` of the whole table (constant across
-    it: one sink writes it whole, from one raw file), so the ``Last-Modified`` of the upload it was
-    sunk from, in UTC. ``None`` when the table does not exist yet (the sink creates it: a first
-    pull, or a data file never fetched by name before) or has no rows. It runs on a fresh
-    connection that attaches ``LAKE`` read only, and reads ``epoch_us`` (DuckDB hands a
-    ``timestamptz`` to Python only through pytz, which this package does not depend on). A lake
-    without the ``bls.raw`` schema (not migrated through V1) is a ``duckdb.CatalogException``, a
-    missing catalog a ``duckdb.Error`` (attached read only, it is never created), and a name that is
-    not a file of ``db`` a ``ValueError`` before the lake is opened.
+    Constant across the table: one sink writes it whole. Read as ``epoch_us`` because DuckDB hands a
+    ``timestamptz`` to Python only through pytz, which this package does not depend on.
     """
     file_schema(db, name)
     table: str = bls_table(name)

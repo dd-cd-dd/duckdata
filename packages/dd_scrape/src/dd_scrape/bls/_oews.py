@@ -1,13 +1,6 @@
-"""OEWS (``oe``): the ``BlsDatabase`` descriptor ``OE``, its schemas, and how it is pulled.
+"""OEWS (``oe``): the descriptor ``OE``, its schemas and its pull.
 
-The descriptor and the schemas of its fixed tables are data over ``_schemas`` (``BlsDatabase``,
-``DATA_SCHEMA``); the data files ``oe.data.0.Current`` and ``oe.data.1.AllData`` are recognised by
-name (``_common.is_data_file``) and share ``DATA_SCHEMA``. ``discover`` (the IIS directory
-listing), ``defaults``, ``download`` (a GET streamed straight to gzip) and ``fetch`` (unless the
-lake already holds the upload BLS serves, download, then sink) are this database's own over the
-primitives of ``_common``; the one thing peculiar to OEWS in them is that ``oe.occupation`` is
-RFC-4180 quoted. ``_ces`` is the same shape over ``ce`` and ``sm``. See
-``docs/oews-extraction-plan.md`` for the reasoning behind every column.
+``oe.occupation`` is its one quoted file. See ``docs/oews-extraction-plan.md``.
 """
 
 from collections.abc import Mapping

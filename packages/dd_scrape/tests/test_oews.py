@@ -449,7 +449,7 @@ def test_sink_occupation_quoted_and_empty_description(lake: Lake, tmp_path: Path
     assert df.schema == pl.Schema({**OE.schemas["oe.occupation"], **STAMP})
     assert df["occupation_description"].to_list() == [
         'Examine, evaluate, and investigate eligibility, "permits" and so on.',
-        "",  # an empty text field is empty, not null: only OE.null_tokens columns can be null
+        "",  # an empty text field is empty, not null: only value and footnote_codes can be null
     ]
     assert df["selectable"].to_list() == [True, False]
     assert df["sort_sequence"].to_list() == [62, 0]

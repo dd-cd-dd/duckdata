@@ -1,16 +1,7 @@
-"""CES: the descriptors ``CE`` (national) and ``SM`` (state and metro), their schemas, their pull.
+"""CES: ``CE`` (national) and ``SM`` (state and metro), in one module.
 
-Both databases share mapping-file layouts (``FOOTNOTE_SCHEMA``, ``PERIOD_SCHEMA``,
-``SEASONAL_SCHEMA``, ``SUPERSECTOR_SCHEMA``, ``DATA_TYPE_SCHEMA``) and the tail of their series
-files, so they live in one module; the descriptors and schemas are data over ``_schemas``
-(``BlsDatabase``, ``DATA_SCHEMA``), and the ``ce.data.*`` and ``sm.data.*`` files are recognised by
-name (``_common.is_data_file``) and share ``DATA_SCHEMA``. ``discover`` (the IIS directory
-listing), ``defaults``, ``download`` (a GET streamed straight to gzip) and ``fetch`` (unless the
-lake already holds the upload BLS serves, download, then sink) take the database (``CE`` or
-``SM``) as their first argument (``fetch`` as ``args.dataset``) rather than existing twice; they
-are the same shape as ``_oews``'s, over the primitives of ``_common``, and nothing in a CES file is
-quoted.
-See ``docs/ces-extraction-plan.md`` for the reasoning behind every column.
+They share mapping layouts and the series tail, so ``discover``, ``defaults`` and ``download`` take
+the database and ``fetch`` reads ``args.dataset``. See ``docs/ces-extraction-plan.md``.
 """
 
 from collections.abc import Mapping

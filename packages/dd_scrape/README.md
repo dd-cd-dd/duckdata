@@ -63,7 +63,7 @@ uv run dd-scrape bls fetch --db qcew              # every QCEW file BLS changed 
 uv run dd-scrape bls fetch --db qcew --force      # every QCEW file, whatever the lake holds
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls_<timestamp>/
-uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --cache and --force are FetchArgs' fields
+uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --force is FetchArgs' field
 ```
 
 `fetch` logs one line per file as it lands (`name  downloaded|unchanged  last-modified  bytes  rows ->
@@ -100,10 +100,9 @@ database is pulled, with the same four functions: `discover` (list the files), `
 `download` (one raw file into the run directory, unconditionally) and `fetch` (unless the lake already holds the
 upload BLS serves, download, then sink, taking the module's own args model). `oews` serves `OE` (`OewsArgs`); `ces` serves `CE` and `SM`, its `discover`
 and `defaults` taking the descriptor and its `fetch` reading `CesArgs.dataset`; `qcew` serves `QCEW` (`QcewArgs`).
-The `fetch` flags are the fields of the shared `FetchArgs` (`cache`, `force`), which cyclopts exposes directly as
-`--cache` and `--force` (`Parameter(name="*")` on the class; the flag help is its `Attributes` section), and each
-`DATASETS` row holds its module's model with `dataset` set, evolved with those flags before the call; every module
-reads both. Every `fetch` decides per file against the lake first: `oews` and `ces` through `table_modified`, then a
+`--force` is the field of the shared `FetchArgs`, which cyclopts exposes directly (`Parameter(name="*")` on the
+class; the flag help is its `Attributes` section), and each `DATASETS` row holds its module's model with `dataset`
+set, evolved with that flag before the call; `--cache` is the CLI's own, read only to start the `Run`. Every `fetch` decides per file against the lake first: `oews` and `ces` through `table_modified`, then a
 `served_modified` HEAD when the lake holds the table; `qcew` through its own `partition_modified`, then a `head` when
 the lake holds the file's partition. The differences between the datasets are code in those modules, not flags on a
 descriptor: `oews` and `ces` parse the IIS `<pre>` directory listing and stream a file straight to gzip, and `oews`
@@ -113,16 +112,16 @@ and quoted inside its own sink, `replace_file_partition`, into `qcew_table(name)
 primitives they share, none of which branches on the dataset: the session and the polite, retried request
 (`SESSION`, whose hook waits the polite delay before every request, and `RETRY`), the HEAD of a `time.series` file
 (`served_modified`), runs (`Run`), the gzipped raw file (`store_raw`), the `time.series` sink and the lookup beside it
-(`replace_raw_table`, which reads the file tab-separated, `quoted` only for `oe.occupation`, and nulls only its
-descriptor's `null_tokens`; `table_modified`), the args models (`FetchArgs` and its
+(`replace_raw_table`, which reads the file tab-separated, `quoted` only for `oe.occupation`, and nulls only `value`
+(`-`) and `footnote_codes` (empty); `table_modified`), the args models (`FetchArgs` and its
 per-dataset subclasses), and the `time.series` name checks (`is_data_file`, `file_schema`, `file_url`): a data file
 is `<prefix>.data.<stem>`, the stem ASCII letters, digits and dots, read with `DATA_SCHEMA`, and every file lives at
 `/pub/time.series/<prefix>/<name>`. `qcew` has its own `is_data_file`, `file_schema` and `file_url`: its data files
 are the two yearly kinds `qcew.<year>_{qtrly,annual}_singlefile`, each with its own schema, and its titles live on
 `www.bls.gov/cew/classifications/`. `_schemas.py` holds what every database shares (the `BlsDatabase` type,
-`DATA_SCHEMA`, the `time.series` null-token defaults) and `_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors
+`DATA_SCHEMA`) and `_oews.py`, `_ces.py` and `_qcew.py` hold the descriptors
 `OE`, `CE` and `SM`, and `QCEW` with their schemas: the prefix, the fixed tables' schemas, the `All*` data files (none
-for `qcew`), the prose files, and the columns that may be null. A name that is not a file of the database is a
+for `qcew`), and the prose files. A name that is not a file of the database is a
 `ValueError` before any request; a misspelt data file is an HTTP 404 at fetch time. The offline
 `BlsDatabase.defaults` property is what `oews.defaults` and `ces.defaults` return; it stays on the type because
 `dd_clean` reads `OE.defaults`, and it raises `ValueError` for `QCEW` (no `All*` superset, so only the listing can
@@ -187,7 +186,7 @@ answer).
   two yearly qcew kinds, which `_qcew` recognises). Every field is read as a string, stripped (headers, ids and values are space-padded), then cast
   strictly, so an unseen token raises instead of becoming null. Codes stay strings (`00000000`, `C1`, `11--12`);
   `ce.industry.naics_code` keeps its `-` sentinel; `oe.occupation` is the one file with RFC-4180 quoted fields. Nulls
-  exist only where the descriptor's `null_tokens` says: for oe/ce/sm `*.data.*.value` (`-` = suppressed) and
+  exist only where each sink says: for oe/ce/sm `*.data.*.value` (`-` = suppressed) and
   `footnote_codes` (empty), and for `qcew` `disclosure_code`, `lq_disclosure_code` and `oty_disclosure_code`
   (empty = disclosed; `N` and `-` stay text, suppressed measures stay `0`). Every `qcew` file is comma-separated and RFC-4180 quoted; QCEW wages are Int64
   (they pass 2^31). Nothing else is checked: the table is the BLS file, typed, plus the two lineage columns.

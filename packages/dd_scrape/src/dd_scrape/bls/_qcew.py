@@ -142,10 +142,6 @@ QCEW: Final = BlsDatabase(
     schemas=QCEW_SCHEMAS,
     # no superset across years: every listed yearly file is a default
     all_data=(),
-    # QCEW's only nullable columns: an empty ``*disclosure_code`` is "disclosed, no flag". ``N``
-    # (not disclosable, measures written as ``0``) and ``-`` (no such cell) stay text; every
-    # measure, code and title is never null.
-    null_tokens=dict.fromkeys(("disclosure_code", "lq_disclosure_code", "oty_disclosure_code"), ""),
 )
 """QCEW: the quarterly census of UI-covered establishments, employment and wages by area x
 ownership x NAICS industry, 1990 on. There is no ``time.series`` ``en`` database any more (404):
@@ -422,8 +418,10 @@ def replace_file_partition(
     exprs: list[pl.Expr] = []
     for col, dtype in schema.items():
         e: pl.Expr = pl.col(col).str.strip_chars()
-        if col in QCEW.null_tokens:
-            e = pl.when(e != QCEW.null_tokens[col]).then(e)
+        # the only nullable columns: an empty ``*disclosure_code`` is "disclosed, no flag". ``N``
+        # (not disclosable, measures written as ``0``) and ``-`` (no such cell) stay text
+        if col in ("disclosure_code", "lq_disclosure_code", "oty_disclosure_code"):
+            e = pl.when(e != "").then(e)
         exprs.append(e.cast(dtype).alias(col))
     frame: pl.LazyFrame = lf.select(exprs).with_columns(
         pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
@@ -445,18 +443,10 @@ def replace_file_partition(
 
 
 def partition_modified(name: str) -> datetime | None:
-    """The ``dd_src_modified_at`` of the rows the lake holds for the QCEW file ``name``, if any.
+    """``max(dd_src_modified_at)`` of ``name``'s partition; ``None`` if never sunk.
 
-    The lookup ``fetch`` asks before it downloads, the read beside ``replace_file_partition``'s
-    write: ``max(dd_src_modified_at)`` of ``qcew_table(name)`` where ``filename = name`` (one
-    partition, so pruned to it), on a fresh connection that attaches ``LAKE`` read only. Within a
-    partition the stamp is constant (one sink writes it whole, from one raw file), so this is the
-    ``Last-Modified`` of the upload the partition was sunk from, in UTC; ``None`` when the
-    partition is empty (never sunk: a first pull, or a year BLS has just added). It is read as
-    ``epoch_us`` (DuckDB hands a ``timestamptz`` to Python only through pytz, which this package
-    does not depend on). A lake not migrated through V4 is a ``duckdb.CatalogException``, as for
-    the sink, and a missing catalog a ``duckdb.Error`` (attached read only, it is never created); a
-    name that is not a file of ``QCEW`` is a ``ValueError`` before the lake is opened.
+    Constant within a partition: one sink writes it whole. Read as ``epoch_us``, as in
+    ``_common.table_modified``.
     """
     table: str = qcew_table(name)
     with duckdb.connect() as con:

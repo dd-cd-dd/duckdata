@@ -29,10 +29,6 @@ class BlsDatabase:
     there is no superset (qcew)."""
     docs: frozenset[str] = frozenset()
     """Prose files: listed, never sunk."""
-    null_tokens: Mapping[str, str] = {"value": "-", "footnote_codes": ""}
-    """``{column: token}``: the only nullable columns, null exactly where the stripped field equals
-    the token; every other column is never null. Matched by column name in any file. Defaults to
-    ``time.series``, where a ``value`` of ``-`` is a suppressed observation."""
 
     @property
     def defaults(self) -> tuple[str, ...]:

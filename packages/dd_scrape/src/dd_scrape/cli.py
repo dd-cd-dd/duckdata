@@ -1,19 +1,11 @@
-"""``dd-scrape``: the cyclopts entrypoint over every data source.
-
-``dd-scrape bls discover|fetch`` covers the BLS flat files as one source: the ``time.series``
-databases (OEWS ``oe``; CES ``ce`` and ``sm``) and the QCEW CSV files (``qcew``). Each command
-dispatches by prefix through ``DATASETS`` to the dataset module that owns the database
-(``bls.oews``, ``bls.ces``, ``bls.qcew``). The ``fetch`` flags are the fields of ``bls.FetchArgs``,
-a cyclopts user class flattened by ``Parameter(name="*")``; each ``Dataset`` row carries its
-module's own args model with ``dataset`` set, and ``Dataset.fetch_with`` evolves that with the
-shared flags before calling the module's ``fetch``.
-"""
+"""``dd-scrape``: the cyclopts entrypoint over every data source."""
 
 import sys
 import zipfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 from typing import Final, NamedTuple
 
 import attrs
@@ -23,6 +15,7 @@ from cyclopts import App, Parameter
 from loguru import logger
 
 from dd_scrape.bls import (
+    CACHE_ROOT,
     CE,
     OE,
     QCEW,
@@ -57,13 +50,7 @@ app.command(bls_app)
 
 
 class Dataset[A: FetchArgs](NamedTuple):
-    """One BLS database as the CLI drives it: its descriptor, its module's entry points, its args.
-
-    ``args`` is the module's own args model (``OewsArgs``, ``CesArgs``, ``QcewArgs``) with
-    ``dataset`` set and every shared field at its default; ``fetch`` is the module function that
-    reads it. ``ces`` serves two databases, so its ``discover`` and ``defaults`` take the
-    descriptor (``partial`` binds it) and its ``fetch`` reads ``args.dataset``.
-    """
+    """One database: its descriptor, its module's entry points, its args with ``dataset`` set."""
 
     db: BlsDatabase
     discover: Callable[[], list[ListingEntry]]
@@ -73,9 +60,7 @@ class Dataset[A: FetchArgs](NamedTuple):
 
     def fetch_with(self, run: Run, name: str, shared: FetchArgs) -> FetchResult:
         """``fetch`` one file with the shared ``bls fetch`` flags: ``args`` evolved with them."""
-        return self.fetch(
-            run, name, attrs.evolve(self.args, cache=shared.cache, force=shared.force)
-        )
+        return self.fetch(run, name, attrs.evolve(self.args, force=shared.force))
 
 
 type AnyDataset = Dataset[OewsArgs] | Dataset[CesArgs] | Dataset[QcewArgs]
@@ -144,6 +129,7 @@ def discover(*, db: tuple[Prefix, ...] = ("oe", "ce", "sm")) -> None:
 def fetch(
     *names: str,
     db: tuple[Prefix, ...] = ("oe", "ce", "sm"),
+    cache: Path = CACHE_ROOT,
     args: FetchArgs = FetchArgs(),
 ) -> None:
     """Download files into a new CACHE/bls_TIMESTAMP/ run and sink each into lake.bls.raw.
@@ -175,6 +161,9 @@ def fetch(
     db
         Databases to fetch at their defaults when no names are given; repeat for several. qcew is
         opt-in: --db qcew (~11 GB zipped, ~76 GB of CSV).
+    cache
+        Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/, each
+        named after its Last-Modified.
     """
     todo: list[tuple[AnyDataset, str]] = []
     try:
@@ -193,7 +182,7 @@ def fetch(
                     )
     except _FAILURES as e:
         sys.exit(str(e))
-    run: Run = Run(datetime.now(UTC).replace(microsecond=0), args.cache)
+    run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
     run.dir.mkdir(parents=True)  # no exist_ok: two runs in one second must not share a directory
     logger.info(f"run directory {run.dir}")
     failed: list[str] = []
