@@ -77,13 +77,13 @@ lake, `build` takes about 2.5 s and 0.85 GB peak RSS.
 ```python
 import narwhals as nw
 
-from dd_clean.bls import build_oews_national, collect, scan_oews, write_oews
+from dd_clean.bls import OEWS_FILES, OEWS_TABLES, build_oews_national, collect, scan, write_oews
 from duckdata import open_lake
 
 with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `lake`, session time zone UTC
-    geo = scan_oews(con, "oews_geo")  # a LakeFrame: lazy, over DuckDB, schema verified
+    geo = scan(con, *OEWS_TABLES["oews_geo"])  # a LakeFrame: lazy, over DuckDB, schema verified
     collect(geo.filter(nw.col("geo_type") == "metro").select(nw.len()))  # pl.DataFrame: only this leaves DuckDB
-    scan_oews(con, "oe.series")  # raw tables open the same way, by BLS file name
+    scan(con, *OEWS_FILES["oe.series"])  # raw tables open the same way, by BLS file name
 
 with open_lake("write") as con:
     write_oews(con, "oews_national", build_oews_national(con))
@@ -92,7 +92,7 @@ with open_lake("write") as con:
 | Module | Holds |
 |---|---|
 | `dd_clean/_lake.py` | `LakeFrame`; `scan(con, table, schema)`, any table as a lazy frame, refusing schema drift; `collect(lf)`, a `pl.DataFrame` |
-| `dd_clean/bls/_oews.py` | `RAW_SCHEMAS`, `OEWS_SCHEMAS`, `OEWS_KEYS`; `scan_oews(con, name)`; `build_oews_national(con)`, `build_oews_geo(con)` (also by table in `OEWS_BUILDS`); `oews_checks(con, table, built)`; `write_oews(con, table, built)` |
+| `dd_clean/bls/_oews.py` | `OEWS_FILES` and `OEWS_TABLES`, each raw file's and built table's `Table(name, schema)` for `scan(con, *table)`; `build_oews_national(con)`, `build_oews_geo(con)` (also by table in `OEWS_BUILDS`); `oews_checks(con, table, built)`; `write_oews(con, table, built)` |
 | `dd_clean/cli.py` | The cyclopts entrypoint |
 
 ## Behaviour
@@ -100,20 +100,20 @@ with open_lake("write") as con:
 - **Lazy until staged.** The builds are narwhals expressions over DuckDB relations, so they compile to SQL that streams
   over the lake's parquet files. Each observation's key is sliced out of its `series_id`, so the 6M-row `oe_series` is
   never joined (it is read once, for the 444-row industry -> sector map).
-- **Verified schemas.** `scan_oews` raises `ValueError` unless the table is exactly `RAW_SCHEMAS[name]` or
-  `OEWS_SCHEMAS[name]`, column order included, naming the columns that differ.
+- **Verified schemas.** `scan` raises `ValueError` unless the table is exactly the schema of its `OEWS_FILES` or
+  `OEWS_TABLES` entry, column order included, naming the columns that differ.
 - **Stage once, check, swap.** `write_oews` runs the build once into a temp table and runs `oews_checks` on it:
 
   | Check | Invariant |
   |---|---|
-  | `unique_key` | One row per `OEWS_KEYS[table]`. DuckLake has no UNIQUE, and a duplicate key in a mapping table would repeat rows |
+  | `unique_key` | One row per key (year x industry x occupation, year x area x occupation). DuckLake has no UNIQUE, and a duplicate key in a mapping table would repeat rows |
   | `labels_found` | Only measures are null: no code missing from its mapping table, no industry under two sectors, no unknown areatype |
   | `values_reconcile` | Per year, as many non-null measure cells as `bls.raw` publishes values for the table's series: the pivot merged or dropped nothing |
 
   A failed check raises `ValueError` naming the check, with up to five offending rows as JSON lines; an empty build is
   refused too. Otherwise one transaction replaces the years the build holds: re-runs are idempotent, other years stay,
   and any failure keeps the previous rows.
-- **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and `OEWS_SCHEMAS` must agree on names, order,
+- **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and the `OEWS_TABLES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake.
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`
   so the lineage columns always read as `Datetime("us", "UTC")`.

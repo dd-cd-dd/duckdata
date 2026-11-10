@@ -1,7 +1,8 @@
 -- Where `dd-clean bls build` writes the friendly OEWS tables. Declared here, not created by the
 -- build, so DuckLake enforces NOT NULL and keeps earlier years: each build replaces only the
 -- years it read. Column meanings: docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md.
--- dd_clean.bls.OEWS_SCHEMAS must match these columns exactly (names, order, types). Measures
+-- The schemas in dd_clean.bls.OEWS_TABLES must match these columns exactly (names, order,
+-- types). Measures
 -- are the only nullable columns; a null means BLS published no number. No primary key, unique
 -- or check: DuckLake does not support them.
 -- `data` is a DuckLake schema nested in `bls` (V1), beside `bls.raw`.
