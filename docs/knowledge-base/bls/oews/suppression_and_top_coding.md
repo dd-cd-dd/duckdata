@@ -1,6 +1,6 @@
 # OEWS suppression, footnotes and top-coding
 
-How missing and qualified values are marked in the raw tables, how to read the null patterns in the clean tables (which carry no footnote columns), and what the top-code means. Counts are for release `2025A01` (May 2025).
+How missing and qualified values are marked in the raw tables, how to read the null patterns in the clean tables (which carry no footnote columns), and what the top-code means. Counts are for release `2025A01` (May 2025); the footnote counts are of the `time.series` tables.
 
 ## Footnote codes
 
@@ -29,25 +29,37 @@ From the [FAQ](https://www.bls.gov/oes/oes_ques.htm):
 
 Consequences for the lake:
 
-- A fully suppressed cell is an absent row, not a null. Absence cannot be told apart from a combination that does not occur (e.g. an occupation that no establishment of an industry employs).
+- A fully suppressed cell is an absent row, not a null (2015 to 2018 excepted, see below). Absence cannot be told apart from a combination that does not occur (e.g. an occupation that no establishment of an industry employs).
 - Suppression is not zero. Never fill nulls with 0.
 - Sums of published rows are lower bounds of the published totals. The gap is the unreleased employment and cannot be allocated.
 
 ## Reading nulls in the clean tables
 
-`oews_national` and `oews_geo` drop the footnote codes and keep two flags, `hourly_wages_top_coded` and `annual_wages_top_coded`. The null pattern of a row identifies the cause (verified for every key of May 2025; counts are distinct area x industry x occupation keys of the raw data, so the 1,104 national cross-industry keys, which appear in both clean tables, are counted once):
+`oews_national` and `oews_geo` are built from the yearly workbooks, where a measure cell holds a marker instead of a footnote code: `*` (wage not available: `time.series` footnote 8 on wages, or footnote 4), `**` (employment not available: footnote 8 on employment) or `#` (top-coded: footnote 5). The tables turn all three into null and keep two flags, `hourly_wages_top_coded` and `annual_wages_top_coded`. The null pattern of a row identifies the cause (rows of May 2025; the national cross-industry rows are in both tables):
 
-| Pattern in a row | Cause | Keys |
-|---|---|---:|
-| `employment`, `employment_rse_pct` null (and `employment_per_1000_jobs`, `location_quotient` in `oews_geo`) | Footnote 8: employment not released; wages are present | 13,419 |
-| All 13 wage columns null including `mean_wage_rse_pct`; both flags false | Footnote 8: wages not released; employment is present | 3,938 |
-| All six `hourly_*` null, annual present | Footnote 4: annual-only occupation | 15,873 |
-| All six `annual_*` null, hourly present | Footnote 4: hourly-only occupation | 618 |
-| All 12 wage columns null, `mean_wage_rse_pct` present, both flags true | Footnote 5: the whole distribution is top-coded | 359 |
-| Some `hourly_*` / `annual_*` null with that unit's flag true | Footnote 5: upper percentiles top-coded | 15 |
-| `employment_per_1000_jobs`, `location_quotient` null on `geo_type = 'national'` | Not produced for the nation | 1,104 |
+| Pattern in a row | Cause | `oews_national` | `oews_geo` |
+|---|---|---:|---:|
+| `employment`, `employment_rse_pct` null (and `employment_per_1000_jobs`, `location_quotient` in `oews_geo`) | `**`: employment not released; wages are present | 10,702 | 5,017 |
+| All 13 wage columns null including `mean_wage_rse_pct`; both flags false | `*`: wages not released; employment is present | 1,941 | 2,466 |
+| All six `hourly_*` null, annual present, hourly flag false | `*`: annual-only occupation | 3,187 | 12,912 |
+| All six `annual_*` null, hourly present, annual flag false | `*`: hourly-only occupation | 310 | 315 |
+| All 12 wage columns null, both flags true | `#`: the whole distribution is top-coded | 24 | 338 |
+| Some `hourly_*` / `annual_*` null with that unit's flag true | `#`: upper percentiles top-coded | 6 | 12 |
+| `employment_per_1000_jobs`, `location_quotient` null on `geo_type = 'national'` | Not produced for the nation | | 1,394 |
 
-Footnote 8 never covers both the employment and the wages of one row (such a cell is omitted): every row with null `employment` has a `mean_wage_rse_pct`. The patterns can combine otherwise, e.g. 105 rows have employment not released and a top-coded mean wage. An annual-only occupation can be top-coded in annual cells only, which is why there are two flags: May 2025 has 374 keys with the annual flag (24 in `oews_national`, 350 in `oews_geo`) and 370 with the hourly flag.
+In May 2025 no row lacks both its employment and its wages (such a cell is omitted). The workbooks of 2015 to 2018 carry 79 to 107 rows a year with every measure `*` or `**`; they are in the tables with every measure null. The patterns can combine otherwise, e.g. employment not released and a top-coded mean wage. An annual-only occupation can be top-coded in annual cells only, which is why there are two flags.
+
+Rows with either flag, by year (the May 2025 drop is the publication change described below):
+
+| Year | `oews_national` | `oews_geo` | Year | `oews_national` | `oews_geo` | Year | `oews_national` | `oews_geo` |
+|---|---:|---:|---|---:|---:|---|---:|---:|
+| 2011 | 3,217 | 6,243 | 2016 | 6,760 | 6,642 | 2021 | 8,957 | 7,872 |
+| 2012 | 7,142 | 6,773 | 2017 | 6,581 | 6,747 | 2022 | 5,699 | 5,232 |
+| 2013 | 7,764 | 7,351 | 2018 | 6,923 | 5,892 | 2023 | 6,877 | 5,894 |
+| 2014 | 8,636 | 7,885 | 2019 | 7,181 | 6,051 | 2024 | 7,560 | 6,417 |
+| 2015 | 9,259 | 8,608 | 2020 | 8,196 | 6,367 | 2025 | 30 | 350 |
+
+Where a workbook repeats a row under two groups (from 2017), the tables hold it once. The copies agree in every year but one cell: May 2017, state government (`999201`), occupation `152090`, where one copy has employment `290` and the other `**`; the table has 290.
 
 ## Top-coding
 
@@ -71,4 +83,4 @@ Handling in analysis: treat a flagged null as left-censored at the release's thr
 
 ## Withdrawn estimates
 
-BLS can remove published values after release. The May 2024 wage estimates for mechanical engineers in the Columbus, GA-AL metro were removed on 2026-03-02 for reporting errors; the employment estimate was kept and the notice announces no replacement ([notice](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm)). Corrections are listed on the [BLS errata page](https://www.bls.gov/errata/) and in the [OEWS notices](https://www.bls.gov/oes/notices/). A withdrawal in the current release reaches the lake on the next fetch; a withdrawal in an earlier year does not (see the [sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md)).
+BLS can remove published values after release. The May 2024 wage estimates for mechanical engineers in the Columbus, GA-AL metro were removed on 2026-03-02 for reporting errors; the employment estimate was kept and the notice announces no replacement ([notice](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm)). Corrections are listed on the [BLS errata page](https://www.bls.gov/errata/) and in the [OEWS notices](https://www.bls.gov/oes/notices/). A withdrawal reaches the lake on the next fetch and build, in the current release or an earlier year: BLS re-posts every year's workbook at each release, and the 2024 workbook in the lake was saved on 2026-02-24, days before that notice (see the [sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md)).

@@ -1,6 +1,6 @@
 # OEWS comparability over time
 
-The clean tables accumulate one row set per `year`. This file explains why those years are not a consistent panel and lists the dated breaks. The lake currently holds May 2025 only; the breaks before that matter when history is loaded from the BLS workbooks (see the [sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md), "Not collected").
+The clean tables hold one row set per `year`, May 2011 to May 2025, each built from that year's all-data workbook as BLS classified it. This file explains why those years are not a consistent panel and lists the dated breaks; the rows from May 2010-2011 on are the ones that fall inside the lake. Nothing is crosswalked between vintages (see the [clean schema](../../../dev/oews-clean-schema.md), section 9).
 
 ## BLS position
 
@@ -61,5 +61,7 @@ Reference year of the estimate. Sources: [Handbook history](https://www.bls.gov/
 
 - `year` is a vintage label. Keys that look identical across years (`geo_area`, `occupation_code`, `industry_code`) can denote different populations.
 - Names (`geo_name`, `occupation_name`, `industry_name`) are stored per year as of the release that produced the row, so a renamed area or occupation shows both names across years.
-- `hourly_wages_top_coded` / `annual_wages_top_coded` change meaning with the threshold of the release and with the May 2025 publication change; see [suppression_and_top_coding.md](suppression_and_top_coding.md).
-- Because the raw source holds one year, a release that is not fetched before the next one is missing from the lake, and corrections BLS makes to past years are not picked up.
+- `hourly_wages_top_coded` / `annual_wages_top_coded` change meaning with the threshold of the release and with the May 2025 publication change (several thousand flagged rows a year through 2024, a few hundred in 2025); see [suppression_and_top_coding.md](suppression_and_top_coding.md).
+- Rows change at the dated breaks, not only values: `occupation_level` 1 and 2 (minor and broad groups) exist from 2012, `geo_type = 'metro_division'` through 2017, 490 to 500 industry codes before 2017 against 444 from 2022, and from 2017 OEWS combinations of 4-digit industries (`3250A1`).
+- May 2015 to May 2020 in the lake are the official estimates on the pre-MB3 method. The MB3 research recomputations of those years are not fetched, so the method break at May 2021 is in the tables.
+- BLS re-posts every year's workbook at each release, and a build replaces every year it finds, so a correction BLS makes to a past year is picked up; the superseded rows remain only in earlier DuckLake snapshots.

@@ -182,7 +182,7 @@ probed on 2026-11-10: every zip downloaded, every data sheet read whole.
 |---|---|---|
 | May 2011 to May 2025 | 15 zips `www.bls.gov/oes/special-requests/oesm{YY}all.zip`, one `.xlsx` each, 1.13 GB, 6,196,391 rows | **In.** One raw table per file |
 | 1997 to 2010 | 64 per-level zips, 190 legacy `.xls` members, no all-data file | **Out for now.** One table per file would be about 140 more tables with level-specific columns, title rows before the header in the early years, SIC and pre-SOC codes, and two zips that fail their CRC. It needs its own design (probably one table per level, as QCEW did per file kind) and a decision on whether pre-2011 estimates are wanted at all |
-| May 2025 from `time.series` | The existing 11 `oe_*` tables | **Kept unchanged.** It is the only source of `series_id`, footnote codes and the lookup tables. Which source the clean build prefers for 2025 is a `dd_clean` decision |
+| May 2025 from `time.series` | The existing 11 `oe_*` tables | **Kept unchanged.** It is the only source of `series_id`, footnote codes and the lookup tables. The clean build reads the workbook for 2025 as for every other year (decided in `dd_clean`, see 8.7) |
 
 ### 8.2 One table per file
 
@@ -298,6 +298,8 @@ dependency) and zipped in memory:
 5. `fetch` is `unchanged` on an equal `Last-Modified` and downloads on a different one.
 
 ### 8.7 What `dd_clean` has to do afterwards (not part of this pull)
+
+**Done 2026-11-10**: `dd-clean bls build` reads the workbook tables for every year, May 2025 included, with no migration. How each point below was settled is in [oews-clean-schema.md](oews-clean-schema.md).
 
 - Read the `oe_oesm*all` tables with the year taken from the table name, `union all by name`.
 - Decode: sentinels to null plus a reason, `annual` / `hourly` to booleans, `detail` -> `detailed`, numbers cast.

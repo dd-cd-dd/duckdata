@@ -1,6 +1,6 @@
 # OEWS identifiers and classifications
 
-How OEWS codes are built, what each level of the industry and occupation hierarchies contains, and how the `time.series` codes in the lake correspond to the fields of the BLS workbooks. Counts are for release `2025A01` (May 2025) and were read from the lake unless a source is linked. Field definitions are in the [raw](oews_data_dictionary.md) and [clean](oews_clean_data_dictionary.md) data dictionaries; this file does not repeat them.
+How OEWS codes are built, what each level of the industry and occupation hierarchies contains, and how the `time.series` codes in the lake correspond to the fields of the BLS workbooks. Counts are for release `2025A01` (May 2025) and were read from the `time.series` tables of the lake unless a source is linked or the workbooks are named; the clean tables, built from the workbooks, have more occupation rows (see the last section). Field definitions are in the [raw](oews_data_dictionary.md) and [clean](oews_clean_data_dictionary.md) data dictionaries; this file does not repeat them.
 
 ## `series_id`
 
@@ -70,7 +70,7 @@ OEWS "classifies most government establishments based on ownership rather than p
 | `999200` | 4 | State government excluding schools and hospitals |
 | `999300` | 4 | Local government excluding schools and hospitals |
 
-Hierarchy (`oe_industry.display_level`, carried as `industry_level`), with All Occupations employment per level for May 2025:
+Hierarchy (`oe_industry.display_level`; the clean tables' `industry_level` is derived from the workbook's codes and equals it for all 444 codes), with All Occupations employment per level for May 2025:
 
 | Level | Codes | Content | Sum of All Occupations employment | Additive? |
 |---:|---:|---|---:|---|
@@ -90,7 +90,7 @@ To sum levels 4 or 5, first drop codes starting `611` or `622` whose last digit 
 - A code in the lake may be a SOC detailed occupation (`151252`), a SOC broad occupation published as if detailed (`131020` Buyers and Purchasing Agents), or an OEWS-specific combination that is in no SOC list. The per-release [occupation definitions workbook](https://www.bls.gov/oes/oes_doc.htm) lists them.
 - SOC structure by digits: `XX0000` major group, `XXX000` (or `XXXX00`) minor group, `XXXXX0` broad occupation, otherwise detailed. The digits alone do not tell the published level, because of the aggregations above; use `display_level`.
 
-Hierarchy (`oe_occupation.display_level`, carried as `occupation_level`):
+Hierarchy in `time.series` (`oe_occupation.display_level`). The clean tables' `occupation_level` uses the same four values but is read from the workbook's `O_GROUP`, which also lists the single-occupation groups: May 2025 has 23 codes at level 0, 94 at level 1, 447 at level 2 and 830 at level 3, 1,394 in all (see the last section):
 
 | Level | Codes | Content | Additive? |
 |---:|---:|---|---|
@@ -101,22 +101,30 @@ Hierarchy (`oe_occupation.display_level`, carried as `occupation_level`):
 
 1 + 22 + 88 + 163 + 830 = 1,104. Even level 3 does not sum to the totals in practice: "major group and 'all occupations' employment estimates may exceed the sum of the employment estimates for the available detailed occupations" because unreleased occupations are in the totals ([FAQ](https://www.bls.gov/oes/oes_ques.htm)).
 
-The display level is not the workbook's `O_GROUP` (below): the workbook labels an aggregated broad occupation both `broad` and `detailed`, the lake has it once.
+The display level is not the workbook's `O_GROUP` (below): the workbook labels an aggregated broad occupation both `broad` and `detailed`; `time.series` and the clean tables have it once, as detailed.
 
 ## Correspondence with the BLS workbooks
 
-History is published only as workbooks ([data tables](https://www.bls.gov/oes/tables.htm)), which use different codes from `time.series`. The workbook definitions below are from the "Field Descriptions" sheet of the May 2025 all-data file (`oesm25all.zip`; taken from earlier project notes and not re-read here, unverified).
+The yearly all-data workbooks ([data tables](https://www.bls.gov/oes/tables.htm); raw tables `oe_oesm<YY>all`) use different codes from `time.series`. The clean tables are built from the workbooks and carry the `time.series` codes, by the rules in the last column (`dd_clean/bls/_oews.py`; reasons in the [clean schema](../../../dev/oews-clean-schema.md), section 5). The rules were checked against `time.series` for May 2025: the same 444 industry codes, and every `time.series` key with the same level and sector.
 
-| Concept | `time.series` (lake) | Workbook |
-|---|---|---|
-| Area | `area_code` 7 chars | `AREA`: `99` U.S., state FIPS, 5-digit MSA code, or OEWS nonmetro code |
-| Area type | `areatype_code` `N`/`S`/`M` | `AREA_TYPE`: 1 U.S., 2 state, 3 territory, 4 MSA, 6 nonmetropolitan area |
-| Primary state | `oe_series.state_code` (FIPS) | `PRIM_STATE` (postal code, `US` for the nation) |
-| Industry | `industry_code` 6 chars | `NAICS` + `NAICS_TITLE`, with `I_GROUP` (cross-industry, sector, 3-digit ... 6-digit) |
-| Ownership | Folded into `industry_code` | `OWN_CODE`: 1 federal, 2 state, 3 local, 5 private, 123, 235, 35, 57, 58, 59, 1235 (combinations) |
-| Occupation | `occupation_code` without hyphen | `OCC_CODE` with hyphen, `O_GROUP` (total, major, minor, broad, detailed) |
-| Measures | `datatype_code` 01-17 | `TOT_EMP`, `EMP_PRSE`, `H_MEAN`, `A_MEAN`, `MEAN_PRSE`, `H_PCT10` ... `A_PCT90`, `JOBS_1000`, `LOC_QUOTIENT` |
-| Workbook only | none | `PCT_TOTAL` (occupation's share of industry employment), `PCT_RPT` (share of establishments reporting the occupation), `ANNUAL` / `HOURLY` (only that unit released) |
-| Missing value | null `value` + footnote 4, 5, 8 | `*` wage not available, `**` employment not available, `#` top-coded, `~` under 0.5% (in `PCT_RPT`) |
+| Concept | `time.series` | Workbook | Workbook -> clean column |
+|---|---|---|---|
+| Area | `area_code` 7 chars | `AREA`: `99` U.S., 2-digit state FIPS, 5-digit MSA or division code, 7-char OEWS nonmetro code | `geo_area`: `0000000`; FIPS + `00000`; `00` + code; as written |
+| Area type | `areatype_code` `N`/`S`/`M` | `AREA_TYPE`: 1 U.S., 2 state, 3 territory, 4 MSA, 5 metropolitan division (through 2017), 6 nonmetropolitan area | `geo_type`: `national`; `state` (2 and 3); `metro`; `metro_division`; `nonmetro` |
+| Primary state | `oe_series.state_code` (FIPS) | `PRIM_STATE` (postal code, `US` for the nation; from 2020) | Not carried |
+| Industry | `industry_code` 6 chars | `NAICS` + `NAICS_TITLE`: `000000`, a sector (`11`, `31-33`, `99`), or 6 characters, from 2017 also OEWS combinations (`3250A1`) | `industry_code`: a sector becomes its range (`11--12`, `31--34`, `99-100`); an ownership split (below) takes `OWN_CODE` as its last character; anything else is `NAICS` |
+| Industry level | `oe_industry.display_level` | `I_GROUP` (from 2017): cross-industry, sector, 3-digit ... 6-digit, and with `, ownership` (splits named so from 2019) | `industry_level`, from the shape of `NAICS`, not from `I_GROUP`: sector 2; ending `000` 3; ending `00` or holding a letter 4; else 5; a split one more than its industry |
+| Ownership | Folded into `industry_code` | `OWN_CODE`: 1 federal, 2 state, 3 local, 5 private, and combinations (123, 235, 35, 57, 58, 59, 1235) | Read only for the splits: `NAICS` starting 611 or 622 with `OWN_CODE` 2, 3 or 5. Elsewhere it describes the industry's scope and drifts (2012 writes 5 for 1235; null on 1,154 rows of `999000` in 2016) |
+| Sector | `oe_series.sector_code`, `oe_sector` | The sector's own row | `sector_code` from the first two characters of `NAICS`; `sector_name` the sector row's title |
+| Occupation | `occupation_code` without hyphen | `OCC_CODE` with hyphen | `occupation_code`: hyphen removed |
+| Occupation level | `oe_occupation.display_level` | `O_GROUP`: total, major, minor, broad, detailed (`detail` 2012-2015; blank on detailed rows in 2011) | `occupation_level`: total and major 0, minor 1, broad 2, detailed 3 |
+| Measures | `datatype_code` 01-17 | `TOT_EMP`, `EMP_PRSE`, `H_MEAN`, `A_MEAN`, `MEAN_PRSE`, `H_PCT10` ... `A_PCT90`, `JOBS_1000`, `LOC_QUOTIENT` | The 17 measure columns ([clean data dictionary](oews_clean_data_dictionary.md)) |
+| Workbook only | none | `PCT_TOTAL` (occupation's share of industry employment), `PCT_RPT` (share of establishments reporting the occupation, from 2021), `ANNUAL` / `HOURLY` (only that unit released) | Not carried |
+| Missing value | null `value` + footnote 4, 5, 8 | `*` wage not available, `**` employment not available, `#` top-coded, `~` under 0.5% (in `PCT_RPT`) | Null; `#` also sets `hourly_wages_top_coded` / `annual_wages_top_coded` |
 
-The exact mapping from `OWN_CODE` + `NAICS` to the lake's `industry_code` has not been tested against a workbook (unverified).
+Differences that remain between the two for one release (May 2025):
+
+- The workbook lists a broad or minor group that holds a single detailed occupation as a row of its own (290 codes); `time.series` publishes only the detailed code. For 11 minor groups `time.series` publishes the minor group under its only broad group's code at level 1 (`195010`); in the workbook that code is the broad group (level 2) and the minor group is `195000`.
+- The workbook repeats a row under each group it belongs to (an occupation that is `broad` and `detailed`, an industry that is `3-digit` and `4-digit`); the clean tables hold it once, at the detailed level.
+- The workbook has the nonmetro areas `6600001` (Guam) and `7800001` (Virgin Islands), from 2021.
+- Names differ in wording: `U.S.` against `National`, `Utilities` against `Sector 22 - Utilities`, and unabbreviated occupation names.
