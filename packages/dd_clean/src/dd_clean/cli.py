@@ -10,7 +10,6 @@ from cyclopts import App
 from loguru import logger
 
 from dd_clean import bls
-from dd_scrape.bls import bls_table
 from duckdata import LAKE, open_lake
 
 app: Final = App(
@@ -58,14 +57,14 @@ def describe(*names: bls.OewsFile) -> None:
     """
 
     def one(con: duckdb.DuckDBPyConnection, name: bls.OewsFile) -> None:
-        lf: bls.LakeFrame = bls.scan_oews(con, name)
+        lf: bls.LakeFrame = bls.scan(con, *bls.OEWS_FILES[name])
         print(
-            f"{bls_table(name):<35} {len(lf.to_native()):>12,} rows  "
+            f"{bls.OEWS_FILES[name].name:<35} {len(lf.to_native()):>12,} rows  "
             + ", ".join(f"{c} {d}" for c, d in lf.collect_schema().items()),
             flush=True,
         )
 
-    _each("read", names or bls.OEWS_FILES, one)
+    _each("read", names or list(bls.OEWS_FILES), one)
 
 
 @bls_app.command(name="build")
@@ -88,9 +87,9 @@ def build(*tables: bls.OewsTable) -> None:
         bls.write_oews(con, table, bls.OEWS_BUILDS[table](con))
         by: list[str] = ["year", "geo_type"] if table == "oews_geo" else ["year"]
         for *labels, rows in bls.collect(
-            bls.scan_oews(con, table).group_by(*by).agg(nw.len()).sort(*by)
+            bls.scan(con, *bls.OEWS_TABLES[table]).group_by(*by).agg(nw.len()).sort(*by)
         ).rows():
-            name: str = " ".join(map(str, [f"lake.{bls.BLS_DATA}.{table}", *labels]))
+            name: str = " ".join(map(str, [bls.OEWS_TABLES[table].name, *labels]))
             print(f"{name:<40} {rows:>12,} rows", flush=True)
 
-    _each("write", tables or bls.OEWS_TABLES, one)
+    _each("write", tables or list(bls.OEWS_TABLES), one)

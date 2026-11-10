@@ -11,14 +11,13 @@ from polars.testing import assert_frame_equal
 from dd_clean.bls import (
     OEWS_BUILDS,
     OEWS_MEASURES,
-    OEWS_SCHEMAS,
     OEWS_TABLES,
     OewsTable,
     build_oews_geo,
     build_oews_national,
     collect,
     oews_checks,
-    scan_oews,
+    scan,
     write_oews,
 )
 from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT
@@ -126,14 +125,14 @@ def test_v2_declares_oews_schemas_not_null_on_all_but_the_measures(lake: Execute
             "where database_name = 'lake' and schema_name = 'data' order by table_name"
         ).fetchall() == [("oews_geo",), ("oews_national",)]
         for table in OEWS_TABLES:
-            scan_oews(con, table)  # raises unless names, order and dtypes == OEWS_SCHEMAS[table]
+            scan(con, *OEWS_TABLES[table])  # raises unless names, order and dtypes are its schema's
             nullable: list[tuple[str, bool]] = con.execute(
                 "select column_name, is_nullable from duckdb_columns() "
                 "where database_name = 'lake' and schema_name = 'data' and table_name = ? "
                 "order by column_index",
                 [table],
             ).fetchall()
-            assert nullable == [(c, c in OEWS_MEASURES) for c in OEWS_SCHEMAS[table]]
+            assert nullable == [(c, c in OEWS_MEASURES) for c in OEWS_TABLES[table].schema]
     assert sorted(OEWS_MEASURES.values()) == [f"{code:02}" for code in range(1, 18)]
 
 
@@ -176,7 +175,7 @@ def test_write_oews_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
         with pytest.raises(ValueError, match=r"oews_geo_stage has drifted") as e:
             write_oews(con, "oews_geo", lf)
         assert "{'employment': Float64}" in str(e.value)
-        assert collect(scan_oews(con, "oews_geo")).is_empty()
+        assert collect(scan(con, *OEWS_TABLES["oews_geo"])).is_empty()
 
 
 def test_write_oews_replaces_its_years_idempotently_and_keeps_the_others(lake: Execute) -> None:
@@ -189,7 +188,7 @@ def test_write_oews_replaces_its_years_idempotently_and_keeps_the_others(lake: E
     with open_lake("write") as con:
         for _ in range(2):
             write_oews(con, "oews_geo", build_oews_geo(con))
-        written: pl.DataFrame = collect(scan_oews(con, "oews_geo"))
+        written: pl.DataFrame = collect(scan(con, *OEWS_TABLES["oews_geo"]))
         built: pl.DataFrame = collect(build_oews_geo(con))
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
@@ -241,7 +240,7 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
         with pytest.raises(ValueError, match=rf"{table} failed check labels_found") as e:
             write_oews(con, table, OEWS_BUILDS[table](con))
         assert offending in str(e.value)
-        assert len(collect(scan_oews(con, table))) == len(EXPECTED[table])
+        assert len(collect(scan(con, *OEWS_TABLES[table]))) == len(EXPECTED[table])
 
 
 def test_v2_not_null_still_refuses_a_null_label(lake: Execute) -> None:
@@ -252,7 +251,7 @@ def test_v2_not_null_still_refuses_a_null_label(lake: Execute) -> None:
                 "insert into lake.bls.data.oews_geo by name "
                 "select * replace (null as geo_name) from lake.bls.data.oews_geo"
             )
-        assert len(collect(scan_oews(con, "oews_geo"))) == len(GEO)
+        assert len(collect(scan(con, *OEWS_TABLES["oews_geo"]))) == len(GEO)
 
 
 @pytest.mark.parametrize(
@@ -284,7 +283,7 @@ def test_a_pivot_that_loses_a_value_fails_values_reconcile(
         with pytest.raises(ValueError, match=rf"{table} failed check values_reconcile") as e:
             write_oews(con, table, OEWS_BUILDS[table](con))
         assert offending in str(e.value)
-        assert collect(scan_oews(con, table)).is_empty()
+        assert collect(scan(con, *OEWS_TABLES[table])).is_empty()
 
 
 def test_values_reconcile_reports_a_year_only_one_side_holds(lake: Execute) -> None:
@@ -303,7 +302,7 @@ def test_a_duplicate_mapping_key_fails_unique_key(lake: Execute) -> None:
         with pytest.raises(ValueError, match="oews_geo failed check unique_key") as e:
             write_oews(con, "oews_geo", build_oews_geo(con))
         assert '"occupation_code":"000000","rows":2}' in str(e.value)
-        assert collect(scan_oews(con, "oews_geo")).is_empty()
+        assert collect(scan(con, *OEWS_TABLES["oews_geo"])).is_empty()
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
@@ -315,7 +314,7 @@ def test_write_oews_refuses_an_empty_build(lake: Execute) -> None:
     with open_lake("write") as con:
         with pytest.raises(ValueError, match="nothing to write"):
             write_oews(con, "oews_national", build_oews_national(con))
-        assert collect(scan_oews(con, "oews_national")).is_empty()
+        assert collect(scan(con, *OEWS_TABLES["oews_national"])).is_empty()
 
 
 def test_a_year_bls_published_only_nulls_still_writes(lake: Execute) -> None:
@@ -325,7 +324,7 @@ def test_a_year_bls_published_only_nulls_still_writes(lake: Execute) -> None:
     )
     with open_lake("write") as con:
         write_oews(con, "oews_national", build_oews_national(con))
-        written: pl.DataFrame = collect(scan_oews(con, "oews_national"))
+        written: pl.DataFrame = collect(scan(con, *OEWS_TABLES["oews_national"]))
     assert written.group_by("year").len().sort("year", descending=True).rows() == [
         (2025, 3),
         (2024, 3),
