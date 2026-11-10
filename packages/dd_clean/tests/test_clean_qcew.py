@@ -15,11 +15,14 @@ from polars.testing import assert_frame_equal
 from dd_clean import cli
 from dd_clean.bls import (
     QCEW_FILES,
+    QCEW_KEYS,
     QCEW_LEVELS,
     QCEW_MEASURES,
     QCEW_RATIOS,
     QCEW_SOURCES,
     QCEW_TABLES,
+    AreaType,
+    IndustryLevel,
     QcewFile,
     QcewTable,
     build_qcew,
@@ -29,7 +32,6 @@ from dd_clean.bls import (
     scan,
     write_qcew,
 )
-from dd_clean.bls._qcew import _KEYS
 from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT
 from duckdata import open_lake
 
@@ -84,8 +86,24 @@ ANNUAL: Final[tuple[Cell, ...]] = (
     # published and all 0: a real annual cell (its means round to 0), with no wage per job
     Cell(2024, "A", "56045", "5", "236", "75", None, (0, 0, 0, 0, 0, 0, 0)),
     Cell(2024, "A", "C1018", "5", "10", "41", "-", (0, 0, 0, 0, 0, 0, 0)),
+    # either side of ESTABLISHMENTS_DISCLOSED_FROM. BLS zero-fills the count before it; a count
+    # is seeded in both years so that only the year can decide what the build keeps
+    Cell(2003, "A", "56045", "5", "31-33", "74", "N", (12, 0, 0, 0, 0, 0, 0)),
+    Cell(2004, "A", "56045", "5", "31-33", "74", "N", (12, 0, 0, 0, 0, 0, 0)),
+    # 2004 also holds the area types and title forms no other year here does
+    Cell(2004, "A", "11000", "0", "10", "50", None,
+         (30112, 654321, 37245000000, 5120000000, 91000000, 1095, 56922)),
+    Cell(2004, "A", "C1010", "0", "10", "80", None,
+         (1410, 20510, 560000000, 210000000, 2900000, 525, 27304)),
+    Cell(2004, "A", "CS104", "0", "10", "30", None,
+         (27040, 520300, 19800000000, 5300000000, 98000000, 732, 38055)),
+    Cell(2004, "A", "CS122", "0", "10", "30", None,
+         (140200, 2460100, 104000000000, 21000000000, 310000000, 813, 42275)),
+    Cell(2004, "A", "US000", "5", "21111", "17", None,
+         (7602, 123250, 13100000000, 1100000000, 14000000, 2044, 106288)),
 )  # fmt: skip
-"""``qcew.2024_annual_singlefile``: the current year, 2025, has no annual file yet."""
+"""``qcew.2003_annual_singlefile``, ``qcew.2004_annual_singlefile`` and
+``qcew.2024_annual_singlefile``: the current year, 2025, has no annual file yet."""
 CELLS: Final[Mapping[QcewTable, tuple[Cell, ...]]] = {
     "qcew_quarterly": QUARTERLY,
     "qcew_annual": ANNUAL,
@@ -96,18 +114,23 @@ TITLES: Final[Mapping[QcewFile, tuple[str, str, Mapping[str, str]]]] = {
         "56000": "Wyoming -- Statewide",
         "56045": "Weston County, Wyoming",
         "C1018": "Abilene, TX MSA",
+        "11000": "District of Columbia, not unknown",
+        "C1010": "Aberdeen, SD MicroSA",
+        "CS104": "Albany-Schenectady, NY CSA",
+        "CS122": "Atlanta--Athens-Clarke County--Sandy Springs, GA-AL Combined Statistical",
     }),
     "qcew.ownership_titles": ("own_code", "own_title", {"0": "Total Covered", "5": "Private"}),
     "qcew.industry_titles": ("industry_code", "industry_title", {
         "10": "10 Total, all industries",
         "31-33": "NAICS 31-33 Manufacturing",
         "236": "NAICS 236 Construction of buildings",
+        "21111": "NAICS12 21111 Oil and gas extraction",  # a retired code: its NAICS vintage
     }),
 }  # fmt: skip
 """Each title table: its code column, its title column and its rows, titles as BLS writes them."""
 LINEAGE: Final[Mapping[int, tuple[datetime, datetime]]] = {
     year: (datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC), datetime(year + 1, 6, 4, 14, tzinfo=UTC))
-    for year in (2002, 2024, 2025)
+    for year in (2002, 2003, 2004, 2024, 2025)
 }
 """Year -> ``(dd_extracted_at, dd_src_modified_at)`` of its yearly files: a vintage per year."""
 RAW: Final[Mapping[QcewFile, pl.DataFrame]] = {
@@ -171,6 +194,29 @@ EXPECTED: Final[Mapping[tuple[QcewTable, int], list[tuple[object, ...]]]] = {
          11963690, 153630223, 154221484, 154686369, 3191034562757, 1172217530288, 20257826744,
          1593),
     ],
+    ("qcew_annual", 2003): [
+        (2003, "county", *WESTON, "31-33", "Manufacturing", "sector", "74",
+         None, None, None, None, None, None, None),
+    ],
+    ("qcew_annual", 2004): [
+        (2004, "state", "11000", "District of Columbia", "0", "Total Covered",
+         "10", "Total, all industries", "total", "50",
+         30112, 654321, 37245000000, 5120000000, 91000000, 1095, 56922),
+        (2004, "county", *WESTON, "31-33", "Manufacturing", "sector", "74",
+         12, None, None, None, None, None, None),
+        (2004, "microsa", "C1010", "Aberdeen, SD", "0", "Total Covered",
+         "10", "Total, all industries", "total", "80",
+         1410, 20510, 560000000, 210000000, 2900000, 525, 27304),
+        (2004, "csa", "CS104", "Albany-Schenectady, NY", "0", "Total Covered",
+         "10", "Total, all industries", "total", "30",
+         27040, 520300, 19800000000, 5300000000, 98000000, 732, 38055),
+        (2004, "csa", "CS122", "Atlanta--Athens-Clarke County--Sandy Springs, GA-AL",
+         "0", "Total Covered", "10", "Total, all industries", "total", "30",
+         140200, 2460100, 104000000000, 21000000000, 310000000, 813, 42275),
+        (2004, "national", "US000", "U.S. TOTAL", "5", "Private",
+         "21111", "Oil and gas extraction", "naics5", "17",
+         7602, 123250, 13100000000, 1100000000, 14000000, 2044, 106288),
+    ],
     ("qcew_annual", 2024): [
         (2024, "county", *WESTON, "10", "Total, all industries", "total", "71",
          1, 0, 30500, 30500, 400, 1173, 61000),
@@ -223,7 +269,7 @@ def test_qcew_files_are_the_raw_tables_v4_declares(lake: Execute) -> None:
 
 
 def test_qcew_measures_keys_and_ratios_name_columns_of_their_tables() -> None:
-    assert list(QCEW_MEASURES) == list(QCEW_TABLES) == list(QCEW_SOURCES) == list(_KEYS)
+    assert list(QCEW_MEASURES) == list(QCEW_TABLES) == list(QCEW_SOURCES) == list(QCEW_KEYS)
     for table, (_, schema) in QCEW_TABLES.items():
         measures = QCEW_MEASURES[table]
         raw = QCEW_FILES[QCEW_SOURCES[table]].schema
@@ -231,38 +277,45 @@ def test_qcew_measures_keys_and_ratios_name_columns_of_their_tables() -> None:
         assert {schema[c] for c in measures} == {raw[c] for c in measures.values()}  # no cast
         assert len(set(measures.values())) == len(measures)
         assert set(QCEW_RATIOS[table]) < set(measures)
-        assert set(_KEYS[table]) <= set(schema) - set(measures)
-    assert _KEYS["qcew_quarterly"] == (*_KEYS["qcew_annual"], "quarter")
+        assert set(QCEW_KEYS[table]) <= set(schema) - set(measures)
+    assert QCEW_KEYS["qcew_quarterly"] == (*QCEW_KEYS["qcew_annual"], "quarter")
 
 
-def test_qcew_levels_cover_the_44_aggregation_levels_of_the_single_files() -> None:
-    assert sorted(QCEW_LEVELS) == [
-        *(f"{area}{industry}" for area in (1,) for industry in range(9)),
-        "30",
-        *(f"{area}{industry}" for area in (4, 5, 7) for industry in range(9)),
-        "80",
-        *(str(code) for code in range(91, 97)),
-    ]
+def test_qcew_levels_are_the_44_aggregation_levels_of_the_single_files() -> None:
+    # spelled out from BLS's aggregation level titles, not read back from QCEW_LEVELS
+    industries: tuple[IndustryLevel, ...] = (
+        "total", "total", "domain", "supersector", "sector", "naics3", "naics4", "naics5", "naics6"
+    )  # fmt: skip
+    areas: Mapping[str, AreaType] = {"1": "national", "4": "msa", "5": "state", "7": "county"}
+    assert dict(QCEW_LEVELS) == {
+        **{
+            f"{digit}{depth}": (area, industry)
+            for digit, area in areas.items()
+            for depth, industry in enumerate(industries)
+        },
+        "30": ("csa", "total"),
+        "80": ("microsa", "total"),
+        "91": ("national_subtotal", "total"),
+        "92": ("national_subtotal", "total"),
+        "93": ("national_subtotal", "total"),
+        "94": ("national", "total"),
+        "95": ("national", "total"),
+        "96": ("state", "total"),
+    }
     assert len(QCEW_LEVELS) == 44
-    assert QCEW_LEVELS["10"] == QCEW_LEVELS["11"] == QCEW_LEVELS["95"] == ("national", "total")
     assert QCEW_LEVELS["44"] == ("msa", "sector")
     assert QCEW_LEVELS["58"] == ("state", "naics6")
     assert QCEW_LEVELS["72"] == ("county", "domain")
-    assert QCEW_LEVELS["73"] == ("county", "supersector")
-    assert QCEW_LEVELS["75"] == ("county", "naics3")
-    assert QCEW_LEVELS["96"] == ("state", "total")
-    assert {area for area, _ in QCEW_LEVELS.values()} == {
-        "national", "national_subtotal", "state", "county", "msa", "microsa", "csa"
-    }  # fmt: skip
-    assert [QCEW_LEVELS[f"7{industry}"][1] for industry in range(9)] == [
-        "total", "total", "domain", "supersector", "sector", "naics3", "naics4", "naics5", "naics6"
-    ]  # fmt: skip
 
 
 def test_qcew_years_are_the_yearly_files_each_table_can_be_built_from(seeded: Execute) -> None:
     with open_lake() as con:
         assert qcew_years(con, "qcew_quarterly") == [2002, 2025]
-        assert qcew_years(con, "qcew_annual") == [2024]  # no annual file for the current year
+        assert qcew_years(con, "qcew_annual") == [
+            2003,
+            2004,
+            2024,
+        ]  # no annual file for the current year
 
 
 def test_qcew_years_refuses_a_lake_qcew_was_never_fetched_into(lake: Execute) -> None:
@@ -458,6 +511,8 @@ def test_build_writes_the_named_qcew_tables_year_by_year(
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
         ["lake.bls.data.qcew_quarterly", "2002", "2", "rows"],
         ["lake.bls.data.qcew_quarterly", "2025", "6", "rows"],
+        ["lake.bls.data.qcew_annual", "2003", "1", "rows"],
+        ["lake.bls.data.qcew_annual", "2004", "6", "rows"],
         ["lake.bls.data.qcew_annual", "2024", "4", "rows"],
     ]
     with open_lake() as con:

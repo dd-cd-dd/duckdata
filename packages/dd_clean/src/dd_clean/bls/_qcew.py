@@ -29,8 +29,8 @@ type QcewFile = Literal[
     "qcew.ownership_titles",
 ]
 """A ``lake.bls.raw`` QCEW table ``dd_clean`` reads, named as its BLS file without the year: every
-``qcew.<year>_qtrly_singlefile`` lands in the one table ``qcew.qtrly_singlefile`` names, a year's
-rows being those whose ``filename`` is the yearly file. ``qcew.size_titles`` and
+``qcew.<year>_qtrly_singlefile`` lands in the one table ``qcew.qtrly_singlefile`` names, a yearly
+file's rows being those of its ``year``. ``qcew.size_titles`` and
 ``qcew.agglevel_titles`` are not read: size is constant and ``QCEW_LEVELS`` spells the levels."""
 type QcewTable = Literal["qcew_quarterly", "qcew_annual"]
 """A QCEW table of ``lake.bls.data``."""
@@ -68,7 +68,7 @@ QCEW_SOURCES: Final[Mapping[QcewTable, QcewFile]] = {
     "qcew_quarterly": "qcew.qtrly_singlefile",
     "qcew_annual": "qcew.annual_singlefile",
 }
-"""Each table -> the raw table its rows come from, one yearly file (one ``filename``) at a time."""
+"""Each table -> the raw table its rows come from, one yearly file (one ``year``) at a time."""
 
 QCEW_MEASURES: Final[Mapping[QcewTable, Mapping[str, str]]] = {
     "qcew_quarterly": {
@@ -103,8 +103,9 @@ QCEW_RATIOS: Final[Mapping[QcewTable, tuple[str, ...]]] = {
 are also null on a published row with no employment."""
 ESTABLISHMENTS_DISCLOSED_FROM: Final = 2004
 """The first year BLS discloses the establishment count of a suppressed cell. Before it the count
-is zero-filled with every other measure of the row (all 2,182,349 suppressed rows of the 2002
-annual file), so it is null there; from it on, a suppressed row keeps its real count."""
+is zero-filled with every other measure of the row (every suppressed row of the 2001-2003 annual
+and 2003 quarterly files), so it is null there; from it on, a suppressed row keeps its real count
+(2,140,574 of the 2,179,369 suppressed rows of the 2004 annual file are above 0)."""
 
 _AREAS: Final[Mapping[str, AreaType]] = {
     "1": "national",
@@ -187,13 +188,14 @@ QCEW_TABLES: Final[Mapping[QcewTable, Table]] = {
 }
 """Every ``QcewTable``, in build order -> its ``lake.bls.data`` table, which
 ``incubator/V7__bls_data_qcew.sql`` must also declare (NOT NULL on all but the measures)."""
-_KEYS: Final[Mapping[QcewTable, tuple[str, ...]]] = {
+QCEW_KEYS: Final[Mapping[QcewTable, tuple[str, ...]]] = {
     "qcew_quarterly": ("year", "area_code", "ownership_code", "industry_code", "quarter"),
     "qcew_annual": ("year", "area_code", "ownership_code", "industry_code"),
 }
-"""The unique key of each table, in the order its rows are sorted: a cell's quarters sit together,
-which is both the smaller parquet and the order queries filter in. DuckLake has no UNIQUE, so
-``qcew_checks`` asserts it."""
+"""The unique key of each table, in the order a build sorts its rows: a cell's quarters sit
+together, which is both the smaller parquet and the order queries filter in. The lake writes a year
+through several threads, so a scan returns sorted runs, not one sorted table: ``ORDER BY`` when
+order matters. DuckLake has no UNIQUE, so ``qcew_checks`` asserts the key."""
 
 
 def qcew_years(con: duckdb.DuckDBPyConnection, table: QcewTable) -> list[int]:
@@ -312,7 +314,7 @@ def build_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> L
             how="left",
         )
         .select(QCEW_TABLES[table].schema.names())
-        .sort(*_KEYS[table])
+        .sort(*QCEW_KEYS[table])
     )
 
 
@@ -323,11 +325,13 @@ def qcew_checks(
 
     ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
     ``rows_reconcile``) with up to five offending rows. Hand in a staged build, as ``write_qcew``
-    does: over the lazy pipeline every query re-runs it. Being ``assert``s, they need a Python
-    that is not run with ``-O``.
+    does: over the lazy pipeline every query re-runs it. ``rows_reconcile`` guards two things: its
+    employment half the null rules (a disclosed value nulled, a suppressed one kept), its row half
+    the caller (a frame that is not ``build_qcew(con, table, year)``: filtered, or another year's).
+    Being ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, schema = QCEW_TABLES[table]
-    key: tuple[str, ...] = _KEYS[table]
+    key: tuple[str, ...] = QCEW_KEYS[table]
     required: list[str] = [c for c in schema if c not in QCEW_MEASURES[table]]
     employment: list[str] = [c for c in QCEW_MEASURES[table] if "employment" in c]
 

@@ -18,6 +18,7 @@ from dd_clean.bls._oews import (
 from dd_clean.bls._qcew import (
     ESTABLISHMENTS_DISCLOSED_FROM,
     QCEW_FILES,
+    QCEW_KEYS,
     QCEW_LEVELS,
     QCEW_MEASURES,
     QCEW_RATIOS,
@@ -41,6 +42,7 @@ __all__ = [
     "OEWS_MEASURES",
     "OEWS_TABLES",
     "QCEW_FILES",
+    "QCEW_KEYS",
     "QCEW_LEVELS",
     "QCEW_MEASURES",
     "QCEW_RATIOS",
