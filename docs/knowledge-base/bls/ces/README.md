@@ -81,6 +81,7 @@ Definitions, verification against the data, estimation and seasonal adjustment a
 | File | Content |
 |---|---|
 | [ces_data_dictionary.md](ces_data_dictionary.md) | Field-level dictionary for every `lake.bls.raw.ce_*` table |
+| [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md) | Clean tables `lake.bls.data.ces_monthly` and `lake.bls.data.ces_annual`, field by field |
 | [series_id_and_classifications.md](series_id_and_classifications.md) | `series_id` anatomy; seasonal code; supersector tree and additivity; industry codes, `naics_code`, `display_level`, `publishing_status`; which data types exist where and since when |
 | [measures_and_methodology.md](measures_and_methodology.md) | Concept definitions; units and precision; formulas for every derived measure with checks against the data; annual and quarterly averages; diffusion indexes; collection and response rates; estimation; seasonal adjustment and footnote `I`; reliability |
 | [revisions_and_breaks.md](revisions_and_breaks.md) | Monthly and benchmark revision cycles; latest-month coverage; benchmark history; missing values and footnotes; the 2025 lapse; NAICS vintages; timeline of other breaks |
