@@ -54,7 +54,7 @@ Source: [area guide](https://www.bls.gov/cew/classifications/areas/area-guide.ht
 BLS now publishes MSAs as total covered only. Its pages disagree on the first affected quarter: the [area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm) and [overview](https://www.bls.gov/cew/overview.htm) say "beginning in the 2nd quarter of 2025"; [Q&A 22](https://www.bls.gov/cew/questions-and-answers.htm) and the [notice](https://www.bls.gov/cew/notices/2025/change-in-the-presentation-of-metropolitan-statistical-area-data-in-qcew.htm) say the third quarter of 2025. The 2025 quarterly file agrees with the latter: rows at `agglvl_code` 41-48 are populated for Q1 and Q2 and are all `-` placeholders for Q3 and Q4 (project profiling, 2026-11-09). In practice:
 
 - 2025 Q3 on: only `agglvl_code` 40 carries MSA data. Levels 41-48 are absent from the 2026 file.
-- `qcew_annual_singlefile` for 2025: what the MSA industry rows contain (absent, `N`, or a part-year value) was not profiled (unverified). Do not use 2025 annual MSA industry values without checking.
+- `qcew_annual_singlefile` for 2025 has no MSA industry rows at all: levels 41-48 are absent (573,107 rows in the 2024 annual file, 0 in 2025; measured 2026-11-10), so the Q1-Q2 2025 detail has no annual counterpart.
 - Later files will overwrite the 2025 partition until it is final; whether the Q1-Q2 2025 detail is retained is not stated (unverified).
 
 ### Counties
@@ -89,7 +89,7 @@ State-specific anomalies recorded in the [news release notes](https://www.bls.go
 - Typical size at national level: establishment counts rarely move more than 1% from initial to final, employment and wages rarely more than 0.1%. Establishment counts are usually revised down, employment and wages up. Larger recent cases: establishments about -2.1% for 2024 Q1 and -2.3% for 2025 Q1, employment +0.5% for 2022 Q2 ([revisions](https://www.bls.gov/cew/revisions/), as read by the project). Detailed cells can move far more, including changes of disclosure status.
 - The files have no vintage or preliminary marker. BLS overwrites the yearly file, and the lake replaces the partition, so only the latest vintage is held; `dd_src_modified_at` dates it. As of 2026-11-09 the lake's 2026 Q1 and all 2025 data are the vintage of the 2026-08-28 release: 2026 Q1 is preliminary, 2025 is final, and the 2025 annual averages are final.
 - `oty_*` values embed the prior-year value as of the same release; see [coverage_and_measures.md](coverage_and_measures.md#over-the-year-changes-oty_).
-- BLS publishes initial-to-final values for national and state totals from 2017 in a [revisions CSV](https://www.bls.gov/cew/revisions/qcew-revisions.csv) (not in the lake). The County Employment and Wages news release tables are never revised, so they can disagree with the files.
+- BLS publishes initial-to-final values for national and state totals from 2017 in a [revisions CSV](https://www.bls.gov/cew/revisions/qcew-revisions.csv) (not in the lake). Its "Final Value" equals the lake's total rows (`agglvl_code` 10 and 50) on all 2,160 figures for 2024 and 2025 (measured 2026-11-10). In those two years the first-published U.S. values differ from final by -0.02% to -0.19% for employment, -0.05% to -0.27% for wages and +0.6% to +2.4% for establishments; the largest state differences are 15.3% (establishments), 4.1% (employment) and 7.4% (wages, Wyoming 2024 Q4). The County Employment and Wages news release tables are never revised, so they can disagree with the files.
 
 ## Practical guidance
 

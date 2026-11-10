@@ -29,7 +29,7 @@ What is counted, how it is collected and how every published measure is computed
 | Employment | "The number of covered workers who worked during, or received pay for, the pay period which included the 12th day of the month" ([definitions](https://www.bls.gov/help/def/ew.htm)). Filled jobs, full- and part-time, permanent and temporary, counted at the place of work. A person with two covered jobs is counted twice. Workers on paid leave are included |
 | Total wages | "The wages paid by Unemployment Insurance covered employers during the calendar quarter, regardless of when the services were performed" ([definitions](https://www.bls.gov/help/def/ew.htm)). Under most state laws this includes bonuses, stock options, severance pay, profit distributions, the cash value of meals and lodging, tips and other gratuities, and in some states employer contributions to deferred-compensation plans such as 401(k). Employer contributions to social security, health insurance, UI, workers' compensation and private pensions are excluded; employee contributions to the same and tax withholding are included ([overview](https://www.bls.gov/cew/overview.htm), [concepts](https://www.bls.gov/opub/hom/cew/concepts.htm)) |
 | Taxable wages | The part of total wages subject to state UI tax, as reported by the state. Each state sets its own taxable wage base (the federal base is the first $7,000 per worker per year), so levels are not comparable across states and fall through the year as workers pass the base (the cross-state point is the project's inference; unverified on BLS pages) |
-| Contributions | UI taxes employers paid for the quarter. Depends on state tax schedules and each employer's experience rating. Federal agencies and other reimbursing employers pay no contributions, so both taxable wages and contributions are expected to be 0 for `own_code` 1 (not checked against the lake; unverified) |
+| Contributions | UI taxes employers paid for the quarter. Depends on state tax schedules and each employer's experience rating. Federal agencies and other reimbursing employers pay no contributions: both taxable wages and contributions are 0 on every disclosed `own_code` 1 row of 2024-2025, and on 94% of state and 52% of local government rows (measured 2026-11-10) |
 
 Units: all wage, taxable-wage and contribution columns are whole U.S. dollars, nominal. Employment is a count of jobs. Establishments is a count.
 
@@ -52,7 +52,7 @@ All formulas below are BLS definitions. Published values are whole dollars (wage
 avg_wkly_wage = total_qtrly_wages / ((month1_emplvl + month2_emplvl + month3_emplvl) / 3) / 13
 ```
 
-Computed by BLS on unrounded inputs ([definitions](https://www.bls.gov/help/def/ew.htm)). The divisor is always 13 weeks regardless of the calendar.
+Computed by BLS on unrounded inputs ([definitions](https://www.bls.gov/help/def/ew.htm)). The divisor is always 13 weeks regardless of the calendar. Measured on 2024-2025: rounding the formula applied to the published columns reproduces `avg_wkly_wage` on every disclosed row with employment (11.5 million), and when the three months sum to 0 the column is 0 even if wages were paid.
 
 ### Annual
 
@@ -67,6 +67,7 @@ avg_annual_pay       = total_annual_wages / annual_avg_emplvl
 Sources: [definitions](https://www.bls.gov/help/def/ew.htm), [annual layout](https://www.bls.gov/cew/about-data/downloadable-file-layouts/annual/naics-based-annual-layout.htm).
 
 - `avg_annual_pay` is pay per job, not per worker and not a full-time-equivalent salary.
+- Measured on 2024-2025 by rebuilding from `qcew_qtrly_singlefile`: `annual_avg_emplvl` is the 12-month sum divided by 12 and `annual_avg_estabs` the 4-quarter sum divided by 4, both with ties rounded to even, exact on every row; quarters in which the cell did not exist (`-`) count as zeros, so a cell that existed for one quarter has a quarter of its level. The wage sums are exact. `avg_annual_pay` and `annual_avg_wkly_wage` use the unrounded average employment: they match the rebuilt quotient (within 1) but not the quotient of the published columns, and can be non-zero where `annual_avg_emplvl` is 0.
 - Use the annual table for annual figures. Rebuilding them from `qcew_qtrly_singlefile` fails wherever any quarter of the cell is suppressed or absent, since suppressed quarters are zero-filled; the annual cell has its own disclosure decision. BLS also notes that averaging annual averages of components differs from its own method of aggregating the monthly or quarterly components first ([Q&A 9](https://www.bls.gov/cew/questions-and-answers.htm)).
 
 ### Location quotients (`lq_*`)
@@ -78,8 +79,9 @@ lq = (cell value / all-industry, all-ownership total of the same area)
 
 - "The reference industry is always the all-industry, all-ownerships total for the local area" and "the U.S. is used as the reference area for all LQs within the files" ([location quotients explained](https://www.bls.gov/cew/about-data/location-quotients-explained.htm)). The base cannot be changed; an LQ against a state or another base must be recomputed from levels.
 - 1 means the industry has the same share locally as nationally. For `US000` rows the LQ is 1 by construction.
-- BLS documents the formula with employment and states that "the calculation process is the same for the other data points". For the additive measures (establishments, wages, taxable wages, contributions) the formula applies directly. For the ratio measures (`lq_avg_wkly_wage`, `lq_annual_avg_wkly_wage`, `lq_avg_annual_pay`) BLS does not state the computation (unverified); do not interpret them without checking against recomputed values.
-- When any component is unavailable (suppressed, or a zero base), the LQ is set to 0 and `lq_disclosure_code` is `N` ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)). An `lq_*` of 0 with the flag set is missing, not "no concentration".
+- BLS documents the formula with employment and states that "the calculation process is the same for the other data points". For the additive measures (establishments, wages, taxable wages, contributions) the formula applies directly. For the ratio measures (`lq_avg_wkly_wage`, `lq_annual_avg_wkly_wage`, `lq_avg_annual_pay`) BLS does not state the computation. Measured on 2025 Q4, `lq_avg_wkly_wage` is the same ratio of ratios with the weekly wage in place of the level: (cell AWW / area all-industry, all-ownership AWW) / (U.S. AWW of the industry and ownership / U.S. all-industry, all-ownership AWW). It is not the cell's wage relative to the U.S. wage of the same industry. The annual ratio LQs were not recomputed (unverified).
+- Measured on 2025 Q4, the documented formula reproduces `lq_month3_emplvl`, `lq_total_qtrly_wages` and `lq_qtrly_estabs` to the published two decimals on more than 99.99% of unflagged rows.
+- When any component is unavailable (the cell or its U.S. reference cell is suppressed), the LQ is set to 0 and `lq_disclosure_code` is `N` ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)). An `lq_*` of 0 with the flag set is missing, not "no concentration". The establishment LQ is the exception: it stays published on flagged rows.
 
 ### Over-the-year changes (`oty_*`)
 
@@ -91,7 +93,8 @@ oty_<m>_pct_chg = 100 * (value(year, qtr) - value(year - 1, qtr)) / value(year -
 - Same cell, same quarter (or annual value), one year earlier. "Each OTY field was calculated using the rounded values present in the file"; the average-weekly-wage change is the difference of the two published averages, not a recomputation ([over-the-year calculations](https://www.bls.gov/cew/about-data/over-the-year-calculations.htm)).
 - The prior-year value is the one current when the file was built. Because prior-year files are revised in place, an `oty_*` value in the lake may not equal the difference of the two level values now in the lake if the two partitions were fetched at different vintages.
 - These are unadjusted comparisons: reclassifications, NAICS revisions, geography changes and employer reporting changes are all in the difference. The County Employment and Wages news release uses a different, adjusted prior-year base that removes administrative (noneconomic) changes, valid only for that release's comparison, so release figures can differ materially from `oty_*` ([technical note](https://www.bls.gov/cew/news-release-technical-note.htm), [calculation](https://www.bls.gov/opub/hom/cew/calculation.htm)).
-- When a component is unavailable the values are 0 and `oty_disclosure_code` is `N`.
+- When a component is unavailable the values are 0 and `oty_disclosure_code` is `N`, except the establishment change and percent change, which stay published.
+- Measured on 2025 against 2024: `oty_*_chg` equals the difference of the two published values on all 5.2 million rows disclosed in both years. A percent change from a prior value of 0 is written as `100.0` (or `0.0` when the current value is also 0), so `100.0` is ambiguous.
 
 ## Reading the average weekly wage
 

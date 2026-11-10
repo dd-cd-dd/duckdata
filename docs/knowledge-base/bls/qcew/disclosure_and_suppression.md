@@ -1,6 +1,6 @@
 # QCEW disclosure codes and suppression
 
-How withheld and non-existent cells appear in `qcew_qtrly_singlefile` and `qcew_annual_singlefile`, and what that does to sums. Counts marked "profiled" come from project profiling of the BLS files on 2026-11-07 and 2026-11-09; they were not recomputed from the lake. BLS statements were checked on 2026-11-09.
+How withheld and non-existent cells appear in `qcew_qtrly_singlefile` and `qcew_annual_singlefile`, and what that does to sums. Counts marked "profiled" come from project profiling of the BLS files on 2026-11-07 and 2026-11-09. Counts marked "measured" were queried from `lake.bls.raw` on 2026-11-10 (2024 and 2025 files, both final vintages). BLS statements were checked on 2026-11-09.
 
 ## The rule in one paragraph
 
@@ -14,7 +14,7 @@ QCEW never writes a blank or null measure. A cell that BLS withholds, or that do
 | `lq_disclosure_code` | All `lq_*` columns | NULL, `N` |
 | `oty_disclosure_code` | All `oty_*` columns | NULL, `N` |
 
-The BLS file writes disclosed as an empty string; the loader turns that into NULL and keeps `N` and `-` as text. The three flags are independent: a disclosed row can have `N` location quotients or over-the-year changes.
+The BLS file writes disclosed as an empty string; the loader turns that into NULL and keeps `N` and `-` as text. A disclosed row can have `N` location quotients or over-the-year changes, but a row whose `disclosure_code` is `N` or `-` always has both other flags `N` (measured). The two derived flags do not govern the establishment columns: `lq_qtrly_estabs`, `oty_qtrly_estabs_chg`, `oty_qtrly_estabs_pct_chg` and their annual equivalents stay published under an `N` flag, because the establishment count itself is ("Establishment count LQs and OTYCHs will still be available on these files", [Q&A](https://www.bls.gov/cew/questions-and-answers.htm); measured: the establishment LQ is non-zero on 16,157,417 of the 16,157,912 suppressed quarterly rows of 2024-2025 and recomputes from the counts).
 
 ## `disclosure_code` values
 
@@ -39,20 +39,24 @@ where disclosure_code is distinct from '-'
 |---|---:|---:|---:|---:|
 | 2026 quarterly (Q1 only) | 3,050,251 | 1,316,301 | 1,733,950 (57%) | 0 |
 | 2025 quarterly | 14,639,988 | 5,579,903 | 7,743,705 (53%) | 1,316,380 (9%) |
-| 2025 annual | 3,089,813 | not recorded | not recorded | 0 |
+| 2025 annual | 3,089,813 | 1,229,454 | 1,860,359 (60%) | 0 |
+| 2024 quarterly | 14,659,636 | 6,041,759 | 8,414,207 (57%) | 203,670 (1.4%) |
+| 2024 annual | 3,664,909 | 1,414,272 | 2,250,637 (61%) | 0 |
 | 1990 annual | 930,835 | 930,835 | 0 | 0 |
 
-All profiled. Other years were not profiled (unverified). BLS states that "approximately 60 percent of the most detailed level data are suppressed for confidentiality reasons" ([Q&A 6](https://www.bls.gov/cew/questions-and-answers.htm)); suppression is concentrated at county by six-digit NAICS (`agglvl_code` 78) and thins out toward state and national totals.
+The 2026 and 1990 rows are profiled, the 2024 and 2025 rows measured (the 2025 quarterly figures agree with the earlier profiling). Other years were not examined (unverified). BLS states that "approximately 60 percent of the most detailed level data are suppressed for confidentiality reasons" ([Q&A 6](https://www.bls.gov/cew/questions-and-answers.htm)); suppression is concentrated at county by six-digit NAICS (`agglvl_code` 78) and thins out toward state and national totals.
 
-In the 2026 Q1 file every `N` row has a nonzero establishment count and zero employment (profiled).
+In the 2026 Q1 file every `N` row has a nonzero establishment count and zero employment (profiled). The same holds for all 16,157,912 `N` rows of the 2024 and 2025 quarterly files, and every `-` row has all measures zero including establishments (measured). In the annual files an `N` row's `annual_avg_estabs` can be 0 (61,396 rows in 2024), when the four-quarter mean rounds down.
+
+A disclosed row is not always non-zero. 39,316 disclosed quarterly rows in 2024 and 36,485 in 2025 have zero employment in all three months, and 1,745 and 2,259 of those still report wages; `avg_wkly_wage` is then written as 0. In 2025 Q1 only, 2,060 rows at MSA industry levels 43-48 are disclosed with every measure 0 including establishments; the same cells are `-` in Q3-Q4, and 2025 Q1 has no `-` rows at MSA levels where 2024 Q1 had 5,938, so they are non-existent cells written without the dash (measured; BLS does not document it).
 
 ## Where `-` rows come from
 
-- **Constant row set per year.** The 2025 quarterly file has exactly 3,659,997 rows in each of its four quarters: a key that exists in any quarter is written for all four, and the quarters in which it does not exist are `-` rows. A cell that appears mid-year (new establishment, reclassification) or disappears therefore has `-` quarters. The 2026 file, with one quarter, has none. Whether older files follow the same rule was not profiled (unverified).
+- **Constant row set per year.** The 2025 quarterly file has exactly 3,659,997 rows in each of its four quarters: a key that exists in any quarter is written for all four, and the quarters in which it does not exist are `-` rows. A cell that appears mid-year (new establishment, reclassification) or disappears therefore has `-` quarters. The 2026 file, with one quarter, has none. The 2024 file follows the same rule (3,664,909 rows in each quarter; measured), and no key is `-` in all four quarters. Whether files before 2024 follow it was not examined (unverified); for 1990-2000 BLS describes keys with four `-` quarters that exist only in the annual file ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)).
 - **MSA industry detail from 2025 Q3.** Every row at `agglvl_code` 41-48 is `-` for 2025 Q3 and Q4. In Q1 there were none at these levels and in Q2 only a few (560 at level 47, 908 at level 48). See [comparability_over_time.md](comparability_over_time.md#geography).
-- **Other levels.** `-` also occurs at state (5x) and county (7x) detail and on a few national rows (15-18) in 2025 (profiled).
+- **Other levels.** `-` also occurs at state (5x) and county (7x) detail and on a few national rows (15-18) in 2025 (profiled). Outside the MSA cutoff they are 40,000 to 57,000 rows a quarter in 2024-2025, most of them county detail (measured).
 
-The annual file for 2025 has no `-` rows: a cell that existed in any quarter has an annual value.
+The annual files for 2024 and 2025 have no `-` rows: a cell that existed in any quarter has an annual row, and the annual key set equals the quarterly one (measured). The exception is MSA industry detail in 2025: levels 41-48 are missing from the 2025 annual file altogether, although they have real quarterly values for Q1 and Q2 (measured).
 
 ## Differences by era
 
@@ -66,7 +70,7 @@ Consequences for 1990-2000: the absence of a row does not mean the cell had no a
 
 ## LQ and OTY flags
 
-- `lq_disclosure_code` / `oty_disclosure_code` are `N`, with all governed values `0`, whenever any input is unavailable: the row itself is suppressed, the U.S. reference cell or the year-earlier cell is suppressed or missing, or a denominator is zero ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm); the zero-base case is from project observation).
+- `lq_disclosure_code` / `oty_disclosure_code` are `N`, with all governed values `0`, whenever any input is unavailable: the row itself is suppressed, or the U.S. reference cell or the year-earlier cell is suppressed or missing ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)). Measured on 2025: every disclosed row with `oty_disclosure_code` = `N` has a prior-year row that is `N` (369,936) or no prior-year row (17,065), and every disclosed 2025 Q4 row with `lq_disclosure_code` = `N` has a `US000` cell that is `N`, `-` or absent. A zero base does not set the flag: a prior-year `-` row or a real prior zero leaves `oty_disclosure_code` NULL, with the change computed against 0 and the percent change written as `100.0` (or `0.0` when the current value is also 0).
 - 2025 quarterly: `lq_disclosure_code` is `N` on 9,104,032 rows and `oty_disclosure_code` on 9,447,086 rows, both more than the 9,060,085 rows with a non-NULL `disclosure_code` (profiled).
 - 1990 annual: `lq_*` values are populated on 930,783 of 930,835 rows; `oty_disclosure_code` is `N` on 916,446 rows, presumably because the only NAICS-basis data before 1990 are all-industry totals, leaving no year-earlier value for industry cells (inference, unverified). The BLS Q&A says the 1990 files carry no LQs or OTYs at all, which overstates it (profiled). It says the same of the 2001 files (the first NAICS-coded year of record); those were not profiled (unverified).
 - `oty_*` is `N` in the first year of any new code: a new county or MSA code, a new NAICS code after a revision.
@@ -87,7 +91,9 @@ Beginning with the release of 2022-12-06, state and local government data are no
 - Take totals from the row at the level wanted (`agglvl_code`), never by summing lower levels.
 - Building an area that BLS does not publish (for example an MSA industry total after 2025 Q2 from county rows) only works if every component county row is disclosed: "if any county in an area is non-disclosed the area total cannot be computed" ([aggregation fact sheet](https://www.bls.gov/cew/publications/factsheets/aggregating-msa-microsa-and-csa-data-from-county-data.htm)).
 - Averages and shares computed over rows must exclude flagged rows; a `0` wage on an `N` row otherwise drags them down.
-- Suppression can change between preliminary and revised vintages of the same quarter, and between the quarterly and annual tables for the same cell (expected from the method; not measured, unverified).
+- Suppression differs between the quarterly and annual tables for the same cell (measured on 2024 and 2025): when the annual cell is disclosed none of its quarters is `N`, but 221,645 annual cells flagged `N` in 2024 (172,110 in 2025) have at least one disclosed quarter, and 92 (47) have all four disclosed. Summing a year of quarterly rows therefore mixes real quarters with zero-filled ones unless every quarter's flag is checked.
+- Suppression can also change between preliminary and revised vintages of the same quarter (expected from the method; not measured, unverified).
+- Where nothing is suppressed the files add up exactly: ownerships to the total, the 50 states and DC to `US000`, counties including `SS999` to their state, and every national private industry level to the private total (measured, 2025 Q4). Establishment counts add up even through suppressed cells.
 
 ## References
 
