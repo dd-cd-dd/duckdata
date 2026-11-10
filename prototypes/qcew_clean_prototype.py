@@ -119,12 +119,16 @@ def build(
         else (nw.col("annual_avg_emplvl") > 0) | (nw.col("avg_annual_pay") > 0)
     )
     agglvl: nw.Expr = nw.col("agglvl_code")
-    area_type: nw.Expr = nw.when(agglvl.is_in(AREA_TYPE["national"])).then(nw.lit("national"))
-    for name, codes in AREA_TYPE.items():
-        area_type = area_type.when(agglvl.is_in(codes)).then(nw.lit(name))
-    industry_level: nw.Expr = nw.when(agglvl >= "90").then(nw.lit("total"))
-    for digit, name in INDUSTRY_LEVEL.items():
-        industry_level = industry_level.when(agglvl.str.slice(1, 1) == digit).then(nw.lit(name))
+    area_type: nw.Expr = nw.coalesce(
+        *(nw.when(agglvl.is_in(codes)).then(nw.lit(name)) for name, codes in AREA_TYPE.items())
+    )
+    industry_level: nw.Expr = nw.coalesce(
+        nw.when(agglvl >= "90").then(nw.lit("total")),
+        *(
+            nw.when(agglvl.str.slice(1, 1) == digit).then(nw.lit(name))
+            for digit, name in INDUSTRY_LEVEL.items()
+        ),
+    )
 
     measures: dict[str, nw.Expr] = {
         friendly: (
@@ -188,7 +192,7 @@ def build(
         "own_code", ownership_name=nw.col("own_title")
     )
     industries: LakeFrame = scan(con, *RAW["qcew.industry_titles"]).select(
-        "industry_code",  # "NAICS 445 Food ...", "NAICS12 21111 Oil ...", "10 Total, all industries"
+        "industry_code",  # "NAICS 445 Food ...", "NAICS12 21111 Oil ...", "10 Total, ..."
         industry_name=nw.col("industry_title").str.replace_all(r"^(NAICS\d* )?[0-9-]+ ", ""),
     )
     built: LakeFrame = (
@@ -281,13 +285,16 @@ def run_build(
             )
             for year in years:
                 t0: float = time.perf_counter()
-                con.register("built", build(con, kind, year, ratios=ratios, sort=sort).to_native())
+                built: LakeFrame = build(con, kind, year, ratios=ratios, sort=sort)
+                con.register("built", built.to_native())
                 con.execute("create or replace temp table stage as from built")
                 t1: float = time.perf_counter()
                 mem: int = con.sql(
                     "select sum(memory_usage_bytes) from duckdb_memory()"
                 ).fetchall()[0][0]
-                found: dict[str, int] = checks(con, kind, year, nw.from_native(con.table("stage")))
+                found: dict[str, int] = checks(
+                    con, kind, year, scan(con, "stage", built.collect_schema())
+                )
                 t2: float = time.perf_counter()
                 target: Path = out / OUT[kind] / f"{year}.parquet"
                 con.execute(f"copy stage to '{target}' (format parquet, compression zstd)")
@@ -303,8 +310,10 @@ def run_build(
 
 @app.command(name="explore")
 def explore(*, out: Path, sql: Path) -> None:
-    """Run the ``;;``-separated statements of ``sql`` with views ``q`` / ``a`` over the built
-    parquet files and ``rq`` / ``ra`` over the raw tables, printing each result and its time."""
+    """Run the ``;;``-separated statements of ``sql``, printing each result and its time.
+
+    Views ``q`` / ``a`` are the built parquet files, ``rq`` / ``ra`` the raw tables.
+    """
     pl.Config.set_tbl_rows(100).set_tbl_cols(40).set_tbl_width_chars(260).set_fmt_str_lengths(60)
     with open_lake("read") as con:
         con.execute(f"create view q as from read_parquet('{out}/qcew_quarterly/*.parquet')")

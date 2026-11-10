@@ -122,7 +122,8 @@ def test_v2_declares_oews_schemas_not_null_on_all_but_the_measures(lake: Execute
     with open_lake() as con:
         assert con.sql(
             "select table_name from duckdb_tables() "
-            "where database_name = 'lake' and schema_name = 'data' order by table_name"
+            "where database_name = 'lake' and schema_name = 'data' "
+            "and table_name like 'oews%' order by table_name"
         ).fetchall() == [("oews_geo",), ("oews_national",)]
         for table in OEWS_TABLES:
             scan(con, *OEWS_TABLES[table])  # raises unless names, order and dtypes are its schema's

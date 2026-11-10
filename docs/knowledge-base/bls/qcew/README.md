@@ -96,6 +96,7 @@ Sources: [field definitions](https://www.bls.gov/help/def/ew.htm), [location quo
 |---|---|
 | [README.md](README.md) | This summary |
 | [qcew_data_dictionary.md](qcew_data_dictionary.md) | Every field of `lake.bls.raw.qcew_qtrly_singlefile`, `qcew_annual_singlefile` and the five `qcew_*_titles` tables: type, presence, semantics |
+| [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | Every column of the analysis-ready `lake.bls.data.qcew_quarterly` and `qcew_annual`: type, when it is null, semantics. Their design is in [qcew-clean-schema.md](../../../dev/qcew-clean-schema.md) |
 | [identifiers_and_classifications.md](identifiers_and_classifications.md) | Row key, area code construction, ownership, industry rollups and supersector mapping, all 56 aggregation levels, size classes, title-table caveats, LABSTAT `EN` series ID anatomy |
 | [coverage_and_measures.md](coverage_and_measures.md) | Data sources, coverage and exclusions, concept definitions, reference periods, formulas for every derived measure, imputation |
 | [disclosure_and_suppression.md](disclosure_and_suppression.md) | `N` and `-` flags, zero-fill rules by era, observed counts, government disclosure change, effect on aggregation |
