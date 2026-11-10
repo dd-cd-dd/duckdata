@@ -1,21 +1,116 @@
-"""The CES tables: V6 against the schemas, the measure map and the raw files."""
+"""The CES tables: V6, the measure map, the lazy build over a seeded lake, the checks, the write."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import date
 
+import duckdb
 import narwhals as nw
+import polars as pl
+import pytest
+from polars.testing import assert_frame_equal
 
+from dd_clean import cli
 from dd_clean.bls import (
     CES_COUNTS,
     CES_FILES,
     CES_MEASURES,
     CES_NULLABLE,
     CES_TABLES,
+    CesTable,
+    build_ces,
+    ces_checks,
+    collect,
     scan,
+    write_ces,
 )
-from dd_scrape.bls import CE
+from dd_scrape.bls import CE, EXTRACTED_AT, SRC_MODIFIED_AT
 from duckdata import open_lake
 
 type Execute = Callable[[str], None]
+
+HEALTH: str = "Private education and health services"
+MONTHLY: list[tuple[object, ...]] = [
+    (2025, date(2025, 10, 1), "05000000", "Total private", 1, "05", "Total private", None,
+     True, False),
+    (2026, date(2026, 8, 1), "30000000", "Manufacturing", 2, "30", "Manufacturing", None,
+     False, False),
+    (2026, date(2026, 8, 1), "30000000", "Manufacturing", 2, "30", "Manufacturing", None,
+     True, False),
+    (2026, date(2026, 8, 1), "65621100", "Offices of physicians", 5, "65", HEALTH, "6211",
+     True, False),
+    (2026, date(2026, 10, 1), "00000000", "Total nonfarm", 0, "00", "Total nonfarm", None,
+     False, True),
+    (2026, date(2026, 10, 1), "00000000", "Total nonfarm", 0, "00", "Total nonfarm", None,
+     True, True),
+]  # fmt: skip
+"""The seeded ces_monthly rows without measures and lineage, in key order: the period, the six
+industry columns, ``seasonally_adjusted``, ``preliminary``. No row for 2026-09, whose one
+observation is a data type without a column."""
+ANNUAL: list[tuple[object, ...]] = [
+    (2025, "05000000", "Total private", 1, "05", "Total private", None),
+    (2025, "65621100", "Offices of physicians", 5, "65", HEALTH, "6211"),
+]
+"""The seeded ces_annual rows without measures and lineage, in key order."""
+MANUFACTURING: dict[str, object] = {
+    "employment": 12_649_000,  # 01, x 1,000
+    "women_employment": 3_631_000,  # 10
+    "production_employment": 8_756_000,  # 06
+    "avg_weekly_hours": 40.6,  # 02
+    "avg_weekly_overtime_hours": 3.1,  # 04
+    "avg_hourly_earnings": 36.93,  # 03
+    "avg_hourly_earnings_excl_overtime": 35.57,  # 15
+    "avg_weekly_earnings": 1499.36,  # 11
+    "real_avg_hourly_earnings": 11.05,  # 13
+    "real_avg_weekly_earnings": 448.73,  # 12
+    "aggregate_weekly_hours": 513_549_000,  # 56
+    "aggregate_weekly_overtime_hours": 39_212_000,  # 58
+    "aggregate_weekly_payrolls": 18_965_365_000,  # 57
+    "aggregate_weekly_hours_index_2007": 92.4,  # 16
+    "aggregate_weekly_payrolls_index_2007": 158.8,  # 17
+    "production_avg_weekly_hours": 41.8,  # 07
+    "production_avg_weekly_overtime_hours": 4.1,  # 09
+    "production_avg_hourly_earnings": 30.38,  # 08
+    "production_avg_hourly_earnings_excl_overtime": 28.96,  # 33
+    "production_avg_weekly_earnings": 1269.88,  # 30
+    "production_real_avg_hourly_earnings": 9.28,  # 32
+    "production_real_avg_weekly_earnings": 387.89,  # 31
+    "production_aggregate_weekly_hours": 366_001_000,  # 81
+    "production_aggregate_weekly_overtime_hours": 35_900_000,  # 83
+    "production_aggregate_weekly_payrolls": 11_119_110_000,  # 82
+    "production_aggregate_weekly_hours_index_2002": 84.0,  # 34
+    "production_aggregate_weekly_payrolls_index_2002": 166.9,  # 35
+}
+"""Manufacturing, adjusted, August 2026: every measure, no two values equal. The reconciliation
+only counts, so it cannot see two ``CES_MEASURES`` entries swapped, but this can."""
+EXPECTED: Mapping[CesTable, tuple[list[tuple[object, ...]], list[dict[str, object]]]] = {
+    "ces_monthly": (
+        MONTHLY,
+        [
+            {"employment": 135_018_000},  # its two real earnings are -, footnote A: null
+            {"employment": 12_715_000, "production_employment": 8_799_000},
+            MANUFACTURING,
+            {"employment": 3_058_800, "women_employment": 2_430_300},  # 3058.8 thousand
+            {"employment": 160_277_000},
+            {"employment": 159_293_000},
+        ],
+    ),
+    "ces_annual": (
+        ANNUAL,
+        [
+            {
+                "employment": 134_948_000,
+                "avg_weekly_hours": 34.3,
+                "avg_hourly_earnings": 36.45,
+                "avg_weekly_earnings": 1248.86,
+                "real_avg_hourly_earnings": 11.31,
+                "real_avg_weekly_earnings": 387.63,
+                "aggregate_weekly_payrolls": 168_530_592_000,
+            },
+            {"employment": 3_008_800},
+        ],
+    ),
+}
+"""Table -> its seeded rows and, row by row, their non-null measures: every other is null."""
 
 
 def test_v6_declares_ces_schemas_not_null_on_all_but_the_measures_and_naics(lake: Execute) -> None:
@@ -63,3 +158,206 @@ def test_ces_files_are_every_default_file_in_fetch_order() -> None:
         "lake.bls.raw.ce_series",
         "lake.bls.raw.ce_data_0_allcesseries",
     ]
+
+
+def test_build_ces_lazily_builds_every_seeded_row_and_value(
+    lake: Execute, raw: Mapping[str, pl.DataFrame]
+) -> None:
+    lineage: list[tuple[object, ...]] = (
+        raw["ce.data.0.AllCESSeries"].select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows()
+    )
+    with open_lake() as con:
+        for table, (rows, cells) in EXPECTED.items():
+            lf = build_ces(con, table)
+            assert isinstance(lf.to_native(), duckdb.DuckDBPyRelation)
+            got: pl.DataFrame = collect(lf)
+            assert got.schema == CES_TABLES[table].schema.to_polars()
+            assert got.drop(*CES_MEASURES, EXTRACTED_AT, SRC_MODIFIED_AT).rows() == rows
+            assert got.select(*CES_MEASURES).to_dicts() == [
+                {**dict.fromkeys(CES_MEASURES), **row} for row in cells
+            ]
+            assert got.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == lineage
+
+
+def test_ces_checks_pass_on_the_seeded_builds(lake: Execute) -> None:
+    with open_lake() as con:
+        for table in CES_TABLES:
+            ces_checks(con, table, build_ces(con, table))  # raises unless every one holds
+
+
+def test_write_ces_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
+    with open_lake("write") as con:
+        lf = build_ces(con, "ces_annual").with_columns(nw.col("employment").cast(nw.Float64()))
+        with pytest.raises(ValueError, match=r"ces_annual_stage has drifted") as e:
+            write_ces(con, "ces_annual", lf)
+        assert "{'employment': Float64}" in str(e.value)
+        assert collect(scan(con, *CES_TABLES["ces_annual"])).is_empty()
+
+
+@pytest.mark.parametrize("table", ["ces_monthly", "ces_annual"])
+def test_write_ces_replaces_the_whole_table_idempotently(lake: Execute, table: CesTable) -> None:
+    with open_lake("write") as con:
+        write_ces(con, table, build_ces(con, table))
+    lake(  # a year bls.raw no longer holds: unlike OEWS it goes, a CES table being one vintage
+        f"insert into lake.bls.data.{table} by name "  # noqa: S608
+        f"select 2024::smallint as year, * exclude (year) from lake.bls.data.{table} limit 1"
+    )
+    with open_lake("write") as con:
+        for _ in range(2):
+            write_ces(con, table, build_ces(con, table))
+        assert_frame_equal(
+            collect(scan(con, *CES_TABLES[table])),
+            collect(build_ces(con, table)),
+            check_row_order=False,
+        )
+        assert (
+            con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
+            == []
+        )
+
+
+@pytest.mark.parametrize(
+    ("table", "break_raw", "offending"),
+    [
+        (
+            "ces_monthly",
+            "delete from lake.bls.raw.ce_industry where industry_code = '65621100'",
+            (
+                '"date":"2026-08-01","industry_code":"65621100","industry_name":null,'
+                '"industry_level":null,"supersector_code":"65","supersector_name":"Private'
+            ),
+        ),
+        (
+            "ces_annual",
+            "delete from lake.bls.raw.ce_supersector where supersector_code = '65'",
+            '"industry_level":5,"supersector_code":"65","supersector_name":null',
+        ),
+        (  # a seasonal code that is neither S nor U
+            "ces_monthly",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set series_id = 'CEX' || "
+                "substr(series_id, 4) where series_id like 'CES65621100%'"
+            ),
+            '"supersector_name":"Private education and health services","seasonally_adjusted":null',
+        ),
+    ],
+)
+def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
+    lake: Execute, table: CesTable, break_raw: str, offending: str
+) -> None:
+    with open_lake("write") as con:
+        write_ces(con, table, build_ces(con, table))
+    lake(break_raw)
+    with open_lake("write") as con:
+        with pytest.raises(AssertionError, match=rf"{table} failed check labels_found") as e:
+            write_ces(con, table, build_ces(con, table))
+        assert offending in str(e.value)
+        assert len(collect(scan(con, *CES_TABLES[table]))) == len(EXPECTED[table][0])
+
+
+def test_v6_not_null_still_refuses_a_null_label(lake: Execute) -> None:
+    with open_lake("write") as con:  # the backstop under labels_found, for any other writer
+        write_ces(con, "ces_monthly", build_ces(con, "ces_monthly"))
+        with pytest.raises(
+            duckdb.ConstraintException, match=r"NOT NULL .*ces_monthly\.industry_name$"
+        ):
+            con.execute(
+                "insert into lake.bls.data.ces_monthly by name "
+                "select * replace (null as industry_name) from lake.bls.data.ces_monthly"
+            )
+        assert len(collect(scan(con, *CES_TABLES["ces_monthly"]))) == len(MONTHLY)
+
+
+@pytest.mark.parametrize(
+    ("table", "tamper", "check", "offending"),
+    [
+        (  # raw landed twice over, say: max would keep one of two observations
+            "ces_monthly",
+            (
+                "insert into lake.bls.raw.ce_data_0_allcesseries select * replace "
+                "(value + 1 as value) from lake.bls.raw.ce_data_0_allcesseries "
+                "where series_id = 'CES6562110001'"
+            ),
+            "values_reconcile",
+            '{"year":2026,"built":33,"published":34}',
+        ),
+        (  # DuckLake has no UNIQUE, so nothing stops a second Manufacturing row landing
+            "ces_monthly",
+            (
+                "insert into lake.bls.raw.ce_industry "
+                "from lake.bls.raw.ce_industry where industry_code = '30000000'"
+            ),
+            "unique_key",
+            '"industry_code":"30000000","seasonally_adjusted":true,"rows":2}',
+        ),
+        (  # an annual average of an adjusted series: a second row for its year and industry
+            "ces_annual",
+            (
+                "insert into lake.bls.raw.ce_data_0_allcesseries select * replace "
+                "('CES0500000001' as series_id) from lake.bls.raw.ce_data_0_allcesseries "
+                "where series_id = 'CEU0500000001' and period = 'M13'"
+            ),
+            "unique_key",
+            '{"year":2025,"industry_code":"05000000","rows":2}',
+        ),
+        (  # a fourth decimal of thousands: a fraction of a job, which a bigint would round away
+            "ces_monthly",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set value = 3058.8125 "
+                "where series_id = 'CES6562110001'"
+            ),
+            "counts_whole",
+            (
+                '{"year":2026,"period":"M08","industry_code":"65621100","data_type_code":"01",'
+                '"value":3058.8125}'
+            ),
+        ),
+        (  # rows of an earlier upload beside the latest
+            "ces_annual",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set dd_src_modified_at = "
+                "dd_src_modified_at - interval 1 month where series_id like 'CEU65621100%'"
+            ),
+            "one_vintage",
+            '{"dd_src_modified_at":"2026-04-15T14:00:00',
+        ),
+    ],
+)
+def test_a_broken_invariant_fails_its_check_and_writes_nothing(
+    lake: Execute, table: CesTable, tamper: str, check: str, offending: str
+) -> None:
+    lake(tamper)
+    with open_lake("write") as con:
+        with pytest.raises(AssertionError, match=rf"{table} failed check {check}") as e:
+            write_ces(con, table, build_ces(con, table))
+        assert offending in str(e.value)
+        assert collect(scan(con, *CES_TABLES[table])).is_empty()
+        assert (
+            con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
+            == []
+        )
+
+
+def test_write_ces_refuses_an_empty_build_and_keeps_the_previous_rows(lake: Execute) -> None:
+    with open_lake("write") as con:
+        write_ces(con, "ces_monthly", build_ces(con, "ces_monthly"))
+    lake("delete from lake.bls.raw.ce_data_0_allcesseries")  # an aborted fetch, say
+    with open_lake("write") as con:
+        with pytest.raises(ValueError, match="nothing to write"):
+            write_ces(con, "ces_monthly", build_ces(con, "ces_monthly"))
+        assert len(collect(scan(con, *CES_TABLES["ces_monthly"]))) == len(MONTHLY)
+
+
+def test_build_logs_a_failed_ces_check_and_still_builds_the_other_table(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    lake("delete from lake.bls.raw.ce_industry where industry_code = '30000000'")
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: ces_monthly$"):
+        cli.app(["bls", "build", "ces_monthly", "ces_annual", "ces_monthly"])
+    (failure,) = logs  # the failure: the log, and only it
+    assert failure.startswith(
+        "ces_monthly: AssertionError: lake.bls.data.ces_monthly failed check labels_found: "
+    )
+    assert '"industry_code":"30000000","industry_name":null' in failure
+    (line,) = capsys.readouterr().out.splitlines()  # the table that built: stdout, and only it
+    assert line.split() == ["lake.bls.data.ces_annual", "2025", "2", "rows"]

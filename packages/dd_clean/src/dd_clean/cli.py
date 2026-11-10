@@ -1,7 +1,7 @@
 """``dd-clean``: the cyclopts entrypoint. Results go to stdout, failures to stderr via loguru."""
 
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Final, Literal
 
 import duckdb
@@ -44,8 +44,8 @@ def _each[T: str](
 
 
 @bls_app.command(name="describe")
-def describe(*names: bls.OewsFile) -> None:
-    """Print each raw OEWS table's row count and schema, checking it is what dd-clean expects.
+def describe(*names: bls.OewsFile | bls.CesFile) -> None:
+    """Print each raw BLS table's row count and schema, checking it is what dd-clean expects.
 
     Run from the repo root; the lake is only read. One line per table on stdout. A missing or
     drifted table is logged and the rest still run; exits 1 if any failed.
@@ -53,43 +53,53 @@ def describe(*names: bls.OewsFile) -> None:
     Parameters
     ----------
     names
-        BLS OEWS files (oe.series, oe.data.1.AllData, oe.area, ...). Defaults to every one.
+        BLS OEWS and CES files (oe.series, oe.data.1.AllData, ce.industry,
+        ce.data.0.AllCESSeries, ...). Defaults to every one.
     """
+    files: Mapping[bls.OewsFile | bls.CesFile, bls.Table] = {**bls.OEWS_FILES, **bls.CES_FILES}
 
-    def one(con: duckdb.DuckDBPyConnection, name: bls.OewsFile) -> None:
-        lf: bls.LakeFrame = bls.scan(con, *bls.OEWS_FILES[name])
+    def one(con: duckdb.DuckDBPyConnection, name: bls.OewsFile | bls.CesFile) -> None:
+        lf: bls.LakeFrame = bls.scan(con, *files[name])
         print(
-            f"{bls.OEWS_FILES[name].name:<35} {len(lf.to_native()):>12,} rows  "
+            f"{files[name].name:<35} {len(lf.to_native()):>12,} rows  "
             + ", ".join(f"{c} {d}" for c, d in lf.collect_schema().items()),
             flush=True,
         )
 
-    _each("read", names or list(bls.OEWS_FILES), one)
+    _each("read", names or list(files), one)
 
 
 @bls_app.command(name="build")
-def build(*tables: bls.OewsTable) -> None:
-    """Build the OEWS tables of lake.bls.data from lake.bls.raw.
+def build(*tables: bls.OewsTable | bls.CesTable) -> None:
+    """Build the OEWS and CES tables of lake.bls.data from lake.bls.raw.
 
     Run from the repo root, after dd-scrape bls fetch and incubate migrate. Each table is built
-    and checked inside DuckDB, then the years it holds are replaced in one transaction: earlier
-    years stay, and a table that fails a check keeps its previous rows. Prints each table's rows
-    per year (and geo_type) on stdout. A failed table is logged and the rest still run; exits 1
-    if any failed.
+    and checked inside DuckDB, then written in one transaction, so a table that fails a check
+    keeps its previous rows. An OEWS table has the years it holds replaced and keeps earlier
+    years; a CES table is replaced whole, as BLS restates every series each month. Prints each
+    table's rows per year (and geo_type) on stdout. A failed table is logged and the rest still
+    run; exits 1 if any failed.
 
     Parameters
     ----------
     tables
-        oews_national, oews_geo. Defaults to both.
+        oews_national, oews_geo, ces_monthly, ces_annual. Defaults to all four.
     """
 
-    def one(con: duckdb.DuckDBPyConnection, table: bls.OewsTable) -> None:
-        bls.write_oews(con, table, bls.OEWS_BUILDS[table](con))
+    def one(con: duckdb.DuckDBPyConnection, table: bls.OewsTable | bls.CesTable) -> None:
+        written: bls.Table
+        match table:
+            case "oews_national" | "oews_geo":
+                bls.write_oews(con, table, bls.OEWS_BUILDS[table](con))
+                written = bls.OEWS_TABLES[table]
+            case "ces_monthly" | "ces_annual":
+                bls.write_ces(con, table, bls.build_ces(con, table))
+                written = bls.CES_TABLES[table]
         by: list[str] = ["year", "geo_type"] if table == "oews_geo" else ["year"]
         for *labels, rows in bls.collect(
-            bls.scan(con, *bls.OEWS_TABLES[table]).group_by(*by).agg(nw.len()).sort(*by)
+            bls.scan(con, *written).group_by(*by).agg(nw.len()).sort(*by)
         ).rows():
-            name: str = " ".join(map(str, [bls.OEWS_TABLES[table].name, *labels]))
+            name: str = " ".join(map(str, [written.name, *labels]))
             print(f"{name:<40} {rows:>12,} rows", flush=True)
 
-    _each("write", tables or list(bls.OEWS_TABLES), one)
+    _each("write", tables or [*bls.OEWS_TABLES, *bls.CES_TABLES], one)

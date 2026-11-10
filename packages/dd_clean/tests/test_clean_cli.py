@@ -8,14 +8,14 @@ import polars as pl
 import pytest
 
 from dd_clean import cli
-from dd_clean.bls import OEWS_TABLES, collect, scan
-from dd_scrape.bls import OE, bls_table
+from dd_clean.bls import CES_TABLES, OEWS_TABLES, collect, scan
+from dd_scrape.bls import CE, OE, bls_table
 from duckdata import open_lake
 
 type Execute = Callable[[str], None]
 
 
-def test_describe_prints_every_raw_oews_table(
+def test_describe_prints_every_raw_oews_and_ces_table(
     lake: Execute,
     raw: Mapping[str, pl.DataFrame],
     logs: list[str],
@@ -24,7 +24,7 @@ def test_describe_prints_every_raw_oews_table(
     cli.app(["bls", "describe"], result_action="return_value")
     out: list[str] = capsys.readouterr().out.splitlines()
     assert [line.split()[:3] for line in out] == [
-        [bls_table(name), f"{len(raw[name]):,}", "rows"] for name in OE.defaults
+        [bls_table(name), f"{len(raw[name]):,}", "rows"] for name in (*OE.defaults, *CE.defaults)
     ]
     assert logs == []  # nothing failed: every line is a result, on stdout
     assert out[-1].endswith(
@@ -52,7 +52,7 @@ def test_describe_runs_each_table_once_keeps_going_and_exits_1(
     assert line.startswith("lake.bls.raw.oe_release ")
 
 
-def test_build_writes_both_tables_and_prints_their_rows(
+def test_build_writes_every_table_and_prints_their_rows(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.app(["bls", "build"], result_action="return_value")
@@ -63,9 +63,13 @@ def test_build_writes_both_tables_and_prints_their_rows(
         ["lake.bls.data.oews_geo", "2025", "national", "2", "rows"],
         ["lake.bls.data.oews_geo", "2025", "nonmetro", "1", "rows"],
         ["lake.bls.data.oews_geo", "2025", "state", "3", "rows"],
+        ["lake.bls.data.ces_monthly", "2025", "1", "rows"],
+        ["lake.bls.data.ces_monthly", "2026", "5", "rows"],
+        ["lake.bls.data.ces_annual", "2025", "2", "rows"],
     ]
     with open_lake() as con:
         assert [len(collect(scan(con, *t))) for t in OEWS_TABLES.values()] == [3, 7]
+        assert [len(collect(scan(con, *t))) for t in CES_TABLES.values()] == [6, 2]
 
 
 def test_build_runs_each_table_once_keeps_going_and_exits_1(
