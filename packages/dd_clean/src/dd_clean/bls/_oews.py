@@ -95,26 +95,29 @@ OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
 """Every ``OewsFile``, in fetch order -> its ``lake.bls.raw`` table."""
 
 
-_SHARED: Final[
-    Mapping[str, nw.dtypes.DType]
-] = {  # CHANGEME: Can't this just be an actual TypedDict class style?
-    "hourly_mean_wage": nw.Float64(),
-    "hourly_p10_wage": nw.Float64(),
-    "hourly_p25_wage": nw.Float64(),
-    "hourly_median_wage": nw.Float64(),
-    "hourly_p75_wage": nw.Float64(),
-    "hourly_p90_wage": nw.Float64(),
-    "annual_mean_wage": nw.Float64(),
-    "annual_p10_wage": nw.Float64(),
-    "annual_p25_wage": nw.Float64(),
-    "annual_median_wage": nw.Float64(),
-    "annual_p75_wage": nw.Float64(),
-    "annual_p90_wage": nw.Float64(),
-    "mean_wage_rse_pct": nw.Float64(),
-    "hourly_wages_top_coded": nw.Boolean(),
-    "annual_wages_top_coded": nw.Boolean(),
-}
-"""The wage and top-code columns both tables hold, just before their lineage."""
+class _Wages(NamedTuple):
+    """The wage and top-code columns both tables hold, just before their lineage.
+
+    Each field's default is its dtype, so ``zip(_Wages._fields, _Wages())`` is their schema.
+    """
+
+    hourly_mean_wage: nw.Float64 = nw.Float64()
+    hourly_p10_wage: nw.Float64 = nw.Float64()
+    hourly_p25_wage: nw.Float64 = nw.Float64()
+    hourly_median_wage: nw.Float64 = nw.Float64()
+    hourly_p75_wage: nw.Float64 = nw.Float64()
+    hourly_p90_wage: nw.Float64 = nw.Float64()
+    annual_mean_wage: nw.Float64 = nw.Float64()
+    annual_p10_wage: nw.Float64 = nw.Float64()
+    annual_p25_wage: nw.Float64 = nw.Float64()
+    annual_median_wage: nw.Float64 = nw.Float64()
+    annual_p75_wage: nw.Float64 = nw.Float64()
+    annual_p90_wage: nw.Float64 = nw.Float64()
+    mean_wage_rse_pct: nw.Float64 = nw.Float64()
+    hourly_wages_top_coded: nw.Boolean = nw.Boolean()
+    annual_wages_top_coded: nw.Boolean = nw.Boolean()
+
+
 OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
     "oews_national": Table(
         f"lake.{BLS_DATA}.oews_national",
@@ -131,7 +134,7 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
                 "occupation_level": nw.Int8(),
                 "employment": nw.Int64(),
                 "employment_rse_pct": nw.Float64(),
-                **_SHARED,
+                **dict(zip(_Wages._fields, _Wages(), strict=True)),
                 EXTRACTED_AT: nw.Datetime("us", "UTC"),
                 SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
             }
@@ -152,7 +155,7 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
                 "employment_rse_pct": nw.Float64(),
                 "employment_per_1000_jobs": nw.Float64(),
                 "location_quotient": nw.Float64(),
-                **_SHARED,
+                **dict(zip(_Wages._fields, _Wages(), strict=True)),
                 EXTRACTED_AT: nw.Datetime("us", "UTC"),
                 SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
             }
