@@ -280,7 +280,7 @@ def defaults() -> tuple[str, ...]:
     """What a bare ``fetch`` pulls: ``OE.defaults``, then ``history_files()`` (one GET).
 
     ``OE.defaults`` (every fixed table, then ``oe.data.1.AllData``) stays offline: ``dd_clean``
-    reads it.
+    lists it (``describe``). Its builds read the history files.
     """
     return (*OE.defaults, *history_files())
 

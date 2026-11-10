@@ -553,7 +553,7 @@ def test_build_logs_a_failed_year_builds_the_others_and_exits_1(
     assert table == "qcew_quarterly: ValueError: 1 of 2 years failed: 2025"
     assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()] == [
         ["lake.bls.data.qcew_quarterly", "2002"],
-        ["lake.bls.data.oews_national", "2025"],
+        *(["lake.bls.data.oews_national", str(year)] for year in (2011, 2012, 2017, 2025)),
     ]
 
 

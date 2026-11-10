@@ -21,7 +21,7 @@ import polars as pl
 import pytest
 from loguru import logger
 
-from dd_scrape.bls import CE, EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema
+from dd_scrape.bls import CE, EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema, oews
 from duckdata import open_lake
 
 type Execute = Callable[[str], None]
@@ -53,8 +53,7 @@ NATION_ALL: Final[Mapping[str, float]] = {
     "14": 80520.0, "15": 128560.0,
 }  # fmt: skip
 """``datatype_code`` -> value of the nation's All Occupations, all industries, May 2025: the real
-numbers, every one of the 15 national datatypes, no two equal, so a swapped ``OEWS_MEASURES`` entry
-moves a value the tests see."""
+numbers, every one of the 15 national datatypes."""
 OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # national, all industries: All Occupations with every national datatype ...
     *(
@@ -87,8 +86,9 @@ OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # the nonmetro whose name does not end in "nonmetropolitan area"
     Obs("M", "3900002", "39", "000000", "00--01", "000000", "01", 126170.0, None),
 )
-"""Real-looking OEWS observations (May 2025, ``A01``): every kind of key ``bls.data`` has, and the
-footnotes 4, 5 and 8. Both ``SERIES`` and ``DATA`` are generated from them."""
+"""Real-looking ``time.series`` observations (May 2025, ``A01``) with the footnotes 4, 5 and 8:
+what ``SERIES`` and ``DATA`` are generated from. ``describe`` and the ``scan`` tests read these
+tables; the OEWS builds read ``WORKBOOKS``."""
 SERIES: Final = pl.DataFrame(
     [
         {
@@ -102,7 +102,7 @@ SERIES: Final = pl.DataFrame(
             "area_code": o.area,
             "sector_code": o.sector,
             "series_title": f"Datatype {o.datatype} for {o.occupation} in {o.industry} in {o.area}",
-            "footnote_codes": None,  # dd_clean never reads oe.series footnotes
+            "footnote_codes": None,
             "begin_year": 2025,
             "begin_period": "A01",
             "end_year": 2025,
@@ -176,6 +176,191 @@ AREA: Final = pl.DataFrame(
     },
     schema=file_schema(OE, "oe.area"),
 )
+
+
+def _row(
+    area: tuple[str, str, str],
+    industry: tuple[str, str | None, str],
+    occupation: tuple[str, str, str | None],
+    **cells: str,
+) -> dict[str, str | None]:
+    """One all-data workbook row as ``dd_scrape`` lands it: ``area`` is ``(area, area_title,
+    area_type)``, ``industry`` ``(naics, naics_title, own_code)``, ``occupation`` ``(occ_code,
+    occ_title, o_group)``; ``cells`` are any other columns, a column not given being an empty
+    cell (null)."""
+    return {
+        **dict(zip(("area", "area_title", "area_type"), area, strict=True)),
+        **dict(zip(("naics", "naics_title", "own_code"), industry, strict=True)),
+        **dict(zip(("occ_code", "occ_title", "o_group"), occupation, strict=True)),
+        **cells,
+    }
+
+
+US: Final = ("99", "U.S.", "1")
+CALIFORNIA: Final = ("06", "California", "2")
+CROSS: Final = ("000000", "Cross-industry", "1235")
+ALL: Final = ("00-0000", "All Occupations", "total")
+NATION: Final[Mapping[str, str]] = {
+    "tot_emp": "155495730", "emp_prse": "0", "h_mean": "33.54", "a_mean": "69770",
+    "mean_prse": "0.1", "h_pct10": "15", "h_pct25": "18.07", "h_median": "24.51",
+    "h_pct75": "38.71", "h_pct90": "61.81", "a_pct10": "31200", "a_pct25": "37590",
+    "a_median": "50980", "a_pct75": "80520", "a_pct90": "128560",
+}  # fmt: skip
+"""Workbook column -> cell of the nation's All Occupations, all industries, May 2025: the real
+numbers, every national measure, no two equal, so a swapped ``OEWS_MEASURES`` entry moves a value
+the tests see."""
+WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
+    # the oldest workbook: only total and major rows say their o_group, one industry has no title
+    2011: [
+        _row(US, CROSS, ALL, tot_emp="128278550", h_mean="21.74"),
+        _row(US, CROSS, ("11-1011", "Chief Executives", None), tot_emp="267370", h_pct90="#"),
+        _row(US, ("48-49", "Transportation and Warehousing", "59"), ALL, tot_emp="5539690"),
+        _row(US, ("491100", None, "1"), ALL, tot_emp="634110"),
+    ],
+    # 29 columns, as 2011: "detail", own_code 5 on the cross-industry rows, a split that names its
+    # owner in its title, an untitled industry, and a metropolitan division
+    2012: [
+        _row(US, ("000000", "Cross-industry", "5"), ALL, tot_emp="130287700"),
+        _row(US, ("61", "Educational Services", "235"), ALL, tot_emp="12536190"),
+        _row(
+            US,
+            ("611000", "Educational Services (including private, state, and local)", "235"),
+            ALL,
+            tot_emp="12536190",
+        ),
+        _row(US, ("611000", "Educational Services, Privately owned", "5"), ALL, tot_emp="2885140"),
+        _row(
+            US,
+            (
+                "611400",
+                "Business schools and computer and management training - Privately owned",
+                "5",
+            ),
+            ALL,
+            tot_emp="73230",
+        ),
+        _row(US, ("72", "Accommodation and Food Services", "5"), ALL, tot_emp="11738380"),
+        _row(US, ("722511", None, "5"), ALL, tot_emp="4563920"),
+        _row(
+            ("35644", "New York-White Plains-Wayne, NY-NJ Metropolitan Division", "5"),
+            ("000000", "Cross-industry", "5"),
+            ("15-1134", "Web Developers", "detail"),
+            tot_emp="6540",
+            jobs_1000="1.262",
+            loc_quotient="1.6",
+        ),
+    ],
+    # 30 columns: i_group, and a row repeated under each group it belongs to
+    2017: [
+        _row(US, CROSS, ALL, i_group="cross-industry", tot_emp="142549250"),
+        _row(US, ("31-33", "Manufacturing", "5"), ALL, i_group="sector", tot_emp="12356120"),
+        *(  # an industry that is its only 4-digit industry too
+            _row(
+                US,
+                ("327000", "Nonmetallic Mineral Product Manufacturing", "5"),
+                ALL,
+                i_group=group,
+                tot_emp="406810",
+            )
+            for group in ("3-digit", "4-digit")
+        ),
+        _row(
+            US,
+            ("3250A1", "Chemical Manufacturing (3251, 3252, 3253, and 3259 only)", "5"),
+            ALL,
+            i_group="4-digit",
+            tot_emp="349900",
+        ),
+        *(  # an occupation that is a broad group and its only detailed one: BLS left the
+            # employment of one of the two unpublished
+            _row(
+                US,
+                CROSS,
+                ("13-1020", "Buyers and Purchasing Agents", group),
+                i_group="cross-industry",
+                tot_emp=employment,
+                h_mean="32.27",
+            )
+            for group, employment in (("broad", "419650"), ("detailed", "**"))
+        ),
+    ],
+    # all 32 columns: every kind of area, an ownership split, and each way a cell holds no number
+    2025: [
+        _row(US, CROSS, ALL, i_group="cross-industry", prim_state="US", **NATION),
+        _row(  # both medians top-coded
+            US,
+            CROSS,
+            ("29-1211", "Anesthesiologists", "detailed"),
+            i_group="cross-industry",
+            tot_emp="31220",
+            h_mean="161.85",
+            h_median="#",
+            a_median="#",
+        ),
+        _row(US, ("22", "Utilities", "5"), ALL, i_group="sector", tot_emp="587060"),
+        _row(
+            US,
+            ("221111", "Hydroelectric Power Generation", "5"),
+            ALL,
+            i_group="6-digit",
+            tot_emp="3520",
+            emp_prse="**",
+            h_mean="52.66",
+            pct_total="100",
+        ),
+        _row(US, ("61", "Educational Services", "235"), ALL, i_group="sector", tot_emp="13834010"),
+        _row(
+            US,
+            ("611000", "Educational Services", "2"),
+            ALL,
+            i_group="3-digit, ownership",
+            tot_emp="2640550",
+        ),
+        # a state: the two measures that are relative to an area ...
+        _row(
+            CALIFORNIA,
+            CROSS,
+            ALL,
+            i_group="cross-industry",
+            tot_emp="18213700",
+            jobs_1000="1000",
+            loc_quotient="1",
+        ),
+        _row(  # ... and an annual-only occupation whose annual p90 alone is top-coded
+            CALIFORNIA,
+            CROSS,
+            ("25-1071", "Health Specialties Teachers, Postsecondary", "detailed"),
+            i_group="cross-industry",
+            tot_emp="22030",
+            h_mean="*",
+            h_pct90="*",
+            a_mean="151240",
+            a_pct90="#",
+            annual="TRUE",
+        ),
+        _row(("66", "Guam", "3"), CROSS, ALL, i_group="cross-industry", tot_emp="64460"),
+        _row(  # a metro, its wages not released
+            ("10180", "Abilene, TX", "4"),
+            CROSS,
+            ("15-1254", "Web Developers", "detailed"),
+            i_group="cross-industry",
+            tot_emp="60",
+            h_mean="*",
+            a_mean="*",
+            mean_prse="*",
+        ),
+        _row(
+            ("3900002", "North Northeastern Ohio nonmetropolitan area (noncontiguous)", "6"),
+            CROSS,
+            ALL,
+            i_group="cross-industry",
+            tot_emp="126170",
+        ),
+    ],
+}
+"""year -> the rows of its all-data workbook, as ``dd_scrape`` lands them (all text, the year's own
+columns): every kind of row ``bls.data`` has and every drift the build translates, with
+real-looking values."""
 CES_MANUFACTURING: Final[Mapping[str, float]] = {
     "01": 12649.0, "02": 40.6, "03": 36.93, "04": 3.1, "06": 8756.0, "07": 41.8, "08": 30.38,
     "09": 4.1, "10": 3631.0, "11": 1499.36, "12": 448.73, "13": 11.05, "15": 35.57, "16": 92.4,
@@ -267,6 +452,14 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
             "oe.occupation": OCCUPATION,
             "oe.area": AREA,
         }
+        | {
+            name: pl.DataFrame(
+                [dict.fromkeys(oews.file_schema(name).names()) | row for row in rows],
+                schema=oews.file_schema(name),
+            )
+            for year, rows in WORKBOOKS.items()
+            for name in [f"oe.oesm{year % 100}all"]
+        }
         | {name: pl.DataFrame(schema=file_schema(CE, name)) for name in CE.defaults}
         | {
             "ce.data.0.AllCESSeries": CES_DATA,
@@ -275,8 +468,9 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
         }
     ).items()
 }
-"""Every raw OEWS and CES table of the seeded lake, lineage columns included; the files
-``bls.data`` is not built from are empty, with their exact schema."""
+"""Every raw OEWS and CES table of the seeded lake, lineage columns included: the ``time.series``
+files (those nothing here fills are empty, with their exact schema) and one all-data workbook per
+year of ``WORKBOOKS``."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):
