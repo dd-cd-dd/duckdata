@@ -389,25 +389,23 @@ def oews_checks(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFra
 def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFrame) -> None:
     """Stage ``built`` once, check the stage, then replace its years in ``lake.bls.data.<table>``.
 
-    The swap is one transaction: other years stay, re-runs are idempotent and a failure keeps the
-    previous rows. ``AssertionError`` is a failed ``oews_checks`` invariant, ``ValueError`` a
-    drifted schema or an empty build.
+    All in one transaction: other years stay, re-runs are idempotent, and a failure keeps the
+    previous rows and leaves no stage behind. ``AssertionError`` is a failed ``oews_checks``
+    invariant, ``ValueError`` a drifted schema or an empty build.
     """
     target, schema = OEWS_TABLES[table]
     staged: str = f"{table}_stage"
     scan(con, target, schema)  # the migration is applied and agrees with schema: before any work
-    con.register("oews_built", built.to_native())
-    # CHANGEME: this should use the duckdata transaction helper
-    try:
-        # Staged outside the transaction: DuckDB lets one write to a single attached database.
-        con.execute(f"create or replace temp table {staged} as from oews_built")
+    # A temp table is the one thing DuckDB lets a transaction write beside the lake, and a
+    # rollback drops it and the registered build with the rows.
+    with transaction(con):  # both names come from an OewsTable literal, never input
+        con.register("oews_built", built.to_native())
+        con.execute(f"create temp table {staged} as from oews_built")
         stage: LakeFrame = scan(con, staged, schema)
         if collect(stage.head(1)).is_empty():
             raise ValueError(f"{target}: nothing to write, bls.raw holds no observations for it")
         oews_checks(con, table, stage)
-        with transaction(con):  # both names come from an OewsTable literal, never input
-            con.execute(f"delete from {target} where year in (select year from {staged})")  # noqa: S608
-            con.execute(f"insert into {target} by name from {staged}")
-    finally:
-        con.execute(f"drop table if exists {staged}")
+        con.execute(f"delete from {target} where year in (select year from {staged})")  # noqa: S608
+        con.execute(f"insert into {target} by name from {staged}")
+        con.execute(f"drop table {staged}")
         con.unregister("oews_built")
