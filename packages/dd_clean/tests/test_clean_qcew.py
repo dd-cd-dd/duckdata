@@ -531,6 +531,8 @@ def test_a_bare_build_leaves_qcew_alone(
     assert {line.split()[0] for line in capsys.readouterr().out.splitlines()} == {
         "lake.bls.data.oews_national",
         "lake.bls.data.oews_geo",
+        "lake.bls.data.ces_monthly",
+        "lake.bls.data.ces_annual",
     }
     with open_lake() as con:
         assert collect(scan(con, *QCEW_TABLES["qcew_quarterly"])).is_empty()
