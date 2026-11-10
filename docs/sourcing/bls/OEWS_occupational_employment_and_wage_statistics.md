@@ -1,11 +1,11 @@
 # OEWS: Occupational Employment and Wage Statistics
 
-Index: <https://download.bls.gov/pub/time.series/oe/> (directory listing of the BLS `time.series` database `oe`; program home <https://www.bls.gov/oes/>).
+Index: <https://download.bls.gov/pub/time.series/oe/> (directory listing of the BLS `time.series` database `oe`, current release only) and <https://www.bls.gov/oes/tables.htm> (links to the yearly spreadsheet zips, the only source of history; program home <https://www.bls.gov/oes/>).
 
 Raw lake tables: schema `lake.bls.raw`, one table per source file, named `oe_<file name after "oe.", lowercased, "." -> "_">`:
-`oe_area`, `oe_areatype`, `oe_datatype`, `oe_footnote`, `oe_industry`, `oe_occupation`, `oe_release`, `oe_seasonal`, `oe_sector`, `oe_series`, `oe_data_1_alldata`.
+`oe_area`, `oe_areatype`, `oe_datatype`, `oe_footnote`, `oe_industry`, `oe_occupation`, `oe_release`, `oe_seasonal`, `oe_sector`, `oe_series`, `oe_data_1_alldata`. Planned, not yet in the lake (design: [extraction plan, section 8](../../dev/oews-extraction-plan.md)): one table per yearly all-data workbook, `oe_oesm11all` to `oe_oesm25all`.
 
-OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build` then derives `lake.bls.data.oews_national` and `lake.bls.data.oews_geo` from the raw tables ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). Earlier years exist only as spreadsheet zips that we do not collect. Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
+OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build` then derives `lake.bls.data.oews_national` and `lake.bls.data.oews_geo` from the raw tables ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). **The lake therefore holds May 2025 only.** `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history. Earlier years exist only as spreadsheet zips on `www.bls.gov`: one all-data workbook per year for May 2011 to May 2025 (see [History](#history-the-all-data-workbooks-may-2011-to-may-2025); fetching them is planned), and per-level legacy workbooks for 1997 to 2010 (see [Not collected](#not-collected)). Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
 
 ## Source location and discovery
 
@@ -129,13 +129,101 @@ Release `2025A01`, uncompressed bytes from the directory listing (re-read 2026-1
 
 Default fetch: 11 files, 1,593,262,270 B. Series by areatype: `N` 2,017,155; `S` 635,936; `M` 3,370,879.
 
+## History: the all-data workbooks (May 2011 to May 2025)
+
+**Status: not fetched yet.** This section records the source as probed on 2026-11-10 with the project's session: a `HEAD` of every zip, and all 15 zips downloaded and every data sheet read whole. The planned pull is in the [extraction plan, section 8](../../dev/oews-extraction-plan.md).
+
+| Item | Value |
+|---|---|
+| Host | `www.bls.gov` (HTTPS, Akamai-fronted; same User-Agent rule as `download.bls.gov`, see Access) |
+| Index | <https://www.bls.gov/oes/tables.htm>: the regex `special-requests/(oesm\d\dall)\.zip` finds exactly the 15 files |
+| File URL | `https://www.bls.gov/oes/special-requests/oesm{YY}all.zip`, `YY` = `11` to `25` |
+| Container | A zip with one `.xlsx` data workbook (the 2024 and 2025 zips also have a directory entry). All are `.xlsx`, including 2011 to 2013, which tables.htm labels "XLS" |
+| Content | The first sheet is the data: one header row, then one row per area x industry x ownership x occupation. No preamble, no footer. The year is not a column: it is only in the file and sheet names |
+| Total | 15 zips, 1,130,603,043 B; 6,196,391 rows |
+
+| Year | Zip bytes | Inner path | Workbook saved (zip member date) | First sheet | Rows | Columns |
+|---|---:|---|---|---|---:|---:|
+| 2011 | 63,854,067 | `oes_data_2011.xlsx` | 2014-09-05 | `oes_data_2011` | 338,570 | 29 |
+| 2012 | 75,197,977 | `all_oes_data_2012.xlsx` | 2014-09-05 | `OES Data May 2012` | 432,500 | 29 |
+| 2013 | 78,595,954 | `oes_data_2013.xlsx` | 2014-09-05 | `All May 2013 OES Data` | 434,473 | 29 |
+| 2014 | 71,120,888 | `all_data_M_2014.xlsx` | 2021-12-08 | `All May 2014 Data` | 435,005 | 29 |
+| 2015 | 80,447,559 | `oesm15all/all_data_M_2015.xlsx` | 2016-05-04 | `All May 2015 Data` | 439,942 | 29 |
+| 2016 | 74,820,005 | `oesm16all/all_data_M_2016.xlsx` | 2017-10-04 | `All May 2016 Data` | 440,879 | 29 |
+| 2017 | 74,636,102 | `oesm17all/all_data_M_2017.xlsx` | 2019-04-02 | `All May 2017 Data` | 427,266 | 30 |
+| 2018 | 70,296,948 | `oesm18all/all_data_M_2018.xlsx` | 2019-04-02 | `All May 2018 Data` | 403,895 | 30 |
+| 2019 | 72,749,860 | `oesm19all/all_data_M_2019.xlsx` | 2020-04-01 | `All May 2019 Data` | 395,647 | 30 |
+| 2020 | 73,577,605 | `oesm20all/all_data_M_2020.xlsx` | 2021-03-25 | `All May 2020 data` | 390,705 | 31 |
+| 2021 | 78,047,282 | `oesm21all/all_data_M_2021.xlsx` | 2022-03-25 | `All May 2021 data` | 406,359 | 32 |
+| 2022 | 78,529,122 | `oesm22all/all_data_M_2022.xlsx` | 2023-04-24 | `All May 2022 data` | 409,859 | 32 |
+| 2023 | 80,129,309 | `oesm23all/all_data_M_2023.xlsx` | 2024-03-14 | `All May 2023 data` | 413,327 | 32 |
+| 2024 | 79,846,301 | `oesm24all/all_data_M_2024.xlsx` | 2026-02-24 | `All May 2024 data` | 414,437 | 32 |
+| 2025 | 78,754,064 | `oesm25all/all_data_M_2025.xlsx` | 2026-05-12 | `All May 2025 data` | 413,527 | 32 |
+
+Other sheets: `Field Descriptions` (every year; `Field_descriptions` in 2011), and from 2020 `UpdateTime` and `Filler`. `UpdateTime` is one stale cell (`16MAR2021:09:38:18` in the 2022, 2024 and 2025 workbooks), so it does not date the data; `Filler` is empty. Select the data sheet by position, not name, and the workbook as the zip's only `.xlsx` member, not by path.
+
+### Header drift
+
+Header cells as written, by year. Everything not listed is the same name in every year, up to case.
+
+| Years | Case | Differences from the 2021+ header |
+|---|---|---|
+| 2011 | UPPER | `GROUP` for `O_GROUP`, `LOC_Q` for `LOC_QUOTIENT`, `PCT_TOT` for `PCT_TOTAL`; no `I_GROUP`, `PRIM_STATE`, `PCT_RPT` |
+| 2012 | lower | `group`, `pct_tot`; no `i_group`, `prim_state`, `pct_rpt` |
+| 2013 | lower | `group`; no `i_group`, `prim_state`, `pct_rpt` |
+| 2014 to 2016 | lower | `group`, and `occ code` / `occ title` with a space; no `i_group`, `prim_state`, `pct_rpt` |
+| 2017, 2018 | lower | adds `i_group`, renames `group` to `o_group`; no `prim_state`, `pct_rpt` |
+| 2019 | lower | `jobs_1000_orig` for `jobs_1000` (its own `Field Descriptions` sheet still calls it `jobs_1000`); no `prim_state`, `pct_rpt` |
+| 2020 | UPPER | adds `PRIM_STATE`; no `PCT_RPT` |
+| 2021 to 2025 | UPPER | the full 32: `AREA`, `AREA_TITLE`, `AREA_TYPE`, `PRIM_STATE`, `NAICS`, `NAICS_TITLE`, `I_GROUP`, `OWN_CODE`, `OCC_CODE`, `OCC_TITLE`, `O_GROUP`, `TOT_EMP`, `EMP_PRSE`, `JOBS_1000`, `LOC_QUOTIENT`, `PCT_TOTAL`, `PCT_RPT`, `H_MEAN`, `A_MEAN`, `MEAN_PRSE`, `H_PCT10`, `H_PCT25`, `H_MEDIAN`, `H_PCT75`, `H_PCT90`, `A_PCT10`, `A_PCT25`, `A_MEDIAN`, `A_PCT75`, `A_PCT90`, `ANNUAL`, `HOURLY` |
+
+Lowercasing, replacing a space with `_`, and four renames (`group` -> `o_group`, `loc_q` -> `loc_quotient`, `pct_tot` -> `pct_total`, `jobs_1000_orig` -> `jobs_1000`) make every year's header the 32-name list above, in that order, minus the columns the year lacks: `i_group` before 2017, `prim_state` before 2020, `pct_rpt` before 2021.
+
+### Value drift
+
+Every cell has to be read as text: measure columns mix numbers with sentinel strings. Meaning of the codes: [identifiers](../../knowledge-base/bls/oews/identifiers_and_classifications.md), [suppression and top-coding](../../knowledge-base/bls/oews/suppression_and_top_coding.md).
+
+| Column(s) | What varies |
+|---|---|
+| Measures (`tot_emp` to `a_pct90`) | Numbers, or a sentinel: `**` (employment not available) in `tot_emp`, `emp_prse`, `jobs_1000`, `loc_quotient`, `pct_total`, `pct_rpt`; `*` (wage not available) and `#` (top-coded) in the wage columns; `~` (below 0.5 percent) in `pct_rpt` only. No thousands separators, no other tokens in any year |
+| Numbers as stored | The sheet XML holds binary float noise and exponents (`8.6999999999999993`, `6.4000000000000001E-2`). A reader that converts cells through a float (calamine) yields `8.7` and `0.064`; one that returns the stored text (DuckDB `read_xlsx(all_varchar = true)`) yields the noise. Both cast to the same double. `tot_emp` and the `a_*` columns are whole numbers in every year checked (2011, 2014, 2019, 2025) |
+| "Not applicable" | `jobs_1000` and `loc_quotient` exist only for states and areas, `pct_total` and `pct_rpt` only for national industry rows. Elsewhere the cell is missing, except in 2019, where it is an empty string (170,471 rows of `jobs_1000_orig`), and 2019 `loc_quotient` is missing where other years have `**` |
+| Padding | 2014: `jobs_1000`, `loc_quotient` and `pct_total` are text cells padded with spaces. 2015: `group` is `detail ` with a trailing space. 2017: 6 `occ_title` values are padded |
+| `annual`, `hourly` | Set: `1` (2011 to 2017), `TRUE` (2018 on). Unset: a single space (2011 to 2014), missing (2015 to 2019), empty string (2020 on). `hourly` is entirely missing in 2011 (the column is there, no cell is set) |
+| `o_group` | 2011: only `major` and `total`, missing on the other 315,325 rows. 2012 to 2015: `detail`. 2016 on: `detailed`. `broad`, `minor`, `major`, `total` throughout |
+| `i_group` | 2017, 2018: `cross-industry`, `cross-industry, ownership`, `sector`, `3-digit` to `6-digit`. 2019 on also `3-digit, ownership` and `4-digit, ownership` |
+| `area_type` | `1` U.S., `2` state, `3` territory, `4` metropolitan, `6` nonmetropolitan; `5` (metropolitan division) through 2017 only |
+| `own_code` | Never missing except 1,154 rows in 2016 (all NAICS `999000`). 2012 codes every cross-ownership row `5` where the other years use `1235` (2012 has no `1235` at all). `57` appears from 2014, `35` in 2014 only |
+| `naics` | 6 digits, or a sector range (`31-33`, `44-45`, `48-49`); from 2017 also 14 OEWS-specific codes containing a letter (e.g. `4590A1` in 2025). `naics_title` is missing on 112 rows in 2011 (`491100`) and 238 in 2012 (`722511`) |
+| `area` | 2 characters for the U.S. (`99`) and states, 7 for areas. 641 to 655 distinct areas through 2017, 583 to 587 after |
+| Row order | 2014 starts with Alabama; every other year starts with the U.S. rows |
+| Row grain | Through 2016 `(area, naics, own_code, occ_code)` is unique (checked 2011, 2014). From 2017 it is not: national rows repeat when an occupation is both a `broad` and its only `detailed` group, or an industry both a `3-digit` and a `4-digit`; `i_group` and `o_group` complete the key (7,050 such rows in 2025, 8,752 in 2019, none identical in every column) |
+
+### HTTP behaviour of `www.bls.gov/oes/special-requests/`
+
+- **A missing file is a 301, not a 404.** `oesm09all.zip`, `oesm10all.zip`, `oesm26all.zip` and `oesm27all.zip` answer `301` with `Location: /oes/home.htm`. Following the redirect ends in a `200` HTML page with its own `Last-Modified`, so these requests must not follow redirects, and anything but `200` is a failure.
+- **`Last-Modified` is the release, not the vintage.** All 15 zips were re-posted with the May 2025 release, each at its own instant between 13:07:45 and 13:23:38 GMT on 2026-05-15, although the workbooks inside were saved between 2014 and 2026 (table above). Equality with the lake's `dd_src_modified_at` still detects a re-post, but every release will make every zip look changed, whether or not its workbook was.
+- **Corrections do reach old years.** The 2024 workbook was saved on 2026-02-24, a year after its release, days before BLS announced a [withdrawn May 2024 estimate](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm). The 2014 workbook was re-saved in 2021.
+- **`ETag` is per file here** (unlike `download.bls.gov`), but `If-None-Match` is ignored (200). `If-Modified-Since` returns 304.
+- **Range is honoured** (206 with `Content-Range`), so a zip's central directory can be listed without downloading it.
+- `Content-Type: application/x-zip-compressed`; `Content-Length` is present on `HEAD`.
+- Other zips can contain Office lock files (`~$...xlsx`) and `field_descriptions` workbooks next to the data; none of the 15 all-data zips does.
+
+### Reading cost
+
+One workbook is 65 to 82 MB of `.xlsx`. Measured on the 2025 workbook: `polars.read_excel(engine="calamine", infer_schema_length=0)` takes about 7.5 s and peaks near 1.1 GB RSS (it stays there when several workbooks are read in one process); DuckDB's `read_xlsx(all_varchar = true)` takes about 7.5 s and 0.2 to 0.3 GB.
+
+### Overlap with `time.series`
+
+May 2025 is in both sources. The workbook is the wider one: it has 177,407 national rows where the clean build derives 134,477 from `time.series` (`lake.bls.data.oews_national`, 2026-11-10), because it also carries the ownership breakdowns (`own_code`, `i_group` values ending in `, ownership`), and it has fields with no `time.series` datatype: `pct_total`, `pct_rpt`, the `annual` / `hourly` flags, `o_group`, `i_group`, `own_code`, `prim_state`. It has no `series_id` and no footnote codes: the sentinels play that role.
+
 ## Not collected
 
 | What | Where | Note |
 |---|---|---|
-| Earlier years, all-data workbooks | `https://www.bls.gov/oes/special-requests/oesm{YY}all.zip`, May 2011 to May 2025, linked from [tables.htm](https://www.bls.gov/oes/tables.htm) | One `.xlsx` per zip, 64 to 80 MB zipped (`oesm25all.zip` 78,754,064 B). The only bulk source of history: nothing in the lake predates the first release we fetched. Inner path and column headers drift by year; `oesm10all.zip` does not exist (301) |
-| Earlier years, per-level workbooks | Same directory: `oesm{YY}{nat,st,ma,in4}.zip` (May 2003 to 2025), `oesn{03,04}{nat,st,ma,in4}.zip` (November panels), `oes{97..02}{nat,st,ma}.zip` with `in3` (1997 to 2001) or `in4` (2002) | Legacy `.xls` before 2014 per [tables.htm](https://www.bls.gov/oes/tables.htm). `www.bls.gov` honours Range, unlike `download.bls.gov` |
-| Workbook-only fields | The zips above | `PCT_TOTAL`, `PCT_RPT`, `ANNUAL` / `HOURLY` flags, `O_GROUP`, `I_GROUP`, `OWN_CODE`, `PRIM_STATE` have no `time.series` datatype |
+| May 2011 to May 2025 history | `oesm{YY}all.zip`, see [History](#history-the-all-data-workbooks-may-2011-to-may-2025) | Not fetched yet; planned as one raw table per zip |
+| 1997 to 2010, per-level workbooks | `https://www.bls.gov/oes/special-requests/`: `oes{97..02}{nat,st,ma}.zip` with `in3` (1997 to 2001) or `in4` (2002); `oesm{03..10}{nat,st,ma,in4}.zip`; `oesn{03,04}{nat,st,ma,in4}.zip` (November 2003 and 2004 panels) | 64 zips, 393,500,595 B, 190 legacy `.xls` members. No all-data file exists before 2011. Out of scope for now, see [below](#pre-2011-per-level-workbooks) |
+| 2011 to 2025 per-level workbooks | Same directory: `oesm{YY}{nat,st,ma,in4}.zip` and others linked from [tables.htm](https://www.bls.gov/oes/tables.htm) | Slices of the all-data workbook of the same year (unverified cell by cell) |
 | State-by-industry and state-by-ownership research estimates | <https://www.bls.gov/oes/oessrcres.htm> | Separate product, XLSX, not in `time.series` |
 | May 2015 to 2020 estimates recomputed under the current method | <https://www.bls.gov/oes/oes-mb3-methods.htm> | Research files |
 | Area, occupation and industry definition workbooks; methods PDFs; technical notes | <https://www.bls.gov/oes/oes_doc.htm>, archive <https://www.bls.gov/oes/oes_doc_arch.htm> | `oe.area` has no county composition; it is in `area_definitions_m2025.xlsx` |
@@ -143,23 +231,15 @@ Default fetch: 11 files, 1,593,262,270 B. Series by areatype: `N` 2,017,155; `S`
 | BLS Public Data API | `https://api.bls.gov/publicAPI/v2/timeseries/data/` ([limits](https://www.bls.gov/developers/api_faqs.htm)) | Serves the same single year. At 50 series per query and 500 queries per day (registered), 6,023,970 series need about 120,480 queries, about 241 days. It has no series catalogue, so ids come from `oe.series` anyway |
 | Interactive tools | <https://data.bls.gov/oes/>, <https://data.bls.gov/oesprofile/> | Same estimates, no bulk export |
 
-All `special-requests` zips carry the `Last-Modified` of the latest release (2026-05-15) regardless of vintage, so that header cannot date their contents.
+### Pre-2011 per-level workbooks
 
-### All-data workbook layout (for a future history load)
+Probed 2026-11-10 (all 64 zips downloaded, sizes equal to the served `Content-Length`). They are not one more year of the same thing, which is why they are left out of the first history load:
 
-Probed 2026-11-03 by listing zip central directories over Range requests and opening the 2012, 2019 and 2025 workbooks; other years are as listed and otherwise unverified. The 15 `oesm{YY}all.zip` files (May 2011 to May 2025) total about 1.13 GB; each holds one workbook of roughly 400,000 rows and 29 to 32 columns. All are `.xlsx`, including 2011 to 2013, which [tables.htm](https://www.bls.gov/oes/tables.htm) labels "XLS".
-
-| Year | Inner path | Sheets | Header |
-|---|---|---|---|
-| 2011, 2013 | `oes_data_YYYY.xlsx` (zip root) | not inspected | not inspected |
-| 2012 | `all_oes_data_2012.xlsx` | `OES Data May 2012`, `Field Descriptions` | 29 columns, lowercase: `group` (no `i_group` / `o_group`), `pct_tot`, no `prim_state` |
-| 2014 | `all_data_M_2014.xlsx` (zip root) | not inspected | not inspected |
-| 2015-2025 | `oesmYYall/all_data_M_YYYY.xlsx` | 2019: `All May 2019 Data`; 2025: `All May 2025 data`, `Field Descriptions`, `UpdateTime`, `Filler` | 2019: 30 columns incl. `i_group`, `o_group`, `jobs_1000_orig`; 2025: 32 columns, uppercase, incl. `PRIM_STATE`, `PCT_RPT` |
-
-- The data sheet is the first sheet; its name changes every year.
-- Header names need lowercasing and three renames to line up across years: `group` -> `o_group`, `pct_tot` -> `pct_total`, `jobs_1000_orig` -> `jobs_1000`.
-- Numeric cells carry float noise (`8.6999999999999993`) and the sentinel strings `*`, `**`, `#`, `~` ([knowledge base](../../knowledge-base/bls/oews/identifiers_and_classifications.md)), so every column has to be read as text first.
-- The pre-2011 per-level zips can hold several legacy `.xls` workbooks each (2010 metro: `MSA_M2010_dl_1.xls`, `_2.xls`, and `aMSA_...` for nonmetropolitan areas); `oesm10{nat,st,ma,in4}.zip` together are about 34 MB and the 1997-2009 zips about 360 MB.
+- No all-data file: each year is 4 zips (national, state, metropolitan, national industry-specific) holding 1 to 7 workbooks each, all legacy `.xls` (BIFF), so 14 more years would be about 140 raw tables under one table per file. `oesm09in4.zip` and `oesm10in4.zip` hold 7 workbooks each; metropolitan files are split into parts (2010: `MSA_M2010_dl_1.xls`, `_2.xls`, and `aMSA_...` for nonmetropolitan areas).
+- The 1997 to 1999 sheets start with 3 to 5 title rows before the header (the 2010 national sheet does not), and the columns differ by level and by year: a national workbook has 20 columns and no area or industry, and the percentile columns are `h_wpct10` rather than `h_pct10` in the early years.
+- Classifications differ: SIC industries before 2002 (`in3`), 5-digit OES occupation codes in 1997 and 1998 (`13002`), SOC codes from 1999 (`11-1011`). See [comparability over time](../../knowledge-base/bls/oews/comparability_over_time.md).
+- Two zips are corrupt as served: `oes97st.zip` (`state_1997_dl.xls`) and `oes98in3.zip` (`nat3d_sic_1998_dl.xls`) fail their CRC-32 check in `zipfile`. Whether the inflated bytes are still usable is unverified.
+- `oesm{09,10}all.zip` do not exist (301, see History).
 
 ## Update frequency and revisions
 
@@ -171,6 +251,6 @@ Probed 2026-11-03 by listing zip central directories over Range requests and ope
 | Next release | May 2026 estimates. No date published as of 2026-11-09; spring 2027 expected (unverified). Watch the [BLS release calendar](https://www.bls.gov/schedule/news_release/) |
 | Scheduled revisions | None documented. Each release is a new estimate for a new reference year; neither a revision schedule nor a statement that published years are final appears in the [FAQ](https://www.bls.gov/oes/oes_ques.htm) or the [Handbook of Methods](https://www.bls.gov/opub/hom/oews/home.htm), so "not restated" is inferred, unverified) |
 | Unscheduled corrections | Ad hoc, logged on the [BLS errata page](https://www.bls.gov/errata/) and in [OEWS notices](https://www.bls.gov/oes/notices/). They can remove published values: May 2024 wage estimates for one occupation in one metro area were withdrawn on 2026-03-02 ([notice](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm)). Estimates can also arrive late: Colorado's May 2024 estimates were published on 2025-07-23, after the national release ([notice](https://www.bls.gov/oes/notices/2025/colorado-may-2024-oews-estimates.htm)) |
-| How changes are shipped | Files are overwritten in place under the same names, with a new `Last-Modified`. No versioned file names, no change log in the directory, no delta files. A new release replaces the previous year entirely |
+| How changes are shipped | Files are overwritten in place under the same names, with a new `Last-Modified`. No versioned file names, no change log in the directory, no delta files. A new release replaces the previous year entirely in `time.series`, adds one `oesm{YY}all.zip`, and re-posts every older zip |
 | How our fetch picks them up | Each `dd-scrape bls fetch` sends one HEAD per file and re-downloads any file whose `Last-Modified` differs from the `dd_src_modified_at` held in its lake table, then replaces that table whole. A correction to the current year is therefore picked up on the next run; the superseded rows remain only in earlier DuckLake snapshots and in the gzipped copy under the run directory |
-| What a fetch cannot recover | A year that was overwritten before we fetched it, and corrections BLS makes to a past year (those reach only the `special-requests` zips). Fetch at least once per release, before the next one |
+| What a fetch cannot recover | From `time.series`: a year that was overwritten before we fetched it, and corrections BLS makes to a past year. Both are in the `special-requests` zips back to May 2011, which is why history has to come from them |

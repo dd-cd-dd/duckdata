@@ -2,6 +2,10 @@
 
 > **Note (2026-11-06):** the implementation was simplified after this plan was written: `inspect`, `parse_series_id`, the `series_id` layouts and `check_invariants` are gone, the data checks are reduced to the schema and null tokens, and the CLI is now `dd-scrape bls discover|fetch`. See `packages/dd_scrape/README.md` for current behaviour.
 
+> **Note (2026-11-10):** sections 1 to 7 cover the `time.series` pull, which holds **May 2025 only**. History was
+> deferred here as "phase 2" and never built, so the lake has one year. Section 8 is the plan for that phase: the
+> May 2011 to May 2025 all-data workbooks, one raw table per file.
+
 Decisions drawn from the four scout docs in `docs/` (checked 2026-11-03, release `2025A01`, i.e. May 2025).
 
 ## 1. Source: the time.series flat files at `download.bls.gov/pub/time.series/oe/`
@@ -10,13 +14,13 @@ Decisions drawn from the four scout docs in `docs/` (checked 2026-11-03, release
 |---|---|---|---|
 | API v2 (`api.bls.gov/publicAPI/v2`) | 2025 A01 only | 6,023,970 series. No key: 25 per query and 25 queries/day, about 241k queries, about 26 years. With a key: about 241 days. No discovery endpoint | **No.** At most a spot-check |
 | **time.series flat files** | 2025 A01, every series plus all mapping tables | One GET per file, about 1.6 GB in total, a few minutes | **Yes (phase 1)** |
-| `www.bls.gov/oes/special-requests/oesmYY*.zip` | May 1997-2025 history, as xlsx/xls | about 1.5 GB of spreadsheets, wide format, schema drift | **Deferred (phase 2)** |
+| `www.bls.gov/oes/special-requests/oesmYY*.zip` | May 1997-2025 history, as xlsx/xls | about 1.5 GB of spreadsheets, wide format, schema drift | **Phase 2, planned: section 8** (2011-2025; 1997-2010 out of scope) |
 
 The README asks for "all available timeseries" and for a package that "enumerates series". The OE time.series
 database fits that exactly, and the flat files are the only bulk route into it. The API serves the same
 single-year database and cannot enumerate it. The historical zips are a different product: wide spreadsheet
 cross-sections with no series_id, sentinels `* ** # ~`, and different headers each year. They need xlsx/xls parsing
-and their own schema work, so they get a separate `oesm` module later, not this one (see Risks).
+and their own schema work, so they were left for later (section 8; they stay in `_oews.py`, not a separate module).
 
 ## 2. What `<series-identifier>` means
 
@@ -160,6 +164,124 @@ packages/dd_scrape/
 
 ## Risks / open items
 
-- "All OEWS data" might be meant to include history (1997-2024). That would be a phase-2 `oesm` module, which needs a calamine/xlsx dependency and per-year header maps.
+- "All OEWS data" was meant to include history. Section 8 plans May 2011 to May 2025; 1997 to 2010 stays open.
 - BLS may change the listing HTML, the padding, or the tokens. The strict casts and the exact schema check fail loudly when that happens, and they never null silently.
 - Rate limiting or Akamai blocks. We stay sequential with a 1 s gap, send a contact UA, and fail fast on 403.
+
+## 8. Phase 2: history from the all-data workbooks (planned 2026-11-10, not implemented)
+
+Source facts (URLs, sizes, sheets, header and value drift by year, HTTP behaviour) are in the
+[sourcing file](../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md), section "History". All of it was
+probed on 2026-11-10: every zip downloaded, every data sheet read whole.
+
+### 8.1 Scope
+
+| Years | Source | Decision |
+|---|---|---|
+| May 2011 to May 2025 | 15 zips `www.bls.gov/oes/special-requests/oesm{YY}all.zip`, one `.xlsx` each, 1.13 GB, 6,196,391 rows | **In.** One raw table per file |
+| 1997 to 2010 | 64 per-level zips, 190 legacy `.xls` members, no all-data file | **Out for now.** One table per file would be about 140 more tables with level-specific columns, title rows before the header in the early years, SIC and pre-SOC codes, and two zips that fail their CRC. It needs its own design (probably one table per level, as QCEW did per file kind) and a decision on whether pre-2011 estimates are wanted at all |
+| May 2025 from `time.series` | The existing 11 `oe_*` tables | **Kept unchanged.** It is the only source of `series_id`, footnote codes and the lookup tables. Which source the clean build prefers for 2025 is a `dd_clean` decision |
+
+### 8.2 One table per file
+
+| | |
+|---|---|
+| File name (CLI, logs, cache) | `oe.oesm{YY}all`: `oe.` plus the zip's name without `.zip`, as QCEW names `qcew.2024_qtrly_singlefile` |
+| URL | `https://www.bls.gov/oes/special-requests/oesm{YY}all.zip` |
+| Lake table | `bls_table(name)`: `lake.bls.raw.oe_oesm11all` ... `lake.bls.raw.oe_oesm25all` |
+| Sink | `create or replace table ... as`, whole table in one transaction, row count checked, like every other `oe_*` table |
+| Migration | **None.** `V1__bls_raw_schema.sql` already creates `lake.bls.raw`, and tables written by `create or replace` are not declared (only the partitioned QCEW and HMDA tables are, in V4 and V5). The next free number is **V8**; it is for `dd_clean` if `bls.data.oews_*` changes |
+
+Why this holds up: 15 tables now and one more per year, each replaced whole, each with the columns its own year
+published. The alternative QCEW took (one declared table partitioned by `filename`) pays off at 78 files with two
+schemas; here it would force a 32-column superset with nulls for columns a year never had, and a migration, to save
+a 15-way `union all by name` that `dd_clean` generates from the table list anyway.
+
+### 8.3 Table schema
+
+Every column is `String` (varchar), nullable, followed by the two lineage columns. Names are the workbook's header
+normalised: stripped, lowercased, space -> `_`, then four renames (`group` -> `o_group`, `loc_q` -> `loc_quotient`,
+`pct_tot` -> `pct_total`, `jobs_1000_orig` -> `jobs_1000`). The canonical order is the 2021+ header:
+
+```
+area, area_title, area_type, prim_state, naics, naics_title, i_group, own_code, occ_code, occ_title, o_group,
+tot_emp, emp_prse, jobs_1000, loc_quotient, pct_total, pct_rpt, h_mean, a_mean, mean_prse,
+h_pct10, h_pct25, h_median, h_pct75, h_pct90, a_pct10, a_pct25, a_median, a_pct75, a_pct90, annual, hourly
+```
+
+| Years | Columns | Missing from the canonical 32 |
+|---|---:|---|
+| 2011-2016 | 29 | `prim_state`, `i_group`, `pct_rpt` |
+| 2017-2019 | 30 | `prim_state`, `pct_rpt` |
+| 2020 | 31 | `pct_rpt` |
+| 2021 on | 32 | none |
+
+The sink requires the normalised header to equal the canonical list minus that year's missing columns, in order,
+and fails otherwise. A year after 2025 is expected to have all 32, so a new release needs no code change unless BLS
+changes the header, and then it fails loudly.
+
+Cell rules, the same for every column: strip whitespace; an empty result is null; everything else is kept verbatim.
+So the sentinels `*`, `**`, `#`, `~` stay, `annual` / `hourly` stay `1` or `TRUE`, `o_group` stays `detail` or
+`detailed`, and the three spellings of "unset" (space, empty, missing) all become null. No casts in raw: a measure
+column cannot be numeric without losing its sentinels, and decoding them is the clean build's job. No `year`
+column: the workbook has none, and the table name carries it.
+
+### 8.4 Reading the workbook
+
+`polars.read_excel(<xlsx bytes>, sheet_id=1, engine="calamine", infer_schema_length=0)`: first sheet by position,
+every column `String`. New dependency: `fastexcel` (the calamine engine polars uses), added to
+`packages/dd_scrape/pyproject.toml`. Measured: about 7.5 s and 1.1 GB peak RSS per workbook, flat across several
+workbooks in one process, and below the 3.9 GB the existing `oe.series` sink peaks at.
+
+Rejected: DuckDB's `read_xlsx(all_varchar = true)` (excel extension). It needs no Python dependency and peaks at
+0.2 to 0.3 GB in the same time, but it returns each number as stored in the sheet XML (`6.4000000000000001E-2`
+where calamine gives `0.064`), needs the workbook extracted to a real file, and moves the parse out of polars. If
+1.1 GB ever matters, it is the fallback: the strings cast to the same doubles.
+
+### 8.5 Download and change detection
+
+- `allow_redirects=False` on both the HEAD and the GET, and any status but 200 is an error: a missing zip is a 301
+  to `/oes/home.htm`, which, followed, is a 200 HTML page with a `Last-Modified` of its own.
+  `_common.served_modified` follows redirects, so history needs its own HEAD.
+- Change detection is the existing rule: HEAD, compare `Last-Modified` for equality with the table's
+  `max(dd_src_modified_at)`. BLS re-posts all 15 zips at each release, so once a year every table is downloaded and
+  replaced again (1.13 GB, about 2 minutes of parsing). Accepted: it is one rule for all of BLS, and it cannot miss
+  a correction. Comparing zip member dates over Range requests would avoid the re-pull but adds a second mechanism.
+- The zip is read into memory (at most 80 MB), must hold exactly one `.xlsx` member, and that member's bytes are
+  what `store_raw` keeps: `run.dir/oe.oesm25all_<stamp>.gz`. Gzip gains nothing on an `.xlsx` but keeps one cache
+  layout.
+- Discovery: `defaults()` appends the history files found in `tables.htm` (regex
+  `special-requests/(oesm\d\dall)\.zip`, sorted) to `OE.defaults`, one GET, as `qcew.defaults()` reads its page.
+  `OE.defaults` itself stays offline and unchanged, because `dd_clean` reads it. `discover()` lists the history
+  files as `data`, sized by one HEAD each.
+- A bare `dd-scrape bls fetch` therefore pulls history too: 1.13 GB the first time, 15 HEADs when nothing changed.
+
+### 8.6 Code and tests
+
+All in `packages/dd_scrape/src/dd_scrape/bls/_oews.py` (no new module, no new `Prefix`, no new args class):
+
+- `HISTORY_COLUMNS` (the 32 names), the rename map, and the three first-years (`i_group` 2017, `prim_state` 2020,
+  `pct_rpt` 2021).
+- `is_history_file(name)` (`oe.oesm<2 digits>all`), `file_schema(name)` (history -> its year's all-String schema,
+  else `_common.file_schema(OE, name)`), `file_url(name)`.
+- `history_modified(name)` (HEAD, no redirects), `download` branching on the kind, `replace_history_table(...)`
+  (read, check header, normalise, sink), and `fetch` choosing between it and `replace_raw_table`.
+- `bls/__init__.py`: the `oe` case of `fetch` validates with `oews.file_schema(name)`; help text mentions history.
+
+Tests in `tests/test_oews.py`, with a tiny workbook built in the test (so `xlsxwriter` or `openpyxl` as a dev
+dependency) and zipped in memory:
+
+1. names: `oe.oesm25all` is a history file, `oe.oesm5all`, `oe.oesm25nat` and `oe.oesm25all.zip` are not; URL and table.
+2. `defaults()` from a captured `tables.htm` snippet: fixed tables, `oe.data.1.AllData`, then the history files in order.
+3. sink of a 2012-style sheet (lowercase, `group`, `pct_tot`, padded cell, ` ` flag, `**`) and a 2025-style one:
+   canonical names, all varchar, sentinels kept, blank -> null, lineage columns, replace not append.
+4. failures leave the previous table standing: unexpected header, two `.xlsx` members, a 301, an HTML body.
+5. `fetch` is `unchanged` on an equal `Last-Modified` and downloads on a different one.
+
+### 8.7 What `dd_clean` has to do afterwards (not part of this pull)
+
+- Read the `oe_oesm*all` tables with the year taken from the table name, `union all by name`.
+- Decode: sentinels to null plus a reason, `annual` / `hourly` to booleans, `detail` -> `detailed`, numbers cast.
+- Take names from the workbooks' own title columns: the 2025 lookup tables do not cover older codes.
+- From 2017 the row key needs `i_group` and `o_group` as well as `(area, naics, own_code, occ_code)`.
+- Pick the 2025 source, and handle `own_code` (2012 codes cross-ownership as `5`; 1,154 nulls in 2016).

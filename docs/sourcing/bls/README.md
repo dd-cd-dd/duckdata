@@ -113,6 +113,6 @@ Notable BLS datasets we do not collect (prefix is the `time.series` directory, a
 - [Injuries, Illnesses and Fatalities](https://www.bls.gov/iif/) (several prefixes, e.g. `ii`, `cs`, `fw`).
 - [American Time Use Survey](https://www.bls.gov/tus/) (`tu`).
 
-Within the programs we do source, also not collected: OEWS history before the current release ([per-year spreadsheet zips](https://www.bls.gov/oes/tables.htm), 2003 onward), the partitioned `ce.data.*` and `sm.data.*` files (their rows are in the all-series files we fetch), and the QCEW by-area, by-industry, by-size and SIC-based files. Each dataset's sourcing file lists these under "Not collected".
+Within the programs we do source, also not collected: OEWS history before the current release ([per-year spreadsheet zips](https://www.bls.gov/oes/tables.htm): the May 2011 to May 2025 all-data workbooks are planned, 1997 to 2010 is out of scope), the partitioned `ce.data.*` and `sm.data.*` files (their rows are in the all-series files we fetch), and the QCEW by-area, by-industry, by-size and SIC-based files. Each dataset's sourcing file lists these under "Not collected".
 
 Adding another `time.series` database needs a `BlsDatabase` descriptor (prefix, fixed-table schemas, all-series data files, doc files; the `prefix` literal must be widened) in `_schemas.py`, a dataset module beside `_ces.py`, and a `DATASETS` entry in `bls/__init__.py`; the session, raw-file store and sink in `_common.py` are shared.
