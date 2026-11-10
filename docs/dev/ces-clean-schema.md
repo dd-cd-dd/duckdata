@@ -1,9 +1,8 @@
 # CES clean schema (`packages/dd_clean`, lake schema `bls.data`)
 
 The design of the two analysis-ready CES national tables, written against the files stamped 2026-11-06 13:30 GMT
-(first release of October 2026 data; 8,403,729 raw observations). Stage 3 of the CES build: the model
-(`dd_clean/bls/_ces.py`) and the migration (`incubator/V6__bls_data_ces.sql`) exist; the build, the checks and the
-write do not yet. Inputs: [ces-clean-notes.md](ces-clean-notes.md) (what the raw data holds and the traps) and
+(first release of October 2026 data; 8,403,729 raw observations). The model, the build, the checks and
+the write are in `dd_clean/bls/_ces.py`; the migration is `incubator/V6__bls_data_ces.sql`. Inputs: [ces-clean-notes.md](ces-clean-notes.md) (what the raw data holds and the traps) and
 [ces-clean-prototype.md](ces-clean-prototype.md) (what a throwaway pipeline showed). Column meanings:
 [ces_clean_data_dictionary.md](../knowledge-base/bls/ces/ces_clean_data_dictionary.md).
 
@@ -212,32 +211,46 @@ Figures are from the 2026-11-06 vintage.
   earnings, the aggregates within 0.5% of employment x hours: BLS works from unrounded estimates. Use the published
   column.
 
-## 8. V6 migration and what the build must do
+## 8. V6 migration and what the build does
 
 `incubator/V6__bls_data_ces.sql` declares both tables (the `bls.data` schema is V2's). Lowercase SQL, sqlfluff-clean,
 `not null` on every column outside `CES_NULLABLE`, a `--` comment per measure with its data type code, no PK, UNIQUE
 or CHECK (DuckLake raises on them). The DDL lives only there. A later schema change ships as V7+.
 
-Not built yet. What the implementation stage has to respect, each point measured on the prototype:
+`build_ces(con, table)`, `ces_checks(con, table, built)` and `write_ces(con, table, built)` in `_ces.py`, one
+function each for both tables:
 
-1. **Observations**: `ce.data.0.AllCESSeries` with `series_id` sliced into `seasonally_adjusted` (char 3 = `S`),
-   `industry_code` (chars 4-11) and `data_type_code` (chars 12-13), filtered to the `CES_MEASURES` codes. `ce.series`
-   is not joined.
-2. **Monthly**: `period <> 'M13'`, `date` from `year` and `period`. **Annual**: `period = 'M13'`.
-3. **Pivot** on the key: one `when(data_type == code).then(value).max()` per measure; the `CES_COUNTS` columns
-   `(value * 1000).round().cast(Int64)`; `preliminary` (monthly only); both lineage columns `max`.
+1. **Observations**: `ce.data.0.AllCESSeries` with `series_id` sliced into `seasonally_adjusted` (char 3: `S` true,
+   `U` false, anything else null), `industry_code` (chars 4-11) and `data_type_code` (chars 12-13), filtered to the
+   `CES_MEASURES` codes. `ce.series` is not read.
+2. **Monthly**: `period <> 'M13'`. **Annual**: `period = 'M13'`.
+3. **Pivot**: both tables group by `(year, period, industry_code, seasonally_adjusted)`, which is the key of either
+   (an annual average of an adjusted series would be a second row for its year and industry, and fail
+   `unique_key`). One `when(data_type == code).then(value).max()` per measure; `preliminary`; both lineage columns
+   `max`. Then, on the pivoted rows: the `CES_COUNTS` columns `(value * 1000).round().cast(Int64)`,
+   `supersector_code`, and for monthly `date` from `year` and `period`.
 4. **Labels**: left join `ce.industry` (name, `display_level`, `naics_code` with `-` nulled) and `ce.supersector`.
-5. `select` in `CES_TABLES[t].schema` order, `sort` by `_KEYS[t]`.
-6. **Checks**, on the staged build as `oews_checks` does: `unique_key` over `_KEYS[t]`; `labels_found` over the
-   columns not in `CES_NULLABLE`; `values_reconcile` per `year`, the non-null measure cells against the non-null
-   `value`s of the same observations (8,065,688 monthly on this vintage; it counts values, so the 3,900 null
-   October 2025 real earnings cancel). Worth adding: one `dd_src_modified_at` across the stage.
-7. **Write**: one transaction, delete every row of the table then insert the stage. Not OEWS's per-year replace
-   (section 1, History).
+5. `select` in `CES_TABLES[t].schema` order (which drops `period`, and `preliminary` and `seasonally_adjusted` from
+   annual), `sort` by `_KEYS[t]`.
+6. **Checks**, five `assert`s on the staged build as `oews_checks` does:
+   - `unique_key` over `_KEYS[t]`.
+   - `labels_found` over the columns not in `CES_NULLABLE`.
+   - `values_reconcile` per `year`, the non-null measure cells against the non-null `value`s of the same
+     observations (8,065,688 monthly and 323,713 annual on this vintage; it counts values, so the 3,900 null October
+     2025 real earnings cancel). The observations are already filtered to the 27 data types, so unlike OEWS it
+     cannot see a data type without a column: it catches two observations of one key and data type.
+   - `counts_whole`: no raw value of the nine thousands data types has a fraction left after `x 1,000` (tolerance
+     0.001), the assumption behind the `Int64` columns.
+   - `one_vintage`: one `dd_src_modified_at` across the stage.
+7. **Write**: one transaction: stage into a temp table, check, delete every row of the table, insert the stage. Not
+   OEWS's per-year replace (section 1, History). An empty build is refused, so an aborted fetch cannot empty the
+   table.
 
-A SQL rendering of points 1-5 built both tables to exactly the `CES_TABLES` schemas with no null in a NOT NULL
-column, 808,868 and 33,152 rows, and the supersector identity holding in all 2,108 (month, adjustment) groups. The
-prototype's narwhals version of the same takes 1.9 s and 1.3 GB peak RSS for both tables.
+Measured on the real build (`uv run dd-clean bls build ces_monthly ces_annual`, warm cache, 16 threads): 808,868 and
+33,152 rows in 2.8 to 3.0 s wall and 1.43 GB peak RSS for both; `ces_monthly` alone 2.4 s and 1.43 GB, `ces_annual`
+alone 1.2 s and 0.43 GB. Unpivoting the written tables back to observations matched raw value for value, both ways:
+8,065,688 monthly and 323,713 annual cells, none missing and none extra. The supersector identity holds in all 2,108
+(month, adjustment) groups.
 
 ## 9. Deliberately not done
 

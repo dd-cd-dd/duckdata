@@ -72,11 +72,11 @@ Why we do not use it: there is no series-discovery endpoint ("We do not currentl
 | Dataset | Sourcing file | Knowledge base | Lake tables | Cadence |
 |---|---|---|---|---|
 | OEWS, Occupational Employment and Wage Statistics (`oe`) | [OEWS](OEWS_occupational_employment_and_wage_statistics.md) | [oews](../../knowledge-base/bls/oews/README.md) | `lake.bls.raw.oe_*` (11 tables, one per file); derived `lake.bls.data.oews_national`, `lake.bls.data.oews_geo` | Annual (May reference period, normally released the following spring) |
-| CES National, Current Employment Statistics (`ce`) | [CES](CES_current_employment_statistics_national.md) | [ces](../../knowledge-base/bls/ces/README.md) | `lake.bls.raw.ce_*` (8 tables by default) | Monthly, two uploads per month (Employment Situation, Real Earnings) |
+| CES National, Current Employment Statistics (`ce`) | [CES](CES_current_employment_statistics_national.md) | [ces](../../knowledge-base/bls/ces/README.md) | `lake.bls.raw.ce_*` (8 tables by default); derived `lake.bls.data.ces_monthly`, `lake.bls.data.ces_annual` | Monthly, two uploads per month (Employment Situation, Real Earnings) |
 | SAE, State and Metro Area Employment, Hours and Earnings (`sm`) | [SAE](SAE_state_and_metro_area_employment_hours_and_earnings.md) | [sae](../../knowledge-base/bls/sae/README.md) | `lake.bls.raw.sm_*` (10 tables by default) | Monthly |
 | QCEW, Quarterly Census of Employment and Wages (`qcew`) | [QCEW](QCEW_quarterly_census_of_employment_and_wages.md) | [qcew](../../knowledge-base/bls/qcew/README.md) | `lake.bls.raw.qcew_qtrly_singlefile`, `qcew_annual_singlefile`, and five `qcew_*_titles` tables | Quarterly, about 5-6 months after the reference quarter |
 
-A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). Schemas come from `incubator/V1__bls_raw_schema.sql` (schema `bls.raw`), `V2__bls_data_oews.sql` and `V4__bls_raw_qcew.sql`.
+A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). Schemas come from `incubator/V1__bls_raw_schema.sql` (schema `bls.raw`), `V2__bls_data_oews.sql`, `V4__bls_raw_qcew.sql` and `V6__bls_data_ces.sql`.
 
 ## Discovering more
 

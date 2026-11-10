@@ -8,11 +8,8 @@ holding the files stamped 2026-11-06 13:30 GMT (8,403,729 data rows).
 
 ## What the prototype does
 
-[`prototypes/ces_clean_prototype.py`](../../prototypes/ces_clean_prototype.py) (to be deleted once `_ces.py` exists):
-
-```
-uv run python prototypes/ces_clean_prototype.py OUT_DIR [monthly annual core paired long special]
-```
+The script, `prototypes/ces_clean_prototype.py`, was deleted once `dd_clean/bls/_ces.py` held the build (it is in the
+git history). It took an output directory and any of six shapes: `monthly annual core paired long special`.
 
 Lazy end to end, in the style of `dd_clean.bls._oews`: `scan` (schema-verified) -> narwhals expressions -> one DuckDB
 query per shape, staged into a temp table and copied to `OUT_DIR/ces_<shape>.parquet`. It never writes to the lake.
