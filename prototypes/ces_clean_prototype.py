@@ -1,6 +1,9 @@
-"""Prototype: lake.bls.raw.ce_* -> friendly CES tables. Throwaway; see docs/dev/ces-clean-prototype.md.
+"""Prototype: lake.bls.raw.ce_* -> friendly CES tables. Throwaway.
 
-Lazy narwhals over DuckDB relations end to end (``dd_clean._lake.scan``), like ``dd_clean.bls._oews``.
+See docs/dev/ces-clean-prototype.md.
+
+Lazy narwhals over DuckDB relations end to end (``dd_clean._lake.scan``), like
+``dd_clean.bls._oews``.
 Nothing is written to the lake: each shape is materialised into a parquet file under ``--out``.
 
     uv run python prototypes/ces_clean_prototype.py OUT_DIR [shape ...]
@@ -86,9 +89,11 @@ Left out everywhere: 19, 20, 25, 36, 37 (quarterly averages) and 26 (3-month ave
 
 
 def observations(con: duckdb.DuckDBPyConnection) -> LakeFrame:
-    """Every data row with its ``series_id`` codes as columns: ``CE`` + seasonal (1) + industry (8)
-    + data type (2). Checked equal to the ``ce.series`` columns on all 22,049 series, so the
-    catalogue is never joined."""
+    """Every data row with its ``series_id`` codes as columns.
+
+    ``CE`` + seasonal (1) + industry (8) + data type (2). Checked equal to the
+    ``ce.series`` columns on all 22,049 series, so the catalogue is never joined.
+    """
     series_id: nw.Expr = nw.col("series_id")
     return scan(con, *CES_FILES["ce.data.0.AllCESSeries"]).select(
         "year",
@@ -131,7 +136,10 @@ def pivot(obs: LakeFrame, key: tuple[str, ...], measures: Mapping[str, str]) -> 
         .group_by(*key)
         .agg(
             nw.col(EXTRACTED_AT, SRC_MODIFIED_AT).max(),
-            preliminary=nw.col("footnote_codes").str.contains("P", literal=True).fill_null(value=False).any(),
+            preliminary=nw.col("footnote_codes")
+            .str.contains("P", literal=True)
+            .fill_null(value=False)
+            .any(),
             **{
                 column: nw.when(data_type == code).then(nw.col("value")).max()
                 for column, code in measures.items()
@@ -143,26 +151,46 @@ def pivot(obs: LakeFrame, key: tuple[str, ...], measures: Mapping[str, str]) -> 
     )
 
 
-LABELS: Final = ("industry_name", "industry_level", "supersector_code", "supersector_name", "naics_code")
+LABELS: Final = (
+    "industry_name",
+    "industry_level",
+    "supersector_code",
+    "supersector_name",
+    "naics_code",
+)
 
 
 def month_of(obs: LakeFrame) -> LakeFrame:
-    """Monthly rows only, ``period`` M01..M12 as ``month`` 1..12 and ``date`` (first of the month)."""
+    """Monthly rows only, ``period`` M01..M12 as ``month`` and ``date`` (first of the month)."""
     return obs.filter(nw.col("period") != "M13").with_columns(
         month=nw.col("period").str.slice(1, 2).cast(nw.Int8()),
         date=nw.concat_str(
-            nw.col("year").cast(nw.String()), nw.col("period").str.slice(1, 2), nw.lit("01"), separator="-"
+            nw.col("year").cast(nw.String()),
+            nw.col("period").str.slice(1, 2),
+            nw.lit("01"),
+            separator="-",
         ).str.to_date("%Y-%m-%d"),
     )
 
 
-def build_monthly(con: duckdb.DuckDBPyConnection, measures: Mapping[str, str] = MEASURES) -> LakeFrame:
+def build_monthly(
+    con: duckdb.DuckDBPyConnection, measures: Mapping[str, str] = MEASURES
+) -> LakeFrame:
     """Wide: one row per month x industry x adjustment."""
     key = ("date", "industry_code", "seasonally_adjusted")
     return (
         pivot(month_of(observations(con)), key, measures)
         .join(industries(con), on="industry_code", how="left")
-        .select(key[0], "industry_code", *LABELS, "seasonally_adjusted", *measures, "preliminary", EXTRACTED_AT, SRC_MODIFIED_AT)
+        .select(
+            key[0],
+            "industry_code",
+            *LABELS,
+            "seasonally_adjusted",
+            *measures,
+            "preliminary",
+            EXTRACTED_AT,
+            SRC_MODIFIED_AT,
+        )
         .sort(*key)
     )
 
@@ -184,7 +212,7 @@ def build_annual(con: duckdb.DuckDBPyConnection) -> LakeFrame:
 
 
 def build_paired(con: duckdb.DuckDBPyConnection) -> LakeFrame:
-    """Wide, one row per month x industry: every measure twice, ``<measure>`` (U) and ``<measure>_sa``."""
+    """Wide, one row per month x industry: each measure as ``<measure>`` (U), ``<measure>_sa``."""
     key = ("date", "industry_code")
     data_type, sa = nw.col("data_type_code"), nw.col("seasonally_adjusted")
     return (
@@ -193,9 +221,14 @@ def build_paired(con: duckdb.DuckDBPyConnection) -> LakeFrame:
         .group_by(*key)
         .agg(
             nw.col(EXTRACTED_AT, SRC_MODIFIED_AT).max(),
-            preliminary=nw.col("footnote_codes").str.contains("P", literal=True).fill_null(value=False).any(),
+            preliminary=nw.col("footnote_codes")
+            .str.contains("P", literal=True)
+            .fill_null(value=False)
+            .any(),
             **{
-                f"{column}{suffix}": nw.when(data_type == code, sa == adjusted).then(nw.col("value")).max()
+                f"{column}{suffix}": nw.when(data_type == code, sa == adjusted)
+                .then(nw.col("value"))
+                .max()
                 for column, code in MEASURES.items()
                 for suffix, adjusted in (("", False), ("_sa", True))
             },
@@ -213,8 +246,13 @@ def build_long(con: duckdb.DuckDBPyConnection) -> LakeFrame:
         .filter(nw.col("data_type_code").is_in(MEASURES.values()))
         .join(industries(con), on="industry_code", how="left")
         .select(
-            *key[:2], *LABELS, *key[2:], "value",
-            preliminary=nw.col("footnote_codes").str.contains("P", literal=True).fill_null(value=False),
+            *key[:2],
+            *LABELS,
+            *key[2:],
+            "value",
+            preliminary=nw.col("footnote_codes")
+            .str.contains("P", literal=True)
+            .fill_null(value=False),
             **{c: nw.col(c) for c in (EXTRACTED_AT, SRC_MODIFIED_AT)},
         )
         .sort(*key)
@@ -251,9 +289,15 @@ if __name__ == "__main__":
             # a temp table first, as write_oews stages; then out to parquet for exploring
             con.execute(f"create or replace temp table ces_{shape} as from built")
             staged = time.perf_counter() - started
-            con.execute(f"copy ces_{shape} to '{out / f'ces_{shape}.parquet'}' (format parquet, compression zstd)")
+            con.execute(
+                f"copy ces_{shape} to '{out / f'ces_{shape}.parquet'}' "
+                "(format parquet, compression zstd)"
+            )
             rows, cols = con.table(f"ces_{shape}").shape
             size = (out / f"ces_{shape}.parquet").stat().st_size / 1e6
-            print(f"{shape}: {rows:,} rows x {cols} cols, staged in {staged:.1f}s, parquet {size:.1f} MB")
+            print(
+                f"{shape}: {rows:,} rows x {cols} cols, staged in {staged:.1f}s, "
+                f"parquet {size:.1f} MB"
+            )
             con.execute(f"drop table ces_{shape}")
             con.unregister("built")
