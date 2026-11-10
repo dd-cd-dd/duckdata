@@ -76,7 +76,7 @@ Why we do not use it: there is no series-discovery endpoint ("We do not currentl
 | SAE, State and Metro Area Employment, Hours and Earnings (`sm`) | [SAE](SAE_state_and_metro_area_employment_hours_and_earnings.md) | [sae](../../knowledge-base/bls/sae/README.md) | `lake.bls.raw.sm_*` (10 tables by default) | Monthly |
 | QCEW, Quarterly Census of Employment and Wages (`qcew`) | [QCEW](QCEW_quarterly_census_of_employment_and_wages.md) | [qcew](../../knowledge-base/bls/qcew/README.md) | `lake.bls.raw.qcew_qtrly_singlefile`, `qcew_annual_singlefile`, and five `qcew_*_titles` tables; derived `lake.bls.data.qcew_quarterly`, `lake.bls.data.qcew_annual` | Quarterly, about 5-6 months after the reference quarter |
 
-A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). Schemas come from `incubator/V1__bls_raw_schema.sql` (schema `bls.raw`), `V2__bls_data_oews.sql` and `V4__bls_raw_qcew.sql`.
+A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). Schemas come from `incubator/V1__bls_raw_schema.sql` (schema `bls.raw`), `V2__bls_data_oews.sql`, `V4__bls_raw_qcew.sql` and `V7__bls_data_qcew.sql`.
 
 ## Discovering more
 

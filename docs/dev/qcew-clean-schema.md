@@ -1,8 +1,7 @@
 # QCEW clean schema (`packages/dd_clean`, lake schema `bls.data`)
 
 The design of the two analysis-ready QCEW tables: the model and the build (`dd_clean/bls/_qcew.py`), the migration
-(`incubator/V7__bls_data_qcew.sql`) and the test that keeps the two in step. What the raw files contain is in [qcew-clean-notes.md](qcew-clean-notes.md), what a first
-transformation showed in [qcew-clean-prototype.md](qcew-clean-prototype.md), and what each column means in the
+(`incubator/V7__bls_data_qcew.sql`) and the test that keeps the two in step. What the raw files contain is in [qcew-clean-notes.md](qcew-clean-notes.md), and what each column means in the
 [data dictionary](../knowledge-base/bls/qcew/qcew_clean_data_dictionary.md).
 
 | Table | Grain | Key (unique, non-null) | Rows, 2024 / 2025 |
@@ -11,8 +10,8 @@ transformation showed in [qcew-clean-prototype.md](qcew-clean-prototype.md), and
 | `lake.bls.data.qcew_annual` | year x area x ownership x industry | `(year, area_code, ownership_code, industry_code)` | 3,664,909 / 3,089,813 |
 
 Everything "measured" was run on 2026-11-10: on the 2024 and 2025 yearly files in the lake, and, for the questions
-that depend on history, on five older files downloaded to scratch and not landed (annual 1990, 2002, 2010; quarterly
-1995, 2002). The final schema was built once in SQL from the raw tables and compared with V7: same columns, order and
+that depend on history, on older files downloaded to scratch and not landed (annual 1990, 2000-2004, 2010; quarterly
+1995, 2002-2004, 2026 Q1). The final schema was built once in SQL from the raw tables and compared with V7: same columns, order and
 types, 0 nulls outside the measures, 0 duplicate keys, 27,777,514 quarterly and 6,754,722 annual rows.
 
 ## 1. Decisions
@@ -22,10 +21,10 @@ types, 0 nulls outside the measures, 0 duplicate keys, 27,777,514 quarterly and 
 | How many tables | **Two: quarterly and annual** | They are the two things BLS publishes and neither gives the other. The annual table has its own, stricter disclosure (221,645 annual cells of 2024 are suppressed with at least one quarter published) and a pay computed on unrounded employment. It is also a quarter of the rows for any question about a year |
 | Split by geography, as OEWS did | **No: every area in both tables, with `area_type`** | The key and the columns are the same for a county and for the nation, and they are compared constantly (shares, location quotients). Five tables would hold the same 21 columns, two of them a few thousand rows |
 | Shape | **Wide: one row per cell and period, the three months as columns** | It is the BLS file. One row per month would triple the quarterly table (about 1.2 billion rows for the history) and repeat the quarterly measures; one row per measure mixes jobs and dollars in a column |
-| Rows that are not cells | **Drop `disclosure_code = '-'` rows; in quarterly also published rows whose 8 measures are all 0** | A `-` row is a filler: the cell did not exist that quarter. The all-zero rows are the same thing without the dash (exactly the 2,060 MSA rows of 2025 Q1; no published quarterly row of 1995 or 2002 has 0 establishments). Not in annual: 1,779 (2024) and 1,166 (2025) published annual rows are all 0 because a real cell's means round to 0 |
+| Rows that are not cells | **Drop `disclosure_code = '-'` rows; in quarterly also published rows whose 8 measures are all 0** | A `-` row is a filler: the cell did not exist that quarter. The all-zero rows are the same thing without the dash (exactly the 2,060 MSA rows of 2025 Q1; no published quarterly row of 1995 or 2002 has 0 establishments). Not in annual: 1,779 (2024) and 1,154 (2025) published annual rows are all 0 because a real cell's means round to 0 |
 | Suppressed cells | **Keep the row; its measures are null** | The row says the cell exists, and from 2004 it still carries a real establishment count (16.2M of them in 2024-2025), the one measure that adds up through suppression. Dropping the rows would lose both |
 | A `suppressed` flag | **None** | It would equal "the employment columns are null" on every row (0 exceptions in 27.8M + 6.75M rows). A row exists only if the cell does, so a null has one cause per column (section 6) |
-| Establishments before 2004 | **Null on suppressed rows of years before 2004** | BLS zero-fills them there ("All data items for these cells are unavailable", [Q&A](https://www.bls.gov/cew/questions-and-answers.htm)): all 2,182,349 suppressed rows of the 2002 annual file and all 8,591,581 of the 2002 quarterly file have 0 establishments, against 32,566 of 2,185,334 in 2010. A 0 there is not a count. So `establishments` is nullable |
+| Establishments before 2004 | **Null on suppressed rows of years before 2004** | BLS zero-fills them there ("All data items for these cells are unavailable", [Q&A](https://www.bls.gov/cew/questions-and-answers.htm)): every suppressed row of the 2001, 2002 and 2003 annual files (2,253,919, 2,182,349 and 2,182,463 rows) and of the 2002 and 2003 quarterly files has 0 establishments, against 38,795 of 2,179,369 in the 2004 annual file and none in the 2004 quarterly file. A 0 there is not a count. So `establishments` is nullable |
 | Divisions by zero | **`avg_weekly_wage` and `avg_annual_pay` are null where there is no employment** | BLS writes 0, which reads as a wage of $0 (39,316 quarterly rows of 2024) |
 | `lq_*` and `oty_*` | **Left in `bls.raw`** | 24 of the 34 raw measure columns, each recomputable from the level columns (formulas in the notes, section 3), nearly 3x the size and 2x the build, and they carry placeholders (`100.0` for "from zero") that would each need a rule |
 | Codes | **Verbatim values, renamed `area_code` / `ownership_code`** | Values join back to `bls.raw` unchanged. `area_fips` is not a FIPS code for `US000`, `C1018` or `CS122`, and every code column in `bls.data` is `<thing>_code` beside `<thing>_name` |
@@ -48,7 +47,7 @@ Only the 8 measures are nullable; every other column is NOT NULL in V7.
 | `area_type` | `String` [varchar] | no | `national`, `national_subtotal`, `state`, `county`, `msa`, `microsa`, `csa` (section 5) | `agglvl_code` |
 | `area_code` | `String` | no | BLS area code, verbatim: `US000`, `56000` state, `56045` county, `56999` unknown county, `C1018` MSA or MicroSA, `CS122` CSA, `USMSA` | `area_fips` |
 | `area_name` | `String` | no | The area title without its type suffix: `Wyoming`, `Weston County, Wyoming`, `Abilene, TX` (section 7) | `qcew_area_titles.area_title` |
-| `ownership_code` | `String` | no | `0` all, `1` federal, `2` state, `3` local, `5` private; `8` all government and `9` all but federal on national and state totals only | `own_code` |
+| `ownership_code` | `String` | no | `0` all, `1` federal, `2` state, `3` local, `5` private; `8` all government, on the national and state totals only; `9` all but federal, on the national total only | `own_code` |
 | `ownership_name` | `String` | no | `Total Covered`, `Federal Government`, `Private`, ... | `qcew_ownership_titles.own_title` |
 | `industry_code` | `String` | no | `10` total, `101`/`102` domains, `1011`-`1029` supersectors, NAICS sectors (`31-33`) and 3- to 6-digit NAICS, verbatim | `industry_code` |
 | `industry_name` | `String` | no | The industry title without its code prefix: `Total, all industries`, `Construction of buildings` | `qcew_industry_titles.industry_title` |
@@ -133,11 +132,11 @@ Second digit: `0` and `1` `total` (all ownerships; by ownership), `2` `domain`, 
 
 ## 6. Rows and nulls: the rules a build follows
 
-Per yearly file (`filename = 'qcew.<year>_qtrly_singlefile'` or `..._annual_singlefile`):
+Per yearly file (the rows of one `year` in `qcew_qtrly_singlefile` or `qcew_annual_singlefile`):
 
 | Step | Quarterly | Annual |
 |---|---|---|
-| Drop | `disclosure_code = '-'`; and `disclosure_code` null with all 8 raw measures 0 | `disclosure_code = '-'` (none in the five annual files seen) |
+| Drop | `disclosure_code = '-'`; and `disclosure_code` null with all 8 raw measures 0 | `disclosure_code = '-'` (none in the 2024 and 2025 annual files) |
 | Establishments | null if `disclosure_code = 'N'` and `year < 2004` (`ESTABLISHMENTS_DISCLOSED_FROM`), else as published | same |
 | Employment, wages, taxable wages, contributions | null if `disclosure_code = 'N'`, else as published (a 0 is a real 0) | same |
 | Wage per job (`QCEW_RATIOS`) | `avg_weekly_wage`: null if `N` or the three months sum to 0 | `avg_weekly_wage`, `avg_annual_pay`: null if `N` or both `avg_employment` and `avg_annual_pay` are 0 |
@@ -194,14 +193,18 @@ Every level is a row, and levels overlap. Summing 2025 Q4 `employment_month3` ov
    (they include Puerto Rico and the Virgin Islands; `left(area_code, 2) not in ('72', '78')` gives the national
    figure); `msa` 135,487,243 (including 6 Puerto Rico MSAs, names ending `, PR`); `csa` and `microsa` overlap `msa`.
 2. **One ownership view.** `ownership_code = '0'` is the total and exists only at `industry_level = 'total'`. The
-   leaves `1`, `2`, `3`, `5` add up to it; `8` (= 1 + 2 + 3) and `9` (= 2 + 3 + 5) are further rollups on national
-   and state totals. Industry detail exists per leaf ownership; for MSAs only for private (`5`).
+   leaves `1`, `2`, `3`, `5` add up to it where none of the four is suppressed (one is in 1,187 of 26,200
+   county-quarter totals of 2024-2025, 145 of 3,144 MSA and 12 of 424 state; never for `US000`). `8` (= 1 + 2 + 3) is
+   a further rollup on the national and state totals, `9` (= 2 + 3 + 5) on the national total only. Industry detail
+   exists per leaf ownership; for MSAs only for private (`5`).
 3. **One `industry_level`.** Each level partitions the one above. For `US000` private every level sums to
-   134,014,555 jobs, because nothing national is suppressed.
+   134,014,555 jobs, because nothing national and private is suppressed.
 
-- **Totals are rows, not sums.** Below the nation, suppressed children are null: Weston County, Wyoming (`56045`),
-  private, 2025 Q4 has 1,599 jobs; its published sectors sum to 870. Read the total row. `establishments` still adds
-  up (231 at every level) because it survives suppression.
+- **Totals are rows, not sums.** Wherever a child is suppressed it is null, and the children sum short: Weston
+  County, Wyoming (`56045`), private, 2025 Q4 has 1,599 jobs; its published sectors sum to 870. The nation is not
+  exempt: 607 `US000` rows of 2025 Q4 are suppressed, all state- and local-government detail from the supersector
+  down, so national local government is 15,126,088 jobs on its total row and 14,928,163 summed over `naics6`. Read
+  the total row. `establishments` still adds up (231 at every level in Weston) because it survives suppression.
 - **Nulls are not zeros.** 58% of quarterly rows have null employment. `sum` skips them silently; count them
   (`count(*) - count(employment_month1)`) before trusting a sum of detail rows.
 - **Government is an ownership.** All government is `ownership_code = '8'` (or 1 + 2 + 3), not `industry_code = '92'`,
@@ -232,7 +235,7 @@ nullability on a freshly hatched lake.
 | `QCEW_MEASURES`, `QCEW_RATIOS` | measure column -> raw column per table; the wage-per-job subset |
 | `QCEW_LEVELS` | `agglvl_code` -> `(AreaType, IndustryLevel)`, 44 entries |
 | `ESTABLISHMENTS_DISCLOSED_FROM` | `2004` |
-| `_KEYS` (private) | each table's unique key in sort order |
+| `QCEW_KEYS` | each table's unique key, in the order a build sorts by |
 | `qcew_years(con, table)` | the years `bls.raw` holds a yearly file of the table for; `ValueError` if none |
 | `build_qcew(con, table, year)` | one year of a table as a lazy frame |
 | `qcew_checks(con, table, year, built)` | the three asserts below |
@@ -240,7 +243,7 @@ nullability on a freshly hatched lake.
 
 **One year at a time.** `build_qcew` reads one yearly file (a filter on `year`, which prunes the raw table to that
 file's parquet), applies section 6, looks both levels up in `QCEW_LEVELS`, left-joins the three title tables, selects
-in schema order and sorts by `_KEYS`. `write_qcew` stages it in a temp table, runs `qcew_checks` on the stage, then
+in schema order and sorts by `QCEW_KEYS`. `write_qcew` stages it in a temp table, runs `qcew_checks` on the stage, then
 deletes that `year` and inserts, all in one `duckdata.transaction`. So a build never holds more than a year (at most
 14.5M rows), a re-run is idempotent, other years stay, and a year that fails keeps its previous rows. Each table
 builds from whatever yearly files `bls.raw` holds (`qcew_years`): the current year has no annual file and fewer than
@@ -248,7 +251,7 @@ four quarters.
 
 | Check | Invariant | What breaks it |
 |---|---|---|
-| `unique_key` | One row per `_KEYS` | A code twice in a title table; a cell twice in its yearly file |
+| `unique_key` | One row per `QCEW_KEYS` | A code twice in a title table; a cell twice in its yearly file |
 | `labels_found` | Only measures are null | An `agglvl_code` outside `QCEW_LEVELS` (both levels null); a code with no title |
 | `rows_reconcile` | The year holds one row per raw row section 6 keeps, and as many non-null employment values as those rows publish (`disclosure_code` null; three per row in the quarterly table) | A row lost or a disclosed value nulled; a frame that is not this year's build |
 
@@ -261,24 +264,53 @@ the SQL build of the schema stage row for row (27,777,514 and 6,754,722 rows, `e
 four, and every quarter of 1995 differs the same way (cause unverified). Annual means do not add either
 (154,990,441 against 154,990,440 in 2024: each is rounded).
 
-**Measured** (2026-11-10, 16 threads, 31 GB RAM; DuckDB's default `memory_limit` here is 25 GB):
+**Measured** (2026-11-10, 16 threads, 31 GB RAM, DuckDB 2.0; its default `memory_limit` here is 25 GB, 80% of RAM).
 
-| One year, replacing itself | Stage | Checks | Delete | Insert | Peak RSS |
-|---|---:|---:|---:|---:|---:|
-| `qcew_quarterly` 2024 (14,455,966 rows) | 2.6 s | 0.5 s | 2.9 s | 1.8 s | 7.8 GB |
-| the same, `memory_limit = '4GB'` | 4.8 s | 0.6 s | 2.7 s | 2.1 s | 4.4 GB |
-| the same, `memory_limit = '2GB'` | 8.5 s | 0.7 s | 2.5 s | 5.5 s | 2.4 GB |
-| `qcew_annual` 2024 (3,664,909 rows) | 1.0 s | 0.2 s | 0.8 s | 0.5 s | 2.3 GB |
+`/usr/bin/time -v uv run dd-clean bls build ...` on the 2024-2025 lake:
 
-- `dd-clean bls build qcew_quarterly qcew_annual` on the two years: 13.1 s into empty tables, 19.7 s replacing them,
-  7.8 GB peak RSS. The memory is the sort and the staged year (3.4 GB), which DuckDB spills to `.tmp/` under a
-  limit: it is bounded by the largest year, not by the history. At about 8 s a quarterly year and 2.5 s an annual
-  one, 37 years would take a few minutes (extrapolated, not run).
-- After three builds of the same year the tables hold 0 delete files: replacing a year drops its files whole.
-- In the lake the two years are 303 MB (quarterly, 15 files) and 87 MB (annual, 5 files). The insert writes a year
-  through several threads, so a file holds runs of the sorted stage rather than one key range: the key order steps
-  back at 88 places in the 27.8M quarterly rows.
-- Old files, built by the same code in a throwaway lake with the current titles: annual 1990 (930,835 rows), 2002
+| Run | Wall | Peak RSS |
+|---|---:|---:|
+| `qcew_quarterly qcew_annual` into empty tables (27,777,514 + 6,754,722 rows) | 12.4 s | 7.8 GB |
+| the same, replacing both years of both tables | 18.2 s | 7.8 GB |
+| `qcew_annual` alone, replacing | 5.1 s | 2.3 GB |
+| `oews_national oews_geo`, for comparison | 2.6 s | 0.8 GB |
+
+One year replacing itself, by phase:
+
+| One year, replacing itself | Stage | Checks | Delete | Insert | Total | Peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| `qcew_quarterly` 2024 (14,455,966 rows) | 2.3 s | 0.5 s | 2.5 s | 1.4 s | 6.9 s | 7.8 GB |
+| the same, `memory_limit = '4GB'` | 3.9 s | 0.6 s | 2.5 s | 1.9 s | 9.2 s | 4.4 GB |
+| the same, `memory_limit = '2GB'` | 5.1 s | 0.6 s | 2.4 s | 4.7 s | 13.2 s | 2.5 GB |
+| the same, `memory_limit = '1GB'` | 10.3 s | 0.8 s | 2.6 s | 6.0 s | 20.3 s | 1.6 GB |
+| the same, 1 thread | 16.2 s | 3.7 s | 3.0 s | 7.6 s | 30.9 s | 7.7 GB |
+| `qcew_annual` 2024 (3,664,909 rows) | 1.0 s | 0.2 s | 0.8 s | 0.5 s | 2.4 s | 2.3 GB |
+
+- **The plan is one pass.** The stage is one scan of the raw year (filters on `year` and `disclosure_code` pushed
+  down, 20 of the raw table's 39 files and 17 columns read), three hash joins to the title tables, and one sort,
+  which is most of the CPU. Nothing is materialised in Python, and the checks read the staged table.
+- **Time is linear in the years written, memory flat in the history.** With the 2024 quarterly file copied under 18
+  more years (293M raw rows, about the size of the real history), a build of all 20 years wrote 287,984,902 rows in
+  1 min 55 s at 8.0 GB; replacing one year took 6.9-7.1 s at 2, 10 and 20 years, the delete included. So the full
+  1990-2026 history should take 2-3 minutes for the quarterly table and about 1 for the annual one (the annual figure
+  is extrapolated from two years; real early years are smaller than the copies).
+- **The memory is not required.** 3.4 GB of the 7.8 GB is the staged year held uncompressed in an in-memory temp
+  table, the rest the sort. DuckDB takes it because it may: `open_lake` sets no `memory_limit`, the default is 80% of
+  the machine's RAM, and past it the stage and the sort spill to `.tmp/` in the working directory (git-ignored,
+  removed on close). `dd-clean` has no option for the limit, as it has none for OEWS.
+- **Replacing a year drops its files whole**: 0 delete files after any number of rebuilds, no file spans two years.
+  But DuckLake keeps the replaced files for time travel, so on disk each rebuild adds a full copy (303 MB quarterly
+  and 87 MB annual for the two years; 10.1 GB on disk for 3.1 GB live after the 20-year test). Expiring snapshots
+  gives it back: in a throwaway lake, `call ducklake_expire_snapshots('lake', older_than => now())` then
+  `call ducklake_cleanup_old_files('lake', cleanup_all => true)` removed the four dead copies of a year (187 MB, 12
+  files) and left every row. Nothing in the repo runs them: they act on the whole lake and end time travel for every
+  table, which is a policy to decide, not a step of this build.
+- **In the lake** the two years are 303 MB (quarterly, 15 files of about 22 MB, the lake's `target_file_size`) and
+  87 MB (annual, 5 files), snappy-compressed as the lake writes everything (zstd would be 114 MB against 158 MB for
+  the 2024 quarterly year). The insert writes a year through several threads, so a scan returns runs of the sorted
+  stage: the key order steps back at 88 places in the 27.8M quarterly rows. The files still hold near-disjoint
+  `area_code` ranges, so one county in one year reads in 0.15 s on the 288M-row table.
+- **Old files**, built by the same code in a throwaway lake with the current titles: annual 1990 (930,835 rows), 2002
   (3,580,607) and 2010 (3,600,171), quarterly 1995 (3,600,767) and 2002 (14,078,288) pass every check. In the 2002
   quarterly build only the 5,486,707 published rows have an establishment count; in 2010 all 2,185,334 suppressed
   annual rows have one.
@@ -292,21 +324,34 @@ four, and every quarter of 1995 differs the same way (cause unverified). Annual 
   same name (`0010180` there, `C1018` here), and BLS's QCEW word is "area".
 - **An integer `industry_level`, relabelled ownerships, a rewritten `U.S. TOTAL`**: invented values that are
   neither BLS's nor needed.
-- **Long by month or by measure, published rows only, `-` rows kept as null rows, tables per geography**: measured
-  and rejected in the prototype (its section 6).
+- **Long by month or by measure, published rows only, `-` rows kept as null rows, tables per geography**: built
+  or sized in a prototype and rejected. Sizes are the 2025 quarterly year as one zstd parquet file:
+
+  | Shape | Rows | Size | Buys | Costs |
+  |---|---:|---:|---|---|
+  | **Wide, one row per cell and quarter (chosen)** | 13.3M | 106 MB | Mirrors the BLS file; one row answers "this county, this industry, this quarter" | Three month columns instead of a date |
+  | Long by month | 40.0M | 212 MB | A monthly employment series | 3x rows; the quarterly measures repeat three times or need a second table |
+  | Long by measure, nulls dropped | 52.3M | 124 MB | No nulls | A suppressed cell becomes "only an establishments row"; every use needs a pivot; jobs and dollars in one column |
+  | Published rows only | 5.58M | 91 MB | No nulls except the wage per job | Loses 7.7M real establishment counts and the fact that a suppressed cell exists |
+  | With the `lq_*` and `oty_*` columns | 13.3M | 369 MB | BLS's own derived figures | 2.9x the size, 2x the build time and memory, 24 nullable columns with placeholders, all recomputable |
+  | `-` rows kept as all-null rows | 14.6M | not built | The rectangle survives | 1.3M rows of 2025 that say nothing and look like suppression |
+  | Split by geography | 11.6M county, 1.1M msa, 0.5M state, 18K national, 2.9K other | not built | Smaller tables per use | The same key and columns five times; areas are compared constantly |
 - **Rebuilt aggregates, filled suppressions, deflated wages, crosswalked areas or industries**: analysis, not
   cleaning.
 - **Narrower integers** (Int32 holds every count and wage per job): one integer type, no cast from the raw Int64,
   and no migration the day a value outgrows it.
 - **Partitioning by year, and dimension tables in `bls.data`**: section 1; names are inlined as in OEWS.
 
-## 11. Not verified
+## 11. Verified since the design, and not verified
 
 | Claim | Status |
 |---|---|
-| `ESTABLISHMENTS_DISCLOSED_FROM = 2004` | BLS's Q&A gives 2001-2003 as zero-filled and 2004 on as disclosed. Measured for 2002 (all zero) and 2010 (real); 2001, 2003 and 2004 not opened |
-| Names resolve in every year | Measured on 1990, 1995, 2002, 2010, 2024, 2025 only (each builds and passes `labels_found`) |
-| A full-history build | Not run: only 2024-2025 are in the lake. Time and memory for 37 years are extrapolated from one year (section 9) |
-| No published quarterly row has 0 establishments except the 2,060 of 2025 Q1 | Measured on 1995, 2002, 2024, 2025 |
+| `ESTABLISHMENTS_DISCLOSED_FROM = 2004` | Measured, and exact in both file kinds. Annual: every suppressed row of 2001, 2002 and 2003 has 0 establishments, and 2,140,574 of the 2,179,369 of 2004 have more. Quarterly: every suppressed row of 2003 has 0, every one of 2004 more than 0. 2000 has no suppressed row |
+| The built tables are right | An independent SQL rebuild from `bls.raw` equals both tables row for row (27,777,514 and 6,754,722 rows). 26,099 rows of ten slices of BLS's [open data API](https://www.bls.gov/cew/additional-resources/open-data/csv-data-slices.htm) and all 2,160 final figures of the [revisions CSV](https://www.bls.gov/cew/revisions/qcew-revisions.csv) for 2024-2025 equal the tables, apart from the designed differences (dropped fillers, null wage per job where BLS writes 0) |
+| Names resolve in every year | Every code has a title in every file opened (annual 1990, 2000-2004, 2010; quarterly 1995, 2002-2004, 2026 Q1). Other years not opened |
+| The 44 `agglvl_code`s, unique keys | The same on every file opened |
+| No published quarterly row has every measure 0 except the 2,060 of 2025 Q1 | Measured on 1995, 2002, 2003, 2004, 2024 and 2026 Q1 |
+| 2026 (one quarter, no annual file) | The 2026 Q1 file meets every assumption of the build (3,050,251 rows, 36 `agglvl_code`s, no `-` rows, every code titled), checked in SQL. Not landed or built; a year without an annual file is covered by a test |
+| Old files through `build_qcew` itself | Annual 1990, 2002, 2010 and quarterly 1995, 2002 only (section 9). 2000, 2001, 2003, 2004 and 2026 were checked in SQL for what the rules assume, not built |
+| A full-history build | Not run: only 2024-2025 are in the lake. Section 9 gives a 20-year quarterly build on copies of the 2024 file; real early years are smaller |
 | Annual equals its quarterly reconstruction | 2024-2025 only. It cannot hold before 2004, where suppressed quarters have no establishment count |
-| 2026 (one quarter, no annual file) | Not in the lake |

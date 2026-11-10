@@ -146,12 +146,15 @@ Querying (figures are 2025 Q4, third month):
 - **Every level is a row, and levels overlap.** `employment_month3` summed over the whole table is 4,875,271,155 jobs;
   the nation has 156,855,311. Fix one `area_type`, one ownership view and one `industry_level` first:
   `area_type = 'national' and ownership_code = '0' and industry_level = 'total'` is the nation's one row.
-- **Totals are rows, not sums.** Below the nation, suppressed detail is null, so children fall short of their parent:
-  read the total row. Only `establishments` adds up through suppression (from 2004).
+- **Totals are rows, not sums.** Suppressed detail is null, so wherever a child is suppressed the children fall short
+  of their parent: read the total row. The nation is not exempt (607 `US000` rows are suppressed, all state- and
+  local-government detail: local government is 15,126,088 jobs on its total row, 14,928,163 summed over `naics6`);
+  only national private detail is complete. Only `establishments` adds up through suppression (from 2004).
 - **A null is not a 0.** 58% of quarterly rows have null employment: BLS suppressed the cell. A null wage per job on a
   row with employment columns present means there were no jobs to divide by. `sum` skips nulls silently.
 - **Ownership.** `'0'` is all ownerships and exists only at `industry_level = 'total'`; `'1'`, `'2'`, `'3'`, `'5'`
-  (federal, state, local, private) add up to it. All government is `ownership_code = '8'`, not `industry_code = '92'`.
+  (federal, state, local, private) add up to it where none of the four is suppressed (one is in 4.5% of county totals).
+  All government is `ownership_code = '8'` (national and state totals only), not `industry_code = '92'`.
 - **Areas.** `state` and `county` include Puerto Rico and the Virgin Islands (157,865,616 jobs);
   `left(area_code, 2) not in ('72', '78')` gives the national figure. `county` includes each state's
   `area_code like '%999'` "unknown" row, which the state total needs. `msa` joins `oews_geo` metros on
@@ -176,9 +179,16 @@ with open_lake("write") as con:
   employment values as the yearly file publishes).
 - **CLI.** `build` prints each year's rows as it lands (`lake.bls.data.qcew_quarterly 2025  13,321,548 rows`). A year
   that fails is logged and keeps its previous rows, the other years still run, and the table counts as failed.
-- **Cost.** Both tables for 2024-2025: 13 s into empty tables, 20 s replacing them, 7.8 GB peak RSS (16 threads). The
-  memory is DuckDB sorting a year in RAM because it can: with `memory_limit = '2GB'` a quarterly year takes 17 s
-  instead of 8 s at 2.4 GB.
+- **Cost** (16 threads). Both tables for 2024-2025: 12 s into empty tables, 18 s replacing them, 7.8 GB peak RSS;
+  `qcew_annual` alone 5 s and 2.3 GB. Time is linear in the years written (20 quarterly years, 288M rows, in 1 min
+  55 s on copies of the 2024 file) and memory does not grow with the history. The memory is DuckDB staging and sorting
+  a year in RAM because it may: its default limit is 80% of RAM, and past it the build spills to `.tmp/`. With
+  `memory_limit = '2GB'` a quarterly year takes 13 s instead of 7 s at 2.5 GB.
+- **Disk.** Replacing a year drops its parquet files whole, but DuckLake keeps them for time travel: every rebuild
+  adds a full copy on disk (303 MB + 87 MB for the two years) until snapshots are expired with
+  `ducklake_expire_snapshots` and `ducklake_cleanup_old_files`, which nothing in the repo runs yet
+  (`docs/dev/qcew-clean-schema.md` section 9).
+- **Order.** A year is written in runs sorted by `QCEW_KEYS`, not as one sorted table: `ORDER BY` when order matters.
 
 ## Development
 

@@ -12,16 +12,17 @@
 -- area_type, industry_level and the ownership before summing.
 
 -- One row per year x quarter x area x ownership x industry that existed in the quarter.
--- Key: (year, quarter, area_code, ownership_code, industry_code); sorted by
--- (year, area_code, ownership_code, industry_code, quarter). The trailing comments name the raw
--- column of lake.bls.raw.qcew_qtrly_singlefile.
+-- Key: (year, quarter, area_code, ownership_code, industry_code). A year is written in runs sorted
+-- by (year, area_code, ownership_code, industry_code, quarter), not as one sorted table: order by
+-- when order matters. The trailing comments name the raw column of
+-- lake.bls.raw.qcew_qtrly_singlefile.
 create table lake.bls.data.qcew_quarterly (
     year smallint not null,
     quarter tinyint not null,             -- qtr, 1-4
     area_type varchar not null,           -- national | national_subtotal | state | county | msa | microsa | csa
     area_code varchar not null,           -- area_fips: US000, 56000, 56045, 56999, C1018, CS122
     area_name varchar not null,
-    ownership_code varchar not null,      -- own_code: 0 all, 1 federal, 2 state, 3 local, 5 private, 8, 9
+    ownership_code varchar not null,      -- own_code: 0 all, 1 federal, 2 state, 3 local, 5 private; rollups 8, 9
     ownership_name varchar not null,
     industry_code varchar not null,       -- BLS rollups (10, 101, 1011) and NAICS (31-33, 5417)
     industry_name varchar not null,
@@ -40,8 +41,8 @@ create table lake.bls.data.qcew_quarterly (
 );
 
 -- One row per year x area x ownership x industry: BLS's annual averages, with their own
--- (stricter) disclosure. Key: (year, area_code, ownership_code, industry_code), sorted by it.
--- The trailing comments name the raw column of lake.bls.raw.qcew_annual_singlefile.
+-- (stricter) disclosure. Key: (year, area_code, ownership_code, industry_code); a year is written
+-- in runs sorted by it. The trailing comments name the raw column of lake.bls.raw.qcew_annual_singlefile.
 create table lake.bls.data.qcew_annual (
     year smallint not null,
     area_type varchar not null,

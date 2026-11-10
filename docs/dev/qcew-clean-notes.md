@@ -1,9 +1,9 @@
-# QCEW cleaning notes (input to the `lake.bls.data` QCEW build)
+# QCEW cleaning notes (the raw measurements behind the `lake.bls.data` QCEW build)
 
-What the raw QCEW tables really contain and what that means for a friendly table. Stage 1 of the clean build: no
-pipeline code, no schema decision. Semantics live in the [knowledge base](../knowledge-base/bls/qcew/README.md); this
-file holds the measurements, the traps, the candidate shape, the figures a correct build must reproduce and the open
-questions.
+What the raw QCEW tables really contain: the measurements, the traps a transformation falls into, the figures a
+correct build must reproduce and what was checked on older files. Semantics live in the
+[knowledge base](../knowledge-base/bls/qcew/README.md); the tables built from all this and the reasons for their
+shape are in [qcew-clean-schema.md](qcew-clean-schema.md).
 
 Everything marked "measured" was run on 2026-11-10 against a lake holding the 2024 and 2025 yearly files and the five
 title tables:
@@ -17,8 +17,8 @@ title tables:
 | `qcew_area_titles` / `industry` / `ownership` / `size` / `agglevel` | | 2026-09-01 (area, industry), 2021-08-13 | 4,649 / 2,678 / 8 / 10 / 56 |
 
 Both years are final vintages (2024 final since the 2025 Q1 release, 2025 final since the 2026 Q1 release). Nothing
-here was measured on 1990-2023 or on 2026 Q1: claims about those years come from BLS pages and are flagged where they
-matter (section 7).
+in sections 1-5 was measured on 1990-2023 or on 2026 Q1: claims about those years come from BLS pages, and section 6
+says which of them were later checked on older files.
 
 ## 1. The raw shape in one page (all measured)
 
@@ -162,7 +162,7 @@ disclosed. The reverse is not true (section 4, trap 9).
     The most recent year in the lake is preliminary until the next Q1 release; only `dd_src_modified_at` tells.
 15. **News-release figures are not in the files.** The County Employment and Wages release prints first-published
     levels and adjusted over-the-year changes (2025 Q4: U.S. December employment 156,700.2 thousand, +0.2%; the file
-    now says 156,855,311 and `oty` +0.3%). Do not use release tables as exact references (section 6).
+    now says 156,855,311 and `oty` +0.3%). Do not use release tables as exact references (section 5).
 16. **Rounding.** BLS rounds ties to even in the annual averages. A check that recomputes with `round()` fails on 4%
     of rows; use `round_even`, or compare within 1.
 17. **Units.** Wages, taxable wages and contributions are whole dollars (U.S. total annual wages 2025:
@@ -171,63 +171,7 @@ disclosed. The reverse is not true (section 4, trap 9).
     values were computed by BLS against the prior year's vintage of that upload (consistent in the sample; not
     guaranteed if one year is refetched and its neighbour is not).
 
-## 5. Candidate shape for the friendly tables (for stage 2 and 3 to challenge)
-
-Two tables mirroring the two raw ones, because they answer different questions and have different disclosure:
-
-| Candidate | Grain | Raw source |
-|---|---|---|
-| `lake.bls.data.qcew_quarterly` | year x quarter x area x ownership x industry | `qcew_qtrly_singlefile` |
-| `lake.bls.data.qcew_annual` | year x area x ownership x industry | `qcew_annual_singlefile` |
-
-Should contain:
-
-- The key, codes verbatim so rows join back to `bls.raw`: `year`, `quarter` (Int8 1-4), `area_fips`, `own_code`,
-  `industry_code`.
-- Names next to every code, from the title tables by left join after the heavy step (a missing title must fail a
-  check, not drop the row): area name, ownership name, industry name with the code prefix stripped.
-- Readable level columns derived from `agglvl_code`, the only reliable source of level: an area type (`national`,
-  `state`, `county`, `msa`, `microsa`, `csa`, plus something for `USMSA` / `USCMS` / `USNMS`) and an industry level
-  (`total`, `domain`, `supersector`, `sector`, `naics3` ... `naics6`). Keeping `agglvl_code` itself as well is cheap
-  and keeps BLS documentation usable.
-- A state FIPS column where one exists (`SS000`, `SSCCC`, `SS999`), null for multi-state areas, so PR and VI can be
-  excluded and counties rolled to states. Possibly a flag for `SS999`.
-- Level measures as nullable columns: null when BLS published nothing. Establishments stay on suppressed rows.
-  Self-describing names as in OEWS (`establishments`, `employment_month1..3`, `total_wages`, `taxable_wages`,
-  `contributions`, `avg_weekly_wage`; annual: `avg_establishments`, `avg_employment`, `total_wages`, ...,
-  `avg_annual_pay`).
-- `avg_weekly_wage` / `avg_annual_pay` null where employment is 0 (trap 4, 5) rather than BLS's 0.
-- Lineage: `dd_extracted_at`, `dd_src_modified_at`, per row from the yearly file.
-
-Should not contain:
-
-- `-` rows (and the 2,060 all-zero 2025 Q1 MSA rows, if stage 3 agrees they are the same thing).
-- `size_code` (constant), `filename` (a function of `year`), raw zero-filled placeholders.
-- The three flag columns as text. After dropping `-` rows, "employment is null and establishments is not" is exactly
-  `N`; a boolean is an alternative if stage 3 prefers explicit over inferred.
-- Probably the 16 + 14 `oty_*` columns: exactly recomputable from the levels, break at every classification change,
-  carry the `100.0` placeholder, and embed a vintage. If kept, they must be nulled by their own flag with the
-  establishment pair exempt.
-- Probably the `lq_*` columns for the same reason (recomputable to 0.005), or keep only employment and wages. If
-  kept: null by flag, establishment LQ exempt, and note that `lq` on `US000` rows is the constant 1.
-- Rebuilt aggregates, filled suppressions, deflated wages, crosswalked geographies or industries: none of that is
-  cleaning.
-
-Scale, measured on this machine (16 threads, DuckDB memory limit 25 GiB):
-
-- Raw parquet in the lake: quarterly 872 MB in 39 files for 29.3M rows (about 30 MB per million rows), annual 233 MB
-  for 6.75M rows. The full 1990-2026 history is about 408M quarterly and 101M annual rows (sourcing file), so roughly
-  12 GB and 3.5 GB of raw parquet.
-- A full scan with a group-by over the 29.3M quarterly rows takes 0.2-1.1 s; the quarterly-to-annual reconciliation
-  join 0.4 s after a 0.9 s aggregate.
-- Materialising a 13-column null-cleaned copy of both years without the `-` rows (27.8M rows) into a DuckDB temp
-  table took 2.05 s and held 3.0 GB in memory. So staging the whole history in one temp table (the OEWS pattern) is
-  about 40 GB: it must be staged **per yearly file** (at most 14.8M quarterly rows, about 1.6 GB), which also matches
-  the raw table's `filename` partitioning and the delete-and-insert-per-year write OEWS uses.
-- Unpivoting months to rows (one row per month) would triple the quarterly table to about 1.2 billion rows for the
-  full history and duplicate the quarterly measures; keep the three months as columns.
-
-## 6. Reference figures a correct pipeline must reproduce
+## 5. Reference figures a correct pipeline must reproduce
 
 Exact, machine-readable: the BLS [revisions CSV](https://www.bls.gov/cew/revisions/qcew-revisions.csv) (described on
 the [revisions page](https://www.bls.gov/cew/revisions/)) gives, for the U.S. and each of the 53 states and
@@ -277,41 +221,23 @@ The fourth-quarter releases ([2024 Q4](https://www.bls.gov/news.release/archives
 Employment agrees within 0.5%, the weekly wage usually within $3, establishments within 4%; Wyoming 2024 Q4 shows a
 revision can be 8%. The releases' percent changes are adjusted and are not the files' `oty_*`.
 
-Internal identities (section 2) and the quarterly-to-annual reconstruction (section 3) are exact and should be
-asserted on the built tables for every year.
+Internal identities (section 2) and the quarterly-to-annual reconstruction (section 3) are exact on 2024-2025. The
+build does not assert them: the ownership identity fails in 1990 and 1995, and the reconstruction cannot hold
+before 2004 ([qcew-clean-schema.md](qcew-clean-schema.md), sections 9 and 11).
 
-## 7. Not verified on the sample (history)
 
-The sample is 2024-2025. Before trusting the build on the full history, stage 5 should confirm on at least one file
-each of 1990, 1995, 2001, 2003 and 2010 (about 0.07-0.3 GB zipped each):
+## 6. History: what the older files showed
 
-| Claim (source) | Why it matters |
+Sections 1-5 are 2024-2025. These claims about other years were checked on yearly files downloaded to scratch and
+not landed: annual 1990, 2000, 2001, 2002, 2003, 2004, 2010; quarterly 1995, 2002, 2003, 2004 and 2026 Q1.
+
+| Claim (source) | Measured |
 |---|---|
-| 1990-2000: `-` can mean suppressed, "most suppressed cells were not included", and a key with four `-` quarters exists only in the annual file ([Q&A](https://www.bls.gov/cew/questions-and-answers.htm)) | Dropping `-` rows then drops suppression information; annual keys may not be a subset of quarterly keys |
-| 2001-2003: `N` rows have establishments zero-filled too (same Q&A) | "establishments is never null" fails; an `N` row there is all null, so "null employment with establishments present" no longer identifies `N` |
-| 1990 and 2001 files carry no LQ / OTY (same Q&A; the knowledge base found the 1990 annual file does carry LQs) | All-`N` flag columns for a whole year |
-| The rectangle (4 rows per key per year), key uniqueness, `size_code = '0'`, `own_code` never 4 | Assumed by any per-year row-count check |
-| Codes of old years missing from the current title tables (pre-2024 Connecticut counties, pre-2013 and 2013-2023 MSA codes, retired NAICS codes; 519 industry titles carry a `NAICS02`/`07`/`12`/`17` prefix, so many retired industries do resolve) | A "names never null" check would refuse old years; names may have to be nullable or sourced from BLS's old-title pages |
-| Half-to-even rounding and the 12-month divisor before 2024 | Exact reconciliation checks |
-| 2026 Q1 (current year, one quarter, preliminary, no annual file) | The build must not require four quarters or an annual counterpart |
-
-## 8. Open questions for stage 2 and 3
-
-1. One table per raw table (quarterly + annual), or quarterly only with annual left to the user? The annual file has
-   its own, stricter disclosure and BLS's unrounded pay; this note recommends both.
-2. Keep `lq_*` / `oty_*` at all? They are 24 of 34 quarterly measure columns, recomputable, and the main source of
-   sentinel traps. If dropped, say so in the data dictionary with the formulas of section 3.
-3. Drop `-` rows (recommended for 2001 on) versus keep them as explicit "cell does not exist" rows; and what to do in
-   1990-2000 where `-` is ambiguous.
-4. Are the 2,060 disclosed all-zero 2025 Q1 MSA rows dropped as non-existent, or kept as published?
-5. All areas in one table with an area-type column (recommended: the key is already unique and levels never need to
-   be combined), or split by geography as OEWS did (`national` / `geo`)? The MSA industry rows are 15.6% of quarterly
-   rows through 2025 Q2 and then vanish.
-6. Names for old codes: nullable names, or refuse years whose codes do not resolve until old title lists are sourced?
-7. Whether to expose a `preliminary` marker. Nothing in the file says so; it would have to be derived from the release
-   calendar (year >= the year of the latest Q1 release), which is fragile.
-8. Types: `year` Int16, `quarter` Int8, counts and dollars Int64 (max 12.26 trillion), weekly wage and annual pay
-   Int64 as published, LQ and percent Float64.
-9. The check set. Candidates that are exact on the sample: unique key; only measures null; per year, non-null
-   employment cells = raw rows with `disclosure_code` NULL and non-null establishment cells = raw rows not `-`; the
-   nesting identities of section 2; annual = reconstruction from quarterly where the annual cell is disclosed.
+| 1990-2000: `-` can mean suppressed, and "most suppressed cells were not included" ([Q&A](https://www.bls.gov/cew/questions-and-answers.htm)) | True. The 1990 and 2000 annual files have no `N` row; the 1995 quarterly file has only published and `-` rows, and 48,019 of its cells are `-` in all four quarters. An absent row before 2001 is "no cell or suppressed" |
+| 2001-2003: `N` rows have establishments zero-filled too (same Q&A) | True, and the boundary is exact. Annual: all 2,253,919 `N` rows of 2001, 2,182,349 of 2002 and 2,182,463 of 2003 have 0 establishments; 2,140,574 of the 2,179,369 of 2004 have more. Quarterly: every `N` row of 2003 has 0, every `N` row of 2004 more than 0 |
+| Key uniqueness, `size_code = '0'`, the 44 `agglvl_code`s | Hold in every file opened. The rectangle (4 rows per key per year) holds in the raw files only: it goes with the `-` rows |
+| Codes of old years missing from the current title tables | None missing: every area, ownership and industry code of every file opened has a title (retired industries carry a `NAICS02`/`07`/`12`/`17` prefix) |
+| No published quarterly row has every measure 0, except the 2,060 of 2025 Q1 | Holds on 1995, 2002, 2003, 2004, 2024 and 2026 Q1 |
+| 2026 Q1 (one quarter, preliminary, no annual file) | 3,050,251 rows, 36 `agglvl_code`s, no `-` rows, every code titled |
+| Half-to-even rounding and the 12-month divisor before 2024 | Not checked |
+| 1990 and 2001 files carry no LQ / OTY (same Q&A) | Not checked: the build does not read those columns |
