@@ -35,23 +35,31 @@ type OewsFile = Literal[
 type OewsTable = Literal["oews_national", "oews_geo"]
 """A table of ``lake.bls.data``."""
 BLS_DATA: Final = "bls.data"
-OEWS_MEASURES: Final[Mapping[str, str]] = {
-    "employment": "01",
-    "employment_rse_pct": "02",
+_HOURLY_WAGES: Final[Mapping[str, str]] = {
     "hourly_mean_wage": "03",
-    "annual_mean_wage": "04",
-    "mean_wage_rse_pct": "05",
     "hourly_p10_wage": "06",
     "hourly_p25_wage": "07",
     "hourly_median_wage": "08",
     "hourly_p75_wage": "09",
     "hourly_p90_wage": "10",
+}
+"""Hourly wage column -> its OEWS ``datatype_code``: what ``hourly_wages_top_coded`` covers."""
+_ANNUAL_WAGES: Final[Mapping[str, str]] = {
+    "annual_mean_wage": "04",
     "annual_p10_wage": "11",
     "annual_p25_wage": "12",
     "annual_median_wage": "13",
     "annual_p75_wage": "14",
     "annual_p90_wage": "15",
-    "employment_per_1000_jobs": "16",
+}
+"""Annual wage column -> its OEWS ``datatype_code``: what ``annual_wages_top_coded`` covers."""
+OEWS_MEASURES: Final[Mapping[str, str]] = {
+    "employment": "01",
+    "employment_rse_pct": "02",
+    **_HOURLY_WAGES,
+    **_ANNUAL_WAGES,
+    "mean_wage_rse_pct": "05",
+    "employment_per_1000_jobs": "16",  # 16 and 17 are relative to an area: oews_geo only
     "location_quotient": "17",
 }
 """Measure column -> its OEWS ``datatype_code``. The only nullable columns: null is "BLS published
@@ -203,51 +211,30 @@ def _observations(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame
     )
 
 
-def _pivot(con: duckdb.DuckDBPyConnection, table: OewsTable, *keys: str) -> LakeFrame:
-    """``table``'s observations as one row per year and ``keys``, one column per measure.
+def _pivot(observations: LakeFrame, key: tuple[str, ...]) -> LakeFrame:
+    """``observations`` as one row per ``key``, one column per ``OEWS_MEASURES`` entry.
 
+    ``key`` is the ``_observations`` columns that identify a row of the table: its year and codes.
     Beside the measures: the two top-code flags and the latest lineage of the row's observations.
+    Every measure is pivoted whichever the table: its build selects those its schema names.
     """
-    # CHANGEME: THere's a ton of code smells going on in this function, try to fix them. Just a few of the examples:
-    # looking up the schema by name rather than having it passed in
-    # the nebulous keys *arg
-    # dispatching the expression based on column type
-    # nebulous indexing into the schema when casting
-    schema: nw.Schema = OEWS_TABLES[table].schema
+    datatype: nw.Expr = nw.col("datatype_code")
     top_coded: nw.Expr = (  # observation footnote 5; null-safe, as bool_or over only nulls is null
         nw.col("footnote_codes").str.contains("5", literal=True).fill_null(value=False)
     )
     return (
-        _observations(con, table)
-        .group_by("year", *keys)
+        observations.group_by(*key)
         .agg(
-            *(  # a key has one observation per datatype, so max picks it (or null); were there
-                # ever two, the values_reconcile check fails rather than one being dropped
-                nw.when(nw.col("datatype_code") == code)
-                .then(nw.col("value"))
-                .max()
-                .cast(schema[measure])  # employment is a whole number of jobs: Int64
-                .alias(measure)
-                for measure, code in OEWS_MEASURES.items()
-                if measure in schema
-            ),
-            *(
-                (
-                    top_coded
-                    & nw.col("datatype_code").is_in(
-                        [
-                            code
-                            for measure, code in OEWS_MEASURES.items()
-                            if measure.startswith(unit)
-                        ]
-                    )
-                )
-                .any()
-                .alias(f"{unit}_wages_top_coded")
-                for unit in ("hourly", "annual")
-            ),
             nw.col(EXTRACTED_AT, SRC_MODIFIED_AT).max(),
+            hourly_wages_top_coded=(top_coded & datatype.is_in(_HOURLY_WAGES.values())).any(),
+            annual_wages_top_coded=(top_coded & datatype.is_in(_ANNUAL_WAGES.values())).any(),
+            **{  # a key has one observation per datatype, so max picks it (or null); were there
+                # ever two, the values_reconcile check fails rather than one being dropped
+                measure: nw.when(datatype == code).then(nw.col("value")).max()
+                for measure, code in OEWS_MEASURES.items()
+            },
         )
+        .with_columns(nw.col("employment").cast(nw.Int64()))  # a whole number of jobs
     )
 
 
@@ -281,7 +268,9 @@ def build_oews_national(con: duckdb.DuckDBPyConnection) -> LakeFrame:
         )
     )
     return (
-        _pivot(con, "oews_national", "industry_code", "occupation_code")
+        _pivot(
+            _observations(con, "oews_national"), key=("year", "industry_code", "occupation_code")
+        )
         .join(industries, on="industry_code", how="left")
         .join(
             scan(con, *OEWS_FILES["oe.occupation"]).select(
@@ -298,7 +287,10 @@ def build_oews_national(con: duckdb.DuckDBPyConnection) -> LakeFrame:
 def build_oews_geo(con: duckdb.DuckDBPyConnection) -> LakeFrame:
     """The rows of ``oews_geo``, lazily; labels left-joined as in ``build_oews_national``."""
     return (
-        _pivot(con, "oews_geo", "areatype_code", "area_code", "occupation_code")
+        _pivot(
+            _observations(con, "oews_geo"),
+            key=("year", "areatype_code", "area_code", "occupation_code"),
+        )
         .join(  # on both: an area filed under another areatype than its series gets no name
             scan(con, *OEWS_FILES["oe.area"]).select(
                 "areatype_code", "area_code", geo_name=nw.col("area_name")
