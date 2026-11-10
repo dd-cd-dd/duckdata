@@ -1,4 +1,4 @@
-"""The OEWS tables of ``lake.bls.data``: schemas, the lazy builds, the checks and the write.
+"""The OEWS tables of ``lake.bls.data``: schemas, the lazy build, the checks and the write.
 
 ``oews_national`` is one row per year x industry x occupation for the nation, ``oews_geo`` one per
 year x area x occupation, cross-industry. What each column means:
@@ -6,7 +6,7 @@ year x area x occupation, cross-industry. What each column means:
 ``docs/dev/oews-clean-schema.md``.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Final, Literal, NamedTuple
 
 import duckdb
@@ -17,6 +17,17 @@ from dd_clean._lake import LakeFrame, collect, scan
 from dd_scrape.bls import EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema
 from duckdata import transaction
 
+
+class Table(NamedTuple):
+    """A lake table as ``scan`` takes it: ``scan(con, *table)`` opens it lazily, schema verified."""
+
+    name: str
+    """Qualified: ``lake.bls.raw.oe_series``, ``lake.bls.data.oews_geo``."""
+    schema: nw.Schema
+    """Exact, order included."""
+
+
+BLS_DATA: Final = "bls.data"
 type OewsFile = Literal[
     "oe.area",
     "oe.areatype",
@@ -33,8 +44,33 @@ type OewsFile = Literal[
 """A BLS OEWS file ``dd-scrape bls fetch`` lands by default, one ``lake.bls.raw`` table each.
 ``oe.data.0.Current`` is not one: it is a subset of ``oe.data.1.AllData``."""
 type OewsTable = Literal["oews_national", "oews_geo"]
-"""A table of ``lake.bls.data``."""
-BLS_DATA: Final = "bls.data"
+"""An OEWS table of ``lake.bls.data``."""
+OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
+    name: Table(
+        bls_table(name),
+        nw.Schema(
+            {  # the file's dd_scrape schema, then the lineage columns
+                **nw.Schema.from_polars(file_schema(OE, name)),
+                EXTRACTED_AT: nw.Datetime("us", "UTC"),
+                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+            }
+        ),
+    )
+    for name in (
+        "oe.area",
+        "oe.areatype",
+        "oe.datatype",
+        "oe.footnote",
+        "oe.industry",
+        "oe.occupation",
+        "oe.release",
+        "oe.seasonal",
+        "oe.sector",
+        "oe.series",
+        "oe.data.1.AllData",
+    )
+}
+"""Every ``OewsFile``, in fetch order -> its ``lake.bls.raw`` table."""
 _HOURLY_WAGES: Final[Mapping[str, str]] = {
     "hourly_mean_wage": "03",
     "hourly_p10_wage": "06",
@@ -64,68 +100,12 @@ OEWS_MEASURES: Final[Mapping[str, str]] = {
 }
 """Measure column -> its OEWS ``datatype_code``. The only nullable columns: null is "BLS published
 none". A table holds the measures its schema names."""
-
-
-class Table(NamedTuple):
-    """A lake table as ``scan`` takes it: ``scan(con, *table)`` opens it lazily, schema verified."""
-
-    name: str
-    """Qualified: ``lake.bls.raw.oe_series``, ``lake.bls.data.oews_geo``."""
-    schema: nw.Schema
-    """Exact, order included."""
-
-
-OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
-    name: Table(
-        bls_table(name),
-        nw.Schema(
-            {  # the file's dd_scrape schema, then the lineage columns
-                **nw.Schema.from_polars(file_schema(OE, name)),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
-            }
-        ),
-    )
-    for name in (
-        "oe.area",
-        "oe.areatype",
-        "oe.datatype",
-        "oe.footnote",
-        "oe.industry",
-        "oe.occupation",
-        "oe.release",
-        "oe.seasonal",
-        "oe.sector",
-        "oe.series",
-        "oe.data.1.AllData",
-    )
+_WAGES: Final[Mapping[str, nw.dtypes.DType]] = {
+    **dict.fromkeys([*_HOURLY_WAGES, *_ANNUAL_WAGES, "mean_wage_rse_pct"], nw.Float64()),
+    "hourly_wages_top_coded": nw.Boolean(),
+    "annual_wages_top_coded": nw.Boolean(),
 }
-"""Every ``OewsFile``, in fetch order -> its ``lake.bls.raw`` table."""
-
-
-class _Wages(NamedTuple):
-    """The wage and top-code columns both tables hold, just before their lineage.
-
-    Each field's default is its dtype, so ``zip(_Wages._fields, _Wages())`` is their schema.
-    """
-
-    hourly_mean_wage: nw.Float64 = nw.Float64()
-    hourly_p10_wage: nw.Float64 = nw.Float64()
-    hourly_p25_wage: nw.Float64 = nw.Float64()
-    hourly_median_wage: nw.Float64 = nw.Float64()
-    hourly_p75_wage: nw.Float64 = nw.Float64()
-    hourly_p90_wage: nw.Float64 = nw.Float64()
-    annual_mean_wage: nw.Float64 = nw.Float64()
-    annual_p10_wage: nw.Float64 = nw.Float64()
-    annual_p25_wage: nw.Float64 = nw.Float64()
-    annual_median_wage: nw.Float64 = nw.Float64()
-    annual_p75_wage: nw.Float64 = nw.Float64()
-    annual_p90_wage: nw.Float64 = nw.Float64()
-    mean_wage_rse_pct: nw.Float64 = nw.Float64()
-    hourly_wages_top_coded: nw.Boolean = nw.Boolean()
-    annual_wages_top_coded: nw.Boolean = nw.Boolean()
-
-
+"""The wage and top-code columns both tables hold, just before their lineage."""
 OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
     "oews_national": Table(
         f"lake.{BLS_DATA}.oews_national",
@@ -142,7 +122,7 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
                 "occupation_level": nw.Int8(),
                 "employment": nw.Int64(),
                 "employment_rse_pct": nw.Float64(),
-                **dict(zip(_Wages._fields, _Wages(), strict=True)),
+                **_WAGES,
                 EXTRACTED_AT: nw.Datetime("us", "UTC"),
                 SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
             }
@@ -163,7 +143,7 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
                 "employment_rse_pct": nw.Float64(),
                 "employment_per_1000_jobs": nw.Float64(),
                 "location_quotient": nw.Float64(),
-                **dict(zip(_Wages._fields, _Wages(), strict=True)),
+                **_WAGES,
                 EXTRACTED_AT: nw.Datetime("us", "UTC"),
                 SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
             }
@@ -172,7 +152,7 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
 }
 """Every ``OewsTable``, in build order -> its ``lake.bls.data`` table, which
 ``incubator/V2__bls_data_oews.sql`` must also declare (NOT NULL on all but the measures)."""
-_KEYS: Final[Mapping[OewsTable, tuple[str, str, str]]] = {
+_KEYS: Final[Mapping[OewsTable, tuple[str, ...]]] = {
     "oews_national": ("year", "industry_code", "occupation_code"),
     "oews_geo": ("year", "geo_area", "occupation_code"),
 }
@@ -209,19 +189,24 @@ def _observations(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame
     )
 
 
-def _pivot(observations: LakeFrame, key: tuple[str, ...]) -> LakeFrame:
-    """``observations`` as one row per ``key``, one column per ``OEWS_MEASURES`` entry.
+def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
+    """The rows of ``table``, lazily: its observations pivoted to one column per measure, labelled.
 
-    ``key`` is the ``_observations`` columns that identify a row of the table: its year and codes.
-    Beside the measures: the two top-code flags and the latest lineage of the row's observations.
-    Every measure is pivoted whichever the table: its build selects those its schema names.
+    Labels are left-joined: a code missing from its mapping table keeps its row with a null label,
+    which the ``labels_found`` check reports. Every measure is pivoted whichever the table: the
+    final ``select`` keeps those its schema names.
     """
     datatype: nw.Expr = nw.col("datatype_code")
     top_coded: nw.Expr = (  # observation footnote 5; null-safe, as bool_or over only nulls is null
         nw.col("footnote_codes").str.contains("5", literal=True).fill_null(value=False)
     )
-    return (
-        observations.group_by(*key)
+    pivoted: LakeFrame = (
+        _observations(con, table)
+        .group_by(  # the year and codes that identify a row of the table
+            "year",
+            "occupation_code",
+            *(["industry_code"] if table == "oews_national" else ["areatype_code", "area_code"]),
+        )
         .agg(
             nw.col(EXTRACTED_AT, SRC_MODIFIED_AT).max(),
             hourly_wages_top_coded=(top_coded & datatype.is_in(_HOURLY_WAGES.values())).any(),
@@ -233,43 +218,6 @@ def _pivot(observations: LakeFrame, key: tuple[str, ...]) -> LakeFrame:
             },
         )
         .with_columns(nw.col("employment").cast(nw.Int64()))  # a whole number of jobs
-    )
-
-
-def build_oews_national(con: duckdb.DuckDBPyConnection) -> LakeFrame:
-    """The rows of ``oews_national``, lazily.
-
-    Labels are left-joined: a code missing from its mapping table keeps its row with a null label,
-    which the ``labels_found`` check reports.
-    """
-    # Only oe.series says which sector an industry is in. Taking the sector where min == max keeps
-    # the join one row per industry whatever oe.series holds: an industry filed under two sectors
-    # gets null, which labels_found reports.
-    sector_of: LakeFrame = (
-        scan(con, *OEWS_FILES["oe.series"])
-        .filter(nw.col("areatype_code") == "N")
-        .group_by("industry_code")
-        .agg(lo=nw.col("sector_code").min(), hi=nw.col("sector_code").max())
-        .select(
-            "industry_code",
-            sector_code=nw.when(nw.col("lo") == nw.col("hi")).then(nw.col("lo")),
-        )
-    )
-    industries: LakeFrame = (
-        scan(con, *OEWS_FILES["oe.industry"])
-        .select("industry_code", "industry_name", industry_level=nw.col("display_level"))
-        .join(sector_of, on="industry_code", how="left")
-        .join(
-            scan(con, *OEWS_FILES["oe.sector"]).select("sector_code", "sector_name"),
-            on="sector_code",
-            how="left",
-        )
-    )
-    return (
-        _pivot(
-            _observations(con, "oews_national"), key=("year", "industry_code", "occupation_code")
-        )
-        .join(industries, on="industry_code", how="left")
         .join(
             scan(con, *OEWS_FILES["oe.occupation"]).select(
                 "occupation_code", "occupation_name", occupation_level=nw.col("display_level")
@@ -277,26 +225,43 @@ def build_oews_national(con: duckdb.DuckDBPyConnection) -> LakeFrame:
             on="occupation_code",
             how="left",
         )
-        .select(OEWS_TABLES["oews_national"].schema.names())
-        .sort(*_KEYS["oews_national"])
     )
-
-
-def build_oews_geo(con: duckdb.DuckDBPyConnection) -> LakeFrame:
-    """The rows of ``oews_geo``, lazily; labels left-joined as in ``build_oews_national``."""
-    return (
-        _pivot(
-            _observations(con, "oews_geo"),
-            key=("year", "areatype_code", "area_code", "occupation_code"),
+    labelled: LakeFrame
+    if table == "oews_national":
+        # Only oe.series says which sector an industry is in. Taking the sector where min == max
+        # keeps the join one row per industry whatever oe.series holds: an industry filed under two
+        # sectors gets null, which labels_found reports.
+        sector_of: LakeFrame = (
+            scan(con, *OEWS_FILES["oe.series"])
+            .filter(nw.col("areatype_code") == "N")
+            .group_by("industry_code")
+            .agg(lo=nw.col("sector_code").min(), hi=nw.col("sector_code").max())
+            .select(
+                "industry_code",
+                sector_code=nw.when(nw.col("lo") == nw.col("hi")).then(nw.col("lo")),
+            )
         )
-        .join(  # on both: an area filed under another areatype than its series gets no name
+        labelled = pivoted.join(
+            scan(con, *OEWS_FILES["oe.industry"])
+            .select("industry_code", "industry_name", industry_level=nw.col("display_level"))
+            .join(sector_of, on="industry_code", how="left")
+            .join(
+                scan(con, *OEWS_FILES["oe.sector"]).select("sector_code", "sector_name"),
+                on="sector_code",
+                how="left",
+            ),
+            on="industry_code",
+            how="left",
+        )
+    else:
+        # on both: an area filed under another areatype than its series gets no name
+        labelled = pivoted.join(
             scan(con, *OEWS_FILES["oe.area"]).select(
                 "areatype_code", "area_code", geo_name=nw.col("area_name")
             ),
             on=["areatype_code", "area_code"],
             how="left",
-        )
-        .with_columns(
+        ).with_columns(
             geo_area=nw.col("area_code"),
             # A metro's area_code is 00 + its CBSA; a nonmetro's starts with its state FIPS, never
             # 00 (the name is no rule: 3900002 ends "nonmetropolitan area (noncontiguous)").
@@ -310,22 +275,7 @@ def build_oews_geo(con: duckdb.DuckDBPyConnection) -> LakeFrame:
             .when(nw.col("areatype_code") == "M")
             .then(nw.lit("nonmetro")),
         )
-        .join(
-            scan(con, *OEWS_FILES["oe.occupation"]).select(
-                "occupation_code", "occupation_name", occupation_level=nw.col("display_level")
-            ),
-            on="occupation_code",
-            how="left",
-        )
-        .select(OEWS_TABLES["oews_geo"].schema.names())
-        .sort(*_KEYS["oews_geo"])
-    )
-
-
-OEWS_BUILDS: Final[Mapping[OewsTable, Callable[[duckdb.DuckDBPyConnection], LakeFrame]]] = {
-    "oews_national": build_oews_national,
-    "oews_geo": build_oews_geo,
-}
+    return labelled.select(OEWS_TABLES[table].schema.names()).sort(*_KEYS[table])
 
 
 def oews_checks(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFrame) -> None:
@@ -337,7 +287,7 @@ def oews_checks(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFra
     that is not run with ``-O``.
     """
     target, schema = OEWS_TABLES[table]
-    key: tuple[str, str, str] = _KEYS[table]
+    key: tuple[str, ...] = _KEYS[table]
     measures: list[str] = [c for c in schema if c in OEWS_MEASURES]
     required: list[str] = [c for c in schema if c not in OEWS_MEASURES]
 

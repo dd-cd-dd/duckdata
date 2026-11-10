@@ -109,7 +109,7 @@ def build(*tables: bls.OewsTable | bls.CesTable | bls.QcewTable) -> None:
         written: bls.Table
         match table:
             case "oews_national" | "oews_geo":
-                bls.write_oews(con, table, bls.OEWS_BUILDS[table](con))
+                bls.write_oews(con, table, bls.build_oews(con, table))
                 written = bls.OEWS_TABLES[table]
             case "ces_monthly" | "ces_annual":
                 bls.write_ces(con, table, bls.build_ces(con, table))

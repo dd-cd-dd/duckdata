@@ -43,7 +43,6 @@ type IndustryLevel = Literal[
 ]
 """How deep in BLS's industry hierarchy a row is: all industries, the 2 domains, the supersectors,
 the NAICS sectors, then 3- to 6-digit NAICS. Each level partitions the one above."""
-
 QCEW_FILES: Final[Mapping[QcewFile, Table]] = {
     name: Table(
         bls_table(name),
@@ -69,7 +68,6 @@ QCEW_SOURCES: Final[Mapping[QcewTable, QcewFile]] = {
     "qcew_annual": "qcew.annual_singlefile",
 }
 """Each table -> the raw table its rows come from, one yearly file (one ``year``) at a time."""
-
 QCEW_MEASURES: Final[Mapping[QcewTable, Mapping[str, str]]] = {
     "qcew_quarterly": {
         "establishments": "qtrly_estabs",
@@ -106,7 +104,6 @@ ESTABLISHMENTS_DISCLOSED_FROM: Final = 2004
 is zero-filled with every other measure of the row (every suppressed row of the 2001-2003 annual
 and 2003 quarterly files), so it is null there; from it on, a suppressed row keeps its real count
 (2,140,574 of the 2,179,369 suppressed rows of the 2004 annual file are above 0)."""
-
 _AREAS: Final[Mapping[str, AreaType]] = {
     "1": "national",
     "4": "msa",
@@ -146,7 +143,6 @@ QCEW_LEVELS: Final[Mapping[str, tuple[AreaType, IndustryLevel]]] = {
 not (``10`` is the total and ``11`` a sector), and area codes of one shape hold two types (``C``
 is an MSA or a MicroSA). A code not listed here (the by-size levels 21-28 and 61-64 are in other
 BLS files) has no level: its rows build with both levels null, which ``qcew_checks`` refuses."""
-
 _CELL: Final[Mapping[str, nw.String]] = {
     "area_type": nw.String(),
     "area_code": nw.String(),

@@ -119,7 +119,7 @@ and 1.5 GB, `ces_annual` 1.3 s and 0.4 GB).
 ```python
 import narwhals as nw
 
-from dd_clean.bls import OEWS_FILES, OEWS_TABLES, build_oews_national, collect, scan, write_oews
+from dd_clean.bls import OEWS_FILES, OEWS_TABLES, build_oews, collect, scan, write_oews
 from duckdata import open_lake
 
 with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `lake`, session time zone UTC
@@ -128,14 +128,14 @@ with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `la
     scan(con, *OEWS_FILES["oe.series"])  # raw tables open the same way, by BLS file name
 
 with open_lake("write") as con:
-    write_oews(con, "oews_national", build_oews_national(con))
+    write_oews(con, "oews_national", build_oews(con, "oews_national"))
     write_ces(con, "ces_monthly", build_ces(con, "ces_monthly"))  # from dd_clean.bls too
 ```
 
 | Module | Holds |
 |---|---|
 | `dd_clean/_lake.py` | `LakeFrame`; `scan(con, table, schema)`, any table as a lazy frame, refusing schema drift; `collect(lf)`, a `pl.DataFrame` |
-| `dd_clean/bls/_oews.py` | `OEWS_FILES` and `OEWS_TABLES`, each raw file's and built table's `Table(name, schema)` for `scan(con, *table)`; `build_oews_national(con)`, `build_oews_geo(con)` (also by table in `OEWS_BUILDS`); `oews_checks(con, table, built)`; `write_oews(con, table, built)` |
+| `dd_clean/bls/_oews.py` | `OEWS_FILES` and `OEWS_TABLES`, each raw file's and built table's `Table(name, schema)` for `scan(con, *table)`; `build_oews(con, table)`; `oews_checks(con, table, built)`; `write_oews(con, table, built)` |
 | `dd_clean/bls/_ces.py` | `CES_FILES` and `CES_TABLES`, the same for CES; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000) and `CES_NULLABLE`; `build_ces(con, table)`; `ces_checks(con, table, built)`; `write_ces(con, table, built)` |
 | `dd_clean/bls/_qcew.py` | `QCEW_FILES` and `QCEW_TABLES`; `qcew_years(con, table)`; `build_qcew(con, table, year)`; `qcew_checks(con, table, year, built)`; `write_qcew(con, table, year, built)` (the QCEW section below) |
 | `dd_clean/cli.py` | The cyclopts entrypoint |

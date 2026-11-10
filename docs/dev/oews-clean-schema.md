@@ -199,7 +199,7 @@ Its columns must equal the `OEWS_TABLES` schemas in names, order and dtypes, and
 test in section 10 checks both. Every later schema change ships as V3+.
 
 `write_oews(con, t, built)` takes a connection from `duckdata.open_lake("write")` and the frame to write (normally
-`OEWS_BUILDS[t](con)`):
+`build_oews(con, t)`):
 
 1. `scan(con, *OEWS_TABLES[t])` checks the lake table itself is exactly its schema (and so that V2 is applied) before any work.
 2. Everything from here on is inside one `duckdata.transaction(con)`. `built` is registered and staged with `create temp
@@ -229,7 +229,7 @@ test in section 10 checks both. Every later schema change ships as V3+.
    build go with it, so there is no cleanup code. It returns `None`; `dd-clean bls build` reads the counts back from the
    table.
 
-## 9. Pipeline shape (`build_oews_national(con)`, `build_oews_geo(con)` -> `LakeFrame`, lazy: they only read the catalog)
+## 9. Pipeline shape (`build_oews(con, t)` -> `LakeFrame`, lazy: it only reads the catalog)
 
 1. **Observations first** (`_observations(con, t)`, shared with `values_reconcile`). series_id is `OEU` + areatype (1) +
    area (7) + industry (6) + occupation (6) + datatype (2), 25 chars
@@ -239,7 +239,7 @@ test in section 10 checks both. Every later schema change ships as V3+.
    observations; geo: `industry_code = '000000'`, 4,023,375). DuckDB pushes the filter into the parquet scan as
    `substr(series_id, ...) = ...`. **There is no join before the pivot**: `oe_series` (6M rows) is not read to recover
    codes every observation already carries.
-2. **Pivot** (`_pivot(observations, key)`): the only step of the build that touches about 6M rows.
+2. **Pivot**: the only step of the build that touches about 6M rows.
    `observations.group_by(*key).agg(...)` (national key: `year, industry_code, occupation_code`; geo: `year,
    areatype_code, area_code, occupation_code`) with one `nw.when(datatype_code == code).then(value).max()` per
    `OEWS_MEASURES` entry (all 17 for either table: the build's final `select` drops 16 and 17 from oews_national), the two
@@ -247,10 +247,10 @@ test in section 10 checks both. Every later schema change ships as V3+.
    `top_coded` is `footnote_codes.str.contains("5", literal=True).fill_null(False)`, and both lineage columns `.max()`;
    then `employment` is cast to Int64. DuckDB runs it as one `GROUP BY` with `max(CASE WHEN ...)` per measure and `bool_or` per
    flag: one pass over the filtered observations. Output: at most 237k rows.
-3. **Labels**, left-joined onto the wide frame. National: an `industries` frame of `oe_industry` (name, display_level),
-   its sector code and `oe_sector` (name), then `oe_occupation`. Geo: `oe_area` on `(areatype_code, area_code)` for the
+3. **Labels**, left-joined onto the wide frame: `oe_occupation`, then for national a frame of `oe_industry` (name,
+   display_level), its sector code and `oe_sector` (name); for geo `oe_area` on `(areatype_code, area_code)` for the
    name (an area filed under another areatype than its series gets none), `geo_area` and the `geo_type` when chain from
-   section 5, then `oe_occupation`.
+   section 5.
 4. **Industry -> sector.** Only `oe_series.sector_code` states it: `oe_industry` has no parent column and `oe_sector`
    only names the 21 sectors. So `oe_series` (areatype N, about 2M rows, 35 ms) is grouped by `industry_code` and the
    sector taken `when(min == max)`: exactly one row per industry, so the join cannot fan out, and an industry filed
@@ -280,7 +280,7 @@ result into a DuckDB temp table. Tests `collect` the small seeded results.
 | `LakeFrame` | `nw.LazyFrame[duckdb.DuckDBPyRelation]` |
 | `scan` | `(con, table: str, schema: nw.Schema) -> LakeFrame`, verified against `schema`: `scan(con, *OEWS_FILES[name])`, `scan(con, *OEWS_TABLES[name])` |
 | `collect` | `(lf: LakeFrame) -> pl.DataFrame`, through the Arrow C stream (no pyarrow) |
-| `build_oews_national`, `build_oews_geo` | `(con) -> LakeFrame`; `OEWS_BUILDS` maps each `OewsTable` to its build |
+| `build_oews` | `(con, table: OewsTable) -> LakeFrame` |
 | `oews_checks` | `(con, table, built) -> None`: three `assert`s, `AssertionError` naming the broken invariant with up to five offending rows |
 | `write_oews` | `(con, table: OewsTable, built: LakeFrame) -> None`, one `duckdata.transaction` |
 
@@ -289,8 +289,8 @@ incubator/V2__bls_data_oews.sql   schema + both tables (section 8)
 packages/dd_clean/src/dd_clean/
   _lake.py        LakeFrame, scan(con, table, schema) and collect(lf): the only nw.from_native site, and the only module
                   under the pyrefly sub-config
-  bls/_oews.py    everything OEWS: the names and schemas above, private _observations and _pivot, the two
-                  builds, oews_checks, write_oews
+  bls/_oews.py    everything OEWS: the names and schemas above, private _observations, build_oews,
+                  oews_checks, write_oews
   bls/__init__.py re-exports
   cli.py          dd-clean bls describe [FILES...] and build [TABLES...]: build prints each table's rows per year, and for
                   oews_geo per year and geo_type ("lake.bls.data.oews_geo 2025 metro  150,023 rows"). Results are

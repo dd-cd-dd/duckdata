@@ -1,4 +1,4 @@
-"""The CES (national) tables of ``lake.bls.data``: schemas, the lazy build, the checks, the write.
+"""The national CES tables of ``lake.bls.data``: schemas, the lazy build, the checks and the write.
 
 ``ces_monthly`` is one row per month x industry x seasonal adjustment, ``ces_annual`` one per
 year x industry: BLS's own annual averages, which the monthly rows cannot reproduce. What each
@@ -32,6 +32,29 @@ type CesFile = Literal[
 each. The other 54 ``ce.data.*`` files are not: each is a subset of ``ce.data.0.AllCESSeries``."""
 type CesTable = Literal["ces_monthly", "ces_annual"]
 """A CES table of ``lake.bls.data``."""
+CES_FILES: Final[Mapping[CesFile, Table]] = {
+    name: Table(
+        bls_table(name),
+        nw.Schema(
+            {  # the file's dd_scrape schema, then the lineage columns
+                **nw.Schema.from_polars(file_schema(CE, name)),
+                EXTRACTED_AT: nw.Datetime("us", "UTC"),
+                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+            }
+        ),
+    )
+    for name in (
+        "ce.datatype",
+        "ce.footnote",
+        "ce.industry",
+        "ce.period",
+        "ce.seasonal",
+        "ce.supersector",
+        "ce.series",
+        "ce.data.0.AllCESSeries",
+    )
+}
+"""Every ``CesFile``, in fetch order -> its ``lake.bls.raw`` table."""
 CES_MEASURES: Final[Mapping[str, str]] = {
     # jobs
     "employment": "01",
@@ -88,29 +111,6 @@ CES_NULLABLE: Final[frozenset[str]] = frozenset({*CES_MEASURES, "naics_code"} - 
 """The only nullable columns of either table: a measure BLS did not publish, and the NAICS code of
 an industry that has none (BLS prints ``-`` for 37 aggregates and government-by-ownership codes).
 Not ``employment``: BLS has published it for every industry and period it published anything."""
-CES_FILES: Final[Mapping[CesFile, Table]] = {
-    name: Table(
-        bls_table(name),
-        nw.Schema(
-            {  # the file's dd_scrape schema, then the lineage columns
-                **nw.Schema.from_polars(file_schema(CE, name)),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
-            }
-        ),
-    )
-    for name in (
-        "ce.datatype",
-        "ce.footnote",
-        "ce.industry",
-        "ce.period",
-        "ce.seasonal",
-        "ce.supersector",
-        "ce.series",
-        "ce.data.0.AllCESSeries",
-    )
-}
-"""Every ``CesFile``, in fetch order -> its ``lake.bls.raw`` table."""
 _INDUSTRY: Final[Mapping[str, nw.dtypes.DType]] = {
     "industry_code": nw.String(),
     "industry_name": nw.String(),

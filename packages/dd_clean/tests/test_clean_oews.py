@@ -1,4 +1,4 @@
-"""The OEWS tables: V2, the lazy builds over the seeded lake, the checks and the write."""
+"""The OEWS tables: V2, the lazy build over the seeded lake, the checks and the write."""
 
 from collections.abc import Callable, Mapping
 
@@ -9,12 +9,10 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from dd_clean.bls import (
-    OEWS_BUILDS,
     OEWS_MEASURES,
     OEWS_TABLES,
     OewsTable,
-    build_oews_geo,
-    build_oews_national,
+    build_oews,
     collect,
     oews_checks,
     scan,
@@ -143,7 +141,7 @@ def test_build_oews_lazily_builds_every_seeded_key_and_value(
     built: dict[OewsTable, pl.DataFrame] = {}
     with open_lake() as con:
         for table in OEWS_TABLES:
-            lf = OEWS_BUILDS[table](con)
+            lf = build_oews(con, table)
             assert isinstance(lf.to_native(), duckdb.DuckDBPyRelation)
             built[table] = collect(lf)
     lineage: list[tuple[object, ...]] = (
@@ -163,12 +161,12 @@ def test_build_oews_lazily_builds_every_seeded_key_and_value(
 def test_oews_checks_pass_on_the_seeded_builds(lake: Execute) -> None:
     with open_lake() as con:
         for table in OEWS_TABLES:
-            oews_checks(con, table, OEWS_BUILDS[table](con))  # raises unless every one holds
+            oews_checks(con, table, build_oews(con, table))  # raises unless every one holds
 
 
 def test_write_oews_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
     with open_lake("write") as con:
-        lf = build_oews_geo(con).with_columns(nw.col("employment").cast(nw.Float64()))
+        lf = build_oews(con, "oews_geo").with_columns(nw.col("employment").cast(nw.Float64()))
         with pytest.raises(ValueError, match=r"oews_geo_stage has drifted") as e:
             write_oews(con, "oews_geo", lf)
         assert "{'employment': Float64}" in str(e.value)
@@ -177,16 +175,16 @@ def test_write_oews_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
 
 def test_write_oews_replaces_its_years_idempotently_and_keeps_the_others(lake: Execute) -> None:
     with open_lake("write") as con:
-        write_oews(con, "oews_geo", build_oews_geo(con))
+        write_oews(con, "oews_geo", build_oews(con, "oews_geo"))
     lake(  # a year that is no longer in bls.raw
         "insert into lake.bls.data.oews_geo by name "
         "select 2024::smallint as year, * exclude (year) from lake.bls.data.oews_geo limit 1"
     )
     with open_lake("write") as con:
         for _ in range(2):
-            write_oews(con, "oews_geo", build_oews_geo(con))
+            write_oews(con, "oews_geo", build_oews(con, "oews_geo"))
         written: pl.DataFrame = collect(scan(con, *OEWS_TABLES["oews_geo"]))
-        built: pl.DataFrame = collect(build_oews_geo(con))
+        built: pl.DataFrame = collect(build_oews(con, "oews_geo"))
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
@@ -231,18 +229,18 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
     lake: Execute, table: OewsTable, break_raw: str, offending: str
 ) -> None:
     with open_lake("write") as con:
-        write_oews(con, table, OEWS_BUILDS[table](con))
+        write_oews(con, table, build_oews(con, table))
     lake(break_raw)
     with open_lake("write") as con:
         with pytest.raises(AssertionError, match=rf"{table} failed check labels_found") as e:
-            write_oews(con, table, OEWS_BUILDS[table](con))
+            write_oews(con, table, build_oews(con, table))
         assert offending in str(e.value)
         assert len(collect(scan(con, *OEWS_TABLES[table]))) == len(EXPECTED[table])
 
 
 def test_v2_not_null_still_refuses_a_null_label(lake: Execute) -> None:
     with open_lake("write") as con:  # the backstop under labels_found, for any other writer
-        write_oews(con, "oews_geo", build_oews_geo(con))
+        write_oews(con, "oews_geo", build_oews(con, "oews_geo"))
         with pytest.raises(duckdb.ConstraintException, match=r"NOT NULL .*oews_geo\.geo_name$"):
             con.execute(
                 "insert into lake.bls.data.oews_geo by name "
@@ -278,14 +276,14 @@ def test_a_pivot_that_loses_a_value_fails_values_reconcile(
     lake(tamper)
     with open_lake("write") as con:
         with pytest.raises(AssertionError, match=rf"{table} failed check values_reconcile") as e:
-            write_oews(con, table, OEWS_BUILDS[table](con))
+            write_oews(con, table, build_oews(con, table))
         assert offending in str(e.value)
         assert collect(scan(con, *OEWS_TABLES[table])).is_empty()
 
 
 def test_values_reconcile_reports_a_year_only_one_side_holds(lake: Execute) -> None:
     with open_lake() as con:
-        moved = build_oews_geo(con).with_columns(year=nw.col("year") + 1)
+        moved = build_oews(con, "oews_geo").with_columns(year=nw.col("year") + 1)
         with pytest.raises(AssertionError, match="oews_geo failed check values_reconcile") as e:
             oews_checks(con, "oews_geo", moved)
         assert str(e.value).endswith(
@@ -300,7 +298,7 @@ def test_a_duplicate_mapping_key_fails_unique_key(lake: Execute) -> None:
     )
     with open_lake("write") as con:
         with pytest.raises(AssertionError, match="oews_geo failed check unique_key") as e:
-            write_oews(con, "oews_geo", build_oews_geo(con))
+            write_oews(con, "oews_geo", build_oews(con, "oews_geo"))
         assert '"occupation_code":"000000","rows":2}' in str(e.value)
         assert collect(scan(con, *OEWS_TABLES["oews_geo"])).is_empty()
         assert (
@@ -313,7 +311,7 @@ def test_write_oews_refuses_an_empty_build(lake: Execute) -> None:
     lake("delete from lake.bls.raw.oe_data_1_alldata")  # an aborted fetch, say
     with open_lake("write") as con:
         with pytest.raises(ValueError, match="nothing to write"):
-            write_oews(con, "oews_national", build_oews_national(con))
+            write_oews(con, "oews_national", build_oews(con, "oews_national"))
         assert collect(scan(con, *OEWS_TABLES["oews_national"])).is_empty()
 
 
@@ -323,7 +321,7 @@ def test_a_year_bls_published_only_nulls_still_writes(lake: Execute) -> None:
         "(2024::smallint as year, null::double as value) from lake.bls.raw.oe_data_1_alldata"
     )
     with open_lake("write") as con:
-        write_oews(con, "oews_national", build_oews_national(con))
+        write_oews(con, "oews_national", build_oews(con, "oews_national"))
         written: pl.DataFrame = collect(scan(con, *OEWS_TABLES["oews_national"]))
     assert written.group_by("year").len().sort("year", descending=True).rows() == [
         (2025, 3),
