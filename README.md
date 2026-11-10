@@ -15,6 +15,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ### `packages/dd_clean`
 - Turns `bls.raw` into friendly, analysis-ready tables in `bls.data`: `oews_national` (year x industry x occupation, all 444 national industries) and `oews_geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns
+- Opt-in, as its fetch is: `qcew_quarterly` and `qcew_annual` (year x area x ownership x industry, every area type and industry level), built one yearly file at a time by `dd-clean bls build qcew_quarterly qcew_annual`
 - Reads and writes the lake through `duckdata` (`open_lake`, `transaction`); all wrangling is narwhals over DuckDB relations, so the six-million-row raw tables never leave DuckDB; every read and write is checked against an exact `nw.Schema`
 - CLI: `uv run dd-clean bls describe | build`; also usable as a python library (`dd_clean.bls`)
 

@@ -5,8 +5,8 @@ taught us. Input to the schema decision (stage 3). The measurements behind the t
 [qcew-clean-notes.md](qcew-clean-notes.md); semantics are in the
 [knowledge base](../knowledge-base/bls/qcew/README.md).
 
-The code is [`prototypes/qcew_clean_prototype.py`](../../prototypes/qcew_clean_prototype.py): throwaway, not linted
-or type-checked, to be deleted once `dd_clean.bls._qcew` exists. Everything below was measured on 2026-11-10 on the
+The code was `prototypes/qcew_clean_prototype.py`: throwaway, and deleted once `dd_clean.bls._qcew` held the build
+(it is in the git history). Everything below was measured on 2026-11-10 on the
 2024 and 2025 yearly files (both final vintages; 29.3M quarterly and 6.75M annual raw rows), 16 threads, 31 GB RAM.
 Nothing was measured on 1990-2023 or 2026.
 

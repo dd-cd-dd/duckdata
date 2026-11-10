@@ -1,8 +1,7 @@
 # QCEW clean schema (`packages/dd_clean`, lake schema `bls.data`)
 
-The design of the two analysis-ready QCEW tables. Stage 3 of the QCEW clean build: the model
-(`dd_clean/bls/_qcew.py`), the migration (`incubator/V7__bls_data_qcew.sql`) and their parity test exist; the build
-does not yet. What the raw files contain is in [qcew-clean-notes.md](qcew-clean-notes.md), what a first
+The design of the two analysis-ready QCEW tables: the model and the build (`dd_clean/bls/_qcew.py`), the migration
+(`incubator/V7__bls_data_qcew.sql`) and the test that keeps the two in step. What the raw files contain is in [qcew-clean-notes.md](qcew-clean-notes.md), what a first
 transformation showed in [qcew-clean-prototype.md](qcew-clean-prototype.md), and what each column means in the
 [data dictionary](../knowledge-base/bls/qcew/qcew_clean_data_dictionary.md).
 
@@ -103,8 +102,8 @@ wage-per-job measures; `QCEW_TABLES` builds both schemas from them.
 ## 5. `area_type` and `industry_level`
 
 Both come from `agglvl_code` through `QCEW_LEVELS` (`_qcew.py`), a mapping of all 44 codes the single files use
-(the same 44 in 1990, 1995, 2002, 2010, 2024 and 2025). A code outside it gets no level, and the build must refuse
-the year rather than guess. Nothing else states a level: `10` (total) and `11` (a sector) are both two characters,
+(the same 44 in 1990, 1995, 2002, 2010, 2024 and 2025). A code outside it gets no level, and the build refuses
+the year rather than guess (`labels_found`, section 9). Nothing else states a level: `10` (total) and `11` (a sector) are both two characters,
 `C1018` is an MSA and `C1010` a MicroSA.
 
 | `agglvl_code` | `area_type` | `industry_level` | Areas, 2025 | Quarterly rows, 2025 |
@@ -215,7 +214,7 @@ Every level is a row, and levels overlap. Summing 2025 Q4 `employment_month3` ov
 - **Location quotients and over-the-year changes** are computed from these columns; formulas and their fit are in
   [qcew-clean-notes.md](qcew-clean-notes.md), section 3.
 
-## 9. Model, migration and what the build must do
+## 9. Model, migration and build
 
 `incubator/V7__bls_data_qcew.sql` declares both tables in V2's `bls.data` (lowercase SQL, sqlfluff-clean, `not null`
 on every non-measure column, no PK, UNIQUE or CHECK, not partitioned). Its columns must equal the `QCEW_TABLES`
@@ -234,19 +233,55 @@ nullability on a freshly hatched lake.
 | `QCEW_LEVELS` | `agglvl_code` -> `(AreaType, IndustryLevel)`, 44 entries |
 | `ESTABLISHMENTS_DISCLOSED_FROM` | `2004` |
 | `_KEYS` (private) | each table's unique key in sort order |
+| `qcew_years(con, table)` | the years `bls.raw` holds a yearly file of the table for; `ValueError` if none |
+| `build_qcew(con, table, year)` | one year of a table as a lazy frame |
+| `qcew_checks(con, table, year, built)` | the three asserts below |
+| `write_qcew(con, table, year, built)` | stage, check and replace that year, in one transaction |
 
-Expected of the build (stage 4), by analogy with `write_oews`:
+**One year at a time.** `build_qcew` reads one yearly file (a filter on `year`, which prunes the raw table to that
+file's parquet), applies section 6, looks both levels up in `QCEW_LEVELS`, left-joins the three title tables, selects
+in schema order and sorts by `_KEYS`. `write_qcew` stages it in a temp table, runs `qcew_checks` on the stage, then
+deletes that `year` and inserts, all in one `duckdata.transaction`. So a build never holds more than a year (at most
+14.5M rows), a re-run is idempotent, other years stay, and a year that fails keeps its previous rows. Each table
+builds from whatever yearly files `bls.raw` holds (`qcew_years`): the current year has no annual file and fewer than
+four quarters.
 
-1. One yearly file at a time: filter the raw table on `filename`, apply section 6, map the levels, join the names,
-   select in schema order, sort by `_KEYS`, stage in a temp table, check, then delete that `year` and insert, all in
-   one `duckdata.transaction`. Each table builds from whatever yearly files `bls.raw` holds: a year with no annual
-   file yet (the current one) or fewer than four quarters is normal.
-2. Checks on the stage, exact on the sample: unique key; only measures null; rows = raw rows kept by the drop rule;
-   non-null employment cells = raw rows with `disclosure_code` null (after the drop rule).
-3. Measured on the prototype, which has two more columns: 3.0-3.4 s to stage a quarterly year and 3.3-3.5 GB of
-   DuckDB memory, 0.6 s for the checks; a 2 GB `memory_limit` still finishes at 2.5x the time. Inserting a sorted
-   14.5M-row year into a DuckLake table took 1.4 s and replacing one 4.1 s. In the final shape the two years are
-   219 MB (quarterly) and 64 MB (annual) of zstd parquet.
+| Check | Invariant | What breaks it |
+|---|---|---|
+| `unique_key` | One row per `_KEYS` | A code twice in a title table; a cell twice in its yearly file |
+| `labels_found` | Only measures are null | An `agglvl_code` outside `QCEW_LEVELS` (both levels null); a code with no title |
+| `rows_reconcile` | The year holds one row per raw row section 6 keeps, and as many non-null employment values as those rows publish (`disclosure_code` null; three per row in the quarterly table) | A row lost or a disclosed value nulled; a frame that is not this year's build |
+
+The raw side of `rows_reconcile` and the build share one function (`_cells`), so the drop rule is written once. The
+null rules themselves are pinned by hand-computed rows in `tests/test_clean_qcew.py`, and the 2024-2025 build equals
+the SQL build of the schema stage row for row (27,777,514 and 6,754,722 rows, `except` empty both ways).
+
+**Not asserted, on purpose.** The ownership identity (own 1 + 2 + 3 + 5 = own 0 for `US000`) is exact in 2002, 2010,
+2024 and 2025 but not before: in the 1990 annual file the total has 108,603,565 jobs against 108,602,735 for the
+four, and every quarter of 1995 differs the same way (cause unverified). Annual means do not add either
+(154,990,441 against 154,990,440 in 2024: each is rounded).
+
+**Measured** (2026-11-10, 16 threads, 31 GB RAM; DuckDB's default `memory_limit` here is 25 GB):
+
+| One year, replacing itself | Stage | Checks | Delete | Insert | Peak RSS |
+|---|---:|---:|---:|---:|---:|
+| `qcew_quarterly` 2024 (14,455,966 rows) | 2.6 s | 0.5 s | 2.9 s | 1.8 s | 7.8 GB |
+| the same, `memory_limit = '4GB'` | 4.8 s | 0.6 s | 2.7 s | 2.1 s | 4.4 GB |
+| the same, `memory_limit = '2GB'` | 8.5 s | 0.7 s | 2.5 s | 5.5 s | 2.4 GB |
+| `qcew_annual` 2024 (3,664,909 rows) | 1.0 s | 0.2 s | 0.8 s | 0.5 s | 2.3 GB |
+
+- `dd-clean bls build qcew_quarterly qcew_annual` on the two years: 13.1 s into empty tables, 19.7 s replacing them,
+  7.8 GB peak RSS. The memory is the sort and the staged year (3.4 GB), which DuckDB spills to `.tmp/` under a
+  limit: it is bounded by the largest year, not by the history. At about 8 s a quarterly year and 2.5 s an annual
+  one, 37 years would take a few minutes (extrapolated, not run).
+- After three builds of the same year the tables hold 0 delete files: replacing a year drops its files whole.
+- In the lake the two years are 303 MB (quarterly, 15 files) and 87 MB (annual, 5 files). The insert writes a year
+  through several threads, so a file holds runs of the sorted stage rather than one key range: the key order steps
+  back at 88 places in the 27.8M quarterly rows.
+- Old files, built by the same code in a throwaway lake with the current titles: annual 1990 (930,835 rows), 2002
+  (3,580,607) and 2010 (3,600,171), quarterly 1995 (3,600,767) and 2002 (14,078,288) pass every check. In the 2002
+  quarterly build only the 5,486,707 published rows have an establishment count; in 2010 all 2,185,334 suppressed
+  annual rows have one.
 
 ## 10. Deliberately not done
 
@@ -270,7 +305,8 @@ Expected of the build (stage 4), by analogy with `write_oews`:
 | Claim | Status |
 |---|---|
 | `ESTABLISHMENTS_DISCLOSED_FROM = 2004` | BLS's Q&A gives 2001-2003 as zero-filled and 2004 on as disclosed. Measured for 2002 (all zero) and 2010 (real); 2001, 2003 and 2004 not opened |
-| Names resolve in every year | Measured on 1990, 1995, 2002, 2010, 2024, 2025 only |
+| Names resolve in every year | Measured on 1990, 1995, 2002, 2010, 2024, 2025 only (each builds and passes `labels_found`) |
+| A full-history build | Not run: only 2024-2025 are in the lake. Time and memory for 37 years are extrapolated from one year (section 9) |
 | No published quarterly row has 0 establishments except the 2,060 of 2025 Q1 | Measured on 1995, 2002, 2024, 2025 |
 | Annual equals its quarterly reconstruction | 2024-2025 only. It cannot hold before 2004, where suppressed quarters have no establishment count |
 | 2026 (one quarter, no annual file) | Not in the lake |
