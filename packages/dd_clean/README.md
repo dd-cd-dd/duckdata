@@ -102,7 +102,8 @@ with open_lake("write") as con:
   never joined (it is read once, for the 444-row industry -> sector map).
 - **Verified schemas.** `scan` raises `ValueError` unless the table is exactly the schema of its `OEWS_FILES` or
   `OEWS_TABLES` entry, column order included, naming the columns that differ.
-- **Stage once, check, swap.** `write_oews` runs the build once into a temp table and runs `oews_checks` on it:
+- **Stage once, check, swap.** `write_oews` runs the build once into a temp table and runs `oews_checks` on it, three
+  `assert`s:
 
   | Check | Invariant |
   |---|---|
@@ -110,9 +111,10 @@ with open_lake("write") as con:
   | `labels_found` | Only measures are null: no code missing from its mapping table, no industry under two sectors, no unknown areatype |
   | `values_reconcile` | Per year, as many non-null measure cells as `bls.raw` publishes values for the table's series: the pivot merged or dropped nothing |
 
-  A failed check raises `ValueError` naming the check, with up to five offending rows as JSON lines; an empty build is
-  refused too. Otherwise one transaction replaces the years the build holds: re-runs are idempotent, other years stay,
-  and any failure keeps the previous rows.
+  A failed check raises `AssertionError` naming the check, with up to five offending rows as JSON lines (so never run
+  the build under `python -O`); an empty build is refused too, with `ValueError`. Stage, checks and swap are one
+  `duckdata.transaction`, which replaces the years the build holds: re-runs are idempotent, other years stay, and any
+  failure keeps the previous rows and rolls the stage back with them.
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and the `OEWS_TABLES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake.
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`
