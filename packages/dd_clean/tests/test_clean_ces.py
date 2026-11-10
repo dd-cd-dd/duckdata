@@ -113,7 +113,7 @@ EXPECTED: Mapping[CesTable, tuple[list[tuple[object, ...]], list[dict[str, objec
 """Table -> its seeded rows and, row by row, their non-null measures: every other is null."""
 
 
-def test_v6_declares_ces_schemas_not_null_on_all_but_the_measures_and_naics(lake: Execute) -> None:
+def test_v6_declares_ces_schemas_not_null_on_all_but_ces_nullable(lake: Execute) -> None:
     with open_lake() as con:
         assert con.sql(
             "select table_name from duckdb_tables() where database_name = 'lake' "
@@ -136,6 +136,7 @@ def test_ces_measures_are_27_distinct_data_types_stored_whole_or_as_published() 
         *("17", "30", "31", "32", "33", "34", "35", "56", "57", "58", "81", "82", "83"),
     ]
     assert set(CES_MEASURES) > CES_COUNTS
+    assert set(CES_MEASURES) - CES_NULLABLE == {"employment"}  # the one measure never missing
     assert sorted(CES_MEASURES[c] for c in CES_COUNTS) == [
         *("01", "06", "10"),  # jobs
         *("56", "57", "58", "81", "82", "83"),  # aggregate hours and payrolls
@@ -240,6 +241,15 @@ def test_write_ces_replaces_the_whole_table_idempotently(lake: Execute, table: C
             ),
             '"supersector_name":"Private education and health services","seasonally_adjusted":null',
         ),
+        (  # a row of other measures without employment: BLS has never published one
+            "ces_monthly",
+            "delete from lake.bls.raw.ce_data_0_allcesseries where series_id = 'CES6562110001'",
+            (
+                '"date":"2026-08-01","industry_code":"65621100","industry_name":"Offices of '
+                'physicians","industry_level":5,"supersector_code":"65","supersector_name":'
+                f'"{HEALTH}","seasonally_adjusted":true,"employment":null'
+            ),
+        ),
     ],
 )
 def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
@@ -312,14 +322,38 @@ def test_v6_not_null_still_refuses_a_null_label(lake: Execute) -> None:
                 '"value":3058.8125}'
             ),
         ),
-        (  # rows of an earlier upload beside the latest
+        (  # one measure of a row from an earlier upload: the row's max lineage would hide it
             "ces_annual",
             (
                 "update lake.bls.raw.ce_data_0_allcesseries set dd_src_modified_at = "
-                "dd_src_modified_at - interval 1 month where series_id like 'CEU65621100%'"
+                "dd_src_modified_at - interval 1 month where series_id = 'CEU0500000002'"
             ),
             "one_vintage",
             '{"dd_src_modified_at":"2026-04-15T14:00:00',
+        ),
+        (  # an annual average only of the adjusted series: no second row for unique_key to see
+            "ces_annual",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set series_id = 'CES6562110001' "
+                "where series_id = 'CEU6562110001' and period = 'M13'"
+            ),
+            "annual_unadjusted",
+            (
+                '{"year":2025,"industry_code":"65621100","data_type_code":"01",'
+                '"seasonally_adjusted":true}'
+            ),
+        ),
+        (  # and of a seasonal code that is neither: ces_annual has no column to show the null in
+            "ces_annual",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set series_id = 'CEX6562110001' "
+                "where series_id = 'CEU6562110001' and period = 'M13'"
+            ),
+            "annual_unadjusted",
+            (
+                '{"year":2025,"industry_code":"65621100","data_type_code":"01",'
+                '"seasonally_adjusted":null}'
+            ),
         ),
     ],
 )
@@ -336,6 +370,32 @@ def test_a_broken_invariant_fails_its_check_and_writes_nothing(
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
         )
+
+
+def test_a_period_that_is_not_a_month_fails_the_build_and_writes_nothing(lake: Execute) -> None:
+    lake(  # a semiannual average, as other BLS databases publish: not January
+        "update lake.bls.raw.ce_data_0_allcesseries set period = 'S01' "
+        "where series_id = 'CES6562110001' and period = 'M08'"
+    )
+    with open_lake("write") as con:
+        with pytest.raises(duckdb.Error, match="2026S01"):
+            write_ces(con, "ces_monthly", build_ces(con, "ces_monthly"))
+        assert collect(scan(con, *CES_TABLES["ces_monthly"])).is_empty()
+        assert (
+            con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
+            == []
+        )
+
+
+def test_preliminary_is_true_for_footnote_p_in_a_comma_list(lake: Execute) -> None:
+    lake(
+        "update lake.bls.raw.ce_data_0_allcesseries set footnote_codes = 'B,P' "
+        "where series_id = 'CES6562110001'"
+    )
+    with open_lake() as con:
+        assert collect(
+            build_ces(con, "ces_monthly").select("industry_code", "preliminary")
+        ).rows() == [(r[2], r[9] or r[2] == "65621100") for r in MONTHLY]
 
 
 def test_write_ces_refuses_an_empty_build_and_keeps_the_previous_rows(lake: Execute) -> None:

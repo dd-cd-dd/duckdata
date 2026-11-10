@@ -15,7 +15,7 @@ from duckdata import open_lake
 type Execute = Callable[[str], None]
 
 
-def test_describe_prints_every_raw_oews_and_ces_table(
+def test_describe_prints_every_raw_oews_table(
     lake: Execute,
     raw: Mapping[str, pl.DataFrame],
     logs: list[str],
@@ -52,7 +52,7 @@ def test_describe_runs_each_table_once_keeps_going_and_exits_1(
     assert line.startswith("lake.bls.raw.oe_release ")
 
 
-def test_build_writes_every_table_and_prints_their_rows(
+def test_build_writes_both_tables_and_prints_their_rows(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.app(["bls", "build"], result_action="return_value")

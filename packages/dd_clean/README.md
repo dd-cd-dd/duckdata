@@ -92,6 +92,8 @@ For the CES tables (figures from the 2026-11-06 upload; more in `docs/dev/ces-cl
   It joins to unadjusted `ces_monthly` on `(year, industry_code)`.
 - **`naics_code` is text, not a key**: `6211`, `3361,2,3`, `part 238`, or null for the 37 industries without one.
   `regexp_full_match(naics_code, '[0-9]+')` keeps the 703 with one plain code.
+- **`order by` when order matters.** The files are clustered by `date`, so date filters prune, but rows come back in
+  no promised order.
 
 ## CLI (run from the repo root)
 
@@ -107,7 +109,8 @@ each table's rows per year, and for `oews_geo` per year and geo_type (`lake.bls.
 rows`). Results go to stdout, so they pipe. A table that fails is logged to stderr through
 [loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed. On the May 2025
 lake, building the two OEWS tables takes about 2.5 s and 0.85 GB peak RSS; on the 2026-11-06 CES upload (8.4 million
-observations), building the two CES tables takes about 3 s and 1.4 GB.
+observations), building the two CES tables takes about 3 s and 1.5 GB (16 cores, warm cache; `ces_monthly` alone 2.3 s
+and 1.5 GB, `ces_annual` 1.3 s and 0.4 GB).
 
 ## Python
 
@@ -158,13 +161,16 @@ with open_lake("write") as con:
   never read), keeps the 27 measure data types, pivots them and left-joins the 850-row industry and 22-row supersector
   labels. `write_ces` stages, runs `ces_checks` and swaps in one transaction like `write_oews`, but deletes every row
   of the table first: each BLS upload restates every series, so rows kept from an earlier build would mix vintages.
-  `ces_checks` is five `assert`s. `unique_key`, `labels_found` (only the measures and `naics_code` are null; an
-  unknown seasonal code also fails it) and `values_reconcile` are as above, and two are its own:
+  A period that is not a month (`S01`) fails the date parse, so the build raises instead of filing it under one.
+  `unique_key`, `labels_found` (only `naics_code` and the measures other than `employment` are null; an unknown
+  seasonal code also fails it) and `values_reconcile` are as above, and `ces_checks` adds three of its own, on the
+  table's raw observations:
 
   | Check | Invariant |
   |---|---|
   | `counts_whole` | Every raw value of the nine data types BLS publishes in thousands is a whole number once multiplied by 1,000, so the `bigint` columns lose nothing |
-  | `one_vintage` | Every row has the same `dd_src_modified_at`: the table is one BLS upload |
+  | `one_vintage` | Every observation has the same `dd_src_modified_at`: the table is one BLS upload, down to each measure of a row |
+  | `annual_unadjusted` | `ces_annual` only: every annual average is of a not seasonally adjusted series, which is what the table's rows are read as |
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and the `OEWS_TABLES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V6__bls_data_ces.sql` and
   `CES_TABLES`.

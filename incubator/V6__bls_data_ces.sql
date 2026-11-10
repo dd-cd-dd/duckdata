@@ -4,10 +4,11 @@
 -- table from one raw vintage. Column meanings:
 -- docs/knowledge-base/bls/ces/ces_clean_data_dictionary.md.
 -- The schemas in dd_clean.bls.CES_TABLES must match these columns exactly (names, order, types).
--- The measures and naics_code are the only nullable columns: a null measure means BLS published no
--- number, a null naics_code that the industry has none. No primary key, unique or check: DuckLake
--- does not support them. Measures BLS publishes in thousands (jobs, aggregate hours and payrolls)
--- are stored whole, as bigint. The trailing comments are CES data type codes.
+-- naics_code and the measures other than employment are the only nullable columns: a null measure
+-- means BLS published no number, a null naics_code that the industry has none. No primary key,
+-- unique or check: DuckLake does not support them. Measures BLS publishes in thousands (jobs,
+-- aggregate hours and payrolls) are stored whole, as bigint. The trailing comments are CES data
+-- type codes.
 
 -- One row per month x industry x seasonal adjustment. Key: (date, industry_code,
 -- seasonally_adjusted). Never sum over seasonally_adjusted, and only industry_level = 2 adds up to
@@ -22,7 +23,7 @@ create table lake.bls.data.ces_monthly (
     supersector_name varchar not null,
     naics_code varchar,                 -- BLS free text; null for aggregates without one
     seasonally_adjusted boolean not null,
-    employment bigint,                                       -- 01, all employees, jobs
+    employment bigint not null,                              -- 01, all employees, jobs
     women_employment bigint,                                 -- 10
     production_employment bigint,                            -- 06, production and nonsupervisory
     avg_weekly_hours double,                                 -- 02
@@ -65,7 +66,7 @@ create table lake.bls.data.ces_annual (
     supersector_code varchar not null,
     supersector_name varchar not null,
     naics_code varchar,
-    employment bigint,
+    employment bigint not null,
     women_employment bigint,
     production_employment bigint,
     avg_weekly_hours double,

@@ -84,9 +84,10 @@ CES_COUNTS: Final[frozenset[str]] = frozenset(
 """The ``CES_MEASURES`` BLS publishes in thousands (of jobs, hours, dollars). They are stored
 whole, ``round(value * 1000)`` as ``Int64``, which is exact: no value has more than one decimal.
 Every other measure is ``Float64`` as published."""
-CES_NULLABLE: Final[frozenset[str]] = frozenset({*CES_MEASURES, "naics_code"})
+CES_NULLABLE: Final[frozenset[str]] = frozenset({*CES_MEASURES, "naics_code"} - {"employment"})
 """The only nullable columns of either table: a measure BLS did not publish, and the NAICS code of
-an industry that has none (BLS prints ``-`` for 37 aggregates and government-by-ownership codes)."""
+an industry that has none (BLS prints ``-`` for 37 aggregates and government-by-ownership codes).
+Not ``employment``: BLS has published it for every industry and period it published anything."""
 CES_FILES: Final[Mapping[CesFile, Table]] = {
     name: Table(
         bls_table(name),
@@ -159,7 +160,8 @@ _KEYS: Final[Mapping[CesTable, tuple[str, ...]]] = {
     "ces_annual": ("year", "industry_code"),
 }
 """The unique key of each table: its build sorts by it and, DuckLake having no UNIQUE,
-``ces_checks`` asserts it."""
+``ces_checks`` asserts it. The sort clusters the written files by period; DuckLake's parallel
+insert does not keep it as a row order."""
 
 
 def _observations(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
@@ -206,7 +208,7 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
     return (
         _observations(con, table)
         # Both tables group alike. In ces_annual period is always M13 and BLS averages only the
-        # unadjusted series, so the group is its key; an adjusted average would fail unique_key.
+        # unadjusted series (the annual_unadjusted check), so the group is its key.
         .group_by("year", "period", "industry_code", "seasonally_adjusted")
         .agg(
             nw.col(EXTRACTED_AT, SRC_MODIFIED_AT).max(),
@@ -223,16 +225,14 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
         )
         .with_columns(
             # thousands to whole units; value * 1000 is integral only to within float error
-            (nw.col(*(c for c in CES_MEASURES if c in CES_COUNTS)) * 1000).round().cast(nw.Int64()),
+            (nw.col(*CES_COUNTS) * 1000).round().cast(nw.Int64()),
             supersector_code=nw.col("industry_code").str.slice(0, 2),
             **(
-                {  # the first of the month: 2026, M10 -> 2026-10-01
+                {  # the first of the month: 2026, M10 -> 2026-10-01. A period that is not a
+                    # month (S01, Q01) does not parse, so the build raises and nothing is written
                     "date": nw.concat_str(
-                        nw.col("year").cast(nw.String()),
-                        nw.col("period").str.slice(1, 2),
-                        nw.lit("01"),
-                        separator="-",
-                    ).str.to_date("%Y-%m-%d")
+                        nw.col("year").cast(nw.String()), nw.col("period")
+                    ).str.to_date("%YM%m")
                 }
                 if table == "ces_monthly"
                 else {}
@@ -263,9 +263,10 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
     """Assert the invariants ``built`` must hold to be written to ``table``, one query each.
 
     ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
-    ``values_reconcile``, ``counts_whole``, ``one_vintage``) with up to five offending rows. Hand
-    in a staged build, as ``write_ces`` does: over the lazy pipeline every query re-runs it. Being
-    ``assert``s, they need a Python that is not run with ``-O``.
+    ``values_reconcile``, ``counts_whole``, ``one_vintage``, ``annual_unadjusted``) with up to
+    five offending rows. The last three read the table's ``bls.raw`` observations, not ``built``.
+    Hand in a staged build, as ``write_ces`` does: over the lazy pipeline every query re-runs it.
+    Being ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, schema = CES_TABLES[table]
     key: tuple[str, ...] = _KEYS[table]
@@ -276,8 +277,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
     )
     assert duplicated.is_empty(), (  # noqa: S101
         f"{target} failed check unique_key: one row per {key} (a duplicate key in a mapping table "
-        "repeats rows, as does an annual average of an adjusted series). Offending rows "
-        f"(up to 5):\n{duplicated.write_ndjson()}"
+        f"repeats rows). Offending rows (up to 5):\n{duplicated.write_ndjson()}"
     )
 
     unlabelled: pl.DataFrame = collect(
@@ -286,9 +286,10 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
         .head(5)
     )
     assert unlabelled.is_empty(), (  # noqa: S101
-        f"{target} failed check labels_found: only measures and naics_code are null (a code "
-        "missing from its mapping table or an unknown seasonal code leaves a label null). "
-        f"Offending rows (up to 5):\n{unlabelled.write_ndjson()}"
+        f"{target} failed check labels_found: only naics_code and the measures other than "
+        "employment are null (a code missing from its mapping table or an unknown seasonal code "
+        "leaves a label null; BLS has never published an industry and period without its "
+        f"employment). Offending rows (up to 5):\n{unlabelled.write_ndjson()}"
     )
 
     unreconciled: pl.DataFrame = collect(
@@ -332,14 +333,28 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
         f"rows (up to 5):\n{fractional.write_ndjson()}"
     )
 
-    vintages: pl.DataFrame = collect(
-        built.select(SRC_MODIFIED_AT).unique().sort(SRC_MODIFIED_AT).head(5)
+    vintages: pl.DataFrame = collect(  # of raw: built holds only the latest of each row
+        _observations(con, table).select(SRC_MODIFIED_AT).unique().sort(SRC_MODIFIED_AT).head(5)
     )
     assert len(vintages) <= 1, (  # noqa: S101
-        f"{target} failed check one_vintage: every row is from one upload of "
+        f"{target} failed check one_vintage: every observation is from one upload of "
         "ce.data.0.AllCESSeries (BLS restates every series at each upload, so two would mix "
         f"revisions within a series). Offending rows (up to 5):\n{vintages.write_ndjson()}"
     )
+
+    if table == "ces_annual":  # it has no seasonally_adjusted column to tell such a row by
+        adjusted: pl.DataFrame = collect(
+            _observations(con, table)
+            .filter(nw.col("seasonally_adjusted").fill_null(value=True))
+            .select("year", "industry_code", "data_type_code", "seasonally_adjusted")
+            .sort("year", "industry_code", "data_type_code")
+            .head(5)
+        )
+        assert adjusted.is_empty(), (  # noqa: S101
+            f"{target} failed check annual_unadjusted: BLS publishes annual averages only of "
+            "series that are not seasonally adjusted, which is what every row of ces_annual is "
+            f"read as. Offending rows (up to 5):\n{adjusted.write_ndjson()}"
+        )
 
 
 def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame) -> None:
@@ -349,7 +364,7 @@ def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame)
     leaves no stage behind. The whole table is replaced, not ``write_oews``'s years, because each
     BLS upload restates every series: rows kept from an earlier build would mix vintages.
     ``AssertionError`` is a failed ``ces_checks`` invariant, ``ValueError`` a drifted schema or an
-    empty build.
+    empty build, ``duckdb.Error`` a period that is not a month.
     """
     target, schema = CES_TABLES[table]
     staged: str = f"{table}_stage"
