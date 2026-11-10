@@ -1,5 +1,6 @@
-"""The public surface of BLS flat files (``time.series`` OEWS and CES; the OEWS history workbooks;
-QCEW) into ``bls.raw``.
+"""The public surface of BLS flat files (``time.series`` OEWS and CES; QCEW) into ``bls.raw``.
+
+OEWS history (the yearly ``oe.oesm<YY>all`` workbooks) is part of ``oe``.
 
 ``app`` is the ``dd-scrape bls`` cyclopts sub-app (``discover`` | ``fetch``) over ``DATASETS``,
 which ``dd_scrape.cli`` registers. Its commands ``print`` what they return, one record per line on
@@ -229,13 +230,13 @@ def fetch(
     names
         BLS files as `bls discover` lists them: a fixed table (oe.series, ce.industry, sm.area,
         qcew.area_titles, ...) or a data file (`oe.data.*`, `oe.oesmYYall`, `ce.data.*`,
-        `sm.data.*`, `qcew.<year>_{qtrly,annual}_singlefile`). Each goes to the database its prefix names (the
-        text before the first dot), and a name that database does not have (not one of its tables,
-        not shaped as one of its data files) is a usage error before any run starts; a data file
-        of the right shape that BLS does not serve is an HTTP 404. Default: every database in --db
-        at its defaults, its fixed tables plus its `All*` data file (for oe, also every history
-        workbook its tables page links, ~1.1 GB of zips; for qcew, every yearly file its page
-        lists).
+        `sm.data.*`, `qcew.<year>_{qtrly,annual}_singlefile`). Each goes to the database its
+        prefix names (the text before the first dot), and a name that database does not have (not
+        one of its tables, not shaped as one of its data files) is a usage error before any run
+        starts; a data file of the right shape that BLS does not serve is an HTTP 404 (a 301 for a
+        history workbook). Default: every database in --db at its defaults, its fixed tables plus
+        its `All*` data file (for oe, also every history workbook its tables page links, ~1.1 GB
+        of zips; for qcew, every yearly file its page lists).
     db
         Databases to fetch at their defaults when no names are given; repeat for several. qcew is
         opt-in: --db qcew (~11 GB zipped, ~76 GB of CSV).
