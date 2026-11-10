@@ -34,7 +34,7 @@ def _each[T: str](
             for name in todo:
                 try:
                     run(con, name)
-                except (ValueError, duckdb.Error) as e:
+                except (ValueError, AssertionError, duckdb.Error) as e:
                     logger.error(f"{name}: {type(e).__name__}: {e}")
                     failed.append(name)
     except duckdb.Error as e:

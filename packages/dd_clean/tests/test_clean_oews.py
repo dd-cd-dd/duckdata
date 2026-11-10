@@ -159,14 +159,10 @@ def test_build_oews_lazily_builds_every_seeded_key_and_value(
         assert cells == [expected], key
 
 
-def test_oews_checks_pass_on_the_seeded_builds_without_running_anything(lake: Execute) -> None:
+def test_oews_checks_pass_on_the_seeded_builds(lake: Execute) -> None:
     with open_lake() as con:
         for table in OEWS_TABLES:
-            checks = oews_checks(con, table, OEWS_BUILDS[table](con))
-            assert [c.name for c in checks] == ["unique_key", "labels_found", "values_reconcile"]
-            for check in checks:
-                assert isinstance(check.violations.to_native(), duckdb.DuckDBPyRelation)
-                assert collect(check.violations).is_empty(), check.name
+            oews_checks(con, table, OEWS_BUILDS[table](con))  # raises unless every one holds
 
 
 def test_write_oews_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
@@ -237,7 +233,7 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
         write_oews(con, table, OEWS_BUILDS[table](con))
     lake(break_raw)
     with open_lake("write") as con:
-        with pytest.raises(ValueError, match=rf"{table} failed check labels_found") as e:
+        with pytest.raises(AssertionError, match=rf"{table} failed check labels_found") as e:
             write_oews(con, table, OEWS_BUILDS[table](con))
         assert offending in str(e.value)
         assert len(collect(scan(con, *OEWS_TABLES[table]))) == len(EXPECTED[table])
@@ -280,7 +276,7 @@ def test_a_pivot_that_loses_a_value_fails_values_reconcile(
 ) -> None:
     lake(tamper)
     with open_lake("write") as con:
-        with pytest.raises(ValueError, match=rf"{table} failed check values_reconcile") as e:
+        with pytest.raises(AssertionError, match=rf"{table} failed check values_reconcile") as e:
             write_oews(con, table, OEWS_BUILDS[table](con))
         assert offending in str(e.value)
         assert collect(scan(con, *OEWS_TABLES[table])).is_empty()
@@ -289,8 +285,11 @@ def test_a_pivot_that_loses_a_value_fails_values_reconcile(
 def test_values_reconcile_reports_a_year_only_one_side_holds(lake: Execute) -> None:
     with open_lake() as con:
         moved = build_oews_geo(con).with_columns(year=nw.col("year") + 1)
-        (*_, reconcile) = oews_checks(con, "oews_geo", moved)
-        assert collect(reconcile.violations.sort("year")).rows() == [(2025, 0, 25), (2026, 25, 0)]
+        with pytest.raises(AssertionError, match="oews_geo failed check values_reconcile") as e:
+            oews_checks(con, "oews_geo", moved)
+        assert str(e.value).endswith(
+            '{"year":2025,"built":0,"published":25}\n{"year":2026,"built":25,"published":0}\n'
+        )
 
 
 def test_a_duplicate_mapping_key_fails_unique_key(lake: Execute) -> None:
@@ -299,7 +298,7 @@ def test_a_duplicate_mapping_key_fails_unique_key(lake: Execute) -> None:
         "from lake.bls.raw.oe_occupation where occupation_code = '000000'"
     )
     with open_lake("write") as con:
-        with pytest.raises(ValueError, match="oews_geo failed check unique_key") as e:
+        with pytest.raises(AssertionError, match="oews_geo failed check unique_key") as e:
             write_oews(con, "oews_geo", build_oews_geo(con))
         assert '"occupation_code":"000000","rows":2}' in str(e.value)
         assert collect(scan(con, *OEWS_TABLES["oews_geo"])).is_empty()

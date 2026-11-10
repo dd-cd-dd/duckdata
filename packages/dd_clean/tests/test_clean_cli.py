@@ -80,6 +80,17 @@ def test_build_runs_each_table_once_keeps_going_and_exits_1(
     assert line.startswith("lake.bls.data.oews_national 2025 ")
 
 
+def test_build_logs_a_failed_check_and_exits_1(lake: Execute, logs: list[str]) -> None:
+    lake("delete from lake.bls.raw.oe_occupation where occupation_code = '151254'")
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews_geo$"):
+        cli.app(["bls", "build", "oews_geo"])
+    (failure,) = logs
+    assert failure.startswith(
+        "oews_geo: AssertionError: lake.bls.data.oews_geo failed check labels_found: "
+    )
+    assert '"occupation_code":"151254","occupation_name":null' in failure
+
+
 @pytest.mark.parametrize("command", ["describe", "build"])
 def test_without_a_lake_it_exits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str

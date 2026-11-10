@@ -172,14 +172,12 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
 }
 """Every ``OewsTable``, in build order -> its ``lake.bls.data`` table, which
 ``incubator/V2__bls_data_oews.sql`` must also declare (NOT NULL on all but the measures)."""
-
-
-class Check(NamedTuple):
-    """A named invariant of a built table and, lazily, the rows that break it."""
-
-    name: str
-    invariant: str
-    violations: LakeFrame
+_KEYS: Final[Mapping[OewsTable, tuple[str, str, str]]] = {
+    "oews_national": ("year", "industry_code", "occupation_code"),
+    "oews_geo": ("year", "geo_area", "occupation_code"),
+}
+"""The unique key of each table: its build sorts by it and, DuckLake having no UNIQUE,
+``oews_checks`` asserts it."""
 
 
 def _observations(con: duckdb.DuckDBPyConnection, table: OewsTable) -> LakeFrame:
@@ -280,7 +278,7 @@ def build_oews_national(con: duckdb.DuckDBPyConnection) -> LakeFrame:
             how="left",
         )
         .select(OEWS_TABLES["oews_national"].schema.names())
-        .sort("year", "industry_code", "occupation_code")
+        .sort(*_KEYS["oews_national"])
     )
 
 
@@ -320,7 +318,7 @@ def build_oews_geo(con: duckdb.DuckDBPyConnection) -> LakeFrame:
             how="left",
         )
         .select(OEWS_TABLES["oews_geo"].schema.names())
-        .sort("year", "geo_area", "occupation_code")
+        .sort(*_KEYS["oews_geo"])
     )
 
 
@@ -330,56 +328,61 @@ OEWS_BUILDS: Final[Mapping[OewsTable, Callable[[duckdb.DuckDBPyConnection], Lake
 }
 
 
-def oews_checks(
-    con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFrame
-) -> tuple[Check, ...]:
-    """The invariants ``built`` must hold to be written to ``table``, each one lazy query over it.
+def oews_checks(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFrame) -> None:
+    """Assert the invariants ``built`` must hold to be written to ``table``, one query each.
 
-    Hand in a staged build, as ``write_oews`` does: over the lazy pipeline every check re-runs it.
+    ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
+    ``values_reconcile``) with up to five offending rows. Hand in a staged build, as ``write_oews``
+    does: over the lazy pipeline every query re-runs it. Being ``assert``s, they need a Python
+    that is not run with ``-O``.
     """
-    schema: nw.Schema = OEWS_TABLES[table].schema
-    # DuckLake has no UNIQUE, so unique_key checks the key each build sorts by
-    key: tuple[str, str, str] = (
-        "year",
-        "industry_code" if table == "oews_national" else "geo_area",
-        "occupation_code",
-    )
+    target, schema = OEWS_TABLES[table]
+    key: tuple[str, str, str] = _KEYS[table]
     measures: list[str] = [c for c in schema if c in OEWS_MEASURES]
     required: list[str] = [c for c in schema if c not in OEWS_MEASURES]
-    # CHANGEME: remove the Check type, and instead just use actual asserts
-    return (
-        Check(
-            "unique_key",
-            f"one row per {key} (a duplicate key in a mapping table repeats rows)",
-            built.group_by(*key).agg(rows=nw.len()).filter(nw.col("rows") > 1),
-        ),
-        Check(
-            "labels_found",
-            "only measures are null (a code missing from its mapping table, an industry under "
-            "two sectors or an unknown areatype leaves a label null)",
-            built.filter(nw.any_horizontal(nw.col(*required).is_null(), ignore_nulls=False)).select(
-                required
-            ),
-        ),
-        Check(
-            "values_reconcile",
-            "each year holds as many measure values as bls.raw publishes for the table's series "
-            "(fewer: two observations of one key and datatype, or a datatype with no column)",
-            built.group_by("year")
-            .agg(built=nw.sum_horizontal(nw.col(*measures).count()))
-            .join(
-                _observations(con, table).group_by("year").agg(published=nw.col("value").count()),
-                on="year",
-                how="full",
-                suffix="_published",
-            )
-            .select(  # full join: a year on one side only still shows, counted 0 on the other
-                year=nw.coalesce("year", "year_published"),
-                built=nw.col("built").fill_null(0),
-                published=nw.col("published").fill_null(0),
-            )
-            .filter(nw.col("built") != nw.col("published")),
-        ),
+
+    duplicated: pl.DataFrame = collect(
+        built.group_by(*key).agg(rows=nw.len()).filter(nw.col("rows") > 1).head(5)
+    )
+    assert duplicated.is_empty(), (  # noqa: S101
+        f"{target} failed check unique_key: one row per {key} (a duplicate key in a mapping table "
+        f"repeats rows). Offending rows (up to 5):\n{duplicated.write_ndjson()}"
+    )
+
+    unlabelled: pl.DataFrame = collect(
+        built.filter(nw.any_horizontal(nw.col(*required).is_null(), ignore_nulls=False))
+        .select(required)
+        .head(5)
+    )
+    assert unlabelled.is_empty(), (  # noqa: S101
+        f"{target} failed check labels_found: only measures are null (a code missing from its "
+        "mapping table, an industry under two sectors or an unknown areatype leaves a label "
+        f"null). Offending rows (up to 5):\n{unlabelled.write_ndjson()}"
+    )
+
+    unreconciled: pl.DataFrame = collect(
+        built.group_by("year")
+        .agg(built=nw.sum_horizontal(nw.col(*measures).count()))
+        .join(
+            _observations(con, table).group_by("year").agg(published=nw.col("value").count()),
+            on="year",
+            how="full",
+            suffix="_published",
+        )
+        .select(  # full join: a year on one side only still shows, counted 0 on the other
+            year=nw.coalesce("year", "year_published"),
+            built=nw.col("built").fill_null(0),
+            published=nw.col("published").fill_null(0),
+        )
+        .filter(nw.col("built") != nw.col("published"))
+        .sort("year")
+        .head(5)
+    )
+    assert unreconciled.is_empty(), (  # noqa: S101
+        f"{target} failed check values_reconcile: each year holds as many measure values as "
+        "bls.raw publishes for the table's series (fewer: two observations of one key and "
+        "datatype, or a datatype with no column). Offending rows (up to 5):\n"
+        f"{unreconciled.write_ndjson()}"
     )
 
 
@@ -387,7 +390,8 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFram
     """Stage ``built`` once, check the stage, then replace its years in ``lake.bls.data.<table>``.
 
     The swap is one transaction: other years stay, re-runs are idempotent and a failure keeps the
-    previous rows. ``ValueError`` names the failed check with up to five offending rows.
+    previous rows. ``AssertionError`` is a failed ``oews_checks`` invariant, ``ValueError`` a
+    drifted schema or an empty build.
     """
     target, schema = OEWS_TABLES[table]
     staged: str = f"{table}_stage"
@@ -400,13 +404,7 @@ def write_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, built: LakeFram
         stage: LakeFrame = scan(con, staged, schema)
         if collect(stage.head(1)).is_empty():
             raise ValueError(f"{target}: nothing to write, bls.raw holds no observations for it")
-        for check in oews_checks(con, table, stage):
-            broken: pl.DataFrame = collect(check.violations.head(5))
-            if not broken.is_empty():
-                raise ValueError(
-                    f"{target} failed check {check.name}: {check.invariant}. "
-                    f"Offending rows (up to 5):\n{broken.write_ndjson()}"
-                )
+        oews_checks(con, table, stage)
         with transaction(con):  # both names come from an OewsTable literal, never input
             con.execute(f"delete from {target} where year in (select year from {staged})")  # noqa: S608
             con.execute(f"insert into {target} by name from {staged}")
