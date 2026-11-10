@@ -12,6 +12,7 @@ dependencies = [
     "cyclopts>=5.3.3",
     "duckdata",
     "duckdb>=2.0.0",
+    "fastexcel>=0.21.0",
     "loguru>=0.7.3",
     "niquests>=3.21.2",
     "polars>=2.1.0",

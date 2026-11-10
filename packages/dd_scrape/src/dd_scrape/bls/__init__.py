@@ -1,4 +1,5 @@
-"""The public surface of BLS flat files (``time.series`` OEWS and CES; QCEW) into ``bls.raw``.
+"""The public surface of BLS flat files (``time.series`` OEWS and CES; the OEWS history workbooks;
+QCEW) into ``bls.raw``.
 
 ``app`` is the ``dd-scrape bls`` cyclopts sub-app (``discover`` | ``fetch``) over ``DATASETS``,
 which ``dd_scrape.cli`` registers. Its commands ``print`` what they return, one record per line on
@@ -41,6 +42,7 @@ from dd_scrape.bls._common import (
     file_schema,
     file_url,
     is_data_file,
+    raw_table_modified,
     replace_raw_table,
     served_modified,
     store_raw,
@@ -81,6 +83,7 @@ __all__ = [
     "is_data_file",
     "oews",
     "qcew",
+    "raw_table_modified",
     "replace_raw_table",
     "served_modified",
     "store_raw",
@@ -90,8 +93,9 @@ __all__ = [
 app: Final = App(
     name="bls",
     help="BLS flat files into lake.bls.raw: the time.series databases oe (OEWS), ce (CES national) "
-    "and sm (CES state and metro), one table per file, and the QCEW CSVs (qcew, opt-in), one table "
-    "per schema partitioned by filename.",
+    "and sm (CES state and metro) and the yearly OEWS history workbooks (oe.oesmYYall, May 2011 "
+    "on), one table per file, and the QCEW CSVs (qcew, opt-in), one table per schema partitioned "
+    "by filename.",
 )
 
 
@@ -164,8 +168,9 @@ def quarters(_type: object, tokens: Sequence[Token]) -> tuple[qcew.Quarter, ...]
 def discover(*, db: tuple[Prefix, ...] = ("oe", "ce", "sm")) -> None:
     """List each database's files: name, kind (table / data / doc / unknown), size, modified.
 
-    oe, ce and sm list their time.series directory; qcew the links of its download page, sized by
-    one HEAD per file. One line per file on stdout; a listing that fails is logged (stderr) and the
+    oe, ce and sm list their time.series directory; oe then the history workbooks its tables page
+    links and qcew the links of its download page, both sized by one HEAD per file. One line per
+    file on stdout; a listing that fails is logged (stderr) and the
     rest still run; the exit status is 1 if any failed.
 
     Parameters
@@ -204,7 +209,8 @@ def fetch(
     """Download files into a new CACHE/bls_TIMESTAMP/ run and sink each into lake.bls.raw.
 
     Files are fetched one at a time. An oe, ce or sm file replaces its own table
-    (oe.data.1.AllData -> lake.bls.raw.oe_data_1_alldata); a qcew file replaces its own rows of the
+    (oe.data.1.AllData -> lake.bls.raw.oe_data_1_alldata; an OEWS history workbook, every cell as
+    text, oe.oesm19all -> lake.bls.raw.oe_oesm19all); a qcew file replaces its own rows of the
     table its schema shares (qcew.2024_qtrly_singlefile -> lake.bls.raw.qcew_qtrly_singlefile,
     partitioned by filename). Every row is stamped with the run's start (dd_extracted_at) and the
     file's Last-Modified (dd_src_modified_at). A file whose rows in the lake already carry the
@@ -222,13 +228,14 @@ def fetch(
     ----------
     names
         BLS files as `bls discover` lists them: a fixed table (oe.series, ce.industry, sm.area,
-        qcew.area_titles, ...) or a data file (`oe.data.*`, `ce.data.*`, `sm.data.*`,
-        `qcew.<year>_{qtrly,annual}_singlefile`). Each goes to the database its prefix names (the
+        qcew.area_titles, ...) or a data file (`oe.data.*`, `oe.oesmYYall`, `ce.data.*`,
+        `sm.data.*`, `qcew.<year>_{qtrly,annual}_singlefile`). Each goes to the database its prefix names (the
         text before the first dot), and a name that database does not have (not one of its tables,
         not shaped as one of its data files) is a usage error before any run starts; a data file
         of the right shape that BLS does not serve is an HTTP 404. Default: every database in --db
-        at its defaults, its fixed tables plus its `All*` data file (for qcew, every yearly file its
-        page lists).
+        at its defaults, its fixed tables plus its `All*` data file (for oe, also every history
+        workbook its tables page links, ~1.1 GB of zips; for qcew, every yearly file its page
+        lists).
     db
         Databases to fetch at their defaults when no names are given; repeat for several. qcew is
         opt-in: --db qcew (~11 GB zipped, ~76 GB of CSV).
@@ -259,15 +266,15 @@ def fetch(
             (DATASETS["qcew"]._replace(args=QcewArgs(qtr=q.qtr)), q.name)
             for q in dict.fromkeys(quarter)
         )
-        defaults: list[str] = (
+        # only a bare fetch reads the defaults: oe's and qcew's each cost a page read
+        for name in names or (
             []
             if year or quarter
             else [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]
-        )
-        for name in names or defaults:
+        ):
             match name.partition(".")[0]:  # each database rejects a name it does not have
                 case "oe":
-                    file_schema(OE, name)
+                    oews.file_schema(name)
                     todo.append((DATASETS["oe"], name))
                 case "ce":
                     file_schema(CE, name)

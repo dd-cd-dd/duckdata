@@ -370,12 +370,19 @@ def replace_raw_table(
 
 
 def table_modified(db: BlsDatabase, name: str) -> datetime | None:
+    """``raw_table_modified`` of the ``time.series`` file ``name`` of ``db``, once it is one."""
+    file_schema(db, name)
+    return raw_table_modified(name)
+
+
+def raw_table_modified(name: str) -> datetime | None:
     """``max(dd_src_modified_at)`` of ``bls_table(name)``; ``None`` if it is missing or empty.
 
     Constant across the table: one sink writes it whole. Read as ``epoch_us`` because DuckDB hands a
-    ``timestamptz`` to Python only through pytz, which this package does not depend on.
+    ``timestamptz`` to Python only through pytz, which this package does not depend on. ``name``
+    goes into SQL through ``bls_table``, so the caller must have passed it through its dataset's
+    ``file_schema`` first (``table_modified`` does; ``_oews.fetch`` does for a history workbook).
     """
-    file_schema(db, name)
     table: str = bls_table(name)
     parent, schema, bare = table.removeprefix("lake.").split(".")
     with open_lake("read") as con:

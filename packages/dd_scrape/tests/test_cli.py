@@ -26,8 +26,10 @@ MODIFIED: Final = datetime(2026, 10, 14, 12, 30, tzinfo=UTC)
 PREFIXES: Final[tuple[bls.Prefix, ...]] = ("oe", "ce", "sm", "qcew")
 PAGE: Final = b"""<a href="https://data.bls.gov/cew/data/files/2025/csv/2025_annual_singlefile.zip">a</a>
 <a href="https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip">q</a>
-<a href="https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip">q</a>"""
-"""A QCEW download page: 2025 complete, 2026 quarterly only."""
+<a href="https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip">q</a>
+<a href="/oes/special-requests/oesm25all.zip">All data</a>"""
+"""A QCEW download page (2025 complete, 2026 quarterly only) that is also an OEWS tables page
+linking one history workbook: the one body ``serve`` answers both ``defaults`` with."""
 
 
 def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> bls.Datasets:
@@ -72,7 +74,7 @@ def test_datasets_bind_each_module_to_its_database() -> None:
 @pytest.mark.parametrize(
     ("argv", "dbs"),
     [
-        ([], ("oe", "ce", "sm")),  # qcew is opt-in
+        ([], ("oe", "ce", "sm")),  # qcew is opt-in; oe's defaults read its tables page
         (["--db", "sm", "--db", "sm", "--cache", "c"], ("sm",)),
         (["--db", "qcew"], ("qcew",)),  # its defaults read the download page
     ],
@@ -88,7 +90,9 @@ def test_fetch_defaults(
     want: list[tuple[bls.Prefix, str]] = [(p, n) for p in dbs for n in bls.DATASETS[p].defaults()]
     cli.app(["bls", "fetch", *argv], result_action="return_value")
     assert [(p, n) for p, n, *_ in calls] == want
-    assert len(sent) == 2 * ("qcew" in dbs)  # once for want, once for the run
+    assert ("oe", "oe.oesm25all") in want or "oe" not in dbs
+    # each page once for want, once for the run
+    assert len(sent) == 2 * (("oe" in dbs) + ("qcew" in dbs))
     (run_dir,) = {d for _, _, d, *_ in calls}  # one run directory for the whole invocation
     assert run_dir.parent == Path("c" if "--cache" in argv else ".cache")
     assert re.fullmatch(r"bls_\d{8}T\d{6}Z", run_dir.name)
@@ -101,7 +105,13 @@ def test_fetch_defaults(
 
 
 def test_fetch_names_route_to_their_dataset_with_the_shared_flags(calls: Calls) -> None:
-    names: list[str] = ["sm.data.49.VirginIslands", "ce.series", "oe.release", "qcew.area_titles"]
+    names: list[str] = [
+        "sm.data.49.VirginIslands",
+        "ce.series",
+        "oe.release",
+        "oe.oesm11all",
+        "qcew.area_titles",
+    ]
     cli.app(["bls", "fetch", *names, "--force"], result_action="return_value")
     assert [(p, n, f) for p, n, _, f, _ in calls] == [(n.split(".")[0], n, True) for n in names]
 
@@ -129,6 +139,8 @@ def test_fetch_year_and_quarter_pick_qcew_files(calls: Calls, serve: Serve) -> N
         (["ce.footnote", "xx.series"], "'xx.series' is not a BLS file: 'xx' is not a database"),
         (["ce.footnote", "series"], "'series' is not a BLS file"),
         (["ce.footnote", "oe.bogus"], "not a oe file"),  # its own database's check
+        (["oe.oesm25nat"], "not a oe file"),  # only the all-data workbooks are history files
+        (["--db", "oe"], "404 Client Error"),  # its defaults' page read failed
         (["qcew.2025_by_area"], "not a qcew file"),
         (["qcew.area_titles", "--quarter", "2026-Q1"], "not both"),
         (["ce.series", "--year", "2025"], "not both"),

@@ -1,12 +1,16 @@
-"""OEWS (``oe``): the IIS directory listing, the offline defaults, the download, fetch (which reads
+"""OEWS (``oe``): the IIS directory listing, the defaults, the download, fetch (which reads
 ``oe.occupation`` quoted and everything else not, and skips a file the lake already holds from the
 upload BLS serves), and sinking synthetic files into a real lake: exact schema, null tokens, strict
-casts, replace not append, and a failed sink leaving the previous table standing.
+casts, replace not append, and a failed sink leaving the previous table standing. Then the same for
+the history workbooks (``oe.oesm<YY>all``): names, the tables page, and tiny workbooks built here,
+zipped in memory and sunk as text.
 
 The lake is expensive, so each lake test walks one lake through a sequence of steps.
 """
 
 import gzip
+import io
+import zipfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,8 +20,10 @@ from zoneinfo import ZoneInfo
 import duckdb
 import polars as pl
 import pytest
+import xlsxwriter
 
 from dd_scrape.bls import (
+    BLS_RAW,
     DATA_SCHEMA,
     EXTRACTED_AT,
     OE,
@@ -26,6 +32,7 @@ from dd_scrape.bls import (
     OewsArgs,
     RawFile,
     Run,
+    bls_table,
     is_data_file,
     oews,
     replace_raw_table,
@@ -79,6 +86,85 @@ HTML: Final = """<html><body><H1>download.bls.gov - /pub/time.series/oe/</H1><hr
 </pre><hr></body></html>"""  # noqa: E501
 
 
+SPECIAL_REQUESTS: Final = "https://www.bls.gov/oes/special-requests"
+TABLES_PAGE: Final = """<ul>
+<li><a href="/oes/special-requests/oesm25nat.zip">National</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm25all.zip">All data</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm24all.zip">All data</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm25all.zip">All data</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm11all.zip">All data</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm10in4.zip">National industry-specific</a> (XLS)</li>
+<li><a href="/oes/special-requests/oes97st.zip">State</a> (XLS)</li>
+</ul>"""
+"""The links of ``www.bls.gov/oes/tables.htm`` that matter: all-data zips (one linked twice), and
+per-level zips, which are not history files."""
+HEADER_2012: Final = [
+    {"o_group": "group", "pct_total": "pct_tot", "occ_code": "OCC CODE ", "area": " Area"}.get(c, c)
+    for c in oews.file_schema("oe.oesm12all").names()
+]
+"""The 29 columns of 2012 as BLS spelled them (``group``, ``pct_tot``), with the drift of other
+years on two more: 2014's space (``occ code``) and 2011's upper case, and stray padding."""
+HEADER_2025: Final = [c.upper() for c in oews.HISTORY_COLUMNS]
+"""All 32 columns, upper case as from 2020."""
+
+
+def workbook(header: list[str], rows: list[Mapping[str, str | float]]) -> bytes:
+    """An ``.xlsx`` whose first sheet is ``header`` over ``rows``; a second sheet follows it.
+
+    Each row gives cells by header name: a ``str`` is a text cell, a ``float`` a numeric one, a
+    missing name an empty one.
+    """
+    buf = io.BytesIO()
+    with xlsxwriter.Workbook(buf, {"in_memory": True}) as book:
+        sheet = book.add_worksheet("All May data")
+        sheet.write_row(0, 0, header)
+        for r, cells in enumerate(rows, start=1):
+            for c, name in enumerate(header):
+                if name in cells:
+                    sheet.write(r, c, cells[name])
+        book.add_worksheet("Field Descriptions").write_row(0, 0, ["Field", "Field Description"])
+    return buf.getvalue()
+
+
+def zipped(members: Mapping[str, bytes]) -> bytes:
+    """A deflated zip of ``members`` (inner path -> bytes), built in memory."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path, body in members.items():
+            zf.writestr(path, body)
+    return buf.getvalue()
+
+
+ROWS_2012: Final[list[Mapping[str, str | float]]] = [
+    {  # padded text, a numeric cell, both sentinels, a " " flag
+        " Area": "99",
+        "area_title": "U.S.  ",
+        "group": "detail ",
+        "OCC CODE ": "11-1011",
+        "tot_emp": "**",
+        "emp_prse": 0.064,
+        "h_mean": 85.5,
+        "a_mean": 177800.0,
+        "h_pct90": "#",
+        "a_pct90": "*",
+        "annual": " ",
+        "hourly": "",
+    },
+    {" Area": "01", "OCC CODE ": "00-0000", "tot_emp": 1830360.0, "annual": 1.0},
+]
+ROWS_2025: Final[list[Mapping[str, str | float]]] = [
+    {
+        "AREA": "99",
+        "PRIM_STATE": "US",
+        "I_GROUP": "cross-industry",
+        "O_GROUP": "detailed",
+        "TOT_EMP": 204350.0,
+        "PCT_RPT": "~",
+        "ANNUAL": "TRUE",
+    }
+]
+
+
 def started_run(tmp_path: Path, at: datetime) -> Run:
     """A run at ``at`` under ``tmp_path``, its directory created."""
     run = Run(at, tmp_path)
@@ -95,19 +181,39 @@ def sink(
 
 
 def test_defaults_and_discover(serve: Serve) -> None:
-    sent = serve(200, {"Content-Encoding": "gzip"}, gzip.compress(HTML.encode()))
-    assert oews.defaults() == (*OE.schemas, "oe.data.1.AllData") == OE.defaults
+    """One body answers every request: the directory listing with the tables page appended."""
+    body: bytes = gzip.compress((HTML + TABLES_PAGE).encode())
+    sent = serve(
+        200,
+        {
+            "Content-Encoding": "gzip",
+            "Content-Length": str(len(body)),
+            "Last-Modified": LAST_MODIFIED,
+        },
+        body,
+    )
+    assert (*OE.schemas, "oe.data.1.AllData") == OE.defaults
     assert all(is_data_file(name, OE) for name in OE.all_data)
-    assert sent == []  # defaults are offline
+    assert sent == []  # OE.defaults is offline: dd_clean reads it
+    # the history files follow, oldest first, each once; the per-level zips are not history files
+    assert oews.defaults() == (*OE.defaults, "oe.oesm11all", "oe.oesm24all", "oe.oesm25all")
+    assert [(m, url) for m, url, _ in sent] == [("GET", oews.HISTORY_INDEX)]
+    sent.clear()
     entries = oews.discover()
-    assert [url for _, url, _ in sent] == ["https://download.bls.gov/pub/time.series/oe/"]
+    assert [(m, url) for m, url, _ in sent] == [
+        ("GET", "https://download.bls.gov/pub/time.series/oe/"),
+        ("GET", oews.HISTORY_INDEX),
+        *(("HEAD", f"{SPECIAL_REQUESTS}/oesm{yy}all.zip") for yy in (11, 24, 25)),
+    ]
     assert [(e.name, e.kind, e.size) for e in entries] == [
         ("oe.area", "table", 24733),
         ("oe.data.1.AllData", "data", 1648863930),
         ("oe.txt", "doc", 1046),
         ("oe.new.thing", "unknown", 12),
+        *((f"oe.oesm{yy}all", "data", len(body)) for yy in (11, 24, 25)),
     ]
-    assert entries[-1].modified == datetime(2026, 5, 15, 9, 0, tzinfo=LISTING_TZ)
+    assert entries[3].modified == datetime(2026, 5, 15, 9, 0, tzinfo=LISTING_TZ)
+    assert entries[-1].modified == MODIFIED
 
 
 def test_download_names_file_after_last_modified(serve: Serve, tmp_path: Path) -> None:
@@ -273,3 +379,184 @@ def test_sink_failures_leave_the_previous_table_standing(lake: Lake, tmp_path: P
     assert lake("from lake.snapshots()").height == snapshots
     assert set((tmp_path / "duckdata").rglob("*.parquet")) == parquet
     assert lake(RAW_TABLES)["table_name"].to_list() == ["oe_data_1_alldata"]
+
+
+def test_history_names_schemas_and_urls(serve: Serve, tmp_path: Path) -> None:
+    sent = serve(200, {}, b"")
+    assert oews.is_history_file("oe.oesm25all")
+    assert oews.file_url("oe.oesm25all") == f"{SPECIAL_REQUESTS}/oesm25all.zip"
+    assert bls_table("oe.oesm25all") == f"lake.{BLS_RAW}.oe_oesm25all"
+    assert oews.file_url("oe.series") == "https://download.bls.gov/pub/time.series/oe/oe.series"
+    assert oews.file_schema("oe.series") is OE.schemas["oe.series"]
+    assert oews.file_schema("oe.data.0.Current") is DATA_SCHEMA
+    run = started_run(tmp_path, AT)
+    for name in [
+        "oe.oesm5all",
+        "oe.oesm25nat",
+        "oe.oesm25all.zip",
+        "oe.oesm2025all",
+        "oe.oesm\uff12\uff15all",  # fullwidth digits
+        "oe.oesm25all/../x",
+        "ce.footnote",
+    ]:
+        assert not oews.is_history_file(name)
+        for refuses in (oews.file_schema, oews.file_url, oews.history_head):
+            with pytest.raises(ValueError, match="not a oe"):
+                refuses(name)
+        with pytest.raises(ValueError, match="not a oe file"):
+            oews.fetch(run, name, OewsArgs(force=True))
+    with pytest.raises(ValueError, match="not a oe history file"):
+        oews.history_head("oe.series")
+    with pytest.raises(ValueError, match="not a oe history file"):
+        oews.replace_history_table("oe.series", tmp_path, extracted_at=AT, src_modified_at=AT)
+    assert sent == []  # every name is refused before any request
+    missing: dict[int, set[str]] = {
+        2011: {"prim_state", "i_group", "pct_rpt"},
+        2016: {"prim_state", "i_group", "pct_rpt"},
+        2017: {"prim_state", "pct_rpt"},
+        2019: {"prim_state", "pct_rpt"},
+        2020: {"pct_rpt"},
+        2021: set(),
+        2026: set(),  # a year BLS has not published yet is expected to keep the full header
+    }
+    for year, lacks in missing.items():
+        assert oews.file_schema(f"oe.oesm{year % 100}all") == pl.Schema(
+            {c: pl.String for c in oews.HISTORY_COLUMNS if c not in lacks}
+        )
+
+
+def test_history_fetch_sinks_text_skips_and_replaces(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """One lake through a 2012-style and a 2025-style workbook: first GET, unchanged HEAD, a new
+    upload replacing the table, and the cells exactly as text."""
+    book: bytes = workbook(HEADER_2012, ROWS_2012)  # xlsxwriter stamps it: build it once
+    body: bytes = zipped({"oesm12all/all_oes_data_2012.xlsx": book})
+    headers: dict[str, str] = {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}
+    url: str = f"{SPECIAL_REQUESTS}/oesm12all.zip"
+    table: str = "lake.bls.raw.oe_oesm12all"
+
+    sent = serve(200, headers, body)
+    run = started_run(tmp_path, AT)
+    r = oews.fetch(run, "oe.oesm12all", OewsArgs())
+    assert r == FetchResult("oe.oesm12all", "downloaded", MODIFIED, r.bytes, 2, table)
+    assert [(m, u) for m, u, _ in sent] == [("GET", url)]  # an empty lake holds nothing: no HEAD
+    (raw,) = run.dir.iterdir()  # the workbook itself, not the zip
+    assert (raw.name, raw.stat().st_size) == ("oe.oesm12all_20261014T123000Z.gz", r.bytes)
+    assert gzip.decompress(raw.read_bytes()) == book
+    df: pl.DataFrame = lake(f"from {table} order by area desc")
+    assert df.schema == pl.Schema({**oews.file_schema("oe.oesm12all"), **STAMP})
+    assert len(df.columns) == 29 + 2
+    kept: list[str] = ["area", "area_title", "occ_code", "o_group", "tot_emp", "emp_prse"]
+    assert df.select(kept).rows() == [  # stripped; sentinels and number spellings as published
+        ("99", "U.S.", "11-1011", "detail", "**", "0.064"),
+        ("01", None, "00-0000", None, "1830360", None),
+    ]
+    assert df.select("h_mean", "a_mean", "h_pct90", "a_pct90", "annual", "hourly").rows() == [
+        ("85.5", "177800", "#", "*", None, None),  # " " and "" are null, like a missing cell
+        (None, None, None, None, "1", None),
+    ]
+    assert df.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [(AT, MODIFIED)]
+
+    snapshots: int = lake("from lake.snapshots()").height
+    sent = serve(200, headers, body)
+    run = started_run(tmp_path, LATER)
+    assert oews.fetch(run, "oe.oesm12all", OewsArgs()) == FetchResult(
+        "oe.oesm12all", "unchanged", MODIFIED, 0, 0, table
+    )
+    assert [(m, u) for m, u, _ in sent] == [("HEAD", url)]
+    assert sent[0][2]["Accept-Encoding"] == "identity"
+    assert list(run.dir.iterdir()) == []
+    assert lake("from lake.snapshots()").height == snapshots
+
+    # BLS re-posts every zip at a release: a different Last-Modified replaces the table whole
+    reposted: datetime = datetime(2027, 5, 14, 13, 8, 17, tzinfo=UTC)
+    body = zipped(
+        {"all_oes_data_2012.xlsx": workbook(HEADER_2012, ROWS_2012[:1]), "oesm12all/": b""}
+    )
+    sent = serve(
+        200,
+        {"Content-Length": str(len(body)), "Last-Modified": "Fri, 14 May 2027 13:08:17 GMT"},
+        body,
+    )
+    run = started_run(tmp_path, LATER + timedelta(hours=1))
+    r = oews.fetch(run, "oe.oesm12all", OewsArgs())
+    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", reposted, 1)
+    assert [(m, u) for m, u, _ in sent] == [("HEAD", url), ("GET", url)]
+    assert lake(f"select area, {EXTRACTED_AT}, {SRC_MODIFIED_AT} from {table}").rows() == [  # noqa: S608
+        ("99", run.extracted_at, reposted)
+    ]
+
+    body = zipped({"oesm25all/all_data_M_2025.xlsx": workbook(HEADER_2025, ROWS_2025)})
+    sent = serve(200, {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}, body)
+    r = oews.fetch(run, "oe.oesm25all", OewsArgs(force=True))
+    assert (r.rows, r.table) == (1, "lake.bls.raw.oe_oesm25all")
+    assert [(m, u) for m, u, _ in sent] == [("GET", f"{SPECIAL_REQUESTS}/oesm25all.zip")]
+    df = lake("from lake.bls.raw.oe_oesm25all")
+    assert df.schema == pl.Schema({**dict.fromkeys(oews.HISTORY_COLUMNS, pl.String), **STAMP})
+    assert df.select("area", "prim_state", "i_group", "o_group", "tot_emp", "pct_rpt").rows() == [
+        ("99", "US", "cross-industry", "detailed", "204350", "~")
+    ]
+    assert df.select("annual", "hourly", "naics").rows() == [("TRUE", None, None)]
+    assert lake(RAW_TABLES)["table_name"].to_list() == ["oe_oesm12all", "oe_oesm25all"]
+
+
+def test_history_failures_leave_the_previous_table_standing(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """A missing zip (301), a body that is no zip, a zip without exactly one workbook, a drifted
+    header, the wrong year's header, a naive stamp and a count mismatch each raise and commit
+    nothing: no snapshot, no raw file kept by a failed download, no new table."""
+    book: bytes = workbook(HEADER_2012, ROWS_2012)
+    good: bytes = zipped({"all_oes_data_2012.xlsx": book})
+    ok: dict[str, str] = {"Last-Modified": LAST_MODIFIED}
+    serve(200, {**ok, "Content-Length": str(len(good))}, good)
+    assert oews.fetch(started_run(tmp_path, AT), "oe.oesm12all", OewsArgs()).rows == 2
+    snapshots: int = lake("from lake.snapshots()").height
+    run = started_run(tmp_path, LATER)
+
+    # BLS answers a zip it does not have with a 301 to its home page, which carries both headers
+    moved: dict[str, str] = {**ok, "Location": "/oes/home.htm", "Content-Length": "0"}
+    sent = serve(301, moved, b"")
+    with pytest.raises(ValueError, match="HEAD answered 301"):
+        oews.fetch(run, "oe.oesm12all", OewsArgs())
+    with pytest.raises(ValueError, match="HTTP 301"):
+        oews.fetch(run, "oe.oesm12all", OewsArgs(force=True))
+    with pytest.raises(ValueError, match="HTTP 301"):
+        oews.fetch(run, "oe.oesm10all", OewsArgs())  # never published: nothing held, so a GET
+    assert [m for m, *_ in sent] == ["HEAD", "GET", "GET"]  # no redirect followed
+    html: bytes = b"<html><body>Occupational Employment and Wage Statistics</body></html>"
+    serve(200, {**ok, "Content-Length": str(len(html))}, html)
+    with pytest.raises(zipfile.BadZipFile):
+        oews.fetch(run, "oe.oesm12all", OewsArgs(force=True))
+    serve(200, ok, b"")
+    with pytest.raises(ValueError, match="Content-Length None"):
+        oews.history_head("oe.oesm12all")
+    for members, count in [
+        ({"a/all_oes_data_2012.xlsx": book, "a/field_descriptions.XLSX": book}, 2),
+        ({"national_2012_dl.xls": book, "readme.txt": b"x"}, 0),
+    ]:
+        body: bytes = zipped(members)
+        serve(200, {**ok, "Content-Length": str(len(body))}, body)
+        with pytest.raises(ValueError, match=rf"{count} \.xlsx zip members, expected 1"):
+            oews.fetch(run, "oe.oesm12all", OewsArgs(force=True))
+    assert list(run.dir.iterdir()) == []  # a failed download keeps nothing
+
+    def sink(name: str, header: list[str], at: datetime = LATER) -> int:
+        (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(workbook(header, [{}])))
+        return oews.replace_history_table(name, src, extracted_at=at, src_modified_at=LATER)
+
+    with pytest.raises(ValueError, match="!= expected"):  # an unknown spelling
+        sink("oe.oesm12all", [h.replace("tot_emp", "total_emp") for h in HEADER_2012])
+    with pytest.raises(ValueError, match="!= expected"):  # the right columns out of order
+        sink("oe.oesm12all", [HEADER_2012[1], HEADER_2012[0], *HEADER_2012[2:]])
+    with pytest.raises(ValueError, match="!= expected"):  # 2025's 32 columns in a 2012 file
+        sink("oe.oesm12all", HEADER_2025)
+    with pytest.raises(ValueError, match="!= expected"):  # and 2012's 29 in a 2025 file
+        sink("oe.oesm25all", HEADER_2012)
+    with pytest.raises(ValueError, match="naive"):
+        sink("oe.oesm12all", HEADER_2012, LATER.replace(tzinfo=None))
+    df: pl.DataFrame = lake("from lake.bls.raw.oe_oesm12all")
+    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (2, [AT])
+    assert lake("from lake.snapshots()").height == snapshots
+    assert lake(RAW_TABLES)["table_name"].to_list() == ["oe_oesm12all"]
