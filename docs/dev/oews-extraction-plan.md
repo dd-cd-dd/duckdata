@@ -3,8 +3,8 @@
 > **Note (2026-11-06):** the implementation was simplified after this plan was written: `inspect`, `parse_series_id`, the `series_id` layouts and `check_invariants` are gone, the data checks are reduced to the schema and null tokens, and the CLI is now `dd-scrape bls discover|fetch`. See `packages/dd_scrape/README.md` for current behaviour.
 
 > **Note (2026-11-10):** sections 1 to 7 cover the `time.series` pull, which holds **May 2025 only**. History was
-> deferred here as "phase 2" and never built, so the lake has one year. Section 8 is the plan for that phase: the
-> May 2011 to May 2025 all-data workbooks, one raw table per file.
+> deferred here as "phase 2". Section 8 is that phase, built on 2026-11-10: the May 2011 to May 2025 all-data
+> workbooks, one raw table per file.
 
 Decisions drawn from the four scout docs in `docs/` (checked 2026-11-03, release `2025A01`, i.e. May 2025).
 
@@ -14,7 +14,7 @@ Decisions drawn from the four scout docs in `docs/` (checked 2026-11-03, release
 |---|---|---|---|
 | API v2 (`api.bls.gov/publicAPI/v2`) | 2025 A01 only | 6,023,970 series. No key: 25 per query and 25 queries/day, about 241k queries, about 26 years. With a key: about 241 days. No discovery endpoint | **No.** At most a spot-check |
 | **time.series flat files** | 2025 A01, every series plus all mapping tables | One GET per file, about 1.6 GB in total, a few minutes | **Yes (phase 1)** |
-| `www.bls.gov/oes/special-requests/oesmYY*.zip` | May 1997-2025 history, as xlsx/xls | about 1.5 GB of spreadsheets, wide format, schema drift | **Phase 2, planned: section 8** (2011-2025; 1997-2010 out of scope) |
+| `www.bls.gov/oes/special-requests/oesmYY*.zip` | May 1997-2025 history, as xlsx/xls | about 1.5 GB of spreadsheets, wide format, schema drift | **Phase 2, built: section 8** (2011-2025; 1997-2010 out of scope) |
 
 The README asks for "all available timeseries" and for a package that "enumerates series". The OE time.series
 database fits that exactly, and the flat files are the only bulk route into it. The API serves the same
@@ -168,7 +168,9 @@ packages/dd_scrape/
 - BLS may change the listing HTML, the padding, or the tokens. The strict casts and the exact schema check fail loudly when that happens, and they never null silently.
 - Rate limiting or Akamai blocks. We stay sequential with a 1 s gap, send a contact UA, and fail fast on 403.
 
-## 8. Phase 2: history from the all-data workbooks (planned 2026-11-10, not implemented)
+## 8. Phase 2: history from the all-data workbooks (planned and implemented 2026-11-10)
+
+Built as planned in `_oews.py`, with the differences from the plan marked **As built** below.
 
 Source facts (URLs, sizes, sheets, header and value drift by year, HTTP behaviour) are in the
 [sourcing file](../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md), section "History". All of it was
@@ -230,7 +232,14 @@ column: the workbook has none, and the table name carries it.
 
 `polars.read_excel(<xlsx bytes>, sheet_id=1, engine="calamine", infer_schema_length=0)`: first sheet by position,
 every column `String`. New dependency: `fastexcel` (the calamine engine polars uses), added to
-`packages/dd_scrape/pyproject.toml`. Measured: about 7.5 s and 1.1 GB peak RSS per workbook, flat across several
+`packages/dd_scrape/pyproject.toml`.
+
+**As built:** the sink calls `fastexcel.read_excel(<xlsx bytes>).load_sheet(0, dtypes="string").to_polars()`
+directly. It is the call `polars.read_excel` makes when pyarrow is absent; when pyarrow is importable polars takes
+an eager pyarrow path instead, and `dd-scrape` does not depend on pyarrow (its tests block the import). Calling
+`fastexcel` gives one code path either way, with the same frame, time and memory (checked on the 2011 and 2025
+workbooks: identical row hashes). Unlike `polars.read_excel` it does not drop wholly empty rows; none of the
+workbooks checked has one. Measured: about 7.5 s and 1.1 GB peak RSS per workbook, flat across several
 workbooks in one process, and below the 3.9 GB the existing `oe.series` sink peaks at.
 
 Rejected: DuckDB's `read_xlsx(all_varchar = true)` (excel extension). It needs no Python dependency and peaks at
@@ -267,6 +276,12 @@ All in `packages/dd_scrape/src/dd_scrape/bls/_oews.py` (no new module, no new `P
 - `history_modified(name)` (HEAD, no redirects), `download` branching on the kind, `replace_history_table(...)`
   (read, check header, normalise, sink), and `fetch` choosing between it and `replace_raw_table`.
 - `bls/__init__.py`: the `oe` case of `fetch` validates with `oews.file_schema(name)`; help text mentions history.
+
+**As built:** the HEAD is `history_head(name)`, returning the size too (for `discover`); `history_files()` is the
+`tables.htm` read; `time_series_listing()` is the old `discover`, which now appends the history files to it.
+`_common.table_modified` was split so the lookup (`raw_table_modified(name)`) can be used for a history table. The
+CLI now reads a database's defaults only on a bare fetch, since oe's cost a page read. The test workbooks are
+written with `xlsxwriter` (dev dependency).
 
 Tests in `tests/test_oews.py`, with a tiny workbook built in the test (so `xlsxwriter` or `openpyxl` as a dev
 dependency) and zipped in memory:

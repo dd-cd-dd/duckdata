@@ -16,9 +16,13 @@ migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run i
 is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/dev/oews-extraction-plan.md`,
 `docs/dev/ces-extraction-plan.md` and `docs/dev/qcew-extraction-plan.md` for why. HMDA has its own section below.
 
+OEWS also has a second source, because its `time.series` directory only ever holds the current release: the yearly
+all-data workbooks at `https://www.bls.gov/oes/special-requests/oesm<YY>all.zip` (May 2011 on), each its own all-text
+table (`oe.oesm19all` -> `lake.bls.raw.oe_oesm19all`). See "OEWS history" below.
+
 | Database | Directory | What | Default `fetch` |
 |---|---|---|---|
-| `oe` | `/pub/time.series/oe/` | OEWS: occupational employment and wages, annual (`A01`), 25-char ids | 10 fixed tables + `oe.data.1.AllData`, ~1.6 GB |
+| `oe` | `/pub/time.series/oe/` | OEWS: occupational employment and wages, annual (`A01`), 25-char ids | 10 fixed tables + `oe.data.1.AllData`, ~1.6 GB, then every `oe.oesm<YY>all` history workbook `tables.htm` links (15 zips, ~1.1 GB) |
 | `ce` | `/pub/time.series/ce/` | CES National: monthly from 1939 (`M01`..`M12`, `M13` = annual average), S/U, 13-char ids | 7 fixed tables + `ce.data.0.AllCESSeries`, ~356 MB |
 | `sm` | `/pub/time.series/sm/` | CES State and Metro Area: monthly, mostly from 1990, 20-char ids | 9 fixed tables + `sm.data.1.AllData`, ~549 MB |
 | `qcew` | `data.bls.gov/cew/data/files/<y>/csv/` | QCEW: quarterly (`qtr` 1-4) and annual (`A`) census of UI-covered establishments, employment and wages by area × ownership × NAICS, 1990-, no series_id | 5 titles + every listed `<y>_{qtrly,annual}_singlefile`, ~11 GB zipped / 76 GB CSV, **opt-in** |
@@ -54,7 +58,7 @@ baseline" below; oe, ce and sm work the same way). `--force` downloads and sinks
 ```sh
 uv run dd-scrape bls discover                     # list the oe, ce and sm directories: name, kind (table/data/doc/unknown), size, modified
 uv run dd-scrape bls discover --db sm             # one database (repeat --db for several)
-uv run dd-scrape bls fetch                        # the defaults of oe, ce and sm BLS changed since the lake's copy (~2.5 GB into an empty lake)
+uv run dd-scrape bls fetch                        # the defaults of oe, ce and sm BLS changed since the lake's copy (~3.6 GB into an empty lake)
 uv run dd-scrape bls fetch --force                # the defaults of oe, ce and sm, whatever the lake holds
 uv run dd-scrape bls fetch --db ce --db sm        # just the CES defaults
 uv run dd-scrape bls discover --db qcew           # the QCEW download page: 5 titles + every yearly singlefile, sized by HEAD
@@ -62,6 +66,7 @@ uv run dd-scrape bls fetch qcew.2026_qtrly_singlefile qcew.area_titles   # QCEW 
 uv run dd-scrape bls fetch --db qcew              # every QCEW file BLS changed since the lake's copy (~11 GB into an empty lake)
 uv run dd-scrape bls fetch --db qcew --force      # every QCEW file, whatever the lake holds
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
+uv run dd-scrape bls fetch oe.oesm11all oe.oesm19all   # OEWS history: the May 2011 and May 2019 all-data workbooks, one table each
 uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls_<timestamp>/
 uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --force is FetchArgs' field
 ```
@@ -87,11 +92,12 @@ from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, Run, ces,
 [e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
 run = Run(datetime.now(UTC).replace(microsecond=0), CACHE_ROOT)  # run.extracted_at is the dd_extracted_at of everything it writes
 run.dir.mkdir(parents=True)  # .cache/bls_<timestamp>/, where its raw files land
-for name in oews.defaults():  # the 10 fixed tables, then oe.data.1.AllData (offline: OE has an All* file)
+for name in oews.defaults():  # the 10 fixed tables, oe.data.1.AllData, then the history workbooks (one GET of tables.htm; OE.defaults is the offline part)
     print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
 ces.fetch(run, "ce.footnote", CesArgs(dataset="ce"))  # "unchanged" when lake.bls.raw.ce_footnote came from the upload served now
 ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", force=True))  # downloaded and sunk whatever the lake holds
 table_modified(CE, "ce.footnote")  # the dd_src_modified_at of lake.bls.raw.ce_footnote (None: no such table yet)
+oews.fetch(run, "oe.oesm19all", OewsArgs())  # zip -> its .xlsx, gzipped -> lake.bls.raw.oe_oesm19all, every cell text, or "unchanged"
 qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> its rows of lake.bls.raw.qcew_qtrly_singlefile, or "unchanged"
 qcew.fetch(run, "qcew.area_titles", QcewArgs(force=True))  # downloaded and sunk whatever the lake holds
 qcew.partition_modified("qcew.area_titles")  # the dd_src_modified_at the lake holds for that file (None: never sunk)
@@ -101,7 +107,7 @@ qcew.defaults()  # the 5 titles, then every yearly singlefile the download page 
 `dd_scrape.bls`'s `app` (the `dd-scrape bls` commands, registered on the root app in `dd_scrape.cli`) sends each `--db`
 prefix, and each named file by the text before its first dot, to the module that owns its database (`oews`, `ces`,
 `qcew`). Before the run starts, that database's `file_schema` (`_common.file_schema` for
-`oe`, `ce` and `sm`, `qcew.file_schema` for `qcew`) rejects any name it does not have. Each module has `discover`,
+`ce` and `sm`, `oews.file_schema` for `oe`, `qcew.file_schema` for `qcew`) rejects any name it does not have. Each module has `discover`,
 `defaults`, `download` and `fetch`; how the datasets differ is code in those modules, not flags on a descriptor.
 `_common.py` holds what they share.
 
@@ -168,6 +174,35 @@ prefix, and each named file by the text before its first dot, to the module that
   `footnote_codes` (empty), and for `qcew` `disclosure_code`, `lq_disclosure_code` and `oty_disclosure_code`
   (empty = disclosed; `N` and `-` stay text, suppressed measures stay `0`). Every `qcew` file is comma-separated and RFC-4180 quoted; QCEW wages are Int64
   (they pass 2^31). Nothing else is checked: the table is the BLS file, typed, plus the two lineage columns.
+
+## OEWS history (`oe.oesm<YY>all`)
+
+`/pub/time.series/oe/` holds one release (May 2025 today), so earlier years come from the all-data workbooks BLS
+links on `https://www.bls.gov/oes/tables.htm`: one zip per year from May 2011, 15 today, ~1.13 GB and 6.2 million
+rows in all. They are `oe` files like any other: listed by `discover` as `data` (one GET of the page, one HEAD per
+zip), part of oe's defaults, fetched by name, compared with the lake by `Last-Modified`, replaced whole. The
+differences are in `_oews.py`:
+
+- **Names.** `oe.oesm<YY>all`, two ASCII digits, matched whole before any request or write; table
+  `lake.bls.raw.oe_oesm<YY>all`. The per-level zips (`oesm25nat`, ...) and 1997 to 2010 (which have no all-data
+  file) are not history files. No migration: like every `oe_*` table, the sink creates it.
+- **Download.** Neither the HEAD nor the GET follows redirects and only a 200 counts: BLS answers a zip it does not
+  have with a 301 to its home page. The zip (80 MB at most) is read in memory and must hold exactly one `.xlsx`
+  (its inner path drifts by year); that member, CRC-checked, is what lands gzipped in the run directory.
+- **Read.** The first sheet by position, header in row 0, every cell as text, by `fastexcel` (calamine). The header
+  is stripped, lowercased, spaces made `_`, and four drifted spellings renamed (`group` -> `o_group`, `loc_q` ->
+  `loc_quotient`, `pct_tot` -> `pct_total`, `jobs_1000_orig` -> `jobs_1000`); it must then be exactly the year's
+  columns in order (29 for 2011 to 2016, 30 from 2017 with `i_group`, 31 in 2020 with `prim_state`, 32 from 2021
+  with `pct_rpt`), else the sink fails.
+- **Cells.** Stripped; an empty one is null (BLS writes "unset" as a space, an empty string or nothing, depending on
+  the year); everything else is as published. The sentinels `*`, `**`, `#` and `~` stay text, `annual` / `hourly`
+  stay `1` or `TRUE`, numbers are the strings calamine renders (`0.064`, `204350`). Every column is `varchar` and
+  nullable; there is no `year` column (the table name carries it). Decoding is `dd_clean`'s job.
+- **Cost.** About 8 s and 1.1 to 1.3 GB peak RSS per workbook. BLS re-posts every zip at each release, so once a
+  year all of them are `downloaded` again; otherwise a refresh is the page and one HEAD per zip.
+
+See `docs/dev/oews-extraction-plan.md` section 8 and the "History" section of
+`docs/sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md`.
 
 ## HMDA (`dd-scrape hmda`, `dd_scrape.hmda`)
 

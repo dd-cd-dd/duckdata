@@ -3,9 +3,9 @@
 Index: <https://download.bls.gov/pub/time.series/oe/> (directory listing of the BLS `time.series` database `oe`, current release only) and <https://www.bls.gov/oes/tables.htm> (links to the yearly spreadsheet zips, the only source of history; program home <https://www.bls.gov/oes/>).
 
 Raw lake tables: schema `lake.bls.raw`, one table per source file, named `oe_<file name after "oe.", lowercased, "." -> "_">`:
-`oe_area`, `oe_areatype`, `oe_datatype`, `oe_footnote`, `oe_industry`, `oe_occupation`, `oe_release`, `oe_seasonal`, `oe_sector`, `oe_series`, `oe_data_1_alldata`. Planned, not yet in the lake (design: [extraction plan, section 8](../../dev/oews-extraction-plan.md)): one table per yearly all-data workbook, `oe_oesm11all` to `oe_oesm25all`.
+`oe_area`, `oe_areatype`, `oe_datatype`, `oe_footnote`, `oe_industry`, `oe_occupation`, `oe_release`, `oe_seasonal`, `oe_sector`, `oe_series`, `oe_data_1_alldata`. History is one more table per yearly all-data workbook, `oe_oesm11all` to `oe_oesm25all` (file `oe.oesm{YY}all`), every column text (design: [extraction plan, section 8](../../dev/oews-extraction-plan.md)).
 
-OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build` then derives `lake.bls.data.oews_national` and `lake.bls.data.oews_geo` from the raw tables ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). **The lake therefore holds May 2025 only.** `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history. Earlier years exist only as spreadsheet zips on `www.bls.gov`: one all-data workbook per year for May 2011 to May 2025 (see [History](#history-the-all-data-workbooks-may-2011-to-may-2025); fetching them is planned), and per-level legacy workbooks for 1997 to 2010 (see [Not collected](#not-collected)). Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
+OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build` then derives `lake.bls.data.oews_national` and `lake.bls.data.oews_geo` from the raw tables ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). **The lake therefore holds May 2025 only.** `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history. Earlier years exist only as spreadsheet zips on `www.bls.gov`: one all-data workbook per year for May 2011 to May 2025 (see [History](#history-the-all-data-workbooks-may-2011-to-may-2025); `dd-scrape bls fetch` lands each as its own raw table, which the clean build does not read yet), and per-level legacy workbooks for 1997 to 2010 (see [Not collected](#not-collected)). Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
 
 ## Source location and discovery
 
@@ -131,7 +131,7 @@ Default fetch: 11 files, 1,593,262,270 B. Series by areatype: `N` 2,017,155; `S`
 
 ## History: the all-data workbooks (May 2011 to May 2025)
 
-**Status: not fetched yet.** This section records the source as probed on 2026-11-10 with the project's session: a `HEAD` of every zip, and all 15 zips downloaded and every data sheet read whole. The planned pull is in the [extraction plan, section 8](../../dev/oews-extraction-plan.md).
+**Status: fetched by `dd-scrape bls fetch` since 2026-11-10** (a bare fetch, `--db oe`, or by name: `oe.oesm19all`), one all-text raw table per workbook. `dd-clean` does not read these tables yet, so `lake.bls.data.oews_*` is still May 2025 only. This section records the source as probed on 2026-11-10 with the project's session: a `HEAD` of every zip, and all 15 zips downloaded and every data sheet read whole. The design of the pull is in the [extraction plan, section 8](../../dev/oews-extraction-plan.md).
 
 | Item | Value |
 |---|---|
@@ -211,7 +211,7 @@ Every cell has to be read as text: measure columns mix numbers with sentinel str
 
 ### Reading cost
 
-One workbook is 65 to 82 MB of `.xlsx`. Measured on the 2025 workbook: `polars.read_excel(engine="calamine", infer_schema_length=0)` takes about 7.5 s and peaks near 1.1 GB RSS (it stays there when several workbooks are read in one process); DuckDB's `read_xlsx(all_varchar = true)` takes about 7.5 s and 0.2 to 0.3 GB.
+One workbook is 65 to 82 MB of `.xlsx`. Measured on the 2025 workbook: calamine through `fastexcel` (`load_sheet(0, dtypes="string")`, which is also what `polars.read_excel(engine="calamine", infer_schema_length=0)` runs) takes about 7.5 s and peaks near 1.1 GB RSS; DuckDB's `read_xlsx(all_varchar = true)` takes about 7.5 s and 0.2 to 0.3 GB. A live `dd-scrape bls fetch oe.oesm11all oe.oesm25all` (2026-11-10, download, parse and sink of both) took 29 s and peaked at 1.3 GB.
 
 ### Overlap with `time.series`
 
@@ -221,7 +221,6 @@ May 2025 is in both sources. The workbook is the wider one: it has 177,407 natio
 
 | What | Where | Note |
 |---|---|---|
-| May 2011 to May 2025 history | `oesm{YY}all.zip`, see [History](#history-the-all-data-workbooks-may-2011-to-may-2025) | Not fetched yet; planned as one raw table per zip |
 | 1997 to 2010, per-level workbooks | `https://www.bls.gov/oes/special-requests/`: `oes{97..02}{nat,st,ma}.zip` with `in3` (1997 to 2001) or `in4` (2002); `oesm{03..10}{nat,st,ma,in4}.zip`; `oesn{03,04}{nat,st,ma,in4}.zip` (November 2003 and 2004 panels) | 64 zips, 393,500,595 B, 190 legacy `.xls` members. No all-data file exists before 2011. Out of scope for now, see [below](#pre-2011-per-level-workbooks) |
 | 2011 to 2025 per-level workbooks | Same directory: `oesm{YY}{nat,st,ma,in4}.zip` and others linked from [tables.htm](https://www.bls.gov/oes/tables.htm) | Slices of the all-data workbook of the same year (unverified cell by cell) |
 | State-by-industry and state-by-ownership research estimates | <https://www.bls.gov/oes/oessrcres.htm> | Separate product, XLSX, not in `time.series` |
