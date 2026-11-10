@@ -136,7 +136,7 @@ Default fetch: 11 files, 1,593,262,270 B. Series by areatype: `N` 2,017,155; `S`
 | Item | Value |
 |---|---|
 | Host | `www.bls.gov` (HTTPS, Akamai-fronted; same User-Agent rule as `download.bls.gov`, see Access) |
-| Index | <https://www.bls.gov/oes/tables.htm>: the regex `special-requests/(oesm\d\dall)\.zip` finds exactly the 15 files |
+| Index | <https://www.bls.gov/oes/tables.htm>: the regex `special-requests/(oesm\d\dall)\.zip` finds exactly the 15 files. The fetch refuses the page (an error, nothing pulled) unless the links run from `oesm11all` with no missing year |
 | File URL | `https://www.bls.gov/oes/special-requests/oesm{YY}all.zip`, `YY` = `11` to `25` |
 | Container | A zip with one `.xlsx` data workbook (the 2024 and 2025 zips also have a directory entry). All are `.xlsx`, including 2011 to 2013, which tables.htm labels "XLS" |
 | Content | The first sheet is the data: one header row, then one row per area x industry x ownership x occupation. No preamble, no footer. The year is not a column: it is only in the file and sheet names |
@@ -211,7 +211,7 @@ Every cell has to be read as text: measure columns mix numbers with sentinel str
 
 ### Reading cost
 
-One workbook is 65 to 82 MB of `.xlsx`. Measured on the 2025 workbook: calamine through `fastexcel` (`load_sheet(0, dtypes="string")`, which is also what `polars.read_excel(engine="calamine", infer_schema_length=0)` runs) takes about 7.5 s and peaks near 1.1 GB RSS; DuckDB's `read_xlsx(all_varchar = true)` takes about 7.5 s and 0.2 to 0.3 GB. A live `dd-scrape bls fetch oe.oesm11all oe.oesm25all` (2026-11-10, download, parse and sink of both) took 29 s and peaked at 1.3 GB.
+One workbook is 65 to 82 MB of `.xlsx`. Measured on the 2025 workbook: calamine through `fastexcel` (`load_sheet(0, dtypes="string")`, which is also what `polars.read_excel(engine="calamine", infer_schema_length=0)` runs) takes about 7.5 s and peaks near 1.1 GB RSS; DuckDB's `read_xlsx(all_varchar = true)` takes about 7.5 s and 0.2 to 0.3 GB. A live `dd-scrape bls fetch oe.oesm11all oe.oesm25all` (2026-11-10, download, parse and sink of both) took 29 s and peaked at 1.3 GB. Offline (unzip, store, parse and sink into a fresh lake, no download), the 2025 workbook takes 8.9 s and peaks at 1.33 GB, the 2015 one (the largest, 439,942 rows) 8.7 s and 1.28 GB; the stored copy is the `.xlsx` at gzip level 0, since level 1 cost 2.3 s per workbook for 3%.
 
 ### Overlap with `time.series`
 

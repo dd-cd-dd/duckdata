@@ -25,6 +25,7 @@ from dd_scrape.bls._common import (
     bls_table,
     file_url,
     is_data_file,
+    page,
     replace_raw_table,
     served_modified,
     store_raw,
@@ -139,7 +140,6 @@ DATABASES: Final[Mapping[Literal["ce", "sm"], BlsDatabase]] = {"ce": CE, "sm": S
 # Both
 
 
-@RETRY
 def discover(db: BlsDatabase) -> list[ListingEntry]:
     """List every file of ``/pub/time.series/<prefix>/`` as table, data, doc or unknown.
 
@@ -147,12 +147,8 @@ def discover(db: BlsDatabase) -> list[ListingEntry]:
     the server redirects), parsed by ``LISTING_RE``; modified times are tz-aware, fixed
     ``LISTING_TZ``.
     """
-    with SESSION.get(
-        f"https://download.bls.gov/pub/time.series/{db.prefix}/", stream=True
-    ).raise_for_status() as resp:
-        html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     entries: list[ListingEntry] = []
-    for m in LISTING_RE.finditer(html):
+    for m in LISTING_RE.finditer(page(f"https://download.bls.gov/pub/time.series/{db.prefix}/")):
         match m.groups():
             case (str(day), str(clock), str(size), str(name)):
                 modified: datetime = datetime.strptime(

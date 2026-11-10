@@ -89,9 +89,9 @@ HTML: Final = """<html><body><H1>download.bls.gov - /pub/time.series/oe/</H1><hr
 SPECIAL_REQUESTS: Final = "https://www.bls.gov/oes/special-requests"
 TABLES_PAGE: Final = """<ul>
 <li><a href="/oes/special-requests/oesm25nat.zip">National</a> (XLS)</li>
-<li><a href="/oes/special-requests/oesm25all.zip">All data</a> (XLS)</li>
-<li><a href="/oes/special-requests/oesm24all.zip">All data</a> (XLS)</li>
-<li><a href="/oes/special-requests/oesm25all.zip">All data</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm13all.zip">All data</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm13all.zip">All data</a> (XLS)</li>
+<li><a href="/oes/special-requests/oesm12all.zip">All data</a> (XLS)</li>
 <li><a href="/oes/special-requests/oesm11all.zip">All data</a> (XLS)</li>
 <li><a href="/oes/special-requests/oesm10in4.zip">National industry-specific</a> (XLS)</li>
 <li><a href="/oes/special-requests/oes97st.zip">State</a> (XLS)</li>
@@ -196,24 +196,29 @@ def test_defaults_and_discover(serve: Serve) -> None:
     assert all(is_data_file(name, OE) for name in OE.all_data)
     assert sent == []  # OE.defaults is offline: dd_clean reads it
     # the history files follow, oldest first, each once; the per-level zips are not history files
-    assert oews.defaults() == (*OE.defaults, "oe.oesm11all", "oe.oesm24all", "oe.oesm25all")
+    assert oews.defaults() == (*OE.defaults, "oe.oesm11all", "oe.oesm12all", "oe.oesm13all")
     assert [(m, url) for m, url, _ in sent] == [("GET", oews.HISTORY_INDEX)]
     sent.clear()
     entries = oews.discover()
     assert [(m, url) for m, url, _ in sent] == [
         ("GET", "https://download.bls.gov/pub/time.series/oe/"),
         ("GET", oews.HISTORY_INDEX),
-        *(("HEAD", f"{SPECIAL_REQUESTS}/oesm{yy}all.zip") for yy in (11, 24, 25)),
+        *(("HEAD", f"{SPECIAL_REQUESTS}/oesm{yy}all.zip") for yy in (11, 12, 13)),
     ]
     assert [(e.name, e.kind, e.size) for e in entries] == [
         ("oe.area", "table", 24733),
         ("oe.data.1.AllData", "data", 1648863930),
         ("oe.txt", "doc", 1046),
         ("oe.new.thing", "unknown", 12),
-        *((f"oe.oesm{yy}all", "data", len(body)) for yy in (11, 24, 25)),
+        *((f"oe.oesm{yy}all", "data", len(body)) for yy in (11, 12, 13)),
     ]
     assert entries[3].modified == datetime(2026, 5, 15, 9, 0, tzinfo=LISTING_TZ)
     assert entries[-1].modified == MODIFIED
+    # a page that lost its links, or some of them, must not shrink a bare fetch to time.series
+    for page in ("<html>moved</html>", TABLES_PAGE.replace("oesm12all", "oesm12nat")):
+        serve(200, {}, page.encode())
+        with pytest.raises(ValueError, match=r"expected oe\.oesm11all on with no gap"):
+            oews.defaults()
 
 
 def test_download_names_file_after_last_modified(serve: Serve, tmp_path: Path) -> None:
@@ -538,7 +543,7 @@ def test_history_failures_leave_the_previous_table_standing(
     ]:
         body: bytes = zipped(members)
         serve(200, {**ok, "Content-Length": str(len(body))}, body)
-        with pytest.raises(ValueError, match=rf"{count} \.xlsx zip members, expected 1"):
+        with pytest.raises(ValueError, match=rf"{count} zip members named \*\.xlsx, expected 1"):
             oews.fetch(run, "oe.oesm12all", OewsArgs(force=True))
     assert list(run.dir.iterdir()) == []  # a failed download keeps nothing
 

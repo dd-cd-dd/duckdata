@@ -8,8 +8,6 @@ partition. Suppression is ``disclosure_code = "N"`` with every measure written a
 published. Opt-in: not in the CLI's default ``--db``. See ``docs/dev/qcew-extraction-plan.md``.
 """
 
-import io
-import zipfile
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -32,7 +30,9 @@ from dd_scrape.bls._common import (
     RawFile,
     Run,
     bls_table,
+    page,
     store_raw,
+    unzipped,
 )
 from duckdata import open_lake, transaction
 
@@ -208,7 +208,6 @@ def file_url(name: str) -> str:
     return f"https://data.bls.gov/cew/data/files/{year}/csv/{year}_{product}.zip"
 
 
-@RETRY
 def defaults() -> tuple[str, ...]:
     """What a bare ``fetch --db qcew`` pulls: the five titles, then every yearly singlefile linked.
 
@@ -218,10 +217,8 @@ def defaults() -> tuple[str, ...]:
     by-area zip, or a redesigned link, is never taken for a data file); the data files follow the
     titles in name order (years ascending, each year's annual before its qtrly).
     """
-    with SESSION.get(INDEX_URL, stream=True).raise_for_status() as resp:
-        html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     data: set[str] = set()
-    for piece in html.split('href="')[1:]:
+    for piece in page(INDEX_URL).split('href="')[1:]:
         href: str = piece.partition('"')[0]
         name: str = f"qcew.{href.rpartition('/')[2].removesuffix('.zip')}"
         if is_data_file(name) and file_url(name) == href:
@@ -326,38 +323,21 @@ def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
 def download(name: str, run: Run) -> RawFile:
     """GET one QCEW file into ``run.dir``, unzipped and with its ``filename`` column; unconditional.
 
-    A zip is read into memory whole because ``zipfile`` must seek: one copy of about 323,674,437 B
-    (the 2023 quarterly), below the sink's peak. Its one member (up to 2,244,163,685 B of CSV)
-    streams out CRC-checked.
+    A zip (``unzipped``) is held in memory whole: one copy of about 323,674,437 B (the 2023
+    quarterly), below the sink's peak. Its one member (up to 2,244,163,685 B of CSV) streams out
+    CRC-checked.
     """
     url: str = file_url(name)
     with SESSION.get(url, stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
-        if not url.endswith(".zip"):
-            return RawFile(
-                store_raw(
-                    run, name, src_modified_at, with_filename(name, resp.iter_content(CHUNK_BYTES))
-                ),
-                src_modified_at,
-            )
-        buf: io.BytesIO = io.BytesIO()
-        buf.writelines(resp.iter_content(CHUNK_BYTES))
-        with zipfile.ZipFile(buf) as zf:
-            members: list[zipfile.ZipInfo] = zf.infolist()
-            if len(members) != 1:
-                raise ValueError(f"{name}: {len(members)} zip members, expected 1")
-            with zf.open(members[0]) as body:
-                return RawFile(
-                    store_raw(
-                        run,
-                        name,
-                        src_modified_at,
-                        with_filename(name, iter(lambda: body.read(CHUNK_BYTES), b"")),
-                    ),
-                    src_modified_at,
-                )
+        chunks: Iterable[bytes] = resp.iter_content(CHUNK_BYTES)
+        if url.endswith(".zip"):
+            chunks = unzipped(name, chunks)
+        return RawFile(
+            store_raw(run, name, src_modified_at, with_filename(name, chunks)), src_modified_at
+        )
 
 
 def qcew_table(name: str) -> str:

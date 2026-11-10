@@ -7,10 +7,8 @@ all-text table. See ``docs/dev/oews-extraction-plan.md`` (history: section 8).
 """
 
 import gzip
-import io
 import re
-import zipfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -21,12 +19,10 @@ import polars as pl
 
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
-    EXTRACTED_AT,
     LISTING_RE,
     LISTING_TZ,
     RETRY,
     SESSION,
-    SRC_MODIFIED_AT,
     FetchResult,
     ListingEntry,
     OewsArgs,
@@ -34,16 +30,17 @@ from dd_scrape.bls._common import (
     Run,
     bls_table,
     is_data_file,
+    page,
     raw_table_modified,
     replace_raw_table,
     served_modified,
+    sink_table,
     store_raw,
-    table_modified,
+    unzipped,
 )
 from dd_scrape.bls._common import file_schema as time_series_schema
 from dd_scrape.bls._common import file_url as time_series_url
 from dd_scrape.bls._schemas import BlsDatabase
-from duckdata import open_lake, transaction
 
 OE: Final = BlsDatabase(
     prefix="oe",
@@ -207,7 +204,6 @@ def file_url(name: str) -> str:
     return time_series_url(OE, name)
 
 
-@RETRY
 def time_series_listing() -> list[ListingEntry]:
     """List every file of ``/pub/time.series/oe/`` as table, data, doc or unknown.
 
@@ -215,12 +211,8 @@ def time_series_listing() -> list[ListingEntry]:
     the server redirects), parsed by ``LISTING_RE``; modified times are tz-aware, fixed
     ``LISTING_TZ``.
     """
-    with SESSION.get(
-        "https://download.bls.gov/pub/time.series/oe/", stream=True
-    ).raise_for_status() as resp:
-        html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
     entries: list[ListingEntry] = []
-    for m in LISTING_RE.finditer(html):
+    for m in LISTING_RE.finditer(page("https://download.bls.gov/pub/time.series/oe/")):
         match m.groups():
             case (str(day), str(clock), str(size), str(name)):
                 modified: datetime = datetime.strptime(
@@ -237,15 +229,19 @@ def time_series_listing() -> list[ListingEntry]:
     return entries
 
 
-@RETRY
 def history_files() -> tuple[str, ...]:
     """The all-data workbooks ``HISTORY_INDEX`` links, oldest first: one GET.
 
     ``oe.oesm11all`` .. ``oe.oesm25all`` today; BLS adds one a year and nothing here lists them.
+    They must be every year from 2011 with no gap, else ``ValueError``: a page BLS moved, restyled
+    or split would otherwise shrink a bare ``fetch`` to the current release without a word.
     """
-    with SESSION.get(HISTORY_INDEX, stream=True).raise_for_status() as resp:
-        html: str = b"".join(resp.iter_content(CHUNK_BYTES)).decode()
-    return tuple(sorted({f"oe.{stem}" for stem in HISTORY_LINK_RE.findall(html)}))
+    names: list[str] = sorted(
+        {f"oe.{stem}" for stem in HISTORY_LINK_RE.findall(page(HISTORY_INDEX))}
+    )
+    if not names or names != [f"oe.oesm{yy}all" for yy in range(11, 11 + len(names))]:
+        raise ValueError(f"{HISTORY_INDEX} links {names}, expected oe.oesm11all on with no gap")
+    return tuple(names)
 
 
 @RETRY
@@ -294,10 +290,9 @@ def download(name: str, run: Run) -> RawFile:
     """GET one ``oe`` file into ``run.dir``, stamped with its ``Last-Modified``; unconditional.
 
     A ``time.series`` file is stored as sent. A history zip is fetched without following redirects
-    (a missing one is a 301, here a ``ValueError``) and read into memory whole because ``zipfile``
-    must seek (80 MB at most); it must hold exactly one ``.xlsx`` (its inner path drifts by year),
-    whose bytes are what is stored, CRC-checked. A body that is not a zip is a
-    ``zipfile.BadZipFile``.
+    (a missing one is a 301, here a ``ValueError``) and must hold exactly one ``.xlsx`` (its inner
+    path drifts by year): ``unzipped``. That workbook's bytes are what is stored, at gzip level 0
+    because an ``.xlsx`` is deflated already (level 1 took 2.3 s to save 3%).
     """
     history: bool = is_history_file(name)
     with SESSION.get(
@@ -307,22 +302,13 @@ def download(name: str, run: Run) -> RawFile:
         if resp.status_code != 200 or last_modified is None:
             raise ValueError(f"{name}: HTTP {resp.status_code}, Last-Modified {last_modified!r}")
         src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
-        if not history:
-            return RawFile(
-                store_raw(run, name, src_modified_at, resp.iter_content(CHUNK_BYTES)),
-                src_modified_at,
-            )
-        buf: io.BytesIO = io.BytesIO()
-        buf.writelines(resp.iter_content(CHUNK_BYTES))
-    with zipfile.ZipFile(buf) as zf:
-        members: list[str] = [m for m in zf.namelist() if m.lower().endswith(".xlsx")]
-        if len(members) != 1:
-            raise ValueError(f"{name}: {len(members)} .xlsx zip members, expected 1: {members}")
-        with zf.open(members[0]) as body:
-            return RawFile(
-                store_raw(run, name, src_modified_at, iter(lambda: body.read(CHUNK_BYTES), b"")),
-                src_modified_at,
-            )
+        chunks: Iterable[bytes] = resp.iter_content(CHUNK_BYTES)
+        if history:
+            chunks = unzipped(name, chunks, ".xlsx")
+        return RawFile(
+            store_raw(run, name, src_modified_at, chunks, level=0 if history else 1),
+            src_modified_at,
+        )
 
 
 def replace_history_table(
@@ -338,13 +324,12 @@ def replace_history_table(
     ``file_schema(name)``'s columns in order, else ``ValueError``. Every cell is stripped and an
     empty one is null (BLS writes "unset" as a space, an empty string or nothing, by year);
     everything else is kept as published, the sentinels ``*``, ``**``, ``#`` and ``~`` included, so
-    nothing is cast and every column is nullable. One transaction, committed only when the rows
-    written equal the sheet's; a naive stamp raises. About 8 s and 1.1 GB per workbook.
+    nothing is cast and every column is nullable. The strip streams off the parsed sheet into
+    ``sink_table``, which commits only when the rows written equal the sheet's. About 8 s and
+    1.3 GB per workbook, nearly all of it the parse.
     """
     if not is_history_file(name):
         raise ValueError(f"not a oe history file (oe.oesm<YY>all): {name!r}")
-    if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
-        raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
     schema: pl.Schema = file_schema(name)
     with gzip.open(src) as fh:
         df: pl.DataFrame = (
@@ -354,28 +339,15 @@ def replace_history_table(
         col: HISTORY_RENAMES.get(norm := col.strip().lower().replace(" ", "_"), norm)
         for col in df.columns
     }
-    if list(renames.values()) != schema.names() or df.schema.dtypes() != schema.dtypes():
-        raise ValueError(f"{name}: columns {df.schema} != expected {schema.names()}, all String")
-    frame: pl.LazyFrame = (
-        df.lazy()
-        .rename(renames)
-        .select(pl.all().str.strip_chars().replace("", None))
-        .with_columns(
-            pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
-            pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(
-                SRC_MODIFIED_AT
-            ),
-        )
+    if list(renames.values()) != schema.names():
+        raise ValueError(f"{name}: columns {df.columns} != expected {schema.names()}")
+    return sink_table(
+        name,
+        df.lazy().rename(renames).select(pl.all().str.strip_chars().replace("", None)),
+        df.height,
+        extracted_at=extracted_at,
+        src_modified_at=src_modified_at,
     )
-    with open_lake("write") as con, transaction(con):
-        con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
-        wrote: list[tuple[object, ...]] = con.execute(
-            f"create or replace table {bls_table(name)} as from bls_src"
-        ).fetchall()
-        # raising inside the transaction rolls it back
-        if wrote != [(df.height,)]:
-            raise ValueError(f"{name}: the lake wrote {wrote}, counted {df.height}")
-    return df.height
 
 
 def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
@@ -387,10 +359,10 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
     pulled again once a year.
     """
     history: bool = is_history_file(name)
-    file_schema(name)
+    file_schema(name)  # the gate raw_table_modified needs: the name goes into SQL
     if (
         not args.force
-        and (held := raw_table_modified(name) if history else table_modified(OE, name)) is not None
+        and (held := raw_table_modified(name)) is not None
         and (history_head(name)[1] if history else served_modified(OE, name)) == held
     ):
         return FetchResult(name, "unchanged", held, 0, 0, bls_table(name))

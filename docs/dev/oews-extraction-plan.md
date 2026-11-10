@@ -258,7 +258,7 @@ where calamine gives `0.064`), needs the workbook extracted to a real file, and 
   a correction. Comparing zip member dates over Range requests would avoid the re-pull but adds a second mechanism.
 - The zip is read into memory (at most 80 MB), must hold exactly one `.xlsx` member, and that member's bytes are
   what `store_raw` keeps: `run.dir/oe.oesm25all_<stamp>.gz`. Gzip gains nothing on an `.xlsx` but keeps one cache
-  layout.
+  layout. **As built:** it is written at gzip level 0 (stored): level 1 took 2.3 s of an 11 s workbook to save 3%.
 - Discovery: `defaults()` appends the history files found in `tables.htm` (regex
   `special-requests/(oesm\d\dall)\.zip`, sorted) to `OE.defaults`, one GET, as `qcew.defaults()` reads its page.
   `OE.defaults` itself stays offline and unchanged, because `dd_clean` reads it. `discover()` lists the history
@@ -281,7 +281,11 @@ All in `packages/dd_scrape/src/dd_scrape/bls/_oews.py` (no new module, no new `P
 `tables.htm` read; `time_series_listing()` is the old `discover`, which now appends the history files to it.
 `_common.table_modified` was split so the lookup (`raw_table_modified(name)`) can be used for a history table. The
 CLI now reads a database's defaults only on a bare fetch, since oe's cost a page read. The test workbooks are
-written with `xlsxwriter` (dev dependency).
+written with `xlsxwriter` (dev dependency). After the refinement pass the shared pieces live in `_common`: `page(url)`
+(the retried GET of an index page), `unzipped(name, chunks, suffix)` (the one-member zip read, also QCEW's) and
+`sink_table(...)` (stamps, transaction and count check, also under `replace_raw_table`). `history_files()` raises
+unless the page links every year from `oesm11all` on with no gap, so a moved or restyled page cannot quietly shrink
+a bare fetch to the current release.
 
 Tests in `tests/test_oews.py`, with a tiny workbook built in the test (so `xlsxwriter` or `openpyxl` as a dev
 dependency) and zipped in memory:

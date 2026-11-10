@@ -27,7 +27,7 @@ PREFIXES: Final[tuple[bls.Prefix, ...]] = ("oe", "ce", "sm", "qcew")
 PAGE: Final = b"""<a href="https://data.bls.gov/cew/data/files/2025/csv/2025_annual_singlefile.zip">a</a>
 <a href="https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip">q</a>
 <a href="https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip">q</a>
-<a href="/oes/special-requests/oesm25all.zip">All data</a>"""
+<a href="/oes/special-requests/oesm11all.zip">All data</a>"""
 """A QCEW download page (2025 complete, 2026 quarterly only) that is also an OEWS tables page
 linking one history workbook: the one body ``serve`` answers both ``defaults`` with."""
 
@@ -90,7 +90,7 @@ def test_fetch_defaults(
     want: list[tuple[bls.Prefix, str]] = [(p, n) for p in dbs for n in bls.DATASETS[p].defaults()]
     cli.app(["bls", "fetch", *argv], result_action="return_value")
     assert [(p, n) for p, n, *_ in calls] == want
-    assert ("oe", "oe.oesm25all") in want or "oe" not in dbs
+    assert ("oe", "oe.oesm11all") in want or "oe" not in dbs
     # each page once for want, once for the run
     assert len(sent) == 2 * (("oe" in dbs) + ("qcew" in dbs))
     (run_dir,) = {d for _, _, d, *_ in calls}  # one run directory for the whole invocation

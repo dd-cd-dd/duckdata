@@ -7,10 +7,12 @@ earlier run.
 
 import gzip
 import importlib.metadata
+import io
 import os
 import re
 import time
-from collections.abc import Iterable, Mapping
+import zipfile
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -254,6 +256,13 @@ failure that exhausted ``Retry`` is also a ``ConnectionError``, so it is repeate
 
 
 @RETRY
+def page(url: str) -> str:
+    """One GET of the index page ``url``, decoded: what every ``discover`` and page-read parses."""
+    with SESSION.get(url, stream=True).raise_for_status() as resp:
+        return b"".join(resp.iter_content(CHUNK_BYTES)).decode()
+
+
+@RETRY
 def served_modified(db: BlsDatabase, name: str) -> datetime:
     """One HEAD of the ``time.series`` file ``name`` of ``db``: the ``Last-Modified`` served now.
 
@@ -272,7 +281,29 @@ def served_modified(db: BlsDatabase, name: str) -> datetime:
     return parsedate_to_datetime(last_modified).astimezone(UTC)
 
 
-def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[bytes]) -> Path:
+def unzipped(name: str, chunks: Iterable[bytes], suffix: str = "") -> Iterator[bytes]:
+    """The one member named ``*<suffix>`` (any case) of the zip ``chunks``, in 1 MiB chunks.
+
+    The zip is read into memory whole because ``zipfile`` must seek (324 MB at most, the 2023 QCEW
+    quarterly); the member streams out CRC-checked, so a corrupt one raises at its end. No member
+    or several is a ``ValueError``, a body that is not a zip a ``zipfile.BadZipFile``; both, like
+    the read of ``chunks`` itself, happen at the first ``next``: inside ``store_raw``.
+    """
+    buf: io.BytesIO = io.BytesIO()
+    buf.writelines(chunks)
+    with zipfile.ZipFile(buf) as zf:
+        members: list[str] = [m for m in zf.namelist() if m.lower().endswith(suffix)]
+        if len(members) != 1:
+            raise ValueError(
+                f"{name}: {len(members)} zip members named *{suffix}, expected 1: {members}"
+            )
+        with zf.open(members[0]) as body:
+            yield from iter(lambda: body.read(CHUNK_BYTES), b"")
+
+
+def store_raw(
+    run: Run, name: str, src_modified_at: datetime, chunks: Iterable[bytes], *, level: int = 1
+) -> Path:
     """Gzip ``chunks`` into ``run.dir/<name>_<stamp>.gz`` and return it; nothing is left on failure.
 
     On any failure, including one raised while producing ``chunks`` (a zip CRC is found only at
@@ -282,14 +313,15 @@ def store_raw(run: Run, name: str, src_modified_at: datetime, chunks: Iterable[b
     (665 MB for a 150 MB body, against 7.5 MB fed in ``CHUNK_BYTES`` chunks), so read whole it
     would peak around 12 GB where streamed it stays at a few MiB; ``sm.data.1.AllData`` is 547 MB.
     Streaming is also the None-free way to read a niquests body (``iter_content`` is
-    ``Generator[bytes]``, ``content`` is ``bytes | None``). Gzip level 1, its header stamped with
+    ``Generator[bytes]``, ``content`` is ``bytes | None``). Gzip ``level`` 1 (0, stored, for a body
+    that is already deflated: an OEWS history ``.xlsx``), its header stamped with
     ``src_modified_at`` rather than the download time, so the same body always gives the same
     bytes. A hard kill can leave a truncated ``.gz``, but only in a dead run directory, which
     nothing reads.
     """
     dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
     try:
-        with gzip.GzipFile(dest, "wb", 1, mtime=int(src_modified_at.timestamp())) as fh:
+        with gzip.GzipFile(dest, "wb", level, mtime=int(src_modified_at.timestamp())) as fh:
             fh.writelines(chunks)
     except BaseException:
         dest.unlink(missing_ok=True)
@@ -323,13 +355,8 @@ def replace_raw_table(
     Headers are space-padded too. ``quoted`` is for ``oe.occupation`` alone; anywhere else a ``"``
     is data. The cast is strict: a bad token raises (``duckdb.InvalidInputException``, when DuckDB
     pulls the stream) instead of becoming null, so only ``value`` and ``footnote_codes`` can be
-    null. A naive stamp raises because polars would read it as UTC. The count is taken apart from
-    the stream: an Arrow stream can be read only once, so a short one would otherwise commit
-    (``docs/dev/ducklake-streaming-sink.md``). The lake (``duckdata.LAKE``) must be migrated through
-    V1.
+    null. The count is taken apart from the stream, for ``sink_table``.
     """
-    if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
-        raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
     schema: pl.Schema = file_schema(db, name)
     lf: pl.LazyFrame = pl.scan_csv(
         src,
@@ -354,12 +381,31 @@ def replace_raw_table(
         if dtype == pl.Boolean:
             e = e.replace_strict({"T": True, "F": False}, return_dtype=pl.Boolean)
         exprs.append(e.cast(dtype).alias(col))
-    frame: pl.LazyFrame = lf.select(exprs).with_columns(
+    return sink_table(
+        name, lf.select(exprs), rows, extracted_at=extracted_at, src_modified_at=src_modified_at
+    )
+
+
+def sink_table(
+    name: str, frame: pl.LazyFrame, rows: int, *, extracted_at: datetime, src_modified_at: datetime
+) -> int:
+    """Replace the lake table ``bls_table(name)`` with ``frame`` plus its two lineage columns.
+
+    Returns ``rows``, the caller's own count of ``frame``. One transaction, streamed, committed
+    only when the rows written equal ``rows``: an Arrow stream can be read only once, so a short
+    one would otherwise commit (``docs/dev/ducklake-streaming-sink.md``). A naive stamp raises
+    because polars would read it as UTC. ``name`` goes into SQL through ``bls_table``, so the caller
+    must have passed it through its dataset's ``file_schema`` first. The lake (``duckdata.LAKE``)
+    must be migrated through V1.
+    """
+    if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
+        raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
+    stamped: pl.LazyFrame = frame.with_columns(
         pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
         pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
     )
     with open_lake("write") as con, transaction(con):
-        con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
+        con.register("bls_src", stamped.collect_batches(engine="streaming", lazy=True))
         wrote: list[tuple[object, ...]] = con.execute(
             f"create or replace table {bls_table(name)} as from bls_src"
         ).fetchall()
