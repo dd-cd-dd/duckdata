@@ -21,7 +21,7 @@ import polars as pl
 import pytest
 from loguru import logger
 
-from dd_scrape.bls import EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema
+from dd_scrape.bls import CE, EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema
 from duckdata import open_lake
 
 type Execute = Callable[[str], None]
@@ -176,6 +176,82 @@ AREA: Final = pl.DataFrame(
     },
     schema=file_schema(OE, "oe.area"),
 )
+CES_MANUFACTURING: Final[Mapping[str, float]] = {
+    "01": 12649.0, "02": 40.6, "03": 36.93, "04": 3.1, "06": 8756.0, "07": 41.8, "08": 30.38,
+    "09": 4.1, "10": 3631.0, "11": 1499.36, "12": 448.73, "13": 11.05, "15": 35.57, "16": 92.4,
+    "17": 158.8, "30": 1269.88, "31": 387.89, "32": 9.28, "33": 28.96, "34": 84.0, "35": 166.9,
+    "56": 513549.0, "57": 18965365.0, "58": 39212.0, "81": 366001.0, "82": 11119110.0,
+    "83": 35900.0,
+}  # fmt: skip
+"""``data_type_code`` -> value of manufacturing, seasonally adjusted, August 2026: the real
+numbers, every one of the 27 ``CES_MEASURES`` data types, no two equal, so a swapped entry moves a
+value the tests see."""
+CES_DATA: Final = pl.DataFrame(
+    [
+        # total private, October 2025: no CPI, so BLS printed - for real earnings (footnote A)
+        ("CES0500000001", 2025, "M10", 135018.0, None),
+        ("CES0500000012", 2025, "M10", None, "A"),
+        ("CES0500000013", 2025, "M10", None, "A"),
+        # manufacturing, August 2026: every measure adjusted, two unadjusted ...
+        *((f"CES30000000{code}", 2026, "M08", v, None) for code, v in CES_MANUFACTURING.items()),
+        ("CEU3000000001", 2026, "M08", 12715.0, None),
+        ("CEU3000000006", 2026, "M08", 8799.0, None),
+        # ... and its diffusion index, a data type with no column
+        ("CES3000000021", 2026, "M08", 68.8, None),
+        # a detailed industry with a NAICS code, published to 100 jobs
+        ("CES6562110001", 2026, "M08", 3058.8, None),
+        ("CES6562110010", 2026, "M08", 2430.3, None),
+        # total nonfarm: a 3-month average change (no column) alone in its month, so no row ...
+        ("CES0000000026", 2026, "M09", 119.0, "P"),
+        # ... and the latest month, preliminary
+        ("CES0000000001", 2026, "M10", 159293.0, "P"),
+        ("CES0000000026", 2026, "M10", 137.0, "P"),
+        ("CEU0000000001", 2026, "M10", 160277.0, "P"),
+        # annual averages of 2025 (M13, unadjusted only); real earnings of 11 months (footnote B)
+        ("CEU0500000001", 2025, "M13", 134948.0, None),
+        ("CEU0500000002", 2025, "M13", 34.3, None),
+        ("CEU0500000003", 2025, "M13", 36.45, None),
+        ("CEU0500000011", 2025, "M13", 1248.86, None),
+        ("CEU0500000012", 2025, "M13", 387.63, "B"),
+        ("CEU0500000013", 2025, "M13", 11.31, "B"),
+        ("CEU0500000057", 2025, "M13", 168530592.0, None),
+        ("CEU6562110001", 2025, "M13", 3008.8, None),
+    ],
+    schema=file_schema(CE, "ce.data.0.AllCESSeries"),
+    orient="row",
+)
+"""Real CES observations (all but the lone ``26``): every kind of row ``bls.data`` has, both
+adjustments, the footnotes A, B and P, and two data types ``CES_MEASURES`` leaves in ``bls.raw``.
+``ce.series`` stays empty: the build never reads it."""
+CES_INDUSTRY: Final = pl.DataFrame(
+    {
+        "industry_code": ["00000000", "05000000", "30000000", "65621100"],
+        "naics_code": ["-", "-", "-", "6211"],
+        "publishing_status": ["B", "A", "AO", "A"],
+        "industry_name": [
+            "Total nonfarm",
+            "Total private",
+            "Manufacturing",
+            "Offices of physicians",
+        ],
+        "display_level": [0, 1, 2, 5],
+        "selectable": [True, True, True, True],
+        "sort_sequence": [1, 2, 80, 686],
+    },
+    schema=file_schema(CE, "ce.industry"),
+)
+CES_SUPERSECTOR: Final = pl.DataFrame(
+    {
+        "supersector_code": ["00", "05", "30", "65"],
+        "supersector_name": [
+            "Total nonfarm",
+            "Total private",
+            "Manufacturing",
+            "Private education and health services",
+        ],
+    },
+    schema=file_schema(CE, "ce.supersector"),
+)
 RAW: Final[Mapping[str, pl.DataFrame]] = {
     name: df.with_columns(
         pl.lit(EXTRACTED, pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
@@ -191,10 +267,16 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
             "oe.occupation": OCCUPATION,
             "oe.area": AREA,
         }
+        | {name: pl.DataFrame(schema=file_schema(CE, name)) for name in CE.defaults}
+        | {
+            "ce.data.0.AllCESSeries": CES_DATA,
+            "ce.industry": CES_INDUSTRY,
+            "ce.supersector": CES_SUPERSECTOR,
+        }
     ).items()
 }
-"""Every raw OEWS table of the seeded lake, lineage columns included; the files ``bls.data`` is
-not built from are empty, with their exact schema."""
+"""Every raw OEWS and CES table of the seeded lake, lineage columns included; the files
+``bls.data`` is not built from are empty, with their exact schema."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):

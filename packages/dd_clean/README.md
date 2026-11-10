@@ -2,11 +2,11 @@
 
 Builds friendly, analysis-ready tables from the lake's raw tables. For BLS it reads `bls.raw` (landed by
 `dd-scrape`, one table per BLS file: `lake.bls.raw.oe_series`, `lake.bls.raw.oe_data_1_alldata`, ...) and writes
-`bls.data` (`oews_national`, `oews_geo`). All wrangling is [narwhals](https://narwhals-dev.github.io/narwhals/) over
+`bls.data` (`oews_national`, `oews_geo`, `ces_monthly`, `ces_annual`). All wrangling is [narwhals](https://narwhals-dev.github.io/narwhals/) over
 DuckDB relations: every expression compiles to SQL that runs inside DuckDB over the DuckLake's parquet files, so the
 six-million-row `oe_series` and `oe_data_1_alldata` never pass through Python. Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`), relative to the working directory, must be migrated
-(`incubate migrate`, which runs `incubator/V2__bls_data_oews.sql`) and must already hold the raw tables (`just seed`).
+(`incubate migrate`, which runs `incubator/V2__bls_data_oews.sql` and `V6__bls_data_ces.sql`) and must already hold the raw tables (`just seed`).
 
 ## Tables (`lake.bls.data`)
 
@@ -23,6 +23,22 @@ Both carry the occupation code, name and BLS display level, the OEWS measures as
 `employment_per_1000_jobs` and `location_quotient`. Every column is described in
 `docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md`; the design and its reasons are in
 `docs/dev/oews-clean-schema.md`.
+
+The CES (national) tables, from the `ce` files:
+
+| Table | Grain | Key | Rows, 2026-11-06 upload |
+|---|---|---|---:|
+| `ces_monthly` | month x industry (850) x seasonal adjustment, 1939-01 on | `(date, industry_code, seasonally_adjusted)` | 808,868 |
+| `ces_annual` | year x industry: BLS's own annual averages, not seasonally adjusted | `(year, industry_code)` | 33,152 |
+
+Both carry the CES industry (code, name, BLS display level), its supersector, BLS's free-text `naics_code`, 27 measures
+as typed columns and the lineage pair. The measures are jobs (`employment`, `women_employment`,
+`production_employment`), then hours, earnings, aggregates and indexes for all employees (`avg_weekly_hours`,
+`avg_hourly_earnings`, `aggregate_weekly_payrolls`, ...) and the same twelve for production and nonsupervisory
+employees (`production_avg_weekly_hours`, ...). What BLS publishes in thousands is stored whole, as `bigint`:
+`employment` is jobs, as in `oews_*`. `ces_monthly` adds `date` (the first of the month), `seasonally_adjusted` and
+`preliminary`. Every column is described in `docs/knowledge-base/bls/ces/ces_clean_data_dictionary.md`; the design and
+its reasons are in `docs/dev/ces-clean-schema.md`.
 
 ## Querying the tables
 
@@ -57,20 +73,44 @@ Figures are from the May 2025 release.
 - **Unpivot after `collect`.** narwhals' DuckDB `unpivot` runs on the default connection and cannot see `open_lake`'s
   relation (`InvalidInputException: ... not suitable for replacement scan`).
 
+For the CES tables (figures from the 2026-11-06 upload; more in `docs/dev/ces-clean-schema.md` section 7):
+
+- **Always filter `seasonally_adjusted` in `ces_monthly`.** Adjusted and unadjusted are two estimates of the same
+  jobs, so a sum or average across them double-counts. `true` for month-to-month change, `false` for levels compared
+  with `ces_annual` or `oews_*`.
+- **Totals are rows, not sums**, here too: `industry_code = '00000000'` is total nonfarm, `'05000000'` total private.
+- **Only `industry_level = 2` adds up.** The 11 supersector totals sum to total nonfarm exactly, in every month and
+  both adjustments. Every other level is partial or overlapping, so never `sum(employment)` without that filter.
+- **Only job counts add across industries.** Hours, earnings and indexes are averages or ratios: read the aggregate
+  industry's own row.
+- **The latest month is thin and `preliminary`.** October 2026 has 350 rows against 1,692 for September, so
+  `where date = (select max(date) ...)` keeps a fifth of the industries. `preliminary` rows are revised in the next
+  two releases.
+- **One vintage.** Each build replaces the whole table from one BLS upload (`dd_src_modified_at`), and BLS revises
+  history every month and at the February benchmark: a number can differ after the next build.
+- **Annual figures come from `ces_annual`**, not from averaging `ces_monthly`: BLS weights annual hours and earnings.
+  It joins to unadjusted `ces_monthly` on `(year, industry_code)`.
+- **`naics_code` is text, not a key**: `6211`, `3361,2,3`, `part 238`, or null for the 37 industries without one.
+  `regexp_full_match(naics_code, '[0-9]+')` keeps the 703 with one plain code.
+- **`order by` when order matters.** The files are clustered by `date`, so date filters prune, but rows come back in
+  no promised order.
+
 ## CLI (run from the repo root)
 
 ```sh
-uv run dd-clean bls describe                          # every raw OEWS table: rows, then each column and its dtype
-uv run dd-clean bls describe oe.series oe.industry    # just these (BLS file names, as dd-scrape fetches them)
-uv run dd-clean bls build                             # build and write lake.bls.data.oews_national and oews_geo
-uv run dd-clean bls build oews_geo                    # just this one
+uv run dd-clean bls describe                          # every raw OEWS and CES table: rows, then each column and its dtype
+uv run dd-clean bls describe oe.series ce.industry    # just these (BLS file names, as dd-scrape fetches them)
+uv run dd-clean bls build                             # build and write the four tables of lake.bls.data
+uv run dd-clean bls build oews_geo ces_monthly        # just these
 ```
 
 `describe` prints one line per table (`lake.bls.raw.oe_series  6,023,970 rows  series_id String, ...`); `build` prints
 each table's rows per year, and for `oews_geo` per year and geo_type (`lake.bls.data.oews_geo 2025 metro  150,023
 rows`). Results go to stdout, so they pipe. A table that fails is logged to stderr through
 [loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed. On the May 2025
-lake, `build` takes about 2.5 s and 0.85 GB peak RSS.
+lake, building the two OEWS tables takes about 2.5 s and 0.85 GB peak RSS; on the 2026-11-06 CES upload (8.4 million
+observations), building the two CES tables takes about 3 s and 1.5 GB (16 cores, warm cache; `ces_monthly` alone 2.3 s
+and 1.5 GB, `ces_annual` 1.3 s and 0.4 GB).
 
 ## Python
 
@@ -87,12 +127,14 @@ with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `la
 
 with open_lake("write") as con:
     write_oews(con, "oews_national", build_oews_national(con))
+    write_ces(con, "ces_monthly", build_ces(con, "ces_monthly"))  # from dd_clean.bls too
 ```
 
 | Module | Holds |
 |---|---|
 | `dd_clean/_lake.py` | `LakeFrame`; `scan(con, table, schema)`, any table as a lazy frame, refusing schema drift; `collect(lf)`, a `pl.DataFrame` |
 | `dd_clean/bls/_oews.py` | `OEWS_FILES` and `OEWS_TABLES`, each raw file's and built table's `Table(name, schema)` for `scan(con, *table)`; `build_oews_national(con)`, `build_oews_geo(con)` (also by table in `OEWS_BUILDS`); `oews_checks(con, table, built)`; `write_oews(con, table, built)` |
+| `dd_clean/bls/_ces.py` | `CES_FILES` and `CES_TABLES`, the same for CES; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000) and `CES_NULLABLE`; `build_ces(con, table)`; `ces_checks(con, table, built)`; `write_ces(con, table, built)` |
 | `dd_clean/cli.py` | The cyclopts entrypoint |
 
 ## Behaviour
@@ -115,8 +157,23 @@ with open_lake("write") as con:
   the build under `python -O`); an empty build is refused too, with `ValueError`. Stage, checks and swap are one
   `duckdata.transaction`, which replaces the years the build holds: re-runs are idempotent, other years stay, and any
   failure keeps the previous rows and rolls the stage back with them.
+- **CES: the same, replaced whole.** `build_ces` slices each observation's key out of its `series_id` (`ce_series` is
+  never read), keeps the 27 measure data types, pivots them and left-joins the 850-row industry and 22-row supersector
+  labels. `write_ces` stages, runs `ces_checks` and swaps in one transaction like `write_oews`, but deletes every row
+  of the table first: each BLS upload restates every series, so rows kept from an earlier build would mix vintages.
+  A period that is not a month (`S01`) fails the date parse, so the build raises instead of filing it under one.
+  `unique_key`, `labels_found` (only `naics_code` and the measures other than `employment` are null; an unknown
+  seasonal code also fails it) and `values_reconcile` are as above, and `ces_checks` adds three of its own, on the
+  table's raw observations:
+
+  | Check | Invariant |
+  |---|---|
+  | `counts_whole` | Every raw value of the nine data types BLS publishes in thousands is a whole number once multiplied by 1,000, so the `bigint` columns lose nothing |
+  | `one_vintage` | Every observation has the same `dd_src_modified_at`: the table is one BLS upload, down to each measure of a row |
+  | `annual_unadjusted` | `ces_annual` only: every annual average is of a not seasonally adjusted series, which is what the table's rows are read as |
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and the `OEWS_TABLES` schemas must agree on names, order,
-  dtypes and nullability; a test checks them on a freshly hatched lake.
+  dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V6__bls_data_ces.sql` and
+  `CES_TABLES`.
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`
   so the lineage columns always read as `Datetime("us", "UTC")`.
 - **No pyarrow.** narwhals' own `collect()` on DuckDB needs pyarrow, which is not a dependency; `collect` reads the

@@ -72,8 +72,8 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     """``incubate init`` then ``incubate migrate`` with the repo's own ``incubator`` in an empty
     directory: every shipped migration applies, in version order, and a second run has nothing to
     do. The lake ends up with ``bls.raw`` holding exactly V4's seven QCEW tables, ``bls.data`` V2's
-    two OEWS tables and ``hmda.raw`` V5's two HMDA tables, each QCEW and HMDA table partitioned by
-    ``filename``.
+    two OEWS tables and V6's two CES tables, and ``hmda.raw`` V5's two HMDA tables, each QCEW and
+    HMDA table partitioned by ``filename``.
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(REPO))
@@ -96,6 +96,8 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             "JOIN duckdb_schemas() s ON t.schema_oid = s.oid "
             "WHERE s.database_name = 'lake' AND s.parent_schema IN ('bls', 'hmda') ORDER BY ALL"
         ).fetchall() == [
+            ("data", "ces_annual"),
+            ("data", "ces_monthly"),
             ("data", "oews_geo"),
             ("data", "oews_national"),
             ("raw", "lar"),

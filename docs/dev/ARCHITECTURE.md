@@ -49,6 +49,7 @@ flowchart LR
             end
             subgraph bls_data["bls.data"]
                 data_oews[("oews<br/>oews_national · oews_geo")]
+                data_ces[("ces<br/>ces_monthly · ces_annual")]
             end
         end
         subgraph hmda["hmda"]
@@ -66,4 +67,5 @@ flowchart LR
     cache --> raw_qcew
     cache --> raw_hmda
     raw_oews -- "dd-clean" --> data_oews
+    raw_ces -- "dd-clean" --> data_ces
 ```

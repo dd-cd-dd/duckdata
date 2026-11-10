@@ -1,6 +1,18 @@
 """BLS in the lake: ``lake.bls.raw`` (landed by ``dd_scrape``) to ``lake.bls.data``."""
 
 from dd_clean._lake import LakeFrame, collect, scan
+from dd_clean.bls._ces import (
+    CES_COUNTS,
+    CES_FILES,
+    CES_MEASURES,
+    CES_NULLABLE,
+    CES_TABLES,
+    CesFile,
+    CesTable,
+    build_ces,
+    ces_checks,
+    write_ces,
+)
 from dd_clean.bls._oews import (
     BLS_DATA,
     OEWS_BUILDS,
@@ -18,18 +30,28 @@ from dd_clean.bls._oews import (
 
 __all__ = [
     "BLS_DATA",
+    "CES_COUNTS",
+    "CES_FILES",
+    "CES_MEASURES",
+    "CES_NULLABLE",
+    "CES_TABLES",
     "OEWS_BUILDS",
     "OEWS_FILES",
     "OEWS_MEASURES",
     "OEWS_TABLES",
+    "CesFile",
+    "CesTable",
     "LakeFrame",
     "OewsFile",
     "OewsTable",
     "Table",
+    "build_ces",
     "build_oews_geo",
     "build_oews_national",
+    "ces_checks",
     "collect",
     "oews_checks",
     "scan",
+    "write_ces",
     "write_oews",
 ]

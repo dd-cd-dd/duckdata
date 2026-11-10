@@ -28,7 +28,7 @@ CES National is the national half of the Current Employment Statistics program, 
 - `seasonal`: `S` adjusted, `U` not adjusted. Most series exist in both forms; they are two estimates of the same thing and must not be added.
 - `supersector_code` values overlap: `00` = `05` + `90`; `05` = `06` + `08`; `07` = `08` + `90`; `30` = `31` + `32`; `40` = `41` + `42` + `43` + `44`. Summing across supersectors or across all `industry_code` values multiple-counts.
 - `industry_code` is supersector + a 6-digit NAICS-based code. Some codes combine NAICS industries, and `ce_industry.naics_code` is free text (`21221,3,9`, `part 238`, or `-` on 37 rows: aggregates, including all 21 government rows). Wholesale trade and utilities totals are `41420000` and `44220000`, not `41000000`/`44000000`.
-- `ce_industry.display_level` (0 to 7) with `sort_sequence` encodes the tree; there is no parent column.
+- `ce_industry.display_level` (0 to 7) with `sort_sequence` is print indentation, not a tree: there is no parent column, the nearest-preceding-row rule misplaces the top two levels and a few others, and some rows are alternative aggregates that overlap their siblings (`20238001`/`20238002`, `31336001`, `65620001`). Only `display_level` = 2, the 11 supersector totals, sums to total nonfarm. See [series_id_and_classifications.md](series_id_and_classifications.md#display_level-and-sort_sequence).
 - `data_type_code` decides the unit of `value` and is not always numeric (`C1`, `C2`, `C3`, `RR`).
 - `ce_industry.publishing_status` states which measures exist for an industry. Only all-employee counts exist for all 850 industries; 234 industries have nothing else. Government has only employment (`01`, `10`).
 
@@ -61,7 +61,7 @@ Definitions, verification against the data, estimation and seasonal adjustment a
 - **Industry detail differs by measure.** AE: 850 industries. Women: 608. AE hours and earnings: 549. PE: 426. Overtime: 71 (AE), 48 (PE), manufacturing only. Diffusion indexes, quarterly averages and the 3-month change exist for one to five top-level aggregates each.
 - **History differs by measure.** AE hours and earnings do not exist before March 2006. PE hours and earnings go back to 1939 for a few aggregates and to 1990 for most industries.
 - **Only currently published series are present.** A series that BLS stops publishing is removed with its history, so `end_year` is always the current year and the catalogue cannot tell you what used to exist.
-- **There is no cell suppression.** A series has a value for every period in its span. The only nulls are the 3,902 observations BLS could not produce after the 2025 lapse in appropriations.
+- **There is no cell suppression.** A series has a row for every period in its span (two collection-rate series each lack one month in 1981-82). The only nulls are the 3,902 observations BLS could not produce after the 2025 lapse in appropriations.
 
 ### Quirks that are not apparent from the data
 
@@ -81,6 +81,7 @@ Definitions, verification against the data, estimation and seasonal adjustment a
 | File | Content |
 |---|---|
 | [ces_data_dictionary.md](ces_data_dictionary.md) | Field-level dictionary for every `lake.bls.raw.ce_*` table |
+| [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md) | Clean tables `lake.bls.data.ces_monthly` and `lake.bls.data.ces_annual`, field by field |
 | [series_id_and_classifications.md](series_id_and_classifications.md) | `series_id` anatomy; seasonal code; supersector tree and additivity; industry codes, `naics_code`, `display_level`, `publishing_status`; which data types exist where and since when |
 | [measures_and_methodology.md](measures_and_methodology.md) | Concept definitions; units and precision; formulas for every derived measure with checks against the data; annual and quarterly averages; diffusion indexes; collection and response rates; estimation; seasonal adjustment and footnote `I`; reliability |
 | [revisions_and_breaks.md](revisions_and_breaks.md) | Monthly and benchmark revision cycles; latest-month coverage; benchmark history; missing values and footnotes; the 2025 lapse; NAICS vintages; timeline of other breaks |

@@ -101,6 +101,8 @@ The flat files cannot do it. BLS publishes a separate vintage product ([descript
 
 CES national has no disclosure suppression: a series either exists with a value in every period of its span or is not published at all. An industry that fails the publication standards (small sample, low response, dominance by a few reporters) is removed as a whole series at the annual review ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm), [HOM data sources](https://www.bls.gov/opub/hom/ces/data.htm)). Removed series are deleted with their history; `ce_series` lists only live series, which is why `end_year` is always the current year.
 
+Checked on the 2026-11-06 files: between `ce_series.begin_year`/`begin_period` and `end_year`/`end_period` every monthly series has a row for every month and every quarterly-average series a row for every quarter end, and the catalogue's begin and end equal the first and last data row on all 22,049 series. The two exceptions are absent rows (not nulls) on collection-rate series: `CEU00000000C2` has no 1982 `M05` and `CEU00000000C3` no 1981 `M02`. Annual averages (`M13`) exist for exactly the series-years that have 12 monthly rows, so those two years, each series' first partial year and the current year have none.
+
 The only null `value` rows and all footnotes other than `P` come from one event.
 
 ### The 2025 lapse in appropriations
