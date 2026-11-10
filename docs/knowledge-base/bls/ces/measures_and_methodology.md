@@ -35,7 +35,7 @@ BLS states that average hourly earnings are not wage rates: they move with the m
 | `57`, `82` | Thousands of dollars per week | 0 |
 | `C1`, `C2`, `C3`, `RR` | Percent | 1 |
 
-A one-decimal employment series has a resolution of 100 jobs. The zero-decimal rule for the three government totals (`90910000`, `90920000`, `90930000`) is observed in the data and is not in the HOM exhibit.
+A one-decimal employment series has a resolution of 100 jobs. In the data the whole-thousand industries are all 16 at `display_level` 0 to 2 plus `31000000`, `32000000` and the three government totals (21 for `01` and `10`; the 15 of them that have `06`). The zero-decimal rule for the three government totals (`90910000`, `90920000`, `90930000`) is observed in the data and is not in the HOM exhibit.
 
 ## Derived measures
 

@@ -35,7 +35,9 @@ Most (industry, data type) pairs exist in both forms. The exceptions:
 |---|---|---:|
 | `S` | `19`, `20`, `25`, `36`, `37` (quarterly averages), `21`, `22`, `23` (1-, 3-, 6-month diffusion), `26` (3-month average change) | 19 series |
 | `U` | `24` (12-month diffusion), `C1`, `C2`, `C3`, `RR` (survey rates) | 6 series |
-| `U` | `01` for 8 industries that have no adjusted counterpart (850 `U` against 842 `S`) | 8 series |
+| `U` | `01` for 8 industries that have no adjusted counterpart (850 `U` against 842 `S`): the residential / nonresidential splits `20238101`, `20238102`, `20238201`, `20238202`, `20238301`, `20238302`, `20238901`, `20238902` | 8 series |
+
+Where both forms exist they cover the same months, with one exception: `CES9091999901` (Other Federal government, `S`) starts 1975 `M01`, its `U` twin `CEU9091999901` 1975 `M03`.
 
 The [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm) says the flat files hold only seasonally adjusted data. That is wrong for the files as served.
 
@@ -103,7 +105,7 @@ The current vintage is NAICS 2022 ([HOM concepts](https://www.bls.gov/opub/hom/c
 
 ### `display_level` and `sort_sequence`
 
-`sort_sequence` (1 to 850) orders the codes as a depth-first walk of the hierarchy, and `display_level` is the depth:
+`sort_sequence` (1 to 850) orders the codes as BLS prints them, roughly a depth-first walk of the hierarchy, and `display_level` is the indentation:
 
 | `display_level` | Codes | Typical content |
 |---:|---:|---|
@@ -116,7 +118,36 @@ The current vintage is NAICS 2022 ([HOM concepts](https://www.bls.gov/opub/hom/c
 | 6 | 316 | 5-digit NAICS (268) and combinations |
 | 7 | 166 | 6-digit NAICS (131) and combinations |
 
-The file has no parent column. The parent of a row is the nearest preceding row (by `sort_sequence`) with a smaller `display_level`. Levels can be skipped (`10113300` Logging is level 5 directly under level 2), so "level 4" is not a synonym for "3-digit NAICS". The [CES Published Series](https://www.bls.gov/web/empsit/cesseriespub.htm) table states the next-highest published level explicitly.
+The file has no parent column. `display_level` is an indentation depth for BLS tables, not a tree, and "the nearest preceding row (by `sort_sequence`) with a smaller `display_level`" is only an approximation of the parent. Checked against all-employee (`01`, `U`) 2025 values and against the "Next Highest Published Level" column of [CES Published Series](https://www.bls.gov/web/empsit/cesseriespub.htm) (fetched 2026-11-10; that column is the only authoritative parent and is not in the lake):
+
+| Where | What the nearest-preceding rule gives | Actual |
+|---|---|---|
+| Level 1 (`05`, `06`, `07`, `08`) | All four under `00` | `05` and `07` are under `00`; `06` and `08` are under `05`. The four overlap and sum to 2.57 x total nonfarm |
+| Level 2 (the 11 supersectors `10` ... `90`) | All under `08` Private service-providing, the last level-1 row | `10`, `20`, `30` are under `06`; `40` ... `80` under `08`; `90` under `07` |
+| `90919999` Other Federal government (level 5, listed after `90919120` U.S. Postal Service, level 4) | Under the Postal Service | A component of `90911000` Federal, except U.S. Postal Service (= `90916220` + `90919110` + `90919999`, exact); BLS lists `90910000` as its next level |
+| `2023810x` ... `2023890x`, and the level-5 and level-6 rows that follow `20238002` | Under `20238002` Nonresidential specialty trade contractors | Under `20238000` Specialty trade contractors (level 5) and its 4-digit groups (level 6) |
+
+Levels can also be skipped (`10113300` Logging is level 5 directly under level 2), so "level 4" is not a synonym for "3-digit NAICS", and 133 of 850 rows sit more than one level below the row above them in the tree.
+
+### Overlapping aggregates and incomplete detail
+
+Even with the right parent, children do not always partition it. Of the 280 industries that have at least one row beneath them, the all-employee children (2025, `U`) sum to the parent within rounding for 244, exceed it for 12 and fall short for 24.
+
+**Alternative aggregates that overlap their siblings** (each is published beside the industries it is made of, at the same `display_level`):
+
+| Code | Name | Overlaps |
+|---|---|---|
+| `20238001`, `20238002` | Residential / nonresidential specialty trade contractors | Together equal `20238000`, which is also split into `20238100`, `20238200`, `20238300`, `20238900`. BLS rakes the pair to the published total ([HOM calculation](https://www.bls.gov/opub/hom/ces/calculation.htm)) |
+| `20238101`/`02`, `20238201`/`02`, `20238301`/`02`, `20238901`/`02` | Residential / nonresidential split of each 4-digit specialty trade group | Each pair equals its `202381/2/3/900` group, which is also split by 5-digit NAICS. These 8 have `01` only as `U` series, from 2001 |
+| `31336001` | Motor vehicles and parts (NAICS 3361, 3362, 3363) | = `31336100` + `31336200` + `31336300`, all also listed under `31336000` |
+| `65620001` | Health care (NAICS 621, 622, 623) | = `65621000` + `65622000` + `65623000`, all also listed under `65620000` |
+| `55523150` | Investment banking and securities intermediation | Part of `55523200`, listed before it under `55523000` |
+
+Summing every child of `20000000`, `20238000`, `31336000`, `65620000` or `55523000` therefore double-counts (ratios 1.40 to 1.78).
+
+**Incomplete detail.** For 24 parents the published children cover only part of the parent, because the remaining detail is not published (BLS publishes a series only where sample and disclosure standards are met). Examples: `43492100` Couriers and express delivery services has one child covering 22% of it; `80813000` 45%; `32311500` Dairy product manufacturing 33%. Detail series also start later than their parents (most in 1990), so before 1990 almost no parent can be rebuilt from its children.
+
+**What does partition total nonfarm.** `display_level` = 2 (the 11 supersector totals `10000000`, `20000000`, `30000000`, `40000000`, `50000000`, `55000000`, `60000000`, `65000000`, `70000000`, `80000000`, `90000000`) sums to `00000000` exactly in every month from 1939, `S` and `U` (1,054 months each, maximum difference 0). No other `display_level` does: for March 2025 `U`, levels 3 to 7 sum to 140,644; 162,414; 141,457; 71,709 and 40,881 thousand against 157,540.
 
 ### `publishing_status`
 
