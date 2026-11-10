@@ -1,20 +1,25 @@
-"""The QCEW tables of ``lake.bls.data``: their schemas and the raw tables they are built from.
+"""The QCEW tables of ``lake.bls.data``: schemas, the lazy build, the checks and the write.
 
 ``qcew_quarterly`` is one row per year x quarter x area x ownership x industry, ``qcew_annual`` one
 per year x area x ownership x industry: BLS's own annual averages, which the quarterly rows do not
 reproduce where disclosure differs. Every area, ownership and industry level is in both, so rows
 overlap: fix ``area_type``, ``industry_level`` and the ownership before summing. What each column
 means: ``docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md``; why the tables look this
-way and the rules a build must follow: ``docs/dev/qcew-clean-schema.md``.
+way and the rules the build follows: ``docs/dev/qcew-clean-schema.md``. Both are built one year at
+a time, so a build holds one yearly file whatever the history in ``bls.raw``.
 """
 
 from collections.abc import Mapping
 from typing import Final, Literal
 
+import duckdb
 import narwhals as nw
+import polars as pl
 
+from dd_clean._lake import LakeFrame, collect, scan
 from dd_clean.bls._oews import BLS_DATA, Table
 from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT, bls_table, qcew
+from duckdata import transaction
 
 type QcewFile = Literal[
     "qcew.qtrly_singlefile",
@@ -139,7 +144,7 @@ QCEW_LEVELS: Final[Mapping[str, tuple[AreaType, IndustryLevel]]] = {
 ``agglvl_code`` is the only column that states either level: an ``industry_code``'s length does
 not (``10`` is the total and ``11`` a sector), and area codes of one shape hold two types (``C``
 is an MSA or a MicroSA). A code not listed here (the by-size levels 21-28 and 61-64 are in other
-BLS files) has no level, which a build must refuse rather than guess."""
+BLS files) has no level: its rows build with both levels null, which ``qcew_checks`` refuses."""
 
 _CELL: Final[Mapping[str, nw.String]] = {
     "area_type": nw.String(),
@@ -187,5 +192,219 @@ _KEYS: Final[Mapping[QcewTable, tuple[str, ...]]] = {
     "qcew_annual": ("year", "area_code", "ownership_code", "industry_code"),
 }
 """The unique key of each table, in the order its rows are sorted: a cell's quarters sit together,
-which is both the smaller parquet and the order queries filter in. DuckLake has no UNIQUE, so a
-build must assert it."""
+which is both the smaller parquet and the order queries filter in. DuckLake has no UNIQUE, so
+``qcew_checks`` asserts it."""
+
+
+def qcew_years(con: duckdb.DuckDBPyConnection, table: QcewTable) -> list[int]:
+    """The years ``bls.raw`` holds a yearly file of ``table`` for, ascending: what can be built.
+
+    ``ValueError`` if there is none: QCEW is opt-in (``dd-scrape bls fetch --db qcew``). The
+    current year has quarterly rows before it has an annual file, so the two tables differ.
+    """
+    source: Table = QCEW_FILES[QCEW_SOURCES[table]]
+    years: list[int] = collect(scan(con, *source).select("year").unique().sort("year"))[
+        "year"
+    ].to_list()
+    if not years:
+        raise ValueError(f"{QCEW_TABLES[table].name}: nothing to build, {source.name} is empty")
+    return years
+
+
+def _cells(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> LakeFrame:
+    """The raw rows of ``year`` that are cells of ``table``: every raw column, fillers dropped.
+
+    A ``disclosure_code`` of ``-`` is a filler: the cell did not exist in the period. So is a
+    published quarterly row whose 8 measures are all 0 (the 2,060 MSA rows of 2025 Q1), but not an
+    annual one: there a real cell's means round to 0. Filtering on ``year`` reads one yearly file,
+    as each file of the raw table holds one year.
+    """
+    disclosure: nw.Expr = nw.col("disclosure_code")
+    rows: LakeFrame = scan(con, *QCEW_FILES[QCEW_SOURCES[table]]).filter(
+        nw.col("year") == year, disclosure.is_null() | (disclosure != "-")
+    )
+    return (
+        rows.filter(
+            ~(disclosure.is_null() & (nw.sum_horizontal(*QCEW_MEASURES[table].values()) == 0))
+        )
+        if table == "qcew_quarterly"
+        else rows
+    )
+
+
+def build_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> LakeFrame:
+    """The rows of ``table`` for ``year``, lazily.
+
+    A suppressed row (``disclosure_code`` ``N``) keeps its key with null measures, a wage per job
+    is also null where there are no jobs to divide by, and nothing else is changed. Levels and
+    names are looked up, not required: an ``agglvl_code`` outside ``QCEW_LEVELS`` or a code
+    without a title keeps its row with a null, which the ``labels_found`` check reports.
+    """
+    published: nw.Expr = nw.col("disclosure_code").is_null()
+    has_jobs: nw.Expr = (
+        nw.sum_horizontal("month1_emplvl", "month2_emplvl", "month3_emplvl") != 0
+        if table == "qcew_quarterly"
+        # no 12-month sum in the file, and pay is real where the rounded average is 0
+        else (nw.col("annual_avg_emplvl") != 0) | (nw.col("avg_annual_pay") != 0)
+    )
+    agglvl: nw.Expr = nw.col("agglvl_code")
+    return (
+        _cells(con, table, year)
+        .select(
+            "year",
+            "industry_code",
+            "agglvl_code",
+            EXTRACTED_AT,
+            SRC_MODIFIED_AT,
+            # qtr is "A" in the annual file
+            *(
+                [nw.col("qtr").cast(nw.Int8()).alias("quarter")]
+                if table == "qcew_quarterly"
+                else []
+            ),
+            area_code=nw.col("area_fips"),
+            ownership_code=nw.col("own_code"),
+            area_type=agglvl.replace_strict(
+                {code: area for code, (area, _) in QCEW_LEVELS.items()},
+                default=None,
+                return_dtype=nw.String(),
+            ),
+            industry_level=agglvl.replace_strict(
+                {code: industry for code, (_, industry) in QCEW_LEVELS.items()},
+                default=None,
+                return_dtype=nw.String(),
+            ),
+            **{
+                measure: nw.when(published, has_jobs).then(nw.col(raw))
+                if measure in QCEW_RATIOS[table]
+                # BLS zero-fills a suppressed row, its establishment count too before 2004
+                else nw.col(raw)
+                if raw.endswith("_estabs") and year >= ESTABLISHMENTS_DISCLOSED_FROM
+                else nw.when(published).then(nw.col(raw))
+                for measure, raw in QCEW_MEASURES[table].items()
+            },
+        )
+        .join(
+            scan(con, *QCEW_FILES["qcew.area_titles"]).select(
+                area_code=nw.col("area_fips"),  # the suffix says what area_type already does
+                area_name=nw.col("area_title").str.replace_all(
+                    " -- Statewide$|, not unknown$| MSA$| MicroSA$| CSA$| Combined Statistical$", ""
+                ),
+            ),
+            on="area_code",
+            how="left",
+        )
+        .join(
+            scan(con, *QCEW_FILES["qcew.ownership_titles"]).select(
+                ownership_code=nw.col("own_code"), ownership_name=nw.col("own_title")
+            ),
+            on="ownership_code",
+            how="left",
+        )
+        .join(
+            scan(con, *QCEW_FILES["qcew.industry_titles"]).select(
+                "industry_code",  # "10 Total, ...", "NAICS 31-33 Manu...", "NAICS12 21111 Oil ..."
+                industry_name=nw.col("industry_title").str.replace_all(
+                    r"^(NAICS\d* )?[0-9-]+ ", ""
+                ),
+            ),
+            on="industry_code",
+            how="left",
+        )
+        .select(QCEW_TABLES[table].schema.names())
+        .sort(*_KEYS[table])
+    )
+
+
+def qcew_checks(
+    con: duckdb.DuckDBPyConnection, table: QcewTable, year: int, built: LakeFrame
+) -> None:
+    """Assert the invariants ``built`` must hold to be written as ``year`` of ``table``.
+
+    ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
+    ``rows_reconcile``) with up to five offending rows. Hand in a staged build, as ``write_qcew``
+    does: over the lazy pipeline every query re-runs it. Being ``assert``s, they need a Python
+    that is not run with ``-O``.
+    """
+    target, schema = QCEW_TABLES[table]
+    key: tuple[str, ...] = _KEYS[table]
+    required: list[str] = [c for c in schema if c not in QCEW_MEASURES[table]]
+    employment: list[str] = [c for c in QCEW_MEASURES[table] if "employment" in c]
+
+    duplicated: pl.DataFrame = collect(
+        built.group_by(*key).agg(rows=nw.len()).filter(nw.col("rows") > 1).head(5)
+    )
+    assert duplicated.is_empty(), (  # noqa: S101
+        f"{target} failed check unique_key: one row per {key} (a code twice in a title table, or "
+        f"a cell twice in bls.raw, repeats rows). Offending rows (up to 5):\n"
+        f"{duplicated.write_ndjson()}"
+    )
+
+    unlabelled: pl.DataFrame = collect(
+        built.filter(nw.any_horizontal(nw.col(*required).is_null(), ignore_nulls=False))
+        .select(required)
+        .head(5)
+    )
+    assert unlabelled.is_empty(), (  # noqa: S101
+        f"{target} failed check labels_found: only measures are null (an agglvl_code outside "
+        "QCEW_LEVELS leaves both levels null, a code missing from its title table its name). "
+        f"Offending rows (up to 5):\n{unlabelled.write_ndjson()}"
+    )
+
+    unreconciled: pl.DataFrame = collect(
+        built.group_by("year")
+        .agg(rows=nw.len(), employment=nw.sum_horizontal(nw.col(*employment).count()))
+        .join(
+            _cells(con, table, year)
+            .group_by("year")
+            .agg(cells=nw.len(), suppressed=nw.col("disclosure_code").count()),
+            on="year",
+            how="full",
+            suffix="_raw",
+        )
+        .select(  # full join: a year on one side only still shows, counted 0 on the other
+            year=nw.coalesce("year", "year_raw"),
+            rows=nw.col("rows").fill_null(0),
+            cells=nw.col("cells").fill_null(0),
+            employment=nw.col("employment").fill_null(0),
+            published=((nw.col("cells") - nw.col("suppressed")) * len(employment)).fill_null(0),
+        )
+        .filter((nw.col("rows") != nw.col("cells")) | (nw.col("employment") != nw.col("published")))
+        .sort("year")
+        .head(5)
+    )
+    assert unreconciled.is_empty(), (  # noqa: S101
+        f"{target} failed check rows_reconcile: {year} holds one row per cell of its yearly file "
+        "in bls.raw and as many employment values as that file publishes (a row lost, a "
+        "disclosed value nulled, or a frame that is not this year's build). Offending rows "
+        f"(up to 5):\n{unreconciled.write_ndjson()}"
+    )
+
+
+def write_qcew(
+    con: duckdb.DuckDBPyConnection, table: QcewTable, year: int, built: LakeFrame
+) -> None:
+    """Stage ``built`` once, check the stage, then replace ``year`` in ``lake.bls.data.<table>``.
+
+    All in one transaction: other years stay, re-runs are idempotent, and a failure keeps the
+    previous rows and leaves no stage behind. One year at a time is what bounds the stage, and a
+    year is inserted as its own parquet files, which the next replace of it drops whole.
+    ``AssertionError`` is a failed ``qcew_checks`` invariant, ``ValueError`` a drifted schema or an
+    empty build.
+    """
+    target, schema = QCEW_TABLES[table]
+    staged: str = f"{table}_stage"
+    scan(con, target, schema)  # the migration is applied and agrees with schema: before any work
+    # A temp table is the one thing DuckDB lets a transaction write beside the lake, and a
+    # rollback drops it and the registered build with the rows.
+    with transaction(con):  # both names come from a QcewTable literal, never input
+        con.register("qcew_built", built.to_native())
+        con.execute(f"create temp table {staged} as from qcew_built")
+        stage: LakeFrame = scan(con, staged, schema)
+        if collect(stage.head(1)).is_empty():
+            raise ValueError(f"{target}: nothing to write, bls.raw holds no cell of {year} for it")
+        qcew_checks(con, table, year, stage)
+        con.execute(f"delete from {target} where year = ?", [year])  # noqa: S608
+        con.execute(f"insert into {target} by name from {staged}")
+        con.execute(f"drop table {staged}")
+        con.unregister("qcew_built")

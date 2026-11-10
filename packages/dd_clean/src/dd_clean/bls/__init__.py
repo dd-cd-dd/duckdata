@@ -27,6 +27,10 @@ from dd_clean.bls._qcew import (
     IndustryLevel,
     QcewFile,
     QcewTable,
+    build_qcew,
+    qcew_checks,
+    qcew_years,
+    write_qcew,
 )
 
 __all__ = [
@@ -52,8 +56,12 @@ __all__ = [
     "Table",
     "build_oews_geo",
     "build_oews_national",
+    "build_qcew",
     "collect",
     "oews_checks",
+    "qcew_checks",
+    "qcew_years",
     "scan",
     "write_oews",
+    "write_qcew",
 ]
