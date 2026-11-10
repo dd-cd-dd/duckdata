@@ -8,7 +8,7 @@ QCEW bulk files carry no series identifier. A row is a "macro cell" identified b
 
 `area_fips`, `own_code`, `industry_code`, `agglvl_code`, `size_code`, `year`, `qtr`
 
-- The key is unique within one yearly file (observed on the profiled files; no constraint enforces it in the lake).
+- The key is unique within one yearly file (observed on the profiled files; no constraint enforces it in the lake). Measured on the 2024 and 2025 files in the lake (2026-11-10): (`year`, `qtr`, `area_fips`, `own_code`, `industry_code`) alone is unique, each such key has one `agglvl_code`, and the annual key set equals the quarterly one (2025 annual lacks only the MSA industry levels).
 - `agglvl_code` is implied by the other three dimension columns: it names the kind of area, the depth of the industry code and whether the row is by ownership. It adds no information but is the cheapest filter.
 - `size_code` is always `0` in the singlefiles, so in the lake it is a constant.
 - `qtr` is `1`-`4` in `qcew_qtrly_singlefile` and `A` in `qcew_annual_singlefile`. There is no month column: the three months of a quarter are the columns `month1_emplvl` to `month3_emplvl`.
@@ -129,7 +129,8 @@ All 56 codes, from the [aggregation level titles](https://www.bls.gov/cew/classi
 
 Notes:
 
-- National levels (10-28, 91-95) exclude Puerto Rico and the Virgin Islands.
+- National levels (10-28, 91-95) exclude Puerto Rico and the Virgin Islands. Measured on 2025 Q4: the 50 states and DC sum exactly to `US000`, `USMSA` + `USNMS` = `US000`, and the 393 MSA rows sum to `USMSA` plus the 6 Puerto Rico MSAs.
+- The length of `industry_code` does not give its level (`10` total and `11` sector, `101` domain and `111` NAICS 3-digit, `1011` supersector and `1111` NAICS 4-digit); the last digit of `agglvl_code` does.
 - MSA industry detail was only ever published for private ownership. CSAs and MicroSAs have totals only.
 - 36 distinct levels occur in the 2026 Q1 singlefile (56 minus the 12 size levels and the 8 MSA detail levels) and 44 in 1990 (project profiling, 2026-11-07). The 2025 quarterly file still carries levels 41-48 as placeholder rows.
 - "Supersector" here is the BLS grouping above; "sector" is the 20 NAICS sectors.
@@ -142,9 +143,9 @@ Constant `0` (all sizes) in the lake. The classes `1`-`9` (fewer than 5, 5-9, 10
 
 The five `qcew_*_titles` tables are plain code-to-title lookups joined on `area_fips`, `industry_code`, `own_code`, `size_code` and `agglvl_code`.
 
-- They are the current BLS lists, not per-year lists. A left join from data to titles is required; an inner join silently drops rows whose code has no current title. Which historic codes are missing was not measured against the lake (unverified). BLS keeps [old (pre-2013) area titles](https://www.bls.gov/cew/classifications/areas/old-area-titles.htm) on a separate page.
+- They are the current BLS lists, not per-year lists. A left join from data to titles is required; an inner join silently drops rows whose code has no current title. Every area, industry, ownership and aggregation-level code of the 2024 and 2025 files has exactly one title row (measured 2026-11-10); which historic codes are missing was not measured (unverified). BLS keeps [old (pre-2013) area titles](https://www.bls.gov/cew/classifications/areas/old-area-titles.htm) on a separate page.
 - `qcew_area_titles` keeps some legacy rows (both Dade `12025` and Miami-Dade `12086`), so a title existing does not mean the code is current.
-- `industry_title` repeats the code (`10 Total, all industries`), and titles of codes that exist only in an older NAICS version carry a vintage prefix (`NAICS02`, `NAICS07`, `NAICS12` or `NAICS17`; 519 of the 2,677 rows of the title CSV on 2026-11-09).
+- `industry_title` repeats the code (`10 Total, all industries`; NAICS codes as `NAICS 445 Food and beverage retailers`), and `area_title` carries the area type as a suffix (`California -- Statewide`, `Abilene, TX MSA`, `Aberdeen, SD MicroSA`, `Abilene-Sweetwater, TX CSA`, `Unknown Or Undefined, Alabama`). Titles of codes that exist only in an older NAICS version carry a vintage prefix (`NAICS02`, `NAICS07`, `NAICS12` or `NAICS17`; 519 of the 2,677 rows of the title CSV on 2026-11-09).
 
 ## LABSTAT `EN` series IDs (not in the lake)
 

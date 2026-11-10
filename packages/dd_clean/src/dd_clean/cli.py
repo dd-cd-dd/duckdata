@@ -44,7 +44,7 @@ def _each[T: str](
 
 
 @bls_app.command(name="describe")
-def describe(*names: bls.OewsFile | bls.CesFile) -> None:
+def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
     """Print each raw BLS table's row count and schema, checking it is what dd-clean expects.
 
     Run from the repo root; the lake is only read. One line per table on stdout. A missing or
@@ -54,11 +54,19 @@ def describe(*names: bls.OewsFile | bls.CesFile) -> None:
     ----------
     names
         BLS OEWS and CES files (oe.series, oe.data.1.AllData, ce.industry,
-        ce.data.0.AllCESSeries, ...). Defaults to every one.
+        ce.data.0.AllCESSeries, ...) and the raw QCEW tables (qcew.qtrly_singlefile,
+        qcew.annual_singlefile, qcew.area_titles, ...). Defaults to every OEWS and CES file: QCEW
+        is opt-in, as its fetch is.
     """
-    files: Mapping[bls.OewsFile | bls.CesFile, bls.Table] = {**bls.OEWS_FILES, **bls.CES_FILES}
+    files: Mapping[bls.OewsFile | bls.CesFile | bls.QcewFile, bls.Table] = {
+        **bls.OEWS_FILES,
+        **bls.CES_FILES,
+        **bls.QCEW_FILES,
+    }
 
-    def one(con: duckdb.DuckDBPyConnection, name: bls.OewsFile | bls.CesFile) -> None:
+    def one(
+        con: duckdb.DuckDBPyConnection, name: bls.OewsFile | bls.CesFile | bls.QcewFile
+    ) -> None:
         lf: bls.LakeFrame = bls.scan(con, *files[name])
         print(
             f"{files[name].name:<35} {len(lf.to_native()):>12,} rows  "
@@ -66,12 +74,16 @@ def describe(*names: bls.OewsFile | bls.CesFile) -> None:
             flush=True,
         )
 
-    _each("read", names or list(files), one)
+    todo: Sequence[bls.OewsFile | bls.CesFile | bls.QcewFile] = names or [
+        *bls.OEWS_FILES,
+        *bls.CES_FILES,
+    ]
+    _each("read", todo, one)
 
 
 @bls_app.command(name="build")
-def build(*tables: bls.OewsTable | bls.CesTable) -> None:
-    """Build the OEWS and CES tables of lake.bls.data from lake.bls.raw.
+def build(*tables: bls.OewsTable | bls.CesTable | bls.QcewTable) -> None:
+    """Build the OEWS, CES and QCEW tables of lake.bls.data from lake.bls.raw.
 
     Run from the repo root, after dd-scrape bls fetch and incubate migrate. Each table is built
     and checked inside DuckDB, then written in one transaction, so a table that fails a check
@@ -80,13 +92,20 @@ def build(*tables: bls.OewsTable | bls.CesTable) -> None:
     table's rows per year (and geo_type) on stdout. A failed table is logged and the rest still
     run; exits 1 if any failed.
 
+    A QCEW table is built from every yearly file bls.raw holds, one year per transaction, its
+    rows printed as each year lands. A year that fails is logged and keeps its previous rows; the
+    other years still run and the table counts as failed.
+
     Parameters
     ----------
     tables
-        oews_national, oews_geo, ces_monthly, ces_annual. Defaults to all four.
+        oews_national, oews_geo, ces_monthly, ces_annual, qcew_quarterly, qcew_annual. Defaults
+        to the OEWS and CES tables: QCEW is opt-in, as its fetch is.
     """
 
-    def one(con: duckdb.DuckDBPyConnection, table: bls.OewsTable | bls.CesTable) -> None:
+    def one(
+        con: duckdb.DuckDBPyConnection, table: bls.OewsTable | bls.CesTable | bls.QcewTable
+    ) -> None:
         written: bls.Table
         match table:
             case "oews_national" | "oews_geo":
@@ -95,6 +114,29 @@ def build(*tables: bls.OewsTable | bls.CesTable) -> None:
             case "ces_monthly" | "ces_annual":
                 bls.write_ces(con, table, bls.build_ces(con, table))
                 written = bls.CES_TABLES[table]
+            case "qcew_quarterly" | "qcew_annual":
+                years: list[int] = bls.qcew_years(con, table)
+                failed: list[int] = []
+                for year in years:
+                    try:
+                        bls.write_qcew(con, table, year, bls.build_qcew(con, table, year))
+                    except (ValueError, AssertionError, duckdb.Error) as e:
+                        logger.error(f"{table} {year}: {type(e).__name__}: {e}")
+                        failed.append(year)
+                        continue
+                    landed: bls.LakeFrame = bls.scan(con, *bls.QCEW_TABLES[table]).filter(
+                        nw.col("year") == year
+                    )
+                    print(
+                        f"{f'{bls.QCEW_TABLES[table].name} {year}':<40} "
+                        f"{len(landed.to_native()):>12,} rows",
+                        flush=True,
+                    )
+                if failed:
+                    raise ValueError(
+                        f"{len(failed)} of {len(years)} years failed: {', '.join(map(str, failed))}"
+                    )
+                return
         by: list[str] = ["year", "geo_type"] if table == "oews_geo" else ["year"]
         for *labels, rows in bls.collect(
             bls.scan(con, *written).group_by(*by).agg(nw.len()).sort(*by)
@@ -102,4 +144,8 @@ def build(*tables: bls.OewsTable | bls.CesTable) -> None:
             name: str = " ".join(map(str, [written.name, *labels]))
             print(f"{name:<40} {rows:>12,} rows", flush=True)
 
-    _each("write", tables or [*bls.OEWS_TABLES, *bls.CES_TABLES], one)
+    todo: Sequence[bls.OewsTable | bls.CesTable | bls.QcewTable] = tables or [
+        *bls.OEWS_TABLES,
+        *bls.CES_TABLES,
+    ]
+    _each("write", todo, one)

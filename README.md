@@ -15,6 +15,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ### `packages/dd_clean`
 - Turns `bls.raw` into friendly, analysis-ready tables in `bls.data`: `oews_national` (year x industry x occupation, all 444 national industries) and `oews_geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns; and from CES national `ces_monthly` (month x industry x seasonal adjustment, 1939 on) and `ces_annual` (BLS annual averages by year x industry), 27 measures as typed columns, thousands stored whole
+- Opt-in, as its fetch is: `qcew_quarterly` and `qcew_annual` (year x area x ownership x industry, every area type and industry level), built one yearly file at a time by `dd-clean bls build qcew_quarterly qcew_annual`
 - Reads and writes the lake through `duckdata` (`open_lake`, `transaction`); all wrangling is narwhals over DuckDB relations, so the six-million-row raw tables never leave DuckDB; every read and write is checked against an exact `nw.Schema`
 - CLI: `uv run dd-clean bls describe | build`; also usable as a python library (`dd_clean.bls`)
 
@@ -31,7 +32,8 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V3__lake_target_file_size.sql` sets DuckLake's `target_file_size` to 20 MB for every table
 - `V4__bls_raw_qcew.sql` declares the seven `bls.raw.qcew_*` tables `dd-scrape bls fetch --db qcew` writes (one per file kind: `qcew_qtrly_singlefile`, `qcew_annual_singlefile` and the five titles), NOT NULL on every column but the three `*disclosure_code`, each partitioned by `filename`; their columns must match the sink's typed frame (`qcew.file_schema(name)` then the two lineage stamps) exactly, so a schema change ships as a V5+ alongside it
 - `V5__hmda_raw.sql` creates `hmda` and `hmda.raw` and declares the two tables `dd-scrape hmda fetch` writes: `hmda.raw.lar` (the 99 public LAR columns) and `hmda.raw.ts` (the 10 transmittal sheet columns), each followed by `filename` and the two lineage stamps, every column NOT NULL, varchar but `activity_year` (smallint) and `lar_count` (bigint), each partitioned by `filename`; their columns must match `dd_scrape.hmda.SCHEMAS` exactly, so a schema change ships as a V6+
-- `V6__bls_data_ces.sql` declares the two CES tables `dd-clean bls build` writes, `ces_monthly` and `ces_annual`, NOT NULL on every column but `naics_code` and the measures other than `employment`; their columns must match the schemas in `dd_clean.bls.CES_TABLES` exactly, so a schema change ships as a V7+
+- `V6__bls_data_ces.sql` declares the two CES tables `dd-clean bls build` writes, `ces_monthly` and `ces_annual`, NOT NULL on every column but `naics_code` and the measures other than `employment`; their columns must match the schemas in `dd_clean.bls.CES_TABLES` exactly, so a schema change ships as a V8+
+- `V7__bls_data_qcew.sql` declares the two QCEW tables of `bls.data`, `qcew_quarterly` and `qcew_annual`, NOT NULL on every column but the measures; their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/dev/qcew-clean-schema.md`)
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
 ## Documentation
