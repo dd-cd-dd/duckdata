@@ -14,16 +14,16 @@ six-million-row `lake.raw.bls.oews.series` and `data_1_alldata` never pass throu
 
 ## Tables (`lake.data.bls`)
 
-| Table | Grain | Key | Rows, May 2025 |
-|---|---|---|---:|
-| `oews.national` | year x industry (444) x occupation, national | `(year, industry_code, occupation_code)` | 134,477 |
-| `oews.geo` | year x area x occupation, cross-industry only | `(year, geo_area, occupation_code)` | 236,799 |
+| Table | Grain | Key | Rows, May 2011 to May 2025 | Rows, May 2025 |
+|---|---|---|---:|---:|
+| `oews.national` | year x industry (444) x occupation, national | `(year, industry_code, occupation_code)` | 2,535,086 | 173,866 |
+| `oews.geo` | year x area x occupation, cross-industry only | `(year, geo_area, occupation_code)` | 3,649,005 | 237,514 |
 
 Both carry the occupation code, name and BLS display level, the OEWS measures as typed columns (`employment`,
 `hourly_median_wage`, `annual_p90_wage`, ...), two top-code flags and the three lineage columns `dd_effective_date`,
 `dd_as_at_date` and `dd_sourced_at` (see "Lineage" under Behaviour).
 `oews.national` adds the industry (code, name, level) and its sector; `oews.geo` adds `geo_type` (`national`, `state`,
-`metro`, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
+`metro`, `metro_division` through 2017, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
 `employment_per_1000_jobs` and `location_quotient`. Every column is described in
 `docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md`; the design and its reasons are in
 `docs/dev/oews-clean-schema.md`.
@@ -48,8 +48,8 @@ its reasons are in `docs/dev/ces-clean-schema.md`.
 
 Figures are from the May 2025 release.
 
-- **Pick one `geo_type` before summing `oews.geo`.** The four types nest, so All Occupations summed over the whole table
-  is 462,793,230 jobs, not the nation's 155,495,730.
+- **Pick one `geo_type` before summing `oews.geo`.** The types nest, so All Occupations summed over the whole table
+  counts every job several times: the nation's 155,495,730 is the `national` row alone.
 - **Totals are rows, not sums.** `occupation_code = '000000'` is All Occupations and `industry_code = '000000'` is
   cross-industry: read them, don't add them up.
 - **Partitions that add to the total** (to within BLS rounding). Occupations: `occupation_level = 3` (detailed), or
@@ -61,7 +61,7 @@ Figures are from the May 2025 release.
 - **A detailed occupation's major group** is `left(occupation_code, 2) || '0000'` (all 830 detailed codes). Minor and
   broad parents are not always published.
 - **The nation is in both tables.** `oews.geo` where `geo_type = 'national'` is `oews.national` where
-  `industry_code = '000000'` (all 1,104 rows identical), so a state-to-nation ratio is a self-join of `oews.geo` on
+  `industry_code = '000000'` (all 1,394 rows identical), so a state-to-nation ratio is a self-join of `oews.geo` on
   `(year, occupation_code)`.
 - **States and areas.** The 54 states include DC, Guam (`6600000`), Puerto Rico (`7200000`) and the Virgin Islands
   (`7800000`); `geo_type = 'state' and geo_area < '6000000'` keeps the 50 states and DC. Metro and nonmetro areas add
@@ -113,8 +113,8 @@ uv run dd-clean bls build qcew.quarterly qcew.annual  # the QCEW tables, by name
 `describe` prints one line per table (`lake.raw.bls.oews.series  6,023,970 rows  series_id String, ...`); `build` prints
 each table's rows per year, and for `oews.geo` per year and geo_type (`lake.data.bls.oews.geo 2025 metro  150,023
 rows`). Results go to stdout, so they pipe. A table that fails is logged to stderr through
-[loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed. On the May 2025
-lake, building the two OEWS tables takes about 2.5 s and 0.85 GB peak RSS; on the 2026-11-06 CES upload (8.4 million
+[loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed. Building
+the two OEWS tables, all 15 years, takes about 30 s and 1.2 GB peak RSS; on the 2026-11-06 CES upload (8.4 million
 observations), building the two CES tables takes about 3 s and 1.5 GB (16 cores, warm cache; `ces.monthly` alone 2.3 s
 and 1.5 GB, `ces.annual` 1.3 s and 0.4 GB).
 

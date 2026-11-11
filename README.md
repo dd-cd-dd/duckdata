@@ -8,7 +8,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - See `docs/dev/duckdata-lake-tooling.md`
 
 ### `packages/dd_scrape`
-- Pulls the publicly accessible BLS flat files (the OEWS, CES national and CES state and metro `time.series` databases, and the opt-in QCEW CSVs) from bls.gov
+- Pulls the publicly accessible BLS flat files (the OEWS, CES national and CES state and metro `time.series` databases, the yearly OEWS all-data workbooks, May 2011 on, and the opt-in QCEW CSVs) from bls.gov
 - Enumerates series and sinks each BLS file into its own table of its dataset's schema under `lake.raw.bls` (`oe.series` -> `lake.raw.bls.oews.series`, `ce.series` -> `lake.raw.bls.ces.series`, `sm.series` -> `lake.raw.bls.sae.series`), replaced whole on every fetch; it reaches the lake only through `duckdata` (`open_lake`, `transaction`, `table`, `tables`)
 - Keeps every download gzipped under `.cache/raw/<source>/<dataset>/<run stamp>/`, mirroring the lake path it feeds: the directory stamp is the rows' `dd_sourced_at`, the file stamp their `dd_as_at_date`
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars, streamed into the lake via DuckDB

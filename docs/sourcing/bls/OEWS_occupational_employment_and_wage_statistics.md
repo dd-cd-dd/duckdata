@@ -5,7 +5,7 @@ Index: <https://download.bls.gov/pub/time.series/oe/> (directory listing of the 
 Raw lake tables: schema `lake.raw.bls.oews` (`lake.<layer>.<source>.<dataset>`), one table per source file, named `<file name after "oe.", lowercased, "." -> "_">`:
 `area`, `areatype`, `datatype`, `footnote`, `industry`, `occupation`, `release`, `seasonal`, `sector`, `series`, `data_1_alldata`. History is one more table per yearly all-data workbook, `oesm11all` to `oesm25all` (file `oe.oesm{YY}all`), every column text. Below, a table is written `oews.<table>` for short: `oews.series` is `lake.raw.bls.oews.series`, and the clean `oews.national` is `lake.data.bls.oews.national`. The source file names keep BLS's own code (`oe.series`), as does `--db oe` (design: [extraction plan, section 8](../../dev/oews-extraction-plan.md)).
 
-OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build oews.national oews.geo` derives `lake.data.bls.oews.national` and `lake.data.bls.oews.geo` from the yearly all-data workbooks instead (section "History"), one year at a time, May 2011 on ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). **The `time.series` tables therefore hold May 2025 only, and no build reads them.** `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history. Earlier years exist only as spreadsheet zips on `www.bls.gov`: one all-data workbook per year for May 2011 to May 2025 (see [History](#history-the-all-data-workbooks-may-2011-to-may-2025); `dd-scrape bls fetch` lands each as its own raw table, which the clean build does not read yet), and per-level legacy workbooks for 1997 to 2010 (see [Not collected](#not-collected)). Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
+OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build oews.national oews.geo` derives `lake.data.bls.oews.national` and `lake.data.bls.oews.geo` from the yearly all-data workbooks instead (section "History"), one year at a time, May 2011 on ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). **The `time.series` tables therefore hold May 2025 only, and no build reads them.** `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history. Earlier years exist only as spreadsheet zips on `www.bls.gov`: one all-data workbook per year for May 2011 to May 2025 (see [History](#history-the-all-data-workbooks-may-2011-to-may-2025); `dd-scrape bls fetch` lands each as its own raw table, which the clean build reads), and per-level legacy workbooks for 1997 to 2010 (see [Not collected](#not-collected)). Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
 
 ## Source location and discovery
 
@@ -20,6 +20,7 @@ Files fetched by a bare `dd-scrape bls fetch --db oe`, in this order (the descri
 
 1. `oe.area`, `oe.areatype`, `oe.datatype`, `oe.footnote`, `oe.industry`, `oe.occupation`, `oe.release`, `oe.seasonal`, `oe.sector`, `oe.series` (fixed tables, hard-coded with their schemas)
 2. `oe.data.1.AllData` (observations)
+3. `oe.oesm11all` to `oe.oesm25all` (the history workbooks, listed by one GET of `tables.htm` in `_oews.defaults`; section [History](#history-the-all-data-workbooks-may-2011-to-may-2025))
 
 Other files in the directory:
 
@@ -144,7 +145,7 @@ Release `2025A01`, uncompressed bytes from the directory listing (re-read 2026-1
 | `oe.txt` (doc) | 12,751 | - | 2021-03-31 |
 | `oe.contacts` (doc) | 3,154 | - | 2021-03-31 |
 
-Default fetch: 11 files, 1,593,262,270 B. Series by areatype: `N` 2,017,155; `S` 635,936; `M` 3,370,879.
+Default fetch from `time.series`: 11 files, 1,593,262,270 B (the 15 history zips are in section History). Series by areatype: `N` 2,017,155; `S` 635,936; `M` 3,370,879.
 
 ## History: the all-data workbooks (May 2011 to May 2025)
 
@@ -212,7 +213,7 @@ Every cell has to be read as text: measure columns mix numbers with sentinel str
 | `area_type` | `1` U.S., `2` state, `3` territory, `4` metropolitan, `6` nonmetropolitan; `5` (metropolitan division) through 2017 only |
 | `own_code` | Never missing except 1,154 rows in 2016 (all NAICS `999000`). 2012 codes every cross-ownership row `5` where the other years use `1235` (2012 has no `1235` at all). `57` appears from 2014, `35` in 2014 only |
 | `naics` | 6 digits, or a sector range (`31-33`, `44-45`, `48-49`); from 2017 also 14 OEWS-specific codes containing a letter (e.g. `4590A1` in 2025). `naics_title` is missing on 112 rows in 2011 (`491100`) and 238 in 2012 (`722511`) |
-| `area` | 2 characters for the U.S. (`99`) and states, 7 for areas. 641 to 655 distinct areas through 2017, 583 to 587 after |
+| `area` | 2 characters for the U.S. (`99`) and states, 5 for metropolitan areas and divisions, 7 for nonmetropolitan areas. 641 to 655 distinct areas through 2017, 584 to 587 after |
 | Row order | 2014 starts with Alabama; every other year starts with the U.S. rows |
 | Row grain | Through 2016 `(area, naics, own_code, occ_code)` is unique (checked 2011, 2014). From 2017 it is not: national rows repeat when an occupation is both a `broad` and its only `detailed` group, or an industry both a `3-digit` and a `4-digit`; `i_group` and `o_group` complete the key (7,050 such rows in 2025, 8,752 in 2019, none identical in every column) |
 

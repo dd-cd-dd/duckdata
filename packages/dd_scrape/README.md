@@ -72,6 +72,9 @@ uv run dd-scrape bls discover --db qcew           # the QCEW download page: 5 ti
 uv run dd-scrape bls fetch qcew.2026_qtrly_singlefile qcew.area_titles   # QCEW is opt-in: name files, or --db qcew for all
 uv run dd-scrape bls fetch --db qcew              # every QCEW file BLS changed since the lake's copy (~11 GB into an empty lake)
 uv run dd-scrape bls fetch --db qcew --force      # every QCEW file, whatever the lake holds
+uv run dd-scrape bls fetch --year 2025            # QCEW only: that year's annual and quarterly files (repeat --year; not with names)
+uv run dd-scrape bls fetch --quarter 2026-Q2      # QCEW only: the year's zip whole, but only that quarter's rows compared, replaced
+                                                  # (plus any quarter of the file the lake holds no row of; repeat --quarter)
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch oe.oesm11all oe.oesm19all   # OEWS history: the May 2011 and May 2019 all-data workbooks, one table each
 uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/raw/bls/<oews|ces|sae|qcew>/<timestamp>/

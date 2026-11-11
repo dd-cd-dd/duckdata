@@ -97,7 +97,7 @@
 |---|---|---|---|
 | `area_fips` | varchar | Always (`area_titles`). Current vintage only, so historic codes in the data (pre-2013 MSAs, pre-2024 Connecticut counties) may have no match; older codes are on separate BLS pages ([area titles](https://www.bls.gov/cew/classifications/areas/qcew-area-titles.htm)). | Area code, the join key to `area_fips` in the data tables. 4,649 rows on 2026-11-09. Some legacy codes are kept (for example both Dade `12025` and Miami-Dade `12086`). |
 | `area_title` | varchar | Always. | Area name, for example `Autauga County, Alabama`. |
-| `industry_code` | varchar | Always (`industry_titles`). Current list, which also keeps some codes of older NAICS vintages. | Industry code, the join key to `industry_code`. 2,678 rows on 2026-11-10 (2,677 on 2026-11-09). |
+| `industry_code` | varchar | Always (`industry_titles`). Current list, which also keeps some codes of older NAICS vintages. | Industry code, the join key to `industry_code`. 2,678 rows on 2026-11-10. |
 | `industry_title` | varchar | Always. Whitespace stripped on load. | Industry name. The title repeats the code, for example `10 Total, all industries` for the BLS rollups and `NAICS 445 Food and beverage retailers` for NAICS codes. Codes that exist only in an older NAICS vintage are prefixed with it, for example `NAICS12 21111 Oil and gas extraction` (519 rows with a `NAICS02`, `NAICS07`, `NAICS12` or `NAICS17` prefix on 2026-11-09). |
 | `own_code` | varchar | Always (`ownership_titles`). | Ownership code (`0`-`5`, `8`, `9`). 8 rows. |
 | `own_title` | varchar | Always. | Ownership name, for example `Private`. |

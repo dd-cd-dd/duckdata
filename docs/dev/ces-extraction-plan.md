@@ -2,6 +2,7 @@
 
 > **Note (2026-11-06):** the implementation was simplified after this plan was written: `inspect`, `parse_series_id`, the `series_id` layouts and `check_invariants` are gone, the data checks are reduced to the schema and null tokens, and the CLI is now `dd-scrape bls discover|fetch`. See `packages/dd_scrape/README.md` for current behaviour.
 > **Note (2026-11-08):** the sidecar cache, the parquet outputs and `not_modified` are gone too: every file now lands in the lake's raw layer (`lake.raw.bls.ces.*`, `lake.raw.bls.sae.*`), and what `fetch` downloads is decided against the lake (§6).
+> **Note (2026-11-11):** sections 1 to 5 keep the names of the original design. As built, the descriptor is the attrs class `BlsDatabase` (`bls/_schemas.py`), the code is in `bls/_common.py` and `bls/_ces.py`, the cache is `.cache/raw/bls/<ces|sae>/<run stamp>/<name>_<Last-Modified stamp>.gz` (not `.cache/bls/<prefix>`), and every table ends with the three lineage columns `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` ([ARCHITECTURE.md](ARCHITECTURE.md), "Lineage").
 
 Decisions drawn from the CES and SAE scouting notes, now `docs/sourcing/bls/` (`CES_*.md`, `SAE_*.md`) and
 `docs/knowledge-base/bls/{ces,sae}/` (listings of 2026-11-03: `ce` stamped 2026-10-14, `sm` stamped 2026-10-20, latest period 2026 M09).

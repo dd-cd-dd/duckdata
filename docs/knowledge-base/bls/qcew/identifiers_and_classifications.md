@@ -99,7 +99,7 @@ QCEW departures from standard NAICS ([BLS and QCEW NAICS differences](https://ww
 - Three NAICS 2022 codes never occur: 112130 and 541120 are not used in the United States, and 517122 is not used by BLS (such establishments go to 449210).
 - Hyphenated sectors are written with underscores in BLS slice URLs (`31_33`), never in the data.
 
-The NAICS vintage depends on the data year and history is not recoded: see [comparability_over_time.md](comparability_over_time.md#industry-classification). 2,159 distinct codes occur in the 2026 Q1 file; `industry_titles` lists 2,677 because it spans vintages. BLS also publishes a [NAICS hierarchy crosswalk](https://www.bls.gov/cew/classifications/industry/qcew-naics-hierarchy-crosswalk.htm) (six-digit code to each parent level, per NAICS version); it is not in the lake.
+The NAICS vintage depends on the data year and history is not recoded: see [comparability_over_time.md](comparability_over_time.md#industry-classification). 2,159 distinct codes occur in the 2026 Q1 file; `industry_titles` lists 2,678 because it spans vintages. BLS also publishes a [NAICS hierarchy crosswalk](https://www.bls.gov/cew/classifications/industry/qcew-naics-hierarchy-crosswalk.htm) (six-digit code to each parent level, per NAICS version); it is not in the lake.
 
 ## Aggregation level: `agglvl_code`
 
@@ -145,7 +145,7 @@ The five `*_titles` tables are plain code-to-title lookups joined on `area_fips`
 
 - They are the current BLS lists, not per-year lists. A left join from data to titles is required; an inner join silently drops rows whose code has no current title. Every area, industry, ownership and aggregation-level code of the 2024 and 2025 files has exactly one title row (measured 2026-11-10); which historic codes are missing was not measured (unverified). BLS keeps [old (pre-2013) area titles](https://www.bls.gov/cew/classifications/areas/old-area-titles.htm) on a separate page.
 - `area_titles` keeps some legacy rows (both Dade `12025` and Miami-Dade `12086`), so a title existing does not mean the code is current.
-- `industry_title` repeats the code (`10 Total, all industries`; NAICS codes as `NAICS 445 Food and beverage retailers`), and `area_title` carries the area type as a suffix (`California -- Statewide`, `Abilene, TX MSA`, `Aberdeen, SD MicroSA`, `Abilene-Sweetwater, TX CSA`, `Unknown Or Undefined, Alabama`). Titles of codes that exist only in an older NAICS version carry a vintage prefix (`NAICS02`, `NAICS07`, `NAICS12` or `NAICS17`; 519 of the 2,677 rows of the title CSV on 2026-11-09).
+- `industry_title` repeats the code (`10 Total, all industries`; NAICS codes as `NAICS 445 Food and beverage retailers`), and `area_title` carries the area type as a suffix (`California -- Statewide`, `Abilene, TX MSA`, `Aberdeen, SD MicroSA`, `Abilene-Sweetwater, TX CSA`, `Unknown Or Undefined, Alabama`). Titles of codes that exist only in an older NAICS version carry a vintage prefix (`NAICS02`, `NAICS07`, `NAICS12` or `NAICS17`; 519 of the 2,678 rows of the title CSV on 2026-11-09).
 
 ## LABSTAT `EN` series IDs (not in the lake)
 

@@ -38,76 +38,36 @@ flowchart LR
     raw_n -- "dd-clean" --> data_n
 ```
 
-## Materialized
+## One dataset, end to end
+
+The same shape for every dataset; OEWS is the example. The datasets that exist are the members of
+`duckdata.DataSet`, and each producer's sourcing README
+([bls](../sourcing/bls/README.md), [ffiec](../sourcing/ffiec/README.md)) lists their tables.
 
 ```mermaid
 flowchart LR
-    bls_src(["bls.gov"])
-    hmda_src(["files.ffiec.cfpb.gov"])
-    cache[/".cache/raw/"/]
+    src(["bls.gov"])
+    cache[/".cache/raw/bls/oews/"/]
 
     subgraph lake["lake · DuckLake (duckdata/catalog.sqlite + parquet)"]
-        subgraph raw["raw"]
-            subgraph raw_bls["raw.bls"]
-                raw_oews[("raw.bls.oews<br/>area · series · data_1_alldata · ...<br/>oesm11all .. oesm25all")]
-                raw_ces[("raw.bls.ces<br/>industry · series · data_0_allcesseries · ...")]
-                raw_sae[("raw.bls.sae<br/>area · series · data_1_alldata · ...")]
-                raw_qcew[("raw.bls.qcew<br/>qtrly_singlefile · annual_singlefile<br/>five *_titles")]
-            end
-            subgraph raw_ffiec["raw.ffiec"]
-                raw_hmda[("raw.ffiec.hmda<br/>lar · ts")]
-            end
-        end
-        subgraph data["data"]
-            subgraph data_bls["data.bls"]
-                data_oews[("data.bls.oews<br/>national · geo")]
-                data_ces[("data.bls.ces<br/>monthly · annual")]
-                data_qcew[("data.bls.qcew<br/>quarterly · annual")]
-            end
-        end
+        raw_oews[("lake.raw.bls.oews<br/>series · data_1_alldata · ...<br/>oesm11all .. oesm25all")]
+        data_oews[("lake.data.bls.oews<br/>national · geo")]
     end
 
-    bls_src -- "dd-scrape bls" --> cache
-    hmda_src -- "dd-scrape ffiec hmda" --> cache
+    src -- "dd-scrape bls fetch --db oe" --> cache
     cache --> raw_oews
-    cache --> raw_ces
-    cache --> raw_sae
-    cache --> raw_qcew
-    cache --> raw_hmda
-    raw_oews -- "dd-clean bls" --> data_oews
-    raw_ces -- "dd-clean bls" --> data_ces
-    raw_qcew -- "dd-clean bls" --> data_qcew
+    raw_oews -- "dd-clean bls build oews.national oews.geo" --> data_oews
 ```
 
-SAE and HMDA have no clean tables, so there is no `lake.data.bls.sae` or `lake.data.ffiec.hmda`
-schema.
+A dataset with no clean tables yet (SAE, HMDA) has a `raw` schema only: no empty `data` schema is
+created for it.
 
 ## Schema hierarchy
-
-```
-lake
-├── raw
-│   ├── bls
-│   │   ├── oews    area areatype datatype footnote industry occupation release seasonal sector
-│   │   │           series data_1_alldata oesm11all .. oesm25all
-│   │   ├── ces     datatype footnote industry period seasonal supersector series data_0_allcesseries
-│   │   ├── sae     area data_type footnote industry period seasonal state supersector series
-│   │   │           data_1_alldata
-│   │   └── qcew    qtrly_singlefile annual_singlefile area_titles industry_titles
-│   │               ownership_titles size_titles agglevel_titles
-│   └── ffiec
-│       └── hmda    lar ts
-└── data
-    └── bls
-        ├── oews    national geo
-        ├── ces     monthly annual
-        └── qcew    quarterly annual
-```
 
 - **Paths come from `duckdata`.** `table(layer, dataset, name)` builds the path
   (`table("raw", "bls.oews", "series")` -> `lake.raw.bls.oews.series`) and `tables(con, layer,
   dataset)` lists a schema's tables. `DataSet` is `<source>.<dataset>` as one literal (`"bls.oews"`,
-  `"bls.ces"`, `"bls.sae"`, `"bls.qcew"`, `"ffiec.hmda"`), so an invalid pair cannot be spelled.
+  `"ffiec.hmda"`, ...), so an invalid pair cannot be spelled.
 - **The schema carries what a prefix used to.** A raw table is named after its source file without
   the source's own prefix: `oe.series` -> `lake.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
   `lake.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->
@@ -126,8 +86,8 @@ lake
   there. `duckdata.tables` walks the schema tree by oid and is the only catalog query in the
   workspace's source.
 - **Migrations.** `incubator/V1__lake.sql` makes the layers and the sources under them; each
-  dataset's schema, and its tables where they are declared, is one file (`V2__raw_bls_oews.sql` to
-  `V9__data_bls_qcew.sql`). A nested schema needs its parent first.
+  dataset's schema in each layer, and its tables where they are declared, is one file
+  (`V2__raw_bls_oews.sql`, `V7__data_bls_oews.sql`). A nested schema needs its parent first.
 - **On disk** nested schemas get UUID directories under `duckdata/`: the directory tree does not
   mirror the hierarchy.
 
@@ -139,8 +99,6 @@ lake
 .cache/raw/bls/oews/20261111T180000Z/oe.series_20260515T140000Z.gz
 .cache/raw/bls/oews/20261111T180000Z/oe.oesm25all_20260515T130817Z.gz
 .cache/raw/bls/ces/20261111T180000Z/ce.data.0.AllCESSeries_20261110T133000Z.gz
-.cache/raw/bls/sae/20261111T180005Z/sm.series_20261020T140000Z.gz
-.cache/raw/bls/qcew/20261111T180010Z/qcew.2026_qtrly_singlefile_20260821T153622Z.gz
 .cache/raw/ffiec/hmda/20261111T180012Z/hmda.dynamic_2025_lar_20261108T120030Z.gz
 ```
 
@@ -155,13 +113,13 @@ deleted freely.
 ## Lineage
 
 Every raw and every data table ends with the same three columns, in this order, all never null.
-This section is the canonical description; the sourcing files and data dictionaries give each
-dataset's values and link here.
+This section is the canonical description of the model. It does not list every dataset: each
+dataset's rule and values are in its sourcing file and data dictionaries, which link here.
 
 | Order | Column | DuckDB type | polars dtype | Grain |
 |---|---|---|---|---|
 | 1 | `dd_effective_date` | `date` | `pl.Date` | per row |
-| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file (per `filename` partition, or per quarter after a `--quarter` sink) |
+| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table |
 | 3 | `dd_sourced_at` | `timestamptz` | `pl.Datetime("us", "UTC")` | per run that actually downloaded the rows |
 
 - **`dd_effective_date`**: according to the source, when the datapoint was meant to be available.
@@ -181,11 +139,11 @@ The names are defined once, in `duckdata` (`EFFECTIVE_DATE`, `AS_AT_DATE`, `SOUR
 appends the columns (`stamp`) are in `dd_scrape._lineage`. Every sink calls `stamp`, and nothing
 else spells the strings.
 
-Never null is a constraint, not a convention. Tables declared in a migration (QCEW raw, HMDA raw,
-every data table) declare the three `not null`. Tables the sink creates with `create or replace
-table ... as` (every OEWS, CES and SAE raw table) get `alter table ... alter column ... set not
-null` for each of the three in the same transaction, straight after the CTAS, on every sink (the
-constraint does not survive the next replace). A null in any of them fails the sink and rolls it
+Never null is a constraint, not a convention. Tables declared in a migration (every data table,
+and the raw tables partitioned by `filename`) declare the three `not null`. Tables the sink creates with
+`create or replace table ... as` (one raw table per BLS `time.series` file or OEWS workbook) get
+`alter table ... alter column ... set not null` for each of the three in the same transaction,
+straight after the CTAS, on every sink (the constraint does not survive the next replace). A null in any of them fails the sink and rolls it
 back.
 
 ### Effective date
@@ -196,24 +154,25 @@ of the datapoint: its reference period plus one documented lag per dataset. OEWS
 labels with no period (a code list, a series catalogue, a title file) is defined as available when
 the source posted the file: the UTC calendar date of its own `dd_as_at_date`.
 
-| Dataset | Rule | Example | Source of the rule |
-|---|---|---|---|
-| CES, SAE | reference month + 1 month; the annual average `M13` of year Y is January Y+1 (it first exists with December's release) | `(2026, M10)` -> `2026-11-01`; `(2025, M13)` -> `2026-01-01` | Employment Situation / State Employment releases, the month after the reference month |
-| OEWS | May of year Y -> April Y+1 | `(2025, A01)` -> `2026-04-01`; workbook `oe.oesm24all` -> `2025-04-01` | BLS FAQ: "generally released in late March or early April" |
-| QCEW | Q1 -> August Y, Q2 -> December Y, Q3 -> March Y+1, Q4 and the annual file -> June Y+1 | `(2026, 1)` -> `2026-08-01`; `(2025, 4)` -> `2026-06-01` | the QCEW sourcing file's update-frequency table |
-| HMDA | activity year Y -> March 1, Y+1, snapshot and dynamic alike | `hmda.snapshot_2025_lar` and `hmda.dynamic_2025_lar` -> `2026-03-01` | the filing deadline, 12 CFR 1003.5(a) |
-| any file with no period | the UTC date of `dd_as_at_date` | `ce.period` -> `2019-11-01` | by definition |
+Each dataset has exactly one rule, cited in the final table of its sourcing file. The rules take
+three shapes:
 
-One function derives it for every BLS file, `dd_scrape.bls.effective_date(name, as_at)`, from the
-shape of the file name; HMDA's sink passes the constant for the file's year. What follows is the
-same for every dataset:
+| Kind of row | Rule | Example |
+|---|---|---|
+| a monthly series (CES) | reference month + 1 month; an annual average is filed with its last period | `(2026, M10)` -> `2026-11-01`; `(2025, M13)` -> `2026-01-01` |
+| a yearly file whose name carries the period (an OEWS workbook) | a constant per file, from its name | `oe.oesm24all` -> `2025-04-01` |
+| any file with no period | the UTC date of `dd_as_at_date` | `ce.period` -> `2019-11-01` |
+
+`dd_scrape.bls.effective_date(name, as_at)` derives it for every BLS file from the shape of the
+file name; a source with one rule for all its files (HMDA) passes the constant in its own sink.
+What follows is the same for every dataset:
 
 - It is computed from the row's period columns or the file name plus the one constant rule above.
   No release calendar is scraped or hand-kept; slips (the 2025 lapse), holidays and older schedules
   are deliberately ignored, so the value is nominal, not historical.
 - For a period-labelled row, a revision or a re-upload never moves it: that moves `dd_as_at_date`,
   and a refetch moves `dd_sourced_at`. It varies per row and sorts in period order; an annual row
-  sorts with the last period it summarises (`M13` with `M12`, the QCEW annual file with Q4).
+  sorts with the last period it summarises (`M13` with `M12`).
 - For a row with no period it is the as-at date, so it moves with every re-upload and sibling
   tables disagree (`ce.period` `2019-11-01`, `ce.industry` `2026-11-10`). That is by definition:
   the source gives nothing better for a code list.
@@ -223,8 +182,8 @@ same for every dataset:
 - Invariants: `dd_as_at_date <= dd_sourced_at` on every row; on a no-period table
   `dd_effective_date = (dd_as_at_date at time zone 'UTC')::date` (always spelled with `at time zone
   'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1`.
-  Nothing relates a period row's effective date to its as-at date: QCEW zips are stamped a week
-  before their release, and old files are restamped years later.
+  Nothing relates a period row's effective date to its as-at date: a file can be stamped before
+  its release, and old files are restamped years later.
 
 Two alternatives were rejected. The first day of the reference period itself (`2025-05-01` for
 OEWS May 2025) restates the `year` and `period` columns and is not when anything was meant to be
@@ -233,12 +192,14 @@ is undocumented before about 2021, and would be a hand-kept table.
 
 ### Clean tables
 
-- Lineage comes from the fact rows only. Joined label tables (CES industry and supersector, QCEW
-  titles) contribute none: a title re-upload must not mask the data's vintage.
-- A row-preserving build (QCEW) carries the three through unchanged; an aggregating build (OEWS,
-  CES) takes the `max` of each over the rows it merges.
-- Each table's checks include `effective_matches_period`, which asserts the rule above against the
-  built row's own period columns.
+- Lineage comes from the fact rows only. Joined label tables (industry names, area titles)
+  contribute none: a title re-upload must not mask the data's vintage.
+- A row-preserving build (one raw row in, one clean row out: QCEW) carries the three through
+  unchanged; an aggregating build (several raw rows merged into one: OEWS, CES) takes the `max` of
+  each over the rows it merges.
+- `dd_sourced_at` therefore still names a fetch run. It is never the build's own clock.
+- Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
+  the built row's own period columns.
 
 ### What `dd_as_at_date` does and does not say
 
@@ -247,27 +208,38 @@ restamp files without changing them:
 
 - all fifteen OEWS workbooks `oesm11all` to `oesm25all` read 2026-05-15 13:07 to 13:23 (BLS
   re-posts every older zip at each release), so 2011 data reads as modified in 2026;
-- the HMDA snapshots for 2018 to 2024 all read 2025-11-21 (a re-upload with no content change);
 - every CES file is restamped on Real Earnings day as well as Employment Situation day, whether or
   not payroll values changed.
 
-HMDA also publishes a snapshot "published date" and a data-cut date outside the files we fetch;
-they are not used.
+Dates a source publishes outside the files we fetch (a release calendar, a snapshot's "published
+date") are not used.
 
 ### Change detection
 
 Only `dd_as_at_date` takes part. Before downloading a file, `fetch` reads the `dd_as_at_date` the
-lake holds for it (the file's table for OEWS, CES and SAE; its `filename` partition for QCEW and
-HMDA) and issues one HEAD. If the two are the same instant the file is `unchanged`: no download,
-no sink. It is an equality test, not "newer", so a rolled-back upload is sunk again. Because the
-no-period effective date is a pure function of `dd_as_at_date`, a file skipped as unchanged can
-never hold a stale effective date. The cache directory is never consulted.
+lake holds for it and issues one HEAD. If the two are the same instant the file is `unchanged`: no
+download, no sink. It is an equality test, not "newer", so a rolled-back upload is sunk again.
+Because the no-period effective date is a pure function of `dd_as_at_date`, a file skipped as
+unchanged can never hold a stale effective date. The cache directory is never consulted.
+
+What "the lake holds for it" means depends on how the file is stored:
+
+- **One table per file** (the BLS `time.series` files, the OEWS workbooks): the table's
+  `max(dd_as_at_date)`. A sink replaces the table whole, so it holds one value.
+- **One `filename` partition per file** (QCEW, HMDA): the partition's `dd_as_at_date` if it holds
+  exactly one, otherwise nothing, and the file is fetched. A sink replaces the partition whole, so
+  one value means that upload, whole.
+- **Part of a partition** (`dd-scrape bls fetch --quarter`, QCEW only): the sink replaces its
+  quarter's rows and also inserts every quarter of the file the partition holds no row of, so a
+  partition is never one upload short of a quarter; `--quarter` on an empty partition sinks the
+  whole file. A partition whose quarters came from different uploads holds two values, and a
+  whole-file fetch treats it as changed.
 
 ## Other dev files
 
 | File | Holds |
 |---|---|
-| [lineage-and-schema-refactor-plan.md](lineage-and-schema-refactor-plan.md) | The plan that introduced the three lineage columns and the `lake.<layer>.<source>.<dataset>.<table>` hierarchy, with every old name -> new name and the full rebuild runbook. The only file that still spells the old names |
+| [lineage-and-schema-refactor-plan.md](lineage-and-schema-refactor-plan.md) | The plan, since carried out, that introduced the three lineage columns and the `lake.<layer>.<source>.<dataset>.<table>` hierarchy: every old name -> new name, the reasoning and concurrency tests behind the full rebuild runbook. It spells the old names throughout; the extraction plans keep some in their dated, superseded sections |
 | [duckdata-lake-tooling.md](duckdata-lake-tooling.md) | `packages/duckdata`: the lake's connection, transaction, table paths and lineage column names |
 | [ducklake-streaming-sink.md](ducklake-streaming-sink.md) | How a polars lazy frame is streamed into one DuckLake transaction, with the measurements and traps |
 | [incubate-plan.md](incubate-plan.md) | The design of the `incubate` migration tool |

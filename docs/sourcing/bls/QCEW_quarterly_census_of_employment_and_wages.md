@@ -116,7 +116,7 @@ How we read it: `polars.scan_csv(separator=",", infer_schema=False, empty_string
 | File | Columns | Size (B) | Rows |
 |---|---|---:|---:|
 | `area-titles-csv.csv` | `area_fips`, `area_title` | 159,000 | 4,649 |
-| `industry-titles.csv` | `industry_code`, `industry_title` | 164,248 | 2,677 |
+| `industry-titles.csv` | `industry_code`, `industry_title` | 164,248 | 2,678 |
 | `ownership-titles-csv.csv` | `own_code`, `own_title` | 230 | 8 |
 | `size-titles-csv.csv` | `size_code`, `size_title` | 421 | 10 |
 | `agg-level-titles-csv.csv` | `agglvl_code`, `agglvl_title` | 2,750 | 56 |

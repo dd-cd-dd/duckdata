@@ -11,8 +11,8 @@ QCEW never writes a blank or null measure. A cell that BLS withholds, or that do
 | Column | Governs | Values |
 |---|---|---|
 | `disclosure_code` | The level measures (`qtrly_estabs` ... `avg_wkly_wage`, or the annual equivalents) | NULL, `N`, `-` |
-| `lq_disclosure_code` | All `lq_*` columns | NULL, `N` |
-| `oty_disclosure_code` | All `oty_*` columns | NULL, `N` |
+| `lq_disclosure_code` | The `lq_*` columns except the establishment LQ | NULL, `N` |
+| `oty_disclosure_code` | The `oty_*` columns except the establishment pair | NULL, `N` |
 
 The BLS file writes disclosed as an empty string; the loader turns that into NULL and keeps `N` and `-` as text. A disclosed row can have `N` location quotients or over-the-year changes, but a row whose `disclosure_code` is `N` or `-` always has both other flags `N` (measured). The two derived flags do not govern the establishment columns: `lq_qtrly_estabs`, `oty_qtrly_estabs_chg`, `oty_qtrly_estabs_pct_chg` and their annual equivalents stay published under an `N` flag, because the establishment count itself is ("Establishment count LQs and OTYCHs will still be available on these files", [Q&A](https://www.bls.gov/cew/questions-and-answers.htm); measured: the establishment LQ is non-zero on 16,157,417 of the 16,157,912 suppressed quarterly rows of 2024-2025 and recomputes from the counts).
 

@@ -10,8 +10,8 @@ prototype the design grew from are in the git history: `docs/dev/ces-clean-notes
 
 | Table | Grain | Key (unique, non-null) | Rows | Columns |
 |---|---|---|---:|---:|
-| `lake.data.bls.ces.monthly` | month x industry x seasonal adjustment | `(date, industry_code, seasonally_adjusted)` | **808,868** | 39 |
-| `lake.data.bls.ces.annual` | year x industry: BLS's annual averages, not seasonally adjusted | `(year, industry_code)` | **33,152** | 36 |
+| `lake.data.bls.ces.monthly` | month x industry x seasonal adjustment | `(date, industry_code, seasonally_adjusted)` | **808,868** | 40 |
+| `lake.data.bls.ces.annual` | year x industry: BLS's annual averages, not seasonally adjusted | `(year, industry_code)` | **33,152** | 37 |
 
 Derivation: the raw data table holds 8,079,868 monthly rows and 323,861 annual-average (`M13`) rows. The 27 measure
 data types account for 8,069,588 of the monthly rows (the other 10,280 belong to 25 special series, section 9) and
@@ -146,7 +146,7 @@ How to read a null in `ces.monthly`, by cause. Non-null counts are over all 808,
 |---|---:|---|
 | `employment` | 808,868 | Never: NOT NULL |
 | `women_employment` | 572,180 | Published for 608 of 850 industries, from 1959 at the earliest |
-| `production_employment` and the ten `production_` hours, earnings, aggregate and index columns | 400,788 | Published for 426 industries; none for government, total nonfarm or service-providing |
+| `production_employment` and the nine `production_` hours, earnings, aggregate and index columns | 400,788 | Published for 426 industries; none for government, total nonfarm or service-providing |
 | The two `production_real_*` columns | 396,240 | As above, from 1964; never for October 2025; not yet for the latest month until the Real Earnings release |
 | The nine all-employee hours, earnings, aggregate and index columns | 271,282 | Published for 549 private industries, from March 2006 |
 | The two `real_*` columns | 270,108 | As above; never for October 2025; not yet for the latest month |

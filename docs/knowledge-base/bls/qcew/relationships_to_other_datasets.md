@@ -19,7 +19,7 @@ QCEW itself has no benchmark and no entity-level identifiers in its published fo
 
 ## CES national
 
-Lake tables `lake.raw.bls.ces.*`; see the [CES knowledge base](../ces/README.md).
+Lake tables `lake.raw.bls.ces.*`, `lake.data.bls.ces.monthly`, `lake.data.bls.ces.annual`; see the [CES knowledge base](../ces/README.md).
 
 - Benchmark: once a year CES replaces its sample-based March level (not seasonally adjusted) with a universe count. UI records via QCEW supply about 97% of CES-scope employment; the remaining 3% (railroads, religious organizations, students and other non-covered groups) comes from other sources such as County Business Patterns and the Railroad Retirement Board. The difference is wedged back over the preceding eleven months, and the result is published with January data each February ([CES benchmark article](https://www.bls.gov/web/empsit/cesbmart.htm), [CES calculation](https://www.bls.gov/opub/hom/ces/calculation.htm)).
 - The QCEW counterpart of the benchmark month is `qtr` = `1`, `month3_emplvl` (the mapping follows from the definitions; BLS describes it as first-quarter QCEW data).

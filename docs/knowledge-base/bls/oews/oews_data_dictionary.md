@@ -136,3 +136,44 @@ Every table below is in the schema `lake.raw.bls.oews`; `oews.series` is short f
 | `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period): `2018-10-12`. |
 | `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC); `2018-10-12 17:21:55+00` for this file, which BLS does not re-post each release. |
 | `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
+
+## `oews.oesm11all` .. `oews.oesm25all` (one table per yearly all-data workbook, May 2011 to May 2025; 338,570 to 440,879 rows each, 6,196,391 in all)
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| (table) | | One row per area x industry x ownership x occupation the workbook publishes; from 2017 a row repeats under each `i_group` / `o_group` it belongs to. The table name carries the year: there is no year column. | Every cell is text, stripped, an empty cell null; nothing is cast, so the markers `*`, `**`, `#` and `~` are kept ([suppression](suppression_and_top_coding.md)). Columns are the 2021+ header, less the ones a year predates (29 columns through 2016, 30 from 2017, 31 in 2020, 32 from 2021). Codes differ from `time.series`: [identifiers](identifiers_and_classifications.md#correspondence-with-the-bls-workbooks). |
+| `area` | VARCHAR | Every year. | `99` U.S.; 2-digit state FIPS; 5-digit metropolitan area or division code; 7-char OEWS nonmetropolitan area code. |
+| `area_title` | VARCHAR | Every year. | Area name as the year's workbook writes it, e.g. `U.S.`, `California`, `Abilene, TX`. |
+| `area_type` | VARCHAR | Every year; `5` through 2017 only. | `1` U.S., `2` state, `3` territory, `4` metropolitan area, `5` metropolitan division, `6` nonmetropolitan area. |
+| `prim_state` | VARCHAR | Column exists from 2020. | Postal code of the area's primary state, `US` for the nation. A primary state only: do not roll metros up by it. |
+| `naics` | VARCHAR | Every year. | `000000` cross-industry; a sector (`11`, `31-33`, `99`); else 6 characters, NAICS-based on the year's NAICS vintage, from 2017 also OEWS combinations holding a letter (`3250A1`). |
+| `naics_title` | VARCHAR | Every year; null on 112 rows in 2011 (`491100`) and 238 in 2012 (`722511`). | Industry title as the year's workbook writes it. |
+| `i_group` | VARCHAR | Column exists from 2017. | Industry level: `cross-industry`, `cross-industry, ownership`, `sector`, `3-digit` to `6-digit`; from 2019 also `3-digit, ownership` and `4-digit, ownership`. |
+| `own_code` | VARCHAR | Every year; null on 1,154 rows in 2016 (all `naics` `999000`). | Ownerships the row covers: `1` federal, `2` state, `3` local, `5` private, and combinations (`123`, `235`, `35`, `57`, `58`, `59`, `1235`). 2012 writes `5` where other years write `1235`. |
+| `occ_code` | VARCHAR | Every year. | SOC code with its hyphen (`15-1252`), `00-0000` all occupations, on the year's SOC vintage; some are OEWS aggregates. |
+| `occ_title` | VARCHAR | Every year. | Occupation title as the year's workbook writes it. |
+| `o_group` | VARCHAR | Every year; in 2011 set on the `total` and `major` rows only, null on the other 315,325. | Occupation level: `total`, `major`, `minor`, `broad`, `detailed` (`detail` in 2012 to 2015). |
+| `tot_emp` | VARCHAR | Every year. A number as text, or `**` (employment not available). | Employment: wage-and-salary jobs, rounded to 10, excluding the self-employed. |
+| `emp_prse` | VARCHAR | Every year. A number as text, or `**`. | Percent relative standard error of `tot_emp`. |
+| `jobs_1000` | VARCHAR | Every year (header `jobs_1000_orig` in 2019); states and areas only, null on national rows. A number as text, or `**`. | The occupation's jobs per 1,000 jobs in the area. |
+| `loc_quotient` | VARCHAR | Every year (header `loc_q` in 2011); states and areas only, null on national rows. A number as text, or `**`. | Location quotient: the area's share of the occupation over the U.S. share. |
+| `pct_total` | VARCHAR | Every year (header `pct_tot` in 2011 and 2012); national industry rows only, null elsewhere. A number as text, or `**`. | The occupation's share of the industry's employment, percent. Not in the clean tables. |
+| `pct_rpt` | VARCHAR | Column exists from 2021; national industry rows only, null elsewhere. A number as text, `**`, or `~` (below 0.5 percent). | Share of the industry's establishments reporting the occupation, percent. Not in the clean tables. |
+| `h_mean` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | Mean hourly wage, USD. |
+| `a_mean` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | Mean annual wage, USD. |
+| `mean_prse` | VARCHAR | Every year. A number as text, or `*` (wage not available). | Percent relative standard error of the mean wage. |
+| `h_pct10` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 10th percentile hourly wage, USD. |
+| `h_pct25` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 25th percentile hourly wage, USD. |
+| `h_median` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | Median hourly wage, USD. |
+| `h_pct75` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 75th percentile hourly wage, USD. |
+| `h_pct90` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 90th percentile hourly wage, USD. |
+| `a_pct10` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 10th percentile annual wage, USD. |
+| `a_pct25` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 25th percentile annual wage, USD. |
+| `a_median` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | Median annual wage, USD. |
+| `a_pct75` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 75th percentile annual wage, USD. |
+| `a_pct90` | VARCHAR | Every year. A number as text, or `*` (wage not available) or `#` (top-coded). | 90th percentile annual wage, USD. |
+| `annual` | VARCHAR | Every year; null unless set. | `TRUE` (`1` through 2017) when only annual wages are released for the occupation. |
+| `hourly` | VARCHAR | Every year; null unless set, and never set in 2011. | `TRUE` (`1` through 2017) when only hourly wages are released for the occupation. |
+| `dd_effective_date` | DATE | Always (NOT NULL); constant per table. | Lineage: April 1 of the year after the workbook's, from the file name (`2025-04-01` for `oews.oesm24all`): the first day of the month BLS schedules the May estimates' first release in. |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL); constant per table. | Lineage: `Last-Modified` (UTC) of the workbook's zip, e.g. `2026-05-15 13:22:15+00` for `oews.oesm24all`. BLS re-posts every year's zip at each release, so it is an upper bound on when a row last changed. |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL); constant per table. | Lineage: start of the run that downloaded the workbook (UTC). |

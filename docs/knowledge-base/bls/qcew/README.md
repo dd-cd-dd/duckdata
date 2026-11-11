@@ -84,11 +84,6 @@ Sources: [field definitions](https://www.bls.gov/help/def/ew.htm), [location quo
 20. **MSA rows include Puerto Rico; `USMSA` does not.** The 393 MSA total rows sum to more than `USMSA` by the 6 Puerto Rico MSAs. `USMSA` + `USNMS` = `US000` exactly (measured).
 21. **What does sum.** With no suppression in the way, the files are additive to the unit: ownerships 1 + 2 + 3 + 5 = 0, the 50 states + DC = `US000`, counties including `SS999` = their state, and national private industry levels each sum to the private total (measured, 2025 Q4).
 22. **A disclosed row can be all zeros.** Real zero employment occurs on about 0.6% of disclosed quarterly rows, sometimes with wages. In 2025 Q1 only, 2,060 MSA industry rows are disclosed with zero establishments: cells that do not exist and were `-` in other years (measured).
-18. **The LQ and OTY flags do not cover establishments.** `lq_disclosure_code` / `oty_disclosure_code` = `N` zero the employment, wage, contribution and weekly-wage columns only; `lq_qtrly_estabs`, `oty_qtrly_estabs_chg` and `oty_qtrly_estabs_pct_chg` (and the annual equivalents) stay real, because establishment counts are disclosed ([Q&A](https://www.bls.gov/cew/questions-and-answers.htm); measured).
-19. **The annual table is suppressed more than the quarterly one.** A disclosed annual cell never has a suppressed quarter, but about 220,000 annual cells flagged `N` in 2024 have at least one disclosed quarter (measured).
-20. **MSA rows include Puerto Rico; `USMSA` does not.** The 393 MSA total rows sum to more than `USMSA` by the 6 Puerto Rico MSAs. `USMSA` + `USNMS` = `US000` exactly (measured).
-21. **What does sum.** With no suppression in the way, the files are additive to the unit: ownerships 1 + 2 + 3 + 5 = 0, the 50 states + DC = `US000`, counties including `SS999` = their state, and national private industry levels each sum to the private total (measured, 2025 Q4).
-22. **A disclosed row can be all zeros.** Real zero employment occurs on about 0.6% of disclosed quarterly rows, sometimes with wages. In 2025 Q1 only, 2,060 MSA industry rows are disclosed with zero establishments: cells that do not exist and were `-` in other years (measured).
 
 ## Files in this directory
 
