@@ -16,7 +16,8 @@ def scan(con: duckdb.DuckDBPyConnection, table: str, schema: nw.Schema) -> LakeF
     """``table`` as a lazy frame; ``ValueError`` unless its schema, order included, is ``schema``.
 
     Only the catalog is read. ``con`` must come from ``duckdata.open_lake``: its UTC session is
-    what makes ``timestamptz`` columns read as ``Datetime("us", "UTC")`` on every machine.
+    what makes ``timestamptz`` columns (the lineage stamps ``dd_as_at_date`` and ``dd_sourced_at``)
+    read as ``Datetime("us", "UTC")`` on every machine.
     """
     lf: LakeFrame = nw.from_native(con.table(table))
     got: nw.Schema = lf.collect_schema()

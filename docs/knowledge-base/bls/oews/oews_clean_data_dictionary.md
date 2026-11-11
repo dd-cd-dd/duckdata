@@ -31,8 +31,9 @@
 | `mean_wage_rse_pct` | double | Nullable; null when wages not released (`*`). Still present when the whole wage distribution is top-coded. | Workbook `mean_prse`: percent relative standard error of the mean wage. No RSE is published for percentiles. |
 | `hourly_wages_top_coded` | boolean | Always (NOT NULL); false when no hourly cell is `#`. True on 3,174 to 9,087 rows a year through 2024, on 30 in 2025. | True if any hourly cell of the row is `#` in the workbook; exactly those hourly cells are null. `#` means "at least the top wage interval of the release", a lower bound that changes by year ($115.00/hour in 2025; earlier values not looked up). From May 2025 BLS publishes many formerly top-coded percentiles ([FAQ](https://www.bls.gov/oes/oes_ques.htm)), so true becomes rare. |
 | `annual_wages_top_coded` | boolean | Always (NOT NULL); false when no annual cell is `#`. | Same for annual cells. Separate from the hourly flag because annual-only occupations can be top-coded in annual cells only. |
-| `dd_extracted_at` | timestamptz | Always. | Lineage: UTC start of the `dd-scrape bls fetch` run that landed the year's workbook. Not of analytic interest. |
-| `dd_src_modified_at` | timestamptz | Always. | Lineage: BLS HTTP Last-Modified of the year's workbook zip in UTC. BLS re-posts every year's zip at each release, so it dates the posting, not the estimates. |
+| `dd_effective_date` | date | Always (NOT NULL); one value per `year`. | Lineage: the first day of the month BLS schedules the year's first release in, April 1 of `year + 1` (`2025-04-01` for `year` 2024). Nominal: May 2025 really came out on 2026-05-15 and still reads `2026-04-01`; a correction or re-post never moves it. Taken from the year's workbook rows (`max` over the rows merged into one, all equal) and checked at write. |
+| `dd_as_at_date` | timestamptz | Always (NOT NULL); one value per `year`. | Lineage: BLS HTTP `Last-Modified` of the year's workbook zip in UTC (`2026-05-15 13:22:15+00` for `year` 2024). A timestamp despite its name. BLS re-posts every year's zip at each release, so it is an upper bound on when the row last changed and dates the posting, not the estimates. |
+| `dd_sourced_at` | timestamptz | Always (NOT NULL); one value per `year`. | Lineage: UTC start of the `dd-scrape bls fetch` run that downloaded the year's workbook, never the build's own clock. Not of analytic interest. |
 
 ## `lake.bls.data.oews_geo`
 
@@ -65,5 +66,6 @@
 | `mean_wage_rse_pct` | double | Nullable; null when wages not released (`*`). | Workbook `mean_prse`: percent relative standard error of the mean wage. |
 | `hourly_wages_top_coded` | boolean | Always (NOT NULL). | True if any hourly cell is `#`; those cells are null. Same meaning as in `oews_national`. |
 | `annual_wages_top_coded` | boolean | Always (NOT NULL). | True if any annual cell is `#`; those cells are null. |
-| `dd_extracted_at` | timestamptz | Always. | Lineage: UTC start of the `dd-scrape` run that landed the year's workbook. |
-| `dd_src_modified_at` | timestamptz | Always. | Lineage: BLS Last-Modified of the year's workbook zip, UTC. |
+| `dd_effective_date` | date | Always (NOT NULL); one value per `year`. | Lineage: April 1 of `year + 1`, the month BLS schedules the year's first release in. As in `oews_national`. |
+| `dd_as_at_date` | timestamptz | Always (NOT NULL); one value per `year`. | Lineage: BLS `Last-Modified` of the year's workbook zip, UTC. As in `oews_national`. |
+| `dd_sourced_at` | timestamptz | Always (NOT NULL); one value per `year`. | Lineage: UTC start of the `dd-scrape` run that downloaded the year's workbook. |

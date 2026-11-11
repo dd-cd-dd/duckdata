@@ -16,6 +16,7 @@ import pytest
 from rich.console import Console
 
 from dd_scrape import bls, cli
+from duckdata import LINEAGE
 
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 type Calls = list[tuple[bls.Prefix, str, Path, bool, bls.Qtr | None]]
@@ -213,5 +214,7 @@ def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
     assert text.count("--force") == 2  # the flag, and the command help's mention of it
     assert "--no-force" not in text
     assert "Download and sink every file even when the lake already holds" in text  # FetchArgs'
+    for column in LINEAGE:  # the three lineage columns, by name
+        assert column in text
     assert "[choices: oe, ce, sm, qcew]" in text
     assert "`" not in text

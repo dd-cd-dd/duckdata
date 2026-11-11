@@ -55,7 +55,7 @@ The gap is scope, not error: CES adds non-covered employment and drops most of a
 - **Detailed industries.** `ce_industry.naics_code` is a usable NAICS key only on the 703 rows where it is a plain code. The other rows are CES combinations (`21221,3,9`), partials (`part 238`) or aggregates (`-`) and need a hand-built mapping. See [series_id_and_classifications.md](series_id_and_classifications.md#naics_code-is-free-text).
 - **Supersectors.** QCEW has its own supersector rollups whose content differs from CES supersectors (QCEW groups NAICS 11 with 21; CES `10` is NAICS 21 plus logging; QCEW has public administration, CES has government by ownership). Do not join on supersector names.
 - **NAICS vintage.** A CES series for an industry redefined in 2022 is a reconstruction for earlier years, while QCEW data for those years use the older codes. Detailed CES-to-QCEW comparisons are sound only for 2022 onward, or for industries unchanged across NAICS revisions.
-- **Vintage.** Record `dd_src_modified_at` of the CES pull with any comparison: CES values for the benchmark window change every February, and both sources are revised after first publication.
+- **Vintage.** Record `dd_as_at_date` of the CES pull with any comparison: CES values for the benchmark window change every February, and both sources are revised after first publication.
 
 ## SAE: CES state and metro area (`sm`)
 

@@ -47,8 +47,10 @@ def _each[T: str](
 def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
     """Print each raw BLS table's row count and schema, checking it is what dd-clean expects.
 
-    Run from the repo root; the lake is only read. One line per table on stdout. A missing or
-    drifted table is logged and the rest still run; exits 1 if any failed.
+    Run from the repo root; the lake is only read. One line per table on stdout. Every schema
+    ends with the three lineage columns dd-scrape stamps: dd_effective_date, dd_as_at_date,
+    dd_sourced_at. A missing or drifted table is logged and the rest still run; exits 1 if any
+    failed.
 
     Parameters
     ----------
@@ -90,6 +92,11 @@ def build(*tables: bls.OewsTable | bls.CesTable | bls.QcewTable) -> None:
     keeps its previous rows. A CES table is replaced whole, as BLS restates every series each
     month. Prints each table's rows per year (and geo_type) on stdout. A failed table is logged
     and the rest still run; exits 1 if any failed.
+
+    Every built row ends with the lineage of the raw rows it came from: dd_effective_date (the
+    first day of the month BLS schedules the row's first release in), dd_as_at_date (the
+    Last-Modified of the source file) and dd_sourced_at (the start of the dd-scrape run that
+    downloaded it; never the build's own clock).
 
     An OEWS table is built from every yearly all-data workbook bls.raw holds (May 2011 on) and a
     QCEW table from every yearly file, one year per transaction, its rows printed as each year

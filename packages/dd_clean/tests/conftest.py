@@ -1,8 +1,9 @@
 """Shared fixtures: no pyarrow, a log sink, and a real seeded lake in ``tmp_path``.
 
 The lake is hatched once per session as ``incubate`` would (``egg.sql``, then every migration) and
-its raw tables are written as ``dd_scrape`` writes them, so ``dd_clean`` reads the real catalog and
-dtypes; only the rows are small. Each test gets its own copy: DuckLake's ``data_path`` is relative,
+its raw tables are written as ``dd_scrape`` writes them (stamped by its ``stamp`` with its
+``effective_date``), so ``dd_clean`` reads the real catalog, dtypes and lineage; only the rows are
+small. Each test gets its own copy: DuckLake's ``data_path`` is relative,
 so a copied directory is an independent lake.
 """
 
@@ -21,7 +22,7 @@ import polars as pl
 import pytest
 from loguru import logger
 
-from dd_scrape.bls import CE, EXTRACTED_AT, OE, SRC_MODIFIED_AT, bls_table, file_schema, oews
+from dd_scrape.bls import CE, OE, bls_table, effective_date, file_schema, oews, stamp
 from duckdata import open_lake
 
 type Execute = Callable[[str], None]
@@ -29,8 +30,10 @@ type Execute = Callable[[str], None]
 ``lake``."""
 INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
 """The repo's real egg and migrations."""
-EXTRACTED: Final = datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC)
-SRC_MODIFIED: Final = datetime(2026, 5, 15, 14, 0, 0, tzinfo=UTC)
+SOURCED: Final = datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC)
+"""Every seeded row's ``dd_sourced_at``: the start of the run that downloaded it."""
+AS_AT: Final = datetime(2026, 5, 15, 14, 0, 0, tzinfo=UTC)
+"""Every seeded row's ``dd_as_at_date``: the ``Last-Modified`` of the file that delivered it."""
 
 
 class Obs(NamedTuple):
@@ -438,10 +441,9 @@ CES_SUPERSECTOR: Final = pl.DataFrame(
     schema=file_schema(CE, "ce.supersector"),
 )
 RAW: Final[Mapping[str, pl.DataFrame]] = {
-    name: df.with_columns(
-        pl.lit(EXTRACTED, pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
-        pl.lit(SRC_MODIFIED, pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
-    )
+    name: stamp(
+        df.lazy(), effective_date=effective_date(name, AS_AT), as_at=AS_AT, sourced_at=SOURCED
+    ).collect()
     for name, df in (
         {name: pl.DataFrame(schema=file_schema(OE, name)) for name in OE.defaults}
         | {
@@ -468,9 +470,10 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
         }
     ).items()
 }
-"""Every raw OEWS and CES table of the seeded lake, lineage columns included: the ``time.series``
-files (those nothing here fills are empty, with their exact schema) and one all-data workbook per
-year of ``WORKBOOKS``."""
+"""Every raw OEWS and CES table of the seeded lake, keyed by its real file name and stamped as the
+sink stamps it (``dd_effective_date`` from the production ``effective_date`` of that name, then
+``AS_AT`` and ``SOURCED``): the ``time.series`` files (those nothing here fills are empty, with
+their exact schema) and one all-data workbook per year of ``WORKBOOKS``."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):
@@ -541,5 +544,6 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path) -> Exec
 
 @pytest.fixture
 def raw() -> Mapping[str, pl.DataFrame]:
-    """``RAW``: what each raw table of the ``lake`` fixture holds, lineage columns included."""
+    """``RAW``: what each raw table of the ``lake`` fixture holds, the three lineage columns
+    included."""
     return RAW

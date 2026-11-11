@@ -30,8 +30,8 @@ does not fit it (see the next section).
 | `is_data_file` = `<prefix>.data.[A-Za-z0-9.]+` | Names contain `_` and have no `.data.` |
 | IIS server: ETag useless, Range ignored, `Accept-Encoding: gzip` honoured | `data.bls.gov` (Apache-style): `Accept-Ranges: bytes`, a real per-file `ETag`, `Last-Modified` present. gzip transfer is moot for a `.zip`, and a HEAD with gzip on `/cew/data/api/...csv` reported `content-length: 20` (unreliable) |
 
-What *does* carry over unchanged: the `Run` directory and stamped raw names, `dd_extracted_at` / `dd_src_modified_at`
-lineage, the polite single session, the tenacity layer, and `sink_bls_to_ducklake`'s strict-cast →
+What *does* carry over unchanged: the `Run` directory and stamped raw names, the
+`dd_effective_date` / `dd_as_at_date` / `dd_sourced_at` lineage, the polite single session, the tenacity layer, and `sink_bls_to_ducklake`'s strict-cast →
 `collect_batches` → one-transaction CTAS with an independent row count. `Last-Modified` is present on every QCEW file,
 so the stamp and `If-Modified-Since` logic apply. A 304 was **not tested** against data.bls.gov. *(Update 2026-11-08:
 qcew sends no conditional GET at all; `fetch` skips a file whose lake partition already carries the `Last-Modified`
@@ -123,6 +123,6 @@ Every other year (and every `annual_singlefile`) should be fetchable by name. Th
    this needs one sampled file, read with `python -I` from a fresh scratch directory.
 5. Does `If-Modified-Since` give 304 on `data.bls.gov`? It has a real ETag, so `If-None-Match` is an option too.
    *(Moot since 2026-11-08: qcew never sends a conditional request; it compares a HEAD's `Last-Modified` with the
-   lake's `dd_src_modified_at` for the file instead.)*
+   lake's `dd_as_at_date` for the file instead.)*
 6. Do the other scouts' schema findings change the `NULL_TOKENS` answer (e.g. blank `lq_*` / `oty_*` fields on rows
    with no prior year)?

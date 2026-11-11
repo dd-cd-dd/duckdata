@@ -1,6 +1,7 @@
 """The HMDA file kinds and their columns: the 99 public LAR columns and the 10 TS columns, 2018+.
 
-Imports nothing from ``dd_scrape``, so every other ``hmda`` module can import it without a cycle.
+Imports only ``dd_scrape._lineage`` from ``dd_scrape``, so every other ``hmda`` module can import
+it without a cycle.
 The names are the file headers (``docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md``), not
 the documentation's hyphenated anchors.
 """
@@ -10,6 +11,8 @@ from typing import Final, Literal
 
 import polars as pl
 
+from dd_scrape._lineage import LINEAGE_SCHEMA
+
 type Product = Literal["snapshot", "dynamic"]
 """The two national products in scope: the frozen yearly ``snapshot`` and the weekly ``dynamic``."""
 type Kind = Literal["lar", "ts"]
@@ -18,10 +21,6 @@ row per filer)."""
 
 FILENAME: Final = "filename"
 """The partition column the sink adds to every row: the file's name (``hmda.snapshot_2025_lar``)."""
-EXTRACTED_AT: Final = "dd_extracted_at"
-"""Lineage, ``Datetime("us", "UTC")``: the start of the run that wrote the row."""
-SRC_MODIFIED_AT: Final = "dd_src_modified_at"
-"""Lineage, ``Datetime("us", "UTC")``: the server's ``Last-Modified`` of the row's zip."""
 
 LAR_COLUMNS: Final[tuple[str, ...]] = (
     "activity_year",
@@ -131,15 +130,11 @@ the TS row count. Everything else is a code, a sentinel, a range or an unnormali
 text: typing it is ``dd_clean``'s job."""
 SCHEMAS: Final[Mapping[Kind, pl.Schema]] = {
     kind: pl.Schema(
-        {c: TYPED.get(c, pl.String) for c in columns}
-        | {
-            FILENAME: pl.String,
-            EXTRACTED_AT: pl.Datetime("us", "UTC"),
-            SRC_MODIFIED_AT: pl.Datetime("us", "UTC"),
-        }
+        {c: TYPED.get(c, pl.String) for c in columns} | {FILENAME: pl.String} | LINEAGE_SCHEMA
     )
     for kind, columns in COLUMNS.items()
 }
 """The exact frame the sink writes, and so the exact columns of ``lake.hmda.raw.<kind>``
-(``incubator/V5__hmda_raw.sql``): the source columns, then ``filename`` and the two stamps. Every
-column is NOT NULL in the lake and never null in the frame."""
+(``incubator/V5__hmda_raw.sql``): the source columns, then ``filename`` and the three lineage
+columns (``dd_scrape._lineage.LINEAGE_SCHEMA``). Every column is NOT NULL in the lake and never
+null in the frame."""

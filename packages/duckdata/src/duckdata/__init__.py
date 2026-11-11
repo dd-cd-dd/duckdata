@@ -1,7 +1,9 @@
 """What every duckdata package shares that is not extraction, cleaning or analysis: the lake.
 
 ``LAKE`` is where the lake is, ``open_lake`` a connection with it attached as ``lake`` and
-``transaction`` an explicit transaction on that connection. Nothing else in
+``transaction`` an explicit transaction on that connection. ``LINEAGE`` names the three lineage
+columns every raw and data table ends with (``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``):
+this module is the only place that spells those strings. Nothing else in
 the workspace spells the target or calls ``attach`` on the lake itself, except ``incubate``: it is
 data-agnostic and reads the target from the repo's ``incubator`` module, whose
 ``lake_database()`` must return exactly ``LAKE`` (``incubate`` does not depend on this package).
@@ -20,6 +22,23 @@ import duckdb
 LAKE: Final = "ducklake:sqlite:duckdata/catalog.sqlite"
 """The DuckDB ``ATTACH`` target of the lake: a DuckLake over a SQLite catalog in ``./duckdata/``.
 ``incubator.lake_database()`` must return the same string."""
+
+EFFECTIVE_DATE: Final = "dd_effective_date"
+"""``date``, never null: the first day of the month the source schedules the row's first release
+in (reference period + the dataset's documented lag); the UTC date of ``dd_as_at_date`` for a row
+with no period. Nominal: a late release or a revision never moves it."""
+AS_AT_DATE: Final = "dd_as_at_date"
+"""``timestamptz``, never null: the server's ``Last-Modified`` of the file that delivered the row.
+An upper bound on when the row last changed, not a per-row revision date: sources restamp files
+whose content did not change (BLS re-posts every older OEWS workbook at each release, so 2011 data
+reads as modified in 2026). A timestamp despite its name: change detection compares it for
+equality, to the second, and a ``date`` would miss a same-day re-upload."""
+SOURCED_AT: Final = "dd_sourced_at"
+"""``timestamptz``, never null: the start of the run that downloaded the row, whole UTC seconds,
+the stamp of that run's cache directory. A file skipped as unchanged keeps the stamp of the run
+that did download it; a clean table carries it from its raw rows, never the build's own clock."""
+LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
+"""The last three columns of every raw and data table, in this order."""
 
 
 @contextmanager

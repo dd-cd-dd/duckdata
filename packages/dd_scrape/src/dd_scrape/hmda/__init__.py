@@ -41,17 +41,15 @@ from dd_scrape.hmda._files import (
 from dd_scrape.hmda._lake import (
     FetchResult,
     fetch,
-    partition_modified,
+    partition_as_at,
     replace_file_partition,
 )
 from dd_scrape.hmda._schemas import (
     COLUMNS,
-    EXTRACTED_AT,
     FILENAME,
     LAR_2018_COLUMNS,
     LAR_COLUMNS,
     SCHEMAS,
-    SRC_MODIFIED_AT,
     TS_COLUMNS,
     Kind,
     Product,
@@ -61,7 +59,6 @@ __all__ = [
     "BASE",
     "CACHE_ROOT",
     "COLUMNS",
-    "EXTRACTED_AT",
     "FILENAME",
     "FIRST_YEAR",
     "KINDS",
@@ -70,7 +67,6 @@ __all__ = [
     "PRODUCTS",
     "SCHEMAS",
     "SESSION",
-    "SRC_MODIFIED_AT",
     "TS_COLUMNS",
     "FetchResult",
     "HmdaFile",
@@ -84,7 +80,7 @@ __all__ = [
     "download",
     "fetch",
     "head",
-    "partition_modified",
+    "partition_as_at",
     "replace_file_partition",
 ]
 
@@ -151,8 +147,11 @@ def hmda_fetch(
     with --product and --year, or name the files.
 
     Each file replaces its own filename partition of lake.hmda.raw.lar or lake.hmda.raw.ts, every
-    row stamped with the run's start (dd_extracted_at) and the zip's Last-Modified
-    (dd_src_modified_at). Within a year the TS (~200 KB) goes before the LAR (0.6-1.5 GB zipped).
+    row stamped with three lineage columns: dd_effective_date (March 1 of the year after the
+    file's activity year, the filing deadline, the same for snapshot and dynamic), dd_as_at_date
+    (the zip's Last-Modified) and dd_sourced_at (this run's start). Within a year the TS (~200 KB)
+    goes before the LAR (0.6-1.5 GB zipped).
+
     A file whose partition already carries the Last-Modified served now is unchanged: one HEAD, no
     download, no sink (--force downloads it anyway). Each file is one line on stdout as it lands
     (name, downloaded | unchanged, Last-Modified, bytes, rows, table); the run directory and each
@@ -203,7 +202,7 @@ def hmda_fetch(
         try:
             r: FetchResult = fetch(run, name, force=force)
             print(
-                f"{r.name:<25} {r.status:<10} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
+                f"{r.name:<25} {r.status:<10} {r.as_at:%Y-%m-%dT%H:%M:%SZ} "
                 f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}",
                 flush=True,
             )

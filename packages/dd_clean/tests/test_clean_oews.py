@@ -1,6 +1,7 @@
 """The OEWS tables: V2, the lazy build over the seeded workbooks, the checks and the write."""
 
 from collections.abc import Callable, Mapping
+from datetime import date
 
 import duckdb
 import narwhals as nw
@@ -19,8 +20,8 @@ from dd_clean.bls import (
     scan,
     write_oews,
 )
-from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT, oews
-from duckdata import open_lake
+from dd_scrape.bls import oews
+from duckdata import EFFECTIVE_DATE, LINEAGE, open_lake
 
 type Execute = Callable[[str], None]
 
@@ -228,13 +229,16 @@ def test_build_oews_lazily_builds_every_seeded_key_and_value(
                 built[table, year] = collect(lf)
     for (table, year), got in built.items():
         measures: list[str] = [c for c in got.columns if c in OEWS_MEASURES]
-        assert got.drop(measures, EXTRACTED_AT, SRC_MODIFIED_AT).rows() == [
+        assert got.drop(measures, *LINEAGE).rows() == [
             row for row in EXPECTED[table] if row[0] == year
         ]
+        assert got.columns[-3:] == list(LINEAGE)
+        # the workbook's own stamps, merged rows included: May of a year is due the next April
         assert (
-            got.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows()
-            == raw[f"oe.oesm{year % 100}all"].select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows()
+            got.select(LINEAGE).unique().rows()
+            == raw[f"oe.oesm{year % 100}all"].select(LINEAGE).unique().rows()
         )
+        assert got[EFFECTIVE_DATE].unique().to_list() == [date(year + 1, 4, 1)]
     for table, year, key, expected in CELLS:
         cells: list[dict[str, object]] = (
             built[table, year].filter(**key).select(list(expected)).to_dicts()
@@ -320,6 +324,29 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
             write_oews(con, table, 2025, build_oews(con, table, 2025))
         assert offending in str(e.value)
         assert_frame_equal(collect(scan(con, *OEWS_TABLES[table])), before, check_row_order=False)
+
+
+@pytest.mark.parametrize(
+    ("table", "effective", "key"),
+    [
+        ("oews_national", "2026-05-01", '"industry_code":"000000","occupation_code":"000000"'),
+        ("oews_geo", "2025-04-01", '"geo_area":"0000000","occupation_code":"000000"'),  # the year
+        ("oews_geo", "2026-04-02", '"geo_area":"0000000","occupation_code":"000000"'),
+    ],
+)
+def test_an_effective_date_that_is_not_the_next_april_fails_effective_matches_period(
+    lake: Execute, table: OewsTable, effective: str, key: str
+) -> None:
+    lake(  # both from this module's literals
+        f"update lake.bls.raw.oe_oesm25all set {EFFECTIVE_DATE} = date '{effective}'"  # noqa: S608
+    )
+    with open_lake("write") as con:
+        with pytest.raises(
+            AssertionError, match=rf"{table} failed check effective_matches_period"
+        ) as e:
+            write_oews(con, table, 2025, build_oews(con, table, 2025))
+        assert f'{{"year":2025,{key},"{EFFECTIVE_DATE}":"{effective}"}}' in str(e.value)
+        assert collect(scan(con, *OEWS_TABLES[table])).is_empty()
 
 
 def test_v2_not_null_still_refuses_a_null_label(lake: Execute) -> None:

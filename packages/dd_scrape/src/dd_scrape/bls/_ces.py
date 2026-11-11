@@ -29,7 +29,7 @@ from dd_scrape.bls._common import (
     replace_raw_table,
     served_modified,
     store_raw,
-    table_modified,
+    table_as_at,
 )
 from dd_scrape.bls._schemas import BlsDatabase
 
@@ -179,10 +179,8 @@ def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
     with SESSION.get(file_url(db, name), stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
-        src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
-        return RawFile(
-            store_raw(run, name, src_modified_at, resp.iter_content(CHUNK_BYTES)), src_modified_at
-        )
+        as_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
+        return RawFile(store_raw(run, name, as_at, resp.iter_content(CHUNK_BYTES)), as_at)
 
 
 def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
@@ -194,7 +192,7 @@ def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
     db: BlsDatabase = DATABASES[args.dataset]
     if (
         not args.force
-        and (held := table_modified(db, name)) is not None
+        and (held := table_as_at(db, name)) is not None
         and served_modified(db, name) == held
     ):
         return FetchResult(name, "unchanged", held, 0, 0, bls_table(name))
@@ -202,15 +200,10 @@ def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
     return FetchResult(
         name,
         "downloaded",
-        raw.src_modified_at,
+        raw.as_at,
         raw.path.stat().st_size,
         replace_raw_table(
-            db,
-            name,
-            raw.path,
-            quoted=False,
-            extracted_at=run.extracted_at,
-            src_modified_at=raw.src_modified_at,
+            db, name, raw.path, quoted=False, as_at=raw.as_at, sourced_at=run.sourced_at
         ),
         bls_table(name),
     )

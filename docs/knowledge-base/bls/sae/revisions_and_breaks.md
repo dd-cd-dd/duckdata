@@ -18,7 +18,7 @@ Facts that follow:
 
 - In the lake, `P` is on exactly one row per series (22,927 rows), the latest month. Unlike the national CES, which revises the two previous months, SAE revises a month once before the benchmark.
 - `U` values are effectively final about two years after first publication; `S` values after five.
-- BLS keeps no database of first-published values: "LABSTAT" holds only current figures, and earlier vintages exist only in archived news releases ([Q&A](https://www.bls.gov/sae/questions-and-answers.htm), [release archive](https://www.bls.gov/bls/news-release/laus.htm)). The lake's raw tables are overwritten per fetch, so `dd_src_modified_at` is the only vintage label.
+- BLS keeps no database of first-published values: "LABSTAT" holds only current figures, and earlier vintages exist only in archived news releases ([Q&A](https://www.bls.gov/sae/questions-and-answers.htm), [release archive](https://www.bls.gov/bls/news-release/laus.htm)). The lake's raw tables are overwritten per fetch, so `dd_as_at_date` (the file's `Last-Modified`) is the only vintage label; `dd_effective_date` is the nominal first-release month of the row's period and does not move when a value is revised.
 - BLS publishes revision tables separately: preliminary versus final by state ([monthly revisions](https://www.bls.gov/sae/tables/revisions/estimates-revisions.htm)) and as-previously-published versus as-revised for every series at the benchmark ([benchmark revisions](https://www.bls.gov/sae/tables/revisions/benchmark-revisions.htm)). Neither is in the lake.
 
 ## Annual benchmark

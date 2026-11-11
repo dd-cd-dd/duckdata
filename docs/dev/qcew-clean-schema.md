@@ -19,7 +19,7 @@ types, 0 nulls outside the measures, 0 duplicate keys, 27,777,514 quarterly and 
 | Question | Decision | Why |
 |---|---|---|
 | How many tables | **Two: quarterly and annual** | They are the two things BLS publishes and neither gives the other. The annual table has its own, stricter disclosure (221,645 annual cells of 2024 are suppressed with at least one quarter published) and a pay computed on unrounded employment. It is also a quarter of the rows for any question about a year |
-| Split by geography, as OEWS did | **No: every area in both tables, with `area_type`** | The key and the columns are the same for a county and for the nation, and they are compared constantly (shares, location quotients). Five tables would hold the same 21 columns, two of them a few thousand rows |
+| Split by geography, as OEWS did | **No: every area in both tables, with `area_type`** | The key and the columns are the same for a county and for the nation, and they are compared constantly (shares, location quotients). Five tables would hold the same 22 columns, two of them a few thousand rows |
 | Shape | **Wide: one row per cell and period, the three months as columns** | It is the BLS file. One row per month would triple the quarterly table (about 1.2 billion rows for the history) and repeat the quarterly measures; one row per measure mixes jobs and dollars in a column |
 | Rows that are not cells | **Drop `disclosure_code = '-'` rows; in quarterly also published rows whose 8 measures are all 0** | A `-` row is a filler: the cell did not exist that quarter. The all-zero rows are the same thing without the dash (exactly the 2,060 MSA rows of 2025 Q1; no published quarterly row of 1995 or 2002 has 0 establishments). Not in annual: 1,779 (2024) and 1,154 (2025) published annual rows are all 0 because a real cell's means round to 0 |
 | Suppressed cells | **Keep the row; its measures are null** | The row says the cell exists, and from 2004 it still carries a real establishment count (16.2M of them in 2024-2025), the one measure that adds up through suppression. Dropping the rows would lose both |
@@ -36,7 +36,7 @@ types, 0 nulls outside the measures, 0 duplicate keys, 27,777,514 quarterly and 
 | Table ownership | **V7 declares both tables**, NOT NULL on every non-measure column | As V2 for OEWS: DuckLake enforces it, and one parity test guards the python schemas against drift |
 | History | **Per-year delete + insert, one yearly file at a time** | As OEWS, and it bounds memory: a year is at most 14.5M rows (3.5 GB staged), whatever the history |
 
-## 2. `qcew_quarterly` (21 columns, in this order)
+## 2. `qcew_quarterly` (22 columns, in this order)
 
 Only the 8 measures are nullable; every other column is NOT NULL in V7.
 
@@ -61,12 +61,16 @@ Only the 8 measures are nullable; every other column is NOT NULL in V7.
 | `ui_taxable_wages` | `Int64` | yes | USD of wages subject to state unemployment-insurance tax | `taxable_qtrly_wages` |
 | `ui_contributions` | `Int64` | yes | USD of employer unemployment-insurance contributions (tax) | `qtrly_contributions` |
 | `avg_weekly_wage` | `Int64` | yes | USD: `total_wages / mean(3 months) / 13`, as BLS rounds it | `avg_wkly_wage` |
-| `dd_extracted_at` | `Datetime("us","UTC")` [timestamptz] | no | The `dd-scrape` run that landed the row's yearly file | same |
-| `dd_src_modified_at` | `Datetime("us","UTC")` | no | BLS Last-Modified of the yearly file: the vintage | same |
+| `dd_effective_date` | `Date` [date] | no | When BLS meant the quarter to be available: the first day of its scheduled release month. Q1 -> August of `year`, Q2 -> December, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` (2026 Q1: `2026-08-01`). Nominal: a late release or a revision never moves it | same |
+| `dd_as_at_date` | `Datetime("us","UTC")` [timestamptz] | no | BLS Last-Modified of the yearly file: the vintage (2026: `2026-08-21 15:36:22+00`). An upper bound on when the row last changed, not a per-row revision date | same |
+| `dd_sourced_at` | `Datetime("us","UTC")` | no | Start of the `dd-scrape` run that downloaded the row's yearly file; never the build's own clock | same |
 
-## 3. `qcew_annual` (19 columns, in this order)
+The three lineage columns are the raw data row's, carried through unchanged (the build preserves rows). The joined
+title tables contribute none: a title re-upload must not mask the data's vintage.
 
-The first column, the nine cell columns and the lineage pair are as in `qcew_quarterly`; there is no `quarter`.
+## 3. `qcew_annual` (20 columns, in this order)
+
+The first column, the nine cell columns and the three lineage columns are as in `qcew_quarterly`; there is no `quarter`.
 Only the 7 measures are nullable.
 
 | Column | nw dtype [duckdb] | Nullable | Meaning | Source (`qcew_annual_singlefile`) |
@@ -79,7 +83,8 @@ Only the 7 measures are nullable.
 | `ui_contributions` | `Int64` | yes | USD | `annual_contributions` |
 | `avg_weekly_wage` | `Int64` | yes | USD: `avg_annual_pay / 52`, as BLS rounds it | `annual_avg_wkly_wage` |
 | `avg_annual_pay` | `Int64` | yes | USD per job: `total_wages / unrounded average employment`. Not `total_wages / avg_employment` (wrong on 87% of rows) | `avg_annual_pay` |
-| `dd_extracted_at`, `dd_src_modified_at` | as above | no | Of the yearly annual file | same |
+| `dd_effective_date` | `Date` | no | June 1 of `year + 1`: the annual file is scheduled to first appear with the Q4 release (2025: `2026-06-01`) | same |
+| `dd_as_at_date`, `dd_sourced_at` | as above | no | Of the yearly annual file (2025: as at `2026-08-21 13:12:50+00`) | same |
 
 Names differ between the tables only where the meaning does: `establishments` is a count, `avg_establishments` a
 mean; `employment_month1..3` are levels, `avg_employment` their mean over the year. `total_wages`,
@@ -212,8 +217,8 @@ Every level is a row, and levels overlap. Summing 2025 Q4 `employment_month3` ov
 - **Annual questions go to `qcew_annual`.** Summing four quarters mixes published and suppressed quarters, and
   fewer than four may exist. Where the annual cell is published it equals the quarterly reconstruction exactly
   (2,643,726 of 2,643,726 cells).
-- **The latest year is preliminary** until the next first-quarter release; only `dd_src_modified_at` says which
-  vintage a year is.
+- **The latest year is preliminary** until the next first-quarter release; only `dd_as_at_date` says which
+  vintage a year is. `dd_effective_date` does not: it is the scheduled first release and never moves.
 - **Location quotients and over-the-year changes** are computed from these columns; formulas and their fit are in
   [qcew-clean-notes.md](qcew-clean-notes.md), section 3.
 
@@ -238,7 +243,7 @@ nullability on a freshly hatched lake.
 | `QCEW_KEYS` | each table's unique key, in the order a build sorts by |
 | `qcew_years(con, table)` | the years `bls.raw` holds a yearly file of the table for; `ValueError` if none |
 | `build_qcew(con, table, year)` | one year of a table as a lazy frame |
-| `qcew_checks(con, table, year, built)` | the three asserts below |
+| `qcew_checks(con, table, year, built)` | the four asserts below |
 | `write_qcew(con, table, year, built)` | stage, check and replace that year, in one transaction |
 
 **One year at a time.** `build_qcew` reads one yearly file (a filter on `year`, which prunes the raw table to that
@@ -253,6 +258,7 @@ four quarters.
 |---|---|---|
 | `unique_key` | One row per `QCEW_KEYS` | A code twice in a title table; a cell twice in its yearly file |
 | `labels_found` | Only measures are null | An `agglvl_code` outside `QCEW_LEVELS` (both levels null); a code with no title |
+| `effective_matches_period` | `dd_effective_date` is the first day of the period's scheduled release month: quarterly, month 8, 12, 15 or 18 counted from January of `year` (August, December, March + 1, June + 1); annual, June of `year + 1` | A raw row stamped by a different rule; lineage taken from anything but the data row |
 | `rows_reconcile` | The year holds one row per raw row section 6 keeps, and as many non-null employment values as those rows publish (`disclosure_code` null; three per row in the quarterly table) | A row lost or a disclosed value nulled; a frame that is not this year's build |
 
 The raw side of `rows_reconcile` and the build share one function (`_cells`), so the drop rule is written once. The

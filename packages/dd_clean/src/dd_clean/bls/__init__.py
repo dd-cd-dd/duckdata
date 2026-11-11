@@ -1,4 +1,9 @@
-"""BLS in the lake: ``lake.bls.raw`` (landed by ``dd_scrape``) to ``lake.bls.data``."""
+"""BLS in the lake: ``lake.bls.raw`` (landed by ``dd_scrape``) to ``lake.bls.data``.
+
+Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd_effective_date``,
+``dd_as_at_date`` and ``dd_sourced_at`` of the raw fact rows it came from (their ``max`` where rows
+merge); joined label tables contribute none.
+"""
 
 from dd_clean._lake import LakeFrame, collect, scan
 from dd_clean.bls._ces import (

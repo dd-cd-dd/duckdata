@@ -42,8 +42,9 @@
 | `production_aggregate_weekly_hours_index_2002` | double | Nullable; published where `production_employment` is. | Data type 34: index of `production_aggregate_weekly_hours`, 2002 annual average = 100. A different base year from the all-employee index. |
 | `production_aggregate_weekly_payrolls_index_2002` | double | Nullable; published where `production_employment` is. | Data type 35: index of `production_aggregate_weekly_payrolls`, 2002 = 100. |
 | `preliminary` | boolean | Always (NOT NULL). True on every row of the two latest months and no other (2,042 rows in the 2026-11-06 vintage: 2026-09 and 2026-10). | True if the row's observations carry BLS footnote `P`: the two latest months, which the next two monthly releases revise ([ce.footnote](https://download.bls.gov/pub/time.series/ce/ce.footnote)). All of a row's observations carry it or none does. |
-| `dd_extracted_at` | timestamptz | Always. | Lineage: UTC start of the `dd-scrape bls fetch` run that landed `ce.data.0.AllCESSeries`. |
-| `dd_src_modified_at` | timestamptz | Always; one value across the table. | Lineage: BLS HTTP Last-Modified of `ce.data.0.AllCESSeries`, UTC. The vintage of every number in the table, e.g. 2026-11-06 13:30 for the first release of October 2026. |
+| `dd_effective_date` | date | Always (NOT NULL); the first day of the month after `date`. | Lineage: when, according to BLS's schedule, the row was meant to be first available: the Employment Situation release of the month after the reference month (`date` 2026-10-01 -> 2026-11-01; 1939-01-01 -> 1939-02-01). Nominal: a delayed release (October 2025), a revision or a benchmark never moves it, so it is not the date the row's current values were published; that is `dd_as_at_date`. The `max` over the row's raw observations, which all share it. |
+| `dd_as_at_date` | timestamptz | Always (NOT NULL); one value across the table. | Lineage: when, according to the source, the data was last modified: BLS HTTP Last-Modified of `ce.data.0.AllCESSeries`, UTC. The vintage of every number in the table, e.g. 2026-11-06 13:30 for the first release of October 2026. An upper bound on when a value last changed, not a revision date: BLS restamps the file at every Employment Situation and Real Earnings release. The label tables' own stamps are not used. |
+| `dd_sourced_at` | timestamptz | Always (NOT NULL). | Lineage: when we started to fetch the batch: UTC start of the `dd-scrape bls fetch` run that downloaded `ce.data.0.AllCESSeries` (the `max` over the row's raw observations). Not the time of the `dd-clean` build. Never earlier than `dd_as_at_date`. |
 
 ## `lake.bls.data.ces_annual`
 
@@ -84,5 +85,6 @@
 | `production_aggregate_weekly_payrolls` | bigint | Nullable; published where `production_employment` is. | Annual average of data type 82 x 1,000, USD per week. |
 | `production_aggregate_weekly_hours_index_2002` | double | Nullable; published where `production_employment` is. | Annual data type 34; 100.0 in 2002. |
 | `production_aggregate_weekly_payrolls_index_2002` | double | Nullable; published where `production_employment` is. | Annual data type 35; 100.0 in 2002. |
-| `dd_extracted_at` | timestamptz | Always. | Lineage: UTC start of the `dd-scrape` run that landed the observations. |
-| `dd_src_modified_at` | timestamptz | Always; one value across the table. | Lineage: BLS Last-Modified of `ce.data.0.AllCESSeries`, UTC: the vintage. |
+| `dd_effective_date` | date | Always (NOT NULL); January 1 of `year` + 1. | Lineage: when, according to BLS's schedule, the annual average was meant to be first available: with December's Employment Situation release, in January of the next year (`year` 2025 -> 2026-01-01). Nominal, as in `ces_monthly`. |
+| `dd_as_at_date` | timestamptz | Always (NOT NULL); one value across the table. | Lineage: BLS Last-Modified of `ce.data.0.AllCESSeries`, UTC: the vintage. An upper bound on when a value last changed, as in `ces_monthly`. |
+| `dd_sourced_at` | timestamptz | Always (NOT NULL). | Lineage: UTC start of the `dd-scrape` run that downloaded the observations; not the time of the build. |

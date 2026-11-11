@@ -21,6 +21,7 @@ import polars as pl
 from cyclopts import App, Parameter, Token
 from loguru import logger
 
+from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape.bls import _ces as ces
 from dd_scrape.bls import _oews as oews
 from dd_scrape.bls import _qcew as qcew
@@ -28,8 +29,6 @@ from dd_scrape.bls._ces import CE, SM
 from dd_scrape.bls._common import (
     BLS_RAW,
     CACHE_ROOT,
-    EXTRACTED_AT,
-    SRC_MODIFIED_AT,
     CesArgs,
     FetchArgs,
     FetchResult,
@@ -40,14 +39,15 @@ from dd_scrape.bls._common import (
     RawFile,
     Run,
     bls_table,
+    effective_date,
     file_schema,
     file_url,
     is_data_file,
-    raw_table_modified,
+    raw_table_as_at,
     replace_raw_table,
     served_modified,
     store_raw,
-    table_modified,
+    table_as_at,
 )
 from dd_scrape.bls._oews import OE
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
@@ -58,10 +58,9 @@ __all__ = [
     "CE",
     "DATASETS",
     "DATA_SCHEMA",
-    "EXTRACTED_AT",
+    "LINEAGE_SCHEMA",
     "OE",
     "SM",
-    "SRC_MODIFIED_AT",
     "AnyDataset",
     "BlsDatabase",
     "CesArgs",
@@ -79,16 +78,18 @@ __all__ = [
     "app",
     "bls_table",
     "ces",
+    "effective_date",
     "file_schema",
     "file_url",
     "is_data_file",
     "oews",
     "qcew",
-    "raw_table_modified",
+    "raw_table_as_at",
     "replace_raw_table",
     "served_modified",
+    "stamp",
     "store_raw",
-    "table_modified",
+    "table_as_at",
 ]
 
 app: Final = App(
@@ -213,13 +214,17 @@ def fetch(
     (oe.data.1.AllData -> lake.bls.raw.oe_data_1_alldata; an OEWS history workbook, every cell as
     text, oe.oesm19all -> lake.bls.raw.oe_oesm19all); a qcew file replaces its own rows of the
     table its schema shares (qcew.2024_qtrly_singlefile -> lake.bls.raw.qcew_qtrly_singlefile,
-    partitioned by filename). Every row is stamped with the run's start (dd_extracted_at) and the
-    file's Last-Modified (dd_src_modified_at). A file whose rows in the lake already carry the
-    Last-Modified BLS serves now is unchanged: one HEAD, no download, no sink (--force downloads
-    it anyway), so a rerun after a run that died fetches only what the lake lacks. Each file is
-    one line on stdout as it lands (name, downloaded | unchanged, Last-Modified, bytes, rows,
-    table); the run directory and each request are logged (stderr). A file that fails (HTTP,
-    network, parse, lake) is logged and skipped; the exit status is 1 if any failed.
+    partitioned by filename). Every row ends with three lineage columns, never null:
+    dd_effective_date, the first day of the month BLS schedules the row's first release in (a CES
+    month the month after, an OEWS May the next April, a QCEW quarter five to six months after it
+    ends; the date of the file's Last-Modified for a file with no period, such as a code list);
+    dd_as_at_date, the file's Last-Modified; and dd_sourced_at, the run's start. A file whose rows
+    in the lake already carry the Last-Modified BLS serves now is unchanged: one HEAD, no download,
+    no sink (--force downloads it anyway), so a rerun after a run that died fetches only what the
+    lake lacks. Each file is one line on stdout as it lands (name, downloaded | unchanged, its
+    dd_as_at_date, bytes, rows, table); the run directory and each request are logged (stderr). A
+    file that fails (HTTP, network, parse, lake) is logged and skipped; the exit status is 1 if
+    any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
     duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates the
@@ -252,8 +257,9 @@ def fetch(
         rows. A quarter the file has no rows of yet fails. Repeat for several quarters. Instead
         of names and --db, not with names.
     cache
-        Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/, each
-        named after its Last-Modified.
+        Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/
+        (TIMESTAMP is the run's start, dd_sourced_at), each named after its Last-Modified
+        (dd_as_at_date).
     """
     todo: list[tuple[AnyDataset, str]] = []
     try:
@@ -301,7 +307,7 @@ def fetch(
         try:
             r: FetchResult = dataset.fetch_with(run, name, args)
             print(
-                f"{r.name:<45} {r.status:<10} {r.src_modified_at:%Y-%m-%dT%H:%M:%SZ} "
+                f"{r.name:<45} {r.status:<10} {r.as_at:%Y-%m-%dT%H:%M:%SZ} "
                 f"{r.bytes:>15,} B {r.rows:>12,} rows -> {r.table}",
                 flush=True,
             )

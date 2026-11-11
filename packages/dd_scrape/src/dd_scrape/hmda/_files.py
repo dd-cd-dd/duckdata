@@ -108,16 +108,16 @@ class HmdaFile(NamedTuple):
 class Run(NamedTuple):
     """One extraction: its start and the cache root ``dir`` lives in.
 
-    The start is whole UTC seconds: every row's ``dd_extracted_at`` and the stamp of ``dir``.
+    The start is whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of ``dir``.
     """
 
-    extracted_at: datetime
+    sourced_at: datetime
     cache: Path
 
     @property
     def dir(self) -> Path:
         """Where this run's raw downloads land: ``<cache>/hmda_<stamp>``."""
-        return self.cache / f"hmda_{self.extracted_at:{RUN_STAMP}}"
+        return self.cache / f"hmda_{self.sourced_at:{RUN_STAMP}}"
 
 
 class ListingEntry(NamedTuple):
@@ -135,8 +135,9 @@ class RawFile(NamedTuple):
 
     path: Path
     """``run.dir/<name>_<stamp>.gz``: the zip's one member, its deflate stream in a gzip wrapper."""
-    src_modified_at: datetime
-    """The response's ``Last-Modified`` in UTC: the stamp in ``path``'s name and the gzip mtime."""
+    as_at: datetime
+    """The response's ``Last-Modified`` in UTC: every row's ``dd_as_at_date``, the stamp in
+    ``path``'s name and the gzip mtime."""
 
 
 SESSION: Final = niquests.Session(
@@ -241,7 +242,7 @@ def download(name: str, run: Run) -> RawFile:
                 raise ValueError(
                     f"{name}: HTTP {resp.status_code} without Last-Modified or Content-Length"
                 )
-            src_modified_at: datetime = parsedate_to_datetime(modified).astimezone(UTC)
+            as_at: datetime = parsedate_to_datetime(modified).astimezone(UTC)
             spooled: int = sum(spool.write(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
         if spooled != int(size):
             raise ValueError(f"{name}: body {spooled:,} B, Content-Length {int(size):,} B")
@@ -272,12 +273,12 @@ def download(name: str, run: Run) -> RawFile:
                 spool.seek(name_len + extra_len, os.SEEK_CUR)
             case _:
                 raise ValueError(f"{name}: no local header at {member.header_offset}: {local!r}")
-        dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
+        dest: Path = run.dir / f"{name}_{as_at:{RUN_STAMP}}.gz"
         try:
             with dest.open("wb") as gz:
                 gz.write(
                     b"\x1f\x8b\x08\x00"  # magic, deflate, no flags
-                    + struct.pack("<I", int(src_modified_at.timestamp()))
+                    + struct.pack("<I", int(as_at.timestamp()))
                     + b"\x00\xff"  # no extra flags, OS unknown
                 )
                 left: int = member.compress_size
@@ -287,4 +288,4 @@ def download(name: str, run: Run) -> RawFile:
         except BaseException:
             dest.unlink(missing_ok=True)
             raise
-    return RawFile(dest, src_modified_at)
+    return RawFile(dest, as_at)

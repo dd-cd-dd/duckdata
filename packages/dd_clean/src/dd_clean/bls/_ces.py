@@ -15,8 +15,8 @@ import polars as pl
 
 from dd_clean._lake import LakeFrame, collect, scan
 from dd_clean.bls._oews import BLS_DATA, Table
-from dd_scrape.bls import CE, EXTRACTED_AT, SRC_MODIFIED_AT, bls_table, file_schema
-from duckdata import transaction
+from dd_scrape.bls import CE, LINEAGE_SCHEMA, bls_table, file_schema
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, transaction
 
 type CesFile = Literal[
     "ce.datatype",
@@ -38,8 +38,7 @@ CES_FILES: Final[Mapping[CesFile, Table]] = {
         nw.Schema(
             {  # the file's dd_scrape schema, then the lineage columns
                 **nw.Schema.from_polars(file_schema(CE, name)),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     )
@@ -135,8 +134,7 @@ CES_TABLES: Final[Mapping[CesTable, Table]] = {
                 "seasonally_adjusted": nw.Boolean(),
                 **_MEASURES,
                 "preliminary": nw.Boolean(),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
@@ -147,8 +145,7 @@ CES_TABLES: Final[Mapping[CesTable, Table]] = {
                 "year": nw.Int16(),
                 **_INDUSTRY,
                 **_MEASURES,
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
@@ -181,8 +178,7 @@ def _observations(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
             "period",
             "value",
             "footnote_codes",
-            EXTRACTED_AT,
-            SRC_MODIFIED_AT,
+            *LINEAGE,
             # No otherwise: an unknown seasonal code stays null for labels_found to report.
             seasonally_adjusted=nw.when(seasonal == "S")
             .then(nw.lit(value=True))
@@ -211,7 +207,9 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
         # unadjusted series (the annual_unadjusted check), so the group is its key.
         .group_by("year", "period", "industry_code", "seasonally_adjusted")
         .agg(
-            nw.col(EXTRACTED_AT, SRC_MODIFIED_AT).max(),
+            # one value per key (its month's release) and, given one_vintage, per table; the
+            # latest run that downloaded any of the key's observations
+            nw.col(*LINEAGE).max(),
             # observation footnote P; null-safe, as bool_or over only nulls is null
             preliminary=nw.col("footnote_codes")
             .str.contains("P", literal=True)
@@ -263,8 +261,9 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
     """Assert the invariants ``built`` must hold to be written to ``table``, one query each.
 
     ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
-    ``values_reconcile``, ``counts_whole``, ``one_vintage``, ``annual_unadjusted``) with up to
-    five offending rows. The last three read the table's ``bls.raw`` observations, not ``built``.
+    ``values_reconcile``, ``effective_matches_period``, ``counts_whole``, ``one_vintage``,
+    ``annual_unadjusted``) with up to five offending rows. The last three read the table's
+    ``bls.raw`` observations, not ``built``.
     Hand in a staged build, as ``write_ces`` does: over the lazy pipeline every query re-runs it.
     Being ``assert``s, they need a Python that is not run with ``-O``.
     """
@@ -316,6 +315,32 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
         f"type). Offending rows (up to 5):\n{unreconciled.write_ndjson()}"
     )
 
+    effective: nw.Expr = nw.col(EFFECTIVE_DATE)
+    year: nw.Expr = nw.col("year").cast(nw.Int32())
+    reference: nw.Expr = nw.col("date")
+    misdated: pl.DataFrame = collect(
+        built.filter(
+            (effective.dt.day() != 1)
+            | (
+                (
+                    effective.dt.year() * 12 + effective.dt.month()
+                    != reference.dt.year() * 12 + reference.dt.month() + 1
+                )
+                if table == "ces_monthly"
+                else (effective.dt.year() != year + 1) | (effective.dt.month() != 1)
+            )
+        )
+        .select(*key, EFFECTIVE_DATE)
+        .sort(*key)
+        .head(5)
+    )
+    assert misdated.is_empty(), (  # noqa: S101
+        f"{target} failed check effective_matches_period: {EFFECTIVE_DATE} is the first day of "
+        "the month BLS schedules the row's first release in, the month after its reference month "
+        "and, for an annual average, January of the next year. Offending rows (up to 5):\n"
+        f"{misdated.write_ndjson()}"
+    )
+
     thousands: nw.Expr = nw.col("value") * 1000
     fractional: pl.DataFrame = collect(
         _observations(con, table)
@@ -334,7 +359,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
     )
 
     vintages: pl.DataFrame = collect(  # of raw: built holds only the latest of each row
-        _observations(con, table).select(SRC_MODIFIED_AT).unique().sort(SRC_MODIFIED_AT).head(5)
+        _observations(con, table).select(AS_AT_DATE).unique().sort(AS_AT_DATE).head(5)
     )
     assert len(vintages) <= 1, (  # noqa: S101
         f"{target} failed check one_vintage: every observation is from one upload of "

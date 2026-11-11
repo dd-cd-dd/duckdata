@@ -159,7 +159,7 @@ disclosed. The reverse is not true (section 4, trap 9).
 14. **Preliminary data have no marker.** First-published values differ from final ones: for 2024-2025 U.S. totals,
     employment -0.02% to -0.19%, wages -0.05% to -0.27%, establishments +0.6% to +2.4%; single states up to 15.3%
     (establishments), 4.1% (employment) and 7.4% (wages: Wyoming 2024 Q4, $4.886bn first published, $4.549bn final).
-    The most recent year in the lake is preliminary until the next Q1 release; only `dd_src_modified_at` tells.
+    The most recent year in the lake is preliminary until the next Q1 release; only `dd_as_at_date` tells.
 15. **News-release figures are not in the files.** The County Employment and Wages release prints first-published
     levels and adjusted over-the-year changes (2025 Q4: U.S. December employment 156,700.2 thousand, +0.2%; the file
     now says 156,855,311 and `oty` +0.3%). Do not use release tables as exact references (section 5).
@@ -167,7 +167,8 @@ disclosed. The reverse is not true (section 4, trap 9).
     of rows; use `round_even`, or compare within 1.
 17. **Units.** Wages, taxable wages and contributions are whole dollars (U.S. total annual wages 2025:
     12,259,226,899,972, far beyond Int32). The LABSTAT `EN` series and some BLS tables use thousands; the files do not.
-18. **Lineage differs by year.** Each yearly file has its own `dd_extracted_at` / `dd_src_modified_at`; `oty_*`
+18. **Lineage differs by year.** Each yearly file has its own `dd_as_at_date` / `dd_sourced_at` (and each row its own
+    `dd_effective_date`, the scheduled release month of its quarter); `oty_*`
     values were computed by BLS against the prior year's vintage of that upload (consistent in the sample; not
     guaranteed if one year is refetched and its neighbour is not).
 

@@ -17,16 +17,8 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import LakeFrame, collect, scan
-from dd_scrape.bls import (
-    BLS_RAW,
-    EXTRACTED_AT,
-    OE,
-    SRC_MODIFIED_AT,
-    bls_table,
-    file_schema,
-    oews,
-)
-from duckdata import transaction
+from dd_scrape.bls import BLS_RAW, LINEAGE_SCHEMA, OE, bls_table, file_schema, oews
+from duckdata import EFFECTIVE_DATE, LINEAGE, transaction
 
 
 class Table(NamedTuple):
@@ -67,8 +59,7 @@ OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
         nw.Schema(
             {  # the file's dd_scrape schema, then the lineage columns
                 **nw.Schema.from_polars(file_schema(OE, name)),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     )
@@ -144,8 +135,7 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
                 "employment": nw.Int64(),
                 "employment_rse_pct": nw.Float64(),
                 **_WAGES,
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
@@ -165,8 +155,7 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
                 "employment_per_1000_jobs": nw.Float64(),
                 "location_quotient": nw.Float64(),
                 **_WAGES,
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
@@ -344,15 +333,13 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsTable, year: int) -> LakeFr
             nw.Schema(
                 {  # the workbook's dd_scrape schema, then the lineage columns
                     **nw.Schema.from_polars(oews.file_schema(name)),
-                    EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                    SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                    **nw.Schema.from_polars(LINEAGE_SCHEMA),
                 }
             ),
         )
         .filter(nw.col("area_type") == "1" if table == "oews_national" else naics == "000000")
         .select(
-            EXTRACTED_AT,
-            SRC_MODIFIED_AT,
+            *LINEAGE,
             year=nw.lit(year, nw.Int16()),
             **cells[table],
             occupation_code=nw.col("occ_code").str.replace_all("-", "", literal=True),
@@ -382,8 +369,9 @@ def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, year: int) -> L
     a ``broad`` group and its only ``detailed`` one, an industry that is both ``3-digit`` and
     ``4-digit``); the repeats share a key and are merged, the detailed level winning. ``max``
     merges them and ``rows_reconcile`` holds it to that: two different values under one key fail
-    the check, they are not picked from. A sector's name is its own row's, left-joined: a
-    sector without one keeps a null, which ``labels_found`` reports.
+    the check, they are not picked from. The lineage columns are merged by ``max`` too; a
+    workbook stamps every row alike, so that is each row's own. A sector's name is its own row's,
+    left-joined: a sector without one keeps a null, which ``labels_found`` reports.
     """
     key: tuple[str, ...] = _KEYS[table]
     flags: list[str] = ["hourly_wages_top_coded", "annual_wages_top_coded"]
@@ -415,8 +403,10 @@ def oews_checks(
     """Assert the invariants ``built`` must hold to be written as ``year`` of ``table``.
 
     ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
-    ``rows_reconcile``) with up to five offending rows. Hand in a staged build, as ``write_oews``
-    does: over the lazy pipeline every query re-runs it. ``rows_reconcile`` guards the merge (two
+    ``effective_matches_period``, ``rows_reconcile``) with up to five offending rows. Hand in a
+    staged build, as ``write_oews`` does: over the lazy pipeline every query re-runs it.
+    ``effective_matches_period`` holds ``dd_effective_date`` to April 1 of the year after the
+    row's, whatever stamped the workbook. ``rows_reconcile`` guards the merge (two
     workbook rows of one key that differ in a name or a value, where a null differs from nothing)
     and the caller (a frame that is not ``build_oews(con, table, year)``: filtered, or another
     year's). Being ``assert``s, they need a Python that is not run with ``-O``.
@@ -443,6 +433,22 @@ def oews_checks(
         "sector without a row of its own, or an area_type, o_group or NAICS sector the build "
         f"does not know leaves a label null). Offending rows (up to 5):\n"
         f"{unlabelled.write_ndjson()}"
+    )
+
+    effective: nw.Expr = nw.col(EFFECTIVE_DATE)
+    misdated: pl.DataFrame = collect(
+        built.filter(
+            (effective.dt.day() != 1)
+            | (effective.dt.year() != nw.col("year").cast(nw.Int32()) + 1)
+            | (effective.dt.month() != 4)
+        )
+        .select(*key, EFFECTIVE_DATE)
+        .head(5)
+    )
+    assert misdated.is_empty(), (  # noqa: S101
+        f"{target} failed check effective_matches_period: {EFFECTIVE_DATE} is April 1 of the "
+        "year after the row's (May of a year is scheduled for release the next April). "
+        f"Offending rows (up to 5):\n{misdated.write_ndjson()}"
     )
 
     rows: LakeFrame = _rows(con, table, year)

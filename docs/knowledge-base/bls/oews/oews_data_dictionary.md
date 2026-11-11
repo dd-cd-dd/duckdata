@@ -19,8 +19,9 @@
 | `begin_period` | VARCHAR | Always; only `A01`. | First period. `A01` = annual estimate, May reference period. |
 | `end_year` | SMALLINT | Always. | Last year with data; same as `begin_year`. |
 | `end_period` | VARCHAR | Always; only `A01`. | Last period; same as `begin_period`. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always; constant per load. | Lineage: UTC start of the `dd-scrape bls fetch` run that wrote the table. |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always; constant per load. | Lineage: the file's HTTP `Last-Modified` (UTC), e.g. `2026-05-15 14:00:00+00` for May 2025. Used to skip unchanged files. |
+| `dd_effective_date` | DATE | Always (NOT NULL); constant per load. | Lineage: when BLS meant the row to be available. A series catalogue row carries no period, so it is the UTC calendar date of the file's `dd_as_at_date` (`2026-05-15` for May 2025) and moves with every re-upload. |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL); constant per load. | Lineage: the file's HTTP `Last-Modified` (UTC), e.g. `2026-05-15 14:00:00+00` for May 2025. A timestamp despite its name; an upper bound on when a row last changed, not a per-row revision date. Used to skip unchanged files. |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL); constant per load. | Lineage: UTC start (whole seconds) of the `dd-scrape bls fetch` run that downloaded the file. A later run that finds the file unchanged leaves it as it is. |
 
 ## `oe_data_1_alldata` (observations; also `oe_data_0_current` when fetched by name, same layout and identical content)
 
@@ -31,8 +32,9 @@
 | `period` | VARCHAR | Always; only `A01`. | Annual estimate referenced to May of `year`, pooled from six semiannual panels over three years ([tech notes](https://www.bls.gov/oes/2025/may/oes_tec.htm)). |
 | `value` | DOUBLE | Null in 191,336 rows (source token `-`), always paired with a data `footnote_codes` of `4`, `5` or `8`. | The estimate, unit set by `datatype_code`: employment in jobs (rounded to 10, excludes self-employed); wages in USD (hourly 2 dp, annual integer); RSE in percent (1 dp); LQ a ratio; per-1,000 a rate. Wages are straight-time gross pay ([FAQ](https://www.bls.gov/oes/oes_ques.htm)). Suppressed cells for which neither employment nor wages are releasable are absent rather than null. |
 | `footnote_codes` | VARCHAR | Null on 5,832,634 rows (no flag); non-null iff `value` is null. | Observation flag, joins `oe_footnote`: `4` wage not published in this unit (annual-only or hourly-only occupation; 98,946 rows), `5` top-coded, wage >= $115.00/hr or $239,200/yr (4,338), `8` estimate not released (88,052). Codes `6`, `7` do not exist. Analysts care: it explains every null `value`. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always; constant per load. | Lineage: UTC start of the run that wrote the table. |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always; constant per load. | Lineage: the file's `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL); per row, from (`year`, `period`). | Lineage: the first day of the month BLS schedules the estimate's first release in: `A01` (May) of `year` -> April 1 of `year + 1`, so `2026-04-01` for (`2025`, `A01`). Nominal: May 2025 really came out on 2026-05-15, and a correction never moves it. |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL); constant per load. | Lineage: the file's `Last-Modified` (UTC), `2026-05-15 14:00:00+00` for May 2025. |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL); constant per load. | Lineage: UTC start of the run that downloaded the file. |
 
 ## `oe_area` (583 rows: 1 `N` + 54 `S` + 528 `M`)
 
@@ -42,8 +44,9 @@
 | `area_code` | VARCHAR | Always. Key. | 7-char area code; same scheme as `oe_series.area_code` (`0000000`, `SS00000`, `00`+CBSA, FIPS+5 nonmetro). May 2025 has 393 metros and 135 nonmetro areas on OMB Bulletin 23-01 delineations ([history](https://www.bls.gov/opub/hom/oews/history.htm)). |
 | `areatype_code` | VARCHAR | Always. | `N`, `S` or `M`, joins `oe_areatype`. |
 | `area_name` | VARCHAR | Always. | Title, e.g. `Anniston-Oxford, AL`; metro titles end in `, ` + hyphen-joined state postal codes (the true state set of a multi-state metro). Nonmetro names contain `nonmetropolitan area` (`3900002` ends in `(noncontiguous)`). |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_areatype` (3 rows)
 
@@ -51,8 +54,9 @@
 |---|---|---|---|
 | `areatype_code` | VARCHAR | Always. Key. | `M`, `N`, `S`. |
 | `areatype_name` | VARCHAR | Always. | `Metropolitan or nonmetropolitan area`, `National`, `State`. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_datatype` (17 rows)
 
@@ -60,8 +64,9 @@
 |---|---|---|---|
 | `datatype_code` | VARCHAR | Always. Key. | `01`-`17`, two digits with leading zero. |
 | `datatype_name` | VARCHAR | Always. | BLS label, e.g. `Employment percent relative standard error`, `Hourly median wage`, `Location Quotient`. RSE = standard error / estimate (model error only); LQ = area share of the occupation over the US share; per-1,000 = occupation jobs per 1,000 area jobs ([about the data](https://www.bls.gov/oes/current/oes_abo.htm), [methods](https://www.bls.gov/oes/methods_25.pdf)). |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_footnote` (6 rows)
 
@@ -69,8 +74,9 @@
 |---|---|---|---|
 | `footnote_code` | VARCHAR | Always. Key. | `1`, `2`, `3` (series-level) and `4`, `5`, `8` (observation-level); joins both `footnote_codes` columns. |
 | `footnote_text` | VARCHAR | Always. | Verbatim BLS text ([oe.footnote](https://download.bls.gov/pub/time.series/oe/oe.footnote)). Code `5` embeds the current top-code threshold (`$115.00 per hour or $239,200 per year`); published unflagged wages can exceed it from May 2025, so it is not a cap. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_industry` (444 rows)
 
@@ -81,8 +87,9 @@
 | `display_level` | TINYINT | Always. | Hierarchy depth: `0` cross-industry (1), `1` ownership (2), `2` sectors and government by ownership (23), `3` 3-digit (85), `4` 4-digit (247), `5` 5/6-digit (86). Levels overlap; do not sum across them. |
 | `selectable` | BOOLEAN | Always; every row `true` in 2025A01. | BLS flag for whether the code is selectable in its query tools. No analytical use. |
 | `sort_sequence` | SMALLINT | Always. | BLS display order (0-based); gives the tree order parent-before-child. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_occupation` (1,104 rows)
 
@@ -94,8 +101,9 @@
 | `display_level` | TINYINT | Always. | `0` total and 22 major groups (23), `1` minor groups (88), `2` broad groups with several detailed occupations (163), `3` detailed (830). BLS display levels, not the xlsx `O_GROUP`; detailed rows do not sum to their group because unreleased occupations are in the totals. |
 | `selectable` | BOOLEAN | Always; every row `true` in 2025A01. | BLS query-tool flag. No analytical use. |
 | `sort_sequence` | SMALLINT | Always. | BLS display order (0-based), parent before child. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_sector` (21 rows)
 
@@ -103,8 +111,9 @@
 |---|---|---|---|
 | `sector_code` | VARCHAR | Always. Key. | Range-style code: `00--01` cross-industry, `11--12` .. `81--82` NAICS sectors, `31--34` manufacturing, `44--46` retail, `48--50` transportation, `99-100` government. |
 | `sector_name` | VARCHAR | Always. | Title, e.g. `Sector 99 - Federal, State, and Local Government, excl. State & Local Schools & Hospitals & USPS` (OEWS places public schools and hospitals in their NAICS sectors). |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_release` (1 row)
 
@@ -112,8 +121,9 @@
 |---|---|---|---|
 | `release_date` | VARCHAR | Always; one row. | Release identifier `YYYYA01`, e.g. `2025A01`; not a calendar date. Identifies the vintage held in the raw tables. |
 | `description` | VARCHAR | Always. | Reference period label, e.g. `May 2025`. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC). |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period). |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC). |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |
 
 ## `oe_seasonal` (2 rows)
 
@@ -121,5 +131,6 @@
 |---|---|---|---|
 | `seasonal_code` | VARCHAR | Always. Key. | `S` seasonally adjusted, `U` not seasonally adjusted. Only `U` is used by OEWS series. |
 | `seasonal_text` | VARCHAR | Always. | `Seasonally Adjusted`, `Not Seasonally Adjusted`. |
-| `dd_extracted_at` | TIMESTAMPTZ | Always. | Lineage: run start (UTC). |
-| `dd_src_modified_at` | TIMESTAMPTZ | Always. | Lineage: source `Last-Modified` (UTC); `2018-10-12` for this file, which BLS does not re-post each release. |
+| `dd_effective_date` | DATE | Always (NOT NULL). | Lineage: the UTC date of `dd_as_at_date` (the file has no period): `2018-10-12`. |
+| `dd_as_at_date` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: source `Last-Modified` (UTC); `2018-10-12 17:21:55+00` for this file, which BLS does not re-post each release. |
+| `dd_sourced_at` | TIMESTAMPTZ | Always (NOT NULL). | Lineage: start of the run that downloaded the file (UTC). |

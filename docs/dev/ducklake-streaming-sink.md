@@ -25,7 +25,7 @@ previous table untouched.
 pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   ─ .collect_batches(engine="streaming", lazy=True) ─ con.register("bls_src", …)
   ─ with duckdata.open_lake("write") as con, duckdata.transaction(con):
-      create or replace table lake.bls.raw.<t> as from bls_src ─ rows == independent count ? commit : raise (= rollback)
+      create or replace table lake.bls.raw.<t> as from bls_src ─ rows == independent count, lineage set not null ? commit : raise (= rollback)
 ```
 
 ## Why this route, and not narwhals' own DuckDB hand-off
@@ -108,7 +108,7 @@ pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   sm.data.1.AllData with `abcd` in `value` at line 9,894,029 of 9,943,747. It fails with
   `duckdb.InvalidInputException: … reading the stream registered as 'bls_src' failed: conversion
   from str to f64 failed in column 'value' … ["abcd"]`. Afterwards the row count, the
-  `dd_extracted_at` stamp, the snapshot count, the catalog's data files and the parquet files on
+  `dd_sourced_at` stamp, the snapshot count, the catalog's data files and the parquet files on
   disk are all unchanged. A directory watcher saw DuckLake write 21 MB of the new parquet file
   before the error, and the rollback deleted it.
 - **Raising inside the transaction is the rollback.** The sink opens the lake with
@@ -133,9 +133,11 @@ pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
 
 - **The lake types are unchanged.** `describe` gives the same result for both writes: `VARCHAR`,
   `SMALLINT` (year, begin/end year, sort_sequence), `TINYINT` (display_level), `DOUBLE` (value),
-  `BOOLEAN` (selectable), and `TIMESTAMP WITH TIME ZONE` for both lineage columns.
+  `BOOLEAN` (selectable), and `TIMESTAMP WITH TIME ZONE` for the two lineage timestamps
+  (`dd_as_at_date`, `dd_sourced_at`). `dd_effective_date`, added since, is a `pl.date(...)`
+  expression that streams through `collect_batches` into the CTAS as `DATE`.
 - **The contents are unchanged.** An order-independent hash over every non-lineage column, plus
-  the sum of `epoch_us` of each lineage column, is identical between the old and new writes for
+  the sum of `epoch_us` of each lineage timestamp, is identical between the old and new writes for
   oe.series, oe.occupation (quoted), oe.industry and ce.series.
 - **Nulls appear only in the `NULL_TOKENS` columns** (`value`, `footnote_codes`). The schema
   doesn't enforce this: neither write declares any column `NOT NULL`, so it rests on the strict
@@ -196,5 +198,11 @@ uses narwhals and has no pyrefly sub-config; dd_clean's `_lake.py` keeps its own
    The message is harmless and the exit code stays 0.
 8. **Lineage timestamps must be tz-aware.** `pl.lit(…, pl.Datetime("us", "UTC"))` pins the type
    on the polars backend, but polars then raises `TypeError` for a value in any other zone and
-   silently reads a naive value as UTC. The sink rejects a naive stamp with `ValueError` and passes
-   `.astimezone(UTC)` of an aware one, so any zone lands as the same instant.
+   silently reads a naive value as UTC. `dd_scrape._lineage.stamp`, which every sink calls, rejects a
+   naive `as_at` or `sourced_at` with `ValueError` and passes `.astimezone(UTC)` of an aware one, so
+   any zone lands as the same instant.
+9. **`not null` on a CTAS table is set after the fact, every time.** `create or replace table ... as`
+   declares no constraints, so the sink runs `alter table ... alter column ... set not null` for
+   each of the three lineage columns in the same transaction, straight after the CTAS. The
+   constraint does not survive the next replace, so it is applied on every sink; a null fails it
+   with `CatalogException ... the column has NULL values` and rolls the sink back.

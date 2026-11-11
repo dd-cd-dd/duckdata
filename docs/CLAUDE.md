@@ -25,7 +25,8 @@ its schema is `lake.hmda`.
 ## dev/
 
 Plans and technical documentation specific to this project. `ARCHITECTURE.md` holds the
-source -> [cache, `lake.<producer>.raw`] -> `lake.<producer>.data` overview and lists the other files.
+source -> [cache, `lake.<producer>.raw`] -> `lake.<producer>.data` overview and the lineage model (the three `dd_*`
+columns every table ends with), and lists the other files.
 
 ## sourcing/
 

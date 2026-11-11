@@ -36,10 +36,10 @@ pivot to 808,868 rows: 405,669 not seasonally adjusted and 403,199 adjusted, ove
 | `preliminary` | **One boolean per `ces_monthly` row** | Footnote `P` is on every observation of a row or on none (0 mixed rows of 808,868), so one flag is exact. It is true on 2,042 rows: all of 2026-09 and 2026-10 |
 | Flags in `ces_annual` | **None** | No annual average is preliminary. The only footnote left is `B` (2025 real earnings are 11-month averages, no October), which is on all 1,950 such values and no other, so it is a fact about four columns in one year: a dictionary note, as the OEWS series footnotes are |
 | Series footnote `I` (adjusted independently) | **Dropped** | It varies by measure within 548 of the 842 adjusted industries, so it is neither a row property nor one column. It stays in `bls.raw.ce_series.footnote_codes` |
-| History | **None: a build replaces the whole table** | Unlike OEWS. Every CES upload restates every series (monthly revisions, concurrent seasonal adjustment, the February benchmark), so rows kept from an earlier build would mix vintages inside one series. Each table holds exactly one raw vintage, named by `dd_src_modified_at` |
+| History | **None: a build replaces the whole table** | Unlike OEWS. Every CES upload restates every series (monthly revisions, concurrent seasonal adjustment, the February benchmark), so rows kept from an earlier build would mix vintages inside one series. Each table holds exactly one raw vintage, named by `dd_as_at_date` |
 | Table ownership | **V6 declares both tables**, NOT NULL on all but `CES_NULLABLE` | As V2 for OEWS: CTAS drops NOT NULL, DuckLake enforces a declared one, and one parity test guards the two sources of truth |
 
-## 2. `ces_monthly` (39 columns, in this order)
+## 2. `ces_monthly` (40 columns, in this order)
 
 DuckDB types are in brackets, shown once per dtype. Nullable: `naics_code` and the 26 measures other than
 `employment`. Everything else is NOT NULL in V6.
@@ -83,13 +83,15 @@ DuckDB types are in brackets, shown once per dtype. Nullable: `naics_code` and t
 | `production_aggregate_weekly_hours_index_2002` | `Float64` | yes | 2002 = 100 | dt 34 |
 | `production_aggregate_weekly_payrolls_index_2002` | `Float64` | yes | 2002 = 100 | dt 35 |
 | `preliminary` | `Boolean` | no | True if the row's observations carry BLS footnote `P` | obs fn `P` |
-| `dd_extracted_at` | `Datetime("us","UTC")` [timestamptz] | no | The `dd-scrape` run that landed the values | `ce_data_0_allcesseries`, max per key |
-| `dd_src_modified_at` | `Datetime("us","UTC")` | no | BLS Last-Modified of `ce.data.0.AllCESSeries`: the vintage. One value across the table | `ce_data_0_allcesseries`, max per key |
+| `dd_effective_date` | `Date` | no | When BLS schedules the row's first release: the first day of the month after `date` (`2026-10-01` -> `2026-11-01`). Nominal: a late release or a revision never moves it | `ce_data_0_allcesseries`, max per key (one value per key) |
+| `dd_as_at_date` | `Datetime("us","UTC")` [timestamptz] | no | BLS Last-Modified of `ce.data.0.AllCESSeries`: the vintage. One value across the table. An upper bound on when a value last changed, not a revision date | `ce_data_0_allcesseries`, max per key |
+| `dd_sourced_at` | `Datetime("us","UTC")` | no | Start of the `dd-scrape` run that downloaded the values; never the build's own clock | `ce_data_0_allcesseries`, max per key |
 
-## 3. `ces_annual` (36 columns, in this order)
+## 3. `ces_annual` (37 columns, in this order)
 
 `ces_monthly` without `date`, `seasonally_adjusted` and `preliminary`: `year`, the six industry columns, the same 27
-measures in the same order, units and dtypes, then the lineage pair. The values are BLS's own annual averages (raw
+measures in the same order, units and dtypes, then the three lineage columns (`dd_effective_date` is January 1 of
+`year` + 1: the annual average first exists with December's release). The values are BLS's own annual averages (raw
 period `M13`), which exist only for the unadjusted series and only for a series-year with all twelve months, so there is
 no row for 2026 and no adjusted variant. Every measure column of `ces_monthly` has annual values (none is empty here).
 
@@ -171,7 +173,7 @@ appropriations) are permanent. They are why the reconcile check must count non-n
 | Series footnote `I` | Dropped (section 1) |
 | `publishing_status`, `sort_sequence`, `selectable`, `series_title`, `begin_*`/`end_*` | Stay in `bls.raw`. The null pattern shows what is published; `industry_code` order is close to BLS's print order |
 | `series_id` | Not stored: `'CE' || (case when seasonally_adjusted then 'S' else 'U' end) || industry_code || <data type code>` |
-| Lineage | `dd_extracted_at`, `dd_src_modified_at` from the data table, `max` per key (the `one_vintage` check holds the raw observations to one upload, so the `max` picks among equals). Label tables can carry another stamp; the values' vintage is the one that matters |
+| Lineage | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` (the last three columns, in this order) from the data table, `max` per key. The observations of one key share a period and so one `dd_effective_date`; the `one_vintage` check holds the raw observations to one upload, so the other two `max` pick among equals. Label tables contribute none: they can carry another stamp, and a label re-upload must not mask the values' vintage |
 
 ## 7. Querying the tables safely
 
@@ -195,7 +197,7 @@ Figures are from the 2026-11-06 vintage.
   hourly earnings on 76 and real earnings on none. `where date = (select max(date) ...)` silently keeps a fifth of the
   industries. Take the latest month per industry, or the latest month where `not preliminary`.
 - **`preliminary` rows will be revised**, twice, in the next two monthly releases. Everything is revised each
-  February at the benchmark. The table is one vintage (`dd_src_modified_at`), replaced whole by each build, so a
+  February at the benchmark. The table is one vintage (`dd_as_at_date`), replaced whole by each build, so a
   number read today can differ after the next build. It is not a history of what BLS said when.
 - **Months are contiguous** within an (industry, adjustment): no gaps, so
   `lag(employment) over (partition by industry_code, seasonally_adjusted order by date)` is the previous month.
@@ -236,14 +238,14 @@ function each for both tables:
    `CES_MEASURES` codes. `ce.series` is not read.
 2. **Monthly**: `period <> 'M13'`. **Annual**: `period = 'M13'`.
 3. **Pivot**: both tables group by `(year, period, industry_code, seasonally_adjusted)`, which is the key of either
-   (annual averages exist only of unadjusted series, which `annual_unadjusted` asserts). One `when(data_type == code).then(value).max()` per measure; `preliminary`; both lineage columns
+   (annual averages exist only of unadjusted series, which `annual_unadjusted` asserts). One `when(data_type == code).then(value).max()` per measure; `preliminary`; the three lineage columns
    `max`. Then, on the pivoted rows: the `CES_COUNTS` columns `(value * 1000).round().cast(Int64)`,
    `supersector_code`, and for monthly `date` parsed from `year || period` as `%YM%m`, which raises on a period
    that is not a month rather than filing it under one.
 4. **Labels**: left join `ce.industry` (name, `display_level`, `naics_code` with `-` nulled) and `ce.supersector`.
 5. `select` in `CES_TABLES[t].schema` order (which drops `period`, and `preliminary` and `seasonally_adjusted` from
    annual), `sort` by `_KEYS[t]` (clustering, not a promised order: section 7).
-6. **Checks**, `assert`s as `oews_checks` does, the first three on the staged build and the rest on the table's raw
+6. **Checks**, `assert`s as `oews_checks` does, the first four on the staged build and the rest on the table's raw
    observations:
    - `unique_key` over `_KEYS[t]`.
    - `labels_found` over the columns not in `CES_NULLABLE`, `employment` among them.
@@ -251,9 +253,13 @@ function each for both tables:
      observations (8,065,688 monthly and 323,713 annual on this vintage; it counts values, so the 3,900 null October
      2025 real earnings cancel). The observations are already filtered to the 27 data types, so unlike OEWS it
      cannot see a data type without a column: it catches two observations of one key and data type.
+   - `effective_matches_period`: on the staged build, every `dd_effective_date` is the first day of a month and
+     is the period's scheduled release month: the month after `date` in `ces_monthly`, January of `year` + 1 in
+     `ces_annual`.
    - `counts_whole`: no raw value of the nine thousands data types has a fraction left after `x 1,000` (tolerance
      0.001), the assumption behind the `Int64` columns.
-   - `one_vintage`: one `dd_src_modified_at` across the table's raw observations. Not across the stage, whose
+   - `one_vintage`: one `dd_as_at_date` across the table's raw observations. Never applied to
+     `dd_effective_date`, which differs per period by design. Not across the stage, whose
      `max` per row would hide one measure coming from an older upload. The raw sink replaces the table whole, so
      this guards other writers of `bls.raw`. It is per table: nothing ties `ces_monthly` and `ces_annual` to the
      same upload except building both, which the CLI does by default.
@@ -309,7 +315,7 @@ after a change.
 - **A parent industry column or roll-up flags**: section 1. `industry_level = 2` is the one safe filter and needs no
   column.
 - **Per-measure preliminary or footnote columns**: one flag is exact (section 1).
-- **Keeping vintages** (a table keyed by `dd_src_modified_at`): a different, much larger product. DuckLake snapshots
+- **Keeping vintages** (a table keyed by `dd_as_at_date`): a different, much larger product. DuckLake snapshots
   hold earlier builds for as long as they are not expired.
 - **Thousands as published** (`employment_thousands`, `Float64`): matches BLS's printed tables and nothing else in
   the lake.

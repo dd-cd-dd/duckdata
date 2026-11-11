@@ -87,20 +87,21 @@ yet migrated) and carries on, and exits 1 at the end if any file failed.
 ```python
 from datetime import UTC, datetime
 
-from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, Run, ces, oews, qcew, table_modified
+from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, Run, ces, effective_date, oews, qcew, table_as_at
 
 [e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
-run = Run(datetime.now(UTC).replace(microsecond=0), CACHE_ROOT)  # run.extracted_at is the dd_extracted_at of everything it writes
+run = Run(datetime.now(UTC).replace(microsecond=0), CACHE_ROOT)  # run.sourced_at is the dd_sourced_at of everything it writes
 run.dir.mkdir(parents=True)  # .cache/bls_<timestamp>/, where its raw files land
 for name in oews.defaults():  # the 10 fixed tables, oe.data.1.AllData, then the history workbooks (one GET of tables.htm; OE.defaults is the offline part)
-    print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, src_modified_at, bytes, rows, table)
+    print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, as_at, bytes, rows, table)
 ces.fetch(run, "ce.footnote", CesArgs(dataset="ce"))  # "unchanged" when lake.bls.raw.ce_footnote came from the upload served now
 ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", force=True))  # downloaded and sunk whatever the lake holds
-table_modified(CE, "ce.footnote")  # the dd_src_modified_at of lake.bls.raw.ce_footnote (None: no such table yet)
+table_as_at(CE, "ce.footnote")  # the dd_as_at_date of lake.bls.raw.ce_footnote (None: no such table yet)
 oews.fetch(run, "oe.oesm19all", OewsArgs())  # zip -> its .xlsx, gzipped -> lake.bls.raw.oe_oesm19all, every cell text, or "unchanged"
 qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> its rows of lake.bls.raw.qcew_qtrly_singlefile, or "unchanged"
 qcew.fetch(run, "qcew.area_titles", QcewArgs(force=True))  # downloaded and sunk whatever the lake holds
-qcew.partition_modified("qcew.area_titles")  # the dd_src_modified_at the lake holds for that file (None: never sunk)
+qcew.partition_as_at("qcew.area_titles")  # the dd_as_at_date the lake holds for that file (None: never sunk)
+effective_date("ce.data.0.AllCESSeries", datetime(2026, 11, 10, 13, 30, tzinfo=UTC))  # the pl.Expr every sink stamps dd_effective_date with; ValueError for an unknown name shape
 qcew.defaults()  # the 5 titles, then every yearly singlefile the download page links (one GET, no HEAD)
 ```
 
@@ -122,12 +123,34 @@ prefix, and each named file by the text before its first dot, to the module that
   `<name>_<timestamp>.gz` after the server's `Last-Modified` (`ce.series_20261014T123000Z.gz`), gzipped at level 1
   (about 10x smaller; level 6 saves only another fifth at 4x the CPU). polars reads the `.gz` directly, and the gzip
   header carries `Last-Modified` rather than the download time, so the same body always gives the same bytes. Every
-  table carries two
-  trailing `timestamp with time zone` columns: `dd_extracted_at`, the run's start, and `dd_src_modified_at`, the
-  `Last-Modified` of the bytes it came from, so any row can be traced to the exact raw file. Every file a run
+  table ends with three lineage columns, never null (`docs/dev/ARCHITECTURE.md`, "Lineage"): `dd_effective_date`
+  (`date`), the first day of the month BLS schedules the row's first release in; `dd_as_at_date` (`timestamp with
+  time zone`), the `Last-Modified` of the bytes it came from; and `dd_sourced_at` (`timestamp with time zone`), the
+  run's start. The last two are a raw file's name and its run directory's, so any row can be traced to the exact raw
+  file. Every file a run
   downloads is sunk, replacing the table (for qcew, the file's rows of it), so `bls.raw` always holds the upload BLS
   served at the last fetch; a file that is `unchanged` is neither downloaded nor sunk, its rows already being that
   upload, so a run directory holds only the files that changed.
+- **Effective date.** `effective_date(name, as_at)` (`_common.py`) is the one derivation for every BLS file, chosen by
+  the shape of the file name, and every sink appends it with `dd_scrape._lineage.stamp` after the typed cast:
+
+  | File | `dd_effective_date` | Example |
+  |---|---|---|
+  | `oe.data.*` | per row: `A01` (May) of `year` -> April of `year + 1` | `(2025, A01)` -> `2026-04-01` |
+  | `oe.oesm<YY>all` | constant, from the file name: April of 20YY + 1 (the workbook has no year column) | `oe.oesm24all` -> `2025-04-01` |
+  | `ce.data.*`, `sm.data.*` | per row: the month after; `M13` (annual average) -> January of `year + 1` | `(2026, M10)` -> `2026-11-01` |
+  | `qcew.<year>_qtrly_singlefile` | per row, by `qtr`: August, December, March of `year + 1`, June of `year + 1` | `(2025, 4)` -> `2026-06-01` |
+  | `qcew.<year>_annual_singlefile` | per row: June of `year + 1` | `2025` -> `2026-06-01` |
+  | any other `oe`/`ce`/`sm` file, `qcew.*_titles` | no period: the UTC date of `dd_as_at_date` | `ce.period` -> `2019-11-01` |
+
+  It is nominal: a late release, a revision or a re-upload never moves a period row's date (that moves
+  `dd_as_at_date`). The mapping is strict: an unknown period code raises in polars, a name of no known shape
+  (`xx.series`, the year-less `qcew.qtrly_singlefile`) is a `ValueError`, and a null `year` or period gives a null
+  date, which fails the sink. `oews` also refuses, before its sink commits, an `oe.release` whose `description` does
+  not start with `May `: the constant that `A01` is May.
+- **Never null.** A table the sink creates (`oe`, `ce`, `sm`) gets `alter table ... set not null` on the three lineage
+  columns in the sink's transaction, on every sink; the qcew and hmda tables declare them `not null` in their
+  migrations. A null in any of them rolls the sink back.
 - **All or nothing per table.** A file is streamed into the lake without ever being held in memory whole. Peak memory
   is mostly per-thread buffers and grows far more slowly than the file: at 16 threads about 1.6-1.75 GB max RSS for a
   350-550 MB data file, 2.8 GB for 4x that, and 3.9 GB for the 1.26 GB `oe.series` (that max RSS includes the file's
@@ -142,11 +165,11 @@ prefix, and each named file by the text before its first dot, to the module that
   Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /
   `ducklake_cleanup_old_files` clears them.
 - **The lake is the baseline.** What a download is compared against is what the lake already holds, never an earlier
-  run directory: every row carries the `Last-Modified` of the upload it came from (`dd_src_modified_at`), and one sink
+  run directory: every row carries the `Last-Modified` of the upload it came from (`dd_as_at_date`), and one sink
   writes a table (for qcew, a file's `filename` partition) whole, so that stamp is one per file. Before downloading a
-  file, `fetch` reads it on a read-only attach: `max(dd_src_modified_at)` of the file's table for oe, ce and sm
-  (`table_modified`; a table that does not exist yet, which the sink would create, holds nothing) and of its partition
-  for qcew (`qcew.partition_modified`). When there is one, a HEAD gets the `Last-Modified` BLS serves now, and if the
+  file, `fetch` reads it on a read-only attach: `max(dd_as_at_date)` of the file's table for oe, ce and sm
+  (`table_as_at`; a table that does not exist yet, which the sink would create, holds nothing) and of its partition
+  for qcew (`qcew.partition_as_at`). When there is one, a HEAD gets the `Last-Modified` BLS serves now, and if the
   two are the same instant the file is `unchanged` (no GET, no sink, 0 B, 0 rows). A different stamp, earlier or
   later, or nothing held (no HEAD then) is downloaded and sunk: the lake follows the server, rollbacks included. That
   is why it is a HEAD and an equality test rather than an `If-Modified-Since` GET: `download.bls.gov` answers `304` to
@@ -173,7 +196,7 @@ prefix, and each named file by the text before its first dot, to the module that
   exist only where each sink says: for oe/ce/sm `*.data.*.value` (`-` = suppressed) and
   `footnote_codes` (empty), and for `qcew` `disclosure_code`, `lq_disclosure_code` and `oty_disclosure_code`
   (empty = disclosed; `N` and `-` stay text, suppressed measures stay `0`). Every `qcew` file is comma-separated and RFC-4180 quoted; QCEW wages are Int64
-  (they pass 2^31). Nothing else is checked: the table is the BLS file, typed, plus the two lineage columns.
+  (they pass 2^31). Nothing else is checked: the table is the BLS file, typed, plus the three lineage columns.
 
 ## OEWS history (`oe.oesm<YY>all`)
 
@@ -236,8 +259,11 @@ and sink; nothing from `dd_scrape.bls`). See `docs/dev/hmda-extraction-plan.md` 
   name`, DuckDB at 2 threads and a 65,536-row partitioned flush, which at its defaults would hold about 6 GB per
   million rows), committed only when the rows written equal that count; a non-integer `lar_count` or a count mismatch
   rolls back and leaves the previous partition. Measured on the 2025 snapshot LAR (13,543,606 rows, equal to the TS
-  `sum(lar_count)`): 1 min 27 s and 4.33 GB peak RSS for the whole `fetch`. **Lake as baseline**: a file whose partition already carries
-  the `Last-Modified` served now is `unchanged` (one HEAD, no GET); `--force` skips that check (the lake is still read first, so an unmigrated lake
+  `sum(lar_count)`): 1 min 27 s and 4.33 GB peak RSS for the whole `fetch`. **Lineage**: every row's `dd_effective_date` is March 1 of the year after the
+  file's activity year (the filing deadline, 12 CFR 1003.5(a)), so `hmda.snapshot_2025_lar` and `hmda.dynamic_2025_lar`
+  both carry `2026-03-01` and differ in `dd_as_at_date`, their zips' `Last-Modified`; `dd_sourced_at` is the run's
+  start. **Lake as baseline**: a file whose partition already carries
+  the `Last-Modified` served now (its `dd_as_at_date`) is `unchanged` (one HEAD, no GET); `--force` skips that check (the lake is still read first, so an unmigrated lake
   fails before any GET).
 - **Everything by default.** A bare `hmda fetch` is every published file: both products, 2018-2025 today, 32 zips and
   ~15.4 GB (~7.7 GB per product). `--product` and `--year` filter what discovery finds (so they cost its HEADs, and
@@ -268,8 +294,8 @@ from dd_scrape import hmda
 next(hmda.discover(("snapshot",)))  # ListingEntry(name='hmda.snapshot_2018_ts', size=228057, modified=...): a generator
 run = hmda.Run(datetime.now(UTC).replace(microsecond=0), hmda.CACHE_ROOT)
 run.dir.mkdir(parents=True)  # .cache/hmda_<timestamp>/
-hmda.fetch(run, "hmda.snapshot_2025_ts")  # FetchResult(name, status, src_modified_at, bytes, rows, table)
-hmda.partition_modified("hmda.snapshot_2025_ts")  # the Last-Modified the partition holds (None: never sunk)
+hmda.fetch(run, "hmda.snapshot_2025_ts")  # FetchResult(name, status, as_at, bytes, rows, table)
+hmda.partition_as_at("hmda.snapshot_2025_ts")  # the dd_as_at_date the partition holds (None: never sunk)
 ```
 
 ## Development

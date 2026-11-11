@@ -5,6 +5,10 @@
 -- types). Measures
 -- are the only nullable columns; a null means BLS published no number. No primary key, unique
 -- or check: DuckLake does not support them.
+-- Both end with the three lineage columns, the max over the workbook rows a row merges (one
+-- workbook stamps all its rows alike): dd_effective_date is April 1 of the year after `year`
+-- (May estimates are scheduled for release the next April), dd_as_at_date the workbook zip's
+-- Last-Modified, dd_sourced_at the start of the run that downloaded it.
 -- `data` is a DuckLake schema nested in `bls` (V1), beside `bls.raw`.
 create schema if not exists lake.bls.data;
 
@@ -37,8 +41,9 @@ create table lake.bls.data.oews_national (
     mean_wage_rse_pct double,      -- 05
     hourly_wages_top_coded boolean not null,
     annual_wages_top_coded boolean not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- One row per year x area x occupation, cross-industry (000000) only: national, state, metro
@@ -70,6 +75,7 @@ create table lake.bls.data.oews_geo (
     mean_wage_rse_pct double,
     hourly_wages_top_coded boolean not null,
     annual_wages_top_coded boolean not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );

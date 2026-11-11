@@ -3,9 +3,9 @@
 Decisions from the HMDA scouting notes (four probes, 2026-11-09; now `docs/sourcing/ffiec/` and
 `docs/knowledge-base/ffiec/hmda/`), as built in
 `packages/dd_scrape/src/dd_scrape/hmda/` (`_schemas.py` columns and `SCHEMAS`; `_files.py` names, session,
-`head`/`discover`/`download`; `_lake.py` `replace_file_partition`, `partition_modified`, `fetch`),
+`head`/`discover`/`download`; `_lake.py` `replace_file_partition`, `partition_as_at`, `fetch`),
 `dd-scrape hmda` in the package's `__init__.py` (registered on the root app in `cli.py`), `incubator/V5__hmda_raw.sql` and `packages/dd_scrape/tests/test_hmda.py`. The shape is
-QCEW's (`qcew-extraction-plan.md` §6): discover -> HEAD compared with the lake's `dd_src_modified_at` -> streamed
+QCEW's (`qcew-extraction-plan.md` §6): discover -> HEAD compared with the lake's `dd_as_at_date` -> streamed
 download, the member's deflate stream rewrapped as gzip in the run dir -> a line pass, then a polars scan -> one
 DuckLake transaction replacing one `filename` partition. Lake access goes through `duckdata` (`open_lake`,
 `transaction`; `duckdata-lake-tooling.md`). **No bls module, table or migration changes**; no `dd_clean`.
@@ -102,7 +102,7 @@ delay (`POLITE_DELAY_S`): a live `hmda discover` made 36 HEADs in 16.9 s.
    extra, 2020/2021 none), and the central directory's CRC and size. 0.3 s instead of ~14 s per uncompressed GB with
    inflate + gzip -1 (a 1.13 GB member, reviewer bench), and the `.gz` is the zip minus its headers and central
    directory (2025 snapshot LAR: 224 B smaller). The partial `.gz` is deleted on any exception.
-5. Return `RawFile(path, src_modified_at)`.
+5. Return `RawFile(path, as_at)`.
 
 Nothing in `download` checks the deflate stream or the CRC: a corrupt member fails the sink's line pass (§4), which
 inflates the whole `.gz` and checks the CRC before the lake is opened, so it still writes nothing (the bad `.gz` stays
@@ -120,17 +120,18 @@ Not in memory: QCEW's `io.BytesIO` of the whole zip would be 0.6-1.5 GB of RSS h
 **Run directory:** `.cache/hmda_<YYYYmmddTHHMMSSZ>/` (`Run.dir`, under `CACHE_ROOT` or `--cache`; same stamp format
 as bls). The `.gz` stays as the run's record, like bls. Two runs in one second refuse to share a directory
 (`mkdir` without `exist_ok`). A run in which every file is `unchanged` still leaves its empty directory, as bls does.
+The directory stamp is the run's `dd_sourced_at` and the file stamp the file's `dd_as_at_date`.
 
-## 4. Read and sink (`replace_file_partition(name, src, *, extracted_at, src_modified_at) -> int`)
+## 4. Read and sink (`replace_file_partition(name, src, *, as_at, sourced_at) -> int`)
 
 ```
-reject a naive stamp
 lf = pl.scan_csv(src.gz, separator="|", quote_char='"', infer_schema=False, encoding="utf8",
                  empty_string_is_null=False, raise_if_empty=True)
   -> header check (+ the one 2018 rename)
 line pass: pl.scan_csv(src.gz, separator="\x1f", quote_char=None, new_columns=["line"])
   -> rows, rows without len(columns) - 1 pipes, rows not starting "<year>|"  (either nonzero -> ValueError)
-frame = lf.select(typed exprs + filename + two stamps)
+frame = stamp(lf.select(typed exprs + filename),          # dd_scrape._lineage; a naive stamp is a ValueError
+              effective_date=pl.lit(date(file.year + 1, 3, 1), pl.Date), as_at=as_at, sourced_at=sourced_at)
 with open_lake("write") as con:  set threads = 2; set partitioned_write_flush_threshold = 65536
   with transaction(con):
     con.register("hmda_src", frame.collect_batches(engine="streaming", lazy=True))
@@ -177,7 +178,8 @@ with open_lake("write") as con:  set threads = 2; set partitioned_write_flush_th
 | TS `lar_count` | `Int64` (strict cast) | `bigint not null` | A count; an integer on every row of all 16 snapshot and dynamic TS files 2018-2025 (verified whole) |
 | **every other LAR and TS column** | `String` | `varchar not null` | Codes with leading zeros (FIPS, tract, zip, tax id), sentinels (`NA`, `Exempt`, `1111`, `8888`, `9999`), ranges (`20%-<30%`, `5-24`, `>74`), float noise (`36.2800000000000011`, `1.4E8`), product- and year-specific number formatting (`10.50000` vs `10.5`; 2020 snapshot `loan_amount` `275000.0`). TS `calendar_quarter` holds `1231` and `2022` in 2022. Typing these is `dd_clean`'s job |
 | `filename` | `String` | `varchar not null` | Partition key |
-| `dd_extracted_at`, `dd_src_modified_at` | `Datetime("us", "UTC")` | `timestamptz not null` | Lineage, as bls |
+| `dd_effective_date` | `Date` | `date not null` | Lineage: March 1 of the file's year + 1, one constant per file (below) |
+| `dd_as_at_date`, `dd_sourced_at` | `Datetime("us", "UTC")` | `timestamptz not null` | Lineage: the zip's `Last-Modified`; the run start |
 
 **No nulls.** Empty fields stay `""` (`empty_string_is_null=False`): empty is a real third state beside `NA` in
 `discount_points`/`lender_credits`, and "unused slot" in the `_2`..`_5` columns. Every column is `not null`. Values
@@ -190,18 +192,19 @@ published).
 create schema if not exists lake.hmda;
 create schema if not exists lake.hmda.raw;
 create table lake.hmda.raw.lar (activity_year smallint not null, lei varchar not null, ... 97 more varchar not null,
-    filename varchar not null, dd_extracted_at timestamptz not null, dd_src_modified_at timestamptz not null);
+    filename varchar not null, dd_effective_date date not null, dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null);
 create table lake.hmda.raw.ts (activity_year smallint not null, calendar_quarter varchar not null, lei varchar not null,
     tax_id varchar not null, agency_code varchar not null, respondent_name varchar not null,
     respondent_state varchar not null, respondent_city varchar not null, respondent_zip_code varchar not null,
-    lar_count bigint not null, filename varchar not null, dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null);
+    lar_count bigint not null, filename varchar not null, dd_effective_date date not null,
+    dd_as_at_date timestamptz not null, dd_sourced_at timestamptz not null);
 -- last: sqlfluff's duckdb dialect cannot parse it (as V4)
 alter table lake.hmda.raw.lar set partitioned by (filename);
 alter table lake.hmda.raw.ts set partitioned by (filename);
 ```
 
-102 and 13 columns. Column order and types equal `SCHEMAS[kind]` exactly, and a test pins it (as for QCEW); the sink
+103 and 14 columns. Column order and types equal `SCHEMAS[kind]` exactly, and a test pins it (as for QCEW); the sink
 does not check its frame against `SCHEMAS` at run time, because the frame's schema depends only on code. The sink
 never creates a table; an unmigrated lake fails with `duckdb.CatalogException`. A schema change ships as a V6+.
 `filename` alone is the partition key: it already determines product and year, and a `(filename, activity_year)` key
@@ -212,7 +215,7 @@ would add nothing but a second level.
 QCEW's §6 contract, with `force` a keyword rather than a `FetchArgs` group (HMDA has one dataset, so the bls
 flag-group pattern buys nothing):
 
-| Lake (`partition_modified`: the partition's one `dd_src_modified_at`, read-only attach; `None` if absent or min != max) | HEAD | Action | status |
+| Lake (`partition_as_at`: the partition's one `dd_as_at_date`, read-only attach; `None` if absent or min != max) | HEAD | Action | status |
 |---|---|---|---|
 | a stamp | same `Last-Modified` | nothing | `unchanged` |
 | a stamp | any other instant | download + sink | `downloaded` |
@@ -223,7 +226,8 @@ flag-group pattern buys nothing):
 The lake is read first even under `force`, so a lake not migrated through V5 fails before any GET. Equality, not
 "newer": a rolled-back upload is re-sunk too. Content-Length is not stored (no lineage column for it); Last-Modified
 is enough and is the same header the sink stamped. Known false positive: a bulk re-upload (Nov 2025) re-downloads
-unchanged data once. ETag is not used (S3 multipart, not a content hash; `If-None-Match` ignored). The sink is one
+unchanged data once. `dd_effective_date` and `dd_sourced_at` take no part: an `unchanged` file keeps the
+`dd_sourced_at` of the run that downloaded it. ETag is not used (S3 multipart, not a content hash; `If-None-Match` ignored). The sink is one
 transaction, so a run that died needs only rerunning.
 
 ## 7. Errors (handled, and no more)
@@ -282,7 +286,7 @@ and the 65,536-row flush of §4):
 - Lake: `lar/filename=hmda.snapshot_2025_lar` 29 parquet files, 678,090,664 B (0.92x the zip; 0.13x the 5.11 GB
   member); `ts` 1 file, 269,439 B.
 - Lake checks (read-only `open_lake`, all < 1 s): one `filename` per table, `activity_year` 2025 only, one
-  `dd_src_modified_at` per partition (2026-06-23 13:29:40/50 UTC); 0 nulls in every column of both tables
+  `dd_as_at_date` per partition (2026-06-23 13:29:40/50 UTC); 0 nulls in every column of both tables
   (`count(*) - count(COLUMNS(*))` summed, and `where not (COLUMNS(*) is not null)`); sentinels kept verbatim:
   `reverse_mortgage` 1/2/`1111` (316,317), `applicant_age` ranges + `8888` (1,825,649), `debt_to_income_ratio`
   ranges, `36`..`49`, `NA`, `Exempt`; `discount_points` `""` 2,999,586 / `NA` 7,137,810 / `Exempt` 320,003;
@@ -305,13 +309,14 @@ and the 65,536-row flush of §4):
   spool gone; two members, only junk, not a zip, a stored member and a short body leave nothing and are not retried;
   a 404 or a missing header leaves nothing; a corrupt CRC or stream passes `download` and is refused by the sink's
   line pass with the lake untouched.
-- Sink: V5's tables equal `SCHEMAS` (names, order, types), 0 nullable columns of 102 and 13, partitioned by
+- Sink: V5's tables equal `SCHEMAS` (names, order, types), 0 nullable columns of 103 and 14, partitioned by
   `filename`; a LAR with sentinels, ranges, empty slots, negatives, float noise and leading zeros kept verbatim with
   no nulls; the TS typed and its text kept; the 2018 header renamed with `""` read as empty; header drift (renamed,
   dropped, comma-separated, other LTV drift, wrong kind) and a naive stamp refused before the lake; a row of another
   or a malformed year, a short or long row or a quoted pipe (line pass), a bad `lar_count` and a count mismatch
   (rollback) all leave the previous partition and the snapshot count as they were, and re-sinking replaces only its
-  own partition (snapshot and dynamic of one year coexist); `partition_modified` is the one stamp or `None`.
+  own partition (snapshot and dynamic of one year coexist); `partition_as_at` is the one stamp or `None`; `dd_effective_date` is
+  March 1 of the file's year + 1, the same for the snapshot and the dynamic file of one year.
 - `fetch`: unchanged (HEAD only, no GET), changed (GET + sink), never-sunk (no HEAD), `force`; a lake without V5 fails
   before any request, even forced.
 - CLI: bare `fetch` is every published file of both products; `--product` and `--year` filter it, TS before LAR;
@@ -321,7 +326,7 @@ and the 65,536-row flush of §4):
 ## 10. Verification
 
 1. `just check` (pyrefly 0 errors, no `cast`/`Any`/`type: ignore`, ruff, sqlfluff) and `just test`: green.
-2. `uv run incubate migrate` applied V5 (102 and 13 columns); live `hmda discover` listed 2018-2025 for each product
+2. `uv run incubate migrate` applied V5 (103 and 14 columns); live `hmda discover` listed 2018-2025 for each product
    and kind (32 files, 36 HEADs, no GET) with exactly the sizes in
    `docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md`.
 3. `hmda fetch hmda.snapshot_2025_ts`, then the 2025 snapshot LAR, then the same again: done 2026-11-09, §8.

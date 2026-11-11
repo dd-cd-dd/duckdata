@@ -31,7 +31,7 @@ from dd_scrape.bls._common import (
     bls_table,
     is_data_file,
     page,
-    raw_table_modified,
+    raw_table_as_at,
     replace_raw_table,
     served_modified,
     sink_table,
@@ -301,19 +301,14 @@ def download(name: str, run: Run) -> RawFile:
         last_modified: str | None = resp.headers.get("Last-Modified")
         if resp.status_code != 200 or last_modified is None:
             raise ValueError(f"{name}: HTTP {resp.status_code}, Last-Modified {last_modified!r}")
-        src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
+        as_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
         chunks: Iterable[bytes] = resp.iter_content(CHUNK_BYTES)
         if history:
             chunks = unzipped(name, chunks, ".xlsx")
-        return RawFile(
-            store_raw(run, name, src_modified_at, chunks, level=0 if history else 1),
-            src_modified_at,
-        )
+        return RawFile(store_raw(run, name, as_at, chunks, level=0 if history else 1), as_at)
 
 
-def replace_history_table(
-    name: str, src: Path, *, extracted_at: datetime, src_modified_at: datetime
-) -> int:
+def replace_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
     """Replace the lake table ``bls_table(name)`` with the history workbook ``src``; count it.
 
     ``src`` is the gzipped ``.xlsx`` ``download`` stored. Its first sheet (by position: the name
@@ -325,8 +320,10 @@ def replace_history_table(
     empty one is null (BLS writes "unset" as a space, an empty string or nothing, by year);
     everything else is kept as published, the sentinels ``*``, ``**``, ``#`` and ``~`` included, so
     nothing is cast and every column is nullable. The strip streams off the parsed sheet into
-    ``sink_table``, which commits only when the rows written equal the sheet's. About 8 s and
-    1.3 GB per workbook, nearly all of it the parse.
+    ``sink_table``, which commits only when the rows written equal the sheet's and stamps every row
+    with April of the year after the workbook's (``effective_date``: the sheet has no year column,
+    so the file name is the source's label). About 8 s and 1.3 GB per workbook, nearly all of it
+    the parse.
     """
     if not is_history_file(name):
         raise ValueError(f"not a oe history file (oe.oesm<YY>all): {name!r}")
@@ -345,8 +342,8 @@ def replace_history_table(
         name,
         df.lazy().rename(renames).select(pl.all().str.strip_chars().replace("", None)),
         df.height,
-        extracted_at=extracted_at,
-        src_modified_at=src_modified_at,
+        as_at=as_at,
+        sourced_at=sourced_at,
     )
 
 
@@ -356,25 +353,43 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
     Equality, not "newer": a file BLS rolled back is re-sunk too. ``args.force`` skips the lookup
     and the HEAD. A history file differs only in its HEAD (``history_head``) and its sink
     (``replace_history_table``); BLS re-posts every year's zip at each release, so all of them are
-    pulled again once a year.
+    pulled again once a year. ``oe.release`` is checked before its sink: every ``description`` must
+    start with ``May ``, else ``ValueError``, because ``effective_date`` holds as a constant that
+    OEWS's one period ``A01`` is May (released the next April).
     """
     history: bool = is_history_file(name)
-    file_schema(name)  # the gate raw_table_modified needs: the name goes into SQL
+    file_schema(name)  # the gate raw_table_as_at needs: the name goes into SQL
     if (
         not args.force
-        and (held := raw_table_modified(name)) is not None
+        and (held := raw_table_as_at(name)) is not None
         and (history_head(name)[1] if history else served_modified(OE, name)) == held
     ):
         return FetchResult(name, "unchanged", held, 0, 0, bls_table(name))
     raw: RawFile = download(name, run)
+    if name == "oe.release" and (
+        drifted := pl.scan_csv(
+            raw.path,
+            separator="\t",
+            quote_char=None,
+            infer_schema=False,
+            with_column_names=lambda cols: [c.strip() for c in cols],
+            empty_string_is_null=False,
+        )
+        .select(pl.col("description").str.strip_chars())
+        .filter(~pl.col("description").str.starts_with("May "))
+        .collect()["description"]
+        .to_list()
+    ):
+        raise ValueError(
+            f"{name}: descriptions {drifted} do not start with 'May ': the OEWS reference month "
+            "moved, and effective_date assumes A01 is May"
+        )
     return FetchResult(
         name,
         "downloaded",
-        raw.src_modified_at,
+        raw.as_at,
         raw.path.stat().st_size,
-        replace_history_table(
-            name, raw.path, extracted_at=run.extracted_at, src_modified_at=raw.src_modified_at
-        )
+        replace_history_table(name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at)
         if history
         else replace_raw_table(
             OE,
@@ -382,8 +397,8 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
             raw.path,
             # the one RFC-4180 quoted file: 6 descriptions hold commas and quotes
             quoted=name == "oe.occupation",
-            extracted_at=run.extracted_at,
-            src_modified_at=raw.src_modified_at,
+            as_at=raw.as_at,
+            sourced_at=run.sourced_at,
         ),
         bls_table(name),
     )

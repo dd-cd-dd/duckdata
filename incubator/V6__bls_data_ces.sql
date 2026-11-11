@@ -51,8 +51,9 @@ create table lake.bls.data.ces_monthly (
     production_aggregate_weekly_hours_index_2002 double,     -- 34, 2002 = 100
     production_aggregate_weekly_payrolls_index_2002 double,  -- 35, 2002 = 100
     preliminary boolean not null,       -- BLS footnote P: the latest two months
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- One row per year x industry: BLS's annual averages (period M13), which exist only not
@@ -93,6 +94,7 @@ create table lake.bls.data.ces_annual (
     production_aggregate_weekly_payrolls bigint,
     production_aggregate_weekly_hours_index_2002 double,
     production_aggregate_weekly_payrolls_index_2002 double,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );

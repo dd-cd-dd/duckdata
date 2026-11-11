@@ -4,7 +4,7 @@ failures, sinking each file layout into a real lake, and fetch against what the 
 
 import gzip
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
 
@@ -15,9 +15,8 @@ import pytest
 
 from dd_scrape.bls import (
     CE,
-    EXTRACTED_AT,
+    LINEAGE_SCHEMA,
     SM,
-    SRC_MODIFIED_AT,
     BlsDatabase,
     CesArgs,
     FetchResult,
@@ -29,6 +28,7 @@ from dd_scrape.bls import (
     is_data_file,
     replace_raw_table,
 )
+from duckdata import LINEAGE
 
 type Lake = Callable[[str], pl.DataFrame]
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
@@ -39,7 +39,8 @@ LAST_MODIFIED: Final = "Wed, 14 Oct 2026 12:30:00 GMT"
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 """``LAST_MODIFIED`` parsed; its ``RUN_STAMP`` is ``20261014T123000Z``."""
 LM: Final = {"Last-Modified": LAST_MODIFIED}
-STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
+POSTED: Final = date(2026, 10, 14)
+"""``MODIFIED``'s UTC date: the effective date of a file with no period."""
 URL: Final = "https://download.bls.gov/pub/time.series"
 BODY: Final = b"footnote_code\tfootnote_text\r\n" + b"A\tData unavailable.\r\n" * 40
 DATA: Final = (
@@ -91,7 +92,7 @@ def test_download_stores_the_body_under_its_last_modified(serve: Serve, tmp_path
     run = started_run(tmp_path)
     got = ces.download(CE, "ce.footnote", run)
     assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", MODIFIED)
-    assert got.src_modified_at.tzinfo is UTC
+    assert got.as_at.tzinfo is UTC
     assert gzip.decompress(got.path.read_bytes()) == BODY  # decoded by niquests, gzipped again
     assert list(run.dir.iterdir()) == [got.path]
     ((method, url, headers),) = sent
@@ -137,39 +138,65 @@ def test_download_failure_leaves_nothing(
 def test_sink_strips_casts_and_nulls_each_layout_onto_its_exact_schema(
     lake: Lake, tmp_path: Path
 ) -> None:
+    """Each row's last source column here is its expected ``dd_effective_date``: the month after a
+    data row's reference month (``M13`` with ``M12``), the day the file was posted for the rest.
+    """
     cases: list[tuple[BlsDatabase, str, str, list[tuple[object, ...]]]] = [
         (CE, "ce.data.0.AllCESSeries",  # "-" and "" are null tokens of value and footnote_codes
          ("series_id        \tyear\tperiod\t       value\tfootnote_codes\r\n"
           "CES0000000001    \t1939\tM01\t       29923\t\r\n"
           "CES0000000001    \t2025\tM10\t           -\tA\r\n"
+          "CES0000000001    \t2025\tM12\t      159626\t\r\n"
           "CES0000000001    \t2025\tM13\t      1234.5\tE,F\r\n"),
-         [("CES0000000001", 1939, "M01", 29923.0, None), ("CES0000000001", 2025, "M10", None, "A"),
-          ("CES0000000001", 2025, "M13", 1234.5, "E,F")]),
-        (SM, "sm.period",  # LF-only, space-padded
+         [("CES0000000001", 1939, "M01", 29923.0, None, date(1939, 2, 1)),
+          ("CES0000000001", 2025, "M10", None, "A", date(2025, 11, 1)),
+          ("CES0000000001", 2025, "M12", 159626.0, None, date(2026, 1, 1)),
+          ("CES0000000001", 2025, "M13", 1234.5, "E,F", date(2026, 1, 1))]),
+        (SM, "sm.data.1.AllData",
+         ("series_id                     \tyear\tperiod\t       value\tfootnote_codes\r\n"
+          "SMS01000000000000001          \t2025\tM12\t      2187.5\t\r\n"
+          "SMS01000000000000001          \t2025\tM13\t      2170.1\t\r\n"
+          "SMS01000000000000001          \t2026\tM09\t      2201.3\tP\r\n"),
+         [("SMS01000000000000001", 2025, "M12", 2187.5, None, date(2026, 1, 1)),
+          ("SMS01000000000000001", 2025, "M13", 2170.1, None, date(2026, 1, 1)),
+          ("SMS01000000000000001", 2026, "M09", 2201.3, "P", date(2026, 10, 1))]),
+        (SM, "sm.period",  # LF-only, space-padded; its period column is a code list, not a period
          "period\tmm\tmonth\nM01\tJAN  \tJanuary             \nM13\tAN13 \tAnnual Average      \n",
-         [("M01", "JAN", "January"), ("M13", "AN13", "Annual Average")]),
+         [("M01", "JAN", "January", POSTED), ("M13", "AN13", "Annual Average", POSTED)]),
         (CE, "ce.industry",  # naics_code's "-" is data, not a null token
          ("industry_code\tnaics_code\tpublishing_status\tindustry_name\tdisplay_level\tselectable\t"
           "sort_sequence\r\n00000000\t-\tA\tTotal nonfarm\t0\tT\t1\r\n"
           "20236000\t236\tA\tConstruction of buildings\t3\tF\t60\r\n"),
-         [("00000000", "-", "A", "Total nonfarm", 0, True, 1),
-          ("20236000", "236", "A", "Construction of buildings", 3, False, 60)]),
-        (SM, "sm.series",
+         [("00000000", "-", "A", "Total nonfarm", 0, True, 1, POSTED),
+          ("20236000", "236", "A", "Construction of buildings", 3, False, 60, POSTED)]),
+        (SM, "sm.series",  # a catalogue row is not a datapoint: not from its end_period
          ("series_id                     \tstate_code\tarea_code\tsupersector_code\tindustry_code\t"
           "data_type_code\tseasonal\tbenchmark_year\tfootnote_codes\tbegin_year\tbegin_period\t"
           "end_year\tend_period\r\nSMS00000000000000021          \t00\t00000\t00\t00000000\t21\t"
           "S\t2025\t\t1991\tM01\t2026\tM09\r\n"),
          [("SMS00000000000000021", "00", "00000", "00", "00000000", "21", "S", 2025, None, 1991,
-           "M01", 2026, "M09")]),
+           "M01", 2026, "M09", POSTED)]),
     ]  # fmt: skip
     for db, name, text, rows in cases:
         (src := tmp_path / name).write_text(text, newline="")
         assert replace_raw_table(
-            db, name, src, quoted=False, extracted_at=AT, src_modified_at=MODIFIED
-        ) == len(rows)
+            db, name, src, quoted=False, as_at=MODIFIED, sourced_at=AT
+        ) == len(rows)  # fmt: skip
         df: pl.DataFrame = lake(f"from {bls_table(name)} order by all")
-        assert df.schema == pl.Schema({**file_schema(db, name), **STAMP})
-        assert df.rows() == [(*row, AT, MODIFIED) for row in rows]
+        assert df.schema == pl.Schema({**file_schema(db, name), **LINEAGE_SCHEMA})
+        assert df.rows() == [(*row, MODIFIED, AT) for row in rows]
+        assert lake(
+            "select distinct is_nullable from duckdb_columns() "  # noqa: S608
+            f"where database_name = 'lake' and table_name = '{bls_table(name).rpartition('.')[2]}' "
+            f"and column_name in {LINEAGE}"
+        ).rows() == [(False,)]
+    # a period BLS never published has no release month: the sink fails, the table stands
+    (src := tmp_path / "ce.data.0.AllCESSeries").write_text(
+        cases[0][2].replace("M13", "M14"), newline=""
+    )
+    with pytest.raises(duckdb.InvalidInputException, match="replace_strict"):
+        replace_raw_table(CE, src.name, src, quoted=False, as_at=LATER, sourced_at=LATER)
+    assert lake(f"from {bls_table(src.name)}").height == 4
 
 
 def test_fetch_compares_the_lake_with_the_upload_bls_serves(
@@ -180,7 +207,7 @@ def test_fetch_compares_the_lake_with_the_upload_bls_serves(
     """
     (src := tmp_path / "sm.footnote").write_bytes(BODY)
     assert replace_raw_table(
-        SM, "sm.footnote", src, quoted=False, extracted_at=AT, src_modified_at=MODIFIED
+        SM, "sm.footnote", src, quoted=False, as_at=MODIFIED, sourced_at=AT
     ) == 40  # fmt: skip
     run = started_run(tmp_path, LATER)
     table, url = bls_table("sm.footnote"), f"{URL}/sm/sm.footnote"
@@ -192,22 +219,25 @@ def test_fetch_compares_the_lake_with_the_upload_bls_serves(
     assert lake("from lake.snapshots()").equals(snapshots)
     # force asks neither the lake nor the server
     forced = ces.fetch(run, "sm.footnote", CesArgs(dataset="sm", force=True))
-    assert (forced.status, forced.src_modified_at, forced.rows) == ("downloaded", MODIFIED, 40)
+    assert (forced.status, forced.as_at, forced.rows) == ("downloaded", MODIFIED, 40)
     assert [(m, u) for m, u, _ in sent] == [("HEAD", url), ("GET", url)]
     # BLS re-uploaded it: HEAD, GET, the table replaced (not appended)
     served = datetime(2026, 11, 6, 13, 30, 0, tzinfo=UTC)
     short: bytes = BODY[: BODY.index(b"\r\n", 40) + 2]
     sent = serve(200, {"Content-Length": str(len(short)), "Last-Modified": "Fri, 06 Nov 2026 13:30:00 GMT"}, short)  # fmt: skip  # noqa: E501
     changed = ces.fetch(run, "sm.footnote", CesArgs(dataset="sm"))
-    assert (changed.status, changed.src_modified_at, changed.rows) == ("downloaded", served, 1)
+    assert (changed.status, changed.as_at, changed.rows) == ("downloaded", served, 1)
     assert [m for m, *_ in sent] == ["HEAD", "GET"]
-    stamps: pl.DataFrame = lake(f"from {table}").group_by(EXTRACTED_AT, SRC_MODIFIED_AT).len()
-    assert stamps.rows() == [(LATER, served, 1)]
+    stamps: pl.DataFrame = lake(f"from {table}").group_by(LINEAGE).len()
+    assert stamps.rows() == [(date(2026, 11, 6), served, LATER, 1)]  # effective when re-posted
     # a data file never sunk has no table to compare: straight to the GET
     name = "ce.data.00a.TotalNonfarm.Employment"
     sent = serve(200, {"Content-Length": str(len(DATA))} | LM, DATA)
     data = ces.fetch(run, name, CesArgs(dataset="ce"))
     assert (data.status, data.rows, data.table) == ("downloaded", 1, bls_table(name))
+    assert lake(f"select {', '.join(LINEAGE)} from {data.table}").rows() == [  # noqa: S608
+        (date(2026, 10, 1), MODIFIED, LATER)  # 2026 M09: the month after, whenever it was posted
+    ]
     assert [(m, u) for m, u, _ in sent] == [("GET", f"{URL}/ce/{name}")]
     assert sorted(p.name for p in run.dir.iterdir()) == [
         f"{name}_20261014T123000Z.gz",

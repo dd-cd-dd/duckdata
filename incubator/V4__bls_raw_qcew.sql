@@ -5,10 +5,14 @@
 -- `qcew_qtrly_singlefile`, every `qcew.<year>_annual_singlefile` in `qcew_annual_singlefile`, each
 -- of the five titles in its own. Each table is partitioned by `filename` (the BLS file name,
 -- appended to every row by the download), so replacing one file is a whole-partition drop.
--- Columns are each file as `download` writes it (BLS's columns, then `filename`), then the two
--- lineage stamps, and must match dd_scrape.bls.qcew.file_schema(name) plus `dd_extracted_at` /
--- `dd_src_modified_at` exactly (names, order, types: String varchar, Int16 smallint, Int64 bigint,
--- Float64 double, Datetime(us, UTC) timestamptz). Only the three `*disclosure_code` columns are
+-- Columns are each file as `download` writes it (BLS's columns, then `filename`), then the three
+-- lineage columns, and must match dd_scrape.bls.qcew.file_schema(name) plus
+-- dd_scrape.bls.LINEAGE_SCHEMA exactly (names, order, types: String varchar, Int16 smallint, Int64
+-- bigint, Float64 double, Date date, Datetime(us, UTC) timestamptz). `dd_effective_date` is the
+-- first day of the month BLS schedules the row's first release in (Q1 August, Q2 December, Q3
+-- March and Q4 or annual June of the next year; a title: the UTC date of its `dd_as_at_date`),
+-- `dd_as_at_date` the `Last-Modified` of the zip or CSV that delivered the row and `dd_sourced_at`
+-- the start of the run that downloaded it. Only the three `*disclosure_code` columns are
 -- nullable (empty = disclosed, no flag); codes stay varchar (`01000`, `C1018`, `31-33`). No
 -- primary key, unique or check: DuckLake does not support them. Lives in V1's `bls.raw`.
 
@@ -59,8 +63,9 @@ create table lake.bls.raw.qcew_qtrly_singlefile (
     oty_avg_wkly_wage_chg bigint not null,
     oty_avg_wkly_wage_pct_chg double not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- The annual counterpart (`qtr` is always A): the same layout over the 7 annual measures.
@@ -104,8 +109,9 @@ create table lake.bls.raw.qcew_annual_singlefile (
     oty_avg_annual_pay_chg bigint not null,
     oty_avg_annual_pay_pct_chg double not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- The five title CSVs of www.bls.gov/cew/classifications/ (current vintage), one table each.
@@ -113,40 +119,45 @@ create table lake.bls.raw.qcew_area_titles (
     area_fips varchar not null,
     area_title varchar not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 create table lake.bls.raw.qcew_industry_titles (
     industry_code varchar not null,
     industry_title varchar not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 create table lake.bls.raw.qcew_ownership_titles (
     own_code varchar not null,
     own_title varchar not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 create table lake.bls.raw.qcew_size_titles (
     size_code varchar not null,
     size_title varchar not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 create table lake.bls.raw.qcew_agglevel_titles (
     agglvl_code varchar not null,
     agglvl_title varchar not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- Partition every table by `filename`. Last because sqlfluff's duckdb dialect cannot parse

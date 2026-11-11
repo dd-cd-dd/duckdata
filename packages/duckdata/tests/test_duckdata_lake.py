@@ -4,7 +4,7 @@ import duckdb
 import polars as pl
 import pytest
 
-from duckdata import LAKE, open_lake, transaction
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LAKE, LINEAGE, SOURCED_AT, open_lake, transaction
 
 
 def rows(con: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
@@ -67,3 +67,25 @@ def test_transaction_rolls_back_and_reraises(lake: Path) -> None:
             replace(con, "delete from lake.main.t", "insert into lake.main.t by name from src")
     with open_lake() as con:
         assert rows(con) == [(1,)]
+
+
+def test_lineage_names_and_order(lake: Path) -> None:
+    assert LINEAGE == (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
+    assert LINEAGE == ("dd_effective_date", "dd_as_at_date", "dd_sourced_at")
+    # the names and the types the migrations declare them with hold in the lake, never null
+    with open_lake("write") as con:
+        con.execute(
+            f"create table lake.main.stamped (x integer, {EFFECTIVE_DATE} date not null, "
+            f"{AS_AT_DATE} timestamptz not null, {SOURCED_AT} timestamptz not null)"
+        )
+        described = con.execute("describe lake.main.stamped").fetchall()
+        assert [(name, kind, null) for name, kind, null, *_ in described][1:] == [
+            (EFFECTIVE_DATE, "DATE", "NO"),
+            (AS_AT_DATE, "TIMESTAMP WITH TIME ZONE", "NO"),
+            (SOURCED_AT, "TIMESTAMP WITH TIME ZONE", "NO"),
+        ]
+        with pytest.raises(duckdb.ConstraintException, match="NOT NULL"):
+            con.execute(
+                "insert into lake.main.stamped "
+                "values (1, null, timestamptz '2026-05-15 14:00:00+00', now())"
+            )

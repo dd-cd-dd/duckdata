@@ -6,22 +6,21 @@ The lake is the baseline: ``fetch`` compares the ``Last-Modified`` the partition
 the one served now, never an earlier run directory.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 import polars as pl
 
+from dd_scrape._lineage import stamp
 from dd_scrape.hmda._files import HmdaFile, RawFile, Run, download, head
 from dd_scrape.hmda._schemas import (
     COLUMNS,
-    EXTRACTED_AT,
     FILENAME,
     LAR_2018_COLUMNS,
-    SRC_MODIFIED_AT,
     TYPED,
 )
-from duckdata import open_lake, transaction
+from duckdata import AS_AT_DATE, open_lake, transaction
 
 
 class FetchResult(NamedTuple):
@@ -29,7 +28,8 @@ class FetchResult(NamedTuple):
     status: Literal["downloaded", "unchanged"]
     """``downloaded`` (a fresh ``.gz`` in ``run.dir``, sunk) or ``unchanged`` (the partition
     already holds the upload served now: nothing downloaded or sunk, ``bytes`` and ``rows`` 0)."""
-    src_modified_at: datetime
+    as_at: datetime
+    """The zip's ``Last-Modified``: the ``dd_as_at_date`` the partition's rows carry."""
     bytes: int
     """Size of the gzipped member on disk (not of the zip); 0 when ``unchanged``."""
     rows: int
@@ -38,17 +38,22 @@ class FetchResult(NamedTuple):
     """``lake.hmda.raw.lar`` or ``lake.hmda.raw.ts``."""
 
 
-def replace_file_partition(
-    name: str, src: Path, *, extracted_at: datetime, src_modified_at: datetime
-) -> int:
+def replace_file_partition(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
     """Replace the ``filename = name`` partition of ``name``'s table with ``src``; count it.
 
-    ``src`` is the gzipped member ``download`` wrote. Before the lake is opened (each a
-    ``ValueError``): a naive stamp; a header that is not the kind's ``COLUMNS`` exactly, or the
-    2018 snapshot's ``LAR_2018_COLUMNS``, whose ``loan_to_value_ratio`` is renamed
-    ``combined_loan_to_value_ratio``; and, in one pass over the physical lines (no quoting, so it
-    is independent of the parser), any row without exactly ``len(columns) - 1`` pipes or not
-    starting ``<year>|`` (``activity_year`` is the first column of both kinds). A short row is
+    ``src`` is the gzipped member ``download`` wrote. Every row is stamped by ``stamp``:
+    ``dd_as_at_date`` is ``as_at`` (the zip's ``Last-Modified``), ``dd_sourced_at`` is
+    ``sourced_at`` (the run's start) and ``dd_effective_date`` is March 1 of the year after the
+    file's activity year, the filing deadline (12 CFR 1003.5(a)), so the snapshot and the dynamic
+    file of one year share it and differ only in ``dd_as_at_date``. The line pass below proves the
+    file name's year is every row's ``activity_year``.
+
+    Before the lake is opened (each a ``ValueError``): a header that is not the kind's ``COLUMNS``
+    exactly, or the 2018 snapshot's ``LAR_2018_COLUMNS``, whose ``loan_to_value_ratio`` is renamed
+    ``combined_loan_to_value_ratio``; a naive stamp (``stamp`` refuses it); and, in one pass over
+    the physical lines (no quoting, so it is independent of the parser), any row without exactly
+    ``len(columns) - 1`` pipes or not starting ``<year>|`` (``activity_year`` is the first column
+    of both kinds). A short row is
     caught here because polars pads a missing trailing field with ``""``, which would otherwise
     commit invented empty strings; a ``|`` inside a quoted field is refused the same way (none
     seen). That pass also counts the rows the insert must equal.
@@ -64,8 +69,6 @@ def replace_file_partition(
     holds about 6 GB per million rows (``docs/dev/ducklake-streaming-sink.md``). The table is never
     created here: a lake not migrated through V5 raises ``duckdb.CatalogException``.
     """
-    if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
-        raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
     file: HmdaFile = HmdaFile.parse(name)
     table: str = file.table
     columns: tuple[str, ...] = COLUMNS[file.kind]
@@ -110,11 +113,14 @@ def replace_file_partition(
             )
         case counted:
             raise ValueError(f"{name}: counting the file's lines gave {counted!r}")
-    frame: pl.LazyFrame = lf.select(
-        *(pl.col(c).cast(TYPED.get(c, pl.String), strict=True) for c in columns),
-        pl.lit(name, pl.String).alias(FILENAME),
-        pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
-        pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
+    frame: pl.LazyFrame = stamp(
+        lf.select(
+            *(pl.col(c).cast(TYPED.get(c, pl.String), strict=True) for c in columns),
+            pl.lit(name, pl.String).alias(FILENAME),
+        ),
+        effective_date=pl.lit(date(file.year + 1, 3, 1), pl.Date),
+        as_at=as_at,
+        sourced_at=sourced_at,
     )
     with open_lake("write") as con:
         con.execute("set threads = 2")
@@ -131,8 +137,8 @@ def replace_file_partition(
     return rows
 
 
-def partition_modified(name: str) -> datetime | None:
-    """The one ``dd_src_modified_at`` of ``name``'s partition, on a read-only attach.
+def partition_as_at(name: str) -> datetime | None:
+    """The one ``dd_as_at_date`` of ``name``'s partition, on a read-only attach.
 
     ``None`` if the partition is absent or its rows carry more than one stamp (one sink writes one
     upload, so that should not happen; if it does, no single upload is what the lake holds and
@@ -142,7 +148,7 @@ def partition_modified(name: str) -> datetime | None:
     table: str = HmdaFile.parse(name).table
     with open_lake("read") as con:
         match con.execute(
-            f"select epoch_us(min({SRC_MODIFIED_AT})), epoch_us(max({SRC_MODIFIED_AT})) "  # noqa: S608
+            f"select epoch_us(min({AS_AT_DATE})), epoch_us(max({AS_AT_DATE})) "  # noqa: S608
             f"from {table} where {FILENAME} = ?",
             [name],
         ).fetchall():
@@ -155,7 +161,7 @@ def partition_modified(name: str) -> datetime | None:
             case [(None, None)]:
                 return None
             case got:
-                raise ValueError(f"{name}: the lake answered {got!r} for its {SRC_MODIFIED_AT}")
+                raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")
 
 
 def fetch(run: Run, name: str, *, force: bool = False) -> FetchResult:
@@ -174,7 +180,7 @@ def fetch(run: Run, name: str, *, force: bool = False) -> FetchResult:
     died needs only rerunning.
     """
     table: str = HmdaFile.parse(name).table
-    held: datetime | None = partition_modified(name)
+    held: datetime | None = partition_as_at(name)
     if not force and held is not None:
         if (served := head(name)) is None:
             raise FileNotFoundError(f"{name}: HTTP 404, no longer published")
@@ -184,10 +190,8 @@ def fetch(run: Run, name: str, *, force: bool = False) -> FetchResult:
     return FetchResult(
         name,
         "downloaded",
-        raw.src_modified_at,
+        raw.as_at,
         raw.path.stat().st_size,
-        replace_file_partition(
-            name, raw.path, extracted_at=run.extracted_at, src_modified_at=raw.src_modified_at
-        ),
+        replace_file_partition(name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at),
         table,
     )

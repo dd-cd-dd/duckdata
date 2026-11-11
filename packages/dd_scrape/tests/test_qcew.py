@@ -1,12 +1,13 @@
 """QCEW (``qcew``): names, ``with_filename``, the zip download, the download page; synthetic CSVs
-sunk into a real lake (a file's or a quarter's partition replaced in one transaction); and fetch
+sunk into a real lake (a file's or a quarter's partition replaced in one transaction, every row
+stamped with its lineage: the release month of its quarter, the upload, the run); and fetch
 against it (never sunk, unchanged, changed, forced, not migrated)."""
 
 import gzip
 import io
 import zipfile
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Final
 
@@ -15,8 +16,7 @@ import polars as pl
 import pytest
 
 from dd_scrape.bls import (
-    EXTRACTED_AT,
-    SRC_MODIFIED_AT,
+    LINEAGE_SCHEMA,
     FetchResult,
     QcewArgs,
     Qtr,
@@ -31,6 +31,7 @@ from dd_scrape.bls._qcew import (
     QCEW_QTRLY_SCHEMA,
     QCEW_SCHEMAS,
 )
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
 
 type Lake = Callable[[str], pl.DataFrame]
 type Sent = list[tuple[str, str, dict[str, str]]]
@@ -41,7 +42,8 @@ LATER: Final = datetime(2026, 11, 8, 8, 0, 0, tzinfo=UTC)
 LATEST: Final = datetime(2026, 11, 9, 8, 0, 0, tzinfo=UTC)
 LAST_MODIFIED: Final = "Fri, 21 Aug 2026 13:05:09 GMT"
 MODIFIED: Final = datetime(2026, 8, 21, 13, 5, 9, tzinfo=UTC)
-STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
+Q1_2026: Final = date(2026, 8, 1)
+"""``dd_effective_date`` of a 2026 Q1 row: QCEW's first quarter is scheduled for August."""
 DISCLOSURE: Final = ("disclosure_code", "lq_disclosure_code", "oty_disclosure_code")
 """The only columns of a qcew data file that may be null (``""`` = disclosed, no flag)."""
 STAMPED: Final = {"Last-Modified": LAST_MODIFIED}
@@ -117,11 +119,11 @@ ZIPPED: Final = zipped(("2026.q1-q1.singlefile.csv", QTRLY.encode()))
 
 
 def sink(tmp_path: Path, name: str, body: str, at: datetime = AT, *, qtr: Qtr | None = None) -> int:
-    """Write ``body`` tagged as ``name`` and sink it (or its quarter), stamped ``at`` and, if that
-    is ``AT``, ``MODIFIED``: a later run's rows are a later upload's."""
+    """Write ``body`` tagged as ``name`` and sink it (or its quarter), sourced ``at`` and as at
+    ``MODIFIED`` if that is ``AT``, else ``at``: a later run's rows are a later upload's."""
     (src := tmp_path / name).write_bytes(tagged(name, body))
     upload: datetime = MODIFIED if at == AT else at
-    return qcew.replace_file_partition(name, src, extracted_at=at, src_modified_at=upload, qtr=qtr)
+    return qcew.replace_file_partition(name, src, as_at=upload, sourced_at=at, qtr=qtr)
 
 
 def snapshots(lake: Lake) -> int:
@@ -162,7 +164,7 @@ def test_a_name_that_is_not_a_qcew_file_gets_no_url_table_or_fetch(
 ) -> None:
     sent: Sent = serve(200, STAMPED, b"")
     assert not qcew.is_data_file(name)
-    for call in (qcew.file_url, qcew.qcew_table, qcew.partition_modified):
+    for call in (qcew.file_url, qcew.qcew_table, qcew.partition_as_at):
         with pytest.raises(ValueError, match="not a qcew file"):
             call(name)
     with pytest.raises(ValueError, match="not a qcew file"):
@@ -293,22 +295,24 @@ def test_sink_rejects_drift_before_the_lake(tmp_path: Path, src: bytes) -> None:
     """No lake here: the header is checked before the sink attaches one."""
     (tmp_path / Q2026).write_bytes(src)
     with pytest.raises(ValueError, match=r"columns .* != expected"):
-        qcew.replace_file_partition(
-            Q2026, tmp_path / Q2026, extracted_at=AT, src_modified_at=MODIFIED
-        )
-    with pytest.raises(ValueError, match="naive"):
-        qcew.replace_file_partition(
-            Q2026, tmp_path / Q2026, extracted_at=AT, src_modified_at=MODIFIED.replace(tzinfo=None)
-        )
+        qcew.replace_file_partition(Q2026, tmp_path / Q2026, as_at=MODIFIED, sourced_at=AT)
+    (tmp_path / Q2026).write_bytes(tagged(Q2026, QTRLY))
+    for as_at, sourced_at in (
+        (MODIFIED.replace(tzinfo=None), AT),
+        (MODIFIED, AT.replace(tzinfo=None)),
+    ):
+        with pytest.raises(ValueError, match="naive"):
+            qcew.replace_file_partition(Q2026, tmp_path / Q2026, as_at=as_at, sourced_at=sourced_at)
 
 
 def test_v4_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
-    """Every ``bls.raw`` table is a QCEW one, with the sink's columns in file order, NOT NULL but
-    for the disclosure codes, and partitioned by ``filename``. (``test_sink_types_every_kind`` reads
-    the types back: ``insert ... by name`` would cast silently.)"""
+    """Every ``bls.raw`` table is a QCEW one, with the sink's columns in file order then the three
+    lineage columns, NOT NULL but for the disclosure codes, and partitioned by ``filename``.
+    (``test_sink_types_every_kind`` reads the types back: ``insert ... by name`` would cast
+    silently.)"""
     expected: dict[str, list[tuple[str, bool]]] = {
         qcew.qcew_table(n).removeprefix("lake.bls.raw."): [
-            (c, c in DISCLOSURE) for c in [*qcew.file_schema(n), *STAMP]
+            (c, c in DISCLOSURE) for c in [*qcew.file_schema(n), *LINEAGE_SCHEMA]
         ]
         for n in ("qcew.1990_qtrly_singlefile", "qcew.2026_annual_singlefile", *QCEW_SCHEMAS)
     }
@@ -344,7 +348,7 @@ def test_sink_types_every_kind(lake: Lake, tmp_path: Path) -> None:
     titles: str = 'area_fips,area_title\r\n01001,"Autauga County, Alabama"\r\n"US000",U.S. TOTAL'
     assert sink(tmp_path, "qcew.area_titles", titles) == 2
     q: pl.DataFrame = lake(f"from {TABLE} order by area_fips")
-    assert q.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **STAMP})
+    assert q.schema == pl.Schema({**QCEW_QTRLY_SCHEMA, **LINEAGE_SCHEMA})
     assert q.select("area_fips", "industry_code", "year", *DISCLOSURE, "qtrly_estabs").rows() == [
         ("01000", "31-33", 2026, None, None, None, 1234),
         ("01001", "10", 1990, "-", None, None, 0),
@@ -353,17 +357,21 @@ def test_sink_types_every_kind(lake: Lake, tmp_path: Path) -> None:
     assert q.select("lq_qtrly_estabs", "oty_qtrly_estabs_chg", "oty_qtrly_estabs_pct_chg").rows()[
         0
     ] == (1.05, -12, -2.4)
-    assert q.select(FILENAME, *STAMP).unique().rows() == [(Q2026, AT, MODIFIED)]
+    assert q.select(FILENAME, *LINEAGE).rows() == [
+        (Q2026, Q1_2026, MODIFIED, AT),
+        (Q2026, date(1990, 8, 1), MODIFIED, AT),  # by the row's own year, not the file's
+        (Q2026, Q1_2026, MODIFIED, AT),
+    ]
     assert q.drop(*DISCLOSURE).null_count().sum_horizontal().item() == 0
     a: pl.DataFrame = lake("from lake.bls.raw.qcew_annual_singlefile")
-    assert a.schema == pl.Schema({**QCEW_ANNUAL_SCHEMA, **STAMP})
+    assert a.schema == pl.Schema({**QCEW_ANNUAL_SCHEMA, **LINEAGE_SCHEMA})
     wages: tuple[str, ...] = ("total_annual_wages", "oty_taxable_annual_wages_chg")
     assert a.select("qtr", *wages, *DISCLOSURE).rows() == [
         ("A", 12_553_000_000_000, -9_982_526_190, None, None, None)
     ]
     t: pl.DataFrame = lake("from lake.bls.raw.qcew_area_titles order by area_fips")
-    assert t.schema == pl.Schema({**QCEW_SCHEMAS["qcew.area_titles"], **STAMP})
-    assert t.drop(*STAMP).rows() == [
+    assert t.schema == pl.Schema({**QCEW_SCHEMAS["qcew.area_titles"], **LINEAGE_SCHEMA})
+    assert t.drop(*LINEAGE).rows() == [
         ("01001", "Autauga County, Alabama", "qcew.area_titles"),
         ("US000", "U.S. TOTAL", "qcew.area_titles"),
     ]
@@ -405,32 +413,105 @@ def test_sink_replaces_only_its_partition_and_rolls_back_whole(
     rows: pl.DataFrame = lake(f"from {TABLE} order by {FILENAME}, area_fips")
     assert rows.filter(pl.col(FILENAME) == y2025).equals(held)
     assert rows.filter(pl.col(FILENAME) == Q2026).select(
-        "area_fips", "disclosure_code", "qtrly_estabs", EXTRACTED_AT
-    ).rows() == [("01000", "N", 0, LATER), ("C1018", "N", 10, LATER)]
+        "area_fips", "disclosure_code", "qtrly_estabs", *LINEAGE
+    ).rows() == [
+        # a revision moves the as-at date (and a refetch the sourced-at), never the effective date
+        ("01000", "N", 0, Q1_2026, LATER, LATER),
+        ("C1018", "N", 10, Q1_2026, LATER, LATER),
+    ]
+
+
+def test_sink_stamps_each_row_with_its_quarters_release_month(lake: Lake, tmp_path: Path) -> None:
+    """Q1 is August, Q2 December, Q3 March and Q4 June of the next year; an annual row June of the
+    next year, with Q4; all by the row's own ``year`` and ``qtr``, on the first of the month. A
+    title has no period: the UTC date of its upload, whatever zone the stamp arrived in."""
+    row: str = QTRLY.split("\r\n")[1]
+    quarters: str = header(QCEW_QTRLY_SCHEMA) + "".join(
+        row.replace('"2026","1"', f'"{year}","{qtr}"') + "\r\n"
+        for year in (1990, 2025)
+        for qtr in "1234"
+    )
+    assert sink(tmp_path, "qcew.2025_qtrly_singlefile", quarters) == 8
+    assert lake(
+        f"select year, qtr, {EFFECTIVE_DATE} from {TABLE} order by all"  # noqa: S608
+    ).rows() == [
+        (1990, "1", date(1990, 8, 1)),
+        (1990, "2", date(1990, 12, 1)),
+        (1990, "3", date(1991, 3, 1)),
+        (1990, "4", date(1991, 6, 1)),
+        (2025, "1", date(2025, 8, 1)),
+        (2025, "2", date(2025, 12, 1)),
+        (2025, "3", date(2026, 3, 1)),
+        (2025, "4", date(2026, 6, 1)),
+    ]
+    annual: str = ANNUAL + ANNUAL.split("\r\n")[1].replace('"2025","A"', '"1990","A"') + "\r\n"
+    assert sink(tmp_path, "qcew.2025_annual_singlefile", annual) == 2
+    assert lake(
+        f"select year, {EFFECTIVE_DATE} from lake.bls.raw.qcew_annual_singlefile order by all"  # noqa: S608
+    ).rows() == [(1990, date(1991, 6, 1)), (2025, date(2026, 6, 1))]
+    # 2026-09-02 08:30 in Tokyo is still 2026-09-01 in UTC
+    tokyo: datetime = datetime(2026, 9, 2, 8, 30, tzinfo=timezone(timedelta(hours=9)))
+    (src := tmp_path / "qcew.size_titles").write_bytes(
+        tagged("qcew.size_titles", "size_code,size_title\r\n0,All sizes\r\n1,Fewer than 5\r\n")
+    )
+    assert qcew.replace_file_partition("qcew.size_titles", src, as_at=tokyo, sourced_at=AT) == 2
+    assert lake("from lake.bls.raw.qcew_size_titles").select(LINEAGE).unique().rows() == [
+        (date(2026, 9, 1), tokyo.astimezone(UTC), AT)
+    ]
+    assert qcew.partition_as_at("qcew.size_titles") == tokyo
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        (Q2026, QTRLY.replace('"2026","1"', '"2026","A"')),
+        (Q2026, QTRLY.replace('"2026","1"', '"2026","5"')),
+        ("qcew.2025_annual_singlefile", ANNUAL.replace('"2025","A"', '"2025","4"')),
+    ],
+    ids=["annual-in-qtrly", "fifth-quarter", "quarter-in-annual"],
+)
+def test_sink_refuses_a_quarter_its_kind_has_no_release_month_for(
+    lake: Lake, tmp_path: Path, name: str, body: str
+) -> None:
+    """The period map is strict: a ``qtr`` with no scheduled month raises when the lake pulls the
+    stream, never a null or a guessed date, and nothing is committed."""
+    count: int = snapshots(lake)
+    with pytest.raises(duckdb.InvalidInputException, match="replace_strict"):
+        sink(tmp_path, name, body)
+    assert snapshots(lake) == count
+    assert lake(f"select count(*) as n from {qcew.qcew_table(name)}")["n"].item() == 0  # noqa: S608
 
 
 def test_sink_a_quarter_replaces_only_that_quarters_rows(lake: Lake, tmp_path: Path) -> None:
     """Q1 is in the lake from upload ``MODIFIED``; sinking Q2 of upload ``LATER`` (whose Q1 is
-    revised) leaves the held Q1, and the partition no longer has one stamp until a whole sink."""
+    revised) leaves the held Q1, and the partition no longer has one stamp until a whole sink.
+    Each quarter's rows carry that quarter's release month and their own sink's two stamps."""
     q2: str = QTRLY.split("\r\n")[1].replace('"1","",1234', '"2","",77') + "\r\n"
     assert sink(tmp_path, Q2026, QTRLY) == 3
-    assert qcew.partition_modified(Q2026) == qcew.partition_modified(Q2026, "1") == MODIFIED
-    assert qcew.partition_modified(Q2026, "2") is None
+    assert qcew.partition_as_at(Q2026) == qcew.partition_as_at(Q2026, "1") == MODIFIED
+    assert qcew.partition_as_at(Q2026, "2") is None
     with pytest.raises(ValueError, match=f"{Q2026}: no rows of quarter 3"):
         sink(tmp_path, Q2026, QTRLY, LATER, qtr="3")
     revised: str = QTRLY.replace('"",1234,', '"N",0,') + q2  # B revises Q1 too
     assert sink(tmp_path, Q2026, revised, LATER, qtr="2") == 1
     rows: pl.DataFrame = lake(f"from {TABLE} order by qtr, area_fips")
-    assert rows.select("qtr", "area_fips", "qtrly_estabs", SRC_MODIFIED_AT).rows() == [
-        ("1", "01000", 1234, MODIFIED),  # the held Q1, not the revised one
-        ("1", "01001", 0, MODIFIED),
-        ("1", "C1018", 10, MODIFIED),
-        ("2", "01000", 77, LATER),
+    assert rows.select("qtr", "area_fips", "qtrly_estabs", *LINEAGE).rows() == [
+        ("1", "01000", 1234, Q1_2026, MODIFIED, AT),  # the held Q1, not the revised one
+        ("1", "01001", 0, date(1990, 8, 1), MODIFIED, AT),
+        ("1", "C1018", 10, Q1_2026, MODIFIED, AT),
+        ("2", "01000", 77, date(2026, 12, 1), LATER, LATER),
     ]
-    assert qcew.partition_modified(Q2026, "2") == LATER
-    assert qcew.partition_modified(Q2026) is None  # two uploads: no one stamp
+    assert qcew.partition_as_at(Q2026, "2") == LATER
+    assert qcew.partition_as_at(Q2026) is None  # two uploads: no one stamp
     assert sink(tmp_path, Q2026, QTRLY + q2, LATER) == 4  # a whole sink: one upload again
-    assert qcew.partition_modified(Q2026) == LATER
+    assert qcew.partition_as_at(Q2026) == LATER
+    whole: pl.DataFrame = lake(f"from {TABLE}")
+    assert whole.select(AS_AT_DATE, SOURCED_AT).unique().rows() == [(LATER, LATER)]
+    assert whole.group_by("qtr", EFFECTIVE_DATE).len().sort("qtr", EFFECTIVE_DATE).rows() == [
+        ("1", date(1990, 8, 1), 1),  # the same dates as before the re-sink
+        ("1", Q1_2026, 2),
+        ("2", date(2026, 12, 1), 1),
+    ]
 
 
 def test_fetch_downloads_only_when_the_served_upload_differs(
@@ -438,7 +519,8 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
 ) -> None:
     """Another year's partition is not this file's (GET, no HEAD); the same upload again is one
     HEAD and no write; a rolled-back upload (equality, not "newer") is HEAD then GET, replacing only
-    2026; ``force`` skips the HEAD."""
+    2026; ``force`` skips the HEAD. Only ``dd_as_at_date`` is compared: an unchanged file keeps the
+    ``dd_sourced_at`` of the run that downloaded it, and its effective dates never move."""
     y2025: str = "qcew.2025_qtrly_singlefile"
     assert sink(tmp_path, y2025, QTRLY.replace('"2026"', '"2025"')) == 3
     sent: Sent = serve(200, STAMPED, ZIPPED)
@@ -455,21 +537,28 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
         ("HEAD", ZIP_2026, "identity")
     ]
     assert (list(run.dir.iterdir()), snapshots(lake)) == ([], count)
+    held: pl.DataFrame = lake(f"from {TABLE} where {FILENAME} = '{Q2026}'")
+    assert held.select(AS_AT_DATE, SOURCED_AT).unique().rows() == [(MODIFIED, AT)]
 
     rolled_back: datetime = datetime(2026, 5, 21, 13, 5, 9, tzinfo=UTC)
     sent = serve(200, {"Last-Modified": "Thu, 21 May 2026 13:05:09 GMT"}, ZIPPED)
     r = qcew.fetch(run, Q2026, QcewArgs())
-    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", rolled_back, 3)
+    assert (r.status, r.as_at, r.rows) == ("downloaded", rolled_back, 3)
     assert [(m, url) for m, url, _ in sent] == [("HEAD", ZIP_2026), ("GET", ZIP_2026)]
-    assert qcew.partition_modified(Q2026) == rolled_back
+    assert qcew.partition_as_at(Q2026) == rolled_back
 
     sent.clear()
     assert qcew.fetch(started(tmp_path, LATEST), Q2026, QcewArgs(force=True)).rows == 3
     assert [m for m, *_ in sent] == ["GET"]
     rows: pl.DataFrame = lake(f"from {TABLE}")
-    assert rows.group_by(FILENAME, EXTRACTED_AT).len().sort(FILENAME).rows() == [
-        (y2025, AT, 3),
-        (Q2026, LATEST, 3),
+    assert rows.group_by(FILENAME, AS_AT_DATE, SOURCED_AT).len().sort(FILENAME).rows() == [
+        (y2025, MODIFIED, AT, 3),
+        (Q2026, rolled_back, LATEST, 3),  # forced: the same upload again, sourced by the last run
+    ]
+    assert sorted(rows[EFFECTIVE_DATE].unique().to_list()) == [
+        date(1990, 8, 1),
+        date(2025, 8, 1),
+        Q1_2026,
     ]
 
 

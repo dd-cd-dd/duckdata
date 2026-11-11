@@ -29,8 +29,9 @@ def test_describe_prints_every_raw_oews_table(
     assert logs == []  # nothing failed: every line is a result, on stdout
     assert out[-1].endswith(
         "series_id String, year Int16, period String, value Float64, footnote_codes String, "
-        "dd_extracted_at Datetime(time_unit='us', time_zone='UTC'), "
-        "dd_src_modified_at Datetime(time_unit='us', time_zone='UTC')"
+        "dd_effective_date Date, "
+        "dd_as_at_date Datetime(time_unit='us', time_zone='UTC'), "
+        "dd_sourced_at Datetime(time_unit='us', time_zone='UTC')"
     )
 
 

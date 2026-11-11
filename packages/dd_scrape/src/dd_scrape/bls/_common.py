@@ -13,7 +13,7 @@ import re
 import time
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Final, Literal, NamedTuple
@@ -32,8 +32,9 @@ from tenacity import (
 )
 from urllib3 import Retry
 
+from dd_scrape._lineage import stamp
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
-from duckdata import open_lake, transaction
+from duckdata import AS_AT_DATE, LINEAGE, open_lake, transaction
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
@@ -48,12 +49,6 @@ by ``incubator/V1__bls_raw_schema.sql``."""
 RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
 """ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry
 no ``:``."""
-EXTRACTED_AT: Final = "dd_extracted_at"
-"""The first lineage column appended to every ``bls.raw`` table, ``Datetime("us", "UTC")``: the
-start of the run that wrote it, the same instant as the run directory's stamp."""
-SRC_MODIFIED_AT: Final = "dd_src_modified_at"
-"""The second lineage column, ``Datetime("us", "UTC")``, never null: the server's ``Last-Modified``
-of the bytes the row came from, the same instant as the raw file's stamp."""
 POLITE_DELAY_S: Final = 1.0
 """Seconds ``SESSION`` waits before each request it sends (its ``pre_request`` hook)."""
 CHUNK_BYTES: Final = 1 << 20
@@ -71,16 +66,16 @@ LISTING_RE: Final = re.compile(
 class Run(NamedTuple):
     """One extraction: its start and the cache root ``dir`` lives in.
 
-    The start is whole UTC seconds: every row's ``dd_extracted_at`` and the stamp of ``dir``.
+    The start is whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of ``dir``.
     """
 
-    extracted_at: datetime
+    sourced_at: datetime
     cache: Path
 
     @property
     def dir(self) -> Path:
         """Where this run's raw downloads land."""
-        return self.cache / f"bls_{self.extracted_at:{RUN_STAMP}}"
+        return self.cache / f"bls_{self.sourced_at:{RUN_STAMP}}"
 
 
 class ListingEntry(NamedTuple):
@@ -97,8 +92,9 @@ class RawFile(NamedTuple):
 
     path: Path
     """``run.dir/<name>_<stamp>.gz``, freshly written by ``store_raw``."""
-    src_modified_at: datetime
-    """The response's ``Last-Modified`` in UTC: the stamp in ``path``'s name."""
+    as_at: datetime
+    """The response's ``Last-Modified`` in UTC: the stamp in ``path``'s name and every sunk row's
+    ``dd_as_at_date``."""
 
 
 class FetchResult(NamedTuple):
@@ -107,7 +103,8 @@ class FetchResult(NamedTuple):
     """What ``fetch`` did for the file: ``downloaded`` (a fresh raw file in ``run.dir``, sunk), or
     ``unchanged`` (the lake already holds the file's rows from the very upload BLS serves now, so
     nothing was downloaded or sunk: ``bytes`` and ``rows`` are 0)."""
-    src_modified_at: datetime
+    as_at: datetime
+    """The ``Last-Modified`` of the upload the lake now holds: its rows' ``dd_as_at_date``."""
     bytes: int
     """Size of the gzipped raw file on disk, not of the body the server sent; 0 when ``unchanged``
     (no file)."""
@@ -192,7 +189,7 @@ def file_schema(db: BlsDatabase, name: str) -> pl.Schema:
 
     A fixed table has its own schema (``db.schemas``), a data file (``is_data_file``)
     ``DATA_SCHEMA``. This is the one gate a name passes before the network or the disk: a dataset's
-    ``download`` and ``served_modified`` call it through ``file_url``, ``table_modified`` and the
+    ``download`` and ``served_modified`` call it through ``file_url``, ``table_as_at`` and the
     sink directly. QCEW has its own ``_qcew.file_schema``.
     """
     if name in db.schemas:
@@ -267,7 +264,7 @@ def served_modified(db: BlsDatabase, name: str) -> datetime:
     """One HEAD of the ``time.series`` file ``name`` of ``db``: the ``Last-Modified`` served now.
 
     In UTC: the instant a ``download`` now would stamp the raw file and every sunk row with, which
-    ``_oews.fetch`` and ``_ces.fetch`` compare with ``table_modified``. A HEAD without a
+    ``_oews.fetch`` and ``_ces.fetch`` compare with ``table_as_at``. A HEAD without a
     ``Last-Modified`` is a ``ValueError``, and so is a name that is not a file of ``db``, before any
     request. QCEW has its own ``_qcew.head``, which also reads the size its ``discover`` lists.
     """
@@ -302,7 +299,7 @@ def unzipped(name: str, chunks: Iterable[bytes], suffix: str = "") -> Iterator[b
 
 
 def store_raw(
-    run: Run, name: str, src_modified_at: datetime, chunks: Iterable[bytes], *, level: int = 1
+    run: Run, name: str, as_at: datetime, chunks: Iterable[bytes], *, level: int = 1
 ) -> Path:
     """Gzip ``chunks`` into ``run.dir/<name>_<stamp>.gz`` and return it; nothing is left on failure.
 
@@ -315,13 +312,13 @@ def store_raw(
     Streaming is also the None-free way to read a niquests body (``iter_content`` is
     ``Generator[bytes]``, ``content`` is ``bytes | None``). Gzip ``level`` 1 (0, stored, for a body
     that is already deflated: an OEWS history ``.xlsx``), its header stamped with
-    ``src_modified_at`` rather than the download time, so the same body always gives the same
+    ``as_at`` rather than the download time, so the same body always gives the same
     bytes. A hard kill can leave a truncated ``.gz``, but only in a dead run directory, which
     nothing reads.
     """
-    dest: Path = run.dir / f"{name}_{src_modified_at:{RUN_STAMP}}.gz"
+    dest: Path = run.dir / f"{name}_{as_at:{RUN_STAMP}}.gz"
     try:
-        with gzip.GzipFile(dest, "wb", level, mtime=int(src_modified_at.timestamp())) as fh:
+        with gzip.GzipFile(dest, "wb", level, mtime=int(as_at.timestamp())) as fh:
             fh.writelines(chunks)
     except BaseException:
         dest.unlink(missing_ok=True)
@@ -347,8 +344,8 @@ def replace_raw_table(
     src: Path,
     *,
     quoted: bool,
-    extracted_at: datetime,
-    src_modified_at: datetime,
+    as_at: datetime,
+    sourced_at: datetime,
 ) -> int:
     """Replace the lake table ``bls_table(name)`` with the ``time.series`` file ``src``; count it.
 
@@ -381,53 +378,99 @@ def replace_raw_table(
         if dtype == pl.Boolean:
             e = e.replace_strict({"T": True, "F": False}, return_dtype=pl.Boolean)
         exprs.append(e.cast(dtype).alias(col))
-    return sink_table(
-        name, lf.select(exprs), rows, extracted_at=extracted_at, src_modified_at=src_modified_at
-    )
+    return sink_table(name, lf.select(exprs), rows, as_at=as_at, sourced_at=sourced_at)
+
+
+def effective_date(name: str, as_at: datetime) -> pl.Expr:
+    """``dd_effective_date`` of the BLS file ``name``: per row where the file carries a period.
+
+    The first day of the month BLS schedules the row's first release in, by one fixed lag per
+    dataset: nominal, so a slipped release or a revision never moves it. A period row reads the
+    frame's typed ``year`` and its period column, mapped strictly to ``k``, the release month
+    counted in months after January of ``year``: an unknown period code raises when the frame is
+    collected, and a null ``year`` or period gives a null date for the sink's ``not null`` to
+    reject.
+
+    - ``oe.data.*``: ``A01`` (May) is April of ``year + 1``.
+    - ``ce.data.*``, ``sm.data.*``: the month after; the annual average ``M13`` is January of
+      ``year + 1``, with ``M12``.
+    - ``oe.oesm<YY>all``: April of 20YY + 1, from the file name (the workbook has no year column).
+    - ``qcew.<year>_qtrly_singlefile``: by ``qtr``, August, December, March of ``year + 1``, June of
+      ``year + 1``; ``qcew.<year>_annual_singlefile``: June of ``year + 1``.
+    - A file with no period (a mapping table, ``*.series``, ``oe.release``, ``qcew.*_titles``): the
+      UTC date of ``as_at``, the day BLS posted the file.
+
+    ``ValueError`` for a ``name`` of no known shape: nothing falls through to the as-at date. The
+    year-less ``qcew.qtrly_singlefile`` is a table, not a file, and raises.
+    """
+    column: Literal["period", "qtr"]
+    months: Mapping[str, int]
+    match name.split("."):
+        case ["oe", "data", *_]:
+            column, months = "period", {"A01": 15}
+        case ["ce" | "sm", "data", *_]:
+            column, months = "period", {f"M{n:02}": n for n in range(1, 13)} | {"M13": 12}
+        case ["oe", stem] if (m := re.fullmatch(r"oesm([0-9]{2})all", stem)) is not None:
+            return pl.lit(date(2001 + int(m[1]), 4, 1), pl.Date)
+        case ["qcew", stem] if re.fullmatch(r"[0-9]{4}_qtrly_singlefile", stem) is not None:
+            column, months = "qtr", {"1": 7, "2": 11, "3": 14, "4": 17}
+        case ["qcew", stem] if re.fullmatch(r"[0-9]{4}_annual_singlefile", stem) is not None:
+            column, months = "qtr", {"A": 17}
+        case ["oe" | "ce" | "sm", _]:
+            return pl.lit(as_at.astimezone(UTC).date(), pl.Date)
+        case ["qcew", stem] if stem.endswith("_titles"):
+            return pl.lit(as_at.astimezone(UTC).date(), pl.Date)
+        case _:
+            raise ValueError(f"no effective date rule for a file named {name!r}")
+    k: pl.Expr = pl.col(column).replace_strict(months, return_dtype=pl.Int32)
+    return pl.date(pl.col("year") + k // 12, k % 12 + 1, 1)
 
 
 def sink_table(
-    name: str, frame: pl.LazyFrame, rows: int, *, extracted_at: datetime, src_modified_at: datetime
+    name: str, frame: pl.LazyFrame, rows: int, *, as_at: datetime, sourced_at: datetime
 ) -> int:
-    """Replace the lake table ``bls_table(name)`` with ``frame`` plus its two lineage columns.
+    """Replace the lake table ``bls_table(name)`` with ``frame`` plus the three lineage columns.
 
-    Returns ``rows``, the caller's own count of ``frame``. One transaction, streamed, committed
-    only when the rows written equal ``rows``: an Arrow stream can be read only once, so a short
-    one would otherwise commit (``docs/dev/ducklake-streaming-sink.md``). A naive stamp raises
-    because polars would read it as UTC. ``name`` goes into SQL through ``bls_table``, so the caller
-    must have passed it through its dataset's ``file_schema`` first. The lake (``duckdata.LAKE``)
-    must be migrated through V1.
+    ``frame`` is cast already: ``stamp`` appends ``effective_date(name, as_at)``, ``as_at`` and
+    ``sourced_at`` (a naive stamp is its ``ValueError``). Returns ``rows``, the caller's own count
+    of ``frame``. One transaction, streamed, committed only when the rows written equal ``rows``:
+    an Arrow stream can be read only once, so a short one would otherwise commit
+    (``docs/dev/ducklake-streaming-sink.md``). The same transaction then sets the lineage columns
+    ``not null``: a replaced table loses the constraint, so every sink re-applies it, and a null
+    (a row with no ``year`` or period) fails it and rolls the sink back. ``name`` goes into SQL
+    through ``bls_table``, so the caller must have passed it through its dataset's ``file_schema``
+    first. The lake (``duckdata.LAKE``) must be migrated through V1.
     """
-    if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
-        raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
-    stamped: pl.LazyFrame = frame.with_columns(
-        pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
-        pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
+    stamped: pl.LazyFrame = stamp(
+        frame, effective_date=effective_date(name, as_at), as_at=as_at, sourced_at=sourced_at
     )
+    table: str = bls_table(name)
     with open_lake("write") as con, transaction(con):
         con.register("bls_src", stamped.collect_batches(engine="streaming", lazy=True))
         wrote: list[tuple[object, ...]] = con.execute(
-            f"create or replace table {bls_table(name)} as from bls_src"
+            f"create or replace table {table} as from bls_src"
         ).fetchall()
         # raising inside the transaction rolls it back
         if wrote != [(rows,)]:
             raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
+        for column in LINEAGE:
+            con.execute(f"alter table {table} alter column {column} set not null")
     return rows
 
 
-def table_modified(db: BlsDatabase, name: str) -> datetime | None:
-    """``raw_table_modified`` of the ``time.series`` file ``name`` of ``db``, once it is one."""
+def table_as_at(db: BlsDatabase, name: str) -> datetime | None:
+    """``raw_table_as_at`` of the ``time.series`` file ``name`` of ``db``, once it is one."""
     file_schema(db, name)
-    return raw_table_modified(name)
+    return raw_table_as_at(name)
 
 
-def raw_table_modified(name: str) -> datetime | None:
-    """``max(dd_src_modified_at)`` of ``bls_table(name)``; ``None`` if it is missing or empty.
+def raw_table_as_at(name: str) -> datetime | None:
+    """``max(dd_as_at_date)`` of ``bls_table(name)``; ``None`` if it is missing or empty.
 
     Constant across the table: one sink writes it whole. Read as ``epoch_us`` because DuckDB hands a
     ``timestamptz`` to Python only through pytz, which this package does not depend on. ``name``
     goes into SQL through ``bls_table``, so the caller must have passed it through its dataset's
-    ``file_schema`` first (``table_modified`` does; ``_oews.fetch`` does for a history workbook).
+    ``file_schema`` first (``table_as_at`` does; ``_oews.fetch`` does for a history workbook).
     """
     table: str = bls_table(name)
     parent, schema, bare = table.removeprefix("lake.").split(".")
@@ -448,10 +491,10 @@ def raw_table_modified(name: str) -> datetime | None:
                 pass
             case got:
                 raise ValueError(f"{name}: the lake's catalog answered {got!r} for {table}")
-        match con.execute(f"select epoch_us(max({SRC_MODIFIED_AT})) from {table}").fetchall():  # noqa: S608
+        match con.execute(f"select epoch_us(max({AS_AT_DATE})) from {table}").fetchall():  # noqa: S608
             case [(int(us),)]:
                 return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
             case [(None,)]:
                 return None
             case got:
-                raise ValueError(f"{name}: the lake answered {got!r} for its {SRC_MODIFIED_AT}")
+                raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")

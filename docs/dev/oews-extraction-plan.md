@@ -102,7 +102,7 @@ rows, not null, because the source field is genuinely empty. The raw layer adds 
   `url, last_modified, content_length, fetched_at`. The next request sends `If-Modified-Since`, and a `304` means skip. We do not use
   ETag, because one ETag value is shared by every file. We do not use Range, because the server ignores it and resume is impossible.
   *(Superseded 2026-11-08: no sidecars and no conditional GET; `fetch` compares a HEAD's `Last-Modified` with the lake's
-  `dd_src_modified_at` for the table. See `ces-extraction-plan.md` §6.)*
+  `dd_as_at_date` for the table. See `ces-extraction-plan.md` §6.)*
 - **Streaming.** We copy the response with `shutil.copyfileobj(resp, fh, 1 << 20)` into `<cache>/<name>.part`, check the byte count against
   `Content-Length`, and then `os.replace` it to `<cache>/<name>`. The cache dir defaults to `.cache/bls/oe/`. It is untrusted data
   that only polars ever reads, and nothing is executed from it.
@@ -201,7 +201,8 @@ a 15-way `union all by name` that `dd_clean` generates from the table list anywa
 
 ### 8.3 Table schema
 
-Every column is `String` (varchar), nullable, followed by the two lineage columns. Names are the workbook's header
+Every column is `String` (varchar), nullable, followed by the three lineage columns (`dd_effective_date`,
+`dd_as_at_date`, `dd_sourced_at`, all `not null`; see 8.5). Names are the workbook's header
 normalised: stripped, lowercased, space -> `_`, then four renames (`group` -> `o_group`, `loc_q` -> `loc_quotient`,
 `pct_tot` -> `pct_total`, `jobs_1000_orig` -> `jobs_1000`). The canonical order is the 2021+ header:
 
@@ -253,9 +254,15 @@ where calamine gives `0.064`), needs the workbook extracted to a real file, and 
   to `/oes/home.htm`, which, followed, is a 200 HTML page with a `Last-Modified` of its own.
   `_common.served_modified` follows redirects, so history needs its own HEAD.
 - Change detection is the existing rule: HEAD, compare `Last-Modified` for equality with the table's
-  `max(dd_src_modified_at)`. BLS re-posts all 15 zips at each release, so once a year every table is downloaded and
+  `max(dd_as_at_date)`. BLS re-posts all 15 zips at each release, so once a year every table is downloaded and
   replaced again (1.13 GB, about 2 minutes of parsing). Accepted: it is one rule for all of BLS, and it cannot miss
   a correction. Comparing zip member dates over Range requests would avoid the re-pull but adds a second mechanism.
+- Lineage (since the lineage refactor, [plan](lineage-and-schema-refactor-plan.md)): `dd_as_at_date` is the zip's
+  `Last-Modified`, `dd_sourced_at` the run start, and `dd_effective_date` a constant per workbook taken from the
+  file name, April 1 of 20YY + 1 (`oe.oesm24all` -> `2025-04-01`): the first day of the month BLS schedules the
+  May release in, whatever day it really came out. The sheet has no year column, so the file name is the
+  source's label. Because every zip is re-posted at each release, `dd_as_at_date` reads 2026-05-15 on all 15
+  tables: it is an upper bound on when a row last changed, not a revision date.
 - The zip is read into memory (at most 80 MB), must hold exactly one `.xlsx` member, and that member's bytes are
   what `store_raw` keeps: `run.dir/oe.oesm25all_<stamp>.gz`. Gzip gains nothing on an `.xlsx` but keeps one cache
   layout. **As built:** it is written at gzip level 0 (stored): level 1 took 2.3 s of an 11 s workbook to save 3%.
@@ -279,11 +286,12 @@ All in `packages/dd_scrape/src/dd_scrape/bls/_oews.py` (no new module, no new `P
 
 **As built:** the HEAD is `history_head(name)`, returning the size too (for `discover`); `history_files()` is the
 `tables.htm` read; `time_series_listing()` is the old `discover`, which now appends the history files to it.
-`_common.table_modified` was split so the lookup (`raw_table_modified(name)`) can be used for a history table. The
+`_common.table_as_at` was split so the lookup (`raw_table_as_at(name)`) can be used for a history table. The
 CLI now reads a database's defaults only on a bare fetch, since oe's cost a page read. The test workbooks are
 written with `xlsxwriter` (dev dependency). After the refinement pass the shared pieces live in `_common`: `page(url)`
 (the retried GET of an index page), `unzipped(name, chunks, suffix)` (the one-member zip read, also QCEW's) and
-`sink_table(...)` (stamps, transaction and count check, also under `replace_raw_table`). `history_files()` raises
+`sink_table(...)` (the three lineage stamps through `_lineage.stamp`, transaction, count check and `not null` on the
+stamps, also under `replace_raw_table`). `history_files()` raises
 unless the page links every year from `oesm11all` on with no gap, so a moved or restyled page cannot quietly shrink
 a bare fetch to the current release.
 

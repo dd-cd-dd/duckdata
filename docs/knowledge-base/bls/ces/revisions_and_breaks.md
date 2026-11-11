@@ -4,7 +4,7 @@ Why the same (`series_id`, `year`, `period`) can hold a different `value` in two
 
 ## Every pull is a vintage
 
-BLS overwrites the whole database at each release and keeps no earlier values in LABSTAT ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)). The lake tables are replaced whole, so `dd_src_modified_at` (constant within a table) is the only vintage marker, and nothing in a row says whether or when it was revised. Three overlapping revision cycles apply:
+BLS overwrites the whole database at each release and keeps no earlier values in LABSTAT ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)). The lake tables are replaced whole, so `dd_as_at_date` (the file's `Last-Modified`, constant within a table) is the only vintage marker, and nothing in a row says whether or when it was revised: `dd_effective_date` is the nominal first-release month of the row's period (the month after the reference month) and a revision never moves it. Three overlapping revision cycles apply:
 
 | Cycle | When | What changes | Marker in the data |
 |---|---|---|---|

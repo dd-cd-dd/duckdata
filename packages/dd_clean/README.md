@@ -16,8 +16,8 @@ six-million-row `oe_series` and `oe_data_1_alldata` never pass through Python. R
 | `oews_geo` | year x area x occupation, cross-industry only | `(year, geo_area, occupation_code)` | 236,799 |
 
 Both carry the occupation code, name and BLS display level, the OEWS measures as typed columns (`employment`,
-`hourly_median_wage`, `annual_p90_wage`, ...), two top-code flags and the lineage pair `dd_extracted_at` /
-`dd_src_modified_at`.
+`hourly_median_wage`, `annual_p90_wage`, ...), two top-code flags and the three lineage columns `dd_effective_date`,
+`dd_as_at_date` and `dd_sourced_at` (see "Lineage" under Behaviour).
 `oews_national` adds the industry (code, name, level) and its sector; `oews_geo` adds `geo_type` (`national`, `state`,
 `metro`, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
 `employment_per_1000_jobs` and `location_quotient`. Every column is described in
@@ -32,7 +32,7 @@ The CES (national) tables, from the `ce` files:
 | `ces_annual` | year x industry: BLS's own annual averages, not seasonally adjusted | `(year, industry_code)` | 33,152 |
 
 Both carry the CES industry (code, name, BLS display level), its supersector, BLS's free-text `naics_code`, 27 measures
-as typed columns and the lineage pair. The measures are jobs (`employment`, `women_employment`,
+as typed columns and the three lineage columns. The measures are jobs (`employment`, `women_employment`,
 `production_employment`), then hours, earnings, aggregates and indexes for all employees (`avg_weekly_hours`,
 `avg_hourly_earnings`, `aggregate_weekly_payrolls`, ...) and the same twelve for production and nonsupervisory
 employees (`production_avg_weekly_hours`, ...). What BLS publishes in thousands is stored whole, as `bigint`:
@@ -86,7 +86,7 @@ For the CES tables (figures from the 2026-11-06 upload; more in `docs/dev/ces-cl
 - **The latest month is thin and `preliminary`.** October 2026 has 350 rows against 1,692 for September, so
   `where date = (select max(date) ...)` keeps a fifth of the industries. `preliminary` rows are revised in the next
   two releases.
-- **One vintage.** Each build replaces the whole table from one BLS upload (`dd_src_modified_at`), and BLS revises
+- **One vintage.** Each build replaces the whole table from one BLS upload (`dd_as_at_date`), and BLS revises
   history every month and at the February benchmark: a number can differ after the next build.
 - **Annual figures come from `ces_annual`**, not from averaging `ces_monthly`: BLS weights annual hours and earnings.
   It joins to unadjusted `ces_monthly` on `(year, industry_code)`.
@@ -147,14 +147,15 @@ with open_lake("write") as con:
   never joined (it is read once, for the 444-row industry -> sector map).
 - **Verified schemas.** `scan` raises `ValueError` unless the table is exactly the schema of its `OEWS_FILES` or
   `OEWS_TABLES` entry, column order included, naming the columns that differ.
-- **Stage once, check, swap.** `write_oews` runs the build once into a temp table and runs `oews_checks` on it, three
+- **Stage once, check, swap.** `write_oews` runs the build once into a temp table and runs `oews_checks` on it, four
   `assert`s:
 
   | Check | Invariant |
   |---|---|
   | `unique_key` | One row per key (year x industry x occupation, year x area x occupation). DuckLake has no UNIQUE, and a duplicate key in a mapping table would repeat rows |
   | `labels_found` | Only measures are null: no code missing from its mapping table, no industry under two sectors, no unknown areatype |
-  | `values_reconcile` | Per year, as many non-null measure cells as `bls.raw` publishes values for the table's series: the pivot merged or dropped nothing |
+  | `effective_matches_period` | Every `dd_effective_date` is the first of April of `year + 1`: the scheduled release month of that May's estimates |
+  | `rows_reconcile` | The year holds exactly the keys of its workbook's rows, and the rows of one key agree on every name and value: the merge picked from nothing |
 
   A failed check raises `AssertionError` naming the check, with up to five offending rows as JSON lines (so never run
   the build under `python -O`); an empty build is refused too, with `ValueError`. Stage, checks and swap are one
@@ -165,20 +166,37 @@ with open_lake("write") as con:
   labels. `write_ces` stages, runs `ces_checks` and swaps in one transaction like `write_oews`, but deletes every row
   of the table first: each BLS upload restates every series, so rows kept from an earlier build would mix vintages.
   A period that is not a month (`S01`) fails the date parse, so the build raises instead of filing it under one.
-  `unique_key`, `labels_found` (only `naics_code` and the measures other than `employment` are null; an unknown
-  seasonal code also fails it) and `values_reconcile` are as above, and `ces_checks` adds three of its own, on the
-  table's raw observations:
+  `unique_key` and `labels_found` (only `naics_code` and the measures other than `employment` are null; an unknown
+  seasonal code also fails it) are as above, `values_reconcile` holds each year to as many non-null measure cells as
+  `bls.raw` publishes values for the table's series (the pivot merged or dropped nothing),
+  `effective_matches_period` asserts every `dd_effective_date` is the first of the month after
+  `date` (`ces_monthly`) or the first of January of `year + 1` (`ces_annual`), and `ces_checks` adds three of its own,
+  on the table's raw observations:
 
   | Check | Invariant |
   |---|---|
   | `counts_whole` | Every raw value of the nine data types BLS publishes in thousands is a whole number once multiplied by 1,000, so the `bigint` columns lose nothing |
-  | `one_vintage` | Every observation has the same `dd_src_modified_at`: the table is one BLS upload, down to each measure of a row |
+  | `one_vintage` | Every observation has the same `dd_as_at_date`: the table is one BLS upload, down to each measure of a row |
   | `annual_unadjusted` | `ces_annual` only: every annual average is of a not seasonally adjusted series, which is what the table's rows are read as |
 - **Two sources of truth, one test.** `incubator/V2__bls_data_oews.sql` and the `OEWS_TABLES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V6__bls_data_ces.sql` and
   `CES_TABLES`.
+- **Lineage.** Every built table ends with `dd_effective_date` (`date`), `dd_as_at_date` and `dd_sourced_at` (both
+  `timestamptz`), never null: `duckdata.LINEAGE` names them and each schema ends with `LINEAGE_SCHEMA`
+  (`docs/dev/ARCHITECTURE.md`, "Lineage"). They come from the fact rows only: the joined label tables (CES industry
+  and supersector, QCEW titles) contribute none, so a title re-upload cannot mask the data's vintage. A build that
+  merges raw rows takes the `max` of each (OEWS, CES); a row-preserving one carries them through (QCEW).
+  `dd_sourced_at` is the fetch run's start, never the build's clock.
+
+  | Table | `dd_effective_date` | Example |
+  |---|---|---|
+  | `oews_national`, `oews_geo` | April 1 of `year + 1` | 2024 -> `2025-04-01` |
+  | `ces_monthly` | `date` + 1 month | `2026-10-01` -> `2026-11-01` |
+  | `ces_annual` | January 1 of `year + 1` | 2025 -> `2026-01-01` |
+  | `qcew_quarterly` | Q1 -> August, Q2 -> December, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | 2026 Q1 -> `2026-08-01` |
+  | `qcew_annual` | June 1 of `year + 1` | 2025 -> `2026-06-01` |
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`
-  so the lineage columns always read as `Datetime("us", "UTC")`.
+  so `dd_as_at_date` and `dd_sourced_at` always read as `Datetime("us", "UTC")`.
 - **No pyarrow.** narwhals' own `collect()` on DuckDB needs pyarrow, which is not a dependency; `collect` reads the
   relation's Arrow C stream straight into polars instead.
 
@@ -194,7 +212,8 @@ Opt-in, as its fetch is: `uv run dd-scrape bls fetch --db qcew` (or `--year 2025
 
 Both carry `area_type`, `area_code`, `area_name`, the ownership and industry (code and name), `industry_level`, BLS's
 `agglvl_code`, whole-number measures (`establishments`, `employment_month1..3`, `total_wages`, `avg_weekly_wage`, ...;
-`avg_establishments`, `avg_employment`, `avg_annual_pay` in the annual table) and the lineage pair. Every column is
+`avg_establishments`, `avg_employment`, `avg_annual_pay` in the annual table) and the three lineage columns, carried
+unchanged from the raw data row. Every column is
 described in `docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md`; the design, the rules and the measurements
 are in `docs/dev/qcew-clean-schema.md`.
 
@@ -233,7 +252,8 @@ with open_lake("write") as con:
   re-runs are idempotent and other years stay.
 - **Checks**, as `assert`s on the stage: `unique_key`; `labels_found` (only measures are null: every `agglvl_code` is in
   `QCEW_LEVELS` and every code has a title); `rows_reconcile` (one row per raw row that is a cell, and as many
-  employment values as the yearly file publishes).
+  employment values as the yearly file publishes); `effective_matches_period` (every `dd_effective_date` is the first
+  of the quarter's scheduled release month, or of June of `year + 1` in `qcew_annual`).
 - **CLI.** `build` prints each year's rows as it lands (`lake.bls.data.qcew_quarterly 2025  13,321,548 rows`). A year
   that fails is logged and keeps its previous rows, the other years still run, and the table counts as failed.
 - **Cost** (16 threads). Both tables for 2024-2025: 12 s into empty tables, 18 s replacing them, 7.8 GB peak RSS;

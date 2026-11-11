@@ -29,16 +29,16 @@ Rows per year (the workbook's rows of each table's scope, repeats merged, sectio
 |---|---|---|
 | Source | **The all-data workbooks (`lake.bls.raw.oe_oesm<YY>all`) for every year, May 2025 included.** The `time.series` tables are not read by any build | `time.series` holds one release. One source for every year means one set of rules and one vintage of names per year; two sources would give May 2025 different names and fewer rows than May 2024. `dd-clean bls describe` still verifies the `time.series` tables |
 | Codes | **Translated to the `time.series` codes** (`industry_code` `31--34`, `611002`; `geo_area` `0010180`; `occupation_code` without the hyphen) | They are BLS's own series codes, they fold ownership into one key column, and the tables keep the keys they had. Checked on May 2025: the workbook build has exactly the 444 industry codes of `oe.industry`, and all 134,477 + 236,799 rows of the `time.series` build with the same level and sector on every one (section 9) |
-| Schema | **Unchanged: no migration.** V2 still declares both tables | No column was added or retyped. `geo_type` gained a value (`metro_division`), which is data, not DDL |
+| Schema | **Unchanged by the move to the workbooks: no migration.** V2 still declares both tables | No column was added or retyped. `geo_type` gained a value (`metro_division`), which is data, not DDL. (The lineage refactor later replaced the two stamps with three, edited in V2 in place: [plan](lineage-and-schema-refactor-plan.md)) |
 | Table ownership | **V2 declares both tables**, NOT NULL on every non-measure column | CTAS drops NOT NULL. Declared NOT NULL is enforced by DuckLake for free, and `describe` then shows the true nullability. One parity test guards against drift |
 | Grain of a build | **One year per transaction: delete the year, insert it** | A year is one workbook. A failed year keeps its previous rows and the others still land; the stage stays at one workbook (at most 260k rows); a re-posted year can be rebuilt alone |
-| Checks | **Three named checks on the stage, before the write; no post-write scan** | `oews_checks` asserts `unique_key`, `labels_found` and `rows_reconcile`, one query of offending rows each (section 8). NOT NULL stays as the backstop under `labels_found` |
+| Checks | **Four named checks on the stage, before the write; no post-write scan** | `oews_checks` asserts `unique_key`, `labels_found`, `effective_matches_period` and `rows_reconcile`, one query of offending rows each (section 8). NOT NULL stays as the backstop under `labels_found` |
 | Reading | **One `scan(con, table, schema)`** in `dd_clean/_lake.py` | Raw tables, built tables and the stage all open the same way, schema verified. A workbook's expected schema is `dd_scrape.bls.oews.file_schema(name)` plus the lineage columns, so a year opens with the columns its own year has |
 | Measure names | **Self-describing** (`hourly_median_wage`, not `hourly_median`) | Spelled out once, read forever. The RSE columns carry a `_pct` suffix |
 | Sector parent | **`sector_code` + `sector_name`** | The first two characters of the workbook's `naics` name the sector; its name is the title of the sector's own row in the same workbook |
 | Whole-number guard on employment | **None** | 0 of the published values are non-whole in any of the 15 workbooks. Listed in section 11 |
 
-## 2. `oews_national` (28 columns, in this order)
+## 2. `oews_national` (29 columns, in this order)
 
 DuckDB types are in brackets (shown once per dtype). Only the measures are nullable; every other column is NOT NULL in V2.
 "Workbook" is the raw table of the row's year; its columns are in the
@@ -72,14 +72,15 @@ DuckDB types are in brackets (shown once per dtype). Only the measures are nulla
 | `mean_wage_rse_pct` | `Float64` | yes | Relative standard error of the mean wage, percent | `mean_prse` |
 | `hourly_wages_top_coded` | `Boolean` [boolean] | no | True if any hourly cell of the row is `#`; the `#` cells are null. The threshold `#` stands for belongs to the year's release | `#` in `h_mean`, `h_pct10` ... `h_pct90` |
 | `annual_wages_top_coded` | `Boolean` | no | Same for annual measures | `#` in `a_mean`, `a_pct10` ... `a_pct90` |
-| `dd_extracted_at` | `Datetime("us","UTC")` [timestamptz] | no | The `dd-scrape` run that landed the workbook | The workbook's table |
-| `dd_src_modified_at` | `Datetime("us","UTC")` | no | BLS Last-Modified of the workbook's zip | The workbook's table |
+| `dd_effective_date` | `Date` [date] | no | When BLS meant the year to be available: April 1 of `year + 1`, the first day of the month its first release is scheduled in (May 2024 -> `2025-04-01`). Nominal: a late release or a re-post never moves it | The workbook's table |
+| `dd_as_at_date` | `Datetime("us","UTC")` [timestamptz] | no | BLS Last-Modified of the workbook's zip: an upper bound on when the row last changed, since BLS re-posts every zip at each release (`2026-05-15 13:22:15+00` for 2024) | The workbook's table |
+| `dd_sourced_at` | `Datetime("us","UTC")` | no | Start of the `dd-scrape` run that downloaded the workbook | The workbook's table |
 
 `jobs_1000` and `loc_quotient` are left out because BLS never fills them on national rows. `pct_total` (the occupation's
 share of the industry's employment) and `pct_rpt` (share of establishments reporting the occupation, 2021 on) have no
 column: they stay in `bls.raw`.
 
-## 3. `oews_geo` (28 columns, in this order)
+## 3. `oews_geo` (29 columns, in this order)
 
 | Column | nw dtype [duckdb] | Nullable | Meaning | Source |
 |---|---|---|---|---|
@@ -99,8 +100,9 @@ column: they stay in `bls.raw`.
 | `mean_wage_rse_pct` | `Float64` | yes | | `mean_prse` |
 | `hourly_wages_top_coded` | `Boolean` | no | As in oews_national | `#` |
 | `annual_wages_top_coded` | `Boolean` | no | | `#` |
-| `dd_extracted_at` | `Datetime("us","UTC")` [timestamptz] | no | | The workbook's table |
-| `dd_src_modified_at` | `Datetime("us","UTC")` | no | | The workbook's table |
+| `dd_effective_date` | `Date` [date] | no | As in oews_national | The workbook's table |
+| `dd_as_at_date` | `Datetime("us","UTC")` [timestamptz] | no | | The workbook's table |
+| `dd_sourced_at` | `Datetime("us","UTC")` | no | | The workbook's table |
 
 oews_geo has no industry columns. They would hold `000000` / cross-industry / 0 on every row, so "the same" is read as the
 same measures plus the geo columns. The user can overrule this. The national rows equal the oews_national rows
@@ -232,7 +234,7 @@ that happens once in 15 years (May 2017, state government `999201`, occupation `
 | `#` (top-coded) | Null, with `hourly_wages_top_coded` / `annual_wages_top_coded`. Two flags are needed, not one: an annual-only occupation can be top-coded in annual cells only |
 | `annual`, `hourly` (only that unit is published) | Dropped: the other unit's six columns are null |
 | `i_group`, `own_code`, `prim_state`, `pct_total`, `pct_rpt` | Not carried (sections 2 and 5) |
-| Lineage | `dd_extracted_at`, `dd_src_modified_at` of the year's workbook table, so every lake layer ends with the same pair. No `dd_built_at`: DuckLake snapshots record the write |
+| Lineage | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` of the year's workbook table, so every lake layer ends with the same three (`duckdata.LINEAGE`; the schemas end with `dd_scrape.bls.LINEAGE_SCHEMA`). Each is the `max` over the workbook rows merged into one, which is the workbook's one value: all three are constant per `year`. They come from the fact rows only, and `dd_sourced_at` is never the build's own clock. No `dd_built_at`: DuckLake snapshots record the write |
 
 - **Nullable: the measure columns only** (15 national, 17 geo). A null always means "BLS published no number for this cell". Nothing is filled
   or imputed: there is no 0 for a suppressed value, no cap for a top-coded value, no 1.0 location quotient for the nation, and no annual = hourly x 2,080.
@@ -280,6 +282,7 @@ test in section 10 checks both. Every later schema change ships as V8+.
    |---|---|---|---|
    | `unique_key` | One row per key: year x industry x occupation, year x area x occupation | Keys with more than one row, and their row count | A sector with two titles fanning the `sector_name` join out. DuckLake cannot enforce UNIQUE |
    | `labels_found` | Only the measures are null | The non-measure columns of rows where any is null | An untitled industry, occupation or area; a sector with no row of its own; an `area_type`, `o_group` or NAICS sector the rules of section 5 do not know |
+   | `effective_matches_period` | `dd_effective_date` is April 1 of `year + 1` | Key and `dd_effective_date` of rows where the day is not 1, the month not 4 or the year not `year + 1` | A workbook stamped under another year's file name, or the release rule changed in `dd_scrape` and not here |
    | `rows_reconcile` | The year holds exactly the keys of its workbook's rows, and the rows of one key agree on every name and value | `key, problem` where problem is `its rows in bls.raw differ`, `in bls.raw, not built` or `built, not in bls.raw` | A repeated row whose copies differ (section 6), and a frame that is not this year's build (filtered, or another year's) |
 
    `rows_reconcile` reads the workbook again through the same private `_rows(con, t, year)` the build starts from (the
@@ -327,9 +330,9 @@ What the older years add, all of it kept as published (comparability:
 
 1. `_rows(con, t, year)`: `scan` the year's workbook table, filter to the table's scope (`area_type = '1'` for
    national, `naics = '000000'` for geo), and `select` every column of the table but `sector_name`: `year` as a
-   literal, the translated codes and levels (section 5), the two flags, and each measure as
+   literal, the three lineage columns (`*LINEAGE`), the translated codes and levels (section 5), the two flags, and each measure as
    `when(~is_in(_UNPUBLISHED)).then(cell).cast(Float64)`.
-2. Merge the repeated rows: `group_by(key)`, `any` of the flags and `max` of everything else; `employment` to Int64.
+2. Merge the repeated rows: `group_by(key)`, `any` of the flags and `max` of everything else (the lineage columns included); `employment` to Int64.
 3. National only: left-join `sector_name` from the rows where `industry_level = 0` or `industry_code = sector_code`.
 4. `select` in `OEWS_TABLES[t].schema` order, `sort` by the key.
 
@@ -343,7 +346,7 @@ process peaking near 1.2 GB RSS (DuckDB's default memory settings; not tuned).
 | `OewsTable`, `GeoType` | `Literal`s: `"oews_national"` and `"oews_geo"`; the five `geo_type` values |
 | `OewsFile`, `OEWS_FILES` | The `time.series` files and their raw tables: what `dd-clean bls describe` verifies. No build reads them |
 | `Table` | `NamedTuple(name: str, schema: nw.Schema)`: a lake table's qualified name and exact schema, the arguments of `scan` |
-| `OEWS_TABLES` | `Mapping[OewsTable, Table]`, in build order: each table's own columns written out, then the 17 both end with |
+| `OEWS_TABLES` | `Mapping[OewsTable, Table]`, in build order: each table's own columns written out, then the 15 wage and top-code columns and the three lineage columns both end with |
 | `OEWS_MEASURES` | `Mapping[str, str]`: the 17 measure columns (the only nullable ones) -> their workbook columns |
 | `BLS_DATA` | `Final = "bls.data"`, mirroring `dd_scrape`'s `BLS_RAW` |
 | `LakeFrame` | `nw.LazyFrame[duckdb.DuckDBPyRelation]` |
@@ -351,7 +354,7 @@ process peaking near 1.2 GB RSS (DuckDB's default memory settings; not tuned).
 | `collect` | `(lf: LakeFrame) -> pl.DataFrame`, through the Arrow C stream (no pyarrow) |
 | `oews_years` | `(con) -> list[int]`: the years with a workbook table in `bls.raw`; `ValueError` if none |
 | `build_oews` | `(con, table: OewsTable, year: int) -> LakeFrame` |
-| `oews_checks` | `(con, table, year, built) -> None`: three `assert`s, `AssertionError` naming the broken invariant with up to five offending rows |
+| `oews_checks` | `(con, table, year, built) -> None`: four `assert`s, `AssertionError` naming the broken invariant with up to five offending rows |
 | `write_oews` | `(con, table: OewsTable, year: int, built: LakeFrame) -> None`, one `duckdata.transaction` |
 
 ```
@@ -393,7 +396,7 @@ workbook at all).
 - **The MB3 research estimates for 2015 to 2020**: BLS's recomputation of those years under the current method is a separate product, not fetched. The official files are what the tables hold.
 - **oews_geo as a superset with every national industry**: it would double-count, and national detail belongs to oews_national.
 - **Industry, sector or state columns in oews_geo**: they would be constant, or a lossy primary state.
-- **Build-time gates** (a marker whitelist beyond the cast, an `i_group` cross-check of `industry_level`, a per-year row-count floor): each guards something a cheaper check already catches. `write_oews` runs only the schema checks and the three checks of section 8 on the staged year.
+- **Build-time gates** (a marker whitelist beyond the cast, an `i_group` cross-check of `industry_level`, a per-year row-count floor): each guards something a cheaper check already catches. `write_oews` runs only the schema checks and the four checks of section 8 on the staged year.
 - **A whole-number guard before the employment Int64 cast**: 0 non-whole values in 15 years, and DuckDB rounds silently, so if BLS ever publishes fractional employment it would be rounded without notice.
 - **Int64 annual wages**: all money stays Float64, so there is one dtype and no migration the day cents appear.
 - **`dd_cleaned_at`, a stored release description, and a top-code threshold column**: DuckLake snapshots and `year` cover the first two; the thresholds by year were not looked up.

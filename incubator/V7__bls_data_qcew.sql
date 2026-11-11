@@ -36,8 +36,9 @@ create table lake.bls.data.qcew_quarterly (
     ui_taxable_wages bigint,              -- taxable_qtrly_wages, USD
     ui_contributions bigint,              -- qtrly_contributions, USD
     avg_weekly_wage bigint,               -- avg_wkly_wage, USD; null when the three months sum to 0
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- One row per year x area x ownership x industry: BLS's annual averages, with their own
@@ -61,6 +62,7 @@ create table lake.bls.data.qcew_annual (
     ui_contributions bigint,              -- annual_contributions, USD
     avg_weekly_wage bigint,               -- annual_avg_wkly_wage, USD; null when no employment
     avg_annual_pay bigint,                -- avg_annual_pay, USD per job; null when no employment
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );

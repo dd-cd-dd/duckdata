@@ -144,7 +144,7 @@ qcew null columns under "Strict schemas".
 
 - **Quarterly sink.** A 42-col CRLF file with quoted codes, written literally, with rows `"01000"`, `"5"`, `"31-33"`,
   `"55"` and an empty disclosure (→ null); `C1018` with `"N"` and zeros (stays `N`/`0`); a 1990-style `"-"`
-  disclosure (stays `-`); a negative `oty_*_chg` and a `-2.4` pct. Assert `df.schema == {**QCEW_QTRLY_SCHEMA, **STAMP}`,
+  disclosure (stays `-`); a negative `oty_*_chg` and a `-2.4` pct. Assert `df.schema == {**QCEW_QTRLY_SCHEMA, **LINEAGE_SCHEMA}`,
   leading zeros and hyphens kept, and nulls only in the 3 disclosure columns.
 - **Annual sink.** `qtr = "A"`, `avg_annual_pay`, wages > 2^31.
 - **`qcew.area_titles`** with mixed quoting, including the comma inside `"Autauga County, Alabama"`, and an all-quoted
@@ -211,10 +211,10 @@ per-line Python loop over 1 MB chunks: ~2-3 ms per MB, so a few minutes over the
 
 **Deciding against the lake (`_qcew.fetch`; `download(name, run) -> Path` is unconditional).** A bare `--db qcew`
 downloads only the files BLS has changed since the lake's copy. The lake already records which upload each file's
-rows came from: every row carries `dd_src_modified_at` (that download's `Last-Modified`), constant within a
+rows came from: every row carries `dd_as_at_date` (that download's `Last-Modified`), constant within a
 `filename` partition because one sink writes the partition whole. So, per file, in `defaults()` order:
 
-| Lake (`partition_modified(name)`: `max(dd_src_modified_at) where filename = name`, read-only attach) | HEAD `Last-Modified` | `fetch` does | `status` | `bytes` / `rows` |
+| Lake (`partition_as_at(name[, qtr])`: the one `dd_as_at_date` where `filename = name` (`min` = `max`; none if they differ), read-only attach) | HEAD `Last-Modified` | `fetch` does | `status` | `bytes` / `rows` |
 |---|---|---|---|---|
 | a stamp | the same instant | nothing: no GET, no sink | `unchanged` | 0 / 0 |
 | a stamp | any other instant, earlier or later | downloads and sinks (the lake follows the server) | `downloaded` | the new file's size / the sink's count |
@@ -224,7 +224,8 @@ rows came from: every row carries `dd_src_modified_at` (that download's `Last-Mo
 Equality is sound because both stamps are the same header of the same URL (the sink stamps rows from the GET's
 `Last-Modified`; the check reads the HEAD's). `data.bls.gov` also answers an exact `If-Modified-Since` with 304
 (the QCEW sourcing file, Access), but the title CSVs' server (`www.bls.gov`) was never tested for it, and an explicit comparison
-says "same upload" rather than "not newer".
+says "same upload" rather than "not newer". `dd_effective_date` and `dd_sourced_at` take no part in the decision: an
+`unchanged` file keeps the `dd_sourced_at` of the run that downloaded it.
 `defaults()` reads only the page (one GET, no HEAD), so the per-file HEAD moved from the listing into `fetch` rather
 than doubling; `discover` still HEADs every file to size it. A lake not migrated through V4 fails the lookup with
 `duckdb.CatalogException` before any request (with `--force`, the sink after the download, as before), which the CLI
@@ -252,7 +253,7 @@ layout.
 **The tables are a migration (`incubator/V4__bls_raw_qcew.sql`).** The sink never creates a table: V4 declares all
 seven in `bls.raw` (`qcew_qtrly_singlefile`, `qcew_annual_singlefile`, `qcew_{area,industry,ownership,size,agglevel}_titles`),
 each column exactly the typed frame's (names, order, types: String `varchar`, Int16 `smallint`, Int64 `bigint`,
-Float64 `double`, the lineage stamps `timestamptz`), `not null` on every column but the three `*disclosure_code`, and
+Float64 `double`, `dd_effective_date` `date`, `dd_as_at_date` and `dd_sourced_at` `timestamptz`), `not null` on every column but the three `*disclosure_code`, and
 `set partitioned by (filename)` on each. So the schema is versioned like `bls.data`'s (a change ships as a V5+ beside
 the polars schema), a lake not migrated through V4 fails the sink with `duckdb.CatalogException` rather than getting an
 undeclared table, and `insert ... by name` never meets a table it would have to cast into (tests pin each table to the
@@ -274,7 +275,7 @@ without its rows having committed.
   `union all by name`, which belongs to a later clean layer. A refresh should name the changed years: a bare
   `--db qcew` re-sinks all 76 GB even when every file is a 304. **Revised in §6:** one table per kind, partitioned by
   `filename`, and no conditional GET at all. **Revised again:** a bare `--db qcew` now compares each file's
-  `Last-Modified` with its partition's `dd_src_modified_at` and skips the unchanged ones, so a refresh need not name
+  `Last-Modified` with its partition's `dd_as_at_date` and skips the unchanged ones, so a refresh need not name
   the changed years.
 - The current-year zip grows in place (member `2026.q1-q1…` becomes `q1-q2…`), and the engine takes whatever single
   member is there. A second member is a loud `ValueError`; a bad CRC is a `BadZipFile`.

@@ -3,7 +3,9 @@
 upload BLS serves), and sinking synthetic files into a real lake: exact schema, null tokens, strict
 casts, replace not append, and a failed sink leaving the previous table standing. Then the same for
 the history workbooks (``oe.oesm<YY>all``): names, the tables page, and tiny workbooks built here,
-zipped in memory and sunk as text.
+zipped in memory and sunk as text. Every sunk row ends with the three lineage columns: the effective
+date of its period (or of the workbook's file name, or of the file's as-at date), and the
+``oe.release`` guard on the reference month that date rests on.
 
 The lake is expensive, so each lake test walks one lake through a sequence of steps.
 """
@@ -12,7 +14,7 @@ import gzip
 import io
 import zipfile
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Final
 from zoneinfo import ZoneInfo
@@ -25,9 +27,8 @@ import xlsxwriter
 from dd_scrape.bls import (
     BLS_RAW,
     DATA_SCHEMA,
-    EXTRACTED_AT,
+    LINEAGE_SCHEMA,
     OE,
-    SRC_MODIFIED_AT,
     FetchResult,
     OewsArgs,
     RawFile,
@@ -36,9 +37,10 @@ from dd_scrape.bls import (
     is_data_file,
     oews,
     replace_raw_table,
-    table_modified,
+    table_as_at,
 )
 from dd_scrape.bls._common import LISTING_TZ
+from duckdata import EFFECTIVE_DATE, LINEAGE, SOURCED_AT
 
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` queries the ``tmp_path`` lake, attached as ``lake``."""
@@ -52,8 +54,8 @@ LATER: Final = datetime(2026, 11, 8, 8, 0, 0, tzinfo=UTC)
 LAST_MODIFIED: Final = "Wed, 14 Oct 2026 12:30:00 GMT"
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 """``LAST_MODIFIED`` parsed; its ``RUN_STAMP`` is ``20261014T123000Z``."""
-STAMP: Final = {EXTRACTED_AT: pl.Datetime("us", "UTC"), SRC_MODIFIED_AT: pl.Datetime("us", "UTC")}
-"""The two lineage columns every bls.raw table ends with."""
+POSTED: Final = date(2026, 10, 14)
+"""``MODIFIED``'s UTC date: the effective date of a file with no period."""
 URL: Final = "https://download.bls.gov/pub/time.series/oe/oe.occupation"
 TABLE: Final = "lake.bls.raw.oe_occupation"
 OCCUPATION: Final = (
@@ -175,9 +177,9 @@ def started_run(tmp_path: Path, at: datetime) -> Run:
 def sink(
     tmp_path: Path, name: str, text: str, at: datetime = AT, modified: datetime = MODIFIED
 ) -> int:
-    """Write ``text`` as ``name`` and sink it unquoted, stamped ``at`` from ``modified``."""
+    """Write ``text`` as ``name`` and sink it unquoted, sourced ``at``, as at ``modified``."""
     (src := tmp_path / name).write_text(text, newline="")
-    return replace_raw_table(OE, name, src, quoted=False, extracted_at=at, src_modified_at=modified)
+    return replace_raw_table(OE, name, src, quoted=False, as_at=modified, sourced_at=at)
 
 
 def test_defaults_and_discover(serve: Serve) -> None:
@@ -242,19 +244,19 @@ def test_fetch_downloads_skips_follows_a_rollback_and_forces(
     ``force`` GET, an unquoted file, then a lake without ``bls.raw``."""
     body: bytes = OCCUPATION.encode()
     headers: dict[str, str] = {"Content-Length": str(len(body)), "Last-Modified": LAST_MODIFIED}
-    stamps: str = f"select distinct {EXTRACTED_AT}, {SRC_MODIFIED_AT} from {TABLE}"  # noqa: S608
+    stamps: str = f"select distinct {', '.join(LINEAGE)} from {TABLE}"  # noqa: S608
 
     sent = serve(200, headers, body)
     r = oews.fetch(started_run(tmp_path, AT), "oe.occupation", OewsArgs())
     assert r == FetchResult("oe.occupation", "downloaded", MODIFIED, r.bytes, 2, TABLE)
     assert [m for m, *_ in sent] == ["GET"]  # an empty lake holds nothing: no HEAD
     df: pl.DataFrame = lake("from lake.bls.raw.oe_occupation order by sort_sequence desc")
-    assert df.schema == pl.Schema({**OE.schemas["oe.occupation"], **STAMP})
+    assert df.schema == pl.Schema({**OE.schemas["oe.occupation"], **LINEAGE_SCHEMA})
     assert df.select("occupation_description", "selectable", "sort_sequence").rows() == [
         ('Examine, evaluate, and investigate eligibility, "permits" and so on.', True, 62),
         ("", False, 0),  # an empty text field is "", not null
     ]
-    assert lake(stamps).rows() == [(AT, MODIFIED)]
+    assert lake(stamps).rows() == [(POSTED, MODIFIED, AT)]  # no period: effective when posted
 
     snapshots: int = lake("from lake.snapshots()").height
     sent = serve(200, headers, body)
@@ -271,19 +273,20 @@ def test_fetch_downloads_skips_follows_a_rollback_and_forces(
     sent = serve(200, {**headers, "Last-Modified": "Fri, 15 May 2026 14:00:00 GMT"}, body)
     run = started_run(tmp_path, LATER + timedelta(hours=1))
     r = oews.fetch(run, "oe.occupation", OewsArgs())
-    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", rolled, 2)
+    assert (r.status, r.as_at, r.rows) == ("downloaded", rolled, 2)
     assert [(m, u) for m, u, _ in sent] == [("HEAD", URL), ("GET", URL)]
     assert [p.name for p in run.dir.iterdir()] == ["oe.occupation_20260515T140000Z.gz"]
-    assert lake(stamps).rows() == [(run.extracted_at, rolled)]  # replaced, not appended
+    # replaced, not appended; the effective date of a file with no period follows its as-at date
+    assert lake(stamps).rows() == [(date(2026, 5, 15), rolled, run.sourced_at)]
     assert lake("from lake.bls.raw.oe_occupation").height == 2
-    assert table_modified(OE, "oe.occupation") == rolled
+    assert table_as_at(OE, "oe.occupation") == rolled
 
     sent = serve(200, headers, body)
     run = started_run(tmp_path, LATER + timedelta(hours=2))
     r = oews.fetch(run, "oe.occupation", OewsArgs(force=True))
-    assert (r.status, r.src_modified_at) == ("downloaded", MODIFIED)
+    assert (r.status, r.as_at) == ("downloaded", MODIFIED)
     assert [m for m, *_ in sent] == ["GET"]  # force asks neither the lake nor the server
-    assert lake(stamps).rows() == [(run.extracted_at, MODIFIED)]
+    assert lake(stamps).rows() == [(POSTED, MODIFIED, run.sourced_at)]
 
     release: bytes = b'release_date\tdescription\r\n2026-03-31\tMay 2025 "final" estimates\r\n'
     serve(200, {"Content-Length": str(len(release)), "Last-Modified": LAST_MODIFIED}, release)
@@ -304,6 +307,26 @@ def test_fetch_downloads_skips_follows_a_rollback_and_forces(
     assert [m for m, *_ in sent] == ["GET"]
 
 
+def test_a_release_of_another_month_is_refused_before_its_sink(
+    serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``effective_date`` holds "``A01`` is May" as a constant, so ``oe.release`` guards it: every
+    description must start ``May ``. There is no lake here, so reaching the sink would be a
+    ``duckdb.Error``."""
+    monkeypatch.chdir(tmp_path)
+    run = started_run(tmp_path, AT)
+    for drifted in (b"November 2026", b"Nov 2026\r\n2026-03-31\tMay 2025", b"May2025", b"may 2025"):
+        release: bytes = b"release_date\tdescription\r\n2027-03-31\t" + drifted + b"\r\n"
+        serve(200, {"Content-Length": str(len(release)), "Last-Modified": LAST_MODIFIED}, release)
+        with pytest.raises(ValueError, match=r"oe\.release: .* do not start with 'May '"):
+            oews.fetch(run, "oe.release", OewsArgs(force=True))
+    assert not (tmp_path / "duckdata").exists()
+    release = b"release_date\tdescription\r\n2025A01\tMay 2025\r\n"  # today's file
+    serve(200, {"Content-Length": str(len(release)), "Last-Modified": LAST_MODIFIED}, release)
+    with pytest.raises(duckdb.Error):
+        oews.fetch(run, "oe.release", OewsArgs(force=True))
+
+
 def test_sink_writes_exact_schema_in_utc_and_replaces(lake: Lake, tmp_path: Path) -> None:
     """With inlining off even 3 rows land as parquet from the Arrow stream; tz-aware stamps in any
     zone land as the same instant in UTC; a second sink replaces the table."""
@@ -317,11 +340,12 @@ def test_sink_writes_exact_schema_in_utc_and_replaces(lake: Lake, tmp_path: Path
         "schema => 'bls.raw') where data_file like '%.parquet'"
     )["n"].to_list() == [1]
     df: pl.DataFrame = lake("from lake.bls.raw.oe_data_1_alldata order by series_id")
-    assert df.schema == pl.Schema({**DATA_SCHEMA, **STAMP})
+    assert df.schema == pl.Schema({**DATA_SCHEMA, **LINEAGE_SCHEMA})
+    april: date = date(2026, 4, 1)  # May 2025 (A01) is scheduled for April 2026, whenever posted
     assert df.rows() == [  # "-" is a null value, an empty footnote a null footnote
-        ("OEUM001018000000000000001", 2025, "A01", 75070.0, None, AT, MODIFIED),
-        ("OEUM001018000000000000002", 2025, "A01", 0.0, None, AT, MODIFIED),
-        ("OEUM001018000000011903203", 2025, "A01", None, "4", AT, MODIFIED),
+        ("OEUM001018000000000000001", 2025, "A01", 75070.0, None, april, MODIFIED, AT),
+        ("OEUM001018000000000000002", 2025, "A01", 0.0, None, april, MODIFIED, AT),
+        ("OEUM001018000000011903203", 2025, "A01", None, "4", april, MODIFIED, AT),
     ]
 
     series: str = (
@@ -335,23 +359,30 @@ def test_sink_writes_exact_schema_in_utc_and_replaces(lake: Lake, tmp_path: Path
     )
     assert sink(tmp_path, "oe.series", series) == 2
     df = lake("from lake.bls.raw.oe_series order by series_id")
-    assert df.schema == pl.Schema({**OE.schemas["oe.series"], **STAMP})
+    assert df.schema == pl.Schema({**OE.schemas["oe.series"], **LINEAGE_SCHEMA})
     assert df.select("sector_code", "footnote_codes", "begin_year").rows() == [
         ("00--01", "1", 2025),
         ("00--01", None, 2025),
     ]
+    # a series catalogue row is not a datapoint: effective when posted, not from its end_period
+    assert df.select(LINEAGE).unique().rows() == [(POSTED, MODIFIED, AT)]
 
     head, _, row, _ = DATA.splitlines(keepends=True)
     assert sink(tmp_path, "oe.data.1.AllData", head + row, LATER, LATER) == 1
-    assert lake("from lake.bls.raw.oe_data_1_alldata").rows() == [
-        ("OEUM001018000000000000002", 2025, "A01", 0.0, None, LATER, LATER)
+    assert lake("from lake.bls.raw.oe_data_1_alldata").rows() == [  # a re-upload never moves it
+        ("OEUM001018000000000000002", 2025, "A01", 0.0, None, april, LATER, LATER)
     ]
+    assert lake(
+        "select distinct is_nullable from duckdb_columns() "  # noqa: S608
+        f"where database_name = 'lake' and column_name in {LINEAGE}"
+    ).rows() == [(False,)]
     assert lake(RAW_TABLES)["table_name"].to_list() == ["oe_data_1_alldata", "oe_series"]
 
 
 def test_sink_failures_leave_the_previous_table_standing(lake: Lake, tmp_path: Path) -> None:
-    """Strict casts, header drift, naive stamps, a bad token deep in a many-batch stream and a
-    count mismatch each raise and commit nothing: no snapshot, no orphan parquet, no new table."""
+    """Strict casts, header drift, naive stamps, a bad token deep in a many-batch stream, a period
+    with no effective date and a count mismatch each raise and commit nothing: no snapshot, no
+    orphan parquet, no new table."""
     assert sink(tmp_path, "oe.data.1.AllData", DATA) == 3
     snapshots: int = lake("from lake.snapshots()").height
     parquet: set[Path] = set((tmp_path / "duckdata").rglob("*.parquet"))
@@ -367,6 +398,9 @@ def test_sink_failures_leave_the_previous_table_standing(lake: Lake, tmp_path: P
         ("oe.data.1.AllData", DATA + "OEUM1\t2025\tA01\t      \t\r\n", "value"),  # blank != "-"
         ("oe.data.1.AllData", head + "".join(deep) + deep[-1].replace("2025", "20x5"), "year"),
         ("oe.industry", industry, "replace_strict"),
+        # OEWS has the one period: any other has no scheduled release month
+        ("oe.data.1.AllData", DATA.replace("A01", "S01", 1), "replace_strict"),
+        ("oe.data.0.Current", DATA.replace("A01", "M13"), "replace_strict"),
     ]
     for name, text, match in bad:
         with pytest.raises(duckdb.InvalidInputException, match=match):
@@ -375,12 +409,14 @@ def test_sink_failures_leave_the_previous_table_standing(lake: Lake, tmp_path: P
         sink(tmp_path, "oe.data.1.AllData", DATA.replace("period", "periods"), LATER)
     with pytest.raises(ValueError, match="naive"):
         sink(tmp_path, "oe.data.1.AllData", DATA, LATER.replace(tzinfo=None))
+    with pytest.raises(ValueError, match="naive"):
+        sink(tmp_path, "oe.data.1.AllData", DATA, LATER, LATER.replace(tzinfo=None))
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(pl, "len", lambda: pl.lit(4))  # the independent count disagrees
         with pytest.raises(ValueError, match=r"wrote \[\(3,\)\], counted 4"):
             sink(tmp_path, "oe.data.1.AllData", DATA, LATER)
     df: pl.DataFrame = lake("from lake.bls.raw.oe_data_1_alldata")
-    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (3, [AT])
+    assert (df.height, df[SOURCED_AT].unique().to_list()) == (3, [AT])
     assert lake("from lake.snapshots()").height == snapshots
     assert set((tmp_path / "duckdata").rglob("*.parquet")) == parquet
     assert lake(RAW_TABLES)["table_name"].to_list() == ["oe_data_1_alldata"]
@@ -413,7 +449,7 @@ def test_history_names_schemas_and_urls(serve: Serve, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not a oe history file"):
         oews.history_head("oe.series")
     with pytest.raises(ValueError, match="not a oe history file"):
-        oews.replace_history_table("oe.series", tmp_path, extracted_at=AT, src_modified_at=AT)
+        oews.replace_history_table("oe.series", tmp_path, as_at=AT, sourced_at=AT)
     assert sent == []  # every name is refused before any request
     missing: dict[int, set[str]] = {
         2011: {"prim_state", "i_group", "pct_rpt"},
@@ -450,8 +486,8 @@ def test_history_fetch_sinks_text_skips_and_replaces(
     assert (raw.name, raw.stat().st_size) == ("oe.oesm12all_20261014T123000Z.gz", r.bytes)
     assert gzip.decompress(raw.read_bytes()) == book
     df: pl.DataFrame = lake(f"from {table} order by area desc")
-    assert df.schema == pl.Schema({**oews.file_schema("oe.oesm12all"), **STAMP})
-    assert len(df.columns) == 29 + 2
+    assert df.schema == pl.Schema({**oews.file_schema("oe.oesm12all"), **LINEAGE_SCHEMA})
+    assert len(df.columns) == 29 + 3
     kept: list[str] = ["area", "area_title", "occ_code", "o_group", "tot_emp", "emp_prse"]
     assert df.select(kept).rows() == [  # stripped; sentinels and number spellings as published
         ("99", "U.S.", "11-1011", "detail", "**", "0.064"),
@@ -461,7 +497,8 @@ def test_history_fetch_sinks_text_skips_and_replaces(
         ("85.5", "177800", "#", "*", None, None),  # " " and "" are null, like a missing cell
         (None, None, None, None, "1", None),
     ]
-    assert df.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [(AT, MODIFIED)]
+    # May 2012, by the file name alone (the sheet has no year column): April 2013
+    assert df.select(LINEAGE).unique().rows() == [(date(2013, 4, 1), MODIFIED, AT)]
 
     snapshots: int = lake("from lake.snapshots()").height
     sent = serve(200, headers, body)
@@ -486,10 +523,10 @@ def test_history_fetch_sinks_text_skips_and_replaces(
     )
     run = started_run(tmp_path, LATER + timedelta(hours=1))
     r = oews.fetch(run, "oe.oesm12all", OewsArgs())
-    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", reposted, 1)
+    assert (r.status, r.as_at, r.rows) == ("downloaded", reposted, 1)
     assert [(m, u) for m, u, _ in sent] == [("HEAD", url), ("GET", url)]
-    assert lake(f"select area, {EXTRACTED_AT}, {SRC_MODIFIED_AT} from {table}").rows() == [  # noqa: S608
-        ("99", run.extracted_at, reposted)
+    assert lake(f"select area, {', '.join(LINEAGE)} from {table}").rows() == [  # noqa: S608
+        ("99", date(2013, 4, 1), reposted, run.sourced_at)  # a re-post moves only the as-at date
     ]
 
     body = zipped({"oesm25all/all_data_M_2025.xlsx": workbook(HEADER_2025, ROWS_2025)})
@@ -498,7 +535,14 @@ def test_history_fetch_sinks_text_skips_and_replaces(
     assert (r.rows, r.table) == (1, "lake.bls.raw.oe_oesm25all")
     assert [(m, u) for m, u, _ in sent] == [("GET", f"{SPECIAL_REQUESTS}/oesm25all.zip")]
     df = lake("from lake.bls.raw.oe_oesm25all")
-    assert df.schema == pl.Schema({**dict.fromkeys(oews.HISTORY_COLUMNS, pl.String), **STAMP})
+    assert df.schema == pl.Schema(
+        {**dict.fromkeys(oews.HISTORY_COLUMNS, pl.String), **LINEAGE_SCHEMA}
+    )
+    assert df[EFFECTIVE_DATE].to_list() == [date(2026, 4, 1)]
+    assert lake(
+        "select distinct is_nullable from duckdb_columns() where database_name = 'lake' "  # noqa: S608
+        f"and table_name = 'oe_oesm25all' and column_name in {LINEAGE}"
+    ).rows() == [(False,)]
     assert df.select("area", "prim_state", "i_group", "o_group", "tot_emp", "pct_rpt").rows() == [
         ("99", "US", "cross-industry", "detailed", "204350", "~")
     ]
@@ -549,7 +593,7 @@ def test_history_failures_leave_the_previous_table_standing(
 
     def sink(name: str, header: list[str], at: datetime = LATER) -> int:
         (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(workbook(header, [{}])))
-        return oews.replace_history_table(name, src, extracted_at=at, src_modified_at=LATER)
+        return oews.replace_history_table(name, src, as_at=LATER, sourced_at=at)
 
     with pytest.raises(ValueError, match="!= expected"):  # an unknown spelling
         sink("oe.oesm12all", [h.replace("tot_emp", "total_emp") for h in HEADER_2012])
@@ -562,6 +606,6 @@ def test_history_failures_leave_the_previous_table_standing(
     with pytest.raises(ValueError, match="naive"):
         sink("oe.oesm12all", HEADER_2012, LATER.replace(tzinfo=None))
     df: pl.DataFrame = lake("from lake.bls.raw.oe_oesm12all")
-    assert (df.height, df[EXTRACTED_AT].unique().to_list()) == (2, [AT])
+    assert (df.height, df[SOURCED_AT].unique().to_list()) == (2, [AT])
     assert lake("from lake.snapshots()").height == snapshots
     assert lake(RAW_TABLES)["table_name"].to_list() == ["oe_oesm12all"]

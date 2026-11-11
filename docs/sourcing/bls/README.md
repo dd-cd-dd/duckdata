@@ -12,11 +12,25 @@ Checked 2026-11-09 unless stated otherwise.
 | Robot policy | [BLS robot policy](https://www.bls.gov/bls/pss.htm): excessive robot activity is prohibited; robots that download "multiple times per second", or that carry no information to contact the owner, may be blocked, possibly in real time. Use host names, not IP addresses. No numeric rate limit is published |
 | Our pacing | One keep-alive session, files fetched sequentially, 1 s pause before every request, 120 s timeout (`_common.SESSION`) |
 | Retries | Up to 5 with back-off on connection failures and 408/429/5xx, honouring `Retry-After`; a body broken mid-stream is re-requested up to 4 times. A 403 is never retried: it means a User-Agent or policy block |
-| Change detection | One `HEAD` per file; its `Last-Modified` is compared for equality with the `dd_src_modified_at` stored on the file's rows in the lake. `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
+| Change detection | One `HEAD` per file; its `Last-Modified` is compared for equality with the `dd_as_at_date` stored on the file's rows in the lake. `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
 | robots.txt | `download.bls.gov` has none (404). [`www.bls.gov/robots.txt`](https://www.bls.gov/robots.txt) has no crawl delay and no rule for the paths we use. [`data.bls.gov/robots.txt`](https://data.bls.gov/robots.txt) is `Disallow: /`, although BLS links the QCEW download URLs itself |
 | Publication | Files are overwritten in place at release time under the same name. BLS keeps no vintages, so a release we never fetch is not recoverable from these files |
 
-Every raw row carries two lineage columns: `dd_extracted_at` (run start, UTC) and `dd_src_modified_at` (the file's `Last-Modified`, UTC). Raw downloads are kept gzipped under `.cache/bls_<run stamp>/`.
+Every raw row ends with three lineage columns, never null (the model and its reasons are in [ARCHITECTURE.md](../../dev/ARCHITECTURE.md#lineage)):
+
+| Column | Type | Value |
+|---|---|---|
+| `dd_effective_date` | `date` | The first day of the month BLS schedules the row's first release in: its reference period plus the dataset's lag (table below). For a file with no period (a mapping table, a series catalogue, `oe.release`, a QCEW titles file) the UTC date of its `dd_as_at_date` |
+| `dd_as_at_date` | `timestamptz` | The `Last-Modified` of the file that delivered the row (for an OEWS workbook or a QCEW file, of its zip). An upper bound on when the row last changed: BLS restamps files whose content did not change |
+| `dd_sourced_at` | `timestamptz` | The start of the run that downloaded the row, whole UTC seconds |
+
+| Dataset | Reference period -> `dd_effective_date` | Example |
+|---|---|---|
+| OEWS | May of year Y -> April Y+1 (`oe.data.*` rows by `year`; an `oe.oesm<YY>all` workbook by its file name) | `(2025, A01)` -> `2026-04-01` |
+| CES, SAE | month -> the month after; the annual average `M13` of year Y -> January Y+1 | `(2026, M10)` -> `2026-11-01` |
+| QCEW | Q1 -> August Y, Q2 -> December Y, Q3 -> March Y+1, Q4 and the annual file -> June Y+1 | `(2026, 1)` -> `2026-08-01` |
+
+The date is nominal: a late release, a revision or a re-upload never moves a period row's `dd_effective_date`. Each dataset's sourcing file cites its rule. Raw downloads are kept gzipped under `.cache/bls_<run stamp>/`, the run stamp being `dd_sourced_at`.
 
 ## `time.series` flat-file conventions
 

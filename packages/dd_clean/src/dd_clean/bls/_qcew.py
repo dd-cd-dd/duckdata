@@ -18,8 +18,8 @@ import polars as pl
 
 from dd_clean._lake import LakeFrame, collect, scan
 from dd_clean.bls._oews import BLS_DATA, Table
-from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT, bls_table, qcew
-from duckdata import transaction
+from dd_scrape.bls import LINEAGE_SCHEMA, bls_table, qcew
+from duckdata import EFFECTIVE_DATE, LINEAGE, transaction
 
 type QcewFile = Literal[
     "qcew.qtrly_singlefile",
@@ -49,8 +49,7 @@ QCEW_FILES: Final[Mapping[QcewFile, Table]] = {
         nw.Schema(
             {  # the file's dd_scrape schema, then the lineage columns
                 **nw.Schema.from_polars(schema),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     )
@@ -164,8 +163,7 @@ QCEW_TABLES: Final[Mapping[QcewTable, Table]] = {
                 "quarter": nw.Int8(),
                 **_CELL,
                 **dict.fromkeys(QCEW_MEASURES["qcew_quarterly"], nw.Int64()),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
@@ -176,8 +174,7 @@ QCEW_TABLES: Final[Mapping[QcewTable, Table]] = {
                 "year": nw.Int16(),
                 **_CELL,
                 **dict.fromkeys(QCEW_MEASURES["qcew_annual"], nw.Int64()),
-                EXTRACTED_AT: nw.Datetime("us", "UTC"),
-                SRC_MODIFIED_AT: nw.Datetime("us", "UTC"),
+                **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
@@ -234,7 +231,8 @@ def build_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> L
     """The rows of ``table`` for ``year``, lazily.
 
     A suppressed row (``disclosure_code`` ``N``) keeps its key with null measures, a wage per job
-    is also null where there are no jobs to divide by, and nothing else is changed. Levels and
+    is also null where there are no jobs to divide by, and nothing else is changed: the three
+    lineage columns are the raw data row's, never a title table's or the build's clock. Levels and
     names are looked up, not required: an ``agglvl_code`` outside ``QCEW_LEVELS`` or a code
     without a title keeps its row with a null, which the ``labels_found`` check reports.
     """
@@ -252,8 +250,7 @@ def build_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> L
             "year",
             "industry_code",
             "agglvl_code",
-            EXTRACTED_AT,
-            SRC_MODIFIED_AT,
+            *LINEAGE,  # the data row's own: the joined title tables contribute none
             # qtr is "A" in the annual file
             *(
                 [nw.col("qtr").cast(nw.Int8()).alias("quarter")]
@@ -320,10 +317,14 @@ def qcew_checks(
     """Assert the invariants ``built`` must hold to be written as ``year`` of ``table``.
 
     ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
-    ``rows_reconcile``) with up to five offending rows. Hand in a staged build, as ``write_qcew``
-    does: over the lazy pipeline every query re-runs it. ``rows_reconcile`` guards two things: its
-    employment half the null rules (a disclosed value nulled, a suppressed one kept), its row half
-    the caller (a frame that is not ``build_qcew(con, table, year)``: filtered, or another year's).
+    ``effective_matches_period``, ``rows_reconcile``) with up to five offending rows. Hand in a
+    staged build, as ``write_qcew`` does: over the lazy pipeline every query re-runs it.
+    ``effective_matches_period`` holds ``dd_effective_date`` to the first day of the period's
+    scheduled release month: August, December, March of the next year and June of the next year
+    for quarters 1 to 4, June of the next year for an annual row. ``rows_reconcile`` guards two
+    things: its employment half the null rules (a disclosed value nulled, a suppressed one kept),
+    its row half the caller (a frame that is not ``build_qcew(con, table, year)``: filtered, or
+    another year's).
     Being ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, schema = QCEW_TABLES[table]
@@ -349,6 +350,30 @@ def qcew_checks(
         f"{target} failed check labels_found: only measures are null (an agglvl_code outside "
         "QCEW_LEVELS leaves both levels null, a code missing from its title table its name). "
         f"Offending rows (up to 5):\n{unlabelled.write_ndjson()}"
+    )
+
+    effective: nw.Expr = nw.col(EFFECTIVE_DATE)
+    year_of: nw.Expr = nw.col("year").cast(nw.Int32())
+    quarter: nw.Expr = nw.col("quarter").cast(nw.Int32())  # read by the quarterly table only
+    mismatched: pl.DataFrame = collect(
+        built.filter(
+            (effective.dt.day() != 1)
+            | (
+                # 8, 12, 15, 18 months after the year starts: Aug, Dec, Mar + 1, Jun + 1
+                effective.dt.year() * 12 + effective.dt.month()
+                != year_of * 12 + 3 * quarter + 5 + (quarter > 1).cast(nw.Int32())
+                if table == "qcew_quarterly"
+                else (effective.dt.year() != year_of + 1) | (effective.dt.month() != 6)
+            )
+        )
+        .select(*key, EFFECTIVE_DATE)
+        .head(5)
+    )
+    assert mismatched.is_empty(), (  # noqa: S101
+        f"{target} failed check effective_matches_period: {EFFECTIVE_DATE} is the first day of "
+        "the month BLS schedules the period's first release in (quarters 1-4: August, December, "
+        "March and June of the next year; an annual row: June of the next year). Offending rows "
+        f"(up to 5):\n{mismatched.write_ndjson()}"
     )
 
     unreconciled: pl.DataFrame = collect(

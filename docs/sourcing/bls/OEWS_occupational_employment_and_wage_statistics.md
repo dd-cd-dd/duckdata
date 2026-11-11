@@ -34,11 +34,11 @@ Listing timestamps are printed in a fixed UTC-5 all year, without DST: the listi
 
 Fetch logic per file (`_oews.fetch`):
 
-1. Unless `--force`: read `max(dd_src_modified_at)` of the file's lake table, send one `HEAD`, and compare its `Last-Modified` for equality. Equal -> `unchanged`, no download. Equality rather than "newer" means a file BLS rolls back to an earlier upload is fetched again.
+1. Unless `--force`: read `max(dd_as_at_date)` of the file's lake table, send one `HEAD`, and compare its `Last-Modified` for equality. Equal -> `unchanged`, no download. Equality rather than "newer" means a file BLS rolls back to an earlier upload is fetched again.
 2. Otherwise `GET` the whole file, streamed in 1 MiB chunks into `CACHE/bls_<run start, YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1; default `CACHE` is `.cache`). The run directory is lineage only; nothing reads an earlier run.
-3. Parse with polars and `create or replace table lake.bls.raw.<table>` in one DuckLake transaction. The row count of the file is taken separately and must equal the count the lake reports written, else the transaction rolls back.
+3. Parse with polars and `create or replace table lake.bls.raw.<table>` in one DuckLake transaction. The row count of the file is taken separately and must equal the count the lake reports written, else the transaction rolls back. The same transaction stamps the three lineage columns (section [Format](#format)) and sets each `NOT NULL`, so a row without one rolls the sink back too.
 
-The lake must be migrated first: `incubator/V1__bls_raw_schema.sql` creates the schemas `lake.bls` and `lake.bls.raw` and declares no table, so raw tables get their types from the sink and carry no `NOT NULL` constraints. A file that fails is logged and skipped; the exit status is 1 if any failed.
+The lake must be migrated first: `incubator/V1__bls_raw_schema.sql` creates the schemas `lake.bls` and `lake.bls.raw` and declares no table, so raw tables get their types from the sink and carry no `NOT NULL` constraint but the three the sink sets on the lineage columns after every replace (`create or replace` drops them, so they are re-applied each time). A file that fails is logged and skipped; the exit status is 1 if any failed.
 
 ## Format
 
@@ -74,7 +74,24 @@ Types as landed (everything not listed is `String`; codes stay strings because o
 | `oe_seasonal` | `seasonal_code`, `seasonal_text` |
 | `oe_sector` | `sector_code`, `sector_name` |
 
-Every raw table also gets two lineage columns, both `timestamptz` (UTC): `dd_extracted_at` (start of the run, whole seconds) and `dd_src_modified_at` (the file's `Last-Modified`). Both are constant across a table, since one sink writes it whole.
+Every raw table, workbook tables included, ends with the same three lineage columns, in this order, none of them ever null (the project-wide model is in [ARCHITECTURE.md](../../dev/ARCHITECTURE.md)):
+
+| Column | Type | Meaning | Grain |
+|---|---|---|---|
+| `dd_effective_date` | `date` | According to BLS, when the datapoint was meant to be available: the first day of the month its first release is scheduled in (the OEWS rule is in [Update frequency and revisions](#update-frequency-and-revisions)). A row with no period is defined as available when BLS posted its file: the UTC calendar date of its own `dd_as_at_date`. Nominal: a late release or a correction never moves the date of a period row | Per row |
+| `dd_as_at_date` | `timestamptz` | According to BLS, when the data was last modified: the `Last-Modified` of the GET that delivered the file (for a workbook, of its zip). A timestamp despite its name, because change detection compares it to the second. It is an upper bound on when a row last changed, not a per-row revision date: BLS restamps files whose content did not change | Per source file, so constant across a table |
+| `dd_sourced_at` | `timestamptz` | When we started to fetch the batch: the start of the `dd-scrape bls fetch` run that downloaded the file, whole UTC seconds, the stamp of the run's cache directory. A file skipped as unchanged keeps the value of the run that downloaded it | Per run, so constant across a table |
+
+How `dd_effective_date` is derived for each OEWS table (`dd_scrape.bls.effective_date`; `dd_sourced_at` is the run start on every row):
+
+| Table (`lake.bls.raw.`...) | Source file | `dd_effective_date` | Example effective | Example as-at |
+|---|---|---|---|---|
+| `oe_area`, `oe_areatype`, `oe_datatype`, `oe_footnote`, `oe_industry`, `oe_occupation`, `oe_release`, `oe_sector`, `oe_series` | `oe.<table>` | No period: the UTC date of `dd_as_at_date` | `2026-05-15` | `2026-05-15 14:00:00+00` |
+| `oe_seasonal` | `oe.seasonal` | No period: the UTC date of `dd_as_at_date` | `2018-10-12` | `2018-10-12 17:21:55+00` |
+| `oe_data_1_alldata` (and `oe_data_0_current` if fetched by name) | `oe.data.1.AllData` | Per row, from (`year`, `period`): `A01` (May) -> April 1 of `year + 1` | (`2025`, `A01`) -> `2026-04-01` | `2026-05-15 14:00:00+00` |
+| `oe_oesm11all` .. `oe_oesm25all` | `oe.oesm<YY>all` | Constant from the file name (the sheet has no year column): April 1 of 20YY + 1 | `oe_oesm24all` -> `2025-04-01` | `2026-05-15 13:22:15+00` |
+
+An unknown period code fails the sink (the map from period to release month is strict), and so does a null `year` or `period`, through the `NOT NULL` constraint. `dd_as_at_date <= dd_sourced_at` on every row. The no-period date moves with every re-upload, so siblings can disagree (`oe_seasonal` against the rest); that is by definition, since BLS labels a code list with nothing better. The constant that `A01` is May is guarded: a fetch of `oe.release` fails before its sink unless every `description` starts with `May ` (today `May 2025`).
 
 `series_id` is 25 characters after stripping: `OE` (2) + seasonal (1, always `U`) + areatype (1: `N`, `S`, `M`) + `area_code` (7) + `industry_code` (6) + `occupation_code` (6) + `datatype_code` (2), e.g. `OEUM001018000000000000001`. `state_code` and `sector_code` are columns of `oe.series` only. `oe.data.*` and `oe.series` hold the same set of ids, so the observation file joins 1:1 to the series file. Code meanings are in the [knowledge base](../../knowledge-base/bls/oews/README.md).
 
@@ -202,7 +219,7 @@ Every cell has to be read as text: measure columns mix numbers with sentinel str
 ### HTTP behaviour of `www.bls.gov/oes/special-requests/`
 
 - **A missing file is a 301, not a 404.** `oesm09all.zip`, `oesm10all.zip`, `oesm26all.zip` and `oesm27all.zip` answer `301` with `Location: /oes/home.htm`. Following the redirect ends in a `200` HTML page with its own `Last-Modified`, so these requests must not follow redirects, and anything but `200` is a failure.
-- **`Last-Modified` is the release, not the vintage.** All 15 zips were re-posted with the May 2025 release, each at its own instant between 13:07:45 and 13:23:38 GMT on 2026-05-15, although the workbooks inside were saved between 2014 and 2026 (table above). Equality with the lake's `dd_src_modified_at` still detects a re-post, but every release will make every zip look changed, whether or not its workbook was.
+- **`Last-Modified` is the release, not the vintage.** All 15 zips were re-posted with the May 2025 release, each at its own instant between 13:07:45 and 13:23:38 GMT on 2026-05-15, although the workbooks inside were saved between 2014 and 2026 (table above). Equality with the lake's `dd_as_at_date` still detects a re-post, but every release will make every zip look changed, whether or not its workbook was. So `dd_as_at_date` reads 2026-05-15 on 2011 data: it bounds when a row last changed and does not date it. `dd_effective_date` is what orders the years (`2012-04-01` for `oe_oesm11all`).
 - **Corrections do reach old years.** The 2024 workbook was saved on 2026-02-24, a year after its release, days before BLS announced a [withdrawn May 2024 estimate](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm). The 2014 workbook was re-saved in 2021.
 - **`ETag` is per file here** (unlike `download.bls.gov`), but `If-None-Match` is ignored (200). `If-Modified-Since` returns 304.
 - **Range is honoured** (206 with `Content-Range`), so a zip's central directory can be listed without downloading it.
@@ -246,10 +263,11 @@ Probed 2026-11-10 (all 64 zips downloaded, sizes equal to the served `Content-Le
 |---|---|
 | Cadence | Annual. One reference period per year, May (`A01`) |
 | Typical release timing | "Generally released in late March or early April" of the following year ([FAQ](https://www.bls.gov/oes/oes_ques.htm)); `oe.txt` says "Annual, normally in March". Recent news-release dates from the [release archive](https://www.bls.gov/oes/release_archive.htm): May 2021 on 2022-03-31, May 2022 on 2023-04-25, May 2023 on 2024-04-03, May 2024 on 2025-04-02 |
+| Effective date (`dd_effective_date`) | May of year Y -> April 1 of Y+1, the first day of the month the first release is scheduled in. The rule is the FAQ's "late March or early April" at month precision; three of the last four releases (above) were in April. It is a constant, not a calendar: no release date is scraped, and slips are ignored on purpose, so May 2025 reads `2026-04-01` although it came out on 2026-05-15, and May 2021 reads `2022-04-01` although it came out on 2022-03-31 |
 | Latest release | May 2025, released 2026-05-15 10:00 ET ([news release](https://www.bls.gov/news.release/ocwage.nr0.htm)); files stamped 14:00 GMT the same day. Later than usual after the lapse in appropriations of 2025-10-01 to 2025-11-12 ([technical notes](https://www.bls.gov/oes/2025/may/oes_tec.htm)) |
 | Next release | May 2026 estimates. No date published as of 2026-11-09; spring 2027 expected (unverified). Watch the [BLS release calendar](https://www.bls.gov/schedule/news_release/) |
 | Scheduled revisions | None documented. Each release is a new estimate for a new reference year; neither a revision schedule nor a statement that published years are final appears in the [FAQ](https://www.bls.gov/oes/oes_ques.htm) or the [Handbook of Methods](https://www.bls.gov/opub/hom/oews/home.htm), so "not restated" is inferred, unverified) |
 | Unscheduled corrections | Ad hoc, logged on the [BLS errata page](https://www.bls.gov/errata/) and in [OEWS notices](https://www.bls.gov/oes/notices/). They can remove published values: May 2024 wage estimates for one occupation in one metro area were withdrawn on 2026-03-02 ([notice](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm)). Estimates can also arrive late: Colorado's May 2024 estimates were published on 2025-07-23, after the national release ([notice](https://www.bls.gov/oes/notices/2025/colorado-may-2024-oews-estimates.htm)) |
 | How changes are shipped | Files are overwritten in place under the same names, with a new `Last-Modified`. No versioned file names, no change log in the directory, no delta files. A new release replaces the previous year entirely in `time.series`, adds one `oesm{YY}all.zip`, and re-posts every older zip |
-| How our fetch picks them up | Each `dd-scrape bls fetch` sends one HEAD per file and re-downloads any file whose `Last-Modified` differs from the `dd_src_modified_at` held in its lake table, then replaces that table whole. A correction to the current year is therefore picked up on the next run; the superseded rows remain only in earlier DuckLake snapshots and in the gzipped copy under the run directory |
+| How our fetch picks them up | Each `dd-scrape bls fetch` sends one HEAD per file and re-downloads any file whose `Last-Modified` differs from the `dd_as_at_date` held in its lake table, then replaces that table whole. A correction to the current year is therefore picked up on the next run: it moves `dd_as_at_date` and `dd_sourced_at` and leaves `dd_effective_date` where it was (only the no-period tables' date follows the re-upload); the superseded rows remain only in earlier DuckLake snapshots and in the gzipped copy under the run directory |
 | What a fetch cannot recover | From `time.series`: a year that was overwritten before we fetched it, and corrections BLS makes to a past year. Both are in the `special-requests` zips back to May 2011, which is why history has to come from them |

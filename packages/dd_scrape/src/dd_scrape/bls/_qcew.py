@@ -17,12 +17,11 @@ from typing import Final, Literal, NamedTuple, Self
 import niquests
 import polars as pl
 
+from dd_scrape._lineage import stamp
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
-    EXTRACTED_AT,
     RETRY,
     SESSION,
-    SRC_MODIFIED_AT,
     FetchResult,
     ListingEntry,
     QcewArgs,
@@ -30,11 +29,12 @@ from dd_scrape.bls._common import (
     RawFile,
     Run,
     bls_table,
+    effective_date,
     page,
     store_raw,
     unzipped,
 )
-from duckdata import open_lake, transaction
+from duckdata import AS_AT_DATE, open_lake, transaction
 
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
@@ -331,13 +331,11 @@ def download(name: str, run: Run) -> RawFile:
     with SESSION.get(url, stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
-        src_modified_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
+        as_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
         chunks: Iterable[bytes] = resp.iter_content(CHUNK_BYTES)
         if url.endswith(".zip"):
             chunks = unzipped(name, chunks)
-        return RawFile(
-            store_raw(run, name, src_modified_at, with_filename(name, chunks)), src_modified_at
-        )
+        return RawFile(store_raw(run, name, as_at, with_filename(name, chunks)), as_at)
 
 
 def qcew_table(name: str) -> str:
@@ -372,12 +370,7 @@ def file_rows(name: str, qtr: Qtr | None) -> tuple[str, list[str]]:
 
 
 def replace_file_partition(
-    name: str,
-    src: Path,
-    *,
-    extracted_at: datetime,
-    src_modified_at: datetime,
-    qtr: Qtr | None = None,
+    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, qtr: Qtr | None = None
 ) -> int:
     """Replace the rows of ``name`` (or of its quarter ``qtr``) in ``qcew_table(name)``.
 
@@ -386,14 +379,17 @@ def replace_file_partition(
     so a whole file's ``delete`` drops whole parquet files and rewrites no rows. With ``qtr`` the
     file is read whole (it is the year's) but only the rows of that quarter are counted, deleted
     and inserted, the other quarters' rows of the partition untouched; a quarter the file has no
-    rows of (not yet published) is a ``ValueError`` before any write. A bad token raises when
-    DuckDB pulls the stream instead of becoming null. Commits only when the insert's count equals
-    an independent count, because an Arrow stream can be read only once and a short one would
-    otherwise commit. A cast failure or a mismatch rolls back. The lake (``duckdata.LAKE``) must be
-    migrated through V4, else the ``delete`` is a ``duckdb.CatalogException``.
+    rows of (not yet published) is a ``ValueError`` before any write. The rows are cast, then
+    ``stamp`` appends the three lineage columns: ``effective_date(name, as_at)`` (per row from
+    ``year`` and ``qtr`` for a data file, the UTC date of ``as_at`` for a title), ``as_at`` (the
+    zip's or the CSV's ``Last-Modified``) and ``sourced_at`` (the run's start); a naive stamp is
+    its ``ValueError``, before the lake is attached. A bad token, or a ``qtr`` the file's kind
+    does not publish, raises when DuckDB pulls the stream instead of becoming null. Commits only
+    when the insert's count equals an independent count, because an Arrow stream can be read only
+    once and a short one would otherwise commit. A cast failure or a mismatch rolls back. The lake
+    (``duckdata.LAKE``) must be migrated through V4, else the ``delete`` is a
+    ``duckdb.CatalogException``.
     """
-    if extracted_at.utcoffset() is None or src_modified_at.utcoffset() is None:
-        raise ValueError(f"{name}: a lineage stamp is naive, it must be tz-aware")
     where, params = file_rows(name, qtr)
     table: str = qcew_table(name)
     schema: pl.Schema = file_schema(name)
@@ -421,9 +417,11 @@ def replace_file_partition(
         if col in ("disclosure_code", "lq_disclosure_code", "oty_disclosure_code"):
             e = pl.when(e != "").then(e)
         exprs.append(e.cast(dtype).alias(col))
-    frame: pl.LazyFrame = lf.select(exprs).with_columns(
-        pl.lit(extracted_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(EXTRACTED_AT),
-        pl.lit(src_modified_at.astimezone(UTC), pl.Datetime("us", "UTC")).alias(SRC_MODIFIED_AT),
+    frame: pl.LazyFrame = stamp(
+        lf.select(exprs),
+        effective_date=effective_date(name, as_at),
+        as_at=as_at,
+        sourced_at=sourced_at,
     )
     with open_lake("write") as con, transaction(con):
         con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
@@ -437,20 +435,20 @@ def replace_file_partition(
     return rows
 
 
-def partition_modified(name: str, qtr: Qtr | None = None) -> datetime | None:
-    """The one ``dd_src_modified_at`` of ``name``'s partition, or of its quarter ``qtr``.
+def partition_as_at(name: str, qtr: Qtr | None = None) -> datetime | None:
+    """The one ``dd_as_at_date`` of ``name``'s partition, or of its quarter ``qtr``.
 
     ``None`` if never sunk, or if its rows came from several uploads. One sink writes a whole
     file, or a whole quarter of one, from one upload, so a file sunk whole has one stamp and so
     has each quarter; but a file some quarter of which was later re-sunk from a newer upload
     (``fetch --quarter``) has two, and then no one upload is what the lake holds, which ``fetch``
-    must treat as changed. Read as ``epoch_us``, as in ``_common.table_modified``.
+    must treat as changed. Read as ``epoch_us``, as in ``_common.raw_table_as_at``.
     """
     where, params = file_rows(name, qtr)
     table: str = qcew_table(name)
     with open_lake("read") as con:
         match con.execute(
-            f"select epoch_us(min({SRC_MODIFIED_AT})), epoch_us(max({SRC_MODIFIED_AT})) "  # noqa: S608
+            f"select epoch_us(min({AS_AT_DATE})), epoch_us(max({AS_AT_DATE})) "  # noqa: S608
             f"from {table} where {where}",
             params,
         ).fetchall():
@@ -463,7 +461,7 @@ def partition_modified(name: str, qtr: Qtr | None = None) -> datetime | None:
             case [(None, None)]:
                 return None
             case got:
-                raise ValueError(f"{name}: the lake answered {got!r} for its {SRC_MODIFIED_AT}")
+                raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")
 
 
 def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
@@ -477,7 +475,7 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     """
     file_rows(name, args.qtr)  # a quarter of a title or an annual file fails before any request
     table: str = qcew_table(name)
-    if not args.force and (held := partition_modified(name, args.qtr)) is not None:
+    if not args.force and (held := partition_as_at(name, args.qtr)) is not None:
         _, served = head(name)
         if served == held:
             return FetchResult(name, "unchanged", held, 0, 0, table)
@@ -485,14 +483,10 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     return FetchResult(
         name,
         "downloaded",
-        raw.src_modified_at,
+        raw.as_at,
         raw.path.stat().st_size,
         replace_file_partition(
-            name,
-            raw.path,
-            extracted_at=run.extracted_at,
-            src_modified_at=raw.src_modified_at,
-            qtr=args.qtr,
+            name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at, qtr=args.qtr
         ),
         table,
     )

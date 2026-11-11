@@ -188,10 +188,10 @@ dd-scrape ces inspect SERIES_ID [--raw raw]                  # 13-char CE or 20-
 
 The same flow as QCEW's (`qcew-extraction-plan.md` §6), over whole tables instead of partitions. A bare `bls fetch`
 downloads only the oe, ce and sm files BLS has changed since the lake's copy. Every row of `lake.bls.raw.<table>`
-carries `dd_src_modified_at`, the `Last-Modified` of the upload it came from, constant across the table because
+carries `dd_as_at_date`, the `Last-Modified` of the upload it came from, constant across the table because
 `replace_raw_table` writes it whole from one raw file. So, per file, `_oews.fetch` / `_ces.fetch`:
 
-| Lake (`_common.table_modified(db, name)`: `max(dd_src_modified_at)` of `bls_table(name)`, read-only attach) | HEAD `Last-Modified` (`served_modified`) | `fetch` does | `status` | `bytes` / `rows` |
+| Lake (`_common.table_as_at(db, name)`: `max(dd_as_at_date)` of `bls_table(name)`, read-only attach) | HEAD `Last-Modified` (`served_modified`) | `fetch` does | `status` | `bytes` / `rows` |
 |---|---|---|---|---|
 | a stamp | the same instant | nothing: no GET, no sink | `unchanged` | 0 / 0 |
 | a stamp | any other instant, earlier or later | downloads and sinks (the lake follows the server) | `downloaded` | the new file's size / the sink's count |

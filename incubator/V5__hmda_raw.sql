@@ -5,16 +5,18 @@
 -- sink (dd_scrape.hmda._lake.replace_file_partition) only ever deletes and inserts one file's
 -- partition, so snapshot and dynamic rows of one year coexist, told apart by `filename`. The sink
 -- never creates a table: columns are dd_scrape.hmda.SCHEMAS[kind] exactly (names, order, types:
--- String varchar, Int16 smallint, Int64 bigint, Datetime(us, UTC) timestamptz). Close to source:
--- every column is varchar but `activity_year` (smallint) and the TS `lar_count` (bigint), empty
--- fields stay '' (a state distinct from `NA`), and every column is NOT NULL. No primary key, unique
--- or check: DuckLake does not support them. A schema change ships as a V6+.
+-- String varchar, Int16 smallint, Int64 bigint, Date date, Datetime(us, UTC) timestamptz). Close to
+-- source: every source column is varchar but `activity_year` (smallint) and the TS `lar_count`
+-- (bigint), empty fields stay '' (a state distinct from `NA`), and every column is NOT NULL. No
+-- primary key, unique or check: DuckLake does not support them. A schema change ships as a V6+.
 create schema if not exists lake.hmda;
 create schema if not exists lake.hmda.raw;
 
 -- One row per loan or application a filer acted on in the year: the 99 public LAR columns in file
 -- order (the 2018 snapshot's `loan_to_value_ratio` lands as `combined_loan_to_value_ratio`), then
--- `filename` and the lineage stamps.
+-- `filename` and the three lineage columns. `dd_effective_date` is March 1 of the year after
+-- `activity_year` (the filing deadline), `dd_as_at_date` the zip's Last-Modified, `dd_sourced_at`
+-- the start of the run that downloaded the file.
 create table lake.hmda.raw.lar (
     activity_year smallint not null,
     lei varchar not null,
@@ -116,12 +118,13 @@ create table lake.hmda.raw.lar (
     tract_one_to_four_family_homes varchar not null,
     tract_median_age_of_housing_units varchar not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- One row per filer: the 10 transmittal sheet columns in file order, then `filename` and the
--- lineage stamps. `lar_count` is the filer's LAR rows in that year's file.
+-- three lineage columns, as in `lar`. `lar_count` is the filer's LAR rows in that year's file.
 create table lake.hmda.raw.ts (
     activity_year smallint not null,
     calendar_quarter varchar not null,
@@ -134,8 +137,9 @@ create table lake.hmda.raw.ts (
     respondent_zip_code varchar not null,
     lar_count bigint not null,
     filename varchar not null,
-    dd_extracted_at timestamptz not null,
-    dd_src_modified_at timestamptz not null
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
 );
 
 -- Partition both tables by `filename`. Last because sqlfluff's duckdb dialect cannot parse

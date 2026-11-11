@@ -55,13 +55,23 @@ Listing timestamps are a fixed UTC-5 all year, with no daylight saving: `10/20/2
 
 Per file, sequentially:
 
-1. Read `max(dd_src_modified_at)` from the file's lake table. If the table exists and is non-empty, send one `HEAD` and compare its `Last-Modified` for equality. Equal means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`.
-2. Otherwise `GET` the file, stream it in 1 MiB chunks into `.cache/bls_<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1). A `GET` without `Last-Modified` is an error.
+1. Read `max(dd_as_at_date)` from the file's lake table. If the table exists and is non-empty, send one `HEAD` and compare its `Last-Modified` for equality. Equal means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`.
+2. Otherwise `GET` the file, stream it in 1 MiB chunks into `.cache/bls_<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
 3. Scan the cached file with polars and `create or replace table` in one DuckLake transaction. The row count written must equal the count of the file, otherwise the transaction rolls back.
 
-The comparison is equality rather than "newer", so a file BLS rolls back to an older upload is fetched again.
+The comparison is equality rather than "newer", so a file BLS rolls back to an older upload is fetched again. `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
 
-Every table carries two lineage columns, both `timestamptz` (UTC, microseconds): `dd_extracted_at` (start of the run) and `dd_src_modified_at` (the `Last-Modified` of the bytes). The schema `lake.bls.raw` is created by `incubator/V1__bls_raw_schema.sql`; the tables are created by the sink and are not declared in SQL.
+Every table ends with three lineage columns, in this order, never null (the sink sets each `not null` inside its transaction, straight after the `create or replace table`, so a null rolls the sink back):
+
+| Column | Type | Definition | In `lake.bls.raw.sm_*` |
+|---|---|---|---|
+| `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `sm.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M09)` -> `2026-10-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `sm.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`sm.period` `2020-05-29`, `sm.seasonal` `2018-10-12`) |
+| `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per table. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `sm.series` and six mapping files at each monthly publish, whether or not their content changed |
+| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache` run directory) | One value per table: the run that actually downloaded it. A file skipped as `unchanged` keeps the value of the earlier run |
+
+`dd_as_at_date <= dd_sourced_at` on every row. Nothing relates a data row's `dd_effective_date` to its `dd_as_at_date`: the 1939 rows and the latest month share one `dd_as_at_date`.
+
+The schema `lake.bls.raw` is created by `incubator/V1__bls_raw_schema.sql`; the tables are created by the sink and are not declared in SQL.
 
 ## The full directory
 
@@ -122,7 +132,8 @@ How the reader lands it (`_common.replace_raw_table`): every column is read as a
 | `value` | `DOUBLE` (`Float64`) | when the trimmed source token is `-` |
 | `footnote_codes` (in `sm.series` and `sm.data.*`) | `VARCHAR` | when the source field is empty |
 | everything else, including all codes | `VARCHAR` | never; an empty source field stays an empty string |
-| `dd_extracted_at`, `dd_src_modified_at` | `TIMESTAMP WITH TIME ZONE` | never |
+| `dd_effective_date` | `DATE` (`Date`) | never |
+| `dd_as_at_date`, `dd_sourced_at` | `TIMESTAMP WITH TIME ZONE` (`Datetime("us", "UTC")`) | never |
 
 Codes stay strings because they are zero-padded and positional (`state_code` `01`, `area_code` `00000`, `industry_code` `00000000`). A token that does not cast (for example a non-numeric `value` other than `-`) raises and aborts the file rather than becoming null.
 
@@ -190,6 +201,7 @@ Values observed in `sm.data.1.AllData`:
 |---|---|
 | Cadence | Monthly |
 | Release timing | The State Employment and Unemployment release, 10:00 ET, about 5 weeks after the reference week; the Metropolitan Area release follows about a week later ([state schedule](https://www.bls.gov/schedule/news_release/laus.htm), [metro schedule](https://www.bls.gov/schedule/news_release/metro.htm)). Upcoming: October 2026 data on 2026-11-20 (state) and 2026-12-02 (metro); November 2026 data on 2026-12-18 and 2026-12-30 |
+| Scheduled first release (`dd_effective_date`) | Reference month + 1 month: the State Employment and Unemployment release comes out the month after the reference month ([state schedule](https://www.bls.gov/schedule/news_release/laus.htm)), so September 2026 (`M09`) is `2026-10-01`. The annual average `M13` of year Y is January of Y+1 (`2026-01-01` for 2025), since it first exists with December's release. Always the first day of the month, derived from (`year`, `period`) and this one rule: no release calendar is read, so slips, holidays, the later metro release and earlier schedules are deliberately ignored, and a revision or the annual benchmark never moves it |
 | When the files change | Observed once: the files were restamped at the state release (2026-10-20 14:00 GMT = 10:00 EDT) and already held September data for every metro series, eight days before the metro release. BLS does not document this timing |
 | What a publish touches | All 86 data files, `sm.series` and six mapping files get a new `Last-Modified`, whether or not their content changed |
 | Monthly revision | The latest month is preliminary (footnote `P`) and is revised once, the following month. Seasonally adjusted series can change further back each month because seasonal factors are re-estimated concurrently ([SAE Q&A](https://www.bls.gov/sae/questions-and-answers.htm), [revisions overview](https://www.bls.gov/sae/tables/revisions/home.htm)) |
@@ -197,5 +209,5 @@ Values observed in `sm.data.1.AllData`:
 | Corrections | Ad hoc, announced on the [errata page](https://www.bls.gov/bls/errata/sae_errata.htm); values can be removed as well as replaced (2026-06-12). Corrected rows carry footnote `C`. Whether a correction reaches the flat files on its announcement date or at the next monthly publish is unverified |
 | Deletions | Discontinued series disappear from `sm.series` and the data files entirely |
 | How revisions are shipped | In place. Each publish replaces every file in full with the latest values; there is no delta file, no vintage column and no archive of earlier uploads |
-| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_src_modified_at`, downloads the file and replaces the whole table. Files not restamped are skipped after one `HEAD` |
-| History kept in the lake | The raw tables hold only the latest upload; `dd_src_modified_at` identifies which. Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/`. A publish that is never fetched is not recoverable from BLS |
+| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_as_at_date`, downloads the file and replaces the whole table, which then carries the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped are skipped after one `HEAD` |
+| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. It says when BLS last posted the file, not when a given row last changed (every publish restamps every file). Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/`. A publish that is never fetched is not recoverable from BLS |

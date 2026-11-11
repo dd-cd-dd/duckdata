@@ -13,7 +13,7 @@ import re
 import struct
 import zipfile
 from collections.abc import Buffer, Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final, override
 
@@ -26,6 +26,8 @@ from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
 from dd_scrape import cli, hmda
+from dd_scrape._lineage import LINEAGE_SCHEMA
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
 
 type Lake = Callable[[str], pl.DataFrame]
 
@@ -37,7 +39,7 @@ NOT_FOUND_MODIFIED: Final = "Wed, 29 Oct 2025 00:00:59 GMT"
 """The 404 page's own ``Last-Modified``: never to be read as a file's."""
 LAR_2025: Final = "hmda.snapshot_2025_lar"
 TS_2025: Final = "hmda.snapshot_2025_ts"
-STAMPS: Final = (hmda.FILENAME, hmda.EXTRACTED_AT, hmda.SRC_MODIFIED_AT)
+STAMPS: Final = (hmda.FILENAME, *LINEAGE)
 
 
 class Site(HTTPAdapter):
@@ -184,12 +186,10 @@ def started(tmp_path: Path, at: datetime = AT) -> hmda.Run:
 
 
 def sink(tmp_path: Path, name: str, text: str, at: datetime = AT) -> int:
-    """Gzip ``text`` and sink it as ``name``, extracted ``at`` from upload ``MODIFIED`` (or ``at``
+    """Gzip ``text`` and sink it as ``name``, sourced ``at`` from upload ``MODIFIED`` (or ``at``
     when later, so a later run's rows are a later upload's)."""
     (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(text.encode()))
-    return hmda.replace_file_partition(
-        name, src, extracted_at=at, src_modified_at=MODIFIED if at == AT else at
-    )
+    return hmda.replace_file_partition(name, src, as_at=MODIFIED if at == AT else at, sourced_at=at)
 
 
 def snapshots(lake: Lake) -> int:
@@ -238,12 +238,10 @@ def test_a_name_outside_the_grammar_gets_no_url_request_or_write(
     calls: tuple[Callable[[str], object], ...] = (
         hmda.HmdaFile.parse,
         hmda.head,
-        hmda.partition_modified,
+        hmda.partition_as_at,
         lambda n: hmda.download(n, run),
         lambda n: hmda.fetch(run, n, force=True),
-        lambda n: hmda.replace_file_partition(
-            n, tmp_path / "x.gz", extracted_at=AT, src_modified_at=MODIFIED
-        ),
+        lambda n: hmda.replace_file_partition(n, tmp_path / "x.gz", as_at=MODIFIED, sourced_at=AT),
     )
     for call in calls:
         with pytest.raises(ValueError, match="not an hmda file"):
@@ -406,11 +404,9 @@ def test_a_corrupt_member_is_found_by_the_sink_before_the_lake(
     count: int = snapshots(lake)
     raw: hmda.RawFile = hmda.download(LAR_2025, started(tmp_path))
     with pytest.raises(OSError, match=r"corrupt (gzip|deflate) stream"):
-        hmda.replace_file_partition(
-            LAR_2025, raw.path, extracted_at=AT, src_modified_at=raw.src_modified_at
-        )
+        hmda.replace_file_partition(LAR_2025, raw.path, as_at=raw.as_at, sourced_at=AT)
     assert snapshots(lake) == count
-    assert hmda.partition_modified(LAR_2025) is None
+    assert hmda.partition_as_at(LAR_2025) is None
 
 
 def test_download_needs_both_headers_and_a_published_file(site: Site, tmp_path: Path) -> None:
@@ -427,9 +423,10 @@ def test_download_needs_both_headers_and_a_published_file(site: Site, tmp_path: 
 
 
 def test_v5_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
-    """Names, order and types of ``SCHEMAS`` (read back through polars), NOT NULL everywhere, and
-    partitioned by ``filename``."""
+    """Names, order and types of ``SCHEMAS`` (read back through polars), ending with the three
+    lineage columns, NOT NULL everywhere, and partitioned by ``filename``."""
     for kind, schema in hmda.SCHEMAS.items():
+        assert list(schema.items())[-4:] == [(hmda.FILENAME, pl.String), *LINEAGE_SCHEMA.items()]
         assert lake(f"from lake.hmda.raw.{kind} limit 0").schema == schema
     nullable: pl.DataFrame = lake(
         "select c.table_name, count(*) as n, count(*) filter (c.is_nullable) as nullable "
@@ -437,7 +434,7 @@ def test_v5_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
         "where c.database_name = 'lake' and s.parent_schema = 'hmda' and s.schema_name = 'raw' "
         "group by all order by all"
     )
-    assert nullable.rows() == [("lar", 102, 0), ("ts", 13, 0)]
+    assert nullable.rows() == [("lar", 103, 0), ("ts", 14, 0)]
     assert sorted(
         lake(
             "select t.table_name, c.column_name, pc.transform "
@@ -463,8 +460,9 @@ def test_sink_keeps_every_lar_value_verbatim_and_never_null(lake: Lake, tmp_path
         "activity_year": 2025,
         **WEIRD,
         "filename": LAR_2025,
-        "dd_extracted_at": AT,
-        "dd_src_modified_at": MODIFIED,
+        EFFECTIVE_DATE: date(2026, 3, 1),
+        AS_AT_DATE: MODIFIED,
+        SOURCED_AT: AT,
     }
     assert rows["lei"].to_list() == ["1", "B"]
 
@@ -550,17 +548,60 @@ def test_sink_refuses_header_drift_before_the_lake(tmp_path: Path, text: str) ->
 
 
 def test_sink_refuses_a_naive_stamp_before_the_lake(tmp_path: Path) -> None:
-    for extracted_at, src_modified_at in (
+    """No lake fixture: ``stamp`` refuses the frame before the sink attaches one."""
+    (src := tmp_path / "x.gz").write_bytes(gzip.compress(lar({}).encode()))
+    for as_at, sourced_at in (
         (AT.replace(tzinfo=None), AT),
         (AT, AT.replace(tzinfo=None)),
     ):
         with pytest.raises(ValueError, match="naive"):
-            hmda.replace_file_partition(
-                LAR_2025,
-                tmp_path / "x.gz",
-                extracted_at=extracted_at,
-                src_modified_at=src_modified_at,
-            )
+            hmda.replace_file_partition(LAR_2025, src, as_at=as_at, sourced_at=sourced_at)
+
+
+def test_effective_date_is_march_1_after_the_file_year_for_snapshot_and_dynamic(
+    lake: Lake, tmp_path: Path
+) -> None:
+    """The filing deadline of the activity year, from the file name alone: per file year, the same
+    for the snapshot and the dynamic file of one year (they differ in ``dd_as_at_date``), for LAR
+    and TS alike, and not moved by a later upload or run."""
+    for name, at in (
+        ("hmda.snapshot_2018_lar", AT),
+        ("hmda.snapshot_2024_lar", AT),
+        (LAR_2025, AT),
+        ("hmda.dynamic_2025_lar", LATER),
+    ):
+        year: str = str(hmda.HmdaFile.parse(name).year)
+        assert sink(tmp_path, name, lar({"activity_year": year}, {"activity_year": year}), at) == 2
+    assert sink(tmp_path, TS_2025, TS) == 3
+    assert sink(tmp_path, "hmda.dynamic_2025_ts", TS, LATER) == 3
+    stamps: str = f"filename, activity_year, {', '.join(LINEAGE)}"
+    for kind, rows in (("lar", 2), ("ts", 3)):
+        got: pl.DataFrame = lake(
+            f"select {stamps}, count(*) as n from lake.hmda.raw.{kind} "  # noqa: S608
+            "group by all order by all"
+        )
+        assert got.schema == pl.Schema(
+            {"filename": pl.String, "activity_year": pl.Int16, **LINEAGE_SCHEMA, "n": pl.Int64}
+        )
+        assert got.filter(pl.col("activity_year") == 2025).rows() == [
+            (f"hmda.dynamic_2025_{kind}", 2025, date(2026, 3, 1), LATER, LATER, rows),
+            (f"hmda.snapshot_2025_{kind}", 2025, date(2026, 3, 1), MODIFIED, AT, rows),
+        ]
+        assert got.filter(
+            pl.col(EFFECTIVE_DATE) != pl.date(pl.col("activity_year") + 1, 3, 1)
+        ).is_empty()
+    assert lake(
+        f"select distinct filename, {EFFECTIVE_DATE} from lake.hmda.raw.lar "  # noqa: S608
+        "where activity_year < 2025 order by all"
+    ).rows() == [
+        ("hmda.snapshot_2018_lar", date(2019, 3, 1)),
+        ("hmda.snapshot_2024_lar", date(2025, 3, 1)),
+    ]
+    assert sink(tmp_path, LAR_2025, lar({}), LATER) == 1  # a re-upload moves only the stamps
+    assert lake(
+        f"select {', '.join(LINEAGE)} from lake.hmda.raw.lar "  # noqa: S608
+        f"where filename = '{LAR_2025}'"
+    ).rows() == [(date(2026, 3, 1), LATER, LATER)]
 
 
 def test_sink_replaces_only_its_partition_and_rolls_back_whole(
@@ -596,23 +637,25 @@ def test_sink_replaces_only_its_partition_and_rolls_back_whole(
     assert snapshots(lake) == count
     assert lake("from lake.hmda.raw.lar order by filename").equals(held)
     assert sink(tmp_path, LAR_2025, lar({"lei": "new"}), LATER) == 1
-    rows: pl.DataFrame = lake("select filename, lei, dd_extracted_at from lake.hmda.raw.lar")
-    assert rows.group_by("filename", "lei", "dd_extracted_at").len().sort("filename").rows() == [
+    rows: pl.DataFrame = lake(
+        f"select filename, lei, {SOURCED_AT} from lake.hmda.raw.lar"  # noqa: S608
+    )
+    assert rows.group_by("filename", "lei", SOURCED_AT).len().sort("filename").rows() == [
         (dynamic, "1", AT, 3),
         (LAR_2025, "new", LATER, 1),
     ]
 
 
-def test_partition_modified_is_the_one_stamp_or_none(lake: Lake, tmp_path: Path) -> None:
-    assert hmda.partition_modified(TS_2025) is None
+def test_partition_as_at_is_the_one_stamp_or_none(lake: Lake, tmp_path: Path) -> None:
+    assert hmda.partition_as_at(TS_2025) is None
     assert sink(tmp_path, TS_2025, TS) == 3
-    assert hmda.partition_modified(TS_2025) == MODIFIED
-    assert hmda.partition_modified("hmda.dynamic_2025_ts") is None
-    lake("update lake.hmda.raw.ts set dd_src_modified_at = now() where lar_count = 0")
-    assert hmda.partition_modified(TS_2025) is None  # two uploads: no one stamp
+    assert hmda.partition_as_at(TS_2025) == MODIFIED
+    assert hmda.partition_as_at("hmda.dynamic_2025_ts") is None
+    lake(f"update lake.hmda.raw.ts set {AS_AT_DATE} = now() where lar_count = 0")  # noqa: S608
+    assert hmda.partition_as_at(TS_2025) is None  # two uploads: no one stamp
     lake("drop table lake.hmda.raw.ts")
     with pytest.raises(duckdb.CatalogException, match="ts"):
-        hmda.partition_modified(TS_2025)
+        hmda.partition_as_at(TS_2025)
 
 
 # fetch
@@ -646,9 +689,9 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
         TS_2025, zipped(("2025_public_ts_pipe.txt", TS.encode())), "Fri, 21 Nov 2025 18:27:51 GMT"
     )
     r = hmda.fetch(run, TS_2025)
-    assert (r.status, r.src_modified_at, r.rows) == ("downloaded", earlier, 3)
+    assert (r.status, r.as_at, r.rows) == ("downloaded", earlier, 3)
     assert site.sent == [("HEAD", url), ("GET", url)]
-    assert hmda.partition_modified(TS_2025) == earlier
+    assert hmda.partition_as_at(TS_2025) == earlier
 
     site.sent.clear()
     assert (

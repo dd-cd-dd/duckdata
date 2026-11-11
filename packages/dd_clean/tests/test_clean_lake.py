@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable, Mapping
+from datetime import UTC, date, datetime
 
 import duckdb
 import narwhals as nw
@@ -10,8 +11,8 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from dd_clean.bls import OEWS_FILES, collect, scan
-from dd_scrape.bls import OE
-from duckdata import open_lake
+from dd_scrape.bls import CE, OE, bls_table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, open_lake
 
 type Execute = Callable[[str], None]
 
@@ -27,6 +28,48 @@ def test_scan_reads_every_default_file_lazily(
             assert_frame_equal(collect(lf), raw[name])
         with pytest.raises(ModuleNotFoundError, match="pyarrow"):  # why collect exists
             scan(con, *OEWS_FILES["oe.area"]).collect()
+
+
+def test_every_seeded_raw_table_ends_with_the_lineage_the_sink_stamps(
+    lake: Execute, raw: Mapping[str, pl.DataFrame]
+) -> None:
+    with open_lake() as con:
+        for name, df in raw.items():
+            held: pl.DataFrame = pl.DataFrame(con.table(bls_table(name)))
+            assert tuple(held.columns[-3:]) == LINEAGE, name
+            assert held.select(LINEAGE).null_count().row(0) == (0, 0, 0), name
+            assert_frame_equal(held.select(LINEAGE), df.select(LINEAGE))
+            assert df.select(AS_AT_DATE, SOURCED_AT).unique().rows() in (
+                [],  # a file nothing fills
+                [
+                    (
+                        datetime(2026, 5, 15, 14, tzinfo=UTC),
+                        datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC),
+                    )
+                ],
+            ), name
+    # the effective date is the production rule of each file name: per row where it has a period...
+    assert set(
+        raw["ce.data.0.AllCESSeries"].select("year", "period", EFFECTIVE_DATE).unique().rows()
+    ) == {
+        (2025, "M10", date(2025, 11, 1)),
+        (2025, "M13", date(2026, 1, 1)),
+        (2026, "M08", date(2026, 9, 1)),
+        (2026, "M09", date(2026, 10, 1)),
+        (2026, "M10", date(2026, 11, 1)),
+    }
+    assert raw["oe.data.1.AllData"][EFFECTIVE_DATE].unique().to_list() == [date(2026, 4, 1)]
+    # ...a constant from the name for a workbook, the as-at date for a file with no period
+    assert {
+        name: raw[name][EFFECTIVE_DATE].unique().to_list()
+        for name in ("oe.oesm11all", "oe.oesm25all", "oe.series", "ce.industry")
+    } == {
+        "oe.oesm11all": [date(2012, 4, 1)],
+        "oe.oesm25all": [date(2026, 4, 1)],
+        "oe.series": [date(2026, 5, 15)],
+        "ce.industry": [date(2026, 5, 15)],
+    }
+    assert set(raw) >= {*OE.defaults, *CE.defaults}
 
 
 def test_lineage_reads_as_utc_whatever_the_machine_time_zone(

@@ -2,7 +2,7 @@
 a lake seeded with a few hand-written yearly files."""
 
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Final, NamedTuple
 
 import duckdb
@@ -32,8 +32,8 @@ from dd_clean.bls import (
     scan,
     write_qcew,
 )
-from dd_scrape.bls import EXTRACTED_AT, SRC_MODIFIED_AT
-from duckdata import open_lake
+from dd_scrape.bls import effective_date, stamp
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, open_lake
 
 type Execute = Callable[[str], None]
 
@@ -128,45 +128,68 @@ TITLES: Final[Mapping[QcewFile, tuple[str, str, Mapping[str, str]]]] = {
     }),
 }  # fmt: skip
 """Each title table: its code column, its title column and its rows, titles as BLS writes them."""
-LINEAGE: Final[Mapping[int, tuple[datetime, datetime]]] = {
-    year: (datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC), datetime(year + 1, 6, 4, 14, tzinfo=UTC))
+VINTAGES: Final[Mapping[int, tuple[datetime, datetime]]] = {
+    year: (datetime(year + 1, 6, 4, 14, tzinfo=UTC), datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC))
     for year in (2002, 2003, 2004, 2024, 2025)
 }
-"""Year -> ``(dd_extracted_at, dd_src_modified_at)`` of its yearly files: a vintage per year."""
+"""Year -> ``(dd_as_at_date, dd_sourced_at)`` of its yearly files: a vintage per year."""
 RAW: Final[Mapping[QcewFile, pl.DataFrame]] = {
     **{
-        QCEW_SOURCES[table]: pl.DataFrame(
+        QCEW_SOURCES[table]: pl.concat(
             [
-                {
-                    **cell._asdict(),
-                    **dict(zip(QCEW_MEASURES[table].values(), cell.measures, strict=True)),
-                    "size_code": "0",
-                    "filename": f"qcew.{cell.year}_{QCEW_SOURCES[table].removeprefix('qcew.')}",
-                    EXTRACTED_AT: LINEAGE[cell.year][0],
-                    SRC_MODIFIED_AT: LINEAGE[cell.year][1],
-                }
-                for cell in cells
-            ],
-            # drops "measures"; lq_* and oty_* null
-            schema=QCEW_FILES[QCEW_SOURCES[table]].schema.to_polars(),
-        ).with_columns(cs.numeric().fill_null(0))  # dd_clean never reads lq_* and oty_*
+                stamp(
+                    pl.LazyFrame(
+                        [
+                            {
+                                **cell._asdict(),
+                                **dict(
+                                    zip(QCEW_MEASURES[table].values(), cell.measures, strict=True)
+                                ),
+                                "size_code": "0",
+                                "filename": name,
+                            }
+                            for cell in cells
+                            if cell.year == year
+                        ],
+                        # drops "measures"; lq_* and oty_* null
+                        schema={
+                            column: dtype
+                            for column, dtype in QCEW_FILES[QCEW_SOURCES[table]]
+                            .schema.to_polars()
+                            .items()
+                            if column not in LINEAGE
+                        },
+                    ).with_columns(cs.numeric().fill_null(0)),  # dd_clean never reads lq_*, oty_*
+                    effective_date=effective_date(name, VINTAGES[year][0]),
+                    as_at=VINTAGES[year][0],
+                    sourced_at=VINTAGES[year][1],
+                )
+                for year in sorted({cell.year for cell in cells})
+                # the yearly file's own name: the year-less QcewFile is a table and has no rule
+                for name in [f"qcew.{year}_{QCEW_SOURCES[table].removeprefix('qcew.')}"]
+            ]
+        ).collect()
         for table, cells in CELLS.items()
     },
     **{
-        file: pl.DataFrame(
-            {
-                code: list(titles),
-                title: list(titles.values()),
-                "filename": file,
-                EXTRACTED_AT: LINEAGE[2025][0],
-                SRC_MODIFIED_AT: LINEAGE[2025][1],
-            },
-            schema=QCEW_FILES[file].schema.to_polars(),
-        )
+        file: stamp(
+            pl.LazyFrame(
+                {code: list(titles), title: list(titles.values()), "filename": file},
+                schema={
+                    column: dtype
+                    for column, dtype in QCEW_FILES[file].schema.to_polars().items()
+                    if column not in LINEAGE
+                },
+            ),
+            effective_date=effective_date(file, VINTAGES[2025][0]),
+            as_at=VINTAGES[2025][0],
+            sourced_at=VINTAGES[2025][1],
+        ).collect()
         for file, (code, title, titles) in TITLES.items()
     },
 }
-"""Every raw QCEW table ``dd_clean`` reads, as ``dd_scrape`` lands it."""
+"""Every raw QCEW table ``dd_clean`` reads, as ``dd_scrape`` lands it: each yearly file and title
+file stamped by the sink's own ``stamp`` and ``effective_date``."""
 
 WESTON: Final = ("56045", "Weston County, Wyoming", "5", "Private")
 EXPECTED: Final[Mapping[tuple[QcewTable, int], list[tuple[object, ...]]]] = {
@@ -229,8 +252,24 @@ EXPECTED: Final[Mapping[tuple[QcewTable, int], list[tuple[object, ...]]]] = {
          12057370, 154990441, 11714940541109, 2120711766214, 35127534278, 1454, 75585),
     ],
 }  # fmt: skip
-"""(table, year) -> the rows its build must give, in order, without the lineage pair: written by
-hand from ``QUARTERLY``, ``ANNUAL`` and ``TITLES``."""
+"""(table, year) -> the rows its build must give, in order, without the lineage columns: written
+by hand from ``QUARTERLY``, ``ANNUAL`` and ``TITLES``."""
+EFFECTIVE: Final[Mapping[tuple[QcewTable, int], list[date]]] = {
+    ("qcew_quarterly", 2002): [date(2002, 8, 1), date(2002, 8, 1)],
+    ("qcew_quarterly", 2025): [
+        date(2025, 8, 1),
+        date(2025, 8, 1),
+        date(2025, 8, 1),
+        date(2025, 12, 1),
+        date(2025, 12, 1),
+        date(2025, 8, 1),
+    ],
+    ("qcew_annual", 2003): [date(2004, 6, 1)],
+    ("qcew_annual", 2004): [date(2005, 6, 1)] * 6,
+    ("qcew_annual", 2024): [date(2025, 6, 1)] * 4,
+}
+"""(table, year) -> the ``dd_effective_date`` of each ``EXPECTED`` row, written by hand: Q1 is
+August and Q2 December of the year, an annual row June of the next."""
 
 
 @pytest.fixture
@@ -335,8 +374,10 @@ def test_build_qcew_lazily_builds_every_seeded_row_and_value(seeded: Execute) ->
             assert isinstance(lf.to_native(), duckdb.DuckDBPyRelation)
             assert lf.collect_schema() == QCEW_TABLES[table].schema
             got: pl.DataFrame = collect(lf)
-            assert got.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == expected, (table, year)
-            assert got.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == [LINEAGE[year]]
+            assert got.drop(LINEAGE).rows() == expected, (table, year)
+            assert got[EFFECTIVE_DATE].to_list() == EFFECTIVE[table, year]
+            # the data file's vintage, not the titles' (stamped as the 2025 files are)
+            assert got.select(AS_AT_DATE, SOURCED_AT).unique().rows() == [VINTAGES[year]]
             qcew_checks(con, table, year, lf)  # raises unless every one holds
 
 
@@ -367,10 +408,7 @@ def test_write_qcew_replaces_its_year_idempotently_and_keeps_the_others(seeded: 
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
         )
-    assert (
-        written.filter(year=2002).drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows()
-        == (EXPECTED["qcew_quarterly", 2002])
-    )
+    assert written.filter(year=2002).drop(LINEAGE).rows() == (EXPECTED["qcew_quarterly", 2002])
     assert_frame_equal(written.filter(year=2025), built)  # in key order, as built
     assert len(written) == 2 + len(built)
 
@@ -414,9 +452,7 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
             write_qcew(con, "qcew_quarterly", 2025, build_qcew(con, "qcew_quarterly", 2025))
         assert offending in str(e.value)
         written: pl.DataFrame = collect(scan(con, *QCEW_TABLES["qcew_quarterly"]))
-        assert (
-            written.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == (EXPECTED["qcew_quarterly", 2025])
-        )
+        assert written.drop(LINEAGE).rows() == (EXPECTED["qcew_quarterly", 2025])
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
@@ -479,6 +515,67 @@ def test_a_build_that_is_not_its_years_cells_fails_rows_reconcile(seeded: Execut
         assert collect(scan(con, *QCEW_TABLES["qcew_quarterly"])).is_empty()
 
 
+@pytest.mark.parametrize(
+    ("table", "year", "restamp", "offending"),
+    [
+        (  # not the first of the month
+            "qcew_quarterly",
+            2025,
+            "dd_effective_date = date '2025-08-02' where year = 2025 and area_fips = '56000'",
+            (
+                '{"year":2025,"area_code":"56000","ownership_code":"0","industry_code":"10",'
+                '"quarter":1,"dd_effective_date":"2025-08-02"}\n'
+            ),
+        ),
+        (  # Q2 stamped as Q1 is
+            "qcew_quarterly",
+            2025,
+            "dd_effective_date = date '2025-08-01' where year = 2025 and area_fips = 'C1018'",
+            (
+                '{"year":2025,"area_code":"C1018","ownership_code":"5","industry_code":"10",'
+                '"quarter":2,"dd_effective_date":"2025-08-01"}\n'
+            ),
+        ),
+        # Q3 and Q4 are released in the next year: March and June
+        ("qcew_quarterly", 2002, "qtr = '3', dd_effective_date = date '2003-03-01'", None),
+        ("qcew_quarterly", 2002, "qtr = '4', dd_effective_date = date '2003-06-01'", None),
+        (
+            "qcew_quarterly",
+            2002,
+            "qtr = '4', dd_effective_date = date '2003-03-01' where industry_code = '10'",
+            (
+                '{"year":2002,"area_code":"56045","ownership_code":"5","industry_code":"10",'
+                '"quarter":4,"dd_effective_date":"2003-03-01"}\n'
+            ),
+        ),
+        (  # the reference year's own June, not the next
+            "qcew_annual",
+            2024,
+            "dd_effective_date = date '2024-06-01' where year = 2024 and area_fips = 'US000'",
+            (
+                '{"year":2024,"area_code":"US000","ownership_code":"0","industry_code":"10",'
+                '"dd_effective_date":"2024-06-01"}\n'
+            ),
+        ),
+    ],
+)
+def test_an_effective_date_off_its_release_month_fails_effective_matches_period(
+    seeded: Execute, table: QcewTable, year: int, restamp: str, offending: str | None
+) -> None:
+    seeded(f"update {QCEW_FILES[QCEW_SOURCES[table]].name} set {restamp}")  # noqa: S608
+    with open_lake("write") as con:
+        if offending is None:
+            write_qcew(con, table, year, build_qcew(con, table, year))
+            assert len(collect(scan(con, *QCEW_TABLES[table]))) == len(EXPECTED[table, year])
+        else:
+            with pytest.raises(
+                AssertionError, match=f"{table} failed check effective_matches_period"
+            ) as e:
+                write_qcew(con, table, year, build_qcew(con, table, year))
+            assert str(e.value).endswith(f"(up to 5):\n{offending}")
+            assert collect(scan(con, *QCEW_TABLES[table])).is_empty()
+
+
 def test_write_qcew_refuses_an_empty_build(seeded: Execute) -> None:
     with open_lake("write") as con:
         write_qcew(con, "qcew_annual", 2024, build_qcew(con, "qcew_annual", 2024))
@@ -497,8 +594,9 @@ def test_describe_accepts_the_raw_qcew_tables(
     ]
     assert out[-1].endswith(
         "own_code String, own_title String, filename String, "
-        "dd_extracted_at Datetime(time_unit='us', time_zone='UTC'), "
-        "dd_src_modified_at Datetime(time_unit='us', time_zone='UTC')"
+        "dd_effective_date Date, "
+        "dd_as_at_date Datetime(time_unit='us', time_zone='UTC'), "
+        "dd_sourced_at Datetime(time_unit='us', time_zone='UTC')"
     )
     assert logs == []
 
@@ -520,7 +618,8 @@ def test_build_writes_the_named_qcew_tables_year_by_year(
             written: pl.DataFrame = collect(
                 scan(con, *QCEW_TABLES[table]).filter(nw.col("year") == year)
             )
-            assert written.drop(EXTRACTED_AT, SRC_MODIFIED_AT).rows() == expected
+            assert written.drop(LINEAGE).rows() == expected
+            assert written[EFFECTIVE_DATE].to_list() == EFFECTIVE[table, year]
 
 
 def test_a_bare_build_leaves_qcew_alone(

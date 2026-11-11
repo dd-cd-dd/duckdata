@@ -23,8 +23,8 @@ from dd_clean.bls import (
     scan,
     write_ces,
 )
-from dd_scrape.bls import CE, EXTRACTED_AT, SRC_MODIFIED_AT
-from duckdata import open_lake
+from dd_scrape.bls import CE, LINEAGE_SCHEMA
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, open_lake
 
 type Execute = Callable[[str], None]
 
@@ -111,6 +111,17 @@ EXPECTED: Mapping[CesTable, tuple[list[tuple[object, ...]], list[dict[str, objec
     ),
 }
 """Table -> its seeded rows and, row by row, their non-null measures: every other is null."""
+EFFECTIVE: Mapping[CesTable, list[date]] = {
+    "ces_monthly": [
+        date(2025, 11, 1),
+        *[date(2026, 9, 1)] * 3,
+        date(2026, 11, 1),
+        date(2026, 11, 1),
+    ],
+    "ces_annual": [date(2026, 1, 1), date(2026, 1, 1)],
+}
+"""Table -> the ``dd_effective_date`` of its seeded rows, row by row: the month after the row's
+reference month, and January 2026 for an annual average of 2025."""
 
 
 def test_v6_declares_ces_schemas_not_null_on_all_but_ces_nullable(lake: Execute) -> None:
@@ -161,23 +172,32 @@ def test_ces_files_are_every_default_file_in_fetch_order() -> None:
     ]
 
 
+def test_every_ces_schema_ends_with_the_lineage_columns() -> None:
+    for table in [*CES_FILES.values(), *CES_TABLES.values()]:
+        assert list(table.schema.to_polars().items())[-3:] == list(LINEAGE_SCHEMA.items())
+        assert table.schema.names()[-3:] == list(LINEAGE)
+
+
 def test_build_ces_lazily_builds_every_seeded_row_and_value(
     lake: Execute, raw: Mapping[str, pl.DataFrame]
 ) -> None:
-    lineage: list[tuple[object, ...]] = (
-        raw["ce.data.0.AllCESSeries"].select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows()
+    stamps: list[tuple[object, ...]] = (  # one upload, one run: the same on every observation
+        raw["ce.data.0.AllCESSeries"].select(AS_AT_DATE, SOURCED_AT).unique().rows()
     )
+    assert len(stamps) == 1
     with open_lake() as con:
         for table, (rows, cells) in EXPECTED.items():
             lf = build_ces(con, table)
             assert isinstance(lf.to_native(), duckdb.DuckDBPyRelation)
             got: pl.DataFrame = collect(lf)
             assert got.schema == CES_TABLES[table].schema.to_polars()
-            assert got.drop(*CES_MEASURES, EXTRACTED_AT, SRC_MODIFIED_AT).rows() == rows
+            assert got.columns[-3:] == list(LINEAGE)
+            assert got.drop(*CES_MEASURES, *LINEAGE).rows() == rows
             assert got.select(*CES_MEASURES).to_dicts() == [
                 {**dict.fromkeys(CES_MEASURES), **row} for row in cells
             ]
-            assert got.select(EXTRACTED_AT, SRC_MODIFIED_AT).unique().rows() == lineage
+            assert got[EFFECTIVE_DATE].to_list() == EFFECTIVE[table]
+            assert got.select(AS_AT_DATE, SOURCED_AT).unique().rows() == stamps
 
 
 def test_ces_checks_pass_on_the_seeded_builds(lake: Execute) -> None:
@@ -325,11 +345,53 @@ def test_v6_not_null_still_refuses_a_null_label(lake: Execute) -> None:
         (  # one measure of a row from an earlier upload: the row's max lineage would hide it
             "ces_annual",
             (
-                "update lake.bls.raw.ce_data_0_allcesseries set dd_src_modified_at = "
-                "dd_src_modified_at - interval 1 month where series_id = 'CEU0500000002'"
+                "update lake.bls.raw.ce_data_0_allcesseries set dd_as_at_date = "
+                "dd_as_at_date - interval 1 month where series_id = 'CEU0500000002'"
             ),
             "one_vintage",
-            '{"dd_src_modified_at":"2026-04-15T14:00:00',
+            '{"dd_as_at_date":"2026-04-15T14:00:00',
+        ),
+        (  # one measure stamped a month late: max would move its whole row off its release month
+            "ces_monthly",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set dd_effective_date = "
+                "(dd_effective_date + interval 1 month)::date where series_id = 'CES6562110010'"
+            ),
+            "effective_matches_period",
+            (
+                '{"date":"2026-08-01","industry_code":"65621100","seasonally_adjusted":true,'
+                '"dd_effective_date":"2026-10-01"}'
+            ),
+        ),
+        (  # the reference month itself, not its release month
+            "ces_monthly",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set dd_effective_date = "
+                "make_date(year, period[2:3]::int, 1) where period <> 'M13'"
+            ),
+            "effective_matches_period",
+            (
+                '{"date":"2025-10-01","industry_code":"05000000","seasonally_adjusted":true,'
+                '"dd_effective_date":"2025-10-01"}'
+            ),
+        ),
+        (  # the right month, but not its first day
+            "ces_annual",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set dd_effective_date = "
+                "dd_effective_date + 1 where series_id = 'CEU0500000002'"
+            ),
+            "effective_matches_period",
+            '{"year":2025,"industry_code":"05000000","dd_effective_date":"2026-01-02"}',
+        ),
+        (  # an annual average dated with December, the last month it summarises
+            "ces_annual",
+            (
+                "update lake.bls.raw.ce_data_0_allcesseries set dd_effective_date = "
+                "make_date(year, 12, 1) where period = 'M13'"
+            ),
+            "effective_matches_period",
+            '{"year":2025,"industry_code":"05000000","dd_effective_date":"2025-12-01"}',
         ),
         (  # an annual average only of the adjusted series: no second row for unique_key to see
             "ces_annual",
