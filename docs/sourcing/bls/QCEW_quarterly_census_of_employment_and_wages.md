@@ -42,16 +42,16 @@ Narrower fetches:
 |---|---|
 | `bls fetch qcew.2024_qtrly_singlefile ...` | The named files. Names are validated before any request |
 | `bls fetch --year 2025` | That year's data files linked on the index (annual, then quarterly); no titles. Error if the page links none |
-| `bls fetch --quarter 2026-Q1` | The year's whole quarterly zip is downloaded (BLS publishes nothing smaller), but only rows with that `qtr` are compared, deleted and inserted. Error if the file holds no rows of the quarter |
+| `bls fetch --quarter 2026-Q1` | The year's whole quarterly zip is downloaded (BLS publishes nothing smaller), but only rows with that `qtr` are compared, deleted and replaced; quarters of the file the partition holds no row of are inserted with it. Error if the file holds no rows of the quarter |
 
 `--year` and `--quarter` cannot be combined with names.
 
 Fetch logic per file (`_qcew.fetch`):
 
-1. Unless `--force`: read `min` and `max` of `dd_as_at_date` over the file's `filename` partition (or its quarter). If they are one value, send one `HEAD` and compare `Last-Modified` for equality. Equal -> `unchanged`, no download. A partition never sunk, or holding rows from two uploads (after a `--quarter` fetch), is always downloaded. Equality rather than "newer" means a rolled-back file is fetched again.
+1. Unless `--force`: read `min` and `max` of `dd_as_at_date` over the file's `filename` partition (or its quarter). If they are one value, send one `HEAD` and compare `Last-Modified` for equality. Equal -> `unchanged`, no download. A partition never sunk, or holding rows from two uploads (after a `--quarter` fetch), is always downloaded. One value means the partition is that upload whole: every sink leaves the partition holding every quarter of the file it read. Equality rather than "newer" means a rolled-back file is fetched again.
 2. Otherwise `GET` the file. A zip is buffered whole in memory (largest: 323,674,437 B), must contain exactly one member (else `ValueError`), and the member is streamed out CRC-checked in 1 MiB chunks. Title CSVs are streamed directly.
 3. A trailing column is appended to every line: `,"filename"` on the header, `,"<our name>"` on every other line, before the line terminator. Blank lines are dropped. The result is written to `.cache/raw/bls/qcew/<run start, YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1), for example `.cache/raw/bls/qcew/20261111T180010Z/qcew.2026_qtrly_singlefile_20260821T153622Z.gz`. The cache mirrors the lake path it feeds; the directory stamp is `dd_sourced_at` and the file stamp `dd_as_at_date`. The run directory is lineage only: nothing reads an earlier run.
-4. In one DuckLake transaction: `delete from <table> where filename = ? [and qtr = ?]`, then `insert ... by name`. The file's row count is taken independently and must equal the count the lake reports written, else the transaction rolls back.
+4. In one DuckLake transaction: `delete from <table> where filename = ? [and qtr = ?]`, then `insert ... by name` (with `--quarter`: that quarter's rows, plus the rows of every quarter of the file the partition held none of, so a quarter fetched into an empty partition sinks the whole file). The file's row count is taken independently and must equal the count the lake reports written, else the transaction rolls back.
 
 Every row ends with the three lineage columns, in this order, none ever null:
 

@@ -521,6 +521,42 @@ def test_sink_a_quarter_replaces_only_that_quarters_rows(lake: Lake, tmp_path: P
     ]
 
 
+def test_sink_a_quarter_adds_the_quarters_the_partition_lacks(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """A partition whose rows carry one upload's stamp is that upload whole, whatever sank it. A
+    quarter sunk into an empty partition brings the file's other quarter with it, so the whole
+    fetch that follows is rightly ``unchanged``; a quarter re-sunk from a newer upload adds that
+    upload's new quarter but leaves the held one, and the partition has two stamps until the held
+    quarter is re-sunk too."""
+    q1: str = QTRLY.split("\r\n")[1] + "\r\n"
+    q2, q3 = (q1.replace('"1","",1234', f'"{q}","",77') for q in "23")
+    sent: Sent = serve(200, STAMPED, zipped(("2026.q1-q2.singlefile.csv", (QTRLY + q2).encode())))
+    r: FetchResult = qcew.fetch(started(tmp_path, AT), Q2026, QcewArgs(qtr="2"))
+    assert (r.status, r.as_at, r.rows) == ("downloaded", MODIFIED, 4)  # Q2's row and Q1's three
+    assert qcew.partition_as_at(Q2026) == MODIFIED
+    sent.clear()
+    assert qcew.fetch(started(tmp_path, LATER), Q2026, QcewArgs()).status == "unchanged"
+    assert [m for m, *_ in sent] == ["HEAD"]
+    stamps: str = (
+        f"select qtr, count(*) as n, min({AS_AT_DATE}) as first, max({AS_AT_DATE}) as last "  # noqa: S608
+        f"from {TABLE} group by all order by all"
+    )
+    assert lake(stamps).rows() == [("1", 3, MODIFIED, MODIFIED), ("2", 1, MODIFIED, MODIFIED)]
+
+    later: str = header(QCEW_QTRLY_SCHEMA) + q1 + q2.replace(",77,", ",78,") + q3
+    assert sink(tmp_path, Q2026, later, LATER, qtr="2") == 2  # Q2 replaced, the new Q3 added
+    assert lake(stamps).rows() == [
+        ("1", 3, MODIFIED, MODIFIED),  # held: not this sink's quarter, so not replaced
+        ("2", 1, LATER, LATER),
+        ("3", 1, LATER, LATER),
+    ]
+    assert qcew.partition_as_at(Q2026) is None
+    assert sink(tmp_path, Q2026, later, LATER, qtr="1") == 1  # the upload's one Q1 row
+    assert lake(stamps).rows() == [(q, 1, LATER, LATER) for q in "123"]
+    assert qcew.partition_as_at(Q2026) == LATER
+
+
 def test_fetch_downloads_only_when_the_served_upload_differs(
     serve: Serve, lake: Lake, tmp_path: Path
 ) -> None:

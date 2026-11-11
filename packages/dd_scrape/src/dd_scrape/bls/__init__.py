@@ -258,9 +258,9 @@ def fetch(
     quarter
         Fetch only this quarter of qcew, YYYY-Q1 .. YYYY-Q4. BLS publishes no file smaller than the
         year's qcew.YYYY_qtrly_singlefile, so that zip is downloaded whole, but only the quarter's
-        rows are compared with the lake, sunk and replaced; the file's other quarters keep their
-        rows. A quarter the file has no rows of yet fails. Repeat for several quarters. Instead
-        of names and --db, not with names.
+        rows are compared with the lake, sunk and replaced; the file's other quarters keep the
+        rows the lake holds, and those it holds no row of are sunk too. A quarter the file has no
+        rows of yet fails. Repeat for several quarters. Instead of names and --db, not with names.
     cache
         Where run directories go: this run's raw files land gzipped in
         CACHE/raw/bls/DATASET/TIMESTAMP/ (DATASET is oews, ces, sae or qcew, mirroring the lake

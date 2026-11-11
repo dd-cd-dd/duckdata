@@ -377,9 +377,13 @@ def replace_file_partition(
     Returns the count. The table is shared by every yearly file of a kind (a title has its own)
     and is never created here: ``incubator/V5__raw_bls_qcew.sql`` partitions it by ``filename``,
     so a whole file's ``delete`` drops whole parquet files and rewrites no rows. With ``qtr`` the
-    file is read whole (it is the year's) but only the rows of that quarter are counted, deleted
-    and inserted, the other quarters' rows of the partition untouched; a quarter the file has no
-    rows of (not yet published) is a ``ValueError`` before any write. The rows are cast, then
+    file is read whole (it is the year's) but only the rows of that quarter are deleted and
+    replaced, the rows the partition holds of other quarters untouched; a quarter the file has no
+    rows of (not yet published) is a ``ValueError`` before any write. The file's quarters the
+    partition holds no row of are inserted with it and counted, so after any sink the partition
+    holds every quarter of the upload sunk: one whose rows all carry one ``dd_as_at_date`` is
+    that upload whole, which is what ``fetch`` reads ``partition_as_at`` for (a quarter sunk into
+    an empty partition would otherwise pass for the whole file). The rows are cast, then
     ``stamp`` appends the three lineage columns: ``effective_date(name, as_at)`` (per row from
     ``year`` and ``qtr`` for a data file, the UTC date of ``as_at`` for a title), ``as_at`` (the
     zip's or the CSV's ``Last-Modified``) and ``sourced_at`` (the run's start); a naive stamp is
@@ -403,11 +407,19 @@ def replace_file_partition(
     )
     if (got := lf.collect_schema().names()) != schema.names():
         raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
-    if qtr is not None:
-        lf = lf.filter(pl.col("qtr").str.strip_chars() == qtr)
     if not isinstance(rows := lf.select(pl.len()).collect().item(), int):
         raise TypeError(f"{name}: counting the file's rows gave {rows!r}")
-    if rows == 0 and qtr is not None:
+    quarter: pl.Expr = pl.col("qtr").str.strip_chars()
+    per_quarter: dict[str, int] = (
+        {}
+        if qtr is None
+        else {
+            q: n
+            for q, n in lf.group_by(quarter).len().collect().rows()
+            if isinstance(q, str) and isinstance(n, int)
+        }
+    )
+    if qtr is not None and qtr not in per_quarter:
         raise ValueError(f"{name}: no rows of quarter {qtr}")
     exprs: list[pl.Expr] = []
     for col, dtype in schema.items():
@@ -417,13 +429,28 @@ def replace_file_partition(
         if col in ("disclosure_code", "lq_disclosure_code", "oty_disclosure_code"):
             e = pl.when(e != "").then(e)
         exprs.append(e.cast(dtype).alias(col))
-    frame: pl.LazyFrame = stamp(
-        lf.select(exprs),
-        effective_date=effective_date(name, as_at),
-        as_at=as_at,
-        sourced_at=sourced_at,
-    )
+
+    def stamped(raw: pl.LazyFrame) -> pl.LazyFrame:
+        return stamp(
+            raw.select(exprs),
+            effective_date=effective_date(name, as_at),
+            as_at=as_at,
+            sourced_at=sourced_at,
+        )
+
+    frame: pl.LazyFrame = stamped(lf)  # a naive stamp raises here, before the lake
     with open_lake("write") as con, transaction(con):
+        if qtr is not None:
+            # read in the sink's own transaction: what it adds is what the partition lacks now
+            held: set[object] = {
+                q
+                for (q,) in con.execute(
+                    f"select distinct qtr from {table} where {FILENAME} = ?",  # noqa: S608
+                    [name],
+                ).fetchall()
+            }
+            sunk: list[str] = sorted(q for q in per_quarter if q == qtr or q not in held)
+            frame, rows = stamped(lf.filter(quarter.is_in(sunk))), sum(per_quarter[q] for q in sunk)
         con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
         con.execute(f"delete from {table} where {where}", params)  # noqa: S608
         wrote: list[tuple[object, ...]] = con.execute(
@@ -439,10 +466,13 @@ def partition_as_at(name: str, qtr: Qtr | None = None) -> datetime | None:
     """The one ``dd_as_at_date`` of ``name``'s partition, or of its quarter ``qtr``.
 
     ``None`` if never sunk, or if its rows came from several uploads. One sink writes a whole
-    file, or a whole quarter of one, from one upload, so a file sunk whole has one stamp and so
+    file, or whole quarters of one, from one upload, so a file sunk whole has one stamp and so
     has each quarter; but a file some quarter of which was later re-sunk from a newer upload
     (``fetch --quarter``) has two, and then no one upload is what the lake holds, which ``fetch``
-    must treat as changed. Read as ``epoch_us``, as in ``_common.raw_table_as_at``.
+    must treat as changed. One stamp does mean the whole of that upload: a quarter's sink also
+    adds every quarter of its file the partition lacks (``replace_file_partition``), so no sink
+    leaves a partition of one upload short of a quarter. Read as ``epoch_us``, as in
+    ``_common.raw_table_as_at``.
     """
     where, params = file_rows(name, qtr)
     table: str = qcew_table(name)
@@ -468,8 +498,9 @@ def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
     """Download ``name`` and replace its partition, unless the lake holds the upload BLS serves.
 
     With ``args.qtr`` only that quarter's rows of the partition are compared and replaced: the
-    whole yearly zip is still downloaded (there is no smaller one) and ``rows`` counts only that
-    quarter's. Equality, not "newer": a file BLS rolled back is re-sunk too, and the two stamps are
+    whole yearly zip is still downloaded (there is no smaller one) and ``rows`` counts that
+    quarter's, plus those of the file's quarters the partition held no row of, which the sink
+    adds. Equality, not "newer": a file BLS rolled back is re-sunk too, and the two stamps are
     the same ``Last-Modified`` header of the same URL. ``args.force`` skips the lookup and the
     HEAD. The sink is one transaction, so a run that died needs no resuming, only rerunning.
     """
