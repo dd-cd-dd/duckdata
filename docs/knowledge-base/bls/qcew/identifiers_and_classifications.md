@@ -11,7 +11,7 @@ QCEW bulk files carry no series identifier. A row is a "macro cell" identified b
 - The key is unique within one yearly file (observed on the profiled files; no constraint enforces it in the lake). Measured on the 2024 and 2025 files in the lake (2026-11-10): (`year`, `qtr`, `area_fips`, `own_code`, `industry_code`) alone is unique, each such key has one `agglvl_code`, and the annual key set equals the quarterly one (2025 annual lacks only the MSA industry levels).
 - `agglvl_code` is implied by the other three dimension columns: it names the kind of area, the depth of the industry code and whether the row is by ownership. It adds no information but is the cheapest filter.
 - `size_code` is always `0` in the singlefiles, so in the lake it is a constant.
-- `qtr` is `1`-`4` in `qcew_qtrly_singlefile` and `A` in `qcew_annual_singlefile`. There is no month column: the three months of a quarter are the columns `month1_emplvl` to `month3_emplvl`.
+- `qtr` is `1`-`4` in `qtrly_singlefile` and `A` in `annual_singlefile`. There is no month column: the three months of a quarter are the columns `month1_emplvl` to `month3_emplvl`.
 - The quarterly file carries a row for every quarter of a key that exists in any quarter of the year; quarters in which the cell does not exist are `-` rows (see [disclosure_and_suppression.md](disclosure_and_suppression.md)).
 
 Rows at different aggregation levels and rollup ownerships overlap. Any sum must fix `agglvl_code` (and with it the ownership and industry depth).
@@ -39,7 +39,7 @@ Consequences:
 - A QCEW MSA code is not a CBSA code. Convert with `'C' || substr(cbsa, 1, 4)`, valid only for CBSA codes ending in `0` plus the two `A` exceptions.
 - Metropolitan Divisions are not published (none in the area title list, checked 2026-11-09). A multi-state MSA is one row with no state prefix.
 - The county set behind a `Cxxxx` code depends on the data year (three delineation vintages), and Connecticut county codes change in 2024. See [comparability_over_time.md](comparability_over_time.md#geography).
-- Counts: 4,451 distinct areas in the 2026 Q1 file, 4,343 in 1990 (project profiling, 2026-11-07). `qcew_area_titles` has 4,649 rows because it also lists codes not present in every year.
+- Counts: 4,451 distinct areas in the 2026 Q1 file, 4,343 in 1990 (project profiling, 2026-11-07). `area_titles` has 4,649 rows because it also lists codes not present in every year.
 - BLS publishes a [county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm) with one sheet per delineation vintage. It is not in the lake.
 
 ## Ownership: `own_code`
@@ -99,7 +99,7 @@ QCEW departures from standard NAICS ([BLS and QCEW NAICS differences](https://ww
 - Three NAICS 2022 codes never occur: 112130 and 541120 are not used in the United States, and 517122 is not used by BLS (such establishments go to 449210).
 - Hyphenated sectors are written with underscores in BLS slice URLs (`31_33`), never in the data.
 
-The NAICS vintage depends on the data year and history is not recoded: see [comparability_over_time.md](comparability_over_time.md#industry-classification). 2,159 distinct codes occur in the 2026 Q1 file; `qcew_industry_titles` lists 2,677 because it spans vintages. BLS also publishes a [NAICS hierarchy crosswalk](https://www.bls.gov/cew/classifications/industry/qcew-naics-hierarchy-crosswalk.htm) (six-digit code to each parent level, per NAICS version); it is not in the lake.
+The NAICS vintage depends on the data year and history is not recoded: see [comparability_over_time.md](comparability_over_time.md#industry-classification). 2,159 distinct codes occur in the 2026 Q1 file; `industry_titles` lists 2,677 because it spans vintages. BLS also publishes a [NAICS hierarchy crosswalk](https://www.bls.gov/cew/classifications/industry/qcew-naics-hierarchy-crosswalk.htm) (six-digit code to each parent level, per NAICS version); it is not in the lake.
 
 ## Aggregation level: `agglvl_code`
 
@@ -141,10 +141,10 @@ Constant `0` (all sizes) in the lake. The classes `1`-`9` (fewer than 5, 5-9, 10
 
 ## Title tables
 
-The five `qcew_*_titles` tables are plain code-to-title lookups joined on `area_fips`, `industry_code`, `own_code`, `size_code` and `agglvl_code`.
+The five `*_titles` tables are plain code-to-title lookups joined on `area_fips`, `industry_code`, `own_code`, `size_code` and `agglvl_code`.
 
 - They are the current BLS lists, not per-year lists. A left join from data to titles is required; an inner join silently drops rows whose code has no current title. Every area, industry, ownership and aggregation-level code of the 2024 and 2025 files has exactly one title row (measured 2026-11-10); which historic codes are missing was not measured (unverified). BLS keeps [old (pre-2013) area titles](https://www.bls.gov/cew/classifications/areas/old-area-titles.htm) on a separate page.
-- `qcew_area_titles` keeps some legacy rows (both Dade `12025` and Miami-Dade `12086`), so a title existing does not mean the code is current.
+- `area_titles` keeps some legacy rows (both Dade `12025` and Miami-Dade `12086`), so a title existing does not mean the code is current.
 - `industry_title` repeats the code (`10 Total, all industries`; NAICS codes as `NAICS 445 Food and beverage retailers`), and `area_title` carries the area type as a suffix (`California -- Statewide`, `Abilene, TX MSA`, `Aberdeen, SD MicroSA`, `Abilene-Sweetwater, TX CSA`, `Unknown Or Undefined, Alabama`). Titles of codes that exist only in an older NAICS version carry a vintage prefix (`NAICS02`, `NAICS07`, `NAICS12` or `NAICS17`; 519 of the 2,677 rows of the title CSV on 2026-11-09).
 
 ## LABSTAT `EN` series IDs (not in the lake)

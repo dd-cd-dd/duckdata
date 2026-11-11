@@ -1,6 +1,6 @@
 # SAE revisions, corrections and breaks over time
 
-Why the same `series_id`, `year`, `period` can hold different values in different pulls of `lake.bls.raw.sm_data_1_alldata`, and where the long series are not comparable with themselves. How a new publication reaches the lake is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md). "Lake" refers to the vintage stamped 2026-10-20.
+Why the same `series_id`, `year`, `period` can hold different values in different pulls of `lake.raw.bls.sae.data_1_alldata`, and where the long series are not comparable with themselves. How a new publication reaches the lake is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md). "Lake" refers to the vintage stamped 2026-10-20.
 
 ## Life cycle of an estimate
 
@@ -9,7 +9,7 @@ Why the same `series_id`, `year`, `period` can hold different values in differen
 | Preliminary | About 5 weeks after the reference week | First estimate of month t | `footnote_codes` = `P` |
 | Final sample-based | One month later | Month t is revised once to include late sample reports; `P` is dropped | none |
 | Concurrent seasonal re-estimation | Every month | `S` values for recent months can shift | none |
-| Annual benchmark | With January data, normally March | `U`: about 21 months replaced or re-estimated. `S`: 5 years. Selected series further back | `benchmark_year` in `sm_series` increments |
+| Annual benchmark | With January data, normally March | `U`: about 21 months replaced or re-estimated. `S`: 5 years. Selected series further back | `benchmark_year` in `sae.series` increments |
 | Later | Any time | Corrections, reconstructions for NAICS or area redefinitions, deletion of the series | `C` for corrections; nothing for the rest |
 
 Sources: [SAE Q&A](https://www.bls.gov/sae/questions-and-answers.htm), [revisions overview](https://www.bls.gov/sae/tables/revisions/home.htm).
@@ -37,7 +37,7 @@ Anatomy of a benchmark, using the 2025 benchmark (published 2026-04-08 with Janu
 - State and area benchmarks use QCEW through the third quarter, unlike the national CES, which benchmarks the March level only. A state series therefore consists of universe counts up to the September before the benchmark publication and of sample estimates after it.
 - Size: mean absolute revision of statewide total nonfarm 0.9% (range -3.7% to 1.4%); metro areas 1.2% ([benchmark article](https://www.bls.gov/sae/publications/benchmark-article/annual-benchmark-article.htm)).
 - A preliminary estimate of the next benchmark is published in late August: for March 2026, on 2026-08-28, mean absolute state revision 0.4% ([preliminary benchmark release](https://www.bls.gov/news.release/presae.nr0.htm)). It is an announcement only and does not change the data. The final 2026 benchmark is scheduled for March 2027.
-- `benchmark_year` is 2025 on every row of `sm_series`. It identifies the vintage and distinguishes no series from another.
+- `benchmark_year` is 2025 on every row of `sae.series`. It identifies the vintage and distinguishes no series from another.
 
 Practical consequence: a break in the month-to-month change can appear at the seam between benchmarked and sample-based months (September/October and December/January of the benchmark year) in `U` series. The two-step seasonal adjustment exists to keep that seam out of `S` series ([seasonal adjustment](https://www.bls.gov/sae/seasonal-adjustment/)).
 
@@ -54,7 +54,7 @@ So `C` marks replaced values only. A removal leaves no marker: the series simply
 
 ## Deleted series
 
-`sm_series` lists live series only. When BLS discontinues a series it removes the series and all of its history from the database rather than setting an end date, which is why `end_year` and `end_period` are identical on every row.
+`sae.series` lists live series only. When BLS discontinues a series it removes the series and all of its history from the database rather than setting an end date, which is why `end_year` and `end_period` are identical on every row.
 
 With January 2026 data BLS discontinued about 900 detailed-industry series (AE and PE employment, hours and earnings) because of low or declining sample coverage; supersector-level all-employee series were kept ([notice](https://www.bls.gov/sae/notices/2026/notice-of-publication-changes-with-the-release-of-january-2026-data.htm), [list, XLSX](https://www.bls.gov/sae/notices/2026/bmrk-2025-discontinued-series.xlsx)). Those series cannot be obtained from the current files. The same publication added seasonally adjusted data for eight more areas.
 

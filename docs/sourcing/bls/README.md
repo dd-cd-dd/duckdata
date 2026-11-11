@@ -30,7 +30,7 @@ Every raw row ends with three lineage columns, never null (the model and its rea
 | CES, SAE | month -> the month after; the annual average `M13` of year Y -> January Y+1 | `(2026, M10)` -> `2026-11-01` |
 | QCEW | Q1 -> August Y, Q2 -> December Y, Q3 -> March Y+1, Q4 and the annual file -> June Y+1 | `(2026, 1)` -> `2026-08-01` |
 
-The date is nominal: a late release, a revision or a re-upload never moves a period row's `dd_effective_date`. Each dataset's sourcing file cites its rule. Raw downloads are kept gzipped under `.cache/bls_<run stamp>/`, the run stamp being `dd_sourced_at`.
+The date is nominal: a late release, a revision or a re-upload never moves a period row's `dd_effective_date`. Each dataset's sourcing file cites its rule. Raw downloads are kept gzipped under `.cache/raw/bls/<dataset>/<run stamp>/` (`<dataset>` is `oews`, `ces`, `sae` or `qcew`, mirroring the lake path), each named `<file name>_<Last-Modified stamp>.gz`: the run stamp is `dd_sourced_at` and the file stamp `dd_as_at_date`, both as `%Y%m%dT%H%M%SZ` (`.cache/raw/bls/ces/20261111T180000Z/ce.data.0.AllCESSeries_20261110T133000Z.gz`).
 
 ## `time.series` flat-file conventions
 
@@ -49,7 +49,7 @@ LABSTAT is one directory per survey under <https://download.bls.gov/pub/time.ser
 - `period`: `M01`-`M12` monthly, `M13` annual average, `A01` annual. Other surveys use further codes (e.g. `Q`, `S`), unverified for the ones we do not collect.
 - Series ID: the survey prefix followed by fixed-width codes; the width and layout are survey-specific and documented in each `<xx>.txt` and in our knowledge-base entries.
 - Directory listing: an IIS `<pre>` index giving name, size and a timestamp in fixed UTC-5 all year (no DST). `discover` parses it. Request the directory with its trailing slash.
-- Lake mapping: one table per file, `lake.bls.raw.<file name lowercased, "." -> "_">`, replaced whole on each fetch.
+- Lake mapping: one table per file in its database's schema (`oe` -> `lake.raw.bls.oews`, `ce` -> `lake.raw.bls.ces`, `sm` -> `lake.raw.bls.sae`), named by the file name after its first dot, lowercased, `.` -> `_` (`oe.series` -> `lake.raw.bls.oews.series`, `ce.data.0.AllCESSeries` -> `lake.raw.bls.ces.data_0_allcesseries`, `sm.data_type` -> `lake.raw.bls.sae.data_type`), replaced whole on each fetch.
 
 ## Public Data API (alternative channel, not used)
 
@@ -85,12 +85,12 @@ Why we do not use it: there is no series-discovery endpoint ("We do not currentl
 
 | Dataset | Sourcing file | Knowledge base | Lake tables | Cadence |
 |---|---|---|---|---|
-| OEWS, Occupational Employment and Wage Statistics (`oe`) | [OEWS](OEWS_occupational_employment_and_wage_statistics.md) | [oews](../../knowledge-base/bls/oews/README.md) | `lake.bls.raw.oe_*` (11 `time.series` tables and one per yearly history workbook, `oe_oesm11all` on); derived `lake.bls.data.oews_national`, `lake.bls.data.oews_geo` | Annual (May reference period, normally released the following spring) |
-| CES National, Current Employment Statistics (`ce`) | [CES](CES_current_employment_statistics_national.md) | [ces](../../knowledge-base/bls/ces/README.md) | `lake.bls.raw.ce_*` (8 tables by default); derived `lake.bls.data.ces_monthly`, `lake.bls.data.ces_annual` | Monthly, two uploads per month (Employment Situation, Real Earnings) |
-| SAE, State and Metro Area Employment, Hours and Earnings (`sm`) | [SAE](SAE_state_and_metro_area_employment_hours_and_earnings.md) | [sae](../../knowledge-base/bls/sae/README.md) | `lake.bls.raw.sm_*` (10 tables by default) | Monthly |
-| QCEW, Quarterly Census of Employment and Wages (`qcew`) | [QCEW](QCEW_quarterly_census_of_employment_and_wages.md) | [qcew](../../knowledge-base/bls/qcew/README.md) | `lake.bls.raw.qcew_qtrly_singlefile`, `qcew_annual_singlefile`, and five `qcew_*_titles` tables; derived `lake.bls.data.qcew_quarterly`, `lake.bls.data.qcew_annual` | Quarterly, about 5-6 months after the reference quarter |
+| OEWS, Occupational Employment and Wage Statistics (`oe`) | [OEWS](OEWS_occupational_employment_and_wage_statistics.md) | [oews](../../knowledge-base/bls/oews/README.md) | `lake.raw.bls.oews.*` (11 `time.series` tables and one per yearly history workbook, `oesm11all` on); derived `lake.data.bls.oews.national`, `lake.data.bls.oews.geo` | Annual (May reference period, normally released the following spring) |
+| CES National, Current Employment Statistics (`ce`) | [CES](CES_current_employment_statistics_national.md) | [ces](../../knowledge-base/bls/ces/README.md) | `lake.raw.bls.ces.*` (8 tables by default); derived `lake.data.bls.ces.monthly`, `lake.data.bls.ces.annual` | Monthly, two uploads per month (Employment Situation, Real Earnings) |
+| SAE, State and Metro Area Employment, Hours and Earnings (`sm`) | [SAE](SAE_state_and_metro_area_employment_hours_and_earnings.md) | [sae](../../knowledge-base/bls/sae/README.md) | `lake.raw.bls.sae.*` (10 tables by default) | Monthly |
+| QCEW, Quarterly Census of Employment and Wages (`qcew`) | [QCEW](QCEW_quarterly_census_of_employment_and_wages.md) | [qcew](../../knowledge-base/bls/qcew/README.md) | `lake.raw.bls.qcew.qtrly_singlefile`, `annual_singlefile`, and five `*_titles` tables; derived `lake.data.bls.qcew.quarterly`, `lake.data.bls.qcew.annual` | Quarterly, about 5-6 months after the reference quarter |
 
-A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). Schemas come from `incubator/V1__bls_raw_schema.sql` (schema `bls.raw`), `V2__bls_data_oews.sql`, `V4__bls_raw_qcew.sql`, `V6__bls_data_ces.sql` and `V7__bls_data_qcew.sql`.
+A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). `--db` takes BLS's own database codes, the same vocabulary as the file names; the lake and the cache use the dataset names (`oews`, `ces`, `sae`, `qcew`). Schemas come from `incubator/V1__lake.sql` (`lake.raw.bls`, `lake.data.bls`), the raw schemas from `V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql`, `V4__raw_bls_sae.sql` and `V5__raw_bls_qcew.sql` (which also declares the seven QCEW tables), and the derived tables from `V7__data_bls_oews.sql`, `V8__data_bls_ces.sql` and `V9__data_bls_qcew.sql`.
 
 ## Discovering more
 
@@ -129,4 +129,4 @@ Notable BLS datasets we do not collect (prefix is the `time.series` directory, a
 
 Within the programs we do source, also not collected: OEWS history before the current release ([per-year spreadsheet zips](https://www.bls.gov/oes/tables.htm): the May 2011 to May 2025 all-data workbooks are fetched, one raw table each; the per-level workbooks of 1997 to 2010 are out of scope), the partitioned `ce.data.*` and `sm.data.*` files (their rows are in the all-series files we fetch), and the QCEW by-area, by-industry, by-size and SIC-based files. Each dataset's sourcing file lists these under "Not collected".
 
-Adding another `time.series` database needs a `BlsDatabase` descriptor (prefix, fixed-table schemas, all-series data files, doc files; the `prefix` literal must be widened) in `_schemas.py`, a dataset module beside `_ces.py`, and a `DATASETS` entry in `bls/__init__.py`; the session, raw-file store and sink in `_common.py` are shared.
+Adding another `time.series` database needs a `BlsDatabase` descriptor (prefix, fixed-table schemas, all-series data files, doc files; the `prefix` literal must be widened) in `_schemas.py`, a dataset module beside `_ces.py`, a `DATASETS` entry in `bls/__init__.py`, a `duckdata.DataSet` literal with its entry in `_common.py`'s prefix -> dataset map (the one `bls_dataset` reads), and a migration creating `lake.raw.bls.<dataset>`; the session, raw-file store and sink in `_common.py` are shared.

@@ -2,8 +2,8 @@
 
 Index: <https://www.bls.gov/cew/downloadable-data-files.htm> (HTML page linking every yearly zip; program home <https://www.bls.gov/cew/>, title files under <https://www.bls.gov/cew/classifications/>).
 
-Raw lake tables: schema `lake.bls.raw`, seven tables declared by `incubator/V4__bls_raw_qcew.sql`:
-`qcew_qtrly_singlefile`, `qcew_annual_singlefile`, `qcew_area_titles`, `qcew_industry_titles`, `qcew_ownership_titles`, `qcew_size_titles`, `qcew_agglevel_titles`.
+Raw lake tables: schema `lake.raw.bls.qcew`, seven tables declared by `incubator/V5__raw_bls_qcew.sql`:
+`qtrly_singlefile`, `annual_singlefile`, `area_titles`, `industry_titles`, `ownership_titles`, `size_titles`, `agglevel_titles`.
 
 QCEW is the BLS quarterly tabulation of establishments, monthly employment and wages from state unemployment-insurance records, by area, ownership and industry. We extract the NAICS-based yearly "singlefile" CSV zips from `data.bls.gov` (one quarterly and one annual file per year, 1990 onward: 37 + 36 files as of 2026-11-09) plus five code-title CSVs from `www.bls.gov`. No account or key is needed. The whole set is about 11.0 GB zipped, 76.4 GB of CSV and roughly 509 million rows, so it is opt-in (`dd-scrape bls fetch --db qcew`). All yearly files of a kind share one lake table partitioned by `filename`; a fetch replaces only that file's partition. QCEW is not available as a `time.series` flat-file database. Meaning of the measures, codes, disclosure flags and comparability breaks: [knowledge base](../../knowledge-base/bls/qcew/README.md). Producer overview: [BLS](README.md).
 
@@ -24,13 +24,13 @@ Files fetched by a bare `dd-scrape bls fetch --db qcew`, in this order (`_qcew.d
 
 | Our name | URL | Lake table |
 |---|---|---|
-| `qcew.area_titles` | `.../classifications/areas/area-titles-csv.csv` | `qcew_area_titles` |
-| `qcew.industry_titles` | `.../classifications/industry/industry-titles.csv` | `qcew_industry_titles` |
-| `qcew.ownership_titles` | `.../classifications/ownerships/ownership-titles-csv.csv` | `qcew_ownership_titles` |
-| `qcew.size_titles` | `.../classifications/size/size-titles-csv.csv` | `qcew_size_titles` |
-| `qcew.agglevel_titles` | `.../classifications/aggregation/agg-level-titles-csv.csv` | `qcew_agglevel_titles` |
-| `qcew.<YYYY>_annual_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_annual_singlefile.zip` | `qcew_annual_singlefile` |
-| `qcew.<YYYY>_qtrly_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_qtrly_singlefile.zip` | `qcew_qtrly_singlefile` |
+| `qcew.area_titles` | `.../classifications/areas/area-titles-csv.csv` | `area_titles` |
+| `qcew.industry_titles` | `.../classifications/industry/industry-titles.csv` | `industry_titles` |
+| `qcew.ownership_titles` | `.../classifications/ownerships/ownership-titles-csv.csv` | `ownership_titles` |
+| `qcew.size_titles` | `.../classifications/size/size-titles-csv.csv` | `size_titles` |
+| `qcew.agglevel_titles` | `.../classifications/aggregation/agg-level-titles-csv.csv` | `agglevel_titles` |
+| `qcew.<YYYY>_annual_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_annual_singlefile.zip` | `annual_singlefile` |
+| `qcew.<YYYY>_qtrly_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_qtrly_singlefile.zip` | `qtrly_singlefile` |
 
 The five titles are hard-coded. The data files are discovered: one GET of the index page, every `href="..."` is named `qcew.<last path segment without .zip>`, and a name is kept only if it has the shape `qcew.<4 ASCII digits>_<qtrly|annual>_singlefile` and the URL rebuilt from it equals the href exactly. By-area, by-industry, by-size, SIC and redesigned links therefore never match. Data files are fetched in name order: years ascending, each year's annual before its quarterly. Verified 2026-11-09: the page links quarterly files for 1990-2026 and annual files for 1990-2025. The directories under `/cew/data/files/` return 403, so the index page is the only discovery route.
 
@@ -50,7 +50,7 @@ Fetch logic per file (`_qcew.fetch`):
 
 1. Unless `--force`: read `min` and `max` of `dd_as_at_date` over the file's `filename` partition (or its quarter). If they are one value, send one `HEAD` and compare `Last-Modified` for equality. Equal -> `unchanged`, no download. A partition never sunk, or holding rows from two uploads (after a `--quarter` fetch), is always downloaded. Equality rather than "newer" means a rolled-back file is fetched again.
 2. Otherwise `GET` the file. A zip is buffered whole in memory (largest: 323,674,437 B), must contain exactly one member (else `ValueError`), and the member is streamed out CRC-checked in 1 MiB chunks. Title CSVs are streamed directly.
-3. A trailing column is appended to every line: `,"filename"` on the header, `,"<our name>"` on every other line, before the line terminator. Blank lines are dropped. The result is written to `.cache/bls_<run start, YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1). The run directory is lineage only.
+3. A trailing column is appended to every line: `,"filename"` on the header, `,"<our name>"` on every other line, before the line terminator. Blank lines are dropped. The result is written to `.cache/raw/bls/qcew/<run start, YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1), for example `.cache/raw/bls/qcew/20261111T180010Z/qcew.2026_qtrly_singlefile_20260821T153622Z.gz`. The cache mirrors the lake path it feeds; the directory stamp is `dd_sourced_at` and the file stamp `dd_as_at_date`. The run directory is lineage only: nothing reads an earlier run.
 4. In one DuckLake transaction: `delete from <table> where filename = ? [and qtr = ?]`, then `insert ... by name`. The file's row count is taken independently and must equal the count the lake reports written, else the transaction rolls back.
 
 Every row ends with the three lineage columns, in this order, none ever null:
@@ -63,14 +63,14 @@ Every row ends with the three lineage columns, in this order, none ever null:
 
 | Table | `dd_effective_date` | Example | Example `dd_as_at_date` |
 |---|---|---|---|
-| `qcew_qtrly_singlefile` | Per row: Q1 -> August of `year`, Q2 -> December of `year`, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | (2026, `1`) -> `2026-08-01`; (2025, `4`) -> `2026-06-01` | `2026-08-21 15:36:22+00` (2026 file) |
-| `qcew_annual_singlefile` | Per row: June of `year + 1` (the annual file first appears with the Q4 release) | 2025 -> `2026-06-01` | `2026-08-21 13:12:50+00` (2025 file) |
-| `qcew_area_titles`, `qcew_industry_titles` | UTC date of `dd_as_at_date` | `2026-09-01` | `2026-09-01 16:54:14+00` |
-| `qcew_ownership_titles`, `qcew_size_titles`, `qcew_agglevel_titles` | UTC date of `dd_as_at_date` | `2021-08-13` | `2021-08-13 18:01+00` |
+| `qtrly_singlefile` | Per row: Q1 -> August of `year`, Q2 -> December of `year`, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | (2026, `1`) -> `2026-08-01`; (2025, `4`) -> `2026-06-01` | `2026-08-21 15:36:22+00` (2026 file) |
+| `annual_singlefile` | Per row: June of `year + 1` (the annual file first appears with the Q4 release) | 2025 -> `2026-06-01` | `2026-08-21 13:12:50+00` (2025 file) |
+| `area_titles`, `industry_titles` | UTC date of `dd_as_at_date` | `2026-09-01` | `2026-09-01 16:54:14+00` |
+| `ownership_titles`, `size_titles`, `agglevel_titles` | UTC date of `dd_as_at_date` | `2021-08-13` | `2021-08-13 18:01+00` |
 
 The period mapping is strict: a `qtr` other than `1`-`4` in a quarterly file or `A` in an annual file raises, and a null `year` or `qtr` gives a null date that the `not null` constraint rejects, rolling the file back. Nothing relates a data row's effective date to its as-at date: the zips are stamped a week before their release, and the files of closed years carry the stamp of their final release. On every row `dd_as_at_date <= dd_sourced_at`.
 
-The lake must be migrated through V4 first; the sink never creates tables. A file that fails (HTTP error, bad header, corrupt zip, cast failure) is logged and skipped; the exit status is 1 if any failed.
+The lake must be migrated through V5 (`incubator/V5__raw_bls_qcew.sql`) first; the sink never creates tables. A file that fails (HTTP error, bad header, corrupt zip, cast failure) is logged and skipped; the exit status is 1 if any failed.
 
 ## Format
 
@@ -91,7 +91,7 @@ The lake must be migrated through V4 first; the sink never creates tables. A fil
 
 BLS does not document delimiter, quoting or encoding; the table is observed. Column definitions: [quarterly layout](https://www.bls.gov/cew/about-data/downloadable-file-layouts/quarterly/naics-based-quarterly-layout.htm), [annual layout](https://www.bls.gov/cew/about-data/downloadable-file-layouts/annual/naics-based-annual-layout.htm). The singlefiles omit the layouts' five `*_title` fields.
 
-Columns and types as landed (`QCEW_QTRLY_SCHEMA`, `QCEW_ANNUAL_SCHEMA`; the V4 migration declares the same):
+Columns and types as landed (`QCEW_QTRLY_SCHEMA`, `QCEW_ANNUAL_SCHEMA`; the V5 migration declares the same):
 
 | Block | Quarterly (42 BLS columns) | Annual (38 BLS columns) | Lake type |
 |---|---|---|---|

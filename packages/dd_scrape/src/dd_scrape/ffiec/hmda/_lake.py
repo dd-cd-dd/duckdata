@@ -1,6 +1,6 @@
-"""HMDA into ``lake.hmda.raw``: the streaming sink of one file's partition, and ``fetch``.
+"""HMDA into ``lake.raw.ffiec.hmda``: the streaming sink of one file's partition, and ``fetch``.
 
-Each table (``lar``, ``ts``; ``incubator/V5__hmda_raw.sql``) holds every file of its kind, one
+Each table (``lar``, ``ts``; ``incubator/V6__raw_ffiec_hmda.sql``) holds every file of its kind, one
 ``filename`` partition per file; a sink replaces exactly one partition in one DuckLake transaction.
 The lake is the baseline: ``fetch`` compares the ``Last-Modified`` the partition's rows carry with
 the one served now, never an earlier run directory.
@@ -8,34 +8,19 @@ the one served now, never an earlier run directory.
 
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Literal, NamedTuple
 
 import polars as pl
 
 from dd_scrape._lineage import stamp
-from dd_scrape.hmda._files import HmdaFile, RawFile, Run, download, head
-from dd_scrape.hmda._schemas import (
+from dd_scrape._run import FetchResult, RawFile, Run
+from dd_scrape.ffiec.hmda._files import HmdaFile, download, head
+from dd_scrape.ffiec.hmda._schemas import (
     COLUMNS,
     FILENAME,
     LAR_2018_COLUMNS,
     TYPED,
 )
 from duckdata import AS_AT_DATE, open_lake, transaction
-
-
-class FetchResult(NamedTuple):
-    name: str
-    status: Literal["downloaded", "unchanged"]
-    """``downloaded`` (a fresh ``.gz`` in ``run.dir``, sunk) or ``unchanged`` (the partition
-    already holds the upload served now: nothing downloaded or sunk, ``bytes`` and ``rows`` 0)."""
-    as_at: datetime
-    """The zip's ``Last-Modified``: the ``dd_as_at_date`` the partition's rows carry."""
-    bytes: int
-    """Size of the gzipped member on disk (not of the zip); 0 when ``unchanged``."""
-    rows: int
-    """Rows written to ``table``; 0 when ``unchanged``."""
-    table: str
-    """``lake.hmda.raw.lar`` or ``lake.hmda.raw.ts``."""
 
 
 def replace_file_partition(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
@@ -67,7 +52,7 @@ def replace_file_partition(name: str, src: Path, *, as_at: datetime, sourced_at:
     partition. The connection runs with 2 threads and a 65,536-row partitioned-write flush: at
     DuckDB's defaults (16 threads x 524,288 rows buffered per partition) the partitioned insert
     holds about 6 GB per million rows (``docs/dev/ducklake-streaming-sink.md``). The table is never
-    created here: a lake not migrated through V5 raises ``duckdb.CatalogException``.
+    created here: a lake not migrated through V6 raises ``duckdb.CatalogException``.
     """
     file: HmdaFile = HmdaFile.parse(name)
     table: str = file.table
@@ -176,7 +161,7 @@ def fetch(run: Run, name: str, *, force: bool = False) -> FetchResult:
 
     Equality, not "newer": a rolled-back upload is re-sunk too. A HEAD that is a 404 for a file the
     lake holds is a ``FileNotFoundError``. The lake is read first even under ``force``, so a lake
-    not migrated through V5 fails before any request. The sink is one transaction, so a run that
+    not migrated through V6 fails before any request. The sink is one transaction, so a run that
     died needs only rerunning.
     """
     table: str = HmdaFile.parse(name).table

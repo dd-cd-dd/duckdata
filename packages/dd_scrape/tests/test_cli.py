@@ -20,8 +20,9 @@ from duckdata import LINEAGE
 
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 type Calls = list[tuple[bls.Prefix, str, Path, bool, bls.Qtr | None]]
-"""Every faked ``fetch``: ``(args.dataset, name, run.dir, args.force, args.qtr)``; the prefix comes
-from the args model the CLI built, so routing is checked end to end."""
+"""Every faked ``fetch``: ``(args.dataset, name, run.dir(<the name's dataset>), args.force,
+args.qtr)``; the prefix comes from the args model the CLI built, so routing is checked end to
+end."""
 type Args = bls.OewsArgs | bls.CesArgs | bls.QcewArgs
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, tzinfo=UTC)
 PREFIXES: Final[tuple[bls.Prefix, ...]] = ("oe", "ce", "sm", "qcew")
@@ -38,7 +39,7 @@ def fake_datasets(errors: Mapping[str, Exception], calls: Calls) -> bls.Datasets
 
     def fetch(run: bls.Run, name: str, args: Args) -> bls.FetchResult:
         qtr: bls.Qtr | None = args.qtr if isinstance(args, bls.QcewArgs) else None
-        calls.append((args.dataset, name, run.dir, args.force, qtr))
+        calls.append((args.dataset, name, run.dir(bls.bls_dataset(name)), args.force, qtr))
         if name in errors:
             raise errors[name]
         return bls.FetchResult(name, "downloaded", MODIFIED, 10, 5, bls.bls_table(name))
@@ -94,9 +95,18 @@ def test_fetch_defaults(
     assert ("oe", "oe.oesm11all") in want or "oe" not in dbs
     # each page once for want, once for the run
     assert len(sent) == 2 * (("oe" in dbs) + ("qcew" in dbs))
-    (run_dir,) = {d for _, _, d, *_ in calls}  # one run directory for the whole invocation
-    assert run_dir.parent == Path("c" if "--cache" in argv else ".cache")
-    assert re.fullmatch(r"bls_\d{8}T\d{6}Z", run_dir.name)
+    # one run directory per dataset, created up front, all under the invocation's one stamp
+    run_dirs: list[Path] = list(dict.fromkeys(d for _, _, d, *_ in calls))
+    (stamp,) = {d.name for d in run_dirs}
+    assert re.fullmatch(r"\d{8}T\d{6}Z", stamp)
+    assert run_dirs == [
+        Path("c" if "--cache" in argv else ".cache", "raw", *bls.BLS_DATASETS[p].split("."), stamp)
+        for p in dbs
+    ]
+    assert all(d.is_dir() and list(d.iterdir()) == [] for d in run_dirs)
+    assert sorted(Path(run_dirs[0].parent.parent).iterdir()) == sorted(
+        d.parent for d in run_dirs
+    )  # and no directory for a dataset the run does not fetch
     assert not any(force for *_, force, _ in calls)
     out: list[str] = capsys.readouterr().out.splitlines()
     assert [line.split()[:3] for line in out] == [  # stdout: one line per file and nothing else
@@ -176,8 +186,17 @@ def test_fetch_keeps_going_and_exits_1(
         cli.app(["bls", "fetch", "ce.footnote", "ce.series", "sm.area"])
     assert [n for _, n, *_ in calls] == ["ce.footnote", "ce.series", "sm.area"]
     # progress and the failure: the log, and nothing else in it; the files that landed: stdout
-    assert re.fullmatch(r"run directory \.cache/bls_\d{8}T\d{6}Z", logs[0])
-    assert logs[1:] == [f"ce.series: {error!r}"]
+    # ce.footnote and ce.series share bls/ces; sm.area has its own, under the same stamp
+    ces_dir = re.fullmatch(r"run directory (\.cache/raw/bls/ces/(\d{8}T\d{6}Z))", logs[0])
+    assert ces_dir is not None
+    assert logs[1:] == [
+        f"run directory .cache/raw/bls/sae/{ces_dir[2]}",
+        f"ce.series: {error!r}",
+    ]
+    assert sorted(p.as_posix() for p in Path(".cache/raw/bls").glob("*/*")) == [
+        ces_dir[1],
+        f".cache/raw/bls/sae/{ces_dir[2]}",
+    ]
     out: str = capsys.readouterr().out
     assert [line.split()[0] for line in out.splitlines()] == ["ce.footnote", "sm.area"]
     assert "run directory" not in out
@@ -217,4 +236,22 @@ def test_fetch_help_lists_the_shared_flags_once_with_their_defaults() -> None:
     for column in LINEAGE:  # the three lineage columns, by name
         assert column in text
     assert "[choices: oe, ce, sm, qcew]" in text
+    assert "CACHE/raw/bls/DATASET/TIMESTAMP/" in text
+    for path in (
+        "lake.raw.bls.oews.data_1_alldata",
+        "lake.raw.bls.ces",
+        "lake.raw.bls.sae",
+        "lake.raw.bls.qcew.qtrly_singlefile",
+    ):
+        assert path in text
     assert "`" not in text
+
+
+def test_root_help_names_both_sources_and_their_raw_schemas() -> None:
+    out = io.StringIO()
+    with pytest.raises(SystemExit):
+        cli.app(["--help"], console=Console(file=out, width=200))
+    text: str = re.sub(r"\s+", " ", out.getvalue())
+    assert "lake.raw.bls.*" in text
+    assert "lake.raw.ffiec.hmda" in text
+    assert re.search(r"\bbls\b.*\bffiec\b", text) is not None  # the two sub-apps, registered

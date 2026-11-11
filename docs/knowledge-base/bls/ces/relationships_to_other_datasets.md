@@ -1,6 +1,6 @@
 # CES national: relationships to other datasets
 
-How `lake.bls.raw.ce_*` relates to the other datasets in the lake and to the main external employment statistics, which keys line up, and which comparisons are valid. CES values quoted are from the files stamped 2026-11-06.
+How `lake.raw.bls.ces.*` relates to the other datasets in the lake and to the main external employment statistics, which keys line up, and which comparisons are valid. CES values quoted are from the files stamped 2026-11-06.
 
 ## Summary
 
@@ -52,7 +52,7 @@ The gap is scope, not error: CES adds non-covered employment and drops most of a
 
 - **Totals.** CES total private (`05000000`) corresponds to QCEW private ownership, all industries. CES government (`90000000`, with `90910000`/`90920000`/`90930000`) corresponds to QCEW federal, state and local ownership. CES government is every government-owned establishment regardless of activity; it is not NAICS sector 92.
 - **Month.** Compare CES `period` `M01`-`M12` with the matching QCEW monthly employment level, and multiply CES by 1,000. Use `U` series; QCEW is not seasonally adjusted.
-- **Detailed industries.** `ce_industry.naics_code` is a usable NAICS key only on the 703 rows where it is a plain code. The other rows are CES combinations (`21221,3,9`), partials (`part 238`) or aggregates (`-`) and need a hand-built mapping. See [series_id_and_classifications.md](series_id_and_classifications.md#naics_code-is-free-text).
+- **Detailed industries.** `ces.industry.naics_code` is a usable NAICS key only on the 703 rows where it is a plain code. The other rows are CES combinations (`21221,3,9`), partials (`part 238`) or aggregates (`-`) and need a hand-built mapping. See [series_id_and_classifications.md](series_id_and_classifications.md#naics_code-is-free-text).
 - **Supersectors.** QCEW has its own supersector rollups whose content differs from CES supersectors (QCEW groups NAICS 11 with 21; CES `10` is NAICS 21 plus logging; QCEW has public administration, CES has government by ownership). Do not join on supersector names.
 - **NAICS vintage.** A CES series for an industry redefined in 2022 is a reconstruction for earlier years, while QCEW data for those years use the older codes. Detailed CES-to-QCEW comparisons are sound only for 2022 onward, or for industries unchanged across NAICS revisions.
 - **Vintage.** Record `dd_as_at_date` of the CES pull with any comparison: CES values for the benchmark window change every February, and both sources are revised after first publication.
@@ -106,17 +106,17 @@ HMDA is loan-level mortgage data keyed by lender (LEI) and property geography. C
 
 | Operation | Verdict | Why |
 |---|---|---|
-| `ce_data_*.series_id` to `ce_series.series_id` | Safe | Every data id is in the catalogue; ids are unique |
-| `ce_series` to `ce_industry`, `ce_supersector`, `ce_datatype`, `ce_seasonal`; data `period` to `ce_period` | Safe | Complete code lists; keep codes as strings |
+| `ces.data_*.series_id` to `ces.series.series_id` | Safe | Every data id is in the catalogue; ids are unique |
+| `ces.series` to `ces.industry`, `ces.supersector`, `ces.datatype`, `ces.seasonal`; data `period` to `ces.period` | Safe | Complete code lists; keep codes as strings |
 | CES national `U` total private or government against QCEW ownership totals, same month | Safe with care | Expect CES about 1 to 4% higher; note the CES vintage |
 | CES supersector to `sm` supersector | Safe except `43`, `44` | Utilities are placed differently |
 | Sum of `sm` states against `ce` | Indicative only | Not constrained to agree; exclude Puerto Rico and the Virgin Islands |
-| `ce_industry.naics_code` to QCEW or OEWS industry codes | Caution | Free text; only 703 plain codes; padding and ranges differ per program |
+| `ces.industry.naics_code` to QCEW or OEWS industry codes | Caution | Free text; only 703 plain codes; padding and ranges differ per program |
 | Detailed industry against QCEW before 2022 | Unsafe for redefined industries | CES history is reconstructed to NAICS 2022, QCEW is not |
 | CES earnings against QCEW average weekly wage or OEWS wages | Unsafe as a level comparison | Different pay concepts |
 | CES against household-survey employment | Unsafe as a level comparison | Jobs versus people, different scope |
 | Summing `value` across supersectors, display levels, `S` and `U`, or data types | Unsafe | Overlapping aggregates; mixed units |
-| Combining `ce_industry` from one pull with data from another | Unsafe | Codes change at NAICS revisions and annual reviews |
+| Combining `ces.industry` from one pull with data from another | Unsafe | Codes change at NAICS revisions and annual reviews |
 
 ## References
 

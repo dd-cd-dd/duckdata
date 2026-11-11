@@ -1,6 +1,6 @@
-"""The national CES tables of ``lake.bls.data``: schemas, the lazy build, the checks and the write.
+"""The national CES tables of ``lake.data.bls.ces``: schemas, the lazy build, checks and write.
 
-``ces_monthly`` is one row per month x industry x seasonal adjustment, ``ces_annual`` one per
+``ces.monthly`` is one row per month x industry x seasonal adjustment, ``ces.annual`` one per
 year x industry: BLS's own annual averages, which the monthly rows cannot reproduce. What each
 column means: ``docs/knowledge-base/bls/ces/ces_clean_data_dictionary.md``; why the tables look
 this way: ``docs/dev/ces-clean-schema.md``.
@@ -14,9 +14,9 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import LakeFrame, collect, scan
-from dd_clean.bls._oews import BLS_DATA, Table
+from dd_clean.bls._oews import Table
 from dd_scrape.bls import CE, LINEAGE_SCHEMA, bls_table, file_schema
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, transaction
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table, transaction
 
 type CesFile = Literal[
     "ce.datatype",
@@ -28,10 +28,11 @@ type CesFile = Literal[
     "ce.series",
     "ce.data.0.AllCESSeries",
 ]
-"""A BLS CES national file ``dd-scrape bls fetch`` lands by default, one ``lake.bls.raw`` table
-each. The other 54 ``ce.data.*`` files are not: each is a subset of ``ce.data.0.AllCESSeries``."""
-type CesTable = Literal["ces_monthly", "ces_annual"]
-"""A CES table of ``lake.bls.data``."""
+"""A BLS CES national file ``dd-scrape bls fetch`` lands by default, one ``lake.raw.bls.ces``
+table each. The other 54 ``ce.data.*`` files are not: each is a subset of
+``ce.data.0.AllCESSeries``."""
+type CesTable = Literal["ces.monthly", "ces.annual"]
+"""A CES table of ``lake.data.bls``, as ``dd-clean bls build`` names it."""
 CES_FILES: Final[Mapping[CesFile, Table]] = {
     name: Table(
         bls_table(name),
@@ -53,7 +54,7 @@ CES_FILES: Final[Mapping[CesFile, Table]] = {
         "ce.data.0.AllCESSeries",
     )
 }
-"""Every ``CesFile``, in fetch order -> its ``lake.bls.raw`` table."""
+"""Every ``CesFile``, in fetch order -> its ``lake.raw.bls.ces`` table."""
 CES_MEASURES: Final[Mapping[str, str]] = {
     # jobs
     "employment": "01",
@@ -88,7 +89,7 @@ CES_MEASURES: Final[Mapping[str, str]] = {
 }
 """Measure column -> its CES ``data_type_code``, in column order: the 27 data types that are a
 monthly measure of one industry, in both tables. Null is "BLS published none". The other 14 stay
-in ``bls.raw``: quarterly averages (19, 20, 25, 36, 37), the 3-month average change (26),
+in ``raw.bls.ces``: quarterly averages (19, 20, 25, 36, 37), the 3-month average change (26),
 diffusion indexes (21-24) and survey rates (C1-C3, RR)."""
 CES_COUNTS: Final[frozenset[str]] = frozenset(
     {
@@ -124,8 +125,8 @@ _MEASURES: Final[Mapping[str, nw.dtypes.DType]] = {
 }
 """Every ``CES_MEASURES`` column with its dtype, in column order."""
 CES_TABLES: Final[Mapping[CesTable, Table]] = {
-    "ces_monthly": Table(
-        f"lake.{BLS_DATA}.ces_monthly",
+    "ces.monthly": Table(
+        table("data", "bls.ces", "monthly"),
         nw.Schema(
             {
                 "year": nw.Int16(),
@@ -138,8 +139,8 @@ CES_TABLES: Final[Mapping[CesTable, Table]] = {
             }
         ),
     ),
-    "ces_annual": Table(
-        f"lake.{BLS_DATA}.ces_annual",
+    "ces.annual": Table(
+        table("data", "bls.ces", "annual"),
         nw.Schema(
             {
                 "year": nw.Int16(),
@@ -150,11 +151,11 @@ CES_TABLES: Final[Mapping[CesTable, Table]] = {
         ),
     ),
 }
-"""Every ``CesTable``, in build order -> its ``lake.bls.data`` table, which
-``incubator/V6__bls_data_ces.sql`` must also declare (NOT NULL on all but ``CES_NULLABLE``)."""
+"""Every ``CesTable``, in build order -> its ``lake.data.bls.ces`` table, which
+``incubator/V8__data_bls_ces.sql`` must also declare (NOT NULL on all but ``CES_NULLABLE``)."""
 _KEYS: Final[Mapping[CesTable, tuple[str, ...]]] = {
-    "ces_monthly": ("date", "industry_code", "seasonally_adjusted"),
-    "ces_annual": ("year", "industry_code"),
+    "ces.monthly": ("date", "industry_code", "seasonally_adjusted"),
+    "ces.annual": ("year", "industry_code"),
 }
 """The unique key of each table: its build sorts by it and, DuckLake having no UNIQUE,
 ``ces_checks`` asserts it. The sort clusters the written files by period; DuckLake's parallel
@@ -166,8 +167,8 @@ def _observations(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
 
     A ``series_id`` is ``CE`` + seasonal (1) + industry (8) + data type (2), so an observation
     carries its own key and ``ce.series`` is never joined. Kept: the ``CES_MEASURES`` data types,
-    of the months (``M01``-``M12``) for ``ces_monthly`` and of the annual average (``M13``) for
-    ``ces_annual``.
+    of the months (``M01``-``M12``) for ``ces.monthly`` and of the annual average (``M13``) for
+    ``ces.annual``.
     """
     series_id: nw.Expr = nw.col("series_id")
     seasonal: nw.Expr = series_id.str.slice(2, 1)
@@ -189,7 +190,7 @@ def _observations(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
         )
         .filter(
             nw.col("data_type_code").is_in(CES_MEASURES.values()),
-            nw.col("period") != "M13" if table == "ces_monthly" else nw.col("period") == "M13",
+            nw.col("period") != "M13" if table == "ces.monthly" else nw.col("period") == "M13",
         )
     )
 
@@ -203,7 +204,7 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
     data_type: nw.Expr = nw.col("data_type_code")
     return (
         _observations(con, table)
-        # Both tables group alike. In ces_annual period is always M13 and BLS averages only the
+        # Both tables group alike. In ces.annual period is always M13 and BLS averages only the
         # unadjusted series (the annual_unadjusted check), so the group is its key.
         .group_by("year", "period", "industry_code", "seasonally_adjusted")
         .agg(
@@ -232,7 +233,7 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> LakeFrame:
                         nw.col("year").cast(nw.String()), nw.col("period")
                     ).str.to_date("%YM%m")
                 }
-                if table == "ces_monthly"
+                if table == "ces.monthly"
                 else {}
             ),
         )
@@ -263,7 +264,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
     ``AssertionError`` names the first invariant broken (``unique_key``, ``labels_found``,
     ``values_reconcile``, ``effective_matches_period``, ``counts_whole``, ``one_vintage``,
     ``annual_unadjusted``) with up to five offending rows. The last three read the table's
-    ``bls.raw`` observations, not ``built``.
+    ``raw.bls.ces`` observations, not ``built``.
     Hand in a staged build, as ``write_ces`` does: over the lazy pipeline every query re-runs it.
     Being ``assert``s, they need a Python that is not run with ``-O``.
     """
@@ -311,8 +312,8 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
     )
     assert unreconciled.is_empty(), (  # noqa: S101
         f"{target} failed check values_reconcile: each year holds as many measure values as "
-        "bls.raw publishes for the table's series (fewer: two observations of one key and data "
-        f"type). Offending rows (up to 5):\n{unreconciled.write_ndjson()}"
+        "raw.bls.ces publishes for the table's series (fewer: two observations of one key and "
+        f"data type). Offending rows (up to 5):\n{unreconciled.write_ndjson()}"
     )
 
     effective: nw.Expr = nw.col(EFFECTIVE_DATE)
@@ -326,7 +327,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
                     effective.dt.year() * 12 + effective.dt.month()
                     != reference.dt.year() * 12 + reference.dt.month() + 1
                 )
-                if table == "ces_monthly"
+                if table == "ces.monthly"
                 else (effective.dt.year() != year + 1) | (effective.dt.month() != 1)
             )
         )
@@ -367,7 +368,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
         f"revisions within a series). Offending rows (up to 5):\n{vintages.write_ndjson()}"
     )
 
-    if table == "ces_annual":  # it has no seasonally_adjusted column to tell such a row by
+    if table == "ces.annual":  # it has no seasonally_adjusted column to tell such a row by
         adjusted: pl.DataFrame = collect(
             _observations(con, table)
             .filter(nw.col("seasonally_adjusted").fill_null(value=True))
@@ -377,13 +378,13 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame
         )
         assert adjusted.is_empty(), (  # noqa: S101
             f"{target} failed check annual_unadjusted: BLS publishes annual averages only of "
-            "series that are not seasonally adjusted, which is what every row of ces_annual is "
+            "series that are not seasonally adjusted, which is what every row of ces.annual is "
             f"read as. Offending rows (up to 5):\n{adjusted.write_ndjson()}"
         )
 
 
 def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame) -> None:
-    """Stage ``built`` once, check the stage, then replace every row of ``lake.bls.data.<table>``.
+    """Stage ``built`` once, check the stage, then replace every row of ``table``'s lake table.
 
     All in one transaction: re-runs are idempotent, and a failure keeps the previous rows and
     leaves no stage behind. The whole table is replaced, not ``write_oews``'s years, because each
@@ -392,7 +393,7 @@ def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame)
     empty build, ``duckdb.Error`` a period that is not a month.
     """
     target, schema = CES_TABLES[table]
-    staged: str = f"{table}_stage"
+    staged: str = f"{table.replace('.', '_')}_stage"  # a temp table name cannot hold a dot
     scan(con, target, schema)  # the migration is applied and agrees with schema: before any work
     # A temp table is the one thing DuckDB lets a transaction write beside the lake, and a
     # rollback drops it and the registered build with the rows.
@@ -401,7 +402,9 @@ def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: LakeFrame)
         con.execute(f"create temp table {staged} as from ces_built")
         stage: LakeFrame = scan(con, staged, schema)
         if collect(stage.head(1)).is_empty():
-            raise ValueError(f"{target}: nothing to write, bls.raw holds no observations for it")
+            raise ValueError(
+                f"{target}: nothing to write, raw.bls.ces holds no observations for it"
+            )
         ces_checks(con, table, stage)
         con.execute(f"delete from {target}")  # noqa: S608
         con.execute(f"insert into {target} by name from {staged}")

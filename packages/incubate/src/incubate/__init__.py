@@ -10,7 +10,7 @@ one holding the *incubator* module, a python module exposing ``lake_database() -
 ``load_incubator`` reads the incubator module; ``discover`` globs the directory, opens the storage
 with the lake attached as ``lake`` and lines everything up in a ``MigrationState``;
 ``MigrationState.apply_next`` executes one file's SQL as-is (migration SQL writes
-``lake.<schema>.<table>``) and accumulates the result; ``record`` writes a result to the state
+``lake.<schemas>.<table>``) and accumulates the result; ``record`` writes a result to the state
 tables; ``run`` / ``init`` compose them. There is no transaction around a file: DuckDB cannot
 write the lake and the storage in one transaction, so a failing file raises before its state row
 is inserted while its earlier statements stay applied.
@@ -51,7 +51,7 @@ MODULE: Final = "incubator"
 EGG: Final = "egg.sql"
 """The one file ``incubate init`` runs; it creates the lake and is never recorded."""
 LAKE: Final = "lake"
-"""The ``ATTACH`` alias of the lake: migration SQL writes ``lake.<schema>.<table>``."""
+"""The ``ATTACH`` alias of the lake: migration SQL writes ``lake.<schemas>.<table>``."""
 STORAGE: Final = "storage"
 """The ``ATTACH`` alias of the storage file: state lives in ``storage.<schema>.<table>``."""
 

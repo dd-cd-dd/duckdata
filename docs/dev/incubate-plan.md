@@ -44,7 +44,7 @@ type Kind = Literal["migrations", "repeatables"]
 
 MODULE: Final = "incubator"
 EGG: Final = "egg.sql"
-LAKE: Final = "lake"                       # the ATTACH alias; migration SQL writes lake.<schema>.<table>
+LAKE: Final = "lake"                       # the ATTACH alias; migration SQL writes lake.<schema path>.<table>
 VERSIONED_RE: Final = re.compile(r"V(?P<version>\d+(?:[._]\d+)*)__(?P<description>.+)\.sql")
 REPEATABLE_RE: Final = re.compile(r"R__(?P<description>.+)\.sql")
 
@@ -402,7 +402,7 @@ No commit.
   (an empty sqlite file may be left; a later init with DATA_PATH adopts it).
 - DATA_PATH is stored verbatim (`duckdata/`), data files are stored relative, the lake reads
   after a move; re-attaching with a different DATA_PATH string is refused; with none or the same
-  string it is fine. Tiny tables are inlined (no parquet); large writes land in `duckdata/<schema>/<table>/`.
+  string it is fine. Tiny tables are inlined (no parquet); large writes land in `duckdata/<schema>/<table>/` (a nested schema gets a UUID directory instead: the tree does not mirror `lake.raw.bls.oews`).
 - `con.execute("A; B; C")` autocommits per statement; a mid-string failure keeps earlier
   statements; the return is positioned on the last statement, and is `None` for an empty or
   comment-only string; prepared parameters are only allowed for a single statement.

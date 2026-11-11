@@ -3,7 +3,7 @@
 Not a ``time.series`` database: BLS retired ``time.series/en/`` (404), so its names, URLs and sink
 are its own. From 1990, one ``<year>_qtrly_singlefile`` and one ``<year>_annual_singlefile`` per
 year, each that year's superset. The yearly files of one kind share one lake table partitioned by
-``filename`` (declared by ``incubator/V4__bls_raw_qcew.sql``); a fetch replaces only that file's
+``filename`` (declared by ``incubator/V5__raw_bls_qcew.sql``); a fetch replaces only that file's
 partition. Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as
 published. Opt-in: not in the CLI's default ``--db``. See ``docs/dev/qcew-extraction-plan.md``.
 """
@@ -18,16 +18,14 @@ import niquests
 import polars as pl
 
 from dd_scrape._lineage import stamp
+from dd_scrape._run import FetchResult, RawFile, Run
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
     RETRY,
     SESSION,
-    FetchResult,
     ListingEntry,
     QcewArgs,
     Qtr,
-    RawFile,
-    Run,
     bls_table,
     effective_date,
     page,
@@ -321,7 +319,9 @@ def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
 
 @RETRY
 def download(name: str, run: Run) -> RawFile:
-    """GET one QCEW file into ``run.dir``, unzipped and with its ``filename`` column; unconditional.
+    """GET one QCEW file into ``run.dir("bls.qcew")``; unconditional.
+
+    Unzipped and with its ``filename`` column (``with_filename``), gzipped by ``store_raw``.
 
     A zip (``unzipped``) is held in memory whole: one copy of about 323,674,437 B (the 2023
     quarterly), below the sink's peak. Its one member (up to 2,244,163,685 B of CSV) streams out
@@ -342,10 +342,10 @@ def qcew_table(name: str) -> str:
     """The lake table the QCEW file ``name`` lands in: one per schema, not one per file.
 
     The yearly data files of one kind share a table named without the year:
-    ``qcew.2024_qtrly_singlefile`` -> ``lake.bls.raw.qcew_qtrly_singlefile``,
-    ``qcew.1990_annual_singlefile`` -> ``lake.bls.raw.qcew_annual_singlefile``. A title keeps its
-    own, ``bls_table(name)``: ``qcew.area_titles`` -> ``lake.bls.raw.qcew_area_titles``. All
-    seven are declared, each partitioned by ``filename``, by ``incubator/V4__bls_raw_qcew.sql``, so
+    ``qcew.2024_qtrly_singlefile`` -> ``lake.raw.bls.qcew.qtrly_singlefile``,
+    ``qcew.1990_annual_singlefile`` -> ``lake.raw.bls.qcew.annual_singlefile``. A title keeps its
+    own, ``bls_table(name)``: ``qcew.area_titles`` -> ``lake.raw.bls.qcew.area_titles``. All
+    seven are declared, each partitioned by ``filename``, by ``incubator/V5__raw_bls_qcew.sql``, so
     a file's rows are a partition of their own, which ``replace_file_partition`` replaces. A name
     that is not a QCEW file is a ``ValueError``.
     """
@@ -375,7 +375,7 @@ def replace_file_partition(
     """Replace the rows of ``name`` (or of its quarter ``qtr``) in ``qcew_table(name)``.
 
     Returns the count. The table is shared by every yearly file of a kind (a title has its own)
-    and is never created here: ``incubator/V4__bls_raw_qcew.sql`` partitions it by ``filename``,
+    and is never created here: ``incubator/V5__raw_bls_qcew.sql`` partitions it by ``filename``,
     so a whole file's ``delete`` drops whole parquet files and rewrites no rows. With ``qtr`` the
     file is read whole (it is the year's) but only the rows of that quarter are counted, deleted
     and inserted, the other quarters' rows of the partition untouched; a quarter the file has no
@@ -387,7 +387,7 @@ def replace_file_partition(
     does not publish, raises when DuckDB pulls the stream instead of becoming null. Commits only
     when the insert's count equals an independent count, because an Arrow stream can be read only
     once and a short one would otherwise commit. A cast failure or a mismatch rolls back. The lake
-    (``duckdata.LAKE``) must be migrated through V4, else the ``delete`` is a
+    (``duckdata.LAKE``) must be migrated through V5, else the ``delete`` is a
     ``duckdb.CatalogException``.
     """
     where, params = file_rows(name, qtr)

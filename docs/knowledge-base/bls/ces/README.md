@@ -1,6 +1,6 @@
 # CES: Current Employment Statistics, National (BLS `ce`)
 
-Semantics of the raw tables `lake.bls.raw.ce_*`. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/CES_current_employment_statistics_national.md); field-by-field definitions are in the [data dictionary](ces_data_dictionary.md). Counts quoted here are from the files stamped 2026-11-06 13:30 GMT (first release of October 2026 data) unless stated otherwise.
+Semantics of the raw tables `lake.raw.bls.ces.*`. Throughout this knowledge base `ces.<table>` is short for `lake.raw.bls.ces.<table>` (`ces.series`), except `ces.monthly` and `ces.annual`, the clean tables `lake.data.bls.ces.*`; a `ce.` name (`ce.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/CES_current_employment_statistics_national.md); field-by-field definitions are in the [data dictionary](ces_data_dictionary.md). Counts quoted here are from the files stamped 2026-11-06 13:30 GMT (first release of October 2026 data) unless stated otherwise.
 
 ## What the dataset is
 
@@ -8,7 +8,7 @@ CES National is the national half of the Current Employment Statistics program, 
 
 | Aspect | Value |
 |---|---|
-| Unit of observation | One estimate per series per period: `ce_data_0_allcesseries` (`series_id`, `year`, `period`). A series is one (seasonal adjustment, industry, measure) combination, catalogued in `ce_series` |
+| Unit of observation | One estimate per series per period: `ces.data_0_allcesseries` (`series_id`, `year`, `period`). A series is one (seasonal adjustment, industry, measure) combination, catalogued in `ces.series` |
 | Measures | Jobs (all employees, women, production and nonsupervisory employees); average weekly hours, overtime hours, hourly and weekly earnings; and series derived from them: real earnings, aggregate hours and payrolls and their indexes, diffusion indexes, quarterly averages. Plus 4 survey collection and response rate series. 41 `data_type_code` values |
 | Universe | Nonfarm payroll jobs. Excludes sole proprietors, the unincorporated self-employed, unpaid family and volunteer workers, farm workers, private-household workers and the military ([HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)). Hours and earnings cover the private sector only |
 | Source | Sample survey of about 119,000 businesses and government agencies, about 622,000 worksites ([ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt)), benchmarked every year to a near-census count based on QCEW |
@@ -23,14 +23,14 @@ CES National is the national half of the Current Employment Statistics program, 
 
 ### Identifiers
 
-`series_id` is positional: `CE` + `seasonal` (1) + `industry_code` (8, of which the first 2 are `supersector_code`) + `data_type_code` (2), for example `CEU0800000003`. `ce_series` carries every component as a column, so the id never needs parsing. Anatomy, the hierarchy and the availability matrix are in [series_id_and_classifications.md](series_id_and_classifications.md). The essentials:
+`series_id` is positional: `CE` + `seasonal` (1) + `industry_code` (8, of which the first 2 are `supersector_code`) + `data_type_code` (2), for example `CEU0800000003`. `ces.series` carries every component as a column, so the id never needs parsing. Anatomy, the hierarchy and the availability matrix are in [series_id_and_classifications.md](series_id_and_classifications.md). The essentials:
 
 - `seasonal`: `S` adjusted, `U` not adjusted. Most series exist in both forms; they are two estimates of the same thing and must not be added.
 - `supersector_code` values overlap: `00` = `05` + `90`; `05` = `06` + `08`; `07` = `08` + `90`; `30` = `31` + `32`; `40` = `41` + `42` + `43` + `44`. Summing across supersectors or across all `industry_code` values multiple-counts.
-- `industry_code` is supersector + a 6-digit NAICS-based code. Some codes combine NAICS industries, and `ce_industry.naics_code` is free text (`21221,3,9`, `part 238`, or `-` on 37 rows: aggregates, including all 21 government rows). Wholesale trade and utilities totals are `41420000` and `44220000`, not `41000000`/`44000000`.
-- `ce_industry.display_level` (0 to 7) with `sort_sequence` is print indentation, not a tree: there is no parent column, the nearest-preceding-row rule misplaces the top two levels and a few others, and some rows are alternative aggregates that overlap their siblings (`20238001`/`20238002`, `31336001`, `65620001`). Only `display_level` = 2, the 11 supersector totals, sums to total nonfarm. See [series_id_and_classifications.md](series_id_and_classifications.md#display_level-and-sort_sequence).
+- `industry_code` is supersector + a 6-digit NAICS-based code. Some codes combine NAICS industries, and `ces.industry.naics_code` is free text (`21221,3,9`, `part 238`, or `-` on 37 rows: aggregates, including all 21 government rows). Wholesale trade and utilities totals are `41420000` and `44220000`, not `41000000`/`44000000`.
+- `ces.industry.display_level` (0 to 7) with `sort_sequence` is print indentation, not a tree: there is no parent column, the nearest-preceding-row rule misplaces the top two levels and a few others, and some rows are alternative aggregates that overlap their siblings (`20238001`/`20238002`, `31336001`, `65620001`). Only `display_level` = 2, the 11 supersector totals, sums to total nonfarm. See [series_id_and_classifications.md](series_id_and_classifications.md#display_level-and-sort_sequence).
 - `data_type_code` decides the unit of `value` and is not always numeric (`C1`, `C2`, `C3`, `RR`).
-- `ce_industry.publishing_status` states which measures exist for an industry. Only all-employee counts exist for all 850 industries; 234 industries have nothing else. Government has only employment (`01`, `10`).
+- `ces.industry.publishing_status` states which measures exist for an industry. Only all-employee counts exist for all 850 industries; 234 industries have nothing else. Government has only employment (`01`, `10`).
 
 ### Measures and derived values
 
@@ -66,8 +66,8 @@ Definitions, verification against the data, estimation and seasonal adjustment a
 ### Quirks that are not apparent from the data
 
 - **Every pull is a vintage.** Values are revised in place: the latest two months are preliminary (`footnote_codes` `P`), seasonally adjusted values shift every month, and each February the annual benchmark rewrites 21 months of `U` data and 5 years of `S` data. BLS keeps no earlier values in these files, and nothing in a row marks a revision. See [revisions_and_breaks.md](revisions_and_breaks.md).
-- **The latest month covers only about 7% of series.** Detailed industries are first published a month late, and real earnings wait for the CPI release. In the current files 1,549 of 22,049 series reach October 2026. Use `ce_series.end_period` per series; an absent latest row means "not yet published". See [revisions_and_breaks.md](revisions_and_breaks.md#latest-month-coverage).
-- **Footnote `I` on `ce_series`** ("seasonally adjusted independently", 8,272 `S` series) means the series is not a component of any seasonally adjusted aggregate, so `S` detail flagged `I` need not sum to its `S` parent. It is also, almost exactly, the set of `S` series published a month late. See [measures_and_methodology.md](measures_and_methodology.md#footnote-i-on-ce_series).
+- **The latest month covers only about 7% of series.** Detailed industries are first published a month late, and real earnings wait for the CPI release. In the current files 1,549 of 22,049 series reach October 2026. Use `ces.series.end_period` per series; an absent latest row means "not yet published". See [revisions_and_breaks.md](revisions_and_breaks.md#latest-month-coverage).
+- **Footnote `I` on `ces.series`** ("seasonally adjusted independently", 8,272 `S` series) means the series is not a component of any seasonally adjusted aggregate, so `S` detail flagged `I` need not sum to its `S` parent. It is also, almost exactly, the set of `S` series published a month late. See [measures_and_methodology.md](measures_and_methodology.md#footnote-i-on-cesseries).
 - **Seasonally adjusted aggregates are sums of adjusted components**, not direct adjustments of the unadjusted total.
 - **History is rebuilt on the current NAICS.** All years in one pull use NAICS 2022 codes, including years before NAICS existed; older industry content is a reconstruction. Codes and content change at each NAICS revision (2008, 2012, 2018, 2023 releases), so an `industry_code` from an old pull may be gone or redefined.
 - **Units vary by row.** Employment is in thousands, with no decimal for 21 top-level series and one decimal elsewhere (resolution 100 jobs); aggregates are in thousands of hours or dollars; indexes have different base years for AE (2007) and PE (2002).
@@ -80,8 +80,8 @@ Definitions, verification against the data, estimation and seasonal adjustment a
 
 | File | Content |
 |---|---|
-| [ces_data_dictionary.md](ces_data_dictionary.md) | Field-level dictionary for every `lake.bls.raw.ce_*` table |
-| [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md) | Clean tables `lake.bls.data.ces_monthly` and `lake.bls.data.ces_annual`, field by field |
+| [ces_data_dictionary.md](ces_data_dictionary.md) | Field-level dictionary for every `lake.raw.bls.ces.*` table |
+| [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md) | Clean tables `lake.data.bls.ces.monthly` and `lake.data.bls.ces.annual`, field by field |
 | [series_id_and_classifications.md](series_id_and_classifications.md) | `series_id` anatomy; seasonal code; supersector tree and additivity; industry codes, `naics_code`, `display_level`, `publishing_status`; which data types exist where and since when |
 | [measures_and_methodology.md](measures_and_methodology.md) | Concept definitions; units and precision; formulas for every derived measure with checks against the data; annual and quarterly averages; diffusion indexes; collection and response rates; estimation; seasonal adjustment and footnote `I`; reliability |
 | [revisions_and_breaks.md](revisions_and_breaks.md) | Monthly and benchmark revision cycles; latest-month coverage; benchmark history; missing values and footnotes; the 2025 lapse; NAICS vintages; timeline of other breaks |

@@ -17,7 +17,7 @@ C E U 0 8 0 0 0 0 0 0 0 3
 ```
 
 - Positions 4-11 together are `industry_code`; BLS prints it as `08-000000`.
-- `ce_series` carries every component as a column, and the columns concatenate back to `series_id` on all 22,049 rows, so the id never needs parsing.
+- `ces.series` carries every component as a column, and the columns concatenate back to `series_id` on all 22,049 rows, so the id never needs parsing.
 - A series is one (adjustment, industry, measure) combination. There is no geography: every series is national, covering the 50 states and DC ([benchmark technical notes](https://www.bls.gov/web/empsit/cestn.htm)). Puerto Rico and the Virgin Islands are estimated only by the state and area program; BLS text stating their exclusion from the national total outright was not found (unverified).
 - `data_type_code` is not always numeric (`C1`, `C2`, `C3`, `RR`), and `supersector_code`/`industry_code` have leading zeros. All codes are strings.
 - [ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt) gives the `series_id` length as 17. That is the padded field width in the file, not the id length.
@@ -43,7 +43,7 @@ The [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm) says the flat files hol
 
 ## Supersectors and the aggregation hierarchy
 
-`ce_supersector` has 22 codes. They are not 22 disjoint sectors: 5 are cross-cutting aggregates and several nest inside others.
+`ces.supersector` has 22 codes. They are not 22 disjoint sectors: 5 are cross-cutting aggregates and several nest inside others.
 
 ```
 00 Total nonfarm
@@ -82,7 +82,7 @@ Consequences:
 
 ## Industry codes
 
-`ce_industry` has 850 codes; all 850 are used by `ce_series`.
+`ces.industry` has 850 codes; all 850 are used by `ces.series`.
 
 ### Structure
 
@@ -151,7 +151,7 @@ Summing every child of `20000000`, `20238000`, `31336000`, `65620000` or `555230
 
 ### `publishing_status`
 
-One or two letters stating which measures BLS publishes for the industry. The single letters are defined in [ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt) and in table 3 of [CES Published Series](https://www.bls.gov/web/empsit/cesseriespub.htm); [ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt) also defines the overtime letters `O` (AE and PE overtime), `P` (PE overtime) and `T` (AE overtime) and says the status is "one or two character(s)", but never spells out a two-letter value; the data confirm they are a base letter plus an overtime letter. The data-type sets below were computed from `ce_series` (`U` series, ignoring the diffusion and rate series attached to `00`, `05` and `30`) and match the code exactly for every industry.
+One or two letters stating which measures BLS publishes for the industry. The single letters are defined in [ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt) and in table 3 of [CES Published Series](https://www.bls.gov/web/empsit/cesseriespub.htm); [ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt) also defines the overtime letters `O` (AE and PE overtime), `P` (PE overtime) and `T` (AE overtime) and says the status is "one or two character(s)", but never spells out a two-letter value; the data confirm they are a base letter plus an overtime letter. The data-type sets below were computed from `ces.series` (`U` series, ignoring the diffusion and rate series attached to `00`, `05` and `30`) and match the code exactly for every industry.
 
 | Status | Industries | BLS definition | Data types present |
 |---|---:|---|---|
@@ -195,7 +195,7 @@ One or two letters stating which measures BLS publishes for the industry. The si
 
 "Private only" means every supersector except `00`, `07` and `90`. Government (`90`) has only `01` and `10`: CES produces no hours or earnings for government ([HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)).
 
-`begin_year` in `ce_series` clusters on two years: 10,418 series begin in 1990 (the start of most detailed NAICS-basis employment and PE series) and 10,311 in 2006 (all AE hours and earnings). Only 108 series begin in 1939.
+`begin_year` in `ces.series` clusters on two years: 10,418 series begin in 1990 (the start of most detailed NAICS-basis employment and PE series) and 10,311 in 2006 (all AE hours and earnings). Only 108 series begin in 1939.
 
 ## References
 

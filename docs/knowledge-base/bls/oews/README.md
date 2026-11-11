@@ -2,16 +2,18 @@
 
 What the OEWS numbers in the lake mean. How the files are fetched and parsed is in the [sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md). Field-by-field definitions are in the two data dictionaries listed under [Files](#files-in-this-directory). External facts were checked against the linked BLS pages on 2026-11-09; counts are for May 2025 unless a year is given. The clean tables hold May 2011 to May 2025, built from the yearly all-data workbooks; the raw `time.series` tables hold May 2025 only.
 
+Tables are named `oews.<table>` for short throughout this directory: the raw ones are `lake.raw.bls.oews.<table>` (`oews.series`, `oews.oesm<YY>all`), the two clean ones `lake.data.bls.oews.national` and `lake.data.bls.oews.geo`. Source files keep BLS's own code (`oe.series`).
+
 ## What the dataset contains
 
 | Aspect | Value |
 |---|---|
 | Producer | U.S. Bureau of Labor Statistics with the state workforce agencies, which collect most of the data ([technical notes](https://www.bls.gov/oes/2025/may/oes_tec.htm)) |
-| Unit of observation | One estimate for an occupation in an area (cross-industry) or an occupation in an industry (national only). Raw: one workbook row per area x industry x ownership x occupation with the measures as columns (`oe_oesm<YY>all`), and for the current release one `series_id` = area x industry x occupation x measure (`oe_series`, `oe_data_1_alldata`). Clean: one row per (`year`, `industry_code`, `occupation_code`) in `oews_national` and per (`year`, `geo_area`, `occupation_code`) in `oews_geo` |
+| Unit of observation | One estimate for an occupation in an area (cross-industry) or an occupation in an industry (national only). Raw: one workbook row per area x industry x ownership x occupation with the measures as columns (`oews.oesm<YY>all`), and for the current release one `series_id` = area x industry x occupation x measure (`oews.series`, `oews.data_1_alldata`). Clean: one row per (`year`, `industry_code`, `occupation_code`) in `oews.national` and per (`year`, `geo_area`, `occupation_code`) in `oews.geo` |
 | Measures | Employment (jobs), hourly and annual mean wage, hourly and annual 10th/25th/50th/75th/90th percentile wage, relative standard errors of employment and of the mean wage; for states and areas also employment per 1,000 jobs and location quotient |
 | Universe | Wage-and-salary jobs in nonfarm establishments. Excludes the self-employed, owners and partners of unincorporated firms, private households (NAICS 814), unpaid family workers, most of agriculture, the military, and the federal legislative and judicial branches ([concepts](https://www.bls.gov/opub/hom/oews/concepts.htm)) |
 | Reference period | May of `year`. Each estimate pools six semiannual survey panels over three years (May 2025 uses November 2022 to May 2025) |
-| Time span in the lake | May 2011 to May 2025 in the clean tables and the workbook tables, one more year per release. `time.series` (the `oe_*` tables other than `oe_oesm<YY>all`) holds the current release only. BLS publishes estimates back to 1997 in per-level files that are not collected (see the sourcing file, "Not collected") |
+| Time span in the lake | May 2011 to May 2025 in the clean tables and the workbook tables, one more year per release. `time.series` (the `lake.raw.bls.oews` tables other than `oews.oesm<YY>all`) holds the current release only. BLS publishes estimates back to 1997 in per-level files that are not collected (see the sourcing file, "Not collected") |
 | Geography | Nation; 50 states, DC, Guam, Puerto Rico, U.S. Virgin Islands; 393 metropolitan statistical areas (OMB Bulletin 23-01); 137 OEWS-defined nonmetropolitan areas (135 in `time.series`, which leaves out Guam's and the Virgin Islands'). Through May 2017 also 34 to 38 metropolitan divisions. No county level. Area counts by year: [clean schema, section 3](../../../dev/oews-clean-schema.md) |
 | Occupations | 2018 SOC from May 2021 (hybrid 2010/2018 in 2019-2020, 2010 SOC 2012-2018, hybrid 2000/2010 in 2011), 22 of 23 major groups (no 55 Military Specific). May 2025: 830 published "detailed" codes, of which some are SOC broad occupations or OEWS-specific combinations; 1,394 codes including group levels (1,104 in `time.series`, which omits a broad or minor group that holds one detailed occupation) |
 | Industries | National only: 444 codes on 2022 NAICS (from May 2022; 450 on 2017 NAICS 2017-2021, 490 to 500 before) at sector, 3-digit, most 4-digit and selected 5/6-digit level, plus OEWS-specific government and ownership codes |
@@ -20,7 +22,7 @@ What the OEWS numbers in the lake mean. How the files are fetched and parsed is 
 
 Details and code lists: [identifiers_and_classifications.md](identifiers_and_classifications.md).
 
-- `series_id` (25 chars) = `OE` + seasonal `U` + `areatype_code` (1) + `area_code` (7) + `industry_code` (6) + `occupation_code` (6) + `datatype_code` (2). The id fully determines the estimate; `state_code` and `sector_code` in `oe_series` are attributes, not key parts.
+- `series_id` (25 chars) = `OE` + seasonal `U` + `areatype_code` (1) + `area_code` (7) + `industry_code` (6) + `occupation_code` (6) + `datatype_code` (2). The id fully determines the estimate; `state_code` and `sector_code` in `oews.series` are attributes, not key parts.
 - `area_code` / `geo_area`: `0000000` nation; state FIPS + `00000`; `00` + 5-digit CBSA code for a metro; state FIPS + 5-digit OEWS number for a nonmetro area. Areatype `M` covers both metro and nonmetro; only the `00` prefix separates them. A nonmetro area is an OEWS grouping of a state's counties outside every metro, not an OMB area.
 - `industry_code` is not plain NAICS. Sectors are range strings (`31--34`), NAICS codes are zero-padded to six characters (`113300` = NAICS 1133), government is by ownership under `999xxx` (OEWS does not use NAICS 92), and a last digit of `2`/`3`/`5` on `611xxx`/`622xxx` codes marks a state/local/private ownership split.
 - `occupation_code` is the SOC code without its hyphen (`151252` = 15-1252). Codes may be OEWS-specific aggregates that exist in no SOC list.
@@ -60,7 +62,7 @@ Wages are straight-time gross pay: base rate, cost-of-living allowances, guarant
 5. **The top-code wording is not a cap.** The 2025 note reads "equal to or greater than $115.00 per hour or $239,200 per year", the lower bound of the open-ended top wage interval, and the bound is a different figure in each earlier release. From May 2025 BLS publishes actual values above it for many percentiles (up to $467.53/hour), so the flags drop from several thousand rows a year to 30 national and 350 area rows.
 6. **Annual wages are a convention.** `annual_* = hourly x 2,080` regardless of hours actually worked. Published annual values are multiples of $10 computed from unrounded hourly values, so they differ from published hourly x 2,080 by up to about $15 (observed, May 2025).
 7. **Per-1,000 and location quotient cannot be rebuilt exactly** from the published `employment`, which is rounded to 10. Recomputed values differ by a median of 0.8% and by up to 32% for the smallest cells (observed in the lake, May 2025). Use the published columns.
-8. **A metro has no single state.** `oe_area.state_code` and the workbook's `prim_state` are a primary state; 43 of 393 metros cross state lines. The clean tables carry no state for metros on purpose.
+8. **A metro has no single state.** `oews.area.state_code` and the workbook's `prim_state` are a primary state; 43 of 393 metros cross state lines. The clean tables carry no state for metros on purpose.
 9. **Area codes are stable, areas are not.** The same CBSA code can cover different counties under different OMB delineations. May 2024 and later use Bulletin 23-01; New England used NECTAs before that; metropolitan divisions were published as areas of their own through May 2017 (`geo_type = 'metro_division'`) and overlap their metros.
 10. **Government is classified by ownership.** Public schools and hospitals sit in NAICS 61 and 62 together with private ones; the Postal Service sits in NAICS 491100. Sector `99-100` therefore excludes them, while the ownership aggregates (`999001`, `999101`, `999201`, `999301`) include them.
 11. **National can differ from the sum of states** by construction and by timing (e.g. Colorado's May 2024 estimates were published on 2025-07-23, the national ones on 2025-04-02 using earlier Colorado QCEW data, [notice](https://www.bls.gov/oes/notices/2025/colorado-may-2024-oews-estimates.htm)).
@@ -71,8 +73,8 @@ Wages are straight-time gross pay: base rate, cost-of-living allowances, guarant
 
 | File | Content |
 |---|---|
-| [oews_data_dictionary.md](oews_data_dictionary.md) | Raw tables `lake.bls.raw.oe_*`, field by field |
-| [oews_clean_data_dictionary.md](oews_clean_data_dictionary.md) | Clean tables `lake.bls.data.oews_national` and `lake.bls.data.oews_geo`, field by field |
+| [oews_data_dictionary.md](oews_data_dictionary.md) | Raw tables `lake.raw.bls.oews.*`, field by field |
+| [oews_clean_data_dictionary.md](oews_clean_data_dictionary.md) | Clean tables `lake.data.bls.oews.national` and `lake.data.bls.oews.geo`, field by field |
 | [identifiers_and_classifications.md](identifiers_and_classifications.md) | `series_id` anatomy; area, industry, ownership and occupation code schemes; hierarchy levels and summing rules; correspondence with the BLS workbook fields |
 | [methodology_and_measures.md](methodology_and_measures.md) | Scope, sample design, MB3 estimation, wage and employment concepts, formulas, precision and rounding |
 | [suppression_and_top_coding.md](suppression_and_top_coding.md) | Footnote codes, how to read null patterns, top-coding and its history, non-additivity |

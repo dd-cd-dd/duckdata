@@ -1,4 +1,4 @@
-"""The OEWS tables: V2, the lazy build over the seeded workbooks, the checks and the write."""
+"""The OEWS tables: V7, the lazy build over the seeded workbooks, the checks and the write."""
 
 from collections.abc import Callable, Mapping
 from datetime import date
@@ -21,7 +21,7 @@ from dd_clean.bls import (
     write_oews,
 )
 from dd_scrape.bls import oews
-from duckdata import EFFECTIVE_DATE, LINEAGE, open_lake
+from duckdata import EFFECTIVE_DATE, LINEAGE, open_lake, tables
 
 type Execute = Callable[[str], None]
 
@@ -76,7 +76,7 @@ NATIONAL: list[tuple[object, ...]] = [
     (2025, "611002", "Educational Services, State Government Owned", 4, "61--62",
      "Educational Services", "000000", "All Occupations", 0, False, False),
 ]  # fmt: skip
-"""The seeded oews_national rows without measures and lineage, in key order."""
+"""The seeded oews.national rows without measures and lineage, in key order."""
 GEO: list[tuple[object, ...]] = [
     (2011, "national", "0000000", "U.S.", "000000", "All Occupations", 0, False, False),
     (2011, "national", "0000000", "U.S.", "111011", "Chief Executives", 3, True, False),
@@ -97,10 +97,10 @@ GEO: list[tuple[object, ...]] = [
      "000000", "All Occupations", 0, False, False),
     (2025, "state", "6600000", "Guam", "000000", "All Occupations", 0, False, False),
 ]  # fmt: skip
-"""The seeded oews_geo rows without measures and lineage, in key order."""
+"""The seeded oews.geo rows without measures and lineage, in key order."""
 EXPECTED: Mapping[OewsTable, list[tuple[object, ...]]] = {
-    "oews_national": NATIONAL,
-    "oews_geo": GEO,
+    "oews.national": NATIONAL,
+    "oews.geo": GEO,
 }
 NATION: dict[str, object] = {
     "employment": 155495730,  # tot_emp
@@ -122,27 +122,27 @@ NATION: dict[str, object] = {
 """The nation's All Occupations of May 2025, every national measure, no two values equal: no
 check can see two ``OEWS_MEASURES`` entries swapped, but this can."""
 CELLS: list[tuple[OewsTable, int, dict[str, str], dict[str, object]]] = [
-    ("oews_national", 2025, {"industry_code": "000000", "occupation_code": "000000"}, NATION),
-    (  # the nation in oews_geo: never the area-relative measures
-        "oews_geo",
+    ("oews.national", 2025, {"industry_code": "000000", "occupation_code": "000000"}, NATION),
+    (  # the nation in oews.geo: never the area-relative measures
+        "oews.geo",
         2025,
         {"geo_area": "0000000", "occupation_code": "000000"},
         NATION | {"employment_per_1000_jobs": None, "location_quotient": None},
     ),
     (  # the two area-relative measures
-        "oews_geo",
+        "oews.geo",
         2025,
         {"geo_area": "0600000", "occupation_code": "000000"},
         {"employment": 18213700, "employment_per_1000_jobs": 1000.0, "location_quotient": 1.0},
     ),
     (  # ** in one cell (employment not available) leaves the row's other cells
-        "oews_national",
+        "oews.national",
         2025,
         {"industry_code": "221111", "occupation_code": "000000"},
         {"employment": 3520, "hourly_mean_wage": 52.66, "employment_rse_pct": None},
     ),
     (  # #: both medians top-coded, so null with their flags true
-        "oews_national",
+        "oews.national",
         2025,
         {"industry_code": "000000", "occupation_code": "291211"},
         {
@@ -155,7 +155,7 @@ CELLS: list[tuple[OewsTable, int, dict[str, str], dict[str, object]]] = [
         },
     ),
     (  # * on the hourly wages of an annual-only occupation, # on its annual p90 alone
-        "oews_geo",
+        "oews.geo",
         2025,
         {"geo_area": "0600000", "occupation_code": "251071"},
         {
@@ -167,19 +167,19 @@ CELLS: list[tuple[OewsTable, int, dict[str, str], dict[str, object]]] = [
         },
     ),
     (  # *: wages not released, so null with no flag
-        "oews_geo",
+        "oews.geo",
         2025,
         {"geo_area": "0010180", "occupation_code": "151254"},
         {"employment": 60, "hourly_mean_wage": None, "hourly_wages_top_coded": False},
     ),
     (  # a division's area-relative measures, from the 29-column workbook
-        "oews_geo",
+        "oews.geo",
         2012,
         {"geo_area": "0035644", "occupation_code": "151134"},
         {"employment": 6540, "employment_per_1000_jobs": 1.262, "location_quotient": 1.6},
     ),
     (  # two rows of one key: the number BLS published under either group
-        "oews_national",
+        "oews.national",
         2017,
         {"industry_code": "000000", "occupation_code": "131020"},
         {"employment": 419650, "hourly_mean_wage": 32.27},
@@ -188,31 +188,24 @@ CELLS: list[tuple[OewsTable, int, dict[str, str], dict[str, object]]] = [
 """(table, year, key, cells): measures and flags pinned to the seeded values."""
 
 
-def test_v2_declares_oews_schemas_not_null_on_all_but_the_measures(lake: Execute) -> None:
+def test_v7_declares_oews_schemas_not_null_on_all_but_the_measures(lake: Execute) -> None:
     with open_lake() as con:
-        assert con.sql(
-            "select table_name from duckdb_tables() "
-            "where database_name = 'lake' and schema_name = 'data' "
-            "and table_name like 'oews%' order by table_name"
-        ).fetchall() == [("oews_geo",), ("oews_national",)]
+        assert tables(con, "data", "bls.oews") == ["geo", "national"]
         for table in OEWS_TABLES:
             scan(con, *OEWS_TABLES[table])  # raises unless names, order and dtypes are its schema's
-            nullable: list[tuple[str, bool]] = con.execute(
-                "select column_name, is_nullable from duckdb_columns() "
-                "where database_name = 'lake' and schema_name = 'data' and table_name = ? "
-                "order by column_index",
-                [table],
+            nullable: list[tuple[str, bool]] = con.sql(  # the full path: oews is a schema twice
+                f"select column_name, \"null\" = 'YES' from (describe {OEWS_TABLES[table].name})"  # noqa: S608
             ).fetchall()
             assert nullable == [(c, c in OEWS_MEASURES) for c in OEWS_TABLES[table].schema]
     # every measure is read from a column the oldest workbook already has
     assert set(OEWS_MEASURES.values()) <= set(oews.file_schema("oe.oesm11all"))
 
 
-def test_oews_years_lists_the_workbooks_bls_raw_holds(lake: Execute) -> None:
+def test_oews_years_lists_the_workbooks_raw_bls_oews_holds(lake: Execute) -> None:
     with open_lake() as con:
         assert oews_years(con) == YEARS
     for year in YEARS:
-        lake(f"drop table lake.bls.raw.oe_oesm{year % 100}all")
+        lake(f"drop table lake.raw.bls.oews.oesm{year % 100}all")
     with open_lake() as con, pytest.raises(ValueError, match="nothing to build"):
         oews_years(con)
 
@@ -255,22 +248,22 @@ def test_oews_checks_pass_on_the_seeded_builds(lake: Execute) -> None:
 
 def test_write_oews_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
     with open_lake("write") as con:
-        lf = build_oews(con, "oews_geo", 2025).with_columns(nw.col("employment").cast(nw.Float64()))
+        lf = build_oews(con, "oews.geo", 2025).with_columns(nw.col("employment").cast(nw.Float64()))
         with pytest.raises(ValueError, match=r"oews_geo_stage has drifted") as e:
-            write_oews(con, "oews_geo", 2025, lf)
+            write_oews(con, "oews.geo", 2025, lf)
         assert "{'employment': Float64}" in str(e.value)
-        assert collect(scan(con, *OEWS_TABLES["oews_geo"])).is_empty()
+        assert collect(scan(con, *OEWS_TABLES["oews.geo"])).is_empty()
 
 
 def test_write_oews_replaces_its_year_idempotently_and_keeps_the_others(lake: Execute) -> None:
     with open_lake("write") as con:
         for year in (2012, 2025, 2025):
-            write_oews(con, "oews_geo", year, build_oews(con, "oews_geo", year))
-    lake("drop table lake.bls.raw.oe_oesm12all")  # a year that is no longer in bls.raw
+            write_oews(con, "oews.geo", year, build_oews(con, "oews.geo", year))
+    lake("drop table lake.raw.bls.oews.oesm12all")  # a year that is no longer in raw.bls.oews
     with open_lake("write") as con:
-        write_oews(con, "oews_geo", 2025, build_oews(con, "oews_geo", 2025))
-        written: pl.DataFrame = collect(scan(con, *OEWS_TABLES["oews_geo"]))
-        built: pl.DataFrame = collect(build_oews(con, "oews_geo", 2025))
+        write_oews(con, "oews.geo", 2025, build_oews(con, "oews.geo", 2025))
+        written: pl.DataFrame = collect(scan(con, *OEWS_TABLES["oews.geo"]))
+        built: pl.DataFrame = collect(build_oews(con, "oews.geo", 2025))
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
@@ -283,31 +276,31 @@ def test_write_oews_replaces_its_year_idempotently_and_keeps_the_others(lake: Ex
     ("table", "break_raw", "offending"),
     [
         (  # an industry BLS left untitled, outside the two the build knows of
-            "oews_national",
-            "update lake.bls.raw.oe_oesm25all set naics_title = null where naics = '221111'",
+            "oews.national",
+            "update lake.raw.bls.oews.oesm25all set naics_title = null where naics = '221111'",
             '"industry_code":"221111","industry_name":null,"industry_level":5',
         ),
         (  # a sector with no row of its own to take a name from
-            "oews_national",
-            "delete from lake.bls.raw.oe_oesm25all where naics = '22'",
+            "oews.national",
+            "delete from lake.raw.bls.oews.oesm25all where naics = '22'",
             '"industry_level":5,"sector_code":"22--23","sector_name":null',
         ),
         (  # an industry outside the 20 NAICS sectors
-            "oews_national",
-            "update lake.bls.raw.oe_oesm25all set naics = '921111' where naics = '221111'",
+            "oews.national",
+            "update lake.raw.bls.oews.oesm25all set naics = '921111' where naics = '221111'",
             (
                 '"industry_code":"921111","industry_name":"Hydroelectric Power Generation",'
                 '"industry_level":5,"sector_code":null,"sector_name":null'
             ),
         ),
         (  # an o_group the build does not know
-            "oews_national",
-            "update lake.bls.raw.oe_oesm25all set o_group = 'line' where occ_code = '29-1211'",
+            "oews.national",
+            "update lake.raw.bls.oews.oesm25all set o_group = 'line' where occ_code = '29-1211'",
             '"occupation_name":"Anesthesiologists","occupation_level":null',
         ),
         (  # an area_type the build does not know: no type, and no rule for the area's code
-            "oews_geo",
-            "update lake.bls.raw.oe_oesm25all set area_type = '7' where area = '66'",
+            "oews.geo",
+            "update lake.raw.bls.oews.oesm25all set area_type = '7' where area = '66'",
             '"geo_type":null,"geo_area":null,"geo_name":"Guam"',
         ),
     ],
@@ -329,16 +322,16 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
 @pytest.mark.parametrize(
     ("table", "effective", "key"),
     [
-        ("oews_national", "2026-05-01", '"industry_code":"000000","occupation_code":"000000"'),
-        ("oews_geo", "2025-04-01", '"geo_area":"0000000","occupation_code":"000000"'),  # the year
-        ("oews_geo", "2026-04-02", '"geo_area":"0000000","occupation_code":"000000"'),
+        ("oews.national", "2026-05-01", '"industry_code":"000000","occupation_code":"000000"'),
+        ("oews.geo", "2025-04-01", '"geo_area":"0000000","occupation_code":"000000"'),  # the year
+        ("oews.geo", "2026-04-02", '"geo_area":"0000000","occupation_code":"000000"'),
     ],
 )
 def test_an_effective_date_that_is_not_the_next_april_fails_effective_matches_period(
     lake: Execute, table: OewsTable, effective: str, key: str
 ) -> None:
     lake(  # both from this module's literals
-        f"update lake.bls.raw.oe_oesm25all set {EFFECTIVE_DATE} = date '{effective}'"  # noqa: S608
+        f"update lake.raw.bls.oews.oesm25all set {EFFECTIVE_DATE} = date '{effective}'"  # noqa: S608
     )
     with open_lake("write") as con:
         with pytest.raises(
@@ -349,34 +342,34 @@ def test_an_effective_date_that_is_not_the_next_april_fails_effective_matches_pe
         assert collect(scan(con, *OEWS_TABLES[table])).is_empty()
 
 
-def test_v2_not_null_still_refuses_a_null_label(lake: Execute) -> None:
+def test_v7_not_null_still_refuses_a_null_label(lake: Execute) -> None:
     with open_lake("write") as con:  # the backstop under labels_found, for any other writer
-        write_oews(con, "oews_geo", 2025, build_oews(con, "oews_geo", 2025))
-        with pytest.raises(duckdb.ConstraintException, match=r"NOT NULL .*oews_geo\.geo_name$"):
+        write_oews(con, "oews.geo", 2025, build_oews(con, "oews.geo", 2025))
+        with pytest.raises(duckdb.ConstraintException, match=r"NOT NULL .*geo\.geo_name$"):
             con.execute(
-                "insert into lake.bls.data.oews_geo by name "
-                "select * replace (null as geo_name) from lake.bls.data.oews_geo"
+                "insert into lake.data.bls.oews.geo by name "
+                "select * replace (null as geo_name) from lake.data.bls.oews.geo"
             )
-        assert len(collect(scan(con, *OEWS_TABLES["oews_geo"]))) == 7
+        assert len(collect(scan(con, *OEWS_TABLES["oews.geo"]))) == 7
 
 
 @pytest.mark.parametrize(
     ("table", "tamper", "offending"),
     [
         (  # the two rows of one key publish different numbers: max would pick one
-            "oews_national",
-            "update lake.bls.raw.oe_oesm17all set tot_emp = '419000' where tot_emp = '**'",
+            "oews.national",
+            "update lake.raw.bls.oews.oesm17all set tot_emp = '419000' where tot_emp = '**'",
             (
                 '{"year":2017,"industry_code":"000000","occupation_code":"131020",'
-                '"problem":"its rows in bls.raw differ"}'
+                '"problem":"its rows in raw.bls.oews differ"}'
             ),
         ),
         (  # ... or different names
-            "oews_geo",
-            "update lake.bls.raw.oe_oesm17all set occ_title = 'Buyers' where o_group = 'broad'",
+            "oews.geo",
+            "update lake.raw.bls.oews.oesm17all set occ_title = 'Buyers' where o_group = 'broad'",
             (
                 '{"year":2017,"geo_area":"0000000","occupation_code":"131020",'
-                '"problem":"its rows in bls.raw differ"}'
+                '"problem":"its rows in raw.bls.oews differ"}'
             ),
         ),
     ],
@@ -394,35 +387,35 @@ def test_rows_of_one_key_that_differ_fail_rows_reconcile(
 
 def test_rows_reconcile_refuses_a_frame_that_is_not_the_years_build(lake: Execute) -> None:
     with open_lake("write") as con:
-        with pytest.raises(AssertionError, match="oews_geo failed check rows_reconcile") as e:
-            write_oews(con, "oews_geo", 2012, build_oews(con, "oews_geo", 2011))
+        with pytest.raises(AssertionError, match=r"oews\.geo failed check rows_reconcile") as e:
+            write_oews(con, "oews.geo", 2012, build_oews(con, "oews.geo", 2011))
         assert str(e.value).endswith(
             '{"year":2011,"geo_area":"0000000","occupation_code":"000000",'
-            '"problem":"built, not in bls.raw"}\n'
+            '"problem":"built, not in raw.bls.oews"}\n'
             '{"year":2011,"geo_area":"0000000","occupation_code":"111011",'
-            '"problem":"built, not in bls.raw"}\n'
+            '"problem":"built, not in raw.bls.oews"}\n'
             '{"year":2012,"geo_area":"0000000","occupation_code":"000000",'
-            '"problem":"in bls.raw, not built"}\n'
+            '"problem":"in raw.bls.oews, not built"}\n'
             '{"year":2012,"geo_area":"0035644","occupation_code":"151134",'
-            '"problem":"in bls.raw, not built"}\n'
+            '"problem":"in raw.bls.oews, not built"}\n'
         )
-        filtered = build_oews(con, "oews_geo", 2012).filter(nw.col("geo_type") == "national")
-        with pytest.raises(AssertionError, match=r'"0035644".*"in bls\.raw, not built"'):
-            write_oews(con, "oews_geo", 2012, filtered)
-        assert collect(scan(con, *OEWS_TABLES["oews_geo"])).is_empty()
+        filtered = build_oews(con, "oews.geo", 2012).filter(nw.col("geo_type") == "national")
+        with pytest.raises(AssertionError, match=r'"0035644".*"in raw\.bls\.oews, not built"'):
+            write_oews(con, "oews.geo", 2012, filtered)
+        assert collect(scan(con, *OEWS_TABLES["oews.geo"])).is_empty()
 
 
 def test_a_sector_with_two_titles_fails_unique_key(lake: Execute) -> None:
     lake(  # a second Utilities row under another title: two names for every industry of sector 22
-        "insert into lake.bls.raw.oe_oesm25all select * replace "
+        "insert into lake.raw.bls.oews.oesm25all select * replace "
         "('Power' as naics_title, '11-0000' as occ_code) "
-        "from lake.bls.raw.oe_oesm25all where naics = '22'"
+        "from lake.raw.bls.oews.oesm25all where naics = '22'"
     )
     with open_lake("write") as con:
-        with pytest.raises(AssertionError, match="oews_national failed check unique_key") as e:
-            write_oews(con, "oews_national", 2025, build_oews(con, "oews_national", 2025))
+        with pytest.raises(AssertionError, match=r"oews\.national failed check unique_key") as e:
+            write_oews(con, "oews.national", 2025, build_oews(con, "oews.national", 2025))
         assert '"industry_code":"221111","occupation_code":"000000","rows":2}' in str(e.value)
-        assert collect(scan(con, *OEWS_TABLES["oews_national"])).is_empty()
+        assert collect(scan(con, *OEWS_TABLES["oews.national"])).is_empty()
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
@@ -430,18 +423,18 @@ def test_a_sector_with_two_titles_fails_unique_key(lake: Execute) -> None:
 
 
 def test_a_cell_that_is_neither_a_number_nor_a_known_marker_fails_the_write(lake: Execute) -> None:
-    lake("update lake.bls.raw.oe_oesm25all set h_mean = '***' where h_mean = '*'")
+    lake("update lake.raw.bls.oews.oesm25all set h_mean = '***' where h_mean = '*'")
     with open_lake("write") as con:
         with pytest.raises(duckdb.ConversionException, match=r"\*\*\*"):
-            write_oews(con, "oews_geo", 2025, build_oews(con, "oews_geo", 2025))
-        assert collect(scan(con, *OEWS_TABLES["oews_geo"])).is_empty()
+            write_oews(con, "oews.geo", 2025, build_oews(con, "oews.geo", 2025))
+        assert collect(scan(con, *OEWS_TABLES["oews.geo"])).is_empty()
         # the transaction rolled back: the connection is still usable, and nothing is staged
-        write_oews(con, "oews_national", 2025, build_oews(con, "oews_national", 2025))
+        write_oews(con, "oews.national", 2025, build_oews(con, "oews.national", 2025))
 
 
 def test_write_oews_refuses_an_empty_build(lake: Execute) -> None:
-    lake("delete from lake.bls.raw.oe_oesm25all where area_type = '1'")  # no national row
+    lake("delete from lake.raw.bls.oews.oesm25all where area_type = '1'")  # no national row
     with open_lake("write") as con:
         with pytest.raises(ValueError, match="nothing to write"):
-            write_oews(con, "oews_national", 2025, build_oews(con, "oews_national", 2025))
-        assert collect(scan(con, *OEWS_TABLES["oews_national"])).is_empty()
+            write_oews(con, "oews.national", 2025, build_oews(con, "oews.national", 2025))
+        assert collect(scan(con, *OEWS_TABLES["oews.national"])).is_empty()

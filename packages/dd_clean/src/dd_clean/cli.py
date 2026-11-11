@@ -16,7 +16,8 @@ app: Final = App(
     name="dd-clean", help="Build friendly, analysis-ready tables from the lake's raw tables."
 )
 bls_app: Final = App(
-    name="bls", help="BLS: read lake.bls.raw (from dd-scrape), write lake.bls.data."
+    name="bls",
+    help="BLS: read the schemas of lake.raw.bls (from dd-scrape), write those of lake.data.bls.",
 )
 app.command(bls_app)
 
@@ -47,8 +48,9 @@ def _each[T: str](
 def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
     """Print each raw BLS table's row count and schema, checking it is what dd-clean expects.
 
-    Run from the repo root; the lake is only read. One line per table on stdout. Every schema
-    ends with the three lineage columns dd-scrape stamps: dd_effective_date, dd_as_at_date,
+    Run from the repo root; the lake is only read. One line per table on stdout, under its lake
+    path (oe.series is lake.raw.bls.oews.series, ce.industry lake.raw.bls.ces.industry). Every
+    schema ends with the three lineage columns dd-scrape stamps: dd_effective_date, dd_as_at_date,
     dd_sourced_at. A missing or drifted table is logged and the rest still run; exits 1 if any
     failed.
 
@@ -56,7 +58,7 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
     ----------
     names
         BLS OEWS and CES files (oe.series, oe.data.1.AllData, ce.industry,
-        ce.data.0.AllCESSeries, ...) and the raw QCEW tables (qcew.qtrly_singlefile,
+        ce.data.0.AllCESSeries, ...) and the tables of lake.raw.bls.qcew (qcew.qtrly_singlefile,
         qcew.annual_singlefile, qcew.area_titles, ...). Defaults to every OEWS and CES file: QCEW
         is opt-in, as its fetch is.
     """
@@ -71,7 +73,7 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
     ) -> None:
         lf: bls.LakeFrame = bls.scan(con, *files[name])
         print(
-            f"{files[name].name:<35} {len(lf.to_native()):>12,} rows  "
+            f"{files[name].name:<36} {len(lf.to_native()):>12,} rows  "
             + ", ".join(f"{c} {d}" for c, d in lf.collect_schema().items()),
             flush=True,
         )
@@ -85,7 +87,7 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
 
 @bls_app.command(name="build")
 def build(*tables: bls.OewsTable | bls.CesTable | bls.QcewTable) -> None:
-    """Build the OEWS, CES and QCEW tables of lake.bls.data from lake.bls.raw.
+    """Build the tables of lake.data.bls.oews, .ces and .qcew from their lake.raw.bls twins.
 
     Run from the repo root, after dd-scrape bls fetch and incubate migrate. Each table is built
     and checked inside DuckDB, then written in one transaction, so a build that fails a check
@@ -98,16 +100,17 @@ def build(*tables: bls.OewsTable | bls.CesTable | bls.QcewTable) -> None:
     Last-Modified of the source file) and dd_sourced_at (the start of the dd-scrape run that
     downloaded it; never the build's own clock).
 
-    An OEWS table is built from every yearly all-data workbook bls.raw holds (May 2011 on) and a
-    QCEW table from every yearly file, one year per transaction, its rows printed as each year
-    lands. A year that fails is logged and keeps its previous rows; the other years still run and
-    the table counts as failed.
+    An OEWS table is built from every yearly all-data workbook lake.raw.bls.oews holds (May 2011
+    on) and a QCEW table from every yearly file, one year per transaction, its rows printed as
+    each year lands. A year that fails is logged and keeps its previous rows; the other years
+    still run and the table counts as failed.
 
     Parameters
     ----------
     tables
-        oews_national, oews_geo, ces_monthly, ces_annual, qcew_quarterly, qcew_annual. Defaults
-        to the OEWS and CES tables: QCEW is opt-in, as its fetch is.
+        oews.national, oews.geo, ces.monthly, ces.annual, qcew.quarterly, qcew.annual: each is
+        its table's path under lake.data.bls. Defaults to the OEWS and CES tables: QCEW is
+        opt-in, as its fetch is.
     """
 
     def one(
@@ -144,17 +147,17 @@ def build(*tables: bls.OewsTable | bls.CesTable | bls.QcewTable) -> None:
                 )
 
         match table:
-            case "oews_national" | "oews_geo":
+            case "oews.national" | "oews.geo":
                 yearly(
                     bls.OEWS_TABLES[table],
-                    ["year", "geo_type"] if table == "oews_geo" else ["year"],
+                    ["year", "geo_type"] if table == "oews.geo" else ["year"],
                     bls.oews_years(con),
                     lambda year: bls.write_oews(con, table, year, bls.build_oews(con, table, year)),
                 )
-            case "ces_monthly" | "ces_annual":
+            case "ces.monthly" | "ces.annual":
                 bls.write_ces(con, table, bls.build_ces(con, table))
                 landed(bls.CES_TABLES[table], ["year"])
-            case "qcew_quarterly" | "qcew_annual":
+            case "qcew.quarterly" | "qcew.annual":
                 yearly(
                     bls.QCEW_TABLES[table],
                     ["year"],

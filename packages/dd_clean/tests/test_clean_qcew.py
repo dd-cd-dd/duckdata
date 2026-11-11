@@ -1,4 +1,4 @@
-"""The QCEW tables: V7 and the model, then the lazy build, the checks, the write and the CLI over
+"""The QCEW tables: V9 and the model, then the lazy build, the checks, the write and the CLI over
 a lake seeded with a few hand-written yearly files."""
 
 from collections.abc import Callable, Mapping
@@ -33,7 +33,7 @@ from dd_clean.bls import (
     write_qcew,
 )
 from dd_scrape.bls import effective_date, stamp
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, open_lake
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, open_lake, tables
 
 type Execute = Callable[[str], None]
 
@@ -105,8 +105,8 @@ ANNUAL: Final[tuple[Cell, ...]] = (
 """``qcew.2003_annual_singlefile``, ``qcew.2004_annual_singlefile`` and
 ``qcew.2024_annual_singlefile``: the current year, 2025, has no annual file yet."""
 CELLS: Final[Mapping[QcewTable, tuple[Cell, ...]]] = {
-    "qcew_quarterly": QUARTERLY,
-    "qcew_annual": ANNUAL,
+    "qcew.quarterly": QUARTERLY,
+    "qcew.annual": ANNUAL,
 }
 TITLES: Final[Mapping[QcewFile, tuple[str, str, Mapping[str, str]]]] = {
     "qcew.area_titles": ("area_fips", "area_title", {
@@ -193,13 +193,13 @@ file stamped by the sink's own ``stamp`` and ``effective_date``."""
 
 WESTON: Final = ("56045", "Weston County, Wyoming", "5", "Private")
 EXPECTED: Final[Mapping[tuple[QcewTable, int], list[tuple[object, ...]]]] = {
-    ("qcew_quarterly", 2002): [
+    ("qcew.quarterly", 2002): [
         (2002, 1, "county", *WESTON, "10", "Total, all industries", "total", "71",
          180, 1500, 1510, 1520, 9800000, 6000000, 110000, 499),
         (2002, 1, "county", *WESTON, "31-33", "Manufacturing", "sector", "74",
          None, None, None, None, None, None, None, None),
     ],
-    ("qcew_quarterly", 2025): [
+    ("qcew.quarterly", 2025): [
         (2025, 1, "state", "56000", "Wyoming", "0", "Total Covered",
          "10", "Total, all industries", "total", "50",
          31012, 270001, 271002, 273003, 4100000000, 1500000000, 26000000, 1162),
@@ -217,11 +217,11 @@ EXPECTED: Final[Mapping[tuple[QcewTable, int], list[tuple[object, ...]]]] = {
          11963690, 153630223, 154221484, 154686369, 3191034562757, 1172217530288, 20257826744,
          1593),
     ],
-    ("qcew_annual", 2003): [
+    ("qcew.annual", 2003): [
         (2003, "county", *WESTON, "31-33", "Manufacturing", "sector", "74",
          None, None, None, None, None, None, None),
     ],
-    ("qcew_annual", 2004): [
+    ("qcew.annual", 2004): [
         (2004, "state", "11000", "District of Columbia", "0", "Total Covered",
          "10", "Total, all industries", "total", "50",
          30112, 654321, 37245000000, 5120000000, 91000000, 1095, 56922),
@@ -240,7 +240,7 @@ EXPECTED: Final[Mapping[tuple[QcewTable, int], list[tuple[object, ...]]]] = {
          "21111", "Oil and gas extraction", "naics5", "17",
          7602, 123250, 13100000000, 1100000000, 14000000, 2044, 106288),
     ],
-    ("qcew_annual", 2024): [
+    ("qcew.annual", 2024): [
         (2024, "county", *WESTON, "10", "Total, all industries", "total", "71",
          1, 0, 30500, 30500, 400, 1173, 61000),
         (2024, "county", *WESTON, "236", "Construction of buildings", "naics3", "75",
@@ -255,8 +255,8 @@ EXPECTED: Final[Mapping[tuple[QcewTable, int], list[tuple[object, ...]]]] = {
 """(table, year) -> the rows its build must give, in order, without the lineage columns: written
 by hand from ``QUARTERLY``, ``ANNUAL`` and ``TITLES``."""
 EFFECTIVE: Final[Mapping[tuple[QcewTable, int], list[date]]] = {
-    ("qcew_quarterly", 2002): [date(2002, 8, 1), date(2002, 8, 1)],
-    ("qcew_quarterly", 2025): [
+    ("qcew.quarterly", 2002): [date(2002, 8, 1), date(2002, 8, 1)],
+    ("qcew.quarterly", 2025): [
         date(2025, 8, 1),
         date(2025, 8, 1),
         date(2025, 8, 1),
@@ -264,9 +264,9 @@ EFFECTIVE: Final[Mapping[tuple[QcewTable, int], list[date]]] = {
         date(2025, 12, 1),
         date(2025, 8, 1),
     ],
-    ("qcew_annual", 2003): [date(2004, 6, 1)],
-    ("qcew_annual", 2004): [date(2005, 6, 1)] * 6,
-    ("qcew_annual", 2024): [date(2025, 6, 1)] * 4,
+    ("qcew.annual", 2003): [date(2004, 6, 1)],
+    ("qcew.annual", 2004): [date(2005, 6, 1)] * 6,
+    ("qcew.annual", 2024): [date(2025, 6, 1)] * 4,
 }
 """(table, year) -> the ``dd_effective_date`` of each ``EXPECTED`` row, written by hand: Q1 is
 August and Q2 December of the year, an annual row June of the next."""
@@ -274,7 +274,7 @@ August and Q2 December of the year, an annual row June of the next."""
 
 @pytest.fixture
 def seeded(lake: Execute) -> Execute:
-    """The ``lake`` fixture with ``RAW`` inserted into V4's (empty) raw QCEW tables."""
+    """The ``lake`` fixture with ``RAW`` inserted into V5's (empty) raw QCEW tables."""
     with open_lake("write") as con:
         for file, df in RAW.items():
             con.register("src", df.lazy().collect_batches(lazy=True))
@@ -283,28 +283,24 @@ def seeded(lake: Execute) -> Execute:
     return lake
 
 
-def test_v7_declares_qcew_schemas_not_null_on_all_but_the_measures(lake: Execute) -> None:
+def test_v9_declares_qcew_schemas_not_null_on_all_but_the_measures(lake: Execute) -> None:
     with open_lake() as con:
-        assert con.sql(
-            "select table_name from duckdb_tables() "
-            "where database_name = 'lake' and schema_name = 'data' "
-            "and table_name like 'qcew%' order by table_name"
-        ).fetchall() == [("qcew_annual",), ("qcew_quarterly",)]
+        assert tables(con, "data", "bls.qcew") == ["annual", "quarterly"]
         for table in QCEW_TABLES:
             scan(con, *QCEW_TABLES[table])  # raises unless names, order and dtypes are its schema's
-            nullable: list[tuple[str, bool]] = con.execute(
-                "select column_name, is_nullable from duckdb_columns() "
-                "where database_name = 'lake' and schema_name = 'data' and table_name = ? "
-                "order by column_index",
-                [table],
+            # describe, not duckdb_columns(): a leaf schema name is not unique in the hierarchy
+            nullable: list[tuple[str, str]] = con.sql(  # the name is a constant, never input
+                f'select column_name, "null" from (describe {QCEW_TABLES[table].name})'  # noqa: S608
             ).fetchall()
-            assert nullable == [(c, c in QCEW_MEASURES[table]) for c in QCEW_TABLES[table].schema]
+            assert nullable == [
+                (c, "YES" if c in QCEW_MEASURES[table] else "NO") for c in QCEW_TABLES[table].schema
+            ]
 
 
-def test_qcew_files_are_the_raw_tables_v4_declares(lake: Execute) -> None:
+def test_qcew_files_are_the_raw_tables_v5_declares(lake: Execute) -> None:
     with open_lake() as con:
         for name in QCEW_FILES:
-            scan(con, *QCEW_FILES[name])  # raises unless V4's table is exactly dd_scrape's schema
+            scan(con, *QCEW_FILES[name])  # raises unless V5's table is exactly dd_scrape's schema
 
 
 def test_qcew_measures_keys_and_ratios_name_columns_of_their_tables() -> None:
@@ -317,7 +313,7 @@ def test_qcew_measures_keys_and_ratios_name_columns_of_their_tables() -> None:
         assert len(set(measures.values())) == len(measures)
         assert set(QCEW_RATIOS[table]) < set(measures)
         assert set(QCEW_KEYS[table]) <= set(schema) - set(measures)
-    assert QCEW_KEYS["qcew_quarterly"] == (*QCEW_KEYS["qcew_annual"], "quarter")
+    assert QCEW_KEYS["qcew.quarterly"] == (*QCEW_KEYS["qcew.annual"], "quarter")
 
 
 def test_qcew_levels_are_the_44_aggregation_levels_of_the_single_files() -> None:
@@ -349,8 +345,8 @@ def test_qcew_levels_are_the_44_aggregation_levels_of_the_single_files() -> None
 
 def test_qcew_years_are_the_yearly_files_each_table_can_be_built_from(seeded: Execute) -> None:
     with open_lake() as con:
-        assert qcew_years(con, "qcew_quarterly") == [2002, 2025]
-        assert qcew_years(con, "qcew_annual") == [
+        assert qcew_years(con, "qcew.quarterly") == [2002, 2025]
+        assert qcew_years(con, "qcew.annual") == [
             2003,
             2004,
             2024,
@@ -361,10 +357,10 @@ def test_qcew_years_refuses_a_lake_qcew_was_never_fetched_into(lake: Execute) ->
     with (
         open_lake() as con,
         pytest.raises(
-            ValueError, match=r"qcew_annual: nothing to build, .*qcew_annual_singlefile is empty"
+            ValueError, match=r"qcew\.annual: nothing to build, .*qcew\.annual_singlefile is empty"
         ),
     ):
-        qcew_years(con, "qcew_annual")
+        qcew_years(con, "qcew.annual")
 
 
 def test_build_qcew_lazily_builds_every_seeded_row_and_value(seeded: Execute) -> None:
@@ -383,32 +379,32 @@ def test_build_qcew_lazily_builds_every_seeded_row_and_value(seeded: Execute) ->
 
 def test_write_qcew_refuses_a_frame_of_the_wrong_schema(seeded: Execute) -> None:
     with open_lake("write") as con:
-        lf = build_qcew(con, "qcew_annual", 2024).with_columns(
+        lf = build_qcew(con, "qcew.annual", 2024).with_columns(
             nw.col("avg_annual_pay").cast(nw.Float64())
         )
         with pytest.raises(ValueError, match=r"qcew_annual_stage has drifted") as e:
-            write_qcew(con, "qcew_annual", 2024, lf)
+            write_qcew(con, "qcew.annual", 2024, lf)
         assert "{'avg_annual_pay': Float64}" in str(e.value)
-        assert collect(scan(con, *QCEW_TABLES["qcew_annual"])).is_empty()
+        assert collect(scan(con, *QCEW_TABLES["qcew.annual"])).is_empty()
 
 
 def test_write_qcew_replaces_its_year_idempotently_and_keeps_the_others(seeded: Execute) -> None:
     with open_lake("write") as con:
-        write_qcew(con, "qcew_quarterly", 2002, build_qcew(con, "qcew_quarterly", 2002))
-    seeded(  # 2002 changes in bls.raw after it was built: only a rebuild of 2002 may show it
-        "update lake.bls.raw.qcew_qtrly_singlefile set qtrly_estabs = 181 "
+        write_qcew(con, "qcew.quarterly", 2002, build_qcew(con, "qcew.quarterly", 2002))
+    seeded(  # 2002 changes in raw.bls.qcew after it was built: only a rebuild of 2002 may show it
+        "update lake.raw.bls.qcew.qtrly_singlefile set qtrly_estabs = 181 "
         "where year = 2002 and industry_code = '10'"
     )
     with open_lake("write") as con:
         for _ in range(2):
-            write_qcew(con, "qcew_quarterly", 2025, build_qcew(con, "qcew_quarterly", 2025))
-        written: pl.DataFrame = collect(scan(con, *QCEW_TABLES["qcew_quarterly"]))
-        built: pl.DataFrame = collect(build_qcew(con, "qcew_quarterly", 2025))
+            write_qcew(con, "qcew.quarterly", 2025, build_qcew(con, "qcew.quarterly", 2025))
+        written: pl.DataFrame = collect(scan(con, *QCEW_TABLES["qcew.quarterly"]))
+        built: pl.DataFrame = collect(build_qcew(con, "qcew.quarterly", 2025))
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
         )
-    assert written.filter(year=2002).drop(LINEAGE).rows() == (EXPECTED["qcew_quarterly", 2002])
+    assert written.filter(year=2002).drop(LINEAGE).rows() == (EXPECTED["qcew.quarterly", 2002])
     assert_frame_equal(written.filter(year=2025), built)  # in key order, as built
     assert len(written) == 2 + len(built)
 
@@ -417,20 +413,20 @@ def test_write_qcew_replaces_its_year_idempotently_and_keeps_the_others(seeded: 
     ("break_raw", "offending"),
     [
         (
-            "delete from lake.bls.raw.qcew_area_titles where area_fips = 'C1018'",
+            "delete from lake.raw.bls.qcew.area_titles where area_fips = 'C1018'",
             '"area_type":"msa","area_code":"C1018","area_name":null',
         ),
         (
-            "delete from lake.bls.raw.qcew_industry_titles where industry_code = '236'",
+            "delete from lake.raw.bls.qcew.industry_titles where industry_code = '236'",
             '"industry_code":"236","industry_name":null,"industry_level":"naics3"',
         ),
         (
-            "delete from lake.bls.raw.qcew_ownership_titles where own_code = '0'",
+            "delete from lake.raw.bls.qcew.ownership_titles where own_code = '0'",
             '"ownership_code":"0","ownership_name":null',
         ),
         (  # a by-size level, which the single files never held: no level to give it
             (
-                "update lake.bls.raw.qcew_qtrly_singlefile set agglvl_code = '21' "
+                "update lake.raw.bls.qcew.qtrly_singlefile set agglvl_code = '21' "
                 "where area_fips = 'US000'"
             ),
             (
@@ -445,14 +441,14 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
     seeded: Execute, break_raw: str, offending: str
 ) -> None:
     with open_lake("write") as con:
-        write_qcew(con, "qcew_quarterly", 2025, build_qcew(con, "qcew_quarterly", 2025))
+        write_qcew(con, "qcew.quarterly", 2025, build_qcew(con, "qcew.quarterly", 2025))
     seeded(break_raw)
     with open_lake("write") as con:
-        with pytest.raises(AssertionError, match=r"qcew_quarterly failed check labels_found") as e:
-            write_qcew(con, "qcew_quarterly", 2025, build_qcew(con, "qcew_quarterly", 2025))
+        with pytest.raises(AssertionError, match=r"qcew\.quarterly failed check labels_found") as e:
+            write_qcew(con, "qcew.quarterly", 2025, build_qcew(con, "qcew.quarterly", 2025))
         assert offending in str(e.value)
-        written: pl.DataFrame = collect(scan(con, *QCEW_TABLES["qcew_quarterly"]))
-        assert written.drop(LINEAGE).rows() == (EXPECTED["qcew_quarterly", 2025])
+        written: pl.DataFrame = collect(scan(con, *QCEW_TABLES["qcew.quarterly"]))
+        assert written.drop(LINEAGE).rows() == (EXPECTED["qcew.quarterly", 2025])
         assert (
             con.sql("select * from duckdb_tables() where table_name like '%_stage'").fetchall()
             == []
@@ -463,29 +459,29 @@ def test_a_missing_label_fails_labels_found_and_keeps_the_previous_rows(
     "duplicate",
     [
         (  # DuckLake has no UNIQUE, so nothing stops a title landing twice
-            "insert into lake.bls.raw.qcew_ownership_titles "
-            "from lake.bls.raw.qcew_ownership_titles where own_code = '0'"
+            "insert into lake.raw.bls.qcew.ownership_titles "
+            "from lake.raw.bls.qcew.ownership_titles where own_code = '0'"
         ),
         (  # nor a cell twice in its yearly file
-            "insert into lake.bls.raw.qcew_annual_singlefile "
-            "from lake.bls.raw.qcew_annual_singlefile where area_fips = 'US000'"
+            "insert into lake.raw.bls.qcew.annual_singlefile "
+            "from lake.raw.bls.qcew.annual_singlefile where area_fips = 'US000'"
         ),
     ],
 )
 def test_a_repeated_row_fails_unique_key(seeded: Execute, duplicate: str) -> None:
     seeded(duplicate)
     with open_lake("write") as con:
-        with pytest.raises(AssertionError, match="qcew_annual failed check unique_key") as e:
-            write_qcew(con, "qcew_annual", 2024, build_qcew(con, "qcew_annual", 2024))
+        with pytest.raises(AssertionError, match=r"qcew\.annual failed check unique_key") as e:
+            write_qcew(con, "qcew.annual", 2024, build_qcew(con, "qcew.annual", 2024))
         assert str(e.value).endswith(
             '{"year":2024,"area_code":"US000","ownership_code":"0","industry_code":"10","rows":2}\n'
         )
-        assert collect(scan(con, *QCEW_TABLES["qcew_annual"])).is_empty()
+        assert collect(scan(con, *QCEW_TABLES["qcew.annual"])).is_empty()
 
 
 def test_a_build_that_is_not_its_years_cells_fails_rows_reconcile(seeded: Execute) -> None:
     with open_lake("write") as con:
-        built = build_qcew(con, "qcew_quarterly", 2025)
+        built = build_qcew(con, "qcew.quarterly", 2025)
         for wrong, offending in (
             (  # a row lost
                 built.filter(nw.col("area_code") != "US000"),
@@ -500,7 +496,7 @@ def test_a_build_that_is_not_its_years_cells_fails_rows_reconcile(seeded: Execut
                 '{"year":2025,"rows":6,"cells":6,"employment":14,"published":15}\n',
             ),
             (  # another year's build
-                build_qcew(con, "qcew_quarterly", 2002),
+                build_qcew(con, "qcew.quarterly", 2002),
                 (
                     '{"year":2002,"rows":2,"cells":0,"employment":3,"published":0}\n'
                     '{"year":2025,"rows":0,"cells":6,"employment":0,"published":15}\n'
@@ -508,18 +504,18 @@ def test_a_build_that_is_not_its_years_cells_fails_rows_reconcile(seeded: Execut
             ),
         ):
             with pytest.raises(
-                AssertionError, match="qcew_quarterly failed check rows_reconcile"
+                AssertionError, match=r"qcew\.quarterly failed check rows_reconcile"
             ) as e:
-                write_qcew(con, "qcew_quarterly", 2025, wrong)
+                write_qcew(con, "qcew.quarterly", 2025, wrong)
             assert str(e.value).endswith(f"(up to 5):\n{offending}")
-        assert collect(scan(con, *QCEW_TABLES["qcew_quarterly"])).is_empty()
+        assert collect(scan(con, *QCEW_TABLES["qcew.quarterly"])).is_empty()
 
 
 @pytest.mark.parametrize(
     ("table", "year", "restamp", "offending"),
     [
         (  # not the first of the month
-            "qcew_quarterly",
+            "qcew.quarterly",
             2025,
             "dd_effective_date = date '2025-08-02' where year = 2025 and area_fips = '56000'",
             (
@@ -528,7 +524,7 @@ def test_a_build_that_is_not_its_years_cells_fails_rows_reconcile(seeded: Execut
             ),
         ),
         (  # Q2 stamped as Q1 is
-            "qcew_quarterly",
+            "qcew.quarterly",
             2025,
             "dd_effective_date = date '2025-08-01' where year = 2025 and area_fips = 'C1018'",
             (
@@ -537,10 +533,10 @@ def test_a_build_that_is_not_its_years_cells_fails_rows_reconcile(seeded: Execut
             ),
         ),
         # Q3 and Q4 are released in the next year: March and June
-        ("qcew_quarterly", 2002, "qtr = '3', dd_effective_date = date '2003-03-01'", None),
-        ("qcew_quarterly", 2002, "qtr = '4', dd_effective_date = date '2003-06-01'", None),
+        ("qcew.quarterly", 2002, "qtr = '3', dd_effective_date = date '2003-03-01'", None),
+        ("qcew.quarterly", 2002, "qtr = '4', dd_effective_date = date '2003-06-01'", None),
         (
-            "qcew_quarterly",
+            "qcew.quarterly",
             2002,
             "qtr = '4', dd_effective_date = date '2003-03-01' where industry_code = '10'",
             (
@@ -549,7 +545,7 @@ def test_a_build_that_is_not_its_years_cells_fails_rows_reconcile(seeded: Execut
             ),
         ),
         (  # the reference year's own June, not the next
-            "qcew_annual",
+            "qcew.annual",
             2024,
             "dd_effective_date = date '2024-06-01' where year = 2024 and area_fips = 'US000'",
             (
@@ -578,10 +574,12 @@ def test_an_effective_date_off_its_release_month_fails_effective_matches_period(
 
 def test_write_qcew_refuses_an_empty_build(seeded: Execute) -> None:
     with open_lake("write") as con:
-        write_qcew(con, "qcew_annual", 2024, build_qcew(con, "qcew_annual", 2024))
-        with pytest.raises(ValueError, match=r"nothing to write, bls\.raw holds no cell of 2025"):
-            write_qcew(con, "qcew_annual", 2025, build_qcew(con, "qcew_annual", 2025))
-        assert len(collect(scan(con, *QCEW_TABLES["qcew_annual"]))) == 4
+        write_qcew(con, "qcew.annual", 2024, build_qcew(con, "qcew.annual", 2024))
+        with pytest.raises(
+            ValueError, match=r"nothing to write, raw\.bls\.qcew holds no cell of 2025"
+        ):
+            write_qcew(con, "qcew.annual", 2025, build_qcew(con, "qcew.annual", 2025))
+        assert len(collect(scan(con, *QCEW_TABLES["qcew.annual"]))) == 4
 
 
 def test_describe_accepts_the_raw_qcew_tables(
@@ -604,14 +602,14 @@ def test_describe_accepts_the_raw_qcew_tables(
 def test_build_writes_the_named_qcew_tables_year_by_year(
     seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    cli.app(["bls", "build", "qcew_quarterly", "qcew_annual"], result_action="return_value")
+    cli.app(["bls", "build", "qcew.quarterly", "qcew.annual"], result_action="return_value")
     assert logs == []
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        ["lake.bls.data.qcew_quarterly", "2002", "2", "rows"],
-        ["lake.bls.data.qcew_quarterly", "2025", "6", "rows"],
-        ["lake.bls.data.qcew_annual", "2003", "1", "rows"],
-        ["lake.bls.data.qcew_annual", "2004", "6", "rows"],
-        ["lake.bls.data.qcew_annual", "2024", "4", "rows"],
+        ["lake.data.bls.qcew.quarterly", "2002", "2", "rows"],
+        ["lake.data.bls.qcew.quarterly", "2025", "6", "rows"],
+        ["lake.data.bls.qcew.annual", "2003", "1", "rows"],
+        ["lake.data.bls.qcew.annual", "2004", "6", "rows"],
+        ["lake.data.bls.qcew.annual", "2024", "4", "rows"],
     ]
     with open_lake() as con:
         for (table, year), expected in EXPECTED.items():
@@ -628,38 +626,38 @@ def test_a_bare_build_leaves_qcew_alone(
     cli.app(["bls", "build"], result_action="return_value")  # QCEW is opt-in, as its fetch is
     assert logs == []
     assert {line.split()[0] for line in capsys.readouterr().out.splitlines()} == {
-        "lake.bls.data.oews_national",
-        "lake.bls.data.oews_geo",
-        "lake.bls.data.ces_monthly",
-        "lake.bls.data.ces_annual",
+        "lake.data.bls.oews.national",
+        "lake.data.bls.oews.geo",
+        "lake.data.bls.ces.monthly",
+        "lake.data.bls.ces.annual",
     }
     with open_lake() as con:
-        assert collect(scan(con, *QCEW_TABLES["qcew_quarterly"])).is_empty()
+        assert collect(scan(con, *QCEW_TABLES["qcew.quarterly"])).is_empty()
 
 
 def test_build_logs_a_failed_year_builds_the_others_and_exits_1(
     seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    seeded("delete from lake.bls.raw.qcew_area_titles where area_fips = 'US000'")  # 2025 only
-    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: qcew_quarterly$"):
-        cli.app(["bls", "build", "qcew_quarterly", "oews_national"])
+    seeded("delete from lake.raw.bls.qcew.area_titles where area_fips = 'US000'")  # 2025 only
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: qcew\.quarterly$"):
+        cli.app(["bls", "build", "qcew.quarterly", "oews.national"])
     year, table = logs  # the year that failed, then its table: the log, and only they
     assert year.startswith(
-        "qcew_quarterly 2025: AssertionError: lake.bls.data.qcew_quarterly failed check "
+        "qcew.quarterly 2025: AssertionError: lake.data.bls.qcew.quarterly failed check "
         "labels_found: "
     )
     assert '"area_code":"US000","area_name":null' in year
-    assert table == "qcew_quarterly: ValueError: 1 of 2 years failed: 2025"
+    assert table == "qcew.quarterly: ValueError: 1 of 2 years failed: 2025"
     assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()] == [
-        ["lake.bls.data.qcew_quarterly", "2002"],
-        *(["lake.bls.data.oews_national", str(year)] for year in (2011, 2012, 2017, 2025)),
+        ["lake.data.bls.qcew.quarterly", "2002"],
+        *(["lake.data.bls.oews.national", str(year)] for year in (2011, 2012, 2017, 2025)),
     ]
 
 
 def test_build_of_a_qcew_table_never_fetched_exits_1(lake: Execute, logs: list[str]) -> None:
-    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: qcew_annual$"):
-        cli.app(["bls", "build", "qcew_annual"])
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: qcew\.annual$"):
+        cli.app(["bls", "build", "qcew.annual"])
     (failure,) = logs
     assert failure.startswith(
-        "qcew_annual: ValueError: lake.bls.data.qcew_annual: nothing to build"
+        "qcew.annual: ValueError: lake.data.bls.qcew.annual: nothing to build"
     )

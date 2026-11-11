@@ -1,7 +1,7 @@
 # CES extraction plan (`packages/dd_scrape`)
 
 > **Note (2026-11-06):** the implementation was simplified after this plan was written: `inspect`, `parse_series_id`, the `series_id` layouts and `check_invariants` are gone, the data checks are reduced to the schema and null tokens, and the CLI is now `dd-scrape bls discover|fetch`. See `packages/dd_scrape/README.md` for current behaviour.
-> **Note (2026-11-08):** the sidecar cache, the parquet outputs and `not_modified` are gone too: every file now lands in the lake's `bls.raw`, and what `fetch` downloads is decided against the lake (§6).
+> **Note (2026-11-08):** the sidecar cache, the parquet outputs and `not_modified` are gone too: every file now lands in the lake's raw layer (`lake.raw.bls.ces.*`, `lake.raw.bls.sae.*`), and what `fetch` downloads is decided against the lake (§6).
 
 Decisions drawn from the CES and SAE scouting notes, now `docs/sourcing/bls/` (`CES_*.md`, `SAE_*.md`) and
 `docs/knowledge-base/bls/{ces,sae}/` (listings of 2026-11-03: `ce` stamped 2026-10-14, `sm` stamped 2026-10-20, latest period 2026 M09).
@@ -86,7 +86,7 @@ The raw layer adds no derived columns: decomposing `series_id` is left to `parse
 1. CES needs every engine function (HTTP, cache, scan, sink, invariants). Copying ~400 lines would mean two retry policies and two drifting caches.
 2. Every survey difference is data (paths, schemas, tokens, layouts, footnote sets), so the descriptor holds it and no flags or callbacks are needed.
 3. `T` (the fixed-table Literal) and `F` (the series_id field Literal) flow through `fetch[T, F](db, names: Sequence[T | DataFile])`: fixed
-   tables are checked by pyrefly, data files by pattern (`DataFile = NewType("DataFile", str)`, made only by `bls.data_file`/`is_data_file`),
+   tables are checked by pyrefly, data files by pattern (`DataFile = NewType("DataFile", str)`, made only by `data_file`/`is_data_file` of the `bls` module),
    and the CLI validates both with a cyclopts validator.
 4. The engine functions stay as dense as they are now (`download`, `scan_table`, `check_invariants`, `convert`, `fetch`). They gain one `db` parameter and no new helpers.
 5. OEWS keeps its paths, sidecars and outputs. Only call sites change (`convert(OE, ...)`), and the OEWS tests then prove the behaviour is the same.
@@ -187,7 +187,7 @@ dd-scrape ces inspect SERIES_ID [--raw raw]                  # 13-char CE or 20-
 ## 6. Download flow, revised 2026-11-08: deciding against the lake (implemented)
 
 The same flow as QCEW's (`qcew-extraction-plan.md` §6), over whole tables instead of partitions. A bare `bls fetch`
-downloads only the oe, ce and sm files BLS has changed since the lake's copy. Every row of `lake.bls.raw.<table>`
+downloads only the oe, ce and sm files BLS has changed since the lake's copy. Every row of `lake.raw.bls.<dataset>.<table>`
 carries `dd_as_at_date`, the `Last-Modified` of the upload it came from, constant across the table because
 `replace_raw_table` writes it whole from one raw file. So, per file, `_oews.fetch` / `_ces.fetch`:
 
@@ -198,7 +198,7 @@ carries `dd_as_at_date`, the `Last-Modified` of the upload it came from, constan
 | none: no such table yet (the sink creates it) or no rows | not sent | downloads and sinks | `downloaded` | the new file's size / the sink's count |
 | any, with `--force` | not sent, lake not read | downloads and sinks | `downloaded` | the new file's size / the sink's count |
 
-A missing `bls.raw` schema (V1 never applied) is a `duckdb.CatalogException` from the lookup, before any request.
+A missing dataset schema (`lake.raw.bls.oews`, `.ces` or `.sae`: V2-V4 never applied) is a `duckdb.CatalogException` from the lookup, before any request.
 
 **Why a HEAD and equality, not `If-Modified-Since`.** The earlier download already sent `If-Modified-Since`, so a GET
 conditional on the lake's stamp was the obvious port, one request per file either way. But `download.bls.gov` answers

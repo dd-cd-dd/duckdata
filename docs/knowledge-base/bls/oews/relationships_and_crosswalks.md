@@ -32,12 +32,12 @@ Do not compare levels across programs as if they measured the same thing: OEWS `
 
 | OEWS side | Other side | Key | Caveat |
 |---|---|---|---|
-| `oews_national` (`industry_code = '000000'`) | `oews_geo` | (`year`, `occupation_code`) | Exact: the `national` rows of `oews_geo` equal those rows |
-| `oews_geo` state | QCEW state, CES state | State FIPS = `substr(geo_area, 1, 2)`; QCEW `area_fips` = FIPS + `000` | OEWS has Guam, QCEW does not |
-| `oews_geo` metro | QCEW MSA | `'C' \|\| substr(geo_area, 3, 4)`: QCEW uses `C` + the first four digits of the 5-digit CBSA code ([area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm)) | Same delineation only for QCEW 2024 and later with OEWS May 2024 and later. QCEW MSA data are area totals only from 2025 Q2 |
-| `oews_geo` metro | CES state and area | 5-digit CBSA = `substr(geo_area, 3)` | Same delineation from CES January 2025 data ([notice](https://www.bls.gov/sae/notices/2024/upcoming-changes-to-metropolitan-statistical-area-delineations.htm)) |
-| `oews_geo` metro | County data (QCEW county, HMDA `county_code`) | County -> CBSA delineation of the matching vintage ([Census delineation files](https://www.census.gov/geographies/reference-files/time-series/demo/metro-micro/delineation-files.html), [QCEW county-MSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm)) | Many counties to one metro; aggregate the county side first |
-| `oews_geo` nonmetro | County data | OEWS area definitions workbook only ([area definitions](https://www.bls.gov/oes/current/msa_def.htm)) | Not a CBSA; no code outside OEWS. Not in the lake |
+| `oews.national` (`industry_code = '000000'`) | `oews.geo` | (`year`, `occupation_code`) | Exact: the `national` rows of `oews.geo` equal those rows |
+| `oews.geo` state | QCEW state, CES state | State FIPS = `substr(geo_area, 1, 2)`; QCEW `area_fips` = FIPS + `000` | OEWS has Guam, QCEW does not |
+| `oews.geo` metro | QCEW MSA | `'C' \|\| substr(geo_area, 3, 4)`: QCEW uses `C` + the first four digits of the 5-digit CBSA code ([area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm)) | Same delineation only for QCEW 2024 and later with OEWS May 2024 and later. QCEW MSA data are area totals only from 2025 Q2 |
+| `oews.geo` metro | CES state and area | 5-digit CBSA = `substr(geo_area, 3)` | Same delineation from CES January 2025 data ([notice](https://www.bls.gov/sae/notices/2024/upcoming-changes-to-metropolitan-statistical-area-delineations.htm)) |
+| `oews.geo` metro | County data (QCEW county, HMDA `county_code`) | County -> CBSA delineation of the matching vintage ([Census delineation files](https://www.census.gov/geographies/reference-files/time-series/demo/metro-micro/delineation-files.html), [QCEW county-MSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm)) | Many counties to one metro; aggregate the county side first |
+| `oews.geo` nonmetro | County data | OEWS area definitions workbook only ([area definitions](https://www.bls.gov/oes/current/msa_def.htm)) | Not a CBSA; no code outside OEWS. Not in the lake |
 | `occupation_code` | SOC, O*NET, Census occupation lists | Re-insert the hyphen: `left(c, 2) \|\| '-' \|\| right(c, 4)` | OEWS aggregates match no SOC detailed code; see below |
 | `industry_code` | QCEW / CES industry codes | Explicit map | Not NAICS: sector ranges, zero padding, `999xxx` ownership codes; see [identifiers_and_classifications.md](identifiers_and_classifications.md) |
 
@@ -62,7 +62,7 @@ Specific traps:
 - **New England before May 2024.** OEWS areas were NECTAs (town-based), with codes that are not CBSA codes.
 - **Metropolitan divisions.** HMDA's `derived_msa_md` holds the division code where an MSA has divisions (rule dating from 2004, [NY Fed circular 11563](https://www.newyorkfed.org/banking/circulars/11563.html); current FFIEC wording not checked, unverified). OEWS reports only the parent MSA, so a direct code join silently drops the largest metros. Map divisions to their MSA with the delineation file first.
 - **Connecticut.** Counties were replaced by nine planning regions as county equivalents; QCEW uses the new codes from 2024 data (unverified; see the QCEW knowledge base) and OEWS areas are built from them from May 2024.
-- **Multi-state metros.** `oe_area.state_code` is one primary state. Use the delineation file, or the postal codes in `geo_name`, for the state set.
+- **Multi-state metros.** `oews.area.state_code` is one primary state. Use the delineation file, or the postal codes in `geo_name`, for the state set.
 - **Micropolitan areas** exist in QCEW with the same `C` + 4 digits form; OEWS has none (their counties are inside OEWS nonmetro areas).
 
 ## Occupation crosswalks
@@ -87,7 +87,7 @@ Person-based sources (CPS, ACS) count workers by main job and include the self-e
 
 | Use | Verdict |
 |---|---|
-| Join `oews_national` to `oews_geo` on (`year`, `occupation_code`) | Safe |
+| Join `oews.national` to `oews.geo` on (`year`, `occupation_code`) | Safe |
 | State-level joins to QCEW and CES on state FIPS | Safe as keys; levels still differ by concept |
 | Metro joins to QCEW (2024+) and CES (2025+) on CBSA | Safe as keys for OEWS May 2024 and later |
 | Metro joins across delineation vintages, or to HMDA MSA/MD codes without mapping divisions | Unsafe |

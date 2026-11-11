@@ -2,7 +2,7 @@
 
 Index: <https://download.bls.gov/pub/time.series/ce/> (directory listing of every `ce.*` flat file; program data page: <https://www.bls.gov/ces/data/>).
 
-Raw lake tables: `lake.bls.raw.ce_*`, one table per fetched file (`ce.series` -> `lake.bls.raw.ce_series`, `ce.data.0.AllCESSeries` -> `lake.bls.raw.ce_data_0_allcesseries`).
+Raw lake tables: `lake.raw.bls.ces.*`, one table per fetched file (`ce.series` -> `lake.raw.bls.ces.series`, `ce.data.0.AllCESSeries` -> `lake.raw.bls.ces.data_0_allcesseries`). Below, `ces.<table>` is short for `lake.raw.bls.ces.<table>`; a `ce.` name is always BLS's file.
 
 CES National is the national half of the BLS Current Employment Statistics payroll survey: monthly nonfarm employment, hours and earnings estimates by industry, some series back to 1939 ([program home](https://www.bls.gov/ces/)). BLS publishes the whole database as tab-separated text files in the LABSTAT `time.series` directory `ce`. We fetch the series catalogue, the six mapping files and the single all-series data file (8 files, about 357 MB uncompressed) and land each one unchanged, apart from trimming and typing, as its own table. Meaning of the codes, measures and revisions is in the [CES knowledge base](../../knowledge-base/bls/ces/README.md); producer-wide notes are in the [BLS sourcing README](README.md).
 
@@ -24,18 +24,18 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 
 | File | Lake table | Bytes | Rows | Columns as landed |
 |---|---|---:|---:|---|
-| `ce.datatype` | `ce_datatype` | 2,509 | 41 | `data_type_code`, `data_type_text` |
-| `ce.footnote` | `ce_footnote` | 488 | 7 | `footnote_code`, `footnote_text` |
-| `ce.industry` | `ce_industry` | 58,769 | 850 | `industry_code`, `naics_code`, `publishing_status`, `industry_name`, `display_level`, `selectable`, `sort_sequence` |
-| `ce.period` | `ce_period` | 419 | 13 | `period`, `mm`, `month` |
-| `ce.seasonal` | `ce_seasonal` | 79 | 2 | `seasonal_code`, `seasonal_text` |
-| `ce.supersector` | `ce_supersector` | 551 | 22 | `supersector_code`, `supersector_name` |
-| `ce.series` | `ce_series` | 3,941,924 | 22,049 | `series_id`, `supersector_code`, `industry_code`, `data_type_code`, `seasonal`, `series_title`, `footnote_codes`, `begin_year`, `begin_period`, `end_year`, `end_period` |
-| `ce.data.0.AllCESSeries` | `ce_data_0_allcesseries` | 352,986,134 | 8,403,729 | `series_id`, `year`, `period`, `value`, `footnote_codes` |
+| `ce.datatype` | `ces.datatype` | 2,509 | 41 | `data_type_code`, `data_type_text` |
+| `ce.footnote` | `ces.footnote` | 488 | 7 | `footnote_code`, `footnote_text` |
+| `ce.industry` | `ces.industry` | 58,769 | 850 | `industry_code`, `naics_code`, `publishing_status`, `industry_name`, `display_level`, `selectable`, `sort_sequence` |
+| `ce.period` | `ces.period` | 419 | 13 | `period`, `mm`, `month` |
+| `ce.seasonal` | `ces.seasonal` | 79 | 2 | `seasonal_code`, `seasonal_text` |
+| `ce.supersector` | `ces.supersector` | 551 | 22 | `supersector_code`, `supersector_name` |
+| `ce.series` | `ces.series` | 3,941,924 | 22,049 | `series_id`, `supersector_code`, `industry_code`, `data_type_code`, `seasonal`, `series_title`, `footnote_codes`, `begin_year`, `begin_period`, `end_year`, `end_period` |
+| `ce.data.0.AllCESSeries` | `ces.data_0_allcesseries` | 352,986,134 | 8,403,729 | `series_id`, `year`, `period`, `value`, `footnote_codes` |
 
 Total 356,990,873 bytes uncompressed. Byte sizes are from the directory listing; rows exclude the header. The `ce.data.0.AllCESSeries` and `ce.series` row counts were counted from the 2026-11-06 files; the mapping-file counts were counted on the 2026-10-14 files, whose byte sizes are unchanged.
 
-Any other file in the directory can be fetched by name (`dd-scrape bls fetch ce.data.00a.TotalNonfarm.Employment`, landing in `lake.bls.raw.ce_data_00a_totalnonfarm_employment`). A name is accepted if it is one of the seven fixed tables above or has the shape `ce.data.<ASCII letters, digits, dots>`; anything else is rejected before any request. A well-formed name that BLS does not serve is an HTTP 404. The table name is the file name lowercased with `.` replaced by `_`.
+Any other file in the directory can be fetched by name (`dd-scrape bls fetch ce.data.00a.TotalNonfarm.Employment`, landing in `lake.raw.bls.ces.data_00a_totalnonfarm_employment`). A name is accepted if it is one of the seven fixed tables above or has the shape `ce.data.<ASCII letters, digits, dots>`; anything else is rejected before any request. A well-formed name that BLS does not serve is an HTTP 404. The table name is the file name lowercased with `.` replaced by `_`.
 
 ### Discovery
 
@@ -54,22 +54,22 @@ Listing timestamps are a fixed UTC-5 all year, with no daylight saving: `11/6/20
 Per file, sequentially:
 
 1. Read `max(dd_as_at_date)` from the file's lake table. If the table exists and is non-empty, send one `HEAD` and compare its `Last-Modified` for equality. Equal means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`.
-2. Otherwise `GET` the file and stream it in 1 MiB chunks into `.cache/bls_<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
+2. Otherwise `GET` the file and stream it in 1 MiB chunks into `.cache/raw/bls/ces/<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
 3. Scan the cached file with polars and `create or replace table` in one DuckLake transaction. The row count written must equal an independent count of the file, otherwise the transaction rolls back.
 
 The comparison is equality rather than "newer", so a file BLS rolls back to an older upload is fetched again. `If-Modified-Since` is not used because the server answers 304 for any date at or after `Last-Modified` (checked 2026-11-08 on `oe.release`), so a 304 only means "not newer". `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
 
 Every table ends with three lineage columns, in this order, never null (the sink sets each `not null` inside its transaction, straight after the `create or replace table`, so a null rolls the sink back):
 
-| Column | Type | Definition | In `lake.bls.raw.ce_*` |
+| Column | Type | Definition | In `lake.raw.bls.ces.*` |
 |---|---|---|---|
 | `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `ce.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M10)` -> `2026-11-01`, `(1939, M01)` -> `1939-02-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `ce.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`ce.period` `2019-11-01`, `ce.seasonal` `2018-10-11`) |
 | `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per table. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `ce.series` and four mapping files on Real Earnings day as well as on Employment Situation day, whether or not payroll values changed |
-| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache` run directory) | One value per table: the run that actually downloaded it. A file skipped as `unchanged` keeps the value of the earlier run |
+| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache/raw/bls/ces/` run directory) | One value per table: the run that actually downloaded it. A file skipped as `unchanged` keeps the value of the earlier run |
 
 `dd_as_at_date <= dd_sourced_at` on every row. Nothing relates a data row's `dd_effective_date` to its `dd_as_at_date`: the 1939 rows and the latest month share one `dd_as_at_date`.
 
-The schema `lake.bls.raw` is created by `incubator/V1__bls_raw_schema.sql`; the tables are created by the sink and are not declared in SQL. Fetching into a lake without that schema fails with a `CatalogException` asking for `incubate migrate`. The `.cache` run directories are lineage only; nothing reads them back.
+The schema `lake.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its parents `lake.raw` and `lake.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL. Fetching into a lake without that schema fails with a `CatalogException` asking for `incubate migrate`. The `.cache/raw/bls/ces/` run directories are lineage only; nothing reads them back.
 
 ## The full directory
 
@@ -177,7 +177,7 @@ Values observed in `ce.data.0.AllCESSeries` (2026-11-06 files):
 - **`ce.series.footnote_codes`** is either empty or `I` (8,272 series on 2026-10-14).
 - **Mapping text differs from the state and metro database.** The data type file is `ce.datatype` here and `sm.data_type` in `sm`. The two databases are landed in separate tables and never merged at extraction.
 - **ETag is useless per file.** All files from one publish share one ETag (`"03c1ecf26ddd1:0"` on the 2026-11-06 files) and `If-None-Match` is ignored.
-- **`FetchResult.bytes`** reported by a fetch is the size of the level-1 gzip written to `.cache`, not the source size listed above.
+- **`FetchResult.bytes`** reported by a fetch is the size of the level-1 gzip written to the run directory under `.cache/raw/bls/ces/`, not the source size listed above.
 
 ## Access
 
@@ -218,4 +218,4 @@ Values observed in `ce.data.0.AllCESSeries` (2026-11-06 files):
 | Corrections and series changes | Ad hoc, announced on the [CES notices page](https://www.bls.gov/ces/notices/) (e.g. response rates corrected in the database on 2025-02-07). Series are added or dropped with a release. Whether a correction reaches the flat files on its announcement date or at the next publish is unverified |
 | How revisions are shipped | In place. Each publish replaces every file in full with the latest values; there is no delta file, no vintage column and no archive of earlier uploads (LABSTAT holds only the latest published statistics, per the [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)) |
 | How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_as_at_date`, downloads the file and replaces the whole table, which then carries the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped (`ce.period`, `ce.seasonal`) are skipped after one `HEAD`. Capturing both monthly uploads requires a fetch after each release |
-| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. It says when BLS last posted the file, not when a given row last changed (the Real Earnings upload restamps payroll values it did not touch). Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/`. A publish that is never fetched is not recoverable from BLS, except for the series covered by the vintage data files |
+| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. It says when BLS last posted the file, not when a given row last changed (the Real Earnings upload restamps payroll values it did not touch). Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/raw/bls/ces/`. A publish that is never fetched is not recoverable from BLS, except for the series covered by the vintage data files |

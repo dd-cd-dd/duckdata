@@ -1,15 +1,16 @@
-"""The public surface of HMDA's national loan-level files into ``hmda.raw``.
+"""The public surface of HMDA's national loan-level files into ``lake.raw.ffiec.hmda``.
 
 The 2018+ LAR and TS of the snapshot and dynamic products.
 
-Self-contained: its own session, retry, run directory and sink; nothing from ``dd_scrape.bls``.
+Self-contained: its own session, retry and sink; nothing from ``dd_scrape.bls`` (the run model,
+``Run``, ``RawFile`` and ``FetchResult``, is ``dd_scrape._run``'s, re-exported here).
 See ``docs/dev/hmda-extraction-plan.md``.
 
-``app`` is the ``dd-scrape hmda`` cyclopts sub-app (``discover`` | ``fetch``), which
-``dd_scrape.cli`` registers; its commands are ``hmda_discover`` and ``hmda_fetch`` here, the
-plain names being the functions they call. As in ``dd_scrape.bls``, a command ``print``s what it
-returns, one record per line on stdout (a listing entry, a fetched file); progress and failures are
-loguru's, on stderr.
+``app`` is the ``dd-scrape ffiec hmda`` cyclopts sub-app (``discover`` | ``fetch``), which
+``dd_scrape.ffiec`` registers on its own; its commands are ``hmda_discover`` and ``hmda_fetch``
+here, the plain names being the functions they call. As in ``dd_scrape.bls``, a command ``print``s
+what it returns, one record per line on stdout (a listing entry, a fetched file); progress and
+failures are loguru's, on stderr.
 """
 
 import sys
@@ -23,28 +24,25 @@ import polars as pl
 from cyclopts import App, Parameter
 from loguru import logger
 
-from dd_scrape.hmda._files import (
+from dd_scrape._run import CACHE_ROOT, RUN_STAMP, FetchResult, RawFile, Run
+from dd_scrape.ffiec.hmda._files import (
     BASE,
-    CACHE_ROOT,
     FIRST_YEAR,
     KINDS,
     PRODUCTS,
     SESSION,
     HmdaFile,
     ListingEntry,
-    RawFile,
-    Run,
     discover,
     download,
     head,
 )
-from dd_scrape.hmda._lake import (
-    FetchResult,
+from dd_scrape.ffiec.hmda._lake import (
     fetch,
     partition_as_at,
     replace_file_partition,
 )
-from dd_scrape.hmda._schemas import (
+from dd_scrape.ffiec.hmda._schemas import (
     COLUMNS,
     FILENAME,
     LAR_2018_COLUMNS,
@@ -65,6 +63,7 @@ __all__ = [
     "LAR_2018_COLUMNS",
     "LAR_COLUMNS",
     "PRODUCTS",
+    "RUN_STAMP",
     "SCHEMAS",
     "SESSION",
     "TS_COLUMNS",
@@ -87,8 +86,8 @@ __all__ = [
 app: Final = App(
     name="hmda",
     help="HMDA national loan-level files (2018+ LAR and transmittal sheet, snapshot and dynamic) "
-    "from files.ffiec.cfpb.gov into lake.hmda.raw: one table per kind (lar, ts), one filename "
-    "partition per file.",
+    "from files.ffiec.cfpb.gov into lake.raw.ffiec.hmda: one table per kind (lar, ts), one "
+    "filename partition per file.",
 )
 _FAILURES: Final = (
     OSError,
@@ -140,17 +139,17 @@ def hmda_fetch(
     cache: Path = CACHE_ROOT,
     force: bool = False,
 ) -> None:
-    """Download HMDA files into a new CACHE/hmda_TIMESTAMP/ run and sink each into lake.hmda.raw.
+    """Download HMDA files into a new run directory and sink each into lake.raw.ffiec.hmda.
 
     With no names and no options this fetches EVERYTHING published: every year from 2018 of both
     products, TS and LAR (today 2018-2025: 32 zips, ~15.4 GB, ~275 million LAR rows). Narrow it
     with --product and --year, or name the files.
 
-    Each file replaces its own filename partition of lake.hmda.raw.lar or lake.hmda.raw.ts, every
-    row stamped with three lineage columns: dd_effective_date (March 1 of the year after the
-    file's activity year, the filing deadline, the same for snapshot and dynamic), dd_as_at_date
-    (the zip's Last-Modified) and dd_sourced_at (this run's start). Within a year the TS (~200 KB)
-    goes before the LAR (0.6-1.5 GB zipped).
+    Each file replaces its own filename partition of lake.raw.ffiec.hmda.lar or
+    lake.raw.ffiec.hmda.ts, every row stamped with three lineage columns: dd_effective_date
+    (March 1 of the year after the file's activity year, the filing deadline, the same for
+    snapshot and dynamic), dd_as_at_date (the zip's Last-Modified) and dd_sourced_at (this run's
+    start). Within a year the TS (~200 KB) goes before the LAR (0.6-1.5 GB zipped).
 
     A file whose partition already carries the Last-Modified served now is unchanged: one HEAD, no
     download, no sink (--force downloads it anyway). Each file is one line on stdout as it lands
@@ -159,23 +158,24 @@ def hmda_fetch(
     skipped; the exit status is 1 if any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
-    duckdata/, migrated through V5 (`incubate init && incubate migrate`).
+    duckdata/, migrated through V6 (`incubate init && incubate migrate`).
 
     Parameters
     ----------
     names
-        Files as `hmda discover` lists them, `hmda.<snapshot|dynamic>_<year>_<lar|ts>`, from
-        2018; a name outside that grammar is a usage error before any request. Not with
-        --product or --year. Default: every published file (found as `hmda discover` finds them)
-        that --product and --year let through.
+        Files as `ffiec hmda discover` lists them, `hmda.<snapshot|dynamic>_<year>_<lar|ts>`,
+        from 2018; a name outside that grammar is a usage error before any request. Not with
+        --product or --year. Default: every published file (found as `ffiec hmda discover` finds
+        them) that --product and --year let through.
     product
         Only this product: snapshot (frozen, the yearly published dataset) or dynamic (rebuilt
         weekly for the latest years). Default: both, ~7.7 GB of zips each.
     year
         Only this year's files; repeat for several. Default: every published year.
     cache
-        Where run directories go: this run's files land gzipped in CACHE/hmda_TIMESTAMP/, each
-        named after its Last-Modified.
+        Where run directories go: this run's files land gzipped in
+        CACHE/raw/ffiec/hmda/TIMESTAMP/ (TIMESTAMP is this run's start, the rows'
+        dd_sourced_at), each named after its Last-Modified.
     force
         Download and sink even when the lake already holds the file's rows from the upload served
         now (without it such a file is unchanged: one HEAD, no download, no sink).
@@ -195,8 +195,9 @@ def hmda_fetch(
     except _FAILURES as e:
         sys.exit(str(e))
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
-    run.dir.mkdir(parents=True)  # no exist_ok: two runs in one second must not share a directory
-    logger.info(f"run directory {run.dir}")
+    run_dir: Path = run.dir("ffiec.hmda")
+    run_dir.mkdir(parents=True)  # no exist_ok: two runs in one second must not share a directory
+    logger.info(f"run directory {run_dir}")
     failed: list[str] = []
     for name in todo:
         try:

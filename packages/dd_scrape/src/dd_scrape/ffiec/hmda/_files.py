@@ -22,17 +22,14 @@ from loguru import logger
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 from urllib3 import Retry
 
-from dd_scrape.hmda._schemas import Kind, Product
+from dd_scrape._run import RUN_STAMP, RawFile, Run
+from dd_scrape.ffiec.hmda._schemas import Kind, Product
+from duckdata import table
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent: set ``DD_SCRAPE_CONTACT`` to whoever is running this."""
 USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')} ({CONTACT})"
 BASE: Final = "https://files.ffiec.cfpb.gov"
-CACHE_ROOT: Final = Path(".cache")
-"""Each run's raw downloads land in ``CACHE_ROOT / "hmda_<stamp>"``: untrusted data that only
-polars ever reads."""
-RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
-"""ISO 8601 basic, UTC, whole seconds (as bls): run directories and raw files sort by time."""
 FIRST_YEAR: Final = 2018
 """The first year of the 99-column public LAR with a header row; 2017 and earlier are other
 schemas (and the 2017 pipe zips are 404 anyway), so a name before it is refused."""
@@ -101,23 +98,8 @@ class HmdaFile(NamedTuple):
 
     @property
     def table(self) -> str:
-        """``lake.hmda.raw.<kind>``: the table holding this file's ``filename`` partition."""
-        return f"lake.hmda.raw.{self.kind}"
-
-
-class Run(NamedTuple):
-    """One extraction: its start and the cache root ``dir`` lives in.
-
-    The start is whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of ``dir``.
-    """
-
-    sourced_at: datetime
-    cache: Path
-
-    @property
-    def dir(self) -> Path:
-        """Where this run's raw downloads land: ``<cache>/hmda_<stamp>``."""
-        return self.cache / f"hmda_{self.sourced_at:{RUN_STAMP}}"
+        """``lake.raw.ffiec.hmda.<kind>``: the table holding this file's ``filename`` partition."""
+        return table("raw", "ffiec.hmda", self.kind)
 
 
 class ListingEntry(NamedTuple):
@@ -128,16 +110,6 @@ class ListingEntry(NamedTuple):
     """``Content-Length`` of the zip."""
     modified: datetime
     """``Last-Modified`` in UTC: the upload, not the publication."""
-
-
-class RawFile(NamedTuple):
-    """What ``download`` returns: the gzipped member and its lineage."""
-
-    path: Path
-    """``run.dir/<name>_<stamp>.gz``: the zip's one member, its deflate stream in a gzip wrapper."""
-    as_at: datetime
-    """The response's ``Last-Modified`` in UTC: every row's ``dd_as_at_date``, the stamp in
-    ``path``'s name and the gzip mtime."""
 
 
 SESSION: Final = niquests.Session(
@@ -199,7 +171,7 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[ListingEntry]
 
     Per product, HEAD each year's TS then LAR from ``FIRST_YEAR`` up to the first year with
     neither. Today 2018-2025 for both products: 18 HEADs each (16 files plus the two 404s). The
-    order (product, year, TS before LAR) is the order ``hmda fetch`` works in.
+    order (product, year, TS before LAR) is the order ``ffiec hmda fetch`` works in.
     """
     for product in dict.fromkeys(products):
         for year in range(FIRST_YEAR, LAST_YEAR + 1):
@@ -215,18 +187,20 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[ListingEntry]
 
 @RETRY
 def download(name: str, run: Run) -> RawFile:
-    """GET the zip of ``name`` and rewrap its one member's deflate stream as a gzip in ``run.dir``.
+    """GET the zip of ``name`` and rewrap its one member's deflate stream as a gzip in the run dir.
 
-    The body is spooled in ``CHUNK_BYTES`` chunks into an anonymous ``TemporaryFile`` in
-    ``run.dir`` (up to ~1.52 GB of disk, no RAM; removed on close) and must be exactly
-    ``Content-Length`` bytes, else ``ValueError``. ``zipfile`` then reads the central directory
-    (ZIP64 and data descriptors need nothing special); the member is the one entry that is not a
-    directory and not under ``__MACOSX/`` (0 or 2+ such is a ``ValueError``: its name is never
-    derived, 2020 and 2021 differ), and it must be deflated and unencrypted (``ValueError``).
+    That directory is ``run.dir("ffiec.hmda")``, which must exist. The body is spooled in
+    ``CHUNK_BYTES`` chunks into an anonymous ``TemporaryFile`` there (up to ~1.52 GB of disk, no
+    RAM; removed on close) and must be exactly ``Content-Length`` bytes, else ``ValueError``.
+    ``zipfile`` then reads the central directory (ZIP64 and data descriptors need nothing
+    special); the member is the one entry that is not a directory and not under ``__MACOSX/`` (0
+    or 2+ such is a ``ValueError``: its name is never derived, 2020 and 2021 differ), and it must
+    be deflated and unencrypted (``ValueError``).
 
     A gzip file is a 10-byte header, a raw deflate stream and the CRC-32 and size mod 2**32; a
-    deflated zip member is the same stream. So ``run.dir/<name>_<stamp>.gz`` is a gzip header
-    (mtime = ``Last-Modified``: same body, same bytes), the member's ``compress_size`` bytes copied
+    deflated zip member is the same stream. So ``<name>_<stamp>.gz`` in that directory (the
+    returned ``RawFile.path``, stamped with ``as_at``) is a gzip header (mtime = ``Last-Modified``:
+    same body, same bytes), the member's ``compress_size`` bytes copied
     from after its local header (whose name and extra lengths are its own, not the central
     directory's), and the central directory's CRC and size: no inflate, no recompression (0.3 s
     instead of 14 s per uncompressed GB). Nothing checks the stream here: a corrupt one fails the
@@ -234,7 +208,8 @@ def download(name: str, run: Run) -> RawFile:
     any exception the partial ``.gz`` is deleted: the member is never on disk un-gzipped.
     """
     url: str = HmdaFile.parse(name).url
-    with tempfile.TemporaryFile(dir=run.dir) as spool:
+    run_dir: Path = run.dir("ffiec.hmda")
+    with tempfile.TemporaryFile(dir=run_dir) as spool:
         with SESSION.get(url, stream=True).raise_for_status() as resp:
             modified: str | None = resp.headers.get("Last-Modified")
             size: str | None = resp.headers.get("Content-Length")
@@ -273,7 +248,7 @@ def download(name: str, run: Run) -> RawFile:
                 spool.seek(name_len + extra_len, os.SEEK_CUR)
             case _:
                 raise ValueError(f"{name}: no local header at {member.header_offset}: {local!r}")
-        dest: Path = run.dir / f"{name}_{as_at:{RUN_STAMP}}.gz"
+        dest: Path = run_dir / f"{name}_{as_at:{RUN_STAMP}}.gz"
         try:
             with dest.open("wb") as gz:
                 gz.write(

@@ -1,6 +1,6 @@
 # SAE and other datasets: crosswalks and concept gaps
 
-How `lake.bls.raw.sm_*` relates to the other datasets in the lake, which keys line up, and why the numbers differ when they do. Code systems of SAE itself are in [series_id_and_classifications.md](series_id_and_classifications.md).
+How `lake.raw.bls.sae.*` relates to the other datasets in the lake, which keys line up, and why the numbers differ when they do. Code systems of SAE itself are in [series_id_and_classifications.md](series_id_and_classifications.md).
 
 ## Summary
 
@@ -91,9 +91,9 @@ OEWS gives employment and wages by occupation, annually, for states, metropolita
 
 HMDA is loan-level mortgage data and has no conceptual link to SAE. The only bridge is metropolitan geography, e.g. to attach local labour-market conditions to lending.
 
-- **Key.** HMDA `derived_msa_md` is a 5-digit MSA or metropolitan division code ([LAR data fields](https://ffiec.cfpb.gov/documentation/publications/loan-level-datasets/lar-data-fields)). Where an MSA has divisions, HMDA reports the division, and SAE publishes both, so `derived_msa_md` = `sm_area.area_code` matches at the correct level in either case.
+- **Key.** HMDA `derived_msa_md` is a 5-digit MSA or metropolitan division code ([LAR data fields](https://ffiec.cfpb.gov/documentation/publications/loan-level-datasets/lar-data-fields)). Where an MSA has divisions, HMDA reports the division, and SAE publishes both, so `derived_msa_md` = `sae.area.area_code` matches at the correct level in either case.
 - **Vintage.** HMDA follows the delineations in force for each reporting year and does not restate. It adopted the July 2023 delineations for 2024 data; 2022-2023 data use the 2020 delineations (secondary source for the 2024 adoption: [summary of FFIEC changes](https://rataassociates.com/news/msamd-and-county-changes-for-the-2024-reporting-year/); [CFPB summary of 2023 data](https://www.consumerfinance.gov/data-research/hmda/summary-of-2023-data-on-mortgage-lending)). SAE restates all history on the current delineations. The join is therefore exact for HMDA 2024 onward and approximate earlier; for earlier years, map HMDA `county_code` to current CBSAs with the [Census delineation file](https://www.census.gov/geographies/reference-files/time-series/demo/metro-micro/delineation-files.html) instead.
-- **Sentinels.** `99999` in HMDA means "not in an MSA/MD"; in `sm_area` it means "All Metropolitan Statistical Areas". Exclude both sides' sentinels before joining.
+- **Sentinels.** `99999` in HMDA means "not in an MSA/MD"; in `sae.area` it means "All Metropolitan Statistical Areas". Exclude both sides' sentinels before joining.
 - **Finer geography.** HMDA has county and census tract; SAE stops at the metro area. County-level employment belongs to QCEW.
 - **Entities.** HMDA identifies lenders by LEI. SAE publishes aggregates only and has no entity identifier, so no lender-level link exists.
 
@@ -102,7 +102,7 @@ HMDA is loan-level mortgage data and has no conceptual link to SAE. The only bri
 | Join | Verdict | Condition |
 |---|---|---|
 | `state_code` to FIPS state in QCEW, OEWS, Census | Safe | Exclude `00` and `99` |
-| `sm_series` to its own mapping tables | Safe | Keys are complete both ways |
+| `sae.series` to its own mapping tables | Safe | Keys are complete both ways |
 | MSA `area_code` to QCEW `C`+4 digits or OEWS `00`+code | Safe within one vintage | QCEW 2024+, OEWS May 2024+ |
 | `area_code` to HMDA `derived_msa_md` | Safe within one vintage | HMDA 2024+; drop `99999` |
 | Supersector-level `industry_code`, `sm` to `ce` | Safe | Not for `15`, `43`, `44` |

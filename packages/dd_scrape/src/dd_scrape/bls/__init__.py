@@ -1,6 +1,8 @@
-"""The public surface of BLS flat files (``time.series`` OEWS and CES; QCEW) into ``bls.raw``.
+"""The public surface of BLS flat files (``time.series`` OEWS and CES; QCEW) into ``lake.raw.bls``.
 
-OEWS history (the yearly ``oe.oesm<YY>all`` workbooks) is part of ``oe``.
+Each database code has its own schema there (``BLS_DATASETS``: ``oe`` -> ``oews``, ``ce`` ->
+``ces``, ``sm`` -> ``sae``, ``qcew`` -> ``qcew``). OEWS history (the yearly ``oe.oesm<YY>all``
+workbooks) is part of ``oe``.
 
 ``app`` is the ``dd-scrape bls`` cyclopts sub-app (``discover`` | ``fetch``) over ``DATASETS``,
 which ``dd_scrape.cli`` registers. Its commands ``print`` what they return, one record per line on
@@ -22,22 +24,20 @@ from cyclopts import App, Parameter, Token
 from loguru import logger
 
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
+from dd_scrape._run import CACHE_ROOT, RUN_STAMP, FetchResult, RawFile, Run
 from dd_scrape.bls import _ces as ces
 from dd_scrape.bls import _oews as oews
 from dd_scrape.bls import _qcew as qcew
 from dd_scrape.bls._ces import CE, SM
 from dd_scrape.bls._common import (
-    BLS_RAW,
-    CACHE_ROOT,
+    BLS_DATASETS,
     CesArgs,
     FetchArgs,
-    FetchResult,
     ListingEntry,
     OewsArgs,
     QcewArgs,
     Qtr,
-    RawFile,
-    Run,
+    bls_dataset,
     bls_table,
     effective_date,
     file_schema,
@@ -53,13 +53,14 @@ from dd_scrape.bls._oews import OE
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
 
 __all__ = [
-    "BLS_RAW",
+    "BLS_DATASETS",
     "CACHE_ROOT",
     "CE",
     "DATASETS",
     "DATA_SCHEMA",
     "LINEAGE_SCHEMA",
     "OE",
+    "RUN_STAMP",
     "SM",
     "AnyDataset",
     "BlsDatabase",
@@ -76,6 +77,7 @@ __all__ = [
     "RawFile",
     "Run",
     "app",
+    "bls_dataset",
     "bls_table",
     "ces",
     "effective_date",
@@ -94,10 +96,11 @@ __all__ = [
 
 app: Final = App(
     name="bls",
-    help="BLS flat files into lake.bls.raw: the time.series databases oe (OEWS), ce (CES national) "
-    "and sm (CES state and metro) and the yearly OEWS history workbooks (oe.oesmYYall, May 2011 "
-    "on), one table per file, and the QCEW CSVs (qcew, opt-in), one table per schema partitioned "
-    "by filename.",
+    help="BLS flat files into lake.raw.bls: the time.series databases oe (OEWS, into "
+    "lake.raw.bls.oews), ce (CES national, lake.raw.bls.ces) and sm (CES state and metro, "
+    "lake.raw.bls.sae) and the yearly OEWS history workbooks (oe.oesmYYall, May 2011 on), one "
+    "table per file, and the QCEW CSVs (qcew, opt-in, lake.raw.bls.qcew), one table per schema "
+    "partitioned by filename.",
 )
 
 
@@ -208,13 +211,15 @@ def fetch(
     cache: Path = CACHE_ROOT,
     args: FetchArgs = FetchArgs(),
 ) -> None:
-    """Download files into a new CACHE/bls_TIMESTAMP/ run and sink each into lake.bls.raw.
+    """Download files into a CACHE/raw/bls/DATASET/TIMESTAMP/ run and sink each into lake.raw.bls.
 
-    Files are fetched one at a time. An oe, ce or sm file replaces its own table
-    (oe.data.1.AllData -> lake.bls.raw.oe_data_1_alldata; an OEWS history workbook, every cell as
-    text, oe.oesm19all -> lake.bls.raw.oe_oesm19all); a qcew file replaces its own rows of the
-    table its schema shares (qcew.2024_qtrly_singlefile -> lake.bls.raw.qcew_qtrly_singlefile,
-    partitioned by filename). Every row ends with three lineage columns, never null:
+    Files are fetched one at a time. Each database has its own schema: oe -> lake.raw.bls.oews, ce
+    -> lake.raw.bls.ces, sm -> lake.raw.bls.sae, qcew -> lake.raw.bls.qcew. An oe, ce or sm file
+    replaces its own table, named by the file name after its first dot (oe.data.1.AllData ->
+    lake.raw.bls.oews.data_1_alldata; an OEWS history workbook, every cell as text, oe.oesm19all
+    -> lake.raw.bls.oews.oesm19all); a qcew file replaces its own rows of the table its schema
+    shares (qcew.2024_qtrly_singlefile -> lake.raw.bls.qcew.qtrly_singlefile, partitioned by
+    filename). Every row ends with three lineage columns, never null:
     dd_effective_date, the first day of the month BLS schedules the row's first release in (a CES
     month the month after, an OEWS May the next April, a QCEW quarter five to six months after it
     ends; the date of the file's Last-Modified for a file with no period, such as a code list);
@@ -222,13 +227,13 @@ def fetch(
     in the lake already carry the Last-Modified BLS serves now is unchanged: one HEAD, no download,
     no sink (--force downloads it anyway), so a rerun after a run that died fetches only what the
     lake lacks. Each file is one line on stdout as it lands (name, downloaded | unchanged, its
-    dd_as_at_date, bytes, rows, table); the run directory and each request are logged (stderr). A
+    dd_as_at_date, bytes, rows, table); the run directories and each request are logged (stderr). A
     file that fails (HTTP, network, parse, lake) is logged and skipped; the exit status is 1 if
     any failed.
 
     Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
-    duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates the
-    bls.raw schema, V4 the qcew tables.
+    duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates
+    lake.raw.bls, V2 to V4 the oews, ces and sae schemas, V5 the qcew schema and its tables.
 
     Parameters
     ----------
@@ -257,9 +262,10 @@ def fetch(
         rows. A quarter the file has no rows of yet fails. Repeat for several quarters. Instead
         of names and --db, not with names.
     cache
-        Where run directories go: this run's raw files land gzipped in CACHE/bls_TIMESTAMP/
-        (TIMESTAMP is the run's start, dd_sourced_at), each named after its Last-Modified
-        (dd_as_at_date).
+        Where run directories go: this run's raw files land gzipped in
+        CACHE/raw/bls/DATASET/TIMESTAMP/ (DATASET is oews, ces, sae or qcew, mirroring the lake
+        schema the file feeds; TIMESTAMP is the run's start, dd_sourced_at, shared by every
+        dataset of the run), each named after its Last-Modified (dd_as_at_date).
     """
     todo: list[tuple[AnyDataset, str]] = []
     try:
@@ -292,16 +298,15 @@ def fetch(
                 case "qcew":
                     qcew.file_schema(name)
                     todo.append((DATASETS["qcew"], name))
-                case other:
-                    raise ValueError(
-                        f"{name!r} is not a BLS file: {other!r} is not a database prefix "
-                        f"({', '.join(DATASETS)})"
-                    )
+                case _:
+                    bls_dataset(name)  # its ValueError: not a database prefix
     except _FAILURES as e:
         sys.exit(str(e))
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
-    run.dir.mkdir(parents=True)  # no exist_ok: two runs in one second must not share a directory
-    logger.info(f"run directory {run.dir}")
+    for d in dict.fromkeys(bls_dataset(name) for _, name in todo):
+        # no exist_ok: two runs of one dataset in one second must not share a directory
+        run.dir(d).mkdir(parents=True)
+        logger.info(f"run directory {run.dir(d)}")
     failed: list[str] = []
     for dataset, name in todo:
         try:

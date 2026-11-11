@@ -1,12 +1,12 @@
-"""The QCEW tables of ``lake.bls.data``: schemas, the lazy build, the checks and the write.
+"""The QCEW tables of ``lake.data.bls.qcew``: schemas, the lazy build, the checks and the write.
 
-``qcew_quarterly`` is one row per year x quarter x area x ownership x industry, ``qcew_annual`` one
+``quarterly`` is one row per year x quarter x area x ownership x industry, ``annual`` one
 per year x area x ownership x industry: BLS's own annual averages, which the quarterly rows do not
 reproduce where disclosure differs. Every area, ownership and industry level is in both, so rows
 overlap: fix ``area_type``, ``industry_level`` and the ownership before summing. What each column
 means: ``docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md``; why the tables look this
 way and the rules the build follows: ``docs/dev/qcew-clean-schema.md``. Both are built one year at
-a time, so a build holds one yearly file whatever the history in ``bls.raw``.
+a time, so a build holds one yearly file whatever the history in ``lake.raw.bls.qcew``.
 """
 
 from collections.abc import Mapping
@@ -17,9 +17,9 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import LakeFrame, collect, scan
-from dd_clean.bls._oews import BLS_DATA, Table
+from dd_clean.bls._oews import Table
 from dd_scrape.bls import LINEAGE_SCHEMA, bls_table, qcew
-from duckdata import EFFECTIVE_DATE, LINEAGE, transaction
+from duckdata import EFFECTIVE_DATE, LINEAGE, table, transaction
 
 type QcewFile = Literal[
     "qcew.qtrly_singlefile",
@@ -28,12 +28,12 @@ type QcewFile = Literal[
     "qcew.industry_titles",
     "qcew.ownership_titles",
 ]
-"""A ``lake.bls.raw`` QCEW table ``dd_clean`` reads, named as its BLS file without the year: every
+"""A ``lake.raw.bls.qcew`` table ``dd_clean`` reads, named as its BLS file without the year: every
 ``qcew.<year>_qtrly_singlefile`` lands in the one table ``qcew.qtrly_singlefile`` names, a yearly
 file's rows being those of its ``year``. ``qcew.size_titles`` and
 ``qcew.agglevel_titles`` are not read: size is constant and ``QCEW_LEVELS`` spells the levels."""
-type QcewTable = Literal["qcew_quarterly", "qcew_annual"]
-"""A QCEW table of ``lake.bls.data``."""
+type QcewTable = Literal["qcew.quarterly", "qcew.annual"]
+"""A QCEW table of ``lake.data.bls``, as ``<dataset>.<table>``."""
 type AreaType = Literal["national", "national_subtotal", "state", "county", "msa", "microsa", "csa"]
 """What kind of area a row is for. ``national`` is ``US000`` alone; ``national_subtotal`` the three
 U.S. rollups by metropolitan status (``USMSA``, ``USCMS``, ``USNMS``); ``county`` includes each
@@ -61,14 +61,14 @@ QCEW_FILES: Final[Mapping[QcewFile, Table]] = {
         ("qcew.ownership_titles", qcew.QCEW_SCHEMAS["qcew.ownership_titles"]),
     )
 }
-"""Every ``QcewFile`` -> its ``lake.bls.raw`` table (``incubator/V4__bls_raw_qcew.sql``)."""
+"""Every ``QcewFile`` -> its ``lake.raw.bls.qcew`` table (``incubator/V5__raw_bls_qcew.sql``)."""
 QCEW_SOURCES: Final[Mapping[QcewTable, QcewFile]] = {
-    "qcew_quarterly": "qcew.qtrly_singlefile",
-    "qcew_annual": "qcew.annual_singlefile",
+    "qcew.quarterly": "qcew.qtrly_singlefile",
+    "qcew.annual": "qcew.annual_singlefile",
 }
 """Each table -> the raw table its rows come from, one yearly file (one ``year``) at a time."""
 QCEW_MEASURES: Final[Mapping[QcewTable, Mapping[str, str]]] = {
-    "qcew_quarterly": {
+    "qcew.quarterly": {
         "establishments": "qtrly_estabs",
         "employment_month1": "month1_emplvl",
         "employment_month2": "month2_emplvl",
@@ -78,7 +78,7 @@ QCEW_MEASURES: Final[Mapping[QcewTable, Mapping[str, str]]] = {
         "ui_contributions": "qtrly_contributions",
         "avg_weekly_wage": "avg_wkly_wage",
     },
-    "qcew_annual": {
+    "qcew.annual": {
         "avg_establishments": "annual_avg_estabs",
         "avg_employment": "annual_avg_emplvl",
         "total_wages": "total_annual_wages",
@@ -91,10 +91,10 @@ QCEW_MEASURES: Final[Mapping[QcewTable, Mapping[str, str]]] = {
 """Each table's measure columns, in schema order -> the raw column each is read from. The only
 nullable columns: a null is "BLS published no number", never a 0. All are whole numbers (Int64):
 counts of establishments and jobs, whole U.S. dollars. BLS's ``lq_*`` and ``oty_*`` columns are
-left in ``bls.raw``: each is recomputable from these."""
+left in ``lake.raw.bls.qcew``: each is recomputable from these."""
 QCEW_RATIOS: Final[Mapping[QcewTable, tuple[str, ...]]] = {
-    "qcew_quarterly": ("avg_weekly_wage",),
-    "qcew_annual": ("avg_weekly_wage", "avg_annual_pay"),
+    "qcew.quarterly": ("avg_weekly_wage",),
+    "qcew.annual": ("avg_weekly_wage", "avg_annual_pay"),
 }
 """The measures that are wages divided by employment. BLS writes 0 for a division by zero; these
 are also null on a published row with no employment."""
@@ -155,35 +155,35 @@ _CELL: Final[Mapping[str, nw.String]] = {
 }
 """The columns that say which cell a row is, after its period and before its measures."""
 QCEW_TABLES: Final[Mapping[QcewTable, Table]] = {
-    "qcew_quarterly": Table(
-        f"lake.{BLS_DATA}.qcew_quarterly",
+    "qcew.quarterly": Table(
+        table("data", "bls.qcew", "quarterly"),
         nw.Schema(
             {
                 "year": nw.Int16(),
                 "quarter": nw.Int8(),
                 **_CELL,
-                **dict.fromkeys(QCEW_MEASURES["qcew_quarterly"], nw.Int64()),
+                **dict.fromkeys(QCEW_MEASURES["qcew.quarterly"], nw.Int64()),
                 **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
-    "qcew_annual": Table(
-        f"lake.{BLS_DATA}.qcew_annual",
+    "qcew.annual": Table(
+        table("data", "bls.qcew", "annual"),
         nw.Schema(
             {
                 "year": nw.Int16(),
                 **_CELL,
-                **dict.fromkeys(QCEW_MEASURES["qcew_annual"], nw.Int64()),
+                **dict.fromkeys(QCEW_MEASURES["qcew.annual"], nw.Int64()),
                 **nw.Schema.from_polars(LINEAGE_SCHEMA),
             }
         ),
     ),
 }
-"""Every ``QcewTable``, in build order -> its ``lake.bls.data`` table, which
-``incubator/V7__bls_data_qcew.sql`` must also declare (NOT NULL on all but the measures)."""
+"""Every ``QcewTable``, in build order -> its ``lake.data.bls.qcew`` table, which
+``incubator/V9__data_bls_qcew.sql`` must also declare (NOT NULL on all but the measures)."""
 QCEW_KEYS: Final[Mapping[QcewTable, tuple[str, ...]]] = {
-    "qcew_quarterly": ("year", "area_code", "ownership_code", "industry_code", "quarter"),
-    "qcew_annual": ("year", "area_code", "ownership_code", "industry_code"),
+    "qcew.quarterly": ("year", "area_code", "ownership_code", "industry_code", "quarter"),
+    "qcew.annual": ("year", "area_code", "ownership_code", "industry_code"),
 }
 """The unique key of each table, in the order a build sorts its rows: a cell's quarters sit
 together, which is both the smaller parquet and the order queries filter in. The lake writes a year
@@ -192,7 +192,7 @@ order matters. DuckLake has no UNIQUE, so ``qcew_checks`` asserts the key."""
 
 
 def qcew_years(con: duckdb.DuckDBPyConnection, table: QcewTable) -> list[int]:
-    """The years ``bls.raw`` holds a yearly file of ``table`` for, ascending: what can be built.
+    """The years ``raw.bls.qcew`` holds a yearly file of ``table`` for, ascending: what to build.
 
     ``ValueError`` if there is none: QCEW is opt-in (``dd-scrape bls fetch --db qcew``). The
     current year has quarterly rows before it has an annual file, so the two tables differ.
@@ -222,7 +222,7 @@ def _cells(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> LakeF
         rows.filter(
             ~(disclosure.is_null() & (nw.sum_horizontal(*QCEW_MEASURES[table].values()) == 0))
         )
-        if table == "qcew_quarterly"
+        if table == "qcew.quarterly"
         else rows
     )
 
@@ -239,7 +239,7 @@ def build_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> L
     published: nw.Expr = nw.col("disclosure_code").is_null()
     has_jobs: nw.Expr = (
         nw.sum_horizontal("month1_emplvl", "month2_emplvl", "month3_emplvl") != 0
-        if table == "qcew_quarterly"
+        if table == "qcew.quarterly"
         # no 12-month sum in the file, and pay is real where the rounded average is 0
         else (nw.col("annual_avg_emplvl") != 0) | (nw.col("avg_annual_pay") != 0)
     )
@@ -254,7 +254,7 @@ def build_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable, year: int) -> L
             # qtr is "A" in the annual file
             *(
                 [nw.col("qtr").cast(nw.Int8()).alias("quarter")]
-                if table == "qcew_quarterly"
+                if table == "qcew.quarterly"
                 else []
             ),
             area_code=nw.col("area_fips"),
@@ -337,7 +337,7 @@ def qcew_checks(
     )
     assert duplicated.is_empty(), (  # noqa: S101
         f"{target} failed check unique_key: one row per {key} (a code twice in a title table, or "
-        f"a cell twice in bls.raw, repeats rows). Offending rows (up to 5):\n"
+        f"a cell twice in raw.bls.qcew, repeats rows). Offending rows (up to 5):\n"
         f"{duplicated.write_ndjson()}"
     )
 
@@ -362,7 +362,7 @@ def qcew_checks(
                 # 8, 12, 15, 18 months after the year starts: Aug, Dec, Mar + 1, Jun + 1
                 effective.dt.year() * 12 + effective.dt.month()
                 != year_of * 12 + 3 * quarter + 5 + (quarter > 1).cast(nw.Int32())
-                if table == "qcew_quarterly"
+                if table == "qcew.quarterly"
                 else (effective.dt.year() != year_of + 1) | (effective.dt.month() != 6)
             )
         )
@@ -400,7 +400,7 @@ def qcew_checks(
     )
     assert unreconciled.is_empty(), (  # noqa: S101
         f"{target} failed check rows_reconcile: {year} holds one row per cell of its yearly file "
-        "in bls.raw and as many employment values as that file publishes (a row lost, a "
+        "in raw.bls.qcew and as many employment values as that file publishes (a row lost, a "
         "disclosed value nulled, or a frame that is not this year's build). Offending rows "
         f"(up to 5):\n{unreconciled.write_ndjson()}"
     )
@@ -409,7 +409,7 @@ def qcew_checks(
 def write_qcew(
     con: duckdb.DuckDBPyConnection, table: QcewTable, year: int, built: LakeFrame
 ) -> None:
-    """Stage ``built`` once, check the stage, then replace ``year`` in ``lake.bls.data.<table>``.
+    """Stage ``built`` once, check the stage, then replace ``year`` in ``lake.data.bls.<table>``.
 
     All in one transaction: other years stay, re-runs are idempotent, and a failure keeps the
     previous rows and leaves no stage behind. One year at a time is what bounds the stage, and a
@@ -418,7 +418,7 @@ def write_qcew(
     empty build.
     """
     target, schema = QCEW_TABLES[table]
-    staged: str = f"{table}_stage"
+    staged: str = f"{table.replace('.', '_')}_stage"
     scan(con, target, schema)  # the migration is applied and agrees with schema: before any work
     # A temp table is the one thing DuckDB lets a transaction write beside the lake, and a
     # rollback drops it and the registered build with the rows.
@@ -427,7 +427,9 @@ def write_qcew(
         con.execute(f"create temp table {staged} as from qcew_built")
         stage: LakeFrame = scan(con, staged, schema)
         if collect(stage.head(1)).is_empty():
-            raise ValueError(f"{target}: nothing to write, bls.raw holds no cell of {year} for it")
+            raise ValueError(
+                f"{target}: nothing to write, raw.bls.qcew holds no cell of {year} for it"
+            )
         qcew_checks(con, table, year, stage)
         con.execute(f"delete from {target} where year = ?", [year])  # noqa: S608
         con.execute(f"insert into {target} by name from {staged}")

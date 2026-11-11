@@ -1,6 +1,6 @@
 # QCEW disclosure codes and suppression
 
-How withheld and non-existent cells appear in `qcew_qtrly_singlefile` and `qcew_annual_singlefile`, and what that does to sums. Counts marked "profiled" come from project profiling of the BLS files on 2026-11-07 and 2026-11-09. Counts marked "measured" were queried from `lake.bls.raw` on 2026-11-10 (2024 and 2025 files, both final vintages). BLS statements were checked on 2026-11-09.
+How withheld and non-existent cells appear in `qtrly_singlefile` and `annual_singlefile`, and what that does to sums. Counts marked "profiled" come from project profiling of the BLS files on 2026-11-07 and 2026-11-09. Counts marked "measured" were queried from `lake.raw.bls.qcew` on 2026-11-10 (2024 and 2025 files, both final vintages). BLS statements were checked on 2026-11-09.
 
 ## The rule in one paragraph
 

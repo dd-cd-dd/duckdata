@@ -1,8 +1,9 @@
-"""What the BLS dataset modules share: the session, runs, raw files, and the ``time.series`` sink.
+"""What the BLS dataset modules share: the session, raw files, names, and the ``time.series`` sink.
 
-Nothing here branches on the dataset (QCEW's checks and sink live in ``_qcew``). A run directory is
-lineage only: ``fetch`` compares against the ``Last-Modified`` the lake's rows carry, never an
-earlier run.
+Nothing here branches on the dataset (QCEW's checks and sink live in ``_qcew``) beyond routing a
+file name to its ``lake.raw.bls.<dataset>`` schema and cache directory (``bls_dataset``). The run
+model (``Run``, ``RawFile``, ``FetchResult``) is ``dd_scrape._run``'s. A run directory is lineage
+only: ``fetch`` compares against the ``Last-Modified`` the lake's rows carry, never an earlier run.
 """
 
 import gzip
@@ -19,7 +20,6 @@ from pathlib import Path
 from typing import Final, Literal, NamedTuple
 
 import attrs
-import duckdb
 import niquests
 import polars as pl
 from cyclopts import Parameter
@@ -33,22 +33,23 @@ from tenacity import (
 from urllib3 import Retry
 
 from dd_scrape._lineage import stamp
-from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase
-from duckdata import AS_AT_DATE, LINEAGE, open_lake, transaction
+from dd_scrape._run import RUN_STAMP, Run
+from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
+from duckdata import AS_AT_DATE, LINEAGE, DataSet, open_lake, table, tables, transaction
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
 running this."""
 USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')} ({CONTACT})"
-CACHE_ROOT: Final = Path(".cache")
-"""Each run's raw downloads land in ``CACHE_ROOT / "bls_<stamp>"``: untrusted data that only polars
-ever reads."""
-BLS_RAW: Final = "bls.raw"
-"""The lake schema every BLS table lives in: DuckLake schema ``raw`` nested in ``bls``, both created
-by ``incubator/V1__bls_raw_schema.sql``."""
-RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
-"""ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry
-no ``:``."""
+BLS_DATASETS: Final[Mapping[Prefix, DataSet]] = {
+    "oe": "bls.oews",
+    "ce": "bls.ces",
+    "sm": "bls.sae",
+    "qcew": "bls.qcew",
+}
+"""Each BLS database code (a file name's text before its first dot) and the dataset it feeds:
+``lake.raw.<dataset>`` holds its tables, ``Run.dir(<dataset>)`` its raw downloads. The schemas are
+created by ``incubator/V2`` .. ``V5``."""
 POLITE_DELAY_S: Final = 1.0
 """Seconds ``SESSION`` waits before each request it sends (its ``pre_request`` hook)."""
 CHUNK_BYTES: Final = 1 << 20
@@ -63,21 +64,6 @@ LISTING_RE: Final = re.compile(
 ``<dir>`` rows (``sm/arcsm/``) have no byte count and never match."""
 
 
-class Run(NamedTuple):
-    """One extraction: its start and the cache root ``dir`` lives in.
-
-    The start is whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of ``dir``.
-    """
-
-    sourced_at: datetime
-    cache: Path
-
-    @property
-    def dir(self) -> Path:
-        """Where this run's raw downloads land."""
-        return self.cache / f"bls_{self.sourced_at:{RUN_STAMP}}"
-
-
 class ListingEntry(NamedTuple):
     name: str
     size: int
@@ -85,34 +71,6 @@ class ListingEntry(NamedTuple):
     kind: Literal["table", "data", "doc", "unknown"]
     """How ``discover`` classifies the file: a fixed table (in ``db.schemas``), a data file (by
     ``is_data_file``), a prose file (in ``db.docs``), or something new that nothing sinks."""
-
-
-class RawFile(NamedTuple):
-    """What each dataset's ``download`` returns: the raw bytes to read and their lineage."""
-
-    path: Path
-    """``run.dir/<name>_<stamp>.gz``, freshly written by ``store_raw``."""
-    as_at: datetime
-    """The response's ``Last-Modified`` in UTC: the stamp in ``path``'s name and every sunk row's
-    ``dd_as_at_date``."""
-
-
-class FetchResult(NamedTuple):
-    name: str
-    status: Literal["downloaded", "unchanged"]
-    """What ``fetch`` did for the file: ``downloaded`` (a fresh raw file in ``run.dir``, sunk), or
-    ``unchanged`` (the lake already holds the file's rows from the very upload BLS serves now, so
-    nothing was downloaded or sunk: ``bytes`` and ``rows`` are 0)."""
-    as_at: datetime
-    """The ``Last-Modified`` of the upload the lake now holds: its rows' ``dd_as_at_date``."""
-    bytes: int
-    """Size of the gzipped raw file on disk, not of the body the server sent; 0 when ``unchanged``
-    (no file)."""
-    rows: int
-    """Rows written to ``table``; 0 when ``unchanged`` (nothing written)."""
-    table: str
-    """Where the rows went: ``lake.bls.raw.<table>``, ``bls_table(name)`` for oe/ce/sm and
-    ``_qcew.qcew_table(name)`` (the table its schema shares) for qcew."""
 
 
 @Parameter(name="*")
@@ -301,7 +259,9 @@ def unzipped(name: str, chunks: Iterable[bytes], suffix: str = "") -> Iterator[b
 def store_raw(
     run: Run, name: str, as_at: datetime, chunks: Iterable[bytes], *, level: int = 1
 ) -> Path:
-    """Gzip ``chunks`` into ``run.dir/<name>_<stamp>.gz`` and return it; nothing is left on failure.
+    """Gzip ``chunks`` into ``<run dir>/<name>_<stamp>.gz`` and return it; nothing left on failure.
+
+    The run directory is ``run.dir(bls_dataset(name))``, which ``fetch`` created up front.
 
     On any failure, including one raised while producing ``chunks`` (a zip CRC is found only at
     the member's end) or a Ctrl-C, the file is deleted. It takes chunks, not a whole body, because
@@ -316,7 +276,7 @@ def store_raw(
     bytes. A hard kill can leave a truncated ``.gz``, but only in a dead run directory, which
     nothing reads.
     """
-    dest: Path = run.dir / f"{name}_{as_at:{RUN_STAMP}}.gz"
+    dest: Path = run.dir(bls_dataset(name)) / f"{name}_{as_at:{RUN_STAMP}}.gz"
     try:
         with gzip.GzipFile(dest, "wb", level, mtime=int(as_at.timestamp())) as fh:
             fh.writelines(chunks)
@@ -326,16 +286,31 @@ def store_raw(
     return dest
 
 
-def bls_table(name: str) -> str:
-    """The lake table of the BLS file ``name``, lowercase with ``_`` for ``.``.
+def bls_dataset(name: str) -> DataSet:
+    """The dataset of the BLS file ``name``, by its database code: ``oe.series`` -> ``bls.oews``.
 
-    ``oe.data.1.AllData`` -> ``lake.bls.raw.oe_data_1_alldata``. ``file_schema`` (and
-    ``_qcew.file_schema``) only admit names of ASCII letters, digits, dots and underscores, so the
-    table is ``[a-z0-9_]`` and needs no quoting. ``lake`` is the alias
-    ``duckdata.open_lake`` attaches the lake under. The QCEW data files do not use this directly:
-    ``_qcew.qcew_table`` drops the year first, so a kind's yearly files share one table.
+    The code is the text before the first dot; one that is not a BLS database is a ``ValueError``.
     """
-    return f"lake.{BLS_RAW}.{name.lower().replace('.', '_')}"
+    prefix: str = name.partition(".")[0]
+    if prefix not in BLS_DATASETS:
+        raise ValueError(
+            f"{name!r} is not a BLS file: {prefix!r} is not a database prefix "
+            f"({', '.join(BLS_DATASETS)})"
+        )
+    return BLS_DATASETS[prefix]
+
+
+def bls_table(name: str) -> str:
+    """The lake table of the BLS file ``name``: its dataset's raw schema, then the rest of the name.
+
+    ``oe.data.1.AllData`` -> ``lake.raw.bls.oews.data_1_alldata``: the database code picks the
+    schema (``bls_dataset``) and the name after its first dot, lowercase with ``_`` for ``.``, is
+    the table. ``file_schema`` (and ``_qcew.file_schema``) only admit names of ASCII letters,
+    digits, dots and underscores, so the table is ``[a-z0-9_]`` and needs no quoting. ``lake`` is
+    the alias ``duckdata.open_lake`` attaches the lake under. The QCEW data files do not use this
+    directly: ``_qcew.qcew_table`` drops the year first, so a kind's yearly files share one table.
+    """
+    return table("raw", bls_dataset(name), name.partition(".")[2].lower().replace(".", "_"))
 
 
 def replace_raw_table(
@@ -439,7 +414,8 @@ def sink_table(
     ``not null``: a replaced table loses the constraint, so every sink re-applies it, and a null
     (a row with no ``year`` or period) fails it and rolls the sink back. ``name`` goes into SQL
     through ``bls_table``, so the caller must have passed it through its dataset's ``file_schema``
-    first. The lake (``duckdata.LAKE``) must be migrated through V1.
+    first. The lake (``duckdata.LAKE``) must be migrated: ``incubator/V2`` .. ``V4`` create the
+    schemas these tables land in.
     """
     stamped: pl.LazyFrame = stamp(
         frame, effective_date=effective_date(name, as_at), as_at=as_at, sourced_at=sourced_at
@@ -470,27 +446,14 @@ def raw_table_as_at(name: str) -> datetime | None:
     Constant across the table: one sink writes it whole. Read as ``epoch_us`` because DuckDB hands a
     ``timestamptz`` to Python only through pytz, which this package does not depend on. ``name``
     goes into SQL through ``bls_table``, so the caller must have passed it through its dataset's
-    ``file_schema`` first (``table_as_at`` does; ``_oews.fetch`` does for a history workbook).
+    ``file_schema`` first (``table_as_at`` does; ``_oews.fetch`` does for a history workbook). A
+    lake without the file's ``lake.raw.bls.<dataset>`` schema is ``duckdata.tables``'s
+    ``duckdb.CatalogException``, which says to run ``incubate migrate``.
     """
     table: str = bls_table(name)
-    parent, schema, bare = table.removeprefix("lake.").split(".")
     with open_lake("read") as con:
-        match con.execute(
-            "select count(*), count(t.table_name) from duckdb_schemas() s "
-            "left join duckdb_tables() t on t.schema_oid = s.oid and t.table_name = ? "
-            "where s.database_name = ? and s.parent_schema = ? and s.schema_name = ?",
-            [bare, "lake", parent, schema],
-        ).fetchall():
-            case [(0, 0)]:
-                raise duckdb.CatalogException(
-                    f"{name}: the lake has no {BLS_RAW} schema: run `incubate migrate`"
-                )
-            case [(1, 0)]:
-                return None
-            case [(1, 1)]:
-                pass
-            case got:
-                raise ValueError(f"{name}: the lake's catalog answered {got!r} for {table}")
+        if table.rpartition(".")[2] not in tables(con, "raw", bls_dataset(name)):
+            return None
         match con.execute(f"select epoch_us(max({AS_AT_DATE})) from {table}").fetchall():  # noqa: S608
             case [(int(us),)]:
                 return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)

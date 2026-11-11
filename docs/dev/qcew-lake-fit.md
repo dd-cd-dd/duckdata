@@ -13,7 +13,7 @@ QCEW is now published only as **zipped CSVs on a different host**:
 `https://data.bls.gov/cew/data/files/<year>/csv/<year>_<qtrly|annual>_singlefile.zip`. The index is
 `https://www.bls.gov/cew/downloadable-data-files.htm` (last modified August 28, 2026).
 **So the computed task's premise, a `BlsDatabase` descriptor `EN` over `time.series/en`, cannot be built.** Raw QCEW can
-still land in `bls.raw` one table per BLS file, but it needs a sibling download path, because the `time.series` engine
+still land in `lake.raw.bls` one table per BLS file, but it needs a sibling download path, because the `time.series` engine
 does not fit it (see the next section).
 
 ## Why the `time.series` engine does not fit QCEW as is
@@ -26,7 +26,7 @@ does not fit it (see the next section).
 | `separator="\t"`, no quoting except `oe.occupation` | Comma-separated CSV with quoted text fields (per the BLS layout pages) |
 | `DATA_SCHEMA` (`series_id, year, period, value, footnote_codes`) is shared by every data file | Wide rows: 42 columns in the quarterly singlefile (the 47-field layout minus 5 `*_title` fields, which singlefile excludes). The annual file has its own layout |
 | One `all_data` superset per database | No superset across years: **one file per year** (quarterly 1990..2026, annual 1990..2025) |
-| `bls_table(name)` = lowercased name with `.`→`_` | `2024_qtrly_singlefile` would become `lake.bls.raw.2024_qtrly_singlefile`, which starts with a digit and must be quoted in DuckDB. It needs a prefix such as `qcew_` |
+| `bls_table(name)` = the name after its database code, lowercased with `.`→`_`, in the dataset's schema | `qcew.2024_qtrly_singlefile` would become `lake.raw.bls.qcew.2024_qtrly_singlefile`, whose table name starts with a digit and must be quoted in DuckDB. *(As built: `_qcew.qcew_table` drops the year, so the yearly files of a kind share `lake.raw.bls.qcew.qtrly_singlefile` or `annual_singlefile`.)* |
 | `is_data_file` = `<prefix>.data.[A-Za-z0-9.]+` | Names contain `_` and have no `.data.` |
 | IIS server: ETag useless, Range ignored, `Accept-Encoding: gzip` honoured | `data.bls.gov` (Apache-style): `Accept-Ranges: bytes`, a real per-file `ETag`, `Last-Modified` present. gzip transfer is moot for a `.zip`, and a HEAD with gzip on `/cew/data/api/...csv` reported `content-length: 20` (unreliable) |
 
@@ -37,7 +37,7 @@ so the stamp and `If-Modified-Since` logic apply. A 304 was **not tested** again
 qcew sends no conditional GET at all; `fetch` skips a file whose lake partition already carries the `Last-Modified`
 a HEAD reports (`--force` overrides), and every raw file carries a
 trailing `filename` column, so the yearly files of a kind share one table partitioned by it, declared by
-`incubator/V4__bls_raw_qcew.sql` rather than created by the sink. See `qcew-extraction-plan.md` §6.)*
+`incubator/V5__raw_bls_qcew.sql` rather than created by the sink. See `qcew-extraction-plan.md` §6.)*
 
 ## Sizes (HEAD `Content-Length`, 2026-11-07)
 
@@ -96,11 +96,11 @@ Every other year (and every `annual_singlefile`) should be fetchable by name. Th
 |---|---|
 | `EN` `BlsDatabase` over `time.series/en`? | **Not possible**: the directory is gone (404). |
 | Single-shot superset by default? | No superset exists. Feasible to pull all 37 years, but the default should be titles + 2021..2026 quarterly (~1.6 GB). |
-| In the CLI default `--db` tuple / `just seed`? | **No.** The host, container, format and size all differ. Make it opt-in (e.g. its own `--db qcew`, or a sibling `dd-scrape qcew fetch`) so `just seed` stays ~2.5 GB and fully `time.series`. |
+| In the CLI default `--db` tuple / `just seed`? | **No.** The host, container, format and size all differ. Make it opt-in (e.g. its own `--db qcew`, or a sibling `fetch` command of its own) so `just seed` stays ~2.5 GB and fully `time.series`. |
 | Does global `NULL_TOKENS` survive? | Vacuously: QCEW has no `value` / `footnote_codes` column, so nothing is nulled. Per BLS docs, suppressed cells carry `disclosure_code = "N"` with zeroed measures, and a blank disclosure code means disclosed. Keeping `""` as text matches the `naics_code = "-"` precedent. Whether any numeric field is ever blank needs a sample (open question). |
 | `BlsDatabase` field changes? | Bending it would need host/base path, archive kind, separator, quoting, a year→URL rule and no `discover`. **Recommend a separate NamedTuple descriptor** (e.g. `QcewSource`) beside `BlsDatabase`, sharing `Run`, `RETRY`, `SESSION` (its `base_url` is `download.bls.gov`, so absolute URLs are needed) and the sink body. `all_data: str` → tuple is moot. |
-| Schema migration? | **None needed.** Tables land in `bls.raw` (V1), created by CTAS; V3's 20 MB target applies automatically. *(Superseded 2026-11-08: `incubator/V4__bls_raw_qcew.sql` declares the seven QCEW tables, typed and partitioned by `filename`, and the sink no longer creates them; plan §6.)* |
-| Table naming | One table per BLS file, prefixed: `lake.bls.raw.qcew_2024_qtrly_singlefile`, `lake.bls.raw.qcew_industry_titles`, ... *(Superseded 2026-11-08: one table per kind, `lake.bls.raw.qcew_qtrly_singlefile`, partitioned by `filename`; plan §6.)* |
+| Schema migration? | **None needed.** Tables land in the raw layer, created by CTAS as the time.series tables are; the lake's 20 MB target file size (V1) applies automatically. *(Superseded 2026-11-08: `incubator/V5__raw_bls_qcew.sql` declares the seven QCEW tables, typed and partitioned by `filename`, and the sink no longer creates them; plan §6.)* |
+| Table naming | One table per BLS file, named for it: one per year and kind, beside `lake.raw.bls.qcew.industry_titles`, ... *(Superseded 2026-11-08: one table per kind, `lake.raw.bls.qcew.qtrly_singlefile`, partitioned by `filename`; plan §6.)* |
 
 ## How OEWS/CES were committed (to mirror)
 

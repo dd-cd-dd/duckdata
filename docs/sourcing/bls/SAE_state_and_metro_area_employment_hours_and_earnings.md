@@ -2,7 +2,7 @@
 
 Index: <https://download.bls.gov/pub/time.series/sm/> (directory listing of every `sm.*` flat file; program data page: <https://www.bls.gov/sae/data/>).
 
-Raw lake tables: `lake.bls.raw.sm_*`, one table per fetched file (`sm.series` -> `lake.bls.raw.sm_series`, `sm.data.1.AllData` -> `lake.bls.raw.sm_data_1_alldata`).
+Raw lake tables: `lake.raw.bls.sae.*`, one table per fetched file (`sm.series` -> `lake.raw.bls.sae.series`, `sm.data.1.AllData` -> `lake.raw.bls.sae.data_1_alldata`). Below, `sae.<table>` is short for `lake.raw.bls.sae.<table>`; an `sm.` name is always BLS's file.
 
 SAE is the state and metropolitan-area half of the BLS Current Employment Statistics (CES) payroll survey: monthly employment, hours and earnings estimates by industry for the 50 states, DC, Puerto Rico, the Virgin Islands and about 430 metropolitan areas and divisions ([program home](https://www.bls.gov/sae/)). BLS publishes the whole database as tab-separated text files in the LABSTAT `time.series` directory `sm`. We fetch the series catalogue, the eight mapping files and the single all-history data file (10 files, about 549 MB uncompressed) and land each one unchanged, apart from trimming and typing, as its own table. Meaning of the codes, measures and revisions is in the [SAE knowledge base](../../knowledge-base/bls/sae/README.md); producer-wide notes are in the [BLS sourcing README](README.md).
 
@@ -24,16 +24,16 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 
 | File | Lake table | Bytes | Rows | Columns as landed |
 |---|---|---:|---:|---|
-| `sm.area` | `sm_area` | 12,644 | 433 | `area_code`, `area_name` |
-| `sm.data_type` | `sm_data_type` | 819 | 13 | `data_type_code`, `data_type_text` |
-| `sm.footnote` | `sm_footnote` | 58 | 2 | `footnote_code`, `footnote_text` |
-| `sm.industry` | `sm_industry` | 14,684 | 310 | `industry_code`, `industry_name` |
-| `sm.period` | `sm_period` | 419 | 13 | `period`, `mm`, `month` |
-| `sm.seasonal` | `sm_seasonal` | 79 | 2 | `seasonal_code`, `seasonal_text` |
-| `sm.state` | `sm_state` | 809 | 55 | `state_code`, `state_name` |
-| `sm.supersector` | `sm_supersector` | 566 | 22 | `supersector_code`, `supersector_name` |
-| `sm.series` | `sm_series` | 1,880,196 | 22,927 | `series_id`, `state_code`, `area_code`, `supersector_code`, `industry_code`, `data_type_code`, `seasonal`, `benchmark_year`, `footnote_codes`, `begin_year`, `begin_period`, `end_year`, `end_period` |
-| `sm.data.1.AllData` | `sm_data_1_alldata` | 546,929,070 | 9,943,746 | `series_id`, `year`, `period`, `value`, `footnote_codes` |
+| `sm.area` | `sae.area` | 12,644 | 433 | `area_code`, `area_name` |
+| `sm.data_type` | `sae.data_type` | 819 | 13 | `data_type_code`, `data_type_text` |
+| `sm.footnote` | `sae.footnote` | 58 | 2 | `footnote_code`, `footnote_text` |
+| `sm.industry` | `sae.industry` | 14,684 | 310 | `industry_code`, `industry_name` |
+| `sm.period` | `sae.period` | 419 | 13 | `period`, `mm`, `month` |
+| `sm.seasonal` | `sae.seasonal` | 79 | 2 | `seasonal_code`, `seasonal_text` |
+| `sm.state` | `sae.state` | 809 | 55 | `state_code`, `state_name` |
+| `sm.supersector` | `sae.supersector` | 566 | 22 | `supersector_code`, `supersector_name` |
+| `sm.series` | `sae.series` | 1,880,196 | 22,927 | `series_id`, `state_code`, `area_code`, `supersector_code`, `industry_code`, `data_type_code`, `seasonal`, `benchmark_year`, `footnote_codes`, `begin_year`, `begin_period`, `end_year`, `end_period` |
+| `sm.data.1.AllData` | `sae.data_1_alldata` | 546,929,070 | 9,943,746 | `series_id`, `year`, `period`, `value`, `footnote_codes` |
 
 Total 548,839,344 bytes uncompressed. Byte sizes are from the directory listing; the `sm.data.1.AllData` row count was counted from the file.
 
@@ -56,22 +56,22 @@ Listing timestamps are a fixed UTC-5 all year, with no daylight saving: `10/20/2
 Per file, sequentially:
 
 1. Read `max(dd_as_at_date)` from the file's lake table. If the table exists and is non-empty, send one `HEAD` and compare its `Last-Modified` for equality. Equal means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`.
-2. Otherwise `GET` the file, stream it in 1 MiB chunks into `.cache/bls_<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
+2. Otherwise `GET` the file, stream it in 1 MiB chunks into `.cache/raw/bls/sae/<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
 3. Scan the cached file with polars and `create or replace table` in one DuckLake transaction. The row count written must equal the count of the file, otherwise the transaction rolls back.
 
 The comparison is equality rather than "newer", so a file BLS rolls back to an older upload is fetched again. `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
 
 Every table ends with three lineage columns, in this order, never null (the sink sets each `not null` inside its transaction, straight after the `create or replace table`, so a null rolls the sink back):
 
-| Column | Type | Definition | In `lake.bls.raw.sm_*` |
+| Column | Type | Definition | In `lake.raw.bls.sae.*` |
 |---|---|---|---|
 | `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `sm.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M09)` -> `2026-10-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `sm.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`sm.period` `2020-05-29`, `sm.seasonal` `2018-10-12`) |
 | `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per table. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `sm.series` and six mapping files at each monthly publish, whether or not their content changed |
-| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache` run directory) | One value per table: the run that actually downloaded it. A file skipped as `unchanged` keeps the value of the earlier run |
+| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache/raw/bls/sae/` run directory) | One value per table: the run that actually downloaded it. A file skipped as `unchanged` keeps the value of the earlier run |
 
 `dd_as_at_date <= dd_sourced_at` on every row. Nothing relates a data row's `dd_effective_date` to its `dd_as_at_date`: the 1939 rows and the latest month share one `dd_as_at_date`.
 
-The schema `lake.bls.raw` is created by `incubator/V1__bls_raw_schema.sql`; the tables are created by the sink and are not declared in SQL.
+The schema `lake.raw.bls.sae` is created by `incubator/V4__raw_bls_sae.sql` (its parents `lake.raw` and `lake.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL.
 
 ## The full directory
 
@@ -210,4 +210,4 @@ Values observed in `sm.data.1.AllData`:
 | Deletions | Discontinued series disappear from `sm.series` and the data files entirely |
 | How revisions are shipped | In place. Each publish replaces every file in full with the latest values; there is no delta file, no vintage column and no archive of earlier uploads |
 | How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_as_at_date`, downloads the file and replaces the whole table, which then carries the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped are skipped after one `HEAD` |
-| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. It says when BLS last posted the file, not when a given row last changed (every publish restamps every file). Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/`. A publish that is never fetched is not recoverable from BLS |
+| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. It says when BLS last posted the file, not when a given row last changed (every publish restamps every file). Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/raw/bls/sae/`. A publish that is never fetched is not recoverable from BLS |

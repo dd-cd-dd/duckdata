@@ -9,7 +9,7 @@
 > no shared `typed_file` any more. The narwhals sections below are kept as the record of why.
 
 Checked on 2026-11-07 with narwhals 2.28.0, polars 2.1.0, duckdb 2.0.0, pyrefly 1.4.0, against the
-raw files of run `bls_20261107T080828Z` and throwaway lakes hatched from `egg.sql` + V1. Replaces
+raw files of the BLS run of 2026-11-07T08:08:28Z and throwaway lakes hatched from `egg.sql` and the schema migration of the day. Replaces
 the collect-then-`write_database` sink of commit 188ebf0.
 
 ## Bottom line
@@ -25,7 +25,7 @@ previous table untouched.
 pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   ─ .collect_batches(engine="streaming", lazy=True) ─ con.register("bls_src", …)
   ─ with duckdata.open_lake("write") as con, duckdata.transaction(con):
-      create or replace table lake.bls.raw.<t> as from bls_src ─ rows == independent count, lineage set not null ? commit : raise (= rollback)
+      create or replace table lake.raw.bls.<dataset>.<t> as from bls_src ─ rows == independent count, lineage set not null ? commit : raise (= rollback)
 ```
 
 ## Why this route, and not narwhals' own DuckDB hand-off
@@ -82,7 +82,7 @@ pl.scan_csv ─ pl exprs (strip, null token, T/F, strict cast, lineage)
   5-6 GB of RSS per million 99-column rows, growing linearly (reviewer probes: 3.9 GB at 0.5M,
   7.1 GB at 1M, 12.2 GB at 2M), so an 11-26M-row HMDA LAR year would need tens of GB or spill into
   `.tmp` under the cwd. `memory_limit` alone either fails (`OutOfMemoryException` at 2 GB) or
-  crawls (4 GB: 5-9x the wall time). `hmda.replace_file_partition` sets `threads = 2` and
+  crawls (4 GB: 5-9x the wall time). `ffiec.hmda.replace_file_partition` sets `threads = 2` and
   `partitioned_write_flush_threshold = 65536` on its connection. Measured on a synthetic 99-column
   pipe LAR (~500 B/row, gzip -1), whole sink including the count pass:
 

@@ -1,24 +1,31 @@
 # dd-scrape
 
 Pulls BLS `time.series` databases from `https://download.bls.gov/pub/time.series/` and the QCEW CSV files from
-`https://data.bls.gov/cew/data/files/` into the lake's `bls.raw` schema. A `time.series` file is one table named
-after the file in lowercase with `_` for `.` (`lake.bls.raw.oe_series`, `lake.bls.raw.ce_data_0_allcesseries`,
-`lake.bls.raw.sm_series`, ...), and every sink replaces the whole table (a polars lazy scan, streamed
+`https://data.bls.gov/cew/data/files/` into the lake's raw layer, `lake.raw.<source>.<dataset>.<table>`: for BLS one
+schema per database (`oe` -> `lake.raw.bls.oews`, `ce` -> `lake.raw.bls.ces`, `sm` -> `lake.raw.bls.sae`, `qcew` ->
+`lake.raw.bls.qcew`; `bls_dataset`). A `time.series` file is one table named by the file name after its first dot, in
+lowercase with `_` for `.` (`oe.series` -> `lake.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
+`lake.raw.bls.ces.data_0_allcesseries`, `sm.series` -> `lake.raw.bls.sae.series`, ...; `bls_table`), and every sink
+replaces the whole table (a polars lazy scan, streamed
 through `collect_batches()` into one DuckDB `create or replace table` inside one DuckLake transaction). A QCEW file
 lands in the one table of its schema, named without the year (every `qcew.<y>_qtrly_singlefile` in
-`lake.bls.raw.qcew_qtrly_singlefile`, every annual one in `lake.bls.raw.qcew_annual_singlefile`, each title in its own,
-e.g. `lake.bls.raw.qcew_area_titles`), partitioned by its `filename` column, and a fetch replaces only that file's rows
-(one DuckLake transaction: `delete ... where filename = <name>`, a whole-partition drop, then `insert`). The `bls.raw`
-schema comes from the `incubator/V1__bls_raw_schema.sql` migration and the seven QCEW tables, typed and partitioned by
-`filename`, from `incubator/V4__bls_raw_qcew.sql` (the time.series tables are created by their sink), so hatch and
+`lake.raw.bls.qcew.qtrly_singlefile`, every annual one in `lake.raw.bls.qcew.annual_singlefile`, each title in its own,
+e.g. `lake.raw.bls.qcew.area_titles`), partitioned by its `filename` column, and a fetch replaces only that file's rows
+(one DuckLake transaction: `delete ... where filename = <name>`, a whole-partition drop, then `insert`). The layers and
+sources come from the `incubator/V1__lake.sql` migration, each dataset's schema from its own file
+(`V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql`, `V4__raw_bls_sae.sql`) and the seven QCEW tables, typed and partitioned
+by `filename`, from `V5__raw_bls_qcew.sql` (the time.series tables are created by their sink), so hatch and
 migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
-is no option to point it elsewhere. `series_id` is a column, not a table name. See `docs/dev/oews-extraction-plan.md`,
+is no option to point it elsewhere. `series_id` is a column, not a table name. Source file names never change: the CLI,
+the cache and the `filename` column spell a file as BLS does (`oe.series`, `sm.data_type`,
+`qcew.2024_qtrly_singlefile`), and `--db` takes BLS's own database codes. See `docs/dev/ARCHITECTURE.md` for the
+layout and `docs/dev/oews-extraction-plan.md`,
 `docs/dev/ces-extraction-plan.md` and `docs/dev/qcew-extraction-plan.md` for why. HMDA has its own section below.
 
 OEWS also has a second source, because its `time.series` directory only ever holds the current release: the yearly
 all-data workbooks at `https://www.bls.gov/oes/special-requests/oesm<YY>all.zip` (May 2011 on), each its own all-text
-table (`oe.oesm19all` -> `lake.bls.raw.oe_oesm19all`). See "OEWS history" below.
+table (`oe.oesm19all` -> `lake.raw.bls.oews.oesm19all`). See "OEWS history" below.
 
 | Database | Directory | What | Default `fetch` |
 |---|---|---|---|
@@ -67,17 +74,17 @@ uv run dd-scrape bls fetch --db qcew              # every QCEW file BLS changed 
 uv run dd-scrape bls fetch --db qcew --force      # every QCEW file, whatever the lake holds
 uv run dd-scrape bls fetch ce.series sm.data.49.VirginIslands oe.release   # any files by name; each goes to its own database
 uv run dd-scrape bls fetch oe.oesm11all oe.oesm19all   # OEWS history: the May 2011 and May 2019 all-data workbooks, one table each
-uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/bls_<timestamp>/
+uv run dd-scrape bls fetch --cache .cache         # downloads land in .cache/raw/bls/<oews|ces|sae|qcew>/<timestamp>/
 uv run dd-scrape bls fetch --help                 # the flags above with their defaults; --force is FetchArgs' field
 ```
 
 What a command returns goes to stdout, one record per line with no log prefix, so it pipes
 (`dd-scrape bls discover | sort`, `... > files.txt`, `... 2>/dev/null`); progress (the run directory, each
-`GET`/`HEAD`) and failures go to stderr through [loguru](https://loguru.readthedocs.io/). `dd-scrape hmda` does
+`GET`/`HEAD`) and failures go to stderr through [loguru](https://loguru.readthedocs.io/). `dd-scrape ffiec hmda` does
 the same.
 
 `discover` prints one line per file (`name  kind  bytes  last-modified`). `fetch` prints one line per file as it
-lands (`name  downloaded|unchanged  last-modified  bytes  rows -> lake.bls.raw.table`): `downloaded` is a fresh raw
+lands (`name  downloaded|unchanged  last-modified  bytes  rows -> lake.raw.bls.<dataset>.<table>`): `downloaded` is a fresh raw
 file, sunk; `unchanged` a file whose rows in the lake already came from the upload BLS serves now, neither downloaded
 nor sunk (0 B, 0 rows). It logs a failed file (including a lake that refuses the write or the lookup, e.g. one not
 yet migrated) and carries on, and exits 1 at the end if any file failed.
@@ -87,18 +94,21 @@ yet migrated) and carries on, and exits 1 at the end if any file failed.
 ```python
 from datetime import UTC, datetime
 
-from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, Run, ces, effective_date, oews, qcew, table_as_at
+from dd_scrape.bls import CACHE_ROOT, CE, CesArgs, OewsArgs, QcewArgs, Run, bls_dataset, bls_table, ces, effective_date, oews, qcew, table_as_at
 
 [e.name for e in ces.discover(CE) if e.kind == "data"]  # ['ce.data.0.AllCESSeries', 'ce.data.00a...', ...]
 run = Run(datetime.now(UTC).replace(microsecond=0), CACHE_ROOT)  # run.sourced_at is the dd_sourced_at of everything it writes
-run.dir.mkdir(parents=True)  # .cache/bls_<timestamp>/, where its raw files land
+run.dir("bls.oews").mkdir(parents=True)  # .cache/raw/bls/oews/<timestamp>/, where its oe files land (no exist_ok: a run owns its directories)
+run.dir("bls.ces").mkdir(parents=True)  # one run shares one stamp across its dataset directories
+run.dir("bls.qcew").mkdir(parents=True)
+bls_dataset("ce.footnote"), bls_table("ce.footnote")  # ('bls.ces', 'lake.raw.bls.ces.footnote'); ValueError for an unknown prefix
 for name in oews.defaults():  # the 10 fixed tables, oe.data.1.AllData, then the history workbooks (one GET of tables.htm; OE.defaults is the offline part)
     print(oews.fetch(run, name, OewsArgs()))  # FetchResult(name, status, as_at, bytes, rows, table)
-ces.fetch(run, "ce.footnote", CesArgs(dataset="ce"))  # "unchanged" when lake.bls.raw.ce_footnote came from the upload served now
+ces.fetch(run, "ce.footnote", CesArgs(dataset="ce"))  # "unchanged" when lake.raw.bls.ces.footnote came from the upload served now
 ces.fetch(run, "ce.footnote", CesArgs(dataset="ce", force=True))  # downloaded and sunk whatever the lake holds
-table_as_at(CE, "ce.footnote")  # the dd_as_at_date of lake.bls.raw.ce_footnote (None: no such table yet)
-oews.fetch(run, "oe.oesm19all", OewsArgs())  # zip -> its .xlsx, gzipped -> lake.bls.raw.oe_oesm19all, every cell text, or "unchanged"
-qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> its rows of lake.bls.raw.qcew_qtrly_singlefile, or "unchanged"
+table_as_at(CE, "ce.footnote")  # the dd_as_at_date of lake.raw.bls.ces.footnote (None: no such table yet)
+oews.fetch(run, "oe.oesm19all", OewsArgs())  # zip -> its .xlsx, gzipped -> lake.raw.bls.oews.oesm19all, every cell text, or "unchanged"
+qcew.fetch(run, "qcew.2026_qtrly_singlefile", QcewArgs())  # zip -> .gz (+ filename column) -> its rows of lake.raw.bls.qcew.qtrly_singlefile, or "unchanged"
 qcew.fetch(run, "qcew.area_titles", QcewArgs(force=True))  # downloaded and sunk whatever the lake holds
 qcew.partition_as_at("qcew.area_titles")  # the dd_as_at_date the lake holds for that file (None: never sunk)
 effective_date("ce.data.0.AllCESSeries", datetime(2026, 11, 10, 13, 30, tzinfo=UTC))  # the pl.Expr every sink stamps dd_effective_date with; ValueError for an unknown name shape
@@ -110,7 +120,8 @@ prefix, and each named file by the text before its first dot, to the module that
 `qcew`). Before the run starts, that database's `file_schema` (`_common.file_schema` for
 `ce` and `sm`, `oews.file_schema` for `oe`, `qcew.file_schema` for `qcew`) rejects any name it does not have. Each module has `discover`,
 `defaults`, `download` and `fetch`; how the datasets differ is code in those modules, not flags on a descriptor.
-`_common.py` holds what they share.
+`_common.py` holds what they share; the run model (`Run`, `RawFile`, `FetchResult`, `CACHE_ROOT`, `RUN_STAMP`) is
+`dd_scrape._run`'s, shared with HMDA and re-exported from `dd_scrape.bls`.
 
 ## Behaviour
 
@@ -118,9 +129,13 @@ prefix, and each named file by the text before its first dot, to the module that
   request, `User-Agent: dd-scrape/<version> (<contact>)` (Akamai 403s generic agents). The contact defaults to the
   author; set `DD_SCRAPE_CONTACT=you@example.com` when you run it yourself. Progress (each request, the run directory)
   is logged with [loguru](https://loguru.readthedocs.io/) to stderr; results are printed to stdout.
-- **One directory per run, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a fresh
-  `.cache/bls_<timestamp>/` (ISO 8601 basic UTC, e.g. `bls_20261107T081500Z`), each file named
-  `<name>_<timestamp>.gz` after the server's `Last-Modified` (`ce.series_20261014T123000Z.gz`), gzipped at level 1
+- **One directory per run and dataset, for lineage.** Every `fetch` invocation is a run: its raw downloads land in a
+  fresh `.cache/raw/bls/<dataset>/<timestamp>/` per dataset it touches (ISO 8601 basic UTC, e.g.
+  `.cache/raw/bls/ces/20261107T081500Z/`; the cache mirrors the lake path `lake.raw.bls.<dataset>`), each file named
+  `<name>_<timestamp>.gz` after the server's `Last-Modified` (`ce.series_20261014T123000Z.gz`). One `fetch` over
+  several datasets shares one timestamp across its dataset directories; they are created before the first request,
+  and one that already exists is an error (two runs of one dataset in the same second must not share a directory).
+  Files are gzipped at level 1
   (about 10x smaller; level 6 saves only another fifth at 4x the CPU). polars reads the `.gz` directly, and the gzip
   header carries `Last-Modified` rather than the download time, so the same body always gives the same bytes. Every
   table ends with three lineage columns, never null (`docs/dev/ARCHITECTURE.md`, "Lineage"): `dd_effective_date`
@@ -128,7 +143,7 @@ prefix, and each named file by the text before its first dot, to the module that
   time zone`), the `Last-Modified` of the bytes it came from; and `dd_sourced_at` (`timestamp with time zone`), the
   run's start. The last two are a raw file's name and its run directory's, so any row can be traced to the exact raw
   file. Every file a run
-  downloads is sunk, replacing the table (for qcew, the file's rows of it), so `bls.raw` always holds the upload BLS
+  downloads is sunk, replacing the table (for qcew, the file's rows of it), so `lake.raw.bls` always holds the upload BLS
   served at the last fetch; a file that is `unchanged` is neither downloaded nor sunk, its rows already being that
   upload, so a run directory holds only the files that changed.
 - **Effective date.** `effective_date(name, as_at)` (`_common.py`) is the one derivation for every BLS file, chosen by
@@ -157,8 +172,8 @@ prefix, and each named file by the text before its first dot, to the module that
   mapped pages from the row-count pass; `set memory_limit` / `threads` on DuckDB if a hard cap matters). The replace
   commits only once every row has been cast and the rows written match an independent count, otherwise it rolls back,
   so a table (for qcew, one file's partition of it) is always either the previous fetch or this one. A qcew table is
-  never created by the sink: `V4__bls_raw_qcew.sql` declares all seven (columns exactly the typed frame's, NOT NULL
-  but the three `*disclosure_code`, partitioned by `filename`), so a lake not migrated through V4 fails the sink with
+  never created by the sink: `V5__raw_bls_qcew.sql` declares all seven (columns exactly the typed frame's, NOT NULL
+  but the three `*disclosure_code`, partitioned by `filename`), so a lake not migrated through V5 fails the sink with
   `duckdb.CatalogException`. A token that fails its cast surfaces as
   `duckdb.InvalidInputException` (a `duckdb.Error`, as is a lake that refuses the write). Each sink opens its own
   short-lived connection (`duckdata.open_lake("write")`) and writes in one `duckdata.transaction`; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
@@ -168,7 +183,8 @@ prefix, and each named file by the text before its first dot, to the module that
   run directory: every row carries the `Last-Modified` of the upload it came from (`dd_as_at_date`), and one sink
   writes a table (for qcew, a file's `filename` partition) whole, so that stamp is one per file. Before downloading a
   file, `fetch` reads it on a read-only attach: `max(dd_as_at_date)` of the file's table for oe, ce and sm
-  (`table_as_at`; a table that does not exist yet, which the sink would create, holds nothing) and of its partition
+  (`table_as_at`, which finds the table through `duckdata.tables`; a table that does not exist yet, which the sink
+  would create, holds nothing) and of its partition
   for qcew (`qcew.partition_as_at`). When there is one, a HEAD gets the `Last-Modified` BLS serves now, and if the
   two are the same instant the file is `unchanged` (no GET, no sink, 0 B, 0 rows). A different stamp, earlier or
   later, or nothing held (no HEAD then) is downloaded and sunk: the lake follows the server, rollbacks included. That
@@ -178,7 +194,8 @@ prefix, and each named file by the text before its first dot, to the module that
   for a file that has. `--force` skips the lookup and the HEAD and downloads and sinks every file. A sink cut short
   rolls back whole, so the lake always holds a file's previous upload, its new one, or none: a run that died is resumed
   by running it again (the one file whose download completed but whose sink did not is downloaded again). A lake
-  without the `bls.raw` schema, or for qcew not migrated through V4, fails the lookup before any request (with
+  without the file's dataset schema (`lake.raw.bls.oews`, ...), or for qcew not migrated through V5, fails the lookup
+  before any request (with
   `--force`, the sink after the download). A download streams through gzip onto its stamped name and is deleted if
   it fails, so a failed download leaves nothing behind. Old run directories can be deleted freely: nothing reads them
   again.
@@ -207,8 +224,8 @@ zip), part of oe's defaults, fetched by name, compared with the lake by `Last-Mo
 differences are in `_oews.py`:
 
 - **Names.** `oe.oesm<YY>all`, two ASCII digits, matched whole before any request or write; table
-  `lake.bls.raw.oe_oesm<YY>all`. The per-level zips (`oesm25nat`, ...) and 1997 to 2010 (which have no all-data
-  file) are not history files. No migration: like every `oe_*` table, the sink creates it.
+  `lake.raw.bls.oews.oesm<YY>all`. The per-level zips (`oesm25nat`, ...) and 1997 to 2010 (which have no all-data
+  file) are not history files. No migration: like every `lake.raw.bls.oews` table, the sink creates it.
 - **Download.** Neither the HEAD nor the GET follows redirects and only a 200 counts: BLS answers a zip it does not
   have with a 301 to its home page. The zip (80 MB at most) is read in memory and must hold exactly one `.xlsx`
   (its inner path drifts by year); that member, CRC-checked, is what lands gzipped in the run directory.
@@ -227,17 +244,18 @@ differences are in `_oews.py`:
 See `docs/dev/oews-extraction-plan.md` section 8 and the "History" section of
 `docs/sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md`.
 
-## HMDA (`dd-scrape hmda`, `dd_scrape.hmda`)
+## HMDA (`dd-scrape ffiec hmda`, `dd_scrape.ffiec.hmda`)
 
 The national loan-level HMDA files from `https://files.ffiec.cfpb.gov` (anonymous HTTPS, no account) into the
-lake's `hmda.raw` schema: the 2018+ public LAR (99 columns, one row per loan or application) and its transmittal
+lake's `lake.raw.ffiec.hmda` schema: the 2018+ public LAR (99 columns, one row per loan or application) and its transmittal
 sheet (TS, 10 columns, one row per filer), for the frozen yearly `snapshot` product and the weekly rebuilt `dynamic`
 one. Files are named `hmda.<snapshot|dynamic>_<year>_<lar|ts>`, a grammar every name passes, matched whole, before
 any request or write. There is no listing: URLs are built from fixed patterns and discovery HEADs each product's TS
-and LAR year by year from 2018 up to the first year with neither. Every LAR file lands in `lake.hmda.raw.lar`, every TS in `lake.hmda.raw.ts`
-(both declared by `incubator/V5__hmda_raw.sql`), one `filename` partition per file, so snapshot and dynamic rows of
-one year sit side by side. The module is self-contained (own session, retry, run directory `.cache/hmda_<stamp>/`
-and sink; nothing from `dd_scrape.bls`). See `docs/dev/hmda-extraction-plan.md` and
+and LAR year by year from 2018 up to the first year with neither. Every LAR file lands in `lake.raw.ffiec.hmda.lar`, every TS in `lake.raw.ffiec.hmda.ts`
+(both declared by `incubator/V6__raw_ffiec_hmda.sql`), one `filename` partition per file, so snapshot and dynamic rows of
+one year sit side by side. The package is self-contained (own session, retry and sink; nothing from `dd_scrape.bls`): it shares only the run
+model of `dd_scrape._run`, so its downloads land in `.cache/raw/ffiec/hmda/<stamp>/` (`run.dir("ffiec.hmda")`). The
+source is `ffiec`, as in `docs/sourcing/ffiec`, and `dd_scrape.ffiec` holds the `dd-scrape ffiec` app that registers it. See `docs/dev/hmda-extraction-plan.md` and
 `docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md`.
 
 - **Download.** One streamed GET, spooled in 1 MiB chunks into an anonymous temporary file in the run directory
@@ -265,7 +283,7 @@ and sink; nothing from `dd_scrape.bls`). See `docs/dev/hmda-extraction-plan.md` 
   start. **Lake as baseline**: a file whose partition already carries
   the `Last-Modified` served now (its `dd_as_at_date`) is `unchanged` (one HEAD, no GET); `--force` skips that check (the lake is still read first, so an unmigrated lake
   fails before any GET).
-- **Everything by default.** A bare `hmda fetch` is every published file: both products, 2018-2025 today, 32 zips and
+- **Everything by default.** A bare `ffiec hmda fetch` is every published file: both products, 2018-2025 today, 32 zips and
   ~15.4 GB (~7.7 GB per product). `--product` and `--year` filter what discovery finds (so they cost its HEADs, and
   an unpublished year selects nothing); names are taken as given, with no discovery, and exclude both options. Per
   product, year by year, TS before LAR. A selection that comes out empty is an error.
@@ -273,30 +291,141 @@ and sink; nothing from `dd_scrape.bls`). See `docs/dev/hmda-extraction-plan.md` 
   seen), the same urllib3 `Retry` and tenacity layers. A failed file is logged and the run goes on, exit 1 at the end.
   Stdout carries only the results, as bls: `discover` one line per file as its HEAD answers (`name  bytes
   last-modified`), `fetch` one per file as it lands (`name  downloaded|unchanged  last-modified  bytes  rows ->
-  lake.hmda.raw.table`); requests, the run directory and failures are on stderr.
+  lake.raw.ffiec.hmda.<lar|ts>`); requests, the run directory and failures are on stderr.
 
 ```sh
-uv run dd-scrape hmda discover                                  # HEAD every snapshot and dynamic TS/LAR zip, 2018 up to the first unpublished year (36 HEADs, no GET)
-uv run dd-scrape hmda discover --product dynamic                # one product
-uv run dd-scrape hmda fetch hmda.snapshot_2025_ts               # exactly the named files
-uv run dd-scrape hmda fetch                                     # EVERYTHING: both products, every published year, ~15.4 GB of zips
-uv run dd-scrape hmda fetch --product snapshot                  # every published snapshot year: ~7.7 GB of zips
-uv run dd-scrape hmda fetch --year 2023 --year 2024             # those years' TS + LAR, both products
-uv run dd-scrape hmda fetch --product dynamic --year 2025       # that year's dynamic TS + LAR
-uv run dd-scrape hmda fetch --force hmda.snapshot_2025_ts       # whatever the lake holds
+uv run dd-scrape ffiec hmda discover                                  # HEAD every snapshot and dynamic TS/LAR zip, 2018 up to the first unpublished year (36 HEADs, no GET)
+uv run dd-scrape ffiec hmda discover --product dynamic                # one product
+uv run dd-scrape ffiec hmda fetch hmda.snapshot_2025_ts               # exactly the named files
+uv run dd-scrape ffiec hmda fetch                                     # EVERYTHING: both products, every published year, ~15.4 GB of zips
+uv run dd-scrape ffiec hmda fetch --product snapshot                  # every published snapshot year: ~7.7 GB of zips
+uv run dd-scrape ffiec hmda fetch --year 2023 --year 2024             # those years' TS + LAR, both products
+uv run dd-scrape ffiec hmda fetch --product dynamic --year 2025       # that year's dynamic TS + LAR
+uv run dd-scrape ffiec hmda fetch --force hmda.snapshot_2025_ts       # whatever the lake holds
 ```
 
 ```python
 from datetime import UTC, datetime
 
-from dd_scrape import hmda
+from dd_scrape.ffiec import hmda
 
 next(hmda.discover(("snapshot",)))  # ListingEntry(name='hmda.snapshot_2018_ts', size=228057, modified=...): a generator
 run = hmda.Run(datetime.now(UTC).replace(microsecond=0), hmda.CACHE_ROOT)
-run.dir.mkdir(parents=True)  # .cache/hmda_<timestamp>/
+run.dir("ffiec.hmda").mkdir(parents=True)  # .cache/raw/ffiec/hmda/<timestamp>/
 hmda.fetch(run, "hmda.snapshot_2025_ts")  # FetchResult(name, status, as_at, bytes, rows, table)
 hmda.partition_as_at("hmda.snapshot_2025_ts")  # the dd_as_at_date the partition holds (None: never sunk)
 ```
+
+## Full rebuild
+
+Wiping the cache and the lake and rebuilding full history, one process per dataset in parallel. Run from the repo
+root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (the checks are `assert`s). Disk: about
+30 GB of cache and 35 GB of lake. Wall clock: about 35-40 minutes. The reasoning and the concurrency tests behind the
+rules are in `docs/dev/lineage-and-schema-refactor-plan.md` section 6.
+
+**1. Serial preamble** (one process, before anything else starts):
+
+```sh
+just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
+uv run incubate init
+uv run incubate migrate               # V1..V9
+mkdir -p .cache                       # home of the lock files below
+```
+
+`duckdata/incubator.duckdb` is exclusively locked while `incubate` runs: finish this first, and do not run `incubate`
+again during the rebuild.
+
+**2. One process per dataset, in parallel.** Each runs its commands in order, in the foreground, and nothing else
+writes its tables.
+
+| Dataset | Commands | Volume | Duration |
+|---|---|---|---|
+| **oews** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db oe` then `uv run dd-clean bls build oews.national oews.geo` | 11 time.series files (about 125 MB gz) + 15 workbooks 2011-2025 (1.13 GB of zips) | fetch about 5 min, build about 30 s |
+| **ces** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db ce` then `uv run dd-clean bls build ces.monthly ces.annual` | 8 files, 57 MB gz; `ce.data.0.AllCESSeries` is the whole history (1939 on) | fetch about 30 s (plus lock wait), build about 1 min |
+| **sae** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db sm` (no clean build exists) | 10 files, 58 MB gz; `sm.data.1.AllData` is the whole history | about 30 s (plus lock wait) |
+| **qcew** | `uv run dd-scrape bls fetch --db qcew` then `flock .cache/heavy.lock uv run dd-clean bls build qcew.quarterly qcew.annual` | 5 titles + 36 annual + 37 quarterly files, 1990-2026; about 11 GB down, 15 GB cache, 15.8 GB raw parquet, 5.8 GB data | fetch about 31 min, build 3-4 min (peak about 7.8 GB RSS) |
+| **hmda** | `flock .cache/heavy.lock uv run dd-scrape ffiec hmda fetch` (no clean build exists) | 32 zips (snapshot + dynamic, 2018-2025, TS and LAR); 15.4 GB down, 14 GB cache, 14 GB lake | about 30 min (peak 4.3 GB RSS per 13.5M-row LAR; the 26M-row 2020/2021 files are larger, unmeasured) |
+
+Full history needs no flag: the BLS `All*` files and the yearly QCEW/HMDA/OEWS file lists are the whole history, and
+on an empty lake every file is "never sunk". Do not pass `--force`.
+
+**Rules.**
+
+1. **One writer process per table.** Writers of the same table conflict even on different `filename` partitions
+   (`duckdb.TransactionException: ... Transaction conflict`, nothing written). One process per dataset satisfies it,
+   because no table is shared between datasets. Never split one dataset across processes: not HMDA snapshot and
+   dynamic (both write `lar` and `ts`), not QCEW by year, not OEWS time.series and workbooks.
+2. **A dataset's build starts only after its own fetch has exited 0** (the build reads its raw tables; CES
+   `one_vintage` also needs both CES tables built in one invocation).
+3. **One process per BLS host.** `download.bls.gov` serves the oe, ce and sm time.series files behind Akamai: the
+   three fetches take `.cache/download.bls.gov.lock` and run one after another (about 7 minutes in total, in any
+   order). QCEW's zips come from `data.bls.gov` and HMDA's from `files.ffiec.cfpb.gov`, so they run freely alongside.
+   `www.bls.gov` is shared between the OEWS workbooks and about 11 small QCEW requests and deliberately not locked.
+4. **Memory.** `.cache/heavy.lock` keeps the two big-memory steps (HMDA's sink, QCEW's build) from overlapping.
+5. **Retry.** A failed file (network, zip, lake conflict, or `Failed to commit DuckLake transaction ... database is
+   locked`, which `duckdata.open_lake`'s `ducklake_max_retry_count = 100` makes rare between writers of different
+   tables) is logged and skipped and the command exits 1. On a non-zero exit rerun the *same* command, after waiting
+   30 s, then 60 s, then 120 s: a rerun fetches only what the lake lacks (files already sunk answer `unchanged` after
+   one HEAD) and a build rerun is idempotent. After the third failed rerun, stop and report the stderr; do not use
+   `--force`, do not delete anything, do not touch another dataset's tables. A 403 means the User-Agent contact was
+   rejected or the host is throttling: stop and report rather than retry (`DD_SCRAPE_CONTACT` sets the contact).
+6. `download.bls.gov` ignores `Range`: a broken download restarts that file. A QCEW or SAE release landing mid-run is
+   harmless (each file is replaced whole). A Sunday 10:00-12:00 UTC run can straddle HMDA's weekly dynamic rebuild; a
+   rerun fixes it.
+7. Verification only reads, with `open_lake()` (a read-only attach): no ad hoc writes.
+
+**3. Verification** (per dataset, after its last command exits 0; `uv run python` from the repo root). `show()`
+prints inside DuckDB, so no pytz is needed. `T0` is the instant the preamble started (UTC).
+
+```python
+from duckdata import open_lake, table, tables
+
+with open_lake() as con:
+    for layer, dataset in [("raw", "bls.oews"), ("data", "bls.oews")]:   # the schemas of the dataset being checked
+        for name in tables(con, layer, dataset):
+            con.sql(f"""
+                select '{layer}.{dataset}.{name}' as tbl, count(*) as n,
+                    count(*) filter (where dd_effective_date is null or dd_as_at_date is null
+                                     or dd_sourced_at is null) as null_stamps,
+                    min(dd_effective_date) as eff_min, max(dd_effective_date) as eff_max,
+                    min(dd_as_at_date) as as_at_min, max(dd_as_at_date) as as_at_max,
+                    min(dd_sourced_at) as src_min, max(dd_sourced_at) as src_max,
+                    count(*) filter (where dd_effective_date
+                                     <> (dd_as_at_date at time zone 'UTC')::date) as eff_not_as_at,
+                    count(*) filter (where day(dd_effective_date) <> 1) as eff_not_day_1,
+                    count(*) filter (where dd_as_at_date > dd_sourced_at) as as_at_after_sourced
+                from {table(layer, dataset, name)}
+            """).show(max_width=250)
+```
+
+Must hold for every table of every dataset: `n > 0`; `null_stamps = 0`; `as_at_after_sourced = 0`;
+`eff_not_as_at = 0` on a no-period table (mapping tables, `series`, `release`, QCEW titles) and `eff_not_day_1 = 0` on
+every other table (the two columns are meaningless the other way round); `src_min >= T0` and `src_max <= now`;
+`as_at_min >= 2014-01-01`; within one dataset's raw schema `src_min = src_max` unless a rerun was needed (then at most
+one value per attempt).
+
+Per dataset (counts are as of 2026-11-10; "at least" where the source grows with each release):
+
+| Dataset | Tables | Row counts | Effective-date expectations |
+|---|---|---|---|
+| oews | raw: 26 (11 time.series + `oesm11all`..`oesm25all`); data: 2 | `series` and `data_1_alldata` 6,023,970 each; the 15 workbooks sum to 6,196,391; `national` 2011 = 89,979, 2012 = 178,332; `geo` 2011 = 249,410; data tables hold `year` 2011..2025 | `data_1_alldata`: all `2026-04-01`; `oesm<YY>all`: one value, April 1 of 20YY + 1; `national`/`geo`: `select count(*) from ... where dd_effective_date <> make_date(year + 1, 4, 1)` = 0; `release`: one row, `May 2025` |
+| ces | raw: 8; data: 2 | `data_0_allcesseries` at least 8,404,025; `series` at least 22,049; `monthly` at least 808,868; `annual` at least 33,152 | data table: `1939-02-01` .. the month after the latest reference month; `monthly`: `dd_effective_date <> "date" + interval 1 month` = 0; `annual`: `<> make_date(year + 1, 1, 1)` = 0; one distinct `dd_as_at_date` in `monthly` and `annual` together |
+| sae | raw: 10 | `data_1_alldata` at least 9,943,746; `series` at least 22,927 | data table: `1939-02-01` .. the month after the latest reference month; `count(*) where period = 'M13' and dd_effective_date <> make_date(year + 1, 1, 1)` = 0 |
+| qcew | raw: 7; data: 2 | `qtrly_singlefile` at least 405,363,915 in 37 `filename` partitions; `annual_singlefile` 100,008,232 in 36; titles 4,649 / 2,678 / 8 / 10 / 56 (area, industry, ownership, size, agglevel); `quarterly` about 395,899,607; `annual` 100,008,232 | raw quarterly: `1990-08-01` .. `2026-08-01`, and `select distinct qtr, month(dd_effective_date), year(dd_effective_date) - year` returns exactly `(1, 8, 0)`, `(2, 12, 0)`, `(3, 3, 1)`, `(4, 6, 1)`; raw and data annual: `<> make_date(year + 1, 6, 1)` = 0; per `filename`: one `dd_as_at_date` (`min = max`) |
+| hmda | raw: 2 | `lar`: 16 partitions, snapshot 137,678,531 + dynamic at least 138,216,858; `ts`: 16 partitions, 39,262 + at least 39,551 | `2019-03-01` .. `2026-03-01`; `count(*) where dd_effective_date <> make_date(activity_year + 1, 3, 1)` = 0 (cast `activity_year` if it is text); per `filename`: `min = max` for each of the three stamps |
+
+Partition count check (QCEW, HMDA):
+`select filename, count(*), min(dd_as_at_date) = max(dd_as_at_date) from <table> group by all order by all`.
+
+Cache check, per dataset: `ls .cache/raw/<source>/<dataset>/` shows one stamp directory per attempt, its name equal
+to that attempt's `dd_sourced_at`, each file's suffix equal to its table's (or partition's) `dd_as_at_date`.
+
+Final, once all five are done (one process): the row totals above in one report, and
+`uv run dd-clean bls describe oe.area oe.series oe.data.1.AllData ce.series ce.data.0.AllCESSeries
+qcew.qtrly_singlefile qcew.annual_singlefile qcew.area_titles qcew.industry_titles qcew.ownership_titles`,
+which verifies the exact schema, lineage columns included, of the raw tables dd_clean reads (`describe` takes no
+other name: not the year-bearing QCEW file names, `qcew.size_titles`, `qcew.agglevel_titles`, the SAE files or
+the `oe.oesm<YY>all` workbooks; those tables are covered by the per-table lineage query above).
 
 ## Development
 

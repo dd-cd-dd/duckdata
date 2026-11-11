@@ -34,7 +34,7 @@ Size of the monthly revisions for the total nonfarm `S` over-the-month change, 1
 
 The newest month does not exist for most series. In the 2026-11-06 files only 1,549 of 22,049 series have a 2026 `M10` row:
 
-| `ce_series.end_period` (all `end_year` 2026) | Series | Which |
+| `ces.series.end_period` (all `end_year` 2026) | Series | Which |
 |---|---:|---|
 | `M10` | 1,549 | 777 `S`, 772 `U` |
 | `M09` | 20,498 | Everything else, including all real earnings and the 11 quarterly-average series |
@@ -57,7 +57,7 @@ So 175 of 850 industries have first-release employment. Fewer have the other mea
 
 Practical rules:
 
-- Take the latest period per series from `ce_series.end_year`/`end_period`, never from a global maximum over the data table.
+- Take the latest period per series from `ces.series.end_year`/`end_period`, never from a global maximum over the data table.
 - A cross-section "as of the latest month" silently drops about 80% of industries. For full industry detail use the previous month, which all monthly series share (still preliminary), or the month before that for a complete cross-section without `P`.
 - An absent row for the latest month means "not yet published", not zero and not suppressed.
 
@@ -99,9 +99,9 @@ The flat files cannot do it. BLS publishes a separate vintage product ([descript
 
 ## Missing values and footnotes
 
-CES national has no disclosure suppression: a series either exists with a value in every period of its span or is not published at all. An industry that fails the publication standards (small sample, low response, dominance by a few reporters) is removed as a whole series at the annual review ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm), [HOM data sources](https://www.bls.gov/opub/hom/ces/data.htm)). Removed series are deleted with their history; `ce_series` lists only live series, which is why `end_year` is always the current year.
+CES national has no disclosure suppression: a series either exists with a value in every period of its span or is not published at all. An industry that fails the publication standards (small sample, low response, dominance by a few reporters) is removed as a whole series at the annual review ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm), [HOM data sources](https://www.bls.gov/opub/hom/ces/data.htm)). Removed series are deleted with their history; `ces.series` lists only live series, which is why `end_year` is always the current year.
 
-Checked on the 2026-11-06 files: between `ce_series.begin_year`/`begin_period` and `end_year`/`end_period` every monthly series has a row for every month and every quarterly-average series a row for every quarter end, and the catalogue's begin and end equal the first and last data row on all 22,049 series. The two exceptions are absent rows (not nulls) on collection-rate series: `CEU00000000C2` has no 1982 `M05` and `CEU00000000C3` no 1981 `M02`. Annual averages (`M13`) exist for exactly the series-years that have 12 monthly rows, so those two years, each series' first partial year and the current year have none.
+Checked on the 2026-11-06 files: between `ces.series.begin_year`/`begin_period` and `end_year`/`end_period` every monthly series has a row for every month and every quarterly-average series a row for every quarter end, and the catalogue's begin and end equal the first and last data row on all 22,049 series. The two exceptions are absent rows (not nulls) on collection-rate series: `CEU00000000C2` has no 1982 `M05` and `CEU00000000C3` no 1981 `M02`. Annual averages (`M13`) exist for exactly the series-years that have 12 monthly rows, so those two years, each series' first partial year and the current year have none.
 
 The only null `value` rows and all footnotes other than `P` come from one event.
 
@@ -138,7 +138,7 @@ CES history is rebuilt on the current industry classification at each NAICS revi
 - **SIC era.** SIC-based series stop with April 2003 data and live in a separate frozen database (`ee`), which is not in the lake. BLS states SIC and NAICS series are not comparable ([data access tips](https://www.bls.gov/web/empsit/cestips.htm)). Everything in `ce` before 2003 is a NAICS-basis reconstruction, which is why most detailed series start in 1990 and only aggregates reach 1939.
 - **NAICS 2022.** About 10% of CES employment was reclassified, mostly in retail trade and information. Examples: `50511000` became `50513000`; nonstore retailers `42454000` was discontinued; `55523110` and `55523120` merged into `55523150`. History was reconstructed by applying March 2022 ratios of employment moving between old and new industries, held constant back in time, usually to 1990 ([NAICS 2022 in CES](https://www.bls.gov/ces/naics/naics-2022.htm), [Monthly Labor Review, 2024](https://www.bls.gov/opub/mlr/2024/article/reconstruction-of-ces-time-series-implementing-the-naics-2022-redefinitions.htm)).
 - A reconstructed history is an approximation: the pre-2022 path of a redefined industry reflects fixed 2022 shares, not what was measured at the time.
-- An `industry_code` saved from an older pull may be absent, or mean something else, in the current files. Do not join `ce_industry` from one vintage to data from another.
+- An `industry_code` saved from an older pull may be absent, or mean something else, in the current files. Do not join `ces.industry` from one vintage to data from another.
 - A NAICS 2027 revision has been proposed by OMB ([Federal Register, 2026-07-13](https://www.govinfo.gov/content/pkg/FR-2026-07-13/pdf/2026-14086.pdf)). BLS adoption timing for CES is unverified.
 
 ## Other breaks and caveats

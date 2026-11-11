@@ -11,6 +11,7 @@ from typing import Final, Literal
 
 import polars as pl
 
+from dd_scrape._run import FetchResult, RawFile, Run
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
     LISTING_RE,
@@ -18,10 +19,7 @@ from dd_scrape.bls._common import (
     RETRY,
     SESSION,
     CesArgs,
-    FetchResult,
     ListingEntry,
-    RawFile,
-    Run,
     bls_table,
     file_url,
     is_data_file,
@@ -175,7 +173,7 @@ def defaults(db: BlsDatabase) -> tuple[str, ...]:
 
 @RETRY
 def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
-    """GET one ``db`` file into ``run.dir``, stamped with its ``Last-Modified``; unconditional."""
+    """GET one ``db`` file into its run directory, named by its ``Last-Modified``; unconditional."""
     with SESSION.get(file_url(db, name), stream=True).raise_for_status() as resp:
         if (last_modified := resp.headers.get("Last-Modified")) is None:
             raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")

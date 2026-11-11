@@ -1,6 +1,6 @@
 # QCEW: Quarterly Census of Employment and Wages (knowledge base)
 
-What the QCEW numbers in the lake mean. How the files are fetched, parsed and refreshed is in the [sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md). Field-by-field definitions are in the [data dictionary](qcew_data_dictionary.md). External facts were checked against the linked BLS pages on 2026-11-09; row counts come from project profiling of the BLS files (2026-11-07 and 2026-11-09). Statements marked "measured" were run on 2026-11-10 against the 2024 and 2025 files in `lake.bls.raw` (both final vintages); the numbers behind them are in [qcew-clean-notes.md](../../../dev/qcew-clean-notes.md).
+What the QCEW numbers in the lake mean. How the files are fetched, parsed and refreshed is in the [sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md). Field-by-field definitions are in the [data dictionary](qcew_data_dictionary.md). External facts were checked against the linked BLS pages on 2026-11-09; row counts come from project profiling of the BLS files (2026-11-07 and 2026-11-09). Statements marked "measured" were run on 2026-11-10 against the 2024 and 2025 files in `lake.raw.bls.qcew` (both final vintages); the numbers behind them are in [qcew-clean-notes.md](../../../dev/qcew-clean-notes.md).
 
 ## What the dataset contains
 
@@ -8,7 +8,7 @@ What the QCEW numbers in the lake mean. How the files are fetched, parsed and re
 |---|---|
 | Producer | U.S. Bureau of Labor Statistics with the state workforce agencies ([overview](https://www.bls.gov/cew/overview.htm)) |
 | Nature | Tabulation of administrative records: employers' quarterly unemployment-insurance (UI) tax reports plus federal agency reports. A census, not a sample; no sampling error. Formerly called ES-202 |
-| Unit of observation | One aggregate cell: area x ownership x industry, per quarter (`qcew_qtrly_singlefile`) or per year (`qcew_annual_singlefile`). No establishment- or employer-level records |
+| Unit of observation | One aggregate cell: area x ownership x industry, per quarter (`qtrly_singlefile`) or per year (`annual_singlefile`). No establishment- or employer-level records |
 | Measures | Establishment count, employment for each month, total wages, taxable wages, UI contributions, average weekly wage; annual averages and average annual pay; a location quotient and an over-the-year change for every measure |
 | Universe | Jobs covered by state UI laws or the federal UCFE program: more than 95% of U.S. jobs. Excludes proprietors, the unincorporated self-employed, unpaid family workers, railroad workers, the armed forces, most elected officials, and some farm and domestic workers |
 | Time span in the lake | 1990 to 2026 Q1 quarterly; 1990 to 2025 annual. 1990-2000 are reconstructed from SIC-coded data |
@@ -31,7 +31,7 @@ Details: [identifiers_and_classifications.md](identifiers_and_classifications.md
 - `industry_code` mixes BLS rollups (`10` total, `101`/`102` domains, `1011`-`1029` supersectors) with NAICS: hyphenated sectors (`31-33`, `44-45`, `48-49`) and 3- to 6-digit codes. QCEW-only codes: `999999` unclassified and the `238xx1`/`238xx2` residential/nonresidential splits.
 - `agglvl_code` names the level: first digit = area type (1 national, 3 CSA, 4 MSA, 5 state, 7 county, 8 MicroSA, 9 special totals), second digit = industry depth (0 total, 1 total by ownership, 2 domain, 3 supersector, 4 sector, 5-8 NAICS 3-6 digit). Rows at different levels overlap; fix this column before summing or joining.
 - Government is an ownership, not an industry. Total government is `own_code` 8, not `industry_code` 1028 (NAICS 92, public administration only).
-- The `qcew_*_titles` tables hold current code lists only; older codes in the data can lack a title, so left-join.
+- The `*_titles` tables hold current code lists only; older codes in the data can lack a title, so left-join.
 
 ### Coverage and concepts
 
@@ -95,8 +95,8 @@ Sources: [field definitions](https://www.bls.gov/help/def/ew.htm), [location quo
 | File | Contents |
 |---|---|
 | [README.md](README.md) | This summary |
-| [qcew_data_dictionary.md](qcew_data_dictionary.md) | Every field of `lake.bls.raw.qcew_qtrly_singlefile`, `qcew_annual_singlefile` and the five `qcew_*_titles` tables: type, presence, semantics |
-| [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | Every column of the analysis-ready `lake.bls.data.qcew_quarterly` and `qcew_annual`: type, when it is null, semantics. Their design is in [qcew-clean-schema.md](../../../dev/qcew-clean-schema.md) |
+| [qcew_data_dictionary.md](qcew_data_dictionary.md) | Every field of `lake.raw.bls.qcew.qtrly_singlefile`, `annual_singlefile` and the five `*_titles` tables: type, presence, semantics |
+| [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | Every column of the analysis-ready `lake.data.bls.qcew.quarterly` and `lake.data.bls.qcew.annual`: type, when it is null, semantics. Their design is in [qcew-clean-schema.md](../../../dev/qcew-clean-schema.md) |
 | [identifiers_and_classifications.md](identifiers_and_classifications.md) | Row key, area code construction, ownership, industry rollups and supersector mapping, all 56 aggregation levels, size classes, title-table caveats, LABSTAT `EN` series ID anatomy |
 | [coverage_and_measures.md](coverage_and_measures.md) | Data sources, coverage and exclusions, concept definitions, reference periods, formulas for every derived measure, imputation |
 | [disclosure_and_suppression.md](disclosure_and_suppression.md) | `N` and `-` flags, zero-fill rules by era, observed counts, government disclosure change, effect on aggregation |

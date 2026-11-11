@@ -127,9 +127,9 @@ Summary of [HOM design](https://www.bls.gov/opub/hom/ces/design.htm), [HOM data 
 - Consequence: an `S` aggregate equals the sum of its `S` components at the aggregation level, but adjusting the `U` aggregate yourself will not reproduce the published `S` value.
 - Special adjustments are made for the 4- versus 5-week interval between survey reference periods, pay-period length (hours and earnings), floating holidays, poll workers and construction weather ([Employment Situation technical note](https://www.bls.gov/news.release/empsit.tn.htm), [HOM calculation](https://www.bls.gov/opub/hom/ces/calculation.htm)).
 
-### Footnote `I` on `ce_series`
+### Footnote `I` on `ces.series`
 
-`ce_series.footnote_codes` = `I` ("Seasonally Adjusted Independently") is set on 8,272 of the 11,027 `S` series and on no `U` series. HOM calculation defines it: the lowest-level `S` series published with the first preliminary estimates are the ones summed into higher levels; "the series published after the release of first preliminary estimates are seasonally adjusted directly but are not used in aggregation", and those are flagged as independently adjusted in the database.
+`ces.series.footnote_codes` = `I` ("Seasonally Adjusted Independently") is set on 8,272 of the 11,027 `S` series and on no `U` series. HOM calculation defines it: the lowest-level `S` series published with the first preliminary estimates are the ones summed into higher levels; "the series published after the release of first preliminary estimates are seasonally adjusted directly but are not used in aggregation", and those are flagged as independently adjusted in the database.
 
 So `I` carries two facts:
 

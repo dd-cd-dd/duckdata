@@ -19,7 +19,7 @@ QCEW itself has no benchmark and no entity-level identifiers in its published fo
 
 ## CES national
 
-Lake tables `lake.bls.raw.ce_*`; see the [CES knowledge base](../ces/README.md).
+Lake tables `lake.raw.bls.ces.*`; see the [CES knowledge base](../ces/README.md).
 
 - Benchmark: once a year CES replaces its sample-based March level (not seasonally adjusted) with a universe count. UI records via QCEW supply about 97% of CES-scope employment; the remaining 3% (railroads, religious organizations, students and other non-covered groups) comes from other sources such as County Business Patterns and the Railroad Retirement Board. The difference is wedged back over the preceding eleven months, and the result is published with January data each February ([CES benchmark article](https://www.bls.gov/web/empsit/cesbmart.htm), [CES calculation](https://www.bls.gov/opub/hom/ces/calculation.htm)).
 - The QCEW counterpart of the benchmark month is `qtr` = `1`, `month3_emplvl` (the mapping follows from the definitions; BLS describes it as first-quarter QCEW data).
@@ -43,7 +43,7 @@ Comparison rules: use CES not-seasonally-adjusted series, multiply by 1,000, com
 
 ## CES state and area (SAE)
 
-Lake tables `lake.bls.raw.sm_*`; see the [SAE knowledge base](../sae/README.md), whose relationships file has the concept table from the SAE side.
+Lake tables `lake.raw.bls.sae.*`; see the [SAE knowledge base](../sae/README.md), whose relationships file has the concept table from the SAE side.
 
 - Benchmark: annual, to census counts "derived primarily" from the UI tax reports that QCEW tabulates. The 2025 benchmark replaced estimates for April 2024 to September 2025 with QCEW-based levels and was published with January 2026 data ([SAE benchmark article](https://www.bls.gov/sae/publications/benchmark-article/annual-benchmark-article.htm)). Not seasonally adjusted SAE employment for benchmarked months is therefore QCEW plus non-covered employment, not an independent measurement.
 - BLS may exclude a QCEW movement it judges non-economic: a 2025 Q1 jump in New York taxi and limousine service (NAICS 485300) was left out of the 2025 benchmark (same article, as read by the project).
@@ -59,7 +59,7 @@ SAE history is on the July 2023 delineations throughout, while QCEW uses the del
 
 ## OEWS
 
-Lake tables `lake.bls.raw.oe_*`, `lake.bls.data.oews_national`, `lake.bls.data.oews_geo`; see the [OEWS knowledge base](../oews/README.md).
+Lake tables `lake.raw.bls.oews.*`, `lake.data.bls.oews.national`, `lake.data.bls.oews.geo`; see the [OEWS knowledge base](../oews/README.md).
 
 - OEWS employment is benchmarked to QCEW: the reference employment is the average of May of the reference year and the preceding November ([OEWS technical notes](https://www.bls.gov/oes/current/oes_tec.htm)). In QCEW terms that is `month2_emplvl` of `qtr` 2 in year Y and of `qtr` 4 in year Y-1 (mapping inferred from the definitions).
 - QCEW has no occupation dimension; OEWS has no county level and no area-by-industry detail in the lake. The only shared grain is total employment by state or metro area, and nationally by industry.
@@ -75,7 +75,7 @@ Lake tables `lake.bls.raw.oe_*`, `lake.bls.data.oews_national`, `lake.bls.data.o
 
 ## HMDA
 
-Lake tables `lake.hmda.raw.lar` and `lake.hmda.raw.ts`; see the [HMDA knowledge base](../../ffiec/hmda/README.md).
+Lake tables `lake.raw.ffiec.hmda.lar` and `lake.raw.ffiec.hmda.ts`; see the [HMDA knowledge base](../../ffiec/hmda/README.md).
 
 There is no program relationship. A link is purely geographic context, for example county employment or wages next to county lending volumes.
 
@@ -87,7 +87,7 @@ There is no program relationship. A link is purely geographic context, for examp
 | `census_tract` | None | QCEW has nothing below county |
 | `lei` | None | QCEW publishes no employer identifiers. Lender-level employment cannot be derived; the nearest aggregate is an industry cell such as NAICS 522 in a county, usually suppressed in small counties |
 
-HMDA is annual by action date; pair it with `qcew_annual_singlefile`.
+HMDA is annual by action date; pair it with `annual_singlefile`.
 
 ## External datasets often compared with QCEW
 

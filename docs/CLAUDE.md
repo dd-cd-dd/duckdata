@@ -19,13 +19,14 @@ docs/
         <topic>.md                      # details files
 ```
 
-`<producer>` is the publishing organisation (`bls`, `ffiec`), not the lake schema: HMDA lives under `ffiec/` although
-its schema is `lake.hmda`.
+`<producer>` is the publishing organisation (`bls`, `ffiec`) and `<dataset>` one thing it publishes (`oews`, `hmda`):
+the `<source>` and `<dataset>` of the lake path `lake.<layer>.<source>.<dataset>.<table>`, so HMDA is `ffiec/hmda` here
+and `lake.raw.ffiec.hmda` in the lake.
 
 ## dev/
 
 Plans and technical documentation specific to this project. `ARCHITECTURE.md` holds the
-source -> [cache, `lake.<producer>.raw`] -> `lake.<producer>.data` overview and the lineage model (the three `dd_*`
+source -> [cache, `lake.raw.<source>.<dataset>`] -> `lake.data.<source>.<dataset>` overview and the lineage model (the three `dd_*`
 columns every table ends with), and lists the other files.
 
 ## sourcing/

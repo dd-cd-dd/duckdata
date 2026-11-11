@@ -1,10 +1,10 @@
-# QCEW data dictionary
+# QCEW data dictionary (`lake.raw.bls.qcew`)
 
-## Shared keys: `qcew_qtrly_singlefile` and `qcew_annual_singlefile`
+## Shared keys: `qtrly_singlefile` and `annual_singlefile`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `area_fips` | varchar | Always. Code set changes over time: MSA delineations are Dec 2003 for 1990-2012, Feb 2013 for 2013-2023 and July 2023 from 2024, and history is not re-tabulated. Connecticut planning regions `09110`-`09190` replace counties `09001`-`09015` from 2024. ([area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm)) | 5-character area code with leading zeros kept. `US000` nation (excludes PR and VI), `USCMS`/`USMSA`/`USNMS` all-CSA/all-MSA/non-MSA totals, `SS000` state, `SSCCC` county or county equivalent, `SS999` unknown location in state, `C` + first 4 CBSA digits for MSA or MicroSA (exceptions `C257A`, `C368A`), `CS` + 3 digits for CSA. Metropolitan Divisions are not published. Join key to `qcew_area_titles`. |
+| `area_fips` | varchar | Always. Code set changes over time: MSA delineations are Dec 2003 for 1990-2012, Feb 2013 for 2013-2023 and July 2023 from 2024, and history is not re-tabulated. Connecticut planning regions `09110`-`09190` replace counties `09001`-`09015` from 2024. ([area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm)) | 5-character area code with leading zeros kept. `US000` nation (excludes PR and VI), `USCMS`/`USMSA`/`USNMS` all-CSA/all-MSA/non-MSA totals, `SS000` state, `SSCCC` county or county equivalent, `SS999` unknown location in state, `C` + first 4 CBSA digits for MSA or MicroSA (exceptions `C257A`, `C368A`), `CS` + 3 digits for CSA. Metropolitan Divisions are not published. Join key to `area_titles`. |
 | `own_code` | varchar | Always. `4` has no NAICS-based data ([ownership titles](https://www.bls.gov/cew/classifications/ownerships/ownership-titles.htm)). | Ownership: `0` total covered, `1` federal, `2` state, `3` local, `4` international government, `5` private, `8` total government, `9` total UI-covered (excludes federal). `0`, `8` and `9` are rollups, so summing across own_code double counts. |
 | `industry_code` | varchar | Always. NAICS vintage depends on the data year: 2002 for 1990-2006 (1990-2000 reconstructed from SIC), 2007 for 2007-2010, 2012 for 2011-2016, 2017 for 2017-2021, 2022 from 2022 ([industry titles](https://www.bls.gov/cew/classifications/industry/industry-titles.htm)). | Up to 6 characters. `10` all industries, `101`/`102` goods-producing/service-providing domains, `1011`-`1029` BLS supersectors ([crosswalk](https://www.bls.gov/cew/classifications/industry/high-level-industries.htm)), hyphenated sectors `31-33`, `44-45`, `48-49`, then 3-6 digit NAICS. QCEW-specific: `238xx1`/`238xx2` residential/nonresidential splits and `999999` unclassified ([differences](https://www.bls.gov/cew/additional-resources/bls-and-qcew-naics-differences.htm)). |
 | `agglvl_code` | varchar | Always. MSA industry levels `41`-`48` are present but all `-` from 2025 Q3; sources disagree on whether the change started in Q2 or Q3 2025 ([notice](https://www.bls.gov/cew/notices/2025/change-in-the-presentation-of-metropolitan-statistical-area-data-in-qcew.htm)). | 2-digit aggregation level that the row's area, ownership and industry imply. `10`-`18` national, `30` CSA, `40`-`48` MSA (industry detail private only), `50`-`58` state, `70`-`78` county, `80` MicroSA, `91`-`96` special US/state totals. Within each block, the codes run from total through domain, supersector and sector to NAICS 3-6 ([agglvl titles](https://www.bls.gov/cew/classifications/aggregation/agg-level-titles.htm)). Filter on this column to avoid fan-out between overlapping levels. |
@@ -17,7 +17,7 @@
 | `dd_as_at_date` | timestamptz | Always (NOT NULL). One value per `filename`, or per quarter after a `--quarter` fetch. | Lineage: when, according to BLS, the data was last modified: the HTTP `Last-Modified` of the zip that delivered the row (a timestamp despite the name; `2026-08-21 15:36:22+00` for the 2026 quarterly file). The scraper compares it for equality to decide whether to re-download. Files for the last two years are overwritten in place on each release while the quarters are revised ([revisions](https://www.bls.gov/cew/revisions/)), so this column dates the vintage you hold. An upper bound on when the row last changed, not a per-row revision date; stamped about a week before the release itself. |
 | `dd_sourced_at` | timestamptz | Always (NOT NULL). | Lineage: when we started to fetch the batch: the start of the `dd-scrape` run that downloaded the row (UTC, whole seconds). A file skipped as unchanged keeps the value of the run that downloaded it. Never earlier than `dd_as_at_date`. |
 
-## Quarterly measures: `qcew_qtrly_singlefile`
+## Quarterly measures: `qtrly_singlefile`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -56,7 +56,7 @@
 | `oty_avg_wkly_wage_chg` | bigint | Same as `oty_month1_emplvl_chg`. | The difference of the two published AWWs, in dollars, not a recomputation from components. |
 | `oty_avg_wkly_wage_pct_chg` | double | Same as `oty_month1_emplvl_chg`. | OTY percent change in the published AWW. |
 
-## Annual measures: `qcew_annual_singlefile`
+## Annual measures: `annual_singlefile`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -91,19 +91,19 @@
 | `oty_avg_annual_pay_chg` | bigint | Same as `oty_annual_avg_emplvl_chg`. | The difference of the two published average annual pays, in dollars. |
 | `oty_avg_annual_pay_pct_chg` | double | Same as `oty_annual_avg_emplvl_chg`. | OTY percent change in average annual pay. |
 
-## Title tables: `qcew_area_titles`, `qcew_industry_titles`, `qcew_ownership_titles`, `qcew_size_titles`, `qcew_agglevel_titles`
+## Title tables: `area_titles`, `industry_titles`, `ownership_titles`, `size_titles`, `agglevel_titles`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `area_fips` | varchar | Always (`qcew_area_titles`). Current vintage only, so historic codes in the data (pre-2013 MSAs, pre-2024 Connecticut counties) may have no match; older codes are on separate BLS pages ([area titles](https://www.bls.gov/cew/classifications/areas/qcew-area-titles.htm)). | Area code, the join key to `area_fips` in the data tables. 4,649 rows on 2026-11-09. Some legacy codes are kept (for example both Dade `12025` and Miami-Dade `12086`). |
+| `area_fips` | varchar | Always (`area_titles`). Current vintage only, so historic codes in the data (pre-2013 MSAs, pre-2024 Connecticut counties) may have no match; older codes are on separate BLS pages ([area titles](https://www.bls.gov/cew/classifications/areas/qcew-area-titles.htm)). | Area code, the join key to `area_fips` in the data tables. 4,649 rows on 2026-11-09. Some legacy codes are kept (for example both Dade `12025` and Miami-Dade `12086`). |
 | `area_title` | varchar | Always. | Area name, for example `Autauga County, Alabama`. |
-| `industry_code` | varchar | Always (`qcew_industry_titles`). Current list, which also keeps some codes of older NAICS vintages. | Industry code, the join key to `industry_code`. 2,678 rows on 2026-11-10 (2,677 on 2026-11-09). |
+| `industry_code` | varchar | Always (`industry_titles`). Current list, which also keeps some codes of older NAICS vintages. | Industry code, the join key to `industry_code`. 2,678 rows on 2026-11-10 (2,677 on 2026-11-09). |
 | `industry_title` | varchar | Always. Whitespace stripped on load. | Industry name. The title repeats the code, for example `10 Total, all industries` for the BLS rollups and `NAICS 445 Food and beverage retailers` for NAICS codes. Codes that exist only in an older NAICS vintage are prefixed with it, for example `NAICS12 21111 Oil and gas extraction` (519 rows with a `NAICS02`, `NAICS07`, `NAICS12` or `NAICS17` prefix on 2026-11-09). |
-| `own_code` | varchar | Always (`qcew_ownership_titles`). | Ownership code (`0`-`5`, `8`, `9`). 8 rows. |
+| `own_code` | varchar | Always (`ownership_titles`). | Ownership code (`0`-`5`, `8`, `9`). 8 rows. |
 | `own_title` | varchar | Always. | Ownership name, for example `Private`. |
-| `size_code` | varchar | Always (`qcew_size_titles`). | Size class `0`-`9`. 10 rows. Only `0` occurs in the singlefiles. |
+| `size_code` | varchar | Always (`size_titles`). | Size class `0`-`9`. 10 rows. Only `0` occurs in the singlefiles. |
 | `size_title` | varchar | Always. | Size-class label: `0` all sizes, then `1` <5, `2` 5-9, `3` 10-19, `4` 20-49, `5` 50-99, `6` 100-249, `7` 250-499, `8` 500-999, `9` 1000+ employees, measured by March employment ([size titles](https://www.bls.gov/cew/classifications/size/size-titles.htm)). |
-| `agglvl_code` | varchar | Always (`qcew_agglevel_titles`). | Aggregation-level code. 56 rows, more than occur in any one singlefile (36 in 2026 Q1). |
+| `agglvl_code` | varchar | Always (`agglevel_titles`). | Aggregation-level code. 56 rows, more than occur in any one singlefile (36 in 2026 Q1). |
 | `agglvl_title` | varchar | Always. | Description of the aggregation level: its geography, its industry depth and whether it is by ownership or by size ([agglvl titles](https://www.bls.gov/cew/classifications/aggregation/agg-level-titles.htm)). |
 | `filename` | varchar | Always. Partition column. | `qcew.area_titles`, `qcew.industry_titles`, `qcew.ownership_titles`, `qcew.size_titles` or `qcew.agglevel_titles`. |
 | `dd_effective_date` | date | Always (NOT NULL). | Lineage: a title row has no period, so it is defined as available when BLS posted the file: the UTC calendar date of the row's own `dd_as_at_date` (`2026-09-01` for area and industry titles, `2021-08-13` for ownership, size and aggregation-level titles). It moves with every re-upload. |

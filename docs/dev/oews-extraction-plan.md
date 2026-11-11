@@ -6,6 +6,11 @@
 > deferred here as "phase 2". Section 8 is that phase, built on 2026-11-10: the May 2011 to May 2025 all-data
 > workbooks, one raw table per file.
 
+> **Note (2026-11-11):** the schema hierarchy refactor ([plan](lineage-and-schema-refactor-plan.md)) moved the
+> raw tables to `lake.raw.bls.oews.<table>` (no `oe` prefix: the schema carries it) and the cache to
+> `.cache/raw/bls/oews/<run stamp>/<name>_<Last-Modified stamp>.gz`. Section 8 uses the new names; sections 1 to 7
+> keep the parquet and cache paths of the original design, which was never the lake layout.
+
 Decisions drawn from the four scout docs in `docs/` (checked 2026-11-03, release `2025A01`, i.e. May 2025).
 
 ## 1. Source: the time.series flat files at `download.bls.gov/pub/time.series/oe/`
@@ -182,7 +187,7 @@ probed on 2026-11-10: every zip downloaded, every data sheet read whole.
 |---|---|---|
 | May 2011 to May 2025 | 15 zips `www.bls.gov/oes/special-requests/oesm{YY}all.zip`, one `.xlsx` each, 1.13 GB, 6,196,391 rows | **In.** One raw table per file |
 | 1997 to 2010 | 64 per-level zips, 190 legacy `.xls` members, no all-data file | **Out for now.** One table per file would be about 140 more tables with level-specific columns, title rows before the header in the early years, SIC and pre-SOC codes, and two zips that fail their CRC. It needs its own design (probably one table per level, as QCEW did per file kind) and a decision on whether pre-2011 estimates are wanted at all |
-| May 2025 from `time.series` | The existing 11 `oe_*` tables | **Kept unchanged.** It is the only source of `series_id`, footnote codes and the lookup tables. The clean build reads the workbook for 2025 as for every other year (decided in `dd_clean`, see 8.7) |
+| May 2025 from `time.series` | The existing 11 `time.series` tables of `lake.raw.bls.oews` | **Kept unchanged.** It is the only source of `series_id`, footnote codes and the lookup tables. The clean build reads the workbook for 2025 as for every other year (decided in `dd_clean`, see 8.7) |
 
 ### 8.2 One table per file
 
@@ -190,9 +195,9 @@ probed on 2026-11-10: every zip downloaded, every data sheet read whole.
 |---|---|
 | File name (CLI, logs, cache) | `oe.oesm{YY}all`: `oe.` plus the zip's name without `.zip`, as QCEW names `qcew.2024_qtrly_singlefile` |
 | URL | `https://www.bls.gov/oes/special-requests/oesm{YY}all.zip` |
-| Lake table | `bls_table(name)`: `lake.bls.raw.oe_oesm11all` ... `lake.bls.raw.oe_oesm25all` |
-| Sink | `create or replace table ... as`, whole table in one transaction, row count checked, like every other `oe_*` table |
-| Migration | **None.** `V1__bls_raw_schema.sql` already creates `lake.bls.raw`, and tables written by `create or replace` are not declared (only the partitioned QCEW and HMDA tables are, in V4 and V5). The next free number is **V8**; it is for `dd_clean` if `bls.data.oews_*` changes |
+| Lake table | `bls_table(name)`: `lake.raw.bls.oews.oesm11all` ... `lake.raw.bls.oews.oesm25all` |
+| Sink | `create or replace table ... as`, whole table in one transaction, row count checked, like every other `lake.raw.bls.oews` table |
+| Migration | **None of its own.** `V2__raw_bls_oews.sql` creates the schema `lake.raw.bls.oews` and nothing else: tables written by `create or replace` are not declared (only the partitioned QCEW and HMDA tables are, in V5 and V6). The next free number is **V10**; it is for `dd_clean` if a `lake.data.bls.oews` table changes |
 
 Why this holds up: 15 tables now and one more per year, each replaced whole, each with the columns its own year
 published. The alternative QCEW took (one declared table partitioned by `filename`) pays off at 78 files with two
@@ -264,7 +269,7 @@ where calamine gives `0.064`), needs the workbook extracted to a real file, and 
   source's label. Because every zip is re-posted at each release, `dd_as_at_date` reads 2026-05-15 on all 15
   tables: it is an upper bound on when a row last changed, not a revision date.
 - The zip is read into memory (at most 80 MB), must hold exactly one `.xlsx` member, and that member's bytes are
-  what `store_raw` keeps: `run.dir/oe.oesm25all_<stamp>.gz`. Gzip gains nothing on an `.xlsx` but keeps one cache
+  what `store_raw` keeps: `run.dir("bls.oews") / "oe.oesm25all_<stamp>.gz"`. Gzip gains nothing on an `.xlsx` but keeps one cache
   layout. **As built:** it is written at gzip level 0 (stored): level 1 took 2.3 s of an 11 s workbook to save 3%.
 - Discovery: `defaults()` appends the history files found in `tables.htm` (regex
   `special-requests/(oesm\d\dall)\.zip`, sorted) to `OE.defaults`, one GET, as `qcew.defaults()` reads its page.
@@ -309,7 +314,7 @@ dependency) and zipped in memory:
 
 **Done 2026-11-10**: `dd-clean bls build` reads the workbook tables for every year, May 2025 included, with no migration. How each point below was settled is in [oews-clean-schema.md](oews-clean-schema.md).
 
-- Read the `oe_oesm*all` tables with the year taken from the table name, `union all by name`.
+- Read the `lake.raw.bls.oews.oesm*all` tables with the year taken from the table name, `union all by name`.
 - Decode: sentinels to null plus a reason, `annual` / `hourly` to booleans, `detail` -> `detailed`, numbers cast.
 - Take names from the workbooks' own title columns: the 2025 lookup tables do not cover older codes.
 - From 2017 the row key needs `i_group` and `o_group` as well as `(area, naics, own_code, occ_code)`.

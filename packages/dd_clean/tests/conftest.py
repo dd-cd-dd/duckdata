@@ -1,10 +1,10 @@
 """Shared fixtures: no pyarrow, a log sink, and a real seeded lake in ``tmp_path``.
 
 The lake is hatched once per session as ``incubate`` would (``egg.sql``, then every migration) and
-its raw tables are written as ``dd_scrape`` writes them (stamped by its ``stamp`` with its
-``effective_date``), so ``dd_clean`` reads the real catalog, dtypes and lineage; only the rows are
-small. Each test gets its own copy: DuckLake's ``data_path`` is relative,
-so a copied directory is an independent lake.
+its raw tables are written as ``dd_scrape`` writes them (at its ``bls_table`` path under
+``lake.raw.bls.<dataset>``, stamped by its ``stamp`` with its ``effective_date``), so ``dd_clean``
+reads the real catalog, dtypes and lineage; only the rows are small. Each test gets its own copy:
+DuckLake's ``data_path`` is relative, so a copied directory is an independent lake.
 """
 
 import importlib.abc
@@ -362,7 +362,7 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
     ],
 }
 """year -> the rows of its all-data workbook, as ``dd_scrape`` lands them (all text, the year's own
-columns): every kind of row ``bls.data`` has and every drift the build translates, with
+columns): every kind of row ``lake.data.bls.oews`` has and every drift the build translates, with
 real-looking values."""
 CES_MANUFACTURING: Final[Mapping[str, float]] = {
     "01": 12649.0, "02": 40.6, "03": 36.93, "04": 3.1, "06": 8756.0, "07": 41.8, "08": 30.38,
@@ -408,9 +408,9 @@ CES_DATA: Final = pl.DataFrame(
     schema=file_schema(CE, "ce.data.0.AllCESSeries"),
     orient="row",
 )
-"""Real CES observations (all but the lone ``26``): every kind of row ``bls.data`` has, both
-adjustments, the footnotes A, B and P, and two data types ``CES_MEASURES`` leaves in ``bls.raw``.
-``ce.series`` stays empty: the build never reads it."""
+"""Real CES observations (all but the lone ``26``): every kind of row ``lake.data.bls.ces``
+has, both adjustments, the footnotes A, B and P, and two data types ``CES_MEASURES`` leaves in
+``lake.raw.bls.ces``. ``ce.series`` stays empty: the build never reads it."""
 CES_INDUSTRY: Final = pl.DataFrame(
     {
         "industry_code": ["00000000", "05000000", "30000000", "65621100"],

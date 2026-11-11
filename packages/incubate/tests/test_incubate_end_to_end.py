@@ -71,46 +71,71 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
 ) -> None:
     """``incubate init`` then ``incubate migrate`` with the repo's own ``incubator`` in an empty
     directory: every shipped migration applies, in version order, and a second run has nothing to
-    do. The lake ends up with ``bls.raw`` holding exactly V4's seven QCEW tables, ``bls.data`` V2's
-    two OEWS tables, V6's two CES tables and V7's two QCEW tables, and ``hmda.raw`` V5's two HMDA
-    tables, each raw QCEW and HMDA table partitioned by ``filename``.
+    do. The lake ends up with ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three
+    ``time.series`` raw schemas empty (their sinks create the tables), ``raw.bls.qcew`` holding
+    V5's seven tables, ``raw.ffiec.hmda`` V6's two, and ``data.bls.oews``, ``.ces`` and ``.qcew``
+    two each (V7-V9), each raw QCEW and HMDA table partitioned by ``filename``.
+
+    ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is
+    rebuilt with the recursive CTE of ``duckdata.tables``, inlined: ``incubate`` does not depend on
+    ``duckdata``.
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(REPO))
     inc: Incubator = load_incubator("incubator")
     assert inc.directory == REPO / "incubator"
     init(inc)
-    assert [a.filename for a in run(inc, limit=None, repeatables=True).results][:5] == [
-        "V1__bls_raw_schema.sql",
-        "V2__bls_data_oews.sql",
-        "V3__lake_target_file_size.sql",
-        "V4__bls_raw_qcew.sql",
-        "V5__hmda_raw.sql",
+    assert [a.filename for a in run(inc, limit=None, repeatables=True).results] == [
+        "V1__lake.sql",
+        "V2__raw_bls_oews.sql",
+        "V3__raw_bls_ces.sql",
+        "V4__raw_bls_sae.sql",
+        "V5__raw_bls_qcew.sql",
+        "V6__raw_ffiec_hmda.sql",
+        "V7__data_bls_oews.sql",
+        "V8__data_bls_ces.sql",
+        "V9__data_bls_qcew.sql",
     ]
     assert run(inc, limit=None, repeatables=False).results == []
 
     with duckdb.connect() as con:
         con.execute("ATTACH 'ducklake:sqlite:duckdata/catalog.sqlite' AS lake")
         assert con.execute(
-            "SELECT s.schema_name, t.table_name FROM duckdb_tables() t "
-            "JOIN duckdb_schemas() s ON t.schema_oid = s.oid "
-            "WHERE s.database_name = 'lake' AND s.parent_schema IN ('bls', 'hmda') ORDER BY ALL"
+            "WITH RECURSIVE s(oid, path) AS ("
+            "SELECT oid, schema_name FROM duckdb_schemas() "
+            "WHERE database_name = 'lake' AND parent_schema_oid IS NULL "
+            "UNION ALL "
+            "SELECT c.oid, s.path || '.' || c.schema_name "
+            "FROM duckdb_schemas() c JOIN s ON c.parent_schema_oid = s.oid "
+            "WHERE c.database_name = 'lake') "
+            "SELECT s.path, t.table_name "
+            "FROM s LEFT JOIN duckdb_tables() t "
+            "ON t.schema_oid = s.oid AND t.database_name = 'lake' "
+            "WHERE s.path <> 'main' ORDER BY ALL"
         ).fetchall() == [
-            ("data", "ces_annual"),
-            ("data", "ces_monthly"),
-            ("data", "oews_geo"),
-            ("data", "oews_national"),
-            ("data", "qcew_annual"),
-            ("data", "qcew_quarterly"),
-            ("raw", "lar"),
-            ("raw", "qcew_agglevel_titles"),
-            ("raw", "qcew_annual_singlefile"),
-            ("raw", "qcew_area_titles"),
-            ("raw", "qcew_industry_titles"),
-            ("raw", "qcew_ownership_titles"),
-            ("raw", "qcew_qtrly_singlefile"),
-            ("raw", "qcew_size_titles"),
-            ("raw", "ts"),
+            ("data", None),
+            ("data.bls", None),
+            ("data.bls.ces", "annual"),
+            ("data.bls.ces", "monthly"),
+            ("data.bls.oews", "geo"),
+            ("data.bls.oews", "national"),
+            ("data.bls.qcew", "annual"),
+            ("data.bls.qcew", "quarterly"),
+            ("raw", None),
+            ("raw.bls", None),
+            ("raw.bls.ces", None),
+            ("raw.bls.oews", None),
+            ("raw.bls.qcew", "agglevel_titles"),
+            ("raw.bls.qcew", "annual_singlefile"),
+            ("raw.bls.qcew", "area_titles"),
+            ("raw.bls.qcew", "industry_titles"),
+            ("raw.bls.qcew", "ownership_titles"),
+            ("raw.bls.qcew", "qtrly_singlefile"),
+            ("raw.bls.qcew", "size_titles"),
+            ("raw.bls.sae", None),
+            ("raw.ffiec", None),
+            ("raw.ffiec.hmda", "lar"),
+            ("raw.ffiec.hmda", "ts"),
         ]
         assert con.execute(  # every partition key in the lake: filename, per QCEW and HMDA table
             "SELECT c.column_name, count(DISTINCT pc.table_id) "

@@ -26,7 +26,7 @@ Which dimensions vary depends on the area type:
 | `S` | 635,936 | 54 | 1 (`000000`) | 852 | `01`-`17` |
 | `M` | 3,370,879 | 528 | 1 (`000000`) | 847 (773 in nonmetro areas) | `01`-`17` |
 
-The `period` of every observation is `A01` (annual, May reference) and the release id in `oe_release` is `<year>A01`.
+The `period` of every observation is `A01` (annual, May reference) and the release id in `oews.release` is `<year>A01`.
 
 ## Areas
 
@@ -38,7 +38,7 @@ The `period` of every observation is `A01` (annual, May reference) and the relea
 | Nonmetropolitan area | state FIPS + 5-digit OEWS number | 135 | "Specific to the OEWS program"; they "cover all counties that are not part of an OMB-defined metropolitan area" ([concepts](https://www.bls.gov/opub/hom/oews/concepts.htm)). The number has no meaning outside OEWS |
 
 - Area type `M` covers both metros and nonmetros. The only reliable discriminator is the `00` prefix (no state FIPS is `00`). The name is not reliable: `3900002` is "North Northeastern Ohio nonmetropolitan area (noncontiguous)".
-- A metro is listed once, under a primary state in `oe_area.state_code`. Its real state set is the hyphen-separated postal codes after the last `, ` of the area name (`New York-Newark-Jersey City, NY-NJ`); 43 of 393 metros span more than one state. Rolling metros up by `state_code` is wrong (it gives New Jersey 471,190 jobs against the state row's 4,285,720).
+- A metro is listed once, under a primary state in `oews.area.state_code`. Its real state set is the hyphen-separated postal codes after the last `, ` of the area name (`New York-Newark-Jersey City, NY-NJ`); 43 of 393 metros span more than one state. Rolling metros up by `state_code` is wrong (it gives New Jersey 471,190 jobs against the state row's 4,285,720).
 - Metros and nonmetros of a state together cover the state's counties, but their employment does not sum to the state row (independent rounding and suppression, and cross-state metros).
 - County composition is not in the lake. BLS publishes it per release as a workbook linked from the [area definitions page](https://www.bls.gov/oes/current/msa_def.htm). In Connecticut the components are planning regions, not the former counties.
 - Delineations change between years under the same code; see [comparability_over_time.md](comparability_over_time.md).
@@ -70,7 +70,7 @@ OEWS "classifies most government establishments based on ownership rather than p
 | `999200` | 4 | State government excluding schools and hospitals |
 | `999300` | 4 | Local government excluding schools and hospitals |
 
-Hierarchy (`oe_industry.display_level`; the clean tables' `industry_level` is derived from the workbook's codes and equals it for all 444 codes), with All Occupations employment per level for May 2025:
+Hierarchy (`oews.industry.display_level`; the clean tables' `industry_level` is derived from the workbook's codes and equals it for all 444 codes), with All Occupations employment per level for May 2025:
 
 | Level | Codes | Content | Sum of All Occupations employment | Additive? |
 |---:|---:|---|---:|---|
@@ -81,7 +81,7 @@ Hierarchy (`oe_industry.display_level`; the clean tables' `industry_level` is de
 | 4 | 247 | 4-digit NAICS and OEWS combinations, `999100`/`200`/`300`, 6 ownership splits of 611 and 622 | 167,342,780 | No. Partial, and ownership splits overlap their NAICS siblings |
 | 5 | 86 | 62 selected 5/6-digit NAICS and 24 ownership splits of 6111-6117 and 6221-6223 | 49,725,940 | No. Partial and overlapping |
 
-To sum levels 4 or 5, first drop codes starting `611` or `622` whose last digit is `2`, `3` or `5`; the result is still partial. The parent sector of any industry is `sector_code` (from `oe_series`, 1:1 with `industry_code`); there is no parent pointer for intermediate levels other than the NAICS digits themselves.
+To sum levels 4 or 5, first drop codes starting `611` or `622` whose last digit is `2`, `3` or `5`; the result is still partial. The parent sector of any industry is `sector_code` (from `oews.series`, 1:1 with `industry_code`); there is no parent pointer for intermediate levels other than the NAICS digits themselves.
 
 ## Occupations
 
@@ -90,7 +90,7 @@ To sum levels 4 or 5, first drop codes starting `611` or `622` whose last digit 
 - A code in the lake may be a SOC detailed occupation (`151252`), a SOC broad occupation published as if detailed (`131020` Buyers and Purchasing Agents), or an OEWS-specific combination that is in no SOC list. The per-release [occupation definitions workbook](https://www.bls.gov/oes/oes_doc.htm) lists them.
 - SOC structure by digits: `XX0000` major group, `XXX000` (or `XXXX00`) minor group, `XXXXX0` broad occupation, otherwise detailed. The digits alone do not tell the published level, because of the aggregations above; use `display_level`.
 
-Hierarchy in `time.series` (`oe_occupation.display_level`). The clean tables' `occupation_level` uses the same four values but is read from the workbook's `O_GROUP`, which also lists the single-occupation groups: May 2025 has 23 codes at level 0, 94 at level 1, 447 at level 2 and 830 at level 3, 1,394 in all (see the last section):
+Hierarchy in `time.series` (`oews.occupation.display_level`). The clean tables' `occupation_level` uses the same four values but is read from the workbook's `O_GROUP`, which also lists the single-occupation groups: May 2025 has 23 codes at level 0, 94 at level 1, 447 at level 2 and 830 at level 3, 1,394 in all (see the last section):
 
 | Level | Codes | Content | Additive? |
 |---:|---:|---|---|
@@ -105,19 +105,19 @@ The display level is not the workbook's `O_GROUP` (below): the workbook labels a
 
 ## Correspondence with the BLS workbooks
 
-The yearly all-data workbooks ([data tables](https://www.bls.gov/oes/tables.htm); raw tables `oe_oesm<YY>all`) use different codes from `time.series`. The clean tables are built from the workbooks and carry the `time.series` codes, by the rules in the last column (`dd_clean/bls/_oews.py`; reasons in the [clean schema](../../../dev/oews-clean-schema.md), section 5). The rules were checked against `time.series` for May 2025: the same 444 industry codes, and every `time.series` key with the same level and sector.
+The yearly all-data workbooks ([data tables](https://www.bls.gov/oes/tables.htm); raw tables `oews.oesm<YY>all`) use different codes from `time.series`. The clean tables are built from the workbooks and carry the `time.series` codes, by the rules in the last column (`dd_clean/bls/_oews.py`; reasons in the [clean schema](../../../dev/oews-clean-schema.md), section 5). The rules were checked against `time.series` for May 2025: the same 444 industry codes, and every `time.series` key with the same level and sector.
 
 | Concept | `time.series` | Workbook | Workbook -> clean column |
 |---|---|---|---|
 | Area | `area_code` 7 chars | `AREA`: `99` U.S., 2-digit state FIPS, 5-digit MSA or division code, 7-char OEWS nonmetro code | `geo_area`: `0000000`; FIPS + `00000`; `00` + code; as written |
 | Area type | `areatype_code` `N`/`S`/`M` | `AREA_TYPE`: 1 U.S., 2 state, 3 territory, 4 MSA, 5 metropolitan division (through 2017), 6 nonmetropolitan area | `geo_type`: `national`; `state` (2 and 3); `metro`; `metro_division`; `nonmetro` |
-| Primary state | `oe_series.state_code` (FIPS) | `PRIM_STATE` (postal code, `US` for the nation; from 2020) | Not carried |
+| Primary state | `oews.series.state_code` (FIPS) | `PRIM_STATE` (postal code, `US` for the nation; from 2020) | Not carried |
 | Industry | `industry_code` 6 chars | `NAICS` + `NAICS_TITLE`: `000000`, a sector (`11`, `31-33`, `99`), or 6 characters, from 2017 also OEWS combinations (`3250A1`) | `industry_code`: a sector becomes its range (`11--12`, `31--34`, `99-100`); an ownership split (below) takes `OWN_CODE` as its last character; anything else is `NAICS` |
-| Industry level | `oe_industry.display_level` | `I_GROUP` (from 2017): cross-industry, sector, 3-digit ... 6-digit, and with `, ownership` (splits named so from 2019) | `industry_level`, from the shape of `NAICS`, not from `I_GROUP`: sector 2; ending `000` 3; ending `00` or holding a letter 4; else 5; a split one more than its industry |
+| Industry level | `oews.industry.display_level` | `I_GROUP` (from 2017): cross-industry, sector, 3-digit ... 6-digit, and with `, ownership` (splits named so from 2019) | `industry_level`, from the shape of `NAICS`, not from `I_GROUP`: sector 2; ending `000` 3; ending `00` or holding a letter 4; else 5; a split one more than its industry |
 | Ownership | Folded into `industry_code` | `OWN_CODE`: 1 federal, 2 state, 3 local, 5 private, and combinations (123, 235, 35, 57, 58, 59, 1235) | Read only for the splits: `NAICS` starting 611 or 622 with `OWN_CODE` 2, 3 or 5. Elsewhere it describes the industry's scope and drifts (2012 writes 5 for 1235; null on 1,154 rows of `999000` in 2016) |
-| Sector | `oe_series.sector_code`, `oe_sector` | The sector's own row | `sector_code` from the first two characters of `NAICS`; `sector_name` the sector row's title |
+| Sector | `oews.series.sector_code`, `oews.sector` | The sector's own row | `sector_code` from the first two characters of `NAICS`; `sector_name` the sector row's title |
 | Occupation | `occupation_code` without hyphen | `OCC_CODE` with hyphen | `occupation_code`: hyphen removed |
-| Occupation level | `oe_occupation.display_level` | `O_GROUP`: total, major, minor, broad, detailed (`detail` 2012-2015; blank on detailed rows in 2011) | `occupation_level`: total and major 0, minor 1, broad 2, detailed 3 |
+| Occupation level | `oews.occupation.display_level` | `O_GROUP`: total, major, minor, broad, detailed (`detail` 2012-2015; blank on detailed rows in 2011) | `occupation_level`: total and major 0, minor 1, broad 2, detailed 3 |
 | Measures | `datatype_code` 01-17 | `TOT_EMP`, `EMP_PRSE`, `H_MEAN`, `A_MEAN`, `MEAN_PRSE`, `H_PCT10` ... `A_PCT90`, `JOBS_1000`, `LOC_QUOTIENT` | The 17 measure columns ([clean data dictionary](oews_clean_data_dictionary.md)) |
 | Workbook only | none | `PCT_TOTAL` (occupation's share of industry employment), `PCT_RPT` (share of establishments reporting the occupation, from 2021), `ANNUAL` / `HOURLY` (only that unit released) | Not carried |
 | Missing value | null `value` + footnote 4, 5, 8 | `*` wage not available, `**` employment not available, `#` top-coded, `~` under 0.5% (in `PCT_RPT`) | Null; `#` also sets `hourly_wages_top_coded` / `annual_wages_top_coded` |

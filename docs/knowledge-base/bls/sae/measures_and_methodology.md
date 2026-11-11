@@ -1,6 +1,6 @@
 # SAE measures and methodology
 
-What the numbers in `lake.bls.raw.sm_data_1_alldata.value` mean and how BLS produces them. The primary source throughout is the [BLS Handbook of Methods, CES State and Area](https://www.bls.gov/opub/hom/sae/) (HOM). Checks marked "lake" were run on the vintage stamped 2026-10-20.
+What the numbers in `lake.raw.bls.sae.data_1_alldata.value` mean and how BLS produces them. The primary source throughout is the [BLS Handbook of Methods, CES State and Area](https://www.bls.gov/opub/hom/sae/) (HOM). Checks marked "lake" were run on the vintage stamped 2026-10-20.
 
 ## Concepts
 
@@ -65,7 +65,7 @@ From [HOM design](https://www.bls.gov/opub/hom/sae/design.htm) and [HOM calculat
 
 ## What gets published
 
-Publication rules explain the shape of `sm_series` ([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)):
+Publication rules explain the shape of `sae.series` ([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)):
 
 | Domain | Guaranteed employment series |
 |---|---|

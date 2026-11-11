@@ -1,10 +1,10 @@
-# HMDA extraction plan (`packages/dd_scrape`, `hmda` module, raw layer only)
+# HMDA extraction plan (`packages/dd_scrape`, `ffiec.hmda` module, raw layer only)
 
 Decisions from the HMDA scouting notes (four probes, 2026-11-09; now `docs/sourcing/ffiec/` and
 `docs/knowledge-base/ffiec/hmda/`), as built in
-`packages/dd_scrape/src/dd_scrape/hmda/` (`_schemas.py` columns and `SCHEMAS`; `_files.py` names, session,
+`packages/dd_scrape/src/dd_scrape/ffiec/hmda/` (`_schemas.py` columns and `SCHEMAS`; `_files.py` names, session,
 `head`/`discover`/`download`; `_lake.py` `replace_file_partition`, `partition_as_at`, `fetch`),
-`dd-scrape hmda` in the package's `__init__.py` (registered on the root app in `cli.py`), `incubator/V5__hmda_raw.sql` and `packages/dd_scrape/tests/test_hmda.py`. The shape is
+`dd-scrape ffiec hmda` in the package's `__init__.py` (registered on the `ffiec` app of `dd_scrape/ffiec/__init__.py`, itself registered on the root app in `cli.py`), `incubator/V6__raw_ffiec_hmda.sql` and `packages/dd_scrape/tests/test_hmda.py`. The shape is
 QCEW's (`qcew-extraction-plan.md` §6): discover -> HEAD compared with the lake's `dd_as_at_date` -> streamed
 download, the member's deflate stream rewrapped as gzip in the run dir -> a line pass, then a polars scan -> one
 DuckLake transaction replacing one `filename` partition. Lake access goes through `duckdata` (`open_lake`,
@@ -17,9 +17,11 @@ DuckLake transaction replacing one `filename` partition. Lake access goes throug
 - **No index to read.** There is no listing and no JSON of URLs (the SPA's hashed JS chunk and the GitHub
   `prod-config.json` are not dependencies we take). URLs are built from fixed patterns and their existence is
   established by HEAD.
-- **Self-contained.** `dd_scrape.hmda` owns its HTTP session, retry policy, run directory and sink. It imports
-  nothing from `dd_scrape.bls` (the user asked for HMDA's http and download logic to live entirely in its package).
-  The duplication (a niquests `Session`, a tenacity `retry`, a `Run`) is a few dozen lines, accepted.
+- **Self-contained.** `dd_scrape.ffiec.hmda` owns its HTTP session, retry policy and sink. It imports nothing from
+  `dd_scrape.bls` (the user asked for HMDA's http and download logic to live entirely in its package). The
+  duplication (a niquests `Session`, a tenacity `retry`) is a few dozen lines, accepted. The run model (`Run`,
+  `RawFile`, `FetchResult`, `CACHE_ROOT`, `RUN_STAMP`) and the lineage stamp are the shared `dd_scrape._run` and
+  `dd_scrape._lineage`; the table paths come from `duckdata.table("raw", "ffiec.hmda", kind)`.
 - **Libraries.** niquests for HTTP (HEAD semantics, `Last-Modified`, `Content-Length`, streamed body); stdlib
   `zipfile` (central directory) and `struct` (local header, gzip header and trailer) for the container; polars
   `scan_csv` for the read (it streams a `.gz`, see §4). polars and narwhals cannot open a remote zip, so they do not
@@ -29,10 +31,10 @@ DuckLake transaction replacing one `filename` partition. Lake access goes throug
 
 | In scope | Names | Table |
 |---|---|---|
-| Snapshot LAR 2018-2025 | `hmda.snapshot_<Y>_lar` | `lake.hmda.raw.lar` |
-| Snapshot TS 2018-2025 | `hmda.snapshot_<Y>_ts` | `lake.hmda.raw.ts` |
-| Dynamic LAR 2018-2025 | `hmda.dynamic_<Y>_lar` | `lake.hmda.raw.lar` |
-| Dynamic TS 2018-2025 | `hmda.dynamic_<Y>_ts` | `lake.hmda.raw.ts` |
+| Snapshot LAR 2018-2025 | `hmda.snapshot_<Y>_lar` | `lake.raw.ffiec.hmda.lar` |
+| Snapshot TS 2018-2025 | `hmda.snapshot_<Y>_ts` | `lake.raw.ffiec.hmda.ts` |
+| Dynamic LAR 2018-2025 | `hmda.dynamic_<Y>_lar` | `lake.raw.ffiec.hmda.lar` |
+| Dynamic TS 2018-2025 | `hmda.dynamic_<Y>_ts` | `lake.raw.ffiec.hmda.ts` |
 
 Name grammar (`HmdaFile.parse`): `hmda\.(snapshot|dynamic)_(20[0-9]{2})_(lar|ts)`, matched whole (the name is
 rebuilt from its parts and compared), so no name escapes a URL or a cache path; padding, a trailing newline and
@@ -59,12 +61,12 @@ and has slightly more rows; both land in the same tables, told apart by `filenam
 
 | Command | Files |
 |---|---|
-| `dd-scrape hmda discover [--product snapshot\|dynamic]...` | `discover`: per product, HEAD each year's TS then LAR from 2018 up to the first year with neither; prints name, size, Last-Modified to stdout as each is found. No GET |
-| `dd-scrape hmda fetch` (no args) | **Everything `discover` finds**: both products, every published year (today 2018-2025: 32 zips, ~15.4 GB) |
-| `dd-scrape hmda fetch --product dynamic` | Every published dynamic year (~7.7 GB) |
-| `dd-scrape hmda fetch --year 2023 --year 2024` | Those years' TS + LAR, both products |
-| `dd-scrape hmda fetch --product dynamic --year 2025` | That year's dynamic TS + LAR |
-| `dd-scrape hmda fetch hmda.snapshot_2021_lar ...` | Exactly the named files (a name not matching the grammar is a usage error before any request) |
+| `dd-scrape ffiec hmda discover [--product snapshot\|dynamic]...` | `discover`: per product, HEAD each year's TS then LAR from 2018 up to the first year with neither; prints name, size, Last-Modified to stdout as each is found. No GET |
+| `dd-scrape ffiec hmda fetch` (no args) | **Everything `discover` finds**: both products, every published year (today 2018-2025: 32 zips, ~15.4 GB) |
+| `dd-scrape ffiec hmda fetch --product dynamic` | Every published dynamic year (~7.7 GB) |
+| `dd-scrape ffiec hmda fetch --year 2023 --year 2024` | Those years' TS + LAR, both products |
+| `dd-scrape ffiec hmda fetch --product dynamic --year 2025` | That year's dynamic TS + LAR |
+| `dd-scrape ffiec hmda fetch hmda.snapshot_2021_lar ...` | Exactly the named files (a name not matching the grammar is a usage error before any request) |
 | `--force` | Download and sink even an `unchanged` file (§6) |
 | `--cache DIR` | Where run directories go (default `.cache`) |
 
@@ -76,10 +78,10 @@ and has slightly more rows; both land in the same tables, told apart by `filenam
   after a gigabyte. It is the order `discover` yields in, so `fetch` does not sort.
 - **An empty selection is an error** (`no HMDA files selected`, exit 1, no run directory): `discover` stops at the
   first unpublished year, so a withdrawn 2018 would otherwise be a silent exit 0.
-- `hmda` is its own subcommand app (`dd-scrape hmda ...`), not a `--db` of `bls`; `just seed` does not fetch HMDA.
+- `hmda` is its own subcommand app under the `ffiec` source app (`dd-scrape ffiec hmda ...`), not a `--db` of `bls`; `just seed` does not fetch HMDA.
 
 Discovery cost: per product, 18 HEADs (2018-2025's TS and LAR plus the two 404s of 2026), each after the session's 0.25 s polite
-delay (`POLITE_DELAY_S`): a live `hmda discover` made 36 HEADs in 16.9 s.
+delay (`POLITE_DELAY_S`): a live `ffiec hmda discover` made 36 HEADs in 16.9 s.
 
 ## 3. Download (`download(name, run) -> RawFile`)
 
@@ -87,7 +89,7 @@ delay (`POLITE_DELAY_S`): a live `hmda discover` made 36 HEADs in 16.9 s.
    `Last-Modified` and `Content-Length` are both required (missing -> `ValueError`). The session sends
    `Accept-Encoding: identity`, so the spooled byte count is comparable with `Content-Length` by contract, not only
    because the server was never seen to encode.
-2. Spool the body in 1 MiB chunks (`CHUNK_BYTES`) into `tempfile.TemporaryFile(dir=run.dir)` (≤1,517,953,624 B, the
+2. Spool the body in 1 MiB chunks (`CHUNK_BYTES`) into `tempfile.TemporaryFile(dir=run.dir("ffiec.hmda"))` (≤1,517,953,624 B, the
    2021 snapshot; anonymous, removed on close). The spooled byte count must equal `Content-Length`, else `ValueError`
    (a truncated body is otherwise only found by `zipfile` as an obscure `BadZipFile`). urllib3 may refuse a short body
    itself first (a retried `ChunkedEncodingError`); this check is the backstop the tests exercise.
@@ -96,7 +98,7 @@ delay (`POLITE_DELAY_S`): a live `hmda discover` made 36 HEADs in 16.9 s.
    is a `ValueError` naming them. The member name is never derived (2020 `2020_lar_pipe.txt`, 2021
    `2021_public_lar_psv.txt`, ...). It must be deflated and unencrypted, else `ValueError`.
 4. **Rewrap, no inflate.** A gzip file is a 10-byte header, a raw deflate stream and the CRC-32 and size mod 2**32; a
-   deflated zip member is the same stream. So `run.dir/<name>_<Last-Modified stamp>.gz` is a gzip header (mtime =
+   deflated zip member is the same stream. So `run.dir("ffiec.hmda") / "<name>_<Last-Modified stamp>.gz"` is a gzip header (mtime =
    Last-Modified, so the same body always gives the same bytes), the member's `compress_size` bytes copied from after
    its local header (whose name and extra lengths are its own, not the central directory's: 2018/2019 carry a zip64
    extra, 2020/2021 none), and the central directory's CRC and size. 0.3 s instead of ~14 s per uncompressed GB with
@@ -117,8 +119,10 @@ Not in memory: QCEW's `io.BytesIO` of the whole zip would be 0.6-1.5 GB of RSS h
 **Never:** inflate a member to disk un-gzipped (4.3-10.2 GB each); GET the 2017 dynamic `.txt` or a Data Browser
 `nationwide/csv` (uncompressed, 4.6 GB); send `If-None-Match` expecting a 304 (ignored: the whole body comes back).
 
-**Run directory:** `.cache/hmda_<YYYYmmddTHHMMSSZ>/` (`Run.dir`, under `CACHE_ROOT` or `--cache`; same stamp format
-as bls). The `.gz` stays as the run's record, like bls. Two runs in one second refuse to share a directory
+**Run directory:** `.cache/raw/ffiec/hmda/<YYYYmmddTHHMMSSZ>/` (`run.dir("ffiec.hmda")`, under `CACHE_ROOT` or `--cache`;
+`Run`, `CACHE_ROOT` and `RUN_STAMP` are `dd_scrape._run`'s, shared with bls). The path mirrors the lake's
+`raw.ffiec.hmda`; a file is `<name>_<as-at stamp>.gz`, e.g.
+`.cache/raw/ffiec/hmda/20261111T180012Z/hmda.dynamic_2025_lar_20261108T120030Z.gz`. The `.gz` stays as the run's record, like bls. Two runs in one second refuse to share a directory
 (`mkdir` without `exist_ok`). A run in which every file is `unchanged` still leaves its empty directory, as bls does.
 The directory stamp is the run's `dd_sourced_at` and the file stamp the file's `dd_as_at_date`.
 
@@ -135,8 +139,8 @@ frame = stamp(lf.select(typed exprs + filename),          # dd_scrape._lineage; 
 with open_lake("write") as con:  set threads = 2; set partitioned_write_flush_threshold = 65536
   with transaction(con):
     con.register("hmda_src", frame.collect_batches(engine="streaming", lazy=True))
-    delete from lake.hmda.raw.<kind> where filename = ?
-    insert into lake.hmda.raw.<kind> by name from hmda_src
+    delete from lake.raw.ffiec.hmda.<kind> where filename = ?
+    insert into lake.raw.ffiec.hmda.<kind> by name from hmda_src
     rows written == line-pass rows ? commit : raise (rollback)
 ```
 
@@ -186,27 +190,26 @@ with open_lake("write") as con:  set threads = 2; set partitioned_write_flush_th
 are not stripped or case-folded (no padding was seen; the 2025 snapshot's 4 `census_tract` values `na`/`Na` stay as
 published).
 
-## 5. Lake: `incubator/V5__hmda_raw.sql`
+## 5. Lake: `incubator/V6__raw_ffiec_hmda.sql`
 
 ```sql
-create schema if not exists lake.hmda;
-create schema if not exists lake.hmda.raw;
-create table lake.hmda.raw.lar (activity_year smallint not null, lei varchar not null, ... 97 more varchar not null,
+create schema lake.raw.ffiec.hmda;  -- lake.raw and lake.raw.ffiec are V1__lake.sql's
+create table lake.raw.ffiec.hmda.lar (activity_year smallint not null, lei varchar not null, ... 97 more varchar not null,
     filename varchar not null, dd_effective_date date not null, dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null);
-create table lake.hmda.raw.ts (activity_year smallint not null, calendar_quarter varchar not null, lei varchar not null,
+create table lake.raw.ffiec.hmda.ts (activity_year smallint not null, calendar_quarter varchar not null, lei varchar not null,
     tax_id varchar not null, agency_code varchar not null, respondent_name varchar not null,
     respondent_state varchar not null, respondent_city varchar not null, respondent_zip_code varchar not null,
     lar_count bigint not null, filename varchar not null, dd_effective_date date not null,
     dd_as_at_date timestamptz not null, dd_sourced_at timestamptz not null);
--- last: sqlfluff's duckdb dialect cannot parse it (as V4)
-alter table lake.hmda.raw.lar set partitioned by (filename);
-alter table lake.hmda.raw.ts set partitioned by (filename);
+-- last: sqlfluff's duckdb dialect cannot parse it (as V5)
+alter table lake.raw.ffiec.hmda.lar set partitioned by (filename);
+alter table lake.raw.ffiec.hmda.ts set partitioned by (filename);
 ```
 
 103 and 14 columns. Column order and types equal `SCHEMAS[kind]` exactly, and a test pins it (as for QCEW); the sink
 does not check its frame against `SCHEMAS` at run time, because the frame's schema depends only on code. The sink
-never creates a table; an unmigrated lake fails with `duckdb.CatalogException`. A schema change ships as a V6+.
+never creates a table; an unmigrated lake fails with `duckdb.CatalogException`. A schema change ships as a later migration.
 `filename` alone is the partition key: it already determines product and year, and a `(filename, activity_year)` key
 would add nothing but a second level.
 
@@ -223,7 +226,7 @@ flag-group pattern buys nothing):
 | `None` | not sent | download + sink | `downloaded` |
 | any, `force` | not sent | download + sink | `downloaded` |
 
-The lake is read first even under `force`, so a lake not migrated through V5 fails before any GET. Equality, not
+The lake is read first even under `force`, so a lake not migrated through V6 fails before any GET. Equality, not
 "newer": a rolled-back upload is re-sunk too. Content-Length is not stored (no lineage column for it); Last-Modified
 is enough and is the same header the sink stamped. Known false positive: a bulk re-upload (Nov 2025) re-downloads
 unchanged data once. `dd_effective_date` and `dd_sourced_at` take no part: an `unchanged` file keeps the
@@ -243,7 +246,7 @@ transaction, so a run that died needs only rerunning.
 | Bad CRC or deflate stream | `OSError` from the sink's line pass, before the lake is opened |
 | Naive stamp, header drift, a row without exactly the kind's field count, a row of another year | `ValueError` before the lake is opened |
 | Bad `lar_count`, count mismatch | raised inside the transaction (`duckdb.InvalidInputException` / `ValueError`) -> rollback; the previous partition stays |
-| Lake not migrated through V5 | `duckdb.CatalogException` |
+| Lake not migrated through V6 | `duckdb.CatalogException` |
 
 The CLI's per-file `_FAILURES` (`OSError`, `PolarsError`, `ValueError`, `duckdb.Error`, `BadZipFile`) covers all of
 these. Not handled on purpose: content-type checks (they vary), If-None-Match, member-CRC change detection,
@@ -273,8 +276,8 @@ and the 65,536-row flush of §4):
 
 | Run | Wall | Peak RSS | Requests | Downloaded | `.gz` on disk | Rows written |
 |---|---:|---:|---|---:|---:|---:|
-| `hmda fetch hmda.snapshot_2025_ts` | 1.9 s | 235 MB | 1 GET | 191,539 B | 191,341 B | 4,782 (TS lines 4,783 incl. header) |
-| `hmda fetch`, then the newest snapshot year only (2025 TS `unchanged`, 2025 LAR) | **1 min 27 s** | **4.33 GB** | 4 HEAD, 1 GET | 737,088,066 B | 737,087,842 B | **13,543,606** |
+| `ffiec hmda fetch hmda.snapshot_2025_ts` | 1.9 s | 235 MB | 1 GET | 191,539 B | 191,341 B | 4,782 (TS lines 4,783 incl. header) |
+| `ffiec hmda fetch`, then the newest snapshot year only (2025 TS `unchanged`, 2025 LAR) | **1 min 27 s** | **4.33 GB** | 4 HEAD, 1 GET | 737,088,066 B | 737,087,842 B | **13,543,606** |
 | the same again | 3.9 s | 183 MB | 5 HEAD, 0 GET | 0 | 0 | 0 (both `unchanged`) |
 
 - Requests: measured when a bare `fetch` was the newest snapshot year, found with 3 HEADs (the LAR of 2027, 2026,
@@ -309,7 +312,7 @@ and the 65,536-row flush of §4):
   spool gone; two members, only junk, not a zip, a stored member and a short body leave nothing and are not retried;
   a 404 or a missing header leaves nothing; a corrupt CRC or stream passes `download` and is refused by the sink's
   line pass with the lake untouched.
-- Sink: V5's tables equal `SCHEMAS` (names, order, types), 0 nullable columns of 103 and 14, partitioned by
+- Sink: V6's tables equal `SCHEMAS` (names, order, types), 0 nullable columns of 103 and 14, partitioned by
   `filename`; a LAR with sentinels, ranges, empty slots, negatives, float noise and leading zeros kept verbatim with
   no nulls; the TS typed and its text kept; the 2018 header renamed with `""` read as empty; header drift (renamed,
   dropped, comma-separated, other LTV drift, wrong kind) and a naive stamp refused before the lake; a row of another
@@ -317,7 +320,7 @@ and the 65,536-row flush of §4):
   (rollback) all leave the previous partition and the snapshot count as they were, and re-sinking replaces only its
   own partition (snapshot and dynamic of one year coexist); `partition_as_at` is the one stamp or `None`; `dd_effective_date` is
   March 1 of the file's year + 1, the same for the snapshot and the dynamic file of one year.
-- `fetch`: unchanged (HEAD only, no GET), changed (GET + sink), never-sunk (no HEAD), `force`; a lake without V5 fails
+- `fetch`: unchanged (HEAD only, no GET), changed (GET + sink), never-sunk (no HEAD), `force`; a lake without V6 fails
   before any request, even forced.
 - CLI: bare `fetch` is every published file of both products; `--product` and `--year` filter it, TS before LAR;
   names send no discovery HEAD; usage errors start no run and send nothing; an empty selection starts no run; a failed file is logged, the rest still run, exit 1; `discover` prints each file and
@@ -326,11 +329,11 @@ and the 65,536-row flush of §4):
 ## 10. Verification
 
 1. `just check` (pyrefly 0 errors, no `cast`/`Any`/`type: ignore`, ruff, sqlfluff) and `just test`: green.
-2. `uv run incubate migrate` applied V5 (103 and 14 columns); live `hmda discover` listed 2018-2025 for each product
+2. `uv run incubate migrate` applied V6 (103 and 14 columns); live `ffiec hmda discover` listed 2018-2025 for each product
    and kind (32 files, 36 HEADs, no GET) with exactly the sizes in
    `docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md`.
-3. `hmda fetch hmda.snapshot_2025_ts`, then the 2025 snapshot LAR, then the same again: done 2026-11-09, §8.
-4. **Not yet run, and only with the user's go-ahead:** a bare `hmda fetch` (everything). Then, per table in one read-only query:
+3. `ffiec hmda fetch hmda.snapshot_2025_ts`, then the 2025 snapshot LAR, then the same again: done 2026-11-09, §8.
+4. **Not yet run, and only with the user's go-ahead:** a bare `ffiec hmda fetch` (everything). Then, per table in one read-only query:
    `count(*)` by `filename`; `activity_year` equals the name's year; distinct sentinel report for the coded columns;
    TS `sum(lar_count)` vs LAR rows per file (report).
 

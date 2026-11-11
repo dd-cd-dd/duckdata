@@ -2,10 +2,10 @@
 
 Index: <https://download.bls.gov/pub/time.series/oe/> (directory listing of the BLS `time.series` database `oe`, current release only) and <https://www.bls.gov/oes/tables.htm> (links to the yearly spreadsheet zips, the only source of history; program home <https://www.bls.gov/oes/>).
 
-Raw lake tables: schema `lake.bls.raw`, one table per source file, named `oe_<file name after "oe.", lowercased, "." -> "_">`:
-`oe_area`, `oe_areatype`, `oe_datatype`, `oe_footnote`, `oe_industry`, `oe_occupation`, `oe_release`, `oe_seasonal`, `oe_sector`, `oe_series`, `oe_data_1_alldata`. History is one more table per yearly all-data workbook, `oe_oesm11all` to `oe_oesm25all` (file `oe.oesm{YY}all`), every column text (design: [extraction plan, section 8](../../dev/oews-extraction-plan.md)).
+Raw lake tables: schema `lake.raw.bls.oews` (`lake.<layer>.<source>.<dataset>`), one table per source file, named `<file name after "oe.", lowercased, "." -> "_">`:
+`area`, `areatype`, `datatype`, `footnote`, `industry`, `occupation`, `release`, `seasonal`, `sector`, `series`, `data_1_alldata`. History is one more table per yearly all-data workbook, `oesm11all` to `oesm25all` (file `oe.oesm{YY}all`), every column text. Below, a table is written `oews.<table>` for short: `oews.series` is `lake.raw.bls.oews.series`, and the clean `oews.national` is `lake.data.bls.oews.national`. The source file names keep BLS's own code (`oe.series`), as does `--db oe` (design: [extraction plan, section 8](../../dev/oews-extraction-plan.md)).
 
-OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build` derives `lake.bls.data.oews_national` and `lake.bls.data.oews_geo` from the yearly all-data workbooks instead (section "History"), one year at a time, May 2011 on ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). **The `time.series` tables therefore hold May 2025 only, and no build reads them.** `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history. Earlier years exist only as spreadsheet zips on `www.bls.gov`: one all-data workbook per year for May 2011 to May 2025 (see [History](#history-the-all-data-workbooks-may-2011-to-may-2025); `dd-scrape bls fetch` lands each as its own raw table, which the clean build does not read yet), and per-level legacy workbooks for 1997 to 2010 (see [Not collected](#not-collected)). Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
+OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. We extract it from the BLS `time.series` flat files: 10 fixed mapping/series files plus one observation file, about 1.59 GB uncompressed, fetched over plain HTTPS with no account. The directory holds only the current release (May 2025 as of 2026-11-09): 6,023,970 series with exactly one observation each. Each file replaces its lake table whole. `dd-clean bls build oews.national oews.geo` derives `lake.data.bls.oews.national` and `lake.data.bls.oews.geo` from the yearly all-data workbooks instead (section "History"), one year at a time, May 2011 on ([clean data dictionary](../../knowledge-base/bls/oews/oews_clean_data_dictionary.md)). **The `time.series` tables therefore hold May 2025 only, and no build reads them.** `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history. Earlier years exist only as spreadsheet zips on `www.bls.gov`: one all-data workbook per year for May 2011 to May 2025 (see [History](#history-the-all-data-workbooks-may-2011-to-may-2025); `dd-scrape bls fetch` lands each as its own raw table, which the clean build does not read yet), and per-level legacy workbooks for 1997 to 2010 (see [Not collected](#not-collected)). Meaning of the measures, codes, footnotes and comparability caveats: [knowledge base](../../knowledge-base/bls/oews/README.md). Producer overview: [BLS](README.md).
 
 ## Source location and discovery
 
@@ -25,7 +25,7 @@ Other files in the directory:
 
 | File | Handling |
 |---|---|
-| `oe.data.0.Current` | Byte-identical to `oe.data.1.AllData` (same size, 331,509,758 B). Fetched only when named explicitly: `dd-scrape bls fetch oe.data.0.Current` -> `lake.bls.raw.oe_data_0_current`. |
+| `oe.data.0.Current` | Byte-identical to `oe.data.1.AllData` (same size, 331,509,758 B). Fetched only when named explicitly: `dd-scrape bls fetch oe.data.0.Current` -> `lake.raw.bls.oews.data_0_current`. |
 | `oe.txt`, `oe.contacts` | Prose. Listed by `discover` as `doc`, never fetched or sunk. |
 
 Discovery (`dd-scrape bls discover --db oe`) GETs the directory URL with its trailing slash and parses the IIS `<pre>` index with one regex (date, time, byte count, link text). Each entry is classified `table` (a hard-coded fixed table), `data` (name of the shape `oe.data.<ASCII letters, digits, dots>`), `doc`, or `unknown` (anything new; nothing sinks it). Discovery is informational: `fetch` does not call it. Data files are recognised by name shape, so a data file BLS adds can be fetched by name without a code change; a new mapping file cannot.
@@ -35,10 +35,10 @@ Listing timestamps are printed in a fixed UTC-5 all year, without DST: the listi
 Fetch logic per file (`_oews.fetch`):
 
 1. Unless `--force`: read `max(dd_as_at_date)` of the file's lake table, send one `HEAD`, and compare its `Last-Modified` for equality. Equal -> `unchanged`, no download. Equality rather than "newer" means a file BLS rolls back to an earlier upload is fetched again.
-2. Otherwise `GET` the whole file, streamed in 1 MiB chunks into `CACHE/bls_<run start, YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1; default `CACHE` is `.cache`). The run directory is lineage only; nothing reads an earlier run.
-3. Parse with polars and `create or replace table lake.bls.raw.<table>` in one DuckLake transaction. The row count of the file is taken separately and must equal the count the lake reports written, else the transaction rolls back. The same transaction stamps the three lineage columns (section [Format](#format)) and sets each `NOT NULL`, so a row without one rolls the sink back too.
+2. Otherwise `GET` the whole file, streamed in 1 MiB chunks into `CACHE/raw/bls/oews/<run start, YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1; default `CACHE` is `.cache`), for example `.cache/raw/bls/oews/20261111T180000Z/oe.series_20260515T140000Z.gz`. The cache mirrors the lake path of what it feeds (`raw/<source>/<dataset>`); the directory stamp is the run's `dd_sourced_at` and the file stamp the file's `dd_as_at_date`. A fetch that spans several BLS databases shares one run start across their directories. The run directory is lineage only; nothing reads an earlier run.
+3. Parse with polars and `create or replace table lake.raw.bls.oews.<table>` in one DuckLake transaction. The row count of the file is taken separately and must equal the count the lake reports written, else the transaction rolls back. The same transaction stamps the three lineage columns (section [Format](#format)) and sets each `NOT NULL`, so a row without one rolls the sink back too.
 
-The lake must be migrated first: `incubator/V1__bls_raw_schema.sql` creates the schemas `lake.bls` and `lake.bls.raw` and declares no table, so raw tables get their types from the sink and carry no `NOT NULL` constraint but the three the sink sets on the lineage columns after every replace (`create or replace` drops them, so they are re-applied each time). A file that fails is logged and skipped; the exit status is 1 if any failed.
+The lake must be migrated first: `incubator/V1__lake.sql` creates the layer and source schemas (`lake.raw`, `lake.raw.bls`) and `incubator/V2__raw_bls_oews.sql` the dataset schema `lake.raw.bls.oews`, which declares no table, so raw tables get their types from the sink and carry no `NOT NULL` constraint but the three the sink sets on the lineage columns after every replace (`create or replace` drops them, so they are re-applied each time). A file that fails is logged and skipped; the exit status is 1 if any failed.
 
 ## Format
 
@@ -62,17 +62,17 @@ Types as landed (everything not listed is `String`; codes stay strings because o
 
 | Table | Columns, in file order |
 |---|---|
-| `oe_data_1_alldata` | `series_id`, `year` Int16, `period`, `value` Float64 (nullable), `footnote_codes` (nullable) |
-| `oe_series` | `series_id`, `seasonal`, `areatype_code`, `industry_code`, `occupation_code`, `datatype_code`, `state_code`, `area_code`, `sector_code`, `series_title`, `footnote_codes` (nullable), `begin_year` Int16, `begin_period`, `end_year` Int16, `end_period` |
-| `oe_area` | `state_code`, `area_code`, `areatype_code`, `area_name` |
-| `oe_areatype` | `areatype_code`, `areatype_name` |
-| `oe_datatype` | `datatype_code`, `datatype_name` |
-| `oe_footnote` | `footnote_code`, `footnote_text` |
-| `oe_industry` | `industry_code`, `industry_name`, `display_level` Int8, `selectable` Boolean, `sort_sequence` Int16 |
-| `oe_occupation` | `occupation_code`, `occupation_name`, `occupation_description`, `display_level` Int8, `selectable` Boolean, `sort_sequence` Int16 |
-| `oe_release` | `release_date`, `description` |
-| `oe_seasonal` | `seasonal_code`, `seasonal_text` |
-| `oe_sector` | `sector_code`, `sector_name` |
+| `oews.data_1_alldata` | `series_id`, `year` Int16, `period`, `value` Float64 (nullable), `footnote_codes` (nullable) |
+| `oews.series` | `series_id`, `seasonal`, `areatype_code`, `industry_code`, `occupation_code`, `datatype_code`, `state_code`, `area_code`, `sector_code`, `series_title`, `footnote_codes` (nullable), `begin_year` Int16, `begin_period`, `end_year` Int16, `end_period` |
+| `oews.area` | `state_code`, `area_code`, `areatype_code`, `area_name` |
+| `oews.areatype` | `areatype_code`, `areatype_name` |
+| `oews.datatype` | `datatype_code`, `datatype_name` |
+| `oews.footnote` | `footnote_code`, `footnote_text` |
+| `oews.industry` | `industry_code`, `industry_name`, `display_level` Int8, `selectable` Boolean, `sort_sequence` Int16 |
+| `oews.occupation` | `occupation_code`, `occupation_name`, `occupation_description`, `display_level` Int8, `selectable` Boolean, `sort_sequence` Int16 |
+| `oews.release` | `release_date`, `description` |
+| `oews.seasonal` | `seasonal_code`, `seasonal_text` |
+| `oews.sector` | `sector_code`, `sector_name` |
 
 Every raw table, workbook tables included, ends with the same three lineage columns, in this order, none of them ever null (the project-wide model is in [ARCHITECTURE.md](../../dev/ARCHITECTURE.md)):
 
@@ -84,14 +84,14 @@ Every raw table, workbook tables included, ends with the same three lineage colu
 
 How `dd_effective_date` is derived for each OEWS table (`dd_scrape.bls.effective_date`; `dd_sourced_at` is the run start on every row):
 
-| Table (`lake.bls.raw.`...) | Source file | `dd_effective_date` | Example effective | Example as-at |
+| Table (`lake.raw.bls.`...) | Source file | `dd_effective_date` | Example effective | Example as-at |
 |---|---|---|---|---|
-| `oe_area`, `oe_areatype`, `oe_datatype`, `oe_footnote`, `oe_industry`, `oe_occupation`, `oe_release`, `oe_sector`, `oe_series` | `oe.<table>` | No period: the UTC date of `dd_as_at_date` | `2026-05-15` | `2026-05-15 14:00:00+00` |
-| `oe_seasonal` | `oe.seasonal` | No period: the UTC date of `dd_as_at_date` | `2018-10-12` | `2018-10-12 17:21:55+00` |
-| `oe_data_1_alldata` (and `oe_data_0_current` if fetched by name) | `oe.data.1.AllData` | Per row, from (`year`, `period`): `A01` (May) -> April 1 of `year + 1` | (`2025`, `A01`) -> `2026-04-01` | `2026-05-15 14:00:00+00` |
-| `oe_oesm11all` .. `oe_oesm25all` | `oe.oesm<YY>all` | Constant from the file name (the sheet has no year column): April 1 of 20YY + 1 | `oe_oesm24all` -> `2025-04-01` | `2026-05-15 13:22:15+00` |
+| `oews.area`, `oews.areatype`, `oews.datatype`, `oews.footnote`, `oews.industry`, `oews.occupation`, `oews.release`, `oews.sector`, `oews.series` | `oe.<table>` | No period: the UTC date of `dd_as_at_date` | `2026-05-15` | `2026-05-15 14:00:00+00` |
+| `oews.seasonal` | `oe.seasonal` | No period: the UTC date of `dd_as_at_date` | `2018-10-12` | `2018-10-12 17:21:55+00` |
+| `oews.data_1_alldata` (and `oews.data_0_current` if fetched by name) | `oe.data.1.AllData` | Per row, from (`year`, `period`): `A01` (May) -> April 1 of `year + 1` | (`2025`, `A01`) -> `2026-04-01` | `2026-05-15 14:00:00+00` |
+| `oews.oesm11all` .. `oews.oesm25all` | `oe.oesm<YY>all` | Constant from the file name (the sheet has no year column): April 1 of 20YY + 1 | `oews.oesm24all` -> `2025-04-01` | `2026-05-15 13:22:15+00` |
 
-An unknown period code fails the sink (the map from period to release month is strict), and so does a null `year` or `period`, through the `NOT NULL` constraint. `dd_as_at_date <= dd_sourced_at` on every row. The no-period date moves with every re-upload, so siblings can disagree (`oe_seasonal` against the rest); that is by definition, since BLS labels a code list with nothing better. The constant that `A01` is May is guarded: a fetch of `oe.release` fails before its sink unless every `description` starts with `May ` (today `May 2025`).
+An unknown period code fails the sink (the map from period to release month is strict), and so does a null `year` or `period`, through the `NOT NULL` constraint. `dd_as_at_date <= dd_sourced_at` on every row. The no-period date moves with every re-upload, so siblings can disagree (`oews.seasonal` against the rest); that is by definition, since BLS labels a code list with nothing better. The constant that `A01` is May is guarded: a fetch of `oe.release` fails before its sink unless every `description` starts with `May ` (today `May 2025`).
 
 `series_id` is 25 characters after stripping: `OE` (2) + seasonal (1, always `U`) + areatype (1: `N`, `S`, `M`) + `area_code` (7) + `industry_code` (6) + `occupation_code` (6) + `datatype_code` (2), e.g. `OEUM001018000000000000001`. `state_code` and `sector_code` are columns of `oe.series` only. `oe.data.*` and `oe.series` hold the same set of ids, so the observation file joins 1:1 to the series file. Code meanings are in the [knowledge base](../../knowledge-base/bls/oews/README.md).
 
@@ -99,7 +99,7 @@ An unknown period code fails the sink (the map from period to release month is s
 
 - **One year only.** Every series has `begin_year = end_year = 2025` and `begin_period = end_period = A01`; every observation is `year = 2025`, `period = A01`. `oe.release` is the one-row vintage marker (`2025A01`, `May 2025`). BLS overwrites the directory at each release, so the previous year is gone from this source once the next is posted.
 - **`Current` equals `AllData`.** The two data files are byte-identical in this release (observed 2026-11-03; sizes still equal 2026-11-09). Whether they can ever differ is unverified.
-- **`-` always has a reason.** `value` is `-` in 191,336 rows, each with `footnote_codes` 4, 5 or 8; no row with a numeric value has a data-level footnote. So in `oe_data_1_alldata`, `value is null` iff `footnote_codes is not null`. Each row carries at most one footnote code.
+- **`-` always has a reason.** `value` is `-` in 191,336 rows, each with `footnote_codes` 4, 5 or 8; no row with a numeric value has a data-level footnote. So in `oews.data_1_alldata`, `value is null` iff `footnote_codes is not null`. Each row carries at most one footnote code.
 - **`oe.txt` is stale** (dated 2021-03-31). It describes series and data files as space-separated (they are tab-separated), gives the series id length as 30 (that is the padded width; the id is 25), omits `occupation_description` and `oe.contacts`, omits areatype from its id breakdown, and says annual wages are rounded to the dollar (May 2025 values are multiples of $10).
 - **File dates.** `oe.seasonal` is dated 2018-10-12 and `oe.txt` / `oe.contacts` 2021-03-31; BLS re-posts only what it regenerates. All other files carry the release instant.
 - **ETag is useless.** Every file returns the same `etag` (`"030991e73e4dc1:0"`), and `If-None-Match` returns 200.
@@ -148,7 +148,7 @@ Default fetch: 11 files, 1,593,262,270 B. Series by areatype: `N` 2,017,155; `S`
 
 ## History: the all-data workbooks (May 2011 to May 2025)
 
-**Status: fetched by `dd-scrape bls fetch` since 2026-11-10** (a bare fetch, `--db oe`, or by name: `oe.oesm19all`), one all-text raw table per workbook. `dd-clean bls build` reads these tables, and only these, for `lake.bls.data.oews_*` ([clean schema](../../dev/oews-clean-schema.md)). This section records the source as probed on 2026-11-10 with the project's session: a `HEAD` of every zip, and all 15 zips downloaded and every data sheet read whole. The design of the pull is in the [extraction plan, section 8](../../dev/oews-extraction-plan.md).
+**Status: fetched by `dd-scrape bls fetch` since 2026-11-10** (a bare fetch, `--db oe`, or by name: `oe.oesm19all`), one all-text raw table per workbook. `dd-clean bls build` reads these tables, and only these, for `lake.data.bls.oews.*` ([clean schema](../../dev/oews-clean-schema.md)). This section records the source as probed on 2026-11-10 with the project's session: a `HEAD` of every zip, and all 15 zips downloaded and every data sheet read whole. The design of the pull is in the [extraction plan, section 8](../../dev/oews-extraction-plan.md).
 
 | Item | Value |
 |---|---|
@@ -219,7 +219,7 @@ Every cell has to be read as text: measure columns mix numbers with sentinel str
 ### HTTP behaviour of `www.bls.gov/oes/special-requests/`
 
 - **A missing file is a 301, not a 404.** `oesm09all.zip`, `oesm10all.zip`, `oesm26all.zip` and `oesm27all.zip` answer `301` with `Location: /oes/home.htm`. Following the redirect ends in a `200` HTML page with its own `Last-Modified`, so these requests must not follow redirects, and anything but `200` is a failure.
-- **`Last-Modified` is the release, not the vintage.** All 15 zips were re-posted with the May 2025 release, each at its own instant between 13:07:45 and 13:23:38 GMT on 2026-05-15, although the workbooks inside were saved between 2014 and 2026 (table above). Equality with the lake's `dd_as_at_date` still detects a re-post, but every release will make every zip look changed, whether or not its workbook was. So `dd_as_at_date` reads 2026-05-15 on 2011 data: it bounds when a row last changed and does not date it. `dd_effective_date` is what orders the years (`2012-04-01` for `oe_oesm11all`).
+- **`Last-Modified` is the release, not the vintage.** All 15 zips were re-posted with the May 2025 release, each at its own instant between 13:07:45 and 13:23:38 GMT on 2026-05-15, although the workbooks inside were saved between 2014 and 2026 (table above). Equality with the lake's `dd_as_at_date` still detects a re-post, but every release will make every zip look changed, whether or not its workbook was. So `dd_as_at_date` reads 2026-05-15 on 2011 data: it bounds when a row last changed and does not date it. `dd_effective_date` is what orders the years (`2012-04-01` for `oews.oesm11all`).
 - **Corrections do reach old years.** The 2024 workbook was saved on 2026-02-24, a year after its release, days before BLS announced a [withdrawn May 2024 estimate](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm). The 2014 workbook was re-saved in 2021.
 - **`ETag` is per file here** (unlike `download.bls.gov`), but `If-None-Match` is ignored (200). `If-Modified-Since` returns 304.
 - **Range is honoured** (206 with `Content-Range`), so a zip's central directory can be listed without downloading it.

@@ -1,9 +1,9 @@
--- Where `dd-scrape bls fetch --db qcew` lands QCEW. Unlike the time.series files (V1: one
--- `bls.raw` table per file, created or replaced whole by its sink), QCEW's tables are declared
--- here, one per file *kind*, and the sink (dd_scrape.bls._qcew.replace_file_partition) only ever
--- deletes and inserts one file's rows: every `qcew.<year>_qtrly_singlefile` in
--- `qcew_qtrly_singlefile`, every `qcew.<year>_annual_singlefile` in `qcew_annual_singlefile`, each
--- of the five titles in its own. Each table is partitioned by `filename` (the BLS file name,
+-- Where `dd-scrape bls fetch --db qcew` lands QCEW: `lake.raw.bls.qcew`. Unlike the time.series
+-- datasets (V2-V4: one table per file, created or replaced whole by its sink), QCEW's tables are
+-- declared here, one per file *kind*, and the sink (dd_scrape.bls._qcew.replace_file_partition)
+-- only ever deletes and inserts one file's rows: every `qcew.<year>_qtrly_singlefile` in
+-- `qtrly_singlefile`, every `qcew.<year>_annual_singlefile` in `annual_singlefile`, each of the
+-- five titles in its own. Each table is partitioned by `filename` (the BLS file name,
 -- appended to every row by the download), so replacing one file is a whole-partition drop.
 -- Columns are each file as `download` writes it (BLS's columns, then `filename`), then the three
 -- lineage columns, and must match dd_scrape.bls.qcew.file_schema(name) plus
@@ -14,12 +14,13 @@
 -- `dd_as_at_date` the `Last-Modified` of the zip or CSV that delivered the row and `dd_sourced_at`
 -- the start of the run that downloaded it. Only the three `*disclosure_code` columns are
 -- nullable (empty = disclosed, no flag); codes stay varchar (`01000`, `C1018`, `31-33`). No
--- primary key, unique or check: DuckLake does not support them. Lives in V1's `bls.raw`.
+-- primary key, unique or check: DuckLake does not support them. The parent `lake.raw.bls` is V1's.
+create schema lake.raw.bls.qcew;
 
 -- One row per area x ownership x industry x aggregation level x size x year x quarter, 1990 on:
 -- the 42 columns of every `<year>_qtrly_singlefile` (header identical 1990-2026), then `filename`.
 -- Measures are published as 0 where `disclosure_code` is N.
-create table lake.bls.raw.qcew_qtrly_singlefile (
+create table lake.raw.bls.qcew.qtrly_singlefile (
     area_fips varchar not null,
     own_code varchar not null,
     industry_code varchar not null,
@@ -69,7 +70,7 @@ create table lake.bls.raw.qcew_qtrly_singlefile (
 );
 
 -- The annual counterpart (`qtr` is always A): the same layout over the 7 annual measures.
-create table lake.bls.raw.qcew_annual_singlefile (
+create table lake.raw.bls.qcew.annual_singlefile (
     area_fips varchar not null,
     own_code varchar not null,
     industry_code varchar not null,
@@ -115,7 +116,7 @@ create table lake.bls.raw.qcew_annual_singlefile (
 );
 
 -- The five title CSVs of www.bls.gov/cew/classifications/ (current vintage), one table each.
-create table lake.bls.raw.qcew_area_titles (
+create table lake.raw.bls.qcew.area_titles (
     area_fips varchar not null,
     area_title varchar not null,
     filename varchar not null,
@@ -124,7 +125,7 @@ create table lake.bls.raw.qcew_area_titles (
     dd_sourced_at timestamptz not null
 );
 
-create table lake.bls.raw.qcew_industry_titles (
+create table lake.raw.bls.qcew.industry_titles (
     industry_code varchar not null,
     industry_title varchar not null,
     filename varchar not null,
@@ -133,7 +134,7 @@ create table lake.bls.raw.qcew_industry_titles (
     dd_sourced_at timestamptz not null
 );
 
-create table lake.bls.raw.qcew_ownership_titles (
+create table lake.raw.bls.qcew.ownership_titles (
     own_code varchar not null,
     own_title varchar not null,
     filename varchar not null,
@@ -142,7 +143,7 @@ create table lake.bls.raw.qcew_ownership_titles (
     dd_sourced_at timestamptz not null
 );
 
-create table lake.bls.raw.qcew_size_titles (
+create table lake.raw.bls.qcew.size_titles (
     size_code varchar not null,
     size_title varchar not null,
     filename varchar not null,
@@ -151,7 +152,7 @@ create table lake.bls.raw.qcew_size_titles (
     dd_sourced_at timestamptz not null
 );
 
-create table lake.bls.raw.qcew_agglevel_titles (
+create table lake.raw.bls.qcew.agglevel_titles (
     agglvl_code varchar not null,
     agglvl_title varchar not null,
     filename varchar not null,
@@ -162,10 +163,10 @@ create table lake.bls.raw.qcew_agglevel_titles (
 
 -- Partition every table by `filename`. Last because sqlfluff's duckdb dialect cannot parse
 -- `set partitioned by` and stops linting the file at the first one.
-alter table lake.bls.raw.qcew_qtrly_singlefile set partitioned by (filename);
-alter table lake.bls.raw.qcew_annual_singlefile set partitioned by (filename);
-alter table lake.bls.raw.qcew_area_titles set partitioned by (filename);
-alter table lake.bls.raw.qcew_industry_titles set partitioned by (filename);
-alter table lake.bls.raw.qcew_ownership_titles set partitioned by (filename);
-alter table lake.bls.raw.qcew_size_titles set partitioned by (filename);
-alter table lake.bls.raw.qcew_agglevel_titles set partitioned by (filename);
+alter table lake.raw.bls.qcew.qtrly_singlefile set partitioned by (filename);
+alter table lake.raw.bls.qcew.annual_singlefile set partitioned by (filename);
+alter table lake.raw.bls.qcew.area_titles set partitioned by (filename);
+alter table lake.raw.bls.qcew.industry_titles set partitioned by (filename);
+alter table lake.raw.bls.qcew.ownership_titles set partitioned by (filename);
+alter table lake.raw.bls.qcew.size_titles set partitioned by (filename);
+alter table lake.raw.bls.qcew.agglevel_titles set partitioned by (filename);

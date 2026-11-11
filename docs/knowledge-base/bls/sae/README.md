@@ -1,6 +1,6 @@
 # SAE: CES State and Metro Area Employment, Hours and Earnings (BLS `sm`)
 
-Semantics of the raw tables `lake.bls.raw.sm_*`. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md); field-by-field definitions are in the [data dictionary](sae_data_dictionary.md). Counts quoted here are from the vintage stamped 2026-10-20 (data through September 2026) unless stated otherwise.
+Semantics of the raw tables `lake.raw.bls.sae.*`. Throughout this knowledge base `sae.<table>` is short for `lake.raw.bls.sae.<table>` (`sae.series`); an `sm.` name (`sm.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md); field-by-field definitions are in the [data dictionary](sae_data_dictionary.md). Counts quoted here are from the vintage stamped 2026-10-20 (data through September 2026) unless stated otherwise.
 
 ## What the dataset is
 
@@ -8,7 +8,7 @@ SAE is the state and metropolitan-area half of the Current Employment Statistics
 
 | Aspect | Value |
 |---|---|
-| Unit of observation | One estimate per series per month: `sm_data_1_alldata` (`series_id`, `year`, `period`). A series is one (seasonal adjustment, state, area, industry, measure) combination, catalogued in `sm_series` |
+| Unit of observation | One estimate per series per month: `sae.data_1_alldata` (`series_id`, `year`, `period`). A series is one (seasonal adjustment, state, area, industry, measure) combination, catalogued in `sae.series` |
 | Measures | Jobs, average weekly hours, average hourly and weekly earnings, for all employees (AE) and production/nonsupervisory employees (PE); plus two derived seasonally adjusted measures (3-month average change, diffusion indexes) |
 | Universe | Nonfarm payroll jobs. Excludes sole proprietors, the unincorporated self-employed, unpaid family and volunteer workers, farm workers, private-household workers and the military ([HOM concepts](https://www.bls.gov/opub/hom/sae/concepts.htm)) |
 | Source | Sample survey of about 119,000 businesses and government agencies (about 622,000 worksites), benchmarked yearly to QCEW ([program home](https://www.bls.gov/sae/)). BLS pages quote the sample size inconsistently (121,000 and 131,000 also appear in the Handbook) |
@@ -23,7 +23,7 @@ SAE is the state and metropolitan-area half of the Current Employment Statistics
 
 ### Identifiers
 
-`series_id` is positional: `SM` + `seasonal` (1) + `state_code` (2) + `area_code` (5) + `industry_code` (8) + `data_type_code` (2). `sm_series` already carries every component as a column, so the id never needs parsing. Details, code anatomy and the availability matrix are in [series_id_and_classifications.md](series_id_and_classifications.md). The essentials:
+`series_id` is positional: `SM` + `seasonal` (1) + `state_code` (2) + `area_code` (5) + `industry_code` (8) + `data_type_code` (2). `sae.series` already carries every component as a column, so the id never needs parsing. Details, code anatomy and the availability matrix are in [series_id_and_classifications.md](series_id_and_classifications.md). The essentials:
 
 - `state_code` is the FIPS state code. `00` (All States) and `99` (All Metropolitan Statistical Areas) are pseudo-states that carry only the 8 diffusion-index series. There is no U.S. total and BLS publishes no sum-of-states series.
 - `area_code` is an OMB CBSA code (MSA or metropolitan division), not a FIPS code. `00000` is statewide, `99999` all MSAs, `93561` New York City (the one non-OMB area). All history is on the July 2023 delineations (OMB Bulletin 23-01).
@@ -49,7 +49,7 @@ Definitions, estimators and seasonal adjustment are in [measures_and_methodology
 
 - Which series exist for an area is decided by publication rules, not by the classification: statewide and MSAs above 100,000 jobs get a guaranteed set of supersector series; smaller MSAs get only aggregates and total government; anything else must pass a sample-adequacy test ([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)). A missing (area, industry) pair means "not published", not zero.
 - Hours and earnings are sparse: AE types exist for total private in 431 metro areas and for supersectors at state level; PE types exist for a few hundred mostly manufacturing series. There are no government hours or earnings (CES does not collect them).
-- `sm_series` lists only live series. Discontinued series are deleted with their whole history, not end-dated (about 900 removed with January 2026 data).
+- `sae.series` lists only live series. Discontinued series are deleted with their whole history, not end-dated (about 900 removed with January 2026 data).
 
 ### Quirks that are not apparent from the data
 
@@ -66,7 +66,7 @@ Definitions, estimators and seasonal adjustment are in [measures_and_methodology
 
 | File | Content |
 |---|---|
-| [sae_data_dictionary.md](sae_data_dictionary.md) | Field-level dictionary for every `lake.bls.raw.sm_*` table |
+| [sae_data_dictionary.md](sae_data_dictionary.md) | Field-level dictionary for every `lake.raw.bls.sae.*` table |
 | [series_id_and_classifications.md](series_id_and_classifications.md) | `series_id` anatomy; state, area and industry code systems; which measures exist for which geography and adjustment |
 | [measures_and_methodology.md](measures_and_methodology.md) | Concept definitions, formulas for derived measures, estimation, seasonal adjustment, publication rules, reliability |
 | [revisions_and_breaks.md](revisions_and_breaks.md) | Monthly and benchmark revision cycle, corrections, deletions, missing values, classification and delineation vintages, timeline of breaks |

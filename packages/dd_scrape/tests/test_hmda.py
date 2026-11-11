@@ -1,5 +1,6 @@
-"""HMDA (``dd_scrape.hmda``): the name grammar, discovery by HEAD, the spooled zip download, the
-streaming sink into a real ``tmp_path`` lake (V5), ``fetch`` against it, and the ``hmda`` CLI.
+"""HMDA (``dd_scrape.ffiec.hmda``): the name grammar, discovery by HEAD, the spooled zip download,
+the streaming sink into a real ``tmp_path`` lake (V6), ``fetch`` against it, and the ``ffiec hmda``
+CLI.
 
 Offline: a fake ``files.ffiec.cfpb.gov`` (``Site``) is mounted on ``hmda.SESSION`` and serves
 in-memory zips; every other URL is the 404 page, with its own ``Last-Modified``.
@@ -25,9 +26,10 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape import cli, hmda
+from dd_scrape import cli
 from dd_scrape._lineage import LINEAGE_SCHEMA
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
+from dd_scrape.ffiec import hmda
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
 
@@ -181,7 +183,7 @@ WEIRD: Final = {
 
 def started(tmp_path: Path, at: datetime = AT) -> hmda.Run:
     run = hmda.Run(at, tmp_path / ".cache")
-    run.dir.mkdir(parents=True)
+    run.dir("ffiec.hmda").mkdir(parents=True)
     return run
 
 
@@ -210,8 +212,8 @@ def test_a_name_parses_to_its_url_and_table() -> None:
         "https://files.ffiec.cfpb.gov/dynamic-data/2024/2024_ts.zip"
     )
     assert (hmda.HmdaFile.parse(LAR_2025).table, hmda.HmdaFile.parse(TS_2025).table) == (
-        "lake.hmda.raw.lar",
-        "lake.hmda.raw.ts",
+        "lake.raw.ffiec.hmda.lar",
+        "lake.raw.ffiec.hmda.ts",
     )
 
 
@@ -247,7 +249,7 @@ def test_a_name_outside_the_grammar_gets_no_url_request_or_write(
         with pytest.raises(ValueError, match="not an hmda file"):
             call(name)
     assert site.sent == []
-    assert list(run.dir.iterdir()) == []
+    assert list(run.dir("ffiec.hmda").iterdir()) == []
 
 
 def test_lar_columns_are_the_observed_headers() -> None:
@@ -332,10 +334,10 @@ def test_download_gzips_the_one_member(site: Site, tmp_path: Path, body: bytes) 
     site.put(LAR_2025, body)
     run: hmda.Run = started(tmp_path)
     got: hmda.RawFile = hmda.download(LAR_2025, run)
-    assert got == hmda.RawFile(run.dir / f"{LAR_2025}_20260623T132940Z.gz", MODIFIED)
+    assert got == hmda.RawFile(run.dir("ffiec.hmda") / f"{LAR_2025}_20260623T132940Z.gz", MODIFIED)
     assert gzip.decompress(got.path.read_bytes()) == MEMBER
     assert struct.unpack("<I", got.path.read_bytes()[4:8]) == (int(MODIFIED.timestamp()),)
-    assert list(run.dir.iterdir()) == [got.path]  # the spool is gone
+    assert list(run.dir("ffiec.hmda").iterdir()) == [got.path]  # the spool is gone
     assert site.sent == [("GET", hmda.HmdaFile.parse(LAR_2025).url)]
     # the same body is the same bytes, whenever it is downloaded
     again: hmda.RawFile = hmda.download(LAR_2025, started(tmp_path, LATER))
@@ -380,7 +382,7 @@ def test_download_failures_leave_nothing(
     run: hmda.Run = started(tmp_path)
     with pytest.raises(error, match=match):
         hmda.download(LAR_2025, run)
-    assert list(run.dir.iterdir()) == []
+    assert list(run.dir("ffiec.hmda").iterdir()) == []
     assert len(site.sent) == 1  # none of these is retried
 
 
@@ -416,25 +418,22 @@ def test_download_needs_both_headers_and_a_published_file(site: Site, tmp_path: 
     site.files[hmda.HmdaFile.parse(LAR_2025).url] = ({"Content-Length": "1"}, b"x")
     with pytest.raises(ValueError, match="without Last-Modified or Content-Length"):
         hmda.download(LAR_2025, run)
-    assert list(run.dir.iterdir()) == []
+    assert list(run.dir("ffiec.hmda").iterdir()) == []
 
 
 # sink
 
 
-def test_v5_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
+def test_v6_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
     """Names, order and types of ``SCHEMAS`` (read back through polars), ending with the three
     lineage columns, NOT NULL everywhere, and partitioned by ``filename``."""
     for kind, schema in hmda.SCHEMAS.items():
         assert list(schema.items())[-4:] == [(hmda.FILENAME, pl.String), *LINEAGE_SCHEMA.items()]
-        assert lake(f"from lake.hmda.raw.{kind} limit 0").schema == schema
-    nullable: pl.DataFrame = lake(
-        "select c.table_name, count(*) as n, count(*) filter (c.is_nullable) as nullable "
-        "from duckdb_columns() c join duckdb_schemas() s on c.schema_oid = s.oid "
-        "where c.database_name = 'lake' and s.parent_schema = 'hmda' and s.schema_name = 'raw' "
-        "group by all order by all"
-    )
-    assert nullable.rows() == [("lar", 103, 0), ("ts", 14, 0)]
+        assert lake(f"from lake.raw.ffiec.hmda.{kind} limit 0").schema == schema
+        assert lake(f"describe lake.raw.ffiec.hmda.{kind}")["null"].unique().to_list() == ["NO"]
+    with open_lake() as con:
+        assert tables(con, "raw", "ffiec.hmda") == ["lar", "ts"]
+    assert {kind: len(schema) for kind, schema in hmda.SCHEMAS.items()} == {"lar": 103, "ts": 14}
     assert sorted(
         lake(
             "select t.table_name, c.column_name, pc.transform "
@@ -444,7 +443,7 @@ def test_v5_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
             "join __ducklake_metadata_lake.ducklake_column c "
             "on c.table_id = pc.table_id and c.column_id = pc.column_id "
             "join __ducklake_metadata_lake.ducklake_schema s on s.schema_id = t.schema_id "
-            "where pi.end_snapshot is null and t.end_snapshot is null and s.schema_name = 'raw' "
+            "where pi.end_snapshot is null and t.end_snapshot is null and s.schema_name = 'hmda' "
             "and t.table_name in ('lar', 'ts')"
         ).rows()
     ) == [("lar", "filename", "identity"), ("ts", "filename", "identity")]
@@ -452,7 +451,7 @@ def test_v5_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
 
 def test_sink_keeps_every_lar_value_verbatim_and_never_null(lake: Lake, tmp_path: Path) -> None:
     assert sink(tmp_path, LAR_2025, lar(WEIRD, {"lei": "B"})) == 2
-    rows: pl.DataFrame = lake("from lake.hmda.raw.lar order by lei")
+    rows: pl.DataFrame = lake("from lake.raw.ffiec.hmda.lar order by lei")
     assert rows.schema == hmda.SCHEMAS["lar"]
     assert rows.null_count().sum_horizontal().item() == 0
     assert rows.row(0, named=True) == {
@@ -469,7 +468,7 @@ def test_sink_keeps_every_lar_value_verbatim_and_never_null(lake: Lake, tmp_path
 
 def test_sink_types_the_ts_and_keeps_its_text(lake: Lake, tmp_path: Path) -> None:
     assert sink(tmp_path, TS_2025, TS) == 3
-    rows: pl.DataFrame = lake("from lake.hmda.raw.ts order by lar_count desc")
+    rows: pl.DataFrame = lake("from lake.raw.ffiec.hmda.ts order by lar_count desc")
     assert rows.schema == hmda.SCHEMAS["ts"]
     assert rows.null_count().sum_horizontal().item() == 0
     assert rows.drop(STAMPS).rows() == [
@@ -524,7 +523,7 @@ def test_sink_renames_the_2018_header_and_reads_quoted_empties(lake: Lake, tmp_p
     assert sink(tmp_path, name, text) == 2
     rows: pl.DataFrame = lake(
         "select discount_points, lender_credits, combined_loan_to_value_ratio "
-        "from lake.hmda.raw.lar order by discount_points"
+        "from lake.raw.ffiec.hmda.lar order by discount_points"
     )
     assert rows.rows() == [("", "", "1"), ("NA", "", "1")]
 
@@ -577,7 +576,7 @@ def test_effective_date_is_march_1_after_the_file_year_for_snapshot_and_dynamic(
     stamps: str = f"filename, activity_year, {', '.join(LINEAGE)}"
     for kind, rows in (("lar", 2), ("ts", 3)):
         got: pl.DataFrame = lake(
-            f"select {stamps}, count(*) as n from lake.hmda.raw.{kind} "  # noqa: S608
+            f"select {stamps}, count(*) as n from lake.raw.ffiec.hmda.{kind} "  # noqa: S608
             "group by all order by all"
         )
         assert got.schema == pl.Schema(
@@ -591,7 +590,7 @@ def test_effective_date_is_march_1_after_the_file_year_for_snapshot_and_dynamic(
             pl.col(EFFECTIVE_DATE) != pl.date(pl.col("activity_year") + 1, 3, 1)
         ).is_empty()
     assert lake(
-        f"select distinct filename, {EFFECTIVE_DATE} from lake.hmda.raw.lar "  # noqa: S608
+        f"select distinct filename, {EFFECTIVE_DATE} from lake.raw.ffiec.hmda.lar "  # noqa: S608
         "where activity_year < 2025 order by all"
     ).rows() == [
         ("hmda.snapshot_2018_lar", date(2019, 3, 1)),
@@ -599,7 +598,7 @@ def test_effective_date_is_march_1_after_the_file_year_for_snapshot_and_dynamic(
     ]
     assert sink(tmp_path, LAR_2025, lar({}), LATER) == 1  # a re-upload moves only the stamps
     assert lake(
-        f"select {', '.join(LINEAGE)} from lake.hmda.raw.lar "  # noqa: S608
+        f"select {', '.join(LINEAGE)} from lake.raw.ffiec.hmda.lar "  # noqa: S608
         f"where filename = '{LAR_2025}'"
     ).rows() == [(date(2026, 3, 1), LATER, LATER)]
 
@@ -613,7 +612,7 @@ def test_sink_replaces_only_its_partition_and_rolls_back_whole(
     dynamic: str = "hmda.dynamic_2025_lar"
     assert sink(tmp_path, LAR_2025, lar({}, {})) == 2
     assert sink(tmp_path, dynamic, lar({}, {}, {})) == 3
-    held: pl.DataFrame = lake("from lake.hmda.raw.lar order by filename")
+    held: pl.DataFrame = lake("from lake.raw.ffiec.hmda.lar order by filename")
     count: int = snapshots(lake)
     for year in ("20x5", "2024", "", "2025.0", '"2025"'):
         with pytest.raises(ValueError, match=r"of 2 rows, 0 .* and 1 are not activity_year 2025"):
@@ -635,10 +634,10 @@ def test_sink_replaces_only_its_partition_and_rolls_back_whole(
         with pytest.raises(ValueError, match=r"wrote \[\(1,\)\], counted 5"):
             sink(tmp_path, LAR_2025, lar({}), LATER)
     assert snapshots(lake) == count
-    assert lake("from lake.hmda.raw.lar order by filename").equals(held)
+    assert lake("from lake.raw.ffiec.hmda.lar order by filename").equals(held)
     assert sink(tmp_path, LAR_2025, lar({"lei": "new"}), LATER) == 1
     rows: pl.DataFrame = lake(
-        f"select filename, lei, {SOURCED_AT} from lake.hmda.raw.lar"  # noqa: S608
+        f"select filename, lei, {SOURCED_AT} from lake.raw.ffiec.hmda.lar"  # noqa: S608
     )
     assert rows.group_by("filename", "lei", SOURCED_AT).len().sort("filename").rows() == [
         (dynamic, "1", AT, 3),
@@ -651,9 +650,9 @@ def test_partition_as_at_is_the_one_stamp_or_none(lake: Lake, tmp_path: Path) ->
     assert sink(tmp_path, TS_2025, TS) == 3
     assert hmda.partition_as_at(TS_2025) == MODIFIED
     assert hmda.partition_as_at("hmda.dynamic_2025_ts") is None
-    lake(f"update lake.hmda.raw.ts set {AS_AT_DATE} = now() where lar_count = 0")  # noqa: S608
+    lake(f"update lake.raw.ffiec.hmda.ts set {AS_AT_DATE} = now() where lar_count = 0")  # noqa: S608
     assert hmda.partition_as_at(TS_2025) is None  # two uploads: no one stamp
-    lake("drop table lake.hmda.raw.ts")
+    lake("drop table lake.raw.ffiec.hmda.ts")
     with pytest.raises(duckdb.CatalogException, match="ts"):
         hmda.partition_as_at(TS_2025)
 
@@ -670,9 +669,9 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     url: str = hmda.HmdaFile.parse(TS_2025).url
     first: hmda.Run = started(tmp_path)
     r: hmda.FetchResult = hmda.fetch(first, TS_2025)
-    gz: Path = first.dir / f"{TS_2025}_20260623T132940Z.gz"
+    gz: Path = first.dir("ffiec.hmda") / f"{TS_2025}_20260623T132940Z.gz"
     assert r == hmda.FetchResult(
-        TS_2025, "downloaded", MODIFIED, gz.stat().st_size, 3, "lake.hmda.raw.ts"
+        TS_2025, "downloaded", MODIFIED, gz.stat().st_size, 3, "lake.raw.ffiec.hmda.ts"
     )
     assert site.sent == [("GET", url)]
 
@@ -681,7 +680,7 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     run: hmda.Run = started(tmp_path, LATER)
     assert hmda.fetch(run, TS_2025) == r._replace(status="unchanged", bytes=0, rows=0)
     assert site.sent == [("HEAD", url)]
-    assert (list(run.dir.iterdir()), snapshots(lake)) == ([], count)
+    assert (list(run.dir("ffiec.hmda").iterdir()), snapshots(lake)) == ([], count)
 
     site.sent.clear()
     earlier: datetime = datetime(2025, 11, 21, 18, 27, 51, tzinfo=UTC)
@@ -711,10 +710,10 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     assert site.sent == [("HEAD", url)]
 
 
-def test_fetch_on_a_lake_without_v5_fails_before_any_request_even_forced(
+def test_fetch_on_a_lake_without_v6_fails_before_any_request_even_forced(
     site: Site, lake: Lake, tmp_path: Path
 ) -> None:
-    lake("drop table lake.hmda.raw.lar")
+    lake("drop table lake.raw.ffiec.hmda.lar")
     run: hmda.Run = started(tmp_path)
     for force in (False, True):
         with pytest.raises(duckdb.CatalogException, match="lar"):
@@ -730,12 +729,12 @@ type Calls = list[tuple[str, Path, bool]]
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Calls:
-    """``hmda.fetch`` faked (recording ``(name, run.dir, force)``) and the cwd a fresh directory;
-    the CLI reaches it as ``hmda.fetch``."""
+    """``hmda.fetch`` faked (recording ``(name, run.dir("ffiec.hmda"), force)``) and the cwd a
+    fresh directory; the CLI reaches it as ``hmda.fetch``."""
     recorded: Calls = []
 
     def fetch(run: hmda.Run, name: str, *, force: bool = False) -> hmda.FetchResult:
-        recorded.append((name, run.dir, force))
+        recorded.append((name, run.dir("ffiec.hmda"), force))
         if name == "hmda.snapshot_2019_lar":
             raise OSError("HTTP 503")
         return hmda.FetchResult(
@@ -754,7 +753,7 @@ def test_bare_fetch_is_every_published_file(
     is published for dynamic only)."""
     publish_years(site, 2018, ("snapshot",))
     publish_years(site, 2019, ("dynamic",))
-    cli.app(["hmda", "fetch"], result_action="return_value")
+    cli.app(["ffiec", "hmda", "fetch"], result_action="return_value")
     assert [n for n, *_ in calls] == [
         "hmda.snapshot_2018_ts",
         "hmda.snapshot_2018_lar",
@@ -762,8 +761,8 @@ def test_bare_fetch_is_every_published_file(
     ]
     assert [m for m, _ in site.sent] == ["HEAD"] * 10  # discovery alone: 6 files and 4 404s
     (run_dir,) = {d for _, d, _ in calls}
-    assert run_dir.parent == Path(".cache")
-    assert re.fullmatch(r"hmda_\d{8}T\d{6}Z", run_dir.name)
+    assert run_dir.parent == Path(".cache/raw/ffiec/hmda")
+    assert re.fullmatch(r"\d{8}T\d{6}Z", run_dir.name)
     assert not any(force for *_, force in calls)
     out: list[str] = capsys.readouterr().out.splitlines()
     assert [line.split()[:3] for line in out] == [  # stdout: one line per file and nothing else
@@ -803,9 +802,11 @@ def test_fetch_selects_ts_before_lar(
     calls: Calls, site: Site, argv: list[str], names: list[str]
 ) -> None:
     publish_years(site, 2025, hmda.PRODUCTS)
-    cli.app(["hmda", "fetch", *argv], result_action="return_value")
+    cli.app(["ffiec", "hmda", "fetch", *argv], result_action="return_value")
     assert [n for n, *_ in calls] == names
-    assert {d.parent for _, d, _ in calls} == {Path("c" if "--cache" in argv else ".cache")}
+    assert {d.parent for _, d, _ in calls} == {
+        Path("c" if "--cache" in argv else ".cache") / "raw" / "ffiec" / "hmda"
+    }
     assert {f for *_, f in calls} == {"--force" in argv}
     assert {m for m, _ in site.sent} <= {"HEAD"}
     assert bool(site.sent) == (LAR_2025 not in argv)  # names are taken as given: no discovery
@@ -827,7 +828,7 @@ def test_fetch_usage_errors_start_no_run_and_send_nothing(
     calls: Calls, site: Site, capsys: pytest.CaptureFixture[str], argv: list[str], message: str
 ) -> None:
     with pytest.raises(SystemExit) as exc:
-        cli.app(["hmda", "fetch", *argv])
+        cli.app(["ffiec", "hmda", "fetch", *argv])
     assert message in re.sub(r"\s+", " ", f"{exc.value.code} {capsys.readouterr()}")
     assert calls == []
     assert site.sent == []
@@ -840,7 +841,9 @@ def test_fetch_selecting_nothing_starts_no_run(calls: Calls, site: Site, publish
     error, not a silent 0."""
     publish_years(site, published, hmda.PRODUCTS)
     with pytest.raises(SystemExit, match="no HMDA files selected"):
-        cli.app(["hmda", "fetch", "--product", "dynamic", "--year", "2017", "--year", "2026"])
+        cli.app(
+            ["ffiec", "hmda", "fetch", "--product", "dynamic", "--year", "2017", "--year", "2026"]
+        )
     assert calls == []
     assert {m for m, _ in site.sent} == {"HEAD"}
     assert not Path(".cache").exists()
@@ -851,7 +854,7 @@ def test_fetch_keeps_going_and_exits_1(
 ) -> None:
     publish_years(site, 2020, ("snapshot",))
     with pytest.raises(SystemExit, match=r"^1 of 4 files failed: hmda\.snapshot_2019_lar$"):
-        cli.app(["hmda", "fetch", "--year", "2019", "--year", "2020"])
+        cli.app(["ffiec", "hmda", "fetch", "--year", "2019", "--year", "2020"])
     assert [n for n, *_ in calls] == [
         f"hmda.snapshot_{y}_{k}" for y in (2019, 2020) for k in ("ts", "lar")
     ]
@@ -874,7 +877,7 @@ def test_discover_prints_each_file_and_exits_1_on_a_failed_product(
         b"",
     )  # no headers: ValueError
     with pytest.raises(SystemExit, match=r"^1 of 2 listings failed: dynamic$"):
-        cli.app(["hmda", "discover"])
+        cli.app(["ffiec", "hmda", "discover"])
     listed: list[str] = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
     assert listed == [f"hmda.snapshot_{y}_{k}" for y in (2018, 2019) for k in ("ts", "lar")]
     assert {m for m, _ in site.sent} == {"HEAD"}
@@ -883,7 +886,7 @@ def test_discover_prints_each_file_and_exits_1_on_a_failed_product(
         next(line for line in logs if line.startswith("dynamic listing: ValueError("))
     ]
     logs.clear()
-    cli.app(["hmda", "discover", "--product", "snapshot"], result_action="return_value")
+    cli.app(["ffiec", "hmda", "discover", "--product", "snapshot"], result_action="return_value")
     assert capsys.readouterr().out.splitlines()[0] == (
         f"{TS_2025.replace('2025', '2018'):<25} {14:>15,} B  2026-06-23 13:29:40 +0000"
     )

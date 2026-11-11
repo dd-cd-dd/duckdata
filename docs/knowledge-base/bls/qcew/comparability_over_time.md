@@ -1,6 +1,6 @@
 # QCEW comparability over time: vintages, breaks and revisions
 
-"QCEW data are not designed as a time series" ([Q&A 17](https://www.bls.gov/cew/questions-and-answers.htm)). Each year is tabulated on the classifications and geography current for that year and earlier years are not recoded. This file lists what changes, when, and what it does to a series built from `qcew_qtrly_singlefile` or `qcew_annual_singlefile`. External facts were checked against the linked BLS pages on 2026-11-09 unless marked otherwise. Release mechanics and how the lake picks up changed files are in the [sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md).
+"QCEW data are not designed as a time series" ([Q&A 17](https://www.bls.gov/cew/questions-and-answers.htm)). Each year is tabulated on the classifications and geography current for that year and earlier years are not recoded. This file lists what changes, when, and what it does to a series built from `qtrly_singlefile` or `annual_singlefile`. External facts were checked against the linked BLS pages on 2026-11-09 unless marked otherwise. Release mechanics and how the lake picks up changed files are in the [sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md).
 
 ## Industry classification
 
@@ -54,7 +54,7 @@ Source: [area guide](https://www.bls.gov/cew/classifications/areas/area-guide.ht
 BLS now publishes MSAs as total covered only. Its pages disagree on the first affected quarter: the [area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm) and [overview](https://www.bls.gov/cew/overview.htm) say "beginning in the 2nd quarter of 2025"; [Q&A 22](https://www.bls.gov/cew/questions-and-answers.htm) and the [notice](https://www.bls.gov/cew/notices/2025/change-in-the-presentation-of-metropolitan-statistical-area-data-in-qcew.htm) say the third quarter of 2025. The 2025 quarterly file agrees with the latter: rows at `agglvl_code` 41-48 are populated for Q1 and Q2 and are all `-` placeholders for Q3 and Q4 (project profiling, 2026-11-09). In practice:
 
 - 2025 Q3 on: only `agglvl_code` 40 carries MSA data. Levels 41-48 are absent from the 2026 file.
-- `qcew_annual_singlefile` for 2025 has no MSA industry rows at all: levels 41-48 are absent (573,107 rows in the 2024 annual file, 0 in 2025; measured 2026-11-10), so the Q1-Q2 2025 detail has no annual counterpart.
+- `annual_singlefile` for 2025 has no MSA industry rows at all: levels 41-48 are absent (573,107 rows in the 2024 annual file, 0 in 2025; measured 2026-11-10), so the Q1-Q2 2025 detail has no annual counterpart.
 - Later files will overwrite the 2025 partition until it is final; whether the Q1-Q2 2025 detail is retained is not stated (unverified).
 
 ### Counties

@@ -1,4 +1,4 @@
-raw/
+/raw/
 .cache/
 .venv/
 __pycache__/

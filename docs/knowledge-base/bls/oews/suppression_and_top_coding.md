@@ -4,16 +4,16 @@ How missing and qualified values are marked in the raw tables, how to read the n
 
 ## Footnote codes
 
-Verbatim texts are in [`oe.footnote`](https://download.bls.gov/pub/time.series/oe/oe.footnote) (table `oe_footnote`). Two disjoint sets use the same code space:
+Verbatim texts are in [`oe.footnote`](https://download.bls.gov/pub/time.series/oe/oe.footnote) (table `oews.footnote`). Two disjoint sets use the same code space:
 
 | Code | Where | Attached to | Meaning | Count |
 |---|---|---|---|---:|
-| 1 | `oe_series.footnote_codes` | Every employment series (`01`) | Detailed occupations do not sum to the totals, because totals include occupations not shown separately; self-employed excluded | 370,172 series |
-| 2 | `oe_series.footnote_codes` | Every annual-wage series (`04`, `11`-`15`) | Annual = hourly x 2,080; where hourly is not published, annual is taken from reported data | 2,221,032 series |
-| 3 | `oe_series.footnote_codes` | Every RSE series (`02`, `05`) | Explains the relative standard error | 740,344 series |
-| 4 | `oe_data_*.footnote_codes` | A wage observation | "Wages for some occupations that do not generally work year-round, full time, are reported either as hourly wages or annual salaries depending on how they are typically paid." The value in this unit does not exist | 98,946 observations |
-| 5 | `oe_data_*.footnote_codes` | A wage observation | "This wage is equal to or greater than $115.00 per hour or $239,200 per year." | 4,338 observations |
-| 8 | `oe_data_*.footnote_codes` | Any observation | "Estimate not released." | 88,052 observations |
+| 1 | `oews.series.footnote_codes` | Every employment series (`01`) | Detailed occupations do not sum to the totals, because totals include occupations not shown separately; self-employed excluded | 370,172 series |
+| 2 | `oews.series.footnote_codes` | Every annual-wage series (`04`, `11`-`15`) | Annual = hourly x 2,080; where hourly is not published, annual is taken from reported data | 2,221,032 series |
+| 3 | `oews.series.footnote_codes` | Every RSE series (`02`, `05`) | Explains the relative standard error | 740,344 series |
+| 4 | `oews.data_*.footnote_codes` | A wage observation | "Wages for some occupations that do not generally work year-round, full time, are reported either as hourly wages or annual salaries depending on how they are typically paid." The value in this unit does not exist | 98,946 observations |
+| 5 | `oews.data_*.footnote_codes` | A wage observation | "This wage is equal to or greater than $115.00 per hour or $239,200 per year." | 4,338 observations |
+| 8 | `oews.data_*.footnote_codes` | Any observation | "Estimate not released." | 88,052 observations |
 
 - Codes 6 and 7 do not exist.
 - Series-level footnotes are constant per datatype and carry no information about an individual estimate. Series with datatypes `03`, `06`-`10`, `16`, `17` have none.
@@ -35,11 +35,11 @@ Consequences for the lake:
 
 ## Reading nulls in the clean tables
 
-`oews_national` and `oews_geo` are built from the yearly workbooks, where a measure cell holds a marker instead of a footnote code: `*` (wage not available: `time.series` footnote 8 on wages, or footnote 4), `**` (employment not available: footnote 8 on employment) or `#` (top-coded: footnote 5). The tables turn all three into null and keep two flags, `hourly_wages_top_coded` and `annual_wages_top_coded`. The null pattern of a row identifies the cause (rows of May 2025; the national cross-industry rows are in both tables):
+`oews.national` and `oews.geo` are built from the yearly workbooks, where a measure cell holds a marker instead of a footnote code: `*` (wage not available: `time.series` footnote 8 on wages, or footnote 4), `**` (employment not available: footnote 8 on employment) or `#` (top-coded: footnote 5). The tables turn all three into null and keep two flags, `hourly_wages_top_coded` and `annual_wages_top_coded`. The null pattern of a row identifies the cause (rows of May 2025; the national cross-industry rows are in both tables):
 
-| Pattern in a row | Cause | `oews_national` | `oews_geo` |
+| Pattern in a row | Cause | `oews.national` | `oews.geo` |
 |---|---|---:|---:|
-| `employment`, `employment_rse_pct` null (and `employment_per_1000_jobs`, `location_quotient` in `oews_geo`) | `**`: employment not released; wages are present | 10,702 | 5,017 |
+| `employment`, `employment_rse_pct` null (and `employment_per_1000_jobs`, `location_quotient` in `oews.geo`) | `**`: employment not released; wages are present | 10,702 | 5,017 |
 | All 13 wage columns null including `mean_wage_rse_pct`; both flags false | `*`: wages not released; employment is present | 1,941 | 2,466 |
 | All six `hourly_*` null, annual present, hourly flag false | `*`: annual-only occupation | 3,187 | 12,912 |
 | All six `annual_*` null, hourly present, annual flag false | `*`: hourly-only occupation | 310 | 315 |
@@ -51,7 +51,7 @@ In May 2025 no row lacks both its employment and its wages (such a cell is omitt
 
 Rows with either flag, by year (the May 2025 drop is the publication change described below):
 
-| Year | `oews_national` | `oews_geo` | Year | `oews_national` | `oews_geo` | Year | `oews_national` | `oews_geo` |
+| Year | `oews.national` | `oews.geo` | Year | `oews.national` | `oews.geo` | Year | `oews.national` | `oews.geo` |
 |---|---:|---:|---|---:|---:|---|---:|---:|
 | 2011 | 3,217 | 6,243 | 2016 | 6,760 | 6,642 | 2021 | 8,957 | 7,872 |
 | 2012 | 7,142 | 6,773 | 2017 | 6,581 | 6,747 | 2022 | 5,699 | 5,232 |

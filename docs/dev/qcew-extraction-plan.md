@@ -3,15 +3,15 @@
 Decisions from the QCEW scouting notes (2026-11-07; now
 `docs/sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md` and `docs/knowledge-base/bls/qcew/`) and
 `qcew-lake-fit.md`, rechecked with Range GETs of 5 zip heads (1990/2001/2026 qtrly, 1990/2025 annual) and every title CSV.
-OEWS/CES conventions carry over unless stated. **No oe/ce/sm table may change**; no `dd_clean`, `bls.data` or migration.
-*(Revised 2026-11-08: the QCEW tables are now declared by the migration `incubator/V4__bls_raw_qcew.sql`; §6.)*
+OEWS/CES conventions carry over unless stated. **No oe/ce/sm table may change**; no `dd_clean`, `lake.data` table or migration.
+*(Revised 2026-11-08: the QCEW tables are now declared by the migration `incubator/V5__raw_bls_qcew.sql`; §6.)*
 
 ## 0. The premise changes: there is no `en` database
 
 `download.bls.gov/pub/time.series/en/` (and `en.series`, `en.txt`) is **404**; neither the listing nor `overview.txt`
 names EN, and Wayback's last flat files stop at 2019. QCEW bulk data is now the program's zipped CSVs on
 `data.bls.gov`, indexed by `https://www.bls.gov/cew/downloadable-data-files.htm`. **Decision:** a fourth `BlsDatabase`
-with prefix **`qcew`** (the user's name; tables `lake.bls.raw.qcew_*`; `en.*` would pose as the dead database), still
+with prefix **`qcew`** (the user's name; tables `lake.raw.bls.qcew.*`; `en.*` would pose as the dead database), still
 one engine with every difference as descriptor data plus a few data-driven generalisations (§3).
 
 ## 1. What "all QCEW raw data" is
@@ -26,8 +26,8 @@ file (and, until §6, its own table). The universe is the index page, read the w
 
 | Default `fetch --db qcew` (78 files) | Name → table | Zip bytes | CSV bytes | Rows |
 |---|---|---:|---:|---:|
-| 37 × `<y>_qtrly_singlefile` (42 cols) | `qcew.2025_qtrly_singlefile` → `qcew_qtrly_singlefile` (§6) | 8,798,082,105 | 61,965,695,115 | ~408 M |
-| 36 × `<y>_annual_singlefile` (38 cols) | `qcew.2025_annual_singlefile` → `qcew_annual_singlefile` (§6) | 2,205,878,693 | 14,454,764,140 | ~101 M |
+| 37 × `<y>_qtrly_singlefile` (42 cols) | `qcew.2025_qtrly_singlefile` → `qtrly_singlefile` (§6) | 8,798,082,105 | 61,965,695,115 | ~408 M |
+| 36 × `<y>_annual_singlefile` (38 cols) | `qcew.2025_annual_singlefile` → `annual_singlefile` (§6) | 2,205,878,693 | 14,454,764,140 | ~101 M |
 | `areas/area-titles-csv.csv` | `qcew.area_titles` | | 159,000 | 4,649 |
 | `industry/industry-titles.csv` | `qcew.industry_titles` | | 164,248 | 2,678 |
 | `ownerships/ownership-titles-csv.csv` | `qcew.ownership_titles` | | 230 | 8 |
@@ -118,7 +118,7 @@ file; 0 is also a real value, so no by-name token can null them). Any unseen tok
    only, offline" and raises `ValueError` when `all_data` is empty, so `QCEW.defaults` fails loudly instead of
    quietly returning the 5 titles alone. Everything in `dd_scrape` calls `defaults(db)`.
 6. `download`: `url = file_url(db, name)`. If `url.endswith(".zip")` the body streams into a
-   `tempfile.TemporaryFile(dir=run.dir)` (≤324 MB, gone on close), then `zipfile.ZipFile(tmp)` and
+   `tempfile.TemporaryFile(dir=run.dir("bls.qcew"))` (≤324 MB, gone on close), then `zipfile.ZipFile(tmp)` and
    `match zf.infolist(): case [member]:` → `shutil.copyfileobj(zf.open(member), fh, CHUNK_BYTES)` into the same gzip
    `.part` (CRC32 checked → `BadZipFile`; other member counts → `ValueError`). Stamp, rename and 304 logic unchanged.
    **Superseded by §6:** the member now streams through `with_filename`, and there is no 304 logic for qcew.
@@ -153,7 +153,7 @@ qcew null columns under "Strict schemas".
   `separator`/header drift raises the existing `ValueError`.
 - **`download` of a zip** through `serve` (an in-memory `zipfile`, `Last-Modified`): the sent URL is
   `https://data.bls.gov/cew/data/files/2025/csv/2025_qtrly_singlefile.zip`; the `.gz` decompresses to the member's
-  bytes and nothing but the `.gz` is left in `run.dir`; a 2-member zip gives `ValueError` and a CRC-corrupted zip
+  bytes and nothing but the `.gz` is left in `run.dir("bls.qcew")`; a 2-member zip gives `ValueError` and a CRC-corrupted zip
   `BadZipFile`, neither leaving a stamped `.gz`; a title URL is fetched as-is (not unzipped).
 - **`discover(QCEW)`** against one canned HTML. It contains the 2026 qtrly and 2025 annual NAICS links, a SIC
   `sic_2000_qtrly_singlefile` link, a `2025_qtrly_by_area` link and a duplicate. Assert the sent sequence: GET the index,
@@ -198,7 +198,8 @@ every `*_annual_singlefile` in another and each title in its own, partitioned by
 file's rows at a time. The download side below is the contract that sink consumes.
 
 **On disk (`_qcew.with_filename`, applied inside `download` to the zip member and to a title CSV alike).** Every QCEW
-raw file `run.dir/<name>_<stamp>.gz` is the BLS CSV with one trailing column: `,"filename"` appended to the header
+raw file `run.dir("bls.qcew")/<name>_<stamp>.gz`
+(`.cache/raw/bls/qcew/<run start>/<name>_<Last-Modified stamp>.gz`) is the BLS CSV with one trailing column: `,"filename"` appended to the header
 line and `,"<name>"` (e.g. `,"qcew.2024_qtrly_singlefile"`) to every other line, inserted before the line's
 terminator, which is kept as sent (CRLF on every BLS file today; LF is handled alike; a CRLF split across two chunks is
 rejoined). The value is double-quoted like every BLS code: the sink reads with `quote_char='"'`, so it reads the same
@@ -227,7 +228,7 @@ Equality is sound because both stamps are the same header of the same URL (the s
 says "same upload" rather than "not newer". `dd_effective_date` and `dd_sourced_at` take no part in the decision: an
 `unchanged` file keeps the `dd_sourced_at` of the run that downloaded it.
 `defaults()` reads only the page (one GET, no HEAD), so the per-file HEAD moved from the listing into `fetch` rather
-than doubling; `discover` still HEADs every file to size it. A lake not migrated through V4 fails the lookup with
+than doubling; `discover` still HEADs every file to size it. A lake not migrated through V5 fails the lookup with
 `duckdb.CatalogException` before any request (with `--force`, the sink after the download, as before), which the CLI
 logs per file and carries on from.
 
@@ -241,8 +242,8 @@ they decide against the lake the same way (`ces-extraction-plan.md` §6), and `F
 `downloaded | unchanged` for every dataset.
 
 **The sink (`_qcew.replace_file_partition`, into `_qcew.qcew_table(name)`).** The table is the file name with its year
-dropped: `qcew.2024_qtrly_singlefile` → `lake.bls.raw.qcew_qtrly_singlefile`, `qcew.1990_annual_singlefile` →
-`lake.bls.raw.qcew_annual_singlefile`, a title → `bls_table(name)`. The file is read by `_common.typed_file` (the same
+dropped: `qcew.2024_qtrly_singlefile` → `lake.raw.bls.qcew.qtrly_singlefile`, `qcew.1990_annual_singlefile` →
+`lake.raw.bls.qcew.annual_singlefile`, a title → `bls_table(name)`. The file is read by `_common.typed_file` (the same
 strict typed read as oe/ce/sm, comma-separated and quoted, nulling only `QCEW.null_tokens`, the three disclosure
 codes), then one DuckLake transaction: `delete ... where filename = <name>` (a whole-partition drop, no delete files);
 `insert into ... by name` from the stream; commit only when the rows inserted equal the independent count. So a bad
@@ -250,18 +251,18 @@ token or count mismatch leaves the table as it was, and re-sinking a file replac
 time.series sink, `_common.replace_raw_table`, keeps one table per file replaced whole; neither sink knows the other's
 layout.
 
-**The tables are a migration (`incubator/V4__bls_raw_qcew.sql`).** The sink never creates a table: V4 declares all
-seven in `bls.raw` (`qcew_qtrly_singlefile`, `qcew_annual_singlefile`, `qcew_{area,industry,ownership,size,agglevel}_titles`),
+**The tables are a migration (`incubator/V5__raw_bls_qcew.sql`).** The sink never creates a table: V5 creates the schema
+`lake.raw.bls.qcew` and declares all seven in it (`qtrly_singlefile`, `annual_singlefile`,
+`{area,industry,ownership,size,agglevel}_titles`),
 each column exactly the typed frame's (names, order, types: String `varchar`, Int16 `smallint`, Int64 `bigint`,
 Float64 `double`, `dd_effective_date` `date`, `dd_as_at_date` and `dd_sourced_at` `timestamptz`), `not null` on every column but the three `*disclosure_code`, and
-`set partitioned by (filename)` on each. So the schema is versioned like `bls.data`'s (a change ships as a V5+ beside
-the polars schema), a lake not migrated through V4 fails the sink with `duckdb.CatalogException` rather than getting an
+`set partitioned by (filename)` on each. So the schema is versioned like the `lake.data` tables' (a change ships as a later
+migration beside the polars schema), a lake not migrated through V5 fails the sink with `duckdb.CatalogException` rather than getting an
 undeclared table, and `insert ... by name` never meets a table it would have to cast into (tests pin each table to the
-frame). V1's comment, "no table is declared here", still holds for V1 itself and the time.series tables; V1 is not
-edited (an applied migration's checksum must not change). A lake from before V4 holds either the per-year tables of
-the first layout (`qcew_<year>_*`; V4 applies beside them, and they are orphans to drop) or the sink-created shared
-tables of the interim one (V4's `create table` then fails): drop those tables, or the whole lake, before
-`incubate migrate`.
+frame). The time.series datasets differ: V2-V4 create only the schemas `lake.raw.bls.oews`, `lake.raw.bls.ces` and
+`lake.raw.bls.sae`, and their sink creates or replaces each table whole. The migrations are written for an empty
+lake (plain `create schema` / `create table`): a lake built under an earlier layout is wiped and rebuilt, not
+migrated.
 
 **Interaction with the sink.** A forced re-sink is one delete-and-insert transaction on the file's own partition,
 cheap and idempotent. `unchanged` relies on nothing but the lake: there is no window in which a file counts as sunk

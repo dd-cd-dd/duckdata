@@ -7,7 +7,7 @@ What the HMDA rows in the lake mean. How the files are fetched, their wire forma
 | Aspect | Value |
 |---|---|
 | Producer | Filed by covered lenders under Regulation C ([12 CFR part 1003](https://www.ecfr.gov/current/title-12/chapter-X/part-1003)). The CFPB runs the filing platform and publishes the data on behalf of the FFIEC ([CFPB HMDA page](https://www.consumerfinance.gov/data-research/hmda/)) |
-| Tables | `lake.hmda.raw.lar`: the public Loan/Application Register (99 source columns). `lake.hmda.raw.ts`: the public Transmittal Sheet (10 source columns) |
+| Tables | `lake.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `lake.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns) |
 | Unit of observation, LAR | One record of a covered-loan application, origination, purchased loan or preapproval request on which the filer took final action in the year. A record is not a loan: `action_taken` says which kind it is |
 | Unit of observation, TS | One filing institution per year and product |
 | Universe | Closed-end mortgage loans and open-end lines of credit secured by a dwelling, reported by institutions that meet the Regulation C coverage tests. Not a census of mortgage lending: small lenders and several transaction types are excluded. See [coverage_and_universe.md](coverage_and_universe.md) |
@@ -41,7 +41,7 @@ Details, rule citations and the threshold history: [coverage_and_universe.md](co
 
 The LAR has no pre-aggregated measures; every statistic is a count or a sum over records. The record type decides what a count means.
 
-| Quantity | Definition over `lake.hmda.raw.lar` (one product, one `activity_year`) |
+| Quantity | Definition over `lake.raw.ffiec.hmda.lar` (one product, one `activity_year`) |
 |---|---|
 | Records | All rows. Equals `sum(lar_count)` of the matching TS for the 2019-2025 snapshots; the 2018 snapshot LAR has 562 fewer rows than its TS sum (observed) |
 | Originations | `action_taken = '1'` |
@@ -81,8 +81,8 @@ For context, the CFPB's own breakdown of the 2022 data: 16.1 million records = 1
 
 | File | Content |
 |---|---|
-| [hmda_lar_data_dictionary.md](hmda_lar_data_dictionary.md) | Every column of `lake.hmda.raw.lar`: type, presence, code lists, observed oddities |
-| [hmda_ts_data_dictionary.md](hmda_ts_data_dictionary.md) | Every column of `lake.hmda.raw.ts` |
+| [hmda_lar_data_dictionary.md](hmda_lar_data_dictionary.md) | Every column of `lake.raw.ffiec.hmda.lar`: type, presence, code lists, observed oddities |
+| [hmda_ts_data_dictionary.md](hmda_ts_data_dictionary.md) | Every column of `lake.raw.ffiec.hmda.ts` |
 | [coverage_and_universe.md](coverage_and_universe.md) | Which institutions and transactions are reported, what a record is, the threshold history, partial exemptions, filing calendar, and how the snapshot and dynamic captures differ |
 | [public_file_modifications_and_sentinels.md](public_file_modifications_and_sentinels.md) | What the public LAR removes, rounds and bins relative to the filed LAR; the full table of in-band non-value tokens and when each is forced |
 | [derived_fields.md](derived_fields.md) | Decision rules for `derived_ethnicity`, `derived_race`, `derived_sex`, `derived_loan_product_type`, `derived_dwelling_category`, `conforming_loan_limit` and `derived_msa_md` |

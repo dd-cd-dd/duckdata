@@ -1,4 +1,4 @@
--- Where `dd-clean bls build` writes the friendly QCEW tables, in V2's `bls.data`. Declared here,
+-- Where `dd-clean bls build` writes the friendly QCEW tables: `lake.data.bls.qcew`. Declared here,
 -- not created by the build, so DuckLake enforces NOT NULL and keeps earlier years: each build
 -- replaces only the years it read. Column meanings:
 -- docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md; the design:
@@ -10,13 +10,16 @@
 -- replacing one already drops whole files.
 -- Every area type, ownership and industry level is in both tables, and they overlap: fix
 -- area_type, industry_level and the ownership before summing.
+-- Both end with the three lineage columns, carried unchanged from the raw data row. The parent
+-- `lake.data.bls` is V1's.
+create schema lake.data.bls.qcew;
 
 -- One row per year x quarter x area x ownership x industry that existed in the quarter.
 -- Key: (year, quarter, area_code, ownership_code, industry_code). A year is written in runs sorted
 -- by (year, area_code, ownership_code, industry_code, quarter), not as one sorted table: order by
 -- when order matters. The trailing comments name the raw column of
--- lake.bls.raw.qcew_qtrly_singlefile.
-create table lake.bls.data.qcew_quarterly (
+-- lake.raw.bls.qcew.qtrly_singlefile.
+create table lake.data.bls.qcew.quarterly (
     year smallint not null,
     quarter tinyint not null,             -- qtr, 1-4
     area_type varchar not null,           -- national | national_subtotal | state | county | msa | microsa | csa
@@ -43,8 +46,8 @@ create table lake.bls.data.qcew_quarterly (
 
 -- One row per year x area x ownership x industry: BLS's annual averages, with their own
 -- (stricter) disclosure. Key: (year, area_code, ownership_code, industry_code); a year is written
--- in runs sorted by it. The trailing comments name the raw column of lake.bls.raw.qcew_annual_singlefile.
-create table lake.bls.data.qcew_annual (
+-- in runs sorted by it. The trailing comments name the raw column of lake.raw.bls.qcew.annual_singlefile.
+create table lake.data.bls.qcew.annual (
     year smallint not null,
     area_type varchar not null,
     area_code varchar not null,

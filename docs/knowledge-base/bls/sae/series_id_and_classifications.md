@@ -1,12 +1,12 @@
 # SAE series IDs and classifications
 
-Anatomy of `series_id` and of the code systems behind `state_code`, `area_code`, `industry_code` and `data_type_code` in `lake.bls.raw.sm_series`. Counts are from the vintage stamped 2026-10-20. Field definitions are in the [data dictionary](sae_data_dictionary.md); the file layout is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md).
+Anatomy of `series_id` and of the code systems behind `state_code`, `area_code`, `industry_code` and `data_type_code` in `lake.raw.bls.sae.series`. Counts are from the vintage stamped 2026-10-20. Field definitions are in the [data dictionary](sae_data_dictionary.md); the file layout is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md).
 
 ## Series ID
 
 20 characters, fixed positions ([BLS series ID formats](https://www.bls.gov/help/hlpforma.htm), [`sm.txt`](https://download.bls.gov/pub/time.series/sm/sm.txt)):
 
-| Position (1-based) | Length | Component | Column in `sm_series` | Example `SMU19197802023800001` |
+| Position (1-based) | Length | Component | Column in `sae.series` | Example `SMU19197802023800001` |
 |---|---:|---|---|---|
 | 1-2 | 2 | Survey prefix | - | `SM` |
 | 3 | 1 | Seasonal adjustment | `seasonal` | `U` |
@@ -26,7 +26,7 @@ The id carries no vintage. The same `series_id` returns different values in diff
 
 ## State codes
 
-`sm_state` has 55 rows: the 51 FIPS codes of the states and DC, `72` Puerto Rico, `78` Virgin Islands ([Census ANSI/FIPS code lists](https://www.census.gov/library/reference/code-lists/ansi.html)), and two BLS pseudo-states:
+`sae.state` has 55 rows: the 51 FIPS codes of the states and DC, `72` Puerto Rico, `78` Virgin Islands ([Census ANSI/FIPS code lists](https://www.census.gov/library/reference/code-lists/ansi.html)), and two BLS pseudo-states:
 
 | `state_code` | `area_code` | Meaning | Series |
 |---|---|---|---|
@@ -37,7 +37,7 @@ No employment, hours or earnings series exists for either pseudo-state. `sm.txt`
 
 ## Area codes
 
-`sm_area` has 433 rows:
+`sae.area` has 433 rows:
 
 | Kind | Count | Notes |
 |---|---:|---|
@@ -62,7 +62,7 @@ Rules:
 
 `industry_code` = 2-digit CES supersector + 6-digit code "related to" NAICS, right-padded with zeros ([code structure page](https://www.bls.gov/sae/additional-resources/state-and-area-ces-series-code-structure-under-naics.htm), [data access tips](https://www.bls.gov/sae/data/ces-state-and-area-data-access-tips.htm)): `20236000` is NAICS 236 in supersector 20; `42445000` is NAICS 445 in supersector 42; `50517000` is NAICS 517 in supersector 50. The vintage is NAICS 2022, applied to all history ([NAICS schedule](https://www.bls.gov/bls/naics-implementation-schedule.htm)).
 
-Supersectors (`sm_supersector`, 22 codes) form a hierarchy that is not encoded in the digits:
+Supersectors (`sae.supersector`, 22 codes) form a hierarchy that is not encoded in the digits:
 
 ```
 00 Total Nonfarm
@@ -80,7 +80,7 @@ Because `00`, `05`, `06`, `07`, `08`, `15`, `30`/`31`/`32` and `40`/`41`/`42`/`4
 
 Codes that are not NAICS:
 
-| Code(s) | Title in `sm_industry` | Why it is special |
+| Code(s) | Title in `sae.industry` | Why it is special |
 |---|---|---|
 | `00000000`, `05000000`, `06000000`, `07000000`, `08000000` | Totals and aggregates | Sums of supersectors |
 | `15000000` | Mining, Logging and Construction | Combined supersector; not in `ce` |
@@ -93,7 +93,7 @@ Codes that are not NAICS:
 | `90931150` | Indian Tribes | Tribal employment is classified in local government |
 | `90940000`, `90940001` | Total State and Local Government; District of Columbia Government | Aggregates specific to SAE |
 
-Compared with the national `ce.industry` (850 codes): 282 of the 310 `sm` codes also exist there, 28 do not (among them `15000000`, `41000000`, `43220000`, `43400089`, `90940000`), and 23 shared codes carry titles that differ beyond letter case (lake). `sm_industry` has no NAICS column, so the NAICS code must be read from the last six digits, which works only for the non-special codes.
+Compared with the national `ce.industry` (850 codes): 282 of the 310 `sm` codes also exist there, 28 do not (among them `15000000`, `41000000`, `43220000`, `43400089`, `90940000`), and 23 shared codes carry titles that differ beyond letter case (lake). `sae.industry` has no NAICS column, so the NAICS code must be read from the last six digits, which works only for the non-special codes.
 
 ## Data types, seasonal adjustment and where each exists
 
@@ -120,4 +120,4 @@ Reading the matrix:
 
 `period` values: `M01`-`M12` and `M13` (annual average). `M13` occurs only on `U` series of types `01`, `02`, `03`, `06`, `07`, `08`, `11`, `30`, and only for complete calendar years (no `M13` for 2026 in the 2026-10-20 vintage). The quarterly and semiannual codes mentioned in `sm.txt` do not occur.
 
-`footnote_codes` in `sm_series` is null on every row. In the data table the only codes are `P` and `C`; see [revisions_and_breaks.md](revisions_and_breaks.md).
+`footnote_codes` in `sae.series` is null on every row. In the data table the only codes are `P` and `C`; see [revisions_and_breaks.md](revisions_and_breaks.md).

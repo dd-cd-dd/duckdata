@@ -1,23 +1,23 @@
--- Where `dd-scrape hmda fetch` lands the HMDA national loan-level files (2018+ public LAR and its
--- transmittal sheet, snapshot and dynamic products): `hmda.raw.lar` and `hmda.raw.ts`. `raw` is a
--- DuckLake schema nested in `hmda`, so the parent comes first. Every file lands in the one table of
--- its kind, partitioned by `filename` (`hmda.snapshot_2025_lar`, `hmda.dynamic_2024_ts`, ...), and the
--- sink (dd_scrape.hmda._lake.replace_file_partition) only ever deletes and inserts one file's
--- partition, so snapshot and dynamic rows of one year coexist, told apart by `filename`. The sink
--- never creates a table: columns are dd_scrape.hmda.SCHEMAS[kind] exactly (names, order, types:
--- String varchar, Int16 smallint, Int64 bigint, Date date, Datetime(us, UTC) timestamptz). Close to
--- source: every source column is varchar but `activity_year` (smallint) and the TS `lar_count`
--- (bigint), empty fields stay '' (a state distinct from `NA`), and every column is NOT NULL. No
--- primary key, unique or check: DuckLake does not support them. A schema change ships as a V6+.
-create schema if not exists lake.hmda;
-create schema if not exists lake.hmda.raw;
+-- Where `dd-scrape ffiec hmda fetch` lands the HMDA national loan-level files (2018+ public LAR
+-- and its transmittal sheet, snapshot and dynamic products): `lake.raw.ffiec.hmda.lar` and
+-- `lake.raw.ffiec.hmda.ts`. The parent `lake.raw.ffiec` is V1's. Every file lands in the one table
+-- of its kind, partitioned by `filename` (`hmda.snapshot_2025_lar`, `hmda.dynamic_2024_ts`, ...),
+-- and the sink (dd_scrape.ffiec.hmda._lake.replace_file_partition) only ever deletes and inserts
+-- one file's partition, so snapshot and dynamic rows of one year coexist, told apart by
+-- `filename`. The sink never creates a table: columns are dd_scrape.ffiec.hmda.SCHEMAS[kind]
+-- exactly (names, order, types: String varchar, Int16 smallint, Int64 bigint, Date date,
+-- Datetime(us, UTC) timestamptz). Close to source: every source column is varchar but
+-- `activity_year` (smallint) and the TS `lar_count` (bigint), empty fields stay '' (a state
+-- distinct from `NA`), and every column is NOT NULL. No primary key, unique or check: DuckLake
+-- does not support them. A schema change ships as a later migration.
+create schema lake.raw.ffiec.hmda;
 
 -- One row per loan or application a filer acted on in the year: the 99 public LAR columns in file
 -- order (the 2018 snapshot's `loan_to_value_ratio` lands as `combined_loan_to_value_ratio`), then
 -- `filename` and the three lineage columns. `dd_effective_date` is March 1 of the year after
 -- `activity_year` (the filing deadline), `dd_as_at_date` the zip's Last-Modified, `dd_sourced_at`
 -- the start of the run that downloaded the file.
-create table lake.hmda.raw.lar (
+create table lake.raw.ffiec.hmda.lar (
     activity_year smallint not null,
     lei varchar not null,
     derived_msa_md varchar not null,
@@ -125,7 +125,7 @@ create table lake.hmda.raw.lar (
 
 -- One row per filer: the 10 transmittal sheet columns in file order, then `filename` and the
 -- three lineage columns, as in `lar`. `lar_count` is the filer's LAR rows in that year's file.
-create table lake.hmda.raw.ts (
+create table lake.raw.ffiec.hmda.ts (
     activity_year smallint not null,
     calendar_quarter varchar not null,
     lei varchar not null,
@@ -144,5 +144,5 @@ create table lake.hmda.raw.ts (
 
 -- Partition both tables by `filename`. Last because sqlfluff's duckdb dialect cannot parse
 -- `set partitioned by` and stops linting the file at the first one.
-alter table lake.hmda.raw.lar set partitioned by (filename);
-alter table lake.hmda.raw.ts set partitioned by (filename);
+alter table lake.raw.ffiec.hmda.lar set partitioned by (filename);
+alter table lake.raw.ffiec.hmda.ts set partitioned by (filename);

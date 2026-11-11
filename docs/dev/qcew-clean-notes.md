@@ -1,4 +1,4 @@
-# QCEW cleaning notes (the raw measurements behind the `lake.bls.data` QCEW build)
+# QCEW cleaning notes (the raw measurements behind the `lake.data.bls.qcew` build)
 
 What the raw QCEW tables really contain: the measurements, the traps a transformation falls into, the figures a
 correct build must reproduce and what was checked on older files. Semantics live in the
@@ -8,13 +8,13 @@ shape are in [qcew-clean-schema.md](qcew-clean-schema.md).
 Everything marked "measured" was run on 2026-11-10 against a lake holding the 2024 and 2025 yearly files and the five
 title tables:
 
-| Table (`lake.bls.raw.`) | File | BLS `Last-Modified` | Rows |
+| Table (`lake.raw.bls.qcew.`) | File | BLS `Last-Modified` | Rows |
 |---|---|---|---:|
-| `qcew_qtrly_singlefile` | `qcew.2024_qtrly_singlefile` | 2025-09-02 | 14,659,636 |
-| `qcew_qtrly_singlefile` | `qcew.2025_qtrly_singlefile` | 2026-08-21 | 14,639,988 |
-| `qcew_annual_singlefile` | `qcew.2024_annual_singlefile` | 2025-09-02 | 3,664,909 |
-| `qcew_annual_singlefile` | `qcew.2025_annual_singlefile` | 2026-08-21 | 3,089,813 |
-| `qcew_area_titles` / `industry` / `ownership` / `size` / `agglevel` | | 2026-09-01 (area, industry), 2021-08-13 | 4,649 / 2,678 / 8 / 10 / 56 |
+| `qtrly_singlefile` | `qcew.2024_qtrly_singlefile` | 2025-09-02 | 14,659,636 |
+| `qtrly_singlefile` | `qcew.2025_qtrly_singlefile` | 2026-08-21 | 14,639,988 |
+| `annual_singlefile` | `qcew.2024_annual_singlefile` | 2025-09-02 | 3,664,909 |
+| `annual_singlefile` | `qcew.2025_annual_singlefile` | 2026-08-21 | 3,089,813 |
+| `area_titles` / `industry` / `ownership` / `size` / `agglevel` | | 2026-09-01 (area, industry), 2021-08-13 | 4,649 / 2,678 / 8 / 10 / 56 |
 
 Both years are final vintages (2024 final since the 2025 Q1 release, 2025 final since the 2026 Q1 release). Nothing
 in sections 1-5 was measured on 1990-2023 or on 2026 Q1: claims about those years come from BLS pages, and section 6
@@ -189,7 +189,7 @@ rows at `agglvl_code` 10 and 50 exactly** (measured). A few of them:
 
 Annual, rounded, from [Employment and Wages, Annual Averages 2024](https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/2024/home.htm)
 and [2025](https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/current/); the lake's
-`qcew_annual_singlefile` `US000` rows agree with every one:
+`annual_singlefile` `US000` rows agree with every one:
 
 | | BLS 2024 | Lake 2024 | BLS 2025 | Lake 2025 |
 |---|---|---:|---|---:|

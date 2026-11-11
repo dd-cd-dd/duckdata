@@ -2,21 +2,28 @@
 
 ## Conceptual
 
+Every table lives at `lake.<layer>.<source>.<dataset>.<table>`: DuckLake schemas nested three deep.
+The layer comes first (`raw`: each source file as published; `data`: the analysis-ready tables built
+from raw), then the source (the publishing organisation), then the dataset. The cache mirrors the
+path of what it feeds.
+
 ```mermaid
 flowchart LR
     src(["source<br/>one publisher, many datasets"])
-    cache[/".cache/"/]
+    cache[/".cache/raw/&lt;source&gt;/&lt;dataset&gt;/"/]
 
     subgraph lake["lake"]
-        subgraph source["schema lake.&lt;source&gt;"]
-            subgraph raw["nested schema lake.&lt;source&gt;.raw"]
-                raw_a[("&lt;dataset a&gt;<br/>tables as published")]
-                raw_b[("&lt;dataset b&gt;<br/>tables as published")]
+        subgraph raw["schema lake.raw"]
+            subgraph raw_source["nested schema lake.raw.&lt;source&gt;"]
+                raw_a[("lake.raw.&lt;source&gt;.&lt;dataset a&gt;<br/>tables as published")]
+                raw_b[("lake.raw.&lt;source&gt;.&lt;dataset b&gt;<br/>tables as published")]
                 raw_n[("...")]
             end
-            subgraph data["nested schema lake.&lt;source&gt;.data"]
-                data_a[("&lt;dataset a&gt;<br/>analysis-ready tables")]
-                data_b[("&lt;dataset b&gt;<br/>analysis-ready tables")]
+        end
+        subgraph data["schema lake.data"]
+            subgraph data_source["nested schema lake.data.&lt;source&gt;"]
+                data_a[("lake.data.&lt;source&gt;.&lt;dataset a&gt;<br/>analysis-ready tables")]
+                data_b[("lake.data.&lt;source&gt;.&lt;dataset b&gt;<br/>analysis-ready tables")]
                 data_n[("...")]
             end
         end
@@ -37,40 +44,113 @@ flowchart LR
 flowchart LR
     bls_src(["bls.gov"])
     hmda_src(["files.ffiec.cfpb.gov"])
-    cache[/".cache/"/]
+    cache[/".cache/raw/"/]
 
     subgraph lake["lake · DuckLake (duckdata/catalog.sqlite + parquet)"]
-        subgraph bls["bls"]
-            subgraph bls_raw["bls.raw"]
-                raw_oews[("oews<br/>oe_*")]
-                raw_ces[("ces<br/>ce_*")]
-                raw_sae[("sae<br/>sm_*")]
-                raw_qcew[("qcew<br/>qcew_*")]
+        subgraph raw["raw"]
+            subgraph raw_bls["raw.bls"]
+                raw_oews[("raw.bls.oews<br/>area · series · data_1_alldata · ...<br/>oesm11all .. oesm25all")]
+                raw_ces[("raw.bls.ces<br/>industry · series · data_0_allcesseries · ...")]
+                raw_sae[("raw.bls.sae<br/>area · series · data_1_alldata · ...")]
+                raw_qcew[("raw.bls.qcew<br/>qtrly_singlefile · annual_singlefile<br/>five *_titles")]
             end
-            subgraph bls_data["bls.data"]
-                data_oews[("oews<br/>oews_national · oews_geo")]
-                data_ces[("ces<br/>ces_monthly · ces_annual")]
-                data_qcew[("qcew<br/>qcew_quarterly · qcew_annual")]
+            subgraph raw_ffiec["raw.ffiec"]
+                raw_hmda[("raw.ffiec.hmda<br/>lar · ts")]
             end
         end
-        subgraph hmda["hmda"]
-            subgraph hmda_raw["hmda.raw"]
-                raw_hmda[("hmda<br/>lar · ts")]
+        subgraph data["data"]
+            subgraph data_bls["data.bls"]
+                data_oews[("data.bls.oews<br/>national · geo")]
+                data_ces[("data.bls.ces<br/>monthly · annual")]
+                data_qcew[("data.bls.qcew<br/>quarterly · annual")]
             end
         end
     end
 
-    bls_src -- "dd-scrape" --> cache
-    hmda_src -- "dd-scrape" --> cache
+    bls_src -- "dd-scrape bls" --> cache
+    hmda_src -- "dd-scrape ffiec hmda" --> cache
     cache --> raw_oews
     cache --> raw_ces
     cache --> raw_sae
     cache --> raw_qcew
     cache --> raw_hmda
-    raw_oews -- "dd-clean" --> data_oews
-    raw_ces -- "dd-clean" --> data_ces
-    raw_qcew -- "dd-clean" --> data_qcew
+    raw_oews -- "dd-clean bls" --> data_oews
+    raw_ces -- "dd-clean bls" --> data_ces
+    raw_qcew -- "dd-clean bls" --> data_qcew
 ```
+
+SAE and HMDA have no clean tables, so there is no `lake.data.bls.sae` or `lake.data.ffiec.hmda`
+schema.
+
+## Schema hierarchy
+
+```
+lake
+├── raw
+│   ├── bls
+│   │   ├── oews    area areatype datatype footnote industry occupation release seasonal sector
+│   │   │           series data_1_alldata oesm11all .. oesm25all
+│   │   ├── ces     datatype footnote industry period seasonal supersector series data_0_allcesseries
+│   │   ├── sae     area data_type footnote industry period seasonal state supersector series
+│   │   │           data_1_alldata
+│   │   └── qcew    qtrly_singlefile annual_singlefile area_titles industry_titles
+│   │               ownership_titles size_titles agglevel_titles
+│   └── ffiec
+│       └── hmda    lar ts
+└── data
+    └── bls
+        ├── oews    national geo
+        ├── ces     monthly annual
+        └── qcew    quarterly annual
+```
+
+- **Paths come from `duckdata`.** `table(layer, dataset, name)` builds the path
+  (`table("raw", "bls.oews", "series")` -> `lake.raw.bls.oews.series`) and `tables(con, layer,
+  dataset)` lists a schema's tables. `DataSet` is `<source>.<dataset>` as one literal (`"bls.oews"`,
+  `"bls.ces"`, `"bls.sae"`, `"bls.qcew"`, `"ffiec.hmda"`), so an invalid pair cannot be spelled.
+- **The schema carries what a prefix used to.** A raw table is named after its source file without
+  the source's own prefix: `oe.series` -> `lake.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
+  `lake.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->
+  `lake.raw.bls.qcew.qtrly_singlefile`, `hmda.snapshot_2025_lar` -> `lake.raw.ffiec.hmda.lar`. Leaf
+  names therefore repeat across schemas (`series` three times, `industry` three times, `annual`
+  twice).
+- **Source file names do not change.** The CLI, the cache file names and the `filename` partition
+  column spell a file as its source does (`oe.series`, `sm.data_type`, `qcew.2024_qtrly_singlefile`),
+  and `dd-scrape bls --db` takes BLS's own database codes (`oe`, `ce`, `sm`, `qcew`). Raw mirrors
+  the source, down to `datatype` (CES) beside `data_type` (SAE). Our own names are dataset names:
+  `dd-clean bls build oews.national`.
+- **Always fully qualify.** `use lake.raw.bls.oews` and `comment on table` at this depth are parser
+  errors.
+- **One catalog query.** `duckdb_schemas().parent_schema` names only the immediate parent and
+  `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
+  there. `duckdata.tables` walks the schema tree by oid and is the only catalog query in the
+  workspace's source.
+- **Migrations.** `incubator/V1__lake.sql` makes the layers and the sources under them; each
+  dataset's schema, and its tables where they are declared, is one file (`V2__raw_bls_oews.sql` to
+  `V9__data_bls_qcew.sql`). A nested schema needs its parent first.
+- **On disk** nested schemas get UUID directories under `duckdata/`: the directory tree does not
+  mirror the hierarchy.
+
+## Cache
+
+```
+.cache/raw/<source>/<dataset>/<dd_sourced_at as %Y%m%dT%H%M%SZ>/<source file name>_<dd_as_at_date as %Y%m%dT%H%M%SZ>.gz
+
+.cache/raw/bls/oews/20261111T180000Z/oe.series_20260515T140000Z.gz
+.cache/raw/bls/oews/20261111T180000Z/oe.oesm25all_20260515T130817Z.gz
+.cache/raw/bls/ces/20261111T180000Z/ce.data.0.AllCESSeries_20261110T133000Z.gz
+.cache/raw/bls/sae/20261111T180005Z/sm.series_20261020T140000Z.gz
+.cache/raw/bls/qcew/20261111T180010Z/qcew.2026_qtrly_singlefile_20260821T153622Z.gz
+.cache/raw/ffiec/hmda/20261111T180012Z/hmda.dynamic_2025_lar_20261108T120030Z.gz
+```
+
+Every `fetch` invocation is a run (`dd_scrape._run.Run`), and `Run.dir(dataset)` is its directory
+for one dataset. The directory stamp is `dd_sourced_at` and the file stamp `dd_as_at_date`, so a
+cache path states two of the three lineage values. One `dd-scrape bls fetch` over several datasets
+shares one `dd_sourced_at` across its dataset directories; the directories are created up front,
+and an existing one is an error (two runs of one dataset in the same second must not share a
+directory). The cache is lineage only: nothing reads an earlier run, and old run directories can be
+deleted freely.
 
 ## Lineage
 
@@ -92,9 +172,9 @@ dataset's values and link here.
   timestamp despite its name: change detection compares it for equality, to the second, with the
   `Last-Modified` a HEAD returns, and a `date` would miss a same-day re-upload.
 - **`dd_sourced_at`**: when we started to fetch the batch: the start of the run that downloaded
-  the row, whole UTC seconds, which is also the stamp of the run's cache directory. A file skipped
-  as unchanged keeps the `dd_sourced_at` of the run that downloaded it. It is never a build's own
-  clock.
+  the row, whole UTC seconds, which is also the stamp of the run's cache directories (see
+  "Cache"). A file skipped as unchanged keeps the `dd_sourced_at` of the run that downloaded it. It
+  is never a build's own clock.
 
 The names are defined once, in `duckdata` (`EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT`, and
 `LINEAGE`, the three in order); the frame dtypes (`LINEAGE_SCHEMA`) and the one function that
@@ -182,3 +262,15 @@ HMDA) and issues one HEAD. If the two are the same instant the file is `unchange
 no sink. It is an equality test, not "newer", so a rolled-back upload is sunk again. Because the
 no-period effective date is a pure function of `dd_as_at_date`, a file skipped as unchanged can
 never hold a stale effective date. The cache directory is never consulted.
+
+## Other dev files
+
+| File | Holds |
+|---|---|
+| [lineage-and-schema-refactor-plan.md](lineage-and-schema-refactor-plan.md) | The plan that introduced the three lineage columns and the `lake.<layer>.<source>.<dataset>.<table>` hierarchy, with every old name -> new name and the full rebuild runbook. The only file that still spells the old names |
+| [duckdata-lake-tooling.md](duckdata-lake-tooling.md) | `packages/duckdata`: the lake's connection, transaction, table paths and lineage column names |
+| [ducklake-streaming-sink.md](ducklake-streaming-sink.md) | How a polars lazy frame is streamed into one DuckLake transaction, with the measurements and traps |
+| [incubate-plan.md](incubate-plan.md) | The design of the `incubate` migration tool |
+| [oews-extraction-plan.md](oews-extraction-plan.md), [ces-extraction-plan.md](ces-extraction-plan.md), [qcew-extraction-plan.md](qcew-extraction-plan.md), [hmda-extraction-plan.md](hmda-extraction-plan.md) | Per-dataset extraction designs (`dd_scrape`) |
+| [qcew-lake-fit.md](qcew-lake-fit.md) | How the QCEW raw files fit the lake and the BLS engine |
+| [oews-clean-schema.md](oews-clean-schema.md), [ces-clean-schema.md](ces-clean-schema.md), [qcew-clean-schema.md](qcew-clean-schema.md), [qcew-clean-notes.md](qcew-clean-notes.md) | Per-dataset clean-table designs (`dd_clean`) and the measurements behind them |

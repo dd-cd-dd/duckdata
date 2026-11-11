@@ -1,14 +1,15 @@
-"""The OEWS tables of ``lake.bls.data``: schemas, the lazy build, the checks and the write.
+"""The tables of ``lake.data.bls.oews``: schemas, the lazy build, the checks and the write.
 
-``oews_national`` is one row per year x industry x occupation for the nation, ``oews_geo`` one per
+``national`` is one row per year x industry x occupation for the nation, ``geo`` one per
 year x area x occupation, cross-industry. Both are built from the yearly all-data workbooks
-(``lake.bls.raw.oe_oesm<YY>all``, May 2011 on), one year at a time: ``time.series`` holds the
+(``lake.raw.bls.oews.oesm<YY>all``, May 2011 on), one year at a time: ``time.series`` holds the
 current release only, and its codes are what the workbook's are translated to, so a year reads the
 same whichever BLS file it came from. What each column means:
 ``docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md``; why the tables look this way:
 ``docs/dev/oews-clean-schema.md``.
 """
 
+import re
 from collections.abc import Mapping
 from typing import Final, Literal, NamedTuple
 
@@ -17,20 +18,19 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import LakeFrame, collect, scan
-from dd_scrape.bls import BLS_RAW, LINEAGE_SCHEMA, OE, bls_table, file_schema, oews
-from duckdata import EFFECTIVE_DATE, LINEAGE, transaction
+from dd_scrape.bls import LINEAGE_SCHEMA, OE, bls_table, file_schema, oews
+from duckdata import EFFECTIVE_DATE, LINEAGE, table, tables, transaction
 
 
 class Table(NamedTuple):
     """A lake table as ``scan`` takes it: ``scan(con, *table)`` opens it lazily, schema verified."""
 
     name: str
-    """Qualified: ``lake.bls.raw.oe_series``, ``lake.bls.data.oews_geo``."""
+    """Qualified: ``lake.raw.bls.oews.series``, ``lake.data.bls.oews.geo``."""
     schema: nw.Schema
     """Exact, order included."""
 
 
-BLS_DATA: Final = "bls.data"
 type OewsFile = Literal[
     "oe.area",
     "oe.areatype",
@@ -44,14 +44,14 @@ type OewsFile = Literal[
     "oe.series",
     "oe.data.1.AllData",
 ]
-"""A ``time.series`` OEWS file ``dd-scrape bls fetch`` lands by default, one ``lake.bls.raw`` table
-each: the current release, which ``dd-clean bls describe`` verifies and no build reads (the builds
-read the all-data workbooks, see ``oews_years``). ``oe.data.0.Current`` is not one: it is a subset
-of ``oe.data.1.AllData``."""
-type OewsTable = Literal["oews_national", "oews_geo"]
-"""An OEWS table of ``lake.bls.data``."""
+"""A ``time.series`` OEWS file ``dd-scrape bls fetch`` lands by default, one ``lake.raw.bls.oews``
+table each: the current release, which ``dd-clean bls describe`` verifies and no build reads (the
+builds read the all-data workbooks, see ``oews_years``). ``oe.data.0.Current`` is not one: it is a
+subset of ``oe.data.1.AllData``."""
+type OewsTable = Literal["oews.national", "oews.geo"]
+"""A table of ``lake.data.bls.oews``, as ``dd-clean bls build`` names it: ``<dataset>.<table>``."""
 type GeoType = Literal["national", "state", "metro", "metro_division", "nonmetro"]
-"""What kind of area an ``oews_geo`` row is for. ``state`` includes DC and the three territories;
+"""What kind of area an ``oews.geo`` row is for. ``state`` includes DC and the three territories;
 ``metro_division`` exists through May 2017 only."""
 OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
     name: Table(
@@ -77,7 +77,7 @@ OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
         "oe.data.1.AllData",
     )
 }
-"""Every ``OewsFile``, in fetch order -> its ``lake.bls.raw`` table."""
+"""Every ``OewsFile``, in fetch order -> its ``lake.raw.bls.oews`` table."""
 _HOURLY_WAGES: Final[Mapping[str, str]] = {
     "hourly_mean_wage": "h_mean",
     "hourly_p10_wage": "h_pct10",
@@ -102,12 +102,12 @@ OEWS_MEASURES: Final[Mapping[str, str]] = {
     **_HOURLY_WAGES,
     **_ANNUAL_WAGES,
     "mean_wage_rse_pct": "mean_prse",
-    "employment_per_1000_jobs": "jobs_1000",  # these two are relative to an area: oews_geo only
+    "employment_per_1000_jobs": "jobs_1000",  # these two are relative to an area: oews.geo only
     "location_quotient": "loc_quotient",
 }
 """Measure column -> the all-data workbook column it is read from. The only nullable columns: null
 is "BLS published no number". A table holds the measures its schema names. ``pct_total`` and
-``pct_rpt`` have no column: they stay in ``bls.raw``."""
+``pct_rpt`` have no column: they stay in ``raw.bls.oews``."""
 _UNPUBLISHED: Final = ("*", "**", "#")
 """What a workbook measure cell holds instead of a number: ``*`` wage not available, ``**``
 employment not available, ``#`` top-coded. All three become null; ``#`` also sets a flag. Any
@@ -119,8 +119,8 @@ _WAGES: Final[Mapping[str, nw.dtypes.DType]] = {
 }
 """The wage and top-code columns both tables hold, just before their lineage."""
 OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
-    "oews_national": Table(
-        f"lake.{BLS_DATA}.oews_national",
+    "oews.national": Table(
+        table("data", "bls.oews", "national"),
         nw.Schema(
             {
                 "year": nw.Int16(),
@@ -139,8 +139,8 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
             }
         ),
     ),
-    "oews_geo": Table(
-        f"lake.{BLS_DATA}.oews_geo",
+    "oews.geo": Table(
+        table("data", "bls.oews", "geo"),
         nw.Schema(
             {
                 "year": nw.Int16(),
@@ -160,11 +160,11 @@ OEWS_TABLES: Final[Mapping[OewsTable, Table]] = {
         ),
     ),
 }
-"""Every ``OewsTable``, in build order -> its ``lake.bls.data`` table, which
-``incubator/V2__bls_data_oews.sql`` must also declare (NOT NULL on all but the measures)."""
+"""Every ``OewsTable``, in build order -> its ``lake.data.bls.oews`` table, which
+``incubator/V7__data_bls_oews.sql`` must also declare (NOT NULL on all but the measures)."""
 _KEYS: Final[Mapping[OewsTable, tuple[str, ...]]] = {
-    "oews_national": ("year", "industry_code", "occupation_code"),
-    "oews_geo": ("year", "geo_area", "occupation_code"),
+    "oews.national": ("year", "industry_code", "occupation_code"),
+    "oews.geo": ("year", "geo_area", "occupation_code"),
 }
 """The unique key of each table: its build groups and sorts by it and, DuckLake having no UNIQUE,
 ``oews_checks`` asserts it."""
@@ -220,20 +220,19 @@ row."""
 
 
 def oews_years(con: duckdb.DuckDBPyConnection) -> list[int]:
-    """The years ``bls.raw`` holds an all-data workbook for, ascending: what can be built.
+    """The years ``raw.bls.oews`` holds an all-data workbook for, ascending: what can be built.
 
-    One ``lake.bls.raw.oe_oesm<YY>all`` table each (May 2011 on). ``ValueError`` if there is none.
+    One ``lake.raw.bls.oews.oesm<YY>all`` table each (May 2011 on). ``ValueError`` if there is
+    none, ``duckdb.CatalogException`` if the lake is not migrated.
     """
     years: list[int] = [
-        2000 + int(name[7:9])
-        for (name,) in con.execute(
-            "select table_name from duckdb_tables() where database_name = 'lake' "
-            "and regexp_full_match(table_name, 'oe_oesm[0-9]{2}all') order by table_name"
-        ).fetchall()
+        2000 + int(name[4:6])
+        for name in tables(con, "raw", "bls.oews")
+        if re.fullmatch(r"oesm[0-9]{2}all", name)
     ]
     if not years:
         raise ValueError(
-            f"nothing to build: {BLS_RAW} holds no oe_oesm<YY>all table (dd-scrape bls fetch)"
+            "nothing to build: raw.bls.oews holds no oesm<YY>all table (dd-scrape bls fetch)"
         )
     return years
 
@@ -242,8 +241,8 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsTable, year: int) -> LakeFr
     """The rows of ``year``'s workbook that ``table`` is built from, decoded but not yet merged.
 
     Every column of ``table``'s schema but ``sector_name``, one row per workbook row: the nation's
-    for ``oews_national``, the cross-industry ones (``naics`` ``000000``) of every area for
-    ``oews_geo``. A code the rules below do not know is left null, never guessed, for
+    for ``oews.national``, the cross-industry ones (``naics`` ``000000``) of every area for
+    ``oews.geo``. A code the rules below do not know is left null, never guessed, for
     ``labels_found`` to report; a measure cell that is neither a number nor one of
     ``_UNPUBLISHED`` fails the cast when the frame is run.
     """
@@ -275,7 +274,7 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsTable, year: int) -> LakeFr
         _OCCUPATION_LEVELS, default=None, return_dtype=nw.Int8()
     )
     cells: Mapping[OewsTable, Mapping[str, nw.Expr]] = {
-        "oews_national": {
+        "oews.national": {
             # as time.series codes an industry: a sector as its range, an ownership split with
             # its owner as the last character (611000 owned by a state is 611002)
             "industry_code": nw.when(naics.str.len_chars() < 6)
@@ -310,7 +309,7 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsTable, year: int) -> LakeFr
             .cast(nw.Int8()),
             "sector_code": sector,
         },
-        "oews_geo": {
+        "oews.geo": {
             "geo_type": geo_type,
             # the 7 characters of a time.series area_code: a state is its FIPS + 00000, a metro
             # or division 00 + its 5-digit code, a nonmetro area as written. No otherwise: an
@@ -337,7 +336,7 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsTable, year: int) -> LakeFr
                 }
             ),
         )
-        .filter(nw.col("area_type") == "1" if table == "oews_national" else naics == "000000")
+        .filter(nw.col("area_type") == "1" if table == "oews.national" else naics == "000000")
         .select(
             *LINEAGE,
             year=nw.lit(year, nw.Int16()),
@@ -384,7 +383,7 @@ def build_oews(con: duckdb.DuckDBPyConnection, table: OewsTable, year: int) -> L
         )
         .with_columns(nw.col("employment").cast(nw.Int64()))  # a whole number of jobs
     )
-    if table == "oews_national":
+    if table == "oews.national":
         merged = merged.join(
             rows.filter(  # the cross-industry row and the 20 sector rows
                 (nw.col("industry_level") == 0) | (nw.col("industry_code") == nw.col("sector_code"))
@@ -466,12 +465,12 @@ def oews_checks(
                     nw.any_horizontal(
                         *(nw.col(f"{c}_lo") != nw.col(f"{c}_hi") for c in same), ignore_nulls=True
                     )
-                ).select(*key, problem=nw.lit("its rows in bls.raw differ")),
+                ).select(*key, problem=nw.lit("its rows in raw.bls.oews differ")),
                 published.join(built, on=list(key), how="anti").select(
-                    *key, problem=nw.lit("in bls.raw, not built")
+                    *key, problem=nw.lit("in raw.bls.oews, not built")
                 ),
                 built.join(published, on=list(key), how="anti").select(
-                    *key, problem=nw.lit("built, not in bls.raw")
+                    *key, problem=nw.lit("built, not in raw.bls.oews")
                 ),
             ]
         )
@@ -480,8 +479,8 @@ def oews_checks(
     )
     assert unreconciled.is_empty(), (  # noqa: S101
         f"{target} failed check rows_reconcile: {year} holds one row per key of its workbook in "
-        "bls.raw, whose rows agree on every name and value (two rows of a key that differ, or a "
-        f"frame that is not this year's build). Offending rows (up to 5):\n"
+        "raw.bls.oews, whose rows agree on every name and value (two rows of a key that differ, "
+        f"or a frame that is not this year's build). Offending rows (up to 5):\n"
         f"{unreconciled.write_ndjson()}"
     )
 
@@ -489,7 +488,7 @@ def oews_checks(
 def write_oews(
     con: duckdb.DuckDBPyConnection, table: OewsTable, year: int, built: LakeFrame
 ) -> None:
-    """Stage ``built`` once, check the stage, then replace ``year`` in ``lake.bls.data.<table>``.
+    """Stage ``built`` once, check the stage, then replace ``year`` in ``lake.data.bls.<table>``.
 
     All in one transaction: other years stay, re-runs are idempotent, and a failure keeps the
     previous rows and leaves no stage behind. One year at a time is what bounds the stage (one
@@ -498,7 +497,7 @@ def write_oews(
     empty build.
     """
     target, schema = OEWS_TABLES[table]
-    staged: str = f"{table}_stage"
+    staged: str = f"{table.replace('.', '_')}_stage"  # a temp table name cannot hold a dot
     scan(con, target, schema)  # the migration is applied and agrees with schema: before any work
     # A temp table is the one thing DuckDB lets a transaction write beside the lake, and a
     # rollback drops it and the registered build with the rows.
@@ -507,7 +506,9 @@ def write_oews(
         con.execute(f"create temp table {staged} as from oews_built")
         stage: LakeFrame = scan(con, staged, schema)
         if collect(stage.head(1)).is_empty():
-            raise ValueError(f"{target}: nothing to write, bls.raw holds no row of {year} for it")
+            raise ValueError(
+                f"{target}: nothing to write, raw.bls.oews holds no row of {year} for it"
+            )
         oews_checks(con, table, year, stage)
         con.execute(f"delete from {target} where year = ?", [year])  # noqa: S608
         con.execute(f"insert into {target} by name from {staged}")

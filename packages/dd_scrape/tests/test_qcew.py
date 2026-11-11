@@ -31,7 +31,15 @@ from dd_scrape.bls._qcew import (
     QCEW_QTRLY_SCHEMA,
     QCEW_SCHEMAS,
 )
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
+from duckdata import (
+    AS_AT_DATE,
+    EFFECTIVE_DATE,
+    LINEAGE,
+    SOURCED_AT,
+    open_lake,
+    table,
+    tables,
+)
 
 type Lake = Callable[[str], pl.DataFrame]
 type Sent = list[tuple[str, str, dict[str, str]]]
@@ -47,7 +55,7 @@ Q1_2026: Final = date(2026, 8, 1)
 DISCLOSURE: Final = ("disclosure_code", "lq_disclosure_code", "oty_disclosure_code")
 """The only columns of a qcew data file that may be null (``""`` = disclosed, no flag)."""
 STAMPED: Final = {"Last-Modified": LAST_MODIFIED}
-TABLE: Final = "lake.bls.raw.qcew_qtrly_singlefile"
+TABLE: Final = "lake.raw.bls.qcew.qtrly_singlefile"
 Q2026: Final = "qcew.2026_qtrly_singlefile"
 ZIP_2026: Final = "https://data.bls.gov/cew/data/files/2026/csv/2026_qtrly_singlefile.zip"
 
@@ -70,7 +78,7 @@ QTRLY: Final = (
     '"",0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0\r\n'
 )
 """A 2026 quarterly singlefile, all Q1: every code quoted, measures bare, CRLF (the header's
-order is pinned apart from ``file_schema`` by V4, whose columns the V4 test checks). A disclosed row
+order is pinned apart from ``file_schema`` by V5, whose columns the V5 test checks). A disclosed row
 (empty flags, a negative change), a suppressed one (``N`` and zeros) and a 1990-style ``-``."""
 ANNUAL: Final = (
     header(QCEW_ANNUAL_SCHEMA)
@@ -96,7 +104,7 @@ by-area zip, the SIC tree, a relative href ``file_url`` would not produce, a tit
 
 def started(tmp_path: Path, at: datetime = AT) -> Run:
     run = Run(at, tmp_path)
-    run.dir.mkdir()
+    run.dir("bls.qcew").mkdir(parents=True)
     return run
 
 
@@ -138,12 +146,12 @@ def test_a_qcew_file_has_a_schema_a_url_and_its_kinds_table() -> None:
     assert qcew.file_url("qcew.agglevel_titles") == (
         "https://www.bls.gov/cew/classifications/aggregation/agg-level-titles-csv.csv"
     )
-    for name, schema, table in (
+    for name, schema, lands in (
         (Q2026, QCEW_QTRLY_SCHEMA, TABLE),
-        ("qcew.2025_annual_singlefile", QCEW_ANNUAL_SCHEMA, "lake.bls.raw.qcew_annual_singlefile"),
-        ("qcew.area_titles", QCEW_SCHEMAS["qcew.area_titles"], "lake.bls.raw.qcew_area_titles"),
+        ("qcew.2025_annual_singlefile", QCEW_ANNUAL_SCHEMA, "lake.raw.bls.qcew.annual_singlefile"),
+        ("qcew.area_titles", QCEW_SCHEMAS["qcew.area_titles"], "lake.raw.bls.qcew.area_titles"),
     ):
-        assert (qcew.file_schema(name), qcew.qcew_table(name)) == (schema, table)
+        assert (qcew.file_schema(name), qcew.qcew_table(name)) == (schema, lands)
         assert qcew.is_data_file(name) is (name not in QCEW_SCHEMAS)
         assert schema.names()[-1] == FILENAME
 
@@ -220,10 +228,10 @@ def test_download_unzips_tags_and_gzips(serve: Serve, tmp_path: Path) -> None:
     ):
         sent: Sent = serve(200, STAMPED, body)
         got: RawFile = qcew.download(name, run)
-        assert got == RawFile(run.dir / f"{name}_20260821T130509Z.gz", MODIFIED)
+        assert got == RawFile(run.dir("bls.qcew") / f"{name}_20260821T130509Z.gz", MODIFIED)
         assert [(m, u) for m, u, _ in sent] == [("GET", qcew.file_url(name))]
         assert gzip.decompress(got.path.read_bytes()) == written
-    assert len(list(run.dir.iterdir())) == 2
+    assert len(list(run.dir("bls.qcew").iterdir())) == 2
 
 
 @pytest.mark.parametrize(
@@ -243,7 +251,7 @@ def test_download_failure_leaves_no_file_and_is_not_retried(
     with pytest.raises((ValueError, zipfile.BadZipFile), match=match):
         qcew.download("qcew.2025_annual_singlefile", run)
     assert len(sent) == 1
-    assert list(run.dir.iterdir()) == []
+    assert list(run.dir("bls.qcew").iterdir()) == []
 
 
 def test_defaults_and_year_files_are_the_pages_data_files_from_one_get(serve: Serve) -> None:
@@ -305,39 +313,38 @@ def test_sink_rejects_drift_before_the_lake(tmp_path: Path, src: bytes) -> None:
             qcew.replace_file_partition(Q2026, tmp_path / Q2026, as_at=as_at, sourced_at=sourced_at)
 
 
-def test_v4_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
-    """Every ``bls.raw`` table is a QCEW one, with the sink's columns in file order then the three
-    lineage columns, NOT NULL but for the disclosure codes, and partitioned by ``filename``.
+def test_v5_declares_each_table_as_the_sink_writes_it(lake: Lake) -> None:
+    """Every ``raw.bls.qcew`` table has the sink's columns in file order then the three lineage
+    columns, NOT NULL but for the disclosure codes, and is partitioned by ``filename``.
     (``test_sink_types_every_kind`` reads the types back: ``insert ... by name`` would cast
     silently.)"""
-    expected: dict[str, list[tuple[str, bool]]] = {
-        qcew.qcew_table(n).removeprefix("lake.bls.raw."): [
-            (c, c in DISCLOSURE) for c in [*qcew.file_schema(n), *LINEAGE_SCHEMA]
+    expected: dict[str, list[tuple[str, str]]] = {
+        qcew.qcew_table(n).removeprefix("lake.raw.bls.qcew."): [
+            (c, "YES" if c in DISCLOSURE else "NO") for c in [*qcew.file_schema(n), *LINEAGE_SCHEMA]
         ]
         for n in ("qcew.1990_qtrly_singlefile", "qcew.2026_annual_singlefile", *QCEW_SCHEMAS)
     }
-    columns: pl.DataFrame = lake(
-        "select c.table_name, c.column_name, c.is_nullable "
-        "from duckdb_columns() c join duckdb_schemas() s on c.schema_oid = s.oid "
-        "where c.database_name = 'lake' and s.parent_schema = 'bls' and s.schema_name = 'raw' "
-        "order by c.table_name, c.column_index"
-    )
+    with open_lake("read") as con:
+        declared: list[str] = tables(con, "raw", "bls.qcew")
+    assert declared == sorted(expected)
     assert {
-        t: g.select("column_name", "is_nullable").rows()
-        for (t,), g in columns.group_by("table_name", maintain_order=True)
+        t: lake(f"describe {table('raw', 'bls.qcew', t)}").select("column_name", "null").rows()
+        for t in declared
     } == expected
+    # the leaf names are QCEW's alone: no other dataset has a table called any of them
+    names: str = ", ".join(f"'{t}'" for t in declared)
     assert sorted(
         lake(
-            "select t.table_name, c.column_name, pc.transform "
+            "select t.table_name, c.column_name, pc.transform "  # noqa: S608
             "from __ducklake_metadata_lake.ducklake_partition_column pc "
             "join __ducklake_metadata_lake.ducklake_partition_info pi using (partition_id) "
             "join __ducklake_metadata_lake.ducklake_table t on t.table_id = pc.table_id "
             "join __ducklake_metadata_lake.ducklake_column c "
             "on c.table_id = pc.table_id and c.column_id = pc.column_id "
             "where pi.end_snapshot is null and t.end_snapshot is null "
-            "and t.table_name like 'qcew%'"  # V5's hmda tables are partitioned too
+            f"and t.table_name in ({names})"  # V6's hmda tables are partitioned too
         ).rows()
-    ) == [(t, FILENAME, "identity") for t in sorted(expected)]
+    ) == [(t, FILENAME, "identity") for t in declared]
 
 
 def test_sink_types_every_kind(lake: Lake, tmp_path: Path) -> None:
@@ -363,13 +370,13 @@ def test_sink_types_every_kind(lake: Lake, tmp_path: Path) -> None:
         (Q2026, Q1_2026, MODIFIED, AT),
     ]
     assert q.drop(*DISCLOSURE).null_count().sum_horizontal().item() == 0
-    a: pl.DataFrame = lake("from lake.bls.raw.qcew_annual_singlefile")
+    a: pl.DataFrame = lake("from lake.raw.bls.qcew.annual_singlefile")
     assert a.schema == pl.Schema({**QCEW_ANNUAL_SCHEMA, **LINEAGE_SCHEMA})
     wages: tuple[str, ...] = ("total_annual_wages", "oty_taxable_annual_wages_chg")
     assert a.select("qtr", *wages, *DISCLOSURE).rows() == [
         ("A", 12_553_000_000_000, -9_982_526_190, None, None, None)
     ]
-    t: pl.DataFrame = lake("from lake.bls.raw.qcew_area_titles order by area_fips")
+    t: pl.DataFrame = lake("from lake.raw.bls.qcew.area_titles order by area_fips")
     assert t.schema == pl.Schema({**QCEW_SCHEMAS["qcew.area_titles"], **LINEAGE_SCHEMA})
     assert t.drop(*LINEAGE).rows() == [
         ("01001", "Autauga County, Alabama", "qcew.area_titles"),
@@ -387,7 +394,7 @@ def test_sink_replaces_only_its_partition_and_rolls_back_whole(
     y2025: str = "qcew.2025_qtrly_singlefile"
     assert sink(tmp_path, y2025, QTRLY.replace('"2026"', '"2025"')) == 3
     assert sink(tmp_path, Q2026, QTRLY) == 3
-    files: str = "from ducklake_list_files('lake', 'qcew_qtrly_singlefile', schema => 'bls.raw')"
+    files: str = "from ducklake_list_files('lake', 'qtrly_singlefile', schema => 'raw.bls.qcew')"
     before: list[str] = sorted(lake(files)["data_file"].to_list())
     assert [f.rsplit("/", 2)[1] for f in before] == [f"{FILENAME}={y2025}", f"{FILENAME}={Q2026}"]
     held: pl.DataFrame = lake(f"from {TABLE} where {FILENAME} = '{y2025}' order by area_fips")
@@ -408,7 +415,7 @@ def test_sink_replaces_only_its_partition_and_rolls_back_whole(
     assert after[1] != before[1]  # 2026's dropped whole, a new one written
     assert lake(
         "select delete_file_count from ducklake_table_info('lake') "
-        "where table_name = 'qcew_qtrly_singlefile'"
+        "where table_name = 'qtrly_singlefile'"
     )["delete_file_count"].to_list() == [0]
     rows: pl.DataFrame = lake(f"from {TABLE} order by {FILENAME}, area_fips")
     assert rows.filter(pl.col(FILENAME) == y2025).equals(held)
@@ -447,7 +454,7 @@ def test_sink_stamps_each_row_with_its_quarters_release_month(lake: Lake, tmp_pa
     annual: str = ANNUAL + ANNUAL.split("\r\n")[1].replace('"2025","A"', '"1990","A"') + "\r\n"
     assert sink(tmp_path, "qcew.2025_annual_singlefile", annual) == 2
     assert lake(
-        f"select year, {EFFECTIVE_DATE} from lake.bls.raw.qcew_annual_singlefile order by all"  # noqa: S608
+        f"select year, {EFFECTIVE_DATE} from lake.raw.bls.qcew.annual_singlefile order by all"  # noqa: S608
     ).rows() == [(1990, date(1991, 6, 1)), (2025, date(2026, 6, 1))]
     # 2026-09-02 08:30 in Tokyo is still 2026-09-01 in UTC
     tokyo: datetime = datetime(2026, 9, 2, 8, 30, tzinfo=timezone(timedelta(hours=9)))
@@ -455,7 +462,7 @@ def test_sink_stamps_each_row_with_its_quarters_release_month(lake: Lake, tmp_pa
         tagged("qcew.size_titles", "size_code,size_title\r\n0,All sizes\r\n1,Fewer than 5\r\n")
     )
     assert qcew.replace_file_partition("qcew.size_titles", src, as_at=tokyo, sourced_at=AT) == 2
-    assert lake("from lake.bls.raw.qcew_size_titles").select(LINEAGE).unique().rows() == [
+    assert lake("from lake.raw.bls.qcew.size_titles").select(LINEAGE).unique().rows() == [
         (date(2026, 9, 1), tokyo.astimezone(UTC), AT)
     ]
     assert qcew.partition_as_at("qcew.size_titles") == tokyo
@@ -525,7 +532,7 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     assert sink(tmp_path, y2025, QTRLY.replace('"2026"', '"2025"')) == 3
     sent: Sent = serve(200, STAMPED, ZIPPED)
     r: FetchResult = qcew.fetch(first := started(tmp_path, AT), Q2026, QcewArgs())
-    gz: Path = first.dir / f"{Q2026}_20260821T130509Z.gz"
+    gz: Path = first.dir("bls.qcew") / f"{Q2026}_20260821T130509Z.gz"
     assert r == FetchResult(Q2026, "downloaded", MODIFIED, gz.stat().st_size, 3, TABLE)
     assert [m for m, *_ in sent] == ["GET"]
 
@@ -536,7 +543,7 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
     assert [(m, u, h.get("Accept-Encoding")) for m, u, h in sent] == [
         ("HEAD", ZIP_2026, "identity")
     ]
-    assert (list(run.dir.iterdir()), snapshots(lake)) == ([], count)
+    assert (list(run.dir("bls.qcew").iterdir()), snapshots(lake)) == ([], count)
     held: pl.DataFrame = lake(f"from {TABLE} where {FILENAME} = '{Q2026}'")
     assert held.select(AS_AT_DATE, SOURCED_AT).unique().rows() == [(MODIFIED, AT)]
 
@@ -565,15 +572,15 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
 def test_fetch_on_a_lake_without_the_table_fails_before_any_request(
     serve: Serve, lake: Lake, tmp_path: Path
 ) -> None:
-    """Not migrated through V4: the lookup is a catalog error before the HEAD or the GET; with
+    """Not migrated through V5: the lookup is a catalog error before the HEAD or the GET; with
     ``force`` it is the sink that refuses, and it never creates the table."""
     lake(f"drop table {TABLE}")
     sent: Sent = serve(200, STAMPED, ZIPPED)
     run: Run = started(tmp_path)
-    with pytest.raises(duckdb.CatalogException, match="qcew_qtrly_singlefile"):
+    with pytest.raises(duckdb.CatalogException, match="qtrly_singlefile"):
         qcew.fetch(run, Q2026, QcewArgs())
     assert sent == []
-    with pytest.raises(duckdb.CatalogException, match="qcew_qtrly_singlefile"):
+    with pytest.raises(duckdb.CatalogException, match="qtrly_singlefile"):
         qcew.fetch(run, Q2026, QcewArgs(force=True))
     assert [m for m, *_ in sent] == ["GET"]
     with pytest.raises(duckdb.CatalogException):

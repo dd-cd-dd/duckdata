@@ -4,20 +4,21 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ## Packages
 ### `packages/duckdata`
-- The library every other package shares for whatever is not extraction, cleaning or analysis; for now only the lake: `LAKE` (its `ATTACH` target, which `incubator.lake_database()` must match), `open_lake(mode="read" | "write")` (a UTC connection with the lake attached as `lake`) and `transaction(con)` (begin, commit, or roll back on any exception)
+- The library every other package shares for whatever is not extraction, cleaning or analysis; for now the lake, the paths of its tables and the names of its lineage columns: `LAKE` (its `ATTACH` target, which `incubator.lake_database()` must match), `open_lake(mode="read" | "write")` (a UTC connection with the lake attached as `lake`), `transaction(con)` (begin, commit, or roll back on any exception), `table(layer, dataset, name)` (the path `lake.<layer>.<source>.<dataset>.<table>`: `table("raw", "bls.oews", "series")` -> `lake.raw.bls.oews.series`) and `tables(con, layer, dataset)` (the tables of one schema)
 - See `docs/dev/duckdata-lake-tooling.md`
 
 ### `packages/dd_scrape`
 - Pulls the publicly accessible BLS flat files (the OEWS, CES national and CES state and metro `time.series` databases, and the opt-in QCEW CSVs) from bls.gov
-- Enumerates series and sinks each BLS file into its own table of the lake's `bls.raw` schema (`oe.series` -> `lake.bls.raw.oe_series`), replaced whole on every fetch; it reaches the lake only through `duckdata` (`open_lake`, `transaction`)
+- Enumerates series and sinks each BLS file into its own table of its dataset's schema under `lake.raw.bls` (`oe.series` -> `lake.raw.bls.oews.series`, `ce.series` -> `lake.raw.bls.ces.series`, `sm.series` -> `lake.raw.bls.sae.series`), replaced whole on every fetch; it reaches the lake only through `duckdata` (`open_lake`, `transaction`, `table`, `tables`)
+- Keeps every download gzipped under `.cache/raw/<source>/<dataset>/<run stamp>/`, mirroring the lake path it feeds: the directory stamp is the rows' `dd_sourced_at`, the file stamp their `dd_as_at_date`
 - CLI+python package, containing functionality for discovery and download of series. Handles retries with tenacity, i/o and basic cleaning with polars, streamed into the lake via DuckDB
-- `dd-scrape hmda` pulls the HMDA national loan-level files (2018+ public LAR and transmittal sheet, snapshot and dynamic) from `files.ffiec.cfpb.gov` into `lake.hmda.raw.lar` / `lake.hmda.raw.ts`, one `filename` partition per file, kept close to source (text but the year and `lar_count`, no nulls); a bare `fetch` is every published year of both products (~15.4 GB of zips; `--product` and `--year` narrow it; the 2025 snapshot alone is 13,543,606 LAR rows in 1 min 27 s). It shares nothing with the BLS code. See `docs/dev/hmda-extraction-plan.md`
+- `dd-scrape ffiec hmda` pulls the HMDA national loan-level files (2018+ public LAR and transmittal sheet, snapshot and dynamic) from `files.ffiec.cfpb.gov` into `lake.raw.ffiec.hmda.lar` / `lake.raw.ffiec.hmda.ts`, one `filename` partition per file, kept close to source (text but the year and `lar_count`, no nulls); a bare `fetch` is every published year of both products (~15.4 GB of zips; `--product` and `--year` narrow it; the 2025 snapshot alone is 13,543,606 LAR rows in 1 min 27 s). It shares nothing with the BLS code. See `docs/dev/hmda-extraction-plan.md`
 
 ### `packages/dd_clean`
-- Turns `bls.raw` into friendly, analysis-ready tables in `bls.data`: `oews_national` (year x industry x occupation, all 444 national industries) and `oews_geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns; and from CES national `ces_monthly` (month x industry x seasonal adjustment, 1939 on) and `ces_annual` (BLS annual averages by year x industry), 27 measures as typed columns, thousands stored whole
-- Opt-in, as its fetch is: `qcew_quarterly` and `qcew_annual` (year x area x ownership x industry, every area type and industry level), built one yearly file at a time by `dd-clean bls build qcew_quarterly qcew_annual`
+- Turns `lake.raw.bls` into friendly, analysis-ready tables in `lake.data.bls`: `lake.data.bls.oews.national` (year x industry x occupation, all 444 national industries) and `lake.data.bls.oews.geo` (year x area x occupation for the nation, states, metros and nonmetros), the OEWS datatypes as typed measure columns; and from CES national `lake.data.bls.ces.monthly` (month x industry x seasonal adjustment, 1939 on) and `lake.data.bls.ces.annual` (BLS annual averages by year x industry), 27 measures as typed columns, thousands stored whole
+- Opt-in, as its fetch is: `lake.data.bls.qcew.quarterly` and `lake.data.bls.qcew.annual` (year x area x ownership x industry, every area type and industry level), built one yearly file at a time by `dd-clean bls build qcew.quarterly qcew.annual`
 - Reads and writes the lake through `duckdata` (`open_lake`, `transaction`); all wrangling is narwhals over DuckDB relations, so the six-million-row raw tables never leave DuckDB; every read and write is checked against an exact `nw.Schema`
-- CLI: `uv run dd-clean bls describe | build`; also usable as a python library (`dd_clean.bls`)
+- CLI: `uv run dd-clean bls describe | build` (`build` takes `<dataset>.<table>` names: `oews.national`, `oews.geo`, `ces.monthly`, `ces.annual`, `qcew.quarterly`, `qcew.annual`); also usable as a python library (`dd_clean.bls`)
 
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
@@ -27,14 +28,39 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ### `incubator/`
 - The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
-- `egg.sql` hatches the ducklake; versioned migrations live alongside it: `V1__bls_raw_schema.sql` creates the `bls` schema and the `raw` schema nested in it, `bls.raw`, that `dd-scrape` writes into (its `time.series` tables are created by `dd-scrape` itself; QCEW's by V4), so run `uv run incubate init && uv run incubate migrate` before the first fetch
-- `V2__bls_data_oews.sql` creates `bls.data` and declares the two tables `dd-clean bls build` writes, `oews_national` and `oews_geo`, NOT NULL on every column but the measures; their columns must match the schemas in `dd_clean.bls.OEWS_TABLES` exactly, so a schema change ships as a V3+ alongside it
-- `V3__lake_target_file_size.sql` sets DuckLake's `target_file_size` to 20 MB for every table
-- `V4__bls_raw_qcew.sql` declares the seven `bls.raw.qcew_*` tables `dd-scrape bls fetch --db qcew` writes (one per file kind: `qcew_qtrly_singlefile`, `qcew_annual_singlefile` and the five titles), NOT NULL on every column but the three `*disclosure_code`, each partitioned by `filename`; their columns must match the sink's typed frame (`qcew.file_schema(name)` then the three lineage columns `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at`) exactly, so a schema change ships as a V5+ alongside it
-- `V5__hmda_raw.sql` creates `hmda` and `hmda.raw` and declares the two tables `dd-scrape hmda fetch` writes: `hmda.raw.lar` (the 99 public LAR columns) and `hmda.raw.ts` (the 10 transmittal sheet columns), each followed by `filename` and the three lineage columns, every column NOT NULL, varchar but `activity_year` (smallint) and `lar_count` (bigint), each partitioned by `filename`; their columns must match `dd_scrape.hmda.SCHEMAS` exactly, so a schema change ships as a V6+
-- `V6__bls_data_ces.sql` declares the two CES tables `dd-clean bls build` writes, `ces_monthly` and `ces_annual`, NOT NULL on every column but `naics_code` and the measures other than `employment`; their columns must match the schemas in `dd_clean.bls.CES_TABLES` exactly, so a schema change ships as a V8+
-- `V7__bls_data_qcew.sql` declares the two QCEW tables of `bls.data`, `qcew_quarterly` and `qcew_annual`, NOT NULL on every column but the measures; their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/dev/qcew-clean-schema.md`)
+- `egg.sql` hatches the ducklake; versioned migrations live alongside it and build `lake.<layer>.<source>.<dataset>.<table>`, DuckLake schemas nested three deep, from an empty lake (plain `create schema` / `create table`, no `if not exists`), so run `uv run incubate init && uv run incubate migrate` before the first fetch. Every declared table ends with the three lineage columns `dd_effective_date` (`date`), `dd_as_at_date` and `dd_sourced_at` (`timestamptz`), all NOT NULL
+- `V1__lake.sql` sets DuckLake's `target_file_size` to 20 MB for every table, then creates the layers and the sources under them: `lake.raw`, `lake.data`, `lake.raw.bls`, `lake.raw.ffiec`, `lake.data.bls` (a nested schema needs its parent first)
+- `V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql` and `V4__raw_bls_sae.sql` create only the schemas `lake.raw.bls.oews`, `lake.raw.bls.ces` and `lake.raw.bls.sae`: each holds one table per `oe.*` / `ce.*` / `sm.*` file, created or replaced whole by every `dd-scrape bls fetch` sink, which also sets the lineage columns NOT NULL
+- `V5__raw_bls_qcew.sql` creates `lake.raw.bls.qcew` and declares the seven tables `dd-scrape bls fetch --db qcew` writes (one per file kind: `qtrly_singlefile`, `annual_singlefile` and the five titles), NOT NULL on every column but the three `*disclosure_code`, each partitioned by `filename`; their columns must match the sink's typed frame (`qcew.file_schema(name)` then the three lineage columns) exactly
+- `V6__raw_ffiec_hmda.sql` creates `lake.raw.ffiec.hmda` and declares the two tables `dd-scrape ffiec hmda fetch` writes: `lar` (the 99 public LAR columns) and `ts` (the 10 transmittal sheet columns), each followed by `filename` and the three lineage columns, every column NOT NULL, varchar but `activity_year` (smallint) and `lar_count` (bigint), each partitioned by `filename`; their columns must match `dd_scrape.ffiec.hmda.SCHEMAS` exactly
+- `V7__data_bls_oews.sql` creates `lake.data.bls.oews` and declares the two tables `dd-clean bls build` writes there, `national` and `geo`, NOT NULL on every column but the measures; their columns must match the schemas in `dd_clean.bls.OEWS_TABLES` exactly
+- `V8__data_bls_ces.sql` creates `lake.data.bls.ces` and declares `monthly` and `annual`, NOT NULL on every column but `naics_code` and the measures other than `employment`; their columns must match the schemas in `dd_clean.bls.CES_TABLES` exactly
+- `V9__data_bls_qcew.sql` creates `lake.data.bls.qcew` and declares `quarterly` and `annual`, NOT NULL on every column but the measures; their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/dev/qcew-clean-schema.md`)
+- A schema change ships as a new `V10+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
+
+## Rebuilding the lake from nothing
+
+The short form; the commands per dataset, the concurrency rules and the verification queries are in `packages/dd_scrape/README.md` ("Full rebuild") and `docs/dev/lineage-and-schema-refactor-plan.md` section 6. Run from the repo root (the lake path and `.cache` are cwd-relative), never with `python -O` (the checks are `assert`s). Needs about 30 GB of cache and 35 GB of lake; about 35-40 minutes with the five datasets in parallel.
+
+```sh
+# 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
+just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
+uv run incubate init
+uv run incubate migrate               # V1..V9
+mkdir -p .cache                       # home of the lock files below
+
+# 2. one process per dataset, in parallel; within a dataset, in order
+flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db oe && uv run dd-clean bls build oews.national oews.geo
+flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db ce && uv run dd-clean bls build ces.monthly ces.annual
+flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db sm
+uv run dd-scrape bls fetch --db qcew && flock .cache/heavy.lock uv run dd-clean bls build qcew.quarterly qcew.annual
+flock .cache/heavy.lock uv run dd-scrape ffiec hmda fetch
+```
+
+- One writer process per table: never split one dataset across processes. A dataset's build starts only after its own fetch has exited 0
+- `download.bls.gov` serves `oe`, `ce` and `sm`, so those three fetches queue on one lock; `heavy.lock` keeps the two big-memory steps (the HMDA sink, the QCEW build) apart
+- Full history needs no flag: on an empty lake every file is "never sunk". On a non-zero exit rerun the same command (after 30 s, 60 s, then 120 s): a rerun fetches only what the lake lacks. Never `--force`; stop on a 403
 
 ## Documentation
 - `docs/dev/`: how this project is built. Start with `docs/dev/ARCHITECTURE.md` (the layout, and the lineage model: what `dd_effective_date`, `dd_as_at_date` and `dd_sourced_at` mean on every table); the per-dataset extraction plans, the cleaning design and the lake tooling notes sit beside it

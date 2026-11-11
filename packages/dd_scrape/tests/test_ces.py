@@ -59,7 +59,8 @@ HTML: Final = """<html><body><H1>download.bls.gov - /pub/time.series/sm/</H1><hr
 
 def started_run(tmp_path: Path, at: datetime = AT) -> Run:
     run = Run(at, tmp_path)
-    run.dir.mkdir()
+    for dataset in ("bls.ces", "bls.sae"):  # one run, one stamp, a directory per dataset
+        run.dir(dataset).mkdir(parents=True)
     return run
 
 
@@ -91,10 +92,11 @@ def test_download_stores_the_body_under_its_last_modified(serve: Serve, tmp_path
     sent = serve(200, {"Content-Encoding": "gzip"} | LM, gzip.compress(BODY))
     run = started_run(tmp_path)
     got = ces.download(CE, "ce.footnote", run)
-    assert got == RawFile(run.dir / "ce.footnote_20261014T123000Z.gz", MODIFIED)
+    assert got == RawFile(run.dir("bls.ces") / "ce.footnote_20261014T123000Z.gz", MODIFIED)
     assert got.as_at.tzinfo is UTC
     assert gzip.decompress(got.path.read_bytes()) == BODY  # decoded by niquests, gzipped again
-    assert list(run.dir.iterdir()) == [got.path]
+    assert list(run.dir("bls.ces").iterdir()) == [got.path]
+    assert list(run.dir("bls.sae").iterdir()) == []
     ((method, url, headers),) = sent
     assert (method, url) == ("GET", f"{URL}/ce/ce.footnote")
     assert list(headers) == ["User-Agent"]  # unconditional: no If-Modified-Since
@@ -132,7 +134,7 @@ def test_download_failure_leaves_nothing(
         ces.download(CE, name, run)
     assert len(sent) == attempts
     assert len(naps) == attempts + max(attempts - 1, 0)  # a polite delay each, back-off between
-    assert list(run.dir.iterdir()) == []
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
 
 
 def test_sink_strips_casts_and_nulls_each_layout_onto_its_exact_schema(
@@ -185,11 +187,10 @@ def test_sink_strips_casts_and_nulls_each_layout_onto_its_exact_schema(
         df: pl.DataFrame = lake(f"from {bls_table(name)} order by all")
         assert df.schema == pl.Schema({**file_schema(db, name), **LINEAGE_SCHEMA})
         assert df.rows() == [(*row, MODIFIED, AT) for row in rows]
-        assert lake(
-            "select distinct is_nullable from duckdb_columns() "  # noqa: S608
-            f"where database_name = 'lake' and table_name = '{bls_table(name).rpartition('.')[2]}' "
-            f"and column_name in {LINEAGE}"
-        ).rows() == [(False,)]
+        assert lake(  # describe names the full path: a leaf schema name is not unique
+            f'select distinct "null" from (describe {bls_table(name)}) '  # noqa: S608
+            f"where column_name in {LINEAGE}"
+        ).rows() == [("NO",)]
     # a period BLS never published has no release month: the sink fails, the table stands
     (src := tmp_path / "ce.data.0.AllCESSeries").write_text(
         cases[0][2].replace("M13", "M14"), newline=""
@@ -203,7 +204,7 @@ def test_fetch_compares_the_lake_with_the_upload_bls_serves(
     serve: Serve, lake: Lake, tmp_path: Path
 ) -> None:
     """``sm.footnote`` through its life, then a ``ce`` data file with no table yet, then a lake
-    without ``bls.raw``: each makes only the requests it needs.
+    without ``lake.raw.bls.sae``: each makes only the requests it needs.
     """
     (src := tmp_path / "sm.footnote").write_bytes(BODY)
     assert replace_raw_table(
@@ -239,14 +240,19 @@ def test_fetch_compares_the_lake_with_the_upload_bls_serves(
         (date(2026, 10, 1), MODIFIED, LATER)  # 2026 M09: the month after, whenever it was posted
     ]
     assert [(m, u) for m, u, _ in sent] == [("GET", f"{URL}/ce/{name}")]
-    assert sorted(p.name for p in run.dir.iterdir()) == [
-        f"{name}_20261014T123000Z.gz",
-        "sm.footnote_20261014T123000Z.gz",
-        "sm.footnote_20261106T133000Z.gz",
+    assert (table, data.table) == (
+        "lake.raw.bls.sae.footnote",
+        "lake.raw.bls.ces.data_00a_totalnonfarm_employment",
+    )
+    # each file in its own dataset's directory of the one run
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.gz")) == [
+        f"raw/bls/ces/20261108T080000Z/{name}_20261014T123000Z.gz",
+        "raw/bls/sae/20261108T080000Z/sm.footnote_20261014T123000Z.gz",
+        "raw/bls/sae/20261108T080000Z/sm.footnote_20261106T133000Z.gz",
     ]
-    # as if V1 had never run: the lookup fails before any request
-    lake("drop schema lake.bls.raw cascade")
+    # as if V4 had never run: the lookup fails before any request
+    lake("drop schema lake.raw.bls.sae cascade")
     sent = serve(200, {"Content-Length": str(len(BODY))} | LM, BODY)
-    with pytest.raises(duckdb.CatalogException, match=r"no bls\.raw schema"):
+    with pytest.raises(duckdb.CatalogException, match=r"no schema lake\.raw\.bls\.sae"):
         ces.fetch(run, "sm.footnote", CesArgs(dataset="sm"))
     assert sent == []

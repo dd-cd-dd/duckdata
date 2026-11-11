@@ -112,9 +112,12 @@ def test_collect_keeps_the_promised_dtype_of_an_integer_sum(lake: Execute) -> No
 )
 def test_scan_refuses_a_drifted_table(lake: Execute, select: str, drift: str) -> None:
     lake(
-        "create or replace table lake.bls.raw.oe_industry as "  # noqa: S608
-        f"select {select} from lake.bls.raw.oe_industry"
+        "create or replace table lake.raw.bls.oews.industry as "  # noqa: S608
+        f"select {select} from lake.raw.bls.oews.industry"
     )
-    with open_lake() as con, pytest.raises(ValueError, match=r"oe_industry has drifted") as e:
+    with (
+        open_lake() as con,
+        pytest.raises(ValueError, match=r"^lake\.raw\.bls\.oews\.industry has drifted") as e,
+    ):
         scan(con, *OEWS_FILES["oe.industry"])
     assert drift in str(e.value)

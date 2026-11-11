@@ -4,13 +4,14 @@ from typing import Final
 
 from cyclopts import App, Parameter
 
-from dd_scrape import bls, hmda
+from dd_scrape import bls, ffiec
 
 app: Final = App(
     name="dd-scrape",
-    help="Pull external data into the lake's raw schemas, typed close to how it is published: BLS "
-    "flat files (bls) into lake.bls.raw, HMDA national loan-level files (hmda) into lake.hmda.raw.",
+    help="Pull external data into the lake's raw layer, typed close to how it is published: BLS "
+    "flat files (bls) into lake.raw.bls.*, FFIEC's HMDA national loan-level files (ffiec hmda) "
+    "into lake.raw.ffiec.hmda.",
     default_parameter=Parameter(negative_iterable=(), negative_bool=()),
 )
 app.command(bls.app)
-app.command(hmda.app)
+app.command(ffiec.app)

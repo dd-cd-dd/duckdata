@@ -1,9 +1,12 @@
 """What every duckdata package shares that is not extraction, cleaning or analysis: the lake.
 
 ``LAKE`` is where the lake is, ``open_lake`` a connection with it attached as ``lake`` and
-``transaction`` an explicit transaction on that connection. ``LINEAGE`` names the three lineage
-columns every raw and data table ends with (``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``):
-this module is the only place that spells those strings. Nothing else in
+``transaction`` an explicit transaction on that connection. Every table lives at
+``lake.<layer>.<source>.<dataset>.<table>`` (``Layer``, ``DataSet``): ``table`` spells that path
+and ``tables`` lists one schema's tables, the only catalog query in the workspace's source.
+``LINEAGE`` names the three lineage columns every raw and data table ends with
+(``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``): this module is the only place that spells
+those strings. Nothing else in
 the workspace spells the target or calls ``attach`` on the lake itself, except ``incubate``: it is
 data-agnostic and reads the target from the repo's ``incubator`` module, whose
 ``lake_database()`` must return exactly ``LAKE`` (``incubate`` does not depend on this package).
@@ -40,6 +43,66 @@ that did download it; a clean table carries it from its raw rows, never the buil
 LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
 """The last three columns of every raw and data table, in this order."""
 
+type Layer = Literal["raw", "data"]
+"""The first level of the lake: ``raw`` holds each source file as published, ``data`` the friendly
+tables built from it."""
+type DataSet = Literal["bls.oews", "bls.ces", "bls.sae", "bls.qcew", "ffiec.hmda"]
+"""``<source>.<dataset>`` as one literal, so an invalid pair cannot be spelled."""
+
+
+def table(layer: Layer, dataset: DataSet, name: str) -> str:
+    """``lake.<layer>.<source>.<dataset>.<name>``: ``table("raw", "bls.oews", "series")``."""
+    return f"lake.{layer}.{dataset}.{name}"
+
+
+def tables(con: duckdb.DuckDBPyConnection, layer: Layer, dataset: DataSet) -> list[str]:
+    """The table names in ``lake.<layer>.<dataset>``, sorted.
+
+    DuckDB's catalog functions name only a schema's leaf and its immediate parent, so
+    ``raw.bls.oews`` and ``data.bls.oews`` look alike there: the full path is rebuilt by walking
+    ``parent_schema_oid`` from the lake's root schemas.
+
+    Parameters
+    ----------
+    con
+        A connection from ``open_lake``.
+    layer, dataset
+        The schema, as in ``table``.
+
+    Returns
+    -------
+    list[str]
+        The bare table names; empty for a schema holding no table.
+
+    Raises
+    ------
+    duckdb.CatalogException
+        The schema does not exist: the lake is not migrated.
+    """
+    path = f"{layer}.{dataset}"
+    found: list[tuple[str | None]] = con.execute(
+        """
+        with recursive s(oid, path) as (
+            select oid, schema_name from duckdb_schemas()
+            where database_name = 'lake' and parent_schema_oid is null
+            union all
+            select c.oid, s.path || '.' || c.schema_name
+            from duckdb_schemas() c join s on c.parent_schema_oid = s.oid
+            where c.database_name = 'lake'
+        )
+        select t.table_name
+        from s left join duckdb_tables() t on t.schema_oid = s.oid and t.database_name = 'lake'
+        where s.path = ?
+        order by all
+        """,
+        [path],
+    ).fetchall()
+    if not found:
+        raise duckdb.CatalogException(
+            f"no schema lake.{path}: the lake is not migrated, run `incubate migrate`"
+        )
+    return [name for (name,) in found if name is not None]
+
 
 @contextmanager
 def open_lake(
@@ -48,11 +111,15 @@ def open_lake(
     """A fresh in-memory DuckDB connection with the lake attached as ``lake``, closed on exit.
 
     ``lake`` is fixed, not a parameter: ``incubator/egg.sql`` and every migration spell
-    ``lake.<schema>.<table>`` too.
+    ``lake.<layer>.<source>.<dataset>.<table>`` too.
 
     The session time zone is ``UTC``, so ``timestamp with time zone`` columns read back as
     ``Datetime("us", "UTC")`` whatever the machine's zone. Closing the connection rolls back any
     transaction still open on it. A lake that was never hatched fails here with a ``duckdb.Error``.
+
+    ``ducklake_max_retry_count`` is 100 on every connection, not DuckLake's 10: concurrent writers
+    of different tables contend for the SQLite catalog's one write lock, and with 10 retries a
+    commit now and then fails with ``database is locked``.
 
     Parameters
     ----------
@@ -65,10 +132,11 @@ def open_lake(
     Yields
     ------
     duckdb.DuckDBPyConnection
-        The connection, the lake's tables at ``lake.<schema>.<table>``.
+        The connection, the lake's tables at ``lake.<layer>.<source>.<dataset>.<table>``.
     """
     with duckdb.connect(config={"TimeZone": "UTC"}) as con:
         con.execute(f"attach ? as lake (read_only {mode == 'read'})", [target])
+        con.execute("set ducklake_max_retry_count = 100")
         yield con
 
 

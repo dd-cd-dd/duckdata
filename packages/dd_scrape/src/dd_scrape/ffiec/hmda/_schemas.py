@@ -1,7 +1,7 @@
 """The HMDA file kinds and their columns: the 99 public LAR columns and the 10 TS columns, 2018+.
 
-Imports only ``dd_scrape._lineage`` from ``dd_scrape``, so every other ``hmda`` module can import
-it without a cycle.
+Imports only ``dd_scrape._lineage`` from ``dd_scrape``, so every other ``ffiec.hmda`` module can
+import it without a cycle.
 The names are the file headers (``docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md``), not
 the documentation's hyphenated anchors.
 """
@@ -134,7 +134,7 @@ SCHEMAS: Final[Mapping[Kind, pl.Schema]] = {
     )
     for kind, columns in COLUMNS.items()
 }
-"""The exact frame the sink writes, and so the exact columns of ``lake.hmda.raw.<kind>``
-(``incubator/V5__hmda_raw.sql``): the source columns, then ``filename`` and the three lineage
+"""The exact frame the sink writes, and so the exact columns of ``lake.raw.ffiec.hmda.<kind>``
+(``incubator/V6__raw_ffiec_hmda.sql``): the source columns, then ``filename`` and the three lineage
 columns (``dd_scrape._lineage.LINEAGE_SCHEMA``). Every column is NOT NULL in the lake and never
 null in the frame."""

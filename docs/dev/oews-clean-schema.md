@@ -1,17 +1,19 @@
-# OEWS clean schema (`packages/dd_clean`, lake schema `bls.data`)
+# OEWS clean schema (`packages/dd_clean`, lake schema `lake.data.bls.oews`)
 
 The design of the two analysis-ready OEWS tables. `packages/dd_clean` implements it. The tables were first built from
 the `time.series` files, which hold the current release only (May 2025); since 2026-11-10 they are built from the
 yearly all-data workbooks, May 2011 on, with the same columns and keys. Counts were read from a lake holding all 15
-workbooks as BLS served them on 2026-11-10.
+workbooks as BLS served them on 2026-11-10. Tables are written `oews.<table>` for short: `oews.national` and `oews.geo`
+(the names `dd-clean bls build` takes) are `lake.data.bls.oews.national` and `.geo`, and a raw table such as
+`oews.oesm25all` or `oews.industry` is `lake.raw.bls.oews.<table>`.
 
-The user's brief: "oews_national should contain data in a wide format for all industries. oews_geo should be the same,
+The user's brief: "oews.national should contain data in a wide format for all industries. oews.geo should be the same,
 except with some extra columns marking the level of geographic fidelity."
 
 | Table | Grain | Key (unique, non-null) | Rows, May 2011 to May 2025 | Rows, May 2025 |
 |---|---|---|---:|---:|
-| `lake.bls.data.oews_national` | year x industry x occupation, the nation, every industry | `(year, industry_code, occupation_code)` | 2,535,086 | 173,866 |
-| `lake.bls.data.oews_geo` | year x area x occupation, cross-industry (`000000`) only | `(year, geo_area, occupation_code)` | 3,649,005 | 237,514 |
+| `lake.data.bls.oews.national` | year x industry x occupation, the nation, every industry | `(year, industry_code, occupation_code)` | 2,535,086 | 173,866 |
+| `lake.data.bls.oews.geo` | year x area x occupation, cross-industry (`000000`) only | `(year, geo_area, occupation_code)` | 3,649,005 | 237,514 |
 
 Rows per year (the workbook's rows of each table's scope, repeats merged, section 6):
 
@@ -27,10 +29,10 @@ Rows per year (the workbook's rows of each table's scope, repeats merged, sectio
 
 | Question | Decision | Why |
 |---|---|---|
-| Source | **The all-data workbooks (`lake.bls.raw.oe_oesm<YY>all`) for every year, May 2025 included.** The `time.series` tables are not read by any build | `time.series` holds one release. One source for every year means one set of rules and one vintage of names per year; two sources would give May 2025 different names and fewer rows than May 2024. `dd-clean bls describe` still verifies the `time.series` tables |
+| Source | **The all-data workbooks (`lake.raw.bls.oews.oesm<YY>all`) for every year, May 2025 included.** The `time.series` tables are not read by any build | `time.series` holds one release. One source for every year means one set of rules and one vintage of names per year; two sources would give May 2025 different names and fewer rows than May 2024. `dd-clean bls describe` still verifies the `time.series` tables |
 | Codes | **Translated to the `time.series` codes** (`industry_code` `31--34`, `611002`; `geo_area` `0010180`; `occupation_code` without the hyphen) | They are BLS's own series codes, they fold ownership into one key column, and the tables keep the keys they had. Checked on May 2025: the workbook build has exactly the 444 industry codes of `oe.industry`, and all 134,477 + 236,799 rows of the `time.series` build with the same level and sector on every one (section 9) |
-| Schema | **Unchanged by the move to the workbooks: no migration.** V2 still declares both tables | No column was added or retyped. `geo_type` gained a value (`metro_division`), which is data, not DDL. (The lineage refactor later replaced the two stamps with three, edited in V2 in place: [plan](lineage-and-schema-refactor-plan.md)) |
-| Table ownership | **V2 declares both tables**, NOT NULL on every non-measure column | CTAS drops NOT NULL. Declared NOT NULL is enforced by DuckLake for free, and `describe` then shows the true nullability. One parity test guards against drift |
+| Schema | **Unchanged by the move to the workbooks: no migration.** `V7__data_bls_oews.sql` still declares both tables | No column was added or retyped. `geo_type` gained a value (`metro_division`), which is data, not DDL. (The lineage and schema hierarchy refactor later replaced the two stamps with three, moved the tables to `lake.data.bls.oews` and rewrote the migrations from scratch, which is why the file is V7: [plan](lineage-and-schema-refactor-plan.md)) |
+| Table ownership | **V7 declares both tables**, NOT NULL on every non-measure column | CTAS drops NOT NULL. Declared NOT NULL is enforced by DuckLake for free, and `describe` then shows the true nullability. One parity test guards against drift |
 | Grain of a build | **One year per transaction: delete the year, insert it** | A year is one workbook. A failed year keeps its previous rows and the others still land; the stage stays at one workbook (at most 260k rows); a re-posted year can be rebuilt alone |
 | Checks | **Four named checks on the stage, before the write; no post-write scan** | `oews_checks` asserts `unique_key`, `labels_found`, `effective_matches_period` and `rows_reconcile`, one query of offending rows each (section 8). NOT NULL stays as the backstop under `labels_found` |
 | Reading | **One `scan(con, table, schema)`** in `dd_clean/_lake.py` | Raw tables, built tables and the stage all open the same way, schema verified. A workbook's expected schema is `dd_scrape.bls.oews.file_schema(name)` plus the lineage columns, so a year opens with the columns its own year has |
@@ -38,15 +40,15 @@ Rows per year (the workbook's rows of each table's scope, repeats merged, sectio
 | Sector parent | **`sector_code` + `sector_name`** | The first two characters of the workbook's `naics` name the sector; its name is the title of the sector's own row in the same workbook |
 | Whole-number guard on employment | **None** | 0 of the published values are non-whole in any of the 15 workbooks. Listed in section 11 |
 
-## 2. `oews_national` (29 columns, in this order)
+## 2. `oews.national` (29 columns, in this order)
 
-DuckDB types are in brackets (shown once per dtype). Only the measures are nullable; every other column is NOT NULL in V2.
+DuckDB types are in brackets (shown once per dtype). Only the measures are nullable; every other column is NOT NULL in V7.
 "Workbook" is the raw table of the row's year; its columns are in the
 [sourcing file](../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md).
 
 | Column | nw dtype [duckdb] | Nullable | Meaning | Source |
 |---|---|---|---|---|
-| `year` | `Int16` [smallint] | no | OEWS reference year. The estimates are for May of this year | The workbook's table name (`oe_oesm25all` is 2025) |
+| `year` | `Int16` [smallint] | no | OEWS reference year. The estimates are for May of this year | The workbook's table name (`oews.oesm25all` is 2025) |
 | `industry_code` | `String` [varchar] | no | BLS OEWS industry code as `time.series` writes it: `000000` cross-industry, `000001` private, `999001` all government, `31--34`, `113300`, `221111`, `611002` (section 5) | `naics`, `own_code` |
 | `industry_name` | `String` | no | The workbook's title, as that year wrote it. An ownership split ends `, State Government Owned`, `, Local Government Owned` or `, Privately Owned` in every year | `naics_title` |
 | `industry_level` | `Int8` [tinyint] | no | 0 cross-industry (`000000`); 1 ownership (`000001` private, `999001` all government), which sums to the total; 2 the 20 sectors (`11--12` ... `81--82`, `99-100`) plus `999101`/`201`/`301` (Federal/State/Local by ownership, which overlap `99-100` and sectors 48-49, 61 and 62): drop those three and level 2 sums to the total; 3 the 3-digit NAICS plus `999000`; 4 the 4-digit NAICS, the OEWS combinations of them (`3250A1`, from 2017), `999100`/`200`/`300` and the ownership splits of 611 and 622 (`611002`/`003`/`005`, `622002`/`003`/`005`; a last digit of 2 is state, 3 local, 5 private); 5 the published 5/6-digit NAICS plus the ownership splits of the 4-digit industries of 611 and 622 (`611102` ...). Levels 4 and 5 are partial, and their ownership splits overlap their NAICS siblings, so drop codes starting 611 or 622 whose last digit is 2, 3 or 5 before summing them | The shape of `naics`, `own_code` (section 5) |
@@ -78,34 +80,34 @@ DuckDB types are in brackets (shown once per dtype). Only the measures are nulla
 
 `jobs_1000` and `loc_quotient` are left out because BLS never fills them on national rows. `pct_total` (the occupation's
 share of the industry's employment) and `pct_rpt` (share of establishments reporting the occupation, 2021 on) have no
-column: they stay in `bls.raw`.
+column: they stay in `raw.bls.oews`.
 
-## 3. `oews_geo` (29 columns, in this order)
+## 3. `oews.geo` (29 columns, in this order)
 
 | Column | nw dtype [duckdb] | Nullable | Meaning | Source |
 |---|---|---|---|---|
-| `year` | `Int16` [smallint] | no | As in oews_national | The workbook's table name |
+| `year` | `Int16` [smallint] | no | As in oews.national | The workbook's table name |
 | `geo_type` | `String` [varchar] | no | `national` / `state` / `metro` / `metro_division` / `nonmetro` (section 5) | `area_type` |
 | `geo_area` | `String` | no | The 7-char area code as `time.series` writes it, unique across the areas of a year. geo_type is not a function of it alone: a metro and a division both start `00` | `area`, `area_type` |
 | `geo_name` | `String` | no | `U.S.`, `California`, `Abilene, TX`, `North Northeastern Ohio nonmetropolitan area (noncontiguous)` | `area_title` |
-| `occupation_code` | `String` | no | As in oews_national | `occ_code` |
+| `occupation_code` | `String` | no | As in oews.national | `occ_code` |
 | `occupation_name` | `String` | no | | `occ_title` |
-| `occupation_level` | `Int8` [tinyint] | no | As in oews_national | `o_group` |
-| `employment` | `Int64` [bigint] | yes | As in oews_national | `tot_emp` |
+| `occupation_level` | `Int8` [tinyint] | no | As in oews.national | `o_group` |
+| `employment` | `Int64` [bigint] | yes | As in oews.national | `tot_emp` |
 | `employment_rse_pct` | `Float64` [double] | yes | | `emp_prse` |
 | `employment_per_1000_jobs` | `Float64` | yes | This occupation's jobs per 1,000 jobs in the area. Always null on national rows | `jobs_1000` |
 | `location_quotient` | `Float64` | yes | Area share of the occupation / national share (1.0 = national average). Always null on national rows | `loc_quotient` |
-| `hourly_mean_wage` ... `hourly_p90_wage` | `Float64` | yes | Same six columns, same order, as in oews_national | `h_mean`, `h_pct10` ... |
+| `hourly_mean_wage` ... `hourly_p90_wage` | `Float64` | yes | Same six columns, same order, as in oews.national | `h_mean`, `h_pct10` ... |
 | `annual_mean_wage` ... `annual_p90_wage` | `Float64` | yes | Same six columns, same order | `a_mean`, `a_pct10` ... |
 | `mean_wage_rse_pct` | `Float64` | yes | | `mean_prse` |
-| `hourly_wages_top_coded` | `Boolean` | no | As in oews_national | `#` |
+| `hourly_wages_top_coded` | `Boolean` | no | As in oews.national | `#` |
 | `annual_wages_top_coded` | `Boolean` | no | | `#` |
-| `dd_effective_date` | `Date` [date] | no | As in oews_national | The workbook's table |
+| `dd_effective_date` | `Date` [date] | no | As in oews.national | The workbook's table |
 | `dd_as_at_date` | `Datetime("us","UTC")` [timestamptz] | no | | The workbook's table |
 | `dd_sourced_at` | `Datetime("us","UTC")` | no | | The workbook's table |
 
-oews_geo has no industry columns. They would hold `000000` / cross-industry / 0 on every row, so "the same" is read as the
-same measures plus the geo columns. The user can overrule this. The national rows equal the oews_national rows
+oews.geo has no industry columns. They would hold `000000` / cross-industry / 0 on every row, so "the same" is read as the
+same measures plus the geo columns. The user can overrule this. The national rows equal the oews.national rows
 with `industry_code = '000000'` on every shared column. The two tables join on `(year, occupation_code)`.
 
 Areas by year (rows in May 2025: national 1,394, state 37,408, metro 150,023, nonmetro 48,689):
@@ -152,7 +154,7 @@ fails the year's build (`duckdb.ConversionException`) instead of the cell being 
 
 `OEWS_MEASURES` and the `OEWS_TABLES` schemas are kept in step without comparing the two: a schema measure missing from
 `OEWS_MEASURES` fails the build's final `select` with `ColumnNotFoundError`, an `OEWS_MEASURES` entry the schema lacks is
-decoded but dropped by that `select` (as the two area-relative ones are for oews_national), and `scan` verifies the
+decoded but dropped by that `select` (as the two area-relative ones are for oews.national), and `scan` verifies the
 staged dtypes against the schema.
 
 ## 5. Translating the workbook's codes
@@ -238,7 +240,7 @@ that happens once in 15 years (May 2017, state government `999201`, occupation `
 
 - **Nullable: the measure columns only** (15 national, 17 geo). A null always means "BLS published no number for this cell". Nothing is filled
   or imputed: there is no 0 for a suppressed value, no cap for a top-coded value, no 1.0 location quotient for the nation, and no annual = hourly x 2,080.
-- **Everything else is NOT NULL**, and DuckLake enforces it through the V2 DDL: keys, names, levels, geo columns, flags and lineage.
+- **Everything else is NOT NULL**, and DuckLake enforces it through the V7 DDL: keys, names, levels, geo columns, flags and lineage.
 - How to read a null, without any status columns (rows of May 2025; the national cross-industry rows are in both tables):
 
 | Pattern in a row | Cause | national | geo |
@@ -254,23 +256,24 @@ that happens once in 15 years (May 2017, state government `999201`, occupation `
 In May 2025 no row lacks both its employment and its wages. The workbooks of 2015 to 2018 have 79 to 107 such rows a
 year (every measure `*` or `**`); they are kept, all measures null.
 
-## 8. V2 migration and the write
+## 8. V7 migration and the write
 
-`incubator/V2__bls_data_oews.sql` creates the schema and declares both tables. It uses lowercase SQL, is sqlfluff-clean, and has
+`incubator/V7__data_bls_oews.sql` creates the schema `lake.data.bls.oews` (its parents `lake.data` and `lake.data.bls` are V1's) and declares both tables. It uses lowercase SQL, is sqlfluff-clean, and has
 `not null` on every non-measure column. It has no PK, UNIQUE or CHECK, because DuckLake raises NotImplemented on them. The test lake
 is hatched from it like any other migration. Its `--` comments date from the `time.series` build (they give datatype
-codes and May 2025 counts); the columns are unchanged, so no V8 was needed for the history.
+codes and May 2025 counts); the columns are unchanged, so no further migration was needed for the history.
 
 Its columns must equal the `OEWS_TABLES` schemas in names, order and dtypes, and its nullability must be "measures only"; the parity
-test in section 10 checks both. Every later schema change ships as V8+.
+test in section 10 checks both. Every later schema change ships as V10+.
 
-`oews_years(con)` lists the years `bls.raw` holds a workbook table for (`oe_oesm<YY>all`), and
+`oews_years(con)` lists the years `raw.bls.oews` holds a workbook table for (`oews.oesm<YY>all`), and
 `write_oews(con, t, year, built)` takes a connection from `duckdata.open_lake("write")` and the frame to write
 (normally `build_oews(con, t, year)`):
 
-1. `scan(con, *OEWS_TABLES[t])` checks the lake table itself is exactly its schema (and so that V2 is applied) before any work.
+1. `scan(con, *OEWS_TABLES[t])` checks the lake table itself is exactly its schema (and so that V7 is applied) before any work.
 2. Everything from here on is inside one `duckdata.transaction(con)`. `built` is registered and staged with `create temp
-   table <t>_stage as from oews_built`: the build runs **once**. DuckDB lets one transaction write to only one
+   table <stage> as from oews_built`, the stage being `t` with `_` for its dot plus `_stage` (`oews_national_stage`: a
+   temp table name cannot hold a dot): the build runs **once**. DuckDB lets one transaction write to only one
    attached database, but its `temp` database does not count. `scan` verifies the stage is exactly
    `OEWS_TABLES[t].schema`; an empty stage is refused with `ValueError`.
 3. `oews_checks(con, t, year, stage)` asserts the checks below in order, each a plain `assert` over the first five rows of one
@@ -283,14 +286,14 @@ test in section 10 checks both. Every later schema change ships as V8+.
    | `unique_key` | One row per key: year x industry x occupation, year x area x occupation | Keys with more than one row, and their row count | A sector with two titles fanning the `sector_name` join out. DuckLake cannot enforce UNIQUE |
    | `labels_found` | Only the measures are null | The non-measure columns of rows where any is null | An untitled industry, occupation or area; a sector with no row of its own; an `area_type`, `o_group` or NAICS sector the rules of section 5 do not know |
    | `effective_matches_period` | `dd_effective_date` is April 1 of `year + 1` | Key and `dd_effective_date` of rows where the day is not 1, the month not 4 or the year not `year + 1` | A workbook stamped under another year's file name, or the release rule changed in `dd_scrape` and not here |
-   | `rows_reconcile` | The year holds exactly the keys of its workbook's rows, and the rows of one key agree on every name and value | `key, problem` where problem is `its rows in bls.raw differ`, `in bls.raw, not built` or `built, not in bls.raw` | A repeated row whose copies differ (section 6), and a frame that is not this year's build (filtered, or another year's) |
+   | `rows_reconcile` | The year holds exactly the keys of its workbook's rows, and the rows of one key agree on every name and value | `key, problem` where problem is `its rows in raw.bls.oews differ`, `in raw.bls.oews, not built` or `built, not in raw.bls.oews` | A repeated row whose copies differ (section 6), and a frame that is not this year's build (filtered, or another year's) |
 
    `rows_reconcile` reads the workbook again through the same private `_rows(con, t, year)` the build starts from (the
    decoded rows before the merge), so it does not re-implement the translation. It cannot see a value in the wrong
    column (two `OEWS_MEASURES` entries swapped); a test pins every entry instead (section 10).
-4. `delete from lake.bls.data.<t> where year = <year>; insert into lake.bls.data.<t> by name from <t>_stage`, then drop
+4. `delete from lake.data.bls.<t> where year = <year>; insert into lake.data.bls.<t> by name from <stage>`, then drop
    the stage, unregister and commit. The result is one DuckLake snapshot, so readers never see a half-written year.
-   Re-runs are idempotent, and a year whose workbook is no longer in `bls.raw` survives.
+   Re-runs are idempotent, and a year whose workbook is no longer in `raw.bls.oews` survives.
 5. Any error in steps 2 to 4 rolls the transaction back: the previous version stays, and the stage and the registered
    build go with it, so there is no cleanup code. It returns `None`; `dd-clean bls build` reads the counts back from the
    table.
@@ -304,13 +307,13 @@ Checked by building May 2025 both ways on one lake (2026-11-10):
 
 | | `time.series` build | Workbook build |
 |---|---|---|
-| oews_national rows | 134,477 | 173,866: the same 134,477 keys, plus 39,389 rows of 290 broad and minor occupation groups that `time.series` leaves out because they hold a single detailed occupation |
-| oews_geo rows | 236,799 | 237,514: the same keys, plus 290 such groups for the nation and the nonmetro areas `6600001` and `7800001` |
+| oews.national rows | 134,477 | 173,866: the same 134,477 keys, plus 39,389 rows of 290 broad and minor occupation groups that `time.series` leaves out because they hold a single detailed occupation |
+| oews.geo rows | 236,799 | 237,514: the same keys, plus 290 such groups for the nation and the nonmetro areas `6600001` and `7800001` |
 | `industry_code`, `industry_level`, `sector_code` | | Equal on all 134,477 shared rows; the same 444 industry codes |
 | The 15 national measures and both flags | | Equal on every shared row of both tables |
 | `employment_per_1000_jobs`, `location_quotient` | | Differ in the last digit on 122 and 127 of 236,799 shared rows (`1.33` against `1.34`): the two BLS files round differently |
 | `occupation_level` | 1 for 11 minor groups published under their only broad group's code (`195010`) | 2: the workbook lists the minor group (`195000`) and the broad group separately |
-| Names | `oe_industry`, `oe_sector`, `oe_occupation`, `oe_area` | The workbook's: `U.S.` for `National`, `Utilities` for `Sector 22 - Utilities`, and 462 rows whose occupation name `time.series` abbreviates |
+| Names | `oews.industry`, `oews.sector`, `oews.occupation`, `oews.area` | The workbook's: `U.S.` for `National`, `Utilities` for `Sector 22 - Utilities`, and 462 rows whose occupation name `time.series` abbreviates |
 
 What the older years add, all of it kept as published (comparability:
 [knowledge base](../knowledge-base/bls/oews/comparability_over_time.md)):
@@ -321,7 +324,7 @@ What the older years add, all of it kept as published (comparability:
 - **Industries**: 2007 NAICS in 2011, 2012 NAICS 2012 to 2016, 2017 NAICS 2017 to 2021, 2022 NAICS from 2022; 491 to 500
   industry codes before 2017, 450 from 2017, 444 from 2022. The 21 sector codes are the same in every year.
 - **Areas**: section 3. Metropolitan divisions end with 2017; area definitions change in 2015 and 2024.
-- **Top-coding**: 3,217 to 9,259 oews_national rows and 5,232 to 8,608 oews_geo rows a year carry a flag through
+- **Top-coding**: 3,217 to 9,259 oews.national rows and 5,232 to 8,608 oews.geo rows a year carry a flag through
   2024; 30 and 350 in 2025, when BLS began publishing most of those percentiles.
 
 ## 10. Pipeline shape, public API and layout
@@ -343,31 +346,30 @@ process peaking near 1.2 GB RSS (DuckDB's default memory settings; not tuned).
 
 | Name | Signature / type |
 |---|---|
-| `OewsTable`, `GeoType` | `Literal`s: `"oews_national"` and `"oews_geo"`; the five `geo_type` values |
+| `OewsTable`, `GeoType` | `Literal`s: `"oews.national"` and `"oews.geo"`; the five `geo_type` values |
 | `OewsFile`, `OEWS_FILES` | The `time.series` files and their raw tables: what `dd-clean bls describe` verifies. No build reads them |
-| `Table` | `NamedTuple(name: str, schema: nw.Schema)`: a lake table's qualified name and exact schema, the arguments of `scan` |
+| `Table` | `NamedTuple(name: str, schema: nw.Schema)`: a lake table's qualified name (from `duckdata.table("data", "bls.oews", ...)` or `dd_scrape.bls.bls_table(...)`) and exact schema, the arguments of `scan` |
 | `OEWS_TABLES` | `Mapping[OewsTable, Table]`, in build order: each table's own columns written out, then the 15 wage and top-code columns and the three lineage columns both end with |
 | `OEWS_MEASURES` | `Mapping[str, str]`: the 17 measure columns (the only nullable ones) -> their workbook columns |
-| `BLS_DATA` | `Final = "bls.data"`, mirroring `dd_scrape`'s `BLS_RAW` |
 | `LakeFrame` | `nw.LazyFrame[duckdb.DuckDBPyRelation]` |
 | `scan` | `(con, table: str, schema: nw.Schema) -> LakeFrame`, verified against `schema` |
 | `collect` | `(lf: LakeFrame) -> pl.DataFrame`, through the Arrow C stream (no pyarrow) |
-| `oews_years` | `(con) -> list[int]`: the years with a workbook table in `bls.raw`; `ValueError` if none |
+| `oews_years` | `(con) -> list[int]`: the years with a workbook table in `raw.bls.oews`; `ValueError` if none |
 | `build_oews` | `(con, table: OewsTable, year: int) -> LakeFrame` |
 | `oews_checks` | `(con, table, year, built) -> None`: four `assert`s, `AssertionError` naming the broken invariant with up to five offending rows |
 | `write_oews` | `(con, table: OewsTable, year: int, built: LakeFrame) -> None`, one `duckdata.transaction` |
 
 ```
-incubator/V2__bls_data_oews.sql   schema + both tables (section 8)
+incubator/V7__data_bls_oews.sql   schema + both tables (section 8)
 packages/dd_clean/src/dd_clean/
   _lake.py        LakeFrame, scan(con, table, schema) and collect(lf): the only nw.from_native site, and the only module
                   under the pyrefly sub-config
   bls/_oews.py    everything OEWS: the names and schemas above, the translation tables of section 5, private _rows,
                   oews_years, build_oews, oews_checks, write_oews
   bls/__init__.py re-exports
-  cli.py          dd-clean bls describe [FILES...] and build [TABLES...]: build writes an OEWS table one year at a
-                  time and prints each year's rows as it lands, for oews_geo per geo_type
-                  ("lake.bls.data.oews_geo 2025 metro  150,023 rows"). A year that fails (ValueError, AssertionError,
+  cli.py          dd-clean bls describe [FILES...] and build [TABLES...] (oews.national, oews.geo): build writes
+                  an OEWS table one year at a time and prints each year's rows as it lands, for oews.geo per geo_type
+                  ("lake.data.bls.oews.geo 2025 metro  150,023 rows"). A year that fails (ValueError, AssertionError,
                   duckdb.Error) is logged (stderr) and keeps its previous rows; the other years and tables still
                   run, exit 1
 ```
@@ -380,8 +382,8 @@ unpublished, an OEWS combination) and 2025 (a state, a territory, a metro, the `
 `**` and `#` cells; the nation's All Occupations carries all 15 national measures with their real May 2025 values, no
 two equal). They pin every `OEWS_MEASURES` entry to its column, the flags, all five geo_types, each check failing with
 its offending rows (five ways to lose a label, repeated rows that differ in a value or a name, a frame of another year
-or a filtered one, a sector with two titles), an unknown marker failing the cast, the V2 NOT NULL backstop, an empty
-build, idempotency, V2 parity, `oews_years`, the pyarrow block, UTC lineage and the CLI (every year, a failed year, no
+or a filtered one, a sector with two titles), an unknown marker failing the cast, the V7 NOT NULL backstop, an empty
+build, idempotency, V7 parity, `oews_years`, the pyarrow block, UTC lineage and the CLI (every year, a failed year, no
 workbook at all).
 
 ## 11. Deliberately not done
@@ -391,14 +393,14 @@ workbook at all).
 - **Crosswalking occupations, industries or areas across vintages**: each year is published as BLS classified it. `year` is a vintage label, not a panel index.
 - **Dropping the broad and minor groups that hold one detailed occupation** (to match `time.series`): they are published rows, at their own `occupation_level`.
 - **Reading May 2025 from `time.series`**: section 1. Its one extra is the footnote codes, which the markers replace.
-- **`pct_total`, `pct_rpt`, `prim_state` columns**: not in every year (`pct_rpt` from 2021, `prim_state` from 2020), and not asked for. They are in `bls.raw`.
-- **1997 to 2010**: not in `bls.raw` (per-level legacy `.xls` files; see the [extraction plan](oews-extraction-plan.md), section 8.1).
+- **`pct_total`, `pct_rpt`, `prim_state` columns**: not in every year (`pct_rpt` from 2021, `prim_state` from 2020), and not asked for. They are in `raw.bls.oews`.
+- **1997 to 2010**: not in `raw.bls.oews` (per-level legacy `.xls` files; see the [extraction plan](oews-extraction-plan.md), section 8.1).
 - **The MB3 research estimates for 2015 to 2020**: BLS's recomputation of those years under the current method is a separate product, not fetched. The official files are what the tables hold.
-- **oews_geo as a superset with every national industry**: it would double-count, and national detail belongs to oews_national.
-- **Industry, sector or state columns in oews_geo**: they would be constant, or a lossy primary state.
+- **oews.geo as a superset with every national industry**: it would double-count, and national detail belongs to oews.national.
+- **Industry, sector or state columns in oews.geo**: they would be constant, or a lossy primary state.
 - **Build-time gates** (a marker whitelist beyond the cast, an `i_group` cross-check of `industry_level`, a per-year row-count floor): each guards something a cheaper check already catches. `write_oews` runs only the schema checks and the four checks of section 8 on the staged year.
 - **A whole-number guard before the employment Int64 cast**: 0 non-whole values in 15 years, and DuckDB rounds silently, so if BLS ever publishes fractional employment it would be rounded without notice.
 - **Int64 annual wages**: all money stays Float64, so there is one dtype and no migration the day cents appear.
 - **`dd_cleaned_at`, a stored release description, and a top-code threshold column**: DuckLake snapshots and `year` cover the first two; the thresholds by year were not looked up.
-- **Mapping or dimension tables in `bls.data`, and `comment on`**: names are inlined, and DuckLake rejects comments on nested-schema tables.
-- **Extending `dd-clean bls describe` to the workbook tables and to `bls.data`**: `oews_years` and `scan` already read both, so it is a small follow-up.
+- **Mapping or dimension tables in `data.bls.oews`, and `comment on`**: names are inlined, and DuckLake rejects comments on nested-schema tables.
+- **Extending `dd-clean bls describe` to the workbook tables and to `data.bls.oews`**: `oews_years` and `scan` already read both, so it is a small follow-up.

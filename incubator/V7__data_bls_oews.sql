@@ -1,20 +1,20 @@
--- Where `dd-clean bls build` writes the friendly OEWS tables. Declared here, not created by the
--- build, so DuckLake enforces NOT NULL and keeps earlier years: each build replaces only the
--- years it read. Column meanings: docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md.
+-- Where `dd-clean bls build` writes the friendly OEWS tables: `lake.data.bls.oews`. Declared here,
+-- not created by the build, so DuckLake enforces NOT NULL and keeps earlier years: each build
+-- replaces only the years it read. Column meanings:
+-- docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md.
 -- The schemas in dd_clean.bls.OEWS_TABLES must match these columns exactly (names, order,
--- types). Measures
--- are the only nullable columns; a null means BLS published no number. No primary key, unique
--- or check: DuckLake does not support them.
+-- types). Measures are the only nullable columns; a null means BLS published no number. No
+-- primary key, unique or check: DuckLake does not support them.
 -- Both end with the three lineage columns, the max over the workbook rows a row merges (one
 -- workbook stamps all its rows alike): dd_effective_date is April 1 of the year after `year`
 -- (May estimates are scheduled for release the next April), dd_as_at_date the workbook zip's
 -- Last-Modified, dd_sourced_at the start of the run that downloaded it.
--- `data` is a DuckLake schema nested in `bls` (V1), beside `bls.raw`.
-create schema if not exists lake.bls.data;
+-- The parent `lake.data.bls` is V1's; the raw twin of this schema is `lake.raw.bls.oews` (V2).
+create schema lake.data.bls.oews;
 
 -- One row per year x industry x occupation, national (areatype N), all 444 industries.
 -- Key: (year, industry_code, occupation_code). The trailing comments are OEWS datatype codes.
-create table lake.bls.data.oews_national (
+create table lake.data.bls.oews.national (
     year smallint not null,
     industry_code varchar not null,
     industry_name varchar not null,
@@ -48,7 +48,7 @@ create table lake.bls.data.oews_national (
 
 -- One row per year x area x occupation, cross-industry (000000) only: national, state, metro
 -- and nonmetro areas. Key: (year, geo_area, occupation_code).
-create table lake.bls.data.oews_geo (
+create table lake.data.bls.oews.geo (
     year smallint not null,
     geo_type varchar not null,     -- national | state | metro | nonmetro
     geo_area varchar not null,     -- BLS 7-char area_code

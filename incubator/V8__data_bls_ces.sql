@@ -1,4 +1,4 @@
--- The friendly CES (national) tables of lake.bls.data, built from lake.bls.raw.ce_*. Declared
+-- The friendly CES (national) tables, `lake.data.bls.ces`, built from `lake.raw.bls.ces`. Declared
 -- here, not created by the build, so DuckLake enforces NOT NULL. Unlike OEWS they keep no
 -- history: BLS replaces every value of every series at each upload, so a build replaces the whole
 -- table from one raw vintage. Column meanings:
@@ -8,12 +8,14 @@
 -- means BLS published no number, a null naics_code that the industry has none. No primary key,
 -- unique or check: DuckLake does not support them. Measures BLS publishes in thousands (jobs,
 -- aggregate hours and payrolls) are stored whole, as bigint. The trailing comments are CES data
--- type codes.
+-- type codes. Both tables end with the three lineage columns, the max over the raw observations
+-- a row merges. The parent `lake.data.bls` is V1's.
+create schema lake.data.bls.ces;
 
 -- One row per month x industry x seasonal adjustment. Key: (date, industry_code,
 -- seasonally_adjusted). Never sum over seasonally_adjusted, and only industry_level = 2 adds up to
 -- total nonfarm.
-create table lake.bls.data.ces_monthly (
+create table lake.data.bls.ces.monthly (
     year smallint not null,
     date date not null,                 -- first day of the reference month
     industry_code varchar not null,     -- 8-digit CES code, supersector_code + 6
@@ -58,8 +60,8 @@ create table lake.bls.data.ces_monthly (
 
 -- One row per year x industry: BLS's annual averages (period M13), which exist only not
 -- seasonally adjusted and only for complete years. Key: (year, industry_code). The measures are
--- those of ces_monthly, in the same order and units.
-create table lake.bls.data.ces_annual (
+-- those of `monthly`, in the same order and units.
+create table lake.data.bls.ces.annual (
     year smallint not null,
     industry_code varchar not null,
     industry_name varchar not null,

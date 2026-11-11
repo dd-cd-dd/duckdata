@@ -1,15 +1,27 @@
 # duckdata
 
 The library of code every duckdata package wants that is not itself extraction, cleaning or
-analysis. For now that is the lake and the names of its lineage columns:
+analysis. For now that is the lake, the paths of its tables and the names of its lineage columns:
 
 - `LAKE`: the DuckDB `ATTACH` target, `ducklake:sqlite:duckdata/catalog.sqlite` (cwd-relative: run
   from the repo root). `incubator.lake_database()` must return the same string.
 - `open_lake(mode="read" | "write", *, target=LAKE)`: a context manager yielding a fresh in-memory
   DuckDB connection, session `TimeZone` `UTC`, with the lake attached as `lake` (read-only unless
-  `"write"`).
+  `"write"`). It sets `ducklake_max_retry_count = 100` on every connection: concurrent writers of
+  different tables contend for the SQLite catalog's write lock, and DuckLake's default of 10
+  retries now and then loses a commit to `database is locked`.
 - `transaction(con)`: a context manager that `begin`s on `con`, commits when the block finishes and
   rolls back (re-raising) when it raises.
+- `Layer` (`"raw" | "data"`) and `DataSet` (`"bls.oews" | "bls.ces" | "bls.sae" | "bls.qcew" |
+  "ffiec.hmda"`): every table lives at `lake.<layer>.<source>.<dataset>.<table>`, DuckLake schemas
+  nested three deep, and `<source>.<dataset>` is one literal so an invalid pair cannot be spelled.
+- `table(layer, dataset, name)`: that path, `table("raw", "bls.oews", "series")` ->
+  `lake.raw.bls.oews.series`. Always fully qualify: `use lake.raw.bls.oews` is a parser error.
+- `tables(con, layer, dataset)`: the sorted table names of one schema, `duckdb.CatalogException`
+  if the schema does not exist (the lake is not migrated). It is the only catalog query in the
+  workspace's source: `duckdb_schemas().parent_schema` names only the immediate parent and
+  `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
+  there, and leaf table names repeat (`series` three times, `annual` twice).
 - `EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT` and `LINEAGE` (the three, in order): the names of
   the last three columns of every raw and data table, all never null. Nothing else in the workspace
   spells the strings.
@@ -24,11 +36,13 @@ analysis. For now that is the lake and the names of its lineage columns:
   `dd_scrape._lineage`: this package has no polars dependency.
 
 ```python
-from duckdata import open_lake, transaction
+from duckdata import open_lake, table, transaction
 
 with open_lake("write") as con, transaction(con):
     con.register("src", frame.collect_batches(engine="streaming", lazy=True))
-    wrote = con.execute("insert into lake.bls.raw.t by name from src").fetchall()
+    wrote = con.execute(
+        f"insert into {table('raw', 'bls.qcew', 'area_titles')} by name from src"
+    ).fetchall()
     if wrote != [(rows,)]:
         raise ValueError(f"the lake wrote {wrote}, counted {rows}")  # rolls back
 ```

@@ -38,10 +38,10 @@ def test_describe_prints_every_raw_oews_table(
 def test_describe_runs_each_table_once_keeps_going_and_exits_1(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    lake("drop table lake.bls.raw.oe_area")
+    lake("drop table lake.raw.bls.oews.area")
     lake(
-        "create or replace table lake.bls.raw.oe_sector as "
-        "select *, 1 as extra from lake.bls.raw.oe_sector"
+        "create or replace table lake.raw.bls.oews.sector as "
+        "select *, 1 as extra from lake.raw.bls.oews.sector"
     )
     with pytest.raises(SystemExit, match=r"^2 of 3 tables failed: oe\.area, oe\.sector$"):
         cli.app(["bls", "describe", "oe.area", "oe.sector", "oe.release", "oe.area"])
@@ -50,7 +50,7 @@ def test_describe_runs_each_table_once_keeps_going_and_exits_1(
     assert logs[1].startswith("oe.sector: ValueError: ")
     assert "'extra'" in logs[1]
     (line,) = capsys.readouterr().out.splitlines()  # the table that passed: stdout, and only it
-    assert line.startswith("lake.bls.raw.oe_release ")
+    assert line.startswith("lake.raw.bls.oews.release ")
 
 
 def test_build_writes_every_year_of_both_tables_and_prints_their_rows(
@@ -59,21 +59,21 @@ def test_build_writes_every_year_of_both_tables_and_prints_their_rows(
     cli.app(["bls", "build"], result_action="return_value")
     assert logs == []
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        ["lake.bls.data.oews_national", "2011", "4", "rows"],
-        ["lake.bls.data.oews_national", "2012", "7", "rows"],
-        ["lake.bls.data.oews_national", "2017", "5", "rows"],
-        ["lake.bls.data.oews_national", "2025", "6", "rows"],
-        ["lake.bls.data.oews_geo", "2011", "national", "2", "rows"],
-        ["lake.bls.data.oews_geo", "2012", "metro_division", "1", "rows"],
-        ["lake.bls.data.oews_geo", "2012", "national", "1", "rows"],
-        ["lake.bls.data.oews_geo", "2017", "national", "2", "rows"],
-        ["lake.bls.data.oews_geo", "2025", "metro", "1", "rows"],
-        ["lake.bls.data.oews_geo", "2025", "national", "2", "rows"],
-        ["lake.bls.data.oews_geo", "2025", "nonmetro", "1", "rows"],
-        ["lake.bls.data.oews_geo", "2025", "state", "3", "rows"],
-        ["lake.bls.data.ces_monthly", "2025", "1", "rows"],
-        ["lake.bls.data.ces_monthly", "2026", "5", "rows"],
-        ["lake.bls.data.ces_annual", "2025", "2", "rows"],
+        ["lake.data.bls.oews.national", "2011", "4", "rows"],
+        ["lake.data.bls.oews.national", "2012", "7", "rows"],
+        ["lake.data.bls.oews.national", "2017", "5", "rows"],
+        ["lake.data.bls.oews.national", "2025", "6", "rows"],
+        ["lake.data.bls.oews.geo", "2011", "national", "2", "rows"],
+        ["lake.data.bls.oews.geo", "2012", "metro_division", "1", "rows"],
+        ["lake.data.bls.oews.geo", "2012", "national", "1", "rows"],
+        ["lake.data.bls.oews.geo", "2017", "national", "2", "rows"],
+        ["lake.data.bls.oews.geo", "2025", "metro", "1", "rows"],
+        ["lake.data.bls.oews.geo", "2025", "national", "2", "rows"],
+        ["lake.data.bls.oews.geo", "2025", "nonmetro", "1", "rows"],
+        ["lake.data.bls.oews.geo", "2025", "state", "3", "rows"],
+        ["lake.data.bls.ces.monthly", "2025", "1", "rows"],
+        ["lake.data.bls.ces.monthly", "2026", "5", "rows"],
+        ["lake.data.bls.ces.annual", "2025", "2", "rows"],
     ]
     with open_lake() as con:
         assert [len(collect(scan(con, *t))) for t in OEWS_TABLES.values()] == [22, 13]
@@ -83,47 +83,47 @@ def test_build_writes_every_year_of_both_tables_and_prints_their_rows(
 def test_build_runs_each_table_once_keeps_going_and_exits_1(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    lake("drop table lake.bls.raw.ce_industry")
-    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: ces_monthly$"):
-        cli.app(["bls", "build", "ces_monthly", "oews_national", "ces_monthly"])
+    lake("drop table lake.raw.bls.ces.industry")
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: ces\.monthly$"):
+        cli.app(["bls", "build", "ces.monthly", "oews.national", "ces.monthly"])
     (failure,) = logs  # the failure: the log, and only it
-    assert failure.startswith("ces_monthly: CatalogException: ")
+    assert failure.startswith("ces.monthly: CatalogException: ")
     out: list[str] = capsys.readouterr().out.splitlines()  # the table that built: only it
     assert [line.split()[:2] for line in out] == [
-        ["lake.bls.data.oews_national", str(year)] for year in (2011, 2012, 2017, 2025)
+        ["lake.data.bls.oews.national", str(year)] for year in (2011, 2012, 2017, 2025)
     ]
 
 
 def test_build_logs_a_failed_year_builds_the_others_and_exits_1(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    lake("update lake.bls.raw.oe_oesm12all set area_type = '7' where area_type = '5'")
-    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews_geo$"):
-        cli.app(["bls", "build", "oews_geo"])
+    lake("update lake.raw.bls.oews.oesm12all set area_type = '7' where area_type = '5'")
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews\.geo$"):
+        cli.app(["bls", "build", "oews.geo"])
     year, table = logs  # the year that failed, then its table: the log, and only they
     assert year.startswith(
-        "oews_geo 2012: AssertionError: lake.bls.data.oews_geo failed check labels_found: "
+        "oews.geo 2012: AssertionError: lake.data.bls.oews.geo failed check labels_found: "
     )
     assert '"geo_type":null,"geo_area":null' in year
-    assert table == "oews_geo: ValueError: 1 of 4 years failed: 2012"
+    assert table == "oews.geo: ValueError: 1 of 4 years failed: 2012"
     assert {line.split()[1] for line in capsys.readouterr().out.splitlines()} == {
         "2011",
         "2017",
         "2025",
     }
     with open_lake() as con:  # the year that failed wrote nothing
-        assert collect(scan(con, *OEWS_TABLES["oews_geo"]))["year"].unique(
+        assert collect(scan(con, *OEWS_TABLES["oews.geo"]))["year"].unique(
             maintain_order=True
         ).to_list() == [2011, 2017, 2025]
 
 
 def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list[str]) -> None:
     for year in (11, 12, 17, 25):
-        lake(f"drop table lake.bls.raw.oe_oesm{year}all")
-    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews_national$"):
-        cli.app(["bls", "build", "oews_national"])
+        lake(f"drop table lake.raw.bls.oews.oesm{year}all")
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews\.national$"):
+        cli.app(["bls", "build", "oews.national"])
     (failure,) = logs
-    assert failure.startswith("oews_national: ValueError: nothing to build: bls.raw holds no")
+    assert failure.startswith("oews.national: ValueError: nothing to build: ")
 
 
 @pytest.mark.parametrize("command", ["describe", "build"])
@@ -135,7 +135,7 @@ def test_without_a_lake_it_exits(
         cli.app(["bls", command])
 
 
-@pytest.mark.parametrize("argv", [["describe", "oe.data.0.Current"], ["build", "oews_county"]])
+@pytest.mark.parametrize("argv", [["describe", "oe.data.0.Current"], ["build", "oews.county"]])
 def test_an_unknown_name_is_a_usage_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str]
 ) -> None:

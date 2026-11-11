@@ -1,5 +1,6 @@
-"""The primitives: file names and URLs, the gzipped raw file, the HEAD, the lake's record, and the
-lineage every sink stamps: ``effective_date`` for each BLS file shape, ``not null`` on the table.
+"""The primitives: file names, URLs and lake tables, the gzipped raw file, the HEAD, the lake's
+record, and the lineage every sink stamps: ``effective_date`` for each BLS file shape, ``not null``
+on the table.
 """
 
 import gzip
@@ -20,6 +21,7 @@ from dd_scrape.bls import (
     SM,
     BlsDatabase,
     Run,
+    bls_dataset,
     bls_table,
     effective_date,
     file_schema,
@@ -31,7 +33,16 @@ from dd_scrape.bls import (
     table_as_at,
 )
 from dd_scrape.bls._common import sink_table
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LAKE, LINEAGE, SOURCED_AT
+from duckdata import (
+    AS_AT_DATE,
+    EFFECTIVE_DATE,
+    LAKE,
+    LINEAGE,
+    SOURCED_AT,
+    DataSet,
+    open_lake,
+    tables,
+)
 from incubate import load_incubator
 
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
@@ -50,6 +61,39 @@ def test_file_url_schema_and_lake(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(repo := Path(__file__).resolve().parents[3])
     monkeypatch.chdir(repo)
     assert load_incubator().lake() == LAKE  # a copy of incubator.lake_database(): keep in step
+
+
+@pytest.mark.parametrize(
+    ("name", "dataset", "table"),
+    [
+        ("oe.series", "bls.oews", "lake.raw.bls.oews.series"),
+        ("oe.data.1.AllData", "bls.oews", "lake.raw.bls.oews.data_1_alldata"),
+        ("oe.oesm25all", "bls.oews", "lake.raw.bls.oews.oesm25all"),
+        ("ce.datatype", "bls.ces", "lake.raw.bls.ces.datatype"),
+        ("ce.data.0.AllCESSeries", "bls.ces", "lake.raw.bls.ces.data_0_allcesseries"),
+        ("sm.data_type", "bls.sae", "lake.raw.bls.sae.data_type"),  # raw mirrors the source
+        ("sm.series", "bls.sae", "lake.raw.bls.sae.series"),  # a leaf name three schemas share
+        ("qcew.area_titles", "bls.qcew", "lake.raw.bls.qcew.area_titles"),
+        ("qcew.2024_qtrly_singlefile", "bls.qcew", "lake.raw.bls.qcew.2024_qtrly_singlefile"),
+    ],
+)
+def test_a_file_name_routes_to_its_dataset_and_table(
+    name: str, dataset: DataSet, table: str
+) -> None:
+    """The database code picks the schema, the rest of the name is the table (``_qcew.qcew_table``
+    drops a yearly file's year before it gets here)."""
+    assert (bls_dataset(name), bls_table(name)) == (dataset, table)
+
+
+@pytest.mark.parametrize("name", ["xx.series", "hmda.snapshot_2025_lar", "OE.series", "series", ""])
+def test_a_name_of_no_bls_database_has_no_dataset_or_table(name: str, tmp_path: Path) -> None:
+    for route in (bls_dataset, bls_table):
+        with pytest.raises(ValueError, match="is not a database prefix") as exc:
+            route(name)
+        assert repr(name) in str(exc.value)
+    with pytest.raises(ValueError, match="is not a database prefix"):
+        store_raw(Run(MODIFIED, tmp_path), name, MODIFIED, [BODY])
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize(
@@ -74,9 +118,9 @@ def test_a_name_not_of_the_database_is_refused_before_io(
 
 def test_store_raw_is_stamped_and_atomic(tmp_path: Path) -> None:
     run = Run(datetime(2026, 11, 7, 8, tzinfo=UTC), tmp_path)
-    run.dir.mkdir()
+    run.dir("bls.ces").mkdir(parents=True)
     dest: Path = store_raw(run, "ce.footnote", MODIFIED, [BODY[:100], BODY[100:]])
-    assert dest == run.dir / "ce.footnote_20261014T123000Z.gz"
+    assert dest == tmp_path / "raw/bls/ces/20261107T080000Z/ce.footnote_20261014T123000Z.gz"
     assert gzip.decompress(dest.read_bytes()) == BODY
     assert dest.read_bytes()[4:8] == int(MODIFIED.timestamp()).to_bytes(4, "little")  # mtime
     dest.unlink()
@@ -87,7 +131,15 @@ def test_store_raw_is_stamped_and_atomic(tmp_path: Path) -> None:
 
     with pytest.raises(OSError, match="connection reset"):
         store_raw(run, "ce.footnote", MODIFIED, broken())
-    assert list(run.dir.iterdir()) == []  # the partly written .gz is deleted
+    assert list(run.dir("bls.ces").iterdir()) == []  # the partly written .gz is deleted
+    # each file lands in its own dataset's directory of the one run, which fetch creates up front
+    with pytest.raises(FileNotFoundError):
+        store_raw(run, "sm.footnote", MODIFIED, [BODY])
+    run.dir("bls.sae").mkdir(parents=True)
+    assert store_raw(run, "sm.footnote", MODIFIED, [BODY]) == (
+        tmp_path / "raw/bls/sae/20261107T080000Z/sm.footnote_20261014T123000Z.gz"
+    )
+    assert list(run.dir("bls.ces").iterdir()) == []
 
 
 def test_served_modified_is_one_head(serve: Serve, naps: list[float], logs: list[str]) -> None:
@@ -114,11 +166,16 @@ def test_table_as_at_reads_what_the_sink_wrote(lake: Lake, tmp_path: Path) -> No
     assert table_as_at(CE, "ce.footnote") == MODIFIED  # the upload, not the run's start
     # attached read only: the lookup commits nothing, not even an empty snapshot
     assert lake("select count(*) as n from lake.snapshots()").equals(snapshots)
-    lake("delete from lake.bls.raw.ce_footnote")
+    # sm.footnote's table has the same leaf name in a sibling schema: it is not ce.footnote's
+    assert table_as_at(SM, "sm.footnote") is None
+    lake("delete from lake.raw.bls.ces.footnote")
     assert table_as_at(CE, "ce.footnote") is None  # empty
-    lake("drop schema lake.bls.raw cascade")  # as if V1 had never run
-    with pytest.raises(duckdb.CatalogException, match=r"ce\.footnote: the lake has no bls\.raw"):
+    lake("drop schema lake.raw.bls.ces cascade")  # as if V3 had never run
+    with pytest.raises(
+        duckdb.CatalogException, match=r"no schema lake\.raw\.bls\.ces.*run `incubate migrate`"
+    ):
         table_as_at(CE, "ce.footnote")
+    assert table_as_at(SM, "sm.footnote") is None  # its own schema still stands
 
 
 @pytest.mark.parametrize(
@@ -252,10 +309,8 @@ def test_sink_sets_the_lineage_not_null_and_a_null_rolls_it_back(
     """A table the sink creates (CTAS) declares nothing, so the sink sets the three ``not null`` on
     every replace; a row without a ``year`` or a period has no effective date and commits nothing.
     """
-    nullable: str = (
-        "select column_name, is_nullable from duckdb_columns() "
-        "where database_name = 'lake' and table_name = 'ce_footnote' order by column_index"
-    )
+    # describe, not duckdb_columns(): a leaf schema name is not unique in the hierarchy
+    nullable: str = "select column_name, \"null\" = 'YES' from (describe lake.raw.bls.ces.footnote)"
     sourced = datetime(2026, 11, 7, 8, tzinfo=UTC)
     (src := tmp_path / "ce.footnote").write_bytes(BODY)
     for as_at in (MODIFIED, MODIFIED + timedelta(days=1)):  # the replace re-applies it
@@ -314,7 +369,6 @@ def test_sink_sets_the_lineage_not_null_and_a_null_rolls_it_back(
             as_at=MODIFIED,
             sourced_at=sourced,
         )
-    assert lake(
-        "select table_name from duckdb_tables() where database_name = 'lake' "
-        "and table_name like 'sm%'"
-    ).is_empty()
+    with open_lake("read") as con:
+        assert tables(con, "raw", "bls.sae") == []
+        assert tables(con, "raw", "bls.ces") == ["data_0_allcesseries", "footnote"]

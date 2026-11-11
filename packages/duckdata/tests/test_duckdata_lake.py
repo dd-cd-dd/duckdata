@@ -1,10 +1,21 @@
 from pathlib import Path
+from typing import Literal
 
 import duckdb
 import polars as pl
 import pytest
 
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LAKE, LINEAGE, SOURCED_AT, open_lake, transaction
+from duckdata import (
+    AS_AT_DATE,
+    EFFECTIVE_DATE,
+    LAKE,
+    LINEAGE,
+    SOURCED_AT,
+    open_lake,
+    table,
+    tables,
+    transaction,
+)
 
 
 def rows(con: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
@@ -29,6 +40,16 @@ def test_read_only_attach_refuses_writes(lake: Path) -> None:
             con.execute("insert into lake.main.t values (2)")
     with open_lake() as con:
         assert rows(con) == [(1,)]
+
+
+@pytest.mark.parametrize("mode", ["read", "write"])
+def test_every_connection_retries_commits_100_times(
+    lake: Path, mode: Literal["read", "write"]
+) -> None:
+    with open_lake(mode) as con:
+        assert con.execute(
+            "select value from duckdb_settings() where name = 'ducklake_max_retry_count'"
+        ).fetchall() == [("100",)]
 
 
 def test_writable_attach_writes(lake: Path) -> None:
@@ -89,3 +110,45 @@ def test_lineage_names_and_order(lake: Path) -> None:
                 "insert into lake.main.stamped "
                 "values (1, null, timestamptz '2026-05-15 14:00:00+00', now())"
             )
+
+
+def test_table_spells_the_nested_path() -> None:
+    assert table("raw", "bls.oews", "series") == "lake.raw.bls.oews.series"
+    assert table("data", "bls.qcew", "annual") == "lake.data.bls.qcew.annual"
+    assert table("raw", "ffiec.hmda", "lar") == "lake.raw.ffiec.hmda.lar"
+
+
+def test_tables_lists_one_nested_schema(lake: Path) -> None:
+    """``raw.bls.oews`` and ``data.bls.oews`` share a leaf and a parent name, and ``series`` and
+    ``annual`` repeat across schemas: each listing holds only its own schema's tables."""
+    with open_lake("write") as con:
+        for schema in [
+            *("raw", "data", "raw.bls", "raw.ffiec", "data.bls"),
+            *("raw.bls.oews", "raw.bls.ces", "raw.bls.qcew", "raw.ffiec.hmda"),
+            *("data.bls.oews", "data.bls.qcew"),
+        ]:
+            con.execute(f"create schema lake.{schema}")
+        for name in [
+            table("raw", "bls.oews", "series"),
+            table("raw", "bls.oews", "oesm25all"),
+            table("raw", "bls.oews", "area"),
+            table("raw", "bls.ces", "series"),
+            table("data", "bls.oews", "national"),
+            table("data", "bls.oews", "geo"),
+            table("data", "bls.qcew", "annual"),
+            table("raw", "ffiec.hmda", "lar"),
+        ]:
+            con.execute(f"create table {name} as select 1::integer as x")
+    with open_lake() as con:
+        assert tables(con, "raw", "bls.oews") == ["area", "oesm25all", "series"]
+        assert tables(con, "data", "bls.oews") == ["geo", "national"]
+        assert tables(con, "raw", "bls.ces") == ["series"]
+        assert tables(con, "data", "bls.qcew") == ["annual"]
+        assert tables(con, "raw", "ffiec.hmda") == ["lar"]
+        assert tables(con, "raw", "bls.qcew") == []  # a schema with no table yet
+        for layer, dataset in [("raw", "bls.sae"), ("data", "bls.ces"), ("data", "ffiec.hmda")]:
+            with pytest.raises(duckdb.CatalogException, match="incubate migrate"):
+                tables(con, layer, dataset)
+        # every listed name resolves through ``table``
+        geo: str = table("data", "bls.oews", "geo")
+        assert con.execute(f"select x from {geo}").fetchall() == [(1,)]  # noqa: S608

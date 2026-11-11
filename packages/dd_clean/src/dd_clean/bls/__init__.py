@@ -1,4 +1,6 @@
-"""BLS in the lake: ``lake.bls.raw`` (landed by ``dd_scrape``) to ``lake.bls.data``.
+"""BLS in the lake: ``lake.raw.bls`` (landed by ``dd_scrape``) to ``lake.data.bls``.
+
+One schema per dataset under each: ``oews``, ``ces`` and ``qcew`` (``sae`` is raw only).
 
 Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd_effective_date``,
 ``dd_as_at_date`` and ``dd_sourced_at`` of the raw fact rows it came from (their ``max`` where rows
@@ -19,7 +21,6 @@ from dd_clean.bls._ces import (
     write_ces,
 )
 from dd_clean.bls._oews import (
-    BLS_DATA,
     OEWS_FILES,
     OEWS_MEASURES,
     OEWS_TABLES,
@@ -52,7 +53,6 @@ from dd_clean.bls._qcew import (
 )
 
 __all__ = [
-    "BLS_DATA",
     "CES_COUNTS",
     "CES_FILES",
     "CES_MEASURES",

@@ -17,17 +17,15 @@ from typing import Final, Literal
 import fastexcel
 import polars as pl
 
+from dd_scrape._run import FetchResult, RawFile, Run
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
     LISTING_RE,
     LISTING_TZ,
     RETRY,
     SESSION,
-    FetchResult,
     ListingEntry,
     OewsArgs,
-    RawFile,
-    Run,
     bls_table,
     is_data_file,
     page,
@@ -287,7 +285,7 @@ def defaults() -> tuple[str, ...]:
 
 @RETRY
 def download(name: str, run: Run) -> RawFile:
-    """GET one ``oe`` file into ``run.dir``, stamped with its ``Last-Modified``; unconditional.
+    """GET one ``oe`` file into its run directory, named by its ``Last-Modified``; unconditional.
 
     A ``time.series`` file is stored as sent. A history zip is fetched without following redirects
     (a missing one is a 301, here a ``ValueError``) and must hold exactly one ``.xlsx`` (its inner
