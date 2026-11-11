@@ -3,7 +3,8 @@
 The ``time.series`` files (``/pub/time.series/oe/``) hold the current release only;
 ``oe.occupation`` is their one quoted file. History is the yearly all-data workbooks
 ``oe.oesm<YY>all`` (``www.bls.gov/oes/special-requests/oesm<YY>all.zip``, May 2011 on), each its own
-all-text table. See ``docs/dev/oews-extraction-plan.md`` (history: section 8).
+all-text table. See
+``docs/sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md``.
 """
 
 import gzip

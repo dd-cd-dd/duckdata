@@ -5,8 +5,9 @@ per year x area x ownership x industry: BLS's own annual averages, which the qua
 reproduce where disclosure differs. Every area, ownership and industry level is in both, so rows
 overlap: fix ``area_type``, ``industry_level`` and the ownership before summing. What each column
 means: ``docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md``; why the tables look this
-way and the rules the build follows: ``docs/dev/qcew-clean-schema.md``. Both are built one year at
-a time, so a build holds one yearly file whatever the history in ``lake.raw.bls.qcew``.
+way and the rules the build follows: ``docs/knowledge-base/bls/qcew/clean_tables.md``. Both are
+built one year at a time, so a build holds one yearly file whatever the history in
+``lake.raw.bls.qcew``.
 """
 
 from collections.abc import Mapping

@@ -235,14 +235,14 @@ What "the lake holds for it" means depends on how the file is stored:
   whole file. A partition whose quarters came from different uploads holds two values, and a
   whole-file fetch treats it as changed.
 
-## Other dev files
+## Patterns
+
+The rest of `dev/` is an index of the patterns investigated, one file per stage, each row marked used, rejected
+or not done with the reason and what was measured. They hold what is general; what is specific to one dataset is
+in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/) directory.
 
 | File | Holds |
 |---|---|
-| [lineage-and-schema-refactor-plan.md](lineage-and-schema-refactor-plan.md) | The plan, since carried out, that introduced the three lineage columns and the `lake.<layer>.<source>.<dataset>.<table>` hierarchy: every old name -> new name, the reasoning and concurrency tests behind the full rebuild runbook. It spells the old names throughout; the extraction plans keep some in their dated, superseded sections |
-| [duckdata-lake-tooling.md](duckdata-lake-tooling.md) | `packages/duckdata`: the lake's connection, transaction, table paths and lineage column names |
-| [ducklake-streaming-sink.md](ducklake-streaming-sink.md) | How a polars lazy frame is streamed into one DuckLake transaction, with the measurements and traps |
-| [incubate-plan.md](incubate-plan.md) | The design of the `incubate` migration tool |
-| [oews-extraction-plan.md](oews-extraction-plan.md), [ces-extraction-plan.md](ces-extraction-plan.md), [qcew-extraction-plan.md](qcew-extraction-plan.md), [hmda-extraction-plan.md](hmda-extraction-plan.md) | Per-dataset extraction designs (`dd_scrape`) |
-| [qcew-lake-fit.md](qcew-lake-fit.md) | How the QCEW raw files fit the lake and the BLS engine |
-| [oews-clean-schema.md](oews-clean-schema.md), [ces-clean-schema.md](ces-clean-schema.md), [qcew-clean-schema.md](qcew-clean-schema.md), [qcew-clean-notes.md](qcew-clean-notes.md) | Per-dataset clean-table designs (`dd_clean`) and the measurements behind them |
+| [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `lake.raw`: change detection, downloading, reading, how a file lands |
+| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, streaming a polars frame in, concurrency, storage |
+| [clean-table-patterns.md](clean-table-patterns.md) | `lake.raw` -> `lake.data`: table shape, columns, nulls and flags, build and write, checks |

@@ -3,7 +3,7 @@
 ``ces.monthly`` is one row per month x industry x seasonal adjustment, ``ces.annual`` one per
 year x industry: BLS's own annual averages, which the monthly rows cannot reproduce. What each
 column means: ``docs/knowledge-base/bls/ces/ces_clean_data_dictionary.md``; why the tables look
-this way: ``docs/dev/ces-clean-schema.md``.
+this way: ``docs/knowledge-base/bls/ces/clean_tables.md``.
 """
 
 from collections.abc import Mapping

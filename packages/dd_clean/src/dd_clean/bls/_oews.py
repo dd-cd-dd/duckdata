@@ -6,7 +6,7 @@ year x area x occupation, cross-industry. Both are built from the yearly all-dat
 current release only, and its codes are what the workbook's are translated to, so a year reads the
 same whichever BLS file it came from. What each column means:
 ``docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md``; why the tables look this way:
-``docs/dev/oews-clean-schema.md``.
+``docs/knowledge-base/bls/oews/clean_tables.md``.
 """
 
 import re

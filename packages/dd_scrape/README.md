@@ -20,8 +20,7 @@ migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run i
 is no option to point it elsewhere. `series_id` is a column, not a table name. Source file names never change: the CLI,
 the cache and the `filename` column spell a file as BLS does (`oe.series`, `sm.data_type`,
 `qcew.2024_qtrly_singlefile`), and `--db` takes BLS's own database codes. See `docs/dev/ARCHITECTURE.md` for the
-layout and `docs/dev/oews-extraction-plan.md`,
-`docs/dev/ces-extraction-plan.md` and `docs/dev/qcew-extraction-plan.md` for why. HMDA has its own section below.
+layout and each dataset's file under `docs/sourcing/bls/` for its source. HMDA has its own section below.
 
 OEWS also has a second source, because its `time.series` directory only ever holds the current release: the yearly
 all-data workbooks at `https://www.bls.gov/oes/special-requests/oesm<YY>all.zip` (May 2011 on), each its own all-text
@@ -244,7 +243,7 @@ differences are in `_oews.py`:
 - **Cost.** About 8 s and 1.1 to 1.3 GB peak RSS per workbook. BLS re-posts every zip at each release, so once a
   year all of them are `downloaded` again; otherwise a refresh is the page and one HEAD per zip.
 
-See `docs/dev/oews-extraction-plan.md` section 8 and the "History" section of
+See the "History" section of
 `docs/sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md`.
 
 ## HMDA (`dd-scrape ffiec hmda`, `dd_scrape.ffiec.hmda`)
@@ -258,7 +257,7 @@ and LAR year by year from 2018 up to the first year with neither. Every LAR file
 (both declared by `incubator/V6__raw_ffiec_hmda.sql`), one `filename` partition per file, so snapshot and dynamic rows of
 one year sit side by side. The package is self-contained (own session, retry and sink; nothing from `dd_scrape.bls`): it shares only the run
 model of `dd_scrape._run`, so its downloads land in `.cache/raw/ffiec/hmda/<stamp>/` (`run.dir("ffiec.hmda")`). The
-source is `ffiec`, as in `docs/sourcing/ffiec`, and `dd_scrape.ffiec` holds the `dd-scrape ffiec` app that registers it. See `docs/dev/hmda-extraction-plan.md` and
+source is `ffiec`, as in `docs/sourcing/ffiec`, and `dd_scrape.ffiec` holds the `dd-scrape ffiec` app that registers it. See
 `docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md`.
 
 - **Download.** One streamed GET, spooled in 1 MiB chunks into an anonymous temporary file in the run directory
@@ -323,8 +322,7 @@ hmda.partition_as_at("hmda.snapshot_2025_ts")  # the dd_as_at_date the partition
 
 Wiping the cache and the lake and rebuilding full history, one process per dataset in parallel. Run from the repo
 root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (the checks are `assert`s). Disk: about
-30 GB of cache and 35 GB of lake. Wall clock: about 35-40 minutes. The reasoning and the concurrency tests behind the
-rules are in `docs/dev/lineage-and-schema-refactor-plan.md` section 6.
+30 GB of cache and 35 GB of lake. Wall clock: about 35-40 minutes.
 
 **1. Serial preamble** (one process, before anything else starts):
 

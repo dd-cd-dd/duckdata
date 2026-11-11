@@ -410,7 +410,7 @@ def sink_table(
     ``sourced_at`` (a naive stamp is its ``ValueError``). Returns ``rows``, the caller's own count
     of ``frame``. One transaction, streamed, committed only when the rows written equal ``rows``:
     an Arrow stream can be read only once, so a short one would otherwise commit
-    (``docs/dev/ducklake-streaming-sink.md``). The same transaction then sets the lineage columns
+    (``docs/dev/lake-patterns.md``). The same transaction then sets the lineage columns
     ``not null``: a replaced table loses the constraint, so every sink re-applies it, and a null
     (a row with no ``year`` or period) fails it and rolls the sink back. ``name`` goes into SQL
     through ``bls_table``, so the caller must have passed it through its dataset's ``file_schema``

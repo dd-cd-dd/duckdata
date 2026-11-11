@@ -1,6 +1,6 @@
 # QCEW: Quarterly Census of Employment and Wages (knowledge base)
 
-What the QCEW numbers in the lake mean. How the files are fetched, parsed and refreshed is in the [sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md). Field-by-field definitions are in the [data dictionary](qcew_data_dictionary.md). External facts were checked against the linked BLS pages on 2026-11-09; row counts come from project profiling of the BLS files (2026-11-07 and 2026-11-09). Statements marked "measured" were run on 2026-11-10 against the 2024 and 2025 files in `lake.raw.bls.qcew` (both final vintages); the numbers behind them are in [qcew-clean-notes.md](../../../dev/qcew-clean-notes.md).
+What the QCEW numbers in the lake mean. How the files are fetched, parsed and refreshed is in the [sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md). Field-by-field definitions are in the [data dictionary](qcew_data_dictionary.md). External facts were checked against the linked BLS pages on 2026-11-09; row counts come from project profiling of the BLS files (2026-11-07 and 2026-11-09). Statements marked "measured" were run on 2026-11-10 against the 2024 and 2025 files in `lake.raw.bls.qcew` (both final vintages); the numbers behind them are in [measured_file_facts.md](measured_file_facts.md).
 
 ## What the dataset contains
 
@@ -91,7 +91,9 @@ Sources: [field definitions](https://www.bls.gov/help/def/ew.htm), [location quo
 |---|---|
 | [README.md](README.md) | This summary |
 | [qcew_data_dictionary.md](qcew_data_dictionary.md) | Every field of `lake.raw.bls.qcew.qtrly_singlefile`, `annual_singlefile` and the five `*_titles` tables: type, presence, semantics |
-| [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | Every column of the analysis-ready `lake.data.bls.qcew.quarterly` and `lake.data.bls.qcew.annual`: type, when it is null, semantics. Their design is in [qcew-clean-schema.md](../../../dev/qcew-clean-schema.md) |
+| [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | Every column of the analysis-ready `lake.data.bls.qcew.quarterly` and `lake.data.bls.qcew.annual`: type, when it is null, semantics. |
+| [clean_tables.md](clean_tables.md) | Why the clean tables have their shape, the row and null rules that derive them, how to query them safely, what was left out |
+| [measured_file_facts.md](measured_file_facts.md) | What the raw files were measured to contain: shape, nesting identities, how BLS computes the derived columns, traps, reference figures, checks on older files |
 | [identifiers_and_classifications.md](identifiers_and_classifications.md) | Row key, area code construction, ownership, industry rollups and supersector mapping, all 56 aggregation levels, size classes, title-table caveats, LABSTAT `EN` series ID anatomy |
 | [coverage_and_measures.md](coverage_and_measures.md) | Data sources, coverage and exclusions, concept definitions, reference periods, formulas for every derived measure, imputation |
 | [disclosure_and_suppression.md](disclosure_and_suppression.md) | `N` and `-` flags, zero-fill rules by era, observed counts, government disclosure change, effect on aggregation |

@@ -4,9 +4,9 @@ Three areas, split by question answered. Put new material in the area that match
 
 ```
 docs/
-  dev/                                  # this project: architecture, plans, design notes
+  dev/                                  # this project: architecture and an index of patterns
     ARCHITECTURE.md
-    <topic>-plan.md, ...
+    <stage>-patterns.md                 # patterns investigated, used and unused
   sourcing/                             # how to EXTRACT the data
     <producer>/
       README.md                         # producer overview
@@ -16,6 +16,7 @@ docs/
       <dataset>/
         README.md
         <dataset>_data_dictionary.md
+        clean_tables.md                 # how the dataset's lake.data tables are derived
         <topic>.md                      # details files
 ```
 
@@ -25,9 +26,18 @@ and `lake.raw.ffiec.hmda` in the lake.
 
 ## dev/
 
-Plans and technical documentation specific to this project. `ARCHITECTURE.md` holds the
-source -> [cache, `lake.raw.<source>.<dataset>`] -> `lake.data.<source>.<dataset>` overview and the lineage model (the three `dd_*`
-columns every table ends with), and lists the other files.
+General information about how this project is built: nothing here is specific to one dataset, and nothing is a
+point-in-time plan.
+
+- `ARCHITECTURE.md`: the source -> [cache, `lake.raw.<source>.<dataset>`] -> `lake.data.<source>.<dataset>` overview
+  and the lineage model (the three `dd_*` columns every table ends with). It lists the other files.
+- `<stage>-patterns.md` (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`): an index of the
+  patterns investigated for one stage. One table row per pattern: what it is, whether it is used, rejected or not
+  done, and why, with the measurement that decided it. Record a rejected pattern too: it is what stops it being
+  tried again. Keep rows current with the code.
+- A plan may be committed while its work is in progress. Once carried out, remove it: general findings become
+  pattern rows, dataset findings go to the knowledge base or the sourcing file, and the code and git history are
+  the record of the rest.
 
 ## sourcing/
 
@@ -55,10 +65,14 @@ One directory per dataset:
   with distinct table groups may have several (`oews_data_dictionary.md` and `oews_clean_data_dictionary.md`).
 - Details files (`lowercase_snake_case.md`): topics that outgrow the README (identifiers, coverage, suppression,
   comparability over time, relationships to other datasets). Backed by links to external sources.
+- `clean_tables.md`: for a dataset with `lake.data` tables, why they have their shape, the rules that derive them
+  from raw, how to query them safely, what was deliberately left out and the figures a correct build reproduces.
+  Measurements of the raw files that those rules rest on may have a details file of their own.
 
 ## Conventions
 
 - Extraction details go in sourcing, semantics in the knowledge base; link between them rather than duplicating.
+- Anything specific to one dataset belongs in sourcing or the knowledge base, never in `dev/`.
 - The source code and `incubator/*.sql` are authoritative for table names, column names and types.
 - Back claims about external data with a link to a public source; mark what could not be confirmed as "unverified".
 - Use relative links between docs.

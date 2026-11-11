@@ -1,6 +1,6 @@
 # OEWS comparability over time
 
-The clean tables hold one row set per `year`, May 2011 to May 2025, each built from that year's all-data workbook as BLS classified it. This file explains why those years are not a consistent panel and lists the dated breaks; the rows from May 2010-2011 on are the ones that fall inside the lake. Nothing is crosswalked between vintages (see the [clean schema](../../../dev/oews-clean-schema.md), section 9).
+The clean tables hold one row set per `year`, May 2011 to May 2025, each built from that year's all-data workbook as BLS classified it. This file explains why those years are not a consistent panel and lists the dated breaks; the rows from May 2010-2011 on are the ones that fall inside the lake. Nothing is crosswalked between vintages (see [clean_tables.md](clean_tables.md), section 7).
 
 ## BLS position
 

@@ -26,7 +26,7 @@ Both carry the occupation code, name and BLS display level, the OEWS measures as
 `metro`, `metro_division` through 2017, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
 `employment_per_1000_jobs` and `location_quotient`. Every column is described in
 `docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md`; the design and its reasons are in
-`docs/dev/oews-clean-schema.md`.
+`docs/knowledge-base/bls/oews/clean_tables.md`.
 
 The CES (national) tables, from the `ce` files:
 
@@ -42,7 +42,7 @@ as typed columns and the three lineage columns. The measures are jobs (`employme
 employees (`production_avg_weekly_hours`, ...). What BLS publishes in thousands is stored whole, as `bigint`:
 `employment` is jobs, as in `oews.*`. `ces.monthly` adds `date` (the first of the month), `seasonally_adjusted` and
 `preliminary`. Every column is described in `docs/knowledge-base/bls/ces/ces_clean_data_dictionary.md`; the design and
-its reasons are in `docs/dev/ces-clean-schema.md`.
+its reasons are in `docs/knowledge-base/bls/ces/clean_tables.md`.
 
 ## Querying the tables
 
@@ -55,7 +55,7 @@ Figures are from the May 2025 release.
 - **Partitions that add to the total** (to within BLS rounding). Occupations: `occupation_level = 3` (detailed), or
   `occupation_level = 0 and occupation_code <> '000000'` (the 22 major groups). Industries: `industry_level = 1`
   (private + government), `industry_level = 2 and industry_code not in ('999101', '999201', '999301')` (sectors), or
-  `industry_level = 3`. Every level is described in `docs/dev/oews-clean-schema.md` section 2. Suppressed cells are
+  `industry_level = 3`. Every level is described in `docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md`. Suppressed cells are
   absent or null, so detail can fall short of the published total (Registered Nurses across sectors: 3,379,300 vs
   3,379,720).
 - **A detailed occupation's major group** is `left(occupation_code, 2) || '0000'` (all 830 detailed codes). Minor and
@@ -68,7 +68,7 @@ Figures are from the May 2025 release.
   up to neither a state nor the nation (150,764,350 vs 155,495,730 jobs). A metro's CBSA is `substr(geo_area, 3)` and
   it has no state code (`substr(geo_area, 1, 2)` is `'00'`); its states are the postal codes at the end of `geo_name`
   (`New York-Newark-Jersey City, NY-NJ`), while `lake.raw.bls.oews.area.state_code` is only its primary state
-  (`docs/dev/oews-clean-schema.md` section 5).
+  (`docs/knowledge-base/bls/oews/clean_tables.md` section 3).
 - **Ranking by pay.** A wage that is null while its unit's flag is true is top-coded (BLS footnote 5), so rank it first:
   `order by (annual_median_wage is null and annual_wages_top_coded) desc, annual_median_wage desc nulls last`. Plain
   `desc nulls last` puts, for example, Texas's Pediatric Surgeons at the bottom. Ordering by the flag alone is wrong
@@ -77,7 +77,7 @@ Figures are from the May 2025 release.
 - **Unpivot after `collect`.** narwhals' DuckDB `unpivot` runs on the default connection and cannot see `open_lake`'s
   relation (`InvalidInputException: ... not suitable for replacement scan`).
 
-For the CES tables (figures from the 2026-11-06 upload; more in `docs/dev/ces-clean-schema.md` section 7):
+For the CES tables (figures from the 2026-11-06 upload; more in `docs/knowledge-base/bls/ces/clean_tables.md` section 5):
 
 - **Always filter `seasonally_adjusted` in `ces.monthly`.** Adjusted and unadjusted are two estimates of the same
   jobs, so a sum or average across them double-counts. `true` for month-to-month change, `false` for levels compared
@@ -230,7 +230,7 @@ Both carry `area_type`, `area_code`, `area_name`, the ownership and industry (co
 `avg_establishments`, `avg_employment`, `avg_annual_pay` in the annual table) and the three lineage columns, carried
 unchanged from the raw data row. Every column is
 described in `docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md`; the design, the rules and the measurements
-are in `docs/dev/qcew-clean-schema.md`.
+are in `docs/knowledge-base/bls/qcew/clean_tables.md`.
 
 Querying (figures are 2025 Q4, third month):
 
@@ -279,7 +279,7 @@ with open_lake("write") as con:
 - **Disk.** Replacing a year drops its parquet files whole, but DuckLake keeps them for time travel: every rebuild
   adds a full copy on disk (303 MB + 87 MB for the two years) until snapshots are expired with
   `ducklake_expire_snapshots` and `ducklake_cleanup_old_files`, which nothing in the repo runs yet
-  (`docs/dev/qcew-clean-schema.md` section 9).
+  (`docs/knowledge-base/bls/qcew/clean_tables.md` section 7).
 - **Order.** A year is written in runs sorted by `QCEW_KEYS`, not as one sorted table: `ORDER BY` when order matters.
 
 ## Development

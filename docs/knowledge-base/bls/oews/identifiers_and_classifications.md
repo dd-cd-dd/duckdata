@@ -105,7 +105,7 @@ The display level is not the workbook's `O_GROUP` (below): the workbook labels a
 
 ## Correspondence with the BLS workbooks
 
-The yearly all-data workbooks ([data tables](https://www.bls.gov/oes/tables.htm); raw tables `oews.oesm<YY>all`) use different codes from `time.series`. The clean tables are built from the workbooks and carry the `time.series` codes, by the rules in the last column (`dd_clean/bls/_oews.py`; reasons in the [clean schema](../../../dev/oews-clean-schema.md), section 5). The rules were checked against `time.series` for May 2025: the same 444 industry codes, and every `time.series` key with the same level and sector.
+The yearly all-data workbooks ([data tables](https://www.bls.gov/oes/tables.htm); raw tables `oews.oesm<YY>all`) use different codes from `time.series`. The clean tables are built from the workbooks and carry the `time.series` codes, by the rules in the last column (`dd_clean/bls/_oews.py`; reasons in the [clean_tables.md](clean_tables.md), section 3). The rules were checked against `time.series` for May 2025: the same 444 industry codes, and every `time.series` key with the same level and sector.
 
 | Concept | `time.series` | Workbook | Workbook -> clean column |
 |---|---|---|---|

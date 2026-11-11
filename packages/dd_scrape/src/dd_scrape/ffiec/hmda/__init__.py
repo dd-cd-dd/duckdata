@@ -4,7 +4,7 @@ The 2018+ LAR and TS of the snapshot and dynamic products.
 
 Self-contained: its own session, retry and sink; nothing from ``dd_scrape.bls`` (the run model,
 ``Run``, ``RawFile`` and ``FetchResult``, is ``dd_scrape._run``'s, re-exported here).
-See ``docs/dev/hmda-extraction-plan.md``.
+See ``docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md``.
 
 ``app`` is the ``dd-scrape ffiec hmda`` cyclopts sub-app (``discover`` | ``fetch``), which
 ``dd_scrape.ffiec`` registers on its own; its commands are ``hmda_discover`` and ``hmda_fetch``

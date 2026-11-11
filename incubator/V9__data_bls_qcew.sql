@@ -2,7 +2,7 @@
 -- not created by the build, so DuckLake enforces NOT NULL and keeps earlier years: each build
 -- replaces only the years it read. Column meanings:
 -- docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md; the design:
--- docs/dev/qcew-clean-schema.md. The schemas in dd_clean.bls.QCEW_TABLES must match these columns
+-- docs/knowledge-base/bls/qcew/clean_tables.md. The schemas in dd_clean.bls.QCEW_TABLES must match these columns
 -- exactly (names, order, types). Measures are the only nullable columns; a null means BLS
 -- published no number (a suppressed cell, or a wage per job where there are no jobs), never 0.
 -- All measures are whole numbers: counts, or whole U.S. dollars. No primary key, unique or check:

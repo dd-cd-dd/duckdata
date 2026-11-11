@@ -1,0 +1,100 @@
+# Lake patterns: DuckLake through `packages/duckdata`
+
+How the workspace talks to the lake, what DuckLake does and does not do for us, and what was measured. One row per
+pattern: **Used** is in the code today, **Rejected** was investigated and dropped, **Not done** is known and
+deliberately left. Measured with duckdb 2.0 (ducklake 1.1) and polars 2.1 on 16 threads and 31 GB.
+
+`duckdata` holds the lake and nothing else: `LAKE` (the `ATTACH` target), `open_lake(mode)`, `transaction(con)`,
+`table(layer, dataset, name)`, `tables(con, layer, dataset)`, the `Layer` and `DataSet` literals and the lineage
+column names. Its docstrings are the API reference; the layout and lineage model are in
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Connections and names
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| A fresh in-memory connection per unit of work, the lake attached as `lake`, read-only unless asked | Used | A read-only attach refuses every write with `duckdb.Error`. `ATTACH` autoloads `ducklake` and `sqlite_scanner` |
+| Session `TimeZone` set to `UTC` by `open_lake` | Used | `timestamptz` then reads as `Datetime("us", "UTC")` on every machine; `Etc/UTC` does not compare equal to it. A bare `::date` uses the session zone: write `at time zone 'UTC'` |
+| The alias `lake` spelled literally, not exported as a constant | Used | The migrations and `egg.sql` spell it in SQL anyway |
+| The lake's target in three places that must agree (`duckdata.LAKE`, `incubator.lake_database()`, the `attach` in `incubator/egg.sql`), with a test | Used | `incubate` is data-agnostic and cannot depend on `duckdata`. The target and its `data_path` are cwd-relative: every tool runs from the repo root |
+| Schemas nested three deep, always fully qualified, paths built by `table()` | Used | `use lake.raw.bls.oews` is a parser error at this depth. On disk a nested schema is a UUID directory: the tree does not mirror the hierarchy |
+| One catalog query, `tables()`, walking `duckdb_schemas()` by oid | Used | `duckdb_tables().schema_name` names only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same there |
+| `<source>.<dataset>` as one `Literal` | Used | An invalid pair cannot be spelled |
+| `comment on table` / `column` | Rejected | A parser error on a nested-schema table. Meanings live in the data dictionaries |
+
+## Transactions
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| Every write inside `duckdata.transaction(con)`: one DuckLake snapshot or nothing | Used | Raising inside the block is the rollback. A cast failing 99.5% of the way through a 9.9M-row stream left the row count, the snapshot count and the parquet files unchanged; the partial file was deleted |
+| Commit outside the `except` that rolls back | Used | A failed DuckLake commit has already ended the transaction; `rollback()` then raises `no transaction is active` and hides the real error |
+| Check before commit, inside the block | Used | A count mismatch or a failed assertion undoes the delete or replace that preceded it |
+| Staging in a `temp` table inside the lake transaction | Used | One transaction can write to only one attached database, and `temp` does not count |
+| Writing the lake and another attached database (a migration log) in one transaction | Rejected | `TransactionException: a single transaction can only write to a single attached database` |
+| Session settings (`threads`, flush thresholds) set before the transaction | Used | They are per connection, and each sink opens its own |
+| Nested transactions, savepoints | Not done | DuckDB has none |
+
+## Constraints and schema
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| Tables declared in a migration with `not null` on every column that must have a value | Used | DuckLake enforces it; a null fails the write and rolls it back |
+| `alter table ... set not null` straight after a CTAS, in the same transaction, on every sink | Used | CTAS declares no constraints and the constraint does not survive the next replace |
+| PRIMARY KEY, UNIQUE, CHECK | Rejected | DuckLake raises NotImplemented. Uniqueness is an assertion before the write ([clean-table-patterns.md](clean-table-patterns.md#checks)) |
+| One migration file per dataset and layer (`V<n>__<layer>_<source>_<dataset>.sql`); a schema change is a new file | Used | A nested schema needs its parent first, so `V1` makes the layers and sources. No empty schema for a layer a dataset does not have yet |
+| A parity test between a migration's DDL and the schema the code expects (names, order, dtypes, nullability) | Used | Two sources of truth, kept in step by a test rather than by generating one from the other |
+| Partitioning a raw table by `filename` | Used | Where several source files share a table: a sink replaces one file's rows |
+| Partitioning a clean table by `year` | Rejected | A year written by its own insert already lands in its own files: replacing it dropped whole files either way (0 delete files), and partitioning made the insert 3.8x slower (5.4 s against 1.4 s for 14.5M rows) |
+
+## Streaming a polars frame in
+
+`lf.collect_batches(engine="streaming", lazy=True)` is an Arrow C stream; `con.register(name, stream)` hands it to
+DuckDB, which pulls it batch by batch into one `create or replace table ... as` or `insert ... by name`.
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| polars lazy frame -> `collect_batches(lazy=True)` -> registered Arrow C stream -> one DuckLake write | Used | No frame is collected whole and no pyarrow is needed. Against collect-then-write: 8.0 GB -> 3.9 GB and 5.2 s -> 2.8 s on a 1.26 GB file, and the peak grows far more slowly than the file |
+| Collecting the frame and writing it through ADBC (`write_database`) | Rejected | Peak memory grows in step with the file: 19.6 GB for 3.8 GB of input |
+| narwhals' own polars-to-DuckDB hand-off | Rejected | There is no lazy path: `lazy(backend="duckdb")` exists only on a collected frame and builds on DuckDB's default connection, not the one with the lake attached |
+| polars `sink_parquet` to a temporary file, then a `read_parquet` CTAS | Rejected | Peaks lower (2.3 GB), but adds a second copy on disk, cleanup after a failure and a temp path that must never land under the lake |
+| Capping DuckDB's write buffers for a partitioned insert: `threads = 2`, `partitioned_write_flush_threshold = 65536` | Used | At the defaults each thread buffers 524,288 rows per partition: 7.9 GB per million 99-column rows, growing linearly. Capped: 2.8 GB at 1M rows, 3.2 GB at 3M, the same wall time. Applied in the HMDA sink only; the QCEW sink writes a partitioned table at the defaults |
+| `memory_limit` alone for the same problem | Rejected | `OutOfMemoryException` at 2 GB, 5 to 9x the wall time at 4 GB |
+| `POLARS_MAX_THREADS` and DuckDB `threads` as deployment knobs | Not done | Most of a sink's peak is per-thread buffers (polars' CSV reader about 120 MB a thread, DuckLake's parquet writer about 1.5 GB at 16). At 4 threads a 1.4 GB input peaks at 0.85 GB instead of 2.8 GB, same wall time. polars reads the variable only before import. `chunk_size`, `maintain_order` and `preserve_insertion_order` change nothing |
+
+Traps, each of which cost a debugging session:
+
+1. **A registered stream can be read once.** A second read returns 0 rows with no error, so a stray `count()` before
+   the write would replace a table with an empty one. Hence the independent row count, compared before commit.
+2. **`collect_batches(lazy=True)`.** The default starts the query at once; an abandoned eager stream kept running
+   (1.8 GB, 1.3 s of CPU).
+3. **Register the stream by name.** A replacement scan of a Python variable looks unused to ruff (`F841`), and
+   `--fix` deletes the assignment.
+4. **Errors arrive as DuckDB's.** A polars cast failure inside the stream is a `duckdb.InvalidInputException` with
+   the polars message inside and no `__cause__`; a lake that refuses the write raises other `duckdb.Error`s.
+5. **Row order is not preserved.** DuckDB scans the stream and writes on several threads; a sorted insert comes
+   back as runs. Read back with `order by`. Only `threads = 1` keeps order, at twice the wall time. Files still hold
+   near-disjoint key ranges, so a sort is worth it for pruning.
+6. **`fetchall` on `timestamptz` needs pytz.** Read back with `pl.DataFrame(con.sql(...))` or `epoch_us()`. That
+   read makes nanobind print "leaked N instances" at exit, harmlessly.
+7. **Lineage timestamps must be tz-aware.** polars reads a naive value as UTC without complaint;
+   `dd_scrape._lineage.stamp` rejects one and converts any other zone.
+8. **DuckDB results are `tuple[Any, ...]`.** Annotate them `list[tuple[object, ...]]` and narrow with `isinstance`
+   or `match`, so no `Any` reaches typed code.
+
+## Concurrency
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| `set ducklake_max_retry_count = 100` on every connection | Used | Writers of different tables contend for the SQLite catalog's one write lock: at DuckLake's default of 10, five processes lost 1 to 4 of 140 commits to `database is locked`; at 100, none |
+| One writer process per table | Used | Writers of one table conflict whatever the setting, even on different partitions (about half of all commits lost with three writers). The loser writes nothing and leaves no orphan files |
+| Splitting one dataset's fetch across processes | Rejected | They would share tables |
+
+## Storage
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| Replacing a table, a partition or a year in one transaction | Used | The replaced files stay on disk for time travel, so each rebuild adds a full copy (10.1 GB on disk for 3.1 GB live after rebuilding 20 years) |
+| `ducklake_expire_snapshots` + `ducklake_cleanup_old_files` | Not done | They work (187 MB of dead copies removed, every row left), but they act on the whole lake and end time travel for every table: a policy to decide, not a step of a build |
+| DuckLake snapshots as the record of when a table was written | Used | Hence no `dd_built_at` or `dd_cleaned_at` column |
+| Snappy parquet at the lake's `target_file_size` | Used | zstd would be about 28% smaller (114 MB against 158 MB for one 14.5M-row year); not adopted |
+| A build-time `memory_limit` | Not done | `open_lake` sets none, so DuckDB takes up to 80% of RAM and spills to `.tmp/` in the cwd beyond it. A 14.5M-row year builds in 6.9 s at 7.8 GB unlimited, 9.2 s under 4 GB, 20.3 s under 1 GB |

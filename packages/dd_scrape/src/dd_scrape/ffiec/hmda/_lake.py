@@ -51,7 +51,7 @@ def replace_file_partition(name: str, src: Path, *, as_at: datetime, sourced_at:
     failed cast arrives as ``duckdb.InvalidInputException`` and rolls back, leaving the previous
     partition. The connection runs with 2 threads and a 65,536-row partitioned-write flush: at
     DuckDB's defaults (16 threads x 524,288 rows buffered per partition) the partitioned insert
-    holds about 6 GB per million rows (``docs/dev/ducklake-streaming-sink.md``). The table is never
+    holds about 6 GB per million rows (``docs/dev/lake-patterns.md``). The table is never
     created here: a lake not migrated through V6 raises ``duckdb.CatalogException``.
     """
     file: HmdaFile = HmdaFile.parse(name)

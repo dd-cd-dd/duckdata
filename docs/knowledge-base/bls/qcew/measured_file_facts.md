@@ -1,9 +1,9 @@
-# QCEW cleaning notes (the raw measurements behind the `lake.data.bls.qcew` build)
+# QCEW: measured facts about the raw files
 
 What the raw QCEW tables really contain: the measurements, the traps a transformation falls into, the figures a
 correct build must reproduce and what was checked on older files. Semantics live in the
-[knowledge base](../knowledge-base/bls/qcew/README.md); the tables built from all this and the reasons for their
-shape are in [qcew-clean-schema.md](qcew-clean-schema.md).
+[README](README.md) and the files it lists; the tables built from all this and the reasons for their
+shape are in [clean_tables.md](clean_tables.md).
 
 Everything marked "measured" was run on 2026-11-10 against a lake holding the 2024 and 2025 yearly files and the five
 title tables:
@@ -224,7 +224,7 @@ revision can be 8%. The releases' percent changes are adjusted and are not the f
 
 Internal identities (section 2) and the quarterly-to-annual reconstruction (section 3) are exact on 2024-2025. The
 build does not assert them: the ownership identity fails in 1990 and 1995, and the reconstruction cannot hold
-before 2004 ([qcew-clean-schema.md](qcew-clean-schema.md), sections 9 and 11).
+before 2004 ([clean_tables.md](clean_tables.md), sections 7 and 9).
 
 
 ## 6. History: what the older files showed

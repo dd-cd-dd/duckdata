@@ -5,7 +5,8 @@ are its own. From 1990, one ``<year>_qtrly_singlefile`` and one ``<year>_annual_
 year, each that year's superset. The yearly files of one kind share one lake table partitioned by
 ``filename`` (declared by ``incubator/V5__raw_bls_qcew.sql``); a fetch replaces only that file's
 partition. Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as
-published. Opt-in: not in the CLI's default ``--db``. See ``docs/dev/qcew-extraction-plan.md``.
+published. Opt-in: not in the CLI's default ``--db``. See
+``docs/sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md``.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
