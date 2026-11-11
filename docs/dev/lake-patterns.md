@@ -85,7 +85,7 @@ Traps, each of which cost a debugging session:
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
-| `set ducklake_max_retry_count = 100` on every connection | Used | Writers of different tables contend for the SQLite catalog's one write lock: at DuckLake's default of 10, five processes lost 1 to 4 of 140 commits to `database is locked`; at 100, none |
+| `set ducklake_max_retry_count = 100` on every connection | Used | Writers of different tables contend for the SQLite catalog's one write lock: at DuckLake's default of 10, five processes lost 1 to 4 of 140 commits to `database is locked`; at 100, none in that test. It is not enough under heavy writers: in a five-dataset parallel rebuild (2026-11-11) every dataset still lost commits to `database is locked` while the HMDA and QCEW sinks were writing, and two did not finish within three reruns. The rerun is the backstop |
 | One writer process per table | Used | Writers of one table conflict whatever the setting, even on different partitions (about half of all commits lost with three writers). The loser writes nothing and leaves no orphan files |
 | Splitting one dataset's fetch across processes | Rejected | They would share tables |
 
