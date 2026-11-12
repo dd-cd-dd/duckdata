@@ -119,7 +119,8 @@ class QcewArgs(FetchArgs):
         Only this quarter of a ``qcew.<year>_qtrly_singlefile`` (``bls fetch --quarter``): the
         whole yearly zip is still downloaded (BLS publishes no smaller one), but only that
         quarter's rows are compared, sunk and replaced; the file's other quarters keep the rows
-        the lake holds, and those it holds no row of are sunk too. ``None`` is the whole file. Set on a title or an annual file, the fetch is a ``ValueError``.
+        the lake holds, and those it holds no row of are sunk too. ``None`` is the whole file.
+        Set on a title or an annual file, the fetch is a ``ValueError``.
     """
 
     dataset: Literal["qcew"] = "qcew"
