@@ -40,8 +40,9 @@ Industry and owner detail exist only on national rows; other areas have `naics` 
 - No NAICS 92: USPS (`491100`), state/local schools and hospitals, local gambling and casino hotels are in
   their NAICS industries (and `999x01`), not in `99` ([concepts][concepts]).
 - `own_code` (1 federal, 2 state, 3 local, 5 private, sums such as `235`, `1235`) names the owner only on the
-  611/622 slices. Elsewhere it is the industry's scope and drifts: `57` (713200, 721120), `58` (sector 62),
-  `59` (48-49), `5` for `1235` in 2012, null on 1,154 `999000` rows in 2016. Decode owners from `naics`.
+  611/622 slices. Elsewhere it is the industry's scope and drifts: `58` (sector 62), `59` (48-49); sectors 71,
+  72 and `713000`, `713200`, `721000`, `721100`, `721120` go `5` -> `57` in 2014 (`713200`, `721120`: `35` in
+  2014 only); `5` for `1235` in 2012; null on 1,154 `999000` rows in 2016. Decode owners from `naics`.
 - NAICS and SOC vintage by year: [methodology_code](methodology_and_comparability.md#methodology_code).
 - To QCEW (`industry_code` unpadded, sectors `31-33`, owner in `own_code`): keep sectors, strip trailing
   zeros from the rest (no 6-digit OEWS code of May 2017-2025 ends in `0`); a letter code sums the industries

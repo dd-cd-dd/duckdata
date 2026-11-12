@@ -19,7 +19,7 @@ occupation. From 2017 the key (`area`, `naics`, `own_code`, `occ_code`) repeats 
 | `prim_state` | 2020+ | Primary state postal code, `US` for the nation; not a metro's full state set |
 | `naics` | all | `000000` all; sectors `11`, `31-33`, `44-45`, `48-49`, `99`; else 6 chars |
 | | | On that year's NAICS; from 2017 OEWS combinations with a letter (`3250A1`) |
-| `naics_title` | all | Industry title; null on 112 rows in 2011 and 238 in 2012 |
+| `naics_title` | all | Industry title; null on `491100` in 2011 (112 rows), `722511` in 2012 (238) |
 | `i_group` | 2017+ | `cross-industry`, `cross-industry, ownership`, `sector`, `3-digit`..`6-digit` |
 | | 2019+ | Also `3-digit, ownership`, `4-digit, ownership` |
 | `own_code` | all | `1` federal, `2` state, `3` local, `5` private, sums (`123`, `235`, `1235`, `57`..); drifts, see [identifiers](identifiers_and_crosswalks.md#industries-and-ownership) |

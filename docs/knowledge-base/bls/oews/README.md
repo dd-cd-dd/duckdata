@@ -31,14 +31,14 @@ The clean tables are being rebuilt as the eight tables of [wip/designs/analyst-f
    [markers](methodology_and_comparability.md#markers-and-top-coding).
 4. **Nothing sums.** Detailed occupations do not sum to their group or to all occupations; industry and
    occupation levels overlap; government is both inside its NAICS sectors and in the `999x01` ownership
-   codes; divisions overlap their metros; metros plus nonmetro areas fall short of the nation.
+   codes; divisions overlap their metros; metros plus nonmetro areas fall short of the nation; a metro has one
+   `prim_state` although 43 of 393 cross state lines.
 5. **Industry detail is national only.** Every state, metro and nonmetro row is all industries, all owners.
 6. **The workbook key repeats from May 2017.** An occupation listed as both broad and detailed, or an
    industry at two levels, gives the same (`area`, `naics`, `own_code`, `occ_code`) two or four rows:
    [data dictionary](oews_data_dictionary.md).
 7. **Annual wages are hourly x 2,080**, rounded to $10, not observed earnings. Some occupations (teachers,
    actors) are published in one unit only.
-8. **A metro has one `prim_state`** although many cross state lines; summing metros by it misstates states.
 
 ## Files
 

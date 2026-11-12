@@ -2,7 +2,6 @@
 
 How OEWS estimates are made, what the numbers mean and what changes between years. [Name] cites the
 [References](#references); "lake" figures are measured on `lake.raw.bls.oews.oesm11all`..`oesm25all`.
-BLS "does not encourage the use of OEWS data for time-series analysis" [FAQ].
 
 **Scope.** Wage-and-salary jobs; no self-employed [footnote 1], military (SOC 55 never appears), NAICS 111,
 112 or 814 (no row in any year; NAICS 11 is only 113 and 115). Federal and state government are an annual
@@ -38,9 +37,10 @@ MB3 reruns of 2015-2020 [MB3 research] are not in the lake.
 
 | Marker | Columns | Footnote | Meaning |
 |---|---|---|---|
-| `**` | `tot_emp`, `emp_prse`, `jobs_1000`, `loc_quotient`, `pct_total` | 8 | Employment not released |
+| `**` | `tot_emp`, `emp_prse`, `jobs_1000`, `loc_quotient`, `pct_total`, `pct_rpt` | 8 | Employment not released |
 | `*` | 12 wage columns, `mean_prse` | 8 or 4 | Wage not released (8), or paid in the other unit (4) |
 | `#` | 12 wage columns, never `mean_prse` | 5 | At or above the percentile ceiling: left-censored |
+| `~` | `pct_rpt` (national, 2021+) | none | Under 0.5% of establishments report it (per BLS field notes; unverified) |
 
 - time.series `value` is null exactly when `footnote_codes` is 4, 5 or 8 (counts in the
   [data dictionary](oews_data_dictionary.md)). A workbook `*` alone does not say which of 4 or 8 applies.
@@ -90,8 +90,8 @@ none; metros do not change at 2018). Distinct `area` per year (shared with the p
 - **Occupations.** New codes have no history (15-2051 Data Scientists from 2021); kept codes can change
   meaning (29-1128: Therapists, All Other in 2011, Exercise Physiologists from 2012). 2019-2020 hold 22
   aggregate codes found in neither 2018 nor 2021. Crosswalks: [SOC crosswalks].
-- **Industries.** From May 2014 national `713200` and `721120` change `own_code` 5 -> 35 (local-government
-  casinos move in from `999300`), 57 from 2015.
+- **Industries.** NAICS vintage changes in 2012, 2017 and 2022 (table above); `own_code` scope drifts in 2014
+  ([identifiers](identifiers_and_crosswalks.md#industries-and-ownership)).
 - **Areas.** A surviving code "may not be directly comparable before and after the revision" [FAQ]. New
   England metros use 21 NECTA codes (`71650` Boston) to 2023 and 17 CBSA codes (`14460`) from 2024, none
   shared [2024 MSA]: match by name. Guam and Virgin Islands nonmetro areas from 2021. Codes and joins:

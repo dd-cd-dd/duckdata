@@ -5,48 +5,14 @@ double count across geographies or ownerships, and no query mixes vintages witho
 All counts measured on the lake 2026-11-11 (`lake.raw.bls.oews.oesm11all..oesm25all`, `series`,
 `data_1_alldata`); "rows" are distinct keys after the 2017+ repeated rows are merged.
 
-## (a) methodology_code
+## (a) methodology_code and area_vintage
 
-One code per reference year, a pure function of `year` (the last start year <= `year`); the same function
-labels the `time.series` rows (their `year` is 2025, so `M25`). Letter = estimator (`D` design-based, `M`
-model-based MB3); digits = first May the bundle applied. Every attribute below is constant within a code.
-
-| Code | May | Estimator, wage ageing | Wage collection; highest publishable percentile | SOC (published codes: all / detailed) | NAICS (codes x owner in national rows) |
-|---|---|---|---|---|---|
-| `D11` | 2011 | Design-based; ECI | 12 intervals; under $90.00/h | Hybrid 2000/2010; 819 / 796, no minor or broad groups | 2007; 491 |
-| `D12` | 2012-2015 | same | same | 2010; 1,394-1,396 / 820-821 | 2012; 490 (500 in 2015) |
-| `D16` | 2016 | same | 12 intervals; under $100.00/h | 2010; 1,394 / 820 | 2012; 500 |
-| `D17` | 2017-2018 | same | same | 2010 with 21 detailed replaced by 10 aggregations; 1,376-1,373 / 809-808 | 2017; 450 |
-| `D19` | 2019-2020 | same | same | Hybrid 2010/2018; 1,316 / 789 | 2017; 450 |
-| `M21` | 2021 | MB3; regression | 12 intervals; under $100.00/h | 2018; 1,396 / 831 | 2017; 450 |
-| `M22` | 2022-2024 | same | Reported rates where available (private and local government, May 2020+ panels); under $115.00/h | 2018; 1,395-1,396 / 830-831 | 2022; 444 |
-| `M25` | 2025- | same | same collection; percentiles above $115.00/h published | 2018; 1,394 / 830 | 2022; 444 |
-
-Evidence:
-
-| Claim | Backing |
-|---|---|
-| MB3 from May 2021; ECI ageing through May 2020; reported rates from May 2022; percentiles above the top interval from May 2025 | https://www.bls.gov/oes/oes_ques.htm (fetched 2026-11-11: "With the May 2021 estimates, the OEWS program switched to a new model-based estimation method called MB3"; "For the May 2020 and earlier estimates, wages were updated based on movements in the BLS Employment Cost Index"; "With the May 2022 estimates, OEWS switched to using the reported wage rates, if available"; "beginning with the May 2025 estimates, OEWS began publishing specific wage estimates for many percentiles") |
-| Percentile ceiling $90 / $100 / $115 | Lake: max numeric `h_pct90` / `a_pct90` per workbook = 89.99 / 187,180-187,190 (2011-2015), 99.99 / 207,970-207,980 (2016-2021), 114.97-114.99 / 239,140-239,180 (2022-2024), 467.53 / 972,450 (2025). BLS states only the $115 value (`oe.footnote` 5); $90 and $100 are inferred from these maxima |
-| 2025 change | Lake: rows with `h_median = '#'` 2,554 (2024) -> 363 (2025); with `h_pct90 = '#'` 13,380 -> 376 |
-| MB3 changes what is published | Lake: `tot_emp = '**'` rows 27,263 (2020) -> 15,059 (2021); metro rows with a location quotient 128,393 of 140,051 -> 144,757 of 147,188 |
-| SOC and NAICS vintages | Lake: distinct `occ_code` by `o_group`, distinct `naics`+`own_code`, per workbook (figures above). Dates: https://www.bls.gov/opub/hom/oews/history.htm, https://www.bls.gov/oes/notices/2017/changes_2017.htm, https://www.bls.gov/oes/soc_2018.htm |
-
-Area definitions are deliberately not in the code: they do not touch national tables and would add 3 codes
-(11 total). Area tables carry `area_vintage` instead (below), also a function of `year`.
-
-| `area_vintage` | May | Lake measurement (codes shared with the previous year / of which same title) |
-|---|---|---|
-| 2011 | 2011-2014 | 380 metros, 34 divisions, 172 nonmetro |
-| 2015 | 2015-2017 | 394-395 metros (363 / 294), 38 divisions, 167 nonmetro (164 / 86) |
-| 2018 | 2018-2023 | 395-396 metros (395 / 395: unchanged), no divisions, 134-136 nonmetro (104 / 104) |
-| 2024 | 2024- | 393 metros (360 / 294), 137 nonmetro (125 / 111) |
-
-For `metro`, 2015 and 2018 are one set (all 395 codes and titles equal); the column still says 2018 so one
-function serves the three area tables. `state` has no `area_vintage` (54 areas in every year).
-
-Guard: the year -> code map carries a last verified year (2025). A later year fails `labels_found` until a
-person confirms the release notes, so a new method is never silently labelled `M25`.
+Both are pure functions of `year`: the code is the last start year <= `year` (the `time.series` rows are
+`M25`), `area_vintage` likewise. The code table, area-vintage table and their evidence are in
+[methodology_and_comparability.md](../../methodology_and_comparability.md#methodology_code). Area definitions
+stay out of the code (they do not touch national tables and would add 3 codes); `state` has no `area_vintage`.
+Guard: the map carries a last verified year (2025); a later year fails `labels_found` until a person reads its
+release notes, so a new method is never silently labelled `M25`.
 
 ## (b) Tables (`lake.data.bls.oews.*`)
 
@@ -95,6 +61,17 @@ Per-table columns:
 | `metro` | `area_vintage` Int16; `metro_code` String(5) (workbook `area`; CBSA, or NECTA in New England before 2024); `metro_name` | same two |
 | `metro_division` | `area_vintage`; `division_code` String(5); `division_name` | same two |
 | `nonmetro` | `area_vintage`; `nonmetro_code` String(7) (`3900002`); `nonmetro_name`; `state_fips` (`substr(nonmetro_code, 1, 2)`) | same two |
+
+Decode rules (each checked on all 15 workbooks; an unknown value fails `labels_found`):
+
+| Output | Rule |
+|---|---|
+| `industry_level` | `naics` under 6 chars `sector`; ends `000` `naics3`; ends `00` or holds a letter `naics4`; ends `0` `naics5`; else `naics6`. Equals `i_group` 2017-2025 except the 3-and-4-digit twins (shape wins); no 6-digit code ends in `0` |
+| `sector_code`, `sector_name` | The same year's sector row whose code is the first two digits of `naics` or whose range holds them (`327000` -> `31-33`, `491100` -> `48-49`, `999300` -> `99`); every national industry finds one |
+| `industry_name` | `naics_title`; untitled `491100` (2011) and `722511` (2012) take the next year's title; 611/622 slices take the all-owner (`own_code` `235`) title, since 2011-2015 titles name the owner |
+| `occupation_group` | `o_group`, `detail` -> `detailed`; 2011 null -> `detailed` (only `total`/`major` are set) |
+| Repeated keys (2017+) | Merge by key: copies agree except 2017 `999201` / `15-2090` (`**` vs 290: keep 290); an occupation listed `broad` and `detailed` is `detailed` |
+| 99999 employment | 31 placeholder rows (2011 `999201`, 2012 `452900`, 2013 four national occupations): kept as published, documented |
 
 `national_ownership` mapping (i_group calls the five codes `cross-industry, ownership` from 2017):
 
