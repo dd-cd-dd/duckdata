@@ -1,18 +1,23 @@
 """The cyclopts wiring of ``dd-clean bls describe`` and ``dd-clean bls build`` over a real seeded
 lake."""
 
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Final
 
 import polars as pl
 import pytest
 
 from dd_clean import cli
-from dd_clean.bls import CES_TABLES, OEWS_TABLES, collect, scan
+from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES, collect, scan
 from dd_scrape.bls import CE, OE, bls_table
-from duckdata import open_lake
+from duckdata import open_lake, tables
 
 type Execute = Callable[[str], None]
+
+WORKBOOK: Final = re.compile(r"oesm[0-9]{2}all")
+"""The name of a yearly all-data workbook's table in ``lake.raw.bls.oews``."""
 
 
 def test_describe_prints_every_raw_oews_table(
@@ -53,31 +58,87 @@ def test_describe_runs_each_table_once_keeps_going_and_exits_1(
     assert line.startswith("lake.raw.bls.oews.release ")
 
 
-def test_build_writes_every_year_of_both_tables_and_prints_their_rows(
+def _workbook_years() -> list[int]:
+    """The years of the all-data workbooks the seeded lake holds."""
+    with open_lake() as con:
+        return [2000 + int(n[4:6]) for n in tables(con, "raw", "bls.oews") if WORKBOOK.fullmatch(n)]
+
+
+def _held(name: str) -> list[list[str]]:
+    """``[name, year, rows]`` per year ``name`` holds, as ``build`` prints them, split."""
+    with open_lake() as con:
+        return [
+            [name, str(year), f"{rows:,}", "rows"]
+            for year, rows in con.sql(
+                f"select year, count(*) from {name} group by year order by year"  # noqa: S608
+            ).fetchall()
+        ]
+
+
+def test_build_writes_every_year_of_every_table_and_prints_its_rows(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.app(["bls", "build"], result_action="return_value")
     assert logs == []
-    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        ["lake.data.bls.oews.national", "2011", "4", "rows"],
-        ["lake.data.bls.oews.national", "2012", "7", "rows"],
-        ["lake.data.bls.oews.national", "2017", "5", "rows"],
-        ["lake.data.bls.oews.national", "2025", "6", "rows"],
-        ["lake.data.bls.oews.geo", "2011", "national", "2", "rows"],
-        ["lake.data.bls.oews.geo", "2012", "metro_division", "1", "rows"],
-        ["lake.data.bls.oews.geo", "2012", "national", "1", "rows"],
-        ["lake.data.bls.oews.geo", "2017", "national", "2", "rows"],
-        ["lake.data.bls.oews.geo", "2025", "metro", "1", "rows"],
-        ["lake.data.bls.oews.geo", "2025", "national", "2", "rows"],
-        ["lake.data.bls.oews.geo", "2025", "nonmetro", "1", "rows"],
-        ["lake.data.bls.oews.geo", "2025", "state", "3", "rows"],
-        ["lake.data.bls.ces.monthly", "2025", "1", "rows"],
-        ["lake.data.bls.ces.monthly", "2026", "5", "rows"],
-        ["lake.data.bls.ces.annual", "2025", "2", "rows"],
+    out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
+    years: list[int] = _workbook_years()
+    oews: list[list[str]] = [line for t in OEWS_TABLES.values() for line in _held(t.name)]
+    with open_lake() as con:
+        series: int = len(pl.DataFrame(con.table(OEWS_SERIES.name)))
+    # the seven workbook tables year by year, each year it has a workbook of; series whole; CES
+    assert out[: len(oews)] == oews
+    assert [line[:2] for line in oews] == [
+        [t.name, str(y)]
+        for key, t in OEWS_TABLES.items()
+        for y in years
+        if key != "oews.metro_division" or y <= DIVISIONS_THROUGH
+    ]
+    assert out[len(oews)] == [OEWS_SERIES.name, f"{series:,}", "rows"]
+    assert series > 0
+    assert [line[:2] for line in out[len(oews) + 1 :]] == [
+        ["lake.data.bls.ces.monthly", "2025"],
+        ["lake.data.bls.ces.monthly", "2026"],
+        ["lake.data.bls.ces.annual", "2025"],
     ]
     with open_lake() as con:
-        assert [len(collect(scan(con, *t))) for t in OEWS_TABLES.values()] == [22, 13]
         assert [len(collect(scan(con, *t))) for t in CES_TABLES.values()] == [6, 2]
+
+
+def test_build_writes_only_the_years_asked_and_rewrites_them_in_place(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, *_, last = _workbook_years()
+    argv: list[str] = ["bls", "build", "oews.state", "oews.metro_division", "oews.series"]
+    cli.app([*argv, "--year", str(last), "--year", str(first)], result_action="return_value")
+    once: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
+    cli.app([*argv, "--year", str(last)], result_action="return_value")  # again: one year
+    again: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert logs == []
+    state: str = OEWS_TABLES["oews.state"].name
+    division: str = OEWS_TABLES["oews.metro_division"].name
+    assert [line[:2] for line in once] == [
+        [state, str(first)],
+        [state, str(last)],
+        [division, str(first)],  # the last year is after May 2017: skipped, not failed
+        [OEWS_SERIES.name, once[-1][1]],  # whole, whatever the years
+    ]
+    assert [line[:2] for line in again] == [[state, str(last)], [OEWS_SERIES.name, once[-1][1]]]
+    assert again[0] == once[1]  # rebuilding a year replaces it: the same rows, not twice as many
+    assert _held(state) == once[:2]
+    assert _held(division) == once[2:3]
+
+
+def test_build_refuses_a_year_the_lake_holds_no_workbook_of(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: oews\.state$"):
+        cli.app(["bls", "build", "oews.state", "ces.annual", "--year", "1999"])
+    (failure,) = logs
+    assert failure.startswith("oews.state: ValueError: no raw rows of 1999 to build: ")
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == [
+        "lake.data.bls.ces.annual"  # a whole table ignores --year
+    ]
+    assert _held(OEWS_TABLES["oews.state"].name) == []
 
 
 def test_build_runs_each_table_once_keeps_going_and_exits_1(
@@ -85,45 +146,48 @@ def test_build_runs_each_table_once_keeps_going_and_exits_1(
 ) -> None:
     lake("drop table lake.raw.bls.ces.industry")
     with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: ces\.monthly$"):
-        cli.app(["bls", "build", "ces.monthly", "oews.national", "ces.monthly"])
+        cli.app(["bls", "build", "ces.monthly", "oews.national_occupation", "ces.monthly"])
     (failure,) = logs  # the failure: the log, and only it
     assert failure.startswith("ces.monthly: CatalogException: ")
     out: list[str] = capsys.readouterr().out.splitlines()  # the table that built: only it
     assert [line.split()[:2] for line in out] == [
-        ["lake.data.bls.oews.national", str(year)] for year in (2011, 2012, 2017, 2025)
+        ["lake.data.bls.oews.national_occupation", str(year)] for year in _workbook_years()
     ]
 
 
 def test_build_logs_a_failed_year_builds_the_others_and_exits_1(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    lake("update lake.raw.bls.oews.oesm12all set area_type = '7' where area_type = '5'")
-    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews\.geo$"):
-        cli.app(["bls", "build", "oews.geo"])
+    years: list[int] = _workbook_years()
+    bad: int = years[1]
+    lake(f"update lake.raw.bls.oews.oesm{bad % 100:02}all set area = 'XX' where area_type = '2'")  # noqa: S608
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews\.state$"):
+        cli.app(["bls", "build", "oews.state"])
     year, table = logs  # the year that failed, then its table: the log, and only they
     assert year.startswith(
-        "oews.geo 2012: AssertionError: lake.data.bls.oews.geo failed check labels_found: "
+        f"oews.state {bad}: AssertionError: lake.data.bls.oews.state failed check labels_found: "
     )
-    assert '"geo_type":null,"geo_area":null' in year
-    assert table == "oews.geo: ValueError: 1 of 4 years failed: 2012"
-    assert {line.split()[1] for line in capsys.readouterr().out.splitlines()} == {
-        "2011",
-        "2017",
-        "2025",
-    }
-    with open_lake() as con:  # the year that failed wrote nothing
-        assert collect(scan(con, *OEWS_TABLES["oews.geo"]))["year"].unique(
-            maintain_order=True
-        ).to_list() == [2011, 2017, 2025]
+    assert table == f"oews.state: ValueError: 1 of {len(years)} years failed: {bad}"
+    others: list[str] = [str(y) for y in years if y != bad]
+    assert [line.split()[1] for line in capsys.readouterr().out.splitlines()] == others
+    assert [line[1] for line in _held(OEWS_TABLES["oews.state"].name)] == others  # wrote nothing
+
+
+def test_build_of_series_without_its_raw_table_exits_1(lake: Execute, logs: list[str]) -> None:
+    lake("drop table lake.raw.bls.oews.data_1_alldata")
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews\.series$"):
+        cli.app(["bls", "build", "oews.series"])
+    (failure,) = logs
+    assert failure.startswith("oews.series: CatalogException: ")
 
 
 def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list[str]) -> None:
-    for year in (11, 12, 17, 25):
-        lake(f"drop table lake.raw.bls.oews.oesm{year}all")
-    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews\.national$"):
-        cli.app(["bls", "build", "oews.national"])
+    for year in _workbook_years():
+        lake(f"drop table lake.raw.bls.oews.oesm{year % 100:02}all")
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: oews\.national_occupation$"):
+        cli.app(["bls", "build", "oews.national_occupation"])
     (failure,) = logs
-    assert failure.startswith("oews.national: ValueError: nothing to build: ")
+    assert failure.startswith("oews.national_occupation: ValueError: nothing to build: ")
 
 
 @pytest.mark.parametrize("command", ["describe", "build"])
@@ -135,7 +199,15 @@ def test_without_a_lake_it_exits(
         cli.app(["bls", command])
 
 
-@pytest.mark.parametrize("argv", [["describe", "oe.data.0.Current"], ["build", "oews.county"]])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["describe", "oe.data.0.Current"],
+        ["build", "oews.county"],
+        ["build", "oews.geo"],  # V7's, dropped by V10
+        ["build", "oews.state", "--year", "May"],
+    ],
+)
 def test_an_unknown_name_is_a_usage_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str]
 ) -> None:

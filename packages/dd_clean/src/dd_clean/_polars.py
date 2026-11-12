@@ -1,0 +1,124 @@
+"""Lake tables as polars frames: ``read`` in, ``replace`` out, DuckDB as the IO between them.
+
+DuckDB reads the lake (it applies DuckLake's snapshots, delete files, inlined rows and column
+mapping, which ``pl.scan_parquet`` over the data files would not) and hands the rows over as an
+Arrow C stream, which polars reads without pyarrow (``relation.pl()``, lazy or not, needs
+pyarrow). ``read`` pushes the projection and the row filter into DuckDB's scan of the lake, so
+only the cells a build uses cross; everything after is polars. ``replace`` streams a frame back
+and swaps it for the rows it supersedes, in one transaction.
+
+Memory, measured on the lake (2026-11-12, read-only): ``data_1_alldata``'s 6,023,970 rows x 7
+columns read in 0.5 s into a 317 MB frame at a peak RSS of 0.96 GB, 2.0 GB with ``series``'s
+6 columns beside it; a year of metro rows from a workbook (150,023 rows) peaks at 0.23 GB. The
+rows are materialised, not batched: every build joins or groups them whole anyway.
+"""
+
+from collections.abc import Sequence
+
+import duckdb
+import polars as pl
+
+from duckdata import transaction
+
+
+def verified(
+    con: duckdb.DuckDBPyConnection, table: str, schema: pl.Schema
+) -> duckdb.DuckDBPyRelation:
+    """``table`` as a relation; ``ValueError`` unless its schema, order included, is ``schema``.
+
+    Only the catalog is read. ``con`` must come from ``duckdata.open_lake``: its UTC session is
+    what makes ``timestamptz`` columns (the lineage stamps) read as ``Datetime("us", "UTC")``.
+    ``duckdb.CatalogException`` for a table that does not exist.
+    """
+    relation: duckdb.DuckDBPyRelation = con.table(table)
+    got: pl.Schema = pl.DataFrame(relation.limit(0)).schema
+    if got != schema:
+        unexpected: dict[str, pl.DataType] = {c: d for c, d in got.items() if schema.get(c) != d}
+        missing: dict[str, pl.DataType] = {c: d for c, d in schema.items() if got.get(c) != d}
+        raise ValueError(
+            f"{table} has drifted from its expected schema: it has {unexpected} "
+            f"where it should have {missing}, columns in order {got.names()}"
+        )
+    return relation
+
+
+def read(
+    con: duckdb.DuckDBPyConnection,
+    table: str,
+    schema: pl.Schema,
+    *,
+    columns: Sequence[str],
+    where: str = "true",
+) -> pl.LazyFrame:
+    """The ``columns`` of the rows of ``table`` that pass ``where``, as a lazy polars frame.
+
+    ``table`` must have exactly ``schema`` (``verified``), and the frame has its dtypes, in the
+    order of ``columns``. ``where`` is a DuckDB SQL predicate over the table's columns: it and
+    the projection run inside DuckDB's scan of the lake (its plan shows both on the ``Ducklake
+    Scan``), so the rows are read once, here, and what is returned is lazy over them in memory.
+    Write ``where`` from literals only, never from input. ``ValueError`` for a column ``schema``
+    does not hold.
+    """
+    relation: duckdb.DuckDBPyRelation = verified(con, table, schema)
+    if unknown := [c for c in columns if c not in schema]:
+        raise ValueError(f"{table} has no column {unknown}")
+    return pl.DataFrame(
+        relation.filter(where).select(*(duckdb.ColumnExpression(c) for c in columns))
+    ).lazy()
+
+
+def replace(
+    con: duckdb.DuckDBPyConnection,
+    table: str,
+    schema: pl.Schema,
+    rows: pl.DataFrame,
+    *,
+    where: str = "true",
+    parameters: Sequence[int] = (),
+) -> int:
+    """Delete the rows of ``table`` that pass ``where``, insert ``rows``; return their count.
+
+    One transaction, so a failure keeps the previous rows: ``ValueError`` when ``table`` or
+    ``rows`` does not have exactly ``schema``, when ``rows`` is empty (an aborted fetch must not
+    empty a table), when DuckDB inserted another number of rows than ``rows`` holds (an Arrow
+    stream is read once, so a short one would otherwise commit) or when, after the insert,
+    ``table`` holds another number of rows passing ``where`` than ``rows`` holds (a row that
+    does not pass ``where``, such as another year's, would otherwise land beside rows it never
+    deleted); ``duckdb.ConstraintException`` for a null in a ``not null`` column. ``where`` takes
+    ``parameters`` for its ``?``; write it from literals only, never from input.
+    """
+    verified(con, table, schema)
+    if rows.schema != schema:
+        unexpected: dict[str, pl.DataType] = {
+            c: d for c, d in rows.schema.items() if schema.get(c) != d
+        }
+        raise ValueError(
+            f"{table}: the rows to write have drifted from its schema: they have {unexpected}, "
+            f"columns in order {rows.columns}"
+        )
+    if rows.is_empty():
+        raise ValueError(f"{table}: nothing to write")
+    # registered as batches, not as the frame: DuckDB reads a polars frame through pyarrow
+    con.register("dd_clean_rows", rows.lazy().collect_batches(lazy=True))
+    try:
+        with transaction(con):
+            con.execute(f"delete from {table} where {where}", list(parameters))  # noqa: S608
+            wrote: list[tuple[object, ...]] = con.execute(
+                f"insert into {table} by name from dd_clean_rows"
+            ).fetchall()
+            if wrote != [(len(rows),)]:
+                raise ValueError(
+                    f"{table}: the lake wrote {wrote}, the build holds {len(rows)} rows"
+                )
+            held: list[tuple[object, ...]] = con.execute(
+                f"select count(*) from {table} where {where}",  # noqa: S608
+                list(parameters),
+            ).fetchall()
+            if held != [(len(rows),)]:
+                raise ValueError(
+                    f"{table}: after the write, {held} rows pass `{where}` with "
+                    f"{list(parameters)}, the build holds {len(rows)}: it holds rows that do not"
+                )
+    finally:
+        con.unregister("dd_clean_rows")
+    return len(rows)

@@ -71,6 +71,10 @@ OBSERVATIONS: Final[tuple[Obs, ...]] = (
     # national, one detailed (6-digit) industry
     Obs("N", "0000000", "00", "221111", "22", "000000", "01", 3520.0, None),
     Obs("N", "0000000", "00", "221111", "22", "000000", "03", 52.66, None),
+    # national: a sector as time.series codes it, and the two kinds of ownership slice
+    Obs("N", "0000000", "00", "31--34", "31--34", "000000", "01", 12567860.0, None),
+    Obs("N", "0000000", "00", "000001", "00--01", "000000", "01", 132782040.0, None),
+    Obs("N", "0000000", "00", "611002", "61--62", "000000", "01", 2640550.0, None),
     # a state: All Occupations with the area-relative 16 and 17, which never exist nationally
     # (01-15 are pinned by the nation, in both tables) ...
     Obs("S", "0600000", "06", "000000", "00--01", "000000", "01", 18213700.0, None),
@@ -90,8 +94,8 @@ OBSERVATIONS: Final[tuple[Obs, ...]] = (
     Obs("M", "3900002", "39", "000000", "00--01", "000000", "01", 126170.0, None),
 )
 """Real-looking ``time.series`` observations (May 2025, ``A01``) with the footnotes 4, 5 and 8:
-what ``SERIES`` and ``DATA`` are generated from. ``describe`` and the ``scan`` tests read these
-tables; the OEWS builds read ``WORKBOOKS``."""
+what ``SERIES`` and ``DATA`` are generated from. ``describe``, the ``scan`` tests and the
+``oews.series`` build read these tables; the other OEWS builds read ``WORKBOOKS``."""
 SERIES: Final = pl.DataFrame(
     [
         {
@@ -128,14 +132,17 @@ DATA: Final = pl.DataFrame(
 """The ``oe.data.1.AllData`` row of every observation; ``value`` is null where BLS printed ``-``."""
 INDUSTRY: Final = pl.DataFrame(
     {
-        "industry_code": ["000000", "221111"],
+        "industry_code": ["000000", "000001", "221111", "31--34", "611002"],
         "industry_name": [
             "Cross-Industry, Private, Federal, State, and Local",
+            "Cross-industry, Private Ownership only",
             "Hydroelectric Power Generation",
+            "Sectors 31, 32, and 33 - Manufacturing",
+            "Educational Services, State Government Owned",
         ],
-        "display_level": [0, 5],
-        "selectable": [True, True],
-        "sort_sequence": [0, 52],
+        "display_level": [0, 1, 5, 2, 4],
+        "selectable": [True, True, True, True, True],
+        "sort_sequence": [0, 1, 52, 60, 300],
     },
     schema=file_schema(OE, "oe.industry"),
 )
@@ -201,6 +208,8 @@ def _row(
 
 US: Final = ("99", "U.S.", "1")
 CALIFORNIA: Final = ("06", "California", "2")
+DIVISION: Final = ("35644", "New York-White Plains-Wayne, NY-NJ Metropolitan Division", "5")
+NONMETRO: Final = ("3900002", "North Northeastern Ohio nonmetropolitan area (noncontiguous)", "6")
 CROSS: Final = ("000000", "Cross-industry", "1235")
 ALL: Final = ("00-0000", "All Occupations", "total")
 NATION: Final[Mapping[str, str]] = {
@@ -219,6 +228,16 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
         _row(US, CROSS, ("11-1011", "Chief Executives", None), tot_emp="267370", h_pct90="#"),
         _row(US, ("48-49", "Transportation and Warehousing", "59"), ALL, tot_emp="5539690"),
         _row(US, ("491100", None, "1"), ALL, tot_emp="634110"),
+        _row(  # a placeholder BLS published instead of a count
+            US,
+            ("999201", "State government, including schools and hospitals", "2"),
+            ("11-1011", "Chief Executives", None),
+            tot_emp="99999",
+        ),
+        _row(CALIFORNIA, CROSS, ALL, tot_emp="14038650"),
+        _row(("44700", "Stockton, CA", "4"), CROSS, ALL, tot_emp="189130"),
+        _row(DIVISION, CROSS, ALL, tot_emp="5070450"),
+        _row(NONMETRO, CROSS, ALL, tot_emp="110890"),
     ],
     # 29 columns, as 2011: "detail", own_code 5 on the cross-industry rows, a split that names its
     # owner in its title, an untitled industry, and a metropolitan division
@@ -234,6 +253,12 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
         _row(US, ("611000", "Educational Services, Privately owned", "5"), ALL, tot_emp="2885140"),
         _row(
             US,
+            ("611400", "Business Schools and Computer and Management Training", "235"),
+            ALL,
+            tot_emp="73230",
+        ),
+        _row(
+            US,
             (
                 "611400",
                 "Business schools and computer and management training - Privately owned",
@@ -245,13 +270,18 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
         _row(US, ("72", "Accommodation and Food Services", "5"), ALL, tot_emp="11738380"),
         _row(US, ("722511", None, "5"), ALL, tot_emp="4563920"),
         _row(
-            ("35644", "New York-White Plains-Wayne, NY-NJ Metropolitan Division", "5"),
+            DIVISION,
             ("000000", "Cross-industry", "5"),
             ("15-1134", "Web Developers", "detail"),
             tot_emp="6540",
             jobs_1000="1.262",
             loc_quotient="1.6",
         ),
+        _row(CALIFORNIA, ("000000", "Cross-industry", "5"), ALL, tot_emp="14298670"),
+        _row(
+            ("44700", "Stockton, CA", "4"), ("000000", "Cross-industry", "5"), ALL, tot_emp="191840"
+        ),
+        _row(NONMETRO, ("000000", "Cross-industry", "5"), ALL, tot_emp="112030"),
     ],
     # 30 columns: i_group, and a row repeated under each group it belongs to
     2017: [
@@ -286,6 +316,23 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
             )
             for group, employment in (("broad", "419650"), ("detailed", "**"))
         ),
+        _row(
+            US,
+            ("999201", "State government, including schools and hospitals", "2"),
+            ALL,
+            i_group="cross-industry, ownership",
+            tot_emp="4672100",
+        ),
+        _row(CALIFORNIA, CROSS, ALL, i_group="cross-industry", tot_emp="16683020"),
+        _row(  # the area definitions of 2015: one code, a new name
+            ("44700", "Stockton-Lodi, CA", "4"),
+            CROSS,
+            ALL,
+            i_group="cross-industry",
+            tot_emp="237450",
+        ),
+        _row(DIVISION, CROSS, ALL, i_group="cross-industry", tot_emp="6706660"),
+        _row(NONMETRO, CROSS, ALL, i_group="cross-industry", tot_emp="321680"),
     ],
     # all 32 columns: every kind of area, an ownership split, and each way a cell holds no number
     2025: [
@@ -311,13 +358,58 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
             h_mean="52.66",
             pct_total="100",
         ),
+        _row(  # a 5-digit industry: a 6-digit code ending in 0
+            US,
+            ("221110", "Electric Power Generation", "5"),
+            ALL,
+            i_group="5-digit",
+            tot_emp="125060",
+        ),
         _row(US, ("61", "Educational Services", "235"), ALL, i_group="sector", tot_emp="13834010"),
+        _row(
+            US,
+            ("611000", "Educational Services", "235"),
+            ALL,
+            i_group="3-digit",
+            tot_emp="13834010",
+        ),
         _row(
             US,
             ("611000", "Educational Services", "2"),
             ALL,
             i_group="3-digit, ownership",
             tot_emp="2640550",
+            pct_total="100",
+        ),
+        _row(
+            US,
+            ("62", "Health Care and Social Assistance", "58"),
+            ALL,
+            i_group="sector",
+            tot_emp="22283410",
+        ),
+        *(  # hospitals for all owners, and owned by local governments
+            _row(US, ("622000", "Hospitals", own_code), ALL, i_group=group, tot_emp=employment)
+            for own_code, group, employment in (
+                ("235", "3-digit", "5701930"),
+                ("3", "3-digit, ownership", "1005390"),
+            )
+        ),
+        *(  # the five ownership slices of all industries: the real numbers
+            _row(
+                US,
+                (naics, title, own_code),
+                ALL,
+                i_group="cross-industry, ownership",
+                tot_emp=employment,
+            )
+            for naics, title, own_code, employment in (
+                ("000001", "Cross-industry, Private Ownership only", "5", "132782040"),
+                ("999001", "Federal, State, and Local Government", "123", "22713690"),
+                ("999101", "Federal Government, including the U.S. Postal Service", "1", "2775480"),
+                ("999201", "State Government, including Schools and Hospitals", "2", "4795000"),
+                ("999301", "Local Government, including Schools and Hospitals", "3", "15143210"),
+            )
         ),
         # a state: the two measures that are relative to an area ...
         _row(
@@ -352,13 +444,7 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
             a_mean="*",
             mean_prse="*",
         ),
-        _row(
-            ("3900002", "North Northeastern Ohio nonmetropolitan area (noncontiguous)", "6"),
-            CROSS,
-            ALL,
-            i_group="cross-industry",
-            tot_emp="126170",
-        ),
+        _row(NONMETRO, CROSS, ALL, i_group="cross-industry", tot_emp="126170"),
     ],
 }
 """year -> the rows of its all-data workbook, as ``dd_scrape`` lands them (all text, the year's own

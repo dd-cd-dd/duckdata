@@ -1,6 +1,9 @@
 """BLS in the lake: ``lake.raw.bls`` (landed by ``dd_scrape``) to ``lake.data.bls``.
 
-One schema per dataset under each: ``oews``, ``ces`` and ``qcew`` (``sae`` is raw only).
+One schema per dataset under each: ``oews``, ``ces`` and ``qcew`` (``sae`` is raw only). The OEWS
+tables are built in polars (``dd_clean._polars`` reads and writes the lake: ``_oews`` the seven
+workbook tables, ``_oews_series`` ``series``), CES and QCEW in
+narwhals over DuckDB (``dd_clean._lake``).
 
 Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd_effective_date``,
 ``dd_as_at_date`` and ``dd_sourced_at`` of the raw fact rows it came from (their ``max`` where rows
@@ -21,17 +24,35 @@ from dd_clean.bls._ces import (
     write_ces,
 )
 from dd_clean.bls._oews import (
+    DIVISIONS_THROUGH,
     OEWS_FILES,
     OEWS_MEASURES,
     OEWS_TABLES,
-    GeoType,
+    OEWS_VINTAGES,
+    DataTable,
+    MethodologyCode,
+    OccupationGroup,
     OewsFile,
-    OewsTable,
+    OewsIndustryLevel,
+    OewsYearTable,
+    Ownership,
     Table,
+    Vintage,
     build_oews,
     oews_checks,
     oews_years,
     write_oews,
+)
+from dd_clean.bls._oews_series import (
+    OEWS_SERIES,
+    OewsSeriesTable,
+    SeriesAreaType,
+    SeriesMeasure,
+    SeriesOwnership,
+    ValueStatus,
+    build_oews_series,
+    oews_series_checks,
+    write_oews_series,
 )
 from dd_clean.bls._qcew import (
     ESTABLISHMENTS_DISCLOSED_FROM,
@@ -58,10 +79,13 @@ __all__ = [
     "CES_MEASURES",
     "CES_NULLABLE",
     "CES_TABLES",
+    "DIVISIONS_THROUGH",
     "ESTABLISHMENTS_DISCLOSED_FROM",
     "OEWS_FILES",
     "OEWS_MEASURES",
+    "OEWS_SERIES",
     "OEWS_TABLES",
+    "OEWS_VINTAGES",
     "QCEW_FILES",
     "QCEW_KEYS",
     "QCEW_LEVELS",
@@ -72,25 +96,38 @@ __all__ = [
     "AreaType",
     "CesFile",
     "CesTable",
-    "GeoType",
+    "DataTable",
     "IndustryLevel",
     "LakeFrame",
+    "MethodologyCode",
+    "OccupationGroup",
     "OewsFile",
-    "OewsTable",
+    "OewsIndustryLevel",
+    "OewsSeriesTable",
+    "OewsYearTable",
+    "Ownership",
     "QcewFile",
     "QcewTable",
+    "SeriesAreaType",
+    "SeriesMeasure",
+    "SeriesOwnership",
     "Table",
+    "ValueStatus",
+    "Vintage",
     "build_ces",
     "build_oews",
+    "build_oews_series",
     "build_qcew",
     "ces_checks",
     "collect",
     "oews_checks",
+    "oews_series_checks",
     "oews_years",
     "qcew_checks",
     "qcew_years",
     "scan",
     "write_ces",
     "write_oews",
+    "write_oews_series",
     "write_qcew",
 ]

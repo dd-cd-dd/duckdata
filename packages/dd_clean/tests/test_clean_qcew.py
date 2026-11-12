@@ -14,6 +14,8 @@ from polars.testing import assert_frame_equal
 
 from dd_clean import cli
 from dd_clean.bls import (
+    OEWS_SERIES,
+    OEWS_TABLES,
     QCEW_FILES,
     QCEW_KEYS,
     QCEW_LEVELS,
@@ -626,8 +628,8 @@ def test_a_bare_build_leaves_qcew_alone(
     cli.app(["bls", "build"], result_action="return_value")  # QCEW is opt-in, as its fetch is
     assert logs == []
     assert {line.split()[0] for line in capsys.readouterr().out.splitlines()} == {
-        "lake.data.bls.oews.national",
-        "lake.data.bls.oews.geo",
+        *(t.name for t in OEWS_TABLES.values()),
+        OEWS_SERIES.name,
         "lake.data.bls.ces.monthly",
         "lake.data.bls.ces.annual",
     }
@@ -640,7 +642,7 @@ def test_build_logs_a_failed_year_builds_the_others_and_exits_1(
 ) -> None:
     seeded("delete from lake.raw.bls.qcew.area_titles where area_fips = 'US000'")  # 2025 only
     with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: qcew\.quarterly$"):
-        cli.app(["bls", "build", "qcew.quarterly", "oews.national"])
+        cli.app(["bls", "build", "qcew.quarterly", "oews.national_occupation"])
     year, table = logs  # the year that failed, then its table: the log, and only they
     assert year.startswith(
         "qcew.quarterly 2025: AssertionError: lake.data.bls.qcew.quarterly failed check "
@@ -650,7 +652,10 @@ def test_build_logs_a_failed_year_builds_the_others_and_exits_1(
     assert table == "qcew.quarterly: ValueError: 1 of 2 years failed: 2025"
     assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()] == [
         ["lake.data.bls.qcew.quarterly", "2002"],
-        *(["lake.data.bls.oews.national", str(year)] for year in (2011, 2012, 2017, 2025)),
+        *(
+            ["lake.data.bls.oews.national_occupation", str(year)]
+            for year in (2011, 2012, 2017, 2025)
+        ),
     ]
 
 
