@@ -199,7 +199,7 @@ Lowercasing, replacing a space with `_`, and four renames (`group` -> `o_group`,
 
 ### Value drift
 
-Every cell has to be read as text: measure columns mix numbers with sentinel strings. Meaning of the codes: [identifiers](../../knowledge-base/bls/oews/identifiers_and_classifications.md), [suppression and top-coding](../../knowledge-base/bls/oews/suppression_and_top_coding.md).
+Every cell has to be read as text: measure columns mix numbers with sentinel strings. Meaning of the codes: [identifiers](../../knowledge-base/bls/oews/identifiers_and_crosswalks.md), [markers and top-coding](../../knowledge-base/bls/oews/methodology_and_comparability.md#markers-and-top-coding).
 
 | Column(s) | What varies |
 |---|---|
@@ -254,7 +254,7 @@ Probed 2026-11-10 (all 64 zips downloaded, sizes equal to the served `Content-Le
 
 - No all-data file: each year is 4 zips (national, state, metropolitan, national industry-specific) holding 1 to 7 workbooks each, all legacy `.xls` (BIFF), so 14 more years would be about 140 raw tables under one table per file. `oesm09in4.zip` and `oesm10in4.zip` hold 7 workbooks each; metropolitan files are split into parts (2010: `MSA_M2010_dl_1.xls`, `_2.xls`, and `aMSA_...` for nonmetropolitan areas).
 - The 1997 to 1999 sheets start with 3 to 5 title rows before the header (the 2010 national sheet does not), and the columns differ by level and by year: a national workbook has 20 columns and no area or industry, and the percentile columns are `h_wpct10` rather than `h_pct10` in the early years.
-- Classifications differ: SIC industries before 2002 (`in3`), 5-digit OES occupation codes in 1997 and 1998 (`13002`), SOC codes from 1999 (`11-1011`). See [comparability over time](../../knowledge-base/bls/oews/comparability_over_time.md).
+- Classifications differ: SIC industries before 2002 (`in3`), 5-digit OES occupation codes in 1997 and 1998 (`13002`), SOC codes from 1999 (`11-1011`).
 - Two zips are corrupt as served: `oes97st.zip` (`state_1997_dl.xls`) and `oes98in3.zip` (`nat3d_sic_1998_dl.xls`) fail their CRC-32 check in `zipfile`. Whether the inflated bytes are still usable is unverified.
 - `oesm{09,10}all.zip` do not exist (301, see History).
 

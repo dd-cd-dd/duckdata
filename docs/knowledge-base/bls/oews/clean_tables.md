@@ -2,9 +2,8 @@
 
 Why `lake.data.bls.oews.national` and `lake.data.bls.oews.geo` have the shape they have and the rules that turn a
 workbook row into a clean one. Column by column they are in the [clean data dictionary](oews_clean_data_dictionary.md);
-how to read their nulls is in [suppression_and_top_coding.md](suppression_and_top_coding.md), and the field-by-field
-correspondence between the workbooks and `time.series` in
-[identifiers_and_classifications.md](identifiers_and_classifications.md). The build is `dd_clean/bls/_oews.py`; the
+how to read their nulls is in [methodology_and_comparability.md](methodology_and_comparability.md#markers-and-top-coding),
+and the codes of the workbooks and `time.series` in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md). The build is `dd_clean/bls/_oews.py`; the
 patterns it shares with every other clean table are in [clean-table-patterns.md](../../../dev/clean-table-patterns.md).
 
 Both tables are built from the yearly all-data workbooks, May 2011 on. Counts were read from a lake holding all 15
@@ -143,7 +142,7 @@ that happens once in 15 years (May 2017, state government `999201`, occupation `
 - **Nullable: the measure columns only** (15 national, 17 geo). A null always means "BLS published no number for this cell". Nothing is filled
   or imputed: there is no 0 for a suppressed value, no cap for a top-coded value, no 1.0 location quotient for the nation, and no annual = hourly x 2,080.
 - **Everything else is NOT NULL**, and DuckLake enforces it through the migration's DDL: keys, names, levels, geo columns, flags and lineage.
-- How to read a null pattern, with counts: [suppression_and_top_coding.md](suppression_and_top_coding.md#reading-nulls-in-the-clean-tables).
+- How to read a null pattern, with counts: [methodology_and_comparability.md](methodology_and_comparability.md#markers-and-top-coding).
 
 ## 6. What a build guarantees
 
@@ -177,7 +176,7 @@ Checked by building May 2025 both ways on one lake (2026-11-10):
 | Names | `oews.industry`, `oews.sector`, `oews.occupation`, `oews.area` | The workbook's: `U.S.` for `National`, `Utilities` for `Sector 22 - Utilities`, and 462 rows whose occupation name `time.series` abbreviates |
 
 What the older years add, all of it kept as published (comparability:
-[comparability_over_time.md](comparability_over_time.md)):
+[methodology_and_comparability.md](methodology_and_comparability.md)):
 
 - **Occupations**: hybrid 2000/2010 SOC in 2011 (no minor or broad groups), 2010 SOC 2012 to 2018, hybrid 2010/2018 in
   2019 and 2020, 2018 SOC from 2021. A code is not mapped across vintages. From 2015 to 2018 the total row of an
