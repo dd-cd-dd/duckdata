@@ -97,6 +97,7 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
         "V8__data_bls_ces.sql",
         "V9__data_bls_qcew.sql",
         "V10__data_bls_oews_by_question.sql",
+        "V11__file_size_cap.sql",
     ]
     assert run(inc, limit=None, repeatables=False).results == []
 
