@@ -5,6 +5,7 @@ requires-python = ">=3.15"
 [manifest]
 members = [
     "dd-clean",
+    "dd-flock",
     "dd-scrape",
     "duckdata",
     "duckdata-workspace",
@@ -155,6 +156,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "dd-flock"
+version = "0.1.0"
+source = { editable = "packages/dd_flock" }
+dependencies = [
+    { name = "cyclopts" },
+    { name = "duckdata" },
+    { name = "duckdb" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cyclopts", specifier = ">=5.3.3" },
+    { name = "duckdata", editable = "packages/duckdata" },
+    { name = "duckdb", specifier = ">=2.0.0" },
+]
+
+[[package]]
 name = "dd-scrape"
 version = "0.1.0"
 source = { editable = "packages/dd_scrape" }
@@ -226,6 +244,7 @@ dependencies = [
     { name = "attrs" },
     { name = "cyclopts" },
     { name = "dd-clean" },
+    { name = "dd-flock" },
     { name = "dd-scrape" },
     { name = "duckdata" },
     { name = "duckdb" },
@@ -254,6 +273,7 @@ requires-dist = [
     { name = "attrs", specifier = ">=26.1.0" },
     { name = "cyclopts", specifier = ">=5.3.3" },
     { name = "dd-clean", editable = "packages/dd_clean" },
+    { name = "dd-flock", editable = "packages/dd_flock" },
     { name = "dd-scrape", editable = "packages/dd_scrape" },
     { name = "duckdata", editable = "packages/duckdata" },
     { name = "duckdb", specifier = ">=2.0.0" },
