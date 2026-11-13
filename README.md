@@ -37,6 +37,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V8__data_bls_ces.sql` creates `lake.data.bls.ces` and declares `monthly` and `annual`, NOT NULL on every column but `naics_code` and the measures other than `employment`; their columns must match the schemas in `dd_clean.bls.CES_TABLES` exactly
 - `V9__data_bls_qcew.sql` creates `lake.data.bls.qcew` and declares `quarterly` and `annual`, NOT NULL on every column but the measures; their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/knowledge-base/bls/qcew/clean_tables.md`)
 - `V10__data_bls_oews_by_question.sql` drops `national` and `geo` and declares the eight tables `dd-clean bls build` writes to `lake.data.bls.oews`, NOT NULL on every column but the measures (and `series.value`); their columns must match the schemas in `dd_clean.bls.OEWS_TABLES` and `dd_clean.bls.OEWS_SERIES` exactly (`docs/knowledge-base/bls/oews/clean_tables.md`)
+- `V11__file_size_cap.sql` lowers `target_file_size` to 15 MB: the lake is published on Cloudflare Pages (`scripts/publish-pages.sh`, `dd-flock`), which serves no file over 25 MiB, and DuckLake overshoots its target by up to one row group
 - A schema change ships as a new `V11+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
