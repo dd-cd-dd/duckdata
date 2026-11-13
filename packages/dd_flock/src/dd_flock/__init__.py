@@ -41,13 +41,14 @@ the columns are cast back. A type missing here is a ``KeyError``, never a silent
 
 @app.command
 def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> None:
-    """Write ``out/catalog.duckdb`` (data path ``url``) and link the live data to ``out/duckdata/``.
+    """Write ``out/catalog.duckdb`` with data path ``url`` and link the live files beside it.
 
-    The published catalog is a DuckDB file, not the SQLite one: DuckDB cannot read SQLite over
-    HTTPS efficiently. It keeps only the latest snapshot, so it names exactly the live files. Pass
-    ``url`` as ``<site>/duckdata/`` and ``out/duckdata/`` mirrors the local data path, so
-    ``url`` + a file's relative path is where that file is deployed. A local directory also works
-    as ``url``, which lets ``verify`` check a build without a server.
+    The published catalog is a DuckDB file, not the SQLite one: DuckDB reads SQLite over HTTPS 4 KB
+    a request. It keeps only the latest snapshot, so it names exactly the live data and delete
+    files, which are hardlinked into ``out/duckdata/`` at their paths under the lake's data path
+    (no extra disk, but ``out`` must be on the lake's filesystem): pass ``url`` as
+    ``<site>/duckdata/``. Links from an earlier build that are no longer live are removed. A local
+    directory also works as ``url``, which lets ``verify`` check a build without a server.
 
     Parameters
     ----------
@@ -61,8 +62,10 @@ def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> Non
     Raises
     ------
     ValueError
-        The lake holds a delete file or an absolute data path, or a live data file is over the
-        Pages asset limit (lower ``target_file_size`` and rewrite the table).
+        The lake holds an absolute file path, or a live file is over the Pages asset limit (lower
+        ``target_file_size`` and rewrite the table).
+    KeyError
+        An inlined column has a type missing from ``INLINED_TYPES``.
     """
     url = url.rstrip("/") + "/"
     catalog = out / "catalog.duckdb"
@@ -92,18 +95,18 @@ def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> Non
                     [table_id],
                 ).fetchall()
             )
-            described: list[tuple[str, str]] = con.execute(
-                f"select column_name, column_type from (describe select * from {meta}.{name})"  # noqa: S608
+            described: list[tuple[str]] = con.execute(
+                f"select column_name from (describe {meta}.{name})"  # noqa: S608
             ).fetchall()
             columns = ", ".join(
                 column
                 if column.startswith("_ducklake")
                 else f'cast("{column}" as {INLINED_TYPES[kinds[column]]}) as "{column}"'
-                for column, _ in described
+                for (column,) in described
             )
             con.execute(f"create table cat.{name} as select {columns} from {meta}.{name}")  # noqa: S608
         tids: list[tuple[int]] = con.execute(
-            f"select table_id from {meta}.ducklake_table"  # noqa: S608
+            f"select distinct table_id from {meta}.ducklake_table"  # noqa: S608
         ).fetchall()
         for (table_id,) in tids:  # deletes of inlined rows live in tables the catalog never lists
             with contextlib.suppress(duckdb.CatalogException):
@@ -115,25 +118,19 @@ def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> Non
         con.execute("detach cat")
         con.execute("attach ? as pub", [f"ducklake:{catalog}"])
         con.execute("call ducklake_expire_snapshots('pub', older_than => now())")
-        con.execute("detach pub")
-        con.execute("attach ? as cat (read_only)", [str(catalog)])
-        deletes: list[tuple[int]] = con.execute(
-            "select count(*) from cat.ducklake_delete_file"
-        ).fetchall()
         live: list[tuple[str, int, bool]] = con.execute(
             """
             select s.path || t.path || f.path, f.file_size_bytes,
                    f.path_is_relative and t.path_is_relative and s.path_is_relative
-            from cat.ducklake_data_file f
-            join cat.ducklake_table t using (table_id)
-            join cat.ducklake_schema s using (schema_id)
+            from (from __ducklake_metadata_pub.ducklake_data_file
+                  union all by name from __ducklake_metadata_pub.ducklake_delete_file) f
+            join __ducklake_metadata_pub.ducklake_table t using (table_id)
+            join __ducklake_metadata_pub.ducklake_schema s using (schema_id)
             where f.end_snapshot is null and t.end_snapshot is null and s.end_snapshot is null
             """
         ).fetchall()
-    if deletes[0][0]:
-        raise ValueError(f"{deletes[0][0]} delete files: compact the lake, they are not published")
     if not all(relative for _, _, relative in live):
-        raise ValueError("absolute data-file paths cannot be published")
+        raise ValueError("absolute file paths cannot be published")
     oversized = [path for path, size, _ in live if size > PAGES_ASSET_LIMIT]
     if oversized:
         raise ValueError(
@@ -150,7 +147,7 @@ def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> Non
         f for f in stage.rglob("*") if f.is_file() and f.relative_to(stage).as_posix() not in keep
     ]:
         staged.unlink()
-    print(f"{catalog}: {len(keep)} data files, data path {url}")
+    print(f"{catalog}: {len(keep)} files, data path {url}")
 
 
 @app.command

@@ -14,7 +14,8 @@ INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
 @pytest.fixture
 def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Hatch a lake in ``tmp_path``: ``main.small`` is inlined in the catalog, ``main.big`` is a
-    data file, and ``other.t`` sits in a second schema. Returns the directory to publish to."""
+    data file with inlined deletes and a delete file, ``other.t`` sits in a second schema and
+    ``main.parts`` has a ``filename`` column. Returns the directory to publish to."""
     (tmp_path / "duckdata").mkdir()
     monkeypatch.chdir(tmp_path)
     with duckdb.connect() as con:
@@ -26,14 +27,15 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         con.execute(
             "create table lake.main.parts as select 'a' as filename, 1 as x union all select 'b', 2"
         )
-        con.execute("update lake.main.big set x = x + 1 where x < 10")  # a second snapshot
+        con.execute("update lake.main.big set x = x + 1 where x < 10")  # deletes, inlined
+        con.execute("delete from lake.main.big where x >= 4000")  # a delete file
     return tmp_path / "published"
 
 
 def test_build_then_verify_matches(lake: Path, capsys: pytest.CaptureFixture[str]) -> None:
     dd_flock.build(str(lake / "duckdata"), lake)
     assert (lake / "catalog.duckdb").is_file()
-    assert list((lake / "duckdata").rglob("*.parquet"))
+    assert list((lake / "duckdata").rglob("*-delete.parquet"))
     assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is True
     out = capsys.readouterr().out
     assert "ok   other.t local 1 remote 1" in out
