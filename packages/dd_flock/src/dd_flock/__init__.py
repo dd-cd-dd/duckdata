@@ -194,19 +194,21 @@ def verify(remote: str, local: str = duckdata.LAKE) -> bool:
         }
         for name in sorted({n for rows in tables.values() for n, _ in rows}):
             columns = {db: [c for n, c in rows if n == name] for db, rows in tables.items()}
-            if not (columns["lake"] and columns["remote"]) or columns["lake"] != columns["remote"]:
+            if columns["lake"] != columns["remote"]:  # a table missing on one side is an empty list
                 print(f"DIFF {name}: columns local {columns['lake']} remote {columns['remote']}")
                 ok = False
                 continue
             # Pages ignores Range, so DuckDB buffers whole files and one scan of a huge table runs
             # out of memory: a table with a ``filename`` column is hashed one filename at a time.
+            # The slices are the local filenames; the whole-table count (DuckLake answers it from
+            # metadata, nothing downloaded) catches remote rows under any other filename.
             slices: list[tuple[str, list[str]]] = [("true", [])]
             if any(c.startswith("filename ") for c in columns["lake"][0].split(", ")):
                 parts: list[tuple[str]] = con.execute(
-                    f"select distinct filename from lake.{name} order by 1"  # noqa: S608
+                    f"select distinct filename from lake.{name} where filename is not null"  # noqa: S608
                 ).fetchall()
-                slices = [("filename = ?", [part]) for (part,) in parts]
-            sums: dict[str, tuple[int, int]] = {}
+                slices = [("filename is null", []), *(("filename = ?", [p]) for (p,) in parts)]
+            sums: dict[str, tuple[int, int, int]] = {}
             for db in ("lake", "remote"):
                 found: list[tuple[int, int]] = [
                     con.execute(
@@ -216,7 +218,10 @@ def verify(remote: str, local: str = duckdata.LAKE) -> bool:
                     ).fetchall()[0]
                     for where, params in slices
                 ]
-                sums[db] = (sum(n for n, _ in found), sum(h for _, h in found))
+                total: list[tuple[int]] = con.execute(
+                    f"select count(*) from {db}.{name}"  # noqa: S608
+                ).fetchall()
+                sums[db] = (total[0][0], sum(n for n, _ in found), sum(h for _, h in found))
             same = sums["lake"] == sums["remote"]
             ok &= same
             print(

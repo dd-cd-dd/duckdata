@@ -51,11 +51,19 @@ def test_verify_flags_a_changed_table(lake: Path) -> None:
     assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is False
 
 
-def test_verify_flags_a_changed_partition(lake: Path) -> None:
+@pytest.mark.parametrize(
+    "change",
+    [
+        "update lake.main.parts set x = 3 where filename = 'b'",
+        "delete from lake.main.parts where filename = 'b'",  # only the remote has 'b' now
+        "insert into lake.main.parts values (null, 3)",  # a row under no filename
+    ],
+)
+def test_verify_flags_a_changed_partition(lake: Path, change: str) -> None:
     dd_flock.build(str(lake / "duckdata"), lake)
     with duckdb.connect() as con:
         con.execute("attach 'ducklake:sqlite:duckdata/catalog.sqlite' as lake")
-        con.execute("update lake.main.parts set x = 3 where filename = 'b'")
+        con.execute(change)
     assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is False
 
 
