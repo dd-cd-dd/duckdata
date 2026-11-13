@@ -329,7 +329,7 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 ```sh
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
 uv run incubate init
-uv run incubate migrate               # V1..V10
+uv run incubate migrate               # V1..V11
 mkdir -p .cache                       # home of the lock files below
 ```
 

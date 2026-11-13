@@ -20,6 +20,10 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - Reads and writes the lake through `duckdata` (`open_lake`, `transaction`). The OEWS builds are lazy polars, DuckDB only reading the lake (projection and filter pushed into its scan) and writing the result (`dd_clean._polars`); the CES and QCEW builds are narwhals over DuckDB relations, so their raw tables never leave DuckDB; every read and write is checked against an exact schema
 - CLI: `uv run dd-clean bls describe | build` (`build` takes `<dataset>.<table>` names: `oews.national_occupation`, ..., `oews.nonmetro`, `oews.series`, `ces.monthly`, `ces.annual`, `qcew.quarterly`, `qcew.annual`); also usable as a python library (`dd_clean.bls`)
 
+### `packages/dd_flock`
+- Publishes the lake over HTTPS, one file and two commands. `uv run dd-flock build <url> --out site` writes `site/catalog.duckdb`, a DuckDB-file copy of the catalog whose data path is `<url>`, expired to its latest snapshot, and hardlinks the live data and delete files into `site/duckdata/` (it refuses a file over the Pages limit of 25 MiB). `uv run dd-flock verify <remote>` compares every table of a remote lake with the local one (columns, row count, a hash of every row) and exits 1 on any difference
+- `scripts/publish-pages.sh` runs both around a `wrangler pages deploy`; see "Publishing" below and `docs/dev/lake-patterns.md` ("Publishing")
+
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
 - Reads where the lake and the state live from a python module (default `incubator`): `lake_database() -> str` is the DuckDB `ATTACH` target, `migration_storage() -> tuple[str, str]` is the DuckDB file and schema holding `migrations` / `repeatables` (filename, applied_at, applied_at_git_commit); the module's directory is the migrations directory
@@ -29,7 +33,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ### `incubator/`
 - The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
 - `egg.sql` hatches the ducklake; versioned migrations live alongside it and build `lake.<layer>.<source>.<dataset>.<table>`, DuckLake schemas nested three deep, from an empty lake (plain `create schema` / `create table`, no `if not exists`), so run `uv run incubate init && uv run incubate migrate` before the first fetch. Every declared table ends with the three lineage columns `dd_effective_date` (`date`), `dd_as_at_date` and `dd_sourced_at` (`timestamptz`), all NOT NULL
-- `V1__lake.sql` sets DuckLake's `target_file_size` to 20 MB for every table, then creates the layers and the sources under them: `lake.raw`, `lake.data`, `lake.raw.bls`, `lake.raw.ffiec`, `lake.data.bls` (a nested schema needs its parent first)
+- `V1__lake.sql` sets DuckLake's `target_file_size` to 20 MB for every table (`V11` lowers it), then creates the layers and the sources under them: `lake.raw`, `lake.data`, `lake.raw.bls`, `lake.raw.ffiec`, `lake.data.bls` (a nested schema needs its parent first)
 - `V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql` and `V4__raw_bls_sae.sql` create only the schemas `lake.raw.bls.oews`, `lake.raw.bls.ces` and `lake.raw.bls.sae`: each holds one table per `oe.*` / `ce.*` / `sm.*` file, created or replaced whole by every `dd-scrape bls fetch` sink, which also sets the lineage columns NOT NULL
 - `V5__raw_bls_qcew.sql` creates `lake.raw.bls.qcew` and declares the seven tables `dd-scrape bls fetch --db qcew` writes (one per file kind: `qtrly_singlefile`, `annual_singlefile` and the five titles), NOT NULL on every column but the three `*disclosure_code`, each partitioned by `filename`; their columns must match the sink's typed frame (`qcew.file_schema(name)` then the three lineage columns) exactly
 - `V6__raw_ffiec_hmda.sql` creates `lake.raw.ffiec.hmda` and declares the two tables `dd-scrape ffiec hmda fetch` writes: `lar` (the 99 public LAR columns) and `ts` (the 10 transmittal sheet columns), each followed by `filename` and the three lineage columns, every column NOT NULL, varchar but `activity_year` (smallint) and `lar_count` (bigint), each partitioned by `filename`; their columns must match `dd_scrape.ffiec.hmda.SCHEMAS` exactly
@@ -37,8 +41,8 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V8__data_bls_ces.sql` creates `lake.data.bls.ces` and declares `monthly` and `annual`, NOT NULL on every column but `naics_code` and the measures other than `employment`; their columns must match the schemas in `dd_clean.bls.CES_TABLES` exactly
 - `V9__data_bls_qcew.sql` creates `lake.data.bls.qcew` and declares `quarterly` and `annual`, NOT NULL on every column but the measures; their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/knowledge-base/bls/qcew/clean_tables.md`)
 - `V10__data_bls_oews_by_question.sql` drops `national` and `geo` and declares the eight tables `dd-clean bls build` writes to `lake.data.bls.oews`, NOT NULL on every column but the measures (and `series.value`); their columns must match the schemas in `dd_clean.bls.OEWS_TABLES` and `dd_clean.bls.OEWS_SERIES` exactly (`docs/knowledge-base/bls/oews/clean_tables.md`)
-- `V11__file_size_cap.sql` lowers `target_file_size` to 15 MB: the lake is published on Cloudflare Pages (`scripts/publish-pages.sh`, `dd-flock`), which serves no file over 25 MiB, and DuckLake overshoots its target by up to one row group
-- A schema change ships as a new `V11+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
+- `V11__file_size_cap.sql` lowers `target_file_size` to 15 MB: the lake is published on Cloudflare Pages, which serves no file over 25 MiB, and DuckLake overshoots its target by up to one row group (the largest file is now 22.6 MiB). It applies to new writes only: a lake written before it needs its big files rewritten (`docs/dev/lake-patterns.md`, "Storage")
+- A schema change ships as a new `V12+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
 ## Rebuilding the lake from nothing
@@ -49,7 +53,7 @@ The short form; the commands per dataset, the concurrency rules and the verifica
 # 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
 uv run incubate init
-uv run incubate migrate               # V1..V10
+uv run incubate migrate               # V1..V11
 mkdir -p .cache                       # home of the lock files below
 
 # 2. one process per dataset, in parallel; within a dataset, in order
@@ -63,6 +67,24 @@ flock .cache/heavy.lock uv run dd-scrape ffiec hmda fetch
 - One writer process per table: never split one dataset across processes. A dataset's build starts only after its own fetch has exited 0
 - `download.bls.gov` serves `oe`, `ce` and `sm`, so those three fetches queue on one lock; `heavy.lock` keeps the two big-memory steps (the HMDA sink, the QCEW build) apart
 - Full history needs no flag: on an empty lake every file is "never sunk". On a non-zero exit rerun the same command (after 30 s, 60 s, then 120 s): a rerun fetches only what the lake lacks. Never `--force`; stop on a 403
+
+## Publishing
+
+The lake is served read-only from Cloudflare Pages at `https://mallard.fish` (project `duckdata`, declared in `infra/`). Any DuckDB attaches it with no credentials:
+
+```sql
+attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
+from duckdata.data.bls.ces.annual limit 10;
+```
+
+```sh
+scripts/publish-pages.sh              # dd-flock build into site/, then wrangler pages deploy site (needs CLOUDFLARE_API_TOKEN)
+scripts/publish-pages.sh --verify     # then dd-flock verify the published lake against the local one (downloads ~14 GB, ~6 min)
+```
+
+- Every deployment lists the whole lake, but wrangler uploads only the files Cloudflare does not hold yet: a publish with no lake change uploads just the rebuilt catalog (~10 MB), while a first upload of the whole lake takes about an hour at ~4 MB/s
+- The published lake has one snapshot (no time travel); the local lake keeps its history
+- Pages ignores HTTP Range, so DuckDB downloads every file a query touches whole (at most ~23 MiB each) and the ~10 MB catalog on every attach. `site/404.html` is load-bearing: without it Pages answers a missing file with `index.html` and a 200
 
 ## Documentation
 - `docs/dev/`: how this project is built. Start with `docs/dev/ARCHITECTURE.md` (the layout, and the lineage model: what `dd_effective_date`, `dd_as_at_date` and `dd_sourced_at` mean on every table); beside it, an index of the patterns investigated, used and unused, per stage (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`). Nothing there is specific to one dataset

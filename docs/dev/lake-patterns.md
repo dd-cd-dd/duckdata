@@ -18,7 +18,7 @@ column names. Its docstrings are the API reference; the layout and lineage model
 | The alias `lake` spelled literally, not exported as a constant | Used | The migrations and `egg.sql` spell it in SQL anyway |
 | The lake's target in three places that must agree (`duckdata.LAKE`, `incubator.lake_database()`, the `attach` in `incubator/egg.sql`), with a test | Used | `incubate` is data-agnostic and cannot depend on `duckdata`. The target and its `data_path` are cwd-relative: every tool runs from the repo root |
 | Schemas nested three deep, always fully qualified, paths built by `table()` | Used | `use lake.raw.bls.oews` is a parser error at this depth. On disk a nested schema is a UUID directory: the tree does not mirror the hierarchy |
-| One catalog query, `tables()`, walking `duckdb_schemas()` by oid | Used | `duckdb_tables().schema_name` names only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same there |
+| One catalog query, `tables()`, walking `duckdb_schemas()` by oid | Used | `dd_flock.verify` walks two whole lakes the same way, and `dd_flock.build` reads DuckLake's own metadata tables ([Publishing](#publishing)). `duckdb_tables().schema_name` names only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same there |
 | `<source>.<dataset>` as one `Literal` | Used | An invalid pair cannot be spelled |
 | `comment on table` / `column` | Rejected | A parser error on a nested-schema table. Meanings live in the data dictionaries |
 
@@ -105,5 +105,25 @@ Traps, each of which cost a debugging session:
 | Replacing a table, a partition or a year in one transaction | Used | The replaced files stay on disk for time travel, so each rebuild adds a full copy (10.1 GB on disk for 3.1 GB live after rebuilding 20 years) |
 | `ducklake_expire_snapshots` + `ducklake_cleanup_old_files` | Not done | They work (187 MB of dead copies removed, every row left), but they act on the whole lake and end time travel for every table: a policy to decide, not a step of a build |
 | DuckLake snapshots as the record of when a table was written | Used | Hence no `dd_built_at` or `dd_cleaned_at` column |
+| `target_file_size` 15 MB (`V11`; `V1` set 20 MB) | Used | DuckLake rolls to a new file only once a write has passed the target, so a file overshoots it by up to one row group: at 20 MB, 67 HMDA files were 25.0 to 26.3 MiB, over the Pages limit of 25 MiB. At 15 MB the largest live file is 22.6 MiB |
+| Rewriting a table written before `V11`: per `filename` partition, one transaction of `delete ... where filename = ?` then `insert ... by name select * from <table> at (version => n) where filename = ?`, `(count(*), sum(hash(row)::hugeint))` compared before commit | Used once (`raw.ffiec.hmda.lar`, 2026-11-13: 16 partitions, 21 min at 4 threads, 3.7 GB peak) | Exact and resumable, no download. 629 files became files of at most 21.3 MiB; the old ones stay on disk, ended, until expire and cleanup. `ducklake_rewrite_data_files` and `ducklake_merge_adjacent_files` never split a file |
 | Snappy parquet at the lake's `target_file_size` | Used | zstd would be about 28% smaller (114 MB against 158 MB for one 14.5M-row year); not adopted |
 | A build-time `memory_limit` | Not done | `open_lake` sets none, so DuckDB takes up to 80% of RAM and spills to `.tmp/` in the cwd beyond it. A 14.5M-row year builds in 6.9 s at 7.8 GB unlimited, 9.2 s under 4 GB, 20.3 s under 1 GB |
+
+## Publishing
+
+`dd_flock` (`build`, `verify`) and `scripts/publish-pages.sh` put the lake on Cloudflare Pages at
+`https://mallard.fish`, read with `attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only)`.
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| A DuckDB-file copy of the catalog, its `data_path` the site's URL | Used | DuckDB reads a SQLite file over HTTP 4 KB a request: one filtered HMDA query took 1,386 catalog requests and 61 s from a local server, against 17 and 0.66 s for a DuckDB file. About 10 MB |
+| Publishing the SQLite catalog, attached with `override_data_path` | Rejected | As slow as above, and the option is attach-time only: the published catalog would never name its URL |
+| The copy made from a fresh DuckDB-file DuckLake's own DDL, every `ducklake_*` table filled from the SQLite one, then `data_path` updated | Used | DuckLake has no catalog migration. The inlined-data tables are rebuilt with native column types (SQLite holds them as `VARCHAR` and `BIGINT`, and DuckLake checks the type on read: `expected SMALLINT ... but read BIGINT`); deletes of inlined rows live in `ducklake_inlined_delete_<table_id>`, which no metadata table lists |
+| The copy expired to its latest snapshot | Used | It then names only live files, so the ended, oversized ones are never staged. No time travel on the published lake; the local lake keeps its history |
+| Live data and delete files hardlinked into `site/duckdata/` at their paths under `duckdata/` | Used | No extra disk, and the deploy directory is exactly the catalog's live set. Symlinking the data directories would take ended files too |
+| wrangler's content-hash dedup | Used | Every deployment is a full manifest, so the whole lake is staged each time, but only files Cloudflare lacks are uploaded: a publish with no lake change sent 1 file (the rebuilt catalog) of 959. A first upload runs at about 4 MB/s, an hour for the lake, and resumes after a failure |
+| Serving the lake from R2, which honours HTTP Range and holds larger files | Not done | Pages answers a Range request with 200 and the whole body, so DuckDB falls back to a whole-file GET: a query downloads every file it touches (at most 22.6 MiB each), and the catalog on every attach |
+| `site/404.html` | Used | Without it Pages answers a missing path with `index.html` and a 200 |
+| `verify`: per table, columns, `count(*)` and `sum(hash(row)::hugeint)` on both sides | Used | Order-independent with no overflow; `bit_xor` was rejected because duplicate rows cancel. Snapshots are not compared |
+| `verify` hashing a table with a `filename` column one filename at a time | Used | One scan of `raw.ffiec.hmda.lar` over HTTPS ran out of a 4 GB `memory_limit`. The filter must be a plain `filename = ?` (`is not distinct from` defeats pruning). The whole-table `count(*)`, answered from metadata with no request, catches remote rows under any other filename |

@@ -3,7 +3,8 @@
 ``LAKE`` is where the lake is, ``open_lake`` a connection with it attached as ``lake`` and
 ``transaction`` an explicit transaction on that connection. Every table lives at
 ``lake.<layer>.<source>.<dataset>.<table>`` (``Layer``, ``DataSet``): ``table`` spells that path
-and ``tables`` lists one schema's tables, the only catalog query in the workspace's source.
+and ``tables`` lists one schema's tables, the only catalog query in the workspace's source but
+``dd_flock``'s (which publishes the whole lake and compares it with the published copy).
 ``LINEAGE`` names the three lineage columns every raw and data table ends with
 (``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``): this module is the only place that spells
 those strings. Nothing else in

@@ -245,5 +245,5 @@ in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/)
 | File | Holds |
 |---|---|
 | [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `lake.raw`: change detection, downloading, reading, how a file lands |
-| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, concurrency, storage |
+| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, concurrency, storage, publishing (`dd_flock`) |
 | [clean-table-patterns.md](clean-table-patterns.md) | `lake.raw` -> `lake.data`: table shape, columns, nulls and flags, build and write, checks |
