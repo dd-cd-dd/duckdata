@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Publish site/ and the dd_flock lake to the duckdata Pages project as a production deployment.
-# `dd-flock build` stages the lake's live data files into site/duckdata (hardlinks, so no extra
-# disk) beside a catalog whose data path is https://mallard.fish/duckdata/. wrangler hashes every
-# file and uploads only those Cloudflare lacks, so an update sends just the new parquet files and
-# catalog. Every deployment is a full manifest, which is why all of the lake is staged each time.
-# Pass --verify to then hash the whole published lake against the local one (downloads ~14 GB).
-# Requires CLOUDFLARE_API_TOKEN (exported from ~/.bashrc).
+# Publish site/ and the lake to the duckdata Pages project (production, https://mallard.fish).
+# `dd-flock build` writes site/catalog.duckdb and hardlinks the live parquet into site/duckdata/.
+# Every deployment is a full manifest, so the whole lake is staged, but wrangler uploads only the
+# files Cloudflare lacks (by content hash). --verify then compares the published lake with the
+# local one, table by table (downloads ~14 GB). Requires CLOUDFLARE_API_TOKEN (from ~/.bashrc).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 uv run dd-flock build https://mallard.fish/duckdata/ --out site
