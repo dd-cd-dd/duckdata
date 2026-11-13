@@ -8,3 +8,6 @@ __pycache__/
 .claude/worktrees/
 /duckdata/
 .tmp/
+/site/catalog.duckdb
+/site/duckdata/
+.wrangler/
