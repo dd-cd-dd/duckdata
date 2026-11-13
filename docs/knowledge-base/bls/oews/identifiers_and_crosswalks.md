@@ -10,7 +10,7 @@ How to decode each OEWS code and what it joins to. Workbook = `oesm<YY>all` (May
 | 1 U.S. | `99` | `0000000` (`N`) | QCEW `US000` |
 | 2 state, 3 territory | FIPS | FIPS + `00000` (`S`) | QCEW FIPS + `000`, SAE `state_code`; not Guam `66` |
 | 4 metro (393) | 5-digit CBSA | `00` + CBSA (`M`) | QCEW `'C' \|\| left(cbsa, 4)`, SAE `area_code` |
-| 5 division (2011-2017) | 5 digits | none | Nothing; divisions overlap their metro |
+| 5 division (2011-2017) | 5 digits | none | SAE `area_code` (23 of 38 in 2017); not QCEW. Each sits inside a metro |
 | 6 nonmetro (137) | FIPS + `00001`-`00011` | as written (`M`); no `66`, `78` | Nothing outside OEWS |
 
 - Under `time.series` type `M`, metro codes start `00`; only nonmetro names contain `nonmetropolitan`.
@@ -19,34 +19,34 @@ How to decode each OEWS code and what it joins to. Workbook = `oesm<YY>all` (May
 - County membership (all a nonmetro area is) is not in the lake: see the per-release [area definitions][msa].
 - New England metros change code in May 2024, none shared: see
   [areas](methodology_and_comparability.md#other-breaks).
-- Metro sets match QCEW's from May 2024 only (2023: 373 of 396), CES's from Jan 2025 ([notice][sae]).
+- Metro sets match QCEW's from May 2024 only (2023: 375 of 396 codes join), CES's from Jan 2025 ([notice][sae]).
   County data: aggregate counties by the [Census delineation file][cbsa] of the same vintage.
 
 ## Industries and ownership
 
-Industry and owner detail exist only on national rows; other areas have `naics` `000000`, `own_code` `1235`.
+Industry and owner detail exist only on national rows; other areas have `naics` `000000`, `own_code` `1235` (`5` in 2012).
 
 | Workbook `naics` | `time.series` `industry_code` | Meaning |
 |---|---|---|
 | `000000` / `000001` | same | All industries: all owners / private only |
-| `999001`, `999101`/`201`/`301` | same | Government: all / federal / state / local; overlap sectors |
+| `999001`, `999101`/`201`/`301` | same | Government: all / federal / state / local, including USPS, schools and hospitals |
 | `99`, `999000` | `99-100`, `999000` | Government without USPS, state/local schools and hospitals |
 | `999100`, `999200`, `999300` | same | Federal executive branch; state, local excl. schools, hospitals |
-| `11`, `31-33`, `44-45`, ... (20) | `11--12`, `31--34`, `44--46` | NAICS sector (end exclusive) |
-| `113300`, `713940`, `722511` | same | NAICS right-padded with zeros (`113300` = 1133) |
+| `11`, `31-33`, `44-45`, ... (19) | `11--12`, `31--34`, `44--46` | NAICS sector (end exclusive) |
+| `113300`, `713940`, `722511` | same | NAICS right-padded to 6 with zeros (`113300` = 1133) |
 | `3250A1` ... (14, May 2017+) | same | OEWS combination of the 4-digit industries in its title |
 | `611xxx`, `622xxx` + `own_code` 2/3/5 | `611002` | State / local / private slice (12 with `5`, 9 with `2`, 9 with `3`) |
 
 - No NAICS 92: USPS (`491100`), state/local schools and hospitals, local gambling and casino hotels are in
   their NAICS industries (and `999x01`), not in `99` ([concepts][concepts]).
-- `own_code` (1 federal, 2 state, 3 local, 5 private, sums such as `235`, `1235`) names the owner only on the
+- `own_code` (1 federal, 2 state, 3 local, 5 private, sums such as `235`, `1235`) names the owner on the
   611/622 slices. Elsewhere it is the industry's scope and drifts: `58` (sector 62), `59` (48-49); sectors 71,
   72 and `713000`, `713200`, `721000`, `721100`, `721120` go `5` -> `57` in 2014 (`713200`, `721120`: `35` in
   2014 only); `5` for `1235` in 2012; null on 1,154 `999000` rows in 2016. Decode owners from `naics`.
 - NAICS and SOC vintage by year: [methodology_code](methodology_and_comparability.md#methodology_code).
 - To QCEW (`industry_code` unpadded, sectors `31-33`, owner in `own_code`): keep sectors, strip trailing
-  zeros from the rest (no 6-digit OEWS code of May 2017-2025 ends in `0`); a letter code sums the industries
-  in its title. QCEW `own_code` 1/2/3 is nearest to `999101`/`999201`/`999301`; not reconciled (unverified).
+  zeros from the rest (`621310` is QCEW's `62131`); a letter code sums
+  the industries in its title. QCEW `own_code` 1/2/3 is nearest to `999101`/`999201`/`999301`; not reconciled (unverified).
 
 ## Occupations
 
@@ -66,8 +66,9 @@ Industry and owner detail exist only on national rows; other areas have `naics` 
 ## `series_id`
 
 25 characters: `OE`, `U`, `areatype_code` (1), `area_code` (7), `industry_code` (6), `occupation_code` (6),
-`datatype_code` (2). `N` has 444 industries and datatypes 01-15; `S` and `M` have industry `000000` and
-datatypes 01-17 ([`oe.txt`][oe]).
+`datatype_code` (2) ([`oe.txt`][oe] lists the field as 30 wide; every May 2025 id is 25). In May
+2025's `oe.series`, `N` has 444 industries and datatypes 01-15; `S` and `M` have only industry
+`000000` and datatypes 01-17.
 
 ## References
 

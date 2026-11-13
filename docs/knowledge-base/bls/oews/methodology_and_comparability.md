@@ -5,18 +5,18 @@ How OEWS estimates are made, what the numbers mean and what changes between year
 
 **Scope.** Wage-and-salary jobs; no self-employed [footnote 1], military (SOC 55 never appears), NAICS 111,
 112 or 814 (no row in any year; NAICS 11 is only 113 and 115). Federal and state government are an annual
-census [calculation]; U.S. federal executive branch (`999100`) and USPS (`491100`) rows have `emp_prse` 0.
+census [calculation]; U.S. federal executive branch (`999100`) and USPS (`491100`) rows with released employment have `emp_prse` 0.
 
 ## Estimation
 
-Each May estimate pools six semiannual panels over three years; consecutive years share four of six, so a
-one-year change mostly reflects the two panels that rotated [tech notes]. Employment is benchmarked to QCEW.
+Each May estimate pools six semiannual panels over three years; consecutive years share four [FAQ]. QCEW
+employment benchmarks the sample and, under MB3, fits the wage models [methods].
 
 | | Pre-MB3 (May 2020 and earlier) | MB3 (May 2021 on) [calculation] |
 |---|---|---|
 | Older panels' wages | Aged by the Employment Cost Index | Aged by a model fitted on OEWS data |
 | Units lacking data | | Predicted from about 10 nearest-neighbour respondents (at least 5) |
-| RSE | Not from MB3; not comparable | 300 bootstrap replicates; model error only, bias unmeasured [methods] |
+| RSE | Not from MB3; not comparable | 300 bootstrap replicates; model error only; nonmodel error unmeasured [methods] |
 | `tot_emp = '**'` rows | 27,263 (2020) | 15,059 (2021) |
 | Metro rows with an LQ | 128,393 of 140,051 (2020) | 144,757 of 147,188 (2021); `pct_rpt` column from 2021 |
 
@@ -39,7 +39,7 @@ MB3 reruns of 2015-2020 [MB3 research] are not in the lake.
 |---|---|---|---|
 | `**` | `tot_emp`, `emp_prse`, `jobs_1000`, `loc_quotient`, `pct_total`, `pct_rpt` | 8 | Employment not released |
 | `*` | 12 wage columns, `mean_prse` | 8 or 4 | Wage not released (8), or paid in the other unit (4) |
-| `#` | 12 wage columns, never `mean_prse` | 5 | At or above the percentile ceiling: left-censored |
+| `#` | 12 wage columns, never `mean_prse` | 5 | At or above the percentile ceiling: right-censored |
 | `~` | `pct_rpt` (national, 2021+) | none | Under 0.5% of establishments report it (per BLS field notes; unverified) |
 
 - time.series `value` is null exactly when `footnote_codes` is 4, 5 or 8 (counts in the
@@ -64,7 +64,7 @@ publishable percentile; SOC = distinct national `occ_code` (all / detailed); NAI
 |---|---|---|---|---|---|
 | `D11` | 2011 | Pre-MB3; ECI | 12 intervals; < $90/h | Hybrid 2000/2010; 819 / 796, no minor, broad | 2007; 491 |
 | `D12` | 2012-2015 | same | same | 2010; 1,394-1,396 / 820-821 | 2012; 490 (500 in 2015) |
-| `D16` | 2016 | same | 12 intervals; < $100/h | 2010; 1,394 / 820 | 2012; 500 |
+| `D16` | 2016 | same | 12 intervals; < $100/h | 2010; 1,394 / 820 | 2012; 499 |
 | `D17` | 2017-2018 | same | same | 2010, 21 detailed -> 10 [2017]; 1,373-1,376 / 808-809 | 2017; 450 |
 | `D19` | 2019-2020 | same | same | Hybrid 2010/2018 [2018 SOC]; 1,316 / 789 | 2017; 450 |
 | `M21` | 2021 | MB3; model | same | 2018; 1,396 / 831 | 2017; 450 |
@@ -94,7 +94,7 @@ none; metros do not change at 2018). Distinct `area` per year (shared with the p
   ([identifiers](identifiers_and_crosswalks.md#industries-and-ownership)).
 - **Areas.** A surviving code "may not be directly comparable before and after the revision" [FAQ]. New
   England metros use 21 NECTA codes (`71650` Boston) to 2023 and 17 CBSA codes (`14460`) from 2024, none
-  shared [2024 MSA]: match by name. Guam and Virgin Islands nonmetro areas from 2021. Codes and joins:
+  shared [2024 MSA]; 9 of the 17 titles match by name. Guam and Virgin Islands nonmetro areas from 2021. Codes and joins:
   [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md).
 
 ## References

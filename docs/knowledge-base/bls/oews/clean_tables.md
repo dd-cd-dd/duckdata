@@ -11,7 +11,7 @@ are `dd_clean/bls/_oews.py` (the seven workbook tables) and `dd_clean/bls/_oews_
 The lens is one table per question an analyst asks, so that a query with no `where` on a "type" column cannot
 double count across geographies or ownerships, and no query mixes vintages without seeing a code change.
 Counts were measured on a lake rebuilt from scratch on 2026-11-13, holding all 15 workbooks and the
-`time.series` release as BLS served them that day. Tables are written `oews.<table>` for short
+`time.series` release as BLS served them at `dd_sourced_at`. Tables are written `oews.<table>` for short
 (`oews.state` is `lake.data.bls.oews.state`); a raw table such as `oews.oesm25all` is `lake.raw.bls.oews.<table>`.
 
 | Table | Analyst question | Key (unique, non-null) | Raw rows that feed it | Rows, 2011-2025 | Rows, 2025 |
@@ -58,7 +58,7 @@ metros, divisions and nonmetro areas per `area_vintage` are in
 | Codes | **As the workbook writes them** (`naics_code` `31-33`, `occupation_code` `15-1252`, `state_fips` `06`, `metro_code` `10180`), ownership in its own column | They join SOC, O*NET, Census and `lake.data.bls.qcew` (`31-33`, an ownership column) without decoding; ownership stops being a suffix an analyst must know. `series` keeps BLS's `industry_code` and `area_code` beside the decoded columns |
 | Levels | **`Literal` strings** (`occupation_group`, `industry_level`) | Self-describing; in V7's integers `total` and `major` shared 0 |
 | Vintages | **`methodology_code` on every row, `area_vintage` on the three sub-state area tables**, both pure functions of `year` | `where methodology_code = 'M22'` is one consistent panel; an area code is comparable only within one `area_vintage`. The map carries a last verified year (2025): a later year fails `labels_found` until a person reads its release notes, so a new method is never silently labelled `M25`. Area definitions stay out of the code (they do not touch national tables and would add 3 codes) |
-| Grain of a build | **One year per transaction for the workbook tables (delete the year, insert it); `series` replaced whole** | A year is one workbook: a failed year keeps its previous rows and the others still land, memory stays at one workbook (at most 260k rows), a re-posted year can be rebuilt alone. `time.series` is one release, so rows kept from an earlier build would mix releases |
+| Grain of a build | **One year per transaction for the workbook tables (delete the year, insert it); `series` replaced whole** | A year is one workbook: a failed year keeps its previous rows and the others still land, memory stays at one table's rows of one workbook (at most 185k), a re-posted year can be rebuilt alone. `time.series` is one release, so rows kept from an earlier build would mix releases |
 | Measure names | **Self-describing** (`hourly_median_wage`, not `hourly_median`) | Spelled out once, read forever. The RSE columns carry a `_pct` suffix |
 | Sector parent | **`sector_code` + `sector_name`** on `national_industry` | The same year's sector row whose code is, or whose range holds, the first two digits of `naics` |
 
@@ -79,7 +79,7 @@ checked in every year) and go to the area table of their type; `rows_reconcile` 
 
 - Private + government equals the `000000` total, and federal + state + local equals government, exactly in
   2025 and within rounding in earlier years (2011: 90 jobs apart).
-- `national_ownership` is the one workbook table with overlaps on its key columns, and needs two filters.
+- `national_ownership` is the one workbook table whose ownership values overlap, and needs two filters.
   `government` is the sum of `federal`, `state` and `local`. And the 611xxx / 622xxx slices lie inside the
   `000000` slices and inside each other (`611000` holds `611100`): fix `naics_code` before summing by
   `ownership`. Summed over every `naics_code`, private all-occupations employment of 2025 reads 150,613,510
@@ -87,19 +87,19 @@ checked in every year) and go to the area table of their type; `rows_reconcile` 
 - The split is by shape, not by `i_group`, which exists only from 2017 and names the slices only from 2019. In
   every year the 611 and 622 industries carry `own_code` `235` on their all-owner rows and `2`, `3`, `5` on
   their slices. `own_code` is otherwise not used: its nulls (1,154 rows of `999000` in 2016) and its drift (`5`
-  for `1235` in 2012, `35` in 2014) do not reach the tables.
+  for `1235` in 2012, `35` for 721120 and 713200 in 2014) do not reach the tables.
 - `national_industry` therefore has no cross-industry row and no ownership slice: 455 `naics_code` values in
   2011, 454 in 2012-2014, 464 in 2015-2016, 414 in 2017-2021, 408 from 2022. With the cross-industry row and
   the 35 ownership slices these are the 444 codes of `oe.industry` (May 2025).
 
 ## 3. Decode rules
 
-Every rule leaves a code it does not know null (no `otherwise`), and `labels_found` then refuses the year
+Every rule leaves a code it does not know null (no fallback value), and `labels_found` then refuses the year
 instead of the build guessing. Each was checked on all 15 workbooks.
 
 | Output | Rule |
 |---|---|
-| `industry_level` | By the shape of `naics`: under 6 characters `sector`; ends `000` `naics3`; ends `00` or holds a letter (`3250A1`) `naics4`; ends `0` `naics5`; else `naics6`. Equals `i_group` in 2017-2025 except the industries listed as both 3- and 4-digit (`327000`, `455000`, `484000`, `517000`, `523000`, `531000` in 2025), where shape wins (`naics3`). No 6-digit code ends in `0` |
+| `industry_level` | By the shape of `naics`: under 6 characters `sector`; ends `000` `naics3`; ends `00` or holds a letter (`3250A1`) `naics4`; ends `0` `naics5`; else `naics6`. Equals `i_group` in 2017-2025 except the industries listed as both 3- and 4-digit (`327000`, `455000`, `484000`, `517000`, `523000`, `531000` in 2025), where shape wins (`naics3`). No `6-digit` `i_group` code ends in `0` (2017-2025) |
 | `sector_code`, `sector_name` | The same year's sector row whose code is the first two digits of `naics` or whose range holds them (`327000` -> `31-33`, `491100` -> `48-49`, `999300` -> `99`); every national industry finds one. The same 20 sectors in every year |
 | `industry_name` | `naics_title`. Untitled `491100` (2011) and `722511` (2012) take the next year's title (`_MISSING_TITLES`); a third would fail `labels_found`. In `national_ownership` a 611/622 slice takes its industry's all-owner (`own_code` `235`) title, since 2011-2015 titles name the owner, and the five `000000` slices are `Cross-industry` |
 | `occupation_group` | `o_group`, `detail` -> `detailed`. In 2011 only the total and major rows have an `o_group`; the 796 other codes are detailed occupations, so a blank is `detailed` in that year only |
@@ -133,8 +133,8 @@ and the number is kept: that happens once in 15 years (May 2017, state governmen
 
 Long, one row per BLS series x year, because the series is what `time.series` adds over the workbooks: its
 values equal the 2025 workbook's on every shared cell except last-digit rounding of
-`employment_per_1000_jobs` and `location_quotient` (122 and 127 of 236,799 shared area rows, `1.33` against
-`1.34`).
+`employment_per_1000_jobs` and `location_quotient` (122 and 127 of 235,695 shared state, metro and nonmetro rows,
+`1.33` against `1.34`).
 
 - **Build**: `series` joined to `data_1_alldata` on `series_id` (1:1 both ways), dimension names joined from
   `area`, `industry` and `occupation` (no code missing). `period` is `A01` and `year` 2025 on every row.
@@ -151,10 +151,10 @@ values equal the 2025 workbook's on every shared cell except last-digit rounding
 - **Not carried**: `series.footnote_codes` (constant per datatype), `series_title`, `seasonal` (`U` on every
   row), `state_code`, `sector_code`, `begin_*` / `end_*`, `period`.
 
-What the workbook tables hold for May 2025 that `series` does not: 290 broad and minor occupation groups with
-a single detailed occupation (1,394 national occupation codes against 1,104) and the nonmetro areas `6600001`
+What the workbook tables hold for May 2025 that `series` does not: 290 broad and minor groups with a single
+published child (1,394 national occupation codes against 1,104) and the nonmetro areas `6600001`
 (Guam) and `7800001` (Virgin Islands). `time.series` also names things differently (`National` for `U.S.`,
-`Sector 22 - Utilities` for `Utilities`, abbreviated occupation names); each table keeps its source's names.
+`Sector 22 - Utilities` for `Utilities`, two occupation names: `&` for `and`, a dropped `Supervisors`); each table keeps its source's names.
 
 ## 6. Metadata flow and null policy
 
@@ -229,15 +229,16 @@ the observations of `data_1_alldata`, one to one).
 | `nonmetro` | `series` | `area_code = nonmetro_code` (135 of 137: `6600001` and `7800001`, 425 rows, have no series) |
 | `national_industry` | `series` | `naics_code`, `occupation_code`, `ownership = 'all'`, `area_type = 'national'` |
 | `national_ownership` | `series` | `naics_code`, `ownership`, `occupation_code` |
-| `state` | QCEW | `area_fips = state_fips \|\| '000'` |
+| `state` | QCEW | `area_fips = state_fips \|\| '000'`; QCEW has no Guam (`66`) |
 | `metro` | QCEW | `area_fips = 'C' \|\| left(metro_code, 4)`; the metro sets match from May 2024 only |
 | `national_industry` | QCEW | Sector codes as they are; other NAICS codes right-stripped of zeros ([identifiers](identifiers_and_crosswalks.md#industries-and-ownership)) |
 
 **Reading the rows.**
 
-- Ranking by pay: a top-coded wage is null, and it is the highest. Order by the flag first
-  (`order by hourly_wages_top_coded desc, hourly_median_wage desc nulls last`), or the best-paid occupations
-  of 2011-2024 drop out of the ranking. In 2025 BLS publishes most of those percentiles and the flags are rare
+- Ranking by pay: a top-coded wage is null, and it is the highest. Put a null, flagged
+  median first (`order by (hourly_median_wage is null and hourly_wages_top_coded) desc,
+  hourly_median_wage desc nulls last`), or the best-paid occupations of 2011-2024 drop out of the ranking
+  (the flag alone also marks rows where only p90 is coded). In 2025 BLS publishes most of those percentiles and the flags are rare
   (26 rows of `national_industry`, none of `national_occupation`).
 - `employment` 99999 is a BLS placeholder, not a count (31 rows of 2011-2013, section 3): exclude it from
   sums. With it the detailed occupations of 2013 add up to 100,089 more than All Occupations.
@@ -247,7 +248,7 @@ the observations of `data_1_alldata`, one to one).
   `All Occupations` otherwise; filter on the code.
 - `metro_division` rows lie inside `metro` rows: never add the two tables.
 - A nonmetro code is an OEWS definition, not stable across `area_vintage`, and joins to nothing outside OEWS.
-- New England metros are NECTA codes before 2024 and CBSA codes from 2024, none shared: match by name.
+- New England metros are NECTA codes before 2024 and CBSA codes from 2024, none shared: 9 of the 17 titles match by name.
 
 ## 9. Rejected and deliberately not done
 
@@ -275,7 +276,7 @@ the observations of `data_1_alldata`, one to one).
 - **Dropping the broad and minor groups that hold one detailed occupation** (to match `time.series`): they
   are published rows, at their own `occupation_group`.
 - **1997 to 2010**: not in `raw.bls.oews` (per-level legacy `.xls` files; see the
-  [sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md), "History").
+  [sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md), "Pre-2011 per-level workbooks").
 - **The MB3 research estimates for 2015 to 2020**: BLS's recomputation of those years under the current
   method is a separate product, not fetched. The official files are what the tables hold.
 - **Build-time gates** (a marker whitelist beyond the strict cast, an `i_group` cross-check of

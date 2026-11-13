@@ -17,7 +17,7 @@ occupation. From 2017 the key (`area`, `naics`, `own_code`, `occ_code`) repeats 
 | `area_title` | all | Area name as that year writes it |
 | `area_type` | all | `1` U.S., `2` state/DC, `3` territory, `4` metro, `5` division (to 2017), `6` nonmetro |
 | `prim_state` | 2020+ | Primary state postal code, `US` for the nation; not a metro's full state set |
-| `naics` | all | `000000` all; sectors `11`, `31-33`, `44-45`, `48-49`, `99`; else 6 chars |
+| `naics` | all | `000000` all; 19 sectors (`11`, `31-33`, `44-45`, `48-49`, ...) and `99` government; else 6 chars |
 | | | On that year's NAICS; from 2017 OEWS combinations with a letter (`3250A1`) |
 | `naics_title` | all | Industry title; null on `491100` in 2011 (112 rows), `722511` in 2012 (238) |
 | `i_group` | 2017+ | `cross-industry`, `cross-industry, ownership`, `sector`, `3-digit`..`6-digit` |
@@ -30,7 +30,7 @@ occupation. From 2017 the key (`area`, `naics`, `own_code`, `occ_code`) repeats 
 | `tot_emp` | all | Wage-and-salary jobs, rounded to 10, excluding self-employed; or `**` |
 | `emp_prse` | all | Percent relative standard error of `tot_emp`; or `**` |
 | `jobs_1000` | all | Jobs per 1,000 in the area; or `**`; null on national rows |
-| `loc_quotient` | all | Area share / U.S. share of the occupation; `**` (2019: null); null on national rows |
+| `loc_quotient` | all | Occupation's share of area jobs / its share of U.S. jobs; `**` (2019: null); null on national rows |
 | `pct_total` | all | Percent of the industry's employment; or `**`; national industry rows only |
 | `pct_rpt` | 2021+ | Percent of industry establishments reporting it; or `**`, `~`; national rows only |
 | `h_mean`, `a_mean` | all | Mean hourly / annual wage, USD; or `*`, `#` |
@@ -95,7 +95,7 @@ TINYINT, `selectable` BOOLEAN.
 
 | Source | Used for |
 |---|---|
-| [OEWS tables and all-data workbooks](https://www.bls.gov/oes/tables.htm) | Workbook fields and markers |
+| [OEWS tables and all-data workbooks](https://www.bls.gov/oes/tables.htm) | `oesm<YY>all` workbook downloads |
 | [oe.txt](https://download.bls.gov/pub/time.series/oe/oe.txt) | `time.series` layout |
 | [oe.footnote](https://download.bls.gov/pub/time.series/oe/oe.footnote) | Footnote texts |
 | [OEWS FAQ](https://www.bls.gov/oes/oes_ques.htm) | Employment and wage definitions |

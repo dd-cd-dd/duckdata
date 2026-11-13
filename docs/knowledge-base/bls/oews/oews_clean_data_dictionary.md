@@ -27,7 +27,7 @@ Built by `dd-clean bls build oews.<table>` from `lake.raw.bls.oews.oesm<YY>all`,
 | `occupation_name` | varchar | Always. | Workbook `occ_title` of the row's year. In `national_industry` the `00-0000` row is `Industry Total` in 2015-2018, `All Occupations` otherwise. |
 | `occupation_group` | varchar | Always; `total`, `major`, `minor`, `broad`, `detailed`; in 2011 only `total`, `major` and `detailed`. | From workbook `o_group`. A code the workbook lists as both broad and detailed is `detailed`. A broad or minor group with a single detailed occupation is its own row with the same numbers. Groups nest: filter one before summing. |
 | `employment` | bigint | Nullable. Null when BLS released no employment estimate (workbook `**`). Null rows in May 2025: `national_occupation` 0, `national_industry` 10,184, `national_ownership` 518, `state` 1,318, `metro` 2,939, `nonmetro` 760. | Workbook `tot_emp`: wage-and-salary jobs (not persons), rounded to 10, excluding the self-employed; totals include occupations not shown separately, so detailed rows do not sum to them. `99999` is a BLS placeholder, not a count, kept as published on 31 rows (exclude it from sums): 26 in `national_ownership` 2011, 1 in `national_industry` 2012, 4 in `national_occupation` 2013. |
-| `employment_rse_pct` | double | Nullable; null with `employment`. | Workbook `emp_prse`: percent relative standard error of `employment` ([methods](https://www.bls.gov/oes/methods_25.pdf)). A 90% interval is about +/-1.6 x RSE. |
+| `employment_rse_pct` | double | Nullable; null with `employment`, and on `national_occupation` 2013 `53-4090` (`99999`). | Workbook `emp_prse`: percent relative standard error of `employment` ([methods](https://www.bls.gov/oes/methods_25.pdf)). A 90% interval is about +/-1.6 x RSE. |
 | `hourly_mean_wage` | double | Nullable. Null when wages are not released or for annual-only occupations (teachers, pilots) (workbook `*`), or top-coded (`#`, see `hourly_wages_top_coded`). | Workbook `h_mean`: employment-weighted mean straight-time gross pay, USD/hour, to the cent; excludes overtime, shift differentials, nonproduction bonuses and benefits ([concepts](https://www.bls.gov/opub/hom/oews/concepts.htm)). |
 | `hourly_p10_wage` | double | Nullable; same causes as `hourly_mean_wage`. | Workbook `h_pct10`: 10th percentile hourly wage, USD. |
 | `hourly_p25_wage` | double | Nullable; same causes as `hourly_mean_wage`. | Workbook `h_pct25`: 25th percentile hourly wage, USD. |
@@ -71,7 +71,7 @@ Built by `dd-clean bls build oews.<table>` from `lake.raw.bls.oews.oesm<YY>all`,
 | `naics_code` | varchar | Always. `000000` plus 12 industries of 611xxx and 622xxx in every year. | `000000` for all industries (workbook `naics` `000001`, `999001`, `999101`, `999201`, `999301`), else the workbook `naics` of an education or hospital industry, the only ones published by owner. |
 | `industry_name` | varchar | Always. | `Cross-industry` for `000000`; else the industry's all-owner title of the same year, never naming an owner. |
 | `ownership` | varchar | Always. Under `000000`: `private`, `government`, `federal`, `state`, `local`. Under 611xxx / 622xxx: `private` (12 industries), `state` (9), `local` (9). | The owner of the establishments. Under `000000`, `government` is the sum of `federal`, `state` and `local` (never add it to them) and `private` + `government` is every job. Under 611xxx / 622xxx the owners do not overlap, but those industries lie inside the `000000` rows and inside each other (`611000` holds `611100`): fix `naics_code` before summing by `ownership`. From workbook `naics` (`000000`) or `own_code` `2` / `3` / `5` (611xxx, 622xxx). |
-| `pct_of_industry_employment` | double | Nullable; null when employment is not released. Set on 14,055 of 20,140 rows in 2025. | Workbook `pct_total`: the occupation's share of the owner's jobs in the industry, percent. |
+| `pct_of_industry_employment` | double | Nullable; null when employment is not released and on `000000` rows (except `government` 2019). Set on 14,055 of 20,140 rows in 2025. | Workbook `pct_total`: the occupation's share of the owner's jobs in the industry, percent. |
 
 ## `lake.data.bls.oews.state`
 
@@ -94,7 +94,7 @@ Built by `dd-clean bls build oews.<table>` from `lake.raw.bls.oews.oesm<YY>all`,
 | `nonmetro_code` | varchar | `nonmetro` only; always. From 2021 includes `6600001` (Guam) and `7800001` (Virgin Islands). | Workbook `area` for `area_type` `6`: state FIPS + a 5-digit serial (`3900002`). An OEWS-defined group of a state's non-metro counties: not stable across `area_vintage`, joins to nothing outside OEWS. |
 | `nonmetro_name` | varchar | `nonmetro` only; always. | Workbook `area_title`. |
 | `state_fips` | varchar | `nonmetro` only; always. | The first two characters of `nonmetro_code`; joins `state.state_fips`. |
-| `employment_per_1000_jobs`, `location_quotient` | double | Nullable, as in `state`. | As in `state`, per 1,000 jobs in the area and against the nation. |
+| `employment_per_1000_jobs`, `location_quotient` | double | Nullable, as in `state`; `location_quotient` is 1.0 with null `employment` on `nonmetro` 2013 `5000001` `00-0000`. | As in `state`, per 1,000 jobs in the area and against the nation. |
 
 ## `lake.data.bls.oews.series`
 
@@ -113,8 +113,8 @@ and `occupation`. Columns in this order.
 | `industry_name` | varchar | Always. | `oe.industry` name; names the owner of a slice. |
 | `naics_code` | varchar | Always. | `industry_code` as the workbook tables write it: `31-33`, `611000`, `000000`. |
 | `ownership` | varchar | Always; `all` (409 industry codes), `private` (13), `government` (1), `federal` (1), `state` (10), `local` (10). | As `national_ownership.ownership`, plus `all` for an industry as a whole. Filter it before aggregating. |
-| `occupation_code` | varchar | Always; 1,104 codes nationally. | SOC code with its hyphen (`15-1252`). Broad and minor groups with a single detailed occupation have no series. |
-| `occupation_name` | varchar | Always. | `oe.occupation` name; abbreviated on some rows where the workbook is not. |
+| `occupation_code` | varchar | Always; 1,104 codes nationally. | SOC code with its hyphen (`15-1252`). No series for the 290 broad and minor groups with a single published child. |
+| `occupation_name` | varchar | Always. | `oe.occupation` name; shorter than the workbook's on 2 codes. |
 | `measure` | varchar | Always; the 15 measure column names of `national_occupation` on national rows, those and `employment_per_1000_jobs`, `location_quotient` on the others. | The series' datatype as the workbook tables' measure column, e.g. `hourly_median_wage`. One row per measure: filter it before aggregating. |
 | `value` | double | Nullable; null on 191,336 rows, exactly those whose `value_status` is not `published`. | The observation in its measure's unit. |
 | `value_status` | varchar | Always; `published` 5,832,634, `not_released` 88,052, `not_applicable` 98,946, `top_coded` 4,338. | From the observation's footnote: none, `8` (estimate not released), `4` (paid in the other unit), `5` (at or above $115.00 an hour or $239,200 a year). |

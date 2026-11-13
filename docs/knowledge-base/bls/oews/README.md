@@ -1,8 +1,7 @@
 # OEWS: Occupational Employment and Wage Statistics
 
 Employment and wages by occupation, from BLS with the state workforce agencies. How the files are fetched is in the
-[sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md). Every figure in this
-directory is backed by a query or a link in [wip/verified_claims.jsonl](wip/verified_claims.jsonl).
+[sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md).
 
 | Aspect | Value |
 |---|---|
@@ -14,7 +13,7 @@ directory is backed by a query or a link in [wip/verified_claims.jsonl](wip/veri
 | Geography | U.S.; 50 states, DC, Guam, Puerto Rico, Virgin Islands; 393 metros and 137 nonmetro areas (May 2025); metropolitan divisions to May 2017. No county |
 
 The clean tables are one per analyst question: `lake.data.bls.oews.national_occupation`, `national_industry`,
-`national_ownership`, `state`, `metro`, `metro_division`, `nonmetro` (May 2011 on, from the workbooks) and `series`
+`national_ownership`, `state`, `metro`, `metro_division`, `nonmetro` (May 2011 on, from the workbooks; `metro_division` to 2017) and `series`
 (the current `time.series` release): [clean_tables.md](clean_tables.md).
 
 ## Quirks
@@ -39,8 +38,8 @@ The clean tables are one per analyst question: `lake.data.bls.oews.national_occu
 6. **The workbook key repeats from May 2017.** An occupation listed as both broad and detailed, or an
    industry at two levels, gives the same (`area`, `naics`, `own_code`, `occ_code`) two or four rows:
    [data dictionary](oews_data_dictionary.md).
-7. **Annual wages are hourly x 2,080**, rounded to $10, not observed earnings. Some occupations (teachers,
-   actors) are published in one unit only.
+7. **Annual wages are hourly x 2,080**, rounded to $10, not observed earnings. Teachers and pilots are
+   published annual-only; actors and musicians hourly-only.
 
 ## Files
 
@@ -50,18 +49,17 @@ The clean tables are one per analyst question: `lake.data.bls.oews.national_occu
 | [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | Area, industry, ownership, occupation and `series_id` codes; joins to QCEW, CES, Census, SOC, O*NET |
 | [methodology_and_comparability.md](methodology_and_comparability.md) | Scope, estimation, measures and precision, markers and top-codes, `methodology_code`, `area_vintage`, breaks between years |
 | [clean_tables.md](clean_tables.md), [oews_clean_data_dictionary.md](oews_clean_data_dictionary.md) | The eight `lake.data.bls.oews` tables: how they are derived and queried safely; field by field |
-| [wip/verified_claims.jsonl](wip/verified_claims.jsonl) | Verified claims: one query or link each |
 
 ## References
 
 | Document | What it covers |
 |---|---|
-| [OEWS home](https://www.bls.gov/oes/) and [notices](https://www.bls.gov/oes/notices/) | Releases, delays, withdrawals, classification and area changes |
+| [OEWS home](https://www.bls.gov/oes/) and [notices](https://www.bls.gov/oes/notices/) | Releases, withdrawals, classification and area changes |
 | [FAQ](https://www.bls.gov/oes/oes_ques.htm) | Scope, wage definition, location quotient, time-series caveat, method changes |
 | [Technical notes, May 2025](https://www.bls.gov/oes/2025/may/oes_tec.htm) | Panels, response rates, classifications of the current release |
 | [Survey methods, May 2025 (PDF)](https://www.bls.gov/oes/methods_25.pdf) | Wage intervals, MB3, variance, confidentiality |
 | [Handbook: concepts](https://www.bls.gov/opub/hom/oews/concepts.htm), [calculation](https://www.bls.gov/opub/hom/oews/calculation.htm), [history](https://www.bls.gov/opub/hom/oews/history.htm) | Definitions, MB3 and bootstrap, dated changes |
-| [Data tables](https://www.bls.gov/oes/tables.htm) | Yearly workbooks and their field descriptions |
+| [Data tables](https://www.bls.gov/oes/tables.htm) | Yearly workbooks, May 1997 to May 2025 |
 | [Area definitions](https://www.bls.gov/oes/current/msa_def.htm) | Counties of each metro and nonmetro area |
 | [`oe.txt`](https://download.bls.gov/pub/time.series/oe/oe.txt), [`oe.footnote`](https://download.bls.gov/pub/time.series/oe/oe.footnote) | `time.series` layout and footnote texts |
 | [Research estimates](https://www.bls.gov/oes/oessrcres.htm) | State x industry estimates, not in the lake |
