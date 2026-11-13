@@ -29,7 +29,7 @@ column names. Its docstrings are the API reference; the layout and lineage model
 | Every write inside `duckdata.transaction(con)`: one DuckLake snapshot or nothing | Used | Raising inside the block is the rollback. A cast failing 99.5% of the way through a 9.9M-row stream left the row count, the snapshot count and the parquet files unchanged; the partial file was deleted |
 | Commit outside the `except` that rolls back | Used | A failed DuckLake commit has already ended the transaction; `rollback()` then raises `no transaction is active` and hides the real error |
 | Check before commit, inside the block | Used | A count mismatch or a failed assertion undoes the delete or replace that preceded it |
-| Staging in a `temp` table inside the lake transaction | Used | One transaction can write to only one attached database, and `temp` does not count |
+| Staging in a `temp` table inside the lake transaction | Used (CES and QCEW builds) | One transaction can write to only one attached database, and `temp` does not count. The OEWS builds check a collected polars frame instead and stage nothing |
 | Writing the lake and another attached database (a migration log) in one transaction | Rejected | `TransactionException: a single transaction can only write to a single attached database` |
 | Session settings (`threads`, flush thresholds) set before the transaction | Used | They are per connection, and each sink opens its own |
 | Nested transactions, savepoints | Not done | DuckDB has none |
@@ -46,6 +46,14 @@ column names. Its docstrings are the API reference; the layout and lineage model
 | Partitioning a raw table by `filename` | Used | Where several source files share a table: a sink replaces one file's rows |
 | Partitioning a clean table by `year` | Rejected | A year written by its own insert already lands in its own files: replacing it dropped whole files either way (0 delete files), and partitioning made the insert 3.8x slower (5.4 s against 1.4 s for 14.5M rows) |
 
+## Reading the lake into polars
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| `pl.DataFrame(relation)` on a relation with the projection and the row filter applied (`dd_clean._polars.read`) | Used | DuckDB applies DuckLake's snapshots, delete files, inlined rows and column mapping, and hands the rows over as an Arrow C stream without pyarrow; its plan shows the projection and filter on the `Ducklake Scan`. `data_1_alldata`'s 6,023,970 rows x 7 columns: 0.5 s, 317 MB, 0.96 GB peak RSS |
+| `relation.pl()` | Rejected | Needs pyarrow, lazy or not |
+| `pl.scan_parquet` over the lake's data files | Rejected | It would see neither DuckLake's snapshots nor its delete files, inlined rows or column mapping |
+
 ## Streaming a polars frame in
 
 `lf.collect_batches(engine="streaming", lazy=True)` is an Arrow C stream; `con.register(name, stream)` hands it to
@@ -54,6 +62,7 @@ DuckDB, which pulls it batch by batch into one `create or replace table ... as` 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
 | polars lazy frame -> `collect_batches(lazy=True)` -> registered Arrow C stream -> one DuckLake write | Used | No frame is collected whole and no pyarrow is needed. Against collect-then-write: 8.0 GB -> 3.9 GB and 5.2 s -> 2.8 s on a 1.26 GB file, and the peak grows far more slowly than the file |
+| A collected frame registered as `rows.lazy().collect_batches(lazy=True)` (`dd_clean._polars.replace`) | Used | Where the frame must be whole anyway, to be checked before the write. DuckDB reads a registered `pl.DataFrame` through pyarrow, which is not a dependency |
 | Collecting the frame and writing it through ADBC (`write_database`) | Rejected | Peak memory grows in step with the file: 19.6 GB for 3.8 GB of input |
 | narwhals' own polars-to-DuckDB hand-off | Rejected | There is no lazy path: `lazy(backend="duckdb")` exists only on a collected frame and builds on DuckDB's default connection, not the one with the lake attached |
 | polars `sink_parquet` to a temporary file, then a `read_parquet` CTAS | Rejected | Peaks lower (2.3 GB), but adds a second copy on disk, cleanup after a failure and a temp path that must never land under the lake |

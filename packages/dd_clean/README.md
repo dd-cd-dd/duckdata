@@ -3,28 +3,45 @@
 Builds friendly, analysis-ready tables from the lake's raw tables: `lake.data.<source>.<dataset>.<table>` from
 `lake.raw.<source>.<dataset>.<table>`. For BLS it reads `lake.raw.bls` (landed by `dd-scrape`, one schema per dataset
 and one table per BLS file: `lake.raw.bls.oews.series`, `lake.raw.bls.oews.data_1_alldata`, ...) and writes
-`lake.data.bls` (`lake.data.bls.oews.national`, `lake.data.bls.oews.geo`, `lake.data.bls.ces.monthly`,
-`lake.data.bls.ces.annual`). A built table is named `<dataset>.<table>` on the CLI and in Python (`oews.national`),
-which is its path under `lake.data.bls`; a raw table is named by its BLS file (`oe.series`), as `dd-scrape` fetches
-it. All wrangling is [narwhals](https://narwhals-dev.github.io/narwhals/) over
-DuckDB relations: every expression compiles to SQL that runs inside DuckDB over the DuckLake's parquet files, so the
-six-million-row `lake.raw.bls.oews.series` and `data_1_alldata` never pass through Python. Run it from the repo root: the lake is
+`lake.data.bls` (`lake.data.bls.oews.state`, `lake.data.bls.oews.series`, `lake.data.bls.ces.monthly`, ...). A built
+table is named `<dataset>.<table>` on the CLI and in Python (`oews.state`), which is its path under `lake.data.bls`; a
+raw table is named by its BLS file (`oe.series`), as `dd-scrape` fetches it. The OEWS builds are lazy
+[polars](https://pola.rs/): DuckDB only reads the lake, with the projection and row filter pushed into its scan, and
+writes the result (`dd_clean/_polars.py`). The CES and QCEW builds are [narwhals](https://narwhals-dev.github.io/narwhals/)
+over DuckDB relations: every expression compiles to SQL that runs inside DuckDB over the DuckLake's parquet files, so
+their raw tables never pass through Python. Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`), relative to the working directory, must be migrated
-(`incubate migrate`, which runs `incubator/V7__data_bls_oews.sql`, `V8__data_bls_ces.sql` and `V9__data_bls_qcew.sql`) and must already hold the raw tables (`just seed`).
+(`incubate migrate`, which runs `incubator/V8__data_bls_ces.sql`, `V9__data_bls_qcew.sql` and
+`V10__data_bls_oews_by_question.sql`) and must already hold the raw tables (`just seed`).
 
 ## Tables (`lake.data.bls`)
 
 | Table | Grain | Key | Rows, May 2011 to May 2025 | Rows, May 2025 |
 |---|---|---|---:|---:|
-| `oews.national` | year x industry (444) x occupation, national | `(year, industry_code, occupation_code)` | 2,535,086 | 173,866 |
-| `oews.geo` | year x area x occupation, cross-industry only | `(year, geo_area, occupation_code)` | 3,649,005 | 237,514 |
+| `oews.national_occupation` | year x occupation: the nation, all industries, all owners | `(year, occupation_code)` | 20,149 | 1,394 |
+| `oews.national_industry` | year x industry x occupation: the nation, every industry level | `(year, naics_code, occupation_code)` | 2,229,923 | 152,332 |
+| `oews.national_ownership` | year x industry x owner x occupation: the nation | `(year, naics_code, ownership, occupation_code)` | 285,014 | 20,140 |
+| `oews.state` | year x state x occupation (50 states, DC, Guam, Puerto Rico, Virgin Islands) | `(year, state_fips, occupation_code)` | 559,114 | 37,408 |
+| `oews.metro` | year x metropolitan area x occupation | `(year, metro_code, occupation_code)` | 2,175,496 | 150,023 |
+| `oews.metro_division` | year x metropolitan division x occupation, May 2011 to May 2017 only | `(year, division_code, occupation_code)` | 136,948 | none |
+| `oews.nonmetro` | year x nonmetropolitan area x occupation | `(year, nonmetro_code, occupation_code)` | 757,298 | 48,689 |
+| `oews.series` | BLS series x year: the current `time.series` release, long | `(series_id, year)` | 6,023,970 (May 2025 only) | 6,023,970 |
 
-Both carry the occupation code, name and BLS display level, the OEWS measures as typed columns (`employment`,
-`hourly_median_wage`, `annual_p90_wage`, ...), two top-code flags and the three lineage columns `dd_effective_date`,
-`dd_as_at_date` and `dd_sourced_at` (see "Lineage" under Behaviour).
-`oews.national` adds the industry (code, name, level) and its sector; `oews.geo` adds `geo_type` (`national`, `state`,
-`metro`, `metro_division` through 2017, `nonmetro`), `geo_area` (the BLS 7-character `area_code`), `geo_name`, and the two area-relative measures
-`employment_per_1000_jobs` and `location_quotient`. Every column is described in
+The seven workbook tables are one per question an analyst asks, so no query over one table double counts across
+geographies. Each starts with `year` and `methodology_code` (how that May was estimated and classified; one code is one
+consistent panel), then its own dimensions (`metro`, `metro_division` and `nonmetro` also carry `area_vintage`, the
+area definitions' first May), then `occupation_code` (`15-1252`, as the workbook writes it), `occupation_name`,
+`occupation_group` (`total` | `major` | `minor` | `broad` | `detailed`), `employment` and `employment_rse_pct`, the
+table's own measures (`pct_of_industry_employment` in the two industry tables, `employment_per_1000_jobs` and
+`location_quotient` in the four area tables), the twelve wages (`hourly_median_wage`, `annual_p90_wage`, ...) and
+`mean_wage_rse_pct`, two top-code flags and the three lineage columns `dd_effective_date`, `dd_as_at_date` and
+`dd_sourced_at` (see "Lineage" under Behaviour). `oews.national_industry` adds `naics_code` (`31-33`, `541500`,
+`3250A1`), `industry_name`, `industry_level` (`sector` | `naics3` | ... | `naics6`) and its sector; `oews.national_ownership`
+adds `naics_code` (`000000` or a 611xxx / 622xxx industry), `industry_name` and `ownership` (`private` | `government` |
+`federal` | `state` | `local`). `oews.series` has one row per series: its `series_id`, the area, industry (BLS's
+`industry_code` and the workbook tables' `naics_code` and `ownership`, which here also takes `all`) and occupation,
+`measure` (a workbook tables' measure column name), `value` and `value_status` (`published` | `not_released` |
+`top_coded` | `not_applicable`). Every column is described in
 `docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md`; the design and its reasons are in
 `docs/knowledge-base/bls/oews/clean_tables.md`.
 
@@ -48,32 +65,38 @@ its reasons are in `docs/knowledge-base/bls/ces/clean_tables.md`.
 
 Figures are from the May 2025 release.
 
-- **Pick one `geo_type` before summing `oews.geo`.** The types nest, so All Occupations summed over the whole table
-  counts every job several times: the nation's 155,495,730 is the `national` row alone.
-- **Totals are rows, not sums.** `occupation_code = '000000'` is All Occupations and `industry_code = '000000'` is
-  cross-industry: read them, don't add them up.
-- **Partitions that add to the total** (to within BLS rounding). Occupations: `occupation_level = 3` (detailed), or
-  `occupation_level = 0 and occupation_code <> '000000'` (the 22 major groups). Industries: `industry_level = 1`
-  (private + government), `industry_level = 2 and industry_code not in ('999101', '999201', '999301')` (sectors), or
-  `industry_level = 3`. Every level is described in `docs/knowledge-base/bls/oews/oews_clean_data_dictionary.md`. Suppressed cells are
-  absent or null, so detail can fall short of the published total (Registered Nurses across sectors: 3,379,300 vs
-  3,379,720).
-- **A detailed occupation's major group** is `left(occupation_code, 2) || '0000'` (all 830 detailed codes). Minor and
+- **Totals are rows, not sums.** `occupation_code = '00-0000'` is All Occupations, `naics_code = '000000'` all
+  industries, and each level of a hierarchy is a row beside its parts: read a total, don't add one up.
+- **Filter the level before summing.** In `oews.national_industry` industries nest: `industry_level = 'sector'`
+  (155,495,740 jobs) and `industry_level = 'naics3'` (155,495,830) each add up to the nation's 155,495,730, finer levels
+  do not (`naics4`: 146,777,970). In `oews.national_occupation` the `major` groups add up to `00-0000` exactly; the
+  `detailed` occupations fall 13,890 short. Suppressed cells are absent or null, so detail can fall short of the published total
+  (Registered Nurses, `29-1141`, across sectors: 3,379,300 vs 3,379,720).
+- **`government` overlaps in `oews.national_ownership`.** Under `naics_code = '000000'`, `private` + `government`
+  (132,782,040 + 22,713,690) is every job and `federal` + `state` + `local` is `government`: never add `government` to
+  the other three. Under a 611xxx / 622xxx industry the owners are `state`, `local` and `private` and do not overlap.
+  Those industries lie inside the `000000` rows and inside each other (`611000` holds `611100`), so fix `naics_code`
+  before summing by `ownership`: over every `naics_code`, private reads 150,613,510 jobs.
+- **A detailed occupation's major group** is `left(occupation_code, 2) || '-0000'` (all 830 detailed codes). Minor and
   broad parents are not always published.
-- **The nation is in both tables.** `oews.geo` where `geo_type = 'national'` is `oews.national` where
-  `industry_code = '000000'` (all 1,394 rows identical), so a state-to-nation ratio is a self-join of `oews.geo` on
-  `(year, occupation_code)`.
-- **States and areas.** The 54 states include DC, Guam (`6600000`), Puerto Rico (`7200000`) and the Virgin Islands
-  (`7800000`); `geo_type = 'state' and geo_area < '6000000'` keeps the 50 states and DC. Metro and nonmetro areas add
-  up to neither a state nor the nation (150,764,350 vs 155,495,730 jobs). A metro's CBSA is `substr(geo_area, 3)` and
-  it has no state code (`substr(geo_area, 1, 2)` is `'00'`); its states are the postal codes at the end of `geo_name`
-  (`New York-Newark-Jersey City, NY-NJ`), while `lake.raw.bls.oews.area.state_code` is only its primary state
-  (`docs/knowledge-base/bls/oews/clean_tables.md` section 3).
+- **States and areas.** `oews.state` has 54 `state_fips`: the 50 states, DC (`11`), Guam (`66`), Puerto Rico (`72`) and
+  the Virgin Islands (`78`); `state_fips < '60'` keeps the 50 states and DC, which add up to the nation (155,495,750).
+  `oews.metro` and `oews.nonmetro` do not overlap but add up to neither a state nor the nation (134,368,660 +
+  16,494,340 jobs). `oews.metro_division` lies inside `oews.metro`: never add the two. A metro's code is its CBSA and it
+  has no state column; its states are the postal codes at the end of `metro_name` (`New York-Newark-Jersey City,
+  NY-NJ`), while `lake.raw.bls.oews.area.state_code` is only its primary state. `oews.nonmetro.state_fips` joins
+  `oews.state`. An area code is comparable only within one `area_vintage`.
+- **`oews.series` against the workbook tables.** Its `area_code` is `state_fips || '00000'` for a state, `'00' ||
+  metro_code` for a metro and `nonmetro_code` for a nonmetro area; `naics_code` and `ownership` (`all` for an industry
+  as a whole) and `occupation_code` are the workbook tables'. Filter `area_type`, `ownership` and `measure` before
+  aggregating. It has no series for an occupation group that holds a single detailed occupation (39,389 rows of the
+  three national tables, 290 of them in `oews.national_occupation`), nor for the nonmetro areas `6600001` and
+  `7800001`.
 - **Ranking by pay.** A wage that is null while its unit's flag is true is top-coded (BLS footnote 5), so rank it first:
   `order by (annual_median_wage is null and annual_wages_top_coded) desc, annual_median_wage desc nulls last`. Plain
-  `desc nulls last` puts, for example, Texas's Pediatric Surgeons at the bottom. Ordering by the flag alone is wrong
-  too: p75 or p90 can set the flag while the median is published (Wisconsin's Orthopedic Surgeons, `291242`, a 572,060
-  median).
+  `desc nulls last` puts, for example, Texas's Pediatric Surgeons (`oews.state`) at the bottom. Ordering by the flag
+  alone is wrong too: p75 or p90 can set the flag while the median is published (Wisconsin's Orthopedic Surgeons,
+  `29-1242`, a 572,060 median).
 - **Unpivot after `collect`.** narwhals' DuckDB `unpivot` runs on the default connection and cannot see `open_lake`'s
   relation (`InvalidInputException: ... not suitable for replacement scan`).
 
@@ -104,17 +127,18 @@ For the CES tables (figures from the 2026-11-06 upload; more in `docs/knowledge-
 ```sh
 uv run dd-clean bls describe                          # every raw OEWS and CES table: rows, then each column and its dtype
 uv run dd-clean bls describe oe.series ce.industry    # just these (BLS file names, as dd-scrape fetches them)
-uv run dd-clean bls build                             # build and write the four OEWS and CES tables of lake.data.bls
-uv run dd-clean bls build oews.geo ces.monthly        # just these
+uv run dd-clean bls build                             # build and write the eight OEWS and two CES tables of lake.data.bls
+uv run dd-clean bls build oews.state ces.monthly      # just these
+uv run dd-clean bls build oews.metro --year 2025      # one year of a yearly table
 uv run dd-clean bls describe qcew.qtrly_singlefile    # a raw QCEW table (never part of a bare describe)
 uv run dd-clean bls build qcew.quarterly qcew.annual  # the QCEW tables, by name only (the QCEW section below)
 ```
 
 `describe` prints one line per table (`lake.raw.bls.oews.series  6,023,970 rows  series_id String, ...`); `build` prints
-each table's rows per year, and for `oews.geo` per year and geo_type (`lake.data.bls.oews.geo 2025 metro  150,023
-rows`). Results go to stdout, so they pipe. A table that fails is logged to stderr through
-[loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed. Building
-the two OEWS tables, all 15 years, takes about 30 s and 1.2 GB peak RSS; on the 2026-11-06 CES upload (8.4 million
+each OEWS workbook table's rows per year as the year lands (`lake.data.bls.oews.state 2025  37,408 rows`), `oews.series`
+its rows once, and each CES table its rows per year. Results go to stdout, so they pipe. A table that fails is logged
+to stderr through [loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed.
+A bare `build` (the eight OEWS and two CES tables) took 100 s on 2026-11-13; on the 2026-11-06 CES upload (8.4 million
 observations), building the two CES tables takes about 3 s and 1.5 GB (16 cores, warm cache; `ces.monthly` alone 2.3 s
 and 1.5 GB, `ces.annual` 1.3 s and 0.4 GB).
 
@@ -122,64 +146,87 @@ and 1.5 GB, `ces.annual` 1.3 s and 0.4 GB).
 
 ```python
 import narwhals as nw
+import polars as pl
 
 from dd_clean.bls import (
     OEWS_FILES,
     OEWS_TABLES,
     build_ces,
     build_oews,
+    build_oews_series,
     collect,
     oews_years,
     scan,
     write_ces,
     write_oews,
+    write_oews_series,
 )
 from duckdata import open_lake
 
 with open_lake() as con:  # in-memory DuckDB, the lake attached read-only as `lake`, session time zone UTC
-    geo = scan(con, *OEWS_TABLES["oews.geo"])  # a LakeFrame: lazy, over DuckDB, schema verified
-    collect(geo.filter(nw.col("geo_type") == "metro").select(nw.len()))  # pl.DataFrame: only this leaves DuckDB
+    state = OEWS_TABLES["oews.state"]  # DataTable(name, schema, key): lake.data.bls.oews.state
+    pl.DataFrame(  # DuckDB runs the filter and projection; only these rows reach polars
+        con.table(state.name)
+        .filter("year = 2025 and occupation_code = '00-0000'")
+        .select("state_fips", "state_name", "employment")
+    )
+    lf = scan(con, state.name, nw.Schema.from_polars(state.schema))  # or as a lazy narwhals frame
+    collect(lf.filter(nw.col("year") == 2025).select(nw.len()))  # pl.DataFrame: only this leaves DuckDB
     scan(con, *OEWS_FILES["oe.series"])  # raw tables open the same way, by BLS file name
+    oews_years(con, "oews.metro_division")  # [2011, ..., 2017]: the workbooks it can be built from
+    build_oews(con, "oews.state", 2025).collect()  # a build without the write: one row per key
 
 with open_lake("write") as con:
-    for year in oews_years(con):  # one workbook, one year of the table, per build
-        write_oews(con, "oews.national", year, build_oews(con, "oews.national", year))
+    for year in oews_years(con, "oews.state"):  # one workbook, one year of the table, per build
+        write_oews(con, "oews.state", year, build_oews(con, "oews.state", year))
+    write_oews_series(con, build_oews_series(con))  # the whole table: one release
     write_ces(con, "ces.monthly", build_ces(con, "ces.monthly"))
 ```
 
 | Module | Holds |
 |---|---|
-| `dd_clean/_lake.py` | `LakeFrame`; `scan(con, table, schema)`, any table as a lazy frame, refusing schema drift; `collect(lf)`, a `pl.DataFrame` |
-| `dd_clean/bls/_oews.py` | `OEWS_FILES` and `OEWS_TABLES`, each raw file's and built table's `Table(name, schema)` for `scan(con, *table)`, the name being its full path (`dd_scrape.bls.bls_table` for a raw file, `duckdata.table("data", "bls.oews", ...)` for a built table); `oews_years(con)`, the years `lake.raw.bls.oews` holds a workbook for (through `duckdata.tables`); `build_oews(con, table, year)`; `oews_checks(con, table, year, built)`; `write_oews(con, table, year, built)` |
-| `dd_clean/bls/_ces.py` | `CES_FILES` and `CES_TABLES`, the same for CES; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000) and `CES_NULLABLE`; `build_ces(con, table)`; `ces_checks(con, table, built)`; `write_ces(con, table, built)` |
+| `dd_clean/_lake.py` | `LakeFrame`; `scan(con, table, schema)`, any table as a lazy narwhals frame over DuckDB, refusing schema drift; `collect(lf)`, a `pl.DataFrame` |
+| `dd_clean/_polars.py` | `verified(con, table, schema)`, a table's relation once its schema is exactly `schema`; `read(con, table, schema, columns=, where=)`, rows as a lazy polars frame, the projection and filter run in DuckDB's scan; `replace(con, table, schema, rows, where=, parameters=)`, delete what `where` selects and insert `rows` in one transaction |
+| `dd_clean/bls/_oews.py` | `OEWS_FILES`, each raw file's `Table(name, schema)` for `scan(con, *table)`, the name being its full path (`dd_scrape.bls.bls_table`); `OEWS_TABLES`, each workbook table's `DataTable(name, schema, key)` (a `pl.Schema`); `OEWS_VINTAGES` (year -> `methodology_code`, `area_vintage`); `oews_years(con, table)`, the years `lake.raw.bls.oews` holds a workbook for (through `duckdata.tables`); `build_oews(con, table, year)`; `oews_checks(con, table, year, built)`; `write_oews(con, table, year, built)` |
+| `dd_clean/bls/_oews_series.py` | `OEWS_SERIES`, the `DataTable` of `oews.series`; `build_oews_series(con)`; `oews_series_checks(con, built)`; `write_oews_series(con, built)` |
+| `dd_clean/bls/_ces.py` | `CES_FILES` and `CES_TABLES`, each a `Table(name, schema)` for `scan`; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000) and `CES_NULLABLE`; `build_ces(con, table)`; `ces_checks(con, table, built)`; `write_ces(con, table, built)` |
 | `dd_clean/bls/_qcew.py` | `QCEW_FILES` and `QCEW_TABLES`; `qcew_years(con, table)`; `build_qcew(con, table, year)`; `qcew_checks(con, table, year, built)`; `write_qcew(con, table, year, built)` (the QCEW section below) |
 | `dd_clean/cli.py` | The cyclopts entrypoint |
 
 ## Behaviour
 
-- **Lazy until staged.** The builds are narwhals expressions over DuckDB relations, so they compile to SQL that streams
-  over the lake's parquet files. Each observation's key is sliced out of its `series_id`, so the 6M-row `lake.raw.bls.oews.series` is
-  never joined (it is read once, for the 444-row industry -> sector map).
-- **Verified schemas.** `scan` raises `ValueError` unless the table is exactly the schema of its `OEWS_FILES` or
-  `OEWS_TABLES` entry, column order included, naming the columns that differ.
-- **Stage once, check, swap.** `write_oews` runs the build once into a temp table (`oews_national_stage`: the table name with `_` for its dot) and runs `oews_checks` on it, four
+- **OEWS: lazy polars, DuckDB as IO.** `read` hands a build only the columns and rows it asks for (DuckDB runs the
+  projection and the `area_type` filter in its scan of the lake, then streams the rows into polars as Arrow, no
+  pyarrow); every rule after that is a polars expression. A workbook table reads one year's workbook rows; `oews.series`
+  reads `data_1_alldata` and `series` (6,023,970 rows each) and joins them whole, with the area, industry and
+  occupation names. Measured (`dd_clean/_polars.py`): `data_1_alldata`'s 7 columns in 0.5 s at 0.96 GB peak RSS, 2.0 GB
+  with `series`'s 6 beside them; a year of metro rows peaks at 0.23 GB.
+- **Verified schemas.** `read`, `verified` and `scan` raise `ValueError` unless the table is exactly the schema of its
+  `OEWS_FILES`, `OEWS_TABLES` or `OEWS_SERIES` entry, column order included, naming the columns that differ.
+- **Collect once, check, replace.** `write_oews` collects the build once and runs `oews_checks` on the frame, four
   `assert`s:
 
   | Check | Invariant |
   |---|---|
-  | `unique_key` | One row per key (year x industry x occupation, year x area x occupation). DuckLake has no UNIQUE, and a duplicate key in a mapping table would repeat rows |
-  | `labels_found` | Only measures are null: no code missing from its mapping table, no industry under two sectors, no unknown areatype |
+  | `unique_key` | One row per the table's key. DuckLake has no UNIQUE, and a duplicate key would repeat rows |
+  | `labels_found` | Only measures are null: no untitled code, no industry without its sector row, no `o_group`, NAICS or area code the build does not know, no year past the last in `OEWS_VINTAGES` |
   | `effective_matches_period` | Every `dd_effective_date` is the first of April of `year + 1`: the scheduled release month of that May's estimates |
-  | `rows_reconcile` | The year holds exactly the keys of its workbook's rows, and the rows of one key agree on every name and value: the merge picked from nothing |
+  | `rows_reconcile` | The year holds exactly the keys of its workbook's rows for this table, the rows of one key agree on every name, value and flag (the merge picked from nothing), and every workbook row has an `area_type` some table takes |
 
-  A failed check raises `AssertionError` naming the check, with up to five offending rows as JSON lines (so never run
-  the build under `python -O`); an empty build is refused too, with `ValueError`. Stage, checks and swap are one
-  `duckdata.transaction`, which replaces the years the build holds: re-runs are idempotent, other years stay, and any
-  failure keeps the previous rows and rolls the stage back with them.
-- **CES: the same, replaced whole.** `build_ces` slices each observation's key out of its `series_id` (`lake.raw.bls.ces.series` is
+  `write_oews_series` runs `oews_series_checks`: `unique_key` (one row per `series_id`), `labels_found` (only `value`
+  is null), `value_matches_status` (`value` is null exactly when `value_status` is not `published`),
+  `effective_matches_period`, `single_period` (`data_1_alldata` holds one `(year, period)`, `A01`) and
+  `rows_reconcile` (the rows are the series of `raw.bls.oews.series` and the observations of `data_1_alldata`, one to
+  one). A failed check raises `AssertionError` naming the check, with up to five offending rows as JSON lines (so never
+  run the build under `python -O`); an empty build is refused too, with `ValueError`. `_polars.replace` then deletes
+  the year (`write_oews`) or every row (`write_oews_series`: rows kept from an earlier build would mix releases) and
+  inserts the frame in one `duckdata.transaction`, checking the inserted count before the commit: re-runs are
+  idempotent, other years stay, and any failure keeps the previous rows.
+- **CES: staged in DuckDB, replaced whole.** `build_ces` slices each observation's key out of its `series_id` (`lake.raw.bls.ces.series` is
   never read), keeps the 27 measure data types, pivots them and left-joins the 850-row industry and 22-row supersector
-  labels. `write_ces` stages, runs `ces_checks` and swaps in one transaction like `write_oews`, but deletes every row
-  of the table first: each BLS upload restates every series, so rows kept from an earlier build would mix vintages.
+  labels. `write_ces` runs the build once into a temp table (`ces_monthly_stage`: the table name with `_` for its dot),
+  runs `ces_checks` on it and swaps in one `duckdata.transaction`, deleting every row of the table first: each BLS
+  upload restates every series, so rows kept from an earlier build would mix vintages.
   A period that is not a month (`S01`) fails the date parse, so the build raises instead of filing it under one.
   `unique_key` and `labels_found` (only `naics_code` and the measures other than `employment` are null; an unknown
   seasonal code also fails it) are as above, `values_reconcile` holds each year to as many non-null measure cells as
@@ -193,19 +240,20 @@ with open_lake("write") as con:
   | `counts_whole` | Every raw value of the nine data types BLS publishes in thousands is a whole number once multiplied by 1,000, so the `bigint` columns lose nothing |
   | `one_vintage` | Every observation has the same `dd_as_at_date`: the table is one BLS upload, down to each measure of a row |
   | `annual_unadjusted` | `ces.annual` only: every annual average is of a not seasonally adjusted series, which is what the table's rows are read as |
-- **Two sources of truth, one test.** `incubator/V7__data_bls_oews.sql` and the `OEWS_TABLES` schemas must agree on names, order,
+- **Two sources of truth, one test.** `incubator/V10__data_bls_oews_by_question.sql` and the `OEWS_TABLES` and `OEWS_SERIES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V8__data_bls_ces.sql` and
   `CES_TABLES`, and for `V9__data_bls_qcew.sql` and `QCEW_TABLES`.
 - **Lineage.** Every built table ends with `dd_effective_date` (`date`), `dd_as_at_date` and `dd_sourced_at` (both
   `timestamptz`), never null: `duckdata.LINEAGE` names them and each schema ends with `LINEAGE_SCHEMA`
   (`docs/dev/ARCHITECTURE.md`, "Lineage"). They come from the fact rows only: the joined label tables (CES industry
   and supersector, QCEW titles) contribute none, so a title re-upload cannot mask the data's vintage. A build that
-  merges raw rows takes the `max` of each (OEWS, CES); a row-preserving one carries them through (QCEW).
+  merges raw rows takes the `max` of each (the OEWS workbook tables, CES); a row-preserving one carries them through
+  (`oews.series`, QCEW).
   `dd_sourced_at` is the fetch run's start, never the build's clock.
 
   | Table | `dd_effective_date` | Example |
   |---|---|---|
-  | `oews.national`, `oews.geo` | April 1 of `year + 1` | 2024 -> `2025-04-01` |
+  | `oews.*` (all eight) | April 1 of `year + 1` | 2024 -> `2025-04-01` |
   | `ces.monthly` | `date` + 1 month | `2026-10-01` -> `2026-11-01` |
   | `ces.annual` | January 1 of `year + 1` | 2025 -> `2026-01-01` |
   | `qcew.quarterly` | Q1 -> August, Q2 -> December, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | 2026 Q1 -> `2026-08-01` |
@@ -248,8 +296,8 @@ Querying (figures are 2025 Q4, third month):
   All government is `ownership_code = '8'` (national and state totals only), not `industry_code = '92'`.
 - **Areas.** `state` and `county` include Puerto Rico and the Virgin Islands (157,865,616 jobs);
   `left(area_code, 2) not in ('72', '78')` gives the national figure. `county` includes each state's
-  `area_code like '%999'` "unknown" row, which the state total needs. `msa` joins `oews.geo` metros on
-  `area_code = 'C' || substr(geo_area, 3, 4)`.
+  `area_code like '%999'` "unknown" row, which the state total needs. `msa` joins `oews.metro` on
+  `area_code = 'C' || left(metro_code, 4)`.
 - **Annual questions go to `qcew.annual`**: four quarters can mix published and suppressed, and the current year has
   fewer than four and no annual row yet.
 

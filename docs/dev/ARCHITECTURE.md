@@ -51,12 +51,12 @@ flowchart LR
 
     subgraph lake["lake · DuckLake (duckdata/catalog.sqlite + parquet)"]
         raw_oews[("lake.raw.bls.oews<br/>series · data_1_alldata · ...<br/>oesm11all .. oesm25all")]
-        data_oews[("lake.data.bls.oews<br/>national · geo")]
+        data_oews[("lake.data.bls.oews<br/>national_occupation · state · metro · ...<br/>series")]
     end
 
     src -- "dd-scrape bls fetch --db oe" --> cache
     cache --> raw_oews
-    raw_oews -- "dd-clean bls build oews.national oews.geo" --> data_oews
+    raw_oews -- "dd-clean bls build oews.state ..." --> data_oews
 ```
 
 A dataset with no clean tables yet (SAE, HMDA) has a `raw` schema only: no empty `data` schema is
@@ -78,7 +78,7 @@ created for it.
   column spell a file as its source does (`oe.series`, `sm.data_type`, `qcew.2024_qtrly_singlefile`),
   and `dd-scrape bls --db` takes BLS's own database codes (`oe`, `ce`, `sm`, `qcew`). Raw mirrors
   the source, down to `datatype` (CES) beside `data_type` (SAE). Our own names are dataset names:
-  `dd-clean bls build oews.national`.
+  `dd-clean bls build oews.state`.
 - **Always fully qualify.** `use lake.raw.bls.oews` and `comment on table` at this depth are parser
   errors.
 - **One catalog query.** `duckdb_schemas().parent_schema` names only the immediate parent and
@@ -87,7 +87,8 @@ created for it.
   workspace's source.
 - **Migrations.** `incubator/V1__lake.sql` makes the layers and the sources under them; each
   dataset's schema in each layer, and its tables where they are declared, is one file
-  (`V2__raw_bls_oews.sql`, `V7__data_bls_oews.sql`). A nested schema needs its parent first.
+  (`V2__raw_bls_oews.sql`, `V7__data_bls_oews.sql`), and a later schema change is a later file
+  (`V10__data_bls_oews_by_question.sql` replaces V7's tables). A nested schema needs its parent first.
 - **On disk** nested schemas get UUID directories under `duckdata/`: the directory tree does not
   mirror the hierarchy.
 
@@ -194,9 +195,9 @@ is undocumented before about 2021, and would be a hand-kept table.
 
 - Lineage comes from the fact rows only. Joined label tables (industry names, area titles)
   contribute none: a title re-upload must not mask the data's vintage.
-- A row-preserving build (one raw row in, one clean row out: QCEW) carries the three through
-  unchanged; an aggregating build (several raw rows merged into one: OEWS, CES) takes the `max` of
-  each over the rows it merges.
+- A row-preserving build (one raw row in, one clean row out: QCEW, `oews.series`) carries the
+  three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
+  workbook tables, CES) takes the `max` of each over the rows it merges.
 - `dd_sourced_at` therefore still names a fetch run. It is never the build's own clock.
 - Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
   the built row's own period columns.
@@ -244,5 +245,5 @@ in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/)
 | File | Holds |
 |---|---|
 | [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `lake.raw`: change detection, downloading, reading, how a file lands |
-| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, streaming a polars frame in, concurrency, storage |
+| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, concurrency, storage |
 | [clean-table-patterns.md](clean-table-patterns.md) | `lake.raw` -> `lake.data`: table shape, columns, nulls and flags, build and write, checks |

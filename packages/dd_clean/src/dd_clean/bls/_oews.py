@@ -7,7 +7,7 @@ geographies or ownerships. Seven are built from the yearly all-data workbooks
 ``metro_division`` and ``nonmetro`` the rows of every other area. The eighth, ``series``, is the
 current ``time.series`` release (``dd_clean.bls._oews_series``), which reuses ``_METHODOLOGY_CODE``,
 the two ownership maps, ``_raw`` and ``_refuse`` from here. The design:
-``docs/knowledge-base/bls/oews/wip/designs/analyst-first.md``; the columns:
+``docs/knowledge-base/bls/oews/clean_tables.md``; the columns:
 ``incubator/V10__data_bls_oews_by_question.sql``.
 
 DuckDB is only the lake's IO (``dd_clean._polars``): every rule here is a polars expression over a

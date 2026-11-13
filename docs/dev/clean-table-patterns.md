@@ -12,10 +12,11 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
 | Wide: one row per published cell and period, one typed column per measure | Used | A row is one line of the source's own table, and every column has one unit |
-| Long by measure (`measure`, `value`) | Rejected | Jobs, dollars, hours and index points share a column and every use needs a pivot. Sized for QCEW: 4x the rows and larger on disk |
+| Long by measure (`measure`, `value`) | Rejected, but for one table | Jobs, dollars, hours and index points share a column and every use needs a pivot. Sized for QCEW: 4x the rows and larger on disk. Used for `oews.series` only, because what `time.series` adds over the OEWS workbooks is the series itself: its `series_id` and a status per value (6,023,970 rows; the 191,336 null values each carry their reason) |
 | Long by sub-period (a row per month of a quarterly cell) | Rejected | 3x the rows and 2x the size; the per-period measures repeat or need a second table |
 | One table per grain the source publishes (monthly and annual, quarterly and annual) | Used | The coarser grain is not derivable from the finer: annual averages are weighted, rounded or disclosed by their own rules |
-| One table per geography level | Rejected | The same key and columns several times, for areas that are compared constantly. A level column instead. A table is split only where its key changes (OEWS `national` by industry, `geo` by area) |
+| One table per geography level | Used where the key changes | QCEW: one `area_code` system at every level, compared constantly, so one table and an `area_type` column. OEWS: `state_fips`, `metro_code` (with its `area_vintage`) and `nonmetro_code` are different code systems and divisions lie inside metros, so one table each. V7's single OEWS `geo` table summed All Occupations to 462,891,880 jobs in May 2025 (nation + states + metros + nonmetros) against the nation's 155,495,730 unless a `geo_type` was filtered |
+| One table per question an analyst asks, so a query with no filter cannot double count | Used for OEWS | V7's `national` held the cross-industry row, every industry level and the ownership slices under one key: All Occupations summed over it is 861,765,440 jobs in May 2025, 5.5x the nation. Split into `national_occupation`, `national_industry` and `national_ownership`; within a table the levels of one hierarchy still nest, behind a level column |
 | A variant that is a separate estimate (seasonal adjustment) as a key column | Used | Paired `_sa` columns double the width, leave rows without a twin and make row-level flags ambiguous |
 | Every level in one table, marked by a level column, with the totals as rows | Used | Totals cannot be rebuilt from suppressed or overlapping detail. The knowledge base says which levels add up |
 | A parent or roll-up column | Used only where exact | A wrong parent is worse than none: OEWS has `sector_code` because it is a function of the code; CES has none because the source publishes no parent |
@@ -30,16 +31,19 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
 | Codes verbatim, as `<thing>_code` beside `<thing>_name` | Used | Values join back to raw and to the source's documentation unchanged |
-| Translating codes to a canonical scheme | Used once | OEWS workbooks -> the `time.series` codes, because they are the source's own series codes and fold two columns into one key. Every rule leaves an unknown code null, for `labels_found` to refuse |
-| Level columns derived by lookup from the one column that states the level; a level the source publishes is kept verbatim | Used | Code length or shape does not give the level. A code outside the mapping gets no level and fails the build rather than a guess |
+| Translating codes to a canonical scheme | Used once | `oews.series` decodes BLS's `time.series` codes into the workbook tables' (`31--34` -> `31-33`, `611002` -> `611000` owned by `state`, `151252` -> `15-1252`) and keeps `industry_code` beside them, so it joins the workbook tables, whose codes are the workbook's own and match `lake.data.bls.qcew` (`31-33`, an ownership column). Every rule leaves an unknown code null, for `labels_found` to refuse |
+| Level columns derived by lookup from the one column that states the level; a level the source publishes is kept verbatim | Used | Code length or shape does not give the level in general. A code outside the mapping gets no level and fails the build rather than a guess |
+| A level derived from the shape of the code, where no column states it in every year | Used once | OEWS `industry_level` (`sector`, `naics3`-`naics6`): the workbook's `i_group` exists only from May 2017. Measured on May 2025: equal to `i_group` on every national industry but the 6 also listed as `4-digit`, which shape files as `naics3` |
 | Self-describing measure names, with unit, base year and group in the name (`hourly_median_wage`, `..._index_2007`, `production_...`) | Used | Spelled once, read forever. A rebase then has to be a rename, not a silent reinterpretation |
 | Whole units as `Int64` for whatever the source prints in thousands | Used | "In thousands" is the trap every user falls into once, and whole units make identities exact. Guarded by a check that no value has a fraction left |
 | One integer and one float dtype (`Int64`, `Float64`), not the narrowest that fits | Used | No cast from raw, and no migration the day a value outgrows it or cents appear |
 | A `date` for a sub-annual period, plus `year` on every table | Used | A date sorts and plots; `year` is the join between tables and what the checks group by |
 | Free-text source fields kept verbatim, their sentinel nulled | Used | Parsing three list notations would be guessing; a documented regex gives the honest subset |
 | Names trimmed only of what another column already says (a type suffix, a code prefix) | Used | Nothing else is rewritten: the words stay the source's |
-| Friendly re-labelling of the source's values, invented integer levels | Rejected | Values that are neither the source's nor needed |
-| A state column on area tables | Rejected | Null or lossy on every multi-state area; derivable from the code where it exists |
+| Friendly re-labelling of values the source already spells out, invented integer levels | Rejected | Values that are neither the source's nor needed |
+| A `Literal` text label for a code that means nothing on its own (`own_code` `2` -> `state`, footnote `5` -> `top_coded`, an industry's level -> `naics3`) | Used | Self-describing where the source's value is a bare digit or absent. It replaced V7's integer `occupation_level`, where the total and the major groups were both 0 |
+| A vintage label column (`methodology_code`, `area_vintage`) from a hand-kept year map | Used | Rows of one code are one consistent panel. The map holds only the years a person has checked against the release notes: a later year gets a null label and `labels_found` refuses it, so a new method is never silently labelled as the last one |
+| A state column on area tables | Rejected where lossy | Null or lossy on every multi-state area (an OEWS metro's `prim_state` names one state). Carried only where it is exact and every row has one: OEWS `nonmetro.state_fips`, the first two digits of the code |
 
 ## Nulls and flags
 
@@ -58,10 +62,12 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
-| Lazy narwhals frames over DuckDB relations (`scan` in, `collect` out), so the build compiles to SQL | Used | Nothing reaches Python until the write. `scan` verifies a table's exact schema, order included, before any work |
+| Lazy narwhals frames over DuckDB relations (`scan` in, `collect` out), so the build compiles to SQL | Used for CES and QCEW | Nothing reaches Python until the write. `scan` verifies a table's exact schema, order included, before any work |
+| Lazy polars over the rows DuckDB reads (`dd_clean._polars.read`: projection and filter run in the DuckLake scan, an Arrow C stream into polars), DuckDB as IO only | Used for OEWS | Every rule is a polars expression. The rows are materialised, not batched, as every build joins or groups them whole: `data_1_alldata`'s 6,023,970 rows x 7 columns read in 0.5 s into 317 MB at 0.96 GB peak RSS, 2.0 GB with `series`'s 6 columns beside them; a year of metro rows (150,023) peaks at 0.23 GB |
 | narwhals typed under pyrefly strict | Used, with one sub-config | Its `Native*` protocols declare `(*args: Any, **kwargs: Any) -> Any`, which strict callable subtyping refuses. `strict-callable-subtyping = false` is scoped to the one module that calls `nw.from_native`; the alternative (`LazyFrame[Any]` narrowed with `match`) lets `Any` flow through the pipeline |
 | narwhals in the raw sinks | Rejected | It took a `pl.LazyFrame` in and handed one back; plain polars needs no exception |
-| Stage in a temp table, check the stage, then replace, all in one transaction | Used | The build runs once, the checks read what will be written, and a failure leaves the previous rows |
+| Stage in a temp table, check the stage, then replace, all in one transaction | Used for CES and QCEW | The build runs once, the checks read what will be written, and a failure leaves the previous rows |
+| Collect the polars frame once, check it, then replace in one transaction (`dd_clean._polars.replace`) | Used for OEWS | The same guarantees without a stage in DuckDB: the checks read the frame that is written |
 | Replace per period (delete the year, insert it) | Used | Where a period is one source file: memory is bounded by a year, a failed year keeps its rows, a year no longer in raw survives |
 | Replace the whole table | Used | Where every upload restates every series: rows kept from an earlier build would mix vintages |
 | Skipping a build whose vintage is already written | Rejected | It would stop a rebuild after a code or label change from taking effect |
@@ -82,11 +88,13 @@ with the check's name. Never run Python with `-O`.
 | `labels_found`: only the nullable columns are null | Used | Names the rows before `not null` would only reject them |
 | `effective_matches_period`: the dataset's lineage rule against the row's own period | Used | Catches a file stamped under another period's name, or the rule changing in one package only |
 | A reconcile against raw (`rows_reconcile`, `values_reconcile`): the build holds exactly the cells raw publishes | Used | It shares the build's own decoding function, so the row rule is written once. It counts non-null values where the source has permanent gaps |
-| Assumption checks on raw (`counts_whole`, `one_vintage`, `annual_unadjusted`) | Used | Each guards one assumption the schema bakes in |
+| Assumption checks on raw (`counts_whole`, `one_vintage`, `annual_unadjusted`, `single_period`) | Used | Each guards one assumption the schema bakes in |
+| `value_matches_status`: a value is null exactly when its status says it was not published | Used (`oews.series`) | Keeps the long table's status column and its nulls from disagreeing |
 | A test pinning every measure column to its raw column, on hand-computed rows | Used | A reconcile cannot see two measures swapped |
 | Accounting identities as asserts (parts sum to the total) | Rejected | They hold on recent vintages, not on all history, and one period the source published out of balance would block the whole table. Kept as reference figures in the knowledge base |
 | Row-count floors, marker whitelists, cross-checks of a derived level against a second source column | Rejected | Each guards something a cheaper check already catches |
 | A post-write scan | Rejected | The stage is what is written |
+| A row count after the insert, inside the transaction (`dd_clean._polars.replace`) | Used | DuckDB's inserted count catches a short stream; the count of rows passing the delete's `where` catches a row (another year's) that would land beside rows it never deleted |
 | An independent rebuild in SQL, and a comparison with the source's own published figures, when a table is first built | Used, by hand | Recorded per dataset in the knowledge base with the figures to re-check after a change |
 
 ## Tests

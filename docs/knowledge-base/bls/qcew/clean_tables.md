@@ -70,10 +70,11 @@ Second digit: `0` and `1` `total` (all ownerships; by ownership), `2` `domain`, 
 - **`SS999` rows are `county`.** BLS files them at the county levels and a state's counties add up to it only with
   them (5,771,426 jobs nationally in 2025 Q4). They are `area_code like '%999'`; an inner join to a county list
   drops them.
-- **Text, not a number.** OEWS's `industry_level` is BLS's own `display_level`, kept verbatim. QCEW's verbatim level
-  is `agglvl_code`, which is kept; a second, invented integer would be neither BLS's nor readable.
-- **`msa` is OEWS's `metro`.** The same 393 areas: `area_code = 'C' || substr(geo_area, 3, 4)`, and `area_name`
-  equals `geo_name` on all 393. States: `area_code = left(geo_area, 2) || '000'` (QCEW has no Guam).
+- **Text, not a number.** OEWS's `industry_level` uses the same words (`sector`, `naics3`-`naics6`), from the shape
+  of its code. QCEW's verbatim level is `agglvl_code`, which is kept; a second, invented integer would be neither
+  BLS's nor readable.
+- **`msa` is OEWS's `metro`.** The same 393 areas: `area_code = 'C' || left(metro_code, 4)`, and `area_name`
+  equals `metro_name` on all 393. States: `area_code = state_fips || '000'` (QCEW has no Guam).
 - **MSA industry detail ends in 2025.** Levels `41`-`48` exist through 2025 Q2 and in no annual file from 2025
   (570,184 keys), which is why 2025 has fewer rows than 2024.
 
@@ -197,7 +198,7 @@ annual rows have one.
 - **A `suppressed` boolean, or the disclosure code as text**: the null pattern says it (section 4).
 - **`state_fips`, a state name, a CBSA code, a `preliminary` flag**: the first three are derivable from `area_code`
   for the rows where they exist and null elsewhere; the last would come from a release calendar, not the data.
-- **`geo_type` / `geo_area` / `geo_name` as in `oews.geo`**: `geo_area` would hold a different code system under the
+- **`geo_type` / `geo_area` / `geo_name` as in V7's `oews.geo`** (since dropped): `geo_area` would hold a different code system under the
   same name (`0010180` there, `C1018` here), and BLS's QCEW word is "area".
 - **An integer `industry_level`, relabelled ownerships, a rewritten `U.S. TOTAL`**: invented values that are
   neither BLS's nor needed.

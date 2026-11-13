@@ -1,19 +1,21 @@
 -- `lake.data.bls.oews` as one table per question an analyst asks, replacing V7's `national` and
 -- `geo` (dropped here with their rows: `dd-clean bls build` rebuilds every year from
--- `lake.raw.bls.oews`). The design: docs/knowledge-base/bls/oews/wip/designs/analyst-first.md.
+-- `lake.raw.bls.oews`). The design: docs/knowledge-base/bls/oews/clean_tables.md.
 -- The schemas in dd_clean.bls.OEWS_TABLES (and dd_clean.bls._oews_series for `series`) must
 -- match these columns exactly (names, order, types).
 --
 -- Seven tables are built from the yearly all-data workbooks (`lake.raw.bls.oews.oesm<YY>all`, May
 -- 2011 on), one year per transaction; `series` is the current `time.series` release, replaced
--- whole. No query over one table double counts across geographies or ownerships; within a table
--- the levels of a hierarchy (occupation_group, industry_level) still nest, and a total is a row,
--- never a sum: filter the level before adding.
+-- whole. Apart from `national_ownership` and `series`, whose comments name their overlaps, no
+-- query over one table double counts across geographies or ownerships; within a table the levels
+-- of a hierarchy (occupation_group, industry_level) still nest, and a total is a row, never a
+-- sum: filter the level before adding.
 --
 -- Conventions of every table:
 -- * NOT NULL on everything but the measures (and series.value). A null measure means BLS
 --   published no number for the cell (suppressed, not applicable or top-coded), never 0.
---   employment 99999 on 31 rows of 2011-2013 is a BLS placeholder, kept as published.
+--   employment 99999 on 31 rows of 2011-2013 is a BLS placeholder, kept as published: exclude it
+--   from sums.
 -- * No primary key, unique or check: DuckLake does not support them. Each table's key is stated
 --   above it and asserted by the build (`unique_key`).
 -- * No `comment on`: DuckDB 2.0 cannot address a table in a nested schema there ("Too many
@@ -118,7 +120,9 @@ create table lake.data.bls.oews.national_industry (
 -- hospitals (622xxx), the only ones published by owner (workbook own_code 2, 3, 5).
 -- OVERLAP: under 000000, `government` is the sum of `federal`, `state` and `local`; never add it
 -- to them. `private` + `government` is every job. Under 611xxx / 622xxx the owners are `state`,
--- `local` and `private` and do not overlap (there is no `government` or `federal` row).
+-- `local` and `private` and do not overlap (there is no `government` or `federal` row), but those
+-- industries lie inside the 000000 rows and inside each other (611000 holds 611100): fix
+-- naics_code before summing by ownership.
 create table lake.data.bls.oews.national_ownership (
     year smallint not null,
     methodology_code varchar not null,
@@ -154,7 +158,8 @@ create table lake.data.bls.oews.national_ownership (
 -- An occupation in a state: one row per year x state x occupation, all industries (workbook
 -- area_type 2 and 3). Key: (year, state_fips, occupation_code). The 50 states, DC (11) and the
 -- territories Guam (66), Puerto Rico (72) and the Virgin Islands (78) (area_type 3), which the
--- national tables do not include: the 51 others add up to the nation, within rounding.
+-- national tables do not include: the 51 others add up to the nation, within rounding (2024:
+-- 6,130 more).
 create table lake.data.bls.oews.state (
     year smallint not null,
     methodology_code varchar not null,

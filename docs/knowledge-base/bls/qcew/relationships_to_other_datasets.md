@@ -59,19 +59,19 @@ SAE history is on the July 2023 delineations throughout, while QCEW uses the del
 
 ## OEWS
 
-Lake tables `lake.raw.bls.oews.*`, `lake.data.bls.oews.national`, `lake.data.bls.oews.geo`; see the [OEWS knowledge base](../oews/README.md).
+Lake tables `lake.raw.bls.oews.*` and `lake.data.bls.oews.*` (`national_occupation`, `national_industry`, `national_ownership`, `state`, `metro`, `metro_division`, `nonmetro`, `series`); see the [OEWS knowledge base](../oews/README.md).
 
 - OEWS employment is benchmarked to QCEW: the reference employment is the average of May of the reference year and the preceding November ([OEWS technical notes](https://www.bls.gov/oes/current/oes_tec.htm)). In QCEW terms that is `month2_emplvl` of `qtr` 2 in year Y and of `qtr` 4 in year Y-1 (mapping inferred from the definitions).
 - QCEW has no occupation dimension; OEWS has no county level and no area-by-industry detail in the lake. The only shared grain is total employment by state or metro area, and nationally by industry.
 - OEWS scope is narrower: it excludes most of agriculture, private households and parts of the federal government, and OEWS rounds and pools three years of panels. Totals agree only approximately.
-- Industry codes differ: OEWS zero-pads NAICS to six characters, writes sectors as ranges (`31--34`), and puts government under ownership-based `999xxx` codes with public schools and hospitals inside their NAICS industries.
+- Industry codes differ: OEWS zero-pads NAICS to six characters (`national_industry.naics_code` `541500`; sectors are written as in QCEW, `31-33`, except `series.industry_code`, which keeps BLS's ranges such as `31--34`), and puts government under ownership-based `999xxx` codes with public schools and hospitals inside their NAICS industries.
 
-| OEWS `geo_area` | QCEW `area_fips` |
+| OEWS table and column | QCEW `area_fips` |
 |---|---|
-| `0000000` | `US000` (QCEW excludes PR and VI; so does the OEWS national total, unverified) |
-| State FIPS + `00000` | `substr(geo_area, 1, 2) \|\| '000'`; Guam (`66`) has no QCEW counterpart |
-| Metro: `00` + CBSA | `'C' \|\| substr(geo_area, 3, 4)`; OEWS uses the July 2023 delineations from May 2024, matching QCEW from 2024 |
-| Nonmetro: state FIPS + OEWS number | None; these are OEWS-defined county groups |
+| `national_occupation` (the nation) | `US000` (QCEW excludes PR and VI; so does the OEWS national total, unverified) |
+| `state.state_fips` | `state_fips \|\| '000'`; Guam (`66`) has no QCEW counterpart |
+| `metro.metro_code` (CBSA) | `'C' \|\| left(metro_code, 4)`; OEWS uses the July 2023 delineations from May 2024, matching QCEW from 2024 |
+| `nonmetro.nonmetro_code` | None; these are OEWS-defined county groups |
 
 ## HMDA
 

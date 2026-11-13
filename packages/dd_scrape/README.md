@@ -329,7 +329,7 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 ```sh
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
 uv run incubate init
-uv run incubate migrate               # V1..V9
+uv run incubate migrate               # V1..V10
 mkdir -p .cache                       # home of the lock files below
 ```
 
@@ -341,7 +341,7 @@ writes its tables.
 
 | Dataset | Commands | Volume | Duration |
 |---|---|---|---|
-| **oews** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db oe` then `uv run dd-clean bls build oews.national oews.geo` | 11 time.series files (about 125 MB gz) + 15 workbooks 2011-2025 (1.13 GB of zips) | fetch about 5 min, build about 30 s |
+| **oews** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db oe` then `uv run dd-clean bls build oews.national_occupation oews.national_industry oews.national_ownership oews.state oews.metro oews.metro_division oews.nonmetro oews.series` | 11 time.series files (about 125 MB gz) + 15 workbooks 2011-2025 (1.13 GB of zips) | fetch about 5 min; build not timed alone (a bare `dd-clean bls build`, the eight OEWS and two CES tables, took 100 s on 2026-11-13) |
 | **ces** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db ce` then `uv run dd-clean bls build ces.monthly ces.annual` | 8 files, 57 MB gz; `ce.data.0.AllCESSeries` is the whole history (1939 on) | fetch about 30 s (plus lock wait), build about 1 min |
 | **sae** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db sm` (no clean build exists) | 10 files, 58 MB gz; `sm.data.1.AllData` is the whole history | about 30 s (plus lock wait) |
 | **qcew** | `uv run dd-scrape bls fetch --db qcew` then `flock .cache/heavy.lock uv run dd-clean bls build qcew.quarterly qcew.annual` | 5 titles + 36 annual + 37 quarterly files, 1990-2026; about 11 GB down, 15 GB cache, 15.8 GB raw parquet, 5.8 GB data | fetch about 31 min, build 3-4 min (peak about 7.8 GB RSS) |
@@ -409,7 +409,7 @@ Per dataset (counts are as of 2026-11-10; "at least" where the source grows with
 
 | Dataset | Tables | Row counts | Effective-date expectations |
 |---|---|---|---|
-| oews | raw: 26 (11 time.series + `oesm11all`..`oesm25all`); data: 2 | `series` and `data_1_alldata` 6,023,970 each; the 15 workbooks sum to 6,196,391; `national` 2011 = 89,979, 2012 = 178,332; `geo` 2011 = 249,410; data tables hold `year` 2011..2025 | `data_1_alldata`: all `2026-04-01`; `oesm<YY>all`: one value, April 1 of 20YY + 1; `national`/`geo`: `select count(*) from ... where dd_effective_date <> make_date(year + 1, 4, 1)` = 0; `release`: one row, `May 2025` |
+| oews | raw: 26 (11 time.series + `oesm11all`..`oesm25all`); data: 8 | raw `series` and `data_1_alldata` 6,023,970 each; the 15 workbooks sum to 6,196,391; data `national_occupation` 20,149, `national_industry` 2,229,923, `national_ownership` 285,014, `state` 559,114, `metro` 2,175,496, `metro_division` 136,948, `nonmetro` 757,298, all holding `year` 2011..2025 (`metro_division` 2011..2017); data `series` 6,023,970, `year` 2025 only | `data_1_alldata`: all `2026-04-01`; `oesm<YY>all`: one value, April 1 of 20YY + 1; each data table: `select count(*) from ... where dd_effective_date <> make_date(year + 1, 4, 1)` = 0; `release`: one row, `May 2025` |
 | ces | raw: 8; data: 2 | `data_0_allcesseries` at least 8,404,025; `series` at least 22,049; `monthly` at least 808,868; `annual` at least 33,152 | data table: `1939-02-01` .. the month after the latest reference month; `monthly`: `dd_effective_date <> "date" + interval 1 month` = 0; `annual`: `<> make_date(year + 1, 1, 1)` = 0; one distinct `dd_as_at_date` in `monthly` and `annual` together |
 | sae | raw: 10 | `data_1_alldata` at least 9,943,746; `series` at least 22,927 | data table: `1939-02-01` .. the month after the latest reference month; `count(*) where period = 'M13' and dd_effective_date <> make_date(year + 1, 1, 1)` = 0 |
 | qcew | raw: 7; data: 2 | `qtrly_singlefile` at least 405,363,915 in 37 `filename` partitions; `annual_singlefile` 100,008,232 in 36; titles 4,649 / 2,678 / 8 / 10 / 56 (area, industry, ownership, size, agglevel); `quarterly` about 395,899,607; `annual` 100,008,232 | raw quarterly: `1990-08-01` .. `2026-08-01`, and `select distinct qtr, month(dd_effective_date), year(dd_effective_date) - year` returns exactly `(1, 8, 0)`, `(2, 12, 0)`, `(3, 3, 1)`, `(4, 6, 1)`; raw and data annual: `<> make_date(year + 1, 6, 1)` = 0; per `filename`: one `dd_as_at_date` (`min = max`) |

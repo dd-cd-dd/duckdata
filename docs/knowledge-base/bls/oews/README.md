@@ -13,7 +13,9 @@ directory is backed by a query or a link in [wip/verified_claims.jsonl](wip/veri
 | Raw tables | `lake.raw.bls.oews.oesm11all`..`oesm25all`: one all-data workbook per May 2011-2025, all text. `series`, `data_1_alldata` and code tables: the `time.series` files, May 2025 only |
 | Geography | U.S.; 50 states, DC, Guam, Puerto Rico, Virgin Islands; 393 metros and 137 nonmetro areas (May 2025); metropolitan divisions to May 2017. No county |
 
-The clean tables are being rebuilt as the eight tables of [wip/designs/analyst-first.md](wip/designs/analyst-first.md).
+The clean tables are one per analyst question: `lake.data.bls.oews.national_occupation`, `national_industry`,
+`national_ownership`, `state`, `metro`, `metro_division`, `nonmetro` (May 2011 on, from the workbooks) and `series`
+(the current `time.series` release): [clean_tables.md](clean_tables.md).
 
 ## Quirks
 
@@ -47,8 +49,8 @@ The clean tables are being rebuilt as the eight tables of [wip/designs/analyst-f
 | [oews_data_dictionary.md](oews_data_dictionary.md) | Raw tables `lake.raw.bls.oews.*`, field by field |
 | [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | Area, industry, ownership, occupation and `series_id` codes; joins to QCEW, CES, Census, SOC, O*NET |
 | [methodology_and_comparability.md](methodology_and_comparability.md) | Scope, estimation, measures and precision, markers and top-codes, `methodology_code`, `area_vintage`, breaks between years |
-| [clean_tables.md](clean_tables.md), [oews_clean_data_dictionary.md](oews_clean_data_dictionary.md) | The current clean tables, until the rebuild |
-| [wip/](wip/) | Verified claims (one query or link each) and the chosen clean-table design |
+| [clean_tables.md](clean_tables.md), [oews_clean_data_dictionary.md](oews_clean_data_dictionary.md) | The eight `lake.data.bls.oews` tables: how they are derived and queried safely; field by field |
+| [wip/verified_claims.jsonl](wip/verified_claims.jsonl) | Verified claims: one query or link each |
 
 ## References
 
