@@ -201,16 +201,29 @@ def verify(remote: str, local: str = duckdata.LAKE) -> bool:
                 print(f"DIFF {name}: columns local {columns['lake']} remote {columns['remote']}")
                 ok = False
                 continue
-            sums: dict[str, list[tuple[int, int]]] = {
-                db: con.execute(
-                    f"select count(*), coalesce(sum(hash(t)::hugeint), 0) from {db}.{name} t"  # noqa: S608
+            # Pages ignores Range, so DuckDB buffers whole files and one scan of a huge table runs
+            # out of memory: a table with a ``filename`` column is hashed one filename at a time.
+            slices: list[tuple[str, list[str]]] = [("true", [])]
+            if any(c.startswith("filename ") for c in columns["lake"][0].split(", ")):
+                parts: list[tuple[str]] = con.execute(
+                    f"select distinct filename from lake.{name} order by 1"  # noqa: S608
                 ).fetchall()
-                for db in ("lake", "remote")
-            }
+                slices = [("filename = ?", [part]) for (part,) in parts]
+            sums: dict[str, tuple[int, int]] = {}
+            for db in ("lake", "remote"):
+                found: list[tuple[int, int]] = [
+                    con.execute(
+                        f"select count(*), coalesce(sum(hash(t)::hugeint), 0) from {db}.{name} t "  # noqa: S608
+                        f"where {where}",
+                        params,
+                    ).fetchall()[0]
+                    for where, params in slices
+                ]
+                sums[db] = (sum(n for n, _ in found), sum(h for _, h in found))
             same = sums["lake"] == sums["remote"]
             ok &= same
             print(
                 f"{'ok  ' if same else 'DIFF'} {name} "
-                f"local {sums['lake'][0][0]} remote {sums['remote'][0][0]}"
+                f"local {sums['lake'][0]} remote {sums['remote'][0]}"
             )
     return ok

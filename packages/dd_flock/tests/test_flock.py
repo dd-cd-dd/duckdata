@@ -23,6 +23,9 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         con.execute("create table lake.main.small as select 1::integer as x, 'a' as y")
         con.execute("create table lake.main.big as select range as x from range(5000)")
         con.execute("create table lake.other.t as select 0.5::double as z")
+        con.execute(
+            "create table lake.main.parts as select 'a' as filename, 1 as x union all select 'b', 2"
+        )
         con.execute("update lake.main.big set x = x + 1 where x < 10")  # a second snapshot
     return tmp_path / "published"
 
@@ -34,6 +37,7 @@ def test_build_then_verify_matches(lake: Path, capsys: pytest.CaptureFixture[str
     assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is True
     out = capsys.readouterr().out
     assert "ok   other.t local 1 remote 1" in out
+    assert "ok   main.parts local 2 remote 2" in out
     assert "DIFF" not in out
 
 
@@ -42,6 +46,14 @@ def test_verify_flags_a_changed_table(lake: Path) -> None:
     with duckdb.connect() as con:
         con.execute("attach 'ducklake:sqlite:duckdata/catalog.sqlite' as lake")
         con.execute("insert into lake.main.small values (2, 'b')")
+    assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is False
+
+
+def test_verify_flags_a_changed_partition(lake: Path) -> None:
+    dd_flock.build(str(lake / "duckdata"), lake)
+    with duckdb.connect() as con:
+        con.execute("attach 'ducklake:sqlite:duckdata/catalog.sqlite' as lake")
+        con.execute("update lake.main.parts set x = 3 where filename = 'b'")
     assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is False
 
 
