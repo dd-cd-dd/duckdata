@@ -86,7 +86,7 @@ extend-immutable-calls = ["dd_scrape.bls._common.FetchArgs"]  # frozen attrs: a 
 "**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/dd_clean/tests", "packages/dd_scrape/tests", "packages/duckdata/tests", "packages/incubate/tests"]
+testpaths = ["packages/dd_clean/tests", "packages/dd_flock/tests", "packages/dd_scrape/tests", "packages/duckdata/tests", "packages/incubate/tests"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["dd_clean", "dd_flock", "dd_scrape", "duckdata", "incubate"]
