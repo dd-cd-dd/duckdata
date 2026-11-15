@@ -48,7 +48,7 @@ const lake: LakeIdentity = {
   wasmPackage: "1.33.1-dev115.0",
 };
 const base = {
-  formatVersion: 4 as const,
+  formatVersion: 5 as const,
   key: KEY,
   runId: RUN_ID,
   workerId: "22222222-2222-4222-8222-222222222222",
@@ -367,7 +367,7 @@ describe("engineLine", () => {
       "Loading DuckDB engine from jsDelivr (≈7 MB download) · 12.3 MB unpacked… 2.1 s",
     );
     expect(by["loading-extensions"]?.text).toBe(
-      "Loading extensions httpfs, ducklake, json from extensions.duckdb.org… 2.1 s",
+      "Loading extensions httpfs, ducklake, json, icu from extensions.duckdb.org… 2.1 s",
     );
     expect(by["attaching-lake"]?.text).toBe(
       "Attaching lake http://localhost:5173/catalog.duckdb… 2.1 s",

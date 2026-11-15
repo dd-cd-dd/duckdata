@@ -65,6 +65,25 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   ]);
 });
 
+test("TIMESTAMPTZ casts and arithmetic work as the first query of a fresh engine", async ({
+  page,
+}) => {
+  // Every lake table has TIMESTAMPTZ columns; without ICU loaded at boot these fail with
+  // "Unimplemented type for cast" or "No function matches" until some other query autoloads it.
+  const lines = await harness(page, [
+    [
+      "sql",
+      "select concat_ws(' | ', (max(dd_as_at_date) - min(dd_sourced_at)) is not null, " +
+        "min(dd_sourced_at)::date is not null, date_trunc('day', min(dd_sourced_at)) is not null, " +
+        "current_setting('TimeZone')) r from lake.raw.bls.oews.area",
+    ],
+  ]);
+  expect(lines.slice(1)).toEqual([
+    expect.stringMatching(/^fresh done rows=1 .* first=true \| true \| true \| UTC$/),
+    "end cache-off=0",
+  ]);
+});
+
 test("a Parser Error raised after earlier statements ran still turns the cache off", async ({
   page,
 }) => {

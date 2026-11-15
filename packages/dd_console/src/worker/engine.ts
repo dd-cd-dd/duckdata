@@ -78,6 +78,7 @@ import {
   QUOTE_CATEGORIES,
   SCHEMAS_SQL,
   SNAPSHOT_SQL,
+  TIMEZONE_SQL,
   VERSION_SQL,
   type ColumnRow,
   type SchemaRow,
@@ -684,6 +685,7 @@ async function start(lakeUrl: string): Promise<void> {
     for (const extension of EXTENSIONS) {
       conn.query<NoColumns>(`LOAD ${extension}`);
     }
+    conn.query<NoColumns>(TIMEZONE_SQL);
     const probe = classify(conn, "select 1");
     if (probe.kind !== "statements" || probe.cacheability.kind !== "cacheable") {
       throw new Error(`statement classifier unavailable: ${probe.seen}`);

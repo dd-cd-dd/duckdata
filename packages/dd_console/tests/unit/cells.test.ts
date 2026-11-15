@@ -202,7 +202,7 @@ describe("formatCell", () => {
         "timestamp_ns '1969-12-31 23:59:59.000000001'",
         "timestamp_ns '2262-04-10 01:02:03.123456789'",
       ],
-      // UTC, and this engine has no ICU, so DuckDB's own text ends in +00.
+      // UTC, and the engine runs in TimeZone UTC, so DuckDB's own text ends in +00.
       timestamptz: [
         "timestamptz '2024-01-02 03:04:05.5+00'",
         "timestamptz '1969-12-31 23:59:59+00'",

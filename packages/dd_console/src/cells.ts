@@ -240,7 +240,7 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
     const perSecond = PER_SECOND[type.unit];
     const perDay = 86_400n * perSecond;
     const days = floorDiv(value, perDay);
-    // TIMESTAMPTZ arrives in UTC, and this engine has no ICU to print it in any other zone, so
+    // TIMESTAMPTZ arrives in UTC, and the engine runs with TimeZone = 'UTC' (TIMEZONE_SQL), so
     // DuckDB's own text always ends in +00.
     const zone = typeof type.timezone === "string" && type.timezone !== "" ? "+00" : "";
     return text(`${dateText(days)} ${clockText(value - days * perDay, perSecond)}${zone}`);

@@ -106,8 +106,18 @@ export function splitStatements(sql: string): string[] {
 // Boot SQL
 // ---------------------------------------------------------------------------------------------
 
-/** Loaded explicitly, in this order, before ATTACH; nothing relies on autoloading. */
-export const EXTENSIONS = ["httpfs", "ducklake", "json"] as const;
+/**
+ * Loaded explicitly, in this order, before ATTACH; nothing relies on autoloading. ICU is here so
+ * that TIMESTAMPTZ casts and arithmetic (`tstz::date`, `tstz - tstz`, date_trunc) work from the
+ * first query: autoloaded on demand, they failed or worked depending on what ran earlier.
+ */
+export const EXTENSIONS = ["httpfs", "ducklake", "json", "icu"] as const;
+
+/**
+ * Run after ICU loads. TIMESTAMPTZ values then print in UTC (`+00`) whatever the browser's zone, so
+ * DuckDB's own `::varchar` and the console's cells agree.
+ */
+export const TIMEZONE_SQL = "SET TimeZone = 'UTC'";
 
 /** Attach the published lake read-only, with its data path pointed at <lakeUrl>duckdata/. */
 export function attachSql(lakeUrl: string): string {

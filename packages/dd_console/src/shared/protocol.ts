@@ -12,7 +12,7 @@ import * as v from "valibot";
 // Constants
 // ---------------------------------------------------------------------------------------------
 
-export const FORMAT_VERSION = 4 as const;
+export const FORMAT_VERSION = 5 as const;
 /** DuckDB's memory_limit, in GB, set when the engine starts. Results stream to OPFS, so this
  * bounds the engine only, never the size of a stored result. */
 export const MEMORY_LIMIT_GB = 2;

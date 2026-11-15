@@ -37,7 +37,7 @@ const lake: LakeIdentity = {
 };
 
 const base = {
-  formatVersion: 4,
+  formatVersion: 5,
   key: KEY,
   runId: RUN_ID,
   workerId: WORKER_ID,
@@ -284,7 +284,7 @@ describe("RunManifestSchema", () => {
       "a format v3 manifest, whose lake has no catalog fingerprint",
       { ...done, formatVersion: 3, lake: { ...lake, catalogFingerprint: undefined } },
     ],
-    ["another format version", { ...done, formatVersion: 5 }],
+    ["another format version", { ...done, formatVersion: 6 }],
     ["a string count", { ...done, rowsStored: "1" }],
     ["a fractional count", { ...done, bytesStored: 1.5 }],
     ["a negative count", { ...done, rowsStored: -1 }],

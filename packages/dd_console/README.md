@@ -100,7 +100,7 @@ A result is reused only when it is safe to:
  main thread (App.svelte)                          module worker (src/worker/engine.ts)
  ┌──────────────────────────────┐  ToWorker         ┌──────────────────────────────────────┐
  │ EngineView / RunView         │ ───────────────▶  │ duckdb-wasm blocking build           │
- │ status.ts: every state → text│  start, submit,   │ LOAD httpfs, ducklake, json          │
+ │ status.ts: every state → text│  start, submit,   │ LOAD httpfs, ducklake, json, icu     │
  │ Tree, Editor, Results        │  cancel, clear    │ ATTACH ducklake:<lake>catalog.duckdb │
  │                              │  ◀─────────────── │ classify → run → stream Arrow IPC    │
  │ poll every 100 ms:           │  FromWorker       │ chunks straight into OPFS            │
@@ -109,7 +109,7 @@ A result is reused only when it is safe to:
  └──────────────┬───────────────┘                   └──────────────────┬───────────────────┘
                 │ read only                                            │ only writer
                 ▼                                                      ▼
-        OPFS /lake-console/v4/queries/<key>/<runId>.json    RunManifest (replaced atomically)
+        OPFS /lake-console/v5/queries/<key>/<runId>.json    RunManifest (replaced atomically)
                                             <runId>.arrows  schema + batches + EOS
 ```
 
@@ -153,8 +153,9 @@ A result is reused only when it is safe to:
   base (single-threaded) wasm, so the page needs no COOP/COEP headers.
 - **Runtime network.** The wasm (33.75 MB, about 7 MB brotli) always comes from jsDelivr, pinned
   to the package version: it is over Cloudflare Pages' 25 MiB file limit, so it cannot sit beside
-  the page there. httpfs, ducklake and json come from extensions.duckdb.org, loaded explicitly in
-  that order. Dev and e2e therefore need the internet; neither runs offline.
+  the page there. httpfs, ducklake, json and icu come from extensions.duckdb.org, loaded
+  explicitly in that order, so every engine starts in the same state (ICU, with `TimeZone` set to
+  UTC, makes TIMESTAMPTZ casts and arithmetic work from the first query). Dev and e2e therefore need the internet; neither runs offline.
 - **A cross-origin lake** must allow GET and HEAD with `Range` and `If-Match` and expose `ETag`,
   `Last-Modified`, `Content-Range` and `Content-Length`; `tests/e2e/strict-server.ts` sends a set
   that works.
@@ -163,12 +164,12 @@ A result is reused only when it is safe to:
 - **Each tab boots its own engine** (about 1.5 s plus the wasm).
 - **Big results take browser storage.** A result is as big as its Arrow IPC form (`select *` of
   the 6M-row `lake.raw.bls.oews.series` is about 1.6 GB), and it stays cached until [Clear cache]
-  or a quota error. Results are stored under format `v4`; [Clear cache] also removes the
+  or a quota error. Results are stored under format `v5`; [Clear cache] also removes the
   directories of older formats.
 - **Cells.** Every value is formatted as DuckDB's own `::varchar` prints it, from the raw Arrow
   buffers where Arrow's own values are lossy: integers, decimals (HUGEINT included; a
   DECIMAL(p,p) has no integer digit, `.5`), floats (`1.0`, `1e+16`, `nan`, `-0.0`), dates,
-  timestamps (TIMESTAMPTZ in UTC, `+00`: the engine has no ICU), times, intervals, and lists,
+  timestamps (TIMESTAMPTZ in UTC, `+00`: the engine runs with `TimeZone = 'UTC'`), times, intervals, and lists,
   structs and maps item by item (`[1, 2, NULL]`, `{'a': x}`, `{k=1}`). Known limits, each pinned in
   `tests/unit/cells.test.ts`: UHUGEINT values of 2^127 and above arrive as a signed Decimal(38,0)
   and show as negative; TIMETZ arrives as a plain TIME, so its offset is dropped (`12:34:56` for
