@@ -83,6 +83,9 @@ export type RunView =
   | { s: "cancelled"; runId: string; how: "force-stopped-engine-restarted" }
   | { s: "rejected"; runId: string; reason: RejectReason };
 
+/** A run whose stored result is in memory. */
+export type DoneRunView = Extract<RunView, { s: "done" }>;
+
 /** The run states that are still waiting on the engine or on browser storage. */
 export type ActiveRunView = Extract<RunView, { s: "submitted" | "running" | "reading-result" }>;
 

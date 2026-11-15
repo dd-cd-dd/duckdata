@@ -24,6 +24,7 @@
     type EngineView,
     engineLine,
     isActive,
+    pageCount,
     type RunAction,
     type RunView,
     runGate,
@@ -32,6 +33,7 @@
   import { readArrows, readManifest } from "./store";
   import Editor from "./Editor.svelte";
   import Tree from "./Tree.svelte";
+  import Results from "./Results.svelte";
   import type { Completion, EditorApi } from "./editor";
 
   /** ?lake=<http(s) URL ending in /> overrides the default: the directory this page is served from. */
@@ -409,6 +411,15 @@
     }
   }
 
+  function showPage(page: number): void {
+    if (runView.s === "done") {
+      runView = {
+        ...runView,
+        page: Math.min(Math.max(0, page), pageCount(runView.table.numRows) - 1),
+      };
+    }
+  }
+
   function insert(text: string): void {
     if (editor.kind === "ready") {
       editor.api.insert(text);
@@ -494,11 +505,9 @@
     </section>
 
     {#if runView.s === "done"}
-      <p class="hint">
-        Stored table: {runView.table.numRows} rows × {runView.table.numCols} columns ({runView.table.schema.fields
-          .map((f) => f.name)
-          .join(", ")})
-      </p>
+      {#key runView.runId}
+        <Results run={runView} editorText={sql} onPage={showPage} />
+      {/key}
     {/if}
   </main>
 
