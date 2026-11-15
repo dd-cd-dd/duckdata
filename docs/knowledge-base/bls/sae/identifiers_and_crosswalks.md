@@ -195,7 +195,7 @@ The same monthly survey and sample, estimated separately with other cells, model
 - **Codes.** `ce` series ids have no geography, so the join is on `industry_code`, seasonal adjustment and period.
   Codes that do not mean the same industry: `15000000` (none in `ce`), `41000000` (`ce` wholesale is `41420000`),
   `43000000` (here with utilities, in `ce` without), `43220000` (`ce` utilities is `44220000`, supersector `44`),
-  `43400089` (`ce` transportation and warehousing is `43000000`) ([CES identifiers](../ces/series_id_and_classifications.md)).
+  `43400089` (`ce` transportation and warehousing is `43000000`) ([CES identifiers](../ces/identifiers_and_crosswalks.md)).
 - **Measures.** `sm` has 13 of `ce`'s data types under the same codes. The diffusion indexes share `21`-`24` but
   average over industries in `ce` and over areas here.
 
