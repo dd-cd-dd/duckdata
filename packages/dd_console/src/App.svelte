@@ -402,8 +402,8 @@
     if (runView.s !== "done" || runView.runId !== runId || runView.page !== loading) {
       return;
     }
-    // Another tab's Clear cache or startup sweep deleted it: the whole result is gone, so the RUN
-    // line, the header and the pager must all stop saying Done.
+    // Another tab deleted it (Clear cache, a startup sweep, a fresh run of the same SQL): the whole
+    // result is gone, so the RUN line, the header and the pager must all stop saying Done.
     if (read.kind === "removed") {
       runView = { s: "discarded", runId, why: "removed-elsewhere", rows: m.rowsStored };
       return;

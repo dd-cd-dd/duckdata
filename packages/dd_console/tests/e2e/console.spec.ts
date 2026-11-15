@@ -193,6 +193,18 @@ async function opfsReport(page: Page): Promise<{ problems: string[]; notReusable
       notReusable.push(`${runId}: ${m.state} ${m.state === "done" ? m.cacheability.kind : ""}`);
     }
   }
+  // A cache hit only takes the newest copy; [Run fresh] removes the older ones.
+  const reusableByKey = new Map<string, number>();
+  for (const m of manifests.values()) {
+    if (m.state === "done" && m.cacheability.kind === "cacheable") {
+      reusableByKey.set(m.key, (reusableByKey.get(m.key) ?? 0) + 1);
+    }
+  }
+  for (const [key, count] of reusableByKey) {
+    if (count > 1) {
+      problems.push(`${key.slice(0, 12)}: ${String(count)} reusable copies of one result`);
+    }
+  }
   return { problems, notReusable };
 }
 
@@ -741,8 +753,8 @@ test("a result another tab's Clear cache deleted is discarded on the next page r
     await ui(first).button("Next").click();
     // The RUN line, the header and the pager all stop saying the result is there.
     await expect(ui(first).run).toHaveText(
-      "Result discarded: another tab's Clear cache or startup sweep deleted it (5,000 rows) — " +
-        "run again to see it",
+      "Result discarded: another tab deleted it (5,000 rows) by clearing the cache, in its " +
+        "startup sweep, or by running the same SQL fresh — run again to see it",
     );
     await expect(first.getByRole("region", { name: "Result" })).toHaveCount(0);
   } finally {

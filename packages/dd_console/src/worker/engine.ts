@@ -1219,6 +1219,9 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
       if (outcome.kind === "done" && previous.kind === "run" && previous.runId === runId) {
         previous = { ...previous, keep: base.cacheability.kind === "cacheable" };
       }
+      if (outcome.kind === "done" && base.cacheability.kind === "cacheable") {
+        await removeSuperseded(base.key, keyDir, runId);
+      }
     } catch (e) {
       // The manifest still says running. Removing the result frees the space a full storage
       // needs for a small failed manifest that says what happened; if even that cannot be
@@ -1259,6 +1262,29 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     post({ type: "cache", stats: counted.stats, cleared: { kind: "no" } });
   } catch {
     // Stats are refreshed again after the next run or clear.
+  }
+}
+
+/**
+ * Remove the reusable runs of `key` other than `runId`, which has just stored the same result
+ * afresh ([Run fresh]). A cache hit only ever takes the newest, so older copies could never be
+ * reused, yet they kept their storage and the cache bar counted them. Best effort: a run another
+ * tab has open is skipped and swept later.
+ */
+async function removeSuperseded(
+  key: string,
+  keyDir: FileSystemDirectoryHandle,
+  runId: string,
+): Promise<void> {
+  try {
+    for (const run of await listRuns({ kind: "key", key, keyDir })) {
+      if (run.runId !== runId && reusable(run)) {
+        await removeEntry(keyDir, arrowsFileName(run.runId), false);
+        await removeEntry(keyDir, manifestFileName(run.runId), false);
+      }
+    }
+  } catch {
+    // The copies stay; they are only wasted space.
   }
 }
 

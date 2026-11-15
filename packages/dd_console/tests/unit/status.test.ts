@@ -508,8 +508,8 @@ describe("runLine", () => {
       "Result discarded: Clear cache deleted it (1,001 rows) — run again to see it",
     );
     expect(by["discarded elsewhere"]?.text).toBe(
-      "Result discarded: another tab's Clear cache or startup sweep deleted it (5,000 rows) — " +
-        "run again to see it",
+      "Result discarded: another tab deleted it (5,000 rows) by clearing the cache, in its " +
+        "startup sweep, or by running the same SQL fresh — run again to see it",
     );
     expect(by["discarded restarted"]?.text).toBe(
       "Result discarded: the engine was restarted, and a result that was not cached is deleted " +

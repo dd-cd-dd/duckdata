@@ -92,8 +92,9 @@ export type RunView =
   /**
    * A done result that was deleted while it was shown. This tab deleted it itself: Clear cache
    * removes every result it shows, and a new engine's startup sweep removes the uncached results
-   * of the engine it replaced. Or another tab's Clear cache or startup sweep did, which shows when
-   * a page read finds the file gone.
+   * of the engine it replaced. Or another tab did (Clear cache, its startup sweep, or a fresh run
+   * of the same SQL, which replaces the cached copy), which shows when a page read finds the file
+   * gone.
    */
   | {
       s: "discarded";
@@ -332,8 +333,8 @@ export function runLine(view: RunView, cache: CacheView, now: number): StatusLin
           view.why === "cache-cleared"
             ? `Result discarded: Clear cache deleted it (${fmtRows(view.rows)}) — run again to see it`
             : view.why === "removed-elsewhere"
-              ? `Result discarded: another tab's Clear cache or startup sweep deleted it ` +
-                `(${fmtRows(view.rows)}) — run again to see it`
+              ? `Result discarded: another tab deleted it (${fmtRows(view.rows)}) by clearing the ` +
+                "cache, in its startup sweep, or by running the same SQL fresh — run again to see it"
               : `Result discarded: the engine was restarted, and a result that was not cached is ` +
                 `deleted with the engine that ran it (${fmtRows(view.rows)}); temp tables and ` +
                 "settings went with it too — run again to see it",

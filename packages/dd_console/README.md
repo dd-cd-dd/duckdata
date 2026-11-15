@@ -97,7 +97,8 @@ A result is reused only when it is safe to:
   so it does not count; a statement that fails part-way still does, because the statements before
   it already ran.
 - [Run fresh] on a CACHED result runs that result's SQL again regardless, even if the editor has
-  changed since.
+  changed since. The new result replaces the cached copy: only the newest copy of a result is
+  ever reused, so older ones are deleted rather than kept and counted.
 
 ## Architecture
 
