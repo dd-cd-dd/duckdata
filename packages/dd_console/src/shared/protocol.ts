@@ -337,6 +337,36 @@ export function errorText(e: unknown): string {
     : String(e);
 }
 
+const DuckDBErrorJsonSchema = v.object({
+  exception_type: v.string(),
+  exception_message: v.string(),
+});
+
+/**
+ * A DuckDB error as text, verbatim. startPendingQuery reports parser errors as JSON,
+ * {"exception_type":"Parser","exception_message":"syntax error …\n\nLINE 1: …"}, where conn.query
+ * reports the same error as "Parser Error: syntax error …". The JSON form becomes that text form,
+ * so every error reads the same and duckdbErrorPrefix finds its class. Anything else is
+ * errorText(e), unchanged.
+ */
+export function duckdbErrorText(e: unknown): string {
+  const text = errorText(e);
+  if (!text.startsWith("{")) {
+    return text;
+  }
+  const raw = ((): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  })();
+  const parsed = v.safeParse(DuckDBErrorJsonSchema, raw);
+  return parsed.success
+    ? `${parsed.output.exception_type} Error: ${parsed.output.exception_message}`
+    : text;
+}
+
 /** DuckDB's error class at the start of a message, e.g. "Catalog Error", "IO Error". */
 export function duckdbErrorPrefix(
   message: string,

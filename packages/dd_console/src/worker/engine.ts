@@ -1,0 +1,1226 @@
+// The query worker. It runs the duckdb-wasm blocking build in this module worker, attaches the
+// published lake over HTTP, and streams each run's raw Arrow IPC chunks straight into OPFS:
+//
+//   /lake-console/v1/queries/<key>/<runId>.json    RunManifest, replaced atomically on every write
+//   /lake-console/v1/queries/<key>/<runId>.arrows  schema message + record batches + EOS
+//
+// The UI never receives result data by message. It polls the manifest and reads the .arrows file
+// once the manifest says done. Only this worker writes to OPFS. Each worker holds the Web Lock
+// lake-console-worker:<workerId> for its whole life, so housekeeping in any tab can tell a live
+// worker's runs from a dead worker's leftovers.
+
+import {
+  List,
+  MessageReader,
+  Vector,
+  type Bool,
+  type Table,
+  type TypeMap,
+  type Utf8,
+} from "apache-arrow";
+import {
+  BROWSER_RUNTIME,
+  createDuckDB,
+  PACKAGE_VERSION,
+  VoidLogger,
+  type DuckDBBindings,
+  type DuckDBConnection,
+} from "duckdb-blocking";
+import * as v from "valibot";
+import {
+  arrowsFileName,
+  type Cacheability,
+  type CacheMode,
+  type CacheStats,
+  type DoneManifest,
+  duckdbErrorPrefix,
+  duckdbErrorText,
+  ENGINE_POLL_MS,
+  type EngineStage,
+  errorText,
+  type FailedAt,
+  FORMAT_VERSION,
+  type FromWorker,
+  HEARTBEAT_MS,
+  keyInput,
+  type LakeIdentity,
+  LIMITS,
+  manifestFileName,
+  normalizeSql,
+  QUERIES_PATH,
+  ROOT_DIR,
+  type RunError,
+  runFile,
+  type RunManifest,
+  RunManifestSchema,
+  type RunningManifest,
+  sha256Hex,
+  ToWorkerSchema,
+  VERSION_DIR,
+  workerLockName,
+} from "../shared/protocol";
+import {
+  attachSql,
+  buildCatalog,
+  CLASSIFY_SQL,
+  COLUMNS_SQL,
+  EXTENSIONS,
+  KEYWORDS_SQL,
+  QUOTE_CATEGORIES,
+  SCHEMAS_SQL,
+  SNAPSHOT_SQL,
+  VERSION_SQL,
+  type ColumnRow,
+  type SchemaRow,
+} from "../shared/sql";
+
+// ---------------------------------------------------------------------------------------------
+// If-Match fix (duckdb-wasm#2306)
+// ---------------------------------------------------------------------------------------------
+//
+// httpfs sends `If-Match: <etag>` on its range reads of catalog.duckdb, but the wasm runtime passes
+// every header value except Authorization through encodeURI before XMLHttpRequest.setRequestHeader,
+// so the server receives `If-Match: %22…%22`. A server that enforces If-Match (nginx, Caddy, S3,
+// R2) answers 412 and ATTACH fails with "ETag on reading file … changed after it was opened". The
+// blocking build has the same code as the async one. Lenient servers, including Vite's dev server
+// (sirv only looks at If-None-Match), ignore the header, which hides the bug.
+//
+// The runtime looks XMLHttpRequest up on the global object for every request, so this worker
+// replaces it with a subclass that undoes the encoding on If-Match only, and only when the value is
+// exactly what encodeURI produces, so a runtime that stops encoding (upstream PR #2297) passes
+// through unchanged. Fixing it here, rather than stripping ETag on the server, keeps the ETag
+// check working on every host and keeps ETag in the republish fingerprint.
+// tests/unit/engine.test.ts fails when the bundled runtime stops encoding header values, and
+// tests/e2e/engine.spec.ts attaches through a server that answers 412 to a wrong If-Match.
+
+class IfMatchDecodingXMLHttpRequest extends XMLHttpRequest {
+  override setRequestHeader(name: string, value: string): void {
+    super.setRequestHeader(name, name.toLowerCase() === "if-match" ? undoEncodeUri(value) : value);
+  }
+}
+
+function undoEncodeUri(value: string): string {
+  try {
+    const decoded = decodeURI(value);
+    return encodeURI(decoded) === value ? decoded : value;
+  } catch {
+    return value;
+  }
+}
+
+self.XMLHttpRequest = IfMatchDecodingXMLHttpRequest;
+
+// ---------------------------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------------------------
+
+type Fingerprint = { kind: "on"; value: string } | { kind: "off" };
+
+interface Ready {
+  s: "ready";
+  bindings: DuckDBBindings;
+  connId: number;
+  conn: DuckDBConnection;
+  lake: LakeIdentity;
+  cache: { kind: "on" } | { kind: "off" };
+  fingerprint: Fingerprint;
+  /** /lake-console */
+  root: FileSystemDirectoryHandle;
+  /** /lake-console/v1/queries */
+  queries: FileSystemDirectoryHandle;
+}
+
+type Engine =
+  | { s: "new" }
+  | { s: "booting"; stage: EngineStage }
+  | Ready
+  | { s: "lake-changed" }
+  | { s: "failed" };
+
+interface ActiveRun {
+  kind: "run";
+  runId: string;
+  cancelRequested: boolean;
+}
+
+let engine: Engine = { s: "new" };
+let active: { kind: "none" } | ActiveRun | { kind: "clearing" } = { kind: "none" };
+/** The last run this worker wrote; dropped at the next submit unless it is reusable. */
+let previous:
+  | { kind: "none" }
+  | { kind: "run"; keyDir: FileSystemDirectoryHandle; runId: string; keep: boolean } = {
+  kind: "none",
+};
+const workerId = crypto.randomUUID();
+/** `engine` as it is now; TypeScript keeps a narrowed `engine` across awaits, which is wrong. */
+const currentEngine = (): Engine => engine;
+
+const post = (msg: FromWorker): void => {
+  postMessage(msg);
+};
+
+/** Let queued messages (cancel, clear-cache) run between engine polls. */
+const yieldToLoop = (): Promise<void> =>
+  new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(0);
+  });
+
+// ---------------------------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------------------------
+
+/** Something a b.* call into DuckDB threw. The message is DuckDB's, verbatim. */
+class DuckDBCallError extends Error {
+  readonly original: unknown;
+  constructor(original: unknown) {
+    super(duckdbErrorText(original));
+    this.name = "DuckDBCallError";
+    this.original = original;
+  }
+}
+
+function duck<R>(call: () => R): R {
+  try {
+    return call();
+  } catch (e) {
+    throw new DuckDBCallError(e);
+  }
+}
+
+/** The WebAssembly trap behind an error, if there is one: the engine is then unusable. */
+function crashOf(e: unknown): { kind: "crash"; text: string } | { kind: "none" } {
+  const original = e instanceof DuckDBCallError ? e.original : e;
+  return original instanceof WebAssembly.RuntimeError
+    ? { kind: "crash", text: errorText(original) }
+    : { kind: "none" };
+}
+
+const STORAGE_ERRORS = ["QuotaExceededError", "NoModificationAllowedError", "NotFoundError"];
+
+function runError(e: unknown): RunError {
+  const crash = crashOf(e);
+  if (crash.kind === "crash") {
+    return {
+      kind: "internal",
+      message: `DuckDB engine crashed (${crash.text}); the engine must be restarted`,
+    };
+  }
+  if (e instanceof DuckDBCallError) {
+    return { kind: "engine", message: e.message };
+  }
+  if (e instanceof DOMException && STORAGE_ERRORS.includes(e.name)) {
+    return { kind: "storage", message: errorText(e) };
+  }
+  return { kind: "internal", message: errorText(e) };
+}
+
+/** Fail the engine if `e` is a WebAssembly trap. */
+function failIfCrashed(e: unknown, at: FailedAt): void {
+  const crash = crashOf(e);
+  if (crash.kind === "crash") {
+    engine = { s: "failed" };
+    post({ type: "engine-failed", at, error: crash.text });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Typed reads of DuckDB results: every value enters as unknown and is narrowed here.
+// ---------------------------------------------------------------------------------------------
+
+type NoColumns = Record<string, never>;
+
+function textAt<T extends TypeMap>(table: Table<T>, column: keyof T & string, row: number): string {
+  const value: unknown = table.getChild(column)?.get(row);
+  if (typeof value !== "string") {
+    throw new Error(`expected text in ${column} row ${String(row)}, got ${String(value)}`);
+  }
+  return value;
+}
+
+function boolAt<T extends TypeMap>(
+  table: Table<T>,
+  column: keyof T & string,
+  row: number,
+): boolean {
+  const value: unknown = table.getChild(column)?.get(row);
+  if (typeof value !== "boolean") {
+    throw new Error(`expected a boolean in ${column} row ${String(row)}, got ${String(value)}`);
+  }
+  return value;
+}
+
+function textListAt<T extends TypeMap>(
+  table: Table<T>,
+  column: keyof T & string,
+  row: number,
+): string[] {
+  const value: unknown = table.getChild(column)?.get(row);
+  if (!(value instanceof Vector)) {
+    throw new Error(`expected a list in ${column} row ${String(row)}, got ${String(value)}`);
+  }
+  const items: string[] = [];
+  for (const item of value) {
+    const text: unknown = item;
+    if (typeof text !== "string") {
+      throw new Error(`expected text items in ${column} row ${String(row)}, got ${String(text)}`);
+    }
+    items.push(text);
+  }
+  return items;
+}
+
+/** CLASSIFY_SQL's verdict, plus what came back, for the boot probe's error message. */
+function classify(
+  conn: DuckDBConnection,
+  sql: string,
+): { cacheability: Exclude<Cacheability, { kind: "cache-off" }>; seen: string } {
+  const table = conn.query<{ e: Utf8; volatile: List<Utf8> }>(CLASSIFY_SQL(sql));
+  const e: unknown = table.getChild("e")?.get(0);
+  const volatile: unknown = table.getChild("volatile")?.get(0);
+  const functions: string[] = [];
+  if (volatile instanceof Vector) {
+    for (const item of volatile) {
+      const name: unknown = item;
+      functions.push(String(name));
+    }
+  }
+  const seen = `e=${String(e)}, volatile=${volatile instanceof Vector ? `[${functions.join(", ")}]` : String(volatile)}`;
+  if (e !== "false" || !(volatile instanceof Vector)) {
+    return { cacheability: { kind: "not-select" }, seen };
+  }
+  return {
+    cacheability: functions.length === 0 ? { kind: "cacheable" } : { kind: "volatile", functions },
+    seen,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The catalog's HTTP fingerprint, for the republish check
+// ---------------------------------------------------------------------------------------------
+
+/** ETag | Last-Modified | Content-Length of <lakeUrl>catalog.duckdb; off when both are absent. */
+async function catalogFingerprint(lakeUrl: string): Promise<Fingerprint> {
+  const response = await fetch(`${lakeUrl}catalog.duckdb`, { method: "HEAD", cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`HTTP ${String(response.status)} ${response.statusText}`.trimEnd());
+  }
+  const etag = response.headers.get("etag");
+  const lastModified = response.headers.get("last-modified");
+  return etag === null && lastModified === null
+    ? { kind: "off" }
+    : {
+        kind: "on",
+        value: [etag ?? "", lastModified ?? "", response.headers.get("content-length") ?? ""].join(
+          "|",
+        ),
+      };
+}
+
+// ---------------------------------------------------------------------------------------------
+// OPFS
+// ---------------------------------------------------------------------------------------------
+
+/** Remove an entry; another tab or a dying worker may have removed or locked it first. */
+async function removeEntry(
+  dir: FileSystemDirectoryHandle,
+  name: string,
+  recursive: boolean,
+): Promise<void> {
+  try {
+    await dir.removeEntry(name, { recursive });
+  } catch (e) {
+    if (
+      e instanceof DOMException &&
+      (e.name === "NotFoundError" || e.name === "NoModificationAllowedError")
+    ) {
+      return;
+    }
+    throw e;
+  }
+}
+
+async function writeManifest(keyDir: FileSystemDirectoryHandle, m: RunManifest): Promise<void> {
+  const file = await keyDir.getFileHandle(manifestFileName(m.runId), { create: true });
+  // createWritable writes to a swap file and replaces the manifest atomically on close.
+  const writable = await file.createWritable();
+  try {
+    await writable.write(JSON.stringify(m));
+    await writable.close();
+  } catch (e) {
+    await writable.abort().catch(() => undefined);
+    throw e;
+  }
+}
+
+interface StoredRun {
+  keyDir: FileSystemDirectoryHandle;
+  key: string;
+  runId: string;
+  manifest:
+    | { kind: "ok"; m: RunManifest }
+    | { kind: "invalid" }
+    | { kind: "unreadable" }
+    | { kind: "none" };
+  arrows: { kind: "file"; size: number } | { kind: "unreadable" } | { kind: "none" };
+}
+
+async function readStoredManifest(
+  file: FileSystemFileHandle,
+  key: string,
+  runId: string,
+): Promise<StoredRun["manifest"]> {
+  const text = await file
+    .getFile()
+    .then((f) => f.text())
+    .then(
+      (t): { kind: "ok"; text: string } => ({ kind: "ok", text: t }),
+      (): { kind: "unreadable" } => ({ kind: "unreadable" }),
+    );
+  if (text.kind === "unreadable") {
+    return text;
+  }
+  const raw = ((): unknown => {
+    try {
+      return JSON.parse(text.text);
+    } catch {
+      return undefined;
+    }
+  })();
+  const parsed = v.safeParse(RunManifestSchema, raw);
+  return parsed.success && parsed.output.key === key && parsed.output.runId === runId
+    ? { kind: "ok", m: parsed.output }
+    : { kind: "invalid" };
+}
+
+/** Every run under /queries, or under one key directory. */
+async function listRuns(
+  dirs:
+    | { kind: "all"; queries: FileSystemDirectoryHandle }
+    | { kind: "key"; key: string; keyDir: FileSystemDirectoryHandle },
+): Promise<StoredRun[]> {
+  const keyDirs: { key: string; keyDir: FileSystemDirectoryHandle }[] = [];
+  if (dirs.kind === "key") {
+    keyDirs.push({ key: dirs.key, keyDir: dirs.keyDir });
+  } else {
+    for await (const [key, handle] of dirs.queries.entries()) {
+      if (handle.kind === "directory") {
+        keyDirs.push({ key, keyDir: handle });
+      }
+    }
+  }
+  const runs: StoredRun[] = [];
+  for (const { key, keyDir } of keyDirs) {
+    const files = new Map<
+      string,
+      { json: FileSystemFileHandle | "none"; arrows: FileSystemFileHandle | "none" }
+    >();
+    for await (const [name, handle] of keyDir.entries()) {
+      const file = runFile(name);
+      if (handle.kind !== "file" || file.kind === "other") {
+        continue;
+      }
+      const entry = files.get(file.runId) ?? { json: "none", arrows: "none" };
+      files.set(
+        file.runId,
+        file.kind === "manifest" ? { ...entry, json: handle } : { ...entry, arrows: handle },
+      );
+    }
+    for (const [runId, { json, arrows }] of files) {
+      runs.push({
+        keyDir,
+        key,
+        runId,
+        manifest: json === "none" ? { kind: "none" } : await readStoredManifest(json, key, runId),
+        arrows:
+          arrows === "none"
+            ? { kind: "none" }
+            : await arrows.getFile().then(
+                (f): StoredRun["arrows"] => ({ kind: "file", size: f.size }),
+                (): StoredRun["arrows"] => ({ kind: "unreadable" }),
+              ),
+      });
+    }
+  }
+  return runs;
+}
+
+/** done + cacheable + the .arrows file is exactly as long as the manifest says. */
+function reusable(
+  run: StoredRun,
+): run is StoredRun & { manifest: { kind: "ok"; m: DoneManifest } } {
+  return (
+    run.manifest.kind === "ok" &&
+    run.manifest.m.state === "done" &&
+    run.manifest.m.cacheability.kind === "cacheable" &&
+    run.arrows.kind === "file" &&
+    run.arrows.size === run.manifest.m.bytesStored
+  );
+}
+
+async function liveWorkerLocks(): Promise<Set<string>> {
+  const snapshot = await navigator.locks.query();
+  return new Set(
+    (snapshot.held ?? []).flatMap((lock) => (lock.name === undefined ? [] : [lock.name])),
+  );
+}
+
+/**
+ * Walk every run and count the reusable ones.
+ * - count: remove nothing.
+ * - sweep (boot): keep live workers' runs and reusable runs; remove everything else, including
+ *   unparseable manifests, orphaned .arrows files and dead workers' unfinished runs.
+ * - clear (Clear cache): remove reusable runs whoever owns them, this worker's runs and dead
+ *   workers' runs; skip and count other live workers' runs.
+ * Each run is handled in its own try/catch; one bad entry never stops the walk. Key directories
+ * are never removed, so no other tab can lose the directory it is about to write into.
+ */
+async function housekeep(
+  queries: FileSystemDirectoryHandle,
+  mode: "count" | "sweep" | "clear",
+): Promise<{ stats: CacheStats; removedRuns: number; removedBytes: number; skippedInUse: number }> {
+  const live = mode === "count" ? new Set<string>() : await liveWorkerLocks();
+  let reusableRuns = 0;
+  let reusableBytes = 0;
+  let removedRuns = 0;
+  let removedBytes = 0;
+  let skippedInUse = 0;
+  for (const run of await listRuns({ kind: "all", queries })) {
+    try {
+      const isReusable = reusable(run);
+      const owner: "this-worker" | "live-worker" | "dead-worker" | "unknown" =
+        run.manifest.kind !== "ok"
+          ? "unknown"
+          : run.manifest.m.workerId === workerId
+            ? "this-worker"
+            : live.has(workerLockName(run.manifest.m.workerId))
+              ? "live-worker"
+              : "dead-worker";
+      const unreadable = run.manifest.kind === "unreadable" || run.arrows.kind === "unreadable";
+      const decision: "keep" | "skip-in-use" | "remove" =
+        mode === "count" || unreadable
+          ? "keep"
+          : mode === "sweep"
+            ? owner === "this-worker" || owner === "live-worker" || isReusable
+              ? "keep"
+              : "remove"
+            : isReusable || owner !== "live-worker"
+              ? "remove"
+              : "skip-in-use";
+      if (decision === "remove") {
+        await removeEntry(run.keyDir, arrowsFileName(run.runId), false);
+        await removeEntry(run.keyDir, manifestFileName(run.runId), false);
+        removedRuns += 1;
+        removedBytes += run.arrows.kind === "file" ? run.arrows.size : 0;
+      } else if (isReusable) {
+        reusableRuns += 1;
+        reusableBytes += run.manifest.m.bytesStored;
+      } else if (decision === "skip-in-use") {
+        skippedInUse += 1;
+      }
+    } catch {
+      // A per-entry failure (another tab holds the file, the browser refused) skips that run.
+    }
+  }
+  return {
+    stats: { reusableRuns, reusableBytes, asOf: Date.now() },
+    removedRuns,
+    removedBytes,
+    skippedInUse,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------------------------
+
+async function start(lakeUrl: string): Promise<void> {
+  if (engine.s !== "new") {
+    return;
+  }
+  const t0 = performance.now();
+  let stage: EngineStage = "loading-engine";
+  const begin = (next: EngineStage): void => {
+    stage = next;
+    engine = { s: "booting", stage };
+    post({ type: "engine", stage, at: Date.now() });
+  };
+  try {
+    begin("loading-engine");
+    const bindings = await createDuckDB(
+      {
+        base: {
+          mainModule: `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${PACKAGE_VERSION}/dist/duckdb-base.wasm`,
+          mainWorker: "",
+        },
+      },
+      new VoidLogger(),
+      BROWSER_RUNTIME,
+    );
+    let lastProgress = Number.NEGATIVE_INFINITY;
+    await bindings.instantiate((p) => {
+      // bytesTotal is the compressed content-length; bytesLoaded counts decompressed bytes.
+      const now = performance.now();
+      if (p.bytesLoaded > 0 && now - lastProgress >= 250) {
+        lastProgress = now;
+        post({ type: "engine-progress", unpackedBytes: Math.round(p.bytesLoaded) });
+      }
+    });
+    bindings.open({ query: { queryPollingInterval: ENGINE_POLL_MS } });
+    const conn = bindings.connect();
+    const connId = conn.useUnsafe((_, id) => id);
+
+    begin("loading-extensions");
+    for (const extension of EXTENSIONS) {
+      conn.query<NoColumns>(`LOAD ${extension}`);
+    }
+    const probe = classify(conn, "select 1");
+    if (probe.cacheability.kind !== "cacheable") {
+      throw new Error(`statement classifier unavailable: ${probe.seen}`);
+    }
+
+    begin("attaching-lake");
+    const url = URL.canParse(lakeUrl) ? new URL(lakeUrl) : "invalid";
+    if (
+      url === "invalid" ||
+      !["http:", "https:"].includes(url.protocol) ||
+      !url.href.endsWith("/")
+    ) {
+      throw new Error(`invalid lake URL: ${lakeUrl} (need an http(s) URL ending in /)`);
+    }
+    const lakeHref = url.href;
+    const fingerprint = await catalogFingerprint(lakeHref).catch((e: unknown) => {
+      throw new Error(`catalog not reachable: ${lakeHref}catalog.duckdb: ${errorText(e)}`);
+    });
+    conn.query<NoColumns>(attachSql(lakeHref));
+
+    begin("reading-catalog");
+    const snapshot = conn.query<{ sid: Utf8; st: Utf8 }>(SNAPSHOT_SQL);
+    const version = conn.query<{ v: Utf8; s: Utf8 }>(VERSION_SQL);
+    const lake: LakeIdentity = {
+      lakeUrl: lakeHref,
+      snapshotId: textAt(snapshot, "sid", 0),
+      snapshotTime: textAt(snapshot, "st", 0),
+      duckdbVersion: textAt(version, "v", 0),
+      duckdbSourceId: textAt(version, "s", 0),
+      wasmPackage: PACKAGE_VERSION,
+    };
+    const schemas = conn.query<{ schema_oid: Utf8; path: List<Utf8> }>(SCHEMAS_SQL);
+    const schemaRows: SchemaRow[] = Array.from({ length: schemas.numRows }, (_, row) => ({
+      schema_oid: textAt(schemas, "schema_oid", row),
+      path: textListAt(schemas, "path", row),
+    }));
+    const columns = conn.query<{
+      schema_oid: Utf8;
+      table_name: Utf8;
+      est_rows: Utf8;
+      column_name: Utf8;
+      data_type: Utf8;
+      is_nullable: Bool;
+    }>(COLUMNS_SQL);
+    const columnRows: ColumnRow[] = Array.from({ length: columns.numRows }, (_, row) => ({
+      schema_oid: textAt(columns, "schema_oid", row),
+      table_name: textAt(columns, "table_name", row),
+      est_rows: textAt(columns, "est_rows", row),
+      column_name: textAt(columns, "column_name", row),
+      data_type: textAt(columns, "data_type", row),
+      is_nullable: boolAt(columns, "is_nullable", row),
+    }));
+    const catalog = buildCatalog(schemaRows, columnRows);
+    const keywordTable = conn.query<{ keyword_name: Utf8; keyword_category: Utf8 }>(KEYWORDS_SQL);
+    const keywords: string[] = [];
+    const quoteWords: string[] = [];
+    for (let row = 0; row < keywordTable.numRows; row += 1) {
+      const name = textAt(keywordTable, "keyword_name", row);
+      const category = textAt(keywordTable, "keyword_category", row);
+      keywords.push(name);
+      if (QUOTE_CATEGORIES.some((quoted) => quoted === category)) {
+        quoteWords.push(name);
+      }
+    }
+
+    begin("sweeping-cache");
+    // The lifetime lock: acquired now, released only when this worker dies.
+    await new Promise<void>((acquired, failed) => {
+      navigator.locks
+        .request(workerLockName(workerId), () => {
+          acquired();
+          return new Promise<never>(() => undefined);
+        })
+        .catch(failed);
+    });
+    const opfs = await navigator.storage.getDirectory();
+    const root = await opfs.getDirectoryHandle(ROOT_DIR, { create: true });
+    let queries = root;
+    for (const name of QUERIES_PATH.slice(1)) {
+      queries = await queries.getDirectoryHandle(name, { create: true });
+    }
+    // A sweep never fails boot: if the walk itself fails, count what is there instead.
+    const swept = await housekeep(queries, "sweep").catch(() => housekeep(queries, "count"));
+
+    engine = {
+      s: "ready",
+      bindings,
+      connId,
+      conn,
+      lake,
+      cache: { kind: "on" },
+      fingerprint,
+      root,
+      queries,
+    };
+    post({
+      type: "ready",
+      lake,
+      catalog,
+      keywords,
+      quoteWords,
+      republishCheck: fingerprint.kind,
+      cache: swept.stats,
+      bootMs: performance.now() - t0,
+    });
+  } catch (e) {
+    engine = { s: "failed" };
+    post({ type: "engine-failed", at: stage, error: duckdbErrorText(e) });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Submit
+// ---------------------------------------------------------------------------------------------
+
+type RunBase = Omit<RunningManifest, "state" | "phase" | "rowsStored" | "bytesStored">;
+
+type Outcome =
+  | {
+      kind: "done";
+      executeMs: number;
+      storeMs: number;
+      rowsStored: number;
+      bytesStored: number;
+      stop: DoneManifest["stop"];
+    }
+  | { kind: "cancelled"; phase: "executing" | "storing" }
+  | { kind: "failed"; phase: "executing" | "storing"; error: RunError; cause: unknown };
+
+const EOS = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
+
+/**
+ * Rows in the record batches of one IPC chunk. Each message's body is skipped explicitly: iterating
+ * a MessageReader reads only metadata, and would read the next body as a message.
+ */
+function chunkRows(chunk: Uint8Array): number {
+  const reader = new MessageReader(chunk);
+  let rows = 0;
+  for (let message = reader.readMessage(); message !== null; message = reader.readMessage()) {
+    reader.readMessageBody(message.bodyLength);
+    if (message.isRecordBatch()) {
+      rows += message.header().length;
+    }
+  }
+  return rows;
+}
+
+/**
+ * Close a result stream that was left before its zero-length end chunk. Until then every later
+ * query on this connection fails with "Resource In Use"; a new pending query, drained to its end,
+ * clears it. If this fails the connection is unusable and the engine fails.
+ */
+async function drain(ready: Ready): Promise<void> {
+  const { bindings: b, connId: c } = ready;
+  try {
+    let header = b.startPendingQuery(c, "select 1", false);
+    while (header === null) {
+      await yieldToLoop();
+      header = b.pollPendingQuery(c);
+    }
+    for (;;) {
+      const chunk = b.fetchQueryResults(c);
+      if (chunk === null) {
+        await yieldToLoop();
+      } else if (chunk.length === 0) {
+        return;
+      }
+    }
+  } catch (e) {
+    engine = { s: "failed" };
+    post({
+      type: "engine-failed",
+      at: "running-query",
+      error: `could not reset the connection after an unfinished result: ${duckdbErrorText(e)}`,
+    });
+  }
+}
+
+/**
+ * Execute the raw SQL and stream its result into <runId>.arrows, rewriting the running manifest
+ * at most every HEARTBEAT_MS. Manifest writes are only ever awaited inline here, never from a
+ * timer, so a heartbeat can never land after the terminal state. Never throws.
+ */
+async function execute(
+  ready: Ready,
+  run: ActiveRun,
+  sql: string,
+  keyDir: FileSystemDirectoryHandle,
+  base: RunBase,
+): Promise<Outcome> {
+  const { bindings: b, connId: c } = ready;
+  let phase: "executing" | "storing" = "executing";
+  let rowsStored = 0;
+  let bytesStored = 0;
+  let lastBeat = Date.now();
+  const heartbeat = async (force: boolean): Promise<void> => {
+    const now = Date.now();
+    if (force || now - lastBeat >= HEARTBEAT_MS) {
+      lastBeat = now;
+      await writeManifest(keyDir, {
+        ...base,
+        heartbeatAt: now,
+        state: "running",
+        phase,
+        rowsStored,
+        bytesStored,
+      });
+    }
+  };
+  const cancelRequested = (): boolean => run.cancelRequested;
+
+  // Executing. A heartbeat that fails here cancels the query and fails the run as storage.
+  const t0 = performance.now();
+  let heartbeatFailure: { kind: "none" } | { kind: "failed"; error: unknown } = { kind: "none" };
+  let header: Uint8Array;
+  try {
+    let pending = duck(() => b.startPendingQuery(c, sql, true));
+    while (pending === null) {
+      await yieldToLoop();
+      if (cancelRequested() || heartbeatFailure.kind === "failed") {
+        duck(() => b.cancelPendingQuery(c));
+      }
+      if (heartbeatFailure.kind === "none") {
+        try {
+          await heartbeat(false);
+        } catch (e) {
+          heartbeatFailure = { kind: "failed", error: e };
+        }
+      }
+      pending = duck(() => b.pollPendingQuery(c));
+    }
+    header = pending;
+  } catch (e) {
+    if (heartbeatFailure.kind === "failed") {
+      return {
+        kind: "failed",
+        phase,
+        error: runError(heartbeatFailure.error),
+        cause: heartbeatFailure.error,
+      };
+    }
+    return e instanceof DuckDBCallError && e.message === "query was canceled"
+      ? { kind: "cancelled", phase }
+      : { kind: "failed", phase, error: runError(e), cause: e };
+  }
+
+  // Storing: the header (schema message), then each chunk, then EOS, through one sync handle.
+  const tStore = performance.now();
+  phase = "storing";
+  let access: { kind: "none" } | { kind: "open"; handle: FileSystemSyncAccessHandle } = {
+    kind: "none",
+  };
+  let streamOpen = true;
+  let ended: { kind: "stored"; stop: DoneManifest["stop"] } | { kind: "cancelled" } = {
+    kind: "stored",
+    stop: "complete",
+  };
+  try {
+    if (heartbeatFailure.kind === "failed") {
+      throw heartbeatFailure.error;
+    }
+    await heartbeat(true);
+    const file = await keyDir.getFileHandle(arrowsFileName(base.runId), { create: true });
+    const handle = await file.createSyncAccessHandle();
+    access = { kind: "open", handle };
+    handle.truncate(0);
+    let at = handle.write(header, { at: 0 });
+    bytesStored = at;
+    for (;;) {
+      const chunk = duck(() => b.fetchQueryResults(c));
+      if (chunk === null) {
+        await yieldToLoop();
+        if (cancelRequested()) {
+          ended = { kind: "cancelled" };
+          break;
+        }
+        await heartbeat(false);
+        continue;
+      }
+      if (chunk.length === 0) {
+        streamOpen = false;
+        break;
+      }
+      at += handle.write(chunk, { at });
+      bytesStored = at;
+      rowsStored += chunkRows(chunk);
+      if (rowsStored >= LIMITS.maxRows || bytesStored >= LIMITS.maxBytes) {
+        // At a limit: the stream is complete only if the very next chunk is the end.
+        let next = duck(() => b.fetchQueryResults(c));
+        while (next === null) {
+          await yieldToLoop();
+          next = duck(() => b.fetchQueryResults(c));
+        }
+        if (next.length === 0) {
+          streamOpen = false;
+        } else {
+          ended = { kind: "stored", stop: rowsStored >= LIMITS.maxRows ? "max-rows" : "max-bytes" };
+        }
+        break;
+      }
+      await yieldToLoop();
+      if (cancelRequested()) {
+        ended = { kind: "cancelled" };
+        break;
+      }
+      await heartbeat(false);
+    }
+    if (ended.kind === "stored") {
+      handle.write(EOS, { at });
+      handle.flush();
+      bytesStored = handle.getSize();
+    }
+    handle.close();
+    access = { kind: "none" };
+  } catch (e) {
+    if (access.kind === "open") {
+      try {
+        access.handle.close();
+      } catch {
+        // Already closed or the file is gone; nothing more to release.
+      }
+    }
+    if (streamOpen && crashOf(e).kind === "none") {
+      await drain(ready);
+    }
+    await removeEntry(keyDir, arrowsFileName(base.runId), false).catch(() => undefined);
+    return { kind: "failed", phase, error: runError(e), cause: e };
+  }
+  if (streamOpen) {
+    await drain(ready);
+  }
+  if (ended.kind === "cancelled") {
+    await removeEntry(keyDir, arrowsFileName(base.runId), false).catch(() => undefined);
+    return { kind: "cancelled", phase };
+  }
+  return {
+    kind: "done",
+    executeMs: tStore - t0,
+    storeMs: performance.now() - tStore,
+    rowsStored,
+    bytesStored,
+    stop: ended.stop,
+  };
+}
+
+async function submit(runId: string, sql: string, cache: CacheMode): Promise<void> {
+  const submittedAt = Date.now();
+  const reject = (reason: Extract<FromWorker, { type: "rejected" }>["reason"]): void => {
+    post({ type: "rejected", requestedRunId: runId, reason });
+  };
+  // Synchronous checks, before any await, so a second submit or a cancel sees `active`.
+  if (engine.s === "lake-changed") {
+    reject("lake-changed");
+    return;
+  }
+  if (engine.s !== "ready") {
+    reject("not-ready");
+    return;
+  }
+  if (active.kind !== "none") {
+    reject("busy");
+    return;
+  }
+  if (normalizeSql(sql) === "") {
+    reject("empty-sql");
+    return;
+  }
+  const run: ActiveRun = { kind: "run", runId, cancelRequested: false };
+  active = run;
+  const ready = engine;
+  try {
+    // Before accepted: any error is reported as run-failed.
+    let prepared:
+      { kind: "stop" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase };
+    try {
+      prepared = await prepare(ready, run, sql, cache, submittedAt);
+    } catch (e) {
+      failIfCrashed(e, "running-query");
+      post({ type: "run-failed", requestedRunId: runId, error: runError(e) });
+      return;
+    }
+    if (prepared.kind === "stop") {
+      return;
+    }
+    const { keyDir, base } = prepared;
+    const outcome = await execute(ready, run, sql, keyDir, base);
+    const finishedAt = Date.now();
+    const terminal: RunManifest =
+      outcome.kind === "done"
+        ? {
+            ...base,
+            heartbeatAt: finishedAt,
+            state: "done",
+            finishedAt,
+            executeMs: outcome.executeMs,
+            storeMs: outcome.storeMs,
+            rowsStored: outcome.rowsStored,
+            bytesStored: outcome.bytesStored,
+            stop: outcome.stop,
+          }
+        : outcome.kind === "cancelled"
+          ? {
+              ...base,
+              heartbeatAt: finishedAt,
+              state: "cancelled",
+              finishedAt,
+              phase: outcome.phase,
+            }
+          : {
+              ...base,
+              heartbeatAt: finishedAt,
+              state: "failed",
+              finishedAt,
+              phase: outcome.phase,
+              error: outcome.error,
+            };
+    if (outcome.kind === "failed") {
+      failIfCrashed(outcome.cause, "running-query");
+    }
+    // Before the terminal manifest, so the UI hears cache-off before it can see the result.
+    // A statement that is not a SELECT may have changed session state (temp tables, settings,
+    // macros), so cached results can no longer be trusted for this engine. A parser error ran
+    // nothing, so it leaves the cache on.
+    const parserError =
+      outcome.kind === "failed" &&
+      outcome.error.kind === "engine" &&
+      ((p) => p.kind === "prefix" && p.prefix === "Parser Error")(
+        duckdbErrorPrefix(outcome.error.message),
+      );
+    // Read through a call: the awaits in execute may have failed the engine (crash, drain failure).
+    const engineNow = currentEngine();
+    if (base.cacheability.kind === "not-select" && !parserError && engineNow.s === "ready") {
+      engine = { ...engineNow, cache: { kind: "off" } };
+      post({
+        type: "cache-off",
+        becauseRunId: runId,
+        sqlFirstLine: base.sqlNormalized.split("\n", 1)[0] ?? "",
+      });
+    }
+    try {
+      await writeManifest(keyDir, terminal);
+      if (outcome.kind === "done" && previous.kind === "run" && previous.runId === runId) {
+        previous = { ...previous, keep: base.cacheability.kind === "cacheable" };
+      }
+    } catch (e) {
+      // The manifest still says running; the UI must hear about the run's end some other way.
+      await removeEntry(keyDir, arrowsFileName(runId), false).catch(() => undefined);
+      post({
+        type: "run-failed",
+        requestedRunId: runId,
+        error: {
+          kind: "storage",
+          message: `could not record the run's end in browser storage: ${errorText(e)}`,
+        },
+      });
+    }
+  } finally {
+    active = { kind: "none" };
+  }
+  try {
+    const counted = await housekeep(ready.queries, "count");
+    post({ type: "cache", stats: counted.stats, cleared: { kind: "no" } });
+  } catch {
+    // Stats are refreshed again after the next run or clear.
+  }
+}
+
+/**
+ * Submit steps 2 to 7: drop the previous run, check for a republish, key, look the key up in the
+ * cache, classify, and write the running manifest. Posts accepted or rejected itself; returns
+ * "run" only when a fresh run must execute.
+ */
+async function prepare(
+  ready: Ready,
+  run: ActiveRun,
+  sql: string,
+  cache: CacheMode,
+  submittedAt: number,
+): Promise<{ kind: "stop" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase }> {
+  const runId = run.runId;
+  const cancelledBeforeStart = (): boolean => {
+    if (run.cancelRequested) {
+      post({ type: "rejected", requestedRunId: runId, reason: "cancelled-before-start" });
+    }
+    return run.cancelRequested;
+  };
+  // The UI disables Run until the previous result is in memory, so nobody needs its files.
+  if (previous.kind === "run" && !previous.keep) {
+    await removeEntry(previous.keyDir, arrowsFileName(previous.runId), false);
+    await removeEntry(previous.keyDir, manifestFileName(previous.runId), false);
+  }
+  previous = { kind: "none" };
+
+  if (ready.fingerprint.kind === "on") {
+    const now = await catalogFingerprint(ready.lake.lakeUrl).catch(
+      (): Fingerprint => ready.fingerprint,
+    );
+    if (now.kind === "off" || now.value !== ready.fingerprint.value) {
+      engine = { s: "lake-changed" };
+      post({ type: "lake-changed" });
+      post({ type: "rejected", requestedRunId: runId, reason: "lake-changed" });
+      return { kind: "stop" };
+    }
+  }
+
+  const key = await sha256Hex(keyInput(ready.lake, sql));
+  if (cancelledBeforeStart()) {
+    return { kind: "stop" };
+  }
+  const keyDir = await ready.queries.getDirectoryHandle(key, { create: true });
+
+  if (cache === "use" && ready.cache.kind === "on") {
+    const hit = (await listRuns({ kind: "key", key, keyDir }))
+      .filter(reusable)
+      .sort((a, b) => b.manifest.m.finishedAt - a.manifest.m.finishedAt)[0];
+    if (hit !== undefined) {
+      post({
+        type: "accepted",
+        requestedRunId: runId,
+        key,
+        manifestRunId: hit.runId,
+        source: "cache",
+      });
+      return { kind: "stop" };
+    }
+  }
+
+  const cacheability: Cacheability =
+    ready.cache.kind === "off" ? { kind: "cache-off" } : classify(ready.conn, sql).cacheability;
+  if (cancelledBeforeStart()) {
+    return { kind: "stop" };
+  }
+
+  const startedAt = Date.now();
+  const base: RunBase = {
+    formatVersion: FORMAT_VERSION,
+    key,
+    runId,
+    workerId,
+    sqlNormalized: normalizeSql(sql),
+    lake: ready.lake,
+    cacheability,
+    limits: { maxRows: LIMITS.maxRows, maxBytes: LIMITS.maxBytes },
+    submittedAt,
+    startedAt,
+    heartbeatAt: startedAt,
+  };
+  // Recorded before the first write, so a failed write is still cleaned up at the next submit.
+  previous = { kind: "run", keyDir, runId, keep: false };
+  await writeManifest(keyDir, {
+    ...base,
+    state: "running",
+    phase: "executing",
+    rowsStored: 0,
+    bytesStored: 0,
+  });
+  post({ type: "accepted", requestedRunId: runId, key, manifestRunId: runId, source: "fresh" });
+  return { kind: "run", keyDir, base };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clear cache
+// ---------------------------------------------------------------------------------------------
+
+async function clearCache(): Promise<void> {
+  if (engine.s !== "ready" || active.kind !== "none") {
+    return;
+  }
+  const ready = engine;
+  active = { kind: "clearing" };
+  try {
+    const cleared = await housekeep(ready.queries, "clear");
+    // Directories left by other format versions.
+    for await (const name of ready.root.keys()) {
+      if (name !== VERSION_DIR) {
+        await removeEntry(ready.root, name, true).catch(() => undefined);
+      }
+    }
+    if (previous.kind === "run") {
+      previous = { kind: "none" };
+    }
+    post({
+      type: "cache",
+      stats: cleared.stats,
+      cleared: {
+        kind: "yes",
+        removedRuns: cleared.removedRuns,
+        removedBytes: cleared.removedBytes,
+        skippedInUse: cleared.skippedInUse,
+      },
+    });
+  } catch (e) {
+    // Only the walk of the OPFS root itself gets here; per-run failures are skipped inside.
+    const counted = await housekeep(ready.queries, "count").catch(() => "unavailable" as const);
+    if (counted !== "unavailable") {
+      post({ type: "cache", stats: counted.stats, cleared: { kind: "no" } });
+    }
+    engine = { s: "failed" };
+    post({ type: "engine-failed", at: "worker", error: `browser storage failed: ${errorText(e)}` });
+  } finally {
+    active = { kind: "none" };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------------------------
+
+addEventListener("message", (e: MessageEvent<unknown>) => {
+  const parsed = v.safeParse(ToWorkerSchema, e.data);
+  if (!parsed.success) {
+    post({
+      type: "engine-failed",
+      at: "worker",
+      error: `invalid message: ${v.summarize(parsed.issues)}`,
+    });
+    return;
+  }
+  const msg = parsed.output;
+  switch (msg.type) {
+    case "start":
+      void start(msg.lakeUrl);
+      return;
+    case "submit":
+      void submit(msg.runId, msg.sql, msg.cache);
+      return;
+    case "cancel":
+      if (active.kind === "run" && active.runId === msg.runId) {
+        active.cancelRequested = true;
+      }
+      return;
+    case "clear-cache":
+      void clearCache();
+      return;
+  }
+});
+
+addEventListener("unhandledrejection", (e: PromiseRejectionEvent) => {
+  const reason: unknown = e.reason;
+  post({ type: "engine-failed", at: "worker", error: errorText(reason) });
+});
+
+addEventListener("error", (e: ErrorEvent) => {
+  const error: unknown = e.error;
+  post({ type: "engine-failed", at: "worker", error: errorText(error ?? e.message) });
+});

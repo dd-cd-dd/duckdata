@@ -1,0 +1,104 @@
+// The query worker on its own, in a real browser, against the worktree lake: no UI, just
+// tests/e2e/engine-harness.html driving src/worker/engine.ts and reading OPFS back.
+
+import { expect, type Page, test } from "@playwright/test";
+import * as v from "valibot";
+
+/** tests/e2e/strict-server.ts, started by playwright.config.ts: it answers 412 to a bad If-Match. */
+const STRICT_LAKE = "http://127.0.0.1:8841/";
+
+async function harness(page: Page, params: [string, string][]): Promise<string[]> {
+  await page.goto(`/tests/e2e/engine-harness.html?${new URLSearchParams(params).toString()}`);
+  await expect(page.locator("body")).toHaveAttribute("data-done", "yes", { timeout: 90_000 });
+  return (await page.locator("#result").innerText()).trimEnd().split("\n");
+}
+
+const COUNT_SERIES = "select count(*) n from lake.raw.bls.oews.series";
+
+test("boots, runs, caches, truncates, drains and classifies against the dev server", async ({
+  page,
+}) => {
+  const lines = await harness(page, [
+    ["sql", COUNT_SERIES],
+    ["sql", COUNT_SERIES],
+    ["sql", "select * from nope"],
+    ["sql", "select * from range(250000)"],
+    ["sql", "select 7 x"],
+    ["sql", "selec 1"],
+    ["sql", "select 7 x"],
+    ["sql", "select random() r"],
+    ["sql", ""],
+    ["sql", "create temp table t as select 1 x"],
+    ["sql", "select * from t"],
+    ["sql", "select * from t"],
+  ]);
+  const text = lines.join("\n");
+  // R12: Vite's dev server sends ETag (weak) and Last-Modified, so the republish check is on.
+  expect(lines[0]).toMatch(/^ready snapshot=\d+ republishCheck=on schemas=data,main,raw cache=0$/);
+  expect(lines[1]).toMatch(
+    /^fresh done rows=1 stored=1 .* stop=complete cacheability=cacheable first=[1-9]/,
+  );
+  expect(lines[2]).toMatch(/^cache done rows=1 /);
+  expect(lines[2]?.split(" first=")[1]).toBe(lines[1]?.split(" first=")[1]);
+  expect(text).toContain("fresh failed executing engine: Catalog Error: Table with name nope");
+  expect(text).toMatch(
+    /fresh done rows=100352 stored=100352 bytes=(\d+)\/\1 stop=max-rows cacheability=cacheable/,
+  );
+  // The truncated stream was drained, so the connection still works, and the cache with it.
+  const sevens = lines.filter((line) => line.endsWith("first=7"));
+  expect(sevens.map((line) => line.split(" ")[0])).toEqual(["fresh", "cache"]);
+  // A parser error ran nothing: its message is DuckDB's text form, and the cache stays on.
+  expect(text).toContain(
+    'fresh failed executing engine: Parser Error: syntax error at or near "selec"\n\nLINE 1: selec 1',
+  );
+  expect(text).toMatch(/fresh done rows=1 .* cacheability=volatile first=0\.\d+/);
+  expect(text).toContain("rejected empty-sql");
+  expect(text).toMatch(/fresh done rows=1 .* cacheability=not-select first=1\n/);
+  expect(lines.slice(-3)).toEqual([
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=1$/),
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=1$/),
+    "end cache-off=1",
+  ]);
+});
+
+test("cancels a remote scan while it executes, and the engine keeps working", async ({ page }) => {
+  const lines = await harness(page, [
+    ["cancelFirstAfterMs", "2000"],
+    ["sql", "select count(*) from (select distinct * from lake.raw.ffiec.hmda.lar)"],
+    ["sql", "select 42"],
+  ]);
+  expect(lines.slice(1)).toEqual([
+    "fresh cancelled executing",
+    expect.stringMatching(/^fresh done rows=1 .* first=42$/),
+    "end cache-off=0",
+  ]);
+});
+
+test("attaches and reads through a server that enforces If-Match (duckdb-wasm#2306)", async ({
+  page,
+}) => {
+  const lines = await harness(page, [
+    ["lake", STRICT_LAKE],
+    ["sql", COUNT_SERIES],
+  ]);
+  expect(lines[0]).toMatch(/^ready snapshot=\d+ republishCheck=on /);
+  expect(lines[1]).toMatch(/^fresh done rows=1 .* first=[1-9]/);
+  const served = v.parse(
+    v.array(
+      v.object({
+        method: v.string(),
+        path: v.string(),
+        ifMatch: v.array(v.string()),
+        status: v.number(),
+      }),
+    ),
+    await (await page.request.get(`${STRICT_LAKE}__requests`)).json(),
+  );
+  const conditional = served.filter((r) => r.path === "/catalog.duckdb" && r.ifMatch.length > 0);
+  // httpfs really did send If-Match, unencoded, and the server accepted every request.
+  expect(conditional.length).toBeGreaterThan(0);
+  expect(
+    conditional.flatMap((r) => r.ifMatch).filter((tag) => !/^"[0-9a-f]+-[0-9a-f]+"$/.test(tag)),
+  ).toEqual([]);
+  expect(served.filter((r) => r.status === 412)).toEqual([]);
+});
