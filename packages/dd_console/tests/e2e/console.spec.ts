@@ -301,9 +301,11 @@ test.describe.serial("lake console", () => {
     const { run } = ui(page);
     await setSql(page, "select count(*) from (select distinct * from lake.raw.ffiec.hmda.lar)");
     const from = await start(page, () => page.keyboard.press("ControlOrMeta+Enter"));
-    await expect(run).toHaveText(/^Running · executing · /, { timeout: 30_000 });
+    await expect(run).toHaveText(/^Running · waiting for the first rows · /, { timeout: 30_000 });
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    expect(await settled(page, from, 10_000)).toBe("Cancelled while executing (no result kept)");
+    expect(await settled(page, from, 10_000)).toBe(
+      "Cancelled while waiting for the first rows (no result kept)",
+    );
 
     expect(await runSql(page, "select 42")).toMatch(/^Done · 1 row · /);
   });

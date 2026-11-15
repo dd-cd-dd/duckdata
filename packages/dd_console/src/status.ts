@@ -254,23 +254,22 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
       const elapsed = fmtElapsed(now - m.startedAt);
       return {
         text:
-          (m.phase === "executing"
-            ? `Running · executing · ${elapsed}`
-            : `Running · storing · ${fmtRows(m.rowsStored)} · ${fmtBytes(m.bytesStored)} · ${elapsed}`) +
-          stale,
+          (m.phase === "waiting"
+            ? `Running · waiting for the first rows · ${elapsed}`
+            : "Running · streaming rows to browser storage (DuckDB still running) · " +
+              `${fmtRows(m.rowsStored)} · ${fmtBytes(m.bytesStored)} · ${elapsed}`) + stale,
         detail: NO_DETAIL,
         actions: ["cancel"],
       };
     }
     case "done": {
       const { m } = view;
-      const total = m.executeMs + m.storeMs;
       const head =
         view.source === "fresh"
-          ? `Done · ${fmtRows(m.rowsStored)} · ${fmtBytes(m.bytesStored)} · ${fmtDuration(total)} ` +
-            `(execute ${fmtDuration(m.executeMs)}, store ${fmtDuration(m.storeMs)})`
+          ? `Done · ${fmtRows(m.rowsStored)} · ${fmtBytes(m.bytesStored)} · ${fmtDuration(m.totalMs)}` +
+            (m.rowsStored > 0 ? ` (first rows after ${fmtDuration(m.firstRowsMs)})` : "")
           : `CACHED (not re-run) · stored ${fmtDateTime(m.finishedAt)} (${fmtAge(now - m.finishedAt)}) · ` +
-            `snapshot ${m.lake.snapshotId} · ${fmtRows(m.rowsStored)} · original run ${fmtDuration(total)}`;
+            `snapshot ${m.lake.snapshotId} · ${fmtRows(m.rowsStored)} · original run ${fmtDuration(m.totalMs)}`;
       const c = m.cacheability;
       const notCached =
         view.source === "cache" || c.kind === "cacheable"
@@ -294,7 +293,7 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
       return {
         text:
           view.how === "engine-stopped"
-            ? `Cancelled while ${view.m.phase} (no result kept)`
+            ? `Cancelled while ${view.m.phase === "waiting" ? "waiting for the first rows" : "streaming rows"} (no result kept)`
             : "Cancelled — engine was restarted; in-memory tables and settings were lost",
         detail: NO_DETAIL,
         actions: [],

@@ -35,7 +35,7 @@ const lake: LakeIdentity = {
 };
 
 const base = {
-  formatVersion: 2,
+  formatVersion: 3,
   key: KEY,
   runId: RUN_ID,
   workerId: WORKER_ID,
@@ -48,18 +48,18 @@ const base = {
 } as const;
 
 const manifests: RunManifest[] = [
-  { ...base, state: "running", phase: "executing", rowsStored: 0, bytesStored: 0 },
-  { ...base, state: "running", phase: "storing", rowsStored: 2048, bytesStored: 41_200 },
+  { ...base, state: "running", phase: "waiting", rowsStored: 0, bytesStored: 0 },
+  { ...base, state: "running", phase: "streaming", rowsStored: 2048, bytesStored: 41_200 },
   ...([0, 100, 6_023_970] as const).map((rowsStored): RunManifest => ({
     ...base,
     state: "done",
     finishedAt: 1_794_770_001_000,
-    executeMs: 70.5,
-    storeMs: 20.25,
+    totalMs: 90.75,
+    firstRowsMs: 70.5,
     rowsStored,
     bytesStored: 41_200 + rowsStored * 270,
   })),
-  ...(["preparing", "executing", "storing"] as const).map((phase): RunManifest => ({
+  ...(["waiting", "streaming"] as const).map((phase): RunManifest => ({
     ...base,
     state: "failed",
     finishedAt: 1_794_770_001_000,
@@ -70,11 +70,11 @@ const manifests: RunManifest[] = [
     ...base,
     state: "failed",
     finishedAt: 1_794_770_001_000,
-    phase: "storing",
+    phase: "streaming",
     error: { kind, message: "x" },
   })),
-  { ...base, state: "cancelled", finishedAt: 1_794_770_001_000, phase: "executing" },
-  { ...base, state: "cancelled", finishedAt: 1_794_770_001_000, phase: "storing" },
+  { ...base, state: "cancelled", finishedAt: 1_794_770_001_000, phase: "waiting" },
+  { ...base, state: "cancelled", finishedAt: 1_794_770_001_000, phase: "streaming" },
   ...(
     [
       { kind: "volatile", functions: ["now", "random"] },
@@ -85,7 +85,7 @@ const manifests: RunManifest[] = [
     ...base,
     cacheability,
     state: "running",
-    phase: "executing",
+    phase: "waiting",
     rowsStored: 0,
     bytesStored: 0,
   })),
@@ -176,7 +176,7 @@ describe("OPFS names", () => {
 
 describe("RunManifestSchema", () => {
   it("accepts every state, phase, error kind and cacheability", () => {
-    expect(manifests).toHaveLength(17);
+    expect(manifests).toHaveLength(16);
     for (const m of manifests) {
       const parsed = v.safeParse(RunManifestSchema, JSON.parse(JSON.stringify(m)));
       expect(parsed.success, JSON.stringify(m)).toBe(true);
@@ -188,8 +188,8 @@ describe("RunManifestSchema", () => {
     ...base,
     state: "done",
     finishedAt: 1,
-    executeMs: 1,
-    storeMs: 1,
+    totalMs: 1,
+    firstRowsMs: 1,
     rowsStored: 1,
     bytesStored: 1,
   };
@@ -211,9 +211,10 @@ describe("RunManifestSchema", () => {
       },
     ],
     [
-      "a phase from another state",
-      { ...base, state: "cancelled", finishedAt: 1, phase: "preparing" },
+      "a format v2 manifest, with execute and store times",
+      { ...done, formatVersion: 2, executeMs: 1, storeMs: 1 },
     ],
+    ["an unknown phase", { ...base, state: "cancelled", finishedAt: 1, phase: "executing" }],
     ["an unknown cacheability", { ...done, cacheability: { kind: "maybe" } }],
     ["volatile without functions", { ...done, cacheability: { kind: "volatile" } }],
     [
@@ -222,15 +223,15 @@ describe("RunManifestSchema", () => {
         ...base,
         state: "failed",
         finishedAt: 1,
-        phase: "executing",
+        phase: "waiting",
         error: { kind: "oops", message: "x" },
       },
     ],
-    ["another format version", { ...done, formatVersion: 3 }],
+    ["another format version", { ...done, formatVersion: 4 }],
     ["a string count", { ...done, rowsStored: "1" }],
     ["a fractional count", { ...done, bytesStored: 1.5 }],
     ["a negative count", { ...done, rowsStored: -1 }],
-    ["a non-finite time", { ...done, executeMs: Number.POSITIVE_INFINITY }],
+    ["a non-finite time", { ...done, totalMs: Number.POSITIVE_INFINITY }],
     ["a key that is not 64 hex", { ...done, key: "ABC" }],
     ["a run id that is not a UUID", { ...done, runId: "../../etc" }],
     ["null", null],

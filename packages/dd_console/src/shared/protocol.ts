@@ -12,7 +12,7 @@ import * as v from "valibot";
 // Constants
 // ---------------------------------------------------------------------------------------------
 
-export const FORMAT_VERSION = 2 as const;
+export const FORMAT_VERSION = 3 as const;
 /** DuckDB's memory_limit, in GB, set when the engine starts. Results stream to OPFS, so this
  * bounds the engine only, never the size of a stored result. */
 export const MEMORY_LIMIT_GB = 2;
@@ -41,7 +41,7 @@ const RunIdSchema = v.pipe(v.string(), v.uuid());
 const KeySchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
 // ---------------------------------------------------------------------------------------------
-// OPFS paths: /lake-console/v2/queries/<key>/<runId>.{json,arrows}
+// OPFS paths: /lake-console/v3/queries/<key>/<runId>.{json,arrows}
 // ---------------------------------------------------------------------------------------------
 
 export const ROOT_DIR = "lake-console";
@@ -104,7 +104,7 @@ export const RejectReasonSchema = v.picklist([
 export type RejectReason = v.InferOutput<typeof RejectReasonSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Run manifest: /lake-console/v2/queries/<key>/<runId>.json
+// Run manifest: /lake-console/v3/queries/<key>/<runId>.json
 // ---------------------------------------------------------------------------------------------
 
 /** Everything about the engine and the lake that a cached result depends on. */
@@ -149,11 +149,20 @@ const RunBaseEntries = {
   heartbeatAt: MsSchema,
 };
 
+/**
+ * What a run is doing. DuckDB streams: most of its work happens while rows are fetched, so the
+ * phases say what can be seen, not where the time goes. "waiting": no rows yet (DuckDB is
+ * planning, scanning, or computing a blocking result); "streaming": rows are being written to
+ * browser storage while DuckDB keeps producing them.
+ */
+const PhaseSchema = v.picklist(["waiting", "streaming"]);
+export type Phase = v.InferOutput<typeof PhaseSchema>;
+
 export const RunManifestSchema = v.variant("state", [
   v.object({
     ...RunBaseEntries,
     state: v.literal("running"),
-    phase: v.picklist(["executing", "storing"]),
+    phase: PhaseSchema,
     rowsStored: CountSchema,
     bytesStored: CountSchema,
   }),
@@ -161,8 +170,9 @@ export const RunManifestSchema = v.variant("state", [
     ...RunBaseEntries,
     state: v.literal("done"),
     finishedAt: MsSchema,
-    executeMs: MsSchema,
-    storeMs: MsSchema,
+    /** From the start of the run to its end, and to its first rows (= totalMs with no rows). */
+    totalMs: MsSchema,
+    firstRowsMs: MsSchema,
     rowsStored: CountSchema,
     bytesStored: CountSchema,
   }),
@@ -170,14 +180,14 @@ export const RunManifestSchema = v.variant("state", [
     ...RunBaseEntries,
     state: v.literal("failed"),
     finishedAt: MsSchema,
-    phase: v.picklist(["preparing", "executing", "storing"]),
+    phase: PhaseSchema,
     error: RunErrorSchema,
   }),
   v.object({
     ...RunBaseEntries,
     state: v.literal("cancelled"),
     finishedAt: MsSchema,
-    phase: v.picklist(["executing", "storing"]),
+    phase: PhaseSchema,
   }),
 ]);
 export type RunManifest = v.InferOutput<typeof RunManifestSchema>;

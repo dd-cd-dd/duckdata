@@ -83,7 +83,7 @@ A result is reused only when it is safe to:
  └──────────────┬───────────────┘                   └──────────────────┬───────────────────┘
                 │ read only                                            │ only writer
                 ▼                                                      ▼
-        OPFS /lake-console/v2/queries/<key>/<runId>.json    RunManifest (replaced atomically)
+        OPFS /lake-console/v3/queries/<key>/<runId>.json    RunManifest (replaced atomically)
                                             <runId>.arrows  schema + batches + EOS
 ```
 
@@ -133,8 +133,8 @@ A result is reused only when it is safe to:
 - **Each tab boots its own engine** (about 1.5 s plus the wasm).
 - **Big results take browser storage.** A result is as big as its Arrow IPC form (`select *` of
   the 6M-row `lake.raw.bls.oews.series` is about 1.6 GB), and it stays cached until [Clear cache]
-  or a quota error. Format `v2` dropped the old row and size caps; [Clear cache] also removes the
-  `v1` directory.
+  or a quota error. Results are stored under format `v3`; [Clear cache] also removes the
+  directories of older formats.
 - **Cells.** Every value is formatted as DuckDB's own `::varchar` prints it, from the raw Arrow
   buffers where Arrow's own values are lossy: integers, decimals (HUGEINT included), floats
   (`1.0`, `1e+16`, `nan`, `-0.0`), dates, timestamps, times, intervals, and lists, structs and maps

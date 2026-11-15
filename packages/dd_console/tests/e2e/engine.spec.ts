@@ -38,7 +38,7 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   expect(lines[1]).toMatch(/^fresh done rows=1 stored=1 .* cacheability=cacheable first=[1-9]/);
   expect(lines[2]).toMatch(/^cache done rows=1 /);
   expect(lines[2]?.split(" first=")[1]).toBe(lines[1]?.split(" first=")[1]);
-  expect(text).toContain("fresh failed executing engine: Catalog Error: Table with name nope");
+  expect(text).toContain("fresh failed waiting engine: Catalog Error: Table with name nope");
   expect(text).toMatch(
     /fresh done rows=250000 stored=250000 bytes=(\d+)\/\1 cacheability=cacheable first=0/,
   );
@@ -47,7 +47,7 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   expect(sevens.map((line) => line.split(" ")[0])).toEqual(["fresh", "cache"]);
   // A parser error ran nothing: its message is DuckDB's text form, and the cache stays on.
   expect(text).toContain(
-    'fresh failed executing engine: Parser Error: syntax error at or near "selec"\n\nLINE 1: selec 1',
+    'fresh failed waiting engine: Parser Error: syntax error at or near "selec"\n\nLINE 1: selec 1',
   );
   expect(text).toMatch(/fresh done rows=1 .* cacheability=volatile first=0\.\d+/);
   expect(text).toContain("rejected empty-sql");
@@ -83,7 +83,7 @@ test("cancels a remote scan while it executes, and the engine keeps working", as
     ["sql", "select 42"],
   ]);
   expect(lines.slice(1)).toEqual([
-    "fresh cancelled executing",
+    "fresh cancelled waiting",
     expect.stringMatching(/^fresh done rows=1 .* first=42$/),
     "end cache-off=0",
   ]);

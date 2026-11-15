@@ -44,7 +44,7 @@ const lake: LakeIdentity = {
   wasmPackage: "1.33.1-dev115.0",
 };
 const base = {
-  formatVersion: 2 as const,
+  formatVersion: 3 as const,
   key: KEY,
   runId: RUN_ID,
   workerId: "22222222-2222-4222-8222-222222222222",
@@ -58,7 +58,7 @@ const base = {
 const running = (over: Partial<RunningManifest> = {}): RunningManifest => ({
   ...base,
   state: "running",
-  phase: "executing",
+  phase: "waiting",
   rowsStored: 0,
   bytesStored: 0,
   ...over,
@@ -67,8 +67,8 @@ const done = (over: Partial<DoneManifest> = {}): DoneManifest => ({
   ...base,
   state: "done",
   finishedAt: NOW - 21 * 3600 * 1000,
-  executeMs: 1100,
-  storeMs: 140,
+  totalMs: 1240,
+  firstRowsMs: 1100,
   rowsStored: 20_000,
   bytesStored: 5_700_000,
   ...over,
@@ -77,7 +77,7 @@ const failed = (error: FailedManifest["error"]): FailedManifest => ({
   ...base,
   state: "failed",
   finishedAt: NOW,
-  phase: "executing",
+  phase: "waiting",
   error,
 });
 const cancelledM = (phase: CancelledManifest["phase"]): CancelledManifest => ({
@@ -159,19 +159,19 @@ const runFixtures: [string, RunView][] = [
   ["idle", { s: "idle" }],
   ["submitted", { s: "submitted", runId: RUN_ID, at: NOW - 200 }],
   ["submitted silent", { s: "submitted", runId: RUN_ID, at: NOW - 6200 }],
-  ["executing", { s: "running", runId: RUN_ID, key: KEY, m: running(), cancel: notRequested }],
+  ["waiting", { s: "running", runId: RUN_ID, key: KEY, m: running(), cancel: notRequested }],
   [
-    "storing",
+    "streaming",
     {
       s: "running",
       runId: RUN_ID,
       key: KEY,
-      m: running({ phase: "storing", rowsStored: 41_000, bytesStored: 11_200_000 }),
+      m: running({ phase: "streaming", rowsStored: 41_000, bytesStored: 11_200_000 }),
       cancel: notRequested,
     },
   ],
   [
-    "executing stale",
+    "waiting stale",
     {
       s: "running",
       runId: RUN_ID,
@@ -281,12 +281,12 @@ const runFixtures: [string, RunView][] = [
     },
   ],
   [
-    "cancelled executing",
-    { s: "cancelled", runId: RUN_ID, how: "engine-stopped", m: cancelledM("executing") },
+    "cancelled waiting",
+    { s: "cancelled", runId: RUN_ID, how: "engine-stopped", m: cancelledM("waiting") },
   ],
   [
-    "cancelled storing",
-    { s: "cancelled", runId: RUN_ID, how: "engine-stopped", m: cancelledM("storing") },
+    "cancelled streaming",
+    { s: "cancelled", runId: RUN_ID, how: "engine-stopped", m: cancelledM("streaming") },
   ],
   ["force stopped", { s: "cancelled", runId: RUN_ID, how: "force-stopped-engine-restarted" }],
   ...(
@@ -394,15 +394,18 @@ describe("runLine", () => {
       detail: { kind: "none" },
       actions: [],
     });
-    expect(by["executing"]).toMatchObject({
-      text: "Running · executing · 4.1 s",
+    expect(by["waiting"]).toMatchObject({
+      text: "Running · waiting for the first rows · 4.1 s",
       actions: ["cancel"],
     });
-    expect(by["storing"]?.text).toBe("Running · storing · 41,000 rows · 11.2 MB · 4.1 s");
+    expect(by["streaming"]?.text).toBe(
+      "Running · streaming rows to browser storage (DuckDB still running) · 41,000 rows · " +
+        "11.2 MB · 4.1 s",
+    );
     expect(by["stopping"]).toMatchObject({ text: "Stopping… 1.2 s", actions: [] });
     expect(by["stopping long"]?.actions).toEqual(["force-stop"]);
     expect(by["done fresh"]).toMatchObject({
-      text: "Done · 20,000 rows · 5.7 MB · 1.24 s (execute 1.10 s, store 0.14 s)",
+      text: "Done · 20,000 rows · 5.7 MB · 1.24 s (first rows after 1.10 s)",
       actions: [],
     });
     expect(by["failed engine prefix"]?.text).toBe("Failed: Catalog Error");
@@ -424,8 +427,10 @@ describe("runLine", () => {
       text: "Failed (internal)",
       detail: { kind: "pre", text: "engine crashed during the run: x" },
     });
-    expect(by["cancelled executing"]?.text).toBe("Cancelled while executing (no result kept)");
-    expect(by["cancelled storing"]?.text).toBe("Cancelled while storing (no result kept)");
+    expect(by["cancelled waiting"]?.text).toBe(
+      "Cancelled while waiting for the first rows (no result kept)",
+    );
+    expect(by["cancelled streaming"]?.text).toBe("Cancelled while streaming rows (no result kept)");
     expect(by["force stopped"]?.text).toBe(
       "Cancelled — engine was restarted; in-memory tables and settings were lost",
     );
@@ -475,8 +480,10 @@ describe("runLine", () => {
     const fresh = (m: DoneManifest, cancel: CancelView = notRequested) =>
       runText({ s: "done", runId: RUN_ID, source: "fresh", m, page: shown, cancel });
     expect(fresh(done({ rowsStored: 6_023_970, bytesStored: 1_600_000_000 }))).toBe(
-      "Done · 6,023,970 rows · 1.6 GB · 1.24 s (execute 1.10 s, store 0.14 s)",
+      "Done · 6,023,970 rows · 1.6 GB · 1.24 s (first rows after 1.10 s)",
     );
+    // No rows: no first-rows time to report.
+    expect(fresh(done({ rowsStored: 0, bytesStored: 200 }))).toBe("Done · 0 rows · 200 B · 1.24 s");
     expect(
       fresh(done({ cacheability: { kind: "volatile", functions: ["now", "random"] } })),
     ).toMatch(/ · not cached \(uses now, random\)$/);
@@ -527,9 +534,9 @@ describe("runLine", () => {
         m: running({ heartbeatAt: NOW - beat }),
         cancel: notRequested,
       });
-    expect(at(2000)).toBe("Running · executing · 4.1 s");
+    expect(at(2000)).toBe("Running · waiting for the first rows · 4.1 s");
     expect(at(2001)).toBe(
-      "Running · executing · 4.1 s · no progress report for 2 s (engine busy in one step, " +
+      "Running · waiting for the first rows · 4.1 s · no progress report for 2 s (engine busy in one step, " +
         "e.g. downloading a file or running an earlier statement)",
     );
     expect(at(6400)).toContain("no progress report for 6 s");

@@ -1,8 +1,8 @@
 // The query worker. It runs the duckdb-wasm blocking build in this module worker, attaches the
 // published lake over HTTP, and streams each run's raw Arrow IPC chunks straight into OPFS:
 //
-//   /lake-console/v2/queries/<key>/<runId>.json    RunManifest, replaced atomically on every write
-//   /lake-console/v2/queries/<key>/<runId>.arrows  schema message + record batches + EOS
+//   /lake-console/v3/queries/<key>/<runId>.json    RunManifest, replaced atomically on every write
+//   /lake-console/v3/queries/<key>/<runId>.arrows  schema message + record batches + EOS
 //
 // Every chunk of a result is stored: there is no row or size cap, and the only storage stop is a
 // real quota error. DuckDB runs with memory_limit MEMORY_LIMIT_GB, which bounds the engine, not
@@ -48,6 +48,7 @@ import {
   keyInput,
   type LakeIdentity,
   manifestFileName,
+  type Phase,
   MEMORY_LIMIT_GB,
   normalizeSql,
   QUERIES_PATH,
@@ -129,7 +130,7 @@ interface Ready {
   fingerprint: Fingerprint;
   /** /lake-console */
   root: FileSystemDirectoryHandle;
-  /** /lake-console/v2/queries */
+  /** /lake-console/v3/queries */
   queries: FileSystemDirectoryHandle;
 }
 
@@ -753,13 +754,13 @@ type RunBase = Omit<RunningManifest, "state" | "phase" | "rowsStored" | "bytesSt
 type Outcome =
   | {
       kind: "done";
-      executeMs: number;
-      storeMs: number;
+      totalMs: number;
+      firstRowsMs: number;
       rowsStored: number;
       bytesStored: number;
     }
-  | { kind: "cancelled"; phase: "executing" | "storing" }
-  | { kind: "failed"; phase: "executing" | "storing"; error: RunError; cause: unknown };
+  | { kind: "cancelled"; phase: Phase }
+  | { kind: "failed"; phase: Phase; error: RunError; cause: unknown };
 
 const EOS = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
 
@@ -821,7 +822,8 @@ async function execute(
   base: RunBase,
 ): Promise<Outcome> {
   const { bindings: b, connId: c } = ready;
-  let phase: "executing" | "storing" = "executing";
+  let phase: Phase = "waiting";
+  let firstRows: { kind: "none" } | { kind: "after"; ms: number } = { kind: "none" };
   let rowsStored = 0;
   let bytesStored = 0;
   let lastBeat = Date.now();
@@ -841,7 +843,8 @@ async function execute(
   };
   const cancelRequested = (): boolean => run.cancelRequested;
 
-  // Executing. A heartbeat that fails here cancels the query and fails the run as storage.
+  // Waiting for the result's header. A heartbeat that fails here cancels the query and fails the
+  // run as storage.
   const t0 = performance.now();
   let heartbeatFailure: { kind: "none" } | { kind: "failed"; error: unknown } = { kind: "none" };
   let header: Uint8Array;
@@ -876,9 +879,9 @@ async function execute(
       : { kind: "failed", phase, error: runError(e), cause: e };
   }
 
-  // Storing: the header (schema message), then each chunk, then EOS, through one sync handle.
-  const tStore = performance.now();
-  phase = "storing";
+  // The header (schema message), then each chunk, then EOS, through one sync handle. DuckDB does
+  // most of a streaming query's work inside fetchQueryResults, so the run stays "waiting" until a
+  // chunk with rows arrives, and only then reports "streaming", with that chunk already counted.
   let access: { kind: "none" } | { kind: "open"; handle: FileSystemSyncAccessHandle } = {
     kind: "none",
   };
@@ -888,7 +891,6 @@ async function execute(
     if (heartbeatFailure.kind === "failed") {
       throw heartbeatFailure.error;
     }
-    await heartbeat(true);
     const file = await keyDir.getFileHandle(arrowsFileName(base.runId), { create: true });
     const handle = await file.createSyncAccessHandle();
     access = { kind: "open", handle };
@@ -912,13 +914,19 @@ async function execute(
       }
       at += handle.write(chunk, { at });
       bytesStored = at;
-      rowsStored += chunkRows(chunk);
+      const rows = chunkRows(chunk);
+      rowsStored += rows;
+      const started = phase === "waiting" && rows > 0;
+      if (started) {
+        phase = "streaming";
+        firstRows = { kind: "after", ms: performance.now() - t0 };
+      }
       await yieldToLoop();
       if (cancelRequested()) {
         ended = { kind: "cancelled" };
         break;
       }
-      await heartbeat(false);
+      await heartbeat(started);
     }
     if (ended.kind === "stored") {
       handle.write(EOS, { at });
@@ -948,10 +956,11 @@ async function execute(
     await removeEntry(keyDir, arrowsFileName(base.runId), false).catch(() => undefined);
     return { kind: "cancelled", phase };
   }
+  const totalMs = performance.now() - t0;
   return {
     kind: "done",
-    executeMs: tStore - t0,
-    storeMs: performance.now() - tStore,
+    totalMs,
+    firstRowsMs: firstRows.kind === "after" ? firstRows.ms : totalMs,
     rowsStored,
     bytesStored,
   };
@@ -1010,8 +1019,8 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
             heartbeatAt: finishedAt,
             state: "done",
             finishedAt,
-            executeMs: outcome.executeMs,
-            storeMs: outcome.storeMs,
+            totalMs: outcome.totalMs,
+            firstRowsMs: outcome.firstRowsMs,
             rowsStored: outcome.rowsStored,
             bytesStored: outcome.bytesStored,
           }
@@ -1186,7 +1195,7 @@ async function prepare(
   await writeManifest(keyDir, {
     ...base,
     state: "running",
-    phase: "executing",
+    phase: "waiting",
     rowsStored: 0,
     bytesStored: 0,
   });
