@@ -2,7 +2,7 @@
 
 The design of `lake.data.bls.qcew` after the by-question redesign, at the level of the OEWS
 [clean_tables.md](../../oews/clean_tables.md) sections 1 and 2, plus every column. The facts it rests on are
-the 49 checked claims in [verified_claims.jsonl](verified_claims.jsonl) (cited as `[NNN]`). Every number
+the 52 checked claims in [verified_claims.jsonl](verified_claims.jsonl) (cited as `[NNN]`). Every number
 below was measured on this worktree's lake on 2026-11-15, which holds the 2025 quarterly file (Q1-Q4,
 final), the 2026 quarterly file (Q1, preliminary) and the 2025 annual file, all of the 2026-08-28 release
 [001, 002]. Tables are written `qcew.<table>` for `lake.data.bls.qcew.<table>`; raw tables `raw.qtrly` for
@@ -74,9 +74,9 @@ add `aggregation_level = 'total'` (national, state, county and MSA tables; Micro
 | A date | **`date` (first day of the quarter) on quarterly tables** | Patterns line 40, and it makes the latest-period query one `max(date)` |
 | SS999 | **Kept as county rows, no flag** | Needed for counties to add to their state (5,836,095 jobs in 2026 Q1); `area_code like '__999'` says it exactly. Documented as the first filter of any county ranking: unfiltered, the top 2026 Q1 job gains among large counties are three SS999 rows [020] |
 | Parent columns | **None** | Patterns line 22 allows only exact ones. The parent is an exact function of the code [014], but `sector_code` would be null on the `total`, `ownership_total`, `domain` and `supersector` rows, and only measures are nullable. The rule is in the knowledge base |
-| A `preliminary` flag | **`preliminary boolean not null` on all 12 tables: `year >= (select max(year) from raw.qtrly)`** | A row-level fact (patterns line 57), derived from which files raw holds, not from a release calendar (line 59): a year's quarters and its annual average are final once a quarterly file of a later year is published [002], and any loaded quarterly file of year Z exists only after Z Q1 was. Today true on every 2026 Q1 row (3,050,193) and false on every 2025 row, quarterly and annual; an annual year is preliminary only between its release and the next year's Q1 file. Nothing else separates them: there is no status field, and `dd_as_at_date` is 2026-08-21 for both quarterly files. The build runs every loaded period [`qcew_years`], so the previous year's rows flip to false in the run that first holds a new year's file. CES (`ces.monthly.preliminary`) has the same column |
+| A `preliminary` flag | **`preliminary boolean not null` on all 12 tables: `year >= (select max(year) from raw.qtrly)`** | A row-level fact (patterns line 57), derived from which files raw holds, not from a release calendar (line 59): a year's quarters and its annual average are final once a quarterly file of a later year is published [002], and any loaded quarterly file of year Z exists only after Z Q1 was. Today true on every 2026 Q1 row (3,050,193) and false on every 2025 row, quarterly and annual; an annual year is preliminary only between its release and the next year's Q1 file. Nothing else separates them: there is no status field, and `dd_as_at_date` is 2026-08-21 for both quarterly files. A build stamps the periods it writes, then resets the flag on every row of all twelve tables where it is stale (`settle_qcew`, after each QCEW table, whatever `--year` and the tables named), so the previous year's rows flip to false in the first run after a new year's file lands, the annual tables too (all 2025 rows of the twelve tables re-flagged on a copy of this lake: 8.4 s, 2.6 GB peak). Annual tables therefore need the quarterly file: without it their build fails, saying so. CES (`ces.monthly.preliminary`) has the same column |
 | A CBSA code on MSA rows | **`metro_code varchar not null` on `msa_*`: `substr(area_code, 2) \|\| '0'`** | QCEW writes an MSA as `C` + the first 4 digits of its 5-digit CBSA code; OEWS `metro.metro_code` is the 5-digit code. `area_code = metro_code` joins 0 of 393 MSAs of 2026 Q1 to the OEWS May 2025 area file; `metro_code` joins 393 of 393. Every MSA `area_fips` of 2017-2026 is `C` + 4 digits. Same name as OEWS so `join using (metro_code)` works. Not on `microsa_*`: 2 of 542 MicroSA codes (`C257A` Henderson, KY; `C368A` Ottawa, IL) do not carry their CBSA code, and OEWS has no MicroSA table |
-| Not-null measures on totals-only tables | **`microsa_*` and `csa_*` measures (and their average wages) `not null`** | Patterns line 58. Levels `30` and `80` have 0 N rows and 0 rows with zero employment in every quarterly and annual file of 2017-2026 (2025 Q1-2026 Q1 in the lake, 2017-2024 from the cached files), and all-ownership totals are never suppressed [028]. The day BLS suppresses one the build fails and the change is a migration. The other tables' measures stay nullable: they hold N rows |
+| Not-null measures on totals-only tables | **`csa_*` measures (and their average wages) `not null`; `microsa_*` measures nullable** | Patterns line 58. Level `30` has 0 N rows and 0 rows with zero employment in every quarterly and annual file of 1990-2026; level `80` has none in 2004-2026 but one suppressed MicroSA, `C4094` Safford, AZ, in 14 quarters and 3 annual files of 2001-2003 [050], so a history build needs `microsa_*` measures nullable (revised after the build review, section 10). The day BLS suppresses a CSA the build fails and the change is a migration. The other tables' measures stay nullable: they hold N rows |
 | Build | **Lazy polars through `dd_clean._polars` (`read`, `replace`); quarterly tables one `(year, quarter)` per transaction, annual one `year`** | **Deviation** from patterns line 71 (per year): a whole year of county rows is 11,617,241 rows x 18 columns, a 1,167 MB frame, and peaked at 8.01 GB RSS read and sorted; one quarter (2025 Q4, 2,907,824 rows) is 292 MB and peaks at 2.47 GB (2.35 GB with DuckDB `memory_limit = '1GB'`); the annual county year (2,947,425 x 16) is 270 MB and peaks at 2.09 GB. A year's file restates all its quarters, so a year is built as its quarters in order |
 
 ## 2. Which raw row lands in which table
@@ -99,7 +99,7 @@ an `agglvl_code` in neither set. The table is a function of `agglvl_code` alone 
 | `30` | `csa` | (no column) | (no column) | 184 | 123,246,359 (in US: 122,318,773) |
 | `91`, `92`, `93` | left out | | `0` | 3 | USMSA 132,600,085, USCMS 122,318,773, USNMS 22,171,856 |
 | `94`, `95`, `96` | left out | | `9`, `8`, `8` | 1, 1, 53 | 152,058,967; 22,768,045; 22,617,483 |
-| `21`-`28`, `61`-`64` (size classes) | not in the single files [011] | | | 0 | |
+| `21`-`28`, `61`-`64` (size classes) | not in the single files [011]; a separate BLS product (section 4) [051] | | | 0 | |
 
 **The double-count property, measured** (2026 Q1, published `month3_emplvl`; annual 2025 `annual_avg_emplvl`):
 
@@ -119,7 +119,9 @@ an `agglvl_code` in neither set. The table is a function of `agglvl_code` alone 
 | `csa_annual` | 124,152,642; `where in_us_total` 123,221,118 | | USCMS 123,221,115 | nothing |
 
 So within a table the only filter a sum needs is `aggregation_level` (plus `in_us_total` to reconcile to the
-national row). A total is a row: below the `total` and `ownership_total` levels, sums of detail fall short
+national row). `industry_code = '10'` is not such a filter: code 10 is at two levels, `total` (ownership 0) and
+`ownership_total` (ownerships 1, 2, 3, 5), so it counts every job twice (2026 Q1 national 309,543,882 = 2 x
+154,771,941); write `ownership = 'all'` or `aggregation_level = 'total'` [052]. A total is a row: below the `total` and `ownership_total` levels, sums of detail fall short
 wherever a cell is suppressed, and an all-ownership figure for one industry is never a published row (it is a
 sum of up to four leaf ownerships, one of which is null for 11,100 of 64,838 county x sector keys) [027]. A sum
 of leaves stands for the whole only when no leaf is null: write it as
@@ -129,8 +131,7 @@ of leaves stands for the whole only when no leaf is null: write it as
 
 DuckDB type / polars dtype: `smallint` `Int16`, `tinyint` `Int8`, `date` `Date`, `varchar` `String`, `boolean`
 `Boolean`, `bigint` `Int64`, `timestamptz` `Datetime("us", "UTC")`. "N" means `disclosure_code = 'N'`. Only
-measures are nullable, and only in the national, state, county and MSA tables; in `microsa_*` and `csa_*` every
-column is `not null` (section 1).
+measures are nullable, in every table but `csa_*`, where every column is `not null` (section 1).
 
 ### 3.1 Quarterly tables
 
@@ -143,7 +144,7 @@ the period, area, measure and lineage columns.
 | `year` | smallint | Int16 | no | `year` | as published | all |
 | `quarter` | tinyint | Int8 | no | `qtr` | cast `'1'`-`'4'` | all |
 | `date` | date | Date | no | `year`, `qtr` | first day of the quarter: `make_date(year, 3 * quarter - 2, 1)` | all |
-| `preliminary` | boolean | Boolean | no | `year` | `year >= (select max(year) from raw.qtrly)`, one literal per build period (section 1) | all |
+| `preliminary` | boolean | Boolean | no | `year` | `year >= (select max(year) from raw.qtrly)`, one literal per build period, reset on every table after each build (section 1) | all |
 | `area_code` | varchar | String | no | `area_fips` | verbatim (`06000`, `06075`, `06999`, `C1018`, `CS122`) | all but national |
 | `metro_code` | varchar | String | no | `area_fips` | the 5-digit CBSA code: `substr(area_fips, 2) \|\| '0'` when `area_fips` is `C` + 4 digits, else null (refused by `labels_found`) | msa |
 | `area_name` | varchar | String | no | `area_titles.area_title` | left-joined on `area_fips`; remove ` -- Statewide$`, `, not unknown$`, ` MSA$`, ` MicroSA$`, ` CSA$`, ` Combined Statistical$` (current rule) | all but national |
@@ -216,7 +217,7 @@ Measured against the OEWS May 2025 files (`oe.area`, `oe.industry`, release of 2
 
 The latest release (2026-08-28) is the 2026 quarterly file (Q1), the restated 2025 quarterly file (Q1-Q4)
 and the 2025 annual file [001, 004]. The tables hold every cell of all three except the following, each
-reachable another way or holding nothing:
+reachable another way or holding nothing; the last row is a BLS product outside the single files:
 
 | Raw rows or columns | Rows / values | Why not carried | How to get it |
 |---|---|---|---|
@@ -231,6 +232,7 @@ reachable another way or holding nothing:
 | `filename` | | a function of `year` and the grain | |
 | `avg_wkly_wage` / `annual_avg_wkly_wage` / `avg_annual_pay` written 0 | 9,322 quarterly (2026 Q1), 6,688 annual | A division by zero, nulled; 52 annual rows of them are a real $0 (3.2) | |
 | `agglevel_titles`, `size_titles` | | levels are the `aggregation_level` lookup; size is constant | `lake.raw.bls.qcew` |
+| Establishment size classes (`agglvl_code` `21`-`28` national, `61`-`64` state; `size_code` `1`-`9`) | Q1 of each year, private only; 2026 Q1 published | Not in the single files or the lake: a separate BLS product, out of scope for these tables [051] | the size files, `https://data.bls.gov/cew/data/api/<year>/1/size/<size_code>.csv`; a `size_*` table would be a separate fetch and build |
 
 Nothing of the MSA detail is lost: from 2025 Q3 it exists only as `-` rows [037].
 
@@ -253,8 +255,10 @@ rule and `effective_matches_period`. Both tables are empty in this lake and are 
   left-joined after the row rules; `dd_clean._polars.replace` with `where = 'year = ? and quarter = ?'`
   (annual `'year = ?'`). Schemas, `Literal` types (`Ownership`, `AggregationLevel`) and the
   `agglvl_code` -> `(table, aggregation_level)` map as module constants, as in `_oews.py`. `preliminary` is
-  the literal `year >= max_year`, where `max_year = select max(year) from raw.qtrly` is read once per run; the
-  run builds every loaded period, so no row keeps a stale flag.
+  the literal `year >= max_year`, where `max_year = select max(year) from raw.qtrly`. A run may build some
+  years (`--year`) or some tables, so after each QCEW table's periods `settle_qcew` resets `preliminary` on
+  every row of all twelve tables where it is stale and deletes the table's periods raw no longer holds, in one
+  transaction.
 - **Grain and memory.** One `(table, year, quarter)` per transaction for quarterly, `(table, year)` for annual.
   The largest read is one county quarter: 2,908,274 rows (2026 Q1; 2,907,824 for 2025 Q4) x 18 columns, a
   292 MB frame, 2.47 GB peak RSS read and sorted; the annual county year is 2,947,425 x 16, 270 MB, 2.09 GB.
@@ -269,18 +273,18 @@ rule and `effective_matches_period`. Both tables are empty in this lake and are 
 | Check | Invariant | Catches |
 |---|---|---|
 | `unique_key` | one row per key | a title fanning a join out; a cell twice in raw |
-| `labels_found` | only measures are null (nothing in `microsa_*`, `csa_*`) | an `own_code` outside `Literal`, an untitled code, a CBSA title whose state list does not parse (`in_us_total` null), an MSA code that is not `C` + 4 digits (`metro_code` null), a suppressed or zero-employment MicroSA or CSA total |
+| `labels_found` | only measures are null (nothing in `csa_*`) | an `own_code` outside `Literal`, an untitled code, a CBSA title whose state list does not parse (`in_us_total` null), an MSA code that is not `C` + 4 digits (`metro_code` null), a suppressed or zero-employment CSA total |
 | `effective_matches_period` | `dd_effective_date` is the first of August, December, March + 1, June + 1 for Q1-Q4, June + 1 for annual [005] | a file stamped by another rule |
 | `rows_reconcile` | per `(table, period)`: the frame's keys are exactly the raw keys of that table's `agglvl_code`s in the period, minus the `-` rows and (quarterly) the published rows whose measures are all 0, with as many non-null employment values as raw publishes there | a lost or extra row, a nulled published value |
 | `levels_known` (assumption, on raw, once per period before its tables) | `select distinct agglvl_code from raw where year = ? [and qtr = ?] and agglvl_code not in (<the mapped codes>, '91'-'96')` is empty | a new BLS level, which the per-table read (`agglvl_code in (<the table's codes>)`) would otherwise leave out of every table silently; today the only unmapped codes are `91`-`96` (5 rows each period at `91`-`95`, 53 at `96`) |
 | `disclosure_domain` (assumption) | raw `disclosure_code` is null, `N` or `-` [031] | a new marker the null rule would treat as published |
-| `suppressed_zero` (assumption) | every N row has every non-establishment measure 0 [029] | a suppressed row carrying values the null rule would discard |
+| `suppressed_zero` (assumption) | every N row has every non-establishment measure 0 [029], and its establishments too before 2004 [050] | a suppressed row carrying values the null rule would discard |
 
   Accounting identities (own 8 = 1 + 2 + 3, in-US states = US000) stay reference figures, not asserts
   (patterns line 94: they do not hold in every vintage).
 - **Migration.** `incubator/V14__data_bls_qcew_by_geography.sql`: `drop table lake.data.bls.qcew.quarterly`,
   `drop table lake.data.bls.qcew.annual`, then the twelve `create table`s of section 3 with `not null` on
-  every non-measure column and on every column of `microsa_*` and `csa_*`, each with its key and its overlap
+  every non-measure column and on every column of `csa_*`, each with its key and its overlap
   in a comment above it, as V10 does.
 
 ### 6.1 As built (2026-11-15)
@@ -358,3 +362,28 @@ Two critics (analyst, fidelity) reviewed this design; each finding was reproduce
 9. Fidelity, MicroSA and CSA measures nullable though never null: **accepted**. Levels 30 and 80 have 0 N and 0 zero-employment rows in every quarterly and annual file of 2017-2026 (cached files read for 2017-2024). Declared `not null` per patterns line 58.
 
 No row count moved: the edits change labels, add two derived columns (`preliminary`, `metro_code`) and change recipes, checks and nullability. The re-run figures are 11 (all five quarters), 14, 15 (the OEWS area file) and 16 (from the per-quarter counts of section 0).
+
+## 10. Build review (2026-11-15)
+
+Four reviewers (code, an independent SQL rebuild, the published source, conventions) reviewed the build; each
+finding was reproduced before acting, and every row count and figure of sections 0 and 7 re-run after it.
+
+1. `preliminary` stale after `--year` or a partial run (three reviewers): **accepted**. Reproduced on the seeded
+   lake: `--year 2026` after a build without the 2026 file left 2025 true in `county_quarterly` and the unnamed
+   `county_annual`. `settle_qcew` now resets the flag on all twelve tables after each QCEW table (section 6).
+2. `suppressed_zero` could not see the establishments nulled before 2004: **accepted**. The check now includes
+   them before 2004; every N row of the 2001-2003 files has a count of 0, so it holds on history [050].
+3. Annual tables need the quarterly file: **accepted as documentation**; the error now says so (section 1).
+4. A period dropped from raw kept its clean rows: **accepted**. `settle_qcew` deletes it and prints its rows.
+5. `industry_code = '10'` counts twice: **accepted as documentation** (section 2, V14 header) [052].
+6. Size classes not listed as unreachable: **accepted** (section 4) [051].
+7. MicroSA measures `not null` break 2001-2003 history: **accepted**; `microsa_*` measures nullable [050].
+8. Rules no seed row could tell from a wrong one: **accepted**; seeds for VI states and counties, a VI-titled
+   CBSA, a quarter with jobs in month 1 only, an annual cell with a job and no pay, a NAICS12 title and a
+   suppressed 2002 MicroSA; each of the five reported mutants now fails the tests.
+9. The design docs described V9's two tables: **accepted**; `clean_tables.md` and
+   `qcew_clean_data_dictionary.md` rewritten for the twelve tables.
+10. The patterns index named no build pattern for QCEW: **accepted**.
+
+No row count or reference figure moved: the twelve tables rebuilt to the counts of section 0 and figures 1-14
+and 16 reproduce as stated (15 as in 6.1).
