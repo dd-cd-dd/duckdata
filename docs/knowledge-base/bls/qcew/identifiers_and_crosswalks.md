@@ -30,8 +30,9 @@ Five characters ([area guide](https://www.bls.gov/cew/classifications/areas/area
 | `CSxxx` | CSA: `CS` + the 3-digit CSA code | `30` |
 
 - No Metropolitan Divisions. A multi-state MSA is one row with no state.
-- `area_titles` is the current list (4,649 rows), including legacy codes (Dade `12025` beside Miami-Dade
-  `12086`) and duplicate names (`Park County, Montana` is `30067` and `30901`): join on the code.
+- `area_titles` is the current list (4,649 rows): a code has one title, its current or last, for every year. It
+  includes legacy codes (Dade `12025` beside Miami-Dade `12086`) and duplicate names (`Park County, Montana` is
+  `30067` and `30901`): join on the code.
 - BLS's [county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm)
   (one sheet per delineation) is not in the lake.
 
@@ -103,4 +104,6 @@ BEA wages. It has no occupations, no employer identifiers and nothing below the 
 | CPS / LAUS, County Business Patterns, QWI | Not in the lake | Persons by residence, not jobs by workplace; CBP is the week of March 12, excludes most government, uses noise infusion ([concepts](https://www.bls.gov/opub/hom/cew/concepts.htm)) |
 
 Never join on `area_fips` alone (every area has many ownership and industry rows), never treat a `Cxxxx` code as
-one area across 2012/2013 or 2023/2024, and never equate CES government, QCEW own 8 and QCEW industry 92.
+one area across 2012/2013 or 2023/2024 (1,095 of the 1,272 CBSA and CSA codes of 1990-2026 span more than one
+delineation; 41 are an MSA in one and a MicroSA in another), and never equate CES government, QCEW own 8 and
+QCEW industry 92.

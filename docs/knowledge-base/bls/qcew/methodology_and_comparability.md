@@ -105,10 +105,10 @@ geography current for it, and history is not recoded.
   [NAICS hierarchy crosswalk](https://www.bls.gov/cew/classifications/industry/qcew-naics-hierarchy-crosswalk.htm)).
 - **Ownership.** Oregon public universities moved from state to local government in 2016 Q1 [Q&A 12];
   international government (`own_code` 4) is in private from 1995 [ownership titles].
-- **Areas.** A `Cxxxx` code can cover different counties across 2012/2013 and 2023/2024, and the 2023/2024 break
-  is measured (388 MSAs in 2023, 393 from 2024). Connecticut's nine planning regions `09110`-`09190` replace its
-  counties from 2024 Q1 with no one-to-one mapping [Connecticut]. Other county recodes: Shannon SD `46113` ->
-  Oglala Lakota `46102` and Wade Hampton AK `02270` -> Kusilvak `02158` (2015 Q3 [release notes]); Bedford city VA
+- **Areas.** A `Cxxxx` code can cover different counties across 2012/2013 and 2023/2024, and both breaks are
+  measured (369 MSAs to 2012, 388 in 2013-2023, 393 from 2024; [facts](measured_file_facts.md#7-older-files)).
+  Connecticut's nine planning regions `09110`-`09190` replace its counties from 2024 Q1 with no one-to-one
+  mapping [Connecticut]. Other county recodes: Shannon SD `46113` -> Oglala Lakota `46102` and Wade Hampton AK `02270` -> Kusilvak `02158` (2015 Q3 [release notes]); Bedford city VA
   `51515` into `51019` (2013), Valdez-Cordova AK `02261` -> `02063` + `02066` (2019) per [Census county changes]
   (when QCEW adopted these two: unverified). A consistent metro series is built from counties with one vintage of
   the [county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm).

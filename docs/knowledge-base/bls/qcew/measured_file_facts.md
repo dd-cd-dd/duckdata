@@ -12,7 +12,7 @@ figure was measured on 2026-11-15 on a lake holding the files of the 2026-08-28 
 | `area_titles` / `industry_titles` / `ownership_titles` / `size_titles` / `agglevel_titles` | | 2026-09-01 (area, industry), 2021-08-13 | 4,649 / 2,678 / 8 / 10 / 56 |
 
 The latest quarter (2026 Q1) and the latest year (2025) are different periods: there is no 2026 annual row.
-Section 7 lists what was checked on older files, read from the download cache without landing them.
+Section 7 lists what was checked on the older files, 1990-2024, now landed in the same raw tables.
 
 ## 1. Shape
 
@@ -156,12 +156,19 @@ $1,514 against the nation's $1,654.
 
 ## 7. Older files
 
-Read from the cached yearly files (`.cache/raw/bls/qcew/`), not landed.
+Read from the cached yearly files (`.cache/raw/bls/qcew/`) and, from 2026-11-15, from `lake.raw.bls.qcew`, where
+every yearly file of 1990-2026 is landed (405,363,915 quarterly and 100,008,232 annual rows).
 
 | Claim | Measured |
 |---|---|
 | CSA and MicroSA totals are never suppressed | No CSA total (`30`) is `N` or has zero employment in any quarterly or annual file of 1990-2026. One MicroSA is: `C4094` Safford, AZ, `N` with every measure 0 in 2001 Q1-Q3, 2002 Q1-Q4, 2003 Q2-Q4 and the 2001-2003 annual files |
 | 2001-2003: `N` rows have establishments zero-filled too ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)) | True, and the boundary is exact: every `N` row of 2001-2003 has a count of 0 (8,873,829 / 8,591,581 / 8,634,448 quarterly, 2,253,919 / 2,182,349 / 2,182,463 annual); every quarterly `N` row of 2004 has one (8,615,036), and 2,140,574 of the 2,179,369 annual ones (the rest round to 0) |
 | 1990-2000: `-` can mean suppressed ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)) | True: the 1990 and 2000 annual files have no `N` row; the 1995 quarterly file has only published and `-` rows, 48,019 of its cells `-` in all four quarters. An absent cell before 2001 is "no cell or suppressed" |
-| Key uniqueness, `size_code = '0'`, every code titled | Hold in every file opened (annual 1990, 2000-2004, 2010; quarterly 1995, 2002-2004) |
+| Key uniqueness, `size_code = '0'`, every code titled | Hold in every file 1990-2026: 0 duplicate keys, no other `size_code`, no area or industry code without a title |
 | Levels `30` and `80` have no zero-employment or `N` row in 2017-2024 | True in every cached quarterly and annual file |
+| One code set per delineation and level | Annual level `40` / `80` / `30` codes: 369 / 578 / 123 in every year 1990-2012 (Dec 2003 delineation), 388 / 541 / 169 in 2013-2023 (Feb 2013), 393 / 542 / 184 in 2024-2025 (Jul 2023) |
+| A code changes meaning only at a delineation break | 1,272 CBSA and CSA codes occur; 1,095 in more than one delineation, 41 as an MSA in one and a MicroSA in another. Codes whose total `annual_avg_emplvl` moves more than 10% from one year to the next: MSAs 24 of 352 at 2012/2013 and 22 of 373 at 2023/2024 (codes in both years), at most 4 of 369 or 388 in other pairs but 2019/2020 (20 of 388, the pandemic); CSAs 32 of 101 and 16 of 151 at the breaks, at most 2 otherwise. `C4154` 50,721 (2012) to 143,489 (2013), 168,243 (2023) to 53,103 (2024) |
+| `area_titles` titles every code of every year with its current or last title | Every area and industry code of 1990-2026 is titled; a retired code keeps its last title (`C3110`, in the files 1990-2012: `Los Angeles-Long Beach-Santa Ana, CA MSA`). In 52 code-and-delineation cases the title's suffix names the other type (8 codes at level `40`, 33 at `80`, e.g. `C1906` `Cumberland, MD-WV MicroSA` is an MSA in 1990-2023) |
+| The inputs of `qcew_checks` hold in all 70 files of 1990-2024 | Every `agglvl_code` is mapped or left out; `disclosure_code` is null, `N` or `-` only (the annual files have no `-`); `own_code` is 0, 1, 2, 3 or 5 at the kept levels; no quarterly published row has all 8 measures 0 before 2025 |
+| In-US MSAs and CSAs reproduce `USMSA` / `USCMS` | In every year 1990-2024: annual `total_annual_wages` exactly in all 35 years (employment within 28 jobs for MSAs, 11 for CSAs, rounded means); quarterly wages and `month3_emplvl` exactly in all 140 quarters. In-US by the title's state list, as the build reads it |
+| Before 2001 counties fall short of their state | No `SS999` row in 1990-2000 (52 in 2001, 51 in 2024), and suppressed cells are `-` or absent: level-`70` `total_annual_wages` summed by state is 1.54% short of the level-`50` rows in 1990, 3.20% in 1995, 2.51% in 2000, 0.01% in 2001 |
