@@ -116,8 +116,8 @@ create table lake.data.bls.ces.annual (
     production_aggregate_weekly_payrolls bigint,
     production_aggregate_weekly_hours_index_2002 double,
     production_aggregate_weekly_payrolls_index_2002 double,
-    real_earnings_omit_october boolean not null,  -- footnote B: the four real-earnings columns
-                                                  -- average 11 months (2025, no October CPI)
+    -- footnote B: the four real-earnings columns average 11 months (2025, no October CPI)
+    real_earnings_omit_october boolean not null,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null

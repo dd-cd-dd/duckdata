@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from dd_clean import cli
-from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES, collect, scan
+from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES
 from dd_scrape.bls import CE, OE, bls_table
 from duckdata import open_lake, tables
 
@@ -95,13 +95,12 @@ def test_build_writes_every_year_of_every_table_and_prints_its_rows(
     ]
     assert out[len(oews)] == [OEWS_SERIES.name, f"{series:,}", "rows"]
     assert series > 0
-    assert [line[:2] for line in out[len(oews) + 1 :]] == [
-        ["lake.data.bls.ces.monthly", "2025"],
-        ["lake.data.bls.ces.monthly", "2026"],
-        ["lake.data.bls.ces.annual", "2025"],
-    ]
     with open_lake() as con:
-        assert [len(collect(scan(con, *t))) for t in CES_TABLES.values()] == [6, 2]
+        ces: list[int] = [len(pl.DataFrame(con.table(t.name))) for t in CES_TABLES.values()]
+    assert out[len(oews) + 1 :] == [
+        [t.name, f"{rows:,}", "rows"] for t, rows in zip(CES_TABLES.values(), ces, strict=True)
+    ]
+    assert ces == [15, 2, 2, 3]
 
 
 def test_build_writes_only_the_years_asked_and_rewrites_them_in_place(

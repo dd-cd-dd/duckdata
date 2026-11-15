@@ -470,17 +470,47 @@ CES_DATA: Final = pl.DataFrame(
         *((f"CES30000000{code}", 2026, "M08", v, None) for code, v in CES_MANUFACTURING.items()),
         ("CEU3000000001", 2026, "M08", 12715.0, None),
         ("CEU3000000006", 2026, "M08", 8799.0, None),
-        # ... and its diffusion index, a data type with no column
+        # ... and its four diffusion indexes: 1, 3 and 6 months adjusted, 12 months not
         ("CES3000000021", 2026, "M08", 68.8, None),
+        ("CES3000000022", 2026, "M08", 63.2, None),
+        ("CES3000000023", 2026, "M08", 52.1, None),
+        ("CEU3000000024", 2026, "M08", 50.0, None),
         # a detailed industry with a NAICS code, published to 100 jobs
         ("CES6562110001", 2026, "M08", 3058.8, None),
         ("CES6562110010", 2026, "M08", 2430.3, None),
+        # employment only, for the NAICS and supersector rules of CES_INDUSTRY: a 2-digit code,
+        # 3-, 4- and 5-digit ones, a list, a part code; level-2 rows and their children
+        ("CES2000000001", 2026, "M08", 8354.0, None),
+        ("CEU2023820101", 2026, "M08", 1059.9, None),
+        ("CES3133600101", 2026, "M08", 961.6, None),
+        ("CES3133610001", 2026, "M08", 294.9, None),
+        ("CES3133640001", 2026, "M08", 596.7, None),
+        ("CES4000000001", 2026, "M08", 28767.0, None),
+        ("CES4142300001", 2026, "M08", 3419.2, None),
+        ("CES6000000001", 2026, "M08", 22526.0, None),
+        ("CES6056132001", 2026, "M08", 2513.0, None),
+        # collection rates: every rate of August 2026; October 2025's first closing lapsed
+        # (footnote A) and its second was footnoted E,F; October 2026 has its first closing only;
+        # an annual average (M13), which no table takes
+        ("CEU00000000C1", 2026, "M08", 64.7, None),
+        ("CEU00000000C2", 2026, "M08", 90.6, None),
+        ("CEU00000000C3", 2026, "M08", 91.1, None),
+        ("CEU05000000RR", 2026, "M08", 42.8, None),
+        ("CEU00000000C1", 2025, "M10", None, "A"),
+        ("CEU00000000C2", 2025, "M10", 73.9, "E,F"),
+        ("CEU00000000C1", 2026, "M10", 59.7, None),
+        ("CEU00000000C1", 2025, "M13", 65.2, "D"),
         # total nonfarm: a 3-month average change (no column) alone in its month, so no row ...
         ("CES0000000026", 2026, "M09", 119.0, "P"),
         # ... and the latest month, preliminary
         ("CES0000000001", 2026, "M10", 159293.0, "P"),
         ("CES0000000026", 2026, "M10", 137.0, "P"),
         ("CEU0000000001", 2026, "M10", 160277.0, "P"),
+        # total private's diffusion indexes, preliminary
+        ("CES0500000021", 2026, "M10", 57.6, "P"),
+        ("CES0500000022", 2026, "M10", 60.4, "P"),
+        ("CES0500000023", 2026, "M10", 57.0, "P"),
+        ("CEU0500000024", 2026, "M10", 51.8, "P"),
         # annual averages of 2025 (M13, unadjusted only); real earnings of 11 months (footnote B)
         ("CEU0500000001", 2025, "M13", 134948.0, None),
         ("CEU0500000002", 2025, "M13", 34.3, None),
@@ -494,26 +524,33 @@ CES_DATA: Final = pl.DataFrame(
     schema=file_schema(CE, "ce.data.0.AllCESSeries"),
     orient="row",
 )
-"""Real CES observations (all but the lone ``26``): every kind of row ``lake.data.bls.ces``
-has, both adjustments, the footnotes A, B and P, and two data types ``CES_MEASURES`` leaves in
-``lake.raw.bls.ces``. ``ce.series`` stays empty: the build never reads it."""
+"""Real CES observations (all but the lone ``26``): every kind of row the four
+``lake.data.bls.ces`` tables have, both adjustments, the footnotes A, B, D, E, F and P, and a
+data type (26) and a period (the rates' M13) no table takes. ``ce.series`` stays empty: the build
+never reads it."""
 CES_INDUSTRY: Final = pl.DataFrame(
-    {
-        "industry_code": ["00000000", "05000000", "30000000", "65621100"],
-        "naics_code": ["-", "-", "-", "6211"],
-        "publishing_status": ["B", "A", "AO", "A"],
-        "industry_name": [
-            "Total nonfarm",
-            "Total private",
-            "Manufacturing",
-            "Offices of physicians",
-        ],
-        "display_level": [0, 1, 2, 5],
-        "selectable": [True, True, True, True],
-        "sort_sequence": [1, 2, 80, 686],
-    },
+    [
+        ("00000000", "-", "B", "Total nonfarm", 0, True, 1),
+        ("05000000", "-", "A", "Total private", 1, True, 2),
+        ("20000000", "23", "A", "Construction", 2, True, 28),
+        ("20238201", "part 2382", "C", "Residential building equipment contractors", 5, True, 61),
+        ("30000000", "-", "AO", "Manufacturing", 2, True, 80),
+        ("31336001", "3361,2,3", "AO", "Motor vehicles and parts", 5, True, 174),
+        ("31336100", "3361", "AO", "Motor vehicle manufacturing", 5, True, 175),
+        ("31336400", "3364", "AO", "Aerospace product and parts manufacturing", 5, True, 183),
+        ("40000000", "-", "A", "Trade, transportation, and utilities", 2, True, 286),
+        ("41423000", "423", "A", "Merchant wholesalers, durable goods", 4, True, 288),
+        ("60000000", "-", "A", "Professional and business services", 2, True, 563),
+        ("60561320", "56132", "A", "Temporary help services", 6, True, 625),
+        ("65000000", "-", "A", "Private education and health services", 2, True, 665),
+        ("65621100", "6211", "A", "Offices of physicians", 5, True, 686),
+    ],
     schema=file_schema(CE, "ce.industry"),
+    orient="row",
 )
+"""Real ``ce.industry`` rows: the level-0 and -1 aggregates, five supersectors (level 2) and
+industries below them whose code prefix is not their supersector's (31, 41), with every shape of
+BLS NAICS text the build translates."""
 CES_SUPERSECTOR: Final = pl.DataFrame(
     {
         "supersector_code": ["00", "05", "30", "65"],

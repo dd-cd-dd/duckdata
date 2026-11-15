@@ -425,13 +425,15 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
     """Assert the invariants ``built`` must hold to be written to ``table``.
 
     ``AssertionError`` names the first invariant broken with up to five offending rows:
-    ``unique_key``, ``labels_found`` (only ``CES_NULLABLE`` is null), ``supersector_parent``,
-    ``naics_code_unique``, ``effective_matches_period``, ``values_reconcile`` (per year, the
-    non-null measure cells are the non-null raw values of the table's data types and periods),
-    ``counts_whole``, ``one_vintage``, ``annual_unadjusted``, ``footnote_b_scoped``,
-    ``preliminary_whole_row`` and ``fixed_adjustment``, each on the tables
-    ``docs/knowledge-base/bls/ces/clean_tables.md`` lists. The checks from
-    ``counts_whole`` on read the table's raw observations, not ``built``. Being ``assert``s, they
+    ``unique_key``, ``fixed_adjustment``, ``labels_found`` (only ``CES_NULLABLE`` is null),
+    ``supersector_parent``, ``naics_code_unique``, ``effective_matches_period``,
+    ``values_reconcile`` (per year, the non-null measure cells are the non-null raw values of the
+    table's data types and periods), ``counts_whole``, ``one_vintage``, ``annual_unadjusted``,
+    ``footnote_b_scoped`` and ``preliminary_whole_row``, each on the tables
+    ``docs/knowledge-base/bls/ces/clean_tables.md`` lists. ``fixed_adjustment`` and the checks
+    from ``counts_whole`` on read the table's raw observations, not ``built``;
+    ``fixed_adjustment`` runs early, as a stray series would otherwise fail ``values_reconcile``
+    first, which names it less clearly. Being ``assert``s, they
     need a Python that is not run with ``-O``.
     """
     target, schema, key = CES_TABLES[table]
@@ -445,6 +447,31 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
         f"one row per {key} (a duplicate key in ce.industry repeats rows).",
         lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
+    if table == "ces.diffusion":
+        _refuse(
+            target,
+            "fixed_adjustment",
+            "the 1-, 3- and 6-month diffusion indexes (21-23) are published seasonally adjusted "
+            "only and the 12-month one (24) not adjusted only: the table has no adjustment "
+            "column for another series to land in.",
+            observed.filter(
+                pl.any_horizontal(
+                    (data_type == c) & (pl.col("seasonal") != s) for c, s in CES_DIFFUSION.values()
+                )
+            )
+            .select("series_id", "year", "period")
+            .sort("series_id", "year", "period"),
+        )
+    if table == "ces.collection_rates":
+        _refuse(
+            target,
+            "fixed_adjustment",
+            f"the collection and response rates are published only as {sorted(CES_RATES.values())}"
+            ": the table has no industry or adjustment column for another series to land in.",
+            observed.filter(~pl.col("series_id").is_in(list(CES_RATES.values())))
+            .select("series_id", "year", "period")
+            .sort("series_id", "year", "period"),
+        )
     _refuse(
         target,
         "labels_found",
@@ -456,15 +483,26 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
     if table in ("ces.monthly", "ces.annual"):
         level: pl.Expr = pl.col("display_level")
         parent: pl.Expr = pl.col("supersector_code")
+        prefix: pl.Expr = pl.col("industry_code").str.slice(0, 2)
         _refuse(
             target,
             "supersector_parent",
             f"supersector_code is one of {sorted(CES_SUPERSECTORS)} on every row at display_level "
-            "2-7 and null, with its name, on levels 0-1 (a new level-2 row or a re-sorted "
-            "ce.industry).",
+            "2-7, the one whose code prefix the industry's has (30000000 takes 30-32, 40000000 "
+            "40-44, every other its own), and null, with its name, on levels 0-1 (a new level-2 "
+            "row or a re-sorted ce.industry).",
             lf.filter(
                 pl.when(level >= 2)
-                .then(~parent.is_in(CES_SUPERSECTORS).fill_null(value=False))
+                .then(
+                    ~parent.is_in(CES_SUPERSECTORS).fill_null(value=False)
+                    | parent.ne_missing(
+                        pl.when(prefix.is_in(["30", "31", "32"]))
+                        .then(pl.lit("30000000"))
+                        .when(prefix.is_in(["40", "41", "42", "43", "44"]))
+                        .then(pl.lit("40000000"))
+                        .otherwise(prefix + "000000")
+                    )
+                )
                 .otherwise(parent.is_not_null())
                 | (parent.is_null() != pl.col("supersector_name").is_null())
             )
@@ -592,31 +630,6 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
             .agg(some=_footnoted("P").any(), every=_footnoted("P").all())
             .filter(pl.col("some") != pl.col("every"))
             .sort(_GROUP[table]),
-        )
-    if table == "ces.diffusion":
-        _refuse(
-            target,
-            "fixed_adjustment",
-            "the 1-, 3- and 6-month diffusion indexes (21-23) are published seasonally adjusted "
-            "only and the 12-month one (24) not adjusted only: the table has no adjustment "
-            "column for another series to land in.",
-            observed.filter(
-                pl.any_horizontal(
-                    (data_type == c) & (pl.col("seasonal") != s) for c, s in CES_DIFFUSION.values()
-                )
-            )
-            .select("series_id", "year", "period")
-            .sort("series_id", "year", "period"),
-        )
-    if table == "ces.collection_rates":
-        _refuse(
-            target,
-            "fixed_adjustment",
-            f"the collection and response rates are published only as {sorted(CES_RATES.values())}"
-            ": the table has no industry or adjustment column for another series to land in.",
-            observed.filter(~pl.col("series_id").is_in(list(CES_RATES.values())))
-            .select("series_id", "year", "period")
-            .sort("series_id", "year", "period"),
         )
 
 
