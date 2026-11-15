@@ -149,7 +149,7 @@ describe("formatCell", () => {
       tsns: "2024-01-02 03:04:05.123456789",
       tsms: "2024-01-02 03:04:05.12",
       tss: "2024-01-02 03:04:05",
-      tstz: "2024-01-02 03:04:05.5Z",
+      tstz: "2024-01-02 03:04:05.5+00",
       tm: "12:34:56.789",
       iv1: "3 days 04:00:00",
       iv2: "2 months 00:00:01",
@@ -202,6 +202,18 @@ describe("formatCell", () => {
         "timestamp_ns '1969-12-31 23:59:59.000000001'",
         "timestamp_ns '2262-04-10 01:02:03.123456789'",
       ],
+      // UTC, and this engine has no ICU, so DuckDB's own text ends in +00.
+      timestamptz: [
+        "timestamptz '2024-01-02 03:04:05.5+00'",
+        "timestamptz '1969-12-31 23:59:59+00'",
+        "'infinity'::timestamptz",
+      ],
+      // No integer digits: DuckDB prints .5, not 0.5.
+      "decimal(1,1)": ["0.5", "-0.5", "0"],
+      "decimal(2,2)": ["0.05", "-0.05", "0.99"],
+      "decimal(18,18)": ["0.5"],
+      "decimal(38,38)": ["-0.000000000000000000000000000000000001"],
+      "decimal(3,2)": ["0.5", "-0.05"],
       time: ["time '00:00:00'", "time '23:59:59.999999'", "time '01:02:03.1'"],
       interval: [
         "interval '3 days 4 hours'",

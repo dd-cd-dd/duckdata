@@ -160,6 +160,7 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
       ? number(
           decimalText(
             wordsToBigInt(values.subarray(local * stride, (local + 1) * stride)),
+            type.precision,
             type.scale,
           ),
         )
@@ -239,7 +240,9 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
     const perSecond = PER_SECOND[type.unit];
     const perDay = 86_400n * perSecond;
     const days = floorDiv(value, perDay);
-    const zone = typeof type.timezone === "string" && type.timezone !== "" ? "Z" : "";
+    // TIMESTAMPTZ arrives in UTC, and this engine has no ICU to print it in any other zone, so
+    // DuckDB's own text always ends in +00.
+    const zone = typeof type.timezone === "string" && type.timezone !== "" ? "+00" : "";
     return text(`${dateText(days)} ${clockText(value - days * perDay, perSecond)}${zone}`);
   }
   if (DataType.isTime(type)) {
@@ -432,9 +435,14 @@ function wordsToBigInt(words: Uint32Array): bigint {
   return BigInt.asIntN(32 * words.length, n);
 }
 
-/** -10000000000 at scale 10 → "-1.0000000000". */
-function decimalText(n: bigint, scale: number): string {
-  const digits = (n < 0n ? -n : n).toString().padStart(scale + 1, "0");
+/**
+ * -10000000000 at scale 10 → "-1.0000000000". A DECIMAL(p,p) has no integer digits, and DuckDB
+ * prints none: 5 at (1,1) → ".5", -5 at (2,2) → "-.05".
+ */
+function decimalText(n: bigint, precision: number, scale: number): string {
+  const digits = (n < 0n ? -n : n)
+    .toString()
+    .padStart(scale === precision ? scale : scale + 1, "0");
   const body = scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
   return n < 0n ? `-${body}` : body;
 }
