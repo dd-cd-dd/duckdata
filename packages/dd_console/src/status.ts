@@ -205,7 +205,7 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
 }
 
 const REJECT_TEXT: Record<RejectReason, string> = {
-  "empty-sql": "Nothing to run (editor is empty)",
+  "empty-sql": "Nothing to run (editor is empty or only comments)",
   "not-ready": "Engine not ready",
   busy: "Another query is running",
   "clearing-cache": "Not run: the cache was being cleared — run again",
@@ -277,8 +277,15 @@ export function runLine(view: RunView, cache: CacheView, now: number): StatusLin
       const notCached =
         view.source === "cache" || c.kind === "cacheable"
           ? ""
-          : c.kind === "volatile"
-            ? ` · not cached (uses ${c.functions.join(", ")})`
+          : c.kind === "uncacheable-select"
+            ? ` · not cached (${[
+                ...(c.volatile.length > 0
+                  ? [`can change between runs: ${c.volatile.join(", ")}`]
+                  : []),
+                ...(c.outsideLake.length > 0
+                  ? [`reads outside the lake: ${c.outsideLake.join(", ")}`]
+                  : []),
+              ].join("; ")})`
             : c.kind === "not-select"
               ? " · not cached (statement may change session state, so it turned the cache off for the engine that ran it)"
               : " · not cached (the cache was off for the engine that ran it)";

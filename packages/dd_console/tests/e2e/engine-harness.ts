@@ -134,7 +134,11 @@ async function outcome(key: string, runId: string, source: string): Promise<stri
         return [
           `${source} done rows=${String(table.numRows)} stored=${String(m.rowsStored)}`,
           `bytes=${String(file.size)}/${String(m.bytesStored)}`,
-          `cacheability=${m.cacheability.kind} first=${String(first)}`,
+          `cacheability=${
+            m.cacheability.kind === "uncacheable-select"
+              ? `uncacheable-select(volatile=${m.cacheability.volatile.join(",")};outside=${m.cacheability.outsideLake.join(",")})`
+              : m.cacheability.kind
+          } first=${String(first)}`,
         ].join(" ");
       }
     }

@@ -127,8 +127,17 @@ export type RunError = v.InferOutput<typeof RunErrorSchema>;
 
 export const CacheabilitySchema = v.variant("kind", [
   v.object({ kind: v.literal("cacheable") }),
-  /** Not cached, and the cache stays on: e.g. functions ["random"]. */
-  v.object({ kind: v.literal("volatile"), functions: v.array(v.string()) }),
+  /**
+   * A SELECT whose result can change between runs, so it is not cached, and the cache stays on.
+   * volatile: functions whose result changes between runs, e.g. ["now", "random"]; outsideLake:
+   * table functions that may read data outside the lake snapshot, e.g. ["read_csv"]. At least one
+   * of the two is non-empty.
+   */
+  v.object({
+    kind: v.literal("uncacheable-select"),
+    volatile: v.array(v.string()),
+    outsideLake: v.array(v.string()),
+  }),
   /** DDL, DML, SET, …: not cached, and turns this engine's cache off. */
   v.object({ kind: v.literal("not-select") }),
   /** This engine's cache was already off. */

@@ -49,7 +49,9 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   expect(text).toContain(
     'fresh failed waiting engine: Parser Error: syntax error at or near "selec"\n\nLINE 1: selec 1',
   );
-  expect(text).toMatch(/fresh done rows=1 .* cacheability=volatile first=0\.\d+/);
+  expect(text).toMatch(
+    /fresh done rows=1 .* cacheability=uncacheable-select\(volatile=random;outside=\) first=0\.\d+/,
+  );
   expect(text).toContain("rejected empty-sql");
   expect(text).toMatch(/fresh done rows=1 .* cacheability=not-select first=1\n/);
   expect(lines.slice(-3)).toEqual([
@@ -116,4 +118,34 @@ test("attaches and reads through a server that enforces If-Match (duckdb-wasm#23
     conditional.flatMap((r) => r.ifMatch).filter((tag) => !/^"[0-9a-f]+-[0-9a-f]+"$/.test(tag)),
   ).toEqual([]);
   expect(served.filter((r) => r.status === 412)).toEqual([]);
+});
+
+test("classifies clock functions, generating functions and comment-only text in the browser", async ({
+  page,
+}) => {
+  const lines = await harness(page, [
+    ["sql", "select current_date d"],
+    ["sql", "select current_date d"],
+    ["sql", "select current_localtimestamp() t"],
+    ["sql", "select upper('a') u, repeat('ab', 2) r"],
+    ["sql", "select upper('a') u, repeat('ab', 2) r"],
+    ["sql", "-- just a comment"],
+  ]);
+  // The clock is read on every run: never served from the cache.
+  expect(lines.slice(1)).toEqual([
+    expect.stringMatching(
+      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=current_date;outside=\) /,
+    ),
+    expect.stringMatching(
+      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=current_date;outside=\) /,
+    ),
+    expect.stringMatching(
+      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=current_localtimestamp;outside=\) /,
+    ),
+    // repeat() here is the string function, not the table function of the same name.
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=cacheable first=A$/),
+    expect.stringMatching(/^cache done rows=1 .* cacheability=cacheable first=A$/),
+    "rejected empty-sql",
+    "end cache-off=0",
+  ]);
 });

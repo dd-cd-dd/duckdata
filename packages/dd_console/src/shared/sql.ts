@@ -68,23 +68,74 @@ export const KEYWORDS_SQL =
 export const QUOTE_CATEGORIES = ["reserved", "type_function", "column_name"] as const;
 
 /**
- * Classify user SQL without running it. Columns: e (varchar), et (varchar), volatile (varchar[]).
- * json_serialize_sql (from the json extension) sets $.error to false only when every statement is
- * a SELECT. et is its $.error_type, '' when there is none: 'parser' means DuckDB's parser rejected
- * the whole text, so running it runs no statement at all. volatile lists the called functions
- * that make a SELECT unfit to cache: anything whose stability is not CONSISTENT, and every table
- * function other than range, generate_series and unnest (read_csv and friends read data outside
- * the lake snapshot).
+ * SQL-standard value functions. They are called without parentheses, so json_serialize_sql writes
+ * them as one-part column names, never as functions.
+ */
+const CLOCK_VALUE_FUNCTIONS = [
+  "current_date",
+  "current_time",
+  "current_timestamp",
+  "localtime",
+  "localtimestamp",
+] as const;
+
+/**
+ * Functions that read the clock, by name, because duckdb_functions() does not always say so:
+ * current_localtime(stamp) are listed as CONSISTENT, macros have no stability, and ICU's today()
+ * and get_current_time() are not listed at all until a call loads ICU.
+ */
+const CLOCK_FUNCTIONS = [
+  "current_localtime",
+  "current_localtimestamp",
+  "get_current_time",
+  "get_current_timestamp",
+  "now",
+  "pg_conf_load_time",
+  "pg_postmaster_start_time",
+  "today",
+  "transaction_timestamp",
+] as const;
+
+/** Table functions that only generate values from their arguments, so they are safe to cache. */
+const GENERATING_TABLE_FUNCTIONS = ["range", "generate_series", "unnest", "repeat"] as const;
+
+const sqlList = (names: readonly string[]): string => names.map(sqlString).join(", ");
+
+/**
+ * Classify user SQL without running it. Columns: e (varchar), et (varchar), n (integer),
+ * volatile (varchar[]), outside (varchar[]).
+ * - json_serialize_sql (from the json extension) sets $.error to false only when every statement
+ *   is a SELECT. et is its $.error_type, '' when there is none: 'parser' means DuckDB's parser
+ *   rejected the whole text, so running it runs no statement at all.
+ * - n counts the statements when e is false: 0 for text that is only comments.
+ * - volatile: what makes the result change between runs. Functions called by name whose
+ *   stability is not CONSISTENT (now, random), CLOCK_FUNCTIONS, and CLOCK_VALUE_FUNCTIONS found
+ *   as one-part column names.
+ * - outside: every table function called in a FROM clause (read_csv, glob, lake.snapshots())
+ *   except GENERATING_TABLE_FUNCTIONS, as it may read data outside the lake snapshot. Only
+ *   TABLE_FUNCTION nodes have a `function` key, so a scalar that shares a table function's name
+ *   (repeat) is never taken for one. Names are not looked up in duckdb_functions(), so a table
+ *   function of an extension that is not loaded yet still counts.
  */
 export function CLASSIFY_SQL(sql: string): string {
-  return `with j as (select json_serialize_sql(${sqlString(sql)}) j)
+  return `with j as (select json_serialize_sql(${sqlString(sql)}) j),
+calls as (select lower(unnest(json_extract_string(j, '$..function_name'))) name from j),
+bare as (
+  select lower(c ->> 0) name from j, unnest(json_extract(j, '$..column_names')) t(c)
+  where json_array_length(c) = 1),
+from_calls as (select lower(unnest(json_extract_string(j, '$..function.function_name'))) name from j)
 select json_extract_string(j, '$.error') e,
   coalesce(json_extract_string(j, '$.error_type'), '') et,
-  (select coalesce(list(distinct f.function_name order by f.function_name), [])
-   from duckdb_functions() f
-   where (f.stability <> 'CONSISTENT'
-          or (f.function_type = 'table' and f.function_name not in ('range', 'generate_series', 'unnest')))
-     and f.function_name in (select unnest(json_extract_string(j, '$..function_name')))) volatile
+  coalesce(json_array_length(j, '$.statements'), 0)::integer n,
+  (select coalesce(list(distinct name order by name), []) from (
+     select name from calls
+     where name in (${sqlList(CLOCK_FUNCTIONS)})
+        or name in (select function_name from duckdb_functions()
+                    where function_type in ('scalar', 'aggregate') and stability <> 'CONSISTENT')
+     union all
+     select name from bare where name in (${sqlList(CLOCK_VALUE_FUNCTIONS)}))) volatile,
+  (select coalesce(list(distinct name order by name), []) from from_calls
+   where name not in (${sqlList(GENERATING_TABLE_FUNCTIONS)})) outside
 from j`;
 }
 

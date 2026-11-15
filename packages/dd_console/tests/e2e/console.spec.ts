@@ -292,7 +292,7 @@ test.describe.serial("lake console", () => {
     expect(await runSql(page, "select random() r")).toMatch(/^Done · 1 row · /);
     const second = await runSql(page, "select random() r");
     expect(second).toMatch(/^Done · 1 row · /);
-    expect(second).toContain("· not cached (uses random)");
+    expect(second).toContain("· not cached (can change between runs: random)");
     await expect(badge).toHaveText("FRESH");
     await expect(engine).not.toContainText("cache off");
   });

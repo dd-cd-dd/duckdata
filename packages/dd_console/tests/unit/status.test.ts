@@ -482,7 +482,9 @@ describe("runLine", () => {
     expect(by["force stopped"]?.text).toBe(
       "Cancelled — engine was restarted; in-memory tables and settings were lost",
     );
-    expect(by["rejected empty-sql"]?.text).toBe("Nothing to run (editor is empty)");
+    expect(by["rejected empty-sql"]?.text).toBe(
+      "Nothing to run (editor is empty or only comments)",
+    );
     expect(by["rejected not-ready"]?.text).toBe("Engine not ready");
     expect(by["rejected busy"]?.text).toBe("Another query is running");
     expect(by["rejected clearing-cache"]?.text).toBe(
@@ -565,9 +567,17 @@ describe("runLine", () => {
     );
     // No rows: no first-rows time to report.
     expect(fresh(done({ rowsStored: 0, bytesStored: 200 }))).toBe("Done · 0 rows · 200 B · 1.24 s");
-    expect(
-      fresh(done({ cacheability: { kind: "volatile", functions: ["now", "random"] } })),
-    ).toMatch(/ · not cached \(uses now, random\)$/);
+    const uncacheable = (volatile: string[], outsideLake: string[]) =>
+      done({ cacheability: { kind: "uncacheable-select", volatile, outsideLake } });
+    expect(fresh(uncacheable(["now", "random"], []))).toMatch(
+      / · not cached \(can change between runs: now, random\)$/,
+    );
+    expect(fresh(uncacheable([], ["read_csv"]))).toMatch(
+      / · not cached \(reads outside the lake: read_csv\)$/,
+    );
+    expect(fresh(uncacheable(["random"], ["glob", "read_csv"]))).toMatch(
+      / · not cached \(can change between runs: random; reads outside the lake: glob, read_csv\)$/,
+    );
     // Past tense and about the engine that ran it, so it stays true after a restart.
     expect(fresh(done({ cacheability: { kind: "not-select" } }))).toMatch(
       / · not cached \(statement may change session state, so it turned the cache off for the engine that ran it\)$/,
@@ -576,18 +586,22 @@ describe("runLine", () => {
       / · not cached \(the cache was off for the engine that ran it\)$/,
     );
     expect(
-      fresh(done({ cacheability: { kind: "volatile", functions: ["random"] } }), {
+      fresh(uncacheable(["random"], []), {
         kind: "requested",
         at: NOW - 100,
       }),
-    ).toMatch(/ · not cached \(uses random\) · finished before the cancel took effect$/);
+    ).toMatch(
+      / · not cached \(can change between runs: random\) · finished before the cancel took effect$/,
+    );
     // A cached result was cacheable when stored; the not-cached suffix is for fresh runs only.
     expect(
       runText({
         s: "done",
         runId: RUN_ID,
         source: "cache",
-        m: done({ cacheability: { kind: "volatile", functions: ["random"] } }),
+        m: done({
+          cacheability: { kind: "uncacheable-select", volatile: ["random"], outsideLake: [] },
+        }),
         page: shown,
         cancel: notRequested,
       }),

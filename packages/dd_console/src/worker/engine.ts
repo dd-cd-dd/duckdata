@@ -17,6 +17,7 @@ import {
   MessageReader,
   Vector,
   type Bool,
+  type Int32,
   type Table,
   type TypeMap,
   type Utf8,
@@ -314,31 +315,49 @@ function textListAt<T extends TypeMap>(
 }
 
 /**
- * CLASSIFY_SQL's verdict, plus what came back, for the boot probe's error message. `parse` is
- * "rejected" only when DuckDB's parser rejected the whole text, so running it runs nothing.
+ * CLASSIFY_SQL's verdict, plus what came back, for the boot probe's error message. "empty" is text
+ * that parses to no statement at all (only comments). `parse` is "rejected" only when DuckDB's
+ * parser rejected the whole text, so running it runs nothing.
  */
 function classify(
   conn: DuckDBConnection,
   sql: string,
-): {
-  cacheability: Exclude<Cacheability, { kind: "cache-off" }>;
-  parse: "rejected" | "parsed";
-  seen: string;
-} {
-  const table = conn.query<{ e: Utf8; et: Utf8; volatile: List<Utf8> }>(CLASSIFY_SQL(sql));
+):
+  | { kind: "empty"; seen: string }
+  | {
+      kind: "statements";
+      cacheability: Exclude<Cacheability, { kind: "cache-off" }>;
+      parse: "rejected" | "parsed";
+      seen: string;
+    } {
+  const table = conn.query<{
+    e: Utf8;
+    et: Utf8;
+    n: Int32;
+    volatile: List<Utf8>;
+    outside: List<Utf8>;
+  }>(CLASSIFY_SQL(sql));
   const e: unknown = table.getChild("e")?.get(0);
   const et: unknown = table.getChild("et")?.get(0);
+  const n: unknown = table.getChild("n")?.get(0);
   const volatile = textList(table, "volatile", 0);
+  const outside = textList(table, "outside", 0);
   const parse = et === "parser" ? "rejected" : "parsed";
-  const seen = `e=${String(e)}, et=${String(et)}, volatile=${volatile.kind === "list" ? `[${volatile.items.join(", ")}]` : volatile.seen}`;
-  if (e !== "false" || volatile.kind === "other") {
-    return { cacheability: { kind: "not-select" }, parse, seen };
+  const listText = (list: ReturnType<typeof textList>): string =>
+    list.kind === "list" ? `[${list.items.join(", ")}]` : list.seen;
+  const seen = `e=${String(e)}, et=${String(et)}, n=${String(n)}, volatile=${listText(volatile)}, outside=${listText(outside)}`;
+  if (e === "false" && n === 0) {
+    return { kind: "empty", seen };
+  }
+  if (e !== "false" || volatile.kind === "other" || outside.kind === "other") {
+    return { kind: "statements", cacheability: { kind: "not-select" }, parse, seen };
   }
   return {
+    kind: "statements",
     cacheability:
-      volatile.items.length === 0
+      volatile.items.length === 0 && outside.items.length === 0
         ? { kind: "cacheable" }
-        : { kind: "volatile", functions: volatile.items },
+        : { kind: "uncacheable-select", volatile: volatile.items, outsideLake: outside.items },
     parse,
     seen,
   };
@@ -637,7 +656,7 @@ async function start(lakeUrl: string): Promise<void> {
       conn.query<NoColumns>(`LOAD ${extension}`);
     }
     const probe = classify(conn, "select 1");
-    if (probe.cacheability.kind !== "cacheable") {
+    if (probe.kind !== "statements" || probe.cacheability.kind !== "cacheable") {
       throw new Error(`statement classifier unavailable: ${probe.seen}`);
     }
 
@@ -1175,7 +1194,7 @@ type Prepared =
       kind: "run";
       keyDir: FileSystemDirectoryHandle;
       base: RunBase;
-      parse: "rejected" | "parsed" | "not-classified";
+      parse: "rejected" | "parsed";
     };
 
 /**
@@ -1239,13 +1258,15 @@ async function prepare(
     }
   }
 
-  const {
-    cacheability,
-    parse,
-  }: { cacheability: Cacheability; parse: "rejected" | "parsed" | "not-classified" } =
-    ready.cache.kind === "off"
-      ? { cacheability: { kind: "cache-off" }, parse: "not-classified" }
-      : classify(ready.conn, sql);
+  // Classified even with the cache off, to tell text that is only comments from a statement.
+  const classified = classify(ready.conn, sql);
+  if (classified.kind === "empty") {
+    post({ type: "rejected", requestedRunId: runId, reason: "empty-sql" });
+    return { kind: "settled" };
+  }
+  const { parse } = classified;
+  const cacheability: Cacheability =
+    ready.cache.kind === "off" ? { kind: "cache-off" } : classified.cacheability;
   if (cancelledBeforeStart()) {
     return { kind: "settled" };
   }

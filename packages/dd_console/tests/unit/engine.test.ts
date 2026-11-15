@@ -40,21 +40,30 @@ beforeAll(async () => {
 });
 
 /**
- * What CLASSIFY_SQL returns for `sql`: $.error as text, and the unfit functions it calls. The list
- * is joined in SQL: the Node build loads its own CommonJS copy of apache-arrow, so its vectors are
- * not instances of this file's Vector (in the browser bundle there is one copy).
+ * What CLASSIFY_SQL returns for `sql`: $.error as text, its type, the statement count, and the
+ * functions that make a SELECT uncacheable. The lists are joined in SQL: the Node build loads its
+ * own CommonJS copy of apache-arrow, so its vectors are not instances of this file's Vector (in
+ * the browser bundle there is one copy).
  */
-function classified(sql: string): { e: string; et: string; volatile: string[] } {
-  const table = conn.query<{ e: Utf8; et: Utf8; v: Utf8 }>(
-    `select e, et, array_to_string(volatile, ',') v from (${CLASSIFY_SQL(sql)})`,
+function classified(sql: string): {
+  e: string;
+  et: string;
+  n: number;
+  volatile: string[];
+  outside: string[];
+} {
+  const table = conn.query<{ e: Utf8; et: Utf8; n: Int32; v: Utf8; o: Utf8 }>(
+    `select e, et, n, array_to_string(volatile, ',') v, array_to_string(outside, ',') o from (${CLASSIFY_SQL(sql)})`,
   );
-  const e: unknown = table.getChild("e")?.get(0);
-  const et: unknown = table.getChild("et")?.get(0);
-  const v: unknown = table.getChild("v")?.get(0);
+  const value = (column: "e" | "et" | "n" | "v" | "o"): unknown => table.getChild(column)?.get(0);
+  const list = (text: unknown): string[] =>
+    typeof text === "string" && text !== "" ? text.split(",") : [];
   return {
-    e: String(e),
-    et: String(et),
-    volatile: typeof v === "string" && v !== "" ? v.split(",") : [],
+    e: String(value("e")),
+    et: String(value("et")),
+    n: Number(value("n")),
+    volatile: list(value("v")),
+    outside: list(value("o")),
   };
 }
 
@@ -111,12 +120,26 @@ function thrownBy(call: () => unknown): string {
 }
 
 describe("CLASSIFY_SQL", () => {
-  it.each(["select 1", "select * from range(10)", "select 1; select 2"])(
-    "accepts %s as a cacheable SELECT",
-    (sql) => {
-      expect(classified(sql)).toEqual({ e: "false", et: "", volatile: [] });
-    },
-  );
+  const select = (n: number, volatile: string[] = [], outside: string[] = []) => ({
+    e: "false",
+    et: "",
+    n,
+    volatile,
+    outside,
+  });
+
+  it.each([
+    ["select 1", 1],
+    ["select * from range(10)", 1],
+    ["select 1; select 2", 2],
+    // A scalar that shares a table function's name is not taken for one.
+    ["select upper('a') u, repeat('ab', 2) r", 1],
+    ["select * from repeat(1, 3), generate_series(2), unnest([1])", 1],
+    // A column that happens to be named like a clock function, qualified, is just a column.
+    ["select x.current_date from (select 1 current_date) x", 1],
+  ])("accepts %s as a cacheable SELECT", (sql, n) => {
+    expect(classified(sql)).toEqual(select(n));
+  });
 
   it.each([
     ["select now()", "now"],
@@ -124,9 +147,33 @@ describe("CLASSIFY_SQL", () => {
     ["select uuid()", "uuid"],
     ["select setseed(0.5)", "setseed"],
     ["select nextval('s')", "nextval"],
-    ["select * from read_csv('x.csv')", "read_csv"],
+    ["select today()", "today"],
+    ["select get_current_time()", "get_current_time"],
+    // SQL-standard value functions: no parentheses, so the parser sees column names.
+    ["select current_date d", "current_date"],
+    ["select current_timestamp t", "current_timestamp"],
+    ["select current_time t", "current_time"],
+    ["select localtimestamp t", "localtimestamp"],
+    ["select localtime t", "localtime"],
+    // Listed as CONSISTENT by duckdb_functions(), but they read the clock.
+    ["select current_localtimestamp() t", "current_localtimestamp"],
+    ["select current_localtime() t", "current_localtime"],
   ])("marks %s volatile because of %s", (sql, name) => {
-    expect(classified(sql)).toEqual({ e: "false", et: "", volatile: [name] });
+    expect(classified(sql)).toEqual(select(1, [name]));
+  });
+
+  it.each([
+    ["select * from read_csv('x.csv')", "read_csv"],
+    ["select * from glob('*')", "glob"],
+    ["select 1 where exists (select 1 from read_parquet('y'))", "read_parquet"],
+    // An extension's table function counts even before the extension is loaded.
+    ["select * from read_xlsx('x.xlsx')", "read_xlsx"],
+  ])("marks %s as reading outside the lake because of %s", (sql, name) => {
+    expect(classified(sql)).toEqual(select(1, [], [name]));
+  });
+
+  it.each(["-- just a comment", "/* a */ -- b", "  ;  "])("counts no statements in %j", (sql) => {
+    expect(classified(sql)).toEqual(select(0));
   });
 
   it.each(["create table t(x int)", "set threads=1", "insert into t values (1)", "selec 1"])(
@@ -249,7 +296,7 @@ describe("result streams", () => {
       }
     });
     expect(conn.query<{ x: Int32 }>("select 1 x").getChild("x")?.get(0)).toBe(1);
-    expect(classified("select 1")).toEqual({ e: "false", et: "", volatile: [] });
+    expect(classified("select 1")).toEqual({ e: "false", et: "", n: 1, volatile: [], outside: [] });
   });
 });
 

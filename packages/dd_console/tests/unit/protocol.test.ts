@@ -100,7 +100,8 @@ const manifests: RunManifest[] = [
   },
   ...(
     [
-      { kind: "volatile", functions: ["now", "random"] },
+      { kind: "uncacheable-select", volatile: ["now", "random"], outsideLake: [] },
+      { kind: "uncacheable-select", volatile: [], outsideLake: ["read_csv"] },
       { kind: "not-select" },
       { kind: "cache-off" },
     ] satisfies Cacheability[]
@@ -199,7 +200,7 @@ describe("OPFS names", () => {
 
 describe("RunManifestSchema", () => {
   it("accepts every state, phase, error kind and cacheability", () => {
-    expect(manifests).toHaveLength(16);
+    expect(manifests).toHaveLength(17);
     for (const m of manifests) {
       const parsed = v.safeParse(RunManifestSchema, JSON.parse(JSON.stringify(m)));
       expect(parsed.success, JSON.stringify(m)).toBe(true);
@@ -239,7 +240,15 @@ describe("RunManifestSchema", () => {
     ],
     ["an unknown phase", { ...base, state: "cancelled", finishedAt: 1, phase: "executing" }],
     ["an unknown cacheability", { ...done, cacheability: { kind: "maybe" } }],
-    ["volatile without functions", { ...done, cacheability: { kind: "volatile" } }],
+    [
+      "volatile, the old cacheability",
+      { ...done, cacheability: { kind: "volatile", functions: [] } },
+    ],
+    [
+      "an uncacheable SELECT without its outside-lake list",
+      { ...done, cacheability: { kind: "uncacheable-select", volatile: ["now"] } },
+    ],
+
     [
       "an unknown error kind",
       {
