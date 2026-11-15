@@ -73,6 +73,8 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | Replace the whole table | Used | Where every upload restates every series: rows kept from an earlier build would mix vintages |
 | Skipping a build whose vintage is already written | Rejected | It would stop a rebuild after a code or label change from taking effect |
 | An empty build refused | Used | An aborted fetch cannot empty a table |
+| Every read of one build, its checks' re-reads of raw included, at one lake snapshot (DuckLake `at (version => n)`) | Used for CES | A build that reads in bands, or whose checks re-read raw, otherwise straddles any commit made meanwhile: unpinned, a fetch committed between two band reads wrote `ces.monthly` from two uploads with every check passing, since each check re-read raw at its own, later snapshot |
+| Pinning the snapshot by holding a read transaction open | Rejected | On the SQLite catalog the open transaction made another connection's commit fail with `database is locked` |
 | Sort by the key before the insert, most selective filter first | Used | 106 MB against 129 MB for one year, and files with near-disjoint key ranges. Not a promised row order |
 | Labels left-joined after the row rules | Used | A code without a label keeps its row with a null name, which a check and `not null` then refuse |
 | Lineage from the fact rows only: carried through by a row-preserving build, `max` per key by an aggregating one | Used | A label re-upload must not mask the data's vintage, and `dd_sourced_at` is never the build's clock ([ARCHITECTURE.md](ARCHITECTURE.md#clean-tables)) |
@@ -90,6 +92,7 @@ with the check's name. Never run Python with `-O`.
 | `effective_matches_period`: the dataset's lineage rule against the row's own period | Used | Catches a file stamped under another period's name, or the rule changing in one package only |
 | A reconcile against raw (`rows_reconcile`, `values_reconcile`): the build holds exactly the cells raw publishes | Used | It shares the build's own decoding function, so the row rule is written once. It counts non-null values where the source has permanent gaps |
 | Assumption checks on raw (`counts_whole`, `one_vintage`, `annual_unadjusted`, `single_period`, `fixed_adjustment`, `footnote_b_scoped`, `preliminary_whole_row`) | Used | Each guards one assumption the schema bakes in |
+| `known_data_types`: every source code (CES data type) is one some table takes or one named as left in raw | Used for CES | A code the source adds would otherwise reach no table and no error. The predicate runs in DuckDB, so only unknown rows cross |
 | `value_matches_status`: a value is null exactly when its status says it was not published | Used (`oews.series`) | Keeps the long table's status column and its nulls from disagreeing |
 | A test pinning every measure column to its raw column, on hand-computed rows | Used | A reconcile cannot see two measures swapped |
 | Accounting identities as asserts (parts sum to the total) | Rejected | They hold on recent vintages, not on all history, and one period the source published out of balance would block the whole table. Kept as reference figures in the knowledge base |

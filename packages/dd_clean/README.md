@@ -105,7 +105,7 @@ Figures are from the May 2025 release.
 - **Unpivot after `collect`.** narwhals' DuckDB `unpivot` runs on the default connection and cannot see `open_lake`'s
   relation (`InvalidInputException: ... not suitable for replacement scan`).
 
-For the CES tables (figures from the 2026-11-06 upload; more in `docs/knowledge-base/bls/ces/clean_tables.md` section 5):
+For the CES tables (figures from the 2026-11-10 upload; more in `docs/knowledge-base/bls/ces/clean_tables.md` section 6):
 
 - **Always filter `seasonally_adjusted` in `ces.monthly`.** Adjusted and unadjusted are two estimates of the same
   jobs, so a sum or average across them double-counts. `true` for month-to-month change, `false` for levels compared
@@ -144,7 +144,7 @@ uv run dd-clean bls build qcew.quarterly qcew.annual  # the QCEW tables, by name
 each OEWS workbook table's rows per year as the year lands (`lake.data.bls.oews.state 2025  37,408 rows`), `oews.series`
 its rows once, and each CES table its rows once. Results go to stdout, so they pipe. A table that fails is logged
 to stderr through [loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed.
-A bare `build` (the eight OEWS and two CES tables) took 100 s on 2026-11-13; on the 2026-11-10 CES upload (8.4 million
+A bare `build` took 100 s on 2026-11-13, when it built the eight OEWS and two CES tables; on the 2026-11-10 CES upload (8.4 million
 observations), building the four CES tables with their checks takes about 5 s at a peak RSS of 2.2 GB (`ces.monthly`
 reads its 8.1 million observations in four year bands, the largest 2.8 million).
 
@@ -238,7 +238,7 @@ with open_lake("write") as con:
   one. The checks (`unique_key`, `fixed_adjustment`, `known_data_types`, `labels_found`, `supersector_parent`, `naics_code_unique`,
   `effective_matches_period`, `values_reconcile`, `counts_whole`, `one_vintage`, `annual_unadjusted`,
   `footnote_b_scoped`, `preliminary_whole_row`) are tabulated with the tables they cover in
-  `docs/knowledge-base/bls/ces/clean_tables.md` section 6.
+  `docs/knowledge-base/bls/ces/clean_tables.md` section 5.
 - **Two sources of truth, one test.** `incubator/V10__data_bls_oews_by_question.sql` and the `OEWS_TABLES` and `OEWS_SERIES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V12__data_bls_ces_by_question.sql` and
   `CES_TABLES`, and for `V9__data_bls_qcew.sql` and `QCEW_TABLES`.

@@ -395,7 +395,7 @@ def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
 
     ``supersector_code`` / ``supersector_name`` are the last ``display_level`` 2 row at or before
     the industry in ``sort_sequence`` (its level-2 parent, itself on a level-2 row), null on levels
-    0-1. ``naics_code`` is BLS's ``naics_code`` in the OEWS / QCEW form where it is one code: a
+    0-1. ``naics_code`` is BLS's ``naics_code`` in the OEWS workbook form where it is one code: a
     2-digit code as written, a 3- to 6-digit one right-padded with ``0`` to 6 characters, the three
     multi-code sectors of ``_NAICS_SECTORS``; null for a list (``3361,2,3``), a ``part`` code or
     ``-``. ``naics_text`` is BLS's text, null for ``-``.

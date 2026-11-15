@@ -15,11 +15,12 @@
 --   indentation 0-7 (0 total nonfarm, 1 four overlapping aggregates, 2 the 11 supersectors, which
 --   add up to total nonfarm; 3-7 overlap), not a NAICS depth. supersector_code is the industry's
 --   level-2 parent, an industry_code, null on the 5 industries at levels 0-1: grouping by it sums
---   the whole subtree unless display_level = 2 is also filtered. naics_code is in the OEWS / QCEW
+--   the whole subtree unless display_level = 2 is also filtered. naics_code is in the OEWS workbook
 --   form (`336400`, `23`, `31-33`) where BLS's code is unambiguous, else null; naics_text is BLS's
 --   free text (`3361,2,3`, `part 2382`), null where BLS prints `-`. Every industry with a naics_code
 --   is private, while oews.national_industry's 611xxx / 622xxx rows are all-owner: join those to
---   oews.national_ownership where ownership = 'private', and QCEW on its private ownership.
+--   oews.national_ownership where ownership = 'private', and QCEW on its private ownership
+--   (QCEW codes are unpadded: naics_text, or naics_code for the hyphenated sectors).
 -- * Counts BLS publishes in thousands (jobs, aggregate hours and payrolls) are stored whole, as
 --   bigint. The trailing comments are CES data type codes.
 -- * The last three columns are the lineage of the raw observations a row merges (their max):
@@ -40,7 +41,7 @@ create table lake.data.bls.ces.monthly (
     display_level tinyint not null,     -- BLS indentation 0-7
     supersector_code varchar,           -- level-2 parent industry_code; null on levels 0-1
     supersector_name varchar,           -- its industry_name
-    naics_code varchar,                 -- OEWS / QCEW form where unambiguous
+    naics_code varchar,                 -- OEWS form where unambiguous
     naics_text varchar,                 -- BLS free text; null for `-`
     seasonally_adjusted boolean not null,
     employment bigint not null,                              -- 01, all employees, jobs
