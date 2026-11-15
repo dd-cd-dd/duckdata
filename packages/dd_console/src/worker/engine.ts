@@ -132,12 +132,7 @@ interface Ready {
   queries: FileSystemDirectoryHandle;
 }
 
-type Engine =
-  | { s: "new" }
-  | { s: "booting"; stage: EngineStage }
-  | Ready
-  | { s: "lake-changed" }
-  | { s: "failed" };
+type Engine = { s: "new" } | { s: "booting" } | Ready | { s: "lake-changed" } | { s: "failed" };
 
 interface ActiveRun {
   kind: "run";
@@ -146,6 +141,12 @@ interface ActiveRun {
 }
 
 let engine: Engine = { s: "new" };
+/**
+ * What the worker is doing now, for an engine-failed message from anywhere, including the global
+ * error handlers: the boot stage while booting, then the query or the cache clear in progress,
+ * and "worker" when it is idle.
+ */
+let doing: FailedAt = "worker";
 let active: { kind: "none" } | ActiveRun | { kind: "clearing" } = { kind: "none" };
 /** The last run this worker wrote; dropped at the next submit unless it is reusable. */
 let previous:
@@ -221,12 +222,31 @@ function runError(e: unknown): RunError {
   return { kind: "internal", message: errorText(e) };
 }
 
+/** The wasm the engine loads; it is named in a loading-engine failure. */
+const WASM_URL = `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${PACKAGE_VERSION}/dist/duckdb-base.wasm`;
+
+/**
+ * Fail the engine and say so, once: the first failure is the cause, and a later one (the global
+ * handlers often see the same error again) would only hide it. A loading-engine error names the
+ * wasm URL, since the error itself (e.g. "Failed to fetch") does not.
+ */
+function engineFailed(at: FailedAt, error: string): void {
+  if (engine.s === "failed") {
+    return;
+  }
+  engine = { s: "failed" };
+  post({
+    type: "engine-failed",
+    at,
+    error: at === "loading-engine" ? `could not load ${WASM_URL}: ${error}` : error,
+  });
+}
+
 /** Fail the engine if `e` is a WebAssembly trap. */
 function failIfCrashed(e: unknown, at: FailedAt): void {
   const crash = crashOf(e);
   if (crash.kind === "crash") {
-    engine = { s: "failed" };
-    post({ type: "engine-failed", at, error: crash.text });
+    engineFailed(at, crash.text);
   }
 }
 
@@ -329,6 +349,11 @@ async function catalogFingerprint(lakeUrl: string): Promise<Fingerprint> {
   const response = await fetch(`${lakeUrl}catalog.duckdb`, { method: "HEAD", cache: "no-store" });
   if (!response.ok) {
     throw new Error(`HTTP ${String(response.status)} ${response.statusText}`.trimEnd());
+  }
+  // A dev server or SPA host answers a wrong path with its index.html and status 200; ATTACH would
+  // then report a corrupt database file, not a wrong URL.
+  if ((response.headers.get("content-type") ?? "").toLowerCase().startsWith("text/html")) {
+    throw new Error("returned an HTML page, not a DuckDB file. Check the lake URL.");
   }
   const etag = response.headers.get("etag");
   const lastModified = response.headers.get("last-modified");
@@ -567,7 +592,8 @@ async function start(lakeUrl: string): Promise<void> {
   let stage: EngineStage = "loading-engine";
   const begin = (next: EngineStage): void => {
     stage = next;
-    engine = { s: "booting", stage };
+    doing = next;
+    engine = { s: "booting" };
     post({ type: "engine", stage, at: Date.now() });
   };
   try {
@@ -575,7 +601,7 @@ async function start(lakeUrl: string): Promise<void> {
     const bindings = await createDuckDB(
       {
         base: {
-          mainModule: `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${PACKAGE_VERSION}/dist/duckdb-base.wasm`,
+          mainModule: WASM_URL,
           mainWorker: "",
         },
       },
@@ -684,6 +710,7 @@ async function start(lakeUrl: string): Promise<void> {
     // A sweep never fails boot: if the walk itself fails, count what is there instead.
     const swept = await housekeep(queries, "sweep").catch(() => housekeep(queries, "count"));
 
+    doing = "worker";
     engine = {
       s: "ready",
       bindings,
@@ -706,8 +733,7 @@ async function start(lakeUrl: string): Promise<void> {
       bootMs: performance.now() - t0,
     });
   } catch (e) {
-    engine = { s: "failed" };
-    post({ type: "engine-failed", at: stage, error: duckdbErrorText(e) });
+    engineFailed(stage, duckdbErrorText(e));
   }
 }
 
@@ -768,12 +794,10 @@ async function drain(ready: Ready): Promise<void> {
       }
     }
   } catch (e) {
-    engine = { s: "failed" };
-    post({
-      type: "engine-failed",
-      at: "running-query",
-      error: `could not reset the connection after an unfinished result: ${duckdbErrorText(e)}`,
-    });
+    engineFailed(
+      "running-query",
+      `could not reset the connection after an unfinished result: ${duckdbErrorText(e)}`,
+    );
   }
 }
 
@@ -950,6 +974,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
   }
   const run: ActiveRun = { kind: "run", runId, cancelRequested: false };
   active = run;
+  doing = "running-query";
   const ready = engine;
   try {
     // Before accepted: any error is reported as run-failed.
@@ -1040,6 +1065,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     }
   } finally {
     active = { kind: "none" };
+    doing = "worker";
   }
   try {
     const counted = await housekeep(ready.queries, "count");
@@ -1167,6 +1193,7 @@ async function clearCache(): Promise<void> {
   }
   const ready = engine;
   active = { kind: "clearing" };
+  doing = "clearing-cache";
   try {
     const cleared = await housekeep(ready.queries, "clear");
     // Directories left by other format versions.
@@ -1194,10 +1221,10 @@ async function clearCache(): Promise<void> {
     if (counted !== "unavailable") {
       post({ type: "cache", stats: counted.stats, cleared: { kind: "no" } });
     }
-    engine = { s: "failed" };
-    post({ type: "engine-failed", at: "worker", error: `browser storage failed: ${errorText(e)}` });
+    engineFailed("clearing-cache", `browser storage failed: ${errorText(e)}`);
   } finally {
     active = { kind: "none" };
+    doing = "worker";
   }
 }
 
@@ -1208,11 +1235,7 @@ async function clearCache(): Promise<void> {
 addEventListener("message", (e: MessageEvent<unknown>) => {
   const parsed = v.safeParse(ToWorkerSchema, e.data);
   if (!parsed.success) {
-    post({
-      type: "engine-failed",
-      at: "worker",
-      error: `invalid message: ${v.summarize(parsed.issues)}`,
-    });
+    engineFailed("worker", `invalid message: ${v.summarize(parsed.issues)}`);
     return;
   }
   const msg = parsed.output;
@@ -1234,12 +1257,14 @@ addEventListener("message", (e: MessageEvent<unknown>) => {
   }
 });
 
+// An error nothing caught, e.g. the wasm download's rejection, which escapes instantiate(): it is
+// reported against what the worker was doing when it happened.
 addEventListener("unhandledrejection", (e: PromiseRejectionEvent) => {
   const reason: unknown = e.reason;
-  post({ type: "engine-failed", at: "worker", error: errorText(reason) });
+  engineFailed(doing, errorText(reason));
 });
 
 addEventListener("error", (e: ErrorEvent) => {
   const error: unknown = e.error;
-  post({ type: "engine-failed", at: "worker", error: errorText(error ?? e.message) });
+  engineFailed(doing, errorText(error ?? e.message));
 });

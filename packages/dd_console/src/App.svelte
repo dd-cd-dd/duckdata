@@ -522,7 +522,7 @@
   </main>
 
   <footer class="line cachebar">
-    <span>{cacheLine(cacheView, now)}</span>
+    <span>{cacheLine(cacheView, engineView, now)}</span>
     <button type="button" disabled={clearOpen.kind === "blocked"} onclick={clearCache}
       >Clear cache</button
     >

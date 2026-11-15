@@ -81,7 +81,13 @@ export const ENGINE_STAGES = [
 export const EngineStageSchema = v.picklist(ENGINE_STAGES);
 export type EngineStage = v.InferOutput<typeof EngineStageSchema>;
 
-export const FailedAtSchema = v.picklist([...ENGINE_STAGES, "worker", "running-query"]);
+/** Where the engine failed: a boot stage, a query, a cache clear, or "worker" when it was idle. */
+export const FailedAtSchema = v.picklist([
+  ...ENGINE_STAGES,
+  "worker",
+  "running-query",
+  "clearing-cache",
+]);
 export type FailedAt = v.InferOutput<typeof FailedAtSchema>;
 
 export const CacheModeSchema = v.picklist(["use", "bypass"]);

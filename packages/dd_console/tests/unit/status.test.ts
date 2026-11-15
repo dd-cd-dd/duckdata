@@ -150,6 +150,7 @@ const engineFixtures: [string, EngineView][] = [
       "reading-catalog",
       "sweeping-cache",
       "running-query",
+      "clearing-cache",
     ] as const
   ).map((at): [string, EngineView] => [`failed ${at}`, { s: "failed", at, error: "boom" }]),
 ];
@@ -343,8 +344,10 @@ describe("engineLine", () => {
       detail: { kind: "pre", text: "boom" },
       actions: ["retry"],
     });
-    expect(by["failed worker"]?.text).toBe("Engine FAILED while starting the worker:");
+    // A worker error can come at any time, so its line names no stage.
+    expect(by["failed worker"]?.text).toBe("Engine FAILED (worker error):");
     expect(by["failed running-query"]?.text).toBe("Engine FAILED while running a query:");
+    expect(by["failed clearing-cache"]?.text).toBe("Engine FAILED while clearing the cache:");
   });
 
   it("offers a restart only after BOOT_STALL_MS in one stage", () => {
@@ -588,6 +591,13 @@ describe("gates", () => {
 });
 
 describe("cache bar", () => {
+  const ready: EngineView = {
+    s: "ready",
+    lake,
+    bootMs: 1,
+    republishCheck: "on",
+    cache: { kind: "on" },
+  };
   it("counts reusable results", () => {
     const line = (reusableRuns: number, reusableBytes: number): string =>
       cacheLine(
@@ -596,6 +606,7 @@ describe("cache bar", () => {
           stats: { reusableRuns, reusableBytes, asOf: NOW },
           cleared: { kind: "no" },
         },
+        ready,
         NOW,
       );
     expect(line(0, 0)).toMatch(
@@ -603,7 +614,13 @@ describe("cache bar", () => {
     );
     expect(line(1, 41_200)).toMatch(/^Cache: 1 reusable result · 41\.2 KB in this browser /);
     expect(line(37, 412_000_000)).toMatch(/^Cache: 37 reusable results · 412 MB in this browser /);
-    expect(cacheLine({ kind: "unknown" }, NOW)).not.toBe("");
+    expect(cacheLine({ kind: "unknown" }, ready, NOW)).toBe(
+      "Cache: not checked yet (the engine checks it while it starts)",
+    );
+    // After a failed boot nothing will check it, so the bar must not promise it.
+    expect(
+      cacheLine({ kind: "unknown" }, { s: "failed", at: "attaching-lake", error: "x" }, NOW),
+    ).toBe("Cache: not checked (the engine failed before checking it)");
     expect(
       cacheLine(
         {
@@ -611,6 +628,7 @@ describe("cache bar", () => {
           stats: { reusableRuns: 2, reusableBytes: 10, asOf: NOW },
           since: NOW - 300,
         },
+        ready,
         NOW,
       ),
     ).toMatch(/ · Clearing… 0\.3 s$/);

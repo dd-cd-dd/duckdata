@@ -124,14 +124,15 @@ export interface StatusLine<Action extends string> {
 
 const NO_DETAIL: Detail = { kind: "none" };
 
-const STAGE_TEXT: Record<FailedAt, string> = {
-  worker: "starting the worker",
-  "loading-engine": "loading the DuckDB engine",
-  "loading-extensions": "loading extensions",
-  "attaching-lake": "attaching the lake",
-  "reading-catalog": "reading the catalog",
-  "sweeping-cache": "checking the result cache",
-  "running-query": "running a query",
+const FAILED_TEXT: Record<FailedAt, string> = {
+  worker: "Engine FAILED (worker error):",
+  "loading-engine": "Engine FAILED while loading the DuckDB engine:",
+  "loading-extensions": "Engine FAILED while loading extensions:",
+  "attaching-lake": "Engine FAILED while attaching the lake:",
+  "reading-catalog": "Engine FAILED while reading the catalog:",
+  "sweeping-cache": "Engine FAILED while checking the result cache:",
+  "running-query": "Engine FAILED while running a query:",
+  "clearing-cache": "Engine FAILED while clearing the cache:",
 };
 
 /** The ENGINE line. */
@@ -190,7 +191,7 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
       };
     case "failed":
       return {
-        text: `Engine FAILED while ${STAGE_TEXT[view.at]}:`,
+        text: FAILED_TEXT[view.at],
         detail: { kind: "pre", text: view.error },
         actions: ["retry"],
       };
@@ -362,10 +363,12 @@ export function clearCacheGate(engine: EngineView, run: RunView, cache: CacheVie
 // ---------------------------------------------------------------------------------------------
 
 /** The cache bar's count line; only reusable runs are counted. */
-export function cacheLine(cache: CacheView, now: number): string {
+export function cacheLine(cache: CacheView, engine: EngineView, now: number): string {
   switch (cache.kind) {
     case "unknown":
-      return "Cache: not checked yet (the engine checks it while it starts)";
+      return engine.s === "failed"
+        ? "Cache: not checked (the engine failed before checking it)"
+        : "Cache: not checked yet (the engine checks it while it starts)";
     case "known":
     case "clearing": {
       const { stats } = cache;

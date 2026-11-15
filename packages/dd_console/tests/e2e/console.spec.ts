@@ -395,6 +395,38 @@ test("attaches and runs through a server that enforces If-Match (duckdb-wasm#230
   await context.close();
 });
 
+test("a failed engine download names the wasm URL and stops the cache bar waiting", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  await context.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  const page = await context.newPage();
+  const { engine, cacheBar } = ui(page);
+  await page.goto("/");
+  await expect(engine).toHaveText("Engine FAILED while loading the DuckDB engine:", {
+    timeout: 30_000,
+  });
+  await expect(page.locator("#engine-status > pre")).toContainText(
+    "could not load https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@",
+  );
+  await expect(cacheBar).toContainText("Cache: not checked (the engine failed before checking it)");
+  await context.close();
+});
+
+test("a lake URL that answers with an HTML page says to check the URL", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const { engine } = ui(page);
+  // Vite, like any SPA host, answers a wrong path with index.html and status 200.
+  await page.goto(`/?lake=${encodeURIComponent("http://localhost:5173/nothere/")}`);
+  await expect(engine).toHaveText("Engine FAILED while attaching the lake:", { timeout: 60_000 });
+  await expect(page.locator("#engine-status > pre")).toHaveText(
+    "catalog not reachable: http://localhost:5173/nothere/catalog.duckdb: " +
+      "returned an HTML page, not a DuckDB file. Check the lake URL.",
+  );
+  await context.close();
+});
+
 /** The worktree root, where `uv run` finds the project's native DuckDB. */
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const LAKE_DIR = fileURLToPath(new URL("../../.lake/", import.meta.url));
