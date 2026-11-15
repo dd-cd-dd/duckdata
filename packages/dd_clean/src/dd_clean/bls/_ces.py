@@ -10,8 +10,11 @@ The design: ``docs/knowledge-base/bls/ces/clean_tables.md``; the columns:
 
 A ``series_id`` is ``CE`` + seasonal (``S`` / ``U``) + industry (8) + data type (2), so an
 observation carries its own key and ``ce.series`` is never read. DuckDB is only the lake's IO
-(``dd_clean._polars``): every rule here is a polars expression over a ``pl.LazyFrame``. A code a
-rule does not know is left null, never guessed, and ``labels_found`` then refuses the build.
+(``dd_clean._polars``): every rule here is a polars expression over a ``pl.LazyFrame``. A label
+column (an industry's name, level, ``seasonally_adjusted``) is left null for a code no rule knows,
+never guessed, and ``labels_found`` then refuses the build; a data type no table takes fails
+``known_data_types``. ``supersector_code`` and ``naics_code`` are derived, null by design where no
+single value exists. Every read of one build, its checks' included, is of one lake snapshot.
 """
 
 from collections.abc import Mapping
@@ -21,10 +24,10 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import read, replace, verified
+from dd_clean._polars import read, replace, snapshot, verified
 from dd_clean.bls._oews import DataTable, Table, _refuse
 from dd_scrape.bls import CE, LINEAGE_SCHEMA, bls_table, file_schema
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 type CesFile = Literal[
     "ce.datatype",
@@ -43,14 +46,13 @@ type CesTable = Literal["ces.monthly", "ces.annual", "ces.diffusion", "ces.colle
 """A CES table of ``lake.data.bls``, as ``dd-clean bls build`` names it."""
 type _RawCheck = Literal[
     "fixed_adjustment",
-    "values_reconcile",
     "counts_whole",
     "one_vintage",
     "annual_unadjusted",
     "footnote_b_scoped",
     "preliminary_whole_row",
 ]
-"""A ``ces_checks`` check that reads the table's raw observations, not the built rows."""
+"""A ``ces_checks`` check that reads the table's raw observations band by band (``_Source``)."""
 CES_FILES: Final[Mapping[CesFile, Table]] = {
     name: Table(
         bls_table(name),
@@ -109,8 +111,13 @@ CES_MEASURES: Final[Mapping[str, str]] = {
 """Measure column -> its CES ``data_type_code``, in column order: the 27 data types that are a
 monthly measure of one industry, in ``ces.monthly`` and ``ces.annual``. Null is "BLS published
 none". Of the other 14, ``CES_DIFFUSION`` and ``CES_RATES`` have tables of their own; the
-quarterly averages (19, 20, 25, 36, 37) and the 3-month average change (26) recompute exactly from
+quarterly averages and the 3-month average change (``CES_RAW_ONLY``) recompute exactly from
 ``ces.monthly`` and stay in ``raw.bls.ces``."""
+CES_RAW_ONLY: Final[frozenset[str]] = frozenset({"19", "20", "25", "26", "36", "37"})
+"""The data types no table takes: the quarterly averages (19, 20, 25, 36, 37) and the 3-month
+average change in employment (26), which recompute from ``ces.monthly``. With ``CES_MEASURES``,
+``CES_DIFFUSION`` and ``CES_RATES``, every data type ``data_0_allcesseries`` may hold
+(``known_data_types``)."""
 CES_COUNTS: Final[frozenset[str]] = frozenset(
     {
         "employment",
@@ -281,6 +288,12 @@ class _Source(NamedTuple):
     flags: Mapping[str, pl.Expr]
     """Flag column -> whether an observation sets it: the ``max`` over a row's is the flag."""
 
+    @property
+    def where(self) -> str:
+        """The DuckDB predicate of the observations it is built from, in every band."""
+        types: str = ", ".join(f"'{t}'" for t in self.data_types)
+        return f"substr(series_id, 12, 2) in ({types}) and {self.periods}"
+
 
 _PER_TYPE: Final[Mapping[str, pl.Expr]] = {
     m: pl.when(pl.col("data_type_code") == c).then(pl.col("value")) for m, c in CES_MEASURES.items()
@@ -347,23 +360,24 @@ def _raw(name: CesFile) -> tuple[str, pl.Schema]:
     return bls_table(name), pl.Schema({**file_schema(CE, name), **LINEAGE_SCHEMA})
 
 
-def _observations(con: duckdb.DuckDBPyConnection, table: CesTable, band: str) -> pl.LazyFrame:
+def _observations(
+    con: duckdb.DuckDBPyConnection, table: CesTable, band: str, version: int
+) -> pl.LazyFrame:
     """The ``data_0_allcesseries`` rows of ``band`` ``table`` is built from, codes as columns.
 
     DuckDB reads the rows of ``table``'s data types and periods (``_SOURCES``) in the years of
-    ``band`` (one of its ``bands``) when this is called. Added from ``series_id``: ``seasonal``
-    (``S`` / ``U``), ``seasonally_adjusted`` (null for any other code, for ``labels_found``),
-    ``industry_code`` and ``data_type_code``.
+    ``band`` (one of its ``bands``) at lake snapshot ``version`` when this is called. Added from
+    ``series_id``: ``seasonal`` (``S`` / ``U``), ``seasonally_adjusted`` (null for any other
+    code, for ``labels_found``), ``industry_code`` and ``data_type_code``.
     """
     series_id: pl.Expr = pl.col("series_id")
     seasonal: pl.Expr = series_id.str.slice(2, 1)
-    source: _Source = _SOURCES[table]
-    types: str = ", ".join(f"'{t}'" for t in source.data_types)
     return read(
         con,
         *_raw("ce.data.0.AllCESSeries"),
         columns=["series_id", "year", "period", "value", "footnote_codes", *LINEAGE],
-        where=f"substr(series_id, 12, 2) in ({types}) and {source.periods} and {band}",
+        where=f"{_SOURCES[table].where} and {band}",
+        version=version,
     ).with_columns(
         seasonal=seasonal,
         # no otherwise: an unknown seasonal code stays null for labels_found to report
@@ -376,8 +390,8 @@ def _observations(con: duckdb.DuckDBPyConnection, table: CesTable, band: str) ->
     )
 
 
-def _industries(con: duckdb.DuckDBPyConnection) -> pl.LazyFrame:
-    """``ce.industry`` as the seven industry columns of ``_INDUSTRY``, one row per industry.
+def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
+    """``ce.industry`` at snapshot ``version`` as the seven ``_INDUSTRY`` columns, one row each.
 
     ``supersector_code`` / ``supersector_name`` are the last ``display_level`` 2 row at or before
     the industry in ``sort_sequence`` (its level-2 parent, itself on a level-2 row), null on levels
@@ -400,6 +414,7 @@ def _industries(con: duckdb.DuckDBPyConnection) -> pl.LazyFrame:
                 "naics_code",
                 "sort_sequence",
             ],
+            version=version,
         )
         .sort("sort_sequence")
         .select(
@@ -423,8 +438,20 @@ def _industries(con: duckdb.DuckDBPyConnection) -> pl.LazyFrame:
     )
 
 
-def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> pl.LazyFrame:
+class CesBuild(NamedTuple):
+    """What ``build_ces`` returns, ``write_ces`` takes: a ``CesTable``'s rows and their snapshot."""
+
+    rows: pl.LazyFrame
+    """The table's rows, lazily, with exactly its schema."""
+    version: int
+    """The lake snapshot every read of the build was of, which ``ces_checks`` reads raw at too."""
+
+
+def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> CesBuild:
     """The rows of ``table``, lazily: its observations pivoted to one column per measure, labelled.
+
+    Every read is of the lake's latest snapshot when this is called (``CesBuild.version``), so a
+    fetch that another process commits meanwhile cannot mix two uploads into the rows.
 
     One row per ``group`` of observations (``_SOURCES``; in ``ces.monthly`` and ``ces.annual``
     one per raw ``(seasonal, industry, year, period)``), each measure the ``value`` of its data
@@ -442,10 +469,11 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> pl.LazyFrame:
     labels for ``labels_found``.
     """
     source: _Source = _SOURCES[table]
+    version: int = snapshot(con)
     rows: pl.LazyFrame = (
         pl.concat(
             [  # each band merged and collected before the next is read
-                _observations(con, table, band)
+                _observations(con, table, band, version)
                 .select(*source.group, *LINEAGE, **source.flags, **source.measures)
                 .group_by(source.group)
                 .max()
@@ -474,29 +502,36 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> pl.LazyFrame:
         )
     )
     labelled: pl.LazyFrame = (
-        dated.join(_industries(con), on="industry_code", how="left")
+        dated.join(_industries(con, version), on="industry_code", how="left")
         if "industry_code" in source.group
         else dated
     )
-    return labelled.select(CES_TABLES[table].schema.names()).sort(CES_TABLES[table].key)
+    return CesBuild(
+        labelled.select(CES_TABLES[table].schema.names()).sort(CES_TABLES[table].key), version
+    )
 
 
-def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFrame) -> None:
-    """Assert the invariants ``built`` must hold to be written to ``table``.
+def ces_checks(
+    con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFrame, version: int
+) -> None:
+    """Assert the invariants ``built``, read at lake snapshot ``version``, must hold for ``table``.
 
     ``AssertionError`` names the first invariant broken with up to five offending rows:
-    ``unique_key``, ``fixed_adjustment``, ``labels_found`` (only ``CES_NULLABLE`` is null),
-    ``supersector_parent``, ``naics_code_unique``, ``effective_matches_period``,
-    ``values_reconcile`` (per year, the non-null measure cells are the non-null raw values of the
-    table's data types and periods), ``counts_whole``, ``one_vintage``, ``annual_unadjusted``,
+    ``unique_key``, ``fixed_adjustment``, ``known_data_types``, ``labels_found`` (only
+    ``CES_NULLABLE`` is null), ``supersector_parent``, ``naics_code_unique``,
+    ``effective_matches_period``, ``values_reconcile`` (per year, the non-null measure cells are
+    the non-null raw values of the table's data types and periods), ``counts_whole``,
+    ``one_vintage`` (``built`` and raw hold one upload stamp), ``annual_unadjusted``,
     ``footnote_b_scoped`` and ``preliminary_whole_row``, each on the tables
-    ``docs/knowledge-base/bls/ces/clean_tables.md`` lists. ``fixed_adjustment`` and the checks
-    from ``values_reconcile`` on read the table's raw observations again, not ``built``: band by
-    band (``_SOURCES``), each reduced to its offending rows (to its counts per year for
-    ``values_reconcile``, its upload stamps for ``one_vintage``) before the next is read; no
-    group they are checked on spans two bands, as each holds ``year``. ``fixed_adjustment`` runs
-    early, as a stray series would otherwise fail ``values_reconcile`` first, which names it less
-    clearly. Being ``assert``s, they need a Python that is not run with ``-O``.
+    ``docs/knowledge-base/bls/ces/clean_tables.md`` lists. Raw is read at ``version``, the
+    snapshot ``built`` was read at. ``known_data_types`` and the raw side of ``values_reconcile``
+    read only the columns they count, in one read each, not the build's bands, so a year a band
+    misses fails. ``fixed_adjustment`` and the checks from ``counts_whole`` on read the table's
+    observations again band by band (``_SOURCES``), each reduced to its offending rows (to its
+    upload stamps for ``one_vintage``) before the next is read; no group they are checked on spans
+    two bands, as each holds ``year``. ``fixed_adjustment`` runs early, as a stray series would
+    otherwise fail ``values_reconcile`` first, which names it less clearly. Being ``assert``s,
+    they need a Python that is not run with ``-O``.
     """
     target, schema, key = CES_TABLES[table]
     lf: pl.LazyFrame = built.lazy()
@@ -504,10 +539,9 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
     source: _Source = _SOURCES[table]
     bands: list[dict[_RawCheck, pl.DataFrame]] = []
     for band in source.bands:
-        observed: pl.LazyFrame = _observations(con, table, band)
+        observed: pl.LazyFrame = _observations(con, table, band, version)
         reduced: dict[_RawCheck, pl.LazyFrame] = {
-            "values_reconcile": observed.group_by("year").agg(published=pl.col("value").count()),
-            "one_vintage": observed.select(AS_AT_DATE).unique(),
+            "one_vintage": observed.select(AS_AT_DATE, SOURCED_AT).unique()
         }
         if table == "ces.diffusion":
             reduced["fixed_adjustment"] = observed.filter(
@@ -575,6 +609,29 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
             ": the table has no industry or adjustment column for another series to land in.",
             raw["fixed_adjustment"].sort("series_id", "year", "period"),
         )
+    known: list[str] = sorted(
+        {
+            *CES_MEASURES.values(),
+            *(code for code, _ in CES_DIFFUSION.values()),
+            *(series[-2:] for series in CES_RATES.values()),
+            *CES_RAW_ONLY,
+        }
+    )
+    _refuse(
+        target,
+        "known_data_types",
+        f"raw.bls.ces holds only the data types {known}: a new one would reach no table.",
+        read(  # every observation of an unknown type, of any table's or none
+            con,
+            *_raw("ce.data.0.AllCESSeries"),
+            columns=["series_id"],
+            where=f"substr(series_id, 12, 2) not in ({str(known)[1:-1]})",
+            version=version,
+        )
+        .group_by(data_type_code=pl.col("series_id").str.slice(11, 2))
+        .agg(observations=pl.len(), series=pl.col("series_id").unique().sort().head(3))
+        .sort("data_type_code"),
+    )
     _refuse(
         target,
         "labels_found",
@@ -647,7 +704,20 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
         "seasonal code the table does not take).",
         lf.group_by("year")
         .agg(built=pl.sum_horizontal(pl.col(*source.measures).count()))
-        .join(raw["values_reconcile"], on="year", how="full", coalesce=True)
+        .join(
+            read(  # unbanded: a year no band reads is still counted here
+                con,
+                *_raw("ce.data.0.AllCESSeries"),
+                columns=["year", "value"],
+                where=source.where,
+                version=version,
+            )
+            .group_by("year")
+            .agg(published=pl.col("value").count()),
+            on="year",
+            how="full",
+            coalesce=True,
+        )
         .with_columns(pl.col("built", "published").fill_null(0))
         .filter(pl.col("built") != pl.col("published"))
         .sort("year"),
@@ -663,9 +733,12 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
     _refuse(
         target,
         "one_vintage",
-        "every observation is from one upload of ce.data.0.AllCESSeries (BLS restates every "
-        "series at each upload, so two would mix revisions within a series).",
-        raw["one_vintage"].unique().filter(pl.len() > 1).sort(AS_AT_DATE),
+        "every observation, raw and built, is from one upload of ce.data.0.AllCESSeries (BLS "
+        "restates every series at each upload, so two would mix revisions within a series).",
+        pl.concat([raw["one_vintage"], lf.select(AS_AT_DATE, SOURCED_AT)])
+        .unique()
+        .filter(pl.len() > 1)
+        .sort(AS_AT_DATE, SOURCED_AT),
     )
     if table == "ces.annual":
         _refuse(
@@ -688,6 +761,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
                         *_raw("ce.data.0.AllCESSeries"),
                         columns=["series_id", "year", "period", "footnote_codes"],
                         where="footnote_codes like '%B%'",
+                        version=version,
                     )
                     .filter(
                         _FOOTNOTE_B,
@@ -713,9 +787,10 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
         )
 
 
-def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.LazyFrame) -> int:
-    """Collect ``built`` once, check it, then replace every row of ``table``; return its rows.
+def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: CesBuild) -> int:
+    """Collect ``built`` once, check it at its snapshot, then replace every row of ``table``.
 
+    Returns the rows written.
     The whole table in one transaction, not ``write_oews``'s years, because each BLS upload
     restates every series: rows kept from an earlier build would mix vintages. A failure keeps the
     previous rows. ``AssertionError`` is a failed ``ces_checks`` invariant, ``ValueError`` a
@@ -724,10 +799,10 @@ def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.LazyFra
     """
     target, schema, _ = CES_TABLES[table]
     verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema()) != schema:
+    if (got := built.rows.collect_schema()) != schema:
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = built.collect()
+    staged: pl.DataFrame = built.rows.collect()
     if staged.is_empty():
         raise ValueError(f"{target}: nothing to write, raw.bls.ces holds no observations for it")
-    ces_checks(con, table, staged)
+    ces_checks(con, table, staged, built.version)
     return replace(con, target, schema, staged)

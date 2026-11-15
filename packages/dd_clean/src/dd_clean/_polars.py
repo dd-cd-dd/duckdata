@@ -14,6 +14,7 @@ rows are materialised, not batched: every build joins or groups them whole anywa
 """
 
 from collections.abc import Sequence
+from typing import Literal
 
 import duckdb
 import polars as pl
@@ -22,15 +23,24 @@ from duckdata import transaction
 
 
 def verified(
-    con: duckdb.DuckDBPyConnection, table: str, schema: pl.Schema
+    con: duckdb.DuckDBPyConnection,
+    table: str,
+    schema: pl.Schema,
+    *,
+    version: int | Literal["latest"] = "latest",
 ) -> duckdb.DuckDBPyRelation:
     """``table`` as a relation; ``ValueError`` unless its schema, order included, is ``schema``.
 
-    Only the catalog is read. ``con`` must come from ``duckdata.open_lake``: its UTC session is
-    what makes ``timestamptz`` columns (the lineage stamps) read as ``Datetime("us", "UTC")``.
-    ``duckdb.CatalogException`` for a table that does not exist.
+    Only the catalog is read. ``version`` is the lake snapshot (``snapshot``) the relation reads
+    ``table`` at, its latest unless given. ``con`` must come from ``duckdata.open_lake``: its UTC
+    session is what makes ``timestamptz`` columns (the lineage stamps) read as
+    ``Datetime("us", "UTC")``. ``duckdb.CatalogException`` for a table that does not exist.
     """
-    relation: duckdb.DuckDBPyRelation = con.table(table)
+    relation: duckdb.DuckDBPyRelation = (
+        con.table(table)
+        if version == "latest"
+        else con.sql(f"from {table} at (version => {version:d})")
+    )
     got: pl.Schema = pl.DataFrame(relation.limit(0)).schema
     if got != schema:
         unexpected: dict[str, pl.DataType] = {c: d for c, d in got.items() if schema.get(c) != d}
@@ -49,6 +59,7 @@ def read(
     *,
     columns: Sequence[str],
     where: str = "true",
+    version: int | Literal["latest"] = "latest",
 ) -> pl.LazyFrame:
     """The ``columns`` of the rows of ``table`` that pass ``where``, as a lazy polars frame.
 
@@ -56,15 +67,25 @@ def read(
     order of ``columns``. ``where`` is a DuckDB SQL predicate over the table's columns: it and
     the projection run inside DuckDB's scan of the lake (its plan shows both on the ``Ducklake
     Scan``), so the rows are read once, here, and what is returned is lazy over them in memory.
-    Write ``where`` from literals only, never from input. ``ValueError`` for a column ``schema``
-    does not hold.
+    Write ``where`` from literals only, never from input. ``version`` reads ``table`` at that lake
+    snapshot (``snapshot``), so that several reads see one state of the lake whatever another
+    process commits between them. ``ValueError`` for a column ``schema`` does not hold.
     """
-    relation: duckdb.DuckDBPyRelation = verified(con, table, schema)
+    relation: duckdb.DuckDBPyRelation = verified(con, table, schema, version=version)
     if unknown := [c for c in columns if c not in schema]:
         raise ValueError(f"{table} has no column {unknown}")
     return pl.DataFrame(
         relation.filter(where).select(*(duckdb.ColumnExpression(c) for c in columns))
     ).lazy()
+
+
+def snapshot(con: duckdb.DuckDBPyConnection) -> int:
+    """The id of the lake's latest snapshot, for ``read(..., version=)`` to pin reads to."""
+    match con.sql("select id from lake.current_snapshot()").fetchall():
+        case [(int() as version,)]:
+            return version
+        case other:
+            raise ValueError(f"lake.current_snapshot() returned {other}")
 
 
 def replace(

@@ -1,8 +1,9 @@
 """The four CES tables: V12, the measure maps, the lazy polars build over a seeded lake, the checks,
 the write."""
 
-from collections.abc import Callable, Mapping
-from datetime import date
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date, timedelta
+from typing import Literal
 
 import duckdb
 import polars as pl
@@ -10,7 +11,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from dd_clean import cli
-from dd_clean._polars import verified
+from dd_clean._polars import read, verified
 from dd_clean.bls import (
     CES_COUNTS,
     CES_DIFFUSION,
@@ -21,6 +22,7 @@ from dd_clean.bls import (
     CES_SUPERSECTORS,
     CES_TABLES,
     CesTable,
+    _ces,
     build_ces,
     ces_checks,
     write_ces,
@@ -40,6 +42,8 @@ MONTHLY: list[tuple[object, ...]] = [
     (2025, date(2025, 10, 1), "05000000", "Total private", 1, None, None, None, None, True, False),
     (2026, date(2026, 8, 1), "20000000", "Construction", 2, "20000000", "Construction",
      "23", "23", True, False),
+    (2026, date(2026, 8, 1), "20236118", "Residential remodelers", 7, "20000000", "Construction",
+     "236118", "236118", True, False),
     (2026, date(2026, 8, 1), "20238201", "Residential building equipment contractors", 5,
      "20000000", "Construction", None, "part 2382", False, False),
     (2026, date(2026, 8, 1), "30000000", "Manufacturing", 2, *MANUFACTURING_PARENT,
@@ -50,11 +54,15 @@ MONTHLY: list[tuple[object, ...]] = [
      None, "3361,2,3", True, False),
     (2026, date(2026, 8, 1), "31336100", "Motor vehicle manufacturing", 5, *MANUFACTURING_PARENT,
      "336100", "3361", True, False),
+    (2026, date(2026, 8, 1), "31336300", "Motor vehicle parts manufacturing", 5,
+     *MANUFACTURING_PARENT, "336300", "3363", True, False),
     (2026, date(2026, 8, 1), "31336400", "Aerospace product and parts manufacturing", 5,
      *MANUFACTURING_PARENT, "336400", "3364", True, False),
     (2026, date(2026, 8, 1), "40000000", TTU, 2, "40000000", TTU, None, None, True, False),
     (2026, date(2026, 8, 1), "41423000", "Merchant wholesalers, durable goods", 4,
      "40000000", TTU, "423000", "423", True, False),
+    (2026, date(2026, 8, 1), "42000000", "Retail trade", 3, "40000000", TTU, "44-45", None, True,
+     False),
     (2026, date(2026, 8, 1), "60000000", PBS, 2, "60000000", PBS, None, None, True, False),
     (2026, date(2026, 8, 1), "60561320", "Temporary help services", 6, "60000000", PBS,
      "561320", "56132", True, False),
@@ -122,14 +130,17 @@ CELLS: Mapping[CesTable, list[dict[str, object]]] = {
     "ces.monthly": [
         {"employment": 135_018_000},  # its two real earnings are -, footnote A: null
         {"employment": 8_354_000},
+        {"employment": 455_300},
         {"employment": 1_059_900},
         {"employment": 12_715_000, "production_employment": 8_799_000},
         MANUFACTURING,
         {"employment": 961_600},
         {"employment": 294_900},
+        {"employment": 515_300},  # 515.3 thousand: 515_299.99999999994 before rounding
         {"employment": 596_700},
         {"employment": 28_767_000},
         {"employment": 3_419_200},
+        {"employment": 15_482_600},
         {"employment": 22_526_000},
         {"employment": 2_513_000},
         {"employment": 3_058_800, "women_employment": 2_430_300},  # 3058.8 thousand
@@ -159,7 +170,7 @@ EXPECTED: Mapping[CesTable, list[tuple[object, ...]]] = {
 """Table -> its seeded rows without lineage, and without measures in the two tables of
 ``CELLS``."""
 EFFECTIVE: Mapping[CesTable, list[date]] = {
-    "ces.monthly": [date(2025, 11, 1), *[date(2026, 9, 1)] * 12, *[date(2026, 11, 1)] * 2],
+    "ces.monthly": [date(2025, 11, 1), *[date(2026, 9, 1)] * 15, *[date(2026, 11, 1)] * 2],
     "ces.annual": [date(2026, 1, 1), date(2026, 1, 1)],
     "ces.diffusion": [date(2026, 9, 1), date(2026, 11, 1)],
     "ces.collection_rates": [date(2025, 11, 1), date(2026, 9, 1), date(2026, 11, 1)],
@@ -253,7 +264,7 @@ def test_build_ces_lazily_builds_every_seeded_row_and_value(
     assert len(stamps) == 1
     with open_lake() as con:
         for table, rows in EXPECTED.items():
-            lf: pl.LazyFrame = build_ces(con, table)
+            lf: pl.LazyFrame = build_ces(con, table).rows
             assert lf.collect_schema() == CES_TABLES[table].schema
             got: pl.DataFrame = lf.collect()
             assert got.schema == CES_TABLES[table].schema
@@ -290,12 +301,41 @@ def test_ces_monthly_is_read_band_by_band_and_holds_every_year_once(lake: Execut
         assert '{"year":1939,"built":1,"published":2}' in str(e.value)
 
 
+def test_values_reconcile_counts_raw_unbanded_so_a_year_no_band_reads_fails(
+    lake: Execute, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lake(  # total nonfarm, adjusted, June 1990: the first year of the second band
+        "insert into lake.raw.bls.ces.data_0_allcesseries by name "
+        "select * replace (1990::smallint as year, 'M06' as period, 2990.0 as value, "
+        "null as footnote_codes, make_date(1990, 7, 1) as dd_effective_date) "
+        "from lake.raw.bls.ces.data_0_allcesseries where series_id = 'CES0000000001'"
+    )
+
+    def read_without_1990(
+        con: duckdb.DuckDBPyConnection,
+        table: str,
+        schema: pl.Schema,
+        *,
+        columns: Sequence[str],
+        where: str = "true",
+        version: int | Literal["latest"] = "latest",
+    ) -> pl.LazyFrame:  # a band edit that leaves 1990 out
+        band: str = where.replace("year between 1990 and", "year between 1991 and")
+        return read(con, table, schema, columns=columns, where=band, version=version)
+
+    monkeypatch.setattr(_ces, "read", read_without_1990)
+    with open_lake("write") as con:
+        with pytest.raises(AssertionError, match=r"failed check values_reconcile") as e:
+            write_ces(con, "ces.monthly", build_ces(con, "ces.monthly"))
+        assert '{"year":1990,"built":0,"published":1}' in str(e.value)
+
+
 def test_naics_code_and_supersector_code_follow_their_rules_on_hand_rows(lake: Execute) -> None:
     with open_lake() as con:
         got: dict[str, tuple[str | None, str | None]] = {
             code: (naics, parent)
             for code, naics, parent in build_ces(con, "ces.monthly")
-            .select("industry_code", "naics_code", "supersector_code")
+            .rows.select("industry_code", "naics_code", "supersector_code")
             .unique()
             .collect()
             .rows()
@@ -304,13 +344,16 @@ def test_naics_code_and_supersector_code_follow_their_rules_on_hand_rows(lake: E
         "00000000": (None, None),  # levels 0-1 have no parent
         "05000000": (None, None),
         "20000000": ("23", "20000000"),  # a 2-digit code as written; a supersector is its own
+        "20236118": ("236118", "20000000"),  # 6 digits as written
         "20238201": (None, "20000000"),  # part 2382
         "30000000": ("31-33", "30000000"),  # BLS prints -: the multi-code sector
         "31336001": (None, "30000000"),  # 3361,2,3; prefix 31, parent 30000000
         "31336100": ("336100", "30000000"),  # 3361 padded
+        "31336300": ("336300", "30000000"),
         "31336400": ("336400", "30000000"),  # 3364 padded
         "40000000": (None, "40000000"),  # -
         "41423000": ("423000", "40000000"),  # prefix 41, parent 40000000
+        "42000000": ("44-45", "40000000"),  # BLS prints -: retail trade, not 48-49
         "60000000": (None, "60000000"),
         "60561320": ("561320", "60000000"),  # 56132 padded
         "65621100": ("621100", "65000000"),
@@ -320,14 +363,82 @@ def test_naics_code_and_supersector_code_follow_their_rules_on_hand_rows(lake: E
 def test_ces_checks_pass_on_the_seeded_builds(lake: Execute) -> None:
     with open_lake() as con:
         for table in CES_TABLES:
-            ces_checks(con, table, build_ces(con, table).collect())  # raises unless all hold
+            built: _ces.CesBuild = build_ces(con, table)
+            ces_checks(con, table, built.rows.collect(), built.version)  # raises unless all hold
+
+
+def test_one_vintage_refuses_built_rows_of_two_uploads(lake: Execute) -> None:
+    with open_lake() as con:  # whatever raw holds when it is checked
+        built: _ces.CesBuild = build_ces(con, "ces.monthly")
+        rows: pl.DataFrame = built.rows.collect()
+        with pytest.raises(AssertionError, match=r"monthly failed check one_vintage") as e:
+            ces_checks(
+                con,
+                "ces.monthly",
+                rows.with_columns(
+                    pl.when(pl.int_range(pl.len()) == 0)
+                    .then(pl.col(SOURCED_AT) + timedelta(days=30))
+                    .otherwise(pl.col(SOURCED_AT))
+                    .alias(SOURCED_AT)
+                ),
+                built.version,
+            )
+        assert '"dd_sourced_at":"2026-12-07' in str(e.value)
+
+
+def test_a_fetch_committed_mid_build_does_not_reach_it(
+    lake: Execute, raw: Mapping[str, pl.DataFrame], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    as_at: object = raw["ce.data.0.AllCESSeries"][AS_AT_DATE][0]
+    lake(  # a 1939 observation, so that the first band is not empty
+        "insert into lake.raw.bls.ces.data_0_allcesseries by name "
+        "select * replace (1939::smallint as year, 'M06' as period, 2939.0 as value, "
+        "null as footnote_codes, make_date(1939, 7, 1) as dd_effective_date) "
+        "from lake.raw.bls.ces.data_0_allcesseries where series_id = 'CES0000000001'"
+    )
+    reads: list[str] = []
+
+    def fetch_after_the_first_band(
+        con: duckdb.DuckDBPyConnection,
+        table: str,
+        schema: pl.Schema,
+        *,
+        columns: Sequence[str],
+        where: str = "true",
+        version: int | Literal["latest"] = "latest",
+    ) -> pl.LazyFrame:
+        observations: pl.LazyFrame = read(
+            con, table, schema, columns=columns, where=where, version=version
+        )
+        reads.append(where)
+        if len(reads) == 1:  # dd-scrape bls fetch, in another process, commits a new upload
+            lake(
+                "update lake.raw.bls.ces.data_0_allcesseries set value = value + 0.1, "
+                "dd_as_at_date = dd_as_at_date + interval 30 day"
+            )
+        return observations
+
+    monkeypatch.setattr(_ces, "read", fetch_after_the_first_band)
+    with open_lake("write") as con:
+        assert write_ces(con, "ces.monthly", build_ces(con, "ces.monthly")) == len(MONTHLY) + 1
+        assert _held(con, "ces.monthly").filter(pl.col("industry_code") == "00000000").select(
+            "year", "employment", AS_AT_DATE
+        ).rows() == [  # every row of the upload the build started on
+            (1939, 2_939_000, as_at),
+            (2026, 160_277_000, as_at),
+            (2026, 159_293_000, as_at),
+        ]
 
 
 def test_write_ces_refuses_a_frame_of_the_wrong_schema(lake: Execute) -> None:
     with open_lake("write") as con:
-        lf = build_ces(con, "ces.annual").with_columns(pl.col("employment").cast(pl.Float64))
+        built: _ces.CesBuild = build_ces(con, "ces.annual")
         with pytest.raises(ValueError, match=r"annual: the build has drifted") as e:
-            write_ces(con, "ces.annual", lf)
+            write_ces(
+                con,
+                "ces.annual",
+                built._replace(rows=built.rows.with_columns(pl.col("employment").cast(pl.Float64))),
+            )
         assert "'employment': Float64" in str(e.value)
         assert _held(con, "ces.annual").is_empty()
 
@@ -344,7 +455,7 @@ def test_write_ces_replaces_the_whole_table_idempotently(lake: Execute, table: C
         for _ in range(2):
             write_ces(con, table, build_ces(con, table))
         assert_frame_equal(
-            _held(con, table), build_ces(con, table).collect(), check_row_order=False
+            _held(con, table), build_ces(con, table).rows.collect(), check_row_order=False
         )
 
 
@@ -422,7 +533,7 @@ def test_v12_not_null_still_refuses_a_null_label(lake: Execute) -> None:
                 "where series_id = 'CES6562110001'"
             ),
             "values_reconcile",
-            '{"year":2026,"built":42,"published":43}',
+            '{"year":2026,"built":45,"published":46}',
         ),
         (  # the same for a diffusion index
             "ces.diffusion",
@@ -613,6 +724,16 @@ def test_v12_not_null_still_refuses_a_null_label(lake: Execute) -> None:
             "preliminary_whole_row",
             '"industry_code":"05000000","some":true,"every":false}',
         ),
+        (  # a data type BLS adds: no table would take it
+            "ces.monthly",
+            (
+                "insert into lake.raw.bls.ces.data_0_allcesseries select * replace "
+                "('CES6562110005' as series_id) from lake.raw.bls.ces.data_0_allcesseries "
+                "where series_id = 'CES6562110001'"
+            ),
+            "known_data_types",
+            '{"data_type_code":"05","observations":1,"series":["CES6562110005"]}',
+        ),
         (  # a 1-month diffusion index not seasonally adjusted: no column to hold it
             "ces.diffusion",
             (
@@ -664,7 +785,7 @@ def test_preliminary_is_true_for_footnote_p_in_a_comma_list(lake: Execute) -> No
         "where series_id like 'CES65621100%'"
     )
     with open_lake() as con:
-        assert build_ces(con, "ces.monthly").select(
+        assert build_ces(con, "ces.monthly").rows.select(
             "industry_code", "preliminary"
         ).collect().rows() == [(r[2], r[10] or r[2] == "65621100") for r in MONTHLY]
 

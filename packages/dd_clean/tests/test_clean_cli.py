@@ -100,7 +100,7 @@ def test_build_writes_every_year_of_every_table_and_prints_its_rows(
     assert out[len(oews) + 1 :] == [
         [t.name, f"{rows:,}", "rows"] for t, rows in zip(CES_TABLES.values(), ces, strict=True)
     ]
-    assert ces == [15, 2, 2, 3]
+    assert ces == [18, 2, 2, 3]
 
 
 def test_build_writes_only_the_years_asked_and_rewrites_them_in_place(
