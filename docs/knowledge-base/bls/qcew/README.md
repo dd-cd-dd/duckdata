@@ -91,7 +91,7 @@ Sources: [field definitions](https://www.bls.gov/help/def/ew.htm), [location quo
 |---|---|
 | [README.md](README.md) | This summary |
 | [qcew_data_dictionary.md](qcew_data_dictionary.md) | Every field of `lake.raw.bls.qcew.qtrly_singlefile`, `annual_singlefile` and the five `*_titles` tables: type, presence, semantics |
-| [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | Every column of the analysis-ready `lake.data.bls.qcew.quarterly` and `lake.data.bls.qcew.annual`: type, when it is null, semantics. |
+| [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | Every column of the twelve analysis-ready tables `lake.data.bls.qcew.<geography>_<grain>` (national, state, county, msa, microsa, csa; quarterly, annual): type, when it is null, semantics. |
 | [clean_tables.md](clean_tables.md) | Why the clean tables have their shape, the row and null rules that derive them, how to query them safely, what was left out |
 | [measured_file_facts.md](measured_file_facts.md) | What the raw files were measured to contain: shape, nesting identities, how BLS computes the derived columns, traps, reference figures, checks on older files |
 | [identifiers_and_classifications.md](identifiers_and_classifications.md) | Row key, area code construction, ownership, industry rollups and supersector mapping, all 56 aggregation levels, size classes, title-table caveats, LABSTAT `EN` series ID anatomy |
