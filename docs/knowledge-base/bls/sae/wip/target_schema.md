@@ -4,8 +4,9 @@ The design of `lake.data.bls.sae`, the analysis-ready tables of CES State and Ar
 the OEWS [clean_tables.md](../../oews/clean_tables.md). It rests on the checked claims in
 [verified_claims.jsonl](verified_claims.jsonl) (cited as `claim 0NN`); the patterns it follows are in
 [clean-table-patterns.md](../../../../dev/clean-table-patterns.md), and where it departs from one the row and the
-measurement are named. Nothing is built yet: no `dd_clean` module, no migration. When it is, this file becomes the
-dataset's `clean_tables.md`. Section 10 records the review that changed it.
+measurement are named. The proof-of-concept build is `packages/dd_clean/src/dd_clean/bls/_sae.py` with
+`incubator/V13__data_bls_sae_by_question.sql`; where it differs from the first design, section 6 says so and why.
+This file becomes the dataset's `clean_tables.md`. Section 10 records the review that changed it.
 
 Every figure below was measured on this worktree's lake, which holds one raw vintage: the files stamped
 2026-10-20 14:00 UTC (data through September 2026, 2025 benchmark; 9,943,746 observations of 22,927 series).
@@ -268,40 +269,35 @@ this one.
 - **Read** (`_polars.read`): `sae.data_1_alldata`'s `series_id, year, period, value, footnote_codes` and the three
   lineage columns, with the route of section 2 as the pushed-down `where` (for example
   `substr(series_id, 6, 5) = '00000' and substr(series_id, 4, 2) not in ('00', '99') and right(series_id, 2) <> '26'
-  and value is not null`), plus the four small label tables. `sae.series` is not read.
-- **Year chunks**: each geography is read and pivoted in year ranges (`year between` pushed into the read):
-  1939-1979, then one per decade from 1980. A key holds one date and a series-year one year, so a chunk is whole
-  for every row and every partial-year count, and chunks in date order concatenate already sorted. Each chunk's
-  read feeds both grains: its `M01`-`M12` rows the monthly table, its `M13` rows the annual table after the
-  partial-year rule (a count of monthly values per `series_id` and `year` over the same chunk).
-- **Pivot** (per chunk): decode seasonal, area, industry and data type from `series_id`; `group_by` the key and
-  `agg` one `when(seasonal, type).then(value).max()` per measure, `preliminary` and the lineage `max`, as
-  `build_ces`; then the unit conversion, `industry_level`, `supersector_code` and the label joins; sort by the key;
-  collect; run the row checks below on the chunk; then `pl.concat(rechunk=False)` the chunks.
-- **Grain**: whole table, one `_polars.replace` (`where = "true"`) per table, so each table holds one vintage.
-- **Threads**: the build sets `threads = 4` on its DuckDB connection before the first read; the stream that
-  `replace` inserts is converted by every DuckDB thread at once.
-- **Memory, measured** on the largest table, `metro_monthly` (4,861,317 monthly values x 8 columns read; output
-  4,353,969 rows x 22 columns, 831 MB), the build above end to end: read, pivot, levels, `supersector_code`, label
-  joins, sort, `unique_key`, `labels_found` and `values_reconcile` per chunk, concat, and the frame streamed through
-  `collect_batches(lazy=True)` into DuckDB and written to Parquet (the worktree has no target table, so the write
-  was a `copy ... to` of the same stream, not the lake insert). Peak RSS 3.33-3.50 GB over four runs. Read and
-  pivoted whole instead, the same build peaked at 4.13-4.20 GB at DuckDB's default 16 threads and 3.87 GB at 4: over
-  the 4 GB per-process budget or at it, which is why chunks and `threads = 4` are part of the design. The write
-  alone adds 1.0 GB at 4 threads and 2.5 GB at 16 to a 1 GB frame. Every other table is smaller.
+  and value is not null`), plus the four small label tables. `sae.series` is read by the `routed` check only.
+- **Pivot** (whole table): decode seasonal, state, area, industry and data type from `series_id`; `group_by` the
+  key and `agg` one `when(measure).then(value).max()` per measure, `preliminary` and the lineage `max`, as
+  `build_ces`; then the unit conversion, `industry_level`, `supersector_code` and the label joins; sort by the key.
+  An annual table reads its route's monthly rows beside its `M13` rows and nulls an `M13` value whose series has
+  fewer than 12 monthly values that year (a count per `series_id` and `year`).
+- **Grain**: whole table, one `_polars.replace` (`where = "true"`) per table, so each table holds one vintage. The
+  frame is collected once, the checks below run on it, and it is written.
+- **Memory, measured** with the build as written (whole tables, DuckDB's default threads, every check, the lake
+  insert): peak RSS 4.88-4.91 GB on `metro_monthly`, the largest (one CLI run of all nine tables: 4.91 GB, 18 s),
+  3.13 GB on `state_monthly`, under 2.8 GB on every other table. That is under the 10 GB per-process budget of the
+  build stage, so the year chunks and `threads = 4` of the first design (measured at 3.33-3.50 GB against a 4 GB
+  budget) are not used: they are a memory optimisation left to a later stage, which must reproduce these tables
+  exactly. Read and pivoted whole, the first design measured 3.87-4.20 GB without the checks' second read of raw.
 - **Migration**: `incubator/V13__data_bls_sae_by_question.sql`: `create schema lake.data.bls.sae` and the nine
-  tables of section 4, NOT NULL on every column but the nullable measures, a comment per table naming its key and
-  which `industry_level` values add up (section 5), the data type code beside each measure, as `V10` and `V8` do.
+  tables of section 4, NOT NULL on every column but the nullable measures, a comment per table naming its key, one
+  header comment on which `industry_level` values add up (section 5), the data type code beside each measure, as
+  `V10` and `V8` do.
 
-**Checks** (each a query of offending rows, before the write):
+**Checks** (each a query of offending rows, before the write; they run in this order, except that
+`annual_unadjusted` runs before `values_reconcile`, which an adjusted `M13` would also fail):
 
 | Check | Invariant | Catches |
 |---|---|---|
 | `unique_key` | One row per key (per chunk; the date or year is in every key) | A label table with a duplicate code fanning rows out |
 | `labels_found` | Only the nullable measures are null | An unknown `xx000000` code (no `industry_level`), an unknown state, area, industry or data type span, a period that is not a month, an employment value missing where another measure is published |
 | `effective_matches_period` | `dd_effective_date` is the first of the month after `date` (January 1 of `year + 1` for annual rows) | A rule changed in `dd_scrape` only |
-| `values_reconcile` | Per year and data type, the table's non-null measure values equal the raw non-null values of its route, type `26` aside, less the partial-year `M13` values on annual tables | Two observations on one key and measure; a new data type the pivot drops |
-| `levels_disjoint` | Over `sae.industry` and the level map: no two codes of one of `naics_sector`, `naics3`, `naics4`, `naics5_6` where the last six digits of one, trailing zeros removed, are a prefix of the other's; and (on raw) no area-month publishes 90940000 beside 90920000 or 90930000 | A new code that would make a level sum count a job twice |
+| `values_reconcile` | Per year and measure (seasonal code and data type), the count of the table's non-null measure values equals the count of raw non-null values of its route, type `26` aside, less the partial-year `M13` values on annual tables. Value equality is proven cell by cell outside the build (section 7) | Two observations on one key and measure; a new data type the pivot drops |
+| `levels_disjoint` | Over `sae.industry` and the level map: no two codes of one of `naics_sector`, `naics3`, `naics4`, `naics5_6` where the last six digits of one, trailing zeros removed, are a prefix of the other's; and no area and period of the table (its built rows, one per raw cell by `values_reconcile`) publishes 90940000 beside 90920000 or 90930000 | A new code that would make a level sum count a job twice |
 | `routed` (assumption) | Every series of `sae.series` falls in exactly one route of section 2 | A new area-code kind or pseudo-state |
 | `counts_whole` (assumption) | Every type `01`/`06` value x 1000 is within 1e-3 of an integer | A fraction the bigint would lose |
 | `one_vintage` (assumption) | One `dd_as_at_date` over the rows read | A partial re-fetch mixing releases |
