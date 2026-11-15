@@ -62,6 +62,57 @@ flowchart LR
 A dataset with no clean tables yet (SAE, HMDA) has a `raw` schema only: no empty `data` schema is
 created for it.
 
+## Publishing
+
+The local lake is canonical. `scripts/publish-pages.sh` rebuilds `site/` from it and deploys that to
+Cloudflare Pages, where any DuckDB reads it at `https://mallard.fish`. The patterns tried and their
+measurements are in [lake-patterns.md](lake-patterns.md#publishing).
+
+```mermaid
+flowchart LR
+    subgraph local["local lake · canonical, full history"]
+        sqlite[("duckdata/catalog.sqlite")]
+        parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>live and ended files"/]
+    end
+
+    subgraph site["site/ · the Pages deploy directory"]
+        catalog[("catalog.duckdb<br/>DuckDB-file copy, latest snapshot only<br/>data_path https://mallard.fish/duckdata/")]
+        site_parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>hardlinks to the live files only"/]
+        static["_headers · 404.html · index.html<br/>checked in"]
+    end
+
+    pages["Cloudflare Pages<br/>project duckdata<br/>ignores Range"]
+
+    rule{{"zone Cache Rule · infra/main.tf<br/>/duckdata/* and /catalog.duckdb<br/>cacheable, TTLs from _headers"}}
+    cache[("Cloudflare zone cache<br/>mallard.fish<br/>serves Range")]
+
+    client(["DuckDB<br/>attach 'ducklake:https://mallard.fish/catalog.duckdb'"])
+
+    sqlite -- "dd-flock build" --> catalog
+    parquet -- "dd-flock build" --> site_parquet
+    catalog -- "wrangler pages deploy<br/>uploads only new content" --> pages
+    site_parquet --> pages
+    static --> pages
+    pages -- "miss: whole file<br/>catalog: revalidated every request" --> cache
+    rule -. "makes cacheable" .-> cache
+    cache <-- "HEAD: Content-Length<br/>GET Range: bytes=a-b → 206" --> client
+```
+
+- **Build** (`dd-flock build`): the SQLite catalog is copied into a DuckDB file, because DuckDB reads
+  SQLite over HTTP 4 KB a request. The copy's data path is the site's URL and it is expired to the
+  latest snapshot, so it names exactly the live data and delete files; those are hardlinked into
+  `site/duckdata/` at the same relative paths. The published lake has no time travel.
+- **Deploy** (`wrangler pages deploy site`): every deployment lists the whole site, but only files
+  Cloudflare does not hold yet are uploaded. A publish with no lake change sends just the catalog.
+- **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not
+  cacheable by default, so without the Cache Rule Pages answers every ranged GET with the whole
+  file. DuckDB HEADs a file for its length, then GETs one byte range at a time, each answered 206.
+  `_headers` sets the TTLs the rule respects: a data file is `immutable` for a year (its name is
+  never reused), and the catalog is `no-cache`, revalidated against Pages on every request, so a
+  publish is visible at once with no purge.
+- **Check** (`scripts/publish-pages.sh --verify`): `dd-flock verify` compares every table of the
+  published lake with the local one.
+
 ## Schema hierarchy
 
 - **Paths come from `duckdata`.** `table(layer, dataset, name)` builds the path
