@@ -24,6 +24,9 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - Publishes the lake over HTTPS, one file and two commands. `uv run dd-flock build <url> --out site` writes `site/catalog.duckdb`, a DuckDB-file copy of the catalog whose data path is `<url>`, expired to its latest snapshot, and hardlinks the live data and delete files into `site/duckdata/` (it refuses a file over the Pages limit of 25 MiB). `uv run dd-flock verify <remote>` compares every table of a remote lake with the local one (columns, row count, a hash of every row) and exits 1 on any difference
 - `scripts/publish-pages.sh` runs both around a `wrangler pages deploy`; see "Publishing" below and `docs/dev/lake-patterns.md` ("Publishing")
 
+### `packages/dd_console`
+- The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/. A standalone pnpm package, not a uv member; see `packages/dd_console/README.md`
+
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
 - Reads where the lake and the state live from a python module (default `incubator`): `lake_database() -> str` is the DuckDB `ATTACH` target, `migration_storage() -> tuple[str, str]` is the DuckDB file and schema holding `migrations` / `repeatables` (filename, applied_at, applied_at_git_commit); the module's directory is the migrations directory
