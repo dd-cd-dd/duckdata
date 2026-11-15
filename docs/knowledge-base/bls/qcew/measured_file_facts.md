@@ -1,244 +1,167 @@
 # QCEW: measured facts about the raw files
 
-What the raw QCEW tables really contain: the measurements, the traps a transformation falls into, the figures a
-correct build must reproduce and what was checked on older files. Semantics live in the
-[README](README.md) and the files it lists; the tables built from all this and the reasons for their
-shape are in [clean_tables.md](clean_tables.md).
+What the raw QCEW tables contain, measured: the facts the rules of [clean_tables.md](clean_tables.md) rest on.
+What the columns mean is in the [README](README.md) and its details files. Unless a section says otherwise every
+figure was measured on 2026-11-15 on a lake holding the files of the 2026-08-28 release, fetched 2026-11-15:
 
-Everything marked "measured" was run on 2026-11-10 against a lake holding the 2024 and 2025 yearly files and the five
-title tables:
-
-| Table (`lake.raw.bls.qcew.`) | File | BLS `Last-Modified` | Rows |
+| Table (`lake.raw.bls.qcew.`) | File | BLS `Last-Modified` (`dd_as_at_date`) | Rows |
 |---|---|---|---:|
-| `qtrly_singlefile` | `qcew.2024_qtrly_singlefile` | 2025-09-02 | 14,659,636 |
-| `qtrly_singlefile` | `qcew.2025_qtrly_singlefile` | 2026-08-21 | 14,639,988 |
-| `annual_singlefile` | `qcew.2024_annual_singlefile` | 2025-09-02 | 3,664,909 |
-| `annual_singlefile` | `qcew.2025_annual_singlefile` | 2026-08-21 | 3,089,813 |
-| `area_titles` / `industry` / `ownership` / `size` / `agglevel` | | 2026-09-01 (area, industry), 2021-08-13 | 4,649 / 2,678 / 8 / 10 / 56 |
+| `qtrly_singlefile` | `qcew.2025_qtrly_singlefile` (Q1-Q4, final) | 2026-08-21 13:22:41 UTC | 14,639,988 (3,659,997 a quarter) |
+| `qtrly_singlefile` | `qcew.2026_qtrly_singlefile` (Q1, preliminary) | 2026-08-21 15:36:22 UTC | 3,050,251 |
+| `annual_singlefile` | `qcew.2025_annual_singlefile` (final) | 2026-08-21 13:12:50 UTC | 3,089,813 |
+| `area_titles` / `industry_titles` / `ownership_titles` / `size_titles` / `agglevel_titles` | | 2026-09-01 (area, industry), 2021-08-13 | 4,649 / 2,678 / 8 / 10 / 56 |
 
-Both years are final vintages (2024 final since the 2025 Q1 release, 2025 final since the 2026 Q1 release). Nothing
-in sections 1-5 was measured on 1990-2023 or on 2026 Q1: claims about those years come from BLS pages, and section 6
-says which of them were later checked on older files.
+The latest quarter (2026 Q1) and the latest year (2025) are different periods: there is no 2026 annual row.
+Section 7 lists what was checked on older files, read from the download cache without landing them.
 
-## 1. The raw shape in one page (all measured)
+## 1. Shape
 
-- **Grain.** One row per `(year, qtr, area_fips, own_code, industry_code)`. That five-column key is unique in both
-  tables (0 duplicates in 29.3M quarterly and 6.75M annual rows). `agglvl_code` is a function of the other three
-  dimension columns (0 keys with two levels) and `size_code` is the constant `0`. `qtr` is `1`-`4` quarterly, `A` annual.
-- **A quarterly file is a rectangle.** Every key of a year has exactly four rows: 3,664,909 keys x 4 in 2024,
-  3,659,997 x 4 in 2025. A quarter in which the cell does not exist is a `disclosure_code = '-'` row. No key is `-`
-  in all four quarters (outside the 2025 MSA case below).
-- **Annual keys = quarterly keys.** 2024: identical sets (3,664,909). 2025: the annual file is the quarterly key set
-  minus the 570,184 MSA industry keys (`agglvl_code` 41-48), which the annual file drops entirely: 3,089,813.
-- **Three flags, values `NULL` / `N` / `-`.** `disclosure_code` is `NULL`, `N` or `-`; `lq_disclosure_code` and
-  `oty_disclosure_code` are `NULL` or `N` only. The annual table has no `-` at all.
+- **Key.** No series id. `(year, qtr, area_fips, own_code, industry_code)` is unique (17,690,239 quarterly and
+  3,089,813 annual rows, 0 duplicates); each `(area_fips, own_code, industry_code)` has one `agglvl_code`.
+  `size_code` is `0` on every row, and the 12 size levels of `agglevel_titles` (`21`-`28`, `61`-`64`) never occur.
+- **A quarterly file is a rectangle.** Every 2025 key has exactly 4 rows; a quarter in which the cell does not
+  exist is a `disclosure_code = '-'` row, and no key is `-` in all four. The annual keys are the quarterly keys
+  minus the 570,184 MSA industry keys (levels `41`-`48`).
+- **`agglvl_code` alone states the area type and the level.** First digit 1 national (`US000`), 5 state, 7 county,
+  4 MSA; second digit 0 all ownerships and industries, 1 one ownership's total, 2 domain, 3 supersector, 4
+  sector, 5-8 NAICS 3-6 digit. Also `30` CSA, `80` MicroSA, `91`/`92`/`93` `USMSA`/`USCMS`/`USNMS`, `94`
+  `US000` own 9, `95` `US000` own 8, `96` state own 8. 36 codes in 2026 Q1 and the 2025 annual file, 44 in the
+  2025 quarterly file (MSA detail `41`-`48`). Levels `x1`-`x8` carry only own 1, 2, 3, 5 (`42`-`48` own 5 only);
+  own 0 only `10`, `30`, `40`, `50`, `70`, `80`, `91`-`93`.
+- **Code shape does not give the area type or the level.** `C` codes are the 393 MSAs (`40`-`48`) and the 542
+  MicroSAs (`80`), told apart only by level or title suffix. `industry_code` length recurs across levels: the
+  sector level holds 21 codes of 2 to 5 characters (`31-33`, `99`), and `10`/`11`, `101`/`111`, `1011`/`1111`
+  are a total and a sector, a domain and a NAICS3, a supersector and a NAICS4.
+- **Areas, 2026 Q1.** 1 `US000`, 3 `USxxx`, 53 states (`SS000`: 50, DC, PR `72`, VI `78`), 3,224 counties + 51
+  `SS999` "Unknown Or Undefined", 393 MSAs, 542 MicroSAs, 184 CSAs: 4,451 areas, every one titled. County rows
+  are 2,908,274 of the 3,050,251 (95.3%).
+- **Titles.** Every area and industry code of the loaded files has a title (4,451; 2,159 industries). Area titles
+  carry their type (`Abilene, TX MSA`, `Aberdeen, SD MicroSA`, `... PR CSA`, `Connecticut -- Statewide`,
+  `Unknown Or Undefined, Connecticut`); industry titles their code (`NAICS 445 ...`, `10 Total, all industries`).
+  519 titles carry a `NAICS02`/`07`/`12`/`17` prefix and none of their codes occurs in 2025-2026. The data are
+  NAICS 2022 (455, 458, 459, 513, 516 occur at `US000`; 448, 452, 453 do not). The title list is not unique by
+  name: `Park County, Montana` is `30067` and `30901`.
+- **Whole numbers.** Every level measure is a whole number, no level measure is negative (only `oty_*_chg`
+  are), and wages exceed Int32 (`US000` 2025 `total_annual_wages` 12,259,226,899,972).
 
-| Quarterly rows | 2024 | 2025 |
-|---|---:|---:|
-| disclosed (`NULL`) | 6,041,759 (41.2%) | 5,579,903 (38.1%) |
-| `N` suppressed | 8,414,207 (57.4%) | 7,743,705 (52.9%) |
-| `-` cell does not exist | 203,670 (1.4%) | 1,316,380 (9.0%; 1,140,368 of them MSA detail in Q3-Q4) |
+## 2. Disclosure: `N`, `-` and fillers
 
-| Annual rows | 2024 | 2025 |
-|---|---:|---:|
-| disclosed | 1,414,272 (38.6%) | 1,229,454 (39.8%) |
-| `N` | 2,250,637 | 1,860,359 |
+| File | Rows | Published (null) | `N` | `-` |
+|---|---:|---:|---:|---:|
+| 2025 quarterly | 14,639,988 | 5,579,903 | 7,743,705 | 1,316,380 (47,061 / 46,370 / 612,719 / 610,230 in Q1-Q4) |
+| 2026 quarterly (Q1) | 3,050,251 | 1,316,301 | 1,733,950 | 0 |
+| 2025 annual | 3,089,813 | 1,229,454 | 1,860,359 | 0 |
 
-- **What the flag does to the numbers** (0 exceptions in either year):
+- **`N` rows hold zeros, not nulls.** All 9,477,655 quarterly `N` rows of 2025-2026 have `qtrly_estabs` > 0 and
+  every employment, wage, taxable-wage, contribution and weekly-wage value 0. An unfiltered mean of
+  `avg_wkly_wage` over 2026 Q1 county NAICS6 rows is $422.9; over published rows $1,350.4.
+- **`-` is not a cell.** It fills the rectangle: 0 establishments and every level measure 0; 1,142,095 of the
+  2025 `-` rows are MSA detail (570,184 in each of Q3 and Q4). It still carries an establishment OTY change
+  (1,211,523 rows non-zero, down to -737,688: 0 minus last year's count).
+- **2,060 published all-zero rows** at MSA levels `43`-`48` in 2025 Q1 have every measure 0, establishments
+  included: the only published quarterly rows of 2025-2026 with 0 establishments. Fillers without the dash.
+- **Real zeros of employment.** Published rows whose three months sum to 0: 10,932 / 8,287 / 8,300 / 8,966 in
+  2025 Q1-Q4 (Q1 including the 2,060), 9,322 in 2026 Q1; 496 / 504 / 452 / 807 and 577 still paid wages. Their
+  `avg_wkly_wage` is written 0: a division by zero.
+- **Annual disclosure is its own and stricter.** Of the 1,860,359 annual `N` cells of 2025, 172,110 have at
+  least one published quarter (47 all four); 0 of the 1,229,454 published annual cells has an `N` quarter. At
+  county NAICS6, 2025 quarterly wages sum to $9,680,370,604,684 against $9,503,918,614,419 annual.
+- **The `lq_` and `oty_` flags do not cover establishments.** Of the 9,477,655 quarterly `N` rows, 9,477,276
+  have a non-zero `lq_qtrly_estabs` and 0 a non-zero employment LQ or OTY. Of the 1,316,301 published 2026 Q1
+  rows, 10,607 have `lq_disclosure_code` `N` (their `US000` comparator is `N`, 10,595, or absent, 12) and 81,403
+  `oty_disclosure_code` `N`.
 
-| `disclosure_code` | `qtrly_estabs` / `annual_avg_estabs` | every other level measure |
-|---|---|---|
-| `NULL` | real (2,060 zero rows, see trap 6) | real; a 0 is a real 0 |
-| `N` | real and never 0 in quarterly rows; 0 on 61,396 (2024) / 52,568 (2025) annual rows where the 4-quarter mean rounds to 0 | all exactly 0 |
-| `-` | 0 | all exactly 0 |
+**Suppression rises with detail** (2025 Q4, share of rows `N`): county 2.5% (`71`), 28.0% (`74`), 54.2% (`76`),
+67.5% (`78`); state 2.8% (`51`) to 22.1% (`58`); national 8.5% (`13`) to 13.6% (`18`). Every all-ownership total
+(`10`, `30`, `40`, `50`, `70`, `80`, `91`-`93`) and `94`, `95` are published in every period; `96` has 3 of 53 `N`
+(`11000`, `46000`, `56000`) in every quarter 2025 Q1-2026 Q1; level `51` has 6 of 211 and `71` 338 of 13,008 `N`
+(2026 Q1). Nationally only state (own 2) and local (own 3) government detail is ever suppressed (2026 Q1: own 2
+has 4 of 12 supersectors, 6 of 18 sectors, 87 of 237 NAICS6 rows `N`; private and federal none).
 
-- **`lq_disclosure_code = 'N'` and `oty_disclosure_code = 'N'` do not cover the establishment columns.** On `N`-flagged
-  rows every employment, wage, contribution and weekly-wage LQ / OTY value is 0, but `lq_qtrly_estabs` is non-zero on
-  16,157,417 of 16,157,912 suppressed rows and `oty_qtrly_estabs_chg` on 5,069,817 of them; both reproduce exactly
-  from the establishment counts (section 3). BLS says so: "Establishment count LQs and OTYCHs will still be available
-  on these files" ([Q&A, "Why are some data unavailable"](https://www.bls.gov/cew/questions-and-answers.htm)). On
-  `-` rows the establishment LQ is 0 and the establishment OTY is `0 - prior`.
-- **Flag combinations** (quarterly, both years): `NULL/NULL/NULL` 10,623,258; `NULL/NULL/N` 907,220 (in 2025: the
-  prior-year cell is `N` on 369,936 rows and has no row on 17,065); `NULL/N/NULL` 89,020 (in 2025 Q4: the `US000`
-  cell of that ownership and industry is `N`, `-` or absent);
-  `NULL/N/N` 2,164; `N/N/N` 16,157,912; `-/N/N` 1,520,050. A suppressed or non-existent row always has both other
-  flags `N`.
-- **Codes resolve.** Every `area_fips`, `industry_code`, `own_code` and `agglvl_code` of 2024-2025 has exactly one
-  row in its title table (0 missing, 0 duplicate keys). Older years will not all resolve (current-vintage titles).
-- **Titles need trimming to be friendly.** `industry_title` repeats the code (`10 Total, all industries`,
-  `NAICS 445 Food and beverage retailers`, `NAICS12 21111 ...` for retired codes; none of the retired ones occur in
-  2024-2025). `area_title` carries its own suffixes: `California -- Statewide`, `Abilene, TX MSA`,
-  `Aberdeen, SD MicroSA`, `Abilene-Sweetwater, TX CSA`, `U.S. TOTAL`, `Unknown Or Undefined, Alabama`.
-- **Areas, 2024 = 2025:** 1 `US000`, 3 `USxxx` combined totals, 53 states (`SS000`: 50 + DC + PR `72` + VI `78`),
-  3,224 counties, 51 `SS999`, 393 MSAs, 542 MicroSAs, 184 CSAs. Connecticut is planning regions `09110`-`09190` in both
-  years.
-- **Ownership by level:** `own_code` 0 only on total rows (`x0` levels, 91-93); 1, 2, 3, 5 on the by-ownership levels;
-  8 on 95 and 96; 9 on 94; MSA levels 42-48 are private (5) only. `own_code` 4 never occurs.
-- **Federal rows carry no UI tax.** `taxable_qtrly_wages` and `qtrly_contributions` are 0 on all 948,504 disclosed
-  `own_code = '1'` rows; state and local government are mostly 0 too (non-zero on 6% and 48% of disclosed rows).
+## 3. What nests
 
-## 2. What nests, exactly (measured, 2025 Q4, employment / establishments / wages)
-
-These hold to the unit and are the cheapest correctness checks a build can run.
+Measured on 2026 Q1, `month3_emplvl`, own 0 industry 10 unless stated.
 
 | Identity | Result |
 |---|---|
-| `US000`: own 1 + 2 + 3 + 5 = own 0; 1 + 2 + 3 = own 8 (level 95); 2 + 3 + 5 = own 9 (level 94) | exact (156,855,311; 22,840,756; 154,074,786 December jobs) |
-| 50 states + DC (level 50, without `72000`, `78000`) = `US000` | exact. With PR and VI the sum is 157,865,616: 1,010,305 too many |
-| Counties including `SS999` (level 70) = their state (level 50), all 53 | exact on all three measures; `SS999` holds 5,771,426 jobs nationally |
-| `USMSA` (91) + `USNMS` (93) = `US000` | exact (134,550,923 + 22,304,388) |
-| National private (`US000`, own 5): total = sum of domains = supersectors = sectors = NAICS 3 = 4 = 5 = 6 digit | exact at all eight levels (134,014,555 jobs, 11,983,802 establishments, $2,761,088,961,487), because no national private cell is suppressed |
+| Within one area and ownership, each level `x2`-`x8` partitions the one above | Every one of 3,032,522 rows at `x2`-`x8` finds its parent (code minus its last character; NAICS3 -> its sector; sector -> supersector by BLS's map; supersector -> domain -> `10`). Where parent and children are published they add up exactly (261,276 of 261,276 county NAICS5 parents); establishments add up regardless of suppression |
+| Suppressed detail | Sums fall short and are not monotone: `US000` private is 132,003,896 at all eight levels, but state government is 4,933,459 at its total, 4,924,048 supersector, 4,906,590 sector, 4,928,664 NAICS3, 4,803,901 NAICS6. County NAICS6 rows add to 120,684,645 against 155,751,316 (77.5%); their establishments to the same 12,437,573. No published county NAICS5 parent has exactly one `N` child, so nothing is recoverable by subtraction |
+| Ownerships | Own 0 = 1 + 2 + 3 + 5 on 3,158 of 3,329 national, state and county totals (the rest have a suppressed ownership; establishments match on all). Own 8 = 1 + 2 + 3 and own 9 = 2 + 3 + 5, both at industry 10 only: in every quarter 2025 Q1-2026 Q1 an own-8/9 row is published exactly when all its leaves are, and then equals their sum on all seven additive measures (VI has no local-government row: its own 8 is 1 + 2). Annual 2025: wages exact, means within 1 establishment, 1 job and $4 of pay |
+| `US000` = the 50 states + DC | 154,771,941, exactly. All 53 states = all 3,275 county rows including the 51 `SS999` (5,836,095 jobs) = 155,751,316, exactly per state; PR and VI hold the 979,375 difference |
+| `USMSA`, `USCMS`, `USNMS` | `USMSA` 132,600,085 and `USCMS` 122,318,773 are the MSAs and CSAs outside PR (6 PR MSAs, 905,206 jobs; 3 PR CSAs `CS364`, `CS434`, `CS490`, 927,586); `USNMS` 22,171,856 = `US000` - `USMSA`. Exact on every measure in every quarter 2025 Q1-2026 Q1; annual 2025 wages exact, means within 6 establishments and 3 jobs |
+| MicroSAs | 542 sum to 10,717,842, of which 22,380 in the 4 PR MicroSAs. CSAs contain MSAs and MicroSAs |
+| PR and VI | Identifiable exactly: states and counties by `area_fips` `72`, `78`; CBSAs and CSAs by the state list in the title (every one of 1,119 titles ends `, XX[-YY] MSA|MicroSA|CSA` or ` Combined Statistical` for the truncated `CS122`). No CBSA or CSA lists VI or mixes PR with a state |
+| Annual 2025 | Means do not add exactly: the 50 states + DC give 155,732,364 average jobs against `US000` 155,732,363; wages exact ($12,259,226,899,972) |
 
-And these do **not**:
+**Everything overlaps.** `month3_emplvl` over every 2026 Q1 row is 4,808,165,427, 31.1x the nation (2025 Q4:
+4,875,271,155 against 156,855,311); national rows alone 9.0x, county rows 8.3x. V9's `quarterly` filtered
+`area_type = 'national' and industry_level = 'total'` still gave 484,370,894 (3.1x) through the ownership rollups.
 
-| Looks like it should sum | Why it does not |
-|---|---|
-| The 393 MSA rows (level 40) vs `USMSA` | Sum is 135,487,243; `USMSA` is 134,550,923. The 6 Puerto Rico MSAs (936,320 jobs) have rows but national aggregates exclude PR |
-| Industry children vs parent below the national private level | Suppressed children are 0. Example, Weston County, Wyoming (`56045`), private, 2025 Q4: total 1,599 jobs; the supersector rows sum to 1,166, sectors 870, NAICS 6-digit 384. Establishments still sum (231 at every level) because they survive suppression |
-| Summing a level without fixing `own_code` | `x1`-`x8` levels hold four ownerships; totals double count against own 0 |
-| MSAs + MicroSAs + CSAs | CSAs contain MSAs and MicroSAs |
+**`SS999` is real but not a place.** 3.75% of county jobs, all 51 non-zero. Of the 400 county rows of the 2025
+annual file with 75,000 or more average jobs, 23 are `SS999` and 1 Puerto Rico: 377 and 376 are the release's
+"377 largest counties" and "376 U.S. counties" ([release](https://www.bls.gov/news.release/cewqtr.nr0.htm)).
 
-## 3. Derived columns: how BLS computes them (measured)
+## 4. How BLS computes the derived columns
 
 | Column | Rule that reproduces it | Fit |
 |---|---|---|
-| `avg_wkly_wage` | `round(total_qtrly_wages / ((m1 + m2 + m3) / 3) / 13)`, half away from zero; **0 when the three months sum to 0** | exact on all 11,545,861 disclosed rows with employment |
-| `annual_avg_emplvl` | `round_even(sum of the 12 months / 12)`: divisor is always 12, a `-` quarter counts as zeros; ties go to even | exact on all 2,643,726 disclosed annual rows (half-away rounding misses 4%) |
-| `annual_avg_estabs` | `round_even(sum of 4 quarterly counts / 4)`, also on `N` rows | exact on all 6,754,722 annual rows |
-| `total_annual_wages`, `taxable_annual_wages`, `annual_contributions` | sum of the four quarters | exact on every disclosed annual row |
-| `avg_annual_pay` | `total_annual_wages / (12-month sum / 12)` on the **unrounded** average, rounded | 1,406,016 of 1,406,039 rows (2024); never off by more than 1. Dividing by the published rounded `annual_avg_emplvl` is wrong on 87% of rows |
-| `annual_avg_wkly_wage` | the same quotient / 52, rounded | 1,400,715 of 1,401,011 rows (2024, cells with four disclosed quarters) |
-| `lq_<m>` for levels (employment, wages, taxable, contributions, establishments) | `(cell / area's own-0 industry-10 row) / (US000 same own and industry / US000 own-0 industry-10)`, 2 decimals | 1,307,459 of 1,307,529 rows within 0.005 (employment, 2025 Q4; wages and establishments the same or better) |
-| `lq_avg_wkly_wage` (BLS does not document it) | the same ratio of ratios applied to the weekly wage: `(aww / area total aww) / (US industry aww / US total aww)` | same fit. It is **not** `aww / US aww` (under 2% fit) |
-| `oty_<m>_chg` | current minus the same key one year earlier, same quarter, from published values | exact on all 5,185,946 rows where both years are disclosed (2025 vs 2024) |
-| `oty_<m>_pct_chg` | `round(100 * chg / prior, 1)`; **`100.0` when prior is 0 and current > 0, `0.0` when both are 0** | 11,975 rows carry the `100.0` placeholder for month-3 employment; 108,435 for establishments |
+| `avg_wkly_wage` | `(6 W + 13 S) // (26 S)`, `S = month1 + month2 + month3`: round half up of `W / (S / 3) / 13`. 0 when `S = 0` | All 5,543,418 published 2025 and 1,306,979 2026 Q1 rows with `S > 0` (float `round()` misses 40 and 8 ties) |
+| `annual_avg_estabs` | `round_even(sum of the 4 quarterly counts / 4)`, a `-` quarter as 0 | All 3,089,813 rows (half up misses 161,611) |
+| `annual_avg_emplvl` | `round_even(12-month sum / 12)` | All 1,229,454 published rows (half up misses 51,034) |
+| `total_annual_wages`, `taxable_annual_wages`, `annual_contributions` | Sum of the 4 quarters | Every published row |
+| `avg_annual_pay` | Wages / the **unrounded** average employment | Within 0.5 on all 1,222,818 published rows with employment; no integer formula is exact. Differs from `round(total_annual_wages / annual_avg_emplvl)` on 1,071,664 rows; 4,350 published rows have `annual_avg_emplvl` 0 and pay > 0. 6,688 have both 0: 6,636 a 12-month sum of 0, 52 employment and no wages (a real $0) |
+| `lq_<m>` | `(cell / area own-0 industry-10 total) / (US000 same own and industry / US000 total)`, 2 decimals | `lq_month3_emplvl` within 0.0051 on 1,305,612 of 1,305,615 published 2026 Q1 rows; `lq_annual_avg_emplvl` on 1,217,559 of 1,217,562 (the misses are `9x` levels) |
+| `oty_<m>_chg`, `_pct_chg` | Current minus the same key a year earlier; percent `round_even(100 chg / prior, 1)` | Exact on all 1,231,865 2026 Q1 keys published in both years; a prior of 0 gives `100.0` (1,720) or `0.0` (5,911), a `-` prior counts as 0 (3,033 published rows), a missing (1,359) or suppressed (80,044) prior gives `N`. 2025 annual against the cached 2024 file: exact on all 1,144,147 keys published in both |
 
-Consequences: every `lq_*` and `oty_*` column is recomputable from the level columns of the same table (the OTY ones
-only when both years are loaded), and the quarterly table recomputes the annual one wherever the annual cell is
-disclosed. The reverse is not true (section 4, trap 9).
+**Taxable wages and contributions are UI-law quantities.** On published 2026 Q1 rows both are 0 on all 117,405
+federal rows, 94,292 of 101,821 state-government and 71,570 of 141,499 local-government rows; taxable wages are
+above 0 on 950,300 of 951,073 private rows. The taxable share falls through the year as wage bases fill (`US000`
+private 0.42, 0.18, 0.12, 0.08 in 2025 Q1-Q4). 75 private rows of 2026 Q1 have taxable above total wages.
 
-## 4. Traps a naive transformation falls into
+**Averages of averages mislead.** The unweighted mean of the 51 state `avg_wkly_wage` values of 2026 Q1 is
+$1,514 against the nation's $1,654.
 
-1. **Zeros that are not zeros.** 58.8% (2024) and 61.9% (2025) of quarterly rows have every employment and wage
-   measure written as 0 with a flag. Any average, share or minimum taken without the flag is dragged toward 0. The
-   friendly table must turn them into nulls or drop the rows.
-2. **`-` is not suppression.** It is a rectangle filler: the cell did not exist that quarter. It has no establishment
-   count, no information, and should not survive as a row of nulls that looks like a suppressed cell.
-3. **Establishments survive `N`.** Nulling the whole row on `N` throws away 16.2M real establishment counts (and the
-   only measure that still sums through suppression). Nulling by flag column alone also throws away the
-   establishment LQ and OTY, which stay valid under `lq_disclosure_code = 'N'` / `oty_disclosure_code = 'N'`.
-4. **A real zero exists.** Disclosed rows with zero employment in all three months: 39,316 (2024) and 36,485 (2025);
-   1,745 and 2,259 of them still paid wages. `avg_wkly_wage` is then 0 by BLS convention, which is a division by zero,
-   not a wage of $0.
-5. **Annual employment of 0 with pay.** 4,466 disclosed 2024 annual rows have `annual_avg_emplvl = 0` and a non-zero
-   `avg_annual_pay` (for example `20023` own 2 industry `5417`: 3 job-months in the year, wages $14,817, average
-   employment rounds to 0, annual pay $59,268). The pay is computed on the unrounded average. Recomputing pay from the
-   published columns divides by zero.
-6. **2025 Q1 MSA rows that are disclosed, all zero, zero establishments.** 2,060 rows at levels 43-48 in 2025 Q1 have
-   `disclosure_code` NULL and every measure 0 including establishments; the same keys are `N` or disclosed in Q2 and
-   `-` in Q3-Q4. In 2024 such cells were `-`. They are non-existent cells that lost their dash (2025 Q1 has 0 `-` rows
-   at MSA levels against 5,938 in 2024 Q1). The only disclosed rows in either year with `qtrly_estabs = 0`.
-7. **MSA industry detail stops inside 2025.** Levels 41-48: real in 2025 Q1-Q2, all `-` in Q3-Q4, absent from the 2025
-   annual file and (per the knowledge base) from 2026. A per-year row count check must expect it.
-8. **Percent-change placeholders.** `oty_*_pct_chg = 100.0` also means "from zero". Maxima in the sample are
-   10,997,400% for wages and 48,300% for employment: tiny denominators, not errors.
-9. **Annual is stricter than quarterly.** If the annual cell is disclosed, no quarter of it is `N` (0 exceptions).
-   But 221,645 annual `N` cells in 2024 (172,110 in 2025) have at least one disclosed quarter, and 92 (47) have all
-   four quarters disclosed. So the annual table cannot be rebuilt from quarterly rows as "disclosed if all quarters
-   are", and a quarterly sum over a year silently mixes disclosed and zero-filled quarters.
-10. **`US000` is 50 states + DC.** Summing state rows, county rows or MSA rows includes Puerto Rico and the Virgin
-    Islands (and their 6 MSAs). A friendly geography column must let a user exclude them in one predicate.
-11. **`SS999` is a county-level row that is not a county** (51 of them, 5.8M jobs). Joining counties to an external
-    FIPS list drops them silently and the state no longer reconciles.
-12. **Government is an ownership.** `industry_code` `1028` / `92` is public administration only; total government
-    is `own_code` 8 (levels 95, 96 only: national and state, industry total only) or 1 + 2 + 3.
-13. **`industry_code` is not NAICS.** `10`, `101`, `102`, `1011`-`1029` are BLS rollups, sectors are hyphenated
-    (`31-33`, `44-45`, `48-49`), and code length does not give the level: `10` (total) and `11` (sector) are both two
-    characters, `101` (domain) and `111` (NAICS 3-digit) both three, `1011` (supersector) and `1111` (NAICS 4) both
-    four. Only `agglvl_code` (its last digit) states the level.
-14. **Preliminary data have no marker.** First-published values differ from final ones: for 2024-2025 U.S. totals,
-    employment -0.02% to -0.19%, wages -0.05% to -0.27%, establishments +0.6% to +2.4%; single states up to 15.3%
-    (establishments), 4.1% (employment) and 7.4% (wages: Wyoming 2024 Q4, $4.886bn first published, $4.549bn final).
-    The most recent year in the lake is preliminary until the next Q1 release; only `dd_as_at_date` tells.
-15. **News-release figures are not in the files.** The County Employment and Wages release prints first-published
-    levels and adjusted over-the-year changes (2025 Q4: U.S. December employment 156,700.2 thousand, +0.2%; the file
-    now says 156,855,311 and `oty` +0.3%). Do not use release tables as exact references (section 5).
-16. **Rounding.** BLS rounds ties to even in the annual averages. A check that recomputes with `round()` fails on 4%
-    of rows; use `round_even`, or compare within 1.
-17. **Units.** Wages, taxable wages and contributions are whole dollars (U.S. total annual wages 2025:
-    12,259,226,899,972, far beyond Int32). The LABSTAT `EN` series and some BLS tables use thousands; the files do not.
-18. **Lineage differs by year.** Each yearly file has its own `dd_as_at_date` / `dd_sourced_at` (and each row its own
-    `dd_effective_date`, the scheduled release month of its quarter); `oty_*`
-    values were computed by BLS against the prior year's vintage of that upload (consistent in the sample; not
-    guaranteed if one year is refetched and its neighbour is not).
+## 5. Ownership and industry
 
-## 5. Reference figures a correct pipeline must reproduce
+- Government ownerships reach NAICS6 (2026 Q1: own 1/2/3 have 26,279 / 36,592 / 53,107 rows at `x8`). At
+  `US000`, 611110 elementary and secondary schools is local government 7,861,702, private 1,010,620, state
+  65,853, federal 5,599 jobs. Industry `92` exists only under own 1, 2, 3 (1,460,025 + 1,886,128 + 4,316,646):
+  public administration, not all of government.
+- An all-ownership figure below the area total is never a row: of 64,838 county x sector keys of 2026 Q1, 26,739
+  have more than one ownership and 11,100 a suppressed ownership beside a published one.
+- QCEW splits NAICS 238 specialty trades into residential and nonresidential 6-digit codes (238111, 238112), and
+  `99` / `999999` unclassified is part of every total (`US000` private 2026 Q1: 329,328 jobs).
 
-Exact, machine-readable: the BLS [revisions CSV](https://www.bls.gov/cew/revisions/qcew-revisions.csv) (described on
-the [revisions page](https://www.bls.gov/cew/revisions/)) gives, for the U.S. and each of the 53 states and
-territories, every quarter from 2017: establishments, each month's employment and total wages, at each publication and
-final. **All 2,160 "Final Value" figures for 2024 and 2025 equal the lake's `own_code = '0'`, `industry_code = '10'`
-rows at `agglvl_code` 10 and 50 exactly** (measured). A few of them:
+## 6. Between periods
 
-| Area, period | Establishments | Month 1 | Month 2 | Month 3 | Total wages ($) |
-|---|---:|---:|---:|---:|---:|
-| United States, 2024 Q4 | 12,197,706 | 156,237,285 | 156,767,859 | 156,401,043 | 3,064,290,969,811 |
-| United States, 2025 Q4 | 12,289,703 | 156,979,833 | 157,114,057 | 156,855,311 | 3,202,364,987,825 |
-| Wyoming, 2024 Q4 | 30,884 | 284,829 | 279,761 | 280,543 | 4,549,170,267 |
-| Wyoming, 2025 Q4 | 31,406 | 283,684 | 278,104 | 279,106 | 4,726,709,337 |
+- **MSA industry detail ended with 2025 Q2.** Levels `41`-`48` are real in 2025 Q1 (162,802 published + 407,382
+  `N`) and Q2 (161,744 + 406,713 + 1,727 `-`), all `-` in Q3 and Q4, absent from the 2025 annual file and from
+  2026 Q1. The cached 2024 annual file has 573,107 such rows. BLS: "beginning in the 3rd quarter of 2025, QCEW
+  limited MSA publication to total covered data only" ([Q&A 22](https://www.bls.gov/cew/questions-and-answers.htm),
+  [notice](https://www.bls.gov/cew/notices/2025/change-in-the-presentation-of-metropolitan-statistical-area-data-in-qcew.htm)).
+- **Cells churn.** Of the 3,049,767 non-`-` keys of 2025 Q4, 27,280 have no 2026 Q1 row, and 27,764 of the
+  2026 Q1 keys are new; even `US000` gains and loses government detail. An absent row means no cell, not zero.
+- **Geography break between the 2023 and 2024 files** (cached annual files): 388 level-40 codes in 2023, 393 from
+  2024 (15 only in 2023, 20 only from 2024); Connecticut counties `09001`-`09015` in 2023, the nine planning
+  regions `09110`-`09190` from 2024 (`09999` in both).
+- **Government disclosure jumped in 2022** (cached annual files): published county-level (`71`-`78`) own-2 rows
+  rose from 22,980 of 138,851 (2021) to 96,070 of 139,769 (2022), own-3 from 46,874 of 208,971 to 132,431 of
+  209,826. The share of annual rows `N` was 60.3% (2017), 60.3% (2020), 55.6% (2023), 61.4% (2024), 60.2% (2025).
+- **Nothing is seasonally adjusted.** The `US000` average weekly wage is $1,592, $1,436, $1,459, $1,569 in 2025
+  Q1-Q4 and $1,654 in 2026 Q1; employment falls from 156,855,311 (December 2025) to 154,172,010 (January 2026).
+- **Lineage.** `dd_effective_date` is a fixed rule (Q1 August, Q2 December, Q3 March and Q4 June of the next year,
+  annual June of the next year), not the actual release (2025 Q1 came out 2025-09-09). `dd_as_at_date` is the
+  zip's `Last-Modified`, a week before the 2026-08-28 release; it is 2026-08-21 for both quarterly files, so it
+  does not tell a final year from a preliminary one.
 
-Annual, rounded, from [Employment and Wages, Annual Averages 2024](https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/2024/home.htm)
-and [2025](https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/current/); the lake's
-`annual_singlefile` `US000` rows agree with every one:
+## 7. Older files
 
-| | BLS 2024 | Lake 2024 | BLS 2025 | Lake 2025 |
-|---|---|---:|---|---:|
-| Employment, all ownerships | 155.0 million | 154,990,441 | 155.7 million | 155,732,363 |
-| Establishments | 12.1 million | 12,057,370 | 12.1 million | 12,112,924 |
-| Total wages | $11.7 trillion | 11,714,940,541,109 | $12.3 trillion | 12,259,226,899,972 |
-| Private employment (own 5) | 132.6 million | 132,569,771 | 133.2 million | 133,160,274 |
-| Federal (own 1) | 3.0 million | 3,001,207 | 2.9 million | 2,913,515 |
-| State (own 2) | 4.8 million | 4,819,889 | 4.9 million | 4,894,763 |
-| Local (own 3) | 14.6 million | 14,599,573 | 14.8 million | 14,763,811 |
-| Private establishments | about 11.8 million | 11,750,888 | about 11.8 million | 11,806,967 |
+Read from the cached yearly files (`.cache/raw/bls/qcew/`), not landed.
 
-Further lake values for the same rows, usable as regression pins (BLS publishes them in its
-[data viewer](https://data.bls.gov/cew/apps/data_views/data_views.htm), not on a static page): average annual pay
-$75,585 (2024) and $78,720 (2025); annual average weekly wage $1,454 and $1,514.
-
-Approximate only: the County Employment and Wages news releases print first-published values that are never revised.
-The fourth-quarter releases ([2024 Q4](https://www.bls.gov/news.release/archives/cewqtr_06042025.htm),
-[2025 Q4](https://www.bls.gov/news.release/archives/cewqtr_06022026.htm)) against the final files:
-
-| Row | Release: establishments (thousands), December employment (thousands), average weekly wage | Lake (final) |
-|---|---|---|
-| Los Angeles, CA, 2025 Q4 | 619.5; 4,598.2; $1,804 | 597,813; 4,601,907; $1,803 |
-| New York, NY, 2025 Q4 | 130.3; 2,520.3; $3,422 | 128,453; 2,521,835; $3,422 |
-| California, 2025 Q4 | 2,013.7; 18,351.7; $1,954 | 1,945,861; 18,355,840; $1,954 |
-| Wyoming, 2025 Q4 | 31.7; 278.4; $1,297 | 31,406; 279,106; $1,297 |
-| Wyoming, 2024 Q4 | 31.1; 279.4; $1,340 | 30,884; 280,543; $1,242 |
-| Los Angeles, CA, 2024 Q4 | 588.4; 4,566.5; $1,744 | 592,093; 4,570,651; $1,741 |
-
-Employment agrees within 0.5%, the weekly wage usually within $3, establishments within 4%; Wyoming 2024 Q4 shows a
-revision can be 8%. The releases' percent changes are adjusted and are not the files' `oty_*`.
-
-Internal identities (section 2) and the quarterly-to-annual reconstruction (section 3) are exact on 2024-2025. The
-build does not assert them: the ownership identity fails in 1990 and 1995, and the reconstruction cannot hold
-before 2004 ([clean_tables.md](clean_tables.md), sections 7 and 9).
-
-
-## 6. History: what the older files showed
-
-Sections 1-5 are 2024-2025. These claims about other years were checked on yearly files downloaded to scratch and
-not landed: annual 1990, 2000, 2001, 2002, 2003, 2004, 2010; quarterly 1995, 2002, 2003, 2004 and 2026 Q1.
-
-| Claim (source) | Measured |
+| Claim | Measured |
 |---|---|
-| 1990-2000: `-` can mean suppressed, and "most suppressed cells were not included" ([Q&A](https://www.bls.gov/cew/questions-and-answers.htm)) | True. The 1990 and 2000 annual files have no `N` row; the 1995 quarterly file has only published and `-` rows, and 48,019 of its cells are `-` in all four quarters. An absent row before 2001 is "no cell or suppressed" |
-| 2001-2003: `N` rows have establishments zero-filled too (same Q&A) | True, and the boundary is exact. Annual: all 2,253,919 `N` rows of 2001, 2,182,349 of 2002 and 2,182,463 of 2003 have 0 establishments; 2,140,574 of the 2,179,369 of 2004 have more. Quarterly: every `N` row of 2003 has 0, every `N` row of 2004 more than 0 |
-| Key uniqueness, `size_code = '0'`, the 44 `agglvl_code`s | Hold in every file opened. The rectangle (4 rows per key per year) holds in the raw files only: it goes with the `-` rows |
-| Codes of old years missing from the current title tables | None missing: every area, ownership and industry code of every file opened has a title (retired industries carry a `NAICS02`/`07`/`12`/`17` prefix) |
-| No published quarterly row has every measure 0, except the 2,060 of 2025 Q1 | Holds on 1995, 2002, 2003, 2004, 2024 and 2026 Q1 |
-| 2026 Q1 (one quarter, preliminary, no annual file) | 3,050,251 rows, 36 `agglvl_code`s, no `-` rows, every code titled |
-| Half-to-even rounding and the 12-month divisor before 2024 | Not checked |
-| 1990 and 2001 files carry no LQ / OTY (same Q&A) | Not checked: the build does not read those columns |
+| CSA and MicroSA totals are never suppressed | No CSA total (`30`) is `N` or has zero employment in any quarterly or annual file of 1990-2026. One MicroSA is: `C4094` Safford, AZ, `N` with every measure 0 in 2001 Q1-Q3, 2002 Q1-Q4, 2003 Q2-Q4 and the 2001-2003 annual files |
+| 2001-2003: `N` rows have establishments zero-filled too ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)) | True, and the boundary is exact: every `N` row of 2001-2003 has a count of 0 (8,873,829 / 8,591,581 / 8,634,448 quarterly, 2,253,919 / 2,182,349 / 2,182,463 annual); every quarterly `N` row of 2004 has one (8,615,036), and 2,140,574 of the 2,179,369 annual ones (the rest round to 0) |
+| 1990-2000: `-` can mean suppressed ([Q&A 13](https://www.bls.gov/cew/questions-and-answers.htm)) | True: the 1990 and 2000 annual files have no `N` row; the 1995 quarterly file has only published and `-` rows, 48,019 of its cells `-` in all four quarters. An absent cell before 2001 is "no cell or suppressed" |
+| Key uniqueness, `size_code = '0'`, every code titled | Hold in every file opened (annual 1990, 2000-2004, 2010; quarterly 1995, 2002-2004) |
+| Levels `30` and `80` have no zero-employment or `N` row in 2017-2024 | True in every cached quarterly and annual file |
