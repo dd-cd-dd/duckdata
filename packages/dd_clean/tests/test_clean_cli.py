@@ -10,12 +10,14 @@ import polars as pl
 import pytest
 
 from dd_clean import cli
-from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES
-from dd_scrape.bls import CE, OE, bls_table
+from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES, SAE_TABLES
+from dd_scrape.bls import CE, OE, SM, bls_table
 from duckdata import open_lake, tables
 
 type Execute = Callable[[str], None]
 
+SAE_ROWS: Final = ("28", "2", "14", "1", "13", "1", "13", "1", "4")
+"""The rows of each seeded SAE table, in ``SAE_TABLES`` order."""
 WORKBOOK: Final = re.compile(r"oesm[0-9]{2}all")
 """The name of a yearly all-data workbook's table in ``lake.raw.bls.oews``."""
 
@@ -29,7 +31,8 @@ def test_describe_prints_every_raw_oews_table(
     cli.app(["bls", "describe"], result_action="return_value")
     out: list[str] = capsys.readouterr().out.splitlines()
     assert [line.split()[:3] for line in out] == [
-        [bls_table(name), f"{len(raw[name]):,}", "rows"] for name in (*OE.defaults, *CE.defaults)
+        [bls_table(name), f"{len(raw[name]):,}", "rows"]
+        for name in (*OE.defaults, *CE.defaults, *SM.defaults)
     ]
     assert logs == []  # nothing failed: every line is a result, on stdout
     assert out[-1].endswith(
@@ -98,7 +101,8 @@ def test_build_writes_every_year_of_every_table_and_prints_its_rows(
     with open_lake() as con:
         ces: list[int] = [len(pl.DataFrame(con.table(t.name))) for t in CES_TABLES.values()]
     assert out[len(oews) + 1 :] == [
-        [t.name, f"{rows:,}", "rows"] for t, rows in zip(CES_TABLES.values(), ces, strict=True)
+        *([t.name, f"{rows:,}", "rows"] for t, rows in zip(CES_TABLES.values(), ces, strict=True)),
+        *([t.name, rows, "rows"] for t, rows in zip(SAE_TABLES.values(), SAE_ROWS, strict=True)),
     ]
     assert ces == [18, 2, 2, 3]
 
