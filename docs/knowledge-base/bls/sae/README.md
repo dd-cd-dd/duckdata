@@ -1,6 +1,6 @@
 # SAE: CES State and Metro Area Employment, Hours and Earnings (BLS `sm`)
 
-Semantics of the raw tables `lake.raw.bls.sae.*`. Throughout this knowledge base `sae.<table>` is short for `lake.raw.bls.sae.<table>` (`sae.series`); an `sm.` name (`sm.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md); field-by-field definitions are in the [data dictionary](sae_data_dictionary.md). Counts quoted here are from the vintage stamped 2026-10-20 (data through September 2026) unless stated otherwise.
+Semantics of the raw tables `lake.raw.bls.sae.*` and of the analysis-ready tables `lake.data.bls.sae.*` built from them. In the raw sections `sae.<table>` is short for `lake.raw.bls.sae.<table>` (`sae.series`); an `sm.` name (`sm.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md); field-by-field definitions are in the [raw](sae_data_dictionary.md) and [clean](sae_clean_data_dictionary.md) data dictionaries. Counts quoted here are from the vintage stamped 2026-10-20 (data through September 2026) unless stated otherwise.
 
 ## What the dataset is
 
@@ -19,31 +19,35 @@ SAE is the state and metropolitan-area half of the Current Employment Statistics
 | Size | 22,927 series (8,396 statewide, 14,531 metro; 20,207 not seasonally adjusted, 2,720 seasonally adjusted); 9,943,746 observations |
 | Frequency | Monthly release about 5 weeks after the reference week; every release replaces the full history ([SAE Q&A](https://www.bls.gov/sae/questions-and-answers.htm)) |
 
+## The clean tables
+
+`dd-clean bls build` turns `sae.data_1_alldata` into nine tables, one per geography and grain so that no table holds two geographies that overlap: `state_monthly` / `state_annual` (53 statewide units), `metro_monthly` / `metro_annual` (393 MSAs), `metro_division_monthly` / `metro_division_annual` (37 divisions), `new_york_city_monthly` / `new_york_city_annual`, and `diffusion_index`. A row is one (period, area, industry) cell with every measure BLS publishes for it as a column: `employment_not_seasonally_adjusted`, `employment_seasonally_adjusted` (monthly only), `production_employment` (jobs, stored whole) and six hours and earnings. The latest month is one filter, `where preliminary` (4,162 state rows and 9,977 metro rows for 2026-09); the latest annual averages are `where year = 2025`. Filter `industry_level` before summing. Why, how, the joins and the figures a correct build reproduces: [clean_tables.md](clean_tables.md).
+
 ## Key semantics
 
 ### Identifiers
 
-`series_id` is positional: `SM` + `seasonal` (1) + `state_code` (2) + `area_code` (5) + `industry_code` (8) + `data_type_code` (2). `sae.series` already carries every component as a column, so the id never needs parsing. Details, code anatomy and the availability matrix are in [series_id_and_classifications.md](series_id_and_classifications.md). The essentials:
+`series_id` is positional: `SM` + `seasonal` (1) + `state_code` (2) + `area_code` (5) + `industry_code` (8) + `data_type_code` (2). `sae.series` already carries every component as a column, so the id never needs parsing. Details, code anatomy and the availability matrix are in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md). The essentials:
 
 - `state_code` is the FIPS state code. `00` (All States) and `99` (All Metropolitan Statistical Areas) are pseudo-states that carry only the 8 diffusion-index series. There is no U.S. total and BLS publishes no sum-of-states series.
-- `area_code` is an OMB CBSA code (MSA or metropolitan division), not a FIPS code. `00000` is statewide, `99999` all MSAs, `93561` New York City (the one non-OMB area). All history is on the July 2023 delineations (OMB Bulletin 23-01).
+- `area_code` is an OMB CBSA code (MSA or metropolitan division), not a FIPS code; its last digit gives the kind (`0` MSA, `4` division). `00000` is statewide, `99999` all MSAs, `93561` New York City (the one non-OMB area, inside division `35614`). All history is on the July 2023 delineations (OMB Bulletin 23-01). No file links a division to its MSA: the map is in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#metropolitan-divisions-and-their-msa).
 - Each area is filed under exactly one `state_code`, including multi-state areas (`47900` Washington-Arlington-Alexandria is under `11`). A metro row is the whole area, not the in-state part.
-- `industry_code` is a 2-digit CES supersector followed by a 6-digit NAICS-based code. `supersector_code` is redundant (always the first two digits). Several codes are CES constructs with no NAICS equivalent, and the same code can mean something else in the national `ce` database.
+- `industry_code` is a 2-digit CES supersector followed by a 6-digit NAICS-based code. `supersector_code` is redundant (always the first two digits). Several codes are CES constructs with no NAICS equivalent, and the same code can mean something else in the national `ce` database (`15000000`, `41000000`, `43000000`, `43220000`, `43400089`).
 - `seasonal` `S` exists only for AE employment (`01`) and the two derived measures (`21`-`24`, `26`). All hours and earnings are `U` only. Metro areas have `S` series for total nonfarm only.
 
 ### Measures and derived values
 
-Definitions, estimators and seasonal adjustment are in [measures_and_methodology.md](measures_and_methodology.md). In short:
+Definitions, estimators, seasonal adjustment and revisions are in [methodology_and_comparability.md](methodology_and_comparability.md). In short:
 
 | `data_type_code` | Meaning | Definition |
 |---|---|---|
 | `01`, `06` | AE / PE jobs, thousands | Jobs, not people: anyone paid for any part of the pay period including the 12th, counted once per employer |
 | `02`, `07` | AE / PE average weekly hours | Hours paid (including paid leave and overtime), not hours worked |
 | `03`, `08` | AE / PE average hourly earnings, dollars | Weekly-equivalent gross payroll / aggregate weekly hours. Includes overtime premiums; excludes benefits, irregular bonuses, employer payroll taxes |
-| `11`, `30` | AE / PE average weekly earnings, dollars | Average weekly hours x average hourly earnings |
-| `26` | AE 3-month average change, thousands, SA | (AE<sub>t</sub> - AE<sub>t-3</sub>) / 3 on the SA `01` series; can be negative |
-| `21`-`24` | Diffusion index over 1, 3, 6, 12 months, SA | Mean over areas of 100 (employment up), 50 (unchanged), 0 (down). The unit is states or metro areas, not industries as in the national index |
-| `period` `M13` | Annual average | Employment: mean of the 12 months. Hours and earnings: weighted annual averages, not simple means. Only on `U` series, only for complete years |
+| `11`, `30` | AE / PE average weekly earnings, dollars | Average weekly hours x average hourly earnings, computed by BLS on unrounded values (the published figures differ by $0.02 or more on 3,239 AE rows) |
+| `26` | AE 3-month average change, thousands, SA | (AE<sub>t</sub> - AE<sub>t-3</sub>) / 3 on the SA `01` series, exactly; can be negative |
+| `21`-`24` | Diffusion index over 1, 3, 6, 12 months, SA | Mean over areas of 100 (employment up), 50 (unchanged), 0 (down). The unit is the 50 states + DC, or the 387 U.S. MSAs (measured; BLS does not say), not industries as in the national index |
+| `period` `M13` | Annual average | Employment: the exact mean of the 12 months, rounded. Hours and earnings: weighted annual averages, not simple means. Only on `U` series; also published for 40 partial first years (9 or 11 months), which the clean annual tables null |
 
 ### Coverage of the catalogue
 
@@ -53,7 +57,7 @@ Definitions, estimators and seasonal adjustment are in [measures_and_methodology
 
 ### Quirks that are not apparent from the data
 
-- **Every pull is a vintage.** Values are revised in place: the latest month is preliminary (`footnote_codes` `P`), revised once a month later, then at each annual benchmark (about 21 months of `U` data, 5 years of `S` data). BLS keeps no database of first-published values. See [revisions_and_breaks.md](revisions_and_breaks.md).
+- **Every pull is a vintage.** Values are revised in place: the latest month is preliminary (`footnote_codes` `P`), revised once a month later, then at each annual benchmark (about 21 months of `U` data, 5 years of `S` data). BLS keeps no database of first-published values. See [methodology_and_comparability.md](methodology_and_comparability.md#revisions).
 - **Geographies overlap and do not add up.** An MSA and its metropolitan divisions are separate series; New York City sits inside both; multi-state areas are filed under one state; nonmetropolitan territory has no series. Metro rows cannot be summed to a state, and states do not sum to national CES, which is estimated independently ([state release technical note](https://www.bls.gov/news.release/laus.tn.htm)).
 - **Estimates are partly modelled.** About 46% of state and area series come from a small-area model rather than the direct sample estimator ([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)). Nothing in the data marks which.
 - **No suppression flags.** The only footnotes are `P` (preliminary) and `C` (correction). The single run of missing values (65 null `value` rows, Tacoma-Lakewood total nonfarm, 1982-1986) is unfootnoted and undocumented by BLS.
@@ -67,20 +71,20 @@ Definitions, estimators and seasonal adjustment are in [measures_and_methodology
 | File | Content |
 |---|---|
 | [sae_data_dictionary.md](sae_data_dictionary.md) | Field-level dictionary for every `lake.raw.bls.sae.*` table |
-| [series_id_and_classifications.md](series_id_and_classifications.md) | `series_id` anatomy; state, area and industry code systems; which measures exist for which geography and adjustment |
-| [measures_and_methodology.md](measures_and_methodology.md) | Concept definitions, formulas for derived measures, estimation, seasonal adjustment, publication rules, reliability |
-| [revisions_and_breaks.md](revisions_and_breaks.md) | Monthly and benchmark revision cycle, corrections, deletions, missing values, classification and delineation vintages, timeline of breaks |
-| [relationships_to_other_datasets.md](relationships_to_other_datasets.md) | Crosswalk rules and concept gaps against CES National, QCEW, OEWS and HMDA; which joins are safe |
+| [sae_clean_data_dictionary.md](sae_clean_data_dictionary.md) | Field-level dictionary for every `lake.data.bls.sae.*` table |
+| [clean_tables.md](clean_tables.md) | How the clean tables are derived, how to query and join them, what is left out, the figures a build reproduces |
+| [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | `series_id` anatomy; state, area (with the division-to-MSA map) and industry codes; which measures exist where; joins to CES national, QCEW, OEWS and HMDA |
+| [methodology_and_comparability.md](methodology_and_comparability.md) | Concepts, the arithmetic of the measures and annual averages, estimation, seasonal adjustment, revisions and corrections, coverage over time, classification and delineation vintages |
 
 ## Relationship to other datasets
 
-Full rules and caveats are in [relationships_to_other_datasets.md](relationships_to_other_datasets.md).
+Full rules and caveats are in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#other-datasets); the clean tables' joins in [clean_tables.md](clean_tables.md#5-using-the-tables).
 
 | Dataset | Relationship | Join key |
 |---|---|---|
-| [CES National (`ce`)](../ces/README.md) | Same survey and sample, estimated independently. States are not forced to sum to the national total. Industry codes overlap only partly (282 of 310 `sm` codes exist in `ce`) | `industry_code` at supersector level, with exceptions for `15`, `43`, `44` |
-| [QCEW](../qcew/README.md) | The sampling frame and the annual benchmark source for SAE employment. A census of UI-covered jobs, quarterly, with a 5 to 6 month lag | State FIPS; CBSA code within the same delineation vintage |
-| [OEWS](../oews/README.md) | Occupational employment and wages, annual, same CBSA areas but with nonmetropolitan areas and without metropolitan divisions. Not a time series | State FIPS; `'00' + area_code` for MSAs |
+| [CES National (`ce`)](../ces/README.md) | Same survey and sample, estimated independently. States are not forced to sum to the national total. Industry codes overlap only partly | `industry_code`, except `15000000`, `41000000`, `43000000`, `43220000`, `43400089` |
+| [QCEW](../qcew/README.md) | The sampling frame and the annual benchmark source for SAE employment. A census of UI-covered jobs, quarterly, with a 5 to 6 month lag | `state_fips \|\| '000'`; `'C' \|\| left(metro_code, 4)`, within the same delineation vintage |
+| [OEWS](../oews/README.md) | Occupational employment and wages, annual, same CBSA areas but with nonmetropolitan areas, and metropolitan divisions only for 2011-2017. Not a time series | `state_fips`, `metro_code`, `division_code` verbatim in the clean tables of both (`'00' + area_code` in `oews.series`) |
 | [HMDA](../../ffiec/hmda/README.md) | Unrelated program; links only through metro geography | `derived_msa_md` = `area_code`, reliable only for HMDA 2024 onward |
 
 ## References
