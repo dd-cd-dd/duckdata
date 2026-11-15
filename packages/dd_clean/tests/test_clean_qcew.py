@@ -650,6 +650,46 @@ def test_write_qcew_replaces_its_period_idempotently_and_keeps_the_others(
     assert len(written) == 6
 
 
+def test_a_metro_code_builds_on_each_years_delineation_under_its_current_title(
+    seeded: Execute,
+) -> None:
+    # C1906 is an MSA on the Dec 2003 (to 2012) and Feb 2013 (to 2023) delineations, with industry
+    # detail, and a MicroSA on the Jul 2023 one (from 2024); area_titles holds one title per code,
+    # BLS's current, whose suffix names the MicroSA for every year. Abilene's rows, moved there
+    seeded(
+        "insert into lake.raw.bls.qcew.area_titles by name select * replace "
+        "('C1906' as area_fips, 'Cumberland, MD-WV MicroSA' as area_title) "
+        "from lake.raw.bls.qcew.area_titles where area_fips = 'C1018'"
+    )
+    seeded(
+        "insert into lake.raw.bls.qcew.annual_singlefile by name select a.* replace (y as year, "
+        "'C1906' as area_fips, l as agglvl_code, make_date(y + 1, 6, 1) as dd_effective_date, "
+        "'qcew.' || y || '_annual_singlefile' as filename) "
+        "from lake.raw.bls.qcew.annual_singlefile a join (values (1990, '40', 2025, '40'), "
+        "(1990, '44', 2024, '44'), (2012, '40', 2025, '40'), (2013, '40', 2025, '40'), "
+        "(2024, '80', 2025, '40')) v(y, l, from_year, from_level) "
+        "on year = from_year and agglvl_code = from_level where area_fips = 'C1018'"
+    )
+    with open_lake("write") as con:
+        for table, period in (
+            *(("qcew.msa_annual", Q(year, "A")) for year in (1990, 2012, 2013)),
+            ("qcew.microsa_annual", Q(2024, "A")),
+        ):
+            write_qcew(con, table, period, build_qcew(con, table, period))  # checks pass
+    cumberland: tuple[object, ...] = ("C1906", "19060", "Cumberland, MD-WV", True)
+    measures: tuple[int, ...] = (4950, 70500, 3600000000, 1050000000, 14000000, 982, 51064)
+    assert _written("qcew.msa_annual").filter(area_code="C1906").drop(LINEAGE).rows() == [
+        (1990, False, *cumberland, *ALL, "40", *measures),
+        (1990, False, *cumberland, *PRIVATE, "31-33", "Manufacturing", "sector", "44",
+         90, 3100, 190000000, 70000000, 900000, 1179, 61290),
+        (2012, False, *cumberland, *ALL, "40", *measures),
+        (2013, False, *cumberland, *ALL, "40", *measures),
+    ]  # fmt: skip
+    assert _written("qcew.microsa_annual").drop(LINEAGE).rows() == [
+        (2024, False, "C1906", "Cumberland, MD-WV", True, *measures)
+    ]
+
+
 def test_write_qcew_refuses_a_drifted_frame_and_an_empty_build(seeded: Execute) -> None:
     with open_lake("write") as con:
         lf = build_qcew(con, "qcew.county_annual", Q(2025, "A")).with_columns(

@@ -7,6 +7,11 @@ Within one table the areas are disjoint and the only thing that nests is ``aggre
 double counts; ``microsa_*`` and ``csa_*`` hold area totals only. A raw row lands in the table its
 ``agglvl_code`` names (``QCEW_LEVELS``) or, for the rollups ``91``-``96``, in none.
 
+Every yearly file 1990-2026 builds under these rules unchanged. MSA, MicroSA and CSA rows are on
+their data year's delineation (Dec 2003 to 2012, Feb 2013 to 2023, Jul 2023 from 2024), so a ``C``
+or ``CS`` code is one area only within one delineation. ``area_name`` is BLS's current or last
+title for the code, whatever the year.
+
 The design and the measurements behind it: ``docs/knowledge-base/bls/qcew/clean_tables.md`` (the raw
 facts the rules rest on: ``measured_file_facts.md`` beside it); the columns:
 ``incubator/V14__data_bls_qcew_by_geography.sql``.
