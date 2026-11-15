@@ -73,18 +73,33 @@ const done = (over: Partial<DoneManifest> = {}): DoneManifest => ({
   bytesStored: 5_700_000,
   ...over,
 });
-const failed = (error: FailedManifest["error"]): FailedManifest => ({
+const failed = (
+  error: FailedManifest["error"],
+  over: Partial<FailedManifest> = {},
+): FailedManifest => ({
   ...base,
   state: "failed",
   finishedAt: NOW,
   phase: "waiting",
   error,
+  rowsStored: 0,
+  bytesStored: 0,
+  quota: { kind: "not-measured" },
+  ...over,
 });
 const cancelledM = (phase: CancelledManifest["phase"]): CancelledManifest => ({
   ...base,
   state: "cancelled",
   finishedAt: NOW,
   phase,
+  rowsStored: phase === "streaming" ? 41_000 : 0,
+  bytesStored: phase === "streaming" ? 11_200_000 : 0,
+});
+/** The cache bar's view with `reusableBytes` of cached results. */
+const cacheWith = (reusableBytes: number): CacheView => ({
+  kind: "known",
+  stats: { reusableRuns: reusableBytes > 0 ? 3 : 0, reusableBytes, asOf: NOW },
+  cleared: { kind: "no" },
 });
 const table = new Table<TypeMap>();
 const shown: PageView = { s: "shown", page: 0, table, skip: 0, readMs: 12 };
@@ -259,7 +274,27 @@ const runFixtures: [string, RunView][] = [
       s: "failed",
       runId: RUN_ID,
       from: "manifest",
-      m: failed({ kind: "storage", message: "QuotaExceededError: full" }),
+      m: failed(
+        { kind: "storage", message: "QuotaExceededError: full" },
+        {
+          phase: "streaming",
+          rowsStored: 2_263_033,
+          bytesStored: 1_700_000_000,
+          quota: { kind: "measured", quotaBytes: 1_800_000_000, usageBytes: 1_750_000_000 },
+        },
+      ),
+    },
+  ],
+  [
+    "failed quota unmeasured",
+    {
+      s: "failed",
+      runId: RUN_ID,
+      from: "manifest",
+      m: failed(
+        { kind: "storage", message: "QuotaExceededError: full" },
+        { phase: "streaming", rowsStored: 1000, bytesStored: 24_000_000 },
+      ),
     },
   ],
   [
@@ -307,7 +342,7 @@ const runFixtures: [string, RunView][] = [
 ];
 
 const engineText = (view: EngineView): string => engineLine(view, NOW).text;
-const runText = (view: RunView): string => runLine(view, NOW).text;
+const runText = (view: RunView): string => runLine(view, cacheWith(0), NOW).text;
 
 describe("engineLine", () => {
   it("gives every EngineView a non-empty line no other view shares", () => {
@@ -387,7 +422,9 @@ describe("runLine", () => {
   });
 
   it("spells out each state, with the controls it offers", () => {
-    const by = Object.fromEntries(runFixtures.map(([name, view]) => [name, runLine(view, NOW)]));
+    const by = Object.fromEntries(
+      runFixtures.map(([name, view]) => [name, runLine(view, cacheWith(0), NOW)]),
+    );
     expect(by["idle"]?.text).toContain("only the last statement's result");
     expect(by["submitted"]).toEqual({
       text: "Submitting… 0.2 s",
@@ -415,7 +452,16 @@ describe("runLine", () => {
     });
     expect(by["failed engine plain"]?.text).toBe("Failed (DuckDB error)");
     expect(by["failed storage"]?.text).toBe("Failed (browser storage)");
-    expect(by["failed quota"]?.text).toBe("Failed (browser storage) — clear the cache");
+    // Clearing an empty cache cannot help: the line says how far storing got and what to do.
+    expect(by["failed quota"]?.text).toBe(
+      "Failed: browser storage full after storing 2,263,033 rows · 1.7 GB (this browser lets " +
+        "this site store 1.8 GB) — nothing is cached to clear: add a LIMIT or aggregate so the " +
+        "result is smaller",
+    );
+    expect(by["failed quota unmeasured"]?.text).toBe(
+      "Failed: browser storage full after storing 1,000 rows · 24.0 MB — nothing is cached to " +
+        "clear: add a LIMIT or aggregate so the result is smaller",
+    );
     expect(by["failed removed"]).toEqual({
       text:
         "Failed: result was removed from browser storage by another tab " +
@@ -430,7 +476,9 @@ describe("runLine", () => {
     expect(by["cancelled waiting"]?.text).toBe(
       "Cancelled while waiting for the first rows (no result kept)",
     );
-    expect(by["cancelled streaming"]?.text).toBe("Cancelled while streaming rows (no result kept)");
+    expect(by["cancelled streaming"]?.text).toBe(
+      "Cancelled while streaming rows, after 41,000 rows · 11.2 MB (no result kept)",
+    );
     expect(by["force stopped"]?.text).toBe(
       "Cancelled — engine was restarted; in-memory tables and settings were lost",
     );
@@ -456,6 +504,38 @@ describe("runLine", () => {
     );
   });
 
+  it("advises clearing the cache after a full storage only when something is cached", () => {
+    const view: RunView = {
+      s: "failed",
+      runId: RUN_ID,
+      from: "manifest",
+      m: failed(
+        { kind: "storage", message: "QuotaExceededError: full" },
+        { phase: "streaming", rowsStored: 1000, bytesStored: 24_000_000 },
+      ),
+    };
+    expect(runLine(view, cacheWith(849_000), NOW).text).toBe(
+      "Failed: browser storage full after storing 1,000 rows · 24.0 MB — clear the cache " +
+        "(849 KB of cached results) and run again",
+    );
+    // With no manifest (it could not be written) there is no progress to report.
+    expect(
+      runLine(
+        {
+          s: "failed",
+          runId: RUN_ID,
+          from: "ui",
+          error: { kind: "storage", message: "QuotaExceededError: full" },
+        },
+        cacheWith(0),
+        NOW,
+      ).text,
+    ).toBe(
+      "Failed: browser storage full — nothing is cached to clear: add a LIMIT or aggregate so " +
+        "the result is smaller",
+    );
+  });
+
   it("labels a cached result as not re-run, with its full storage date and age", () => {
     const line = runLine(
       {
@@ -466,6 +546,7 @@ describe("runLine", () => {
         page: shown,
         cancel: notRequested,
       },
+      cacheWith(0),
       NOW,
     );
     expect(line.text).toBe(
@@ -544,7 +625,7 @@ describe("runLine", () => {
 
   it("notes a silent engine only after NO_REPLY_MS, and offers a restart", () => {
     const at = (elapsed: number) =>
-      runLine({ s: "submitted", runId: RUN_ID, at: NOW - elapsed }, NOW);
+      runLine({ s: "submitted", runId: RUN_ID, at: NOW - elapsed }, cacheWith(0), NOW);
     expect(at(5000)).toMatchObject({ text: "Submitting… 5.0 s", actions: [] });
     expect(at(6200)).toMatchObject({
       text: "Submitting… 6.2 s · no reply from engine for 6 s",

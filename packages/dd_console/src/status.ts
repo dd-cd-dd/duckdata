@@ -213,8 +213,8 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   "cancelled-before-start": "Cancelled before it started (nothing ran)",
 };
 
-/** The RUN line. */
-export function runLine(view: RunView, now: number): StatusLine<RunAction> {
+/** The RUN line. The cache bar's counts decide whether clearing the cache can help a full storage. */
+export function runLine(view: RunView, cache: CacheView, now: number): StatusLine<RunAction> {
   switch (view.s) {
     case "idle":
       return {
@@ -288,12 +288,17 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
       };
     }
     case "failed":
-      return failedLine(view.from === "manifest" ? view.m.error : view.error);
+      return view.from === "manifest"
+        ? failedLine(view.m.error, { kind: "stored", m: view.m }, cache)
+        : failedLine(view.error, { kind: "unknown" }, cache);
     case "cancelled":
       return {
         text:
           view.how === "engine-stopped"
-            ? `Cancelled while ${view.m.phase === "waiting" ? "waiting for the first rows" : "streaming rows"} (no result kept)`
+            ? view.m.phase === "waiting"
+              ? "Cancelled while waiting for the first rows (no result kept)"
+              : `Cancelled while streaming rows, after ${fmtRows(view.m.rowsStored)} · ` +
+                `${fmtBytes(view.m.bytesStored)} (no result kept)`
             : "Cancelled — engine was restarted; in-memory tables and settings were lost",
         detail: NO_DETAIL,
         actions: [],
@@ -314,7 +319,15 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
   }
 }
 
-function failedLine(error: RunError): StatusLine<RunAction> {
+/**
+ * A failed run's line. A full browser storage is said in numbers: how far storing got, the
+ * site's quota when it was measured, and whether clearing the cache could help at all.
+ */
+function failedLine(
+  error: RunError,
+  stored: { kind: "stored"; m: FailedManifest } | { kind: "unknown" },
+  cache: CacheView,
+): StatusLine<RunAction> {
   const pre: Detail = { kind: "pre", text: error.message };
   switch (error.kind) {
     case "engine": {
@@ -325,12 +338,28 @@ function failedLine(error: RunError): StatusLine<RunAction> {
         actions: [],
       };
     }
-    case "storage":
+    case "storage": {
+      if (!error.message.includes("QuotaExceededError")) {
+        return { text: "Failed (browser storage)", detail: pre, actions: [] };
+      }
+      const cachedBytes = cache.kind === "unknown" ? 0 : cache.stats.reusableBytes;
+      const progress =
+        stored.kind === "stored"
+          ? ` after storing ${fmtRows(stored.m.rowsStored)} · ${fmtBytes(stored.m.bytesStored)}` +
+            (stored.m.quota.kind === "measured"
+              ? ` (this browser lets this site store ${fmtBytes(stored.m.quota.quotaBytes)})`
+              : "")
+          : "";
+      const advice =
+        cachedBytes > 0
+          ? ` — clear the cache (${fmtBytes(cachedBytes)} of cached results) and run again`
+          : " — nothing is cached to clear: add a LIMIT or aggregate so the result is smaller";
       return {
-        text: `Failed (browser storage)${error.message.includes("QuotaExceededError") ? " — clear the cache" : ""}`,
+        text: `Failed: browser storage full${progress}${advice}`,
         detail: pre,
         actions: [],
       };
+    }
     case "removed":
       return {
         text:

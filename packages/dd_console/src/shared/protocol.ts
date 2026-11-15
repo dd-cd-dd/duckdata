@@ -158,6 +158,16 @@ const RunBaseEntries = {
 const PhaseSchema = v.picklist(["waiting", "streaming"]);
 export type Phase = v.InferOutput<typeof PhaseSchema>;
 
+/**
+ * navigator.storage.estimate(), taken when a run failed because browser storage was full, so the
+ * failure can say how much this site may store; "not-measured" for every other run.
+ */
+const QuotaSchema = v.variant("kind", [
+  v.object({ kind: v.literal("not-measured") }),
+  v.object({ kind: v.literal("measured"), quotaBytes: CountSchema, usageBytes: CountSchema }),
+]);
+export type Quota = v.InferOutput<typeof QuotaSchema>;
+
 export const RunManifestSchema = v.variant("state", [
   v.object({
     ...RunBaseEntries,
@@ -182,12 +192,19 @@ export const RunManifestSchema = v.variant("state", [
     finishedAt: MsSchema,
     phase: PhaseSchema,
     error: RunErrorSchema,
+    /** How far storing got before the failure. */
+    rowsStored: CountSchema,
+    bytesStored: CountSchema,
+    quota: QuotaSchema,
   }),
   v.object({
     ...RunBaseEntries,
     state: v.literal("cancelled"),
     finishedAt: MsSchema,
     phase: PhaseSchema,
+    /** How far storing got before the cancel; the rows are not kept. */
+    rowsStored: CountSchema,
+    bytesStored: CountSchema,
   }),
 ]);
 export type RunManifest = v.InferOutput<typeof RunManifestSchema>;

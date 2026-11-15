@@ -65,6 +65,9 @@ const manifests: RunManifest[] = [
     finishedAt: 1_794_770_001_000,
     phase,
     error: { kind: "engine", message: "Catalog Error: Table with name nope does not exist!" },
+    rowsStored: 0,
+    bytesStored: 0,
+    quota: { kind: "not-measured" },
   })),
   ...(["engine", "storage", "removed", "internal"] as const).map((kind): RunManifest => ({
     ...base,
@@ -72,9 +75,29 @@ const manifests: RunManifest[] = [
     finishedAt: 1_794_770_001_000,
     phase: "streaming",
     error: { kind, message: "x" },
+    rowsStored: 2048,
+    bytesStored: 41_200,
+    quota:
+      kind === "storage"
+        ? { kind: "measured", quotaBytes: 3_000_000, usageBytes: 2_900_000 }
+        : { kind: "not-measured" },
   })),
-  { ...base, state: "cancelled", finishedAt: 1_794_770_001_000, phase: "waiting" },
-  { ...base, state: "cancelled", finishedAt: 1_794_770_001_000, phase: "streaming" },
+  {
+    ...base,
+    state: "cancelled",
+    finishedAt: 1_794_770_001_000,
+    phase: "waiting",
+    rowsStored: 0,
+    bytesStored: 0,
+  },
+  {
+    ...base,
+    state: "cancelled",
+    finishedAt: 1_794_770_001_000,
+    phase: "streaming",
+    rowsStored: 41_000,
+    bytesStored: 11_200_000,
+  },
   ...(
     [
       { kind: "volatile", functions: ["now", "random"] },
@@ -225,6 +248,19 @@ describe("RunManifestSchema", () => {
         finishedAt: 1,
         phase: "waiting",
         error: { kind: "oops", message: "x" },
+        rowsStored: 0,
+        bytesStored: 0,
+        quota: { kind: "not-measured" },
+      },
+    ],
+    [
+      "a failed manifest that does not say how far storing got",
+      {
+        ...base,
+        state: "failed",
+        finishedAt: 1,
+        phase: "streaming",
+        error: { kind: "storage", message: "x" },
       },
     ],
     ["another format version", { ...done, formatVersion: 4 }],

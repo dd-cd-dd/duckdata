@@ -38,9 +38,16 @@ at another published lake. The URL in use is always on the ENGINE line.
 - **Editor.** CodeMirror 6 with completion from the catalog and DuckDB's keyword list.
   Ctrl/Cmd+Enter or [Run] runs the whole editor; every statement runs, and only the last one's
   result is shown. The text survives reloads (localStorage).
-- **Results.** Every result is stored whole: there is no row or size cap, and the only thing that
-  stops storing is a real quota error (`Failed (browser storage) — clear the cache`). While it
-  stores, the RUN line counts the rows and bytes stored so far. The table shows 1,000 rows a page,
+- **Results.** Every result is stored whole: there is no row or size cap. The RUN line says
+  `waiting for the first rows` until DuckDB produces some, then
+  `streaming rows to browser storage (DuckDB still running)` with the rows and bytes stored so far
+  (DuckDB streams, so most of a scan's time is spent in this phase). The only thing that stops
+  storing is a full browser storage, which says how far it got, this site's quota, and either
+  how much clearing the cache would free or, with nothing cached, to add a LIMIT or aggregate
+  (`Failed: browser storage full after storing 2,263,033 rows · 1.7 GB …`). Chromium's sync
+  handle reports a full storage as a short write, not an error; the worker treats it as one. If
+  Clear cache or a restart deletes the result on screen, the RUN line says
+  `Result discarded: …` and why. The table shows 1,000 rows a page,
   with [First] [Prev] [Next] [Last] and `page N of M`; the footer says which rows are shown, of the
   stored total (`Rows 1,001–2,000 of 6,023,970 · read in 0.02 s`), and says
   `Reading rows … from browser storage…` while a page loads. The header has the FRESH/CACHED badge,

@@ -445,6 +445,35 @@ test("a lake URL that answers with an HTML page says to check the URL", async ({
   await context.close();
 });
 
+test("a result bigger than the browser's storage quota says how far it got", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  await watchLines(context);
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Storage.overrideQuotaForOrigin", {
+    origin: "http://localhost:5173",
+    quotaSize: 3_000_000,
+  });
+  const { engine, runError } = ui(page);
+  await page.goto("/");
+  await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+  const line = await runSql(page, "select * from range(3000000)");
+  // Nothing is cached in this fresh context, so clearing the cache is not the advice.
+  expect(line).toMatch(
+    /^Failed: browser storage full after storing [\d,]+ rows · [\d.]+ MB \(this browser lets this site store [\d.]+ [MGT]B\) — nothing is cached to clear: add a LIMIT or aggregate so the result is smaller$/,
+  );
+  // Fewer rows than asked for: storing stopped part-way, where the quota ran out. (The CDP
+  // override does not change navigator.storage.estimate(), so the quota shown is the real one.)
+  expect(Number(/storing ([\d,]+) rows/.exec(line)?.[1]?.replace(/,/g, ""))).toBeLessThan(
+    3_000_000,
+  );
+  await expect(runError).toContainText("QuotaExceededError");
+  expect(await runSql(page, "select 42")).toMatch(/^Done · 1 row · /);
+  await context.close();
+});
+
 /** The worktree root, where `uv run` finds the project's native DuckDB. */
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const LAKE_DIR = fileURLToPath(new URL("../../.lake/", import.meta.url));

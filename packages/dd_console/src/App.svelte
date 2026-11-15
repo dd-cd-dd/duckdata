@@ -69,7 +69,7 @@
       : { kind: "none" },
   );
   const engineStatus = $derived(engineLine(engineView, now));
-  const runStatus = $derived(runLine(runView, now));
+  const runStatus = $derived(runLine(runView, cacheView, now));
   const runOpen = $derived(runGate(engineView, runView, cacheView));
   const clearOpen = $derived(clearCacheGate(engineView, runView, cacheView));
   const ticking = $derived(

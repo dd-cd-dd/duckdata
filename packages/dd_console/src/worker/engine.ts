@@ -49,6 +49,7 @@ import {
   type LakeIdentity,
   manifestFileName,
   type Phase,
+  type Quota,
   MEMORY_LIMIT_GB,
   normalizeSql,
   QUERIES_PATH,
@@ -759,8 +760,32 @@ type Outcome =
       rowsStored: number;
       bytesStored: number;
     }
-  | { kind: "cancelled"; phase: Phase }
-  | { kind: "failed"; phase: Phase; error: RunError; cause: unknown };
+  | { kind: "cancelled"; phase: Phase; rowsStored: number; bytesStored: number }
+  | {
+      kind: "failed";
+      phase: Phase;
+      error: RunError;
+      cause: unknown;
+      rowsStored: number;
+      bytesStored: number;
+      quota: Quota;
+    };
+
+/** This site's storage quota and use, when `e` says browser storage is full. */
+async function quotaIfFull(e: unknown): Promise<Quota> {
+  if (!(e instanceof DOMException && e.name === "QuotaExceededError")) {
+    return { kind: "not-measured" };
+  }
+  const empty: StorageEstimate = {};
+  const estimate = await navigator.storage.estimate().catch(() => empty);
+  return estimate.quota === undefined || estimate.usage === undefined
+    ? { kind: "not-measured" }
+    : {
+        kind: "measured",
+        quotaBytes: Math.round(estimate.quota),
+        usageBytes: Math.round(estimate.usage),
+      };
+}
 
 const EOS = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
 
@@ -842,6 +867,16 @@ async function execute(
     }
   };
   const cancelRequested = (): boolean => run.cancelRequested;
+  const failed = async (e: unknown): Promise<Outcome> => ({
+    kind: "failed",
+    phase,
+    error: runError(e),
+    cause: e,
+    rowsStored,
+    bytesStored,
+    quota: await quotaIfFull(e),
+  });
+  const cancelled = (): Outcome => ({ kind: "cancelled", phase, rowsStored, bytesStored });
 
   // Waiting for the result's header. A heartbeat that fails here cancels the query and fails the
   // run as storage.
@@ -867,16 +902,11 @@ async function execute(
     header = pending;
   } catch (e) {
     if (heartbeatFailure.kind === "failed") {
-      return {
-        kind: "failed",
-        phase,
-        error: runError(heartbeatFailure.error),
-        cause: heartbeatFailure.error,
-      };
+      return failed(heartbeatFailure.error);
     }
     return e instanceof DuckDBCallError && e.message === "query was canceled"
-      ? { kind: "cancelled", phase }
-      : { kind: "failed", phase, error: runError(e), cause: e };
+      ? cancelled()
+      : failed(e);
   }
 
   // The header (schema message), then each chunk, then EOS, through one sync handle. DuckDB does
@@ -895,8 +925,25 @@ async function execute(
     const handle = await file.createSyncAccessHandle();
     access = { kind: "open", handle };
     handle.truncate(0);
-    let at = handle.write(header, { at: 0 });
-    bytesStored = at;
+    /**
+     * Write all of `bytes` at `offset`. When storage is full Chromium's sync handle does not throw:
+     * it returns a count that is not the length written (observed: one near 2^32), so any other
+     * count is the quota error, and the file's own size says how much was really stored.
+     */
+    const writeAll = (bytes: Uint8Array, offset: number): number => {
+      const written = handle.write(bytes, { at: offset });
+      if (written !== bytes.length) {
+        bytesStored = handle.getSize();
+        throw new DOMException(
+          `browser storage did not take a ${String(bytes.length)}-byte write at byte ` +
+            `${String(offset)}: it is full`,
+          "QuotaExceededError",
+        );
+      }
+      bytesStored = offset + written;
+      return bytesStored;
+    };
+    let at = writeAll(header, 0);
     for (;;) {
       const chunk = duck(() => b.fetchQueryResults(c));
       if (chunk === null) {
@@ -912,8 +959,7 @@ async function execute(
         streamOpen = false;
         break;
       }
-      at += handle.write(chunk, { at });
-      bytesStored = at;
+      at = writeAll(chunk, at);
       const rows = chunkRows(chunk);
       rowsStored += rows;
       const started = phase === "waiting" && rows > 0;
@@ -929,7 +975,7 @@ async function execute(
       await heartbeat(started);
     }
     if (ended.kind === "stored") {
-      handle.write(EOS, { at });
+      writeAll(EOS, at);
       handle.flush();
       bytesStored = handle.getSize();
     }
@@ -943,18 +989,20 @@ async function execute(
         // Already closed or the file is gone; nothing more to release.
       }
     }
+    // Measured before the partial file is removed, while storage is still as full as it got.
+    const outcome = await failed(e);
     if (streamOpen && crashOf(e).kind === "none") {
       await drain(ready);
     }
     await removeEntry(keyDir, arrowsFileName(base.runId), false).catch(() => undefined);
-    return { kind: "failed", phase, error: runError(e), cause: e };
+    return outcome;
   }
   if (streamOpen) {
     await drain(ready);
   }
   if (ended.kind === "cancelled") {
     await removeEntry(keyDir, arrowsFileName(base.runId), false).catch(() => undefined);
-    return { kind: "cancelled", phase };
+    return cancelled();
   }
   const totalMs = performance.now() - t0;
   return {
@@ -1031,6 +1079,8 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
               state: "cancelled",
               finishedAt,
               phase: outcome.phase,
+              rowsStored: outcome.rowsStored,
+              bytesStored: outcome.bytesStored,
             }
           : {
               ...base,
@@ -1039,6 +1089,9 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
               finishedAt,
               phase: outcome.phase,
               error: outcome.error,
+              rowsStored: outcome.rowsStored,
+              bytesStored: outcome.bytesStored,
+              quota: outcome.quota,
             };
     if (outcome.kind === "failed") {
       failIfCrashed(outcome.cause, "running-query");
@@ -1072,16 +1125,35 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
         previous = { ...previous, keep: base.cacheability.kind === "cacheable" };
       }
     } catch (e) {
-      // The manifest still says running; the UI must hear about the run's end some other way.
+      // The manifest still says running. Removing the result frees the space a full storage
+      // needs for a small failed manifest that says what happened; if even that cannot be
+      // written, the UI hears it by message.
       await removeEntry(keyDir, arrowsFileName(runId), false).catch(() => undefined);
-      post({
-        type: "run-failed",
-        requestedRunId: runId,
-        error: {
-          kind: "storage",
-          message: `could not record the run's end in browser storage: ${errorText(e)}`,
-        },
-      });
+      const error: RunError = {
+        kind: "storage",
+        message:
+          outcome.kind === "done"
+            ? "the whole result was stored, but recording that it finished failed, so it was " +
+              `deleted: ${errorText(e)}`
+            : `could not record the run's end in browser storage: ${errorText(e)}`,
+      };
+      const recorded = await writeManifest(keyDir, {
+        ...base,
+        heartbeatAt: Date.now(),
+        state: "failed",
+        finishedAt: Date.now(),
+        phase: outcome.kind === "done" ? "streaming" : outcome.phase,
+        error,
+        rowsStored: outcome.rowsStored,
+        bytesStored: outcome.bytesStored,
+        quota: await quotaIfFull(e),
+      }).then(
+        () => true,
+        () => false,
+      );
+      if (!recorded) {
+        post({ type: "run-failed", requestedRunId: runId, error });
+      }
     }
   } finally {
     active = { kind: "none" };
