@@ -29,7 +29,7 @@ column names. Its docstrings are the API reference; the layout and lineage model
 | Every write inside `duckdata.transaction(con)`: one DuckLake snapshot or nothing | Used | Raising inside the block is the rollback. A cast failing 99.5% of the way through a 9.9M-row stream left the row count, the snapshot count and the parquet files unchanged; the partial file was deleted |
 | Commit outside the `except` that rolls back | Used | A failed DuckLake commit has already ended the transaction; `rollback()` then raises `no transaction is active` and hides the real error |
 | Check before commit, inside the block | Used | A count mismatch or a failed assertion undoes the delete or replace that preceded it |
-| Staging in a `temp` table inside the lake transaction | Used (CES builds) | One transaction can write to only one attached database, and `temp` does not count. The OEWS and QCEW builds check a collected polars frame instead and stage nothing |
+| Staging in a `temp` table inside the lake transaction | Used by no build now (CES until V12, QCEW until V14) | One transaction can write to only one attached database, and `temp` does not count. Every build (OEWS, CES, SAE, QCEW) checks a collected polars frame instead and stages nothing |
 | Writing the lake and another attached database (a migration log) in one transaction | Rejected | `TransactionException: a single transaction can only write to a single attached database` |
 | Session settings (`threads`, flush thresholds) set before the transaction | Used | They are per connection, and each sink opens its own |
 | Nested transactions, savepoints | Not done | DuckDB has none |
