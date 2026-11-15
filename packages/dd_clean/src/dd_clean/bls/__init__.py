@@ -1,8 +1,8 @@
 """BLS in the lake: ``lake.raw.bls`` (landed by ``dd_scrape``) to ``lake.data.bls``.
 
-One schema per dataset under each: ``oews``, ``ces`` and ``qcew`` (``sae`` is raw only). The OEWS
+One schema per dataset under each: ``oews``, ``ces``, ``qcew`` and ``sae``. The OEWS and SAE
 tables are built in polars (``dd_clean._polars`` reads and writes the lake: ``_oews`` the seven
-workbook tables, ``_oews_series`` ``series``), CES and QCEW in
+workbook tables, ``_oews_series`` ``series``, ``_sae`` the nine SAE tables), CES and QCEW in
 narwhals over DuckDB (``dd_clean._lake``).
 
 Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd_effective_date``,
@@ -72,6 +72,20 @@ from dd_clean.bls._qcew import (
     qcew_years,
     write_qcew,
 )
+from dd_clean.bls._sae import (
+    SAE_COUNTS,
+    SAE_FILES,
+    SAE_MEASURES,
+    SAE_NULLABLE,
+    SAE_TABLES,
+    SaeFile,
+    SaeIndustryLevel,
+    SaeTable,
+    Universe,
+    build_sae,
+    sae_checks,
+    write_sae,
+)
 
 __all__ = [
     "CES_COUNTS",
@@ -93,6 +107,11 @@ __all__ = [
     "QCEW_RATIOS",
     "QCEW_SOURCES",
     "QCEW_TABLES",
+    "SAE_COUNTS",
+    "SAE_FILES",
+    "SAE_MEASURES",
+    "SAE_NULLABLE",
+    "SAE_TABLES",
     "AreaType",
     "CesFile",
     "CesTable",
@@ -108,16 +127,21 @@ __all__ = [
     "Ownership",
     "QcewFile",
     "QcewTable",
+    "SaeFile",
+    "SaeIndustryLevel",
+    "SaeTable",
     "SeriesAreaType",
     "SeriesMeasure",
     "SeriesOwnership",
     "Table",
+    "Universe",
     "ValueStatus",
     "Vintage",
     "build_ces",
     "build_oews",
     "build_oews_series",
     "build_qcew",
+    "build_sae",
     "ces_checks",
     "collect",
     "oews_checks",
@@ -125,9 +149,11 @@ __all__ = [
     "oews_years",
     "qcew_checks",
     "qcew_years",
+    "sae_checks",
     "scan",
     "write_ces",
     "write_oews",
     "write_oews_series",
     "write_qcew",
+    "write_sae",
 ]

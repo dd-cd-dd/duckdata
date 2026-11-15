@@ -48,7 +48,7 @@ def _each[T: str](
 
 
 @bls_app.command(name="describe")
-def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
+def describe(*names: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile) -> None:
     """Print each raw BLS table's row count and schema, checking it is what dd-clean expects.
 
     Run from the repo root; the lake is only read. One line per table on stdout, under its lake
@@ -60,19 +60,21 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
     Parameters
     ----------
     names
-        BLS OEWS and CES files (oe.series, oe.data.1.AllData, ce.industry,
-        ce.data.0.AllCESSeries, ...) and the tables of lake.raw.bls.qcew (qcew.qtrly_singlefile,
-        qcew.annual_singlefile, qcew.area_titles, ...). Defaults to every OEWS and CES file: QCEW
-        is opt-in, as its fetch is.
+        BLS OEWS, CES and SAE files (oe.series, oe.data.1.AllData, ce.industry,
+        ce.data.0.AllCESSeries, sm.series, sm.data.1.AllData, ...) and the tables of
+        lake.raw.bls.qcew (qcew.qtrly_singlefile, qcew.annual_singlefile, qcew.area_titles, ...).
+        Defaults to every OEWS, CES and SAE file: QCEW is opt-in, as its fetch is.
     """
-    files: Mapping[bls.OewsFile | bls.CesFile | bls.QcewFile, bls.Table] = {
+    files: Mapping[bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile, bls.Table] = {
         **bls.OEWS_FILES,
         **bls.CES_FILES,
+        **bls.SAE_FILES,
         **bls.QCEW_FILES,
     }
 
     def one(
-        con: duckdb.DuckDBPyConnection, name: bls.OewsFile | bls.CesFile | bls.QcewFile
+        con: duckdb.DuckDBPyConnection,
+        name: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile,
     ) -> None:
         lf: bls.LakeFrame = bls.scan(con, *files[name])
         print(
@@ -81,19 +83,20 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.QcewFile) -> None:
             flush=True,
         )
 
-    todo: Sequence[bls.OewsFile | bls.CesFile | bls.QcewFile] = names or [
+    todo: Sequence[bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile] = names or [
         *bls.OEWS_FILES,
         *bls.CES_FILES,
+        *bls.SAE_FILES,
     ]
     _each("read", todo, one)
 
 
 @bls_app.command(name="build")
 def build(
-    *tables: bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.QcewTable,
+    *tables: bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable,
     year: Annotated[tuple[int, ...], Parameter(metavar="YYYY", show_default=False)] = (),
 ) -> None:
-    """Build the tables of lake.data.bls.oews, .ces and .qcew from their lake.raw.bls twins.
+    """Build the tables of lake.data.bls.oews, .ces, .sae and .qcew from their lake.raw.bls twins.
 
     Run from the repo root, after dd-scrape bls fetch and incubate migrate. Each table is built
     and checked, then written in one transaction, so a build that fails a check keeps its
@@ -113,16 +116,19 @@ def build(
     fails is logged and keeps its previous rows; the other years still run and the table counts
     as failed.
 
-    Whole tables: oews.series (the current time.series release) and a CES table are replaced
-    whole, as BLS restates every series at each release, and print their rows
+    Whole tables: oews.series (the current time.series release), a CES and an SAE table are
+    replaced whole, as BLS restates every series at each release, and print their rows
     (lake.data.bls.oews.series 6,023,970 rows; a CES table per year).
 
     Parameters
     ----------
     tables
         Each is its table's path under lake.data.bls: the seven OEWS workbook tables,
-        oews.series, ces.monthly, ces.annual, qcew.quarterly, qcew.annual. Defaults to the OEWS
-        and CES tables: QCEW is opt-in, as its fetch is.
+        oews.series, ces.monthly, ces.annual, the nine SAE tables (sae.state_monthly,
+        sae.state_annual, sae.metro_monthly, sae.metro_annual, sae.metro_division_monthly,
+        sae.metro_division_annual, sae.new_york_city_monthly, sae.new_york_city_annual,
+        sae.diffusion_index), qcew.quarterly, qcew.annual. Defaults to the OEWS, CES and SAE
+        tables: QCEW is opt-in, as its fetch is.
     year
         Build only these years of each yearly table (repeat: --year 2024 --year 2025); a year
         the lake holds no raw rows of fails that table, except that oews.metro_division skips
@@ -132,7 +138,11 @@ def build(
 
     def one(
         con: duckdb.DuckDBPyConnection,
-        table: bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.QcewTable,
+        table: bls.OewsYearTable
+        | bls.OewsSeriesTable
+        | bls.CesTable
+        | bls.SaeTable
+        | bls.QcewTable,
     ) -> None:
         def landed(written: bls.Table, by: Sequence[str], year: int | None = None) -> None:
             """Print the rows ``written`` holds per ``by``: of ``year``, or of every year."""
@@ -195,6 +205,20 @@ def build(
             case "ces.monthly" | "ces.annual":
                 bls.write_ces(con, table, bls.build_ces(con, table))
                 landed(bls.CES_TABLES[table], ["year"])
+            case (
+                "sae.state_monthly"
+                | "sae.state_annual"
+                | "sae.metro_monthly"
+                | "sae.metro_annual"
+                | "sae.metro_division_monthly"
+                | "sae.metro_division_annual"
+                | "sae.new_york_city_monthly"
+                | "sae.new_york_city_annual"
+                | "sae.diffusion_index"
+            ):
+                wrote(
+                    bls.SAE_TABLES[table].name, bls.write_sae(con, table, bls.build_sae(con, table))
+                )
             case "qcew.quarterly" | "qcew.annual":
 
                 def write_year(y: int) -> None:
@@ -203,7 +227,7 @@ def build(
 
                 yearly(bls.qcew_years(con, table), write_year)
 
-    todo: Sequence[bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.QcewTable] = (
-        tables or [*bls.OEWS_TABLES, "oews.series", *bls.CES_TABLES]
-    )
+    todo: Sequence[
+        bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable
+    ] = tables or [*bls.OEWS_TABLES, "oews.series", *bls.CES_TABLES, *bls.SAE_TABLES]
     _each("write", todo, one)
