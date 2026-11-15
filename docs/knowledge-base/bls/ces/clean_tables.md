@@ -37,7 +37,7 @@ pivot to 808,868 rows: 405,669 not seasonally adjusted and 403,199 adjusted, ove
 | Employee group in the name | **No prefix = all employees; `production_` = production and nonsupervisory employees; `women_employment`** | All employees is the headline group, so it takes the short names (`employment`, `avg_hourly_earnings`), which also matches `oews.*.employment`. The twelve `production_` columns are the twelve all-employee hours and earnings columns, same order |
 | Industry labels | **`industry_name`, `display_level`, `supersector_code`, `supersector_name`, `naics_code`, `naics_text`** inlined | As `oews.national_industry`: every code has its name beside it. `display_level` is BLS's name, unchanged: V8 called it `industry_level`, which in `oews` and `qcew` is text on another scale (`sector`, `naics3`), so a cross-dataset filter on it would silently match nothing. CES `industry_code` is CES's 8-digit code, not QCEW's `industry_code` (`31-33`, `1012`) |
 | `naics_text` | **Verbatim BLS text, null where BLS prints `-`** | V8's `naics_code`, renamed. Free text: 703 plain codes, 110 lists or partials (`3361,2,3`, `part 238`), 37 `-`. `-` is a sentinel for "this industry has no NAICS code" (the aggregates above NAICS sectors and the 21 government-by-ownership rows), which is what null means |
-| `naics_code` | **The OEWS / QCEW form, only where unambiguous** | A plain 3-6 digit code right-padded with `0` to 6 characters (`3364` -> `336400`), a 2-digit code as written (`23`), and `30000000` / `42000000` / `43000000` as `31-33` / `44-45` / `48-49`: 706 of 850 industries, one industry per code (the `naics_code_unique` check). Null for lists, `part` codes and `-`. It is meant to join `oews.national_industry.naics_code`; the coverage of that join is not measured yet |
+| `naics_code` | **The OEWS / QCEW form, only where unambiguous** | A plain 3-6 digit code right-padded with `0` to 6 characters (`3364` -> `336400`), a 2-digit code as written (`23`), and `30000000` / `42000000` / `43000000` as `31-33` / `44-45` / `48-49`: 706 of 850 industries, one industry per code (the `naics_code_unique` check). Null for lists, `part` codes and `-`. It joins `oews.national_industry.naics_code`, but only like for like by ownership: Every CES industry with a `naics_code` is private (outside `90xxxxxx`, all under total private), while `oews.national_industry`'s 611xxx and 622xxx rows are all-owner (`own_code` 235: state and local schools and hospitals included): match those to `oews.national_ownership` with `ownership = 'private'`, and QCEW to its private ownership rows. The coverage of the join is not measured yet |
 | Parent / roll-up column | **`supersector_code`: the level-2 parent, an 8-character `industry_code`**, with its `supersector_name`; null on the 5 industries at levels 0-1 | V8's 2-character prefix was not a roll-up: manufacturing and trade, transportation and utilities split into prefixes 31, 32 and 41-44, so `group by supersector_name` gave 'Manufacturing' one row beside 'Durable Goods'. The last `display_level = 2` row at or before an industry in `sort_sequence` maps all 845 industries at levels 2-7 to one of the 11 supersectors, agreeing with the code prefixes (30 takes 30-32, 40 takes 40-44) on every one; `supersector_parent` holds the build to both. Only the supersector is derived: the nearest-preceding-lower-level rule for the immediate parent is wrong for at least 30 rows |
 | `preliminary` | **One boolean per `ces.monthly` row** | Footnote `P` is on every observation of a row or on none (0 mixed rows of 808,868), so one flag is exact. It is true on 2,042 rows: all of 2026-09 and 2026-10 |
 | Flags in `ces.annual` | **`real_earnings_omit_october`**, plus a constant `seasonally_adjusted` (false) | Footnote `B` marks the 2025 real-earnings averages (types 12, 13, 31, 32) as 11-month averages, on all 1,950 of them, all or none per row (550 rows): without a column a 2024-to-2025 comparison silently mixes definitions. `seasonally_adjusted` makes `join ces.monthly using (industry_code, year, seasonally_adjusted)` take the 12 unadjusted months instead of fanning out over both adjustments |
@@ -167,6 +167,12 @@ Figures are from the 2026-11-06 vintage.
   in the 6-character OEWS form (`336400`, `23`, `31-33`); the rest are lists (`3361,2,3`), partials (`part 238`) or
   null in `naics_text`. Government is defined by ownership and has no NAICS code. CES `industry_code` is not QCEW's
   `industry_code`.
+- **Every CES `naics_code` is private-only; OEWS's 611 and 622 are not.** The 706 industries with a `naics_code` are
+  all outside government (`90xxxxxx`) and under total private (the ten private supersectors sum to `05000000` exactly).
+  `oews.national_industry` holds 611xxx and 622xxx all-owner (`own_code` 235, state and local schools and hospitals
+  included), so a join there on `611100` or `622000` sets private jobs beside all-owner ones. For those, join
+  `oews.national_ownership` with `ownership = 'private'`; for QCEW, its private ownership rows. CES's own state and
+  local schools and hospitals (`90921611`, `90931611`, `90922622`, `90932622`) have no `naics_code`.
 - **Derived columns mostly do not recompute.** The aggregates are within 0.5% of employment x hours, not equal: BLS
   works from unrounded estimates. Monthly `avg_weekly_earnings` is the exception: exactly hours x hourly earnings
   rounded to the cent on all 271,282 all-employee and 400,788 production values, provided the comparison is in
@@ -181,19 +187,22 @@ Figures are from the 2026-11-06 vintage.
 
 A build replaces the whole table in one transaction (section 1, History); an empty build is refused, so an
 aborted fetch cannot empty the table. `write_ces` collects the lazy build once and, before the write, `ces_checks`
-asserts on the collected frame and, where named, on the table's raw observations:
+asserts on the collected frame and, where named, on the table's raw observations. Every read of one build, its
+checks' included, is of the lake snapshot the build started on (`CesBuild.version`), so a fetch another process
+commits meanwhile cannot mix two uploads into a table:
 
 | Check | Tables | What it guards |
 |---|---|---|
 | `unique_key` | all | a join fanning out (a duplicate code in `ce.industry`) |
 | `fixed_adjustment` (raw) | diffusion, collection_rates | 21-23 only S, 24 only U; C1-C3 only on `CEU00000000`, RR only on `CEU05000000`: these tables have no adjustment or industry column for a stray series to land in |
+| `known_data_types` (raw) | all | every data type in raw is one a table takes or one of the six `CES_RAW_ONLY` (19, 20, 25, 26, 36, 37): a type BLS adds would otherwise reach no table and no error |
 | `labels_found` | all | only the `CES_NULLABLE` columns are null: an unknown industry or seasonal code, a row without `employment` or a diffusion span |
 | `supersector_parent` | monthly, annual | `supersector_code` is one of the 11 `CES_SUPERSECTORS` on every row at levels 2-7, the one the code prefix names (30 for 30-32, 40 for 40-44, else its own), and null with its name on levels 0-1: a new level-2 row or a re-sorted `ce.industry` fails it |
 | `naics_code_unique` | monthly, annual | at most one `industry_code` per non-null `naics_code`, so a join to OEWS cannot fan out |
 | `effective_matches_period` | all | `dd_effective_date` is the first of the month after `date`; January 1 of `year` + 1 in `ces.annual` |
-| `values_reconcile` (raw) | all | per `year`, non-null cells = non-null raw values of the table's data types and periods (8,065,984 monthly, 323,713 annual, 3,440 diffusion, 1,850 rates on the 2026-11-10 vintage): two observations of one cell, or one under a series the table does not take |
+| `values_reconcile` (raw) | all | per `year`, non-null cells = non-null raw values of the table's data types and periods (8,065,984 monthly, 323,713 annual, 3,440 diffusion, 1,850 rates on the 2026-11-10 vintage): two observations of one cell, or one under a series the table does not take. Raw is counted in one read, not the build's year bands, so a year no band reads fails |
 | `counts_whole` (raw) | monthly, annual | no raw value of the nine thousands data types has a fraction left after `x 1,000` (tolerance 0.001) |
-| `one_vintage` (raw) | all | one `dd_as_at_date` across the table's raw observations |
+| `one_vintage` (raw) | all | one `dd_as_at_date` and `dd_sourced_at` across the table's raw observations and the built rows |
 | `annual_unadjusted` (raw) | annual | no annual average of a series that is not `U`, so the constant `seasonally_adjusted = false` is true |
 | `footnote_b_scoped` (raw) | annual | `B` only on `M13` of types 12, 13, 31, 32, on all or none of a row's such observations |
 | `preliminary_whole_row` (raw) | monthly, diffusion | `P` on all or none of a row's observations |

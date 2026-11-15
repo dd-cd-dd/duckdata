@@ -17,7 +17,9 @@
 --   level-2 parent, an industry_code, null on the 5 industries at levels 0-1: grouping by it sums
 --   the whole subtree unless display_level = 2 is also filtered. naics_code is in the OEWS / QCEW
 --   form (`336400`, `23`, `31-33`) where BLS's code is unambiguous, else null; naics_text is BLS's
---   free text (`3361,2,3`, `part 2382`), null where BLS prints `-`.
+--   free text (`3361,2,3`, `part 2382`), null where BLS prints `-`. Every industry with a naics_code
+--   is private, while oews.national_industry's 611xxx / 622xxx rows are all-owner: join those to
+--   oews.national_ownership where ownership = 'private', and QCEW on its private ownership.
 -- * Counts BLS publishes in thousands (jobs, aggregate hours and payrolls) are stored whole, as
 --   bigint. The trailing comments are CES data type codes.
 -- * The last three columns are the lineage of the raw observations a row merges (their max):
