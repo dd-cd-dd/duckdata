@@ -16,7 +16,9 @@ DuckDB is only the lake's IO (``dd_clean._polars``): every rule here is a polars
 fillers there, so a build is reconciled against a second formulation of its rows). A quarterly
 table is built one ``(year, quarter)`` at a time and an annual one a ``year`` at a time; a yearly
 file restates all its quarters, so a year is built as its quarters in order. A code a rule does
-not know is left null, never guessed, and ``labels_found`` then refuses the build.
+not know is left null, never guessed, and ``labels_found`` then refuses the build. What depends on
+more than one period is settled per table after its periods are written (``settle_qcew``):
+``preliminary`` of every table, and a period raw no longer holds.
 
 Memory is bounded by the largest period, a county quarter: 2.9M rows read as 18 raw columns
 (292 MB) and built as 25 (528 MB). A year of county rows from the quarterly file would be 11.6M
@@ -35,7 +37,7 @@ import polars as pl
 from dd_clean._polars import read, replace, verified
 from dd_clean.bls._oews import Table, _refuse
 from dd_scrape.bls import LINEAGE_SCHEMA, bls_table, qcew
-from duckdata import EFFECTIVE_DATE, LINEAGE, table
+from duckdata import EFFECTIVE_DATE, LINEAGE, table, transaction
 
 type QcewFile = Literal[
     "qcew.qtrly_singlefile",
@@ -96,6 +98,11 @@ class QcewPeriod(NamedTuple):
     year: int
     qtr: Qtr
     """``1``-``4`` for a quarterly table, ``A`` for an annual one."""
+
+    @property
+    def label(self) -> str:
+        """As the CLI prints it: ``2025 Q1``, or ``2025`` for an annual period."""
+        return f"{self.year}" if self.qtr == "A" else f"{self.year} Q{self.qtr}"
 
 
 class QcewDataTable(NamedTuple):
@@ -159,9 +166,10 @@ QCEW_MEASURES: Final[Mapping[QcewGrain, Mapping[str, str]]] = {
 }
 """Each grain's measure columns, in schema order -> the raw column each is read from. All whole
 numbers (Int64): counts of establishments and jobs, whole U.S. dollars. A null is "BLS published
-no number", never a 0. Nullable in the national, state, county and MSA tables only: MicroSA and CSA
-totals are never suppressed. BLS's ``lq_*`` and ``oty_*`` columns are left in
-``lake.raw.bls.qcew``: each is recomputable from these."""
+no number", never a 0. Nullable in every table but ``csa_*``: no CSA total of the 1990-2026 files is
+suppressed, but a MicroSA total is (Safford, AZ, ``C4094``, 2001 Q1-2003 Q4 but 2003 Q1). BLS's
+``lq_*`` and ``oty_*`` columns are left in ``lake.raw.bls.qcew``: each is recomputable from
+these."""
 QCEW_RATIOS: Final[Mapping[QcewGrain, tuple[str, ...]]] = {
     "quarterly": ("avg_weekly_wage",),
     "annual": ("avg_weekly_wage", "avg_annual_pay"),
@@ -286,7 +294,7 @@ QCEW_TABLES: Final[Mapping[QcewTable, QcewDataTable]] = {
 }
 """Every ``QcewTable``, in build order -> its ``lake.data.bls.qcew`` table, which
 ``incubator/V14__data_bls_qcew_by_geography.sql`` must also declare: NOT NULL on all but the
-measures, and on every column of ``microsa_*`` and ``csa_*``."""
+measures, and on every column of ``csa_*``."""
 
 
 def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewPeriod]:
@@ -315,6 +323,20 @@ def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewP
     if not periods:
         raise ValueError(f"qcew {grain}: nothing to build, {source.name} is empty")
     return periods
+
+
+def _latest(con: duckdb.DuckDBPyConnection, target: QcewDataTable) -> int:
+    """The latest year of the quarterly single file, from which ``preliminary`` of ``target`` is.
+
+    ``ValueError`` when the file is empty, saying that annual tables need it too.
+    """
+    try:
+        return max(p.year for p in qcew_periods(con, "quarterly"))
+    except ValueError as e:
+        raise ValueError(
+            f"{target.name}: preliminary is read from the quarterly single file, which every "
+            f"QCEW table needs, the annual ones too: {e}"
+        ) from e
 
 
 def _cells(
@@ -359,9 +381,11 @@ def build_qcew(
     its means round to 0. A suppressed row (``N``) keeps its key and its establishment count (from
     ``ESTABLISHMENTS_DISCLOSED_FROM``) with every other measure null; a wage per job is also null
     on a published row with no employment. ``preliminary`` is true when ``period.year`` is the
-    latest year of the quarterly single file. Names and levels are looked up, not required: a
-    code without a title or a label keeps its row with a null, which ``labels_found`` refuses. The
-    three lineage columns are the raw data row's, never a title table's or the build's clock.
+    latest year of the quarterly single file (``ValueError`` when it is empty, annual tables too);
+    ``settle_qcew`` keeps it so on the periods a run does not rebuild. Names and levels are looked
+    up, not required: a code without a title or a label keeps its row with a null, which
+    ``labels_found`` refuses. The three lineage columns are the raw data row's, never a title
+    table's or the build's clock.
     ``ValueError`` for a period of the other grain.
 
     Memory: only the table's levels of the period cross from the lake, 18 columns at most; the
@@ -376,7 +400,7 @@ def build_qcew(
     if (period.qtr == "A") != (grain == "annual"):
         raise ValueError(f"{target.name}: {period} is not a period of its {grain} single file")
     measures: Mapping[str, str] = QCEW_MEASURES[grain]
-    latest: int = max(p.year for p in qcew_periods(con, "quarterly"))
+    latest: int = _latest(con, target)
     published: pl.Expr = pl.col("disclosure_code").is_null()
     area: pl.Expr = pl.col("area_fips")
     quarter: pl.Expr = pl.col("qtr").cast(pl.Int8)
@@ -500,15 +524,16 @@ def qcew_checks(
     """Assert the invariants ``built`` must hold to be written as ``period`` of ``table``.
 
     ``AssertionError`` names the first invariant broken with up to five offending rows:
-    ``unique_key``; ``labels_found`` (only measures are null, and nothing in ``microsa_*`` and
-    ``csa_*``); ``effective_matches_period`` (``dd_effective_date`` is the first of August,
-    December, March and June of the next year for Q1-Q4, June of the next year for an annual row);
+    ``unique_key``; ``labels_found`` (only measures are null, and nothing in ``csa_*``);
+    ``effective_matches_period`` (``dd_effective_date`` is the first of August, December, March
+    and June of the next year for Q1-Q4, June of the next year for an annual row);
     ``rows_reconcile`` (the frame's keys are exactly the period's raw keys of the table's
     ``agglvl_code``s without the fillers, told apart in DuckDB SQL rather than by the build's
     polars, with as many employment values as raw publishes there). Then three assumptions about
     raw in the period: ``levels_known`` (every ``agglvl_code`` is in ``QCEW_LEVELS`` or
     ``QCEW_LEFT_OUT``), ``disclosure_domain`` (``disclosure_code`` is null, ``N`` or ``-``) and
-    ``suppressed_zero`` (an ``N`` row holds 0 in every measure but its establishments). Being
+    ``suppressed_zero`` (an ``N`` row holds 0 in every measure but its establishments, and in
+    those too before ``ESTABLISHMENTS_DISCLOSED_FROM``, where the build nulls them). Being
     ``assert``s, they need a Python that is not run with ``-O``.
 
     Memory: on a county quarter the checks add 0.4 GB RSS to the built frame; the raw keys of
@@ -516,9 +541,7 @@ def qcew_checks(
     """
     target, schema, key, geography, grain = QCEW_TABLES[table]
     measures: Mapping[str, str] = QCEW_MEASURES[grain]
-    required: list[str] = [
-        c for c in schema if geography in ("microsa", "csa") or c not in measures
-    ]
+    required: list[str] = [c for c in schema if geography == "csa" or c not in measures]
     employment: list[str] = [c for c in measures if "employment" in c]
     _refuse(
         target,
@@ -529,9 +552,9 @@ def qcew_checks(
     _refuse(
         target,
         "labels_found",
-        "only measures are null, and nothing in a MicroSA or CSA table (an own_code outside "
-        "QcewOwnership, an untitled code, a CBSA title whose state list does not parse, an MSA "
-        "code that is not C + 4 digits, or a suppressed or zero-employment MicroSA or CSA total).",
+        "only measures are null, and nothing in a CSA table (an own_code outside QcewOwnership, "
+        "an untitled code, a CBSA title whose state list does not parse, an MSA code that is not "
+        "C + 4 digits, or a suppressed or zero-employment CSA total).",
         built.lazy().filter(pl.any_horizontal(pl.col(required).is_null())).select(required),
     )
     year: pl.Expr = pl.col("year").cast(pl.Int32)
@@ -635,11 +658,16 @@ def qcew_checks(
             "disclosure_code not in ('N', '-')",
         ),
     )
-    zeroed: list[str] = [c for c in measures.values() if not c.endswith("_estabs")]
+    zeroed: list[str] = [  # before 2004 the build nulls the establishments of an N row too
+        c
+        for c in measures.values()
+        if period.year < ESTABLISHMENTS_DISCLOSED_FROM or not c.endswith("_estabs")
+    ]
     _refuse(
         target,
         "suppressed_zero",
-        "a suppressed (N) row holds 0 in every measure but its establishments, so nulling them "
+        "a suppressed (N) row holds 0 in every measure the build nulls (all but its "
+        f"establishments, and those too before {ESTABLISHMENTS_DISCLOSED_FROM}), so nulling them "
         "discards nothing.",
         _cells(
             con,
@@ -679,3 +707,48 @@ def write_qcew(
         where="year = ? and quarter = ?" if grain == "quarterly" else "year = ?",
         parameters=[period.year, int(period.qtr)] if grain == "quarterly" else [period.year],
     )
+
+
+def settle_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable) -> list[tuple[str, int]]:
+    """Make what a period's build cannot see hold for ``table``, and ``preliminary`` for all 12.
+
+    A build writes the periods raw holds and stamps each with ``preliminary`` as of that run. So
+    after them, in one transaction: delete the periods of ``table`` raw no longer holds (a yearly
+    file re-landed without a quarter), and set ``preliminary = year >= <the latest year of the
+    quarterly single file>`` on every row of every QCEW table where it is not, whichever periods
+    and tables the run rebuilt (``--year 2027`` turns 2026 final, in the annual tables too).
+    Return what changed, as ``(what, rows)``: ``("lake.data.bls.qcew.county_quarterly 2025 Q2
+    deleted", 2907824)``, ``("lake.data.bls.qcew.county_annual preliminary reset", 2947425)``;
+    nothing when nothing was stale. ``ValueError`` when the quarterly single file is empty.
+    """
+    target: QcewDataTable = QCEW_TABLES[table]
+    latest: int = _latest(con, target)
+    raw: list[QcewPeriod] = qcew_periods(con, target.grain)
+    qtr: str = "quarter::varchar" if target.grain == "quarterly" else "'A'"
+    held: list[QcewPeriod] = []
+    for year, quarter in con.execute(  # the name is a constant, never input
+        f"select distinct year, {qtr} from {target.name} order by all"  # noqa: S608
+    ).fetchall():
+        match year, quarter:
+            case int(), "1" | "2" | "3" | "4" | "A":
+                held.append(QcewPeriod(year, quarter))
+            case _:
+                raise ValueError(f"{target.name} holds a period {year} {quarter!r}")
+    changed: list[tuple[str, int]] = []
+    with transaction(con):
+        for period in [p for p in held if p not in raw]:
+            ((rows,),) = con.execute(
+                f"delete from {target.name} where "  # noqa: S608
+                + ("year = ? and quarter = ?" if target.grain == "quarterly" else "year = ?"),
+                [period.year, int(period.qtr)] if target.grain == "quarterly" else [period.year],
+            ).fetchall()
+            changed.append((f"{target.name} {period.label} deleted", rows))
+        for other in QCEW_TABLES.values():
+            ((rows,),) = con.execute(
+                f"update {other.name} set preliminary = year >= ? "  # noqa: S608
+                "where preliminary <> (year >= ?)",
+                [latest, latest],
+            ).fetchall()
+            if rows:
+                changed.append((f"{other.name} preliminary reset", rows))
+    return changed

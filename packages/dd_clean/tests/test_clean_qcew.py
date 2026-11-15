@@ -62,6 +62,9 @@ QUARTERLY: Final[tuple[Cell, ...]] = (
     Cell(2025, "1", "US000", "5", "10", "11", None,
          (11500000, 131000001, 131500002, 132000003, 2700000000004, 1000000000005, 19000000006,
           1580)),
+    # an industry of an older NAICS vintage, titled "NAICS12 21111 ..."
+    Cell(2025, "1", "US000", "5", "21111", "17", None,
+         (100, 1000, 1001, 1002, 30000000, 10000000, 50000, 2300)),
     # the rollups, which no table holds: all government at US000 and by state, every MSA
     Cell(2025, "1", "US000", "8", "10", "95", None,
          (305860, 22000001, 22000002, 22000003, 400000000004, 90000000005, 300000006, 1400)),
@@ -74,12 +77,19 @@ QUARTERLY: Final[tuple[Cell, ...]] = (
          (31012, 270001, 271002, 273003, 4100000000, 1500000000, 26000000, 1162)),
     Cell(2025, "1", "72000", "0", "10", "50", None,
          (45000, 850001, 851002, 852003, 7000000000, 3000000000, 50000000, 632)),
+    # the Virgin Islands, which US000 excludes too, and one of its counties
+    Cell(2025, "1", "78000", "0", "10", "50", None,
+         (3300, 37001, 37002, 37003, 600000000, 300000000, 4000000, 1247)),
+    Cell(2025, "1", "78010", "0", "10", "70", None,
+         (1500, 17001, 17002, 17003, 260000000, 130000000, 1800000, 1176)),
     # a county sector suppressed in Q1 (the establishment count survives) and published in Q2
     Cell(2025, "1", "56045", "5", "31-33", "74", "N", (12, 0, 0, 0, 0, 0, 0, 0)),
     Cell(2025, "2", "56045", "5", "31-33", "74", None,
          (12, 301, 305, 310, 5200000, 1700000, 31000, 1310)),
     # published, wages paid but no jobs: BLS's weekly wage of 0 is a division by zero
     Cell(2025, "1", "56045", "5", "236", "75", None, (1, 0, 0, 0, 5000, 5000, 90, 0)),
+    # published, jobs in months 1 and 2 only: the quarter has jobs, so its weekly wage is real
+    Cell(2025, "1", "56045", "5", "238", "75", None, (2, 5, 3, 0, 40000, 40000, 100, 385)),
     # a state's unknown-county remainder is a county row
     Cell(2025, "1", "56999", "0", "10", "70", None,
          (850, 4100, 4200, 4300, 61000000, 30000000, 400000, 1105)),
@@ -96,6 +106,9 @@ QUARTERLY: Final[tuple[Cell, ...]] = (
     # a MicroSA, a CSA and a Puerto Rico CSA: totals only
     Cell(2025, "1", "C1010", "0", "10", "80", None,
          (1410, 20510, 20520, 20530, 140000000, 52000000, 700000, 525)),
+    # a CBSA titled in the Virgin Islands (none exists yet; the rule names VI as it does PR)
+    Cell(2025, "1", "C9990", "0", "10", "80", None,
+         (900, 9001, 9002, 9003, 100000000, 40000000, 500000, 855)),
     Cell(2025, "1", "CS122", "0", "10", "30", None,
          (140200, 2460100, 2460200, 2460300, 26000000000, 5300000000, 78000000, 813)),
     Cell(2025, "1", "CS490", "0", "10", "30", None,
@@ -110,6 +123,8 @@ QUARTERLY: Final[tuple[Cell, ...]] = (
     Cell(2002, "1", "56045", "5", "31-33", "74", "N", (0, 0, 0, 0, 0, 0, 0, 0)),
     Cell(2002, "1", "56045", "5", "10", "71", None,
          (180, 1500, 1510, 1520, 9800000, 6000000, 110000, 499)),
+    # a suppressed MicroSA total: BLS suppressed Safford, AZ in 2001 Q1-2003 Q4 but 2003 Q1
+    Cell(2002, "1", "C4094", "0", "10", "80", "N", (0, 0, 0, 0, 0, 0, 0, 0)),
 )  # fmt: skip
 """``qcew.2002_qtrly_singlefile``, ``qcew.2025_qtrly_singlefile`` and
 ``qcew.2026_qtrly_singlefile``."""
@@ -128,6 +143,8 @@ ANNUAL: Final[tuple[Cell, ...]] = (
     Cell(2025, "A", "56045", "5", "31-33", "74", "N", (12, 0, 0, 0, 0, 0, 0)),
     # published and all 0: a real annual cell (its means round to 0), with no wage per job
     Cell(2025, "A", "56045", "5", "236", "75", None, (0, 0, 0, 0, 0, 0, 0)),
+    # a job but no pay: BLS's 0 wages per job are real here, not a division by zero
+    Cell(2025, "A", "56045", "5", "238", "75", None, (1, 1, 0, 0, 0, 0, 0)),
     Cell(2025, "A", "C1018", "5", "10", "41", "-", (0, 0, 0, 0, 0, 0, 0)),
     Cell(2025, "A", "C1018", "0", "10", "40", None,
          (4950, 70500, 3600000000, 1050000000, 14000000, 982, 51064)),
@@ -139,9 +156,9 @@ ANNUAL: Final[tuple[Cell, ...]] = (
     Cell(2024, "A", "C1018", "5", "31-33", "44", None,
          (90, 3100, 190000000, 70000000, 900000, 1179, 61290)),
     Cell(2024, "A", "56045", "5", "10", "71", None, (2, 1, 31000, 31000, 410, 596, 31000)),
-    # either side of ESTABLISHMENTS_DISCLOSED_FROM. BLS zero-fills the count before it; a count
-    # is seeded in both years so that only the year can decide what the build keeps
-    Cell(2003, "A", "56045", "5", "31-33", "74", "N", (12, 0, 0, 0, 0, 0, 0)),
+    # either side of ESTABLISHMENTS_DISCLOSED_FROM. BLS zero-fills the count before it (every N
+    # row of the 2001-2003 files), so the build nulls it there: a 0 kept would read as published
+    Cell(2003, "A", "56045", "5", "31-33", "74", "N", (0, 0, 0, 0, 0, 0, 0)),
     Cell(2004, "A", "56045", "5", "31-33", "74", "N", (12, 0, 0, 0, 0, 0, 0)),
 )  # fmt: skip
 """``qcew.<year>_annual_singlefile`` of 2003, 2004, 2024 and 2025: 2026 has no annual file yet."""
@@ -157,6 +174,10 @@ TITLES: Final[Mapping[QcewFile, tuple[str, str, Mapping[str, str]]]] = {
         "C1018": "Abilene, TX MSA",
         "C4198": "San Juan-Bayamon-Caguas, PR MSA",
         "C1010": "Aberdeen, SD MicroSA",
+        "C9990": "Christiansted, VI MicroSA",
+        "C4094": "Safford, AZ MicroSA",
+        "78000": "Virgin Islands -- Statewide",
+        "78010": "St. Croix, Virgin Islands",
         "CS122": "Atlanta--Athens-Clarke County--Sandy Springs, GA-AL Combined Statistical",
         "CS490": "San Juan-Bayamon, PR CSA",
     }),
@@ -165,6 +186,8 @@ TITLES: Final[Mapping[QcewFile, tuple[str, str, Mapping[str, str]]]] = {
         "10": "10 Total, all industries",
         "31-33": "NAICS 31-33 Manufacturing",
         "236": "NAICS 236 Construction of buildings",
+        "238": "NAICS 238 Specialty trade contractors",
+        "21111": "NAICS12 21111 Oil and gas extraction",
     }),
 }  # fmt: skip
 """Each title table: its code column, its title column and its rows, titles as BLS writes them."""
@@ -247,6 +270,8 @@ EXPECTED: Final[Mapping[tuple[QcewTable, QcewPeriod], list[tuple[object, ...]]]]
         (2025, 1, date(2025, 1, 1), False, *PRIVATE, *TOTAL, "ownership_total", "11",
          11500000, 131000001, 131500002, 132000003, 2700000000004, 1000000000005, 19000000006,
          1580),
+        (2025, 1, date(2025, 1, 1), False, *PRIVATE, "21111", "Oil and gas extraction", "naics5",
+         "17", 100, 1000, 1001, 1002, 30000000, 10000000, 50000, 2300),
     ],
     ("qcew.national_quarterly", Q(2026, "1")): [
         (2026, 1, date(2026, 1, 1), True, *ALL, "10",
@@ -258,6 +283,8 @@ EXPECTED: Final[Mapping[tuple[QcewTable, QcewPeriod], list[tuple[object, ...]]]]
          31012, 270001, 271002, 273003, 4100000000, 1500000000, 26000000, 1162),
         (2025, 1, date(2025, 1, 1), False, "72000", "Puerto Rico", "72", False, *ALL, "50",
          45000, 850001, 851002, 852003, 7000000000, 3000000000, 50000000, 632),
+        (2025, 1, date(2025, 1, 1), False, "78000", "Virgin Islands", "78", False, *ALL, "50",
+         3300, 37001, 37002, 37003, 600000000, 300000000, 4000000, 1247),
     ],
     ("qcew.county_quarterly", Q(2002, "1")): [
         (2002, 1, date(2002, 1, 1), False, *WESTON, *PRIVATE, *TOTAL, "ownership_total", "71",
@@ -268,10 +295,14 @@ EXPECTED: Final[Mapping[tuple[QcewTable, QcewPeriod], list[tuple[object, ...]]]]
     ("qcew.county_quarterly", Q(2025, "1")): [
         (2025, 1, date(2025, 1, 1), False, *WESTON, *PRIVATE, "236", "Construction of buildings",
          "naics3", "75", 1, 0, 0, 0, 5000, 5000, 90, None),
+        (2025, 1, date(2025, 1, 1), False, *WESTON, *PRIVATE, "238",
+         "Specialty trade contractors", "naics3", "75", 2, 5, 3, 0, 40000, 40000, 100, 385),
         (2025, 1, date(2025, 1, 1), False, *WESTON, *PRIVATE, "31-33", "Manufacturing", "sector",
          "74", 12, *NONE7),
         (2025, 1, date(2025, 1, 1), False, "56999", "Unknown Or Undefined, Wyoming", "56", True,
          *ALL, "70", 850, 4100, 4200, 4300, 61000000, 30000000, 400000, 1105),
+        (2025, 1, date(2025, 1, 1), False, "78010", "St. Croix, Virgin Islands", "78", False,
+         *ALL, "70", 1500, 17001, 17002, 17003, 260000000, 130000000, 1800000, 1176),
     ],
     ("qcew.county_quarterly", Q(2025, "2")): [
         (2025, 2, date(2025, 4, 1), False, *WESTON, *PRIVATE, "31-33", "Manufacturing", "sector",
@@ -291,9 +322,14 @@ EXPECTED: Final[Mapping[tuple[QcewTable, QcewPeriod], list[tuple[object, ...]]]]
         (2025, 2, date(2025, 4, 1), False, *ABILENE, *PRIVATE, *TOTAL, "ownership_total", "41",
          4400, 61000, 61500, 62000, 790000000, 230000000, 3100000, 989),
     ],
+    ("qcew.microsa_quarterly", Q(2002, "1")): [
+        (2002, 1, date(2002, 1, 1), False, "C4094", "Safford, AZ", True, None, *NONE7),
+    ],
     ("qcew.microsa_quarterly", Q(2025, "1")): [
         (2025, 1, date(2025, 1, 1), False, "C1010", "Aberdeen, SD", True,
          1410, 20510, 20520, 20530, 140000000, 52000000, 700000, 525),
+        (2025, 1, date(2025, 1, 1), False, "C9990", "Christiansted, VI", False,
+         900, 9001, 9002, 9003, 100000000, 40000000, 500000, 855),
     ],
     ("qcew.csa_quarterly", Q(2025, "1")): [
         (2025, 1, date(2025, 1, 1), False, "CS122",
@@ -328,6 +364,8 @@ EXPECTED: Final[Mapping[tuple[QcewTable, QcewPeriod], list[tuple[object, ...]]]]
          1, 0, 30500, 30500, 400, 1173, 61000),
         (2025, False, *WESTON, *PRIVATE, "236", "Construction of buildings", "naics3", "75",
          0, 0, 0, 0, 0, None, None),
+        (2025, False, *WESTON, *PRIVATE, "238", "Specialty trade contractors", "naics3", "75",
+         1, 1, 0, 0, 0, 0, 0),
         (2025, False, *WESTON, *PRIVATE, "31-33", "Manufacturing", "sector", "74",
          12, None, None, None, None, None, None),
     ],
@@ -407,8 +445,7 @@ def test_v14_declares_the_twelve_schemas_not_null_on_all_but_the_measures(lake: 
                 (
                     c,
                     "YES"
-                    if c in QCEW_MEASURES[target.grain]
-                    and target.geography not in ("microsa", "csa")
+                    if c in QCEW_MEASURES[target.grain] and target.geography != "csa"
                     else "NO",
                 )
                 for c in target.schema
@@ -560,11 +597,11 @@ def test_preliminary_is_the_latest_year_of_the_quarterly_file(seeded: Execute) -
             build_qcew(con, "qcew.county_quarterly", Q(2025, "1"))
             .collect()["preliminary"]
             .to_list()
-            == [False] * 3
+            == [False] * 5
         )
         assert (
             build_qcew(con, "qcew.county_annual", Q(2025, "A")).collect()["preliminary"].to_list()
-            == [False] * 3
+            == [False] * 4
         )
     # before the 2026 Q1 file lands, 2025 is the latest year: its quarters and its annual averages
     seeded("delete from lake.raw.bls.qcew.qtrly_singlefile where year = 2026")
@@ -573,11 +610,11 @@ def test_preliminary_is_the_latest_year_of_the_quarterly_file(seeded: Execute) -
             build_qcew(con, "qcew.county_quarterly", Q(2025, "1"))
             .collect()["preliminary"]
             .to_list()
-            == [True] * 3
+            == [True] * 5
         )
         assert (
             build_qcew(con, "qcew.county_annual", Q(2025, "A")).collect()["preliminary"].to_list()
-            == [True] * 3
+            == [True] * 4
         )
         assert build_qcew(con, "qcew.county_annual", Q(2024, "A")).collect()[
             "preliminary"
@@ -604,12 +641,12 @@ def test_write_qcew_replaces_its_period_idempotently_and_keeps_the_others(
     )
     with open_lake("write") as con:
         for _ in range(2):
-            assert write_qcew(con, table, Q(2025, "1"), build_qcew(con, table, Q(2025, "1"))) == 3
+            assert write_qcew(con, table, Q(2025, "1"), build_qcew(con, table, Q(2025, "1"))) == 5
         built: pl.DataFrame = build_qcew(con, table, Q(2025, "1")).collect()
     written: pl.DataFrame = _written(table)
     assert written.filter(quarter=2).drop(LINEAGE).rows() == EXPECTED[table, Q(2025, "2")]
     assert_frame_equal(written.filter(quarter=1), built)
-    assert len(written) == 4
+    assert len(written) == 6
 
 
 def test_write_qcew_refuses_a_drifted_frame_and_an_empty_build(seeded: Execute) -> None:
@@ -681,20 +718,20 @@ def test_write_qcew_refuses_a_drifted_frame_and_an_empty_build(seeded: Execute) 
             ],
             '"ownership_code":"4","ownership":null',
         ),
-        (  # a suppressed MicroSA total: never so far, and its measures are not null
-            "qcew.microsa_quarterly",
+        (  # a suppressed CSA total: never in 2001-2026, and its measures are not null
+            "qcew.csa_quarterly",
             [
                 (
                     "update lake.raw.bls.qcew.qtrly_singlefile set disclosure_code = 'N', "
                     "month1_emplvl = 0, month2_emplvl = 0, month3_emplvl = 0, "
                     "total_qtrly_wages = 0, "
                     "taxable_qtrly_wages = 0, qtrly_contributions = 0, avg_wkly_wage = 0 "
-                    "where area_fips = 'C1010'"
+                    "where area_fips = 'CS122'"
                 )
             ],
             (
-                '"area_code":"C1010","area_name":"Aberdeen, SD","in_us_total":true,'
-                '"establishments":1410,"employment_month1":null'
+                '"area_code":"CS122","area_name":"Atlanta--Athens-Clarke County--Sandy Springs, '
+                'GA-AL","in_us_total":true,"establishments":140200,"employment_month1":null'
             ),
         ),
     ],
@@ -779,7 +816,7 @@ def test_a_build_that_is_not_its_periods_cells_fails_rows_reconcile(seeded: Exec
                 ),
                 (
                     "employment values as raw.bls.qcew publishes there (a disclosed value "
-                    'nulled). Offending rows (up to 5):\n{"built":5,"published":6}\n'
+                    'nulled). Offending rows (up to 5):\n{"built":11,"published":12}\n'
                 ),
             ),
             (  # another period's build
@@ -920,6 +957,22 @@ def test_an_assumption_about_raw_that_breaks_fails_its_check(
     assert _written(table).is_empty()
 
 
+def test_a_suppressed_row_with_establishments_before_2004_fails_suppressed_zero(
+    seeded: Execute,
+) -> None:
+    # the build nulls an N row's establishments before 2004, so a count there would be lost
+    table: QcewTable = "qcew.county_quarterly"
+    seeded(
+        "update lake.raw.bls.qcew.qtrly_singlefile set qtrly_estabs = 7 "
+        "where year = 2002 and disclosure_code = 'N' and area_fips = '56045'"
+    )
+    with open_lake("write") as con:
+        with pytest.raises(AssertionError, match=f"{table} failed check suppressed_zero") as e:
+            write_qcew(con, table, Q(2002, "1"), build_qcew(con, table, Q(2002, "1")))
+        assert '"industry_code":"31-33","agglvl_code":"74","qtrly_estabs":7,' in str(e.value)
+    assert _written(table).is_empty()
+
+
 def test_describe_accepts_the_raw_qcew_tables(
     seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -941,13 +994,13 @@ def test_build_writes_the_named_qcew_tables_period_by_period(
     assert logs == []
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
         ["lake.data.bls.qcew.county_quarterly", "2002", "Q1", "2", "rows"],
-        ["lake.data.bls.qcew.county_quarterly", "2025", "Q1", "3", "rows"],
+        ["lake.data.bls.qcew.county_quarterly", "2025", "Q1", "5", "rows"],
         ["lake.data.bls.qcew.county_quarterly", "2025", "Q2", "1", "rows"],
         ["lake.data.bls.qcew.county_quarterly", "2026", "Q1", "1", "rows"],
         ["lake.data.bls.qcew.county_annual", "2003", "1", "rows"],
         ["lake.data.bls.qcew.county_annual", "2004", "1", "rows"],
         ["lake.data.bls.qcew.county_annual", "2024", "1", "rows"],
-        ["lake.data.bls.qcew.county_annual", "2025", "3", "rows"],
+        ["lake.data.bls.qcew.county_annual", "2025", "4", "rows"],
     ]
     for table in ("qcew.county_quarterly", "qcew.county_annual"):
         target = QCEW_TABLES[table]
@@ -968,6 +1021,84 @@ def test_build_with_year_builds_only_that_years_periods(
         ["2025", "Q1"],
         ["2025", "Q2"],
     ]
+
+
+def _preliminary(table: QcewTable) -> list[tuple[object, ...]]:
+    """``(year, preliminary, rows)`` of ``table`` in the lake."""
+    return sorted(_written(table).group_by("year", "preliminary").len().rows())
+
+
+def test_build_resets_a_stale_preliminary_whatever_year_and_tables_it_builds(
+    seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # built before the 2026 file lands, 2025 is the latest year: preliminary, quarterly and annual
+    seeded("delete from lake.raw.bls.qcew.qtrly_singlefile where year = 2026")
+    cli.app(
+        ["bls", "build", "qcew.county_quarterly", "qcew.county_annual"],
+        result_action="return_value",
+    )
+    assert _preliminary("qcew.county_quarterly") == [(2002, False, 2), (2025, True, 6)]
+    assert _preliminary("qcew.county_annual")[-1] == (2025, True, 4)
+    capsys.readouterr()
+    with open_lake("write") as con:  # the 2026 file lands
+        con.register(
+            "src", RAW["qcew.qtrly_singlefile"].lazy().filter(year=2026).collect_batches(lazy=True)
+        )
+        con.execute("insert into lake.raw.bls.qcew.qtrly_singlefile by name from src")
+        con.unregister("src")
+    # one year of one table rebuilt: 2025 turns final there and in the annual table not named
+    cli.app(
+        ["bls", "build", "qcew.county_quarterly", "--year", "2026"], result_action="return_value"
+    )
+    assert logs == []
+    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
+        ["lake.data.bls.qcew.county_quarterly", "2026", "Q1", "1", "rows"],
+        ["lake.data.bls.qcew.county_quarterly", "preliminary", "reset", "6", "rows"],
+        ["lake.data.bls.qcew.county_annual", "preliminary", "reset", "4", "rows"],
+    ]
+    assert _preliminary("qcew.county_quarterly") == [
+        (2002, False, 2),
+        (2025, False, 6),
+        (2026, True, 1),
+    ]
+    assert {p for _, p, _ in _preliminary("qcew.county_annual")} == {False}
+
+
+def test_a_rebuild_deletes_a_period_raw_no_longer_holds(
+    seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.app(["bls", "build", "qcew.county_quarterly"], result_action="return_value")
+    seeded("delete from lake.raw.bls.qcew.qtrly_singlefile where year = 2025 and qtr = '2'")
+    capsys.readouterr()
+    cli.app(["bls", "build", "qcew.county_quarterly"], result_action="return_value")
+    assert logs == []
+    assert [line.split()[1:] for line in capsys.readouterr().out.splitlines()] == [
+        ["2002", "Q1", "2", "rows"],
+        ["2025", "Q1", "5", "rows"],
+        ["2026", "Q1", "1", "rows"],
+        ["2025", "Q2", "deleted", "1", "rows"],
+    ]
+    assert sorted(_written("qcew.county_quarterly").select("year", "quarter").unique().rows()) == [
+        (2002, 1),
+        (2025, 1),
+        (2026, 1),
+    ]
+
+
+def test_an_annual_build_without_the_quarterly_file_says_it_needs_it(
+    seeded: Execute, logs: list[str]
+) -> None:
+    seeded("delete from lake.raw.bls.qcew.qtrly_singlefile")
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: qcew\.csa_annual$"):
+        cli.app(["bls", "build", "qcew.csa_annual"])
+    assert logs[0] == (
+        "qcew.csa_annual 2003: ValueError: lake.data.bls.qcew.csa_annual: preliminary is read "
+        "from the quarterly single file, which every QCEW table needs, the annual ones too: qcew "
+        "quarterly: nothing to build, lake.raw.bls.qcew.qtrly_singlefile is empty"
+    )
+    assert logs[-1].startswith(
+        "qcew.csa_annual: ValueError: lake.data.bls.qcew.csa_annual: preliminary is read "
+    )
 
 
 def test_a_bare_build_leaves_qcew_alone(
@@ -1004,7 +1135,7 @@ def test_build_logs_a_failed_period_builds_the_others_and_exits_1(
         ["lake.data.bls.qcew.county_quarterly", "2025", "Q2"],
         ["lake.data.bls.qcew.county_quarterly", "2026", "Q1"],
         *(["lake.data.bls.qcew.county_annual", str(y), "1"] for y in (2003, 2004, 2024)),
-        ["lake.data.bls.qcew.county_annual", "2025", "3"],
+        ["lake.data.bls.qcew.county_annual", "2025", "4"],
     ]
     assert len(_written("qcew.county_quarterly")) == 4  # every period but 2025 Q1
 

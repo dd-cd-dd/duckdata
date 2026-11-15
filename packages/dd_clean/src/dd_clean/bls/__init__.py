@@ -75,6 +75,7 @@ from dd_clean.bls._qcew import (
     build_qcew,
     qcew_checks,
     qcew_periods,
+    settle_qcew,
     write_qcew,
 )
 
@@ -136,6 +137,7 @@ __all__ = [
     "qcew_checks",
     "qcew_periods",
     "scan",
+    "settle_qcew",
     "write_ces",
     "write_oews",
     "write_oews_series",

@@ -16,17 +16,22 @@
 --   ownership, x1) > domain > supersector > sector > naics3 > naics4 > naics5 > naics6 (that
 --   ownership's industries, x2-x8). Fix it before summing. The four ownerships 1, 2, 3, 5 are
 --   disjoint. A total is a row: below it sums of detail fall short wherever a cell is suppressed.
+-- * industry_code '10' is at two levels (total, ownership 0; ownership_total, ownerships 1, 2, 3,
+--   5): filter ownership = 'all' or aggregation_level = 'total', never industry_code = '10' alone,
+--   which counts every job twice.
 -- * microsa and csa tables are area totals only (agglvl 80, 30): no ownership or industry.
--- * NOT NULL on everything but the measures, and on every column of microsa_* and csa_*, whose
---   totals are never suppressed. A null measure is "BLS published no number", never 0: a
---   suppressed cell (disclosure N) keeps its row and its establishment count, every other measure
---   null; a wage per job is also null where there is no employment to divide by.
+-- * NOT NULL on everything but the measures, and on every column of csa_*, whose totals are never
+--   suppressed (1990-2026); a MicroSA total is (Safford, AZ, C4094, 2001-2003). A null measure is
+--   "BLS published no number", never 0: a suppressed cell (disclosure N) keeps its row and its
+--   establishment count (from 2004), every other measure null; a wage per job is also null where
+--   there is no employment to divide by.
 -- * Not carried: disclosure `-` rows and the published all-zero quarterly rows (cells that did
 --   not exist), and BLS's lq_* and oty_* columns (recomputable from these).
 -- * in_us_total: false for the areas of Puerto Rico (72) and the Virgin Islands (78), which the
 --   national rows exclude; `where in_us_total` makes an area type add up to the nation.
 -- * preliminary: true for every row of the latest year the quarterly single file holds (its
---   quarters, and that year's annual averages until the next year's Q1 file lands).
+--   quarters, and that year's annual averages until the next year's Q1 file lands); every build
+--   resets it on all twelve tables.
 -- * All measures are whole numbers: counts, or whole U.S. dollars.
 -- * No primary key, unique or check: DuckLake does not support them. Each table's key is stated
 --   above it and asserted by the build (`unique_key`). No `comment on` (docs/dev/lake-patterns.md).
@@ -164,14 +169,14 @@ create table lake.data.bls.qcew.microsa_quarterly (
     area_code varchar not null,
     area_name varchar not null,
     in_us_total boolean not null,
-    establishments bigint not null,
-    employment_month1 bigint not null,
-    employment_month2 bigint not null,
-    employment_month3 bigint not null,
-    total_wages bigint not null,
-    ui_taxable_wages bigint not null,
-    ui_contributions bigint not null,
-    avg_weekly_wage bigint not null,
+    establishments bigint,
+    employment_month1 bigint,
+    employment_month2 bigint,
+    employment_month3 bigint,
+    total_wages bigint,
+    ui_taxable_wages bigint,
+    ui_contributions bigint,
+    avg_weekly_wage bigint,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -314,13 +319,13 @@ create table lake.data.bls.qcew.microsa_annual (
     area_code varchar not null,
     area_name varchar not null,
     in_us_total boolean not null,
-    avg_establishments bigint not null,
-    avg_employment bigint not null,
-    total_wages bigint not null,
-    ui_taxable_wages bigint not null,
-    ui_contributions bigint not null,
-    avg_weekly_wage bigint not null,
-    avg_annual_pay bigint not null,
+    avg_establishments bigint,
+    avg_employment bigint,
+    total_wages bigint,
+    ui_taxable_wages bigint,
+    ui_contributions bigint,
+    avg_weekly_wage bigint,
+    avg_annual_pay bigint,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
