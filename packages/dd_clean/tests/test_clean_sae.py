@@ -6,6 +6,8 @@ from datetime import UTC, date, datetime
 
 import polars as pl
 import pytest
+from duckdb import DuckDBPyConnection
+from polars.testing import assert_frame_equal
 
 from dd_clean._polars import verified
 from dd_clean.bls._sae import (
@@ -15,6 +17,8 @@ from dd_clean.bls._sae import (
     SaeTable,
     build_sae,
     industry_level,
+    sae_bands,
+    sae_checks,
     write_sae,
 )
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, tables
@@ -192,25 +196,29 @@ def _built(name: SaeTable) -> pl.DataFrame:
         return build_sae(con, name).collect()
 
 
-def test_every_sae_table_is_declared_as_its_build_writes_it(lake: Execute) -> None:
-    """V13 declares each table with its build's schema, order included, NOT NULL on all but the
-    measures other than employment_not_seasonally_adjusted."""
+def test_v13_declares_the_nine_sae_tables_and_no_other(lake: Execute) -> None:
     with open_lake() as con:
         assert tables(con, "data", "bls.sae") == sorted(
             t.name.rpartition(".")[2] for t in SAE_TABLES.values()
         )
-        for name, schema, _ in SAE_TABLES.values():
-            verified(con, name, schema)
-            nullable: list[str] = [
-                c
-                for (c,) in con.execute(
-                    "select column_name from duckdb_columns() where database_name = 'lake' "
-                    "and schema_name = 'sae' and table_name = ? and is_nullable "
-                    "order by column_index",
-                    [name.rpartition(".")[2]],
-                ).fetchall()
-            ]
-            assert nullable == [c for c in schema if c in SAE_NULLABLE], name
+
+
+@pytest.mark.parametrize("name", list(SAE_TABLES))
+def test_v13_declares_the_table_as_its_build_writes_it(lake: Execute, name: SaeTable) -> None:
+    """Its build's schema, order included, NOT NULL on all but ``SAE_NULLABLE``."""
+    target, schema, _ = SAE_TABLES[name]
+    with open_lake() as con:
+        verified(con, target, schema)
+        nullable: list[str] = [
+            c
+            for (c,) in con.execute(
+                "select column_name from duckdb_columns() where database_name = 'lake' "
+                "and schema_name = 'sae' and table_name = ? and is_nullable "
+                "order by column_index",
+                [target.rpartition(".")[2]],
+            ).fetchall()
+        ]
+        assert nullable == [c for c in schema if c in SAE_NULLABLE]
 
 
 @pytest.mark.parametrize("name", list(SAE_TABLES))
@@ -291,20 +299,99 @@ def test_industry_level_by_code_then_shape(code: str, level: str | None) -> None
 
 def test_write_replaces_the_whole_table(lake: Execute) -> None:
     with open_lake("write") as con:
-        assert write_sae(con, "sae.state_monthly", build_sae(con, "sae.state_monthly")) == 28
+        assert write_sae(con, "sae.state_monthly") == 28
     lake(
         "delete from lake.raw.bls.sae.data_1_alldata "
         "where series_id like 'SMU72%' or series_id like 'SMU06%' and year = 2025"
     )
     with open_lake("write") as con:  # again, from fewer raw rows: none of the first build stays
-        assert write_sae(con, "sae.state_monthly", build_sae(con, "sae.state_monthly")) == 4
+        assert write_sae(con, "sae.state_monthly") == 4
         assert con.sql("select count(*) from lake.data.bls.sae.state_monthly").fetchall() == [(4,)]
+
+
+@pytest.mark.parametrize(
+    ("band", "bands"),
+    [
+        (150_000, [(-(2**15), 2**15 - 1)]),  # the seeds: one slice
+        (30, [(-(2**15), 2025), (2026, 2**15 - 1)]),  # 2013 and 2025 hold 23 + 26 observations
+        (1, [(-(2**15), 2024), (2025, 2025), (2026, 2**15 - 1)]),
+    ],
+)
+def test_bands_start_at_a_year_and_cover_every_year(
+    lake: Execute, monkeypatch: pytest.MonkeyPatch, band: int, bands: list[tuple[int, int]]
+) -> None:
+    monkeypatch.setattr("dd_clean.bls._sae._BAND", band)
+    with open_lake() as con:
+        assert sae_bands(con, "sae.state_monthly") == bands
+
+
+@pytest.mark.parametrize("name", list(SAE_TABLES))
+def test_a_build_in_slices_writes_the_build_of_the_whole_table(
+    lake: Execute, monkeypatch: pytest.MonkeyPatch, name: SaeTable
+) -> None:
+    """A slice per year writes what one collect of ``build_sae`` builds, in key order."""
+    monkeypatch.setattr("dd_clean.bls._sae._BAND", 1)
+    target, schema, key = SAE_TABLES[name]
+    with open_lake("write") as con:
+        whole: pl.DataFrame = build_sae(con, name).collect()
+        assert write_sae(con, name) == len(whole)
+        assert_frame_equal(pl.DataFrame(verified(con, target, schema).order(", ".join(key))), whole)
+
+
+def test_one_vintage_spans_the_slices(lake: Execute, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each year one upload, but not the same: the slices agree, the table does not."""
+    monkeypatch.setattr("dd_clean.bls._sae._BAND", 1)
+    lake(
+        "update lake.raw.bls.sae.data_1_alldata set dd_as_at_date = dd_as_at_date "
+        "+ interval 1 day where year = 2025"
+    )
+    with (
+        open_lake("write") as con,
+        pytest.raises(AssertionError, match="state_monthly failed check one_vintage: ") as e,
+    ):
+        write_sae(con, "sae.state_monthly")
+    assert '{"dd_as_at_date":"2026-05-16T14:00:00+00:00"}' in str(e.value)
+
+
+def test_values_reconcile_refuses_a_frame_that_is_not_the_build(lake: Execute) -> None:
+    with open_lake() as con:
+        built: pl.DataFrame = build_sae(con, "sae.metro_monthly").collect()
+        with pytest.raises(AssertionError, match="failed check values_reconcile: ") as e:
+            sae_checks(con, "sae.metro_monthly", built.filter(pl.col("date") != SEP))
+        assert '{"year":2026,"measure":"employment_not_seasonally_adjusted","built":0,' in str(
+            e.value
+        )
+        moved: pl.DataFrame = built.with_columns(  # a year raw has no observation in
+            year=pl.lit(2030, pl.Int16),
+            date=pl.col("date").dt.offset_by("5y"),
+            dd_effective_date=pl.col("dd_effective_date").dt.offset_by("5y"),
+        ).filter(pl.col("date") == date(2030, 1, 1))
+        with pytest.raises(AssertionError, match="failed check values_reconcile: ") as e:
+            sae_checks(con, "sae.metro_monthly", pl.concat([built, moved]))
+        assert '{"year":2030,"measure":"employment_not_seasonally_adjusted","built":1,' in str(
+            e.value
+        )
+
+
+def test_write_refuses_a_build_that_drifted_from_its_schema(
+    lake: Execute, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def drifted(con: DuckDBPyConnection, name: SaeTable) -> pl.LazyFrame:
+        return build_sae(con, name).with_columns(pl.col("avg_weekly_hours").cast(pl.Float32))
+
+    monkeypatch.setattr("dd_clean.bls._sae.build_sae", drifted)
+    with open_lake("write") as con:
+        with pytest.raises(ValueError, match="the build has drifted") as e:
+            write_sae(con, "sae.state_monthly")
+        assert "'avg_weekly_hours': Float32" in str(e.value)
+        target, schema, _ = SAE_TABLES["sae.state_monthly"]
+        assert pl.DataFrame(verified(con, target, schema)).is_empty()
 
 
 def test_write_refuses_an_empty_build(lake: Execute) -> None:
     lake("delete from lake.raw.bls.sae.data_1_alldata where series_id like 'SMU369356%'")
     with open_lake("write") as con, pytest.raises(ValueError, match="nothing to write"):
-        write_sae(con, "sae.new_york_city_annual", build_sae(con, "sae.new_york_city_annual"))
+        write_sae(con, "sae.new_york_city_annual")
 
 
 def test_a_period_that_is_not_a_month_fails_the_build(lake: Execute) -> None:
@@ -314,7 +401,7 @@ def test_a_period_that_is_not_a_month_fails_the_build(lake: Execute) -> None:
         )
     )
     with open_lake("write") as con, pytest.raises(pl.exceptions.InvalidOperationError):
-        write_sae(con, "sae.new_york_city_monthly", build_sae(con, "sae.new_york_city_monthly"))
+        write_sae(con, "sae.new_york_city_monthly")
 
 
 def _observation(
@@ -338,7 +425,7 @@ def _label(table: str, code: str, name: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("name", "mutations", "check"),
+    ("name", "mutations", "check", "offending"),
     [
         (  # a label table that repeats a code
             "sae.state_monthly",
@@ -349,6 +436,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "unique_key",
+            '{"date":"2013-01-01","state_fips":"72","industry_code":"05000000","rows":2}',
         ),
         (  # an adjusted month with no unadjusted twin
             "sae.state_monthly",
@@ -363,6 +451,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "labels_found",
+            '"date":"2026-08-01","state_fips":"06"',
         ),
         (  # an industry sm.industry does not name
             "sae.state_monthly",
@@ -377,6 +466,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "labels_found",
+            '"industry_code":"55511000","industry_name":null',
         ),
         (  # a new xx000000 code: no level
             "sae.state_monthly",
@@ -392,6 +482,7 @@ def _label(table: str, code: str, name: str) -> str:
                 ),
             ],
             "labels_found",
+            '"industry_code":"95000000","industry_name":"Something New","industry_level":null',
         ),
         (  # a diffusion index of a span no column takes
             "sae.diffusion_index",
@@ -406,6 +497,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "labels_found",
+            '"universe":"states","span_months":null',
         ),
         (
             "sae.metro_monthly",
@@ -417,6 +509,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "effective_matches_period",
+            '{"date":"2026-09-01","metro_code":"19100","industry_code":"00000000","dd_effective_date":"2026-09-01"}',
         ),
         (
             "sae.state_annual",
@@ -431,6 +524,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "annual_unadjusted",
+            '{"series_id":"SMS06000000500000001","year":2025,"period":"M13"}',
         ),
         (  # a data type no column takes
             "sae.state_monthly",
@@ -445,11 +539,13 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "values_reconcile",
+            '{"year":2026,"measure":null,"built":0,"published":1}',
         ),
         (  # two codes of one level that nest
             "sae.state_monthly",
             [_label("industry", "42449110", "Five"), _label("industry", "42449111", "Six")],
             "levels_disjoint",
+            '{"problem":"42449110 nests 42449111"}',
         ),
         (  # state government beside state and local
             "sae.state_monthly",
@@ -465,6 +561,7 @@ def _label(table: str, code: str, name: str) -> str:
                 ),
             ],
             "levels_disjoint",
+            '{"problem":"90940000 beside the state/local split in 2026-09-01 11"}',
         ),
         (  # an area code of no route
             "sae.new_york_city_monthly",
@@ -476,6 +573,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "routed",
+            '{"series_id":"SMU06123450000000001","routes":null}',
         ),
         (
             "sae.state_monthly",
@@ -486,6 +584,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "counts_whole",
+            '"series_id":"SMU06000000500000006","year":2026,"period":"M09","value":12441.6123',
         ),
         (
             "sae.new_york_city_monthly",
@@ -496,6 +595,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "one_vintage",
+            '{"dd_as_at_date":"2026-05-16T14:00:00+00:00"}',
         ),
         (
             "sae.state_monthly",
@@ -506,18 +606,21 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "footnote_whole_row",
+            '"industry_code":"05000000","any":true,"all":false',
         ),
     ],
 )
-def test_a_broken_invariant_fails_its_check_and_writes_nothing(
-    lake: Execute, name: SaeTable, mutations: list[str], check: str
+def test_a_broken_invariant_fails_its_check_and_keeps_the_previous_rows(
+    lake: Execute, name: SaeTable, mutations: list[str], check: str, offending: str
 ) -> None:
+    target, schema, _ = SAE_TABLES[name]
+    with open_lake("write") as con:
+        write_sae(con, name)
+        before: pl.DataFrame = pl.DataFrame(verified(con, target, schema))
     for sql in mutations:
         lake(sql)
-    with (
-        open_lake("write") as con,
-        pytest.raises(AssertionError, match=f"failed check {check}: "),
-    ):
-        write_sae(con, name, build_sae(con, name))
-    with open_lake() as con:
-        assert con.sql(f"select count(*) from {SAE_TABLES[name].name}").fetchall() == [(0,)]  # noqa: S608
+    with open_lake("write") as con:
+        with pytest.raises(AssertionError, match=rf"{target} failed check {check}: ") as e:
+            write_sae(con, name)
+        assert offending in str(e.value)
+        assert_frame_equal(pl.DataFrame(verified(con, target, schema)), before)

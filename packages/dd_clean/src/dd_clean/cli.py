@@ -216,9 +216,7 @@ def build(
                 | "sae.new_york_city_annual"
                 | "sae.diffusion_index"
             ):
-                wrote(
-                    bls.SAE_TABLES[table].name, bls.write_sae(con, table, bls.build_sae(con, table))
-                )
+                wrote(bls.SAE_TABLES[table].name, bls.write_sae(con, table))
             case "qcew.quarterly" | "qcew.annual":
 
                 def write_year(y: int) -> None:

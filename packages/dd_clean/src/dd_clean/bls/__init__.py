@@ -83,6 +83,7 @@ from dd_clean.bls._sae import (
     SaeTable,
     Universe,
     build_sae,
+    sae_bands,
     sae_checks,
     write_sae,
 )
@@ -149,6 +150,7 @@ __all__ = [
     "oews_years",
     "qcew_checks",
     "qcew_years",
+    "sae_bands",
     "sae_checks",
     "scan",
     "write_ces",

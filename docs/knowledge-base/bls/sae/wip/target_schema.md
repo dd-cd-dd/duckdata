@@ -270,30 +270,36 @@ this one.
   lineage columns, with the route of section 2 as the pushed-down `where` (for example
   `substr(series_id, 6, 5) = '00000' and substr(series_id, 4, 2) not in ('00', '99') and right(series_id, 2) <> '26'
   and value is not null`), plus the four small label tables. `sae.series` is read by the `routed` check only.
-- **Pivot** (whole table): decode seasonal, state, area, industry and data type from `series_id`; `group_by` the
-  key and `agg` one `when(measure).then(value).max()` per measure, `preliminary` and the lineage `max`, as
-  `build_ces`; then the unit conversion, `industry_level`, `supersector_code` and the label joins; sort by the key.
-  An annual table reads its route's monthly rows beside its `M13` rows and nulls an `M13` value whose series has
-  fewer than 12 monthly values that year (a count per `series_id` and `year`).
-- **Grain**: whole table, one `_polars.replace` (`where = "true"`) per table, so each table holds one vintage. The
-  frame is collected once, the checks below run on it, and it is written.
-- **Memory, measured** with the build as written (whole tables, DuckDB's default threads, every check, the lake
-  insert): peak RSS 4.88-4.91 GB on `metro_monthly`, the largest (one CLI run of all nine tables: 4.91 GB, 18 s),
-  3.13 GB on `state_monthly`, under 2.8 GB on every other table. That is under the 10 GB per-process budget of the
-  build stage, so the year chunks and `threads = 4` of the first design (measured at 3.33-3.50 GB against a 4 GB
-  budget) are not used: they are a memory optimisation left to a later stage, which must reproduce these tables
-  exactly. Read and pivoted whole, the first design measured 3.87-4.20 GB without the checks' second read of raw.
+- **Pivot**: decode seasonal, state, area, industry and data type from `series_id`; `group_by` the key and `agg`
+  one `when(measure).then(value).max()` per measure, `preliminary` and the lineage `max`, as `build_ces`; then the
+  unit conversion, `industry_level`, `supersector_code` and the label joins; sort by the key. An annual table reads
+  its route's monthly rows beside its `M13` rows and nulls an `M13` value whose series has fewer than 12 monthly
+  values that year (a count per `series_id` and `year`).
+- **Grain**: the route is read once per table; the lazy pivot is collected a slice of years at a time
+  (`sae_bands`: consecutive years of about 150,000 raw observations each, together covering every year), polars
+  pushing each slice's `year` filter down to the rows read. The year is in every key, so the slices concatenate
+  into the table in key order. The checks run a slice at a time against a second read; the table is then written
+  whole, one `_polars.replace` (`where = "true"`), so it holds one vintage.
+- **Memory, measured** (2026-11-15, `/usr/bin/time -v` of `dd-clean bls build`, every check and the lake insert
+  included, DuckDB's default threads): peak RSS 2.8 GB on `metro_monthly` (7-8 s), 1.7 GB on `state_monthly`,
+  1.3 GB or less on every other table; pivoting whole tables, as the first build did, peaked at 4.19 GB and 3.10 GB.
+  A pivot peaks at about 1 KB per row it builds (0.12 GB for a metro year, 2.2 GB above the read for the whole of
+  `metro_monthly`), so the slices keep it small. What bounds a build is then the route's raw rows (`metro_monthly`:
+  4,861,317 x 8 columns, 0.65 GB), the table's rows (4,353,969 x 22, 0.83 GB, twice while copied into one chunk)
+  and the insert, which reads the Arrow stream as a copy and writes a parquet file per DuckDB thread.
 - **Migration**: `incubator/V13__data_bls_sae_by_question.sql`: `create schema lake.data.bls.sae` and the nine
   tables of section 4, NOT NULL on every column but the nullable measures, a comment per table naming its key, one
   header comment on which `industry_level` values add up (section 5), the data type code beside each measure, as
   `V10` and `V8` do.
 
-**Checks** (each a query of offending rows, before the write; they run in this order, except that
-`annual_unadjusted` runs before `values_reconcile`, which an adjusted `M13` would also fail):
+**Checks** (each a query of offending rows, before the write). First those of the label files: `routed` and the
+`sae.industry` half of `levels_disjoint`. Then, a slice of years at a time, the others in this order, except that
+`annual_unadjusted` runs before `values_reconcile`, which an adjusted `M13` would also fail. Last `one_vintage`,
+over every slice's observations:
 
 | Check | Invariant | Catches |
 |---|---|---|
-| `unique_key` | One row per key (per chunk; the date or year is in every key) | A label table with a duplicate code fanning rows out |
+| `unique_key` | One row per key (per slice of years; the date or year is in every key) | A label table with a duplicate code fanning rows out |
 | `labels_found` | Only the nullable measures are null | An unknown `xx000000` code (no `industry_level`), an unknown state, area, industry or data type span, a period that is not a month, an employment value missing where another measure is published |
 | `effective_matches_period` | `dd_effective_date` is the first of the month after `date` (January 1 of `year + 1` for annual rows) | A rule changed in `dd_scrape` only |
 | `values_reconcile` | Per year and measure (seasonal code and data type), the count of the table's non-null measure values equals the count of raw non-null values of its route, type `26` aside, less the partial-year `M13` values on annual tables. Value equality is proven cell by cell outside the build (section 7) | Two observations on one key and measure; a new data type the pivot drops |
