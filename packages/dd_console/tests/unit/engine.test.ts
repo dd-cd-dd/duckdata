@@ -14,7 +14,7 @@ import {
 } from "@duckdb/duckdb-wasm/blocking";
 import { beforeAll, describe, expect, it } from "vitest";
 import { duckdbErrorPrefix, duckdbErrorText, MEMORY_LIMIT_GB } from "../../src/shared/protocol";
-import { CLASSIFY_SQL } from "../../src/shared/sql";
+import { classifySql } from "../../src/shared/sql";
 import { rowsFromStream } from "../../src/store";
 
 const DIST = new URL("../../node_modules/@duckdb/duckdb-wasm/dist/", import.meta.url);
@@ -40,7 +40,7 @@ beforeAll(async () => {
 });
 
 /**
- * What CLASSIFY_SQL returns for `sql`: $.error as text, its type, the statement count, and the
+ * What classifySql returns for `sql`: $.error as text, its type, the statement count, and the
  * functions that make a SELECT uncacheable. The lists are joined in SQL: the Node build loads its
  * own CommonJS copy of apache-arrow, so its vectors are not instances of this file's Vector (in
  * the browser bundle there is one copy).
@@ -53,7 +53,7 @@ function classified(sql: string): {
   outside: string[];
 } {
   const table = conn.query<{ e: Utf8; et: Utf8; n: Int32; v: Utf8; o: Utf8 }>(
-    `select e, et, n, array_to_string(volatile, ',') v, array_to_string(outside, ',') o from (${CLASSIFY_SQL(sql)})`,
+    `select e, et, n, array_to_string(volatile, ',') v, array_to_string(outside, ',') o from (${classifySql(sql)})`,
   );
   const value = (column: "e" | "et" | "n" | "v" | "o"): unknown => table.getChild(column)?.get(0);
   const list = (text: unknown): string[] =>
@@ -119,7 +119,7 @@ function thrownBy(call: () => unknown): string {
   return "(nothing thrown)";
 }
 
-describe("CLASSIFY_SQL", () => {
+describe("classifySql", () => {
   const select = (n: number, volatile: string[] = [], outside: string[] = []) => ({
     e: "false",
     et: "",

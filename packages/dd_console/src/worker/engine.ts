@@ -71,7 +71,7 @@ import {
 import {
   attachSql,
   buildCatalog,
-  CLASSIFY_SQL,
+  classifySql,
   COLUMNS_SQL,
   EXTENSIONS,
   KEYWORDS_SQL,
@@ -318,7 +318,7 @@ function textListAt<T extends TypeMap>(
 }
 
 /**
- * CLASSIFY_SQL's verdict, plus what came back, for the boot probe's error message. "empty" is text
+ * classifySql's verdict, plus what came back, for the boot probe's error message. "empty" is text
  * that parses to no statement at all (only comments). `parse` is "rejected" only when DuckDB's
  * parser rejected the whole text, so running it runs nothing.
  */
@@ -339,7 +339,7 @@ function classify(
     n: Int32;
     volatile: List<Utf8>;
     outside: List<Utf8>;
-  }>(CLASSIFY_SQL(sql));
+  }>(classifySql(sql));
   const e: unknown = table.getChild("e")?.get(0);
   const et: unknown = table.getChild("et")?.get(0);
   const n: unknown = table.getChild("n")?.get(0);

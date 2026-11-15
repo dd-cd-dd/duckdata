@@ -194,7 +194,7 @@ const sqlList = (names: readonly string[]): string => names.map(sqlString).join(
  *   (repeat) is never taken for one. Names are not looked up in duckdb_functions(), so a table
  *   function of an extension that is not loaded yet still counts.
  */
-export function CLASSIFY_SQL(sql: string): string {
+export function classifySql(sql: string): string {
   return `with j as (select json_serialize_sql(${sqlString(sql)}) j),
 calls as (select lower(unnest(json_extract_string(j, '$..function_name'))) name from j),
 bare as (

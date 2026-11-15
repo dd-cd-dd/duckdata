@@ -3,7 +3,7 @@ import type { CatalogNode } from "../../src/shared/protocol";
 import {
   attachSql,
   buildCatalog,
-  CLASSIFY_SQL,
+  classifySql,
   type ColumnRow,
   qualifiedName,
   quoteIdent,
@@ -26,8 +26,8 @@ describe("sqlString", () => {
     expect(sqlString(text)).toBe(expected);
   });
 
-  it("embeds user text in CLASSIFY_SQL as one literal", () => {
-    const sql = CLASSIFY_SQL("select 'a'; drop table x");
+  it("embeds user text in classifySql as one literal", () => {
+    const sql = classifySql("select 'a'; drop table x");
     expect(sql).toContain("json_serialize_sql('select ''a''; drop table x')");
   });
 
