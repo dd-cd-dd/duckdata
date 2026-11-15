@@ -145,8 +145,8 @@ each OEWS workbook table's rows per year as the year lands (`lake.data.bls.oews.
 its rows once, and each CES table its rows once. Results go to stdout, so they pipe. A table that fails is logged
 to stderr through [loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed.
 A bare `build` (the eight OEWS and two CES tables) took 100 s on 2026-11-13; on the 2026-11-10 CES upload (8.4 million
-observations), building the four CES tables with their checks takes about 6 s at a peak RSS of 4.1 GB (`ces.monthly`
-reads its 8.1 million observations at once).
+observations), building the four CES tables with their checks takes about 5 s at a peak RSS of 2.2 GB (`ces.monthly`
+reads its 8.1 million observations in four year bands, the largest 2.8 million).
 
 ## Python
 

@@ -251,10 +251,17 @@ No accounting identity is asserted (#022, #030 stay reference figures), as in th
 
 **Build deviations** (the proof of concept against the design above):
 
-- *Read*: `ces.monthly` reads its 8,069,884 observations in one read, not in four year bands. This stage builds for
-  correctness, not memory: the four tables with all their checks peak at 4.1 GB RSS (measured with `/usr/bin/time -v`,
-  `dd-clean bls build` of the four tables, 6 s), inside the 10 GB a process may use. Banding is left to the
-  optimisation stage, which must reproduce these tables exactly.
+- *Read*: the proof of concept read `ces.monthly`'s 8,069,884 observations in one read (4.0-4.4 GB peak RSS with its
+  checks). The optimisation stage reads them in the four year bands above, as designed, and reproduces the four tables
+  exactly (row count, a hash of every row and every column's nulls). Each band is merged by spreading each observation to
+  its measure's column and taking one `max` per column (a `filter(...).max()` per data type held more), then collected
+  before the next is read; the checks reduce each band of raw observations to its offending rows the same way. Measured
+  with `/usr/bin/time -v` (2026-11-15, `dd-clean bls build <table>`, checks included): `ces.monthly` 2.0-2.2 GB in about
+  4 s, bounded by the largest band (2,842,930 rows x 8 columns, 2016 on) and its 27-column merge; `ces.annual` 0.55 GB,
+  `ces.diffusion` and `ces.collection_rates` 0.25 GB each, read whole (four reads cost them 45 MB more). Also measured,
+  and not taken: the streaming engine (no gain), matching footnotes by regex instead of splitting them (0.07 GB), and
+  bands of 8 / 4 / 2 years after 1990 (the merge alone at 1.54 / 1.34 / 1.21 GB against 1.74 GB, for 0.05 / 0.2 / 0.7 s
+  more and up to 20 reads): the four designed bands keep the build well inside the 10 GB a process may use.
 - *`supersector_parent`* also checks the code prefix (the rule #047 measured with 0 mismatches). As first written the
   check could not see a re-sorted `ce.industry`: moving `65000000` to the front made `65621100`'s nearest level-2 row
   `60000000`, still one of the 11 codes, so the check passed on a wrong parent. With the prefix rule it fails.
@@ -278,7 +285,7 @@ unless `display_level = 2` is also filtered), that CES `industry_code` is not QC
   (16.2x for 2026-09) or `ces.annual` (8.1x for 2025). Section 1 gives the measured alternatives (3.5x for a detail
   table, 8.1x for an adjusted-only table) and why a split only renames the `display_level = 2` filter.
 - *Lazy narwhals frames over DuckDB relations, used for CES*: replaced by lazy polars through `dd_clean._polars`, as
-  OEWS, with the monthly read in four year bands (1.77 GB against 2.90 GB in one read of the same rows). The row moves to "Used for
+  OEWS, with the monthly read in four year bands (2.0-2.2 GB with its checks against 4.0-4.4 GB in one read). The row moves to "Used for
   QCEW" and the banded read becomes a new row.
 - *Codes verbatim beside names*: `ces.collection_rates` carries no `industry_code`. The series are filed under
   `00000000` and `05000000` but measure the survey; the total-private scope of RR is in its column name (`private_`).
