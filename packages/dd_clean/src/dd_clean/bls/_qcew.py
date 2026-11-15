@@ -26,7 +26,7 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._polars import read, replace, verified
-from dd_clean.bls._oews import Table
+from dd_clean.bls._oews import Table, _refuse
 from dd_scrape.bls import LINEAGE_SCHEMA, bls_table, qcew
 from duckdata import EFFECTIVE_DATE, LINEAGE, table
 
@@ -310,14 +310,34 @@ def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewP
     return periods
 
 
-def _codes(geography: QcewGeography) -> str:
-    """The ``agglvl_code``s of ``geography`` as a SQL list: ``'10', '11', ...``."""
-    return ", ".join(f"'{c}'" for c, (g, _) in QCEW_LEVELS.items() if g == geography)
+def _cells(
+    con: duckdb.DuckDBPyConnection,
+    table: QcewDataTable,
+    period: QcewPeriod,
+    columns: list[str],
+    where: str,
+) -> pl.LazyFrame:
+    """The ``columns`` of ``period``'s raw rows at ``table``'s ``agglvl_code``s that pass ``where``.
+
+    The period, the levels and ``where`` (a DuckDB predicate written from literals only) are
+    pushed into the lake's scan, so only those rows cross: a county quarter is 2.9M of the
+    yearly file's 14.6M rows, and every other table's quarter at most 137k.
+    """
+    source: Table = QCEW_FILES[QCEW_SOURCES[table.grain]]
+    levels: str = ", ".join(f"'{c}'" for c, (g, _) in QCEW_LEVELS.items() if g == table.geography)
+    return read(
+        con,
+        source.name,
+        source.schema.to_polars(),
+        columns=columns,
+        where=f"year = {period.year} and qtr = '{period.qtr}' and agglvl_code in ({levels}) "
+        f"and {where}",
+    )
 
 
-def _where(period: QcewPeriod) -> str:
-    """The SQL predicate selecting ``period``'s rows of its single file: literals only."""
-    return f"year = {period.year} and qtr = '{period.qtr}'"
+def _titles(con: duckdb.DuckDBPyConnection, name: QcewFile, columns: list[str]) -> pl.LazyFrame:
+    """The ``columns`` of every row of the title file ``name``."""
+    return read(con, QCEW_FILES[name].name, QCEW_FILES[name].schema.to_polars(), columns=columns)
 
 
 def build_qcew(
@@ -335,6 +355,12 @@ def build_qcew(
     code without a title or a label keeps its row with a null, which ``labels_found`` refuses. The
     three lineage columns are the raw data row's, never a title table's or the build's clock.
     ``ValueError`` for a period of the other grain.
+
+    Memory: only the table's levels of the period cross from the lake, 18 columns at most; the
+    rows are decoded and sorted before the names are joined on, and a name is decoded once per
+    title (4,649 areas, 2,678 industries), not once per row. The largest build, a county quarter
+    (2026 Q1: 2,908,274 raw rows, 292 MB; 25 columns built, 528 MB), collects at a peak of
+    2.9 GB RSS (3.3 GB when the 25 built columns were sorted and the names decoded per row).
     """
     target: QcewDataTable = QCEW_TABLES[table]
     geography: QcewGeography = target.geography
@@ -343,41 +369,18 @@ def build_qcew(
         raise ValueError(f"{target.name}: {period} is not a period of its {grain} single file")
     measures: Mapping[str, str] = QCEW_MEASURES[grain]
     latest: int = max(p.year for p in qcew_periods(con, "quarterly"))
-    source: Table = QCEW_FILES[QCEW_SOURCES[grain]]
     published: pl.Expr = pl.col("disclosure_code").is_null()
     area: pl.Expr = pl.col("area_fips")
     quarter: pl.Expr = pl.col("qtr").cast(pl.Int8)
-    rows: pl.LazyFrame = read(
-        con,
-        source.name,
-        source.schema.to_polars(),
-        columns=[
-            "area_fips",
-            "own_code",
-            "industry_code",
-            "agglvl_code",
-            "year",
-            "qtr",
-            "disclosure_code",
-            *measures.values(),
-            *LINEAGE,
-        ],
-        where=f"{_where(period)} and agglvl_code in ({_codes(geography)}) "
-        "and disclosure_code is distinct from '-'",
-    )
-    if grain == "quarterly":
-        rows = rows.filter(~(published & pl.all_horizontal(pl.col(*measures.values()) == 0)))
     has_jobs: pl.Expr = (
         pl.sum_horizontal("month1_emplvl", "month2_emplvl", "month3_emplvl") != 0
         if grain == "quarterly"
         # no 12-month sum in the annual file, and pay is real where the rounded average is 0
         else (pl.col("annual_avg_emplvl") != 0) | (pl.col("avg_annual_pay") != 0)
     )
-    # the postal codes of a CBSA or CSA title: "Abilene, TX MSA" -> TX, "..., GA-AL CSA" -> GA-AL
-    states: pl.Expr = pl.col("area_title").str.extract(
-        r", ([A-Z]{2}(?:-[A-Z]{2})*) (?:MSA|MicroSA|CSA|Combined Statistical)$", 1
-    )
-    columns: Mapping[str, pl.Expr] = {
+    # a state's or county's place in the U.S. total is in its code, a CBSA's or CSA's in its title
+    by_code: bool = geography in ("state", "county")
+    cells: Mapping[str, pl.Expr] = {  # a row's columns from its own raw cell
         "year": pl.col("year"),
         "quarter": quarter,
         "date": pl.date(pl.col("year"), quarter * 3 - 2, 1),
@@ -386,20 +389,13 @@ def build_qcew(
         "metro_code": pl.when(area.str.contains(r"^C[0-9]{4}$")).then(
             area.str.slice(1) + pl.lit("0")
         ),
-        "area_name": pl.col("area_title").str.replace_all(
-            " -- Statewide$|, not unknown$| MSA$| MicroSA$| CSA$| Combined Statistical$", ""
-        ),
         "state_fips": area.str.slice(0, 2),
-        "in_us_total": ~area.str.slice(0, 2).is_in(["72", "78"])
-        if geography in ("state", "county")
-        else ~states.str.contains(r"(?:^|-)(?:PR|VI)(?:-|$)"),
+        **({"in_us_total": ~area.str.slice(0, 2).is_in(["72", "78"])} if by_code else {}),
         "ownership_code": pl.col("own_code"),
         "ownership": pl.col("own_code").replace_strict(
             _OWNERSHIPS, default=None, return_dtype=pl.String
         ),
         "industry_code": pl.col("industry_code"),
-        # "10 Total, all industries", "NAICS 31-33 Manufacturing", "NAICS12 21111 Oil and gas ..."
-        "industry_name": pl.col("industry_title").str.replace_all(r"^(NAICS\d* )?[0-9-]+ ", ""),
         "aggregation_level": pl.col("agglvl_code").replace_strict(
             {c: level for c, (g, level) in QCEW_LEVELS.items() if g == geography},
             default=None,
@@ -417,33 +413,76 @@ def build_qcew(
         },
         **{c: pl.col(c) for c in LINEAGE},  # the data row's own: the titles contribute none
     }
+    titled: Mapping[str, pl.Expr] = {  # an area's columns from its title
+        "area_name": pl.col("area_title").str.replace_all(
+            " -- Statewide$|, not unknown$| MSA$| MicroSA$| CSA$| Combined Statistical$", ""
+        ),
+        **(
+            {}
+            if by_code
+            # the postal codes of a CBSA or CSA title: "Abilene, TX MSA" -> TX, "..., GA-AL CSA"
+            else {
+                "in_us_total": ~pl.col("area_title")
+                .str.extract(
+                    r", ([A-Z]{2}(?:-[A-Z]{2})*) (?:MSA|MicroSA|CSA|Combined Statistical)$", 1
+                )
+                .str.contains(r"(?:^|-)(?:PR|VI)(?:-|$)")
+            }
+        ),
+    }
+    rows: pl.LazyFrame = _cells(
+        con,
+        target,
+        period,
+        [
+            "area_fips",
+            "own_code",
+            "industry_code",
+            "agglvl_code",
+            "year",
+            "qtr",
+            "disclosure_code",
+            *measures.values(),
+            *LINEAGE,
+        ],
+        "disclosure_code is distinct from '-'",
+    )
     return (
-        rows.join(
-            read(con, *_raw("qcew.area_titles"), columns=["area_fips", "area_title"]),
-            on="area_fips",
+        (
+            rows.filter(~(published & pl.all_horizontal(pl.col(*measures.values()) == 0)))
+            if grain == "quarterly"
+            else rows
+        )
+        # every table keeps the joins' keys to the last select, national and CSA tables too
+        .select(
+            **{
+                c: e
+                for c, e in cells.items()
+                if c in (*target.schema, "area_code", "industry_code")
+            }
+        )
+        .sort(target.key)
+        .join(
+            _titles(con, "qcew.area_titles", ["area_fips", "area_title"]).select(
+                area_code=area, **{c: e for c, e in titled.items() if c in target.schema}
+            ),
+            on="area_code",
             how="left",
+            maintain_order="left",
         )
         .join(
-            read(con, *_raw("qcew.industry_titles"), columns=["industry_code", "industry_title"]),
+            _titles(con, "qcew.industry_titles", ["industry_code", "industry_title"]).select(
+                "industry_code",
+                # "10 Total, all industries", "NAICS 31-33 Manufacturing", "NAICS12 21111 Oil ..."
+                industry_name=pl.col("industry_title").str.replace_all(
+                    r"^(NAICS\d* )?[0-9-]+ ", ""
+                ),
+            ),
             on="industry_code",
             how="left",
+            maintain_order="left",
         )
-        .select(**{c: columns[c] for c in target.schema})
-        .sort(target.key)
-    )
-
-
-def _raw(name: QcewFile) -> tuple[str, pl.Schema]:
-    """The lake table of the QCEW file ``name`` and its exact schema, as ``read`` takes them."""
-    return QCEW_FILES[name].name, QCEW_FILES[name].schema.to_polars()
-
-
-def _refuse(target: str, check: str, invariant: str, offending: pl.LazyFrame) -> None:
-    """``AssertionError`` naming ``check`` and up to five ``offending`` rows, if there is any."""
-    sample: pl.DataFrame = offending.head(5).collect()
-    assert sample.is_empty(), (  # noqa: S101
-        f"{target} failed check {check}: {invariant} Offending rows (up to 5):\n"
-        f"{sample.write_ndjson()}"
+        .select(target.schema.names())
     )
 
 
@@ -457,11 +496,15 @@ def qcew_checks(
     ``csa_*``); ``effective_matches_period`` (``dd_effective_date`` is the first of August,
     December, March and June of the next year for Q1-Q4, June of the next year for an annual row);
     ``rows_reconcile`` (the frame's keys are exactly the period's raw keys of the table's
-    ``agglvl_code``s without the fillers, with as many employment values as raw publishes there).
-    Then three assumptions about raw in the period: ``levels_known`` (every ``agglvl_code`` is in
-    ``QCEW_LEVELS`` or ``QCEW_LEFT_OUT``), ``disclosure_domain`` (``disclosure_code`` is null,
-    ``N`` or ``-``) and ``suppressed_zero`` (an ``N`` row holds 0 in every measure but its
-    establishments). Being ``assert``s, they need a Python that is not run with ``-O``.
+    ``agglvl_code``s without the fillers, told apart in DuckDB SQL rather than by the build's
+    polars, with as many employment values as raw publishes there). Then three assumptions about
+    raw in the period: ``levels_known`` (every ``agglvl_code`` is in ``QCEW_LEVELS`` or
+    ``QCEW_LEFT_OUT``), ``disclosure_domain`` (``disclosure_code`` is null, ``N`` or ``-``) and
+    ``suppressed_zero`` (an ``N`` row holds 0 in every measure but its establishments). Being
+    ``assert``s, they need a Python that is not run with ``-O``.
+
+    Memory: on a county quarter the checks add 0.4 GB RSS to the built frame; the raw keys of
+    ``rows_reconcile`` are 4 columns, the fillers being dropped in the lake's scan.
     """
     target, schema, key, geography, grain = QCEW_TABLES[table]
     measures: Mapping[str, str] = QCEW_MEASURES[grain]
@@ -507,43 +550,30 @@ def qcew_checks(
         )
         .select(*key, EFFECTIVE_DATE),
     )
-    # the period's raw cells, read again and decoded on their own: keys and publication only
-    raw: pl.LazyFrame = (
-        read(
-            con,
-            *_raw(QCEW_SOURCES[grain]),
-            columns=[
-                "area_fips",
-                "own_code",
-                "industry_code",
-                "disclosure_code",
-                *measures.values(),
-            ],
-            where=f"{_where(period)} and agglvl_code in ({_codes(geography)})",
-        )
-        .filter(pl.col("disclosure_code").ne_missing(pl.lit("-")))
-        .filter(
-            pl.col("disclosure_code").is_not_null()
-            | ~pl.all_horizontal(pl.col(*measures.values()) == 0)
-            if grain == "quarterly"
-            else pl.lit(value=True)
-        )
-        .select(
-            year=pl.lit(period.year, pl.Int16),
-            quarter=pl.lit(int(period.qtr) if period.qtr != "A" else 0, pl.Int8),
-            area_code=pl.col("area_fips"),
-            ownership_code=pl.col("own_code"),
-            industry_code=pl.col("industry_code"),
-            published=pl.col("disclosure_code").is_null(),
-        )
-        .select(*key, "published")
+    zero: str = " and ".join(f"{c} = 0" for c in measures.values())
+    keyed: Mapping[str, pl.Expr] = {  # the period's raw cells under the table's key
+        "year": pl.lit(period.year, pl.Int16),
+        **({"quarter": pl.lit(int(period.qtr), pl.Int8)} if grain == "quarterly" else {}),
+        "area_code": pl.col("area_fips"),
+        "ownership_code": pl.col("own_code"),
+        "industry_code": pl.col("industry_code"),
+    }
+    raw: pl.LazyFrame = _cells(
+        con,
+        QCEW_TABLES[table],
+        period,
+        ["area_fips", "own_code", "industry_code", "disclosure_code"],
+        "disclosure_code is distinct from '-'"
+        + (f" and (disclosure_code is not null or not ({zero}))" if grain == "quarterly" else ""),
+    ).select(
+        **{c: e for c, e in keyed.items() if c in key},
+        published=pl.col("disclosure_code").is_null(),
     )
     _refuse(
         target,
         "rows_reconcile",
-        f"{period} holds one row per cell of its single file in raw.bls.qcew, and as many "
-        "employment values as raw publishes there (a row lost or extra, a disclosed value nulled, "
-        "or a frame that is not this period's build).",
+        f"{period} holds one row per cell of its single file in raw.bls.qcew (a row lost or "
+        "extra, or a frame that is not this period's build).",
         pl.concat(
             [
                 raw.join(built.lazy(), on=key, how="anti").select(
@@ -552,29 +582,25 @@ def qcew_checks(
                 built.lazy()
                 .join(raw, on=key, how="anti")
                 .select(*key, problem=pl.lit("built, not in raw.bls.qcew")),
-                pl.concat(
-                    [
-                        built.lazy().select(
-                            values=pl.sum_horizontal(pl.col(employment).count()).cast(pl.Int64),
-                            published=pl.lit(0, pl.Int64),
-                        ),
-                        raw.select(
-                            values=pl.lit(0, pl.Int64),
-                            published=(pl.col("published").sum() * len(employment)).cast(pl.Int64),
-                        ),
-                    ]
-                )
-                .sum()
-                .filter(pl.col("values") != pl.col("published"))
-                .select(
-                    *(pl.lit(None).alias(c).cast(schema[c]) for c in key),
-                    problem=pl.format(
-                        "{} employment values built, raw publishes {}", "values", "published"
-                    ),
-                ),
             ]
         ),
     )
+    _refuse(
+        target,
+        "rows_reconcile",
+        f"{period} holds as many employment values as raw.bls.qcew publishes there (a disclosed "
+        "value nulled).",
+        pl.concat(
+            [
+                built.lazy().select(
+                    built=pl.sum_horizontal(pl.col(employment).count()).cast(pl.Int64)
+                ),
+                raw.select(published=(pl.col("published").sum() * len(employment)).cast(pl.Int64)),
+            ],
+            how="horizontal",
+        ).filter(pl.col("built") != pl.col("published")),
+    )
+    source: Table = QCEW_FILES[QCEW_SOURCES[grain]]
     every: str = ", ".join(f"'{c}'" for c in (*QCEW_LEVELS, *QCEW_LEFT_OUT))
     _refuse(
         target,
@@ -583,21 +609,22 @@ def qcew_checks(
         "would otherwise be left out of every table).",
         read(
             con,
-            *_raw(QCEW_SOURCES[grain]),
+            source.name,
+            source.schema.to_polars(),
             columns=["agglvl_code"],
-            where=f"{_where(period)} and agglvl_code not in ({every})",
+            where=f"year = {period.year} and qtr = '{period.qtr}' and agglvl_code not in ({every})",
         ).unique(),
     )
     _refuse(
         target,
         "disclosure_domain",
         "disclosure_code is null (published), N (suppressed) or - (no cell).",
-        read(
+        _cells(
             con,
-            *_raw(QCEW_SOURCES[grain]),
-            columns=["area_fips", "own_code", "industry_code", "agglvl_code", "disclosure_code"],
-            where=f"{_where(period)} and agglvl_code in ({_codes(geography)}) "
-            "and disclosure_code not in ('N', '-')",
+            QCEW_TABLES[table],
+            period,
+            ["area_fips", "own_code", "industry_code", "agglvl_code", "disclosure_code"],
+            "disclosure_code not in ('N', '-')",
         ),
     )
     zeroed: list[str] = [c for c in measures.values() if not c.endswith("_estabs")]
@@ -606,12 +633,12 @@ def qcew_checks(
         "suppressed_zero",
         "a suppressed (N) row holds 0 in every measure but its establishments, so nulling them "
         "discards nothing.",
-        read(
+        _cells(
             con,
-            *_raw(QCEW_SOURCES[grain]),
-            columns=["area_fips", "own_code", "industry_code", "agglvl_code", *zeroed],
-            where=f"{_where(period)} and agglvl_code in ({_codes(geography)}) "
-            f"and disclosure_code = 'N' and ({' or '.join(f'{c} <> 0' for c in zeroed)})",
+            QCEW_TABLES[table],
+            period,
+            ["area_fips", "own_code", "industry_code", "agglvl_code", *zeroed],
+            f"disclosure_code = 'N' and ({' or '.join(f'{c} <> 0' for c in zeroed)})",
         ),
     )
 

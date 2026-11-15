@@ -770,10 +770,8 @@ def test_a_build_that_is_not_its_periods_cells_fails_rows_reconcile(seeded: Exec
                         pl.col("employment_month2")
                     )
                 ),
-                (
-                    '{"year":null,"quarter":null,"area_code":null,"ownership_code":null,'
-                    '"industry_code":null,"problem":"5 employment values built, raw publishes 6"}\n'
-                ),
+                "employment values as raw.bls.qcew publishes there (a disclosed value nulled). "
+                'Offending rows (up to 5):\n{"built":5,"published":6}\n',
             ),
             (  # another period's build
                 build_qcew(con, table, Q(2025, "2")).collect(),
