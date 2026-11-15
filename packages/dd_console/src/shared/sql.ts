@@ -1,0 +1,176 @@
+// SQL text the worker sends to DuckDB, identifier quoting for the tree, and the pure step that
+// turns catalog rows into the tree. User text is only ever embedded through sqlString.
+
+import type { CatalogNode } from "./protocol";
+
+/** A SQL string literal: single quotes, with embedded quotes doubled. */
+export function sqlString(text: string): string {
+  return `'${text.replaceAll("'", "''")}'`;
+}
+
+/**
+ * An identifier as the user would type it: bare when it is a plain lower-case name that is not a
+ * word DuckDB needs quoted (reserved, type_function or column_name keywords), otherwise wrapped in
+ * double quotes with embedded quotes doubled. Unreserved words such as data, value, type and year
+ * stay bare.
+ */
+export function quoteIdent(name: string, quoteWords: readonly string[]): string {
+  return /^[a-z_][a-z0-9_]*$/.test(name) && !quoteWords.includes(name)
+    ? name
+    : `"${name.replaceAll('"', '""')}"`;
+}
+
+/** A dotted name, e.g. lake.raw.bls.oews.series, with each part quoted as needed. */
+export function qualifiedName(path: readonly string[], quoteWords: readonly string[]): string {
+  return path.map((part) => quoteIdent(part, quoteWords)).join(".");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Boot SQL
+// ---------------------------------------------------------------------------------------------
+
+/** Loaded explicitly, in this order, before ATTACH; nothing relies on autoloading. */
+export const EXTENSIONS = ["httpfs", "ducklake", "json"] as const;
+
+/** Attach the published lake read-only, with its data path pointed at <lakeUrl>duckdata/. */
+export function attachSql(lakeUrl: string): string {
+  return (
+    `ATTACH ${sqlString(`ducklake:${lakeUrl}catalog.duckdb`)} AS lake ` +
+    `(READ_ONLY, DATA_PATH ${sqlString(`${lakeUrl}duckdata/`)}, OVERRIDE_DATA_PATH true)`
+  );
+}
+
+/** Columns: sid, st (both varchar). */
+export const SNAPSHOT_SQL =
+  "select snapshot_id::varchar sid, snapshot_time::varchar st from lake.snapshots() " +
+  "order by snapshot_id desc limit 1";
+
+/** Columns: v, s (both varchar). */
+export const VERSION_SQL = "select library_version v, source_id s from pragma_version()";
+
+/** Columns: schema_oid varchar, path varchar[]; parents before children. */
+export const SCHEMAS_SQL = `with recursive s(oid, path) as (
+  select oid, [schema_name] from duckdb_schemas() where database_name = 'lake' and parent_schema_oid is null
+  union all
+  select c.oid, list_append(s.path, c.schema_name) from duckdb_schemas() c join s on c.parent_schema_oid = s.oid where c.database_name = 'lake')
+select oid::varchar schema_oid, path from s order by path`;
+
+/** Columns: schema_oid, table_name, est_rows, column_name, data_type (varchar), is_nullable. */
+export const COLUMNS_SQL = `select t.schema_oid::varchar schema_oid, t.table_name, t.estimated_size::varchar est_rows, c.column_name, c.data_type, c.is_nullable
+from duckdb_tables() t join duckdb_columns() c on c.table_oid = t.table_oid
+where t.database_name = 'lake' order by t.schema_oid, t.table_name, c.column_index`;
+
+/** Columns: keyword_name, keyword_category (both varchar). */
+export const KEYWORDS_SQL =
+  "select keyword_name, keyword_category from duckdb_keywords() order by 1";
+
+/** duckdb_keywords() categories whose words quoteIdent must quote. */
+export const QUOTE_CATEGORIES = ["reserved", "type_function", "column_name"] as const;
+
+/**
+ * Classify user SQL without running it. Columns: e (varchar), volatile (varchar[]).
+ * json_serialize_sql (from the json extension) sets $.error to false only when every statement is
+ * a SELECT. volatile lists the called functions that make a SELECT unfit to cache: anything whose
+ * stability is not CONSISTENT, and every table function other than range, generate_series and
+ * unnest (read_csv and friends read data outside the lake snapshot).
+ */
+export function CLASSIFY_SQL(sql: string): string {
+  return `with j as (select json_serialize_sql(${sqlString(sql)}) j)
+select json_extract_string(j, '$.error') e,
+  (select coalesce(list(distinct f.function_name order by f.function_name), [])
+   from duckdb_functions() f
+   where (f.stability <> 'CONSISTENT'
+          or (f.function_type = 'table' and f.function_name not in ('range', 'generate_series', 'unnest')))
+     and f.function_name in (select unnest(json_extract_string(j, '$..function_name')))) volatile
+from j`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Catalog tree
+// ---------------------------------------------------------------------------------------------
+
+/** One SCHEMAS_SQL row, with DuckDB nulls already ruled out by the caller. */
+export interface SchemaRow {
+  schema_oid: string;
+  path: string[];
+}
+
+/** One COLUMNS_SQL row, with DuckDB nulls already ruled out by the caller. */
+export interface ColumnRow {
+  schema_oid: string;
+  table_name: string;
+  est_rows: string;
+  column_name: string;
+  data_type: string;
+  is_nullable: boolean;
+}
+
+/**
+ * Nest schemas by path and tables under their schema. Schemas with no tables (such as the empty
+ * main) are kept. Within each schema, child schemas come before tables, each sorted by name in
+ * code-unit order; columns keep their row order (COLUMNS_SQL orders them by column_index).
+ * Throws if a column row names a schema that SCHEMAS_SQL did not return: the catalog is
+ * inconsistent and the tree would be wrong.
+ */
+export function buildCatalog(
+  schemaRows: readonly SchemaRow[],
+  columnRows: readonly ColumnRow[],
+): CatalogNode[] {
+  interface SchemaDraft {
+    name: string;
+    path: string[];
+    schemas: Map<string, SchemaDraft>;
+    tables: Map<string, Extract<CatalogNode, { kind: "table" }>>;
+  }
+  const root: SchemaDraft = { name: "", path: [], schemas: new Map(), tables: new Map() };
+  const byOid = new Map<string, SchemaDraft>();
+  for (const row of schemaRows) {
+    // Walk down the path, creating any parent the rows did not list first.
+    let draft = root;
+    for (const name of row.path) {
+      const existing = draft.schemas.get(name);
+      const next: SchemaDraft = existing ?? {
+        name,
+        path: [...draft.path, name],
+        schemas: new Map(),
+        tables: new Map(),
+      };
+      draft.schemas.set(name, next);
+      draft = next;
+    }
+    byOid.set(row.schema_oid, draft);
+  }
+  for (const row of columnRows) {
+    const schema = byOid.get(row.schema_oid);
+    if (schema === undefined) {
+      throw new Error(
+        `catalog inconsistent: table ${row.table_name} is in schema oid ${row.schema_oid}, which duckdb_schemas() did not list`,
+      );
+    }
+    const column = { name: row.column_name, type: row.data_type, nullable: row.is_nullable };
+    const table = schema.tables.get(row.table_name);
+    if (table === undefined) {
+      schema.tables.set(row.table_name, {
+        kind: "table",
+        name: row.table_name,
+        path: [...schema.path, row.table_name],
+        estimatedRows: row.est_rows,
+        columns: [column],
+      });
+    } else {
+      table.columns.push(column);
+    }
+  }
+  const byName = (a: { name: string }, b: { name: string }): number =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  const finish = (draft: SchemaDraft): CatalogNode[] => [
+    ...[...draft.schemas.values()].sort(byName).map((child): CatalogNode => ({
+      kind: "schema",
+      name: child.name,
+      path: child.path,
+      children: finish(child),
+    })),
+    ...[...draft.tables.values()].sort(byName),
+  ];
+  return finish(root);
+}
