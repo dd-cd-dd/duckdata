@@ -7,9 +7,10 @@
 // Every chunk of a result is stored: there is no row or size cap, and the only storage stop is a
 // real quota error. DuckDB runs with memory_limit MEMORY_LIMIT_GB, which bounds the engine, not
 // the result. The UI never receives result data by message. It polls the manifest and, once the
-// manifest says done, streams one page of rows at a time out of the .arrows file. Only this worker writes to OPFS. Each worker holds the Web Lock
-// lake-console-worker:<workerId> for its whole life, so housekeeping in any tab can tell a live
-// worker's runs from a dead worker's leftovers.
+// manifest says done, streams one page of rows at a time out of the .arrows file. Only this
+// worker writes to OPFS. Each worker holds the Web Lock lake-console-worker:<workerId> for its
+// whole life, so housekeeping in any tab can tell a live worker's runs from a dead worker's
+// leftovers.
 
 import {
   List,

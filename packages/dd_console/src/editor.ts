@@ -4,10 +4,9 @@
 import type { SQLNamespace } from "@codemirror/lang-sql";
 import type { CatalogNode } from "./shared/protocol";
 
-/** What the console may do to the editor: insert at the cursor, and read the whole text. */
+/** What the console may do to the editor: insert at the cursor. Its text comes from onChange. */
 export interface EditorApi {
   insert: (text: string) => void;
-  getText: () => string;
 }
 
 /** Completion data: none before the engine is ready, then the lake's catalog and keywords. */

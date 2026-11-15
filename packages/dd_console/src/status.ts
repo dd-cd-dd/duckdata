@@ -213,7 +213,10 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   "cancelled-before-start": "Cancelled before it started (nothing ran)",
 };
 
-/** The RUN line. The cache bar's counts decide whether clearing the cache can help a full storage. */
+/**
+ * The RUN line. The cache bar's counts decide whether clearing the cache can help a run that
+ * filled browser storage.
+ */
 export function runLine(view: RunView, cache: CacheView, now: number): StatusLine<RunAction> {
   switch (view.s) {
     case "idle":

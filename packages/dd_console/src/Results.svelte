@@ -132,11 +132,12 @@
 </section>
 
 <style>
+  /* Its natural height (the table scrolls inside .scroll); a short window scrolls the work area. */
   .results {
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
-    min-height: 0;
   }
   .head {
     display: flex;

@@ -40,7 +40,10 @@
   import Results from "./Results.svelte";
   import type { Completion, EditorApi } from "./editor";
 
-  /** ?lake=<http(s) URL ending in /> overrides the default: the directory this page is served from. */
+  /**
+   * ?lake=<http(s) URL ending in /> overrides the default: the directory this page is served
+   * from.
+   */
   const lakeUrl: string =
     new URL(location.href).searchParams.get("lake") ?? new URL("./", document.baseURI).href;
   const modKey = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl";
@@ -60,7 +63,7 @@
   /** The editor's text, kept current by its onChange. */
   let sql = $state("");
   let editor: { kind: "none" } | { kind: "ready"; api: EditorApi } = { kind: "none" };
-  /** The UI clock (epoch ms); ticks every 250 ms while anything shows a timer. */
+  /** The UI clock (epoch ms); ticks every 250 ms while anything shows a timer or an age. */
   let now = $state(Date.now());
 
   const completion = $derived<Completion>(
@@ -77,6 +80,8 @@
       engineView.s === "loading" ||
       isActive(runView) ||
       (runView.s === "done" && runView.page.s === "loading") ||
+      // A CACHED line says how long ago the result was stored.
+      (runView.s === "done" && runView.source === "cache") ||
       cacheView.kind === "clearing",
   );
 
@@ -605,13 +610,14 @@
   .text {
     overflow-wrap: anywhere;
   }
+  /* Verbatim errors never wrap: DuckDB's caret line must stay under the LINE it points into. */
   pre {
     margin: 0.3rem 0 0;
     padding: 0.4rem 0.5rem;
     background: #fff4f4;
     border: 1px solid #e0b4b4;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    white-space: pre;
+    overflow-x: auto;
   }
   .tree {
     grid-area: tree;

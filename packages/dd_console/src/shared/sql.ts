@@ -71,9 +71,10 @@ export const QUOTE_CATEGORIES = ["reserved", "type_function", "column_name"] as 
  * Classify user SQL without running it. Columns: e (varchar), et (varchar), volatile (varchar[]).
  * json_serialize_sql (from the json extension) sets $.error to false only when every statement is
  * a SELECT. et is its $.error_type, '' when there is none: 'parser' means DuckDB's parser rejected
- * the whole text, so running it runs no statement at all. volatile lists the called functions that make a SELECT unfit to cache: anything whose
- * stability is not CONSISTENT, and every table function other than range, generate_series and
- * unnest (read_csv and friends read data outside the lake snapshot).
+ * the whole text, so running it runs no statement at all. volatile lists the called functions
+ * that make a SELECT unfit to cache: anything whose stability is not CONSISTENT, and every table
+ * function other than range, generate_series and unnest (read_csv and friends read data outside
+ * the lake snapshot).
  */
 export function CLASSIFY_SQL(sql: string): string {
   return `with j as (select json_serialize_sql(${sqlString(sql)}) j)

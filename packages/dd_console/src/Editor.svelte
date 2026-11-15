@@ -83,7 +83,6 @@
         view.dispatch(view.state.replaceSelection(text));
         view.focus();
       },
-      getText: () => view.state.doc.toString(),
     });
     return () => {
       live = { kind: "none" };
@@ -102,7 +101,9 @@
 <div class="editor" {@attach mount}></div>
 
 <style>
+  /* Never squeezed by a short window: the work area scrolls instead, and the resize handle wins. */
   .editor {
+    flex: none;
     height: 12rem;
     resize: vertical;
     overflow: hidden;
