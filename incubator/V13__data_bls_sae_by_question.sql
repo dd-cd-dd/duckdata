@@ -8,10 +8,12 @@
 --   + 6 PR), metropolitan divisions (37) and New York City (inside division 35614) each have their
 --   own pair. Metros never add to states, divisions add exactly to their MSA.
 -- * Within one area and period industries nest: filter industry_level (total | aggregate |
---   supersector | supersector_part | government_ownership | government_detail | naics_sector |
+--   supersector | supersector_part | government_ownership | government_detail | sector |
 --   naics3 | naics4 | naics5_6) before adding. The rows of
 --   `supersector` sum to `total` (exactly where all ten are published), those of
---   `government_ownership` to 90000000; `supersector_part`, `naics_sector`, `naics3`, `naics4` and
+--   `government_ownership` to 90000000 exactly where federal and either both state and local or
+--   90940000 are published (with a part missing, BLS's state + local exceeds 90000000 in 7 metro
+--   months, by up to 1,000 jobs); `supersector_part`, `sector`, `naics3`, `naics4` and
 --   `naics5_6` each add within themselves to less than their parent; `aggregate` (05-08) and
 --   `government_detail` nest and are never summed. Never sum two levels with each other.
 -- * Only the measures are nullable, never employment_not_seasonally_adjusted: a null is "BLS
