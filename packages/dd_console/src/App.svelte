@@ -30,6 +30,9 @@
     runLine,
   } from "./status";
   import { readArrows, readManifest } from "./store";
+  import Editor from "./Editor.svelte";
+  import type { Completion, EditorApi } from "./editor";
+  import { qualifiedName } from "./shared/sql";
 
   /** ?lake=<http(s) URL ending in /> overrides the default: the directory this page is served from. */
   const lakeUrl: string =
@@ -48,10 +51,17 @@
     | { kind: "none" }
     | { kind: "loaded"; nodes: CatalogNode[]; keywords: string[]; quoteWords: string[] }
   >({ kind: "none" });
-  let sql = $state("select * from lake.raw.bls.oews.series limit 100");
+  /** The editor's text, kept current by its onChange. */
+  let sql = $state("");
+  let editor: { kind: "none" } | { kind: "ready"; api: EditorApi } = { kind: "none" };
   /** The UI clock (epoch ms); ticks every 250 ms while anything shows a timer. */
   let now = $state(Date.now());
 
+  const completion = $derived<Completion>(
+    catalog.kind === "loaded"
+      ? { kind: "lake", nodes: catalog.nodes, keywords: catalog.keywords }
+      : { kind: "none" },
+  );
   const engineStatus = $derived(engineLine(engineView, now));
   const runStatus = $derived(runLine(runView, now));
   const runOpen = $derived(runGate(engineView, runView));
@@ -399,10 +409,9 @@
     }
   }
 
-  function onKeydown(e: KeyboardEvent): void {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      run("use");
+  function insert(text: string): void {
+    if (editor.kind === "ready") {
+      editor.api.insert(text);
     }
   }
 </script>
@@ -433,7 +442,20 @@
     {:else if (engineView.s === "ready" || engineView.s === "lake-changed") && catalog.kind === "loaded"}
       <ul>
         {#each catalog.nodes as node (node.name)}
-          <li>{node.name}</li>
+          <li>
+            <button
+              type="button"
+              class="name"
+              onclick={() => {
+                insert(
+                  qualifiedName(
+                    ["lake", ...node.path],
+                    catalog.kind === "loaded" ? catalog.quoteWords : [],
+                  ),
+                );
+              }}>{node.name}</button
+            >
+          </li>
         {/each}
       </ul>
     {:else}
@@ -442,12 +464,18 @@
   </nav>
 
   <main class="work">
-    <textarea
-      class="editor"
-      bind:value={sql}
-      onkeydown={onKeydown}
-      spellcheck="false"
-      aria-label="SQL"></textarea>
+    <Editor
+      {completion}
+      onRun={() => {
+        run("use");
+      }}
+      onChange={(text: string) => {
+        sql = text;
+      }}
+      onReady={(api: EditorApi) => {
+        editor = { kind: "ready", api };
+      }}
+    />
     <div class="runbar">
       <button
         type="button"
@@ -517,7 +545,7 @@
     color: #1a1a1a;
     background: #fff;
   }
-  :global(pre, code, kbd, textarea) {
+  :global(pre, code, kbd) {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .console {
@@ -580,12 +608,6 @@
     padding: 0.5rem 0.75rem;
     min-width: 0;
     overflow: auto;
-  }
-  .editor {
-    height: 10rem;
-    resize: vertical;
-    font-size: 13px;
-    padding: 0.4rem;
   }
   .runbar {
     display: flex;
