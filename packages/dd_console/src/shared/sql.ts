@@ -1,7 +1,7 @@
 // SQL text the worker sends to DuckDB, identifier quoting for the tree, and the pure step that
 // turns catalog rows into the tree. User text is only ever embedded through sqlString.
 
-import type { CatalogNode } from "./protocol";
+import { type CatalogNode, MEMORY_LIMIT_GB } from "./protocol";
 
 /** A SQL string literal: single quotes, with embedded quotes doubled. */
 export function sqlString(text: string): string {
@@ -105,6 +105,17 @@ export function splitStatements(sql: string): string[] {
 // ---------------------------------------------------------------------------------------------
 // Boot SQL
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * Run first. The wasm build spills to `js_buffer://tmp`, which is JS memory inside the worker, with
+ * no size cap: an over-limit sort, aggregate or join then grew the tab to 10 GB and the browser
+ * killed it without a word. With spilling off, it fails with DuckDB's own "Out of Memory Error"
+ * instead, and the engine keeps working.
+ */
+export const MEMORY_SQL = [
+  `SET memory_limit = '${String(MEMORY_LIMIT_GB)}GB'`,
+  "SET max_temp_directory_size = '0GB'",
+] as const;
 
 /**
  * Loaded explicitly, in this order, before ATTACH; nothing relies on autoloading. ICU is here so

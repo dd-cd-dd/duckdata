@@ -609,7 +609,7 @@ test("stores a multi-million-row lake query whole and pages it without loading i
   };
 
   await page.goto("/");
-  await expect(engine).toHaveText(/^Ready in [\d.]+ s · .* · memory limit 2 GB/, {
+  await expect(engine).toHaveText(/^Ready in [\d.]+ s · .* · memory limit 2 GB, no spilling/, {
     timeout: 60_000,
   });
   const before = await memoryMb("gc");

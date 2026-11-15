@@ -174,7 +174,7 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
       const base =
         `Ready in ${fmtElapsed(view.bootMs)} · lake ${lake.lakeUrl} · snapshot ${lake.snapshotId} ` +
         `(${lake.snapshotTime}) · DuckDB ${lake.duckdbVersion} (wasm ${lake.wasmPackage}) · ` +
-        `memory limit ${String(MEMORY_LIMIT_GB)} GB`;
+        `memory limit ${String(MEMORY_LIMIT_GB)} GB, no spilling`;
       const republish =
         view.republishCheck === "off"
           ? " · republish check off (server sends no ETag/Last-Modified)"

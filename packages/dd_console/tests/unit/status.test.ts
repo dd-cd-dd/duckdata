@@ -376,7 +376,7 @@ describe("engineLine", () => {
     expect(by["sweeping-cache"]?.text).toBe("Checking result cache in this browser… 2.1 s");
     expect(by["ready"]?.text).toBe(
       "Ready in 4.2 s · lake http://localhost:5173/ · snapshot 239 (2026-11-15 18:09:00+00) · " +
-        "DuckDB v2.0.0 (wasm 1.33.1-dev115.0) · memory limit 2 GB",
+        "DuckDB v2.0.0 (wasm 1.33.1-dev115.0) · memory limit 2 GB, no spilling",
     );
     expect(by["ready"]?.actions).toEqual([]);
     expect(by["ready no republish"]?.text).toMatch(

@@ -14,7 +14,7 @@ import {
 } from "@duckdb/duckdb-wasm/blocking";
 import { beforeAll, describe, expect, it } from "vitest";
 import { duckdbErrorPrefix, duckdbErrorText, MEMORY_LIMIT_GB } from "../../src/shared/protocol";
-import { classifySql } from "../../src/shared/sql";
+import { classifySql, MEMORY_SQL } from "../../src/shared/sql";
 import { rowsFromStream } from "../../src/store";
 
 const DIST = new URL("../../node_modules/@duckdb/duckdb-wasm/dist/", import.meta.url);
@@ -269,11 +269,16 @@ describe("result streams", () => {
     expect(tableFromIPC<TypeMap>(concat([...chunks, EOS])).numRows).toBe(250_000);
   });
 
-  it(`accepts the worker's SET memory_limit = '${String(MEMORY_LIMIT_GB)}GB'`, () => {
-    conn.query<Record<string, never>>(`SET memory_limit = '${String(MEMORY_LIMIT_GB)}GB'`);
-    const limit = conn.query<{ m: Utf8 }>("select current_setting('memory_limit') m");
+  it(`accepts the worker's memory settings: ${String(MEMORY_LIMIT_GB)} GB and no spilling`, () => {
+    for (const setting of MEMORY_SQL) {
+      conn.query<Record<string, never>>(setting);
+    }
+    const limit = conn.query<{ m: Utf8; t: Utf8 }>(
+      "select current_setting('memory_limit') m, current_setting('max_temp_directory_size') t",
+    );
     // DuckDB prints 2 GB (10^9) in GiB.
     expect(limit.getChild("m")?.get(0)).toBe("1.8 GiB");
+    expect(limit.getChild("t")?.get(0)).toBe("0 bytes");
   });
 
   it("an abandoned stream blocks the connection until a new pending query is drained", () => {

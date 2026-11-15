@@ -120,8 +120,11 @@ A result is reused only when it is safe to:
 - **Result data never crosses postMessage.** The worker writes the running manifest, streams every
   chunk of the result into the `.arrows` file, then writes the done manifest; the UI trusts the
   file only when the manifest says done and the size matches. Heartbeats rewrite the manifest about
-  once a second. DuckDB runs with `SET memory_limit = '2GB'` (on the ENGINE line), which bounds the
-  engine, not the result.
+  once a second. DuckDB runs with `SET memory_limit = '2GB'` and
+  `SET max_temp_directory_size = '0GB'` (the ENGINE line says `memory limit 2 GB, no spilling`),
+  which bounds the engine, not the result. The wasm build would otherwise spill to JS memory in the
+  worker with no cap, so a sort, aggregate or join too big for 2 GB grew the tab until the browser
+  killed it; now it fails with DuckDB's own `Out of Memory Error` and the next query runs.
 - **Paging, never the whole file.** For each page the UI streams the `.arrows` file through
   apache-arrow's `RecordBatchReader` over `file.stream()`: whole record batches before the page
   are skipped, the page's rows are taken, and the stream is cancelled. Only the page on screen and

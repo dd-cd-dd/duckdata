@@ -5,8 +5,8 @@
 //   QUERIES_PATH/<key>/<runId>.arrows  schema message + record batches + EOS
 //
 // Every chunk of a result is stored: there is no row or size cap, and the only storage stop is a
-// real quota error. DuckDB runs with memory_limit MEMORY_LIMIT_GB, which bounds the engine, not
-// the result. The UI never receives result data by message. It polls the manifest and, once the
+// real quota error. DuckDB runs with memory_limit MEMORY_LIMIT_GB and no spilling (MEMORY_SQL),
+// which bounds the engine, not the result. The UI never receives result data by message. It polls the manifest and, once the
 // manifest says done, streams one page of rows at a time out of the .arrows file. Only this
 // worker writes to OPFS. Each worker holds the Web Lock lake-console-worker:<workerId> for its
 // whole life, so housekeeping in any tab can tell a live worker's runs from a dead worker's
@@ -53,7 +53,6 @@ import {
   manifestFileName,
   type Phase,
   type Quota,
-  MEMORY_LIMIT_GB,
   normalizeSql,
   QUERIES_PATH,
   ROOT_DIR,
@@ -75,6 +74,7 @@ import {
   COLUMNS_SQL,
   EXTENSIONS,
   KEYWORDS_SQL,
+  MEMORY_SQL,
   QUOTE_CATEGORIES,
   SCHEMAS_SQL,
   SNAPSHOT_SQL,
@@ -679,7 +679,9 @@ async function start(lakeUrl: string): Promise<void> {
     bindings.open({ query: { queryPollingInterval: ENGINE_POLL_MS } });
     const conn = bindings.connect();
     const connId = conn.useUnsafe((_, id) => id);
-    conn.query<NoColumns>(`SET memory_limit = '${String(MEMORY_LIMIT_GB)}GB'`);
+    for (const setting of MEMORY_SQL) {
+      conn.query<NoColumns>(setting);
+    }
 
     begin("loading-extensions");
     for (const extension of EXTENSIONS) {

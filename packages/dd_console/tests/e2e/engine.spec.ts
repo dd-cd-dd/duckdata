@@ -84,6 +84,28 @@ test("TIMESTAMPTZ casts and arithmetic work as the first query of a fresh engine
   ]);
 });
 
+test("a GROUP BY too big for the memory limit fails with DuckDB's error, and the engine goes on", async ({
+  page,
+}) => {
+  // 40M distinct 100-byte keys need well over 2 GB. With spilling on, the wasm build spilled to JS
+  // memory with no cap and the tab grew to ~5 GB.
+  const lines = await harness(page, [
+    [
+      "sql",
+      "select count(*) from (select k, count(*) from (select i::varchar || repeat('x', 90) k " +
+        "from range(40000000) t(i)) group by k having count(*) > 1)",
+    ],
+    ["sql", "select 42"],
+  ]);
+  // DuckDB's message runs over several lines, with its advice.
+  expect(lines[1]).toMatch(/^fresh failed waiting engine: Out of Memory Error: /);
+  expect(lines.join("\n")).toContain("max_temp_directory_size");
+  expect(lines.slice(-2)).toEqual([
+    expect.stringMatching(/^fresh done rows=1 .* first=42$/),
+    "end cache-off=0",
+  ]);
+});
+
 test("a Parser Error raised after earlier statements ran still turns the cache off", async ({
   page,
 }) => {
