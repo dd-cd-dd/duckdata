@@ -373,7 +373,7 @@
     }
     const page: PageView =
       read.kind === "ok"
-        ? { s: "shown", page: loading.page, table: read.table, readMs }
+        ? { s: "shown", page: loading.page, table: read.table, skip: read.skip, readMs }
         : {
             s: "failed",
             page: loading.page,

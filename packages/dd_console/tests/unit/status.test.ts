@@ -87,7 +87,7 @@ const cancelledM = (phase: CancelledManifest["phase"]): CancelledManifest => ({
   phase,
 });
 const table = new Table<TypeMap>();
-const shown: PageView = { s: "shown", page: 0, table, readMs: 12 };
+const shown: PageView = { s: "shown", page: 0, table, skip: 0, readMs: 12 };
 const notRequested = { kind: "not-requested" as const };
 
 const engineFixtures: [string, EngineView][] = [
@@ -629,12 +629,12 @@ describe("cache bar", () => {
 describe("results footer", () => {
   const total = done({ rowsStored: 6_023_970 });
   it("states the rows this page holds, of the manifest's total", () => {
-    expect(resultsFooter(total, { s: "shown", page: 0, table, readMs: 12 }, NOW)).toBe(
+    expect(resultsFooter(total, { s: "shown", page: 0, table, skip: 0, readMs: 12 }, NOW)).toBe(
       "Rows 1–1,000 of 6,023,970 · read in 0.01 s",
     );
-    expect(resultsFooter(total, { s: "shown", page: 6023, table, readMs: 4210 }, NOW)).toBe(
-      "Rows 6,023,001–6,023,970 of 6,023,970 · read in 4.21 s",
-    );
+    expect(
+      resultsFooter(total, { s: "shown", page: 6023, table, skip: 0, readMs: 4210 }, NOW),
+    ).toBe("Rows 6,023,001–6,023,970 of 6,023,970 · read in 4.21 s");
     expect(resultsFooter(done({ rowsStored: 1 }), shown, NOW)).toBe(
       "Rows 1–1 of 1 · read in 0.01 s",
     );

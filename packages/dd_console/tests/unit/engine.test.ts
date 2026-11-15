@@ -284,10 +284,12 @@ describe("a page of a stored result (src/store.ts rowsFromStream)", () => {
   /** The values of column x in a page, as numbers. */
   async function page(first: number, count: number): Promise<{ values: number[]; pulled: number }> {
     const source = counted(stored);
-    const table = await rowsFromStream(source.stream, first, count);
+    const { table, skip } = await rowsFromStream(source.stream, first, count);
     expect(table.schema.fields.map((f) => f.name)).toEqual(["x"]);
+    // Whole batches, never sliced: the page is rows [skip, skip + count) of the table.
     const column = table.getChild("x");
-    const values = Array.from({ length: table.numRows }, (_, i) => Number(column?.get(i)));
+    const shown = Math.max(0, Math.min(count, table.numRows - skip));
+    const values = Array.from({ length: shown }, (_, i) => Number(column?.get(skip + i)));
     return { values, pulled: source.pulled() };
   }
 
@@ -313,8 +315,8 @@ describe("a page of a stored result (src/store.ts rowsFromStream)", () => {
 
   it("gives an empty table with the schema for no rows", async () => {
     const chunks = conn.useUnsafe((b, c) => streamed(b, c, "select range x from range(0)"));
-    const table = await rowsFromStream(counted(concat([...chunks, EOS])).stream, 0, 1000);
-    expect(table.numRows).toBe(0);
+    const { table, skip } = await rowsFromStream(counted(concat([...chunks, EOS])).stream, 0, 1000);
+    expect([table.numRows, skip]).toEqual([0, 0]);
     expect(table.schema.fields.map((f) => f.name)).toEqual(["x"]);
   });
 });

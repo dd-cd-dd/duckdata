@@ -133,11 +133,14 @@ A result is reused only when it is safe to:
   the 6M-row `lake.raw.bls.oews.series` is about 1.6 GB), and it stays cached until [Clear cache]
   or a quota error. Format `v2` dropped the old row and size caps; [Clear cache] also removes the
   `v1` directory.
-- **Cells.** Integers, decimals (HUGEINT included), dates, timestamps, times and intervals are
-  formatted exactly, from the raw Arrow buffers where Arrow's own
-  values are lossy. Lists, structs and maps are shown as JSON of
-  Arrow's values, not formatted exactly. UHUGEINT values of 2^127 and above arrive as a signed
-  Decimal(38,0) and show as negative.
+- **Cells.** Every value is formatted as DuckDB's own `::varchar` prints it, from the raw Arrow
+  buffers where Arrow's own values are lossy: integers, decimals (HUGEINT included), floats
+  (`1.0`, `1e+16`, `nan`, `-0.0`), dates, timestamps, times, intervals, and lists, structs and maps
+  item by item (`[1, 2, NULL]`, `{'a': x}`, `{k=1}`). Known limits, each pinned in
+  `tests/unit/cells.test.ts`: UHUGEINT values of 2^127 and above arrive as a signed Decimal(38,0)
+  and show as negative; TIMETZ arrives as a plain TIME, so its offset is dropped (`12:34:56` for
+  `12:34:56+02`); BIT arrives as BLOB bytes (`\x05\xFD` for `101`); BIGNUM is not decoded and says
+  `(BIGNUM: cast to varchar to view)`. Cast to varchar to see any of these exactly.
 - **Production publishing is out of scope.** `dist/` is deployable beside a published lake, but
   replacing `site/index.html` and the Pages headers is a separate decision.
 

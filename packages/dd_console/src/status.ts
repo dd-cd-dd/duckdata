@@ -58,7 +58,8 @@ export type CancelView = { kind: "not-requested" } | { kind: "requested"; at: nu
  */
 export type PageView =
   | { s: "loading"; page: number; since: number }
-  | { s: "shown"; page: number; table: Table<TypeMap>; readMs: number }
+  /** The page's rows are rows [skip, skip + PAGE_ROWS) of `table`, whole batches never sliced. */
+  | { s: "shown"; page: number; table: Table<TypeMap>; skip: number; readMs: number }
   | { s: "failed"; page: number; error: PageError };
 
 /** Why a page could not be read. */

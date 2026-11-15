@@ -1,6 +1,7 @@
 // The UI's read side of OPFS. Only the worker writes; the UI reads a run's manifest on every poll
-// and, once the manifest says done, one page of the stored Arrow IPC stream at a time. Every outcome is a variant, so
-// the caller decides what a missing or half-replaced file means for the run.
+// and, once the manifest says done, one page of the stored Arrow IPC stream at a time. Every
+// outcome is a variant, so the caller decides what a missing or half-replaced file means for the
+// run.
 
 import { type RecordBatch, RecordBatchReader, Table, type TypeMap } from "apache-arrow";
 import * as v from "valibot";
@@ -25,8 +26,14 @@ export type ManifestRead =
   /** Browser storage itself failed. */
   | { kind: "unreadable"; detail: string };
 
+/** A page's rows: rows [skip, skip + count) of `table`, see rowsFromStream. */
+export interface PageRows {
+  table: Table<TypeMap>;
+  skip: number;
+}
+
 export type PageRead =
-  | { kind: "ok"; table: Table<TypeMap> }
+  | ({ kind: "ok" } & PageRows)
   | { kind: "removed" }
   | { kind: "incomplete"; size: number }
   | { kind: "invalid"; detail: string };
@@ -96,7 +103,7 @@ export async function readPage(m: DoneManifest, first: number, count: number): P
     return { kind: "incomplete", size: file.size };
   }
   try {
-    return { kind: "ok", table: await rowsFromStream(file.stream(), first, count) };
+    return { kind: "ok", ...(await rowsFromStream(file.stream(), first, count)) };
   } catch (e) {
     return readFailure(e);
   }
@@ -109,31 +116,50 @@ function readFailure(e: unknown): Extract<PageRead, { kind: "removed" | "invalid
     : { kind: "invalid", detail: errorText(e) };
 }
 
+/** Batches read between two yields to the event loop while a page read skips ahead. */
+const SKIP_YIELD = 16;
+
 /**
- * Rows [first, first + count) of an Arrow IPC stream, as a table with the stream's schema. Batches
- * are read in order and the stream is cancelled as soon as the last row needed has been read.
+ * Rows [first, first + count) of an Arrow IPC stream: the whole record batches that hold them, as
+ * a table with the stream's schema, and `skip`, the number of rows before `first` in that table.
+ * Batches are read in order and the stream is cancelled as soon as the last row needed has been
+ * read. Batches are never sliced: apache-arrow's slice moves both the buffers and the offset, and
+ * mis-strides MONTH_DAY_NANO intervals, so formatCell reads unsliced chunks only. Every
+ * SKIP_YIELD batches skipped the read yields a macrotask, so the UI clock and paint keep running
+ * through a long skip.
  */
 export async function rowsFromStream(
   stream: ReadableStream<Uint8Array>,
   first: number,
   count: number,
-): Promise<Table<TypeMap>> {
+): Promise<PageRows> {
   const reader = await (await RecordBatchReader.from<TypeMap>(stream)).open();
   // Taken now: returning the reader resets it, and that clears its schema.
   const schema = reader.schema;
   const end = first + count;
   const batches: RecordBatch<TypeMap>[] = [];
   let seen = 0;
+  let skip = 0;
+  let read = 0;
   // Leaving the loop early (break or throw) returns the reader, which cancels the stream.
   for await (const batch of reader) {
     const start = seen;
     seen += batch.numRows;
     if (seen > first && batch.numRows > 0) {
-      batches.push(batch.slice(Math.max(0, first - start), Math.min(batch.numRows, end - start)));
+      if (batches.length === 0) {
+        skip = first - start;
+      }
+      batches.push(batch);
     }
     if (seen >= end) {
       break;
     }
+    read += 1;
+    if (read % SKIP_YIELD === 0) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
   }
-  return new Table(schema, batches);
+  return { table: new Table(schema, batches), skip };
 }

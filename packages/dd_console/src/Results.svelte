@@ -1,10 +1,10 @@
 <script lang="ts">
   // A stored result, PAGE_ROWS rows a page. Only the page on screen is in memory: each move reads
   // that page from browser storage, and the footer says so while it does. Every cell goes through
-  // formatCell, and the header says where the result came from: FRESH or CACHED, its key and run,
+  // columnCell, and the header says where the result came from: FRESH or CACHED, its key and run,
   // and the SQL that produced it.
 
-  import { formatCell, typeText } from "./cells";
+  import { columnCell, columnsOf } from "./cells";
   import { normalizeSql, PAGE_ROWS } from "./shared/protocol";
   import { type DoneRunView, fmtCount, pageCount, resultsFooter } from "./status";
 
@@ -58,29 +58,28 @@
   {/if}
 
   {#if page.s === "shown"}
-    {@const table = page.table}
-    {@const fields = table.schema.fields}
-    {@const columns = fields.map((_, index) => table.getChildAt(index))}
+    {@const columns = columnsOf(page.table)}
     {@const offset = page.page * PAGE_ROWS}
+    {@const count = Math.max(0, Math.min(PAGE_ROWS, page.table.numRows - page.skip))}
     <div class="scroll">
       <table>
         <thead>
           <tr>
             <th class="rownum" scope="col">#</th>
-            {#each fields as field, index (index)}
+            {#each columns as column, index (index)}
               <th scope="col">
-                <div class="colname">{field.name}</div>
-                <div class="coltype">{typeText(field.type)}</div>
+                <div class="colname">{column.name}</div>
+                <div class="coltype">{column.type}</div>
               </th>
             {/each}
           </tr>
         </thead>
         <tbody>
-          {#each { length: table.numRows }, row (row)}
+          {#each { length: count }, row (row)}
             <tr>
               <td class="rownum">{fmtCount(offset + row + 1)}</td>
               {#each columns as column, index (index)}
-                {@const cell = formatCell(column, row)}
+                {@const cell = columnCell(column, page.skip + row)}
                 <td class={cell.kind} title={cell.text.length > 40 ? cell.text : undefined}>
                   {#if cell.kind === "null"}<span class="nulltok">NULL</span>{:else}{cell.text}{/if}
                 </td>

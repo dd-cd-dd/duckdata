@@ -400,21 +400,21 @@ const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const LAKE_DIR = fileURLToPath(new URL("../../.lake/", import.meta.url));
 const BIG_TABLE = "lake.raw.bls.oews.series";
 
-/** count(*) of a lake table by native DuckDB, reading the same .lake files the dev server serves. */
-function nativeCount(table: string): number {
+/** One text column of a native DuckDB query on the same .lake files the dev server serves. */
+function nativeColumn(sql: string): string[] {
   const script = [
     "import sys, duckdb",
     "c = duckdb.connect()",
     "c.sql('load ducklake')",
-    "c.sql(f\"attach 'ducklake:{sys.argv[1]}catalog.duckdb' as lake " +
-      "(read_only, data_path '{sys.argv[1]}duckdata/', override_data_path true)\")",
-    "print(c.sql(f'select count(*) from {sys.argv[2]}').fetchall()[0][0])",
+    "c.sql(f\"attach 'ducklake:{sys.argv[1]}catalog.duckdb' as lake \" +",
+    "      f\"(read_only, data_path '{sys.argv[1]}duckdata/', override_data_path true)\")",
+    "print('\\n'.join(str(r[0]) for r in c.sql(sys.argv[2]).fetchall()))",
   ].join("\n");
-  const out = execFileSync("uv", ["run", "--quiet", "python", "-c", script, LAKE_DIR, table], {
+  const out = execFileSync("uv", ["run", "--quiet", "python", "-c", script, LAKE_DIR, sql], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   });
-  return Number(out.trim());
+  return out.trimEnd().split("\n");
 }
 
 /** CDP Runtime.getHeapUsage: backingStorageSize counts ArrayBuffer contents, outside the JS heap. */
@@ -424,7 +424,10 @@ test("stores a multi-million-row lake query whole and pages it without loading i
   browser,
 }) => {
   test.setTimeout(1_200_000);
-  const expected = nativeCount(BIG_TABLE);
+  const expected = Number(nativeColumn(`select count(*) from ${BIG_TABLE}`)[0]);
+  const nativeDates = nativeColumn(
+    `select distinct dd_effective_date::varchar from ${BIG_TABLE} order by 1`,
+  );
   expect(expected).toBeGreaterThan(1_000_000);
   const total = expected.toLocaleString("en-US");
 
@@ -433,6 +436,14 @@ test("stores a multi-million-row lake query whole and pages it without loading i
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const { engine, footer, pageOf, button, cacheBar } = ui(page);
+  const result = page.getByRole("region", { name: "Result" });
+  /** The distinct texts of one column on the page shown, by its name in the header. */
+  const shownColumn = async (name: string): Promise<string[]> => {
+    const names = await result.locator("thead th .colname").allInnerTexts();
+    // nth-child is 1-based, and the row-number column comes first.
+    const cells = result.locator(`tbody tr td:nth-child(${String(names.indexOf(name) + 2)})`);
+    return [...new Set(await cells.allInnerTexts())].sort();
+  };
   /** The main thread's memory (JS heap + ArrayBuffer contents) in MB, after a full GC or not. */
   const memoryMb = async (gc: "gc" | "no-gc"): Promise<number> => {
     if (gc === "gc") {
@@ -491,12 +502,13 @@ test("stores a multi-million-row lake query whole and pages it without loading i
   await expect(pageOf).toHaveText(
     `page ${pages.toLocaleString("en-US")} of ${pages.toLocaleString("en-US")}`,
   );
-  await expect(page.getByRole("region", { name: "Result" }).locator("tbody tr")).toHaveCount(
-    expected - (pages - 1) * 1000,
-  );
+  await expect(result.locator("tbody tr")).toHaveCount(expected - (pages - 1) * 1000);
+  // A DATE column far into the file reads as native DuckDB prints it, not another row's value.
+  expect(await shownColumn("dd_effective_date")).toEqual(nativeDates);
   const prevFirst = ((pages - 2) * 1000 + 1).toLocaleString("en-US");
   const prevLast = ((pages - 1) * 1000).toLocaleString("en-US");
   await move("Prev", `${prevFirst}–${prevLast}`);
+  expect(await shownColumn("dd_effective_date")).toEqual(nativeDates);
   await move("First", `1–1,000`);
 
   // The stored result is far bigger than anything the main thread ever holds: one page, and the
