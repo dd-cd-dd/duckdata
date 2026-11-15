@@ -5,14 +5,15 @@ Builds friendly, analysis-ready tables from the lake's raw tables: `lake.data.<s
 and one table per BLS file: `lake.raw.bls.oews.series`, `lake.raw.bls.oews.data_1_alldata`, ...) and writes
 `lake.data.bls` (`lake.data.bls.oews.state`, `lake.data.bls.oews.series`, `lake.data.bls.ces.monthly`, ...). A built
 table is named `<dataset>.<table>` on the CLI and in Python (`oews.state`), which is its path under `lake.data.bls`; a
-raw table is named by its BLS file (`oe.series`), as `dd-scrape` fetches it. The OEWS and CES builds are lazy
-[polars](https://pola.rs/): DuckDB only reads the lake, with the projection and row filter pushed into its scan, and
-writes the result (`dd_clean/_polars.py`). The QCEW builds are [narwhals](https://narwhals-dev.github.io/narwhals/)
-over DuckDB relations: every expression compiles to SQL that runs inside DuckDB over the DuckLake's parquet files, so
-their raw tables never pass through Python. Run it from the repo root: the lake is
+raw table is named by its BLS file (`oe.series`), as `dd-scrape` fetches it. The OEWS, CES, SAE and QCEW builds are
+lazy [polars](https://pola.rs/): DuckDB only reads the lake, with the projection and row filter pushed into its scan,
+and writes the result (`dd_clean/_polars.py`). `describe` reads the raw tables as
+[narwhals](https://narwhals-dev.github.io/narwhals/) frames over DuckDB relations (`dd_clean/_lake.py`), so they never
+pass through Python. Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`), relative to the working directory, must be migrated
 (`incubate migrate`, which runs `incubator/V8__data_bls_ces.sql`, `V9__data_bls_qcew.sql`,
-`V10__data_bls_oews_by_question.sql` and `V12__data_bls_ces_by_question.sql`) and must already hold the raw tables (`just seed`).
+`V10__data_bls_oews_by_question.sql`, `V12__data_bls_ces_by_question.sql`, `V13__data_bls_sae_by_question.sql` and
+`V14__data_bls_qcew_by_geography.sql`) and must already hold the raw tables (`just seed`).
 
 ## Tables (`lake.data.bls`)
 
@@ -166,7 +167,7 @@ uv run dd-clean bls build                             # build and write the eigh
 uv run dd-clean bls build oews.state ces.monthly      # just these
 uv run dd-clean bls build oews.metro --year 2025      # one year of a yearly table
 uv run dd-clean bls describe qcew.qtrly_singlefile    # a raw QCEW table (never part of a bare describe)
-uv run dd-clean bls build qcew.quarterly qcew.annual  # the QCEW tables, by name only (the QCEW section below)
+uv run dd-clean bls build qcew.county_quarterly      # a QCEW table, by name only (the QCEW section below)
 ```
 
 `describe` prints one line per table (`lake.raw.bls.oews.series  6,023,970 rows  series_id String, ...`); `build` prints
@@ -227,7 +228,7 @@ with open_lake("write") as con:
 | `dd_clean/bls/_oews_series.py` | `OEWS_SERIES`, the `DataTable` of `oews.series`; `build_oews_series(con)`; `oews_series_checks(con, built)`; `write_oews_series(con, built)` |
 | `dd_clean/bls/_ces.py` | `CES_FILES`, each raw file's `Table(name, schema)` for `scan`; `CES_TABLES`, each table's `DataTable(name, schema, key)`; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000), `CES_DIFFUSION`, `CES_RATES`, `CES_SUPERSECTORS`, `CES_REAL_EARNINGS`, `CES_RAW_ONLY` (the data types no table takes) and `CES_NULLABLE` (per table); `build_ces(con, table)` -> `CesBuild(rows, version)`; `ces_checks(con, table, built, version)`; `write_ces(con, table, built)` |
 | `dd_clean/bls/_sae.py` | `SAE_FILES` and `SAE_TABLES` (each table's `DataTable(name, schema, key)`); `SAE_MEASURES` (column -> seasonal code and data type), `SAE_COUNTS`, `SAE_NULLABLE`; `industry_level(code)` and `supersector_code(code)`, the two hand-kept code rules; `sae_bands(con, table)`, the slices of years a build is collected in; `build_sae(con, table)`; `sae_checks(con, table, built)`; `write_sae(con, table)`, which builds, checks and replaces the whole table |
-| `dd_clean/bls/_qcew.py` | `QCEW_FILES` and `QCEW_TABLES`; `qcew_years(con, table)`; `build_qcew(con, table, year)`; `qcew_checks(con, table, year, built)`; `write_qcew(con, table, year, built)` (the QCEW section below) |
+| `dd_clean/bls/_qcew.py` | `QCEW_FILES`, each raw table's `Table(name, schema)`; `QCEW_TABLES`, each table's `QcewDataTable(name, schema, key, geography, grain)` (a `pl.Schema`); `QCEW_LEVELS` (`agglvl_code` -> geography, `aggregation_level`); `qcew_periods(con, grain)`, the `QcewPeriod(year, qtr)`s of a single file; `build_qcew(con, table, period)`; `qcew_checks(con, table, period, built)`; `write_qcew(con, table, period, built)` (the QCEW section below) |
 | `dd_clean/cli.py` | The cyclopts entrypoint |
 
 ## Behaviour
@@ -272,7 +273,8 @@ with open_lake("write") as con:
   `docs/knowledge-base/bls/ces/clean_tables.md` section 5.
 - **Two sources of truth, one test.** `incubator/V10__data_bls_oews_by_question.sql` and the `OEWS_TABLES` and `OEWS_SERIES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V12__data_bls_ces_by_question.sql` and
-  `CES_TABLES`, and for `V9__data_bls_qcew.sql` and `QCEW_TABLES`.
+  `CES_TABLES`, for `V13__data_bls_sae_by_question.sql` and `SAE_TABLES`, and for `V14__data_bls_qcew_by_geography.sql` and
+  `QCEW_TABLES`.
 - **Lineage.** Every built table ends with `dd_effective_date` (`date`), `dd_as_at_date` and `dd_sourced_at` (both
   `timestamptz`), never null: `duckdata.LINEAGE` names them and each schema ends with `LINEAGE_SCHEMA`
   (`docs/dev/ARCHITECTURE.md`, "Lineage"). They come from the fact rows only: the joined label tables (CES industry,
@@ -287,79 +289,74 @@ with open_lake("write") as con:
   | `ces.monthly` | `date` + 1 month | `2026-10-01` -> `2026-11-01` |
   | `ces.annual` | January 1 of `year + 1` | 2025 -> `2026-01-01` |
   | `ces.diffusion`, `ces.collection_rates` | `date` + 1 month | `2026-10-01` -> `2026-11-01` |
-  | `qcew.quarterly` | Q1 -> August, Q2 -> December, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | 2026 Q1 -> `2026-08-01` |
-  | `qcew.annual` | June 1 of `year + 1` | 2025 -> `2026-06-01` |
+  | `qcew.*_quarterly` | Q1 -> August, Q2 -> December, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | 2026 Q1 -> `2026-08-01` |
+  | `qcew.*_annual` | June 1 of `year + 1` | 2025 -> `2026-06-01` |
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`
   so `dd_as_at_date` and `dd_sourced_at` always read as `Datetime("us", "UTC")`.
 - **No pyarrow.** narwhals' own `collect()` on DuckDB needs pyarrow, which is not a dependency; `collect` reads the
   relation's Arrow C stream straight into polars instead.
 
-## QCEW (`qcew.quarterly`, `qcew.annual`)
+## QCEW (`qcew.<geography>_<grain>`, twelve tables)
 
 Opt-in, as its fetch is: `uv run dd-scrape bls fetch --db qcew` (or `--year 2025`) lands the yearly files,
-`incubator/V9__data_bls_qcew.sql` declares the tables, and `dd-clean bls build` builds them only when named.
+`incubator/V14__data_bls_qcew_by_geography.sql` declares the tables, and `dd-clean bls build` builds them only when
+named. One table per geography the single files publish and per grain; a raw row lands in the table its `agglvl_code`
+names, and the rollups `91`-`96` (USMSA, USCMS, USNMS, ownerships 8 and 9) in none.
 
-| Table | Grain | Key | Rows, 2024 / 2025 |
+| Table | One row per | Key | Rows, all loaded (2025 Q1-2026 Q1 / 2025) |
 |---|---|---|---:|
-| `qcew.quarterly` | year x quarter x area x ownership x industry | `(year, quarter, area_code, ownership_code, industry_code)` | 14,455,966 / 13,321,548 |
-| `qcew.annual` | year x area x ownership x industry: BLS's own annual averages | `(year, area_code, ownership_code, industry_code)` | 3,664,909 / 3,089,813 |
+| `qcew.national_quarterly` | quarter x ownership x industry | `(year, quarter, ownership_code, industry_code)` | 22,413 |
+| `qcew.state_quarterly` | quarter x state (DC, PR, VI) x ownership x industry | `(year, quarter, area_code, ownership_code, industry_code)` | 681,405 |
+| `qcew.county_quarterly` | quarter x county (and each state's `SS999`) x ownership x industry | same | 14,525,515 |
+| `qcew.msa_quarterly` | quarter x MSA (x ownership x industry through 2025 Q2) | same | 1,138,546 |
+| `qcew.microsa_quarterly` | quarter x MicroSA, totals only | `(year, quarter, area_code)` | 2,710 |
+| `qcew.csa_quarterly` | quarter x CSA, totals only | `(year, quarter, area_code)` | 920 |
+| `qcew.<geography>_annual` | the same per year: BLS's own annual averages | the same without `quarter` | 4,492 / 136,719 / 2,947,425 / 393 / 542 / 184 |
 
-Both carry `area_type`, `area_code`, `area_name`, the ownership and industry (code and name), `industry_level`, BLS's
-`agglvl_code`, whole-number measures (`establishments`, `employment_month1..3`, `total_wages`, `avg_weekly_wage`, ...;
-`avg_establishments`, `avg_employment`, `avg_annual_pay` in the annual table) and the three lineage columns, carried
-unchanged from the raw data row. Every column is
-described in `docs/knowledge-base/bls/qcew/qcew_clean_data_dictionary.md`; the design, the rules and the measurements
-are in `docs/knowledge-base/bls/qcew/clean_tables.md`.
+Quarterly tables carry `year`, `quarter`, `date` (first day of the quarter) and `preliminary`; area tables `area_code`,
+`area_name` and `in_us_total` (false for Puerto Rico and Virgin Islands areas, which `US000` excludes), `state_*` and
+`county_*` also `state_fips`, `msa_*` also `metro_code` (the 5-digit CBSA code, which joins `oews.metro`); the national,
+state, county and MSA tables `ownership_code`, `ownership`, `industry_code`, `industry_name`, `aggregation_level`
+and `agglvl_code`; then the whole-number measures (`establishments`, `employment_month1..3`, `total_wages`,
+`ui_taxable_wages`, `ui_contributions`, `avg_weekly_wage`; annual `avg_establishments`, `avg_employment`, ...,
+`avg_annual_pay`) and the three lineage columns, carried from the raw data row. The design, the rules and the
+measurements: `docs/knowledge-base/bls/qcew/clean_tables.md`; every column: `qcew_clean_data_dictionary.md` beside it.
 
-Querying (figures are 2025 Q4, third month):
+Querying:
 
-- **Every level is a row, and levels overlap.** `employment_month3` summed over the whole table is 4,875,271,155 jobs;
-  the nation has 156,855,311. Fix one `area_type`, one ownership view and one `industry_level` first:
-  `area_type = 'national' and ownership_code = '0' and industry_level = 'total'` is the nation's one row.
-- **Totals are rows, not sums.** Suppressed detail is null, so wherever a child is suppressed the children fall short
-  of their parent: read the total row. The nation is not exempt (607 `US000` rows are suppressed, all state- and
-  local-government detail: local government is 15,126,088 jobs on its total row, 14,928,163 summed over `naics6`);
-  only national private detail is complete. Only `establishments` adds up through suppression (from 2004).
-- **A null is not a 0.** 58% of quarterly rows have null employment: BLS suppressed the cell. A null wage per job on a
-  row with employment columns present means there were no jobs to divide by. `sum` skips nulls silently.
-- **Ownership.** `'0'` is all ownerships and exists only at `industry_level = 'total'`; `'1'`, `'2'`, `'3'`, `'5'`
-  (federal, state, local, private) add up to it where none of the four is suppressed (one is in 4.5% of county totals).
-  All government is `ownership_code = '8'` (national and state totals only), not `industry_code = '92'`.
-- **Areas.** `state` and `county` include Puerto Rico and the Virgin Islands (157,865,616 jobs);
-  `left(area_code, 2) not in ('72', '78')` gives the national figure. `county` includes each state's
-  `area_code like '%999'` "unknown" row, which the state total needs. `msa` joins `oews.metro` on
-  `area_code = 'C' || left(metro_code, 4)`.
-- **Annual questions go to `qcew.annual`**: four quarters can mix published and suppressed, and the current year has
-  fewer than four and no annual row yet.
+- **One filter per table.** Areas of one table are disjoint; within it only `aggregation_level` nests (`total` >
+  `ownership_total` > `domain` > `supersector` > `sector` > `naics3`..`naics6`), so `aggregation_level = 'total'` is
+  one row per area: 154,771,941 jobs for the nation in 2026 Q1, and the states and counties `where in_us_total` sum
+  to the same. Never add rows of two tables: states are their counties, MSAs lie in CSAs.
+- **Totals are rows, not sums.** Suppressed cells are null, so below `total` the detail falls short wherever a cell
+  is suppressed. A sum of leaves stands for the whole only when none is null:
+  `case when count(*) = count(x) then sum(x) end`, never a bare `sum(x)`.
+- **The latest data.** `where date = (select max(date) from ...)` (2026 Q1); annual
+  `where year = (select max(year) from ...)` (2025). `preliminary` says which rows BLS will still revise.
 
 ```python
-from dd_clean.bls import build_qcew, qcew_years, write_qcew
+from dd_clean.bls import build_qcew, qcew_periods, write_qcew
 from duckdata import open_lake
 
 with open_lake("write") as con:
-    for year in qcew_years(con, "qcew.quarterly"):  # the yearly files lake.raw.bls.qcew holds
-        write_qcew(con, "qcew.quarterly", year, build_qcew(con, "qcew.quarterly", year))
+    for period in qcew_periods(con, "quarterly"):  # every (year, quarter) lake.raw.bls.qcew holds
+        write_qcew(con, "qcew.county_quarterly", period, build_qcew(con, "qcew.county_quarterly", period))
 ```
 
-- **One year at a time.** `build_qcew` reads one yearly file, lazily; `write_qcew` stages it, runs `qcew_checks` and
-  replaces that year in one `duckdata.transaction`. A build holds at most one year (14.5M rows) whatever the history,
-  re-runs are idempotent and other years stay.
-- **Checks**, as `assert`s on the stage: `unique_key`; `labels_found` (only measures are null: every `agglvl_code` is in
-  `QCEW_LEVELS` and every code has a title); `rows_reconcile` (one row per raw row that is a cell, and as many
-  employment values as the yearly file publishes); `effective_matches_period` (every `dd_effective_date` is the first
-  of the quarter's scheduled release month, or of June of `year + 1` in `qcew.annual`).
-- **CLI.** `build` prints each year's rows as it lands (`lake.data.bls.qcew.quarterly 2025  13,321,548 rows`). A year
-  that fails is logged and keeps its previous rows, the other years still run, and the table counts as failed.
-- **Cost** (16 threads). Both tables for 2024-2025: 12 s into empty tables, 18 s replacing them, 7.8 GB peak RSS;
-  `qcew.annual` alone 5 s and 2.3 GB. Time is linear in the years written (20 quarterly years, 288M rows, in 1 min
-  55 s on copies of the 2024 file) and memory does not grow with the history. The memory is DuckDB staging and sorting
-  a year in RAM because it may: its default limit is 80% of RAM, and past it the build spills to `.tmp/`. With
-  `memory_limit = '2GB'` a quarterly year takes 13 s instead of 7 s at 2.5 GB.
-- **Disk.** Replacing a year drops its parquet files whole, but DuckLake keeps them for time travel: every rebuild
-  adds a full copy on disk (303 MB + 87 MB for the two years) until snapshots are expired with
-  `ducklake_expire_snapshots` and `ducklake_cleanup_old_files`, which nothing in the repo runs yet
-  (`docs/knowledge-base/bls/qcew/clean_tables.md` section 7).
-- **Order.** A year is written in runs sorted by `QCEW_KEYS`, not as one sorted table: `ORDER BY` when order matters.
+- **One period at a time.** `build_qcew` reads one quarter (annual: one year) of one geography's levels into polars;
+  `write_qcew` collects it, runs `qcew_checks` and replaces that period in one transaction. A county quarter is
+  2.9M rows; it collects at 2.9 GB RSS and is checked at 3.2 GB. All twelve tables over 2025 Q1-2026 Q1 and 2025
+  in one run: 68 s, 4.1 GB peak, of which DuckDB's parquet write of a period is 1.9 GB.
+- **Checks**, as `assert`s on the collected frame: `unique_key`; `labels_found` (only measures are null, and nothing in
+  `csa_*`); `effective_matches_period`; `rows_reconcile` (the frame's keys are exactly the period's raw
+  cells of the table's levels, with as many employment values as raw publishes); and three assumptions about raw:
+  `levels_known` (no `agglvl_code` outside `QCEW_LEVELS` and the rollups), `disclosure_domain` (null, `N` or `-`) and
+  `suppressed_zero` (an `N` row holds 0 in every measure but establishments, and in those too before 2004).
+- **Settle.** After a table's periods, `settle_qcew` deletes the periods raw no longer holds and resets `preliminary`
+  on every row of all twelve tables where it is stale, so a run with `--year` or one table name leaves none behind.
+- **CLI.** `build` prints each period as it lands (`lake.data.bls.qcew.county_quarterly 2026 Q1  2,908,274 rows`).
+  A period that fails is logged and keeps its previous rows, the others still run, and the table counts as failed.
+- **Order.** Rows are sorted by the key in each write; a scan returns sorted runs: `ORDER BY` when order matters.
 
 ## Development
 

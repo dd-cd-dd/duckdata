@@ -1,9 +1,9 @@
 """BLS in the lake: ``lake.raw.bls`` (landed by ``dd_scrape``) to ``lake.data.bls``.
 
-One schema per dataset under each: ``oews``, ``ces``, ``qcew`` and ``sae``. The OEWS and SAE
-tables are built in polars (``dd_clean._polars`` reads and writes the lake: ``_oews`` the seven
-workbook tables, ``_oews_series`` ``series``, ``_sae`` the nine SAE tables), CES in polars too
-(``_ces``, its four tables), QCEW in narwhals over DuckDB (``dd_clean._lake``).
+One schema per dataset under each: ``oews``, ``ces``, ``qcew`` and ``sae``. Every table is built
+in polars (``dd_clean._polars`` reads and writes the lake): ``_oews`` the seven OEWS workbook
+tables, ``_oews_series`` ``series``, ``_ces`` the four CES tables, ``_sae`` the nine SAE tables and
+``_qcew`` the twelve QCEW tables.
 
 Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd_effective_date``,
 ``dd_as_at_date`` and ``dd_sourced_at`` of the raw fact rows it came from (their ``max`` where rows
@@ -61,19 +61,25 @@ from dd_clean.bls._oews_series import (
 from dd_clean.bls._qcew import (
     ESTABLISHMENTS_DISCLOSED_FROM,
     QCEW_FILES,
-    QCEW_KEYS,
+    QCEW_LEFT_OUT,
     QCEW_LEVELS,
     QCEW_MEASURES,
     QCEW_RATIOS,
     QCEW_SOURCES,
     QCEW_TABLES,
-    AreaType,
-    IndustryLevel,
+    AggregationLevel,
+    QcewDataTable,
     QcewFile,
+    QcewGeography,
+    QcewGrain,
+    QcewOwnership,
+    QcewPeriod,
     QcewTable,
+    Qtr,
     build_qcew,
     qcew_checks,
-    qcew_years,
+    qcew_periods,
+    settle_qcew,
     write_qcew,
 )
 from dd_clean.bls._sae import (
@@ -110,7 +116,7 @@ __all__ = [
     "OEWS_TABLES",
     "OEWS_VINTAGES",
     "QCEW_FILES",
-    "QCEW_KEYS",
+    "QCEW_LEFT_OUT",
     "QCEW_LEVELS",
     "QCEW_MEASURES",
     "QCEW_RATIOS",
@@ -121,11 +127,10 @@ __all__ = [
     "SAE_MEASURES",
     "SAE_NULLABLE",
     "SAE_TABLES",
-    "AreaType",
+    "AggregationLevel",
     "CesFile",
     "CesTable",
     "DataTable",
-    "IndustryLevel",
     "LakeFrame",
     "MethodologyCode",
     "OccupationGroup",
@@ -134,8 +139,14 @@ __all__ = [
     "OewsSeriesTable",
     "OewsYearTable",
     "Ownership",
+    "QcewDataTable",
     "QcewFile",
+    "QcewGeography",
+    "QcewGrain",
+    "QcewOwnership",
+    "QcewPeriod",
     "QcewTable",
+    "Qtr",
     "SaeFile",
     "SaeIndustryLevel",
     "SaeTable",
@@ -157,10 +168,11 @@ __all__ = [
     "oews_series_checks",
     "oews_years",
     "qcew_checks",
-    "qcew_years",
+    "qcew_periods",
     "sae_bands",
     "sae_checks",
     "scan",
+    "settle_qcew",
     "write_ces",
     "write_oews",
     "write_oews_series",
