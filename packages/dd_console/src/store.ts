@@ -1,8 +1,8 @@
 // The UI's read side of OPFS. Only the worker writes; the UI reads a run's manifest on every poll
-// and, once the manifest says done, the stored Arrow IPC stream. Every outcome is a variant, so
+// and, once the manifest says done, one page of the stored Arrow IPC stream at a time. Every outcome is a variant, so
 // the caller decides what a missing or half-replaced file means for the run.
 
-import { type Table, tableFromIPC, type TypeMap } from "apache-arrow";
+import { type RecordBatch, RecordBatchReader, Table, type TypeMap } from "apache-arrow";
 import * as v from "valibot";
 import {
   arrowsFileName,
@@ -25,7 +25,7 @@ export type ManifestRead =
   /** Browser storage itself failed. */
   | { kind: "unreadable"; detail: string };
 
-export type ArrowsRead =
+export type PageRead =
   | { kind: "ok"; table: Table<TypeMap> }
   | { kind: "removed" }
   | { kind: "incomplete"; size: number }
@@ -35,7 +35,7 @@ let rootHandle: { kind: "none" } | { kind: "some"; root: Promise<FileSystemDirec
   kind: "none",
 };
 
-/** The key directory, /lake-console/v1/queries/<key>/, walked from the cached OPFS root. */
+/** The key directory, /lake-console/v2/queries/<key>/, walked from the cached OPFS root. */
 async function keyDir(key: string): Promise<FileSystemDirectoryHandle> {
   if (rootHandle.kind === "none") {
     rootHandle = { kind: "some", root: navigator.storage.getDirectory() };
@@ -79,25 +79,61 @@ export async function readManifest(key: string, runId: string): Promise<Manifest
     : { kind: "invalid", detail: `it names key ${m.key}, run ${m.runId}` };
 }
 
-/** Read a done run's stored result. The file is trusted only if its size is bytesStored. */
-export async function readArrows(m: DoneManifest): Promise<ArrowsRead> {
-  let bytes: Uint8Array;
+/**
+ * Rows [first, first + count) of a done run's stored result, read by streaming the file: whole
+ * record batches before `first` are skipped, the rows needed are taken, and reading stops there.
+ * Only one page and the batch being read are ever in memory, never the whole result. The file is
+ * trusted only if its size is bytesStored.
+ */
+export async function readPage(m: DoneManifest, first: number, count: number): Promise<PageRead> {
+  let file: File;
   try {
-    const file = await (
-      await (await keyDir(m.key)).getFileHandle(arrowsFileName(m.runId))
-    ).getFile();
-    if (file.size !== m.bytesStored) {
-      return { kind: "incomplete", size: file.size };
+    file = await (await (await keyDir(m.key)).getFileHandle(arrowsFileName(m.runId))).getFile();
+  } catch (e) {
+    return readFailure(e);
+  }
+  if (file.size !== m.bytesStored) {
+    return { kind: "incomplete", size: file.size };
+  }
+  try {
+    return { kind: "ok", table: await rowsFromStream(file.stream(), first, count) };
+  } catch (e) {
+    return readFailure(e);
+  }
+}
+
+/** NotFoundError or NotReadableError: the file was removed, before or while it was read. */
+function readFailure(e: unknown): Extract<PageRead, { kind: "removed" | "invalid" }> {
+  return domError(e, "NotFoundError") || domError(e, "NotReadableError")
+    ? { kind: "removed" }
+    : { kind: "invalid", detail: errorText(e) };
+}
+
+/**
+ * Rows [first, first + count) of an Arrow IPC stream, as a table with the stream's schema. Batches
+ * are read in order and the stream is cancelled as soon as the last row needed has been read.
+ */
+export async function rowsFromStream(
+  stream: ReadableStream<Uint8Array>,
+  first: number,
+  count: number,
+): Promise<Table<TypeMap>> {
+  const reader = await (await RecordBatchReader.from<TypeMap>(stream)).open();
+  // Taken now: returning the reader resets it, and that clears its schema.
+  const schema = reader.schema;
+  const end = first + count;
+  const batches: RecordBatch<TypeMap>[] = [];
+  let seen = 0;
+  // Leaving the loop early (break or throw) returns the reader, which cancels the stream.
+  for await (const batch of reader) {
+    const start = seen;
+    seen += batch.numRows;
+    if (seen > first && batch.numRows > 0) {
+      batches.push(batch.slice(Math.max(0, first - start), Math.min(batch.numRows, end - start)));
     }
-    bytes = new Uint8Array(await file.arrayBuffer());
-  } catch (e) {
-    return domError(e, "NotFoundError") || domError(e, "NotReadableError")
-      ? { kind: "removed" }
-      : { kind: "invalid", detail: errorText(e) };
+    if (seen >= end) {
+      break;
+    }
   }
-  try {
-    return { kind: "ok", table: tableFromIPC<TypeMap>(bytes) };
-  } catch (e) {
-    return { kind: "invalid", detail: errorText(e) };
-  }
+  return new Table(schema, batches);
 }

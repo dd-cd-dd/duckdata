@@ -16,6 +16,7 @@ import {
   type FailedManifest,
   FORCE_STOP_AFTER_MS,
   type LakeIdentity,
+  MEMORY_LIMIT_GB,
   NO_REPLY_MS,
   PAGE_ROWS,
   type RejectReason,
@@ -52,6 +53,21 @@ export type EngineView =
 export type CancelView = { kind: "not-requested" } | { kind: "requested"; at: number };
 
 /**
+ * The one page of a done result that is in memory. `page` is 0-based; `since` is epoch ms. A page
+ * is read from browser storage on every move, so loading and failing are states of their own.
+ */
+export type PageView =
+  | { s: "loading"; page: number; since: number }
+  | { s: "shown"; page: number; table: Table<TypeMap>; readMs: number }
+  | { s: "failed"; page: number; error: PageError };
+
+/** Why a page could not be read. */
+export type PageError =
+  | { kind: "removed" }
+  | { kind: "incomplete"; size: number; expected: number }
+  | { kind: "invalid"; detail: string };
+
+/**
  * Every non-idle variant carries the UI's runId. A poll applies its result only while the current
  * view is non-terminal and has the same runId, so a late read cannot overwrite a force stop.
  */
@@ -60,20 +76,11 @@ export type RunView =
   | { s: "submitted"; runId: string; at: number }
   | { s: "running"; runId: string; key: string; m: RunningManifest; cancel: CancelView }
   | {
-      s: "reading-result";
-      runId: string;
-      key: string;
-      source: "fresh" | "cache";
-      bytes: number;
-      cancel: CancelView;
-    }
-  | {
       s: "done";
       runId: string;
       source: "fresh" | "cache";
       m: DoneManifest;
-      table: Table<TypeMap>;
-      page: number;
+      page: PageView;
       cancel: CancelView;
     }
   | { s: "failed"; runId: string; from: "manifest"; m: FailedManifest }
@@ -83,14 +90,14 @@ export type RunView =
   | { s: "cancelled"; runId: string; how: "force-stopped-engine-restarted" }
   | { s: "rejected"; runId: string; reason: RejectReason };
 
-/** A run whose stored result is in memory. */
+/** A run whose result is stored; one page of it at a time is in memory. */
 export type DoneRunView = Extract<RunView, { s: "done" }>;
 
-/** The run states that are still waiting on the engine or on browser storage. */
-export type ActiveRunView = Extract<RunView, { s: "submitted" | "running" | "reading-result" }>;
+/** The run states that are still waiting on the engine. */
+export type ActiveRunView = Extract<RunView, { s: "submitted" | "running" }>;
 
 export function isActive(run: RunView): run is ActiveRunView {
-  return run.s === "submitted" || run.s === "running" || run.s === "reading-result";
+  return run.s === "submitted" || run.s === "running";
 }
 
 /** What the cache bar knows: nothing before the first ready, then the worker's latest counts. */
@@ -158,7 +165,8 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
       const { lake } = view;
       const base =
         `Ready in ${fmtElapsed(view.bootMs)} · lake ${lake.lakeUrl} · snapshot ${lake.snapshotId} ` +
-        `(${lake.snapshotTime}) · DuckDB ${lake.duckdbVersion} (wasm ${lake.wasmPackage})`;
+        `(${lake.snapshotTime}) · DuckDB ${lake.duckdbVersion} (wasm ${lake.wasmPackage}) · ` +
+        `memory limit ${String(MEMORY_LIMIT_GB)} GB`;
       const republish =
         view.republishCheck === "off"
           ? " · republish check off (server sends no ETag/Last-Modified)"
@@ -245,12 +253,6 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
         actions: ["cancel"],
       };
     }
-    case "reading-result":
-      return {
-        text: `Reading stored result (${fmtBytes(view.bytes)}) from browser storage…`,
-        detail: NO_DETAIL,
-        actions: [],
-      };
     case "done": {
       const { m } = view;
       const total = m.executeMs + m.storeMs;
@@ -260,12 +262,6 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
             `(execute ${fmtDuration(m.executeMs)}, store ${fmtDuration(m.storeMs)})`
           : `CACHED (not re-run) · stored ${fmtDateTime(m.finishedAt)} (${fmtAge(now - m.finishedAt)}) · ` +
             `snapshot ${m.lake.snapshotId} · ${fmtRows(m.rowsStored)} · original run ${fmtDuration(total)}`;
-      const truncated =
-        m.stop === "max-rows"
-          ? ` · TRUNCATED at ${fmtCount(m.rowsStored)} rows (row limit)`
-          : m.stop === "max-bytes"
-            ? ` · TRUNCATED at ${fmtMiB(m.bytesStored)} (size limit)`
-            : "";
       const c = m.cacheability;
       const notCached =
         view.source === "cache" || c.kind === "cacheable"
@@ -278,7 +274,7 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
       const lateCancel =
         view.cancel.kind === "requested" ? " · finished before the cancel took effect" : "";
       return {
-        text: head + truncated + notCached + lateCancel,
+        text: head + notCached + lateCancel,
         detail: NO_DETAIL,
         actions: view.source === "cache" ? ["run-fresh"] : [],
       };
@@ -343,9 +339,6 @@ export function runGate(engine: EngineView, run: RunView): Gate {
   if (run.s === "submitted" || run.s === "running") {
     return { kind: "blocked", reason: "a query is running — cancel it first" };
   }
-  if (run.s === "reading-result") {
-    return { kind: "blocked", reason: "reading the result…" };
-  }
   return { kind: "open" };
 }
 
@@ -401,39 +394,43 @@ export function clearedNote(cleared: Extract<Cleared, { kind: "yes" }>): string 
   );
 }
 
-/** The results table's footer: which rows are on this page, and whether the result is whole. */
-export function resultsFooter(m: DoneManifest, numRows: number, page: number): string {
-  if (numRows === 0) {
-    return "0 rows (complete result)";
+/**
+ * The results table's footer: which rows of the stored total this page holds, or that they are
+ * being read, or why they could not be. The total is the manifest's, so it is known before any
+ * page is read.
+ */
+export function resultsFooter(m: DoneManifest, view: PageView, now: number): string {
+  const total = m.rowsStored;
+  if (total === 0) {
+    return "0 rows";
   }
-  const first = Math.min(page * PAGE_ROWS, numRows - 1) + 1;
-  const last = Math.min((page + 1) * PAGE_ROWS, numRows);
-  const rows = `Rows ${fmtCount(first)}–${fmtCount(last)} of ${fmtCount(numRows)}`;
-  switch (m.stop) {
-    case "complete":
-      return `${rows} (complete result)`;
-    case "max-rows":
-    case "max-bytes":
-      return (
-        `${rows} stored · TRUNCATED: stopped at the ` +
-        (m.stop === "max-rows"
-          ? `${fmtCount(m.limits.maxRows)}-row limit`
-          : `${fmtCount(m.limits.maxBytes / MIB)} MiB size limit`) +
-        "; the full result was not counted. Add LIMIT or aggregate to see all."
-      );
+  const first = Math.min(view.page * PAGE_ROWS, total - 1) + 1;
+  const last = Math.min((view.page + 1) * PAGE_ROWS, total);
+  const rows = `${fmtCount(first)}–${fmtCount(last)} of ${fmtCount(total)}`;
+  switch (view.s) {
+    case "loading":
+      return `Reading rows ${rows} from browser storage… ${fmtElapsed(now - view.since)}`;
+    case "shown":
+      return `Rows ${rows} · read in ${fmtDuration(view.readMs)}`;
+    case "failed":
+      return `Could not read rows ${rows}: ${
+        view.error.kind === "removed"
+          ? "the result was removed from browser storage (cache cleared or swept by another tab) — run again"
+          : view.error.kind === "incomplete"
+            ? `the result file is incomplete (${fmtCount(view.error.size)} of ${fmtCount(view.error.expected)} bytes)`
+            : `the result file is unreadable (${view.error.detail})`
+      }`;
   }
 }
 
-/** The number of pages a table of `numRows` rows has; at least one, so page 1 of 1 for no rows. */
-export function pageCount(numRows: number): number {
-  return Math.max(1, Math.ceil(numRows / PAGE_ROWS));
+/** The number of pages a result of `rows` rows has; at least one, so page 1 of 1 for no rows. */
+export function pageCount(rows: number): number {
+  return Math.max(1, Math.ceil(rows / PAGE_ROWS));
 }
 
 // ---------------------------------------------------------------------------------------------
 // Number, size, time
 // ---------------------------------------------------------------------------------------------
-
-const MIB = 1024 * 1024;
 
 /** 100352 → "100,352". */
 export function fmtCount(n: number): string {
@@ -478,11 +475,6 @@ export function fmtBytes(bytes: number): string {
     unit += 1;
   }
   return `${value < 99.95 ? value.toFixed(1) : value.toFixed(0)} ${units[unit] ?? "TB"}`;
-}
-
-/** Binary units, for the size limit: 67_108_864 → "64.0 MiB". */
-export function fmtMiB(bytes: number): string {
-  return `${(bytes / MIB).toFixed(1)} MiB`;
 }
 
 /** A running timer: 2140 → "2.1 s"; never negative. */

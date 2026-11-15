@@ -15,7 +15,7 @@ async function harness(page: Page, params: [string, string][]): Promise<string[]
 
 const COUNT_SERIES = "select count(*) n from lake.raw.bls.oews.series";
 
-test("boots, runs, caches, truncates, drains and classifies against the dev server", async ({
+test("boots, runs, caches, stores whole results and classifies against the dev server", async ({
   page,
 }) => {
   const lines = await harness(page, [
@@ -35,16 +35,14 @@ test("boots, runs, caches, truncates, drains and classifies against the dev serv
   const text = lines.join("\n");
   // R12: Vite's dev server sends ETag (weak) and Last-Modified, so the republish check is on.
   expect(lines[0]).toMatch(/^ready snapshot=\d+ republishCheck=on schemas=data,main,raw cache=0$/);
-  expect(lines[1]).toMatch(
-    /^fresh done rows=1 stored=1 .* stop=complete cacheability=cacheable first=[1-9]/,
-  );
+  expect(lines[1]).toMatch(/^fresh done rows=1 stored=1 .* cacheability=cacheable first=[1-9]/);
   expect(lines[2]).toMatch(/^cache done rows=1 /);
   expect(lines[2]?.split(" first=")[1]).toBe(lines[1]?.split(" first=")[1]);
   expect(text).toContain("fresh failed executing engine: Catalog Error: Table with name nope");
   expect(text).toMatch(
-    /fresh done rows=100352 stored=100352 bytes=(\d+)\/\1 stop=max-rows cacheability=cacheable/,
+    /fresh done rows=250000 stored=250000 bytes=(\d+)\/\1 cacheability=cacheable first=0/,
   );
-  // The truncated stream was drained, so the connection still works, and the cache with it.
+  // Every row was stored and the stream ended cleanly, so the connection still works.
   const sevens = lines.filter((line) => line.endsWith("first=7"));
   expect(sevens.map((line) => line.split(" ")[0])).toEqual(["fresh", "cache"]);
   // A parser error ran nothing: its message is DuckDB's text form, and the cache stays on.

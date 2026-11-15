@@ -1,7 +1,8 @@
 <script lang="ts">
-  // A stored result, 1,000 rows a page. Rows are read by absolute index from the Arrow table
-  // (never sliced), every cell through formatCell, and the header says where the result came
-  // from: FRESH or CACHED, its key and run, and the SQL that produced it.
+  // A stored result, PAGE_ROWS rows a page. Only the page on screen is in memory: each move reads
+  // that page from browser storage, and the footer says so while it does. Every cell goes through
+  // formatCell, and the header says where the result came from: FRESH or CACHED, its key and run,
+  // and the SQL that produced it.
 
   import { formatCell, typeText } from "./cells";
   import { normalizeSql, PAGE_ROWS } from "./shared/protocol";
@@ -11,29 +12,19 @@
     run: DoneRunView;
     /** The editor's current text, to say when it no longer matches this result's SQL. */
     editorText: string;
+    /** The UI clock, for the time a page has been loading. */
+    now: number;
     onPage: (page: number) => void;
   }
-  const { run, editorText, onPage }: Props = $props();
+  const { run, editorText, now, onPage }: Props = $props();
 
   const SQL_SHOWN = 120;
   let showAllSql = $state(false);
 
   const m = $derived(run.m);
-  const table = $derived(run.table);
-  const fields = $derived(table.schema.fields);
-  const columns = $derived(fields.map((_, index) => table.getChildAt(index)));
-  const pages = $derived(pageCount(table.numRows));
-  const rows = $derived(
-    Array.from(
-      {
-        length: Math.max(
-          0,
-          Math.min((run.page + 1) * PAGE_ROWS, table.numRows) - run.page * PAGE_ROWS,
-        ),
-      },
-      (_, i) => run.page * PAGE_ROWS + i,
-    ),
-  );
+  const page = $derived(run.page);
+  const pages = $derived(pageCount(m.rowsStored));
+  const loading = $derived(page.s === "loading");
   const firstLine = $derived(m.sqlNormalized.split("\n", 1)[0] ?? "");
   const shownLine = $derived(
     firstLine.length > SQL_SHOWN ? `${firstLine.slice(0, SQL_SHOWN)}…` : firstLine,
@@ -66,53 +57,74 @@
     <pre class="fullsql">{m.sqlNormalized}</pre>
   {/if}
 
-  <div class="scroll">
-    <table>
-      <thead>
-        <tr>
-          <th class="rownum" scope="col">#</th>
-          {#each fields as field, index (index)}
-            <th scope="col">
-              <div class="colname">{field.name}</div>
-              <div class="coltype">{typeText(field.type)}</div>
-            </th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as row (row)}
+  {#if page.s === "shown"}
+    {@const table = page.table}
+    {@const fields = table.schema.fields}
+    {@const columns = fields.map((_, index) => table.getChildAt(index))}
+    {@const offset = page.page * PAGE_ROWS}
+    <div class="scroll">
+      <table>
+        <thead>
           <tr>
-            <td class="rownum">{fmtCount(row + 1)}</td>
-            {#each columns as column, index (index)}
-              {@const cell = formatCell(column, row)}
-              <td class={cell.kind} title={cell.text.length > 40 ? cell.text : undefined}>
-                {#if cell.kind === "null"}<span class="nulltok">NULL</span>{:else}{cell.text}{/if}
-              </td>
+            <th class="rownum" scope="col">#</th>
+            {#each fields as field, index (index)}
+              <th scope="col">
+                <div class="colname">{field.name}</div>
+                <div class="coltype">{typeText(field.type)}</div>
+              </th>
             {/each}
           </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+        </thead>
+        <tbody>
+          {#each { length: table.numRows }, row (row)}
+            <tr>
+              <td class="rownum">{fmtCount(offset + row + 1)}</td>
+              {#each columns as column, index (index)}
+                {@const cell = formatCell(column, row)}
+                <td class={cell.kind} title={cell.text.length > 40 ? cell.text : undefined}>
+                  {#if cell.kind === "null"}<span class="nulltok">NULL</span>{:else}{cell.text}{/if}
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
 
   <div class="foot">
-    <span role="status" id="results-footer">{resultsFooter(m, table.numRows, run.page)}</span>
+    <span role="status" id="results-footer">{resultsFooter(m, page, now)}</span>
     {#if pages > 1}
       <button
         type="button"
-        disabled={run.page === 0}
+        disabled={loading || page.page === 0}
         onclick={() => {
-          onPage(run.page - 1);
+          onPage(0);
+        }}>First</button
+      >
+      <button
+        type="button"
+        disabled={loading || page.page === 0}
+        onclick={() => {
+          onPage(page.page - 1);
         }}>Prev</button
       >
       <button
         type="button"
-        disabled={run.page >= pages - 1}
+        disabled={loading || page.page >= pages - 1}
         onclick={() => {
-          onPage(run.page + 1);
+          onPage(page.page + 1);
         }}>Next</button
       >
-      <span class="hint">page {fmtCount(run.page + 1)} of {fmtCount(pages)}</span>
+      <button
+        type="button"
+        disabled={loading || page.page >= pages - 1}
+        onclick={() => {
+          onPage(pages - 1);
+        }}>Last</button
+      >
+      <span class="hint" id="results-page">page {fmtCount(page.page + 1)} of {fmtCount(pages)}</span
+      >
     {/if}
   </div>
 </section>

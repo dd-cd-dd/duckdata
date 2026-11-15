@@ -8,7 +8,6 @@ import {
   type DoneManifest,
   type FailedManifest,
   type LakeIdentity,
-  LIMITS,
   type RunningManifest,
 } from "../../src/shared/protocol";
 import {
@@ -25,6 +24,7 @@ import {
   fmtDateTime,
   fmtEstimate,
   fmtRows,
+  type PageView,
   pageCount,
   resultsFooter,
   type RunView,
@@ -44,14 +44,13 @@ const lake: LakeIdentity = {
   wasmPackage: "1.33.1-dev115.0",
 };
 const base = {
-  formatVersion: 1 as const,
+  formatVersion: 2 as const,
   key: KEY,
   runId: RUN_ID,
   workerId: "22222222-2222-4222-8222-222222222222",
   sqlNormalized: "select 1",
   lake,
   cacheability: { kind: "cacheable" as const },
-  limits: { maxRows: LIMITS.maxRows, maxBytes: LIMITS.maxBytes },
   submittedAt: NOW - 5000,
   startedAt: NOW - 4100,
   heartbeatAt: NOW - 500,
@@ -72,7 +71,6 @@ const done = (over: Partial<DoneManifest> = {}): DoneManifest => ({
   storeMs: 140,
   rowsStored: 20_000,
   bytesStored: 5_700_000,
-  stop: "complete",
   ...over,
 });
 const failed = (error: FailedManifest["error"]): FailedManifest => ({
@@ -89,6 +87,7 @@ const cancelledM = (phase: CancelledManifest["phase"]): CancelledManifest => ({
   phase,
 });
 const table = new Table<TypeMap>();
+const shown: PageView = { s: "shown", page: 0, table, readMs: 12 };
 const notRequested = { kind: "not-requested" as const };
 
 const engineFixtures: [string, EngineView][] = [
@@ -201,25 +200,13 @@ const runFixtures: [string, RunView][] = [
     },
   ],
   [
-    "reading",
-    {
-      s: "reading-result",
-      runId: RUN_ID,
-      key: KEY,
-      source: "fresh",
-      bytes: 5_700_000,
-      cancel: notRequested,
-    },
-  ],
-  [
     "done fresh",
     {
       s: "done",
       runId: RUN_ID,
       source: "fresh",
       m: done(),
-      table,
-      page: 0,
+      page: shown,
       cancel: notRequested,
     },
   ],
@@ -230,8 +217,7 @@ const runFixtures: [string, RunView][] = [
       runId: RUN_ID,
       source: "cache",
       m: done(),
-      table,
-      page: 0,
+      page: shown,
       cancel: notRequested,
     },
   ],
@@ -338,7 +324,7 @@ describe("engineLine", () => {
     expect(by["sweeping-cache"]?.text).toBe("Checking result cache in this browser… 2.1 s");
     expect(by["ready"]?.text).toBe(
       "Ready in 4.2 s · lake http://localhost:5173/ · snapshot 239 (2026-11-15 18:09:00+00) · " +
-        "DuckDB v2.0.0 (wasm 1.33.1-dev115.0)",
+        "DuckDB v2.0.0 (wasm 1.33.1-dev115.0) · memory limit 2 GB",
     );
     expect(by["ready"]?.actions).toEqual([]);
     expect(by["ready no republish"]?.text).toMatch(
@@ -400,7 +386,6 @@ describe("runLine", () => {
     expect(by["storing"]?.text).toBe("Running · storing · 41,000 rows · 11.2 MB · 4.1 s");
     expect(by["stopping"]).toMatchObject({ text: "Stopping… 1.2 s", actions: [] });
     expect(by["stopping long"]?.actions).toEqual(["force-stop"]);
-    expect(by["reading"]?.text).toBe("Reading stored result (5.7 MB) from browser storage…");
     expect(by["done fresh"]).toMatchObject({
       text: "Done · 20,000 rows · 5.7 MB · 1.24 s (execute 1.10 s, store 0.14 s)",
       actions: [],
@@ -445,8 +430,7 @@ describe("runLine", () => {
         runId: RUN_ID,
         source: "cache",
         m: done(),
-        table,
-        page: 0,
+        page: shown,
         cancel: notRequested,
       },
       NOW,
@@ -459,14 +443,11 @@ describe("runLine", () => {
     expect(line.actions).toEqual(["run-fresh"]);
   });
 
-  it("adds the truncation, not-cached and late-cancel suffixes in order", () => {
+  it("adds the not-cached and late-cancel suffixes in order", () => {
     const fresh = (m: DoneManifest, cancel: CancelView = notRequested) =>
-      runText({ s: "done", runId: RUN_ID, source: "fresh", m, table, page: 0, cancel });
-    expect(fresh(done({ stop: "max-rows", rowsStored: 100_352 }))).toMatch(
-      /^Done · 100,352 rows · .* · TRUNCATED at 100,352 rows \(row limit\)$/,
-    );
-    expect(fresh(done({ stop: "max-bytes", bytesStored: 64 * 1024 * 1024 }))).toMatch(
-      / · TRUNCATED at 64\.0 MiB \(size limit\)$/,
+      runText({ s: "done", runId: RUN_ID, source: "fresh", m, page: shown, cancel });
+    expect(fresh(done({ rowsStored: 6_023_970, bytesStored: 1_600_000_000 }))).toBe(
+      "Done · 6,023,970 rows · 1.6 GB · 1.24 s (execute 1.10 s, store 0.14 s)",
     );
     expect(
       fresh(done({ cacheability: { kind: "volatile", functions: ["now", "random"] } })),
@@ -478,25 +459,34 @@ describe("runLine", () => {
       / · not cached \(cache off for this engine\)$/,
     );
     expect(
-      fresh(done({ stop: "max-rows", cacheability: { kind: "volatile", functions: ["random"] } }), {
+      fresh(done({ cacheability: { kind: "volatile", functions: ["random"] } }), {
         kind: "requested",
         at: NOW - 100,
       }),
-    ).toMatch(
-      / · TRUNCATED at 20,000 rows \(row limit\) · not cached \(uses random\) · finished before the cancel took effect$/,
-    );
+    ).toMatch(/ · not cached \(uses random\) · finished before the cancel took effect$/);
     // A cached result was cacheable when stored; the not-cached suffix is for fresh runs only.
     expect(
       runText({
         s: "done",
         runId: RUN_ID,
         source: "cache",
-        m: done({ stop: "max-rows", rowsStored: 100_352 }),
-        table,
-        page: 0,
+        m: done({ cacheability: { kind: "volatile", functions: ["random"] } }),
+        page: shown,
         cancel: notRequested,
       }),
-    ).toMatch(/ · TRUNCATED at 100,352 rows \(row limit\)$/);
+    ).toMatch(/ · original run 1\.24 s$/);
+  });
+
+  it("does not depend on the page being read", () => {
+    const pages: PageView[] = [
+      { s: "loading", page: 3, since: NOW - 300 },
+      shown,
+      { s: "failed", page: 1, error: { kind: "removed" } },
+    ];
+    const lines = pages.map((page) =>
+      runText({ s: "done", runId: RUN_ID, source: "fresh", m: done(), page, cancel: notRequested }),
+    );
+    expect(new Set(lines).size).toBe(1);
   });
 
   it("notes a stale heartbeat only after STALE_MS", () => {
@@ -530,15 +520,14 @@ describe("runLine", () => {
     expect(fmtRows(0)).toBe("0 rows");
     expect(fmtRows(1)).toBe("1 row");
     expect(fmtRows(2)).toBe("2 rows");
-    expect(fmtRows(100_352)).toBe("100,352 rows");
+    expect(fmtRows(250_000)).toBe("250,000 rows");
     expect(
       runText({
         s: "done",
         runId: RUN_ID,
         source: "fresh",
         m: done({ rowsStored: 1 }),
-        table,
-        page: 0,
+        page: shown,
         cancel: notRequested,
       }),
     ).toMatch(/^Done · 1 row · /);
@@ -576,7 +565,6 @@ describe("gates", () => {
     expect(reason(ready, runFixtures[3]?.[1] ?? { s: "idle" })).toBe(
       "a query is running — cancel it first",
     );
-    expect(reason(ready, runFixtures[8]?.[1] ?? { s: "idle" })).toBe("reading the result…");
     for (const [, view] of runFixtures.filter(([name]) =>
       /^(done|failed|cancelled|rejected|force)/.test(name),
     )) {
@@ -594,7 +582,8 @@ describe("gates", () => {
     expect(reason(ready, { s: "submitted", runId: RUN_ID, at: NOW }, known)).toBe(
       "a query is running",
     );
-    expect(reason(ready, runFixtures[8]?.[1] ?? { s: "idle" }, known)).toBe("a query is running");
+    expect(reason(ready, runFixtures[3]?.[1] ?? { s: "idle" }, known)).toBe("a query is running");
+    expect(reason(ready, runFixtures[8]?.[1] ?? { s: "idle" }, known)).toBe("open");
   });
 });
 
@@ -638,29 +627,48 @@ describe("cache bar", () => {
 });
 
 describe("results footer", () => {
-  it("states the rows shown and whether the result is complete", () => {
-    expect(resultsFooter(done({ rowsStored: 20_000 }), 20_000, 0)).toBe(
-      "Rows 1–1,000 of 20,000 (complete result)",
+  const total = done({ rowsStored: 6_023_970 });
+  it("states the rows this page holds, of the manifest's total", () => {
+    expect(resultsFooter(total, { s: "shown", page: 0, table, readMs: 12 }, NOW)).toBe(
+      "Rows 1–1,000 of 6,023,970 · read in 0.01 s",
     );
-    expect(resultsFooter(done({ rowsStored: 20_000 }), 20_000, 19)).toBe(
-      "Rows 19,001–20,000 of 20,000 (complete result)",
+    expect(resultsFooter(total, { s: "shown", page: 6023, table, readMs: 4210 }, NOW)).toBe(
+      "Rows 6,023,001–6,023,970 of 6,023,970 · read in 4.21 s",
     );
-    expect(resultsFooter(done({ rowsStored: 1 }), 1, 0)).toBe("Rows 1–1 of 1 (complete result)");
-    expect(resultsFooter(done({ stop: "max-rows", rowsStored: 100_352 }), 100_352, 1)).toBe(
-      "Rows 1,001–2,000 of 100,352 stored · TRUNCATED: stopped at the 100,000-row limit; " +
-        "the full result was not counted. Add LIMIT or aggregate to see all.",
+    expect(resultsFooter(done({ rowsStored: 1 }), shown, NOW)).toBe(
+      "Rows 1–1 of 1 · read in 0.01 s",
     );
-    expect(resultsFooter(done({ stop: "max-bytes", rowsStored: 5000 }), 5000, 0)).toBe(
-      "Rows 1–1,000 of 5,000 stored · TRUNCATED: stopped at the 64 MiB size limit; " +
-        "the full result was not counted. Add LIMIT or aggregate to see all.",
+    expect(resultsFooter(done({ rowsStored: 0, bytesStored: 100 }), shown, NOW)).toBe("0 rows");
+  });
+
+  it("says while a page is being read, and why one could not be", () => {
+    expect(resultsFooter(total, { s: "loading", page: 1, since: NOW - 2100 }, NOW)).toBe(
+      "Reading rows 1,001–2,000 of 6,023,970 from browser storage… 2.1 s",
     );
-    expect(resultsFooter(done({ rowsStored: 0, bytesStored: 100 }), 0, 0)).toBe(
-      "0 rows (complete result)",
+    expect(resultsFooter(total, { s: "failed", page: 1, error: { kind: "removed" } }, NOW)).toBe(
+      "Could not read rows 1,001–2,000 of 6,023,970: the result was removed from browser storage " +
+        "(cache cleared or swept by another tab) — run again",
     );
+    expect(
+      resultsFooter(
+        total,
+        { s: "failed", page: 0, error: { kind: "incomplete", size: 10, expected: 5_700_000 } },
+        NOW,
+      ),
+    ).toBe(
+      "Could not read rows 1–1,000 of 6,023,970: the result file is incomplete (10 of 5,700,000 bytes)",
+    );
+    expect(
+      resultsFooter(
+        total,
+        { s: "failed", page: 0, error: { kind: "invalid", detail: "bad" } },
+        NOW,
+      ),
+    ).toBe("Could not read rows 1–1,000 of 6,023,970: the result file is unreadable (bad)");
   });
 
   it("pages in PAGE_ROWS", () => {
-    expect([0, 1, 1000, 1001, 100_352].map(pageCount)).toEqual([1, 1, 1, 2, 101]);
+    expect([0, 1, 1000, 1001, 250_000, 6_023_970].map(pageCount)).toEqual([1, 1, 1, 2, 250, 6024]);
   });
 });
 

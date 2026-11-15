@@ -12,8 +12,10 @@ import * as v from "valibot";
 // Constants
 // ---------------------------------------------------------------------------------------------
 
-export const FORMAT_VERSION = 1 as const;
-export const LIMITS = { maxRows: 100_000, maxBytes: 64 * 1024 * 1024 } as const;
+export const FORMAT_VERSION = 2 as const;
+/** DuckDB's memory_limit, in GB, set when the engine starts. Results stream to OPFS, so this
+ * bounds the engine only, never the size of a stored result. */
+export const MEMORY_LIMIT_GB = 2;
 export const UI_POLL_MS = 100;
 export const ENGINE_POLL_MS = 100;
 export const HEARTBEAT_MS = 1000;
@@ -29,7 +31,7 @@ export const WASM_DOWNLOAD_APPROX = "≈7 MB";
 // Scalars
 // ---------------------------------------------------------------------------------------------
 
-/** A row count, byte count or limit: a non-negative safe integer. */
+/** A row count or byte count: a non-negative safe integer. */
 const CountSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
 /** A duration or an epoch time in milliseconds: finite and non-negative, fractions allowed. */
 const MsSchema = v.pipe(v.number(), v.finite(), v.minValue(0));
@@ -39,11 +41,11 @@ const RunIdSchema = v.pipe(v.string(), v.uuid());
 const KeySchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
 // ---------------------------------------------------------------------------------------------
-// OPFS paths: /lake-console/v1/queries/<key>/<runId>.{json,arrows}
+// OPFS paths: /lake-console/v2/queries/<key>/<runId>.{json,arrows}
 // ---------------------------------------------------------------------------------------------
 
 export const ROOT_DIR = "lake-console";
-export const VERSION_DIR = "v1";
+export const VERSION_DIR = `v${String(FORMAT_VERSION)}` as const;
 export const QUERIES_DIR = "queries";
 /** Directory names from the OPFS root down to the directory that holds one directory per key. */
 export const QUERIES_PATH = [ROOT_DIR, VERSION_DIR, QUERIES_DIR] as const;
@@ -95,7 +97,7 @@ export const RejectReasonSchema = v.picklist([
 export type RejectReason = v.InferOutput<typeof RejectReasonSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Run manifest: /lake-console/v1/queries/<key>/<runId>.json
+// Run manifest: /lake-console/v2/queries/<key>/<runId>.json
 // ---------------------------------------------------------------------------------------------
 
 /** Everything about the engine and the lake that a cached result depends on. */
@@ -135,7 +137,6 @@ const RunBaseEntries = {
   sqlNormalized: v.string(),
   lake: LakeIdentitySchema,
   cacheability: CacheabilitySchema,
-  limits: v.object({ maxRows: CountSchema, maxBytes: CountSchema }),
   submittedAt: MsSchema,
   startedAt: MsSchema,
   heartbeatAt: MsSchema,
@@ -157,7 +158,6 @@ export const RunManifestSchema = v.variant("state", [
     storeMs: MsSchema,
     rowsStored: CountSchema,
     bytesStored: CountSchema,
-    stop: v.picklist(["complete", "max-rows", "max-bytes"]),
   }),
   v.object({
     ...RunBaseEntries,
@@ -311,8 +311,6 @@ export function normalizeSql(sql: string): string {
 export function keyInput(lake: LakeIdentity, sql: string): string {
   return JSON.stringify([
     FORMAT_VERSION,
-    LIMITS.maxRows,
-    LIMITS.maxBytes,
     lake.wasmPackage,
     lake.duckdbVersion,
     lake.duckdbSourceId,

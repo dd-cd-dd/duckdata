@@ -2,12 +2,15 @@
 // suite on one shared page, so the engine, its result cache and OPFS carry from test to test as
 // they would for a person using it. A new browser context starts with an empty OPFS.
 //
-// Then one more test boots the console against tests/e2e/strict-server.ts, which enforces If-Match
-// the way nginx, Caddy, S3 and R2 do (duckdb-wasm#2306).
+// Then one test boots the console against tests/e2e/strict-server.ts, which enforces If-Match the
+// way nginx, Caddy, S3 and R2 do (duckdb-wasm#2306), and one stores a multi-million-row lake query
+// whole and pages through it.
 
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import * as v from "valibot";
-import { runFile, RunManifestSchema } from "../../src/shared/protocol";
+import { QUERIES_PATH, runFile, RunManifestSchema } from "../../src/shared/protocol";
 
 declare global {
   interface Window {
@@ -20,7 +23,7 @@ declare global {
 const STRICT_LAKE = "http://127.0.0.1:8841/";
 const COUNT_SERIES = "select count(*) n from lake.raw.bls.oews.series";
 /** RUN line texts of a run that has not finished yet. */
-const BUSY = /^(Submitting|Running|Stopping|Reading stored result)/;
+const BUSY = /^(Submitting|Running|Stopping)/;
 
 /**
  * Record every text the ENGINE and RUN lines show, from before the app starts. A cached run can go
@@ -63,6 +66,8 @@ function ui(page: Page) {
     badge: result.locator(".badge"),
     firstCell: result.locator("tbody tr").first().locator("td:not(.rownum)").first(),
     footer: page.locator("#results-footer"),
+    pageOf: page.locator("#results-page"),
+    button: (name: string): Locator => page.getByRole("button", { name, exact: true }),
     cacheBar: page.locator("footer"),
   };
 }
@@ -106,16 +111,20 @@ async function settled(page: Page, from: number, timeout = 60_000): Promise<stri
 }
 
 /** Type `sql` and press Ctrl/Cmd+Enter; return the final RUN line. */
-async function runSql(page: Page, sql: string): Promise<string> {
+async function runSql(page: Page, sql: string, timeout = 60_000): Promise<string> {
   await setSql(page, sql);
-  return settled(page, await start(page, () => page.keyboard.press("ControlOrMeta+Enter")));
+  return settled(
+    page,
+    await start(page, () => page.keyboard.press("ControlOrMeta+Enter")),
+    timeout,
+  );
 }
 
 /** Every run in OPFS, checked against the storage invariants of spec section 6. */
 async function opfsReport(page: Page): Promise<{ problems: string[]; notReusable: string[] }> {
-  const files = await page.evaluate(async () => {
+  const files = await page.evaluate(async (path) => {
     let dir = await navigator.storage.getDirectory();
-    for (const name of ["lake-console", "v1", "queries"]) {
+    for (const name of path) {
       dir = await dir.getDirectoryHandle(name);
     }
     const found: { key: string; name: string; size: number; text: string }[] = [];
@@ -131,7 +140,7 @@ async function opfsReport(page: Page): Promise<{ problems: string[]; notReusable
       }
     }
     return found;
-  });
+  }, QUERIES_PATH);
   const problems: string[] = [];
   const notReusable: string[] = [];
   const arrows = new Map<string, number>();
@@ -252,20 +261,29 @@ test.describe.serial("lake console", () => {
     await expect(runError).toContainText("^");
   });
 
-  test("5. a big result is truncated and paged, and the connection is drained", async () => {
-    const { footer, badge } = ui(page);
-    expect(await runSql(page, "select * from range(250000)")).toContain(
-      "TRUNCATED at 100,352 rows (row limit)",
-    );
-    await expect(footer).toContainText("TRUNCATED");
-    await expect(footer).toContainText("of 100,352 stored");
-    await expect(footer).toHaveText(/^Rows 1–1,000 of 100,352 stored/);
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(footer).toHaveText(/^Rows 1,001–2,000 of 100,352 stored/);
+  test("5. a big result is stored whole and paged a page at a time", async () => {
+    const { footer, badge, pageOf, button, firstCell } = ui(page);
+    expect(await runSql(page, "select * from range(250000)")).toMatch(/^Done · 250,000 rows · /);
+    await expect(footer).toHaveText(/^Rows 1–1,000 of 250,000 · read in [\d.]+ s$/);
+    await expect(pageOf).toHaveText("page 1 of 250");
+    await expect(firstCell).toHaveText("0");
+    await button("Next").click();
+    await expect(footer).toHaveText(/^Rows 1,001–2,000 of 250,000 · read in /);
+    await expect(firstCell).toHaveText("1000");
+    await button("Last").click();
+    await expect(footer).toHaveText(/^Rows 249,001–250,000 of 250,000 · read in /);
+    await expect(pageOf).toHaveText("page 250 of 250");
+    await expect(firstCell).toHaveText("249000");
+    await expect(button("Next")).toBeDisabled();
+    await button("Prev").click();
+    await expect(footer).toHaveText(/^Rows 248,001–249,000 of 250,000 · read in /);
+    await button("First").click();
+    await expect(footer).toHaveText(/^Rows 1–1,000 of 250,000 · read in /);
+    await expect(button("Prev")).toBeDisabled();
 
-    expect(await runSql(page, "select 7 after_truncation")).toMatch(/^Done · 1 row · /);
+    expect(await runSql(page, "select 7 after_big")).toMatch(/^Done · 1 row · /);
     await expect(badge).toHaveText("FRESH");
-    expect(await runSql(page, "select 7 after_truncation")).toMatch(/^CACHED \(not re-run\)/);
+    expect(await runSql(page, "select 7 after_big")).toMatch(/^CACHED \(not re-run\)/);
     await expect(badge).toHaveText("CACHED");
   });
 
@@ -374,5 +392,125 @@ test("attaches and runs through a server that enforces If-Match (duckdb-wasm#230
     conditional.flatMap((r) => r.ifMatch).filter((tag) => !/^"[0-9a-f]+-[0-9a-f]+"$/.test(tag)),
   ).toEqual([]);
   expect(requests.filter((r) => r.status === 412)).toEqual([]);
+  await context.close();
+});
+
+/** The worktree root, where `uv run` finds the project's native DuckDB. */
+const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const LAKE_DIR = fileURLToPath(new URL("../../.lake/", import.meta.url));
+const BIG_TABLE = "lake.raw.bls.oews.series";
+
+/** count(*) of a lake table by native DuckDB, reading the same .lake files the dev server serves. */
+function nativeCount(table: string): number {
+  const script = [
+    "import sys, duckdb",
+    "c = duckdb.connect()",
+    "c.sql('load ducklake')",
+    "c.sql(f\"attach 'ducklake:{sys.argv[1]}catalog.duckdb' as lake " +
+      "(read_only, data_path '{sys.argv[1]}duckdata/', override_data_path true)\")",
+    "print(c.sql(f'select count(*) from {sys.argv[2]}').fetchall()[0][0])",
+  ].join("\n");
+  const out = execFileSync("uv", ["run", "--quiet", "python", "-c", script, LAKE_DIR, table], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  return Number(out.trim());
+}
+
+/** CDP Runtime.getHeapUsage: backingStorageSize counts ArrayBuffer contents, outside the JS heap. */
+const HeapUsageSchema = v.object({ usedSize: v.number(), backingStorageSize: v.number() });
+
+test("stores a multi-million-row lake query whole and pages it without loading it", async ({
+  browser,
+}) => {
+  test.setTimeout(1_200_000);
+  const expected = nativeCount(BIG_TABLE);
+  expect(expected).toBeGreaterThan(1_000_000);
+  const total = expected.toLocaleString("en-US");
+
+  const context = await browser.newContext();
+  await watchLines(context);
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  const { engine, footer, pageOf, button, cacheBar } = ui(page);
+  /** The main thread's memory (JS heap + ArrayBuffer contents) in MB, after a full GC or not. */
+  const memoryMb = async (gc: "gc" | "no-gc"): Promise<number> => {
+    if (gc === "gc") {
+      await cdp.send("HeapProfiler.collectGarbage");
+    }
+    const usage = v.parse(HeapUsageSchema, await cdp.send("Runtime.getHeapUsage"));
+    return Math.round((usage.usedSize + usage.backingStorageSize) / 1e6);
+  };
+  const timings: string[] = [];
+  let peakMb = 0;
+  /** Click a pager button and wait for its page, sampling main-thread memory while it reads. */
+  const move = async (name: string, rows: string): Promise<void> => {
+    const t0 = Date.now();
+    await button(name).click();
+    const shown = expect(footer).toHaveText(
+      new RegExp(`^Rows ${rows} of ${total} · read in [\\d.]+ s$`),
+      { timeout: 300_000 },
+    );
+    let reading = true;
+    // Read through a call: a narrowed `reading` would be stale across the awaits below.
+    const stillReading = (): boolean => reading;
+    const sampling = (async () => {
+      while (stillReading()) {
+        peakMb = Math.max(peakMb, await memoryMb("no-gc"));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    })();
+    await shown.finally(() => {
+      reading = false;
+    });
+    await sampling;
+    timings.push(
+      `${name}: ${await footer.innerText()} (click to rows ${String(Date.now() - t0)} ms)`,
+    );
+  };
+
+  await page.goto("/");
+  await expect(engine).toHaveText(/^Ready in [\d.]+ s · .* · memory limit 2 GB/, {
+    timeout: 60_000,
+  });
+  const before = await memoryMb("gc");
+  const t0 = Date.now();
+  const doneLine = await runSql(page, `select * from ${BIG_TABLE}`, 900_000);
+  timings.push(`run: ${doneLine} (submit to done ${String(Date.now() - t0)} ms)`);
+  expect(doneLine).toMatch(new RegExp(`^Done · ${total} rows · `));
+  await expect(footer).toHaveText(new RegExp(`^Rows 1–1,000 of ${total} · read in `), {
+    timeout: 60_000,
+  });
+  timings.push(`first: ${await footer.innerText()}`);
+  const pages = Math.ceil(expected / 1000);
+  await expect(pageOf).toHaveText(`page 1 of ${pages.toLocaleString("en-US")}`);
+
+  await move("Next", "1,001–2,000");
+  const lastFirst = ((pages - 1) * 1000 + 1).toLocaleString("en-US");
+  await move("Last", `${lastFirst}–${total}`);
+  await expect(pageOf).toHaveText(
+    `page ${pages.toLocaleString("en-US")} of ${pages.toLocaleString("en-US")}`,
+  );
+  await expect(page.getByRole("region", { name: "Result" }).locator("tbody tr")).toHaveCount(
+    expected - (pages - 1) * 1000,
+  );
+  const prevFirst = ((pages - 2) * 1000 + 1).toLocaleString("en-US");
+  const prevLast = ((pages - 1) * 1000).toLocaleString("en-US");
+  await move("Prev", `${prevFirst}–${prevLast}`);
+  await move("First", `1–1,000`);
+
+  // The stored result is far bigger than anything the main thread ever holds: one page, and the
+  // record batch being read.
+  const after = await memoryMb("gc");
+  timings.push(
+    `main-thread memory (JS heap + ArrayBuffers): ${String(before)} MB before the run, ` +
+      `peak ${String(peakMb)} MB while paging (no forced GC), ${String(after)} MB after paging + GC`,
+  );
+  expect(after).toBeLessThan(before + 100);
+  test.info().annotations.push(...timings.map((description) => ({ type: "timing", description })));
+  console.log(timings.join("\n"));
+
+  await button("Clear cache").click();
+  await expect(cacheBar).toContainText(/Cleared \d+ results? \(/);
   await context.close();
 });

@@ -16,7 +16,7 @@ const BINARY_SHOWN = 64;
 const INT64_MAX = 9_223_372_036_854_775_807n;
 const INT32_MAX = 2_147_483_647;
 
-/** Format row `row` (an absolute index into the whole column) of `vector`. */
+/** Format row `row` of `vector`. */
 export function formatCell(vector: Vector<DataType> | null, row: number): CellText {
   if (vector === null || row < 0 || row >= vector.length || !vector.isValid(row)) {
     return NULL_CELL;

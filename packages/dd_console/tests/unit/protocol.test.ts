@@ -35,14 +35,13 @@ const lake: LakeIdentity = {
 };
 
 const base = {
-  formatVersion: 1,
+  formatVersion: 2,
   key: KEY,
   runId: RUN_ID,
   workerId: WORKER_ID,
   sqlNormalized: "select 1",
   lake,
   cacheability: { kind: "cacheable" },
-  limits: { maxRows: 100_000, maxBytes: 67_108_864 },
   submittedAt: 1_794_770_000_000,
   startedAt: 1_794_770_000_010,
   heartbeatAt: 1_794_770_000_020,
@@ -51,15 +50,14 @@ const base = {
 const manifests: RunManifest[] = [
   { ...base, state: "running", phase: "executing", rowsStored: 0, bytesStored: 0 },
   { ...base, state: "running", phase: "storing", rowsStored: 2048, bytesStored: 41_200 },
-  ...(["complete", "max-rows", "max-bytes"] as const).map((stop): RunManifest => ({
+  ...([0, 100, 6_023_970] as const).map((rowsStored): RunManifest => ({
     ...base,
     state: "done",
     finishedAt: 1_794_770_001_000,
     executeMs: 70.5,
     storeMs: 20.25,
-    rowsStored: 100,
-    bytesStored: 41_200,
-    stop,
+    rowsStored,
+    bytesStored: 41_200 + rowsStored * 270,
   })),
   ...(["preparing", "executing", "storing"] as const).map((phase): RunManifest => ({
     ...base,
@@ -177,7 +175,7 @@ describe("OPFS names", () => {
 });
 
 describe("RunManifestSchema", () => {
-  it("accepts every state, phase, stop, error kind and cacheability", () => {
+  it("accepts every state, phase, error kind and cacheability", () => {
     expect(manifests).toHaveLength(17);
     for (const m of manifests) {
       const parsed = v.safeParse(RunManifestSchema, JSON.parse(JSON.stringify(m)));
@@ -194,17 +192,24 @@ describe("RunManifestSchema", () => {
     storeMs: 1,
     rowsStored: 1,
     bytesStored: 1,
-    stop: "complete",
   };
   const without = (field: string): Record<string, unknown> =>
     Object.fromEntries(Object.entries(done).filter(([k]) => k !== field));
 
   it.each([
     ["a missing base field", without("workerId")],
-    ["a missing state field", without("stop")],
+    ["a missing state field", without("rowsStored")],
     ["a missing nested field", { ...done, lake: { ...lake, snapshotId: undefined } }],
     ["an unknown state", { ...done, state: "paused" }],
-    ["an unknown stop", { ...done, stop: "timeout" }],
+    [
+      "a format v1 manifest, with the old caps",
+      {
+        ...done,
+        formatVersion: 1,
+        limits: { maxRows: 100_000, maxBytes: 67_108_864 },
+        stop: "max-rows",
+      },
+    ],
     [
       "a phase from another state",
       { ...base, state: "cancelled", finishedAt: 1, phase: "preparing" },
@@ -221,7 +226,7 @@ describe("RunManifestSchema", () => {
         error: { kind: "oops", message: "x" },
       },
     ],
-    ["another format version", { ...done, formatVersion: 2 }],
+    ["another format version", { ...done, formatVersion: 3 }],
     ["a string count", { ...done, rowsStored: "1" }],
     ["a fractional count", { ...done, bytesStored: 1.5 }],
     ["a negative count", { ...done, rowsStored: -1 }],

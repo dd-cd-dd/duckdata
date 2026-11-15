@@ -13,8 +13,9 @@ import {
   VoidLogger,
 } from "@duckdb/duckdb-wasm/blocking";
 import { beforeAll, describe, expect, it } from "vitest";
-import { duckdbErrorPrefix, duckdbErrorText, LIMITS } from "../../src/shared/protocol";
+import { duckdbErrorPrefix, duckdbErrorText, MEMORY_LIMIT_GB } from "../../src/shared/protocol";
 import { CLASSIFY_SQL } from "../../src/shared/sql";
+import { rowsFromStream } from "../../src/store";
 
 const DIST = new URL("../../node_modules/@duckdb/duckdb-wasm/dist/", import.meta.url);
 
@@ -200,24 +201,17 @@ describe("result streams", () => {
     expect(chunks.slice(1).reduce((n, chunk) => n + chunkRows(chunk), 0)).toBe(rows);
   });
 
-  it("stores 100,352 rows of range(250000) before the row limit stops it", () => {
-    const stored = conn.useUnsafe((b, c) => {
-      let header = b.startPendingQuery(c, "select * from range(250000)", true);
-      while (header === null) {
-        header = b.pollPendingQuery(c);
-      }
-      let rows = 0;
-      while (rows < LIMITS.maxRows) {
-        const chunk = b.fetchQueryResults(c);
-        rows += chunk === null ? 0 : chunkRows(chunk);
-      }
-      // Finish the stream so later tests start clean.
-      for (let chunk = b.fetchQueryResults(c); chunk === null || chunk.length > 0;) {
-        chunk = b.fetchQueryResults(c);
-      }
-      return rows;
-    });
-    expect(stored).toBe(100_352);
+  it("streams every row of range(250000): there is no cap", () => {
+    const chunks = conn.useUnsafe((b, c) => streamed(b, c, "select * from range(250000) r"));
+    expect(chunks.slice(1).reduce((n, chunk) => n + chunkRows(chunk), 0)).toBe(250_000);
+    expect(tableFromIPC<TypeMap>(concat([...chunks, EOS])).numRows).toBe(250_000);
+  });
+
+  it(`accepts the worker's SET memory_limit = '${String(MEMORY_LIMIT_GB)}GB'`, () => {
+    conn.query<Record<string, never>>(`SET memory_limit = '${String(MEMORY_LIMIT_GB)}GB'`);
+    const limit = conn.query<{ m: Utf8 }>("select current_setting('memory_limit') m");
+    // DuckDB prints 2 GB (10^9) in GiB.
+    expect(limit.getChild("m")?.get(0)).toBe("1.8 GiB");
   });
 
   it("an abandoned stream blocks the connection until a new pending query is drained", () => {
@@ -250,5 +244,77 @@ describe("the browser blocking build's HTTP runtime", () => {
     // through unchanged, but it can then be removed.
     const runtime = readFileSync(new URL("duckdb-browser-blocking.mjs", DIST), "utf8");
     expect(runtime).toMatch(/\.setRequestHeader\(\w+,encodeURI\(UTF8ToString\(\w+\)\)\)/);
+  });
+});
+
+describe("a page of a stored result (src/store.ts rowsFromStream)", () => {
+  const ROWS = 250_000;
+  let stored: Uint8Array;
+
+  beforeAll(() => {
+    const chunks = conn.useUnsafe((b, c) =>
+      streamed(b, c, `select range x from range(${String(ROWS)})`),
+    );
+    stored = concat([...chunks, EOS]);
+  });
+
+  /** The stored file as a stream of 64 KiB pieces, counting what the reader pulled. */
+  function counted(bytes: Uint8Array): {
+    stream: ReadableStream<Uint8Array>;
+    pulled: () => number;
+  } {
+    let at = 0;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (at >= bytes.length) {
+            controller.close();
+            return;
+          }
+          const piece = bytes.slice(at, at + 65_536);
+          at += piece.length;
+          controller.enqueue(piece);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { stream, pulled: () => at };
+  }
+
+  /** The values of column x in a page, as numbers. */
+  async function page(first: number, count: number): Promise<{ values: number[]; pulled: number }> {
+    const source = counted(stored);
+    const table = await rowsFromStream(source.stream, first, count);
+    expect(table.schema.fields.map((f) => f.name)).toEqual(["x"]);
+    const column = table.getChild("x");
+    const values = Array.from({ length: table.numRows }, (_, i) => Number(column?.get(i)));
+    return { values, pulled: source.pulled() };
+  }
+
+  const span = (from: number, length: number): number[] =>
+    Array.from({ length }, (_, i) => from + i);
+
+  it("reads the first page and stops reading right after it", async () => {
+    const { values, pulled } = await page(0, 1000);
+    expect(values).toEqual(span(0, 1000));
+    expect(pulled).toBeLessThan(stored.length / 20);
+  });
+
+  it("takes a page that straddles two record batches", async () => {
+    // DuckDB sends 2,048-row batches, so rows 2,000–2,999 come from the first two.
+    expect((await page(2000, 1000)).values).toEqual(span(2000, 1000));
+  });
+
+  it("skips to the last page, which may be short", async () => {
+    const last = await page(249_000, 1000);
+    expect(last.values).toEqual(span(249_000, 1000));
+    expect((await page(249_500, 1000)).values).toEqual(span(249_500, 500));
+  });
+
+  it("gives an empty table with the schema for no rows", async () => {
+    const chunks = conn.useUnsafe((b, c) => streamed(b, c, "select range x from range(0)"));
+    const table = await rowsFromStream(counted(concat([...chunks, EOS])).stream, 0, 1000);
+    expect(table.numRows).toBe(0);
+    expect(table.schema.fields.map((f) => f.name)).toEqual(["x"]);
   });
 });

@@ -38,10 +38,14 @@ at another published lake. The URL in use is always on the ENGINE line.
 - **Editor.** CodeMirror 6 with completion from the catalog and DuckDB's keyword list.
   Ctrl/Cmd+Enter or [Run] runs the whole editor; every statement runs, and only the last one's
   result is shown. The text survives reloads (localStorage).
-- **Results.** 1,000 rows a page. The header has the FRESH/CACHED badge, the cache key, the run id
-  and the SQL that produced it, and says when the editor no longer matches. Results stop at
-  100,000 rows or 64 MiB (at the next record batch, so a truncated result holds e.g. 100,352 rows)
-  and say TRUNCATED; the full size is never counted.
+- **Results.** Every result is stored whole: there is no row or size cap, and the only thing that
+  stops storing is a real quota error (`Failed (browser storage) — clear the cache`). While it
+  stores, the RUN line counts the rows and bytes stored so far. The table shows 1,000 rows a page,
+  with [First] [Prev] [Next] [Last] and `page N of M`; the footer says which rows are shown, of the
+  stored total (`Rows 1,001–2,000 of 6,023,970 · read in 0.02 s`), and says
+  `Reading rows … from browser storage…` while a page loads. The header has the FRESH/CACHED badge,
+  the cache key, the run id and the SQL that produced it, and says when the editor no longer
+  matches.
 - **Cancel.** [Cancel] stops a running query. If it has not stopped 3 s later, [Force stop]
   terminates the engine and starts a new one (temp tables and settings are lost).
 - **Cache bar.** How many reusable results this browser holds, and [Clear cache].
@@ -50,7 +54,7 @@ at another published lake. The URL in use is always on the ENGINE line.
 
 A result is reused only when it is safe to:
 
-- The cache key is a SHA-256 of the format version, the limits, the wasm package, DuckDB's version
+- The cache key is a SHA-256 of the format version, the wasm package, DuckDB's version
   and source id, the lake URL, the lake's snapshot id and the SQL (trimmed, trailing `;` removed;
   inner whitespace and case kept). A new snapshot or a new engine never reuses an old result.
 - Only SELECTs are cached, judged by `json_serialize_sql`, and only those that call no volatile
@@ -73,11 +77,11 @@ A result is reused only when it is safe to:
  │                              │  ◀─────────────── │ classify → run → stream Arrow IPC    │
  │ poll every 100 ms:           │  FromWorker       │ chunks straight into OPFS            │
  │   store.ts reads manifest,   │  (engine stages,  │ holds Web Lock lake-console-worker:  │
- │   then the .arrows file      │   accepted, …)    │   <workerId> for its whole life      │
+ │   then one page of .arrows   │   accepted, …)    │   <workerId> for its whole life      │
  └──────────────┬───────────────┘                   └──────────────────┬───────────────────┘
                 │ read only                                            │ only writer
                 ▼                                                      ▼
-        OPFS /lake-console/v1/queries/<key>/<runId>.json    RunManifest (replaced atomically)
+        OPFS /lake-console/v2/queries/<key>/<runId>.json    RunManifest (replaced atomically)
                                             <runId>.arrows  schema + batches + EOS
 ```
 
@@ -85,9 +89,18 @@ A result is reused only when it is safe to:
   messages and for the manifest; both sides parse everything they receive, so nothing is cast.
   `src/shared/sql.ts` has the quoting, the catalog and identity SQL, the classifier and the pure
   catalog tree builder.
-- **Result data never crosses postMessage.** The worker writes the running manifest, streams the
-  `.arrows` file, then writes the done manifest; the UI trusts the file only when the manifest says
-  done and the size matches. Heartbeats rewrite the manifest about once a second.
+- **Result data never crosses postMessage.** The worker writes the running manifest, streams every
+  chunk of the result into the `.arrows` file, then writes the done manifest; the UI trusts the
+  file only when the manifest says done and the size matches. Heartbeats rewrite the manifest about
+  once a second. DuckDB runs with `SET memory_limit = '2GB'` (on the ENGINE line), which bounds the
+  engine, not the result.
+- **Paging, never the whole file.** For each page the UI streams the `.arrows` file through
+  apache-arrow's `RecordBatchReader` over `file.stream()`: whole record batches before the page
+  are skipped, the page's rows are taken, and the stream is cancelled. Only the page on screen and
+  the batch being read are in memory, so the main thread never holds a result, however big. The
+  cost is a sequential read up to the page: the last page of a 1.6 GB result reads the whole file
+  (see the e2e timings). There is no byte-offset index. The total row count comes from the
+  manifest.
 - **Housekeeping.** Each worker deletes its own previous non-reusable run at its next submit. At
   boot, a worker sweeps the runs of workers whose lock is no longer held (crashed, terminated,
   closed tabs) and keeps only finished, cacheable runs. Key directories are never removed, so no
@@ -115,8 +128,11 @@ A result is reused only when it is safe to:
   that works.
 - **Chromium only, verified.** Tested in headless Chromium (Playwright 1.62.1). It needs
   WebAssembly exceptions, OPFS sync access handles and Web Locks; other browsers are untested.
-- **Each tab boots its own engine** (about 1.5 s plus the wasm), and results up to 64 MiB are
-  decoded on the main thread.
+- **Each tab boots its own engine** (about 1.5 s plus the wasm).
+- **Big results take browser storage.** A result is as big as its Arrow IPC form (`select *` of
+  the 6M-row `lake.raw.bls.oews.series` is about 1.6 GB), and it stays cached until [Clear cache]
+  or a quota error. Format `v2` dropped the old row and size caps; [Clear cache] also removes the
+  `v1` directory.
 - **Cells.** Integers, decimals (HUGEINT included), dates, timestamps, times and intervals are
   formatted exactly, from the raw Arrow buffers where Arrow's own
   values are lossy. Lists, structs and maps are shown as JSON of
@@ -167,14 +183,20 @@ Last-Modified turns the check off, and the ENGINE line says `republish check off
   the catalog builder. `status`: every engine and run state gives a distinct, non-empty line.
   `cells` and `engine` run real duckdb-wasm (the Node blocking build): exact cell strings for every
   type, and the engine behaviour the worker relies on (classifier verdicts, synchronous binder
-  errors, the cancel message, last-statement results, truncation at 100,352 rows, the drain that
-  frees a connection after an abandoned stream, the If-Match encoding).
+  errors, the cancel message, last-statement results, all 250,000 rows of `range(250000)` streamed,
+  the memory limit, the drain that frees a connection after an abandoned stream, the If-Match
+  encoding), and `store.ts`'s page reader on a real stored stream (first page, a page across two
+  batches, the short last page, no rows, and that it stops reading after the page).
 - **End to end (`tests/e2e`, Playwright, headless Chromium, against `.lake`).**
   `console.spec.ts` drives the UI on one shared page, in order: boot and tree, tree insertion and
-  Ctrl+Enter, cache hit and [Run fresh], a verbatim Catalog Error, truncation and paging then a
-  cached run (proving the drain), a volatile SELECT, cancelling a remote scan of
-  `lake.raw.ffiec.hmda.lar`, cache-off after `create temp table`, the OPFS invariants, and a reload
-  (sweep, cache hit, [Clear cache]); then a boot against the strict If-Match server.
+  Ctrl+Enter, cache hit and [Run fresh], a verbatim Catalog Error, all 250,000 rows of
+  `range(250000)` stored and paged (Next, Last, Prev, First) then a cached run, a volatile SELECT,
+  cancelling a remote scan of `lake.raw.ffiec.hmda.lar`, cache-off after `create temp table`, the
+  OPFS invariants, and a reload (sweep, cache hit, [Clear cache]); then a boot against the strict
+  If-Match server; then `select * from lake.raw.bls.oews.series` (about 6M rows), whose stored row
+  count must match native DuckDB's `count(*)` (through `uv run`), paged Next, Last, Prev and First
+  with each page's read time logged, and the main thread's memory (JS heap plus ArrayBuffers, via
+  CDP) checked to stay flat.
   `engine.spec.ts` drives the worker alone through `tests/e2e/engine-harness.html`.
   `playwright.config.ts` starts Vite on 5173 and the strict server on 127.0.0.1:8841.
 

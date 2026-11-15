@@ -133,7 +133,7 @@ async function outcome(key: string, runId: string, source: string): Promise<stri
         const first: unknown = table.getChildAt(0)?.get(0);
         return [
           `${source} done rows=${String(table.numRows)} stored=${String(m.rowsStored)}`,
-          `bytes=${String(file.size)}/${String(m.bytesStored)} stop=${m.stop}`,
+          `bytes=${String(file.size)}/${String(m.bytesStored)}`,
           `cacheability=${m.cacheability.kind} first=${String(first)}`,
         ].join(" ");
       }

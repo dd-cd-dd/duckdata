@@ -7,8 +7,10 @@
   import {
     type CacheMode,
     type CatalogNode,
+    type DoneManifest,
     type FromWorker,
     FromWorkerSchema,
+    PAGE_ROWS,
     type RunError,
     type ToWorker,
     UI_POLL_MS,
@@ -25,12 +27,13 @@
     engineLine,
     isActive,
     pageCount,
+    type PageView,
     type RunAction,
     type RunView,
     runGate,
     runLine,
   } from "./status";
-  import { readArrows, readManifest } from "./store";
+  import { readManifest, readPage } from "./store";
   import Editor from "./Editor.svelte";
   import Tree from "./Tree.svelte";
   import Results from "./Results.svelte";
@@ -72,6 +75,7 @@
     engineView.s === "starting-worker" ||
       engineView.s === "loading" ||
       isActive(runView) ||
+      (runView.s === "done" && runView.page.s === "loading") ||
       cacheView.kind === "clearing",
   );
 
@@ -240,8 +244,9 @@
   // -------------------------------------------------------------------------------------------
 
   const internal = (message: string): RunError => ({ kind: "internal", message });
+  type LoadingPage = Extract<PageView, { s: "loading" }>;
 
-  /** The current run, if it is this run and still waiting on the engine or on storage. */
+  /** The current run, if it is this run and still waiting on the engine. */
   function activeRun(runId: string): { kind: "none" } | { kind: "run"; run: ActiveRunView } {
     return isActive(runView) && runView.runId === runId
       ? { kind: "run", run: runView }
@@ -344,38 +349,40 @@
           runView = { s: "cancelled", runId, how: "engine-stopped", m };
           return;
         case "done": {
-          runView = { s: "reading-result", runId, key, source, bytes: m.bytesStored, cancel };
-          const arrows = await readArrows(m);
-          if (activeRun(runId).kind === "none") {
-            return;
-          }
-          switch (arrows.kind) {
-            case "ok":
-              runView = { s: "done", runId, source, m, table: arrows.table, page: 0, cancel };
-              return;
-            case "removed":
-              failRun(runId, {
-                kind: "removed",
-                message:
-                  "Result was removed from browser storage (cache cleared or swept by another tab) — run again",
-              });
-              return;
-            case "incomplete":
-              failRun(
-                runId,
-                internal(
-                  `result file incomplete (${String(arrows.size)} of ${String(m.bytesStored)} bytes)`,
-                ),
-              );
-              return;
-            case "invalid":
-              failRun(runId, internal(`result file unreadable (${arrows.detail})`));
-              return;
-          }
+          const page: LoadingPage = { s: "loading", page: 0, since: Date.now() };
+          runView = { s: "done", runId, source, m, page, cancel };
+          void loadPage(runId, m, page);
+          return;
         }
       }
     };
     void tick();
+  }
+
+  /**
+   * Read one page of the shown result from browser storage into the view. The read is applied
+   * only while `loading` is still the view's page, so a page of an earlier run or an earlier
+   * click can never replace the one asked for last.
+   */
+  async function loadPage(runId: string, m: DoneManifest, loading: LoadingPage): Promise<void> {
+    const t0 = performance.now();
+    const read = await readPage(m, loading.page * PAGE_ROWS, PAGE_ROWS);
+    const readMs = performance.now() - t0;
+    if (runView.s !== "done" || runView.runId !== runId || runView.page !== loading) {
+      return;
+    }
+    const page: PageView =
+      read.kind === "ok"
+        ? { s: "shown", page: loading.page, table: read.table, readMs }
+        : {
+            s: "failed",
+            page: loading.page,
+            error:
+              read.kind === "incomplete"
+                ? { kind: "incomplete", size: read.size, expected: m.bytesStored }
+                : read,
+          };
+    runView = { ...runView, page };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -412,11 +419,14 @@
   }
 
   function showPage(page: number): void {
-    if (runView.s === "done") {
-      runView = {
-        ...runView,
-        page: Math.min(Math.max(0, page), pageCount(runView.table.numRows) - 1),
+    if (runView.s === "done" && runView.page.s !== "loading") {
+      const loading: LoadingPage = {
+        s: "loading",
+        page: Math.min(Math.max(0, page), pageCount(runView.m.rowsStored) - 1),
+        since: Date.now(),
       };
+      runView = { ...runView, page: loading };
+      void loadPage(runView.runId, runView.m, loading);
     }
   }
 
@@ -506,7 +516,7 @@
 
     {#if runView.s === "done"}
       {#key runView.runId}
-        <Results run={runView} editorText={sql} onPage={showPage} />
+        <Results run={runView} editorText={sql} {now} onPage={showPage} />
       {/key}
     {/if}
   </main>

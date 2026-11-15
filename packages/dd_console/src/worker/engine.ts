@@ -1,11 +1,13 @@
 // The query worker. It runs the duckdb-wasm blocking build in this module worker, attaches the
 // published lake over HTTP, and streams each run's raw Arrow IPC chunks straight into OPFS:
 //
-//   /lake-console/v1/queries/<key>/<runId>.json    RunManifest, replaced atomically on every write
-//   /lake-console/v1/queries/<key>/<runId>.arrows  schema message + record batches + EOS
+//   /lake-console/v2/queries/<key>/<runId>.json    RunManifest, replaced atomically on every write
+//   /lake-console/v2/queries/<key>/<runId>.arrows  schema message + record batches + EOS
 //
-// The UI never receives result data by message. It polls the manifest and reads the .arrows file
-// once the manifest says done. Only this worker writes to OPFS. Each worker holds the Web Lock
+// Every chunk of a result is stored: there is no row or size cap, and the only storage stop is a
+// real quota error. DuckDB runs with memory_limit MEMORY_LIMIT_GB, which bounds the engine, not
+// the result. The UI never receives result data by message. It polls the manifest and, once the
+// manifest says done, streams one page of rows at a time out of the .arrows file. Only this worker writes to OPFS. Each worker holds the Web Lock
 // lake-console-worker:<workerId> for its whole life, so housekeeping in any tab can tell a live
 // worker's runs from a dead worker's leftovers.
 
@@ -44,8 +46,8 @@ import {
   HEARTBEAT_MS,
   keyInput,
   type LakeIdentity,
-  LIMITS,
   manifestFileName,
+  MEMORY_LIMIT_GB,
   normalizeSql,
   QUERIES_PATH,
   ROOT_DIR,
@@ -126,7 +128,7 @@ interface Ready {
   fingerprint: Fingerprint;
   /** /lake-console */
   root: FileSystemDirectoryHandle;
-  /** /lake-console/v1/queries */
+  /** /lake-console/v2/queries */
   queries: FileSystemDirectoryHandle;
 }
 
@@ -573,6 +575,7 @@ async function start(lakeUrl: string): Promise<void> {
     bindings.open({ query: { queryPollingInterval: ENGINE_POLL_MS } });
     const conn = bindings.connect();
     const connId = conn.useUnsafe((_, id) => id);
+    conn.query<NoColumns>(`SET memory_limit = '${String(MEMORY_LIMIT_GB)}GB'`);
 
     begin("loading-extensions");
     for (const extension of EXTENSIONS) {
@@ -702,7 +705,6 @@ type Outcome =
       storeMs: number;
       rowsStored: number;
       bytesStored: number;
-      stop: DoneManifest["stop"];
     }
   | { kind: "cancelled"; phase: "executing" | "storing" }
   | { kind: "failed"; phase: "executing" | "storing"; error: RunError; cause: unknown };
@@ -831,10 +833,7 @@ async function execute(
     kind: "none",
   };
   let streamOpen = true;
-  let ended: { kind: "stored"; stop: DoneManifest["stop"] } | { kind: "cancelled" } = {
-    kind: "stored",
-    stop: "complete",
-  };
+  let ended: { kind: "stored" } | { kind: "cancelled" } = { kind: "stored" };
   try {
     if (heartbeatFailure.kind === "failed") {
       throw heartbeatFailure.error;
@@ -864,20 +863,6 @@ async function execute(
       at += handle.write(chunk, { at });
       bytesStored = at;
       rowsStored += chunkRows(chunk);
-      if (rowsStored >= LIMITS.maxRows || bytesStored >= LIMITS.maxBytes) {
-        // At a limit: the stream is complete only if the very next chunk is the end.
-        let next = duck(() => b.fetchQueryResults(c));
-        while (next === null) {
-          await yieldToLoop();
-          next = duck(() => b.fetchQueryResults(c));
-        }
-        if (next.length === 0) {
-          streamOpen = false;
-        } else {
-          ended = { kind: "stored", stop: rowsStored >= LIMITS.maxRows ? "max-rows" : "max-bytes" };
-        }
-        break;
-      }
       await yieldToLoop();
       if (cancelRequested()) {
         ended = { kind: "cancelled" };
@@ -919,7 +904,6 @@ async function execute(
     storeMs: performance.now() - tStore,
     rowsStored,
     bytesStored,
-    stop: ended.stop,
   };
 }
 
@@ -951,7 +935,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
   try {
     // Before accepted: any error is reported as run-failed.
     let prepared:
-      { kind: "stop" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase };
+      { kind: "settled" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase };
     try {
       prepared = await prepare(ready, run, sql, cache, submittedAt);
     } catch (e) {
@@ -959,7 +943,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
       post({ type: "run-failed", requestedRunId: runId, error: runError(e) });
       return;
     }
-    if (prepared.kind === "stop") {
+    if (prepared.kind === "settled") {
       return;
     }
     const { keyDir, base } = prepared;
@@ -976,7 +960,6 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
             storeMs: outcome.storeMs,
             rowsStored: outcome.rowsStored,
             bytesStored: outcome.bytesStored,
-            stop: outcome.stop,
           }
         : outcome.kind === "cancelled"
           ? {
@@ -1048,7 +1031,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
 /**
  * Submit steps 2 to 7: drop the previous run, check for a republish, key, look the key up in the
  * cache, classify, and write the running manifest. Posts accepted or rejected itself; returns
- * "run" only when a fresh run must execute.
+ * "run" only when a fresh run must execute, and "settled" when it has already answered.
  */
 async function prepare(
   ready: Ready,
@@ -1056,7 +1039,9 @@ async function prepare(
   sql: string,
   cache: CacheMode,
   submittedAt: number,
-): Promise<{ kind: "stop" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase }> {
+): Promise<
+  { kind: "settled" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase }
+> {
   const runId = run.runId;
   const cancelledBeforeStart = (): boolean => {
     if (run.cancelRequested) {
@@ -1064,7 +1049,8 @@ async function prepare(
     }
     return run.cancelRequested;
   };
-  // The UI disables Run until the previous result is in memory, so nobody needs its files.
+  // Submitting replaces the UI's result view, so nobody reads the previous run's pages any more;
+  // a page read still in flight fails and is dropped, because its run is no longer shown.
   if (previous.kind === "run" && !previous.keep) {
     await removeEntry(previous.keyDir, arrowsFileName(previous.runId), false);
     await removeEntry(previous.keyDir, manifestFileName(previous.runId), false);
@@ -1079,13 +1065,13 @@ async function prepare(
       engine = { s: "lake-changed" };
       post({ type: "lake-changed" });
       post({ type: "rejected", requestedRunId: runId, reason: "lake-changed" });
-      return { kind: "stop" };
+      return { kind: "settled" };
     }
   }
 
   const key = await sha256Hex(keyInput(ready.lake, sql));
   if (cancelledBeforeStart()) {
-    return { kind: "stop" };
+    return { kind: "settled" };
   }
   const keyDir = await ready.queries.getDirectoryHandle(key, { create: true });
 
@@ -1101,14 +1087,14 @@ async function prepare(
         manifestRunId: hit.runId,
         source: "cache",
       });
-      return { kind: "stop" };
+      return { kind: "settled" };
     }
   }
 
   const cacheability: Cacheability =
     ready.cache.kind === "off" ? { kind: "cache-off" } : classify(ready.conn, sql).cacheability;
   if (cancelledBeforeStart()) {
-    return { kind: "stop" };
+    return { kind: "settled" };
   }
 
   const startedAt = Date.now();
@@ -1120,7 +1106,6 @@ async function prepare(
     sqlNormalized: normalizeSql(sql),
     lake: ready.lake,
     cacheability,
-    limits: { maxRows: LIMITS.maxRows, maxBytes: LIMITS.maxBytes },
     submittedAt,
     startedAt,
     heartbeatAt: startedAt,
