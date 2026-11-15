@@ -350,6 +350,9 @@ test.describe.serial("lake console", () => {
       "· SQL (last of 2 statements, whose result is shown): select * from t2",
     );
     await expect(firstCell).toHaveText("42");
+    // A comment before the statement is not what the header previews.
+    expect(await runSql(page, "/* the answer */ select 42 y")).toMatch(/^Done · 1 row · /);
+    await expect(ui(page).resultSql).toHaveText("· SQL: select 42 y");
 
     const count = await runSql(page, COUNT_SERIES);
     expect(count).toMatch(/^Done · 1 row · /);

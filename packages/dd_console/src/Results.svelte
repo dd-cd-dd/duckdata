@@ -8,7 +8,7 @@
 
   import { columnCell, columnsOf, textSegments } from "./cells";
   import { normalizeSql, PAGE_ROWS } from "./shared/protocol";
-  import { splitStatements } from "./shared/sql";
+  import { firstCodeLine, splitStatements } from "./shared/sql";
   import { type DoneRunView, fmtCount, pageCount, resultsFooter } from "./status";
 
   interface Props {
@@ -31,10 +31,13 @@
   const loading = $derived(
     page.s === "loading" || (page.s === "failed" && page.error.kind === "removed"),
   );
-  /** Only the last statement's result is shown, so the header previews that statement. */
+  /**
+   * Only the last statement's result is shown, so the header previews that statement, from its
+   * first line of code: a comment above it would hide the query that produced the rows.
+   */
   const statements = $derived(splitStatements(m.sqlNormalized));
   const lastStatement = $derived(statements.at(-1) ?? m.sqlNormalized);
-  const firstLine = $derived(lastStatement.split("\n", 1)[0] ?? "");
+  const firstLine = $derived(firstCodeLine(lastStatement));
   const shownLine = $derived(
     firstLine.length > SQL_SHOWN ? `${firstLine.slice(0, SQL_SHOWN)}…` : firstLine,
   );
