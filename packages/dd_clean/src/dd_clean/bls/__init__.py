@@ -2,8 +2,8 @@
 
 One schema per dataset under each: ``oews``, ``ces`` and ``qcew`` (``sae`` is raw only). The OEWS
 tables are built in polars (``dd_clean._polars`` reads and writes the lake: ``_oews`` the seven
-workbook tables, ``_oews_series`` ``series``), CES and QCEW in
-narwhals over DuckDB (``dd_clean._lake``).
+workbook tables, ``_oews_series`` ``series``), CES in polars too (``_ces``, its four tables),
+QCEW in narwhals over DuckDB (``dd_clean._lake``).
 
 Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd_effective_date``,
 ``dd_as_at_date`` and ``dd_sourced_at`` of the raw fact rows it came from (their ``max`` where rows
@@ -13,9 +13,13 @@ merge); joined label tables contribute none.
 from dd_clean._lake import LakeFrame, collect, scan
 from dd_clean.bls._ces import (
     CES_COUNTS,
+    CES_DIFFUSION,
     CES_FILES,
     CES_MEASURES,
     CES_NULLABLE,
+    CES_RATES,
+    CES_REAL_EARNINGS,
+    CES_SUPERSECTORS,
     CES_TABLES,
     CesFile,
     CesTable,
@@ -75,9 +79,13 @@ from dd_clean.bls._qcew import (
 
 __all__ = [
     "CES_COUNTS",
+    "CES_DIFFUSION",
     "CES_FILES",
     "CES_MEASURES",
     "CES_NULLABLE",
+    "CES_RATES",
+    "CES_REAL_EARNINGS",
+    "CES_SUPERSECTORS",
     "CES_TABLES",
     "DIVISIONS_THROUGH",
     "ESTABLISHMENTS_DISCLOSED_FROM",

@@ -632,6 +632,8 @@ def test_a_bare_build_leaves_qcew_alone(
         OEWS_SERIES.name,
         "lake.data.bls.ces.monthly",
         "lake.data.bls.ces.annual",
+        "lake.data.bls.ces.diffusion",
+        "lake.data.bls.ces.collection_rates",
     }
     with open_lake() as con:
         assert collect(scan(con, *QCEW_TABLES["qcew.quarterly"])).is_empty()

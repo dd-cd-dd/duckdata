@@ -1,6 +1,9 @@
-# CES national: series ID and classifications
+# CES national: identifiers and crosswalks
 
-How a CES national series is identified and how its code systems work. Field definitions are in the [data dictionary](ces_data_dictionary.md). Counts are from the files stamped 2026-11-06 13:30 GMT (data through October 2026) and were computed on `ce.series`, `ce.industry` and `ce.data.0.AllCESSeries`.
+How a CES national series is identified, how its industry codes and hierarchy work, and how CES lines up with the
+other datasets in the lake and outside it. Field definitions are in the [data dictionary](ces_data_dictionary.md);
+how the clean tables decode the codes is in [clean_tables.md](clean_tables.md). Counts are from the files stamped
+2026-11-10 13:30 UTC (data through October 2026), computed on `ce.series`, `ce.industry` and `ce.data.0.AllCESSeries`.
 
 ## `series_id` anatomy
 
@@ -88,7 +91,7 @@ Consequences:
 
 `industry_code` = `supersector_code` (2) + a 6-digit code derived from NAICS. The 6 digits are a NAICS code right-padded with zeros (`10211000` is NAICS 211 in supersector 10), except where CES combines or splits NAICS industries, where the code is a CES construct ([ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt): "the industry code used in the survey corresponds to the NAICS code, except in those cases where multiple industries have been combined").
 
-The current vintage is NAICS 2022 ([HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)). Codes are stable only within a NAICS vintage; see [revisions_and_breaks.md](revisions_and_breaks.md#classification-vintages).
+The current vintage is NAICS 2022 ([HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)). Codes are stable only within a NAICS vintage; see [methodology_and_comparability.md](methodology_and_comparability.md#classification-vintages).
 
 ### `naics_code` is free text
 
@@ -101,7 +104,8 @@ The current vintage is NAICS 2022 ([HOM concepts](https://www.bls.gov/opub/hom/c
 - A supersector that coincides with one NAICS sector carries that sector's code instead of `-` (`20000000` is `23`).
 - Government (`90`) is defined by ownership, not by NAICS sector 92: federal, state and local government establishments of any industry (hospitals, education, utilities, the Postal Service) are in `90` and absent from the private industry with the same activity. All 21 codes under `90` have `naics_code` `-`.
 - `10` Mining and logging is NAICS 21 plus logging (NAICS 1133), the only part of NAICS sector 11 in scope.
-- The 703 plain codes are 15 two-digit, 73 three-digit, 216 four-digit, 268 five-digit and 131 six-digit.
+- The 703 plain codes are 15 two-digit, 73 three-digit, 216 four-digit, 268 five-digit and 131 six-digit. For 697 of them the last 6 digits of `industry_code` are the code padded with zeros (not for `32329100`, `32329110`, `32329111`, `20000000`, `50000000`, `80000000`).
+- The clean tables carry it twice: verbatim as `naics_text` (`-` nulled) and, where it is one code, as `naics_code` in the OEWS workbook form (706 industries; rules in [clean_tables.md](clean_tables.md#3-rules-column-by-column)). Every one of the 706 is private: no `90` industry has a NAICS code, and CES's state and local schools and hospitals (`90921611`, `90922622`, `90931611`, `90932622`, and federal `90916220`) are `-`.
 
 ### `display_level` and `sort_sequence`
 
@@ -165,11 +169,11 @@ One or two letters stating which measures BLS publishes for the industry. The si
 | `G` | 8 | AE with hours and earnings | `01` `02` `03` `11` `12` `13` `16` `17` `56` `57` |
 | `H` | 1 | AE, women, PE with PE hours and earnings | `01` `06` `07` `08` `10` `30` `31` `32` `34` `35` `81` `82` |
 
-`D`, `F` and a standalone `O`, `P` or `T` are defined by BLS but do not occur. Overtime suffixes occur only in manufacturing (`30`, `31`, `32`), the only sector where overtime hours are collected.
+`D`, `F` and a standalone `O`, `P` or `T` are defined by BLS but do not occur. Overtime suffixes occur only in manufacturing (`30`, `31`, `32`), the only sector where overtime hours are collected. The status does not predict release timing: among `U` all-employee series, 120 `A` industries reach the newest month and 244 stop a month earlier.
 
 ## Data types by availability
 
-`data_type_code` sets the unit and meaning of `value`. Definitions and formulas are in [measures_and_methodology.md](measures_and_methodology.md). Availability in the 2026-11-06 files:
+`data_type_code` sets the unit and meaning of `value`. Definitions and formulas are in [methodology_and_comparability.md](methodology_and_comparability.md). Availability in the 2026-11-10 files:
 
 | Codes | Measure | Series (`S` + `U`) | Earliest observation | Supersectors |
 |---|---|---:|---|---|
@@ -197,6 +201,116 @@ One or two letters stating which measures BLS publishes for the industry. The si
 
 `begin_year` in `ces.series` clusters on two years: 10,418 series begin in 1990 (the start of most detailed NAICS-basis employment and PE series) and 10,311 in 2006 (all AE hours and earnings). Only 108 series begin in 1939.
 
+## Other datasets
+
+### QCEW
+
+QCEW is a quarterly census of jobs covered by unemployment insurance, published about 5 to 6 months after the quarter ([QCEW overview](https://www.bls.gov/cew/overview.htm)). CES depends on it twice:
+
+- **Frame.** The CES sample is drawn from the BLS Longitudinal Database, built from QCEW records ([HOM design](https://www.bls.gov/opub/hom/ces/design.htm)). New firms reach the frame months after they open, which is the reason for the CES birth-death model ([birth-death page](https://www.bls.gov/web/empsit/cesbd.htm)).
+- **Benchmark.** Each February the not seasonally adjusted March level of CES is replaced by a universe count that is about 97% QCEW employment and about 3% employment outside UI coverage, estimated from other sources ([benchmark article](https://www.bls.gov/web/empsit/cesbmart.htm), [HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)). Details in [methodology_and_comparability.md](methodology_and_comparability.md#annual-benchmark).
+
+So CES is anchored to QCEW in one month a year, and only up to the last benchmarked March. Everything after that March is sample movement plus birth-death forecasts.
+
+#### Concept differences
+
+| Aspect | CES national | QCEW |
+|---|---|---|
+| Source | Sample survey of about 622,000 worksites | Administrative count of all UI-covered establishments |
+| Employment | Jobs paid in the pay period including the 12th | Same reference period, UI-covered jobs |
+| Scope | Nonfarm payroll: excludes agriculture (except logging), private households; includes UI-exempt jobs such as railroads, some nonprofits and religious organizations, students | UI-covered: includes covered agriculture and private households; excludes railroads and other UI-exempt jobs |
+| Pay | Regular payroll only; excludes irregular bonuses | Total quarterly wages including bonuses (see the [QCEW knowledge base](../qcew/README.md)) |
+| Geography | Nation only (50 states and DC) | County, MSA, state, nation |
+| Frequency and lag | Monthly, 3 weeks | Monthly employment within a quarterly release, 5 to 6 months |
+| Unit of `value` | Thousands of jobs | Jobs |
+| Revisions | Monthly and annual, in place | Quarterly files revised within the year |
+| Industry history | Reconstructed on NAICS 2022 back to 1990 or earlier | Each year is on the NAICS version in force at the time ([QCEW industry classification](https://www.bls.gov/cew/classifications/industry/home.htm)) |
+
+Sources for the scope column: [HOM CES concepts](https://www.bls.gov/opub/hom/ces/concepts.htm), [HOM QCEW concepts](https://www.bls.gov/opub/hom/cew/concepts.htm), [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm).
+
+#### Size of the gap
+
+March 2025, not seasonally adjusted. CES values are `CEU0000000001`, `CEU0500000001` and their difference; QCEW values were read from the BLS public API by the project on 2026-11-09 (series `ENUUS000105..`, not in the lake as quoted, so treat as indicative):
+
+| | CES (jobs) | QCEW (jobs) | CES minus QCEW |
+|---|---:|---:|---:|
+| Total | 157,540,000 | 154,686,369 | +2.85 million (+1.8%) |
+| Private | 133,646,000 | 131,752,512 (including 1,113,783 in NAICS 11) | +1.89 million |
+| Government | 23,894,000 | 22,933,857 | +0.96 million |
+
+The gap is scope, not error: CES adds non-covered employment and drops most of agriculture. A CES-to-QCEW ratio far from this range at national level indicates a mismatch of vintage, units or ownership, not an economic signal.
+
+#### Joining
+
+- **Totals.** CES total private (`05000000`) corresponds to QCEW private ownership, all industries. CES government (`90000000`, with `90910000`/`90920000`/`90930000`) corresponds to QCEW federal, state and local ownership. CES government is every government-owned establishment regardless of activity; it is not NAICS sector 92.
+- **Month.** Compare CES `period` `M01`-`M12` with the matching QCEW monthly employment level, and multiply CES by 1,000. Use `U` series; QCEW is not seasonally adjusted.
+- **Detailed industries.** `ces.industry.naics_code` is a NAICS key only on the 703 rows where it is a plain code, which is QCEW's unpadded form; the clean tables keep it as `naics_text`, and `naics_code` adds the sectors `31-33`, `44-45`, `48-49`. The other rows are CES combinations (`21221,3,9`), partials (`part 238`) or aggregates (`-`) and need a hand-built mapping ([above](#naics_code-is-free-text)). The join query is in [clean_tables.md](clean_tables.md#joins); its coverage has not been measured.
+- **Supersectors.** QCEW has its own supersector rollups whose content differs from CES supersectors (QCEW groups NAICS 11 with 21; CES `10` is NAICS 21 plus logging; QCEW has public administration, CES has government by ownership). Do not join on supersector names.
+- **NAICS vintage.** A CES series for an industry redefined in 2022 is a reconstruction for earlier years, while QCEW data for those years use the older codes. Detailed CES-to-QCEW comparisons are sound only for 2022 onward, or for industries unchanged across NAICS revisions.
+- **Vintage.** Record `dd_as_at_date` of the CES pull with any comparison: CES values for the benchmark window change every February, and both sources are revised after first publication.
+
+### SAE: CES state and metro area (`sm`)
+
+Same survey, same sample, same concepts, same reference period ([HOM presentation](https://www.bls.gov/opub/hom/ces/presentation.htm)). Differences that matter:
+
+- **Independent estimation.** State and area estimates are produced separately and are not forced to sum to the national figure; BLS compiles no sum-of-states series ([SAE Q&A](https://www.bls.gov/sae/questions-and-answers.htm), [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)). For March 2025, statewide `sm` total nonfarm (`U`) summed over the 50 states and DC was 157,504,700 against 157,540,000 national, a 0.02% gap (computed by the project on the `sm` files stamped 2026-10-20). The gap is not constant and is larger for months after the benchmark and for individual industries.
+- **Puerto Rico and the Virgin Islands** have `sm` series but are not part of the national total.
+- **Benchmark timing differs.** National CES replaces only the March level; SAE replaces data through a later month and publishes later (see the [SAE knowledge base](../sae/README.md)). Between the two benchmark releases the programs can disagree on recent growth.
+- **Industry codes overlap partly.** `sm` uses about 310 codes against 850 here. Supersector codes mean the same in both except `43` and `44`: in `ce`, `43000000` is transportation and warehousing and utilities are `44220000`; in `sm`, `43000000` includes utilities and there is no supersector `44`. `sm` also has `15000000` (mining, logging and construction), which does not exist in `ce`.
+- **Measures.** `sm` has no women employees, real earnings, hours and payroll indexes, aggregates or overtime. Data type codes that exist in both mean the same, except the diffusion indexes `21`-`24`: here they average over industries, in `sm` over areas.
+- **Release.** National data come out about two weeks before the state data for the same month, so the latest national month has no `sm` counterpart for part of each month.
+
+Join on `industry_code`, `data_type_code`, `seasonal`, `year`, `period`; there is no shared `series_id`.
+
+### OEWS
+
+OEWS estimates employment and wages by occupation, once a year, from a separate survey ([OEWS technical notes](https://www.bls.gov/oes/current/oes_tec.htm)). It shares the QCEW frame and the NAICS 2022 classification with CES but little else:
+
+| Aspect | CES national | OEWS |
+|---|---|---|
+| Dimension | Industry only; no occupation | Occupation, by area or by industry (national) |
+| Reference | Every month | May, built from six semiannual panels over three years |
+| Employment level | Benchmarked to March QCEW | Scaled to the average of May and the previous November QCEW |
+| Time series use | Designed for it | Discouraged by BLS ([OEWS FAQ](https://www.bls.gov/oes/oes_ques.htm)) |
+| Wages | Average hourly earnings = payroll / hours paid, including overtime pay | Straight-time wage rates by occupation; excludes overtime pay and nonproduction bonuses |
+| Scope | Nonfarm payroll | Similar, also excludes most of agriculture and private households |
+
+- Industry keys: OEWS industry codes are NAICS padded to 6 characters with sector ranges and ownership-based government codes. Do not join the 6 digits of a CES `industry_code` to them; the clean tables' `naics_code` is in the OEWS form for the 706 CES industries with one NAICS code ([clean_tables.md](clean_tables.md#joins)). Those are all private, while OEWS's 611xxx and 622xxx `national_industry` rows are all-owner: compare them with `oews.national_ownership`, `ownership = 'private'`. How many CES codes find an OEWS row has not been measured.
+- Levels: CES unadjusted total nonfarm for May 2025 is 159,032,000 (adjusted 158,498,000) against OEWS May 2025 All Occupations 155,495,730, 3.54 million (2.2%) apart, by scope (CES counts jobs on all nonfarm payrolls, including UI-exempt ones). Compare unadjusted CES, never adjusted, with OEWS and QCEW.
+- CES average hourly earnings for an industry and the OEWS mean hourly wage for the same industry differ by construction (overtime, hours paid versus hours worked, reference period). They are not substitutes.
+- Valid uses together: OEWS occupational shares within an industry applied to a CES industry employment level for the same May; CES as the monthly indicator between OEWS annual points.
+
+### HMDA
+
+HMDA is loan-level mortgage data keyed by lender (LEI) and property geography. CES national has neither lenders nor geography, so there is no join. The only relation is contextual: mortgage lenders fall in CES supersector `55` (financial activities), whose employment series can be read alongside national HMDA volumes by year. Geographic joins to HMDA go through [SAE](../sae/README.md), not through this dataset.
+
+### Datasets outside the lake
+
+| Dataset | Relation to CES national |
+|---|---|
+| Current Population Survey (household survey) | Published in the same Employment Situation release. Counts people, not jobs; includes the self-employed, agriculture, private households and people on unpaid leave; reference week rather than pay period. Levels and monthly changes differ by design ([comparison of the two surveys](https://www.bls.gov/web/empsit/ces_cps_trends.htm), [technical note](https://www.bls.gov/news.release/empsit.tn.htm)) |
+| Consumer Price Index | Deflator for data types `12`, `13`, `31`, `32` (CPI-U for AE, CPI-W for PE). A month without CPI has no real earnings (October 2025) |
+| JOLTS | Its employment levels are aligned to CES employment each month ([HOM JOLTS calculation](https://www.bls.gov/opub/hom/jlt/calculation.htm)) |
+| Employment Cost Index | BLS's recommended measure of pure labor-cost change; CES average hourly earnings are affected by workforce mix ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)) |
+| CES vintage data | As-first-published CES values; the only source for earlier vintages ([vintage data](https://www.bls.gov/web/empsit/cesvininfo.htm)) |
+| SIC-based CES (`ee`) | Frozen pre-2003 database on the SIC basis; not comparable with `ce` ([data access tips](https://www.bls.gov/web/empsit/cestips.htm)) |
+
+### Safe and unsafe operations
+
+| Operation | Verdict | Why |
+|---|---|---|
+| `ces.data_*.series_id` to `ces.series.series_id` | Safe | Every data id is in the catalogue; ids are unique |
+| `ces.series` to `ces.industry`, `ces.supersector`, `ces.datatype`, `ces.seasonal`; data `period` to `ces.period` | Safe | Complete code lists; keep codes as strings |
+| CES national `U` total private or government against QCEW ownership totals, same month | Safe with care | Expect CES about 1 to 4% higher; note the CES vintage |
+| CES supersector to `sm` supersector | Safe except `43`, `44` | Utilities are placed differently |
+| Sum of `sm` states against `ce` | Indicative only | Not constrained to agree; exclude Puerto Rico and the Virgin Islands |
+| `ces.industry.naics_code` to QCEW or OEWS industry codes | Caution | Free text; only 703 plain codes; padding and ranges differ per program. The clean `naics_code` (OEWS form) and `naics_text` (QCEW form) are the keys |
+| Detailed industry against QCEW before 2022 | Unsafe for redefined industries | CES history is reconstructed to NAICS 2022, QCEW is not |
+| CES earnings against QCEW average weekly wage or OEWS wages | Unsafe as a level comparison | Different pay concepts |
+| CES against household-survey employment | Unsafe as a level comparison | Jobs versus people, different scope |
+| Summing `value` across supersectors, display levels, `S` and `U`, or data types | Unsafe | Overlapping aggregates; mixed units |
+| Combining `ces.industry` from one pull with data from another | Unsafe | Codes change at NAICS revisions and annual reviews |
+
 ## References
 
 | Document | What it covers |
@@ -208,3 +322,13 @@ One or two letters stating which measures BLS publishes for the industry. The si
 | [HOM: calculation](https://www.bls.gov/opub/hom/ces/calculation.htm) | Aggregation path from basic cells to total nonfarm |
 | [HOM: concepts](https://www.bls.gov/opub/hom/ces/concepts.htm) | Industry classification basis, scope of hours and earnings |
 | [Technical notes for the CES national benchmark](https://www.bls.gov/web/empsit/cestn.htm) | Geographic coverage of the national estimates (50 states and DC) |
+| [CES national benchmark article](https://www.bls.gov/web/empsit/cesbmart.htm) | Benchmark to QCEW plus non-covered employment |
+| [HOM CES: design](https://www.bls.gov/opub/hom/ces/design.htm) | QCEW-based sampling frame |
+| [HOM CES: concepts](https://www.bls.gov/opub/hom/ces/concepts.htm) | CES scope; share of the benchmark supplied by QCEW |
+| [HOM QCEW: concepts](https://www.bls.gov/opub/hom/cew/concepts.htm) | QCEW coverage and comparison with CES and other programs |
+| [QCEW industry classification](https://www.bls.gov/cew/classifications/industry/home.htm) | NAICS version used for each QCEW year |
+| [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm) | CES versus QCEW and CPS; sum of states; earnings caveats |
+| [SAE questions and answers](https://www.bls.gov/sae/questions-and-answers.htm) | State estimates versus national |
+| [Comparing the household and payroll surveys](https://www.bls.gov/web/empsit/ces_cps_trends.htm) | CES versus CPS concept table |
+| [OEWS technical notes](https://www.bls.gov/oes/current/oes_tec.htm), [OEWS FAQ](https://www.bls.gov/oes/oes_ques.htm) | OEWS concepts, benchmark, time-series caveat |
+| [BLS employment programs overview](https://www.bls.gov/bls/employment.htm) | Side-by-side summary of BLS employment statistics |

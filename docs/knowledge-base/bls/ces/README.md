@@ -1,6 +1,6 @@
 # CES: Current Employment Statistics, National (BLS `ce`)
 
-Semantics of the raw tables `lake.raw.bls.ces.*`. Throughout this knowledge base `ces.<table>` is short for `lake.raw.bls.ces.<table>` (`ces.series`), except `ces.monthly` and `ces.annual`, the clean tables `lake.data.bls.ces.*`; a `ce.` name (`ce.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/CES_current_employment_statistics_national.md); field-by-field definitions are in the [data dictionary](ces_data_dictionary.md). Counts quoted here are from the files stamped 2026-11-06 13:30 GMT (first release of October 2026 data) unless stated otherwise.
+Semantics of the raw tables `lake.raw.bls.ces.*`. Throughout this knowledge base `ces.<table>` is short for `lake.raw.bls.ces.<table>` (`ces.series`), except `ces.monthly`, `ces.annual`, `ces.diffusion` and `ces.collection_rates`, the clean tables `lake.data.bls.ces.*`; a `ce.` name (`ce.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/CES_current_employment_statistics_national.md); field-by-field definitions are in the [data dictionary](ces_data_dictionary.md). Counts quoted here are from the files stamped 2026-11-10 13:30 UTC (the Real Earnings upload for October 2026) unless stated otherwise.
 
 ## What the dataset is
 
@@ -16,25 +16,25 @@ CES National is the national half of the Current Employment Statistics program, 
 | Geography | United States only (50 states and DC). No sub-national detail; that is [SAE](../sae/README.md) |
 | Industry | 850 CES industry codes built on NAICS 2022, in 22 overlapping supersectors. Government is defined by ownership. No occupation dimension |
 | Time span | Monthly, 1939 to present for 108 series (aggregates); 1990 for most employment and production-employee series; March 2006 for all-employee hours and earnings. Annual averages on unadjusted series |
-| Size | 22,049 series (11,027 seasonally adjusted, 11,022 not); 8,403,729 observations |
+| Size | 22,049 series (11,027 seasonally adjusted, 11,022 not); 8,404,025 observations |
 | Frequency | Two uploads a month (Employment Situation, then Real Earnings); every upload replaces the full history |
 
 ## Key semantics
 
 ### Identifiers
 
-`series_id` is positional: `CE` + `seasonal` (1) + `industry_code` (8, of which the first 2 are `supersector_code`) + `data_type_code` (2), for example `CEU0800000003`. `ces.series` carries every component as a column, so the id never needs parsing. Anatomy, the hierarchy and the availability matrix are in [series_id_and_classifications.md](series_id_and_classifications.md). The essentials:
+`series_id` is positional: `CE` + `seasonal` (1) + `industry_code` (8, of which the first 2 are `supersector_code`) + `data_type_code` (2), for example `CEU0800000003`. `ces.series` carries every component as a column, so the id never needs parsing. Anatomy, the hierarchy and the availability matrix are in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md). The essentials:
 
 - `seasonal`: `S` adjusted, `U` not adjusted. Most series exist in both forms; they are two estimates of the same thing and must not be added.
 - `supersector_code` values overlap: `00` = `05` + `90`; `05` = `06` + `08`; `07` = `08` + `90`; `30` = `31` + `32`; `40` = `41` + `42` + `43` + `44`. Summing across supersectors or across all `industry_code` values multiple-counts.
 - `industry_code` is supersector + a 6-digit NAICS-based code. Some codes combine NAICS industries, and `ces.industry.naics_code` is free text (`21221,3,9`, `part 238`, or `-` on 37 rows: aggregates, including all 21 government rows). Wholesale trade and utilities totals are `41420000` and `44220000`, not `41000000`/`44000000`.
-- `ces.industry.display_level` (0 to 7) with `sort_sequence` is print indentation, not a tree: there is no parent column, the nearest-preceding-row rule misplaces the top two levels and a few others, and some rows are alternative aggregates that overlap their siblings (`20238001`/`20238002`, `31336001`, `65620001`). Only `display_level` = 2, the 11 supersector totals, sums to total nonfarm. See [series_id_and_classifications.md](series_id_and_classifications.md#display_level-and-sort_sequence).
+- `ces.industry.display_level` (0 to 7) with `sort_sequence` is print indentation, not a tree: there is no parent column, the nearest-preceding-row rule misplaces the top two levels and a few others, and some rows are alternative aggregates that overlap their siblings (`20238001`/`20238002`, `31336001`, `65620001`). Only `display_level` = 2, the 11 supersector totals, sums to total nonfarm. See [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#display_level-and-sort_sequence).
 - `data_type_code` decides the unit of `value` and is not always numeric (`C1`, `C2`, `C3`, `RR`).
 - `ces.industry.publishing_status` states which measures exist for an industry. Only all-employee counts exist for all 850 industries; 234 industries have nothing else. Government has only employment (`01`, `10`).
 
 ### Measures and derived values
 
-Definitions, verification against the data, estimation and seasonal adjustment are in [measures_and_methodology.md](measures_and_methodology.md). AE = all employees, PE = production and nonsupervisory employees, EMP = the matching employment series.
+Definitions, verification against the data, estimation and seasonal adjustment are in [methodology_and_comparability.md](methodology_and_comparability.md). AE = all employees, PE = production and nonsupervisory employees, EMP = the matching employment series.
 
 | `data_type_code` (AE / PE) | Meaning, unit | Definition |
 |---|---|---|
@@ -65,38 +65,43 @@ Definitions, verification against the data, estimation and seasonal adjustment a
 
 ### Quirks that are not apparent from the data
 
-- **Every pull is a vintage.** Values are revised in place: the latest two months are preliminary (`footnote_codes` `P`), seasonally adjusted values shift every month, and each February the annual benchmark rewrites 21 months of `U` data and 5 years of `S` data. BLS keeps no earlier values in these files, and nothing in a row marks a revision. See [revisions_and_breaks.md](revisions_and_breaks.md).
-- **The latest month covers only about 7% of series.** Detailed industries are first published a month late, and real earnings wait for the CPI release. In the current files 1,549 of 22,049 series reach October 2026. Use `ces.series.end_period` per series; an absent latest row means "not yet published". See [revisions_and_breaks.md](revisions_and_breaks.md#latest-month-coverage).
-- **Footnote `I` on `ces.series`** ("seasonally adjusted independently", 8,272 `S` series) means the series is not a component of any seasonally adjusted aggregate, so `S` detail flagged `I` need not sum to its `S` parent. It is also, almost exactly, the set of `S` series published a month late. See [measures_and_methodology.md](measures_and_methodology.md#footnote-i-on-cesseries).
+- **Every pull is a vintage.** Values are revised in place: the latest two months are preliminary (`footnote_codes` `P`), seasonally adjusted values shift every month, and each February the annual benchmark rewrites 21 months of `U` data and 5 years of `S` data. BLS keeps no earlier values in these files, and nothing in a row marks a revision. See [methodology_and_comparability.md](methodology_and_comparability.md#revisions).
+- **The latest month covers only about 8% of series.** Detailed industries are first published a month late, and real earnings wait for the CPI release. In the current files 1,845 of 22,049 series reach October 2026. Use `ces.series.end_period` per series; an absent latest row means "not yet published". See [methodology_and_comparability.md](methodology_and_comparability.md#latest-month-coverage).
+- **Footnote `I` on `ces.series`** ("seasonally adjusted independently", 8,272 `S` series) means the series is not a component of any seasonally adjusted aggregate, so `S` detail flagged `I` need not sum to its `S` parent. It is also, almost exactly, the set of `S` series published a month late. See [methodology_and_comparability.md](methodology_and_comparability.md#footnote-i-on-cesseries).
 - **Seasonally adjusted aggregates are sums of adjusted components**, not direct adjustments of the unadjusted total.
 - **History is rebuilt on the current NAICS.** All years in one pull use NAICS 2022 codes, including years before NAICS existed; older industry content is a reconstruction. Codes and content change at each NAICS revision (2008, 2012, 2018, 2023 releases), so an `industry_code` from an old pull may be gone or redefined.
 - **Units vary by row.** Employment is in thousands, with no decimal for 21 top-level series and one decimal elsewhere (resolution 100 jobs); aggregates are in thousands of hours or dollars; indexes have different base years for AE (2007) and PE (2002).
 - **Seasonally adjusted indexes** are scaled by the unadjusted base-year mean (observed), and seasonally adjusted real earnings use a different CPI series than unadjusted ones.
 - **Negative values are legitimate** (`26`), and `value` null always coincides with footnote `A`. `footnote_codes` in the data table can be a comma-separated list (`E,F`).
-- **The 2025 lapse in appropriations** left real earnings for October 2025 permanently missing, 2025 annual averages of real earnings computed over 11 months (footnote `B`), and special footnotes on the rate series. See [revisions_and_breaks.md](revisions_and_breaks.md#the-2025-lapse-in-appropriations).
-- **BLS documentation contradicts the files in places.** The README shipped with the files ([ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt)) misstates several layouts and never spells out the two-letter `publishing_status` values (`AO`, `AT`, `ET`; a base letter plus an overtime letter, confirmed from the data in [series_id_and_classifications.md](series_id_and_classifications.md#publishing_status)); the [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm) says the flat files hold only seasonally adjusted data, which is false. BLS pages also disagree on the sample's share of employment (about 26% in the FAQ and the [benchmark technical notes](https://www.bls.gov/web/empsit/cestn.htm), about one-third in [HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)).
+- **The 2025 lapse in appropriations** left real earnings for October 2025 permanently missing, 2025 annual averages of real earnings computed over 11 months (footnote `B`), and special footnotes on the rate series. See [methodology_and_comparability.md](methodology_and_comparability.md#the-2025-lapse-in-appropriations).
+- **BLS documentation contradicts the files in places.** The README shipped with the files ([ce.txt](https://download.bls.gov/pub/time.series/ce/ce.txt)) misstates several layouts and never spells out the two-letter `publishing_status` values (`AO`, `AT`, `ET`; a base letter plus an overtime letter, confirmed from the data in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#publishing_status)); the [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm) says the flat files hold only seasonally adjusted data, which is false. BLS pages also disagree on the sample's share of employment (about 26% in the FAQ and the [benchmark technical notes](https://www.bls.gov/web/empsit/cestn.htm), about one-third in [HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)).
+
+## Clean tables
+
+`dd-clean bls build` turns the observations into four tables, one per question: `lake.data.bls.ces.monthly` (an
+industry's jobs, hours and earnings by month, both adjustments, 1939 on), `ces.annual` (BLS's annual averages),
+`ces.diffusion` (how broad-based job growth is) and `ces.collection_rates` (how complete the sample was). Each
+holds one vintage and is replaced whole by every build. `where preliminary` is the latest release; only
+`display_level = 2` within one adjustment adds up to total nonfarm: [clean_tables.md](clean_tables.md).
 
 ## Files in this directory
 
 | File | Content |
 |---|---|
-| [ces_data_dictionary.md](ces_data_dictionary.md) | Field-level dictionary for every `lake.raw.bls.ces.*` table |
-| [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md) | Clean tables `lake.data.bls.ces.monthly` and `lake.data.bls.ces.annual`, field by field |
-| [clean_tables.md](clean_tables.md) | Why the clean tables have their shape, the null policy, how to query them safely, what was left out, reference figures |
-| [series_id_and_classifications.md](series_id_and_classifications.md) | `series_id` anatomy; seasonal code; supersector tree and additivity; industry codes, `naics_code`, `display_level`, `publishing_status`; which data types exist where and since when |
-| [measures_and_methodology.md](measures_and_methodology.md) | Concept definitions; units and precision; formulas for every derived measure with checks against the data; annual and quarterly averages; diffusion indexes; collection and response rates; estimation; seasonal adjustment and footnote `I`; reliability |
-| [revisions_and_breaks.md](revisions_and_breaks.md) | Monthly and benchmark revision cycles; latest-month coverage; benchmark history; missing values and footnotes; the 2025 lapse; NAICS vintages; timeline of other breaks |
-| [relationships_to_other_datasets.md](relationships_to_other_datasets.md) | Links, concept gaps and join rules against QCEW, SAE, OEWS, HMDA and external series; table of safe and unsafe operations |
+| [ces_data_dictionary.md](ces_data_dictionary.md) | Raw tables `lake.raw.bls.ces.*`, field by field |
+| [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | `series_id` anatomy; seasonal code; supersector tree and additivity; industry codes, `naics_code`, `display_level`, `publishing_status`; which data types exist where and since when; links, concept gaps and join rules against QCEW, SAE, OEWS, HMDA and external series |
+| [methodology_and_comparability.md](methodology_and_comparability.md) | Concepts; units and precision; formulas for every derived measure with checks against the data; annual and quarterly averages; diffusion indexes; collection rates; estimation; seasonal adjustment and footnote `I`; reliability; monthly and benchmark revisions; latest-month coverage; missing values and the 2025 lapse; NAICS vintages and other breaks |
+| [clean_tables.md](clean_tables.md), [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md) | The four `lake.data.bls.ces` tables: how they are derived and queried safely, reference figures; field by field |
 
 ## Relationship to other datasets
 
-Rules and caveats are in [relationships_to_other_datasets.md](relationships_to_other_datasets.md).
+Rules and caveats are in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#other-datasets).
 
 | Dataset | Relationship | Join key |
 |---|---|---|
-| [QCEW](../qcew/README.md) | Sampling frame and annual benchmark source for CES employment. A census of UI-covered jobs, quarterly, 5 to 6 months later. CES national runs about 2% above QCEW because of scope | National totals by ownership; plain `naics_code` values, 2022 onward |
+| [QCEW](../qcew/README.md) | Sampling frame and annual benchmark source for CES employment. A census of UI-covered jobs, quarterly, 5 to 6 months later. CES national runs about 2% above QCEW because of scope | National totals by ownership; the clean tables' `naics_text` (plain codes) or `naics_code` (sectors) against QCEW `industry_code`, 2022 onward |
 | [SAE (`sm`)](../sae/README.md) | Same survey and sample, estimated independently for states and metro areas. States do not sum to this dataset | `industry_code` at supersector level (not `43`, `44`), `data_type_code`, `seasonal`, `year`, `period` |
-| [OEWS](../oews/README.md) | Separate annual survey of employment and wages by occupation; shares the QCEW frame and NAICS 2022. Different reference period and wage concept | NAICS code after normalising both sides |
+| [OEWS](../oews/README.md) | Separate annual survey of employment and wages by occupation; shares the QCEW frame and NAICS 2022. Different reference period and wage concept | The clean tables' `naics_code` against `oews.national_industry.naics_code` (private only: 611xxx and 622xxx against `oews.national_ownership`) |
 | [HMDA](../../ffiec/hmda/README.md) | Unrelated. CES national has no geography or lender dimension | None |
 
 ## References
