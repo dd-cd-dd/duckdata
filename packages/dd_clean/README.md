@@ -279,7 +279,7 @@ with open_lake("write") as con:
   `timestamptz`), never null: `duckdata.LINEAGE` names them and each schema ends with `LINEAGE_SCHEMA`
   (`docs/dev/ARCHITECTURE.md`, "Lineage"). They come from the fact rows only: the joined label tables (CES industry,
   QCEW titles) contribute none, so a title re-upload cannot mask the data's vintage. A build that
-  merges raw rows takes the `max` of each (the OEWS workbook tables, CES); a row-preserving one carries them through
+  merges raw rows takes the `max` of each (the OEWS workbook tables, CES, SAE); a row-preserving one carries them through
   (`oews.series`, QCEW).
   `dd_sourced_at` is the fetch run's start, never the build's clock.
 
@@ -289,6 +289,8 @@ with open_lake("write") as con:
   | `ces.monthly` | `date` + 1 month | `2026-10-01` -> `2026-11-01` |
   | `ces.annual` | January 1 of `year + 1` | 2025 -> `2026-01-01` |
   | `ces.diffusion`, `ces.collection_rates` | `date` + 1 month | `2026-10-01` -> `2026-11-01` |
+  | `sae.*_monthly`, `sae.diffusion_index` | `date` + 1 month | `2026-09-01` -> `2026-10-01` |
+  | `sae.*_annual` | January 1 of `year + 1` | 2025 -> `2026-01-01` |
   | `qcew.*_quarterly` | Q1 -> August, Q2 -> December, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | 2026 Q1 -> `2026-08-01` |
   | `qcew.*_annual` | June 1 of `year + 1` | 2025 -> `2026-06-01` |
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`

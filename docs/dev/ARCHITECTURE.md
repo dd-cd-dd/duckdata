@@ -248,7 +248,7 @@ is undocumented before about 2021, and would be a hand-kept table.
   contribute none: a title re-upload must not mask the data's vintage.
 - A row-preserving build (one raw row in, one clean row out: QCEW, `oews.series`) carries the
   three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
-  workbook tables, CES) takes the `max` of each over the rows it merges.
+  workbook tables, CES, SAE) takes the `max` of each over the rows it merges.
 - `dd_sourced_at` therefore still names a fetch run. It is never the build's own clock.
 - Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
   the built row's own period columns.

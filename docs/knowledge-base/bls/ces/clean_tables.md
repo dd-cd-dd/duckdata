@@ -235,8 +235,8 @@ Exact in employment in all 2,108 (month, adjustment) groups: `00` = `05` + `90`,
 | `monthly` | `diffusion` | `(date, industry_code)`, for `05000000` and `30000000` |
 | `monthly`, `annual` | `oews.national_industry` | `naics_code` and `year`, OEWS `occupation_code = '00-0000'`, CES `date` in May and `not seasonally_adjusted`. Every CES industry with a `naics_code` is private, while OEWS's 611xxx and 622xxx `national_industry` rows are all-owner (state and local schools and hospitals included): join those codes to `oews.national_ownership` with `ownership = 'private'` instead. Coverage not yet measured |
 | `05000000` / `00000000` | `oews.national_ownership` (`naics_code = '000000'`, `ownership = 'private'`) / `oews.national_occupation` (`00-0000`) | Levels differ by scope: May 2025 unadjusted total nonfarm is 159,032,000 against OEWS's 155,495,730 ([crosswalks](identifiers_and_crosswalks.md#oews)) |
-| `monthly` | `qcew.quarterly` | `area_code = 'US000'`, `ownership_code = '5'`, `industry_code` = `naics_code` for the three sectors (`31-33`), else `naics_text` (QCEW's codes are unpadded); `year`, the quarter of `date` and its `employment_month<n>`; `not seasonally_adjusted`. Coverage not yet measured |
-| Government (`90910000`, `90920000`, `90930000`) | `qcew.quarterly` | `ownership_code` `1`, `2`, `3` at `industry_code = '10'`: CES government is an ownership, not NAICS 92 |
+| `monthly` | `qcew.national_quarterly` | no area filter (the table is the nation, US000), `ownership_code = '5'`, `industry_code` = `naics_code` for the three sectors (`31-33`), else `naics_text` (QCEW's codes are unpadded); `year`, the quarter of `date` and its `employment_month<n>`; `not seasonally_adjusted`. Coverage not yet measured |
+| Government (`90910000`, `90920000`, `90930000`) | `qcew.national_quarterly` | `ownership_code` `1`, `2`, `3` at `aggregation_level = 'ownership_total'`: CES government is an ownership, not NAICS 92 |
 
 `industry_code` is CES's 8-digit code: it never joins QCEW's `industry_code` (`31-33`, `1012`) or OEWS's
 `naics_code` as it is. Concept and scope gaps against QCEW, OEWS and SAE are in

@@ -215,9 +215,9 @@ match counts below are from their knowledge bases, not measured here.
 | `metro_*` | `oews.metro` | `using (metro_code)` | Same delineations only from OEWS May 2024; SAE holds all history on the 2023 codes ([OEWS identifiers](../oews/identifiers_and_crosswalks.md)) |
 | `metro_division_*` | `oews.metro_division` | `using (division_code)` | OEWS divisions are 2011-2017 only, on older delineations (23 of its 38 codes of 2017 are SAE codes) |
 | `new_york_city_*`, `diffusion_index` | OEWS, QCEW | none | No counterpart area |
-| `state_*` | `qcew.quarterly` / `qcew.annual` | `qcew.area_code = state_fips \|\| '000'` | A verbatim join returns 0 rows without an error. Scope differs (QCEW is UI-covered jobs, SAE adds noncovered employment), so compare unadjusted levels only |
-| `metro_*` | QCEW | `qcew.area_code = 'C' \|\| left(metro_code, 4)` (every SAE MSA code ends in `0`) | QCEW uses the delineation of its data year, the 2023 one from 2024; it has no division or NYC, and no MSA industry detail from Q3 2025 ([QCEW](../qcew/identifiers_and_crosswalks.md)) |
-| `state_monthly` | `ces.monthly` | `(date, industry_code)` and **`ces.monthly.seasonally_adjusted`**: compare `employment_seasonally_adjusted` with its `true` rows, `employment_not_seasonally_adjusted` with `false` | One join on `(date, industry_code)` returns two CES rows per SAE row. Codes that do not mean the same industry: `15000000` (no CES code), `41000000` (CES wholesale is `41420000`), `43000000` (SAE includes utilities, CES does not), `43220000` (CES utilities is `44220000`), `43400089` (CES transportation and warehousing is `43000000`) ([CES](../ces/identifiers_and_crosswalks.md)). States do not sum to the nation |
+| `state_*` | `qcew.state_quarterly` / `qcew.state_annual` | `using (state_fips)` | Scope differs (QCEW is UI-covered jobs, SAE adds noncovered employment), so compare unadjusted levels only |
+| `metro_*` | `qcew.msa_quarterly` / `qcew.msa_annual` | `using (metro_code)` | QCEW uses the delineation of its data year, the 2023 one from 2024; it has no division or NYC, and no MSA industry detail from Q3 2025 ([QCEW](../qcew/identifiers_and_crosswalks.md)) |
+| `state_monthly` | `ces.monthly` | `(date, industry_code)` and **`ces.monthly.seasonally_adjusted`**: compare `employment_seasonally_adjusted` with its `true` rows, `employment_not_seasonally_adjusted` with `false` | One join on `(date, industry_code)` returns two CES rows per SAE row. Codes that do not mean the same industry: `15000000` (no CES code), `41000000` (CES wholesale is `41420000`), `43000000` (SAE includes utilities, CES does not), `43220000` (CES utilities is `44220000`), `43400089` (CES transportation and warehousing is `43000000`) ([CES](../ces/identifiers_and_crosswalks.md)). Never join on `supersector_code`: SAE's is 2-digit (`30`), CES's the 8-character parent `industry_code` (`30000000`), so it matches 0 rows. States do not sum to the nation |
 | `state_annual` | `ces.annual` | `(year, industry_code)`, the same code caveats | |
 
 ## 6. Build and what it guarantees
@@ -297,7 +297,7 @@ hours and earnings null (an 11-month `M13` in raw), 2014 35.3 hours and $13.42.
 
 ## 8. Rejected, left out, and how to recompute it
 
-- **One table per grain with an `area_type` column** (the QCEW shape): every query would need a filter to avoid
+- **One table per grain with an `area_type` column** (V9's QCEW shape, replaced by V14): every query would need a filter to avoid
   counting MSAs, their divisions and NYC together.
 - **Seasonal adjustment as a key column** (`ces.monthly`'s shape): section 1. Recorded in
   [clean-table-patterns.md](../../../dev/clean-table-patterns.md).
