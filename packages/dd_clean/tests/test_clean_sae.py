@@ -313,7 +313,7 @@ def test_write_replaces_the_whole_table(lake: Execute) -> None:
     ("band", "bands"),
     [
         (150_000, [(-(2**15), 2**15 - 1)]),  # the seeds: one slice
-        (30, [(-(2**15), 2025), (2026, 2**15 - 1)]),  # 2013 and 2025 hold 23 + 26 observations
+        (30, [(-(2**15), 2025), (2026, 2**15 - 1)]),  # 2013, 2025: 21 + 24 monthly observations
         (1, [(-(2**15), 2024), (2025, 2025), (2026, 2**15 - 1)]),
     ],
 )

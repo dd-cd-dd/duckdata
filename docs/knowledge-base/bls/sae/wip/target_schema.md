@@ -276,13 +276,13 @@ this one.
   its route's monthly rows beside its `M13` rows and nulls an `M13` value whose series has fewer than 12 monthly
   values that year (a count per `series_id` and `year`).
 - **Grain**: the route is read once per table; the lazy pivot is collected a slice of years at a time
-  (`sae_bands`: consecutive years of about 150,000 raw observations each, together covering every year), polars
-  pushing each slice's `year` filter down to the rows read. The year is in every key, so the slices concatenate
-  into the table in key order. The checks run a slice at a time against a second read; the table is then written
-  whole, one `_polars.replace` (`where = "true"`), so it holds one vintage.
+  (`sae_bands`: consecutive years of about 150,000 raw observations of the table's grain each, together covering
+  every year), polars pushing each slice's `year` filter down to the rows read. The year is in every key, so the
+  slices concatenate into the table in key order. The checks run a slice at a time against a second read; the
+  table is then written whole, one `_polars.replace` (`where = "true"`), so it holds one vintage.
 - **Memory, measured** (2026-11-15, `/usr/bin/time -v` of `dd-clean bls build`, every check and the lake insert
-  included, DuckDB's default threads): peak RSS 2.8 GB on `metro_monthly` (7-8 s), 1.7 GB on `state_monthly`,
-  1.3 GB or less on every other table; pivoting whole tables, as the first build did, peaked at 4.19 GB and 3.10 GB.
+  included, DuckDB's default threads): peak RSS 2.8-3.1 GB on `metro_monthly` (7-8 s), 1.7 GB or less on every
+  other table (one run of all nine: 3.2 GB in 19 s, against 4.5 GB in 18.5 s); pivoting whole tables, as the first build did, peaked at 4.19 GB and 3.10 GB.
   A pivot peaks at about 1 KB per row it builds (0.12 GB for a metro year, 2.2 GB above the read for the whole of
   `metro_monthly`), so the slices keep it small. What bounds a build is then the route's raw rows (`metro_monthly`:
   4,861,317 x 8 columns, 0.65 GB), the table's rows (4,353,969 x 22, 0.83 GB, twice while copied into one chunk)

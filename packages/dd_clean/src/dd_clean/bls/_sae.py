@@ -260,10 +260,13 @@ _LEVELS: Final[Mapping[str, SaeIndustryLevel]] = {
 }
 """``industry_code`` -> ``industry_level``, for the codes that are not levelled by shape."""
 _BAND: Final = 150_000
-"""About how many raw observations a slice of ``sae_bands`` holds: about a year of metros. A
-pivot peaks at about 1 KB per row it builds, measured on ``metro_monthly`` (2026-11-15): 0.12 GB
-for one year (119,724 rows), 1.2 GB for 16 (1,915,584), 2.2 GB for the whole table at once. In
-``dd-clean bls build``, slices of 50k observations peaked as high as 150k, 300k 1.2 GB higher."""
+"""About how many raw observations of its grain a slice of ``sae_bands`` holds: a year of metro
+months, 15 years of metro annual averages. A pivot peaks at about 1 KB per row it builds,
+measured on ``metro_monthly`` (2026-11-15): 0.12 GB for one year (119,724 rows), 1.2 GB for 16
+(1,915,584), 2.2 GB for the whole table at once. In ``dd-clean bls build``, slices of 50k
+observations peaked as high as 150k, 300k 1.2 GB higher. An annual slice also holds its years'
+monthly observations, to count them: counted by those, its slices took 30% longer and peaked
+0.5 GB lower, still under ``metro_monthly``'s peak."""
 _PRELIMINARY: Final = (
     pl.col("footnote_codes").str.contains("P", literal=True).fill_null(value=False)
 )
@@ -305,11 +308,18 @@ def sae_bands(con: duckdb.DuckDBPyConnection, name: SaeTable) -> list[tuple[int,
     """Spans of years ``(first, last)`` that ``write_sae`` builds and checks ``name`` in, in order.
 
     Each starts at a year of ``name``'s route in ``raw.bls.sae`` and holds about ``_BAND``
-    observations: those of the years before it reached ``_BAND`` when it started. Together the
-    spans cover every ``Int16`` year, so no row of a frame falls between two.
+    observations of its grain (``M13`` on an annual table, any other period on a monthly one):
+    those of the years before it reached ``_BAND`` when it started. Together the spans cover
+    every ``Int16`` year, so no row of a frame falls between two.
     """
+    route, grain = _SHAPES[name]
     starts: list[int] = (
-        read(con, *_raw("sm.data.1.AllData"), columns=["year"], where=_ROUTES[_SHAPES[name][0]])
+        read(
+            con,
+            *_raw("sm.data.1.AllData"),
+            columns=["year"],
+            where=f"{_ROUTES[route]} and period {'<>' if grain == 'monthly' else '='} 'M13'",
+        )
         .group_by("year")
         .len()
         .sort("year")
@@ -662,7 +672,8 @@ def write_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> int:
     copied into one chunk) and the insert, which reads the Arrow stream as a copy and writes a
     parquet file per DuckDB thread. Peak RSS of ``dd-clean bls build`` (2026-11-15, every check
     and the insert included, against 4.19 GB and 9.9 s pivoting whole tables): ``metro_monthly``
-    2.8 GB in 7-8 s, ``state_monthly`` 1.7 GB, every other table 1.3 GB or less.
+    2.8-3.1 GB in 7-8 s, every other table 1.7 GB or less (one run of all nine: 3.2 GB, 19 s,
+    against 4.5 GB, 18.5 s).
     """
     target, schema, _ = SAE_TABLES[name]
     verified(con, target, schema)  # the migration is applied and agrees with schema: before work
