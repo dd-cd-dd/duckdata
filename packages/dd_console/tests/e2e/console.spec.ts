@@ -7,10 +7,14 @@
 // whole and pages through it.
 
 import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, rmSync, symlinkSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import * as v from "valibot";
 import { QUERIES_PATH, runFile, RunManifestSchema } from "../../src/shared/protocol";
+import { REPO_ROOT, serveLake } from "./lakes";
 
 declare global {
   interface Window {
@@ -64,6 +68,7 @@ function ui(page: Page) {
     treeRow: (qualified: string): Locator =>
       tree.locator(".row").filter({ has: page.locator(`button[title="Insert ${qualified}"]`) }),
     badge: result.locator(".badge"),
+    resultSql: result.locator(".head .sql"),
     firstCell: result.locator("tbody tr").first().locator("td:not(.rownum)").first(),
     footer: page.locator("#results-footer"),
     pageOf: page.locator("#results-page"),
@@ -241,15 +246,20 @@ test.describe.serial("lake console", () => {
   });
 
   test("3. the same SQL comes from the cache; [Run fresh] re-runs it", async () => {
-    const { run, badge, firstCell } = ui(page);
+    const { run, badge, firstCell, resultSql } = ui(page);
     expect(await runSql(page, COUNT_SERIES)).toMatch(/^CACHED \(not re-run\) · stored /);
     await expect(badge).toHaveText("CACHED");
     await expect(firstCell).toHaveText(seriesCount);
 
+    // [Run fresh] sits on the cached result's line, so it re-runs that result's SQL, even after
+    // the editor changed.
+    await setSql(page, "select 'second' as which");
+    await expect(page.getByText("· editor changed since this run")).toBeVisible();
     const from = await start(page, () => page.getByRole("button", { name: "Run fresh" }).click());
     expect(await settled(page, from)).toMatch(/^Done · 1 row · /);
     await expect(run).toHaveText(/^Done · /);
     await expect(badge).toHaveText("FRESH");
+    await expect(resultSql).toHaveText(`· SQL: ${COUNT_SERIES}`);
     await expect(firstCell).toHaveText(seriesCount);
   });
 
@@ -474,8 +484,6 @@ test("a result bigger than the browser's storage quota says how far it got", asy
   await context.close();
 });
 
-/** The worktree root, where `uv run` finds the project's native DuckDB. */
-const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const LAKE_DIR = fileURLToPath(new URL("../../.lake/", import.meta.url));
 const BIG_TABLE = "lake.raw.bls.oews.series";
 
@@ -604,4 +612,40 @@ test("stores a multi-million-row lake query whole and pages it without loading i
   await button("Clear cache").click();
   await expect(cacheBar).toContainText(/Cleared \d+ cached results? \(/);
   await context.close();
+});
+
+test("Reattach after a republish leaves no stale 'reattach first' behind", async ({ browser }) => {
+  // A copy of the lake's catalog, served by its own server, so touching it republishes nothing
+  // that other tests use.
+  const root = mkdtempSync(join(tmpdir(), "dd-console-republish-"));
+  copyFileSync(join(LAKE_DIR, "catalog.duckdb"), join(root, "catalog.duckdb"));
+  symlinkSync(join(LAKE_DIR, "duckdata"), join(root, "duckdata"));
+  const server = await serveLake(root, 8843);
+  const context = await browser.newContext();
+  await watchLines(context);
+  const page = await context.newPage();
+  const { engine, run } = ui(page);
+  try {
+    await page.goto(`/?lake=${encodeURIComponent(server.url)}`);
+    await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(root, "catalog.duckdb"), later, later);
+
+    expect(await runSql(page, "select 1")).toBe(
+      "Not run: the lake was republished — reattach first",
+    );
+    await expect(engine).toHaveText(/^Lake was republished since this engine attached/);
+    // Both disabled buttons say what the ENGINE line says, not "not ready".
+    await expect(page.locator(".runbar .hint")).toHaveText("lake was republished — Reattach first");
+    await expect(page.locator("footer .hint")).toHaveText("lake was republished — Reattach first");
+
+    await page.getByRole("button", { name: "Reattach", exact: true }).click();
+    await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    await expect(run).toHaveText(/^Nothing running\. /);
+    expect(await runSql(page, "select 1")).toMatch(/^Done · 1 row · /);
+  } finally {
+    await context.close();
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

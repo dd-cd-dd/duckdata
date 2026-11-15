@@ -222,7 +222,7 @@ export function runLine(view: RunView, cache: CacheView, now: number): StatusLin
     case "idle":
       return {
         text:
-          "No query run yet. Ctrl/Cmd+Enter or Run executes the whole editor; " +
+          "Nothing running. Ctrl/Cmd+Enter or Run executes the whole editor; " +
           "only the last statement's result is shown.",
         detail: NO_DETAIL,
         actions: [],
@@ -395,10 +395,26 @@ function failedLine(
 
 export type Gate = { kind: "open" } | { kind: "blocked"; reason: string };
 
+/** Why a button that needs a ready engine is blocked, in the ENGINE line's terms. */
+function engineBlocked(engine: Exclude<EngineView, { s: "ready" }>): Gate {
+  switch (engine.s) {
+    case "starting-worker":
+    case "loading":
+      return { kind: "blocked", reason: "engine is starting…" };
+    case "lake-changed":
+      return { kind: "blocked", reason: "lake was republished — Reattach first" };
+    case "failed":
+      return { kind: "blocked", reason: "engine failed — see the ENGINE line (Retry)" };
+  }
+}
+
 /** Whether [Run] (and Ctrl/Cmd+Enter) may submit now. */
 export function runGate(engine: EngineView, run: RunView, cache: CacheView): Gate {
   if (engine.s !== "ready") {
-    return { kind: "blocked", reason: "engine not ready" };
+    return engineBlocked(engine);
+  }
+  if (run.s === "running" && run.cancel.kind === "requested") {
+    return { kind: "blocked", reason: "stopping the current query…" };
   }
   if (run.s === "submitted" || run.s === "running") {
     return { kind: "blocked", reason: "a query is running — cancel it first" };
@@ -412,7 +428,7 @@ export function runGate(engine: EngineView, run: RunView, cache: CacheView): Gat
 /** Whether [Clear cache] may be clicked now. */
 export function clearCacheGate(engine: EngineView, run: RunView, cache: CacheView): Gate {
   if (engine.s !== "ready") {
-    return { kind: "blocked", reason: "engine not ready" };
+    return engineBlocked(engine);
   }
   if (isActive(run)) {
     return { kind: "blocked", reason: "a query is running" };

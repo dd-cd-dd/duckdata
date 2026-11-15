@@ -689,10 +689,25 @@ describe("gates", () => {
       return gate.kind === "open" ? "open" : gate.reason;
     };
     expect(reason(ready, { s: "idle" })).toBe("open");
-    expect(reason(engineFixtures[0]?.[1] ?? ready, { s: "idle" })).toBe("engine not ready");
-    expect(reason({ s: "lake-changed", lake }, { s: "idle" })).toBe("engine not ready");
+    // Each engine state's reason matches what the ENGINE line says and offers.
+    expect(reason(engineFixtures[0]?.[1] ?? ready, { s: "idle" })).toBe("engine is starting…");
+    expect(
+      reason(
+        {
+          s: "loading",
+          lakeUrl: lake.lakeUrl,
+          stage: "attaching-lake",
+          since: NOW,
+          progress: { kind: "none" },
+        },
+        { s: "idle" },
+      ),
+    ).toBe("engine is starting…");
+    expect(reason({ s: "lake-changed", lake }, { s: "idle" })).toBe(
+      "lake was republished — Reattach first",
+    );
     expect(reason({ s: "failed", at: "worker", error: "x" }, { s: "idle" })).toBe(
-      "engine not ready",
+      "engine failed — see the ENGINE line (Retry)",
     );
     expect(reason(ready, { s: "submitted", runId: RUN_ID, at: NOW })).toBe(
       "a query is running — cancel it first",
@@ -700,6 +715,16 @@ describe("gates", () => {
     expect(reason(ready, runFixtures[3]?.[1] ?? { s: "idle" })).toBe(
       "a query is running — cancel it first",
     );
+    // Once Cancel is clicked it is no longer offered, so the reason must not ask for it.
+    expect(
+      reason(ready, {
+        s: "running",
+        runId: RUN_ID,
+        key: KEY,
+        m: running(),
+        cancel: { kind: "requested", at: NOW - 3200 },
+      }),
+    ).toBe("stopping the current query…");
     for (const [, view] of runFixtures.filter(([name]) =>
       /^(done|failed|cancelled|rejected|force|discarded)/.test(name),
     )) {
@@ -717,7 +742,12 @@ describe("gates", () => {
       return gate.kind === "open" ? "open" : gate.reason;
     };
     expect(reason(ready, { s: "idle" }, known)).toBe("open");
-    expect(reason({ s: "lake-changed", lake }, { s: "idle" }, known)).toBe("engine not ready");
+    expect(reason({ s: "lake-changed", lake }, { s: "idle" }, known)).toBe(
+      "lake was republished — Reattach first",
+    );
+    expect(reason({ s: "failed", at: "worker", error: "x" }, { s: "idle" }, known)).toBe(
+      "engine failed — see the ENGINE line (Retry)",
+    );
     expect(reason(ready, { s: "submitted", runId: RUN_ID, at: NOW }, known)).toBe(
       "a query is running",
     );

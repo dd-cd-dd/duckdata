@@ -87,7 +87,8 @@ A result is reused only when it is safe to:
   engine] turns it back on. Text that DuckDB's parser rejects as a whole (`selec 1`) runs nothing,
   so it does not count; a statement that fails part-way still does, because the statements before
   it already ran.
-- [Run fresh] on a CACHED result runs it again regardless.
+- [Run fresh] on a CACHED result runs that result's SQL again regardless, even if the editor has
+  changed since.
 
 ## Architecture
 
@@ -226,9 +227,13 @@ Last-Modified turns the check off, and the ENGINE line says `republish check off
   If-Match server; then `select * from lake.raw.bls.oews.series` (about 6M rows), whose stored row
   count must match native DuckDB's `count(*)` (through `uv run`), paged Next, Last, Prev and First
   with each page's read time logged, and the main thread's memory (JS heap plus ArrayBuffers, via
-  CDP) checked to stay flat.
-  `engine.spec.ts` drives the worker alone through `tests/e2e/engine-harness.html`.
-  `playwright.config.ts` starts Vite on 5173 and the strict server on 127.0.0.1:8841.
+  CDP) checked to stay flat; then a republish of a served copy of the catalog, [Reattach], and a
+  RUN line that no longer says to reattach.
+  `engine.spec.ts` drives the worker alone through `tests/e2e/engine-harness.html`, including the
+  classifier on clock functions, `repeat` and comment-only text, and two lakes built with the same
+  snapshot ids served one after the other at one URL (the second must run fresh).
+  `playwright.config.ts` starts Vite on 5173 and the strict server on 127.0.0.1:8841; the tests
+  that build or copy a lake (`tests/e2e/lakes.ts`, through `uv run`) serve it on 8842 and 8843.
 
 ## Manual checks
 

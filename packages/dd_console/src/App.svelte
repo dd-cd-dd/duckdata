@@ -220,6 +220,11 @@
           quoteWords: msg.quoteWords,
         };
         cacheView = { kind: "known", stats: msg.cache, cleared: { kind: "no" } };
+        // A rejection ("reattach first", "engine not ready") described the engine this one
+        // replaced; nothing ran, so there is nothing else to show.
+        if (runView.s === "rejected") {
+          runView = { s: "idle" };
+        }
         return;
       case "engine-failed":
         engineView = { s: "failed", at: msg.at, error: msg.error };
@@ -288,13 +293,14 @@
     }
   }
 
-  function run(cache: CacheMode): void {
+  /** Submit `text`: the editor's, or for [Run fresh] the SQL of the result it sits next to. */
+  function run(text: string, cache: CacheMode): void {
     if (runOpen.kind === "blocked") {
       return;
     }
     const runId = crypto.randomUUID();
     runView = { s: "submitted", runId, at: Date.now() };
-    send({ type: "submit", runId, sql, cache });
+    send({ type: "submit", runId, sql: text, cache });
   }
 
   function cancel(): void {
@@ -441,7 +447,11 @@
         forceStop();
         return;
       case "run-fresh":
-        run("bypass");
+        // The button is on the CACHED result's line, so it re-runs that result's SQL, even when
+        // the editor has changed since.
+        if (runView.s === "done") {
+          run(runView.m.sqlNormalized, "bypass");
+        }
         return;
       case "restart-engine":
         restartEngine();
@@ -502,7 +512,7 @@
     <Editor
       {completion}
       onRun={() => {
-        run("use");
+        run(sql, "use");
       }}
       onChange={(text: string) => {
         sql = text;
@@ -517,7 +527,7 @@
         class="run"
         disabled={runOpen.kind === "blocked"}
         onclick={() => {
-          run("use");
+          run(sql, "use");
         }}>Run <kbd>{modKey}+Enter</kbd></button
       >
       <span class="hint">
