@@ -59,6 +59,23 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   ]);
 });
 
+test("a Parser Error raised after earlier statements ran still turns the cache off", async ({
+  page,
+}) => {
+  // The classifier's parser accepts this text, so `create` runs before query() raises a Parser
+  // Error at run time: t9 exists in this engine only, so nothing may be cached after it.
+  const lines = await harness(page, [
+    ["sql", "create temp table t9 as select 99 x; select * from query('selec 1')"],
+    ["sql", "select * from t9"],
+  ]);
+  expect(lines[1]).toMatch(/^fresh failed \w+ engine: Parser Error: /);
+  // The error's own lines (LINE 1 and the caret) come before the next run's line.
+  expect(lines.slice(-2)).toEqual([
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=99$/),
+    "end cache-off=1",
+  ]);
+});
+
 test("cancels a remote scan while it executes, and the engine keeps working", async ({ page }) => {
   const lines = await harness(page, [
     ["cancelFirstAfterMs", "2000"],

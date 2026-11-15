@@ -256,47 +256,66 @@ function boolAt<T extends TypeMap>(
   return value;
 }
 
-function textListAt<T extends TypeMap>(
+/** A list of text at `column`, `row`, narrowed item by item; anything else is "other". */
+function textList<T extends TypeMap>(
   table: Table<T>,
   column: keyof T & string,
   row: number,
-): string[] {
+): { kind: "list"; items: string[] } | { kind: "other"; seen: string } {
   const value: unknown = table.getChild(column)?.get(row);
   if (!(value instanceof Vector)) {
-    throw new Error(`expected a list in ${column} row ${String(row)}, got ${String(value)}`);
+    return { kind: "other", seen: String(value) };
   }
   const items: string[] = [];
   for (const item of value) {
     const text: unknown = item;
     if (typeof text !== "string") {
-      throw new Error(`expected text items in ${column} row ${String(row)}, got ${String(text)}`);
+      return { kind: "other", seen: `a list holding ${String(text)}` };
     }
     items.push(text);
   }
-  return items;
+  return { kind: "list", items };
 }
 
-/** CLASSIFY_SQL's verdict, plus what came back, for the boot probe's error message. */
+function textListAt<T extends TypeMap>(
+  table: Table<T>,
+  column: keyof T & string,
+  row: number,
+): string[] {
+  const list = textList(table, column, row);
+  if (list.kind === "other") {
+    throw new Error(`expected a list of text in ${column} row ${String(row)}, got ${list.seen}`);
+  }
+  return list.items;
+}
+
+/**
+ * CLASSIFY_SQL's verdict, plus what came back, for the boot probe's error message. `parse` is
+ * "rejected" only when DuckDB's parser rejected the whole text, so running it runs nothing.
+ */
 function classify(
   conn: DuckDBConnection,
   sql: string,
-): { cacheability: Exclude<Cacheability, { kind: "cache-off" }>; seen: string } {
-  const table = conn.query<{ e: Utf8; volatile: List<Utf8> }>(CLASSIFY_SQL(sql));
+): {
+  cacheability: Exclude<Cacheability, { kind: "cache-off" }>;
+  parse: "rejected" | "parsed";
+  seen: string;
+} {
+  const table = conn.query<{ e: Utf8; et: Utf8; volatile: List<Utf8> }>(CLASSIFY_SQL(sql));
   const e: unknown = table.getChild("e")?.get(0);
-  const volatile: unknown = table.getChild("volatile")?.get(0);
-  const functions: string[] = [];
-  if (volatile instanceof Vector) {
-    for (const item of volatile) {
-      const name: unknown = item;
-      functions.push(String(name));
-    }
-  }
-  const seen = `e=${String(e)}, volatile=${volatile instanceof Vector ? `[${functions.join(", ")}]` : String(volatile)}`;
-  if (e !== "false" || !(volatile instanceof Vector)) {
-    return { cacheability: { kind: "not-select" }, seen };
+  const et: unknown = table.getChild("et")?.get(0);
+  const volatile = textList(table, "volatile", 0);
+  const parse = et === "parser" ? "rejected" : "parsed";
+  const seen = `e=${String(e)}, et=${String(et)}, volatile=${volatile.kind === "list" ? `[${volatile.items.join(", ")}]` : volatile.seen}`;
+  if (e !== "false" || volatile.kind === "other") {
+    return { cacheability: { kind: "not-select" }, parse, seen };
   }
   return {
-    cacheability: functions.length === 0 ? { kind: "cacheable" } : { kind: "volatile", functions },
+    cacheability:
+      volatile.items.length === 0
+        ? { kind: "cacheable" }
+        : { kind: "volatile", functions: volatile.items },
+    parse,
     seen,
   };
 }
@@ -934,8 +953,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
   const ready = engine;
   try {
     // Before accepted: any error is reported as run-failed.
-    let prepared:
-      { kind: "settled" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase };
+    let prepared: Prepared;
     try {
       prepared = await prepare(ready, run, sql, cache, submittedAt);
     } catch (e) {
@@ -946,7 +964,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     if (prepared.kind === "settled") {
       return;
     }
-    const { keyDir, base } = prepared;
+    const { keyDir, base, parse } = prepared;
     const outcome = await execute(ready, run, sql, keyDir, base);
     const finishedAt = Date.now();
     const terminal: RunManifest =
@@ -982,9 +1000,12 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     }
     // Before the terminal manifest, so the UI hears cache-off before it can see the result.
     // A statement that is not a SELECT may have changed session state (temp tables, settings,
-    // macros), so cached results can no longer be trusted for this engine. A parser error ran
-    // nothing, so it leaves the cache on.
-    const parserError =
+    // macros), so cached results can no longer be trusted for this engine, however the run ended:
+    // a run that fails part-way may already have run its earlier statements. Only a text the
+    // classifier's parser rejected as a whole, and that then failed with a Parser Error, ran
+    // nothing; that alone leaves the cache on.
+    const ranNothing =
+      parse === "rejected" &&
       outcome.kind === "failed" &&
       outcome.error.kind === "engine" &&
       ((p) => p.kind === "prefix" && p.prefix === "Parser Error")(
@@ -992,7 +1013,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
       );
     // Read through a call: the awaits in execute may have failed the engine (crash, drain failure).
     const engineNow = currentEngine();
-    if (base.cacheability.kind === "not-select" && !parserError && engineNow.s === "ready") {
+    if (base.cacheability.kind === "not-select" && !ranNothing && engineNow.s === "ready") {
       engine = { ...engineNow, cache: { kind: "off" } };
       post({
         type: "cache-off",
@@ -1028,6 +1049,16 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
   }
 }
 
+/** What prepare decided: answered already, or a fresh run to execute, with how it classified. */
+type Prepared =
+  | { kind: "settled" }
+  | {
+      kind: "run";
+      keyDir: FileSystemDirectoryHandle;
+      base: RunBase;
+      parse: "rejected" | "parsed" | "not-classified";
+    };
+
 /**
  * Submit steps 2 to 7: drop the previous run, check for a republish, key, look the key up in the
  * cache, classify, and write the running manifest. Posts accepted or rejected itself; returns
@@ -1039,9 +1070,7 @@ async function prepare(
   sql: string,
   cache: CacheMode,
   submittedAt: number,
-): Promise<
-  { kind: "settled" } | { kind: "run"; keyDir: FileSystemDirectoryHandle; base: RunBase }
-> {
+): Promise<Prepared> {
   const runId = run.runId;
   const cancelledBeforeStart = (): boolean => {
     if (run.cancelRequested) {
@@ -1091,8 +1120,13 @@ async function prepare(
     }
   }
 
-  const cacheability: Cacheability =
-    ready.cache.kind === "off" ? { kind: "cache-off" } : classify(ready.conn, sql).cacheability;
+  const {
+    cacheability,
+    parse,
+  }: { cacheability: Cacheability; parse: "rejected" | "parsed" | "not-classified" } =
+    ready.cache.kind === "off"
+      ? { cacheability: { kind: "cache-off" }, parse: "not-classified" }
+      : classify(ready.conn, sql);
   if (cancelledBeforeStart()) {
     return { kind: "settled" };
   }
@@ -1120,7 +1154,7 @@ async function prepare(
     bytesStored: 0,
   });
   post({ type: "accepted", requestedRunId: runId, key, manifestRunId: runId, source: "fresh" });
-  return { kind: "run", keyDir, base };
+  return { kind: "run", keyDir, base, parse };
 }
 
 // ---------------------------------------------------------------------------------------------

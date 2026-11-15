@@ -63,7 +63,9 @@ A result is reused only when it is safe to:
   `not cached (uses random)`.
 - The first statement that is not a SELECT (`create temp table`, `set`, …) turns the cache off for
   that engine, because it may change what later SQL means. The ENGINE line says so; [Restart
-  engine] turns it back on. A parser error runs nothing, so it does not count.
+  engine] turns it back on. Text that DuckDB's parser rejects as a whole (`selec 1`) runs nothing,
+  so it does not count; a statement that fails part-way still does, because the statements before
+  it already ran.
 - [Run fresh] on a CACHED result runs it again regardless.
 
 ## Architecture

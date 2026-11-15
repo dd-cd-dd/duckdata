@@ -44,13 +44,18 @@ beforeAll(async () => {
  * is joined in SQL: the Node build loads its own CommonJS copy of apache-arrow, so its vectors are
  * not instances of this file's Vector (in the browser bundle there is one copy).
  */
-function classified(sql: string): { e: string; volatile: string[] } {
-  const table = conn.query<{ e: Utf8; v: Utf8 }>(
-    `select e, array_to_string(volatile, ',') v from (${CLASSIFY_SQL(sql)})`,
+function classified(sql: string): { e: string; et: string; volatile: string[] } {
+  const table = conn.query<{ e: Utf8; et: Utf8; v: Utf8 }>(
+    `select e, et, array_to_string(volatile, ',') v from (${CLASSIFY_SQL(sql)})`,
   );
   const e: unknown = table.getChild("e")?.get(0);
+  const et: unknown = table.getChild("et")?.get(0);
   const v: unknown = table.getChild("v")?.get(0);
-  return { e: String(e), volatile: typeof v === "string" && v !== "" ? v.split(",") : [] };
+  return {
+    e: String(e),
+    et: String(et),
+    volatile: typeof v === "string" && v !== "" ? v.split(",") : [],
+  };
 }
 
 /** Run `sql` as the worker does and return every chunk: header, batches, but not the end. */
@@ -109,7 +114,7 @@ describe("CLASSIFY_SQL", () => {
   it.each(["select 1", "select * from range(10)", "select 1; select 2"])(
     "accepts %s as a cacheable SELECT",
     (sql) => {
-      expect(classified(sql)).toEqual({ e: "false", volatile: [] });
+      expect(classified(sql)).toEqual({ e: "false", et: "", volatile: [] });
     },
   );
 
@@ -121,7 +126,7 @@ describe("CLASSIFY_SQL", () => {
     ["select nextval('s')", "nextval"],
     ["select * from read_csv('x.csv')", "read_csv"],
   ])("marks %s volatile because of %s", (sql, name) => {
-    expect(classified(sql)).toEqual({ e: "false", volatile: [name] });
+    expect(classified(sql)).toEqual({ e: "false", et: "", volatile: [name] });
   });
 
   it.each(["create table t(x int)", "set threads=1", "insert into t values (1)", "selec 1"])(
@@ -130,6 +135,16 @@ describe("CLASSIFY_SQL", () => {
       expect(classified(sql).e).not.toBe("false");
     },
   );
+
+  it.each([
+    ["selec 1", "parser"],
+    ["select 1; selec 2", "parser"],
+    ["create table t(x int)", "not implemented"],
+    // Parses, so it runs its first statement; the second's Parser Error comes at run time.
+    ["create temp table t as select 1; select * from query('selec 1')", "not implemented"],
+  ])("gives %s the error type %s", (sql, et) => {
+    expect(classified(sql).et).toBe(et);
+  });
 
   it("never runs what it classifies", () => {
     classified("create table never_created(x int)");
@@ -234,7 +249,7 @@ describe("result streams", () => {
       }
     });
     expect(conn.query<{ x: Int32 }>("select 1 x").getChild("x")?.get(0)).toBe(1);
-    expect(classified("select 1")).toEqual({ e: "false", volatile: [] });
+    expect(classified("select 1")).toEqual({ e: "false", et: "", volatile: [] });
   });
 });
 
