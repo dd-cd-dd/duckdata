@@ -74,7 +74,8 @@ two geographies that overlap, each replaced whole:
 
 An area row holds every measure of its cell: `employment_not_seasonally_adjusted`, `employment_seasonally_adjusted`
 (monthly only), `production_employment` (jobs, stored whole) and the six hours and earnings, with `industry_level`
-saying which rows add up. The design: `docs/knowledge-base/bls/sae/wip/target_schema.md`.
+saying which rows add up. Every column is described in `docs/knowledge-base/bls/sae/sae_clean_data_dictionary.md`; the
+design and its reasons, the joins and the figures a build reproduces are in `docs/knowledge-base/bls/sae/clean_tables.md`.
 
 ## Querying the tables
 
@@ -137,12 +138,25 @@ For the CES tables (figures from the 2026-11-06 upload; more in `docs/knowledge-
 - **`order by` when order matters.** The files are clustered by `date`, so date filters prune, but rows come back in
   no promised order.
 
+For the SAE tables (figures from the 2026-10-20 upload; more in `docs/knowledge-base/bls/sae/clean_tables.md` section 5):
+
+- **The latest month is `where preliminary`**: every series ends in the same month, so it keeps 4,162 state rows and
+  9,977 metro rows of 2026-09. The latest annual averages are `year = 2025`.
+- **Filter `industry_level` before summing.** The ten `supersector` rows add up to `total` (exactly in all 53 states
+  in 2026-09; an unfiltered sum is 6.6x); `aggregate` and `government_detail` rows nest and are never summed.
+- **Areas do not add up across tables.** Divisions lie inside `sae.metro_*`, New York City inside division `35614`,
+  metros do not sum to states and states do not sum to `ces.monthly` (159,034,300 against 159,128,000 adjusted).
+- **Pick the employment column, not a row.** `employment_seasonally_adjusted` for change over the month (statewide for
+  34 industries, total nonfarm only elsewhere), `employment_not_seasonally_adjusted` for levels and for QCEW.
+- **Codes join OEWS verbatim, QCEW through an expression**: `using (metro_code)` with `oews.metro`, but
+  `'C' || left(metro_code, 4)` and `state_fips || '000'` with `qcew.*`; a verbatim QCEW join returns no rows.
+
 ## CLI (run from the repo root)
 
 ```sh
-uv run dd-clean bls describe                          # every raw OEWS and CES table: rows, then each column and its dtype
+uv run dd-clean bls describe                          # every raw OEWS, CES and SAE table: rows, then each column and its dtype
 uv run dd-clean bls describe oe.series ce.industry    # just these (BLS file names, as dd-scrape fetches them)
-uv run dd-clean bls build                             # build and write the eight OEWS and two CES tables of lake.data.bls
+uv run dd-clean bls build                             # build and write the OEWS, CES and SAE tables of lake.data.bls
 uv run dd-clean bls build oews.state ces.monthly      # just these
 uv run dd-clean bls build oews.metro --year 2025      # one year of a yearly table
 uv run dd-clean bls describe qcew.qtrly_singlefile    # a raw QCEW table (never part of a bare describe)
@@ -155,7 +169,8 @@ its rows once, and each CES table its rows per year. Results go to stdout, so th
 to stderr through [loguru](https://loguru.readthedocs.io/) and the rest still run; the exit status is 1 if any failed.
 A bare `build` (the eight OEWS and two CES tables) took 100 s on 2026-11-13; on the 2026-11-06 CES upload (8.4 million
 observations), building the two CES tables takes about 3 s and 1.5 GB (16 cores, warm cache; `ces.monthly` alone 2.3 s
-and 1.5 GB, `ces.annual` 1.3 s and 0.4 GB).
+and 1.5 GB, `ces.annual` 1.3 s and 0.4 GB). The nine SAE tables take about 19 s and peak at 3.3 GB together
+(`sae.metro_monthly` alone 7 s and 3.1 GB, 2026-11-15).
 
 ## Python
 
@@ -205,6 +220,7 @@ with open_lake("write") as con:
 | `dd_clean/bls/_oews.py` | `OEWS_FILES`, each raw file's `Table(name, schema)` for `scan(con, *table)`, the name being its full path (`dd_scrape.bls.bls_table`); `OEWS_TABLES`, each workbook table's `DataTable(name, schema, key)` (a `pl.Schema`); `OEWS_VINTAGES` (year -> `methodology_code`, `area_vintage`); `oews_years(con, table)`, the years `lake.raw.bls.oews` holds a workbook for (through `duckdata.tables`); `build_oews(con, table, year)`; `oews_checks(con, table, year, built)`; `write_oews(con, table, year, built)` |
 | `dd_clean/bls/_oews_series.py` | `OEWS_SERIES`, the `DataTable` of `oews.series`; `build_oews_series(con)`; `oews_series_checks(con, built)`; `write_oews_series(con, built)` |
 | `dd_clean/bls/_ces.py` | `CES_FILES` and `CES_TABLES`, each a `Table(name, schema)` for `scan`; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000) and `CES_NULLABLE`; `build_ces(con, table)`; `ces_checks(con, table, built)`; `write_ces(con, table, built)` |
+| `dd_clean/bls/_sae.py` | `SAE_FILES` and `SAE_TABLES` (each table's `DataTable(name, schema, key)`); `SAE_MEASURES` (column -> seasonal code and data type), `SAE_COUNTS`, `SAE_NULLABLE`; `industry_level(code)` and `supersector_code(code)`, the two hand-kept code rules; `sae_bands(con, table)`, the slices of years a build is collected in; `build_sae(con, table)`; `sae_checks(con, table, built)`; `write_sae(con, table)`, which builds, checks and replaces the whole table |
 | `dd_clean/bls/_qcew.py` | `QCEW_FILES` and `QCEW_TABLES`; `qcew_years(con, table)`; `build_qcew(con, table, year)`; `qcew_checks(con, table, year, built)`; `write_qcew(con, table, year, built)` (the QCEW section below) |
 | `dd_clean/cli.py` | The cyclopts entrypoint |
 

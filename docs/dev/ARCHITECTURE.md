@@ -59,7 +59,7 @@ flowchart LR
     raw_oews -- "dd-clean bls build oews.state ..." --> data_oews
 ```
 
-A dataset with no clean tables yet (SAE, HMDA) has a `raw` schema only: no empty `data` schema is
+A dataset with no clean tables yet (HMDA) has a `raw` schema only: no empty `data` schema is
 created for it.
 
 ## Publishing
