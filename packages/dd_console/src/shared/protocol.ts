@@ -96,6 +96,7 @@ export type CacheMode = v.InferOutput<typeof CacheModeSchema>;
 export const RejectReasonSchema = v.picklist([
   "not-ready",
   "busy",
+  "clearing-cache",
   "empty-sql",
   "lake-changed",
   "cancelled-before-start",
@@ -228,10 +229,16 @@ export type CacheStats = v.InferOutput<typeof CacheStatsSchema>;
 
 export const ClearedSchema = v.variant("kind", [
   v.object({ kind: v.literal("no") }),
+  /**
+   * cached*: reusable results removed; other*: every other result file removed (this worker's
+   * last, uncached run, and leftovers of dead workers); skippedInUse: other live workers' runs.
+   */
   v.object({
     kind: v.literal("yes"),
-    removedRuns: CountSchema,
-    removedBytes: CountSchema,
+    cachedRuns: CountSchema,
+    cachedBytes: CountSchema,
+    otherRuns: CountSchema,
+    otherBytes: CountSchema,
     skippedInUse: CountSchema,
   }),
 ]);

@@ -308,15 +308,29 @@ describe("worker message schemas", () => {
       manifestRunId: WORKER_ID,
       source: "cache",
     },
-    ...(["not-ready", "busy", "empty-sql", "lake-changed", "cancelled-before-start"] as const).map(
-      (reason): FromWorker => ({ type: "rejected", requestedRunId: RUN_ID, reason }),
-    ),
+    ...(
+      [
+        "not-ready",
+        "busy",
+        "clearing-cache",
+        "empty-sql",
+        "lake-changed",
+        "cancelled-before-start",
+      ] as const
+    ).map((reason): FromWorker => ({ type: "rejected", requestedRunId: RUN_ID, reason })),
     { type: "run-failed", requestedRunId: RUN_ID, error: { kind: "internal", message: "x" } },
     { type: "cache", stats, cleared: { kind: "no" } },
     {
       type: "cache",
       stats,
-      cleared: { kind: "yes", removedRuns: 3, removedBytes: 12_000_000, skippedInUse: 1 },
+      cleared: {
+        kind: "yes",
+        cachedRuns: 3,
+        cachedBytes: 12_000_000,
+        otherRuns: 1,
+        otherBytes: 5,
+        skippedInUse: 1,
+      },
     },
   ];
 

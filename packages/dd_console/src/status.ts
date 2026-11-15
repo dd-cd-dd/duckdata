@@ -89,7 +89,12 @@ export type RunView =
   | { s: "failed"; runId: string; from: "ui"; error: RunError }
   | { s: "cancelled"; runId: string; how: "engine-stopped"; m: CancelledManifest }
   | { s: "cancelled"; runId: string; how: "force-stopped-engine-restarted" }
-  | { s: "rejected"; runId: string; reason: RejectReason };
+  | { s: "rejected"; runId: string; reason: RejectReason }
+  /**
+   * A done result this tab deleted itself: Clear cache removes every result it shows, and a new
+   * engine's startup sweep removes the uncached results of the engine it replaced.
+   */
+  | { s: "discarded"; runId: string; why: "cache-cleared" | "engine-restarted"; rows: number };
 
 /** A run whose result is stored; one page of it at a time is in memory. */
 export type DoneRunView = Extract<RunView, { s: "done" }>;
@@ -111,7 +116,8 @@ export type CacheView =
 // Status lines
 // ---------------------------------------------------------------------------------------------
 
-export type EngineAction = "restart-engine" | "reattach" | "retry";
+/** "reset-engine" is a restart that loses session state (temp tables, settings) the user made. */
+export type EngineAction = "restart-engine" | "reset-engine" | "reattach" | "retry";
 export type RunAction = "cancel" | "force-stop" | "run-fresh" | "restart-engine";
 /** A verbatim error shown under a line in a <pre>, or nothing. */
 export type Detail = { kind: "none" } | { kind: "pre"; text: string };
@@ -180,7 +186,7 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
       return {
         text: base + republish + cacheOff,
         detail: NO_DETAIL,
-        actions: view.cache.kind === "off" ? ["restart-engine"] : [],
+        actions: view.cache.kind === "off" ? ["reset-engine"] : [],
       };
     }
     case "lake-changed":
@@ -202,6 +208,7 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   "empty-sql": "Nothing to run (editor is empty)",
   "not-ready": "Engine not ready",
   busy: "Another query is running",
+  "clearing-cache": "Not run: the cache was being cleared — run again",
   "lake-changed": "Not run: the lake was republished — reattach first",
   "cancelled-before-start": "Cancelled before it started (nothing ran)",
 };
@@ -271,8 +278,8 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
           : c.kind === "volatile"
             ? ` · not cached (uses ${c.functions.join(", ")})`
             : c.kind === "not-select"
-              ? " · not cached (statement may change session state; cache is now off for this engine)"
-              : " · not cached (cache off for this engine)";
+              ? " · not cached (statement may change session state, so it turned the cache off for the engine that ran it)"
+              : " · not cached (the cache was off for the engine that ran it)";
       const lateCancel =
         view.cancel.kind === "requested" ? " · finished before the cancel took effect" : "";
       return {
@@ -294,6 +301,17 @@ export function runLine(view: RunView, now: number): StatusLine<RunAction> {
       };
     case "rejected":
       return { text: REJECT_TEXT[view.reason], detail: NO_DETAIL, actions: [] };
+    case "discarded":
+      return {
+        text:
+          view.why === "cache-cleared"
+            ? `Result discarded: Clear cache deleted it (${fmtRows(view.rows)}) — run again to see it`
+            : `Result discarded: the engine was restarted, and a result that was not cached is ` +
+              `deleted with the engine that ran it (${fmtRows(view.rows)}); temp tables and ` +
+              "settings went with it too — run again to see it",
+        detail: NO_DETAIL,
+        actions: [],
+      };
   }
 }
 
@@ -317,8 +335,8 @@ function failedLine(error: RunError): StatusLine<RunAction> {
     case "removed":
       return {
         text:
-          "Failed: result was removed from browser storage " +
-          "(cache cleared or swept by another tab) — run again",
+          "Failed: result was removed from browser storage by another tab " +
+          "(its Clear cache or startup sweep) — run again",
         detail: NO_DETAIL,
         actions: [],
       };
@@ -334,12 +352,15 @@ function failedLine(error: RunError): StatusLine<RunAction> {
 export type Gate = { kind: "open" } | { kind: "blocked"; reason: string };
 
 /** Whether [Run] (and Ctrl/Cmd+Enter) may submit now. */
-export function runGate(engine: EngineView, run: RunView): Gate {
+export function runGate(engine: EngineView, run: RunView, cache: CacheView): Gate {
   if (engine.s !== "ready") {
     return { kind: "blocked", reason: "engine not ready" };
   }
   if (run.s === "submitted" || run.s === "running") {
     return { kind: "blocked", reason: "a query is running — cancel it first" };
+  }
+  if (cache.kind === "clearing") {
+    return { kind: "blocked", reason: "clearing the cache…" };
   }
   return { kind: "open" };
 }
@@ -387,11 +408,19 @@ export function cacheLine(cache: CacheView, engine: EngineView, now: number): st
   }
 }
 
-/** What the last [Clear cache] removed. */
+/**
+ * What the last [Clear cache] removed: the cached results the bar counted, then any other result
+ * files (the uncached result this tab showed, leftovers of closed tabs) apart, so the first count
+ * matches the bar's.
+ */
 export function clearedNote(cleared: Extract<Cleared, { kind: "yes" }>): string {
+  const results = (n: number, what: string): string =>
+    `${fmtCount(n)} ${what} ${n === 1 ? "result" : "results"}`;
   return (
-    `Cleared ${fmtCount(cleared.removedRuns)} ${cleared.removedRuns === 1 ? "result" : "results"} ` +
-    `(${fmtBytes(cleared.removedBytes)})` +
+    `Cleared ${results(cleared.cachedRuns, "cached")} (${fmtBytes(cleared.cachedBytes)})` +
+    (cleared.otherRuns > 0
+      ? ` and ${results(cleared.otherRuns, "uncached")} (${fmtBytes(cleared.otherBytes)})`
+      : "") +
     (cleared.skippedInUse > 0
       ? `; ${fmtCount(cleared.skippedInUse)} skipped (in use by another tab)`
       : "")
@@ -419,7 +448,7 @@ export function resultsFooter(m: DoneManifest, view: PageView, now: number): str
     case "failed":
       return `Could not read rows ${rows}: ${
         view.error.kind === "removed"
-          ? "the result was removed from browser storage (cache cleared or swept by another tab) — run again"
+          ? "the result was removed from browser storage by another tab (its Clear cache or startup sweep) — run again"
           : view.error.kind === "incomplete"
             ? `the result file is incomplete (${fmtCount(view.error.size)} of ${fmtCount(view.error.expected)} bytes)`
             : `the result file is unreadable (${view.error.detail})`

@@ -289,9 +289,21 @@ const runFixtures: [string, RunView][] = [
     { s: "cancelled", runId: RUN_ID, how: "engine-stopped", m: cancelledM("storing") },
   ],
   ["force stopped", { s: "cancelled", runId: RUN_ID, how: "force-stopped-engine-restarted" }],
-  ...(["empty-sql", "not-ready", "busy", "lake-changed", "cancelled-before-start"] as const).map(
-    (reason): [string, RunView] => [`rejected ${reason}`, { s: "rejected", runId: RUN_ID, reason }],
-  ),
+  ...(
+    [
+      "empty-sql",
+      "not-ready",
+      "busy",
+      "clearing-cache",
+      "lake-changed",
+      "cancelled-before-start",
+    ] as const
+  ).map((reason): [string, RunView] => [
+    `rejected ${reason}`,
+    { s: "rejected", runId: RUN_ID, reason },
+  ]),
+  ["discarded cleared", { s: "discarded", runId: RUN_ID, why: "cache-cleared", rows: 1001 }],
+  ["discarded restarted", { s: "discarded", runId: RUN_ID, why: "engine-restarted", rows: 5000 }],
 ];
 
 const engineText = (view: EngineView): string => engineLine(view, NOW).text;
@@ -334,7 +346,7 @@ describe("engineLine", () => {
     expect(by["ready cache off"]?.text).toMatch(
       / · cache off: "create temp table t as select 1 x" may have changed session state — restart engine to re-enable$/,
     );
-    expect(by["ready cache off"]?.actions).toEqual(["restart-engine"]);
+    expect(by["ready cache off"]?.actions).toEqual(["reset-engine"]);
     expect(by["lake-changed"]?.text).toBe(
       "Lake was republished since this engine attached (it had snapshot 239)",
     );
@@ -402,7 +414,9 @@ describe("runLine", () => {
     expect(by["failed storage"]?.text).toBe("Failed (browser storage)");
     expect(by["failed quota"]?.text).toBe("Failed (browser storage) — clear the cache");
     expect(by["failed removed"]).toEqual({
-      text: "Failed: result was removed from browser storage (cache cleared or swept by another tab) — run again",
+      text:
+        "Failed: result was removed from browser storage by another tab " +
+        "(its Clear cache or startup sweep) — run again",
       detail: { kind: "none" },
       actions: [],
     });
@@ -418,6 +432,17 @@ describe("runLine", () => {
     expect(by["rejected empty-sql"]?.text).toBe("Nothing to run (editor is empty)");
     expect(by["rejected not-ready"]?.text).toBe("Engine not ready");
     expect(by["rejected busy"]?.text).toBe("Another query is running");
+    expect(by["rejected clearing-cache"]?.text).toBe(
+      "Not run: the cache was being cleared — run again",
+    );
+    expect(by["discarded cleared"]?.text).toBe(
+      "Result discarded: Clear cache deleted it (1,001 rows) — run again to see it",
+    );
+    expect(by["discarded restarted"]?.text).toBe(
+      "Result discarded: the engine was restarted, and a result that was not cached is deleted " +
+        "with the engine that ran it (5,000 rows); temp tables and settings went with it too — " +
+        "run again to see it",
+    );
     expect(by["rejected lake-changed"]?.text).toBe(
       "Not run: the lake was republished — reattach first",
     );
@@ -455,11 +480,12 @@ describe("runLine", () => {
     expect(
       fresh(done({ cacheability: { kind: "volatile", functions: ["now", "random"] } })),
     ).toMatch(/ · not cached \(uses now, random\)$/);
+    // Past tense and about the engine that ran it, so it stays true after a restart.
     expect(fresh(done({ cacheability: { kind: "not-select" } }))).toMatch(
-      / · not cached \(statement may change session state; cache is now off for this engine\)$/,
+      / · not cached \(statement may change session state, so it turned the cache off for the engine that ran it\)$/,
     );
     expect(fresh(done({ cacheability: { kind: "cache-off" } }))).toMatch(
-      / · not cached \(cache off for this engine\)$/,
+      / · not cached \(the cache was off for the engine that ran it\)$/,
     );
     expect(
       fresh(done({ cacheability: { kind: "volatile", functions: ["random"] } }), {
@@ -552,8 +578,8 @@ describe("gates", () => {
   };
 
   it("says why Run is disabled", () => {
-    const reason = (engine: EngineView, run: RunView): string => {
-      const gate = runGate(engine, run);
+    const reason = (engine: EngineView, run: RunView, cache: CacheView = known): string => {
+      const gate = runGate(engine, run, cache);
       return gate.kind === "open" ? "open" : gate.reason;
     };
     expect(reason(ready, { s: "idle" })).toBe("open");
@@ -569,10 +595,14 @@ describe("gates", () => {
       "a query is running — cancel it first",
     );
     for (const [, view] of runFixtures.filter(([name]) =>
-      /^(done|failed|cancelled|rejected|force)/.test(name),
+      /^(done|failed|cancelled|rejected|force|discarded)/.test(name),
     )) {
       expect(reason(ready, view)).toBe("open");
     }
+    // The worker refuses a submit while it clears, so Run must not offer one.
+    expect(
+      reason(ready, { s: "idle" }, { kind: "clearing", stats: known.stats, since: NOW - 100 }),
+    ).toBe("clearing the cache…");
   });
 
   it("says why Clear cache is disabled", () => {
@@ -635,12 +665,24 @@ describe("cache bar", () => {
   });
 
   it("reports what a clear removed, and what it skipped", () => {
-    expect(
-      clearedNote({ kind: "yes", removedRuns: 3, removedBytes: 12_000_000, skippedInUse: 0 }),
-    ).toBe("Cleared 3 results (12.0 MB)");
-    expect(clearedNote({ kind: "yes", removedRuns: 1, removedBytes: 999, skippedInUse: 1 })).toBe(
-      "Cleared 1 result (999 B); 1 skipped (in use by another tab)",
+    const cleared = (cachedRuns: number, otherRuns: number, skippedInUse: number) =>
+      clearedNote({
+        kind: "yes",
+        cachedRuns,
+        cachedBytes: cachedRuns * 4_000_000,
+        otherRuns,
+        otherBytes: otherRuns * 999,
+        skippedInUse,
+      });
+    expect(cleared(3, 0, 0)).toBe("Cleared 3 cached results (12.0 MB)");
+    // The first count is the bar's reusable count; anything else is named apart.
+    expect(cleared(4, 1, 0)).toBe(
+      "Cleared 4 cached results (16.0 MB) and 1 uncached result (999 B)",
     );
+    expect(cleared(1, 0, 1)).toBe(
+      "Cleared 1 cached result (4.0 MB); 1 skipped (in use by another tab)",
+    );
+    expect(cleared(0, 2, 0)).toBe("Cleared 0 cached results (0 B) and 2 uncached results (2.0 KB)");
   });
 });
 
@@ -665,7 +707,7 @@ describe("results footer", () => {
     );
     expect(resultsFooter(total, { s: "failed", page: 1, error: { kind: "removed" } }, NOW)).toBe(
       "Could not read rows 1,001–2,000 of 6,023,970: the result was removed from browser storage " +
-        "(cache cleared or swept by another tab) — run again",
+        "by another tab (its Clear cache or startup sweep) — run again",
     );
     expect(
       resultsFooter(

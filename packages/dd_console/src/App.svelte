@@ -3,6 +3,7 @@
   // layout. Run state lives in OPFS, written only by the worker; this side polls it every
   // UI_POLL_MS and turns every state into explicit text through status.ts.
 
+  import { untrack } from "svelte";
   import * as v from "valibot";
   import {
     type CacheMode,
@@ -69,7 +70,7 @@
   );
   const engineStatus = $derived(engineLine(engineView, now));
   const runStatus = $derived(runLine(runView, now));
-  const runOpen = $derived(runGate(engineView, runView));
+  const runOpen = $derived(runGate(engineView, runView, cacheView));
   const clearOpen = $derived(clearCacheGate(engineView, runView, cacheView));
   const ticking = $derived(
     engineView.s === "starting-worker" ||
@@ -104,10 +105,22 @@
     }
   }
 
-  /** Terminate the current worker, if any, and boot a new one. */
+  /**
+   * Terminate the current worker, if any, and boot a new one. The new worker's startup sweep
+   * deletes every uncached result of the worker it replaces, so a shown result that was not cached
+   * is discarded now, in words, rather than left on screen to fail at the next page.
+   */
   function startEngine(): void {
     if (worker.kind === "live") {
       worker.worker.terminate();
+    }
+    if (runView.s === "done" && runView.m.cacheability.kind !== "cacheable") {
+      runView = {
+        s: "discarded",
+        runId: runView.runId,
+        why: "engine-restarted",
+        rows: runView.m.rowsStored,
+      };
     }
     const w = new Worker(new URL("./worker/engine.ts", import.meta.url), { type: "module" });
     worker = { kind: "live", worker: w };
@@ -133,7 +146,8 @@
   }
 
   $effect(() => {
-    startEngine();
+    // Untracked: startEngine reads runView, and this effect must run once, not on every change.
+    untrack(startEngine);
     return () => {
       if (worker.kind === "live") {
         worker.worker.terminate();
@@ -235,6 +249,16 @@
         return;
       case "cache":
         cacheView = { kind: "known", stats: msg.stats, cleared: msg.cleared };
+        // Clear cache removes every result this tab can show: all cached results, and this
+        // worker's own last run.
+        if (msg.cleared.kind === "yes" && runView.s === "done") {
+          runView = {
+            s: "discarded",
+            runId: runView.runId,
+            why: "cache-cleared",
+            rows: runView.m.rowsStored,
+          };
+        }
         return;
     }
   }
@@ -319,7 +343,7 @@
             failRun(runId, {
               kind: "removed",
               message:
-                "Result was removed from browser storage (cache cleared or swept by another tab) — run again",
+                "Result was removed from browser storage by another tab (its Clear cache or startup sweep) — run again",
             });
           } else {
             failRun(runId, internal(`manifest unreadable for ${String(STALE_MS / 1000)} s`));
@@ -391,6 +415,7 @@
 
   const ENGINE_BUTTONS: Record<EngineAction, string> = {
     "restart-engine": "Restart engine",
+    "reset-engine": "Restart engine — temp tables & settings are lost",
     reattach: "Reattach",
     retry: "Retry — start a new engine",
   };
@@ -398,7 +423,7 @@
     cancel: "Cancel",
     "force-stop": "Force stop — restarts engine; temp tables & settings are lost",
     "run-fresh": "Run fresh",
-    "restart-engine": "Restart engine",
+    "restart-engine": "Restart engine — temp tables & settings are lost",
   };
 
   function onRunAction(action: RunAction): void {

@@ -24,7 +24,10 @@
   const m = $derived(run.m);
   const page = $derived(run.page);
   const pages = $derived(pageCount(m.rowsStored));
-  const loading = $derived(page.s === "loading");
+  /** Paging is off while a page loads, and for good once the stored result is gone. */
+  const loading = $derived(
+    page.s === "loading" || (page.s === "failed" && page.error.kind === "removed"),
+  );
   const firstLine = $derived(m.sqlNormalized.split("\n", 1)[0] ?? "");
   const shownLine = $derived(
     firstLine.length > SQL_SHOWN ? `${firstLine.slice(0, SQL_SHOWN)}…` : firstLine,

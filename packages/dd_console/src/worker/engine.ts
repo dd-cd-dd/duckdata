@@ -34,6 +34,7 @@ import {
   type Cacheability,
   type CacheMode,
   type CacheStats,
+  type Cleared,
   type DoneManifest,
   duckdbErrorPrefix,
   duckdbErrorText,
@@ -528,12 +529,14 @@ async function liveWorkerLocks(): Promise<Set<string>> {
 async function housekeep(
   queries: FileSystemDirectoryHandle,
   mode: "count" | "sweep" | "clear",
-): Promise<{ stats: CacheStats; removedRuns: number; removedBytes: number; skippedInUse: number }> {
+): Promise<{ stats: CacheStats; cleared: Extract<Cleared, { kind: "yes" }> }> {
   const live = mode === "count" ? new Set<string>() : await liveWorkerLocks();
   let reusableRuns = 0;
   let reusableBytes = 0;
-  let removedRuns = 0;
-  let removedBytes = 0;
+  let cachedRuns = 0;
+  let cachedBytes = 0;
+  let otherRuns = 0;
+  let otherBytes = 0;
   let skippedInUse = 0;
   for (const run of await listRuns({ kind: "all", queries })) {
     try {
@@ -560,8 +563,14 @@ async function housekeep(
       if (decision === "remove") {
         await removeEntry(run.keyDir, arrowsFileName(run.runId), false);
         await removeEntry(run.keyDir, manifestFileName(run.runId), false);
-        removedRuns += 1;
-        removedBytes += run.arrows.kind === "file" ? run.arrows.size : 0;
+        const bytes = run.arrows.kind === "file" ? run.arrows.size : 0;
+        if (isReusable) {
+          cachedRuns += 1;
+          cachedBytes += bytes;
+        } else {
+          otherRuns += 1;
+          otherBytes += bytes;
+        }
       } else if (isReusable) {
         reusableRuns += 1;
         reusableBytes += run.manifest.m.bytesStored;
@@ -574,9 +583,7 @@ async function housekeep(
   }
   return {
     stats: { reusableRuns, reusableBytes, asOf: Date.now() },
-    removedRuns,
-    removedBytes,
-    skippedInUse,
+    cleared: { kind: "yes", cachedRuns, cachedBytes, otherRuns, otherBytes, skippedInUse },
   };
 }
 
@@ -964,6 +971,10 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     reject("not-ready");
     return;
   }
+  if (active.kind === "clearing") {
+    reject("clearing-cache");
+    return;
+  }
   if (active.kind !== "none") {
     reject("busy");
     return;
@@ -1205,16 +1216,7 @@ async function clearCache(): Promise<void> {
     if (previous.kind === "run") {
       previous = { kind: "none" };
     }
-    post({
-      type: "cache",
-      stats: cleared.stats,
-      cleared: {
-        kind: "yes",
-        removedRuns: cleared.removedRuns,
-        removedBytes: cleared.removedBytes,
-        skippedInUse: cleared.skippedInUse,
-      },
-    });
+    post({ type: "cache", stats: cleared.stats, cleared: cleared.cleared });
   } catch (e) {
     // Only the walk of the OPFS root itself gets here; per-run failures are skipped inside.
     const counted = await housekeep(ready.queries, "count").catch(() => "unavailable" as const);

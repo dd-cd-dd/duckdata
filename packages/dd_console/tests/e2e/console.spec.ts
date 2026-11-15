@@ -309,25 +309,36 @@ test.describe.serial("lake console", () => {
   });
 
   test("8. a statement that is not a SELECT turns the cache off", async () => {
-    const { engine, badge, firstCell } = ui(page);
+    const { engine, badge, firstCell, run } = ui(page);
     const created = await runSql(page, "create temp table t as select 1 x");
     expect(created).toMatch(/^Done · /);
     expect(created).toContain(
-      "· not cached (statement may change session state; cache is now off for this engine)",
+      "· not cached (statement may change session state, so it turned the cache off for the engine that ran it)",
     );
     await expect(engine).toContainText("cache off");
 
     expect(await runSql(page, "select * from t")).toMatch(/^Done · 1 row · /);
     const again = await runSql(page, "select * from t");
     expect(again).toMatch(/^Done · 1 row · /);
-    expect(again).toContain("· not cached (cache off for this engine)");
+    expect(again).toContain("· not cached (the cache was off for the engine that ran it)");
     await expect(badge).toHaveText("FRESH");
 
     const count = await runSql(page, COUNT_SERIES);
     expect(count).toMatch(/^Done · 1 row · /);
-    expect(count).toContain("· not cached (cache off for this engine)");
+    expect(count).toContain("· not cached (the cache was off for the engine that ran it)");
     await expect(badge).toHaveText("FRESH");
     await expect(firstCell).toHaveText(seriesCount);
+
+    // Restarting deletes this uncached result with its engine, and says so instead of leaving a
+    // table whose pages are gone; the temp table goes too.
+    await page
+      .getByRole("button", { name: "Restart engine — temp tables & settings are lost" })
+      .click();
+    await expect(run).toHaveText(/^Result discarded: the engine was restarted, /);
+    await expect(page.getByRole("region", { name: "Result" })).toHaveCount(0);
+    await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    await expect(engine).not.toContainText("cache off");
+    expect(await runSql(page, "select * from t")).toBe("Failed: Catalog Error");
   });
 
   test("9. OPFS holds only finished, consistent runs", async () => {
@@ -352,8 +363,13 @@ test.describe.serial("lake console", () => {
     await expect(firstCell).toHaveText(seriesCount);
 
     await page.getByRole("button", { name: "Clear cache" }).click();
-    await expect(cacheBar).toContainText(/Cleared \d+ results? \(/);
+    await expect(cacheBar).toContainText(/Cleared \d+ cached results? \(/);
     await expect(cacheBar).toContainText("Cache: 0 reusable results");
+    // The result on screen was one of them: the table goes, and the RUN line says why.
+    await expect(ui(page).run).toHaveText(
+      "Result discarded: Clear cache deleted it (1 row) — run again to see it",
+    );
+    await expect(page.getByRole("region", { name: "Result" })).toHaveCount(0);
   });
 });
 
@@ -555,6 +571,6 @@ test("stores a multi-million-row lake query whole and pages it without loading i
   console.log(timings.join("\n"));
 
   await button("Clear cache").click();
-  await expect(cacheBar).toContainText(/Cleared \d+ results? \(/);
+  await expect(cacheBar).toContainText(/Cleared \d+ cached results? \(/);
   await context.close();
 });
