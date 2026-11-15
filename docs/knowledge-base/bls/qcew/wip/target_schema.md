@@ -283,6 +283,26 @@ rule and `effective_matches_period`. Both tables are empty in this lake and are 
   every non-measure column and on every column of `microsa_*` and `csa_*`, each with its key and its overlap
   in a comment above it, as V10 does.
 
+### 6.1 As built (2026-11-15)
+
+The build (`dd_clean/bls/_qcew.py`, V14) follows sections 1-6 except as listed; each was measured on this lake.
+
+- **Two title tables, not three.** `ownership` is the `Literal` lookup of section 3, so `ownership_titles` is not read
+  by the build (it stays in `QCEW_FILES` for `dd-clean bls describe`).
+- **`preliminary`'s max year** is read by each `build_qcew` call (one `select distinct year, qtr` over the quarterly
+  single file), not once per run: the same value within a run, one cheap query per period.
+- **Assumption checks per table.** `levels_known`, `disclosure_domain` and `suppressed_zero` run in `qcew_checks` of
+  every `(table, period)`, on that table's levels where they are per level, rather than once per period before its
+  tables: the same invariants, run up to twelve times.
+- **Memory.** One county quarter built, collected and checked (the checks re-read the period's raw keys) peaks at
+  3.75 GB RSS in 5.5 s (2026 Q1, 2,908,274 rows); the annual county year 3.71 GB in 5.0 s; all twelve tables over
+  every loaded period 4.63 GB in 46 s, one process. The 2.47 GB of section 6 was a read-and-sort probe without checks.
+- **A period with no rows fails.** `write_qcew` refuses an empty frame (as `dd_clean._polars.replace` does), so a
+  geography absent from a yearly file (none in 2025-2026) would fail that period. A history build must check this
+  for the years before MicroSAs and CSAs were delineated.
+- **Figure 15** cannot run as written here: `lake.data.bls.oews.metro` is empty in this lake (section 3.4). Run
+  against the cached OEWS `oe.area` file (`right(area_code, 5)` of `areatype_code = 'M'`), it gives 393 of 393.
+
 ## 7. Reference figures a correct build reproduces
 
 Measured on raw today; the query is against the target table.
