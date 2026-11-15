@@ -62,12 +62,26 @@ at another published lake. The URL in use is always on the ENGINE line.
 A result is reused only when it is safe to:
 
 - The cache key is a SHA-256 of the format version, the wasm package, DuckDB's version
-  and source id, the lake URL, the lake's snapshot id and the SQL (trimmed, trailing `;` removed;
-  inner whitespace and case kept). A new snapshot or a new engine never reuses an old result.
-- Only SELECTs are cached, judged by `json_serialize_sql`, and only those that call no volatile
-  function (by `duckdb_functions().stability`) and no table function but `range`,
-  `generate_series` and `unnest`. `select random()` runs every time and says
-  `not cached (uses random)`.
+  and source id, the lake URL, the lake's snapshot id and snapshot time, the catalog's HTTP
+  fingerprint (below) and the SQL (trimmed, trailing `;` removed; inner whitespace and case kept).
+  A new snapshot or a new engine never reuses an old result. DuckLake numbers snapshots from 0, so
+  a lake rebuilt by the same pipeline repeats its snapshot ids with other data; its snapshot time
+  (to the microsecond) and its catalog file's fingerprint still differ.
+- Only SELECTs are cached, judged by `json_serialize_sql`, and only those whose result cannot
+  change between runs:
+  - no function whose `duckdb_functions().stability` is not CONSISTENT (`now()`, `random()`), no
+    SQL-standard clock value (`current_date`, `current_timestamp`, `current_time`, `localtime`,
+    `localtimestamp`, which the parser sees as column names), and none of the clock functions
+    that DuckDB mislabels or lists only once ICU loads (`current_localtimestamp()`, `today()`, …);
+  - no table function in a FROM clause but `range`, `generate_series`, `unnest` and `repeat`
+    (`read_csv` and friends read data outside the lake snapshot). Only FROM-clause calls count as
+    table functions, so the string function `repeat('ab', 2)` is fine.
+
+  `select random()` runs every time and says `not cached (can change between runs: random)`;
+  `select * from read_csv(…)` says `not cached (reads outside the lake: read_csv)`.
+
+- Text with no statement in it (empty, or only comments) is not run, and says
+  `Nothing to run (editor is empty or only comments)`.
 - The first statement that is not a SELECT (`create temp table`, `set`, …) turns the cache off for
   that engine, because it may change what later SQL means. The ENGINE line says so; [Restart
   engine] turns it back on. Text that DuckDB's parser rejects as a whole (`selec 1`) runs nothing,
@@ -90,7 +104,7 @@ A result is reused only when it is safe to:
  └──────────────┬───────────────┘                   └──────────────────┬───────────────────┘
                 │ read only                                            │ only writer
                 ▼                                                      ▼
-        OPFS /lake-console/v3/queries/<key>/<runId>.json    RunManifest (replaced atomically)
+        OPFS /lake-console/v4/queries/<key>/<runId>.json    RunManifest (replaced atomically)
                                             <runId>.arrows  schema + batches + EOS
 ```
 
@@ -140,7 +154,7 @@ A result is reused only when it is safe to:
 - **Each tab boots its own engine** (about 1.5 s plus the wasm).
 - **Big results take browser storage.** A result is as big as its Arrow IPC form (`select *` of
   the 6M-row `lake.raw.bls.oews.series` is about 1.6 GB), and it stays cached until [Clear cache]
-  or a quota error. Results are stored under format `v3`; [Clear cache] also removes the
+  or a quota error. Results are stored under format `v4`; [Clear cache] also removes the
   directories of older formats.
 - **Cells.** Every value is formatted as DuckDB's own `::varchar` prints it, from the raw Arrow
   buffers where Arrow's own values are lossy: integers, decimals (HUGEINT included), floats

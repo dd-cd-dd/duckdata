@@ -12,7 +12,7 @@ import * as v from "valibot";
 // Constants
 // ---------------------------------------------------------------------------------------------
 
-export const FORMAT_VERSION = 3 as const;
+export const FORMAT_VERSION = 4 as const;
 /** DuckDB's memory_limit, in GB, set when the engine starts. Results stream to OPFS, so this
  * bounds the engine only, never the size of a stored result. */
 export const MEMORY_LIMIT_GB = 2;
@@ -107,11 +107,28 @@ export type RejectReason = v.InferOutput<typeof RejectReasonSchema>;
 // Run manifest: /lake-console/v3/queries/<key>/<runId>.json
 // ---------------------------------------------------------------------------------------------
 
-/** Everything about the engine and the lake that a cached result depends on. */
-export const LakeIdentitySchema = v.object({
+/**
+ * ETag | Last-Modified | Content-Length of <lakeUrl>catalog.duckdb, read when the engine attached;
+ * "off" when the server sends neither ETag nor Last-Modified, which also turns the republish check
+ * off.
+ */
+const CatalogFingerprintSchema = v.variant("kind", [
+  v.object({ kind: v.literal("on"), value: v.string() }),
+  v.object({ kind: v.literal("off") }),
+]);
+export type CatalogFingerprint = v.InferOutput<typeof CatalogFingerprintSchema>;
+
+/**
+ * Everything about the engine and the lake that a cached result depends on. DuckLake numbers
+ * snapshots from 0, so a lake rebuilt by the same pipeline repeats its snapshot ids with other
+ * data: the snapshot's time (to the microsecond) and the catalog file's fingerprint tell them
+ * apart.
+ */
+const LakeIdentitySchema = v.object({
   lakeUrl: v.string(),
   snapshotId: v.string(),
   snapshotTime: v.string(),
+  catalogFingerprint: CatalogFingerprintSchema,
   duckdbVersion: v.string(),
   duckdbSourceId: v.string(),
   wasmPackage: v.string(),
@@ -307,7 +324,6 @@ export const FromWorkerSchema = v.variant("type", [
     catalog: v.array(CatalogNodeSchema),
     keywords: v.array(v.string()),
     quoteWords: v.array(v.string()),
-    republishCheck: v.picklist(["on", "off"]),
     cache: CacheStatsSchema,
     bootMs: MsSchema,
   }),
@@ -365,6 +381,8 @@ export function keyInput(lake: LakeIdentity, sql: string): string {
     lake.duckdbSourceId,
     lake.lakeUrl,
     lake.snapshotId,
+    lake.snapshotTime,
+    lake.catalogFingerprint.kind === "on" ? lake.catalogFingerprint.value : "off",
     normalizeSql(sql),
   ]);
 }

@@ -34,6 +34,7 @@ import * as v from "valibot";
 import {
   arrowsFileName,
   type Cacheability,
+  type CatalogFingerprint,
   type CacheMode,
   type CacheStats,
   type Cleared,
@@ -121,8 +122,6 @@ self.XMLHttpRequest = IfMatchDecodingXMLHttpRequest;
 // State
 // ---------------------------------------------------------------------------------------------
 
-type Fingerprint = { kind: "on"; value: string } | { kind: "off" };
-
 interface Ready {
   s: "ready";
   bindings: DuckDBBindings;
@@ -130,7 +129,6 @@ interface Ready {
   conn: DuckDBConnection;
   lake: LakeIdentity;
   cache: { kind: "on" } | { kind: "off" };
-  fingerprint: Fingerprint;
   /** /lake-console */
   root: FileSystemDirectoryHandle;
   /** /lake-console/v3/queries */
@@ -368,7 +366,7 @@ function classify(
 // ---------------------------------------------------------------------------------------------
 
 /** ETag | Last-Modified | Content-Length of <lakeUrl>catalog.duckdb; off when both are absent. */
-async function catalogFingerprint(lakeUrl: string): Promise<Fingerprint> {
+async function catalogFingerprint(lakeUrl: string): Promise<CatalogFingerprint> {
   const response = await fetch(`${lakeUrl}catalog.duckdb`, { method: "HEAD", cache: "no-store" });
   if (!response.ok) {
     throw new Error(`HTTP ${String(response.status)} ${response.statusText}`.trimEnd());
@@ -682,6 +680,7 @@ async function start(lakeUrl: string): Promise<void> {
       lakeUrl: lakeHref,
       snapshotId: textAt(snapshot, "sid", 0),
       snapshotTime: textAt(snapshot, "st", 0),
+      catalogFingerprint: fingerprint,
       duckdbVersion: textAt(version, "v", 0),
       duckdbSourceId: textAt(version, "s", 0),
       wasmPackage: PACKAGE_VERSION,
@@ -747,7 +746,6 @@ async function start(lakeUrl: string): Promise<void> {
       conn,
       lake,
       cache: { kind: "on" },
-      fingerprint,
       root,
       queries,
     };
@@ -757,7 +755,6 @@ async function start(lakeUrl: string): Promise<void> {
       catalog,
       keywords,
       quoteWords,
-      republishCheck: fingerprint.kind,
       cache: swept.stats,
       bootMs: performance.now() - t0,
     });
@@ -1224,11 +1221,12 @@ async function prepare(
   }
   previous = { kind: "none" };
 
-  if (ready.fingerprint.kind === "on") {
+  const attached = ready.lake.catalogFingerprint;
+  if (attached.kind === "on") {
     const now = await catalogFingerprint(ready.lake.lakeUrl).catch(
-      (): Fingerprint => ready.fingerprint,
+      (): CatalogFingerprint => attached,
     );
-    if (now.kind === "off" || now.value !== ready.fingerprint.value) {
+    if (now.kind === "off" || now.value !== attached.value) {
       engine = { s: "lake-changed" };
       post({ type: "lake-changed" });
       post({ type: "rejected", requestedRunId: runId, reason: "lake-changed" });

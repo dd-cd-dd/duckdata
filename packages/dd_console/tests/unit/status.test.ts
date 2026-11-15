@@ -39,12 +39,16 @@ const lake: LakeIdentity = {
   lakeUrl: "http://localhost:5173/",
   snapshotId: "239",
   snapshotTime: "2026-11-15 18:09:00+00",
+  catalogFingerprint: {
+    kind: "on",
+    value: 'W/"9c2000-19a8"|Sat, 15 Nov 2026 18:09:00 GMT|10240000',
+  },
   duckdbVersion: "v2.0.0",
   duckdbSourceId: "abc123",
   wasmPackage: "1.33.1-dev115.0",
 };
 const base = {
-  formatVersion: 3 as const,
+  formatVersion: 4 as const,
   key: KEY,
   runId: RUN_ID,
   workerId: "22222222-2222-4222-8222-222222222222",

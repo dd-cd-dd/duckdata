@@ -1,8 +1,12 @@
 // The query worker on its own, in a real browser, against the worktree lake: no UI, just
 // tests/e2e/engine-harness.html driving src/worker/engine.ts and reading OPFS back.
 
+import { mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import * as v from "valibot";
+import { buildLake, serveLake } from "./lakes";
 
 /** tests/e2e/strict-server.ts, started by playwright.config.ts: it answers 412 to a bad If-Match. */
 const STRICT_LAKE = "http://127.0.0.1:8841/";
@@ -148,4 +152,35 @@ test("classifies clock functions, generating functions and comment-only text in 
     "rejected empty-sql",
     "end cache-off=0",
   ]);
+});
+
+test("a lake rebuilt with the same snapshot ids never answers from the old lake's results", async ({
+  page,
+}) => {
+  const root = mkdtempSync(join(tmpdir(), "dd-console-rebuilt-"));
+  // Built one after the other by the same steps: snapshot ids 0 to 2 in both, but s.t holds 1 in
+  // one and 2 in the other.
+  buildLake(join(root, "a"), 1);
+  buildLake(join(root, "b"), 2);
+  const live = join(root, "live");
+  symlinkSync("a", live);
+  const server = await serveLake(live, 8842);
+  try {
+    const run: [string, string][] = [
+      ["lake", server.url],
+      ["sql", "select v from lake.s.t"],
+    ];
+    const first = await harness(page, run);
+    expect(first[0]).toMatch(/^ready snapshot=2 /);
+    expect(first[1]).toMatch(/^fresh done rows=1 .* first=1$/);
+    unlinkSync(live);
+    symlinkSync("b", live);
+    // Same URL, same snapshot id, and lake A's result is still in this browser's cache.
+    const second = await harness(page, run);
+    expect(second[0]).toMatch(/^ready snapshot=2 .* cache=1$/);
+    expect(second[1]).toMatch(/^fresh done rows=1 .* first=2$/);
+  } finally {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -153,7 +153,7 @@ async function main(): Promise<void> {
     return;
   }
   out(
-    `ready snapshot=${ready.lake.snapshotId} republishCheck=${ready.republishCheck} schemas=${ready.catalog.map((n) => n.name).join(",")} cache=${String(ready.cache.reusableRuns)}`,
+    `ready snapshot=${ready.lake.snapshotId} republishCheck=${ready.lake.catalogFingerprint.kind} schemas=${ready.catalog.map((n) => n.name).join(",")} cache=${String(ready.cache.reusableRuns)}`,
   );
   for (const [index, sql] of sqls.entries()) {
     const runId = crypto.randomUUID();

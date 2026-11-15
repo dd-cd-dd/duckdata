@@ -29,13 +29,14 @@ const lake: LakeIdentity = {
   lakeUrl: "http://localhost:5173/",
   snapshotId: "239",
   snapshotTime: "2026-11-15 18:09:00+00",
+  catalogFingerprint: { kind: "on", value: '"9c2000-19a8"|Sat, 15 Nov 2026 18:09:00 GMT|10240000' },
   duckdbVersion: "v2.0.0",
   duckdbSourceId: "abc123",
   wasmPackage: "1.33.1-dev115.0",
 };
 
 const base = {
-  formatVersion: 3,
+  formatVersion: 4,
   key: KEY,
   runId: RUN_ID,
   workerId: WORKER_ID,
@@ -156,6 +157,10 @@ describe("cache key", () => {
       [lake, "SELECT 1"],
       [lake, "select  1"],
       [{ ...lake, snapshotId: "240" }, "select 1"],
+      // A lake rebuilt by the same pipeline repeats its snapshot ids with other data.
+      [{ ...lake, snapshotTime: "2026-11-15 18:09:00.000001+00" }, "select 1"],
+      [{ ...lake, catalogFingerprint: { kind: "off" } }, "select 1"],
+      [{ ...lake, catalogFingerprint: { kind: "on", value: '"9c2000-19a9"||' } }, "select 1"],
       [{ ...lake, lakeUrl: "https://mallard.fish/" }, "select 1"],
       [{ ...lake, duckdbVersion: "v2.0.1" }, "select 1"],
       [{ ...lake, duckdbSourceId: "def456" }, "select 1"],
@@ -163,12 +168,6 @@ describe("cache key", () => {
     ];
     const keys = await Promise.all(variants.map(([l, sql]) => sha256Hex(keyInput(l, sql))));
     expect(new Set([a, ...keys]).size).toBe(variants.length + 1);
-  });
-
-  it("does not depend on snapshotTime, which is display only", () => {
-    expect(keyInput({ ...lake, snapshotTime: "later" }, "select 1")).toBe(
-      keyInput(lake, "select 1"),
-    );
   });
 
   it("hashes like sha256sum", async () => {
@@ -272,7 +271,11 @@ describe("RunManifestSchema", () => {
         error: { kind: "storage", message: "x" },
       },
     ],
-    ["another format version", { ...done, formatVersion: 4 }],
+    [
+      "a format v3 manifest, whose lake has no catalog fingerprint",
+      { ...done, formatVersion: 3, lake: { ...lake, catalogFingerprint: undefined } },
+    ],
+    ["another format version", { ...done, formatVersion: 5 }],
     ["a string count", { ...done, rowsStored: "1" }],
     ["a fractional count", { ...done, bytesStored: 1.5 }],
     ["a negative count", { ...done, rowsStored: -1 }],
@@ -337,7 +340,6 @@ describe("worker message schemas", () => {
       catalog,
       keywords: ["select", "data"],
       quoteWords: ["select"],
-      republishCheck: "off",
       cache: stats,
       bootMs: 4200.5,
     },
@@ -437,7 +439,6 @@ describe("worker message schemas", () => {
         ],
         keywords: [],
         quoteWords: [],
-        republishCheck: "on",
         cache: stats,
         bootMs: 1,
       },
