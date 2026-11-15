@@ -61,6 +61,21 @@ employees (`production_avg_weekly_hours`, ...). What BLS publishes in thousands 
 `preliminary`. Every column is described in `docs/knowledge-base/bls/ces/ces_clean_data_dictionary.md`; the design and
 its reasons are in `docs/knowledge-base/bls/ces/clean_tables.md`.
 
+The SAE (CES state and area) tables, from `sm.data.1.AllData`, one per geography and grain so that no table holds
+two geographies that overlap, each replaced whole:
+
+| Table | Grain | Key | Rows, 2026-10-20 upload |
+|---|---|---|---:|
+| `sae.state_monthly` / `sae.state_annual` | month / year x state (50, DC, PR, VI) x industry | `(date \| year, state_fips, industry_code)` | 1,829,094 / 149,303 |
+| `sae.metro_monthly` / `sae.metro_annual` | month / year x MSA (393) x industry | `(date \| year, metro_code, industry_code)` | 4,353,969 / 355,348 |
+| `sae.metro_division_monthly` / `sae.metro_division_annual` | month / year x metropolitan division (37) x industry | `(date \| year, division_code, industry_code)` | 867,258 / 70,782 |
+| `sae.new_york_city_monthly` / `sae.new_york_city_annual` | month / year x industry, New York City | `(date \| year, industry_code)` | 45,801 / 3,738 |
+| `sae.diffusion_index` | month x universe (states, MSAs) x span | `(date, universe, span_months)` | 3,432 |
+
+An area row holds every measure of its cell: `employment_not_seasonally_adjusted`, `employment_seasonally_adjusted`
+(monthly only), `production_employment` (jobs, stored whole) and the six hours and earnings, with `industry_level`
+saying which rows add up. The design: `docs/knowledge-base/bls/sae/wip/target_schema.md`.
+
 ## Querying the tables
 
 Figures are from the May 2025 release.
