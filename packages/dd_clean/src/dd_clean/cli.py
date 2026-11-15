@@ -107,11 +107,13 @@ def build(
     Yearly tables: the seven OEWS workbook tables (oews.national_occupation,
     oews.national_industry, oews.national_ownership, oews.state, oews.metro,
     oews.metro_division, oews.nonmetro) are built from the all-data workbook of each year
-    lake.raw.bls.oews holds (May 2011 on; oews.metro_division to May 2017), and a QCEW table from
-    each yearly file, one year per transaction that replaces that year only. Each year prints
-    its rows on stdout as it lands (lake.data.bls.oews.state 2025 37,408 rows). A year that
-    fails is logged and keeps its previous rows; the other years still run and the table counts
-    as failed.
+    lake.raw.bls.oews holds (May 2011 on; oews.metro_division to May 2017), one year per
+    transaction that replaces that year only. A QCEW table is built from each yearly file, one
+    period per transaction: a quarterly table each quarter in order, an annual one the year.
+    Each year (QCEW: each period) prints its rows on stdout as it lands
+    (lake.data.bls.oews.state 2025 37,408 rows; lake.data.bls.qcew.county_quarterly 2026 Q1
+    2,908,274 rows). A year or period that fails is logged and keeps its previous rows; the
+    others still run and the table counts as failed.
 
     Whole tables: oews.series (the current time.series release) and a CES table are replaced
     whole, as BLS restates every series at each release, and print their rows
@@ -121,8 +123,10 @@ def build(
     ----------
     tables
         Each is its table's path under lake.data.bls: the seven OEWS workbook tables,
-        oews.series, ces.monthly, ces.annual, qcew.quarterly, qcew.annual. Defaults to the OEWS
-        and CES tables: QCEW is opt-in, as its fetch is.
+        oews.series, ces.monthly, ces.annual, and the twelve QCEW tables
+        qcew.<geography>_<grain> (geography national, state, county, msa, microsa or csa; grain
+        quarterly or annual). Defaults to the OEWS and CES tables: QCEW is opt-in, as its fetch
+        is.
     year
         Build only these years of each yearly table (repeat: --year 2024 --year 2025); a year
         the lake holds no raw rows of fails that table, except that oews.metro_division skips
@@ -195,13 +199,46 @@ def build(
             case "ces.monthly" | "ces.annual":
                 bls.write_ces(con, table, bls.build_ces(con, table))
                 landed(bls.CES_TABLES[table], ["year"])
-            case "qcew.quarterly" | "qcew.annual":
+            case (
+                "qcew.national_quarterly"
+                | "qcew.state_quarterly"
+                | "qcew.county_quarterly"
+                | "qcew.msa_quarterly"
+                | "qcew.microsa_quarterly"
+                | "qcew.csa_quarterly"
+                | "qcew.national_annual"
+                | "qcew.state_annual"
+                | "qcew.county_annual"
+                | "qcew.msa_annual"
+                | "qcew.microsa_annual"
+                | "qcew.csa_annual"
+            ):
+                periods: list[bls.QcewPeriod] = bls.qcew_periods(con, bls.QCEW_TABLES[table].grain)
 
                 def write_year(y: int) -> None:
-                    bls.write_qcew(con, table, y, bls.build_qcew(con, table, y))
-                    landed(bls.QCEW_TABLES[table], ["year"], y)
+                    """Write each period of ``y`` in order; raise once all were tried."""
+                    failed: list[str] = []
+                    for period in [p for p in periods if p.year == y]:
+                        label: str = f"{y}" if period.qtr == "A" else f"{y} Q{period.qtr}"
+                        try:
+                            wrote(
+                                f"{bls.QCEW_TABLES[table].name} {label}",
+                                bls.write_qcew(
+                                    con, table, period, bls.build_qcew(con, table, period)
+                                ),
+                            )
+                        except (
+                            ValueError,
+                            AssertionError,
+                            duckdb.Error,
+                            pl.exceptions.PolarsError,
+                        ) as e:
+                            logger.error(f"{table} {label}: {type(e).__name__}: {e}")
+                            failed.append(label)
+                    if failed:
+                        raise ValueError(f"{', '.join(failed)} failed")
 
-                yearly(bls.qcew_years(con, table), write_year)
+                yearly(sorted({p.year for p in periods}), write_year)
 
     todo: Sequence[bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.QcewTable] = (
         tables or [*bls.OEWS_TABLES, "oews.series", *bls.CES_TABLES]

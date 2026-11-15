@@ -2,8 +2,8 @@
 
 One schema per dataset under each: ``oews``, ``ces`` and ``qcew`` (``sae`` is raw only). The OEWS
 tables are built in polars (``dd_clean._polars`` reads and writes the lake: ``_oews`` the seven
-workbook tables, ``_oews_series`` ``series``), CES and QCEW in
-narwhals over DuckDB (``dd_clean._lake``).
+workbook tables, ``_oews_series`` ``series``), CES in
+narwhals over DuckDB (``dd_clean._lake``), QCEW in polars (``_qcew``, twelve tables).
 
 Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd_effective_date``,
 ``dd_as_at_date`` and ``dd_sourced_at`` of the raw fact rows it came from (their ``max`` where rows
@@ -57,19 +57,24 @@ from dd_clean.bls._oews_series import (
 from dd_clean.bls._qcew import (
     ESTABLISHMENTS_DISCLOSED_FROM,
     QCEW_FILES,
-    QCEW_KEYS,
+    QCEW_LEFT_OUT,
     QCEW_LEVELS,
     QCEW_MEASURES,
     QCEW_RATIOS,
     QCEW_SOURCES,
     QCEW_TABLES,
-    AreaType,
-    IndustryLevel,
+    AggregationLevel,
+    QcewDataTable,
     QcewFile,
+    QcewGeography,
+    QcewGrain,
+    QcewOwnership,
+    QcewPeriod,
     QcewTable,
+    Qtr,
     build_qcew,
     qcew_checks,
-    qcew_years,
+    qcew_periods,
     write_qcew,
 )
 
@@ -87,17 +92,16 @@ __all__ = [
     "OEWS_TABLES",
     "OEWS_VINTAGES",
     "QCEW_FILES",
-    "QCEW_KEYS",
+    "QCEW_LEFT_OUT",
     "QCEW_LEVELS",
     "QCEW_MEASURES",
     "QCEW_RATIOS",
     "QCEW_SOURCES",
     "QCEW_TABLES",
-    "AreaType",
+    "AggregationLevel",
     "CesFile",
     "CesTable",
     "DataTable",
-    "IndustryLevel",
     "LakeFrame",
     "MethodologyCode",
     "OccupationGroup",
@@ -106,8 +110,14 @@ __all__ = [
     "OewsSeriesTable",
     "OewsYearTable",
     "Ownership",
+    "QcewDataTable",
     "QcewFile",
+    "QcewGeography",
+    "QcewGrain",
+    "QcewOwnership",
+    "QcewPeriod",
     "QcewTable",
+    "Qtr",
     "SeriesAreaType",
     "SeriesMeasure",
     "SeriesOwnership",
@@ -124,7 +134,7 @@ __all__ = [
     "oews_series_checks",
     "oews_years",
     "qcew_checks",
-    "qcew_years",
+    "qcew_periods",
     "scan",
     "write_ces",
     "write_oews",
