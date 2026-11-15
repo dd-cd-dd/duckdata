@@ -22,7 +22,7 @@ import polars as pl
 import pytest
 from loguru import logger
 
-from dd_scrape.bls import CE, OE, bls_table, effective_date, file_schema, oews, stamp
+from dd_scrape.bls import CE, OE, SM, bls_table, effective_date, file_schema, oews, stamp
 from duckdata import open_lake
 
 type Execute = Callable[[str], None]
@@ -526,6 +526,129 @@ CES_SUPERSECTOR: Final = pl.DataFrame(
     },
     schema=file_schema(CE, "ce.supersector"),
 )
+SAE_CALIFORNIA: Final[Mapping[str, float]] = {
+    "U01": 15542.3, "S01": 15398.7, "U06": 12441.6, "U02": 34.6, "U03": 42.58, "U11": 1473.27,
+    "U07": 33.9, "U08": 35.12, "U30": 1190.57,
+}  # fmt: skip
+"""Seasonal code and data type -> value of California total private, September 2026
+(preliminary): every measure an SAE area table has, no two equal, so a swapped ``SAE_MEASURES``
+entry moves a value the tests see."""
+SAE_DATA: Final = pl.DataFrame(
+    [
+        # California total private, 2026-09: every measure, footnote P, and a type 26 beside them
+        *(
+            (f"SM{code[0]}060000005000000{code[1:]}", 2026, "M09", v, "P")
+            for code, v in SAE_CALIFORNIA.items()
+        ),
+        ("SMS06000000500000026", 2026, "M09", 31.7, "P"),
+        # ... its 2025: twelve months and the annual average of employment and hourly earnings
+        *(("SMU06000000500000001", 2025, f"M{m:02}", 15200.0 + m, None) for m in range(1, 13)),
+        ("SMU06000000500000001", 2025, "M13", 15255.5, None),
+        *(("SMU06000000500000003", 2025, f"M{m:02}", 41.0 + m / 100, None) for m in range(1, 13)),
+        ("SMU06000000500000003", 2025, "M13", 41.32, None),
+        # Puerto Rico total private, 2013: hours from April only, so its M13 averages 9 months
+        *(("SMU72000000500000001", 2013, f"M{m:02}", 690.0 + m, None) for m in range(1, 13)),
+        ("SMU72000000500000001", 2013, "M13", 696.5, None),
+        *(("SMU72000000500000002", 2013, f"M{m:02}", 40.0 + m / 10, None) for m in range(4, 13)),
+        ("SMU72000000500000002", 2013, "M13", 40.8, None),
+        # California total nonfarm: a 3-month average change alone in its month, so no row
+        ("SMS06000000000000026", 2026, "M07", 15.3, None),
+        # an industry under a supersector of its own, a NAICS 5/6-digit one, government ownership
+        ("SMU06000003100000001", 2026, "M09", 799.4, "P"),
+        ("SMU06000007072251101", 2026, "M09", 803.6, "P"),
+        ("SMU11000009094000001", 2026, "M09", 34.9, "P"),
+        # Dallas-Fort Worth-Arlington total nonfarm, both adjustments
+        ("SMU48191000000000001", 2026, "M09", 4352.1, "P"),
+        ("SMS48191000000000001", 2026, "M09", 4321.0, "P"),
+        # a metropolitan division, and Tacoma's filler: a null with no other value that month
+        ("SMU36356140000000001", 2026, "M09", 6390.3, "P"),
+        ("SMU53451040000000001", 1982, "M01", None, None),
+        # New York City
+        ("SMU36935610000000001", 2026, "M09", 4801.9, "P"),
+        # 2025 of the metro, the division and New York City: twelve months and their average
+        *(
+            row
+            for series_id, base in (
+                ("SMU48191000000000001", 4300.0),
+                ("SMU36356140000000001", 6300.0),
+                ("SMU36935610000000001", 4750.0),
+            )
+            for row in (
+                *((series_id, 2025, f"M{m:02}", base + m, None) for m in range(1, 13)),
+                (series_id, 2025, "M13", base + 6.5, None),
+            )
+        ),
+        # diffusion indexes: states and MSAs, 1- and 12-month spans
+        ("SMS00000000000000021", 2026, "M09", 49.0, "P"),
+        ("SMS00000000000000024", 2026, "M09", 79.4, "P"),
+        ("SMS99999990000000021", 2026, "M09", 41.9, "P"),
+        ("SMS99999990000000024", 2026, "M08", 60.5, None),
+    ],
+    schema=file_schema(SM, "sm.data.1.AllData"),
+    orient="row",
+)
+"""Real-looking SAE observations: every kind of row ``lake.data.bls.sae`` has and every row rule
+its build applies (a type ``26``, a null filler, a partial-year ``M13``, footnote ``P``)."""
+SAE_SERIES: Final = pl.DataFrame(
+    [
+        {
+            "series_id": sid,
+            "state_code": sid[3:5],
+            "area_code": sid[5:10],
+            "supersector_code": sid[10:12],
+            "industry_code": sid[10:18],
+            "data_type_code": sid[18:20],
+            "seasonal": sid[2],
+            "benchmark_year": 2025,
+            "footnote_codes": None,
+            "begin_year": 1939,
+            "begin_period": "M01",
+            "end_year": 2026,
+            "end_period": "M09",
+        }
+        for sid in SAE_DATA["series_id"].unique(maintain_order=True)
+    ],
+    schema=file_schema(SM, "sm.series"),
+)
+"""One ``sm.series`` row per seeded series: what the ``routed`` check reads."""
+SAE_LABELS: Final[Mapping[str, pl.DataFrame]] = {
+    "sm.state": pl.DataFrame(
+        [
+            ("00", "All States"), ("06", "California"), ("11", "District of Columbia"),
+            ("36", "New York"), ("48", "Texas"), ("53", "Washington"), ("72", "Puerto Rico"),
+            ("99", "All Metropolitan Statistical Areas"),
+        ],
+        schema=file_schema(SM, "sm.state"),
+        orient="row",
+    ),
+    "sm.area": pl.DataFrame(
+        [
+            ("00000", "Statewide"), ("19100", "Dallas-Fort Worth-Arlington, TX"),
+            ("35614", "New York-Jersey City-White Plains, NY-NJ"), ("45104", "Tacoma-Lakewood, WA"),
+            ("93561", "New York City, NY"), ("99999", "All Metropolitan Statistical Areas"),
+        ],
+        schema=file_schema(SM, "sm.area"),
+        orient="row",
+    ),
+    "sm.industry": pl.DataFrame(
+        [
+            ("00000000", "Total Nonfarm"), ("05000000", "Total Private"),
+            ("31000000", "Durable Goods"), ("70722511", "Full-Service Restaurants"),
+            ("90940000", "Total State and Local Government"),
+        ],
+        schema=file_schema(SM, "sm.industry"),
+        orient="row",
+    ),
+    "sm.supersector": pl.DataFrame(
+        [
+            ("00", "Total Nonfarm"), ("05", "Total Private"), ("30", "Manufacturing"),
+            ("70", "Leisure and Hospitality"), ("90", "Government"),
+        ],
+        schema=file_schema(SM, "sm.supersector"),
+        orient="row",
+    ),
+}  # fmt: skip
+"""The SAE label tables the build joins, with the real names of the seeded codes."""
 RAW: Final[Mapping[str, pl.DataFrame]] = {
     name: stamp(
         df.lazy(), effective_date=effective_date(name, AS_AT), as_at=AS_AT, sourced_at=SOURCED
@@ -554,12 +677,14 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
             "ce.industry": CES_INDUSTRY,
             "ce.supersector": CES_SUPERSECTOR,
         }
+        | {name: pl.DataFrame(schema=file_schema(SM, name)) for name in SM.defaults}
+        | {"sm.data.1.AllData": SAE_DATA, "sm.series": SAE_SERIES, **SAE_LABELS}
     ).items()
 }
-"""Every raw OEWS and CES table of the seeded lake, keyed by its real file name and stamped as the
-sink stamps it (``dd_effective_date`` from the production ``effective_date`` of that name, then
-``AS_AT`` and ``SOURCED``): the ``time.series`` files (those nothing here fills are empty, with
-their exact schema) and one all-data workbook per year of ``WORKBOOKS``."""
+"""Every raw OEWS, CES and SAE table of the seeded lake, keyed by its real file name and stamped
+as the sink stamps it (``dd_effective_date`` from the production ``effective_date`` of that name,
+then ``AS_AT`` and ``SOURCED``): the ``time.series`` files (those nothing here fills are empty,
+with their exact schema) and one all-data workbook per year of ``WORKBOOKS``."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):

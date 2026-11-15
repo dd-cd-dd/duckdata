@@ -74,8 +74,8 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     do. The lake ends up with ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three
     ``time.series`` raw schemas empty (their sinks create the tables), ``raw.bls.qcew`` holding
     V5's seven tables, ``raw.ffiec.hmda`` V6's two, ``data.bls.oews`` V10's eight (V7's two
-    dropped) and ``.ces`` and ``.qcew`` two each (V8-V9), each raw QCEW and HMDA table
-    partitioned by ``filename``.
+    dropped), ``.ces`` and ``.qcew`` two each (V8-V9) and ``.sae`` V13's nine, each raw QCEW and
+    HMDA table partitioned by ``filename``.
 
     ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is
     rebuilt with the recursive CTE of ``duckdata.tables``, inlined: ``incubate`` does not depend on
@@ -98,6 +98,7 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
         "V9__data_bls_qcew.sql",
         "V10__data_bls_oews_by_question.sql",
         "V11__file_size_cap.sql",
+        "V13__data_bls_sae_by_question.sql",
     ]
     assert run(inc, limit=None, repeatables=False).results == []
 
@@ -130,6 +131,15 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             ("data.bls.oews", "state"),
             ("data.bls.qcew", "annual"),
             ("data.bls.qcew", "quarterly"),
+            ("data.bls.sae", "diffusion_index"),
+            ("data.bls.sae", "metro_annual"),
+            ("data.bls.sae", "metro_division_annual"),
+            ("data.bls.sae", "metro_division_monthly"),
+            ("data.bls.sae", "metro_monthly"),
+            ("data.bls.sae", "new_york_city_annual"),
+            ("data.bls.sae", "new_york_city_monthly"),
+            ("data.bls.sae", "state_annual"),
+            ("data.bls.sae", "state_monthly"),
             ("raw", None),
             ("raw.bls", None),
             ("raw.bls.ces", None),

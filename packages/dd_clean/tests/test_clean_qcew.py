@@ -23,6 +23,7 @@ from dd_clean.bls import (
     QCEW_RATIOS,
     QCEW_SOURCES,
     QCEW_TABLES,
+    SAE_TABLES,
     AreaType,
     IndustryLevel,
     QcewFile,
@@ -632,6 +633,7 @@ def test_a_bare_build_leaves_qcew_alone(
         OEWS_SERIES.name,
         "lake.data.bls.ces.monthly",
         "lake.data.bls.ces.annual",
+        *(t.name for t in SAE_TABLES.values()),
     }
     with open_lake() as con:
         assert collect(scan(con, *QCEW_TABLES["qcew.quarterly"])).is_empty()

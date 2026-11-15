@@ -458,16 +458,16 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
     ``labels_found`` (only the nullable measures are null: an unknown code, area, state,
     industry, span or universe, or a cell with a measure but no unadjusted employment),
     ``effective_matches_period`` (``dd_effective_date`` is the first of the month after
-    ``date``, January 1 of ``year + 1`` on annual rows), ``values_reconcile`` (per year and
-    measure, the table holds as many non-null values as raw publishes on the table's route,
-    type ``26`` and partial-year averages aside: fewer is two observations on one key and
-    measure, or a data type no column takes), ``levels_disjoint`` (no two codes of one NAICS
-    level nest, and no area and period has ``90940000`` beside ``90920000`` or ``90930000``),
-    ``routed`` (every series of ``sm.series`` is on exactly one route), ``counts_whole`` (every
-    jobs value is a whole number of jobs), ``one_vintage`` (one ``dd_as_at_date`` over the rows
-    read), ``annual_unadjusted`` (no seasonally adjusted ``M13``) and ``footnote_whole_row``
-    (no row mixes ``P`` and unfootnoted observations). Being ``assert``s, they need a Python
-    that is not run with ``-O``.
+    ``date``, January 1 of ``year + 1`` on annual rows), ``annual_unadjusted`` (no seasonally
+    adjusted ``M13``), ``values_reconcile`` (per year and measure, the table holds as many
+    non-null values as raw publishes on the table's route, type ``26`` and partial-year
+    averages aside: fewer is two observations on one key and measure, or a data type no column
+    takes), ``levels_disjoint`` (no two codes of one NAICS level nest, and no area and period
+    has ``90940000`` beside ``90920000`` or ``90930000``), ``routed`` (every series of
+    ``sm.series`` is on exactly one route), ``counts_whole`` (every jobs value is a whole
+    number of jobs), ``one_vintage`` (one ``dd_as_at_date`` over the rows read) and
+    ``footnote_whole_row`` (no row mixes ``P`` and unfootnoted observations). Being
+    ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, schema, key = SAE_TABLES[name]
     route, grain = _SHAPES[name]
@@ -502,6 +502,13 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
         ).select(*key, EFFECTIVE_DATE),
     )
     observed: pl.LazyFrame = _observations(con, name).collect().lazy()
+    if grain == "annual":  # before values_reconcile, which an adjusted M13 also fails
+        _refuse(
+            target,
+            "annual_unadjusted",
+            "no seasonally adjusted series has an M13 (an annual table has no adjusted column).",
+            observed.filter(pl.col("seasonal") != "U").select("series_id", "year", "period"),
+        )
     measures: list[str] = [c for c in schema if c in SAE_MEASURES or c == "diffusion_index"]
     _refuse(
         target,
@@ -604,13 +611,6 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
         "sm.data.1.AllData (each upload restates every series, so two would mix revisions). "
         f"Offending rows (up to 5):\n{vintages.head(5).write_ndjson()}"
     )
-    if grain == "annual":
-        _refuse(
-            target,
-            "annual_unadjusted",
-            "no seasonally adjusted series has an M13 (an annual table has no adjusted column).",
-            observed.filter(pl.col("seasonal") != "U").select("series_id", "year", "period"),
-        )
     _refuse(
         target,
         "footnote_whole_row",
