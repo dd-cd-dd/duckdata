@@ -12,10 +12,17 @@ the target schema it was built from, ``docs/knowledge-base/bls/qcew/wip/target_s
 columns: ``incubator/V14__data_bls_qcew_by_geography.sql``.
 
 DuckDB is only the lake's IO (``dd_clean._polars``): every rule here is a polars expression over a
-``pl.LazyFrame``. A quarterly table is built one ``(year, quarter)`` at a time and an annual one a
-``year`` at a time, which bounds memory (one county quarter is 2.9M rows); a yearly file restates
-all its quarters, so a year is built as its quarters in order. A code a rule does not know is left
-null, never guessed, and ``labels_found`` then refuses the build.
+``pl.LazyFrame``, and DuckDB SQL only selects the rows a read takes (the checks restate the
+fillers there, so a build is reconciled against a second formulation of its rows). A quarterly
+table is built one ``(year, quarter)`` at a time and an annual one a ``year`` at a time; a yearly
+file restates all its quarters, so a year is built as its quarters in order. A code a rule does
+not know is left null, never guessed, and ``labels_found`` then refuses the build.
+
+Memory is bounded by the largest period, a county quarter: 2.9M rows read as 18 raw columns
+(292 MB) and built as 25 (528 MB). A year of county rows from the quarterly file would be 11.6M
+rows, 4 times that: a quarter at a time keeps one ``dd-clean bls build qcew.county_quarterly``
+over all 5 loaded quarters at a peak of 4.2 GB RSS (measured 2026-11-15), of which DuckDB's
+parquet write of the period (``dd_clean._polars.replace``) is 1.9 GB.
 """
 
 from collections.abc import Mapping
@@ -320,8 +327,9 @@ def _cells(
     """The ``columns`` of ``period``'s raw rows at ``table``'s ``agglvl_code``s that pass ``where``.
 
     The period, the levels and ``where`` (a DuckDB predicate written from literals only) are
-    pushed into the lake's scan, so only those rows cross: a county quarter is 2.9M of the
-    yearly file's 14.6M rows, and every other table's quarter at most 137k.
+    pushed into the lake's scan, so only those rows cross: a county quarter is 2.9M of the 2025
+    quarterly file's 14.6M rows, an MSA quarter with industry detail 0.6M, the others 0.14M or
+    fewer.
     """
     source: Table = QCEW_FILES[QCEW_SOURCES[table.grain]]
     levels: str = ", ".join(f"'{c}'" for c, (g, _) in QCEW_LEVELS.items() if g == table.geography)
@@ -649,9 +657,9 @@ def write_qcew(
     """Collect ``built`` once, check it, then replace ``period`` in ``table``; return its rows.
 
     The delete and the insert are one transaction: other periods stay, re-runs are idempotent and
-    a failure keeps the previous rows. One period at a time is what bounds the memory: one county
-    quarter, 2.9M rows. ``AssertionError`` is a failed ``qcew_checks`` invariant, ``ValueError``
-    a drifted schema or an empty build.
+    a failure keeps the previous rows. One period at a time is what bounds the memory (the module
+    docstring). ``AssertionError`` is a failed ``qcew_checks`` invariant, ``ValueError`` a
+    drifted schema or an empty build.
     """
     target, schema, _, _, grain = QCEW_TABLES[table]
     verified(con, target, schema)  # the migration is applied and agrees with schema: before work

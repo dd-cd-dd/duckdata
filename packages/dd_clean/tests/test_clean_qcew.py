@@ -764,14 +764,23 @@ def test_a_build_that_is_not_its_periods_cells_fails_rows_reconcile(seeded: Exec
                     '"industry_code":"10","problem":"in raw.bls.qcew, not built"}\n'
                 ),
             ),
+            (  # a row extra: a cell raw does not hold
+                pl.concat([built, built.head(1).with_columns(area_code=pl.lit("56001"))]),
+                (
+                    '{"year":2025,"quarter":1,"area_code":"56001","ownership_code":"5",'
+                    '"industry_code":"236","problem":"built, not in raw.bls.qcew"}\n'
+                ),
+            ),
             (  # a value BLS published, nulled
                 built.with_columns(
                     employment_month2=pl.when(pl.col("area_code") != "56999").then(
                         pl.col("employment_month2")
                     )
                 ),
-                "employment values as raw.bls.qcew publishes there (a disclosed value nulled). "
-                'Offending rows (up to 5):\n{"built":5,"published":6}\n',
+                (
+                    "employment values as raw.bls.qcew publishes there (a disclosed value "
+                    'nulled). Offending rows (up to 5):\n{"built":5,"published":6}\n'
+                ),
             ),
             (  # another period's build
                 build_qcew(con, table, Q(2025, "2")).collect(),
