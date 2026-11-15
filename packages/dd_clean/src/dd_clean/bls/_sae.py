@@ -69,15 +69,16 @@ type SaeIndustryLevel = Literal[
     "supersector_part",
     "government_ownership",
     "government_detail",
-    "naics_sector",
+    "sector",
     "naics3",
     "naics4",
     "naics5_6",
 ]
 """What an ``industry_code`` is, which says which rows add up: within one area and period the
-rows of ``supersector`` sum to ``total``, those of ``government_ownership`` to ``90000000``,
-those of ``supersector_part`` and the four NAICS levels to less than their parent, and
-``aggregate`` and ``government_detail`` rows nest and are never summed."""
+rows of ``supersector`` sum to ``total`` and those of ``government_ownership`` to ``90000000``
+(each where all its parts are published), those of ``supersector_part`` and the four NAICS
+levels to less than their parent, and ``aggregate`` and ``government_detail`` rows nest and are
+never summed."""
 type Universe = Literal["states", "msas"]
 """What a diffusion index is computed over: the 50 states + DC, or the 387 U.S. MSAs."""
 
@@ -149,7 +150,7 @@ _ROUTES: Final[Mapping[SaeRoute, str]] = {
     "diffusion": "substr(series_id, 4, 2) in ('00', '99')",
 }
 """Route -> the DuckDB predicate over ``series_id`` that selects its series. ``routed`` asserts
-that every series of ``sm.series`` passes exactly one."""
+that every series of ``sm.series`` and ``sm.data.1.AllData`` passes exactly one."""
 _SHAPES: Final[Mapping[SaeTable, tuple[SaeRoute, SaeGrain]]] = {
     "sae.state_monthly": ("state", "monthly"),
     "sae.state_annual": ("state", "annual"),
@@ -256,7 +257,7 @@ _LEVELS: Final[Mapping[str, SaeIndustryLevel]] = {
     "90920000": "government_ownership",
     "90930000": "government_ownership",
     "90940000": "government_ownership",
-    "43400089": "naics_sector",  # Transportation and Warehousing, NAICS 48-49
+    "43400089": "sector",  # Transportation and Warehousing, NAICS 48-49
 }
 """``industry_code`` -> ``industry_level``, for the codes that are not levelled by shape."""
 _BAND: Final = 150_000
@@ -283,7 +284,7 @@ def industry_level(code: pl.Expr) -> pl.Expr:
     """The ``industry_level`` of an 8-digit SAE ``industry_code``, null for a code of no rule.
 
     In order: a code of ``_LEVELS``; any other ``90`` code ``government_detail``; any other
-    ``xx000000`` null (a new supersector fails the build); ``xxNN0000`` ``naics_sector``;
+    ``xx000000`` null (a new supersector fails the build); ``xxNN0000`` ``sector``;
     ending ``000`` ``naics3``; ending ``00`` ``naics4``; any other 8 digits ``naics5_6``.
     """
     return (
@@ -294,7 +295,7 @@ def industry_level(code: pl.Expr) -> pl.Expr:
         .when(code.str.contains(r"^[0-9]{2}000000$"))
         .then(pl.lit(None, pl.String))
         .when(code.str.contains(r"^[0-9]{4}0000$"))
-        .then(pl.lit("naics_sector"))
+        .then(pl.lit("sector"))
         .when(code.str.contains(r"^[0-9]{5}000$"))
         .then(pl.lit("naics3"))
         .when(code.str.contains(r"^[0-9]{6}00$"))
@@ -302,6 +303,14 @@ def industry_level(code: pl.Expr) -> pl.Expr:
         .when(code.str.contains(r"^[0-9]{8}$"))
         .then(pl.lit("naics5_6"))
     )
+
+
+def supersector_code(code: pl.Expr) -> pl.Expr:
+    """The ``supersector_code`` of an 8-digit SAE ``industry_code``: one of the ten that sum.
+
+    Its first two digits, mapped by ``_SUPERSECTOR_PARENTS``; totals and aggregates keep theirs.
+    """
+    return code.str.slice(0, 2).replace(_SUPERSECTOR_PARENTS)
 
 
 def sae_bands(con: duckdb.DuckDBPyConnection, name: SaeTable) -> list[tuple[int, int]]:
@@ -454,7 +463,7 @@ def build_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> pl.LazyFrame:
             # thousands to whole jobs; value * 1000 is integral only to within float error
             *((pl.col(m) * 1000).round().cast(pl.Int64) for m in measures if m in SAE_COUNTS),
             industry_level=industry_level(pl.col("industry_code")),
-            supersector_code=pl.col("industry_code").str.slice(0, 2).replace(_SUPERSECTOR_PARENTS),
+            supersector_code=supersector_code(pl.col("industry_code")),
             **({"date": date} if grain == "monthly" else {}),
         )
     )
@@ -467,49 +476,60 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
     """Assert the invariants ``built`` must hold to be written as ``name``.
 
     ``AssertionError`` names the first invariant broken with up to five offending rows. First
-    those of the label files: ``routed`` (every series of ``sm.series`` is on exactly one route)
-    and, on an area table, the half of ``levels_disjoint`` over ``sm.industry`` (no two codes of
-    one NAICS level nest). Then, a slice of ``sae_bands`` at a time (the year is in every
-    key), against its observations read again: ``unique_key`` (one row per key: a label
-    table repeating a code fans rows out), ``labels_found`` (only the nullable measures are
-    null: an unknown code, area, state, industry, span or universe, or a cell with a measure but
-    no unadjusted employment), ``effective_matches_period`` (``dd_effective_date`` is the first
-    of the month after ``date``, January 1 of ``year + 1`` on annual rows),
-    ``annual_unadjusted`` (no seasonally adjusted ``M13``), ``values_reconcile`` (per measure,
-    the table holds as many non-null values as raw publishes on the table's route, type ``26``
-    and partial-year averages aside: fewer is two observations on one key and measure, or a
-    data type no column takes), the other half of ``levels_disjoint`` (no area and period has
-    ``90940000`` beside ``90920000`` or ``90930000``), ``counts_whole`` (every jobs value is a
-    whole number of jobs) and ``footnote_whole_row`` (no row mixes ``P`` and unfootnoted
-    observations). Last ``one_vintage``: one ``dd_as_at_date`` over every observation read (each
-    upload restates every series, so two would mix revisions). Being ``assert``s, they need a
-    Python that is not run with ``-O``.
+    those read straight from raw: ``routed`` (every series of ``sm.series`` and of
+    ``sm.data.1.AllData`` is on exactly one route, so none is dropped unseen),
+    ``annual_unadjusted`` (no seasonally adjusted ``M13`` on the table's route: a monthly table
+    drops ``M13`` and an annual one has no adjusted column) and, on an area table, the half of
+    ``levels_disjoint`` over ``sm.industry`` (no two codes of one NAICS level nest). Then, a slice
+    of ``sae_bands`` at a time (the year is in every key), against its observations read again:
+    ``unique_key`` (one row per key: a label table repeating a code fans rows out),
+    ``labels_found`` (only the nullable measures are null: an unknown code, area, state,
+    industry, span or universe, or a cell with a measure but no unadjusted employment),
+    ``effective_matches_period`` (``dd_effective_date`` is the first of the month after
+    ``date``, January 1 of ``year + 1`` on annual rows), ``values_reconcile`` (per year and
+    measure, the table holds as many non-null values as raw publishes on the table's route, type
+    ``26`` aside, and they sum to raw's, jobs as ``round(value * 1000)``: fewer is two
+    observations on one key and measure, or a data type no column takes; another sum a lost
+    rounding or a moved value; on an annual table the ``M13`` values counted are those whose
+    series has all of ``M01``-``M12`` that year, counted here from raw apart from the build's
+    rule), the other half of ``levels_disjoint`` (no area and period has ``90940000`` beside
+    ``90920000`` or ``90930000``), ``counts_whole`` (every jobs value is a whole number of jobs)
+    and ``footnote_whole_row`` (no row mixes ``P`` and unfootnoted observations). Last
+    ``one_vintage``: one ``dd_as_at_date`` over every observation read (each upload restates
+    every series, so two would mix revisions). Being ``assert``s, they need a Python that is not
+    run with ``-O``.
     """
     target, schema, key = SAE_TABLES[name]
     route, grain = _SHAPES[name]
+    routes: str = " + ".join(f"coalesce(({p})::integer, 0)" for p in _ROUTES.values())
     _refuse(
         target,
         "routed",
-        "every series of raw.bls.sae.series is on exactly one route (a new area-code kind or "
-        "pseudo-state is on none).",
-        read(con, *_raw("sm.series"), columns=["series_id"])
-        .join(
-            pl.concat(
-                [
-                    read(con, *_raw("sm.series"), columns=["series_id"], where=predicate)
-                    for predicate in _ROUTES.values()
-                ]
-            )
-            .group_by("series_id")
-            .agg(routes=pl.len()),
-            on="series_id",
-            how="left",
-        )
-        .filter(pl.col("routes").fill_null(0) != 1)
-        .sort("series_id"),
+        "every series of raw.bls.sae.series and raw.bls.sae.data_1_alldata is on exactly one "
+        "route (a new area-code kind or pseudo-state is on none, and its rows in no table).",
+        pl.concat(
+            [
+                read(con, *_raw(file), columns=["series_id"], where=f"{routes} <> 1")
+                .unique()
+                .with_columns(file=pl.lit(file))
+                for file in ("sm.series", "sm.data.1.AllData")
+            ]
+        ).sort("file", "series_id"),
+    )
+    _refuse(
+        target,
+        "annual_unadjusted",
+        "no seasonally adjusted series of the route has an M13 (BLS averages unadjusted series "
+        "only: a monthly table drops M13 and an annual table has no adjusted column).",
+        read(
+            con,
+            *_raw("sm.data.1.AllData"),
+            columns=["series_id", "year", "period"],
+            where=f"{_ROUTES[route]} and period = 'M13' and substr(series_id, 3, 1) <> 'U'",
+        ).sort("series_id", "year"),
     )
     nesting: str = (
-        "no two industry codes of one of naics_sector, naics3, naics4, naics5_6 nest (the last "
+        "no two industry codes of one of sector, naics3, naics4, naics5_6 nest (the last "
         "six digits of one, trailing zeros removed, a prefix of the other's), and no area and "
         "period publishes 90940000 beside 90920000 or 90930000."
     )
@@ -522,7 +542,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
                 stem=pl.col("industry_code").str.slice(2).str.strip_chars_end("0"),
                 digits=pl.col("industry_code").str.slice(2),
             )
-            .filter(pl.col("level").is_in(["naics_sector", "naics3", "naics4", "naics5_6"]))
+            .filter(pl.col("level").is_in(["sector", "naics3", "naics4", "naics5_6"]))
         )
         _refuse(
             target,
@@ -574,31 +594,59 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
                 )
             ).select(*key, EFFECTIVE_DATE),
         )
-        if grain == "annual":  # before values_reconcile, which an adjusted M13 also fails
-            _refuse(
-                target,
-                "annual_unadjusted",
-                "no seasonally adjusted series has an M13 (an annual table has no adjusted "
-                "column).",
-                observed.filter(pl.col("seasonal") != "U").select("series_id", "year", "period"),
+        published_per_measure: pl.LazyFrame = (
+            observed
+            if grain == "monthly"
+            else observed.join(  # M13 of series with all twelve months, apart from the build's rule
+                read(
+                    con,
+                    *_raw("sm.data.1.AllData"),
+                    columns=["series_id", "year", "period"],
+                    where=f"{_ROUTES[route]} and value is not null and year between {first} "
+                    f"and {last}",
+                )
+                .filter(pl.col("period").is_in([f"M{m:02}" for m in range(1, 13)]))
+                .group_by("series_id", "year")
+                .agg(months=pl.col("period").n_unique())
+                .filter(pl.col("months") == 12),
+                on=["series_id", "year"],
+                how="semi",
             )
+        )
         _refuse(
             target,
             "values_reconcile",
             "per year and measure, the table holds as many non-null values as raw.bls.sae "
-            "publishes on its route (type 26 and partial-year averages aside).",
-            frame.group_by("year")
-            .agg(pl.col(measures).count())
-            .unpivot(index="year", variable_name="measure", value_name="built")
+            "publishes on its route (type 26 and partial-year averages aside), summing to raw's "
+            "(jobs as round(value * 1000)).",
+            frame.select("year", *(pl.col(m).cast(pl.Float64) for m in measures))
+            .unpivot(index="year", variable_name="measure", value_name="value")
+            .group_by("year", "measure")
+            .agg(built=pl.col("value").count(), built_sum=pl.col("value").sum())
             .join(
-                observed.group_by("year", "measure").agg(published=pl.col("value").count()),
+                published_per_measure.with_columns(
+                    value=pl.when(pl.col("measure").is_in(list(SAE_COUNTS)))
+                    .then(thousands.round())
+                    .otherwise(pl.col("value"))
+                )
+                .group_by("year", "measure")
+                .agg(published=pl.len(), published_sum=pl.col("value").sum()),
                 on=["year", "measure"],
                 how="full",
                 coalesce=True,
                 nulls_equal=True,
             )
-            .with_columns(pl.col("built", "published").fill_null(0))
-            .filter(pl.col("built") != pl.col("published"))
+            .with_columns(pl.col("built", "published", "built_sum", "published_sum").fill_null(0))
+            .filter(
+                (pl.col("built") != pl.col("published"))
+                | (
+                    (pl.col("built_sum") - pl.col("published_sum")).abs()
+                    > pl.when(pl.col("measure").is_in(list(SAE_COUNTS)))
+                    .then(0.0)  # whole jobs, exact in a Float64 sum
+                    .otherwise(1e-9 * pl.col("published_sum").abs())  # summed in another order
+                )
+            )
+            .select("year", "measure", "built", "published", "built_sum", "published_sum")
             .sort("year", "measure"),
         )
         if route != "diffusion":

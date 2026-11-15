@@ -551,6 +551,9 @@ SAE_DATA: Final = pl.DataFrame(
         ("SMU72000000500000001", 2013, "M13", 696.5, None),
         *(("SMU72000000500000002", 2013, f"M{m:02}", 40.0 + m / 10, None) for m in range(4, 13)),
         ("SMU72000000500000002", 2013, "M13", 40.8, None),
+        # ... and hourly earnings from February: an 11-month M13, also null
+        *(("SMU72000000500000003", 2013, f"M{m:02}", 11.0 + m / 100, None) for m in range(2, 13)),
+        ("SMU72000000500000003", 2013, "M13", 11.07, None),
         # California total nonfarm: a 3-month average change alone in its month, so no row
         ("SMS06000000000000026", 2026, "M07", 15.3, None),
         # an industry under a supersector of its own, a NAICS 5/6-digit one, government ownership
@@ -560,6 +563,8 @@ SAE_DATA: Final = pl.DataFrame(
         # Dallas-Fort Worth-Arlington total nonfarm, both adjustments
         ("SMU48191000000000001", 2026, "M09", 4352.1, "P"),
         ("SMS48191000000000001", 2026, "M09", 4321.0, "P"),
+        # ... and a month whose thousands x 1000 truncate a job short (4191899.9999...)
+        ("SMU48191000000000001", 2023, "M07", 4191.9, None),
         # a metropolitan division, and Tacoma's filler: a null with no other value that month
         ("SMU36356140000000001", 2026, "M09", 6390.3, "P"),
         ("SMU53451040000000001", 1982, "M01", None, None),

@@ -19,6 +19,7 @@ from dd_clean.bls._sae import (
     industry_level,
     sae_bands,
     sae_checks,
+    supersector_code,
     write_sae,
 )
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, tables
@@ -78,6 +79,7 @@ EXPECTED: Mapping[SaeTable, list[tuple[object, ...]]] = {
     ],
     "sae.state_annual": [(2013, "72", "Puerto Rico", *TP), (2025, *CA, *TP)],
     "sae.metro_monthly": [
+        (2023, date(2023, 7, 1), *DALLAS, *TNF, False),
         *((2025, date(2025, m, 1), *DALLAS, *TNF, False) for m in range(1, 13)),
         (2026, SEP, *DALLAS, *TNF, True),
     ],
@@ -138,10 +140,14 @@ CELLS: list[tuple[SaeTable, dict[str, object], dict[str, object]]] = [
             "avg_weekly_hours": None,
         },
     ),
-    (  # a partial year: hours averaged over 9 months are null, employment of 12 kept
+    (  # a partial year: hours of 9 months and earnings of 11 are null, employment of 12 kept
         "sae.state_annual",
         {"year": 2013, "state_fips": "72", "industry_code": "05000000"},
-        {"employment_not_seasonally_adjusted": 696500, "avg_weekly_hours": None},
+        {
+            "employment_not_seasonally_adjusted": 696500,
+            "avg_weekly_hours": None,
+            "avg_hourly_earnings": None,
+        },
     ),
     (  # adjusted beside unadjusted
         "sae.metro_monthly",
@@ -151,6 +157,11 @@ CELLS: list[tuple[SaeTable, dict[str, object], dict[str, object]]] = [
             "employment_seasonally_adjusted": 4321000,
             "avg_weekly_hours": None,
         },
+    ),
+    (  # 4,191.9 thousand: x 1000 is 4,191,899.99..., which a bare cast truncates a job short
+        "sae.metro_monthly",
+        {"date": date(2023, 7, 1), "metro_code": "19100", "industry_code": "00000000"},
+        {"employment_not_seasonally_adjusted": 4191900},
     ),
     (
         "sae.metro_annual",
@@ -271,20 +282,21 @@ def test_lineage_is_the_raw_rows_and_effective_date_follows_the_period(lake: Exe
 @pytest.mark.parametrize(
     ("code", "level"),
     [
+        # every hand-kept code, as target_schema.md section 3 lists them
         ("00000000", "total"),
-        ("05000000", "aggregate"),
-        ("08000000", "aggregate"),
-        ("15000000", "supersector"),
-        ("90000000", "supersector"),
-        ("10000000", "supersector_part"),
-        ("43000000", "supersector_part"),
-        ("90910000", "government_ownership"),
-        ("90940000", "government_ownership"),
+        *((f"{c}000000", "aggregate") for c in ("05", "06", "07", "08")),
+        *(
+            (f"{c}000000", "supersector")
+            for c in ("15", "30", "40", "50", "55", "60", "65", "70", "80", "90")
+        ),
+        *((f"{c}000000", "supersector_part") for c in ("10", "20", "31", "32", "41", "42", "43")),
+        *((f"909{c}0000", "government_ownership") for c in ("1", "2", "3", "4")),
+        ("43400089", "sector"),
+        # then by shape
         ("90922000", "government_detail"),
         ("90931611", "government_detail"),
         ("95000000", None),  # a new supersector: null, so labels_found refuses it
-        ("65620000", "naics_sector"),
-        ("43400089", "naics_sector"),
+        ("65620000", "sector"),
         ("31336000", "naics3"),
         ("65621100", "naics4"),
         ("70722511", "naics5_6"),
@@ -295,6 +307,28 @@ def test_lineage_is_the_raw_rows_and_effective_date_follows_the_period(lake: Exe
 def test_industry_level_by_code_then_shape(code: str, level: str | None) -> None:
     got: pl.DataFrame = pl.DataFrame({"code": [code]}).select(level=industry_level(pl.col("code")))
     assert got.item() == level
+
+
+@pytest.mark.parametrize(
+    ("code", "parent"),
+    [
+        ("10000000", "15"),
+        ("20236000", "15"),
+        ("31336000", "30"),
+        ("32325000", "30"),
+        ("41420000", "40"),
+        ("42449110", "40"),
+        ("43400089", "40"),
+        ("15000000", "15"),
+        ("65620000", "65"),
+        ("90931611", "90"),
+        ("00000000", "00"),
+        ("07000000", "07"),
+    ],
+)
+def test_supersector_code_is_the_summing_supersector(code: str, parent: str) -> None:
+    got: pl.DataFrame = pl.DataFrame({"code": [code]}).select(s=supersector_code(pl.col("code")))
+    assert got.item() == parent
 
 
 def test_write_replaces_the_whole_table(lake: Execute) -> None:
@@ -313,7 +347,7 @@ def test_write_replaces_the_whole_table(lake: Execute) -> None:
     ("band", "bands"),
     [
         (150_000, [(-(2**15), 2**15 - 1)]),  # the seeds: one slice
-        (30, [(-(2**15), 2025), (2026, 2**15 - 1)]),  # 2013, 2025: 21 + 24 monthly observations
+        (40, [(-(2**15), 2025), (2026, 2**15 - 1)]),  # 2013, 2025: 32 + 24 monthly observations
         (1, [(-(2**15), 2024), (2025, 2025), (2026, 2**15 - 1)]),
     ],
 )
@@ -371,6 +405,16 @@ def test_values_reconcile_refuses_a_frame_that_is_not_the_build(lake: Execute) -
         assert '{"year":2030,"measure":"employment_not_seasonally_adjusted","built":1,' in str(
             e.value
         )
+        short: pl.DataFrame = built.with_columns(  # a job lost, as a bare cast loses it
+            employment_not_seasonally_adjusted=pl.col("employment_not_seasonally_adjusted")
+            - (pl.col("date") == date(2023, 7, 1)).cast(pl.Int64)
+        )
+        with pytest.raises(AssertionError, match="failed check values_reconcile: ") as e:
+            sae_checks(con, "sae.metro_monthly", short)
+        assert (
+            '{"year":2023,"measure":"employment_not_seasonally_adjusted","built":1,"published":1,'
+            '"built_sum":4191899.0,"published_sum":4191900.0}'
+        ) in str(e.value)
 
 
 def test_write_refuses_a_build_that_drifted_from_its_schema(
@@ -526,6 +570,21 @@ def _label(table: str, code: str, name: str) -> str:
             "annual_unadjusted",
             '{"series_id":"SMS06000000500000001","year":2025,"period":"M13"}',
         ),
+        (  # ... which a monthly table, dropping every M13, refuses too
+            "sae.state_monthly",
+            [
+                _observation(
+                    "SMS06000000500000001",
+                    2025,
+                    "M13",
+                    15250.0,
+                    footnote=None,
+                    effective=date(2026, 1, 1),
+                )
+            ],
+            "annual_unadjusted",
+            '{"series_id":"SMS06000000500000001","year":2025,"period":"M13"}',
+        ),
         (  # a data type no column takes
             "sae.state_monthly",
             [
@@ -539,7 +598,7 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "values_reconcile",
-            '{"year":2026,"measure":null,"built":0,"published":1}',
+            '{"year":2026,"measure":null,"built":0,"published":1,',
         ),
         (  # two codes of one level that nest
             "sae.state_monthly",
@@ -573,7 +632,22 @@ def _label(table: str, code: str, name: str) -> str:
                 )
             ],
             "routed",
-            '{"series_id":"SMU06123450000000001","routes":null}',
+            '{"series_id":"SMU06123450000000001","file":"sm.series"}',
+        ),
+        (  # ... observed but not in sm.series: its rows would be in no table
+            "sae.state_monthly",
+            [
+                _observation(
+                    "SMU06123450000000001",
+                    2026,
+                    "M09",
+                    12.3,
+                    footnote="P",
+                    effective=date(2026, 10, 1),
+                )
+            ],
+            "routed",
+            '{"series_id":"SMU06123450000000001","file":"sm.data.1.AllData"}',
         ),
         (
             "sae.state_monthly",
