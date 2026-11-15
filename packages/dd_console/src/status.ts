@@ -442,6 +442,26 @@ export function fmtRows(n: number): string {
   return `${fmtCount(n)} ${n === 1 ? "row" : "rows"}`;
 }
 
+/**
+ * A table's estimated row count, from DuckDB as text, made short: "950", "12.3K", "6.0M", "1.2B".
+ * Text that is not a whole number is shown as it came.
+ */
+export function fmtEstimate(rows: string): string {
+  if (!/^\d+$/.test(rows)) {
+    return rows;
+  }
+  const n = Number(rows);
+  const short = (value: number, unit: string): string =>
+    `${value < 99.95 ? value.toFixed(1) : value.toFixed(0)}${unit}`;
+  return n < 1000
+    ? rows
+    : n < 999_500
+      ? short(n / 1e3, "K")
+      : n < 999_500_000
+        ? short(n / 1e6, "M")
+        : short(n / 1e9, "B");
+}
+
 /** Decimal units: 999 → "999 B", 41_200 → "41.2 KB", 412_000_000 → "412 MB". */
 export function fmtBytes(bytes: number): string {
   if (bytes < 1000) {

@@ -23,6 +23,7 @@ import {
   fmtBytes,
   fmtCount,
   fmtDateTime,
+  fmtEstimate,
   fmtRows,
   pageCount,
   resultsFooter,
@@ -687,5 +688,11 @@ describe("formatting", () => {
       "21 h ago",
       "3 d ago",
     ]);
+  });
+
+  it("shortens estimated row counts", () => {
+    expect(
+      ["0", "950", "12345", "999499", "6012345", "1234567890", "n/a"].map(fmtEstimate),
+    ).toEqual(["0", "950", "12.3K", "999K", "6.0M", "1.2B", "n/a"]);
   });
 });

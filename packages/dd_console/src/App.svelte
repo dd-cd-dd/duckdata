@@ -31,8 +31,8 @@
   } from "./status";
   import { readArrows, readManifest } from "./store";
   import Editor from "./Editor.svelte";
+  import Tree from "./Tree.svelte";
   import type { Completion, EditorApi } from "./editor";
-  import { qualifiedName } from "./shared/sql";
 
   /** ?lake=<http(s) URL ending in /> overrides the default: the directory this page is served from. */
   const lakeUrl: string =
@@ -440,24 +440,7 @@
     {#if engineView.s === "failed"}
       <p class="hint">Catalog unavailable — engine failed (see ENGINE line)</p>
     {:else if (engineView.s === "ready" || engineView.s === "lake-changed") && catalog.kind === "loaded"}
-      <ul>
-        {#each catalog.nodes as node (node.name)}
-          <li>
-            <button
-              type="button"
-              class="name"
-              onclick={() => {
-                insert(
-                  qualifiedName(
-                    ["lake", ...node.path],
-                    catalog.kind === "loaded" ? catalog.quoteWords : [],
-                  ),
-                );
-              }}>{node.name}</button
-            >
-          </li>
-        {/each}
-      </ul>
+      <Tree nodes={catalog.nodes} quoteWords={catalog.quoteWords} onInsert={insert} />
     {:else}
       <p class="hint">Catalog appears when the engine is ready</p>
     {/if}
