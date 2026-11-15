@@ -271,6 +271,21 @@ const runFixtures: [string, RunView][] = [
     },
   ],
   [
+    "failed engine later statement",
+    {
+      s: "failed",
+      runId: RUN_ID,
+      from: "manifest",
+      m: failed(
+        {
+          kind: "engine",
+          message: 'Catalog Error: Table with name nope does not exist!\nDid you mean "pg_enum"?',
+        },
+        { sqlNormalized: "select 1;\nselect 2;\nselect *\nfrom nope;\nselect 3" },
+      ),
+    },
+  ],
+  [
     "failed engine plain",
     {
       s: "failed",
@@ -301,6 +316,23 @@ const runFixtures: [string, RunView][] = [
           rowsStored: 2_263_033,
           bytesStored: 1_700_000_000,
           quota: { kind: "measured", quotaBytes: 1_800_000_000, usageBytes: 1_750_000_000 },
+        },
+      ),
+    },
+  ],
+  [
+    "failed quota private window",
+    {
+      s: "failed",
+      runId: RUN_ID,
+      from: "manifest",
+      m: failed(
+        { kind: "storage-full", message: "QuotaExceededError: full" },
+        {
+          phase: "streaming",
+          rowsStored: 34_848_768,
+          bytesStored: 2_097_056_632,
+          quota: { kind: "measured", quotaBytes: 8_287_881_003, usageBytes: 1_850_000_000 },
         },
       ),
     },
@@ -464,12 +496,24 @@ describe("runLine", () => {
       kind: "pre",
       text: "Catalog Error: Table with name nope does not exist!\nLINE 1: select * from nope\n                      ^",
     });
+    // DuckDB gives no LINE for a later statement, so the line says the text had several.
+    expect(by["failed engine later statement"]?.text).toBe(
+      "Failed: Catalog Error (in a run of 4 statements; any before the failing one may already " +
+        "have run)",
+    );
     expect(by["failed engine plain"]?.text).toBe("Failed (DuckDB error)");
     expect(by["failed storage"]?.text).toBe("Failed (browser storage)");
     // Clearing an empty cache cannot help: the line says how far storing got and what to do.
     expect(by["failed quota"]?.text).toBe(
-      "Failed: browser storage full after storing 2,263,033 rows · 1.7 GB (this browser lets " +
-        "this site store 1.8 GB) — nothing is cached to clear: add a LIMIT or aggregate so the " +
+      "Failed: browser storage full after storing 2,263,033 rows · 1.7 GB (site storage used " +
+        "1.8 GB of the 1.8 GB this browser allows) — nothing is cached to clear: add a LIMIT or " +
+        "aggregate so the result is smaller",
+    );
+    // A private window holds site storage in memory and stops long before its stated quota.
+    expect(by["failed quota private window"]?.text).toBe(
+      "Failed: browser storage full after storing 34,848,768 rows · 2.1 GB (site storage used " +
+        "1.9 GB: the browser refused more well before the 8.3 GB it says this site may use, as " +
+        "private windows do) — nothing is cached to clear: add a LIMIT or aggregate so the " +
         "result is smaller",
     );
     expect(by["failed quota unmeasured"]?.text).toBe(

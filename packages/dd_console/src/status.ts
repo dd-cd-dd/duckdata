@@ -26,7 +26,7 @@ import {
   STALE_MS,
   WASM_DOWNLOAD_APPROX,
 } from "./shared/protocol";
-import { EXTENSIONS } from "./shared/sql";
+import { EXTENSIONS, splitStatements } from "./shared/sql";
 
 // ---------------------------------------------------------------------------------------------
 // UI model
@@ -345,8 +345,10 @@ export function runLine(view: RunView, cache: CacheView, now: number): StatusLin
 }
 
 /**
- * A failed run's line. A full browser storage is said in numbers: how far storing got, the
- * site's quota when it was measured, and whether clearing the cache could help at all.
+ * A failed run's line. A DuckDB error in text of several statements says so: DuckDB gives no LINE
+ * for a later statement, and the ones before it may already have run. A full browser storage is
+ * said in numbers: how far storing got, how much the site was using against the quota the browser
+ * states (a private window refuses well before it), and whether clearing the cache could help.
  */
 function failedLine(
   error: RunError,
@@ -356,8 +358,15 @@ function failedLine(
   switch (error.kind) {
     case "engine": {
       const prefix = duckdbErrorPrefix(error.message);
+      const statements =
+        stored.kind === "stored" ? splitStatements(stored.m.sqlNormalized).length : 1;
       return {
-        text: prefix.kind === "prefix" ? `Failed: ${prefix.prefix}` : "Failed (DuckDB error)",
+        text:
+          (prefix.kind === "prefix" ? `Failed: ${prefix.prefix}` : "Failed (DuckDB error)") +
+          (statements > 1
+            ? ` (in a run of ${fmtCount(statements)} statements; any before the failing one may ` +
+              "already have run)"
+            : ""),
         detail: { kind: "pre", text: error.message },
         actions: [],
       };
@@ -367,9 +376,15 @@ function failedLine(
       const progress =
         stored.kind === "stored"
           ? ` after storing ${fmtRows(stored.m.rowsStored)} · ${fmtBytes(stored.m.bytesStored)}` +
-            (stored.m.quota.kind === "measured"
-              ? ` (this browser lets this site store ${fmtBytes(stored.m.quota.quotaBytes)})`
-              : "")
+            ((q) =>
+              q.kind === "not-measured"
+                ? ""
+                : q.usageBytes >= 0.9 * q.quotaBytes
+                  ? ` (site storage used ${fmtBytes(q.usageBytes)} of the ` +
+                    `${fmtBytes(q.quotaBytes)} this browser allows)`
+                  : ` (site storage used ${fmtBytes(q.usageBytes)}: the browser refused more ` +
+                    `well before the ${fmtBytes(q.quotaBytes)} it says this site may use, as ` +
+                    "private windows do)")(stored.m.quota)
           : "";
       const advice =
         cachedBytes > 0

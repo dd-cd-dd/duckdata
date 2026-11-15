@@ -285,6 +285,11 @@ test.describe.serial("lake console", () => {
     await expect(run).toHaveText("Failed: Catalog Error");
     await expect(runError).toContainText("LINE 1:");
     await expect(runError).toContainText("^");
+    // DuckDB gives no LINE for a later statement, so the RUN line says there were several.
+    expect(await runSql(page, "select 1; select * from nope; select 3")).toBe(
+      "Failed: Catalog Error (in a run of 3 statements; any before the failing one may already " +
+        "have run)",
+    );
   });
 
   test("5. a big result is stored whole and paged a page at a time", async () => {
@@ -528,7 +533,7 @@ test("a result bigger than the browser's storage quota says how far it got", asy
   const line = await runSql(page, "select * from range(3000000)");
   // Nothing is cached in this fresh context, so clearing the cache is not the advice.
   expect(line).toMatch(
-    /^Failed: browser storage full after storing [\d,]+ rows · [\d.]+ MB \(this browser lets this site store [\d.]+ [MGT]B\) — nothing is cached to clear: add a LIMIT or aggregate so the result is smaller$/,
+    /^Failed: browser storage full after storing [\d,]+ rows · [\d.]+ MB \(site storage used [\d.]+ [KMGT]?B(?: of the [\d.]+ [KMGT]?B this browser allows|: the browser refused more well before the [\d.]+ [KMGT]?B it says this site may use, as private windows do)\) — nothing is cached to clear: add a LIMIT or aggregate so the result is smaller$/,
   );
   // Fewer rows than asked for: storing stopped part-way, where the quota ran out. (The CDP
   // override does not change navigator.storage.estimate(), so the quota shown is the real one.)
