@@ -266,6 +266,30 @@ def test_build_ces_lazily_builds_every_seeded_row_and_value(
             assert got.select(AS_AT_DATE, SOURCED_AT).unique().rows() == stamps
 
 
+def test_ces_monthly_is_read_band_by_band_and_holds_every_year_once(lake: Execute) -> None:
+    years: tuple[int, ...] = (1939, 1989, 1990, 2005, 2006, 2015, 2016)  # each side of each edge
+    lake(  # total nonfarm, adjusted, June of each year: employment 1000 + year thousand
+        "insert into lake.raw.bls.ces.data_0_allcesseries by name "
+        "select * exclude (y) replace (y::smallint as year, 'M06' as period, 1000.0 + y as value, "
+        "null as footnote_codes, make_date(y, 7, 1) as dd_effective_date) "
+        "from (select *, unnest([1939, 1989, 1990, 2005, 2006, 2015, 2016]) as y "
+        "from lake.raw.bls.ces.data_0_allcesseries where series_id = 'CES0000000001')"
+    )
+    with open_lake("write") as con:  # a year in no band would be missing, in two duplicated
+        assert write_ces(con, "ces.monthly", build_ces(con, "ces.monthly")) == len(MONTHLY) + 7
+        assert _held(con, "ces.monthly").filter(pl.col("year") < 2025).select(
+            "year", "employment"
+        ).sort("year").rows() == [(y, (1000 + y) * 1000) for y in years]
+    lake(  # a second observation of one cell in the first band: its checks are read too
+        "insert into lake.raw.bls.ces.data_0_allcesseries select * replace (value + 1 as value) "
+        "from lake.raw.bls.ces.data_0_allcesseries where year = 1939"
+    )
+    with open_lake("write") as con:
+        with pytest.raises(AssertionError, match=r"failed check values_reconcile") as e:
+            write_ces(con, "ces.monthly", build_ces(con, "ces.monthly"))
+        assert '{"year":1939,"built":1,"published":2}' in str(e.value)
+
+
 def test_naics_code_and_supersector_code_follow_their_rules_on_hand_rows(lake: Execute) -> None:
     with open_lake() as con:
         got: dict[str, tuple[str | None, str | None]] = {

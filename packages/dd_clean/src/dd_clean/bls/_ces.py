@@ -554,7 +554,8 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
     _refuse(
         target,
         "unique_key",
-        f"one row per {key} (a duplicate key in ce.industry repeats rows).",
+        f"one row per {key} (a duplicate key in ce.industry, or two bands sharing a year, repeats "
+        "rows).",
         lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
     if table == "ces.diffusion":
