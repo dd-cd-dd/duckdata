@@ -64,9 +64,7 @@ export type PageView =
 
 /** Why a page could not be read. */
 export type PageError =
-  | { kind: "removed" }
-  | { kind: "incomplete"; size: number; expected: number }
-  | { kind: "invalid"; detail: string };
+  { kind: "incomplete"; size: number; expected: number } | { kind: "invalid"; detail: string };
 
 /**
  * Every non-idle variant carries the UI's runId. A poll applies its result only while the current
@@ -88,13 +86,21 @@ export type RunView =
   /** A crash, a force stop, a read failure or run-failed: no manifest says why. */
   | { s: "failed"; runId: string; from: "ui"; error: RunError }
   | { s: "cancelled"; runId: string; how: "engine-stopped"; m: CancelledManifest }
-  | { s: "cancelled"; runId: string; how: "force-stopped-engine-restarted" }
+  /** [Force stop], or any engine restart while the run was in flight. */
+  | { s: "cancelled"; runId: string; how: "engine-restarted" }
   | { s: "rejected"; runId: string; reason: RejectReason }
   /**
-   * A done result this tab deleted itself: Clear cache removes every result it shows, and a new
-   * engine's startup sweep removes the uncached results of the engine it replaced.
+   * A done result that was deleted while it was shown. This tab deleted it itself: Clear cache
+   * removes every result it shows, and a new engine's startup sweep removes the uncached results
+   * of the engine it replaced. Or another tab's Clear cache or startup sweep did, which shows when
+   * a page read finds the file gone.
    */
-  | { s: "discarded"; runId: string; why: "cache-cleared" | "engine-restarted"; rows: number };
+  | {
+      s: "discarded";
+      runId: string;
+      why: "cache-cleared" | "engine-restarted" | "removed-elsewhere";
+      rows: number;
+    };
 
 /** A run whose result is stored; one page of it at a time is in memory. */
 export type DoneRunView = Extract<RunView, { s: "done" }>;
@@ -214,7 +220,6 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   busy: "Another query is running",
   "clearing-cache": "Not run: the cache was being cleared — run again",
   "lake-changed": "Not run: the lake was republished — reattach first",
-  "cancelled-before-start": "Cancelled before it started (nothing ran)",
 };
 
 /**
@@ -326,9 +331,12 @@ export function runLine(view: RunView, cache: CacheView, now: number): StatusLin
         text:
           view.why === "cache-cleared"
             ? `Result discarded: Clear cache deleted it (${fmtRows(view.rows)}) — run again to see it`
-            : `Result discarded: the engine was restarted, and a result that was not cached is ` +
-              `deleted with the engine that ran it (${fmtRows(view.rows)}); temp tables and ` +
-              "settings went with it too — run again to see it",
+            : view.why === "removed-elsewhere"
+              ? `Result discarded: another tab's Clear cache or startup sweep deleted it ` +
+                `(${fmtRows(view.rows)}) — run again to see it`
+              : `Result discarded: the engine was restarted, and a result that was not cached is ` +
+                `deleted with the engine that ran it (${fmtRows(view.rows)}); temp tables and ` +
+                "settings went with it too — run again to see it",
         detail: NO_DETAIL,
         actions: [],
       };
@@ -513,11 +521,9 @@ export function resultsFooter(m: DoneManifest, view: PageView, now: number): str
       return `Rows ${rows} · read in ${fmtDuration(view.readMs)}`;
     case "failed":
       return `Could not read rows ${rows}: ${
-        view.error.kind === "removed"
-          ? "the result was removed from browser storage by another tab (its Clear cache or startup sweep) — run again"
-          : view.error.kind === "incomplete"
-            ? `the result file is incomplete (${fmtCount(view.error.size)} of ${fmtCount(view.error.expected)} bytes)`
-            : `the result file is unreadable (${view.error.detail})`
+        view.error.kind === "incomplete"
+          ? `the result file is incomplete (${fmtCount(view.error.size)} of ${fmtCount(view.error.expected)} bytes)`
+          : `the result file is unreadable (${view.error.detail})`
       }`;
   }
 }

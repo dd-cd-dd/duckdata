@@ -96,7 +96,6 @@ const RejectReasonSchema = v.picklist([
   "clearing-cache",
   "empty-sql",
   "lake-changed",
-  "cancelled-before-start",
 ]);
 export type RejectReason = v.InferOutput<typeof RejectReasonSchema>;
 

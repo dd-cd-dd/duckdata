@@ -1147,7 +1147,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     // Before accepted: any error is reported as run-failed.
     let prepared: Prepared;
     try {
-      prepared = await prepare(ready, run, sql, cache, submittedAt);
+      prepared = await prepare(ready, runId, sql, cache, submittedAt);
     } catch (e) {
       failIfCrashed(e, "running-query");
       post({ type: "run-failed", requestedRunId: runId, error: runError(e) });
@@ -1279,18 +1279,11 @@ type Prepared =
  */
 async function prepare(
   ready: Ready,
-  run: ActiveRun,
+  runId: string,
   sql: string,
   cache: CacheMode,
   submittedAt: number,
 ): Promise<Prepared> {
-  const runId = run.runId;
-  const cancelledBeforeStart = (): boolean => {
-    if (run.cancelRequested) {
-      post({ type: "rejected", requestedRunId: runId, reason: "cancelled-before-start" });
-    }
-    return run.cancelRequested;
-  };
   // Submitting replaces the UI's result view, so nobody reads the previous run's pages any more;
   // a page read still in flight fails and is dropped, because its run is no longer shown.
   if (previous.kind === "run" && !previous.keep) {
@@ -1313,9 +1306,6 @@ async function prepare(
   }
 
   const key = await sha256Hex(keyInput(ready.lake, sql));
-  if (cancelledBeforeStart()) {
-    return { kind: "settled" };
-  }
   const keyDir = await ready.queries.getDirectoryHandle(key, { create: true });
 
   if (cache === "use" && ready.cache.kind === "on") {
@@ -1343,9 +1333,6 @@ async function prepare(
   const { parse } = classified;
   const cacheability: Cacheability =
     ready.cache.kind === "off" ? { kind: "cache-off" } : classified.cacheability;
-  if (cancelledBeforeStart()) {
-    return { kind: "settled" };
-  }
 
   const startedAt = Date.now();
   const base: RunBase = {

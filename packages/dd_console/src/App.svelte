@@ -168,19 +168,15 @@
     }
   }
 
-  /** Retry, Reattach and Restart: a run still in flight cannot finish on the old worker. */
+  /**
+   * Retry, Reattach, Restart and Force stop. A run still in flight cannot finish on the old worker:
+   * the user's restart cancelled it, which is said as such, never as a failure.
+   */
   function restartEngine(): void {
     if (isActive(runView)) {
-      failRun(runView.runId, internal("engine restarted before the run finished"));
+      runView = { s: "cancelled", runId: runView.runId, how: "engine-restarted" };
     }
     startEngine();
-  }
-
-  function forceStop(): void {
-    if (runView.s === "running") {
-      runView = { s: "cancelled", runId: runView.runId, how: "force-stopped-engine-restarted" };
-      startEngine();
-    }
   }
 
   function onMessage(data: unknown): void {
@@ -406,6 +402,12 @@
     if (runView.s !== "done" || runView.runId !== runId || runView.page !== loading) {
       return;
     }
+    // Another tab's Clear cache or startup sweep deleted it: the whole result is gone, so the RUN
+    // line, the header and the pager must all stop saying Done.
+    if (read.kind === "removed") {
+      runView = { s: "discarded", runId, why: "removed-elsewhere", rows: m.rowsStored };
+      return;
+    }
     const page: PageView =
       read.kind === "ok"
         ? { s: "shown", page: loading.page, table: read.table, skip: read.skip, readMs }
@@ -443,7 +445,7 @@
         cancel();
         return;
       case "force-stop":
-        forceStop();
+        restartEngine();
         return;
       case "run-fresh":
         // The button is on the CACHED result's line, so it re-runs that result's SQL, even when

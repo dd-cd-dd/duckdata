@@ -27,10 +27,8 @@
   const m = $derived(run.m);
   const page = $derived(run.page);
   const pages = $derived(pageCount(m.rowsStored));
-  /** Paging is off while a page loads, and for good once the stored result is gone. */
-  const loading = $derived(
-    page.s === "loading" || (page.s === "failed" && page.error.kind === "removed"),
-  );
+  /** Paging is off while a page loads. */
+  const loading = $derived(page.s === "loading");
   /**
    * Only the last statement's result is shown, so the header previews that statement, from its
    * first line of code: a comment above it would hide the query that produced the rows.

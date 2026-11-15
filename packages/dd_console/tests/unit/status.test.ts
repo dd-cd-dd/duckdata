@@ -343,22 +343,13 @@ const runFixtures: [string, RunView][] = [
     "cancelled streaming",
     { s: "cancelled", runId: RUN_ID, how: "engine-stopped", m: cancelledM("streaming") },
   ],
-  ["force stopped", { s: "cancelled", runId: RUN_ID, how: "force-stopped-engine-restarted" }],
-  ...(
-    [
-      "empty-sql",
-      "not-ready",
-      "busy",
-      "clearing-cache",
-      "lake-changed",
-      "cancelled-before-start",
-    ] as const
-  ).map((reason): [string, RunView] => [
-    `rejected ${reason}`,
-    { s: "rejected", runId: RUN_ID, reason },
-  ]),
+  ["force stopped", { s: "cancelled", runId: RUN_ID, how: "engine-restarted" }],
+  ...(["empty-sql", "not-ready", "busy", "clearing-cache", "lake-changed"] as const).map(
+    (reason): [string, RunView] => [`rejected ${reason}`, { s: "rejected", runId: RUN_ID, reason }],
+  ),
   ["discarded cleared", { s: "discarded", runId: RUN_ID, why: "cache-cleared", rows: 1001 }],
   ["discarded restarted", { s: "discarded", runId: RUN_ID, why: "engine-restarted", rows: 5000 }],
+  ["discarded elsewhere", { s: "discarded", runId: RUN_ID, why: "removed-elsewhere", rows: 5000 }],
 ];
 
 const engineText = (view: EngineView): string => engineLine(view, NOW).text;
@@ -516,6 +507,10 @@ describe("runLine", () => {
     expect(by["discarded cleared"]?.text).toBe(
       "Result discarded: Clear cache deleted it (1,001 rows) — run again to see it",
     );
+    expect(by["discarded elsewhere"]?.text).toBe(
+      "Result discarded: another tab's Clear cache or startup sweep deleted it (5,000 rows) — " +
+        "run again to see it",
+    );
     expect(by["discarded restarted"]?.text).toBe(
       "Result discarded: the engine was restarted, and a result that was not cached is deleted " +
         "with the engine that ran it (5,000 rows); temp tables and settings went with it too — " +
@@ -523,9 +518,6 @@ describe("runLine", () => {
     );
     expect(by["rejected lake-changed"]?.text).toBe(
       "Not run: the lake was republished — reattach first",
-    );
-    expect(by["rejected cancelled-before-start"]?.text).toBe(
-      "Cancelled before it started (nothing ran)",
     );
   });
 
@@ -638,7 +630,7 @@ describe("runLine", () => {
     const pages: PageView[] = [
       { s: "loading", page: 3, since: NOW - 300 },
       shown,
-      { s: "failed", page: 1, error: { kind: "removed" } },
+      { s: "failed", page: 1, error: { kind: "invalid", detail: "x" } },
     ];
     const lines = pages.map((page) =>
       runText({ s: "done", runId: RUN_ID, source: "fresh", m: done(), page, cancel: notRequested }),
@@ -860,10 +852,6 @@ describe("results footer", () => {
   it("says while a page is being read, and why one could not be", () => {
     expect(resultsFooter(total, { s: "loading", page: 1, since: NOW - 2100 }, NOW)).toBe(
       "Reading rows 1,001–2,000 of 6,023,970 from browser storage… 2.1 s",
-    );
-    expect(resultsFooter(total, { s: "failed", page: 1, error: { kind: "removed" } }, NOW)).toBe(
-      "Could not read rows 1,001–2,000 of 6,023,970: the result was removed from browser storage " +
-        "by another tab (its Clear cache or startup sweep) — run again",
     );
     expect(
       resultsFooter(

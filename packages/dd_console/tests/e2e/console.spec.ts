@@ -693,3 +693,59 @@ test("Reattach after a republish leaves no stale 'reattach first' behind", async
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Restart engine during a run says the run was cancelled by the restart", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  await watchLines(context);
+  const page = await context.newPage();
+  const { engine, run } = ui(page);
+  try {
+    await page.goto("/");
+    await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    // A SET turns the cache off, which puts [Restart engine] on the ENGINE line.
+    expect(await runSql(page, "set threads = 1")).toMatch(/^Done · /);
+    await expect(engine).toContainText('cache off: "set threads = 1" may have changed');
+    await setSql(page, "select count(*) from (select distinct * from lake.raw.ffiec.hmda.lar)");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(run).toHaveText(/^Running · /, { timeout: 30_000 });
+    await page
+      .getByRole("button", { name: "Restart engine — temp tables & settings are lost" })
+      .click();
+    await expect(run).toHaveText(
+      "Cancelled — engine was restarted; in-memory tables and settings were lost",
+    );
+    await expect(page.locator("#run-status > pre")).toHaveCount(0);
+    await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test("a result another tab's Clear cache deleted is discarded on the next page read", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  await watchLines(context);
+  const first = await context.newPage();
+  const second = await context.newPage();
+  try {
+    await first.goto("/");
+    await second.goto("/");
+    await expect(ui(first).engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    await expect(ui(second).engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    expect(await runSql(first, "select * from range(5000)")).toMatch(/^Done · 5,000 rows · /);
+    await ui(second).button("Clear cache").click();
+    await expect(ui(second).cacheBar).toContainText("Cleared 1 cached result");
+    await ui(first).button("Next").click();
+    // The RUN line, the header and the pager all stop saying the result is there.
+    await expect(ui(first).run).toHaveText(
+      "Result discarded: another tab's Clear cache or startup sweep deleted it (5,000 rows) — " +
+        "run again to see it",
+    );
+    await expect(first.getByRole("region", { name: "Result" })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
