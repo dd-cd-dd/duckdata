@@ -144,10 +144,15 @@ const engineFixtures: [string, EngineView][] = [
       progress: { kind: "none" },
     },
   ],
-  ["ready", { s: "ready", lake, bootMs: 4200, republishCheck: "on", cache: { kind: "on" } }],
+  ["ready", { s: "ready", lake, bootMs: 4200, cache: { kind: "on" } }],
   [
     "ready no republish",
-    { s: "ready", lake, bootMs: 4200, republishCheck: "off", cache: { kind: "on" } },
+    {
+      s: "ready",
+      lake: { ...lake, catalogFingerprint: { kind: "off" } },
+      bootMs: 4200,
+      cache: { kind: "on" },
+    },
   ],
   [
     "ready cache off",
@@ -155,7 +160,6 @@ const engineFixtures: [string, EngineView][] = [
       s: "ready",
       lake,
       bootMs: 4200,
-      republishCheck: "on",
       cache: {
         kind: "off",
         cause: { kind: "statement", firstLine: "create temp table t as select 1 x" },
@@ -168,7 +172,6 @@ const engineFixtures: [string, EngineView][] = [
       s: "ready",
       lake,
       bootMs: 4200,
-      republishCheck: "on",
       cache: { kind: "off", cause: { kind: "one-of", statements: 3 } },
     },
   ],
@@ -693,7 +696,6 @@ describe("gates", () => {
     s: "ready",
     lake,
     bootMs: 1,
-    republishCheck: "on",
     cache: { kind: "on" },
   };
   const known: CacheView = {
@@ -780,7 +782,6 @@ describe("cache bar", () => {
     s: "ready",
     lake,
     bootMs: 1,
-    republishCheck: "on",
     cache: { kind: "on" },
   };
   it("counts reusable results", () => {

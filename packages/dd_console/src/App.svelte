@@ -210,7 +210,6 @@
           s: "ready",
           lake: msg.lake,
           bootMs: msg.bootMs,
-          republishCheck: msg.lake.catalogFingerprint.kind,
           cache: { kind: "on" },
         };
         catalog = {

@@ -43,7 +43,6 @@ export type EngineView =
       s: "ready";
       lake: LakeIdentity;
       bootMs: number;
-      republishCheck: "on" | "off";
       cache: { kind: "on" } | { kind: "off"; cause: CacheOffCause };
     }
   /** [Reattach] starts a new worker. */
@@ -177,7 +176,7 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
         `(${lake.snapshotTime}) · DuckDB ${lake.duckdbVersion} (wasm ${lake.wasmPackage}) · ` +
         `memory limit ${String(MEMORY_LIMIT_GB)} GB, no spilling`;
       const republish =
-        view.republishCheck === "off"
+        lake.catalogFingerprint.kind === "off"
           ? " · republish check off (server sends no ETag/Last-Modified)"
           : "";
       const cacheOff =
@@ -578,12 +577,12 @@ export function fmtBytes(bytes: number): string {
 }
 
 /** A running timer: 2140 → "2.1 s"; never negative. */
-export function fmtElapsed(ms: number): string {
+function fmtElapsed(ms: number): string {
   return `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 }
 
 /** A measured duration: 1240 → "1.24 s". */
-export function fmtDuration(ms: number): string {
+function fmtDuration(ms: number): string {
   return `${(Math.max(0, ms) / 1000).toFixed(2)} s`;
 }
 
