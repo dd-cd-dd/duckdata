@@ -24,7 +24,7 @@ from duckdata import open_lake, tables
 
 type Execute = Callable[[str], None]
 
-SAE_ROWS: Final = ("28", "2", "13", "1", "13", "1", "13", "1", "4")
+SAE_ROWS: Final = ("28", "2", "14", "1", "13", "1", "13", "1", "4")
 """The rows of each seeded SAE table, in ``SAE_TABLES`` order."""
 WORKBOOK: Final = re.compile(r"oesm[0-9]{2}all")
 """The name of a yearly all-data workbook's table in ``lake.raw.bls.oews``."""
