@@ -317,7 +317,7 @@ def _codes(geography: QcewGeography) -> str:
 
 def _where(period: QcewPeriod) -> str:
     """The SQL predicate selecting ``period``'s rows of its single file: literals only."""
-    return f"year = {int(period.year)} and qtr = '{period.qtr}'"
+    return f"year = {period.year} and qtr = '{period.qtr}'"
 
 
 def build_qcew(

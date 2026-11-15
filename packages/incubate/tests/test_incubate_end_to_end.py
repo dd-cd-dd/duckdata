@@ -74,8 +74,8 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     do. The lake ends up with ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three
     ``time.series`` raw schemas empty (their sinks create the tables), ``raw.bls.qcew`` holding
     V5's seven tables, ``raw.ffiec.hmda`` V6's two, ``data.bls.oews`` V10's eight (V7's two
-    dropped) and ``.ces`` and ``.qcew`` two each (V8-V9), each raw QCEW and HMDA table
-    partitioned by ``filename``.
+    dropped), ``.ces`` V8's two and ``.qcew`` V14's twelve (V9's two dropped), each raw QCEW and
+    HMDA table partitioned by ``filename``.
 
     ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is
     rebuilt with the recursive CTE of ``duckdata.tables``, inlined: ``incubate`` does not depend on
@@ -98,6 +98,7 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
         "V9__data_bls_qcew.sql",
         "V10__data_bls_oews_by_question.sql",
         "V11__file_size_cap.sql",
+        "V14__data_bls_qcew_by_geography.sql",
     ]
     assert run(inc, limit=None, repeatables=False).results == []
 
@@ -128,8 +129,18 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             ("data.bls.oews", "nonmetro"),
             ("data.bls.oews", "series"),
             ("data.bls.oews", "state"),
-            ("data.bls.qcew", "annual"),
-            ("data.bls.qcew", "quarterly"),
+            ("data.bls.qcew", "county_annual"),
+            ("data.bls.qcew", "county_quarterly"),
+            ("data.bls.qcew", "csa_annual"),
+            ("data.bls.qcew", "csa_quarterly"),
+            ("data.bls.qcew", "microsa_annual"),
+            ("data.bls.qcew", "microsa_quarterly"),
+            ("data.bls.qcew", "msa_annual"),
+            ("data.bls.qcew", "msa_quarterly"),
+            ("data.bls.qcew", "national_annual"),
+            ("data.bls.qcew", "national_quarterly"),
+            ("data.bls.qcew", "state_annual"),
+            ("data.bls.qcew", "state_quarterly"),
             ("raw", None),
             ("raw.bls", None),
             ("raw.bls.ces", None),
