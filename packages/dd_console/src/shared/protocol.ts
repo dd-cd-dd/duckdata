@@ -135,11 +135,19 @@ const LakeIdentitySchema = v.object({
 });
 export type LakeIdentity = v.InferOutput<typeof LakeIdentitySchema>;
 
-/** `message` is always verbatim, so DuckDB's LINE n and caret line up. */
-export const RunErrorSchema = v.object({
-  kind: v.picklist(["engine", "storage", "removed", "internal"]),
-  message: v.string(),
-});
+/**
+ * Why a run failed. `message` is always verbatim, so DuckDB's LINE n and caret line up.
+ * "storage-full": browser storage refused a write (QuotaExceededError); "storage": any other
+ * browser storage failure; "removed": another tab deleted the stored result, which only the UI
+ * sees, and which needs no message.
+ */
+const RunErrorSchema = v.variant("kind", [
+  v.object({ kind: v.literal("engine"), message: v.string() }),
+  v.object({ kind: v.literal("storage-full"), message: v.string() }),
+  v.object({ kind: v.literal("storage"), message: v.string() }),
+  v.object({ kind: v.literal("removed") }),
+  v.object({ kind: v.literal("internal"), message: v.string() }),
+]);
 export type RunError = v.InferOutput<typeof RunErrorSchema>;
 
 export const CacheabilitySchema = v.variant("kind", [

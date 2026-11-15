@@ -338,20 +338,16 @@ function failedLine(
   stored: { kind: "stored"; m: FailedManifest } | { kind: "unknown" },
   cache: CacheView,
 ): StatusLine<RunAction> {
-  const pre: Detail = { kind: "pre", text: error.message };
   switch (error.kind) {
     case "engine": {
       const prefix = duckdbErrorPrefix(error.message);
       return {
         text: prefix.kind === "prefix" ? `Failed: ${prefix.prefix}` : "Failed (DuckDB error)",
-        detail: pre,
+        detail: { kind: "pre", text: error.message },
         actions: [],
       };
     }
-    case "storage": {
-      if (!error.message.includes("QuotaExceededError")) {
-        return { text: "Failed (browser storage)", detail: pre, actions: [] };
-      }
+    case "storage-full": {
       const cachedBytes = cache.kind === "unknown" ? 0 : cache.stats.reusableBytes;
       const progress =
         stored.kind === "stored"
@@ -366,10 +362,16 @@ function failedLine(
           : " — nothing is cached to clear: add a LIMIT or aggregate so the result is smaller";
       return {
         text: `Failed: browser storage full${progress}${advice}`,
-        detail: pre,
+        detail: { kind: "pre", text: error.message },
         actions: [],
       };
     }
+    case "storage":
+      return {
+        text: "Failed (browser storage)",
+        detail: { kind: "pre", text: error.message },
+        actions: [],
+      };
     case "removed":
       return {
         text:
@@ -379,7 +381,11 @@ function failedLine(
         actions: [],
       };
     case "internal":
-      return { text: "Failed (internal)", detail: pre, actions: [] };
+      return {
+        text: "Failed (internal)",
+        detail: { kind: "pre", text: error.message },
+        actions: [],
+      };
   }
 }
 

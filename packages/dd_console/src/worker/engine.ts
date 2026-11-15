@@ -208,6 +208,10 @@ function crashOf(e: unknown): { kind: "crash"; text: string } | { kind: "none" }
 
 const STORAGE_ERRORS = ["QuotaExceededError", "NoModificationAllowedError", "NotFoundError"];
 
+/** Browser storage refused a write because this site's quota is used up. */
+const storageFull = (e: unknown): boolean =>
+  e instanceof DOMException && e.name === "QuotaExceededError";
+
 function runError(e: unknown): RunError {
   const crash = crashOf(e);
   if (crash.kind === "crash") {
@@ -220,7 +224,7 @@ function runError(e: unknown): RunError {
     return { kind: "engine", message: e.message };
   }
   if (e instanceof DOMException && STORAGE_ERRORS.includes(e.name)) {
-    return { kind: "storage", message: errorText(e) };
+    return { kind: storageFull(e) ? "storage-full" : "storage", message: errorText(e) };
   }
   return { kind: "internal", message: errorText(e) };
 }
@@ -790,7 +794,7 @@ type Outcome =
 
 /** This site's storage quota and use, when `e` says browser storage is full. */
 async function quotaIfFull(e: unknown): Promise<Quota> {
-  if (!(e instanceof DOMException && e.name === "QuotaExceededError")) {
+  if (!storageFull(e)) {
     return { kind: "not-measured" };
   }
   const empty: StorageEstimate = {};
@@ -1147,7 +1151,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
       // written, the UI hears it by message.
       await removeEntry(keyDir, arrowsFileName(runId), false).catch(() => undefined);
       const error: RunError = {
-        kind: "storage",
+        kind: storageFull(e) ? "storage-full" : "storage",
         message:
           outcome.kind === "done"
             ? "the whole result was stored, but recording that it finished failed, so it was " +

@@ -279,7 +279,7 @@ const runFixtures: [string, RunView][] = [
       runId: RUN_ID,
       from: "manifest",
       m: failed(
-        { kind: "storage", message: "QuotaExceededError: full" },
+        { kind: "storage-full", message: "QuotaExceededError: full" },
         {
           phase: "streaming",
           rowsStored: 2_263_033,
@@ -296,7 +296,7 @@ const runFixtures: [string, RunView][] = [
       runId: RUN_ID,
       from: "manifest",
       m: failed(
-        { kind: "storage", message: "QuotaExceededError: full" },
+        { kind: "storage-full", message: "QuotaExceededError: full" },
         { phase: "streaming", rowsStored: 1000, bytesStored: 24_000_000 },
       ),
     },
@@ -307,7 +307,7 @@ const runFixtures: [string, RunView][] = [
       s: "failed",
       runId: RUN_ID,
       from: "ui",
-      error: { kind: "removed", message: "Result was removed" },
+      error: { kind: "removed" },
     },
   ],
   [
@@ -516,7 +516,7 @@ describe("runLine", () => {
       runId: RUN_ID,
       from: "manifest",
       m: failed(
-        { kind: "storage", message: "QuotaExceededError: full" },
+        { kind: "storage-full", message: "QuotaExceededError: full" },
         { phase: "streaming", rowsStored: 1000, bytesStored: 24_000_000 },
       ),
     };
@@ -531,7 +531,7 @@ describe("runLine", () => {
           s: "failed",
           runId: RUN_ID,
           from: "ui",
-          error: { kind: "storage", message: "QuotaExceededError: full" },
+          error: { kind: "storage-full", message: "QuotaExceededError: full" },
         },
         cacheWith(0),
         NOW,

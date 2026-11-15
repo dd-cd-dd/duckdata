@@ -5,6 +5,7 @@ import {
   type CatalogNode,
   type FromWorker,
   type LakeIdentity,
+  type RunError,
   type RunManifest,
   type ToWorker,
   arrowsFileName,
@@ -70,16 +71,24 @@ const manifests: RunManifest[] = [
     bytesStored: 0,
     quota: { kind: "not-measured" },
   })),
-  ...(["engine", "storage", "removed", "internal"] as const).map((kind): RunManifest => ({
+  ...(
+    [
+      { kind: "engine", message: "x" },
+      { kind: "storage-full", message: "QuotaExceededError: x" },
+      { kind: "storage", message: "NotFoundError: x" },
+      { kind: "removed" },
+      { kind: "internal", message: "x" },
+    ] satisfies RunError[]
+  ).map((error: RunError): RunManifest => ({
     ...base,
     state: "failed",
     finishedAt: 1_794_770_001_000,
     phase: "streaming",
-    error: { kind, message: "x" },
+    error,
     rowsStored: 2048,
     bytesStored: 41_200,
     quota:
-      kind === "storage"
+      error.kind === "storage-full"
         ? { kind: "measured", quotaBytes: 3_000_000, usageBytes: 2_900_000 }
         : { kind: "not-measured" },
   })),
@@ -199,7 +208,7 @@ describe("OPFS names", () => {
 
 describe("RunManifestSchema", () => {
   it("accepts every state, phase, error kind and cacheability", () => {
-    expect(manifests).toHaveLength(17);
+    expect(manifests).toHaveLength(18);
     for (const m of manifests) {
       const parsed = v.safeParse(RunManifestSchema, JSON.parse(JSON.stringify(m)));
       expect(parsed.success, JSON.stringify(m)).toBe(true);

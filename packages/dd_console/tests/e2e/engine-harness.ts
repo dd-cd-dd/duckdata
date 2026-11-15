@@ -124,7 +124,7 @@ async function outcome(key: string, runId: string, source: string): Promise<stri
         await tick();
         continue;
       case "failed":
-        return `${source} failed ${m.phase} ${m.error.kind}: ${m.error.message}`;
+        return `${source} failed ${m.phase} ${m.error.kind}: ${m.error.kind === "removed" ? "" : m.error.message}`;
       case "cancelled":
         return `${source} cancelled ${m.phase}`;
       case "done": {

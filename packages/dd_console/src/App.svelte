@@ -345,11 +345,7 @@
           if (Date.now() - since <= STALE_MS) {
             later();
           } else if (read.kind === "removed") {
-            failRun(runId, {
-              kind: "removed",
-              message:
-                "Result was removed from browser storage by another tab (its Clear cache or startup sweep) — run again",
-            });
+            failRun(runId, { kind: "removed" });
           } else {
             failRun(runId, internal(`manifest unreadable for ${String(STALE_MS / 1000)} s`));
           }
