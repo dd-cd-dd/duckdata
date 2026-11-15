@@ -297,6 +297,11 @@ The build (`dd_clean/bls/_qcew.py`, V14) follows sections 1-6 except as listed; 
 - **Memory.** One county quarter built, collected and checked (the checks re-read the period's raw keys) peaks at
   3.75 GB RSS in 5.5 s (2026 Q1, 2,908,274 rows); the annual county year 3.71 GB in 5.0 s; all twelve tables over
   every loaded period 4.63 GB in 46 s, one process. The 2.47 GB of section 6 was a read-and-sort probe without checks.
+  Refined (2026-11-15): the rows are sorted before the title joins and each title decoded once, and `rows_reconcile`
+  reads 4 key columns with the fillers dropped in the scan. One county quarter now collects at 2.9 GB and is checked
+  at 3.2 GB; `dd-clean bls build qcew.county_quarterly` over its 5 quarters peaks at 4.07 GB in 23 s (4.76 GB
+  before), `qcew.county_annual` at 3.37 GB in 5 s (3.78 GB), of which DuckDB's parquet write of a period is
+  1.9 GB. Every table's rows and cells are unchanged (row count, row hash and null counts per column).
 - **A period with no rows fails.** `write_qcew` refuses an empty frame (as `dd_clean._polars.replace` does), so a
   geography absent from a yearly file (none in 2025-2026) would fail that period. A history build must check this
   for the years before MicroSAs and CSAs were delineated.
