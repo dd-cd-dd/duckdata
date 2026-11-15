@@ -241,7 +241,7 @@
         return;
       case "cache-off":
         if (engineView.s === "ready") {
-          engineView = { ...engineView, cache: { kind: "off", sqlFirstLine: msg.sqlFirstLine } };
+          engineView = { ...engineView, cache: { kind: "off", cause: msg.cause } };
         }
         return;
       case "accepted":

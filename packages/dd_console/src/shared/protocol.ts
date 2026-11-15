@@ -160,6 +160,11 @@ const CacheabilitySchema = v.variant("kind", [
     volatile: v.array(v.string()),
     outsideLake: v.array(v.string()),
   }),
+  /**
+   * EXPLAIN [ANALYZE] of a SELECT: a plan (with timings for ANALYZE), never cached; it cannot change
+   * session state, so the cache stays on.
+   */
+  v.object({ kind: v.literal("explain") }),
   /** DDL, DML, SET, …: not cached, and turns this engine's cache off. */
   v.object({ kind: v.literal("not-select") }),
   /** This engine's cache was already off. */
@@ -302,6 +307,16 @@ const ClearedSchema = v.variant("kind", [
 ]);
 export type Cleared = v.InferOutput<typeof ClearedSchema>;
 
+/**
+ * Which statement turned an engine's cache off: its first line of code, or, when no single
+ * statement of the text could be named, how many statements the text had.
+ */
+const CacheOffCauseSchema = v.variant("kind", [
+  v.object({ kind: v.literal("statement"), firstLine: v.string() }),
+  v.object({ kind: v.literal("one-of"), statements: CountSchema }),
+]);
+export type CacheOffCause = v.InferOutput<typeof CacheOffCauseSchema>;
+
 // ---------------------------------------------------------------------------------------------
 // Worker messages. Both onmessage handlers take MessageEvent<unknown> and parse with these.
 // ---------------------------------------------------------------------------------------------
@@ -338,7 +353,7 @@ export const FromWorkerSchema = v.variant("type", [
   v.object({
     type: v.literal("cache-off"),
     becauseRunId: RunIdSchema,
-    sqlFirstLine: v.string(),
+    cause: CacheOffCauseSchema,
   }),
   v.object({
     type: v.literal("accepted"),

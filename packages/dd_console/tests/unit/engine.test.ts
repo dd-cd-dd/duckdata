@@ -14,7 +14,7 @@ import {
 } from "@duckdb/duckdb-wasm/blocking";
 import { beforeAll, describe, expect, it } from "vitest";
 import { duckdbErrorPrefix, duckdbErrorText, MEMORY_LIMIT_GB } from "../../src/shared/protocol";
-import { classifySql, MEMORY_SQL } from "../../src/shared/sql";
+import { classifySql, MEMORY_SQL, SAMPLE_WITHOUT_SEED } from "../../src/shared/sql";
 import { rowsFromStream } from "../../src/store";
 
 const DIST = new URL("../../node_modules/@duckdb/duckdb-wasm/dist/", import.meta.url);
@@ -137,6 +137,8 @@ describe("classifySql", () => {
     ["select * from repeat(1, 3), generate_series(2), unnest([1])", 1],
     // A column that happens to be named like a clock function, qualified, is just a column.
     ["select x.current_date from (select 1 current_date) x", 1],
+    // A sample with a seed draws the same rows every run.
+    ["select * from range(10) t(i) using sample 10% (bernoulli, 42)", 1],
   ])("accepts %s as a cacheable SELECT", (sql, n) => {
     expect(classified(sql)).toEqual(select(n));
   });
@@ -158,6 +160,10 @@ describe("classifySql", () => {
     // Listed as CONSISTENT by duckdb_functions(), but they read the clock.
     ["select current_localtimestamp() t", "current_localtimestamp"],
     ["select current_localtime() t", "current_localtime"],
+    // A sample with no REPEATABLE seed draws new rows on every run.
+    ["select * from range(10) t(i) using sample 10%", SAMPLE_WITHOUT_SEED],
+    ["select * from range(10) tablesample 5%", SAMPLE_WITHOUT_SEED],
+    ["select * from (select 1) using sample reservoir(1000 rows)", SAMPLE_WITHOUT_SEED],
   ])("marks %s volatile because of %s", (sql, name) => {
     expect(classified(sql)).toEqual(select(1, [name]));
   });

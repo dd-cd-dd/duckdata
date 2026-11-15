@@ -6,6 +6,7 @@
 import type { Table, TypeMap } from "apache-arrow";
 import {
   BOOT_STALL_MS,
+  type CacheOffCause,
   type CacheStats,
   type CancelledManifest,
   type Cleared,
@@ -43,7 +44,7 @@ export type EngineView =
       lake: LakeIdentity;
       bootMs: number;
       republishCheck: "on" | "off";
-      cache: { kind: "on" } | { kind: "off"; sqlFirstLine: string };
+      cache: { kind: "on" } | { kind: "off"; cause: CacheOffCause };
     }
   /** [Reattach] starts a new worker. */
   | { s: "lake-changed"; lake: LakeIdentity }
@@ -181,7 +182,11 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
           : "";
       const cacheOff =
         view.cache.kind === "off"
-          ? ` · cache off: "${view.cache.sqlFirstLine}" may have changed session state — restart engine to re-enable`
+          ? ` · cache off: ${
+              view.cache.cause.kind === "statement"
+                ? `"${view.cache.cause.firstLine}"`
+                : `one of the ${fmtCount(view.cache.cause.statements)} statements`
+            } may have changed session state — restart engine to re-enable`
           : "";
       return {
         text: base + republish + cacheOff,
@@ -286,9 +291,11 @@ export function runLine(view: RunView, cache: CacheView, now: number): StatusLin
                   ? [`reads outside the lake: ${c.outsideLake.join(", ")}`]
                   : []),
               ].join("; ")})`
-            : c.kind === "not-select"
-              ? " · not cached (statement may change session state, so it turned the cache off for the engine that ran it)"
-              : " · not cached (the cache was off for the engine that ran it)";
+            : c.kind === "explain"
+              ? " · not cached (EXPLAIN output)"
+              : c.kind === "not-select"
+                ? " · not cached (statement may change session state, so it turned the cache off for the engine that ran it)"
+                : " · not cached (the cache was off for the engine that ran it)";
       const lateCancel =
         view.cancel.kind === "requested" ? " · finished before the cancel took effect" : "";
       return {

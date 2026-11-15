@@ -180,8 +180,16 @@ async function main(): Promise<void> {
       out(`other ${JSON.stringify(reply)}`);
     }
   }
-  const cacheOff = seen.filter((m) => m.type === "cache-off").length;
-  out(`end cache-off=${String(cacheOff)}`);
+  const causes = seen.flatMap((m) =>
+    m.type !== "cache-off"
+      ? []
+      : [
+          m.cause.kind === "statement"
+            ? ` "${m.cause.firstLine}"`
+            : ` one-of-${String(m.cause.statements)}`,
+        ],
+  );
+  out(`end cache-off=${String(causes.length)}${causes.join("")}`);
 }
 
 main()

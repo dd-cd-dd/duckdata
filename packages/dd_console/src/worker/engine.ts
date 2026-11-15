@@ -34,6 +34,7 @@ import * as v from "valibot";
 import {
   arrowsFileName,
   type Cacheability,
+  type CacheOffCause,
   type CatalogFingerprint,
   type CacheMode,
   type CacheStats,
@@ -72,12 +73,15 @@ import {
   buildCatalog,
   classifySql,
   COLUMNS_SQL,
+  explainedStatement,
   EXTENSIONS,
+  firstCodeLine,
   KEYWORDS_SQL,
   MEMORY_SQL,
   QUOTE_CATEGORIES,
   SCHEMAS_SQL,
   SNAPSHOT_SQL,
+  splitStatements,
   TIMEZONE_SQL,
   VERSION_SQL,
   type ColumnRow,
@@ -318,22 +322,64 @@ function textListAt<T extends TypeMap>(
   return list.items;
 }
 
-/**
- * classifySql's verdict, plus what came back, for the boot probe's error message. "empty" is text
- * that parses to no statement at all (only comments). `parse` is "rejected" only when DuckDB's
- * parser rejected the whole text, so running it runs nothing.
- */
-function classify(
-  conn: DuckDBConnection,
-  sql: string,
-):
+type Classified =
   | { kind: "empty"; seen: string }
   | {
       kind: "statements";
       cacheability: Exclude<Cacheability, { kind: "cache-off" }>;
       parse: "rejected" | "parsed";
       seen: string;
-    } {
+    };
+
+/**
+ * classifyText's verdict, except that one EXPLAIN [ANALYZE] of a SELECT, which json_serialize_sql
+ * cannot serialize, is "explain": it changes no session state, so it must not turn the cache off.
+ */
+function classify(conn: DuckDBConnection, sql: string): Classified {
+  const whole = classifyText(conn, sql);
+  const explain = explainedStatement(sql);
+  if (
+    whole.kind === "statements" &&
+    whole.cacheability.kind === "not-select" &&
+    whole.parse === "parsed" &&
+    explain.kind === "explain" &&
+    splitStatements(sql).length === 1
+  ) {
+    const inner = classifyText(conn, explain.statement);
+    if (inner.kind === "statements" && inner.cacheability.kind !== "not-select") {
+      return { ...whole, cacheability: { kind: "explain" } };
+    }
+  }
+  return whole;
+}
+
+/**
+ * The first statement of `sql` that may change session state, named for the ENGINE line: each
+ * statement (split as splitStatements does) is classified on its own until one is not a SELECT.
+ * "one-of" when none is, which happens only when DuckDB splits the text differently, or when
+ * classifying fails.
+ */
+function cacheOffCause(conn: DuckDBConnection, sql: string): CacheOffCause {
+  const statements = splitStatements(sql);
+  try {
+    for (const statement of statements) {
+      const verdict = classify(conn, statement);
+      if (verdict.kind === "statements" && verdict.cacheability.kind === "not-select") {
+        return { kind: "statement", firstLine: firstCodeLine(statement) };
+      }
+    }
+  } catch {
+    // A statement that cannot be classified is not named; the count still is.
+  }
+  return { kind: "one-of", statements: statements.length };
+}
+
+/**
+ * classifySql's verdict, plus what came back, for the boot probe's error message. "empty" is text
+ * that parses to no statement at all (only comments). `parse` is "rejected" only when DuckDB's
+ * parser rejected the whole text, so running it runs nothing.
+ */
+function classifyText(conn: DuckDBConnection, sql: string): Classified {
   const table = conn.query<{
     e: Utf8;
     et: Utf8;
@@ -1166,11 +1212,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     const engineNow = currentEngine();
     if (base.cacheability.kind === "not-select" && !ranNothing && engineNow.s === "ready") {
       engine = { ...engineNow, cache: { kind: "off" } };
-      post({
-        type: "cache-off",
-        becauseRunId: runId,
-        sqlFirstLine: base.sqlNormalized.split("\n", 1)[0] ?? "",
-      });
+      post({ type: "cache-off", becauseRunId: runId, cause: cacheOffCause(engineNow.conn, sql) });
     }
     try {
       await writeManifest(keyDir, terminal);

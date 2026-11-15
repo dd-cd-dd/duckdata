@@ -77,6 +77,8 @@ A result is reused only when it is safe to:
     SQL-standard clock value (`current_date`, `current_timestamp`, `current_time`, `localtime`,
     `localtimestamp`, which the parser sees as column names), and none of the clock functions
     that DuckDB mislabels or lists only once ICU loads (`current_localtimestamp()`, `today()`, …);
+  - no `USING SAMPLE` / `TABLESAMPLE` without a `REPEATABLE` seed: it draws new rows every run
+    (`not cached (can change between runs: sample (no seed))`); with a seed it is cached;
   - no table function in a FROM clause but `range`, `generate_series`, `unnest` and `repeat`
     (`read_csv` and friends read data outside the lake snapshot). Only FROM-clause calls count as
     table functions, so the string function `repeat('ab', 2)` is fine.
@@ -86,9 +88,12 @@ A result is reused only when it is safe to:
 
 - Text with no statement in it (empty, or only comments) is not run, and says
   `Nothing to run (editor is empty or only comments)`.
+- `EXPLAIN` and `EXPLAIN ANALYZE` of a SELECT are never cached (`not cached (EXPLAIN output)`)
+  and leave the cache on.
 - The first statement that is not a SELECT (`create temp table`, `set`, …) turns the cache off for
-  that engine, because it may change what later SQL means. The ENGINE line says so; [Restart
-  engine] turns it back on. Text that DuckDB's parser rejects as a whole (`selec 1`) runs nothing,
+  that engine, because it may change what later SQL means. The ENGINE line says so and quotes that
+  statement's first line of code (`cache off: "set threads = 1" may have changed session state`);
+  [Restart engine] turns it back on. Text that DuckDB's parser rejects as a whole (`selec 1`) runs nothing,
   so it does not count; a statement that fails part-way still does, because the statements before
   it already ran.
 - [Run fresh] on a CACHED result runs that result's SQL again regardless, even if the editor has

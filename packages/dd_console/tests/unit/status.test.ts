@@ -156,7 +156,20 @@ const engineFixtures: [string, EngineView][] = [
       lake,
       bootMs: 4200,
       republishCheck: "on",
-      cache: { kind: "off", sqlFirstLine: "create temp table t as select 1 x" },
+      cache: {
+        kind: "off",
+        cause: { kind: "statement", firstLine: "create temp table t as select 1 x" },
+      },
+    },
+  ],
+  [
+    "ready cache off unnamed",
+    {
+      s: "ready",
+      lake,
+      bootMs: 4200,
+      republishCheck: "on",
+      cache: { kind: "off", cause: { kind: "one-of", statements: 3 } },
     },
   ],
   ["lake-changed", { s: "lake-changed", lake }],
@@ -386,6 +399,9 @@ describe("engineLine", () => {
       / · cache off: "create temp table t as select 1 x" may have changed session state — restart engine to re-enable$/,
     );
     expect(by["ready cache off"]?.actions).toEqual(["reset-engine"]);
+    expect(by["ready cache off unnamed"]?.text).toMatch(
+      / · cache off: one of the 3 statements may have changed session state — restart engine to re-enable$/,
+    );
     expect(by["lake-changed"]?.text).toBe(
       "Lake was republished since this engine attached (it had snapshot 239)",
     );
@@ -585,6 +601,9 @@ describe("runLine", () => {
     // Past tense and about the engine that ran it, so it stays true after a restart.
     expect(fresh(done({ cacheability: { kind: "not-select" } }))).toMatch(
       / · not cached \(statement may change session state, so it turned the cache off for the engine that ran it\)$/,
+    );
+    expect(fresh(done({ cacheability: { kind: "explain" } }))).toMatch(
+      / · not cached \(EXPLAIN output\)$/,
     );
     expect(fresh(done({ cacheability: { kind: "cache-off" } }))).toMatch(
       / · not cached \(the cache was off for the engine that ran it\)$/,

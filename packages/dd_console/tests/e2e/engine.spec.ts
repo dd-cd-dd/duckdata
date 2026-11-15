@@ -61,7 +61,7 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   expect(lines.slice(-3)).toEqual([
     expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=1$/),
     expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=1$/),
-    "end cache-off=1",
+    'end cache-off=1 "create temp table t as select 1 x"',
   ]);
 });
 
@@ -119,7 +119,7 @@ test("a Parser Error raised after earlier statements ran still turns the cache o
   // The error's own lines (LINE 1 and the caret) come before the next run's line.
   expect(lines.slice(-2)).toEqual([
     expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=99$/),
-    "end cache-off=1",
+    'end cache-off=1 "create temp table t9 as select 99 x"',
   ]);
 });
 
@@ -165,7 +165,7 @@ test("attaches and reads through a server that enforces If-Match (duckdb-wasm#23
   expect(served.filter((r) => r.status === 412)).toEqual([]);
 });
 
-test("classifies clock functions, generating functions and comment-only text in the browser", async ({
+test("classifies clock functions, generating functions, samples, EXPLAIN and comments in the browser", async ({
   page,
 }) => {
   const lines = await harness(page, [
@@ -175,6 +175,12 @@ test("classifies clock functions, generating functions and comment-only text in 
     ["sql", "select upper('a') u, repeat('ab', 2) r"],
     ["sql", "select upper('a') u, repeat('ab', 2) r"],
     ["sql", "-- just a comment"],
+    ["sql", "select count(*) n from range(1000000) t(i) using sample 10%"],
+    ["sql", "select count(*) n from range(1000000) t(i) using sample 10%"],
+    ["sql", "select count(*) n from range(1000) tablesample 50% (bernoulli, 42)"],
+    ["sql", "select count(*) n from range(1000) tablesample 50% (bernoulli, 42)"],
+    ["sql", "explain select 1"],
+    ["sql", "-- why\nexplain analyze select count(*) from range(10)"],
   ]);
   // The clock is read on every run: never served from the cache.
   expect(lines.slice(1)).toEqual([
@@ -191,7 +197,31 @@ test("classifies clock functions, generating functions and comment-only text in 
     expect.stringMatching(/^fresh done rows=1 .* cacheability=cacheable first=A$/),
     expect.stringMatching(/^cache done rows=1 .* cacheability=cacheable first=A$/),
     "rejected empty-sql",
+    // A sample with no seed is drawn afresh every run; one with a seed is cached.
+    expect.stringMatching(
+      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=sample \(no seed\);outside=\) /,
+    ),
+    expect.stringMatching(
+      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=sample \(no seed\);outside=\) /,
+    ),
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=cacheable /),
+    expect.stringMatching(/^cache done rows=1 .* cacheability=cacheable /),
+    // EXPLAIN changes no session state: not cached, and the cache stays on.
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=explain /),
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=explain /),
     "end cache-off=0",
+  ]);
+});
+
+test("names the statement that turned the cache off, not the editor's first line", async ({
+  page,
+}) => {
+  const lines = await harness(page, [
+    ["sql", "-- my notes about this query\nselect 1;\nset threads = 1;\nselect 2"],
+  ]);
+  expect(lines.slice(1)).toEqual([
+    expect.stringMatching(/^fresh done rows=1 .* cacheability=not-select first=2$/),
+    'end cache-off=1 "set threads = 1"',
   ]);
 });
 

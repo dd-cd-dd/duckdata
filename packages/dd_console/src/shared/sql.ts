@@ -46,21 +46,7 @@ export function splitStatements(sql: string): string[] {
       continue;
     }
     if (sql.startsWith("/*", i)) {
-      let depth = 0;
-      while (i < sql.length) {
-        if (sql.startsWith("/*", i)) {
-          depth += 1;
-          i += 2;
-        } else if (sql.startsWith("*/", i)) {
-          depth -= 1;
-          i += 2;
-          if (depth === 0) {
-            break;
-          }
-        } else {
-          i += 1;
-        }
-      }
+      i = blockCommentEnd(sql, i);
       continue;
     }
     if (c === ";") {
@@ -100,6 +86,68 @@ export function splitStatements(sql: string): string[] {
     statements.push(sql.slice(start).trim());
   }
   return statements;
+}
+
+/** The index just past the (nested) block comment that opens at `start`, or the text's end. */
+function blockCommentEnd(sql: string, start: number): number {
+  let depth = 0;
+  let i = start;
+  while (i < sql.length) {
+    if (sql.startsWith("/*", i)) {
+      depth += 1;
+      i += 2;
+    } else if (sql.startsWith("*/", i)) {
+      depth -= 1;
+      i += 2;
+      if (depth === 0) {
+        return i;
+      }
+    } else {
+      i += 1;
+    }
+  }
+  return i;
+}
+
+/** The text from its first code on: leading blanks, `--` comments and block comments skipped. */
+export function skipLeadingComments(sql: string): string {
+  let i = 0;
+  for (;;) {
+    while (i < sql.length && /\s/.test(sql.charAt(i))) {
+      i += 1;
+    }
+    if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i);
+      i = end < 0 ? sql.length : end + 1;
+    } else if (sql.startsWith("/*", i)) {
+      i = blockCommentEnd(sql, i);
+    } else {
+      return sql.slice(i);
+    }
+  }
+}
+
+/**
+ * A statement's first line of code, to name it in one line: `-- notes\nselect 1` → `select 1`.
+ * Empty for text that is only comments.
+ */
+export function firstCodeLine(statement: string): string {
+  return skipLeadingComments(statement).split("\n", 1)[0] ?? "";
+}
+
+/**
+ * The statement an EXPLAIN [ANALYZE] [(options)] explains, or "other" for any other text. Plain
+ * EXPLAIN runs nothing; EXPLAIN ANALYZE runs the statement, so the worker only treats it as
+ * harmless when the explained statement is itself a SELECT.
+ */
+export function explainedStatement(
+  sql: string,
+): { kind: "explain"; statement: string } | { kind: "other" } {
+  const text = skipLeadingComments(sql);
+  const match = /^explain(?:\s+analyze)?(?:\s*\([^()]*\))?\s/i.exec(text);
+  return match === null
+    ? { kind: "other" }
+    : { kind: "explain", statement: text.slice(match[0].length) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -197,6 +245,9 @@ const CLOCK_FUNCTIONS = [
 /** Table functions that only generate values from their arguments, so they are safe to cache. */
 const GENERATING_TABLE_FUNCTIONS = ["range", "generate_series", "unnest", "repeat"] as const;
 
+/** The name `volatile` gives a sample clause with no seed (json_serialize_sql: repeatable false). */
+export const SAMPLE_WITHOUT_SEED = "sample (no seed)";
+
 const sqlList = (names: readonly string[]): string => names.map(sqlString).join(", ");
 
 /**
@@ -207,8 +258,9 @@ const sqlList = (names: readonly string[]): string => names.map(sqlString).join(
  *   rejected the whole text, so running it runs no statement at all.
  * - n counts the statements when e is false: 0 for text that is only comments.
  * - volatile: what makes the result change between runs. Functions called by name whose
- *   stability is not CONSISTENT (now, random), CLOCK_FUNCTIONS, and CLOCK_VALUE_FUNCTIONS found
- *   as one-part column names.
+ *   stability is not CONSISTENT (now, random), CLOCK_FUNCTIONS, CLOCK_VALUE_FUNCTIONS found
+ *   as one-part column names, and SAMPLE_WITHOUT_SEED for a USING SAMPLE or TABLESAMPLE clause
+ *   with no REPEATABLE seed, which draws a new sample on every run.
  * - outside: every table function called in a FROM clause (read_csv, glob, lake.snapshots())
  *   except GENERATING_TABLE_FUNCTIONS, as it may read data outside the lake snapshot. Only
  *   TABLE_FUNCTION nodes have a `function` key, so a scalar that shares a table function's name
@@ -231,7 +283,10 @@ select json_extract_string(j, '$.error') e,
         or name in (select function_name from duckdb_functions()
                     where function_type in ('scalar', 'aggregate') and stability <> 'CONSISTENT')
      union all
-     select name from bare where name in (${sqlList(CLOCK_VALUE_FUNCTIONS)}))) volatile,
+     select name from bare where name in (${sqlList(CLOCK_VALUE_FUNCTIONS)})
+     union all
+     select ${sqlString(SAMPLE_WITHOUT_SEED)} from j
+     where list_contains(json_extract(j, '$..repeatable')::boolean[], false))) volatile,
   (select coalesce(list(distinct name order by name), []) from from_calls
    where name not in (${sqlList(GENERATING_TABLE_FUNCTIONS)})) outside
 from j`;

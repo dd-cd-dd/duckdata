@@ -5,11 +5,46 @@ import {
   buildCatalog,
   classifySql,
   type ColumnRow,
+  explainedStatement,
+  firstCodeLine,
   qualifiedName,
   quoteIdent,
   splitStatements,
   sqlString,
 } from "../../src/shared/sql";
+
+describe("firstCodeLine", () => {
+  it.each([
+    ["select 1", "select 1"],
+    ["-- top series\nselect * from t limit 10", "select * from t limit 10"],
+    ["\n\n  -- a\n-- b\n  select 1\nfrom t", "select 1"],
+    ["/* a /* nested */ b */ select 2", "select 2"],
+    ["/* a */\n-- b\ncreate temp table t as select 1", "create temp table t as select 1"],
+    ["select 1 -- trailing comment kept", "select 1 -- trailing comment kept"],
+    ["-- only a comment", ""],
+  ])("of %j is %j", (statement, expected) => {
+    expect(firstCodeLine(statement)).toBe(expected);
+  });
+});
+
+describe("explainedStatement", () => {
+  it.each([
+    ["explain select 1", "select 1"],
+    ["EXPLAIN ANALYZE select 1", "select 1"],
+    ["-- why slow\nexplain\nselect 1", "select 1"],
+    ["explain (format json) select 1", "select 1"],
+    ["explain analyze create table t as select 1", "create table t as select 1"],
+  ])("finds the statement %j explains", (sql, statement) => {
+    expect(explainedStatement(sql)).toEqual({ kind: "explain", statement });
+  });
+
+  it.each(["select 1", "select explain from t", "explained", "create table explain(x int)"])(
+    "finds no EXPLAIN in %j",
+    (sql) => {
+      expect(explainedStatement(sql)).toEqual({ kind: "other" });
+    },
+  );
+});
 
 // A slice of duckdb_keywords() in the reserved, type_function and column_name categories.
 const QUOTE_WORDS = ["select", "order", "from", "table", "between", "int"];

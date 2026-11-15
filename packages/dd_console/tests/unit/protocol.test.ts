@@ -112,6 +112,7 @@ const manifests: RunManifest[] = [
     [
       { kind: "uncacheable-select", volatile: ["now", "random"], outsideLake: [] },
       { kind: "uncacheable-select", volatile: [], outsideLake: ["read_csv"] },
+      { kind: "explain" },
       { kind: "not-select" },
       { kind: "cache-off" },
     ] satisfies Cacheability[]
@@ -208,7 +209,7 @@ describe("OPFS names", () => {
 
 describe("RunManifestSchema", () => {
   it("accepts every state, phase, error kind and cacheability", () => {
-    expect(manifests).toHaveLength(18);
+    expect(manifests).toHaveLength(19);
     for (const m of manifests) {
       const parsed = v.safeParse(RunManifestSchema, JSON.parse(JSON.stringify(m)));
       expect(parsed.success, JSON.stringify(m)).toBe(true);
@@ -356,7 +357,12 @@ describe("worker message schemas", () => {
     { type: "engine-failed", at: "running-query", error: "RuntimeError: unreachable" },
     { type: "engine-failed", at: "attaching-lake", error: "catalog not reachable: 404" },
     { type: "lake-changed" },
-    { type: "cache-off", becauseRunId: RUN_ID, sqlFirstLine: "create temp table t as" },
+    {
+      type: "cache-off",
+      becauseRunId: RUN_ID,
+      cause: { kind: "statement", firstLine: "create temp table t as" },
+    },
+    { type: "cache-off", becauseRunId: RUN_ID, cause: { kind: "one-of", statements: 3 } },
     { type: "accepted", requestedRunId: RUN_ID, key: KEY, manifestRunId: RUN_ID, source: "fresh" },
     {
       type: "accepted",
