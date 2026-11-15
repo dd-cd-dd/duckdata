@@ -315,7 +315,8 @@
    * Follow one accepted run through its manifest until it is terminal. Each read is applied only
    * while this run is still the current, non-terminal one. A manifest that cannot be read is
    * retried: the worker replaces it atomically on every heartbeat, and a read that straddles the
-   * swap fails with NotReadableError or NotFoundError. Only a failure lasting STALE_MS is real.
+   * swap fails with NotReadableError or NotFoundError; a manifest just created is empty until its
+   * first write lands. Only a failure lasting STALE_MS is real.
    */
   function poll(
     runId: string,
@@ -339,21 +340,25 @@
         current.run.s === "submitted" ? { kind: "not-requested" as const } : current.run.cancel;
       switch (read.kind) {
         case "busy":
-        case "removed": {
+        case "removed":
+        case "invalid": {
+          // "invalid" too: a manifest that was just created is empty until its first write lands.
           const since = troubleSince.kind === "since" ? troubleSince.at : Date.now();
           troubleSince = { kind: "since", at: since };
           if (Date.now() - since <= STALE_MS) {
             later();
           } else if (read.kind === "removed") {
             failRun(runId, { kind: "removed" });
+          } else if (read.kind === "invalid") {
+            failRun(
+              runId,
+              internal(`manifest invalid for ${String(STALE_MS / 1000)} s (${read.detail})`),
+            );
           } else {
             failRun(runId, internal(`manifest unreadable for ${String(STALE_MS / 1000)} s`));
           }
           return;
         }
-        case "invalid":
-          failRun(runId, internal(`manifest invalid (${read.detail})`));
-          return;
         case "unreadable":
           failRun(runId, internal(`manifest unreadable (${read.detail})`));
           return;

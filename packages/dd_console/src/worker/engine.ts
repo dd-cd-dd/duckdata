@@ -63,6 +63,7 @@ import {
   RunManifestSchema,
   type RunningManifest,
   sha256Hex,
+  STALE_MS,
   ToWorkerSchema,
   VERSION_DIR,
   workerLockName,
@@ -438,26 +439,34 @@ interface StoredRun {
     | { kind: "unreadable" }
     | { kind: "none" };
   arrows: { kind: "file"; size: number } | { kind: "unreadable" } | { kind: "none" };
+  /**
+   * One of its files was written within STALE_MS: a live worker may be writing it. A manifest is
+   * empty from its creation until its first write lands, so a fresh run reads as invalid.
+   */
+  recent: boolean;
 }
 
-async function readStoredManifest(
-  file: FileSystemFileHandle,
-  key: string,
-  runId: string,
-): Promise<StoredRun["manifest"]> {
-  const text = await file
-    .getFile()
-    .then((f) => f.text())
-    .then(
-      (t): { kind: "ok"; text: string } => ({ kind: "ok", text: t }),
-      (): { kind: "unreadable" } => ({ kind: "unreadable" }),
-    );
-  if (text.kind === "unreadable") {
-    return text;
+/**
+ * What `read` takes from a stored file, and whether the file was written within STALE_MS; or
+ * "unreadable" when another tab or an atomic replace got in the way.
+ */
+async function readStored<T>(
+  handle: FileSystemFileHandle,
+  read: (file: File) => T | Promise<T>,
+): Promise<{ kind: "ok"; value: T; recent: boolean } | { kind: "unreadable" }> {
+  try {
+    const file = await handle.getFile();
+    const value = await read(file);
+    return { kind: "ok", value, recent: Date.now() - file.lastModified < STALE_MS };
+  } catch {
+    return { kind: "unreadable" };
   }
+}
+
+function parseStoredManifest(text: string, key: string, runId: string): StoredRun["manifest"] {
   const raw = ((): unknown => {
     try {
-      return JSON.parse(text.text);
+      return JSON.parse(text);
     } catch {
       return undefined;
     }
@@ -502,18 +511,27 @@ async function listRuns(
       );
     }
     for (const [runId, { json, arrows }] of files) {
+      const manifest = json === "none" ? "none" : await readStored(json, (f) => f.text());
+      const data = arrows === "none" ? "none" : await readStored(arrows, (f) => f.size);
       runs.push({
         keyDir,
         key,
         runId,
-        manifest: json === "none" ? { kind: "none" } : await readStoredManifest(json, key, runId),
-        arrows:
-          arrows === "none"
+        manifest:
+          manifest === "none"
             ? { kind: "none" }
-            : await arrows.getFile().then(
-                (f): StoredRun["arrows"] => ({ kind: "file", size: f.size }),
-                (): StoredRun["arrows"] => ({ kind: "unreadable" }),
-              ),
+            : manifest.kind === "unreadable"
+              ? manifest
+              : parseStoredManifest(manifest.value, key, runId),
+        arrows:
+          data === "none"
+            ? { kind: "none" }
+            : data.kind === "unreadable"
+              ? data
+              : { kind: "file", size: data.value },
+        recent:
+          (manifest !== "none" && manifest.kind === "ok" && manifest.recent) ||
+          (data !== "none" && data.kind === "ok" && data.recent),
       });
     }
   }
@@ -547,13 +565,18 @@ async function liveWorkerLocks(): Promise<Set<string>> {
  *   unparseable manifests, orphaned .arrows files and dead workers' unfinished runs.
  * - clear (Clear cache): remove reusable runs whoever owns them, this worker's runs and dead
  *   workers' runs; skip and count other live workers' runs.
- * Each run is handled in its own try/catch; one bad entry never stops the walk. Key directories
- * are never removed, so no other tab can lose the directory it is about to write into.
+ * A run whose files cannot be read, or whose owner cannot be read but which was written within
+ * STALE_MS, is always kept: it may be a live run mid-write. Each run is handled in its own
+ * try/catch; one bad entry never stops the walk. Key directories are never removed, so no other
+ * tab can lose the directory it is about to write into.
  */
 async function housekeep(
   queries: FileSystemDirectoryHandle,
   mode: "count" | "sweep" | "clear",
 ): Promise<{ stats: CacheStats; cleared: Extract<Cleared, { kind: "yes" }> }> {
+  const runs = await listRuns({ kind: "all", queries });
+  // Taken after every manifest was read: a worker takes its lock before it writes any run, so a
+  // run whose worker holds no lock now really is a dead worker's.
   const live = mode === "count" ? new Set<string>() : await liveWorkerLocks();
   let reusableRuns = 0;
   let reusableBytes = 0;
@@ -562,7 +585,7 @@ async function housekeep(
   let otherRuns = 0;
   let otherBytes = 0;
   let skippedInUse = 0;
-  for (const run of await listRuns({ kind: "all", queries })) {
+  for (const run of runs) {
     try {
       const isReusable = reusable(run);
       const owner: "this-worker" | "live-worker" | "dead-worker" | "unknown" =
@@ -574,16 +597,22 @@ async function housekeep(
               ? "live-worker"
               : "dead-worker";
       const unreadable = run.manifest.kind === "unreadable" || run.arrows.kind === "unreadable";
+      // A run nobody can be named for that was just written may be a live run's first moments.
+      const maybeLive = owner === "unknown" && run.recent;
       const decision: "keep" | "skip-in-use" | "remove" =
         mode === "count" || unreadable
           ? "keep"
-          : mode === "sweep"
-            ? owner === "this-worker" || owner === "live-worker" || isReusable
-              ? "keep"
-              : "remove"
-            : isReusable || owner !== "live-worker"
-              ? "remove"
-              : "skip-in-use";
+          : maybeLive
+            ? mode === "clear"
+              ? "skip-in-use"
+              : "keep"
+            : mode === "sweep"
+              ? owner === "this-worker" || owner === "live-worker" || isReusable
+                ? "keep"
+                : "remove"
+              : isReusable || owner !== "live-worker"
+                ? "remove"
+                : "skip-in-use";
       if (decision === "remove") {
         await removeEntry(run.keyDir, arrowsFileName(run.runId), false);
         await removeEntry(run.keyDir, manifestFileName(run.runId), false);

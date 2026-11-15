@@ -126,8 +126,12 @@ A result is reused only when it is safe to:
   manifest.
 - **Housekeeping.** Each worker deletes its own previous non-reusable run at its next submit. At
   boot, a worker sweeps the runs of workers whose lock is no longer held (crashed, terminated,
-  closed tabs) and keeps only finished, cacheable runs. Key directories are never removed, so no
-  race with another tab can delete a directory it is about to write into.
+  closed tabs) and keeps only finished, cacheable runs. The locks are read after every manifest
+  is, and a worker takes its lock before it writes any run, so a run whose worker holds no lock
+  really is a dead worker's. A run whose owner cannot be read (a manifest is empty from its
+  creation until its first write lands) is kept while any of its files is under 2 s old, and the
+  UI retries such a manifest for 2 s too. Key directories are never removed, so no race with
+  another tab can delete a directory it is about to write into.
 - **Republish check.** At attach the worker fingerprints `catalog.duckdb` (ETag, Last-Modified,
   Content-Length) and re-checks it with a HEAD on every submit; if it changed, nothing runs and the
   ENGINE line offers [Reattach].
