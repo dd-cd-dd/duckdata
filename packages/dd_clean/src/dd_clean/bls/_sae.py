@@ -5,7 +5,7 @@ geographies that overlap: ``state``, ``metro``, ``metro_division`` and ``new_yor
 ``_monthly`` and ``_annual`` (BLS's own ``M13`` averages), plus ``diffusion_index``. A monthly or
 annual row is one (period, area, industry) cell with every measure BLS publishes for it as a
 column: employment unadjusted and seasonally adjusted, production employment and the six hours
-and earnings. The design: ``docs/knowledge-base/bls/sae/wip/target_schema.md``; the columns:
+and earnings. The design: ``docs/knowledge-base/bls/sae/clean_tables.md``; the columns:
 ``incubator/V13__data_bls_sae_by_question.sql``.
 
 Every table is built from ``sm.data.1.AllData`` alone: a ``series_id`` is ``SM`` + seasonal (1) +

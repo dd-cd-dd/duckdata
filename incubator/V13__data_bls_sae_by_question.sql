@@ -1,6 +1,6 @@
 -- `lake.data.bls.sae`: CES State and Area (BLS `sm`) as one table per geography and grain, built
 -- from `lake.raw.bls.sae.data_1_alldata` by `dd-clean bls build`. The design:
--- docs/knowledge-base/bls/sae/wip/target_schema.md. The schemas in dd_clean.bls.SAE_TABLES must
+-- docs/knowledge-base/bls/sae/clean_tables.md. The schemas in dd_clean.bls.SAE_TABLES must
 -- match these columns exactly (names, order, types). Nothing is replaced: the schema is new.
 --
 -- Conventions of every table:

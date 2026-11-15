@@ -282,7 +282,7 @@ def test_lineage_is_the_raw_rows_and_effective_date_follows_the_period(lake: Exe
 @pytest.mark.parametrize(
     ("code", "level"),
     [
-        # every hand-kept code, as target_schema.md section 3 lists them
+        # every hand-kept code, as clean_tables.md section 3 lists them
         ("00000000", "total"),
         *((f"{c}000000", "aggregate") for c in ("05", "06", "07", "08")),
         *(
