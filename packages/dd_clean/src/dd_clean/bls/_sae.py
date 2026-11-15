@@ -477,13 +477,13 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
     """
     target, schema, key = SAE_TABLES[name]
     route, grain = _SHAPES[name]
-    series: pl.LazyFrame = read(con, *_raw("sm.series"), columns=["series_id"])
     _refuse(
         target,
         "routed",
         "every series of raw.bls.sae.series is on exactly one route (a new area-code kind or "
         "pseudo-state is on none).",
-        series.join(
+        read(con, *_raw("sm.series"), columns=["series_id"])
+        .join(
             pl.concat(
                 [
                     read(con, *_raw("sm.series"), columns=["series_id"], where=predicate)
