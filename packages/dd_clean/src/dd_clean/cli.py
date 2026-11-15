@@ -113,15 +113,16 @@ def build(
     fails is logged and keeps its previous rows; the other years still run and the table counts
     as failed.
 
-    Whole tables: oews.series (the current time.series release) and a CES table are replaced
+    Whole tables: oews.series (the current time.series release) and the CES tables are replaced
     whole, as BLS restates every series at each release, and print their rows
-    (lake.data.bls.oews.series 6,023,970 rows; a CES table per year).
+    (lake.data.bls.oews.series 6,023,970 rows).
 
     Parameters
     ----------
     tables
         Each is its table's path under lake.data.bls: the seven OEWS workbook tables,
-        oews.series, ces.monthly, ces.annual, qcew.quarterly, qcew.annual. Defaults to the OEWS
+        oews.series, ces.monthly, ces.annual, ces.diffusion, ces.collection_rates,
+        qcew.quarterly, qcew.annual. Defaults to the OEWS
         and CES tables: QCEW is opt-in, as its fetch is.
     year
         Build only these years of each yearly table (repeat: --year 2024 --year 2025); a year
@@ -192,9 +193,10 @@ def build(
                         bls.write_oews(con, table, y, bls.build_oews(con, table, y)),
                     ),
                 )
-            case "ces.monthly" | "ces.annual":
-                bls.write_ces(con, table, bls.build_ces(con, table))
-                landed(bls.CES_TABLES[table], ["year"])
+            case "ces.monthly" | "ces.annual" | "ces.diffusion" | "ces.collection_rates":
+                wrote(
+                    bls.CES_TABLES[table].name, bls.write_ces(con, table, bls.build_ces(con, table))
+                )
             case "qcew.quarterly" | "qcew.annual":
 
                 def write_year(y: int) -> None:
