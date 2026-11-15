@@ -56,7 +56,7 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | Per-measure status or reason columns, a `suppressed` flag, the disclosure code as text | Rejected | They would equal the null pattern on every row. The knowledge base tabulates how to read each pattern |
 | A boolean flag where the null pattern alone cannot tell the cause (top-coded against suppressed), or for a row-level fact (`preliminary`) | Used | One flag per row only where the footnote is on every value of the row or on none (measured: 0 mixed rows) |
 | A column that is never null in the data declared `not null`, though the source does not promise it | Used | A nullable column that is never null makes every reader handle a case that does not occur; the day it occurs the build fails and the change is a deliberate migration |
-| A `preliminary` flag from a release calendar | Rejected | Not in the data; `dd_as_at_date` names the vintage |
+| A `preliminary` flag from a release calendar | Rejected | Not in the data; `dd_as_at_date` names the vintage. QCEW derives its `preliminary` from which files raw holds instead (`year >=` the latest quarterly file's year: a year is final once a later year's file exists) |
 
 ## Build and write
 
@@ -68,7 +68,10 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | narwhals in the raw sinks | Rejected | It took a `pl.LazyFrame` in and handed one back; plain polars needs no exception |
 | Stage in a temp table, check the stage, then replace, all in one transaction | Used for CES | The build runs once, the checks read what will be written, and a failure leaves the previous rows |
 | Collect the polars frame once, check it, then replace in one transaction (`dd_clean._polars.replace`) | Used for OEWS and QCEW | The same guarantees without a stage in DuckDB: the checks read the frame that is written |
-| Replace per period (delete the year, insert it) | Used | Where a period is one source file: memory is bounded by a year, a failed year keeps its rows, a year no longer in raw survives |
+| Replace per period (delete the year, insert it) | Used | Where a period is one source file: memory is bounded by a year, a failed year keeps its rows, a year no longer in raw survives. QCEW replaces a quarter of a yearly file at a time: a year of county rows read and sorted at once peaked at 8.0 GB RSS, a quarter at 2.5 GB |
+| Settle what depends on other periods after a table's periods are written (`settle_qcew`) | Used for QCEW | A per-period build stamps `preliminary` as of its own run, so a run that builds one year or one table would leave other periods stale; the settle step resets it on every table and deletes the periods raw no longer holds, in one transaction (re-flagging a whole QCEW year: 8.4 s, 2.6 GB) |
+| Sort the narrow decoded frame, then left-join the names (`maintain_order='left'`), each name decoded once per title | Used for QCEW | Sorting the 25 built columns of a county quarter cost 0.9 GB more than sorting before the joins; the collect peak fell from 3.3 to 2.9 GB |
+| The polars streaming engine, `replace_strict` lookups instead of title joins, `arg_sort` plus gather, DuckDB allocator settings | Rejected | Measured on a QCEW county quarter: no lower peak, or worse (`arg_sort` per column: 5.5 GB). DuckDB's parquet write of a period (1.9 GB) is the rest of the peak; `threads=8` on the lake connection cut its transient peak from 2.76 to 2.21 GB at the same speed but belongs to `duckdata.open_lake`, so is not done |
 | Replace the whole table | Used | Where every upload restates every series: rows kept from an earlier build would mix vintages |
 | Skipping a build whose vintage is already written | Rejected | It would stop a rebuild after a code or label change from taking effect |
 | An empty build refused | Used | An aborted fetch cannot empty a table |
@@ -87,7 +90,7 @@ with the check's name. Never run Python with `-O`.
 | `unique_key` | Used | DuckLake cannot enforce UNIQUE. Catches a join fanning out |
 | `labels_found`: only the nullable columns are null | Used | Names the rows before `not null` would only reject them |
 | `effective_matches_period`: the dataset's lineage rule against the row's own period | Used | Catches a file stamped under another period's name, or the rule changing in one package only |
-| A reconcile against raw (`rows_reconcile`, `values_reconcile`): the build holds exactly the cells raw publishes | Used | It shares the build's own decoding function, so the row rule is written once. It counts non-null values where the source has permanent gaps |
+| A reconcile against raw (`rows_reconcile`, `values_reconcile`): the build holds exactly the cells raw publishes | Used | It shares the build's own decoding function, so the row rule is written once. It counts non-null values where the source has permanent gaps. QCEW's restates its filler rule as a DuckDB predicate in the lake scan, a second formulation of the build's polars rule |
 | Assumption checks on raw (`counts_whole`, `one_vintage`, `annual_unadjusted`, `single_period`) | Used | Each guards one assumption the schema bakes in |
 | `value_matches_status`: a value is null exactly when its status says it was not published | Used (`oews.series`) | Keeps the long table's status column and its nulls from disagreeing |
 | A test pinning every measure column to its raw column, on hand-computed rows | Used | A reconcile cannot see two measures swapped |
