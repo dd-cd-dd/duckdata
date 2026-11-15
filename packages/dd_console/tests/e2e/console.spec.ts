@@ -237,6 +237,10 @@ test.describe.serial("lake console", () => {
     await setSql(page, "");
     await tree.locator('button[title="Insert lake.data"]').click();
     await expect(editor).toHaveText("lake.data");
+    // Inserted right after a token, a name gets a space instead of joining it.
+    await setSql(page, "select * from t where i > 10");
+    await tree.locator('button[title="Insert lake.raw"]').click();
+    await expect(editor).toHaveText("select * from t where i > 10 lake.raw");
 
     expect(await runSql(page, COUNT_SERIES)).toMatch(/^Done · 1 row · /);
     await expect(run).toHaveText(/^Done · 1 row · /);

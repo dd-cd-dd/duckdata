@@ -79,8 +79,16 @@
     live = { kind: "live", view };
     onChange(view.state.doc.toString());
     onReady({
+      // A name inserted right after a word, a quote or a closing bracket gets a space before it,
+      // and one right before a word or a quote gets a space after it, so it never joins a
+      // neighbouring token (`where i > 10lake.raw`).
       insert: (text) => {
-        view.dispatch(view.state.replaceSelection(text));
+        const { from, to } = view.state.selection.main;
+        const before = /[\w"'`)\]]/.test(view.state.sliceDoc(Math.max(0, from - 1), from))
+          ? " "
+          : "";
+        const after = /[\w"'`]/.test(view.state.sliceDoc(to, to + 1)) ? " " : "";
+        view.dispatch(view.state.replaceSelection(`${before}${text}${after}`));
         view.focus();
       },
     });
