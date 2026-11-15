@@ -1,8 +1,10 @@
-# CES clean tables: target schema (design, not yet built)
+# CES clean tables: target schema (built as the V12 proof of concept)
 
 The target shape of `lake.data.bls.ces` at the OEWS by-question standard, from the verified claims in
-[verified_claims.jsonl](verified_claims.jsonl) (cited as `#001`..`#048`). Nothing here is built yet: this is the
-input to the proof-of-concept pipelines. Every number was measured on this worktree's lake, which holds one raw
+[verified_claims.jsonl](verified_claims.jsonl) (cited as `#001`..`#048`). Built by the proof-of-concept pipeline
+(`incubator/V12__data_bls_ces_by_question.sql`, `dd_clean/bls/_ces.py`): every row count, null count and reference
+figure below is reproduced by the built tables, and an independent SQL rebuild from raw matches them cell for cell.
+Where the build departs from this design, section 6 says so (*Build deviations*). Every number was measured on this worktree's lake, which holds one raw
 vintage, `dd_as_at_date` 2026-11-10 13:30 UTC: the Real Earnings upload for October 2026, 8,404,025 observations on
 22,049 series (#001). It is not the 2026-11-06 Employment Situation upload the current
 [clean_tables.md](../clean_tables.md) was measured on; the two differ only by the 296 October 2026 real-earnings
@@ -232,7 +234,7 @@ label table (`ce.industry`, 850 rows, with each industry's parent and NAICS colu
 |---|---|---|
 | `unique_key` | all | a join fanning out |
 | `labels_found` | all | only the nullable columns of section 5 are null (an unknown industry, seasonal code or a missing `employment` or diffusion span) |
-| `supersector_parent` (new) | monthly, annual | `supersector_code` is one of the 11 `display_level = 2` codes on every row at levels 2-7 and null exactly on levels 0-1 (#047); a new level-2 row or a re-sorted `ce.industry` fails it |
+| `supersector_parent` (new) | monthly, annual | `supersector_code` is one of the 11 `display_level = 2` codes on every row at levels 2-7, the one the industry's code prefix names (`30000000` for 30-32, `40000000` for 40-44, else the prefix's own), and null exactly on levels 0-1 (#047); a new level-2 row or a re-sorted `ce.industry` fails it |
 | `naics_code_unique` (new) | monthly, annual | at most one `industry_code` per non-null `naics_code` (706 codes, #048), so a join to OEWS cannot fan out |
 | `effective_matches_period` | all | `dd_effective_date` = first of the month after `date`; January 1 of `year` + 1 in `ces.annual` (#041) |
 | `values_reconcile` | all | per `year`, non-null cells in the frame = non-null raw values of the table's data types and periods (8,065,984 monthly, 323,713 annual, 3,440 diffusion, 1,850 rates on this vintage) |
@@ -246,6 +248,20 @@ label table (`ce.industry`, 850 rows, with each industry's parent and NAICS colu
 | A test pinning `naics_code` and `supersector_code` on hand rows: `3364` -> `336400`, `56132` -> `561320`, `23` -> `23`, `30000000` -> `31-33`, `3361,2,3` and `part 2382` -> null; `31336100` -> `30000000`, `41423000` -> `40000000`, `05000000` -> null | monthly, annual | a padding or parent rule drifting |
 
 No accounting identity is asserted (#022, #030 stay reference figures), as in the patterns doc.
+
+**Build deviations** (the proof of concept against the design above):
+
+- *Read*: `ces.monthly` reads its 8,069,884 observations in one read, not in four year bands. This stage builds for
+  correctness, not memory: the four tables with all their checks peak at 4.1 GB RSS (measured with `/usr/bin/time -v`,
+  `dd-clean bls build` of the four tables, 6 s), inside the 10 GB a process may use. Banding is left to the
+  optimisation stage, which must reproduce these tables exactly.
+- *`supersector_parent`* also checks the code prefix (the rule #047 measured with 0 mismatches). As first written the
+  check could not see a re-sorted `ce.industry`: moving `65000000` to the front made `65621100`'s nearest level-2 row
+  `60000000`, still one of the 11 codes, so the check passed on a wrong parent. With the prefix rule it fails.
+- *`fixed_adjustment`* runs right after `unique_key`: a stray series (a `CEU..21`, a `C1` under another industry) is
+  dropped by the pivot, so `values_reconcile` would otherwise fail first and name it only as a count.
+- *`ces.annual.seasonally_adjusted`* is derived from the series code like `ces.monthly`'s (`U` false), not written as a
+  literal; `annual_unadjusted` (no `M13` on a series whose code is not `U`) makes it always false.
 
 **Migration**: `incubator/V12__data_bls_ces_by_question.sql`. It drops and recreates `lake.data.bls.ces.monthly` and
 `lake.data.bls.ces.annual` with the columns of section 5 (renames `industry_level` -> `display_level` and
