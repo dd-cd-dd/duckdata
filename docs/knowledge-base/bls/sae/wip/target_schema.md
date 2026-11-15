@@ -1,4 +1,4 @@
-# SAE clean tables: target schema (design, not yet built)
+# SAE clean tables: target schema
 
 The design of `lake.data.bls.sae`, the analysis-ready tables of CES State and Area (BLS `sm`), at the level of
 the OEWS [clean_tables.md](../../oews/clean_tables.md). It rests on the checked claims in
@@ -58,7 +58,7 @@ whole from one raw vintage and holds 1939-01 to 2026-09 (claim 034).
 | Diffusion indexes | **Kept, in their own table**. Deviation from the same pattern row | They do rebuild exactly from the S total nonfarm the state and metro tables hold, but only with a universe BLS does not document (387 U.S. MSAs, 386 before 2000, no PR, no divisions, no NYC) and a null-safe average over units with both months; over all 431 metro areas 15 of 429 months match (claim 036). A user cannot be expected to reproduce them. They are another grain (one value per universe, span and month, no area or industry), so they get a table, not columns |
 | Units | **Jobs as whole jobs, `Int64`**: `round(value * 1000)` | Every jobs value is a multiple of 0.1 thousand (claim 009), so the conversion is exact; a bare cast is wrong on 29,889 values (claim 010). Hours and dollars stay `Float64` as published |
 | Codes | **Verbatim values under OEWS's column names**: `state_fips` (as `oews.state.state_fips`), `metro_code` (5-digit CBSA, as `oews.metro.metro_code`), `division_code` (as `oews.metro_division.division_code`), `industry_code` (8 digits), each beside its `_name` | OEWS joins by name with `using (...)`, within one delineation vintage (claim 045). QCEW does not take SAE codes verbatim: its `area_code` is `state_fips \|\| '000'` for a state and `'C' \|\| left(metro_code, 4)` for an MSA (every SAE MSA code ends in `0`, so the rule has no exception here), and it has no division or NYC (claim 045) |
-| Industry level | **`industry_level`, a `Literal`, hand-kept for the 22 `xx000000` codes, 43400089 and the 24 `90` codes, by shape for the rest** (section 3). Deviation from "level by lookup from a column that states it": `sae.industry` states none (claim 020) | It tells an analyst which rows add up (section 5). In 2026-09 the ten `supersector` rows sum exactly to total nonfarm in all 53 states (claim 023), while an unfiltered sum is 6.6x. 15 coexists with 10 and 20 in 116 areas (claim 022), so 10 and 20 sit at another level than 15. The shape rule alone put the eleven `xxNN0000` NAICS sectors beside their own 3-digit children (California's `naics3` rows summed to 22,523.3 thousand against 18,113.7 total nonfarm), so they get `naics_sector`. The name and vocabulary are OEWS's (`oews.*.industry_level`, text `sector`/`naics3`...); `ces.*.industry_level` is BLS's numeric display level, a different column under the same name |
+| Industry level | **`industry_level`, a `Literal`, hand-kept for the 22 `xx000000` codes, 43400089 and the 24 `90` codes, by shape for the rest** (section 3). Deviation from "level by lookup from a column that states it": `sae.industry` states none (claim 020) | It tells an analyst which rows add up (section 5). In 2026-09 the ten `supersector` rows sum exactly to total nonfarm in all 53 states (claim 023), while an unfiltered sum is 6.6x. 15 coexists with 10 and 20 in 116 areas (claim 022), so 10 and 20 sit at another level than 15. The shape rule alone put the eleven `xxNN0000` NAICS sectors beside their own 3-digit children (California's `naics3` rows summed to 22,523.3 thousand against 18,113.7 total nonfarm), so they get `sector`. The name is OEWS's (`oews.*.industry_level`, text), and so are the values `sector`, `naics3` and `naics4`, which mean the same NAICS levels there; `naics5_6` (OEWS has `naics5` and `naics6`, which shape cannot tell apart here, section 3) and the levels above `sector` are SAE's own. `ces.*.industry_level` is BLS's numeric display level, a different column under the same name |
 | Supersector | **`supersector_code`: the one of the ten summing supersectors a row falls under**, `left(industry_code, 2)` with 10 and 20 -> 15, 31 and 32 -> 30, 41, 42 and 43 -> 40; `supersector_name` from `sae.supersector` | The raw `supersector_code` is `left(industry_code, 2)` (claim 003), which puts 2,073 detail rows of 2026-09 U under 10, 20, 31, 32, 41, 42 or 43, codes of no `supersector` row, so `where supersector_code = '30'` missed all manufacturing detail. Totals and aggregates keep their own code (00, 05-08) |
 | A metro's state | **Not carried** (pattern row "a state column on area tables: rejected where lossy") | A metro's `state_code` is a filing key: 47 metros are multi-state, divisions are filed apart from their MSA (claim 016) |
 | A division's MSA | **Not carried** (open question 1) | No source column gives it (claim 018); it needs a hand-kept OMB map |
@@ -108,7 +108,7 @@ Each rule leaves a code it does not know null, and `labels_found` then refuses t
 |---|---|
 | `date` | `year` + `period` `M01`-`M12` parsed `%YM%m`: the first of the month. Any other period fails the parse and the build |
 | `employment_not_seasonally_adjusted`, `employment_seasonally_adjusted`, `production_employment` | `round(value * 1000)` cast to `Int64` |
-| `industry_level` | In this order: `00000000` `total`; `05`, `06`, `07`, `08` (as `xx000000`) `aggregate`; `15`, `30`, `40`, `50`, `55`, `60`, `65`, `70`, `80`, `90` `supersector`; `10`, `20`, `31`, `32`, `41`, `42`, `43` `supersector_part`; `90910000`, `90920000`, `90930000`, `90940000` `government_ownership`; any other `90` code `government_detail`; any other `xx000000` code null (a new supersector fails the build); `43400089` (NAICS 48-49) or a code ending `0000` (`xxNN0000`, a NAICS 2-digit sector such as `65620000` Health Care and Social Assistance) `naics_sector`; ending `000` `naics3`; ending `00` `naics4`; else `naics5_6`. Of the 310 codes: total 1, aggregate 4, supersector 10, supersector_part 7, government_ownership 4, government_detail 19, naics_sector 12, naics3 72, naics4 163, naics5_6 18 |
+| `industry_level` | In this order: `00000000` `total`; `05`, `06`, `07`, `08` (as `xx000000`) `aggregate`; `15`, `30`, `40`, `50`, `55`, `60`, `65`, `70`, `80`, `90` `supersector`; `10`, `20`, `31`, `32`, `41`, `42`, `43` `supersector_part`; `90910000`, `90920000`, `90930000`, `90940000` `government_ownership`; any other `90` code `government_detail`; any other `xx000000` code null (a new supersector fails the build); `43400089` (NAICS 48-49) or a code ending `0000` (`xxNN0000`, a NAICS 2-digit sector such as `65620000` Health Care and Social Assistance) `sector`; ending `000` `naics3`; ending `00` `naics4`; else `naics5_6`. Of the 310 codes: total 1, aggregate 4, supersector 10, supersector_part 7, government_ownership 4, government_detail 19, sector 12, naics3 72, naics4 163, naics5_6 18 |
 | `supersector_code` | `left(industry_code, 2)`, then `10`, `20` -> `15`; `31`, `32` -> `30`; `41`, `42`, `43` -> `40`. Fifteen values: `00`, `05`-`08`, the ten supersectors |
 | `universe`, `span_months` | `00` -> `states`, `99` -> `msas`; `21` -> 1, `22` -> 3, `23` -> 6, `24` -> 12 |
 | `preliminary` | Footnote `P` on any of the row's observations (`str.contains`, the field can be a list). P is on all or none of a row's observations (checked, `footnote_whole_row`) |
@@ -237,8 +237,8 @@ area-months where the level's sum exceeds total nonfarm by more than 0.05 thousa
 |---|---|---|
 | `total` | one row | |
 | `supersector` | **yes, exhaustive**: equals total nonfarm where all ten are published (claim 023) | 0 of 213,324 |
-| `government_ownership` | **yes, exhaustive**: federal + state + local, or federal + total state and local, equals `90000000` where published. 90940000 replaces the state/local split in 12 areas (6 Alabama and 5 Arizona MSAs, DC statewide) that never publish 90920000 or 90930000 | 0 of 199,557; `90910000 + 90940000 = 90000000` in all 5,028 U area-months (claim 023) |
-| `supersector_part`, `naics_sector`, `naics3`, `naics4`, `naics5_6` | **yes, but partial**: the codes of one level never nest, but detail is non-exhaustive, so the sum falls short of the parent (claim 024) | 0 of 195,486 / 119,361 / 107,619 / 60,237 / 26,478 |
+| `government_ownership` | **yes, exhaustive where all its parts are published**: federal + state + local, or federal + total state and local, equals `90000000`. 90940000 replaces the state/local split in 12 areas (6 Alabama and 5 Arizona MSAs, DC statewide) that never publish 90920000 or 90930000. Where a part is unpublished the sum falls short of `90000000`, except that BLS's own state + local exceeds its government total in 7 metro area-months where federal is unpublished, by up to 1.0 thousand (Ponce 2006-07, 2009-07, 2010-10; Mayaguez 2009-07; Muncie 2023-08, 2024-06, 2024-07): the table holds raw exactly | Against total nonfarm, 0 of 199,557. Against `90000000`: 0 differences in the 194,100 area-months that publish federal and either state and local or 90940000 (`90910000 + 90940000 = 90000000` in all 5,028 of the latter, claim 023); among the other 5,457, 4,995 short of it and 7 over (the 5,002 differences: 312 state, 4,534 metro, 156 division) |
+| `supersector_part`, `sector`, `naics3`, `naics4`, `naics5_6` | **yes, but partial**: the codes of one level never nest, but detail is non-exhaustive, so the sum falls short of the parent (claim 024) | 0 of 195,486 / 119,361 / 107,619 / 60,237 / 26,478 |
 | `aggregate` | **no**: 05, 06, 07, 08 nest (05 = 06 + 08, 07 = 08 + 90) | exceeds total in all 213,324 |
 | `government_detail` | **no**: overlapping constructs, not a partition. 90922000 State excl. Education holds 90922622 State Hospitals (Massachusetts 2026-09: 83.4 and 4.2); 90931611 Local Education holds 90936111 Elementary and Secondary (New York: 588.7 and 521.9); 90912991 Federal excl. DoD and 90912993 excl. Postal Service overlap | read row by row |
 
@@ -281,8 +281,8 @@ this one.
   slices concatenate into the table in key order. The checks run a slice at a time against a second read; the
   table is then written whole, one `_polars.replace` (`where = "true"`), so it holds one vintage.
 - **Memory, measured** (2026-11-15, `/usr/bin/time -v` of `dd-clean bls build`, every check and the lake insert
-  included, DuckDB's default threads): peak RSS 2.8-3.1 GB on `metro_monthly` (7-8 s), 1.7 GB or less on every
-  other table (one run of all nine: 3.2 GB in 19 s, against 4.5 GB in 18.5 s); pivoting whole tables, as the first build did, peaked at 4.19 GB and 3.10 GB.
+  included, DuckDB's default threads): peak RSS 2.8-3.2 GB on `metro_monthly` (7-8 s), 1.9 GB or less on every
+  other table (one run of all nine: 3.3 GB in 19 s, against 4.5 GB in 18.5 s); pivoting whole tables, as the first build did, peaked at 4.19 GB and 3.10 GB.
   A pivot peaks at about 1 KB per row it builds (0.12 GB for a metro year, 2.2 GB above the read for the whole of
   `metro_monthly`), so the slices keep it small. What bounds a build is then the route's raw rows (`metro_monthly`:
   4,861,317 x 8 columns, 0.65 GB), the table's rows (4,353,969 x 22, 0.83 GB, twice while copied into one chunk)
@@ -292,22 +292,21 @@ this one.
   header comment on which `industry_level` values add up (section 5), the data type code beside each measure, as
   `V10` and `V8` do.
 
-**Checks** (each a query of offending rows, before the write). First those of the label files: `routed` and the
-`sae.industry` half of `levels_disjoint`. Then, a slice of years at a time, the others in this order, except that
-`annual_unadjusted` runs before `values_reconcile`, which an adjusted `M13` would also fail. Last `one_vintage`,
-over every slice's observations:
+**Checks** (each a query of offending rows, before the write). First those read straight from raw: `routed`,
+`annual_unadjusted` and the `sae.industry` half of `levels_disjoint`. Then, a slice of years at a time, the others
+in this order. Last `one_vintage`, over every slice's observations:
 
 | Check | Invariant | Catches |
 |---|---|---|
 | `unique_key` | One row per key (per slice of years; the date or year is in every key) | A label table with a duplicate code fanning rows out |
 | `labels_found` | Only the nullable measures are null | An unknown `xx000000` code (no `industry_level`), an unknown state, area, industry or data type span, a period that is not a month, an employment value missing where another measure is published |
 | `effective_matches_period` | `dd_effective_date` is the first of the month after `date` (January 1 of `year + 1` for annual rows) | A rule changed in `dd_scrape` only |
-| `values_reconcile` | Per year and measure (seasonal code and data type), the count of the table's non-null measure values equals the count of raw non-null values of its route, type `26` aside, less the partial-year `M13` values on annual tables. Value equality is proven cell by cell outside the build (section 7) | Two observations on one key and measure; a new data type the pivot drops |
-| `levels_disjoint` | Over `sae.industry` and the level map: no two codes of one of `naics_sector`, `naics3`, `naics4`, `naics5_6` where the last six digits of one, trailing zeros removed, are a prefix of the other's; and no area and period of the table (its built rows, one per raw cell by `values_reconcile`) publishes 90940000 beside 90920000 or 90930000 | A new code that would make a level sum count a job twice |
-| `routed` (assumption) | Every series of `sae.series` falls in exactly one route of section 2 | A new area-code kind or pseudo-state |
+| `values_reconcile` | Per year and measure (seasonal code and data type), the count of the table's non-null measure values equals the count of raw non-null values of its route, type `26` aside, and their sum equals raw's (jobs as `round(value * 1000)`, exactly; hours and dollars within 1e-9 of the sum). On annual tables raw's side counts only the `M13` values of series with all of `M01`-`M12` that year, from its own read of raw, not through the build's partial-year rule. Value equality is proven cell by cell outside the build (section 7) | Two observations on one key and measure; a new data type the pivot drops; a lost rounding (a bare cast is a job short on 29,875 area values); a changed partial-year rule |
+| `levels_disjoint` | Over `sae.industry` and the level map: no two codes of one of `sector`, `naics3`, `naics4`, `naics5_6` where the last six digits of one, trailing zeros removed, are a prefix of the other's; and no area and period of the table (its built rows, one per raw cell by `values_reconcile`) publishes 90940000 beside 90920000 or 90930000 | A new code that would make a level sum count a job twice |
+| `routed` (assumption) | Every series of `sae.series` and of `sae.data_1_alldata` falls in exactly one route of section 2 | A new area-code kind or pseudo-state, whose rows would land in no table |
 | `counts_whole` (assumption) | Every type `01`/`06` value x 1000 is within 1e-3 of an integer | A fraction the bigint would lose |
 | `one_vintage` (assumption) | One `dd_as_at_date` over the rows read | A partial re-fetch mixing releases |
-| `annual_unadjusted` (assumption) | No S series has an `M13` | An adjusted annual average the annual tables would mislabel |
+| `annual_unadjusted` (assumption) | No S series of the table's route has an `M13`, on every table | An adjusted annual average the annual tables would mislabel and a monthly build would drop unseen |
 | `footnote_whole_row` (assumption) | No row mixes `P` and non-`P` observations | `preliminary` becoming ambiguous |
 
 Accounting identities (supersectors, divisions, diffusion rebuild) are reference figures, not asserts: California
@@ -380,7 +379,7 @@ Reference figures the build must reproduce (thousands in the source become whole
 Internal figures a correct build also shows, 2026-09 U (claims 014, 018): the NY MSA (`metro_monthly`, `metro_code`
 35620) 10,019,900 = its four divisions in `metro_division_monthly` 35614 6,390,300 + 35004 1,388,500 + 35084
 1,051,000 + 29484 1,190,100; `new_york_city_monthly` total nonfarm 4,801,900, less than 35614. California
-`naics3` rows sum to 13,252,600 and `naics_sector` rows to 10,035,900, both under its 18,113,700 total nonfarm;
+`naics3` rows sum to 13,252,600 and `sector` rows to 10,035,900, both under its 18,113,700 total nonfarm;
 section 5's totals; 0 rows with `employment_not_seasonally_adjusted` null; 0 partial-year values in the annual
 tables.
 
@@ -395,10 +394,10 @@ step must add or fix:
 - `README.md` and `series_id_and_classifications.md` say `M13` is published only for complete years; 40 are partial
   (claim 028).
 - `dd-clean bls build` (`packages/dd_clean/src/dd_clean/bls/__init__.py`) needs the nine table names.
-- `docs/dev/clean-table-patterns.md` gains three rows when this is built: the adjusted column beside its unadjusted
+- `docs/dev/clean-table-patterns.md` has three rows from this build: the adjusted column beside its unadjusted
   twin where one measure is adjusted and every adjusted value has a twin (the measurements of section 1), the
-  derived table kept because its universe is undocumented, and the year-chunked pivot with `threads = 4` with its
-  measured peak (section 6).
+  derived table kept because its universe is undocumented, and the `sae_bands` slice-of-years pivot with DuckDB's
+  default threads and its measured peak (section 6).
 
 ## 9. Open questions for the owner
 
@@ -412,7 +411,7 @@ step must add or fix:
 Two critics reviewed the first draft (commit 2a10f85); each finding was reproduced on raw before the design changed.
 
 - **`naics3` double counted (analyst, major)**: reproduced (467 sector rows in 181 areas over 936 `naics3` children;
-  California `naics3` 22,523.3 against 18,113.7). The eleven `xxNN0000` codes and 43400089 are now `naics_sector`
+  California `naics3` 22,523.3 against 18,113.7). The eleven `xxNN0000` codes and 43400089 are now `sector`
   (12 codes, `naics3` 72); added `levels_disjoint`; section 5 now says level by level what sums. Over all history
   no summable level exceeds total nonfarm in any area-month. Claim 020 amended.
 - **Government levels (analyst, major)**: reproduced (12 areas with 90940000 never publish 90920000/90930000 in any
@@ -441,4 +440,25 @@ Two critics reviewed the first draft (commit 2a10f85); each finding was reproduc
   codes), which does not nest (`levels_disjoint`).
 - **Memory claim covered only part of the build (fidelity, major)**: reproduced (the whole-table build with label
   joins, sort, checks and write peaked at 4.13-4.20 GB). Year chunks, per-chunk checks and `threads = 4` are now
-  part of the design, measured end to end at 3.33-3.50 GB over four runs (section 6).
+  part of the design, measured end to end at 3.33-3.50 GB over four runs (section 6). Later replaced by the
+  `sae_bands` slices with DuckDB's default threads: 2.8-3.2 GB on `metro_monthly`, 3.3 GB for all nine (section 6).
+
+A second review, of the built tables (four reviewers: code, an independent SQL rebuild, the published source, repo
+conventions), each finding reproduced first:
+
+- **Unrouted observations dropped unseen (code, major)**: reproduced (two `data_1_alldata` rows of area `12345`,
+  not in `sae.series`, landed in no table and no check failed). `routed` now reads the series of both files, by
+  counting the route predicates in the scan. On the real lake 0 series of either file are on no route.
+- **A dropped rounding passes (conventions, major)**: reproduced (29,875 area jobs values a bare cast puts a job
+  short; claim 010's 29,889 includes type `26`). `values_reconcile` now compares sums as well as counts, and a
+  seed (Dallas 2023-07, 4,191.9) pins a value a bare cast truncates.
+- **The partial-year rule half covered (conventions, major)**: reproduced (40 partial values: 21 of 9 months, 19 of
+  11). `values_reconcile` counts complete years from its own read of raw on annual tables, and an 11-month seed
+  pins a null.
+- **An adjusted `M13` accepted by a monthly build (code, minor)**: `annual_unadjusted` now runs on every table.
+- **`government_ownership` sums (code and rebuild, minor)**: reproduced (5,002 area-months off `90000000` where
+  a part is unpublished, 7 of them over); section 5 and V13's header now say where it is exact.
+- **`naics_sector` beside OEWS's `sector` (conventions, minor)**: renamed `sector`; section 1 says which values
+  are shared with OEWS.
+- **Untested level and supersector maps (conventions, minor)**: every hand-kept code and parent is now a test case
+  (`supersector_code` is a function, as `industry_level` is).

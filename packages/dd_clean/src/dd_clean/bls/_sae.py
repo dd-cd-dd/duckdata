@@ -720,7 +720,7 @@ def write_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> int:
     copied into one chunk) and the insert, which reads the Arrow stream as a copy and writes a
     parquet file per DuckDB thread. Peak RSS of ``dd-clean bls build`` (2026-11-15, every check
     and the insert included, against 4.19 GB and 9.9 s pivoting whole tables): ``metro_monthly``
-    2.8-3.1 GB in 7-8 s, every other table 1.7 GB or less (one run of all nine: 3.2 GB, 19 s,
+    2.8-3.2 GB in 7-8 s, every other table 1.9 GB or less (one run of all nine: 3.3 GB, 19 s,
     against 4.5 GB, 18.5 s).
     """
     target, schema, _ = SAE_TABLES[name]
