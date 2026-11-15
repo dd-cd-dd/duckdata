@@ -341,7 +341,7 @@ function quoted(text: string): string {
  * fixed-point with at least one decimal (`1.0`, `0.0001`) for exponents -4 to 15, and exponent
  * form otherwise (`1e+16`, `2.5e-07`); `nan`, `inf`, `-inf` and `-0.0` spelled out.
  */
-export function floatText(value: number, width: "float32" | "float64"): string {
+function floatText(value: number, width: "float32" | "float64"): string {
   if (Number.isNaN(value)) {
     return "nan";
   }

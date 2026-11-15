@@ -1,8 +1,8 @@
 // The query worker. It runs the duckdb-wasm blocking build in this module worker, attaches the
 // published lake over HTTP, and streams each run's raw Arrow IPC chunks straight into OPFS:
 //
-//   /lake-console/v3/queries/<key>/<runId>.json    RunManifest, replaced atomically on every write
-//   /lake-console/v3/queries/<key>/<runId>.arrows  schema message + record batches + EOS
+//   QUERIES_PATH/<key>/<runId>.json    RunManifest, replaced atomically on every write
+//   QUERIES_PATH/<key>/<runId>.arrows  schema message + record batches + EOS
 //
 // Every chunk of a result is stored: there is no row or size cap, and the only storage stop is a
 // real quota error. DuckDB runs with memory_limit MEMORY_LIMIT_GB, which bounds the engine, not
@@ -132,7 +132,7 @@ interface Ready {
   cache: { kind: "on" } | { kind: "off" };
   /** /lake-console */
   root: FileSystemDirectoryHandle;
-  /** /lake-console/v3/queries */
+  /** QUERIES_PATH */
   queries: FileSystemDirectoryHandle;
 }
 
@@ -649,10 +649,8 @@ async function start(lakeUrl: string): Promise<void> {
     return;
   }
   const t0 = performance.now();
-  let stage: EngineStage = "loading-engine";
-  const begin = (next: EngineStage): void => {
-    stage = next;
-    doing = next;
+  const begin = (stage: EngineStage): void => {
+    doing = stage;
     engine = { s: "booting" };
     post({ type: "engine", stage, at: Date.now() });
   };
@@ -792,7 +790,8 @@ async function start(lakeUrl: string): Promise<void> {
       bootMs: performance.now() - t0,
     });
   } catch (e) {
-    engineFailed(stage, duckdbErrorText(e));
+    // `doing` is still the stage that failed: it becomes "worker" only after the last step.
+    engineFailed(doing, duckdbErrorText(e));
   }
 }
 

@@ -602,7 +602,7 @@ export function fmtAge(ms: number): string {
 const two = (n: number): string => String(n).padStart(2, "0");
 
 /** Local wall-clock time: "18:30:12". */
-export function fmtClock(epochMs: number): string {
+function fmtClock(epochMs: number): string {
   const d = new Date(epochMs);
   return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }

@@ -42,7 +42,7 @@ let rootHandle: { kind: "none" } | { kind: "some"; root: Promise<FileSystemDirec
   kind: "none",
 };
 
-/** The key directory, /lake-console/v2/queries/<key>/, walked from the cached OPFS root. */
+/** The key directory, QUERIES_PATH/<key>/, walked from the cached OPFS root. */
 async function keyDir(key: string): Promise<FileSystemDirectoryHandle> {
   if (rootHandle.kind === "none") {
     rootHandle = { kind: "some", root: navigator.storage.getDirectory() };

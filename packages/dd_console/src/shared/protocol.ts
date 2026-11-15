@@ -41,12 +41,12 @@ const RunIdSchema = v.pipe(v.string(), v.uuid());
 const KeySchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
 // ---------------------------------------------------------------------------------------------
-// OPFS paths: /lake-console/v3/queries/<key>/<runId>.{json,arrows}
+// OPFS paths: /lake-console/v<FORMAT_VERSION>/queries/<key>/<runId>.{json,arrows}
 // ---------------------------------------------------------------------------------------------
 
 export const ROOT_DIR = "lake-console";
 export const VERSION_DIR = `v${String(FORMAT_VERSION)}` as const;
-export const QUERIES_DIR = "queries";
+const QUERIES_DIR = "queries";
 /** Directory names from the OPFS root down to the directory that holds one directory per key. */
 export const QUERIES_PATH = [ROOT_DIR, VERSION_DIR, QUERIES_DIR] as const;
 
@@ -71,29 +71,24 @@ export function runFile(
 // Engine and run vocabulary
 // ---------------------------------------------------------------------------------------------
 
-export const ENGINE_STAGES = [
+const ENGINE_STAGES = [
   "loading-engine",
   "loading-extensions",
   "attaching-lake",
   "reading-catalog",
   "sweeping-cache",
 ] as const;
-export const EngineStageSchema = v.picklist(ENGINE_STAGES);
+const EngineStageSchema = v.picklist(ENGINE_STAGES);
 export type EngineStage = v.InferOutput<typeof EngineStageSchema>;
 
 /** Where the engine failed: a boot stage, a query, a cache clear, or "worker" when it was idle. */
-export const FailedAtSchema = v.picklist([
-  ...ENGINE_STAGES,
-  "worker",
-  "running-query",
-  "clearing-cache",
-]);
+const FailedAtSchema = v.picklist([...ENGINE_STAGES, "worker", "running-query", "clearing-cache"]);
 export type FailedAt = v.InferOutput<typeof FailedAtSchema>;
 
-export const CacheModeSchema = v.picklist(["use", "bypass"]);
+const CacheModeSchema = v.picklist(["use", "bypass"]);
 export type CacheMode = v.InferOutput<typeof CacheModeSchema>;
 
-export const RejectReasonSchema = v.picklist([
+const RejectReasonSchema = v.picklist([
   "not-ready",
   "busy",
   "clearing-cache",
@@ -104,7 +99,7 @@ export const RejectReasonSchema = v.picklist([
 export type RejectReason = v.InferOutput<typeof RejectReasonSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Run manifest: /lake-console/v3/queries/<key>/<runId>.json
+// Run manifest: QUERIES_PATH/<key>/<runId>.json
 // ---------------------------------------------------------------------------------------------
 
 /**
@@ -150,7 +145,7 @@ const RunErrorSchema = v.variant("kind", [
 ]);
 export type RunError = v.InferOutput<typeof RunErrorSchema>;
 
-export const CacheabilitySchema = v.variant("kind", [
+const CacheabilitySchema = v.variant("kind", [
   v.object({ kind: v.literal("cacheable") }),
   /**
    * A SELECT whose result can change between runs, so it is not cached, and the cache stays on.
@@ -262,7 +257,7 @@ export type CatalogNode =
       columns: { name: string; type: string; nullable: boolean }[];
     };
 
-export const CatalogNodeSchema: v.GenericSchema<CatalogNode> = v.lazy(() =>
+const CatalogNodeSchema: v.GenericSchema<CatalogNode> = v.lazy(() =>
   v.variant("kind", [
     v.object({
       kind: v.literal("schema"),
@@ -281,14 +276,14 @@ export const CatalogNodeSchema: v.GenericSchema<CatalogNode> = v.lazy(() =>
 );
 
 /** Reusable runs only: done + cacheable + the .arrows size matches bytesStored. */
-export const CacheStatsSchema = v.object({
+const CacheStatsSchema = v.object({
   reusableRuns: CountSchema,
   reusableBytes: CountSchema,
   asOf: MsSchema,
 });
 export type CacheStats = v.InferOutput<typeof CacheStatsSchema>;
 
-export const ClearedSchema = v.variant("kind", [
+const ClearedSchema = v.variant("kind", [
   v.object({ kind: v.literal("no") }),
   /**
    * cached*: reusable results removed; other*: every other result file removed (this worker's
