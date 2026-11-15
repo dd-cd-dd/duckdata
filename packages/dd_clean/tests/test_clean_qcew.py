@@ -459,7 +459,7 @@ def test_qcew_files_are_the_raw_tables_v5_declares(lake: Execute) -> None:
 
 
 def test_the_tables_have_the_columns_widths_and_keys_of_the_design() -> None:
-    widths: Mapping[QcewGeography, tuple[int, int]] = {  # target_schema.md 3.1 and 3.2
+    widths: Mapping[QcewGeography, tuple[int, int]] = {  # qcew_clean_data_dictionary.md
         "national": (21, 18),
         "state": (25, 22),
         "county": (25, 22),

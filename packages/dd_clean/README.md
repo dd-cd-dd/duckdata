@@ -286,8 +286,8 @@ Quarterly tables carry `year`, `quarter`, `date` (first day of the quarter) and 
 state, county and MSA tables `ownership_code`, `ownership`, `industry_code`, `industry_name`, `aggregation_level`
 and `agglvl_code`; then the whole-number measures (`establishments`, `employment_month1..3`, `total_wages`,
 `ui_taxable_wages`, `ui_contributions`, `avg_weekly_wage`; annual `avg_establishments`, `avg_employment`, ...,
-`avg_annual_pay`) and the three lineage columns, carried from the raw data row. The design, every column and the
-measurements: `docs/knowledge-base/bls/qcew/wip/target_schema.md`.
+`avg_annual_pay`) and the three lineage columns, carried from the raw data row. The design, the rules and the
+measurements: `docs/knowledge-base/bls/qcew/clean_tables.md`; every column: `qcew_clean_data_dictionary.md` beside it.
 
 Querying:
 
@@ -312,13 +312,15 @@ with open_lake("write") as con:
 
 - **One period at a time.** `build_qcew` reads one quarter (annual: one year) of one geography's levels into polars;
   `write_qcew` collects it, runs `qcew_checks` and replaces that period in one transaction. A county quarter is
-  2.9M rows; built and checked it peaks at 3.7 GB RSS (5.5 s). All twelve tables over 2025 Q1-2026 Q1 and 2025: 46 s,
-  4.6 GB peak.
+  2.9M rows; it collects at 2.9 GB RSS and is checked at 3.2 GB. All twelve tables over 2025 Q1-2026 Q1 and 2025
+  in one run: 68 s, 4.1 GB peak, of which DuckDB's parquet write of a period is 1.9 GB.
 - **Checks**, as `assert`s on the collected frame: `unique_key`; `labels_found` (only measures are null, and nothing in
-  `microsa_*` or `csa_*`); `effective_matches_period`; `rows_reconcile` (the frame's keys are exactly the period's raw
+  `csa_*`); `effective_matches_period`; `rows_reconcile` (the frame's keys are exactly the period's raw
   cells of the table's levels, with as many employment values as raw publishes); and three assumptions about raw:
   `levels_known` (no `agglvl_code` outside `QCEW_LEVELS` and the rollups), `disclosure_domain` (null, `N` or `-`) and
-  `suppressed_zero` (an `N` row holds 0 in every measure but establishments).
+  `suppressed_zero` (an `N` row holds 0 in every measure but establishments, and in those too before 2004).
+- **Settle.** After a table's periods, `settle_qcew` deletes the periods raw no longer holds and resets `preliminary`
+  on every row of all twelve tables where it is stale, so a run with `--year` or one table name leaves none behind.
 - **CLI.** `build` prints each period as it lands (`lake.data.bls.qcew.county_quarterly 2026 Q1  2,908,274 rows`).
   A period that fails is logged and keeps its previous rows, the others still run, and the table counts as failed.
 - **Order.** Rows are sorted by the key in each write; a scan returns sorted runs: `ORDER BY` when order matters.

@@ -7,9 +7,9 @@ Within one table the areas are disjoint and the only thing that nests is ``aggre
 double counts; ``microsa_*`` and ``csa_*`` hold area totals only. A raw row lands in the table its
 ``agglvl_code`` names (``QCEW_LEVELS``) or, for the rollups ``91``-``96``, in none.
 
-The design and the measurements behind it: ``docs/knowledge-base/bls/qcew/clean_tables.md`` (and
-the target schema it was built from, ``docs/knowledge-base/bls/qcew/wip/target_schema.md``); the
-columns: ``incubator/V14__data_bls_qcew_by_geography.sql``.
+The design and the measurements behind it: ``docs/knowledge-base/bls/qcew/clean_tables.md`` (the raw
+facts the rules rest on: ``measured_file_facts.md`` beside it); the columns:
+``incubator/V14__data_bls_qcew_by_geography.sql``.
 
 DuckDB is only the lake's IO (``dd_clean._polars``): every rule here is a polars expression over a
 ``pl.LazyFrame``, and DuckDB SQL only selects the rows a read takes (the checks restate the
@@ -23,7 +23,7 @@ more than one period is settled per table after its periods are written (``settl
 Memory is bounded by the largest period, a county quarter: 2.9M rows read as 18 raw columns
 (292 MB) and built as 25 (528 MB). A year of county rows from the quarterly file would be 11.6M
 rows, 4 times that: a quarter at a time keeps one ``dd-clean bls build qcew.county_quarterly``
-over all 5 loaded quarters at a peak of 4.2 GB RSS (measured 2026-11-15), of which DuckDB's
+over all 5 loaded quarters at a peak of 4.1 GB RSS (measured 2026-11-15), of which DuckDB's
 parquet write of the period (``dd_clean._polars.replace``) is 1.9 GB.
 """
 
@@ -214,8 +214,8 @@ tables hold. Looked up whole, never by digit or code length: ``industry_code`` `
 total and ``11`` a sector, and a ``C`` area code is an MSA or a MicroSA."""
 QCEW_LEFT_OUT: Final = ("91", "92", "93", "94", "95", "96")
 """The ``agglvl_code``s of the single files no table holds: USMSA, USCMS and USNMS, ownership 9 at
-US000 and ownership 8 at US000 and by state. Each is a sum of rows the tables hold (the target
-schema, section 4); kept, they would be a second chain beside ``aggregation_level``."""
+US000 and ownership 8 at US000 and by state. Each is a sum of rows the tables hold (recipes:
+``clean_tables.md`` section 4); kept, they would be a second chain beside ``aggregation_level``."""
 _OWNERSHIPS: Final[Mapping[str, QcewOwnership]] = {
     "0": "all",
     "1": "federal",
