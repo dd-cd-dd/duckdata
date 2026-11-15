@@ -122,7 +122,7 @@ Per period of a yearly file (a `(year, qtr)` of `qtrly_singlefile`, a `year` of 
 | `aggregation_level` | The full `agglvl_code` looked up (`x0` `total`, `x1` `ownership_total`, `x2` `domain`, `x3` `supersector`, `x4` `sector`, `x5`-`x8` `naics3`-`naics6`), never its digits alone or the code length | Same |
 | `in_us_total` | States and counties: `left(area_code, 2) not in ('72', '78')`; CBSAs and CSAs: the state list of the title (`, TX MSA`, `, GA-AL CSA`) holds neither `PR` nor `VI` | Same |
 | `metro_code` | `substr(area_code, 2) \|\| '0'` for `C` + 4 digits | Same |
-| `area_name` | `area_title` without ` -- Statewide`, `, not unknown`, ` MSA`, ` MicroSA`, ` CSA`, ` Combined Statistical`: the code's current or last BLS title for every year. In 52 code-and-delineation cases the raw suffix names the other area type (2013-2023 MSA `C1906` is titled `Cumberland, MD-WV MicroSA`); the stripped name reads correctly and the table says the type | Same |
+| `area_name` | `area_title` without ` -- Statewide`, `, not unknown`, ` MSA`, ` MicroSA`, ` CSA`, ` Combined Statistical`: the code's current or last BLS title for every year, place and state list included, so for a code on an earlier delineation the name can be wrong (`C4154` `Salisbury, MD` covers Sussex County, DE in 2013-2023). In 52 code-and-delineation cases the raw suffix names the other area type (1990-2023 MSA `C1906` is titled `Cumberland, MD-WV MicroSA`); the table says the type. Identify a metro by `(area_code, delineation)`, not by name | Same |
 | `industry_name` | `industry_title` without `^(NAICS\d* )?[0-9-]+ ` (`NAICS12 21111 Oil and gas extraction` -> `Oil and gas extraction`) | Same |
 | `preliminary` | `year >= max(year)` of the quarterly single file | Same |
 | Lineage | The raw data row's `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at`, unchanged; the titles contribute none | Same |
@@ -244,10 +244,18 @@ over its 5 quarters peaks at 4.1 GB RSS in 23 s, all twelve tables in one run at
   | 2024 on | Jul 2023 | 393 | 542 | 184 |
 
   Name it with `case when year < 2013 then '2003-12' when year < 2024 then '2013-02' else '2023-07' end as
-  delineation`, join year over year on `(area_code, delineation)`, and join OEWS or SAE metros only within a
-  matching delineation. `C4154` (Salisbury) averages 50,721 jobs in 2012 and 143,489 in 2013, 168,243 in 2023 and
+  delineation`, join year over year on `(area_code, delineation)`, and join SAE metros only within a matching
+  delineation. OEWS has its own vintages, so do not label OEWS years with this expression: May 2011-2014 are on
+  the earlier OMB delineation with 21 New England NECTAs (350 of 380 metros in QCEW's Dec 2003 set, 343 in Feb
+  2013), May 2015-2023 on Feb 2013 except the same 21 NECTAs (373 of 394-396), May 2024-2025 on Jul 2023 (393 of
+  393). Exact metro joins to OEWS hold only from 2024 on (the joins table below). `C4154` (Salisbury) averages 50,721 jobs in 2012 and 143,489 in 2013, 168,243 in 2023 and
   53,103 in 2024: the same code, other counties. A consistent metro series across delineations must be rebuilt
   from counties with one vintage of BLS's crosswalk: analysis, not cleaning.
+- **Two state-quarters carry wages their counties do not.** New Jersey (`34000`) 1995 Q1 and Maryland (`24000`)
+  1999 Q1 total wages are about $54B and $18B above their counties' sum: NJ $83.1B against $29.5B in its
+  counties and $28-33B in its other 1995 quarters, MD $36.4B against $18.4B. As BLS published them, they inflate
+  those states' and the nation's (`US000` wages are the sum of the states) 1995 and 1999 Q1 and annual wages and
+  pay: NJ `avg_annual_pay` 33,412 / 49,313 / 35,954 in 1994-1996, MD 33,443 / 42,030 / 36,438 in 1998-2000.
 
 **Joins** to the other `lake.data.bls` datasets (the OEWS and CES clean tables are empty in this lake, so the
 coverage below was measured against their cached raw files):
@@ -259,7 +267,7 @@ coverage below was measured against their cached raw files):
 | `national_*` sectors | OEWS `national_industry.naics_code` | Equal as written (`31-33`) | |
 | `national_*` NAICS3-6 | OEWS `naics_code` | `rpad(industry_code, 6, '0') = naics_code` | Distinct 2026 Q1 national codes found in the OEWS May 2025 industry list: NAICS3 85 of 97, NAICS4 224 of 309, NAICS5 52 of 688, NAICS6 40 of 1,029; the rest OEWS publishes only coarser |
 | `national_quarterly` | CES `monthly` | `ces.date = qcew.date + interval (k - 1) month` for `employment_month<k>`, `not seasonally_adjusted`; CES `00000000` total nonfarm with `ownership = 'all'`, `05000000` total private with `'private'` | CES includes non-covered jobs and excludes agriculture and private households: March 2025 CES total nonfarm 157,540,000 against 154,686,369, private 133,646,000 against 131,752,512, government 23,894,000 against federal + state + local 22,933,857. CES industry codes below the supersector have no QCEW counterpart without a map |
-| `county_*` | `state_*` | `(year[, quarter], state_fips, ownership_code, industry_code)` | Counties add up to the state only with `SS999` and where nothing is suppressed. Before 2001 counties fall short of their state at `total` (no `SS999` rows, suppressed cells absent): 1.54% of annual wages in 1990, 3.20% in 1995, 2.51% in 2000; 0.01% in 2001 |
+| `county_*` | `state_*` | `(year[, quarter], state_fips, ownership_code, industry_code)` | Counties add up to the state only with `SS999` and where nothing is suppressed. Before 2001 counties fall short of their state at `total` (no `SS999` rows, suppressed cells absent): 1.54% of annual wages in 1990, 1.61% in 1995 without New Jersey (3.20% with it, history above), 2.51% in 2000; 0.01% in 2001 |
 
 More crosswalks (SAE, HMDA, the raw `area_fips` of other programs) are in
 [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#relationships-to-other-datasets).
@@ -282,7 +290,7 @@ More crosswalks (SAE, HMDA, the raw `area_fips` of other programs) are in
 
 | Claim | Status |
 |---|---|
-| Every row count and figure of this file | Re-measured on the built tables on 2026-11-15 |
+| The 2025-2026 row counts and the reference figures not marked "on raw" | Re-measured on the built tables on 2026-11-15 |
 | The rules a history build relies on | Seeded and unit-tested in `test_clean_qcew.py`: MSA detail before 2025 Q3, establishments nulled before 2004 and checked, a suppressed 2001-2003 MicroSA, VI areas, NAICS12 titles, one code built as an MSA in 1990-2023 and a MicroSA from 2024 under its one current title |
 | Earlier years | Every yearly file of 1990-2024 is landed in raw and was measured there ([facts](measured_file_facts.md#7-older-files)). Built into the lake on 2026-11-15 for 1990, 2001, 2012, 2013, 2023 and 2024, all twelve tables: 180 periods, each passed `qcew_checks`, no null outside the measures (34 min, 4.0 GB peak RSS). The other years build by the same rules; their row counts in the first table are measured on raw. In 1990-2000 a `-` row also stands for a suppressed cell, which the build drops as a non-cell: a cell absent from those years is "no cell or suppressed", and the 1990 tables hold no null measure at all |
 | `preliminary` across a year roll | Tested on seeded rows; on a copy of this lake re-flagging every 2025 row of the twelve tables took 8.4 s at 2.6 GB |

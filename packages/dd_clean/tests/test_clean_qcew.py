@@ -655,7 +655,8 @@ def test_a_metro_code_builds_on_each_years_delineation_under_its_current_title(
 ) -> None:
     # C1906 is an MSA on the Dec 2003 (to 2012) and Feb 2013 (to 2023) delineations, with industry
     # detail, and a MicroSA on the Jul 2023 one (from 2024); area_titles holds one title per code,
-    # BLS's current, whose suffix names the MicroSA for every year. Abilene's rows, moved there
+    # BLS's current, whose suffix names the MicroSA for every year. The rows are Abilene's (C1018),
+    # copied under C1906.
     seeded(
         "insert into lake.raw.bls.qcew.area_titles by name select * replace "
         "('C1906' as area_fips, 'Cumberland, MD-WV MicroSA' as area_title) "

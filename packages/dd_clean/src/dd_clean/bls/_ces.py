@@ -244,21 +244,19 @@ CES_TABLES: Final[Mapping[CesTable, DataTable]] = {
 """Every ``CesTable``, in build order -> its ``lake.data.bls.ces`` table, which
 ``incubator/V12__data_bls_ces_by_question.sql`` must also declare (NOT NULL on all but
 ``CES_NULLABLE``)."""
+_NULLABLE_LABELS: Final[frozenset[str]] = frozenset(
+    {
+        *CES_MEASURES,
+        "supersector_industry_code",
+        "supersector_industry_name",
+        "naics_code",
+        "naics_text",
+    }
+    - {"employment"}
+)
 CES_NULLABLE: Final[Mapping[CesTable, frozenset[str]]] = {
-    "ces.monthly": frozenset(
-        {
-            *CES_MEASURES,
-            *("supersector_industry_code", "supersector_industry_name", "naics_code", "naics_text"),
-        }
-        - {"employment"}
-    ),
-    "ces.annual": frozenset(
-        {
-            *CES_MEASURES,
-            *("supersector_industry_code", "supersector_industry_name", "naics_code", "naics_text"),
-        }
-        - {"employment"}
-    ),
+    "ces.monthly": _NULLABLE_LABELS,
+    "ces.annual": _NULLABLE_LABELS,
     "ces.diffusion": frozenset(),
     "ces.collection_rates": frozenset(CES_RATES),
 }
