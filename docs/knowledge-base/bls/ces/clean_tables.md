@@ -39,7 +39,7 @@ over 842. `annual` spans 1939 to 2025 (850 industries), `diffusion` 1991-01 to 2
 | Month | **`date`, the first of the month, plus `year`** | A date sorts, plots and takes interval arithmetic. `year` is redundant and kept: it is the column every `lake.data.bls` table shares, the join to `annual` and `oews.*`, and what the reconcile check groups by. No `month` column: `month(date)` |
 | Measure names | **Self-describing, with base year and employee group** (`aggregate_weekly_hours_index_2007`, `production_avg_hourly_earnings`) | No prefix is all employees, the headline group, which also matches `oews.*.employment`. The twelve `production_` columns are the twelve all-employee hours and earnings columns in the same order. The all-employee indexes are 2007 = 100 and the production ones 2002 = 100: a rebase by BLS must be a rename, not a silent reinterpretation |
 | Names shared with OEWS and QCEW | **`display_level`, `naics_text` and a new `naics_code`** (V8 had `industry_level` and a free-text `naics_code`) | In `oews.*` and `qcew.*`, `industry_level` is text (`sector`, `naics3`), and OEWS's `naics_code` is the 6-character workbook form (`336400`, `31-33`); QCEW's `industry_code` is the same unpadded (`3364`). CES's integer indentation and free text (`3364`, `3361,2,3`) under those names would make a cross-dataset filter or join silently empty. `display_level` is BLS's own name. `industry_code` stays CES's 8-digit code: it is not QCEW's `industry_code` |
-| Parent column | **`supersector_code`: the level-2 parent, an 8-character `industry_code`**, with `supersector_name`; null on the 5 industries at levels 0-1 | The 2-character code prefix (V8's `supersector_code`) is not a roll-up: manufacturing and trade, transportation and utilities split into prefixes 31, 32 and 41-44, so `group by supersector_name` gave 'Manufacturing' one row (12,662,000) beside 'Durable Goods' 129 rows (31,573,000). The level-2 parent is a real parent, as OEWS's `sector_code` is. Levels 0-1 contain several supersectors, so they get a null, not a made-up self-parent. No immediate parent: the nearest-preceding-lower-level rule is wrong for at least 30 rows ([identifiers](identifiers_and_crosswalks.md#display_level-and-sort_sequence)) |
+| Parent column | **`supersector_industry_code`: the level-2 parent, an 8-character `industry_code`**, with `supersector_industry_name`; null on the 5 industries at levels 0-1 | The 2-character code prefix (V8's `supersector_code`) is not a roll-up: manufacturing and trade, transportation and utilities split into prefixes 31, 32 and 41-44, so `group by supersector_name` gave 'Manufacturing' one row (12,662,000) beside 'Durable Goods' 129 rows (31,573,000). The level-2 parent is a real parent, as OEWS's `sector_code` is. Levels 0-1 contain several supersectors, so they get a null, not a made-up self-parent. No immediate parent: the nearest-preceding-lower-level rule is wrong for at least 30 rows ([identifiers](identifiers_and_crosswalks.md#display_level-and-sort_sequence)) |
 | `naics_code` | **The OEWS workbook form, only where BLS's text is one code**; 706 of 850 industries | A list (`3361,2,3`) or a `part` code has no single code, and a parser would be guessing. One industry per code, so a join cannot fan out |
 | Latest data | **No separate table or view: `where preliminary` is the latest release** | Footnote `P` is on exactly the two months the latest release estimates for the first or second time, on every observation of a row or none (0 mixed of 2,042 rows). `where preliminary` returns them in the layout of BLS's B tables. A `max(date)` filter is wrong (section 6), and a one-row-per-industry "latest value" view would mix months within a row: October employment beside September hours on 212 rows |
 | Flags | **`preliminary`** (`monthly`, `diffusion`), **`real_earnings_omit_october`** (`annual`) | One flag per row is exact: each footnote is on all of a row's observations or none. `B` marks the 2025 annual real earnings as 11-month averages; without a column a 2024-to-2025 comparison silently mixes definitions |
@@ -81,7 +81,7 @@ Where a column is not BLS's value as published. Each rule was checked on every r
 | Counts (`CES_COUNTS`: `employment`, `women_employment`, `production_employment`, the six `aggregate_` hours and payroll columns) | `round(value x 1000)` as `bigint`. The round is needed: in binary floating point `515.3 x 1000` is `515299.99999999994` |
 | Other measures | `value` as published, `double` |
 | `industry_name`, `display_level` | `ce.industry`, left-joined on `industry_code` after the pivot (850 rows; an unknown code keeps its row with a null name, for `labels_found` to refuse) |
-| `supersector_code`, `supersector_name` | The last `display_level = 2` row at or before the industry in `ce.industry.sort_sequence` (the industry itself on a level-2 row), and its name; null on levels 0-1. It maps the 845 industries at levels 2-7 to the 11 supersectors: `30000000` takes the codes prefixed 30-32 (206 industries), `40000000` those prefixed 40-44 (186), every other supersector its own prefix (22, 52, 27, 64, 102, 72, 45, 48, 21 industries) |
+| `supersector_industry_code`, `supersector_industry_name` | The last `display_level = 2` row at or before the industry in `ce.industry.sort_sequence` (the industry itself on a level-2 row), and its name; null on levels 0-1. It maps the 845 industries at levels 2-7 to the 11 supersectors: `30000000` takes the codes prefixed 30-32 (206 industries), `40000000` those prefixed 40-44 (186), every other supersector its own prefix (22, 52, 27, 64, 102, 72, 45, 48, 21 industries) |
 | `naics_code` | From BLS's text: a 2-digit code as written (`23`); a plain 3- to 6-digit code right-padded with `0` to 6 characters (`3364` -> `336400`, `56132` -> `561320`, `236118` as is); `31-33`, `44-45`, `48-49` for manufacturing (`30000000`), retail trade (`42000000`) and transportation and warehousing (`43000000`), where BLS prints `-`. Null otherwise: 110 lists and `part` codes, 34 other `-` |
 | `naics_text` | BLS's text verbatim; its sentinel `-` (37 industries: the aggregates above NAICS sectors, the three sectors above and all 21 government industries) becomes null |
 | `preliminary` | `P` is in the comma-separated `footnote_codes` of the row's observations (membership, not equality: one raw value is `E,F`) |
@@ -102,12 +102,12 @@ Where a column is not BLS's value as published. Each rule was checked on every r
 | Footnote `B` | `annual.real_earnings_omit_october` |
 | Footnotes `D`, `E`, `F` | Only on the rate series (8 monthly values, 2 annual averages): notes on named cells, in the [data dictionary](ces_clean_data_dictionary.md) |
 | Series footnote `I` | Not carried (section 1) |
-| `publishing_status`, `sort_sequence` (used only to derive `supersector_code`), `selectable`, `series_title`, `begin_*` / `end_*`, `ce.period`, `ce.seasonal`, `ce.datatype` | Stay in `lake.raw.bls.ces`: the null pattern shows what is published, and the rest is constant or derivable |
+| `publishing_status`, `sort_sequence` (used only to derive `supersector_industry_code`), `selectable`, `series_title`, `begin_*` / `end_*`, `ce.period`, `ce.seasonal`, `ce.datatype` | Stay in `lake.raw.bls.ces`: the null pattern shows what is published, and the rest is constant or derivable |
 | `series_id` | Not stored: `'CE' \|\| (case when seasonally_adjusted then 'S' else 'U' end) \|\| industry_code \|\| <data type>` |
 
-- **Nullable: the measures other than `employment`, `supersector_code` / `supersector_name` (levels 0-1),
-  `naics_code` and `naics_text`** (`CES_NULLABLE`) in `monthly` and `annual`; the four rates in
-  `collection_rates`; nothing in `diffusion`. A null measure always means "BLS published no number for this
+- **Nullable: the measures other than `employment`, `supersector_industry_code` /
+  `supersector_industry_name` (levels 0-1), `naics_code` and `naics_text`** (`CES_NULLABLE`) in `monthly` and
+  `annual`; the four rates in `collection_rates`; nothing in `diffusion`. A null measure always means "BLS published no number for this
   industry, period and measure". Nothing is filled or imputed. CES has no disclosure suppression.
 - **Everything else is NOT NULL**, declared in V12 and enforced by DuckLake.
 - **`employment` and the four diffusion spans are NOT NULL** although BLS does not promise them: every one of the
@@ -129,13 +129,13 @@ A null in `monthly`, by cause (non-null rows of 808,868):
 | The three `production_` overtime columns | 47,142 | Manufacturing only (48 industries), from 1956 |
 | `naics_text` | 743,788 | 37 industries have no NAICS code (`-`) |
 | `naics_code` | 656,630 | 144 industries have a list, a `part` code or `-` (152,238 rows) |
-| `supersector_code`, `supersector_name` | 798,328 | The 5 industries at levels 0-1 (10,540 rows) |
+| `supersector_industry_code`, `supersector_industry_name` | 798,328 | The 5 industries at levels 0-1 (10,540 rows) |
 
 `ce.industry.publishing_status` predicts which measures an industry has exactly
 ([identifiers](identifiers_and_crosswalks.md#publishing_status)). In the newest month a null can also mean "not yet
 published" (section 6). The October 2025 real-earnings nulls (3,900 observations after the 2025 lapse in
 appropriations) are permanent, and are why the reconcile counts non-null values, not rows. In `annual`,
-`supersector_code` is null on 435 rows, `naics_code` on 6,334, `naics_text` on 2,680.
+`supersector_industry_code` is null on 435 rows, `naics_code` on 6,334, `naics_text` on 2,680.
 
 ## 5. What a build guarantees
 
@@ -155,7 +155,7 @@ Checks, in the order they run; each names its first offending rows:
 | `fixed_adjustment` (raw) | diffusion, collection_rates | 21-23 only S, 24 only U; C1-C3 only on `CEU00000000`, RR only on `CEU05000000`. It runs before `values_reconcile`, which would otherwise report a stray series only as a count |
 | `known_data_types` (raw) | all | every raw data type is one a table takes or one of the six `CES_RAW_ONLY`: a type BLS adds would otherwise reach no table and no error |
 | `labels_found` | all | only the `CES_NULLABLE` columns are null: an unknown industry or seasonal code, a row without `employment` or a diffusion span |
-| `supersector_parent` | monthly, annual | `supersector_code` is one of the 11 `CES_SUPERSECTORS` on every row at levels 2-7 and the one its code prefix names (`30000000` for 30-32, `40000000` for 40-44, else its own), and is null with its name on levels 0-1: a new level-2 row or a re-sorted `ce.industry` fails it |
+| `supersector_parent` | monthly, annual | `supersector_industry_code` is one of the 11 `CES_SUPERSECTORS` on every row at levels 2-7 and the one its code prefix names (`30000000` for 30-32, `40000000` for 40-44, else its own), and is null with its name on levels 0-1: a new level-2 row or a re-sorted `ce.industry` fails it |
 | `naics_code_unique` | monthly, annual | at most one `industry_code` per non-null `naics_code`, so a join to OEWS cannot fan out |
 | `effective_matches_period` | all | `dd_effective_date` is the first of the month after `date`; January 1 of `year` + 1 in `annual` |
 | `values_reconcile` (raw) | all | per `year`, the frame's non-null cells equal raw's non-null values of the table's data types and periods (8,065,984 monthly, 323,713 annual, 3,440 diffusion, 1,850 rates): two observations in one cell, or one the pivot dropped. Raw is counted in one read, not in the build's bands, so a year no band reads fails |
@@ -166,8 +166,8 @@ Checks, in the order they run; each names its first offending rows:
 | `preliminary_whole_row` (raw) | monthly, diffusion | `P` on all or none of a row's observations |
 
 `values_reconcile` counts cells, so it cannot see a value in the wrong column: tests pin every measure column to its
-data type on hand-computed rows, and `naics_code` and `supersector_code` on hand rows (`3364` -> `336400`, `56132`
--> `561320`, `236118`, `23`, `31-33`, `44-45`, lists and `part` codes null; `31336100` -> `30000000`, `41423000` ->
+data type on hand-computed rows, and `naics_code` and `supersector_industry_code` on hand rows (`3364` -> `336400`,
+`56132` -> `561320`, `236118`, `23`, `31-33`, `44-45`, lists and `part` codes null; `31336100` -> `30000000`, `41423000` ->
 `40000000`, `05000000` -> null). No accounting identity is asserted: one month BLS published out of balance would
 block the whole table (section 8 lists them as figures instead).
 
@@ -216,7 +216,7 @@ adjustment and one level before adding.
 | `monthly`, 2026-10, no filter | total nonfarm adjusted 159,293,000 | 2,185,083,300 over 350 rows (13.7x); 2026-09: 2,580,173,000 over 1,692 rows (16.2x) |
 | `monthly`, `seasonally_adjusted and display_level = 2` (the 11 supersectors) | total nonfarm, same month and adjustment | Exact in all 2,108 (month, adjustment) groups since 1939-01 |
 | `monthly`, 2026-09 adjusted, by `display_level` | 159,128,000 | 0: 159,128,000; 1: 409,094,000 (four overlapping aggregates); 2: 159,128,000; 3: 141,943,900; 4: 164,789,100; 5: 138,458,300; 6: 72,991,700; 7: 41,401,000 |
-| `monthly`, 2026-09 adjusted, `group by supersector_code` | each supersector's own row | The whole subtree: 65000000 sums to 140,802,400 against 28,005,000, 60000000 to 99,703,500 against 22,534,000 |
+| `monthly`, 2026-09 adjusted, `group by supersector_industry_code` | each supersector's own row | The whole subtree: 65000000 sums to 140,802,400 against 28,005,000, 60000000 to 99,703,500 against 22,534,000 |
 | `monthly`, both adjustments | | Two estimates of the same jobs. Unadjusted total nonfarm rose 1,023,000 from 2026-09 to 2026-10; the published adjusted change is +165,000 |
 | `annual`, 2025, no filter | 158,457,000 | 1,285,440,600 over 850 rows (8.1x) |
 | `annual`, `display_level = 2` | total nonfarm | Exact in 31 of 87 years, off by up to 3,000 in the others (2025: 158,458,000): each annual average is rounded on its own |
@@ -342,6 +342,6 @@ figures to re-check after a change, deliberately not `ces_checks`.
 | 12 | Diffusion, 1-month ([API](https://api.bls.gov/publicAPI/v1/timeseries/data/CES0500000021)) | `select date, industry_code, diffusion_index_1_month, preliminary from ces.diffusion where date >= '2026-08-01'` | total private 59.4 / 54.2 (P) / 57.6 (P); manufacturing 68.8 / 51.4 / 62.5 |
 | 13 | Diffusion, 12-month, total private, 2026-10 | `diffusion_index_12_month` | 51.8 |
 | 14 | Collection rates | `select * from ces.collection_rates where date >= '2026-08-01' order by date` | C1 64.7 / 53.1 / 59.7; C2 90.6 / 86.5 / null; C3 91.1 / null / null; RR 42.8 / null / null |
-| 15 | Supersector parents | `select supersector_code, count(distinct industry_code) from ces.monthly group by 1` | null 5; `10000000` 22, `20000000` 52, `30000000` 206, `40000000` 186, `50000000` 27, `55000000` 64, `60000000` 102, `65000000` 72, `70000000` 45, `80000000` 48, `90000000` 21 |
+| 15 | Supersector parents | `select supersector_industry_code, count(distinct industry_code) from ces.monthly group by 1` | null 5; `10000000` 22, `20000000` 52, `30000000` 206, `40000000` 186, `50000000` 27, `55000000` 64, `60000000` 102, `65000000` 72, `70000000` 45, `80000000` 48, `90000000` 21 |
 | 16 | NAICS bridge | `select naics_code, industry_code from ces.annual where year = 2025 and naics_code in ('23', '31-33', '336400', '561320')` | `20000000`, `30000000`, `31336400`, `60561320` |
 | 17 | 3-month average change (left in raw) | section 7's formula over `ces.monthly`, 2026-10 adjusted | 137 (`CES0000000026`), 126 (`CES0500000026`) thousand |

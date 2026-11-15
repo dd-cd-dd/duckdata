@@ -56,8 +56,8 @@ The CES (national) tables, from the `ce` files:
 | `ces.collection_rates` | month: collection and response rates of the survey, 1981-01 on | `(date)` | 550 |
 
 `ces.monthly` and `ces.annual` carry the CES industry (code, name, BLS `display_level`), its level-2 supersector
-(`supersector_code`, null on levels 0-1), `naics_code` in the OEWS form where unambiguous and BLS's free-text
-`naics_text`, 27 measures as typed columns and the three lineage columns. The measures are jobs (`employment`, `women_employment`,
+(`supersector_industry_code`, null on levels 0-1), `naics_code` in the OEWS form where unambiguous and BLS's
+free-text `naics_text`, 27 measures as typed columns and the three lineage columns. The measures are jobs (`employment`, `women_employment`,
 `production_employment`), then hours, earnings, aggregates and indexes for all employees (`avg_weekly_hours`,
 `avg_hourly_earnings`, `aggregate_weekly_payrolls`, ...) and the same twelve for production and nonsupervisory
 employees (`production_avg_weekly_hours`, ...). What BLS publishes in thousands is stored whole, as `bigint`:
@@ -130,7 +130,7 @@ For the CES tables (figures from the 2026-11-10 upload; more in `docs/knowledge-
 - **Totals are rows, not sums**, here too: `industry_code = '00000000'` is total nonfarm, `'05000000'` total private.
 - **Only `display_level = 2` adds up.** The 11 supersector totals sum to total nonfarm exactly, in every month and
   both adjustments. Every other level is partial or overlapping, so never `sum(employment)` without that filter;
-  `group by supersector_code` sums each supersector's whole subtree unless it is also filtered.
+  `group by supersector_industry_code` sums each supersector's whole subtree unless it is also filtered.
 - **Only job counts add across industries.** Hours, earnings and indexes are averages or ratios: read the aggregate
   industry's own row.
 - **The latest month is thin and `preliminary`.** October 2026 has 350 rows against 1,692 for September, so

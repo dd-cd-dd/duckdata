@@ -13,10 +13,11 @@
 -- * No `comment on`: DuckDB 2.0 cannot address a table in a nested schema there.
 -- * industry_code is CES's 8-digit code (`30000000`), not QCEW's (`31-33`). display_level is BLS's
 --   indentation 0-7 (0 total nonfarm, 1 four overlapping aggregates, 2 the 11 supersectors, which
---   add up to total nonfarm; 3-7 overlap), not a NAICS depth. supersector_code is the industry's
---   level-2 parent, an industry_code, null on the 5 industries at levels 0-1: grouping by it sums
---   the whole subtree unless display_level = 2 is also filtered. naics_code is in the OEWS workbook
---   form (`336400`, `23`, `31-33`) where BLS's code is unambiguous, else null; naics_text is BLS's
+--   add up to total nonfarm; 3-7 overlap), not a NAICS depth. supersector_industry_code is the
+--   industry's level-2 parent, an industry_code, null on the 5 industries at levels 0-1: grouping
+--   by it sums the whole subtree unless display_level = 2 is also filtered. It is not SAE's
+--   2-digit supersector_code. naics_code is in the OEWS workbook form (`336400`, `23`, `31-33`)
+--   where BLS's code is unambiguous, else null; naics_text is BLS's
 --   free text (`3361,2,3`, `part 2382`), null where BLS prints `-`. Every industry with a naics_code
 --   is private, while oews.national_industry's 611xxx / 622xxx rows are all-owner: join those to
 --   oews.national_ownership where ownership = 'private', and QCEW on its private ownership
@@ -39,8 +40,8 @@ create table lake.data.bls.ces.monthly (
     industry_code varchar not null,     -- 8-digit CES code
     industry_name varchar not null,
     display_level tinyint not null,     -- BLS indentation 0-7
-    supersector_code varchar,           -- level-2 parent industry_code; null on levels 0-1
-    supersector_name varchar,           -- its industry_name
+    supersector_industry_code varchar,  -- level-2 parent industry_code; null on levels 0-1
+    supersector_industry_name varchar,  -- its industry_name
     naics_code varchar,                 -- OEWS form where unambiguous
     naics_text varchar,                 -- BLS free text; null for `-`
     seasonally_adjusted boolean not null,
@@ -87,8 +88,8 @@ create table lake.data.bls.ces.annual (
     industry_code varchar not null,
     industry_name varchar not null,
     display_level tinyint not null,
-    supersector_code varchar,
-    supersector_name varchar,
+    supersector_industry_code varchar,
+    supersector_industry_name varchar,
     naics_code varchar,
     naics_text varchar,
     seasonally_adjusted boolean not null,  -- always false

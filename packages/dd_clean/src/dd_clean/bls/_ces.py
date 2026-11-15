@@ -13,8 +13,9 @@ observation carries its own key and ``ce.series`` is never read. DuckDB is only 
 (``dd_clean._polars``): every rule here is a polars expression over a ``pl.LazyFrame``. A label
 column (an industry's name, level, ``seasonally_adjusted``) is left null for a code no rule knows,
 never guessed, and ``labels_found`` then refuses the build; a data type no table takes fails
-``known_data_types``. ``supersector_code`` and ``naics_code`` are derived, null by design where no
-single value exists. Every read of one build, its checks' included, is of one lake snapshot.
+``known_data_types``. ``supersector_industry_code`` and ``naics_code`` are derived, null by design
+where no single value exists. Every read of one build, its checks' included, is of one lake
+snapshot.
 """
 
 from collections.abc import Mapping
@@ -159,7 +160,7 @@ CES_SUPERSECTORS: Final[frozenset[str]] = frozenset(
     }
 )
 """The industry codes of the 11 supersectors, ``ce.industry``'s ``display_level`` 2 rows, which
-add up to total nonfarm: every ``supersector_code`` is one. A new level-2 row fails
+add up to total nonfarm: every ``supersector_industry_code`` is one. A new level-2 row fails
 ``supersector_parent`` until it is added here."""
 _NAICS_SECTORS: Final[Mapping[str, str]] = {
     "30000000": "31-33",  # manufacturing
@@ -172,8 +173,8 @@ _INDUSTRY: Final[Mapping[str, pl.DataType]] = {
     "industry_code": pl.String(),
     "industry_name": pl.String(),
     "display_level": pl.Int8(),
-    "supersector_code": pl.String(),
-    "supersector_name": pl.String(),
+    "supersector_industry_code": pl.String(),
+    "supersector_industry_name": pl.String(),
     "naics_code": pl.String(),
     "naics_text": pl.String(),
 }
@@ -245,11 +246,17 @@ CES_TABLES: Final[Mapping[CesTable, DataTable]] = {
 ``CES_NULLABLE``)."""
 CES_NULLABLE: Final[Mapping[CesTable, frozenset[str]]] = {
     "ces.monthly": frozenset(
-        {*CES_MEASURES, "supersector_code", "supersector_name", "naics_code", "naics_text"}
+        {
+            *CES_MEASURES,
+            *("supersector_industry_code", "supersector_industry_name", "naics_code", "naics_text"),
+        }
         - {"employment"}
     ),
     "ces.annual": frozenset(
-        {*CES_MEASURES, "supersector_code", "supersector_name", "naics_code", "naics_text"}
+        {
+            *CES_MEASURES,
+            *("supersector_industry_code", "supersector_industry_name", "naics_code", "naics_text"),
+        }
         - {"employment"}
     ),
     "ces.diffusion": frozenset(),
@@ -393,12 +400,12 @@ def _observations(
 def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     """``ce.industry`` at snapshot ``version`` as the seven ``_INDUSTRY`` columns, one row each.
 
-    ``supersector_code`` / ``supersector_name`` are the last ``display_level`` 2 row at or before
-    the industry in ``sort_sequence`` (its level-2 parent, itself on a level-2 row), null on levels
-    0-1. ``naics_code`` is BLS's ``naics_code`` in the OEWS workbook form where it is one code: a
-    2-digit code as written, a 3- to 6-digit one right-padded with ``0`` to 6 characters, the three
-    multi-code sectors of ``_NAICS_SECTORS``; null for a list (``3361,2,3``), a ``part`` code or
-    ``-``. ``naics_text`` is BLS's text, null for ``-``.
+    ``supersector_industry_code`` / ``supersector_industry_name`` are the last ``display_level`` 2
+    row at or before the industry in ``sort_sequence`` (its level-2 parent, itself on a level-2
+    row), null on levels 0-1. ``naics_code`` is BLS's ``naics_code`` in the OEWS workbook form
+    where it is one code: a 2-digit code as written, a 3- to 6-digit one right-padded with ``0`` to
+    6 characters, the three multi-code sectors of ``_NAICS_SECTORS``; null for a list
+    (``3361,2,3``), a ``part`` code or ``-``. ``naics_text`` is BLS's text, null for ``-``.
     """
     code: pl.Expr = pl.col("industry_code")
     level: pl.Expr = pl.col("display_level")
@@ -421,10 +428,10 @@ def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
             "industry_code",
             "industry_name",
             "display_level",
-            supersector_code=pl.when(level >= 2).then(
+            supersector_industry_code=pl.when(level >= 2).then(
                 pl.when(level == 2).then(code).forward_fill()
             ),
-            supersector_name=pl.when(level >= 2).then(
+            supersector_industry_name=pl.when(level >= 2).then(
                 pl.when(level == 2).then(pl.col("industry_name")).forward_fill()
             ),
             naics_code=pl.when(code.is_in(list(_NAICS_SECTORS)))
@@ -642,15 +649,15 @@ def ces_checks(
     )
     if table in ("ces.monthly", "ces.annual"):
         level: pl.Expr = pl.col("display_level")
-        parent: pl.Expr = pl.col("supersector_code")
+        parent: pl.Expr = pl.col("supersector_industry_code")
         prefix: pl.Expr = pl.col("industry_code").str.slice(0, 2)
         _refuse(
             target,
             "supersector_parent",
-            f"supersector_code is one of {sorted(CES_SUPERSECTORS)} on every row at display_level "
-            "2-7, the one whose code prefix the industry's has (30000000 takes 30-32, 40000000 "
-            "40-44, every other its own), and null, with its name, on levels 0-1 (a new level-2 "
-            "row or a re-sorted ce.industry).",
+            f"supersector_industry_code is one of {sorted(CES_SUPERSECTORS)} on every row at "
+            "display_level 2-7, the one whose code prefix the industry's has (30000000 takes "
+            "30-32, 40000000 40-44, every other its own), and null, with its name, on levels 0-1 "
+            "(a new level-2 row or a re-sorted ce.industry).",
             lf.filter(
                 pl.when(level >= 2)
                 .then(
@@ -664,9 +671,9 @@ def ces_checks(
                     )
                 )
                 .otherwise(parent.is_not_null())
-                | (parent.is_null() != pl.col("supersector_name").is_null())
+                | (parent.is_null() != pl.col("supersector_industry_name").is_null())
             )
-            .select(*key, "display_level", "supersector_code", "supersector_name")
+            .select(*key, "display_level", "supersector_industry_code", "supersector_industry_name")
             .sort(key),
         )
         _refuse(

@@ -37,8 +37,8 @@ TTU: str = "Trade, transportation, and utilities"
 PBS: str = "Professional and business services"
 MANUFACTURING_PARENT: tuple[str, str] = ("30000000", "Manufacturing")
 MONTHLY: list[tuple[object, ...]] = [
-    # year, date, industry_code, industry_name, display_level, supersector_code, supersector_name,
-    # naics_code, naics_text, seasonally_adjusted, preliminary
+    # year, date, industry_code, industry_name, display_level, supersector_industry_code,
+    # supersector_industry_name, naics_code, naics_text, seasonally_adjusted, preliminary
     (2025, date(2025, 10, 1), "05000000", "Total private", 1, None, None, None, None, True, False),
     (2026, date(2026, 8, 1), "20000000", "Construction", 2, "20000000", "Construction",
      "23", "23", True, False),
@@ -330,12 +330,12 @@ def test_values_reconcile_counts_raw_unbanded_so_a_year_no_band_reads_fails(
         assert '{"year":1990,"built":0,"published":1}' in str(e.value)
 
 
-def test_naics_code_and_supersector_code_follow_their_rules_on_hand_rows(lake: Execute) -> None:
+def test_naics_code_and_supersector_parent_follow_their_rules_on_hand_rows(lake: Execute) -> None:
     with open_lake() as con:
         got: dict[str, tuple[str | None, str | None]] = {
             code: (naics, parent)
             for code, naics, parent in build_ces(con, "ces.monthly")
-            .rows.select("industry_code", "naics_code", "supersector_code")
+            .rows.select("industry_code", "naics_code", "supersector_industry_code")
             .unique()
             .collect()
             .rows()
@@ -661,7 +661,7 @@ def test_v12_not_null_still_refuses_a_null_label(lake: Execute) -> None:
             "supersector_parent",
             (
                 '"industry_code":"41423000","seasonally_adjusted":true,"display_level":2,'
-                '"supersector_code":"41423000"'
+                '"supersector_industry_code":"41423000"'
             ),
         ),
         (  # a re-sorted ce.industry: the nearest level-2 row before an industry is another
@@ -674,7 +674,7 @@ def test_v12_not_null_still_refuses_a_null_label(lake: Execute) -> None:
                 "where industry_code = '65621100'"
             ),
             "supersector_parent",
-            '"industry_code":"65621100","display_level":5,"supersector_code":"60000000"',
+            '"industry_code":"65621100","display_level":5,"supersector_industry_code":"60000000"',
         ),
         (  # two industries with one NAICS code: a join to OEWS on it would fan out
             "ces.monthly",
