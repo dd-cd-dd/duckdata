@@ -276,6 +276,9 @@ test.describe.serial("lake console", () => {
     expect(await runSql(page, "select * from range(250000)")).toMatch(/^Done · 250,000 rows · /);
     await expect(footer).toHaveText(/^Rows 1–1,000 of 250,000 · read in [\d.]+ s$/);
     await expect(pageOf).toHaveText("page 1 of 250");
+    // Which rows are shown, and the pager, are on screen without scrolling (1280x720).
+    await expect(footer).toBeInViewport();
+    await expect(button("Last")).toBeInViewport();
     await expect(firstCell).toHaveText("0");
     await button("Next").click();
     await expect(footer).toHaveText(/^Rows 1,001–2,000 of 250,000 · read in /);
@@ -335,6 +338,15 @@ test.describe.serial("lake console", () => {
     expect(again).toContain("· not cached (the cache was off for the engine that ran it)");
     await expect(badge).toHaveText("FRESH");
 
+    // Only the last statement's result is shown, and the header names that statement.
+    expect(await runSql(page, "create temp table t2 as select 42 y; select * from t2")).toMatch(
+      /^Done · 1 row · /,
+    );
+    await expect(ui(page).resultSql).toHaveText(
+      "· SQL (last of 2 statements, whose result is shown): select * from t2",
+    );
+    await expect(firstCell).toHaveText("42");
+
     const count = await runSql(page, COUNT_SERIES);
     expect(count).toMatch(/^Done · 1 row · /);
     expect(count).toContain("· not cached (the cache was off for the engine that ran it)");
@@ -382,6 +394,31 @@ test.describe.serial("lake console", () => {
       "Result discarded: Clear cache deleted it (1 row) — run again to see it",
     );
     await expect(page.getByRole("region", { name: "Result" })).toHaveCount(0);
+  });
+
+  test("11. cells keep every space, mark control characters and show any cut value whole", async () => {
+    const result = page.getByRole("region", { name: "Result" });
+    expect(
+      await runSql(
+        page,
+        "select 'a  b' sp, 'line1' || chr(10) || 'line2' nl, 'tab' || chr(9) || 'x' tb, " +
+          "'   ' blank, ' lead' lead, '' empty, repeat('東', 25) cjk",
+      ),
+    ).toMatch(/^Done · 1 row · /);
+    const cells = result.locator("tbody tr").first().locator("td:not(.rownum)");
+    // What a person sees: the rendered text, not just the DOM's.
+    expect(await cells.allInnerTexts()).toEqual([
+      "a  b",
+      "line1\\nline2",
+      "tab\\tx",
+      "   ",
+      " lead",
+      "",
+      "東".repeat(25),
+    ]);
+    await expect(cells.nth(1).locator(".escape")).toHaveText("\\n");
+    // 25 wide characters overflow the column and are cut with "…": the tooltip has them all.
+    await expect(cells.nth(6)).toHaveAttribute("title", "東".repeat(25));
   });
 });
 

@@ -268,6 +268,41 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
   return text(String(vector.get(row)));
 }
 
+/** A run of text as the table shows it: as it is, or a control character spelled as an escape. */
+export interface TextSegment {
+  kind: "plain" | "escape";
+  text: string;
+}
+
+const ESCAPES: Partial<Record<number, string>> = { 9: "\\t", 10: "\\n", 13: "\\r" };
+
+/**
+ * Text split so that every control character (U+0000–U+001F, U+007F) is its own escape segment,
+ * "\n", "\t", "\r" or "\x01", which the table shows marked. A value then stays on one line, and a
+ * newline or tab never looks like a space.
+ */
+export function textSegments(text: string): TextSegment[] {
+  const segments: TextSegment[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      if (i > start) {
+        segments.push({ kind: "plain", text: text.slice(start, i) });
+      }
+      segments.push({
+        kind: "escape",
+        text: ESCAPES[code] ?? `\\x${code.toString(16).toUpperCase().padStart(2, "0")}`,
+      });
+      start = i + 1;
+    }
+  }
+  if (start < text.length || segments.length === 0) {
+    segments.push({ kind: "plain", text: text.slice(start) });
+  }
+  return segments;
+}
+
 /**
  * One item inside a LIST, STRUCT or MAP, as DuckDB prints it there: NULL bare, nested values as
  * they are, and text quoted only when DuckDB would quote it.

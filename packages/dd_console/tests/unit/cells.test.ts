@@ -12,7 +12,14 @@ import {
   VoidLogger,
 } from "@duckdb/duckdb-wasm/blocking";
 import { beforeAll, describe, expect, it } from "vitest";
-import { type CellText, columnCell, columnsOf, formatCell, typeText } from "../../src/cells";
+import {
+  type CellText,
+  columnCell,
+  columnsOf,
+  formatCell,
+  textSegments,
+  typeText,
+} from "../../src/cells";
 import { rowsFromStream } from "../../src/store";
 
 const DIST = new URL("../../node_modules/@duckdb/duckdb-wasm/dist/", import.meta.url);
@@ -388,5 +395,27 @@ describe("formatCell", () => {
     const table = stored("select 1 x where false");
     expect(table.numRows).toBe(0);
     expect(table.schema.fields.map((f) => f.name)).toEqual(["x"]);
+  });
+});
+
+describe("textSegments", () => {
+  it("keeps text without control characters whole, spaces included", () => {
+    expect(textSegments("a  b")).toEqual([{ kind: "plain", text: "a  b" }]);
+    expect(textSegments("   ")).toEqual([{ kind: "plain", text: "   " }]);
+    expect(textSegments("")).toEqual([{ kind: "plain", text: "" }]);
+  });
+
+  it("spells out every control character as its own escape", () => {
+    expect(textSegments("line1\nline2")).toEqual([
+      { kind: "plain", text: "line1" },
+      { kind: "escape", text: "\\n" },
+      { kind: "plain", text: "line2" },
+    ]);
+    expect(textSegments("\t\r\u0001\u007f")).toEqual([
+      { kind: "escape", text: "\\t" },
+      { kind: "escape", text: "\\r" },
+      { kind: "escape", text: "\\x01" },
+      { kind: "escape", text: "\\x7F" },
+    ]);
   });
 });

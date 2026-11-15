@@ -25,6 +25,83 @@ export function qualifiedName(path: readonly string[], quoteWords: readonly stri
   return path.map((part) => quoteIdent(part, quoteWords)).join(".");
 }
 
+/**
+ * The statements of SQL text, split at each `;` that is outside quotes ('…', E'…', "…",
+ * $tag$…$tag$) and comments (-- to the end of the line, and nested block comments), trimmed,
+ * without the ones that are empty or only comments. For labels only: the worker runs the text as
+ * written, and DuckDB splits it.
+ */
+export function splitStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let start = 0;
+  let code = false;
+  let i = 0;
+  const skipTo = (end: number): void => {
+    i = end < 0 ? sql.length : end;
+  };
+  while (i < sql.length) {
+    const c = sql.charAt(i);
+    if (sql.startsWith("--", i)) {
+      skipTo(sql.indexOf("\n", i));
+      continue;
+    }
+    if (sql.startsWith("/*", i)) {
+      let depth = 0;
+      while (i < sql.length) {
+        if (sql.startsWith("/*", i)) {
+          depth += 1;
+          i += 2;
+        } else if (sql.startsWith("*/", i)) {
+          depth -= 1;
+          i += 2;
+          if (depth === 0) {
+            break;
+          }
+        } else {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if (c === ";") {
+      if (code) {
+        statements.push(sql.slice(start, i).trim());
+      }
+      start = i + 1;
+      code = false;
+      i += 1;
+      continue;
+    }
+    code ||= !/\s/.test(c);
+    if (c === "'" || c === '"') {
+      // A doubled quote inside closes the literal and opens the next one: same result. E'…'
+      // strings also escape with a backslash.
+      const escapes = c === "'" && /[eE]/.test(sql.charAt(i - 1)) && !/\w/.test(sql.charAt(i - 2));
+      i += 1;
+      while (i < sql.length && sql.charAt(i) !== c) {
+        i += escapes && sql.charAt(i) === "\\" ? 2 : 1;
+      }
+      i += 1;
+      continue;
+    }
+    // A dollar quote opens a token; a $ inside a name (a$b) does not.
+    const tag =
+      c === "$" && !/\w/.test(sql.charAt(i - 1))
+        ? /^\$[A-Za-z_]*\$/.exec(sql.slice(i, i + 64))?.[0]
+        : undefined;
+    if (tag !== undefined) {
+      const end = sql.indexOf(tag, i + tag.length);
+      skipTo(end < 0 ? end : end + tag.length);
+      continue;
+    }
+    i += 1;
+  }
+  if (code) {
+    statements.push(sql.slice(start).trim());
+  }
+  return statements;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Boot SQL
 // ---------------------------------------------------------------------------------------------

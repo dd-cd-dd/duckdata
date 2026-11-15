@@ -7,6 +7,7 @@ import {
   type ColumnRow,
   qualifiedName,
   quoteIdent,
+  splitStatements,
   sqlString,
 } from "../../src/shared/sql";
 
@@ -204,5 +205,35 @@ describe("buildCatalog", () => {
     expect(() => buildCatalog([{ schema_oid: "1", path: ["main"] }], [col("2", "t", "c")])).toThrow(
       "catalog inconsistent: table t is in schema oid 2",
     );
+  });
+});
+
+describe("splitStatements", () => {
+  it.each([
+    ["select 1", ["select 1"]],
+    [
+      "create temp table t as select 42 x;\nselect * from t",
+      ["create temp table t as select 42 x", "select * from t"],
+    ],
+    ["select ';' a; select \"b;c\" from t", ["select ';' a", 'select "b;c" from t']],
+    ["select 'it''s; fine'; select 2", ["select 'it''s; fine'", "select 2"]],
+    ["select E'it\\'s;' x; select 2", ["select E'it\\'s;' x", "select 2"]],
+    ["select $$a;b$$; select $q$;$q$", ["select $$a;b$$", "select $q$;$q$"]],
+    ["select a$b; select 2", ["select a$b", "select 2"]],
+    ["select 1 -- a; b\n; select 2", ["select 1 -- a; b", "select 2"]],
+    ["select 1; /* a; /* b; */ c; */ select 2", ["select 1", "/* a; /* b; */ c; */ select 2"]],
+  ])("splits %j at its top-level semicolons", (sql, statements) => {
+    expect(splitStatements(sql)).toEqual(statements);
+  });
+
+  it.each(["", "  ;  ", "-- just a comment", "/* a */ ; -- b"])(
+    "finds no statement in %j",
+    (sql) => {
+      expect(splitStatements(sql)).toEqual([]);
+    },
+  );
+
+  it("drops a trailing comment-only part", () => {
+    expect(splitStatements("select 1; -- done")).toEqual(["select 1"]);
   });
 });

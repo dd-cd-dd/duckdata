@@ -1,11 +1,14 @@
 <script lang="ts">
   // A stored result, PAGE_ROWS rows a page. Only the page on screen is in memory: each move reads
-  // that page from browser storage, and the footer says so while it does. Every cell goes through
-  // columnCell, and the header says where the result came from: FRESH or CACHED, its key and run,
-  // and the SQL that produced it.
+  // that page from browser storage, and the pager line says so while it does. The header says
+  // where the result came from (FRESH or CACHED, its key and run, the SQL that produced it), and
+  // the pager line sits right under it, above the table, so both stay on screen at any window
+  // size. Every cell goes through columnCell, and is shown with its spaces kept and its control
+  // characters spelled out.
 
-  import { columnCell, columnsOf } from "./cells";
+  import { columnCell, columnsOf, textSegments } from "./cells";
   import { normalizeSql, PAGE_ROWS } from "./shared/protocol";
+  import { splitStatements } from "./shared/sql";
   import { type DoneRunView, fmtCount, pageCount, resultsFooter } from "./status";
 
   interface Props {
@@ -28,7 +31,10 @@
   const loading = $derived(
     page.s === "loading" || (page.s === "failed" && page.error.kind === "removed"),
   );
-  const firstLine = $derived(m.sqlNormalized.split("\n", 1)[0] ?? "");
+  /** Only the last statement's result is shown, so the header previews that statement. */
+  const statements = $derived(splitStatements(m.sqlNormalized));
+  const lastStatement = $derived(statements.at(-1) ?? m.sqlNormalized);
+  const firstLine = $derived(lastStatement.split("\n", 1)[0] ?? "");
   const shownLine = $derived(
     firstLine.length > SQL_SHOWN ? `${firstLine.slice(0, SQL_SHOWN)}…` : firstLine,
   );
@@ -36,12 +42,23 @@
   const editorChanged = $derived(normalizeSql(editorText) !== m.sqlNormalized);
 </script>
 
+<!-- Text with every space kept (the cells are white-space: pre) and control characters marked. -->
+{#snippet shown(
+  text: string,
+)}{#each textSegments(text) as segment, index (index)}{#if segment.kind === "escape"}<span
+        class="escape">{segment.text}</span
+      >{:else}{segment.text}{/if}{/each}{/snippet}
+
 <section class="results" aria-label="Result">
   <div class="head">
     <span class={["badge", run.source]}>{run.source === "fresh" ? "FRESH" : "CACHED"}</span>
     <span>key <code>{m.key.slice(0, 12)}</code></span>
     <span>· run <code>{m.runId}</code></span>
-    <span class="sql">· SQL: <code>{shownLine}</code></span>
+    <span class="sql"
+      >· {statements.length > 1
+        ? `SQL (last of ${fmtCount(statements.length)} statements, whose result is shown):`
+        : "SQL:"} <code>{shownLine}</code></span
+    >
     {#if sqlCut}
       <button
         type="button"
@@ -60,41 +77,7 @@
     <pre class="fullsql">{m.sqlNormalized}</pre>
   {/if}
 
-  {#if page.s === "shown"}
-    {@const columns = columnsOf(page.table)}
-    {@const offset = page.page * PAGE_ROWS}
-    {@const count = Math.max(0, Math.min(PAGE_ROWS, page.table.numRows - page.skip))}
-    <div class="scroll">
-      <table>
-        <thead>
-          <tr>
-            <th class="rownum" scope="col">#</th>
-            {#each columns as column, index (index)}
-              <th scope="col">
-                <div class="colname">{column.name}</div>
-                <div class="coltype">{column.type}</div>
-              </th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each { length: count }, row (row)}
-            <tr>
-              <td class="rownum">{fmtCount(offset + row + 1)}</td>
-              {#each columns as column, index (index)}
-                {@const cell = columnCell(column, page.skip + row)}
-                <td class={cell.kind} title={cell.text.length > 40 ? cell.text : undefined}>
-                  {#if cell.kind === "null"}<span class="nulltok">NULL</span>{:else}{cell.text}{/if}
-                </td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-  {/if}
-
-  <div class="foot">
+  <div class="pager">
     <span role="status" id="results-footer">{resultsFooter(m, page, now)}</span>
     {#if pages > 1}
       <button
@@ -129,10 +112,46 @@
       >
     {/if}
   </div>
+  {#if page.s === "shown"}
+    {@const columns = columnsOf(page.table)}
+    {@const offset = page.page * PAGE_ROWS}
+    {@const count = Math.max(0, Math.min(PAGE_ROWS, page.table.numRows - page.skip))}
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th class="rownum" scope="col">#</th>
+            {#each columns as column, index (index)}
+              <th scope="col">
+                <div class="colname">{@render shown(column.name)}</div>
+                <div class="coltype">{column.type}</div>
+              </th>
+            {/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each { length: count }, row (row)}
+            <tr>
+              <td class="rownum">{fmtCount(offset + row + 1)}</td>
+              {#each columns as column, index (index)}
+                {@const cell = columnCell(column, page.skip + row)}
+                <td class={cell.kind} title={cell.text}
+                  >{#if cell.kind === "null"}<span class="nulltok">NULL</span>{:else}{@render shown(
+                      cell.text,
+                    )}{/if}</td
+                >
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
 </section>
 
 <style>
-  /* Its natural height (the table scrolls inside .scroll); a short window scrolls the work area. */
+  /* Its natural height (the table scrolls inside .scroll); a short window scrolls the work area,
+     and the head and pager line, above the table, stay in view. */
   .results {
     flex: none;
     display: flex;
@@ -168,6 +187,9 @@
   .sql {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .sql code {
+    white-space: pre-wrap;
   }
   .changed {
     color: #8a3b00;
@@ -215,6 +237,12 @@
     background: #f1f1f1;
     border-bottom: 1px solid #bbb;
   }
+  /* Every space of a value or a column name is kept, so '   ' never looks like '' and 'a  b'
+     never looks like 'a b'; control characters are spelled out by textSegments. */
+  td,
+  .colname {
+    white-space: pre;
+  }
   .colname {
     font-weight: 700;
   }
@@ -237,13 +265,18 @@
     padding: 0 0.25rem;
     font-size: 0.9em;
   }
-  .foot {
+  .escape {
+    color: #8a3b00;
+    background: #fff3d6;
+    border-radius: 2px;
+  }
+  .pager {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.5rem;
   }
-  .foot button {
+  .pager button {
     font: inherit;
     padding: 0.1rem 0.6rem;
   }

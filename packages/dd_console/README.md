@@ -47,12 +47,16 @@ at another published lake. The URL in use is always on the ENGINE line.
   (`Failed: browser storage full after storing 2,263,033 rows · 1.7 GB …`). Chromium's sync
   handle reports a full storage as a short write, not an error; the worker treats it as one. If
   Clear cache or a restart deletes the result on screen, the RUN line says
-  `Result discarded: …` and why. The table shows 1,000 rows a page,
-  with [First] [Prev] [Next] [Last] and `page N of M`; the footer says which rows are shown, of the
-  stored total (`Rows 1,001–2,000 of 6,023,970 · read in 0.02 s`), and says
-  `Reading rows … from browser storage…` while a page loads. The header has the FRESH/CACHED badge,
-  the cache key, the run id and the SQL that produced it, and says when the editor no longer
-  matches.
+  `Result discarded: …` and why. The table shows 1,000 rows a page. Above it, so it is on screen
+  at any window size, the pager line says which rows are shown, of the stored total
+  (`Rows 1,001–2,000 of 6,023,970 · read in 0.02 s`), with [First] [Prev] [Next] [Last] and
+  `page N of M`, and says `Reading rows … from browser storage…` while a page loads. The header
+  has the FRESH/CACHED badge, the cache key, the run id and the SQL that produced it (for several
+  statements, the last one, whose result is shown:
+  `SQL (last of 2 statements, whose result is shown): select * from t`), and says when the editor
+  no longer matches. Cells keep every space (`'   '` is not `''`, `'a  b'` is not `'a b'`) and
+  spell out control characters, marked, as `\n`, `\t`, `\r` or `\x01`, so a value stays on one
+  line; a cell's tooltip always holds its whole value, for a value cut off with `…`.
 - **Cancel.** [Cancel] stops a running query. If it has not stopped 3 s later, [Force stop]
   terminates the engine and starts a new one (temp tables and settings are lost).
 - **Cache bar.** How many reusable results this browser holds, and [Clear cache].
@@ -220,10 +224,12 @@ Last-Modified turns the check off, and the ENGINE line says `republish check off
   batches, the short last page, no rows, and that it stops reading after the page).
 - **End to end (`tests/e2e`, Playwright, headless Chromium, against `.lake`).**
   `console.spec.ts` drives the UI on one shared page, in order: boot and tree, tree insertion and
-  Ctrl+Enter, cache hit and [Run fresh], a verbatim Catalog Error, all 250,000 rows of
-  `range(250000)` stored and paged (Next, Last, Prev, First) then a cached run, a volatile SELECT,
-  cancelling a remote scan of `lake.raw.ffiec.hmda.lar`, cache-off after `create temp table`, the
-  OPFS invariants, and a reload (sweep, cache hit, [Clear cache]); then a boot against the strict
+  Ctrl+Enter, cache hit and [Run fresh] of the cached SQL after the editor changed, a verbatim
+  Catalog Error, all 250,000 rows of `range(250000)` stored and paged (Next, Last, Prev, First,
+  with the pager line on screen at 1280x720) then a cached run, a volatile SELECT, cancelling a
+  remote scan of `lake.raw.ffiec.hmda.lar`, cache-off after `create temp table` and the header of a
+  two-statement run, the OPFS invariants, a reload (sweep, cache hit, [Clear cache]), and cells
+  whose rendered text keeps spaces and marks control characters; then a boot against the strict
   If-Match server; then `select * from lake.raw.bls.oews.series` (about 6M rows), whose stored row
   count must match native DuckDB's `count(*)` (through `uv run`), paged Next, Last, Prev and First
   with each page's read time logged, and the main thread's memory (JS heap plus ArrayBuffers, via
