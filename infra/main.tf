@@ -22,3 +22,25 @@ resource "cloudflare_dns_record" "mallard_fish_pages" {
   ttl     = 1
   proxied = true
 }
+
+# Cloudflare serves HTTP Range only from the zone cache, and .parquet/.duckdb are not cacheable by
+# default, so without this rule Pages answers every ranged GET with the whole file and its HEAD
+# with no Content-Length, and DuckDB downloads every file whole. Respecting the origin TTLs keeps
+# _headers in charge: the data files stay immutable for a year, and catalog.duckdb (no-cache) is
+# revalidated against Pages on every request, so a publish is visible at once with no purge.
+resource "cloudflare_ruleset" "mallard_fish_cache" {
+  zone_id = data.cloudflare_zone.mallard_fish.id
+  name    = "default"
+  kind    = "zone"
+  phase   = "http_request_cache_settings"
+  rules = [{
+    description = "Cache the lake files so Range requests get 206"
+    expression  = "(http.host eq \"${data.cloudflare_zone.mallard_fish.name}\" and (starts_with(http.request.uri.path, \"/duckdata/\") or http.request.uri.path eq \"/catalog.duckdb\"))"
+    action      = "set_cache_settings"
+    action_parameters = {
+      cache       = true
+      edge_ttl    = { mode = "respect_origin" }
+      browser_ttl = { mode = "respect_origin" }
+    }
+  }]
+}

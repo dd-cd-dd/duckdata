@@ -84,7 +84,7 @@ scripts/publish-pages.sh --verify     # then dd-flock verify the published lake 
 
 - Every deployment lists the whole lake, but wrangler uploads only the files Cloudflare does not hold yet: a publish with no lake change uploads just the rebuilt catalog (~10 MB), while a first upload of the whole lake takes about an hour at ~4 MB/s
 - The published lake has one snapshot (no time travel); the local lake keeps its history
-- Pages ignores HTTP Range, so DuckDB downloads every file a query touches whole (at most ~23 MiB each) and the ~10 MB catalog on every attach. `site/404.html` is load-bearing: without it Pages answers a missing file with `index.html` and a 200
+- A Cache Rule on the zone (`infra/main.tf`) makes `/duckdata/*` and `/catalog.duckdb` cacheable, which is what gets HTTP Range served: DuckDB reads only the byte ranges it needs (an attach plus a query of `ces.annual` is 19 ranged GETs, 5.8 MB). Without it Pages answers a ranged GET with the whole file. The catalog stays `no-cache` and is revalidated on every request, so a publish needs no cache purge. `site/404.html` is load-bearing: without it Pages answers a missing file with `index.html` and a 200
 
 ## Documentation
 - `docs/dev/`: how this project is built. Start with `docs/dev/ARCHITECTURE.md` (the layout, and the lineage model: what `dd_effective_date`, `dd_as_at_date` and `dd_sourced_at` mean on every table); beside it, an index of the patterns investigated, used and unused, per stage (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`). Nothing there is specific to one dataset

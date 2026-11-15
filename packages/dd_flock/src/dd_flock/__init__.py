@@ -198,8 +198,9 @@ def verify(remote: str, local: str = duckdata.LAKE) -> bool:
                 print(f"DIFF {name}: columns local {columns['lake']} remote {columns['remote']}")
                 ok = False
                 continue
-            # Pages ignores Range, so DuckDB buffers whole files and one scan of a huge table runs
-            # out of memory: a table with a ``filename`` column is hashed one filename at a time.
+            # One scan of a huge table ran out of memory while Pages served whole files (before the
+            # zone Cache Rule gave Range): a table with a ``filename`` column is hashed one filename
+            # at a time.
             # The slices are the local filenames; the whole-table count (DuckLake answers it from
             # metadata, nothing downloaded) catches remote rows under any other filename.
             slices: list[tuple[str, list[str]]] = [("true", [])]
