@@ -195,7 +195,7 @@ with open_lake("write") as con:
 | `dd_clean/_polars.py` | `verified(con, table, schema)`, a table's relation once its schema is exactly `schema`; `read(con, table, schema, columns=, where=)`, rows as a lazy polars frame, the projection and filter run in DuckDB's scan; `replace(con, table, schema, rows, where=, parameters=)`, delete what `where` selects and insert `rows` in one transaction |
 | `dd_clean/bls/_oews.py` | `OEWS_FILES`, each raw file's `Table(name, schema)` for `scan(con, *table)`, the name being its full path (`dd_scrape.bls.bls_table`); `OEWS_TABLES`, each workbook table's `DataTable(name, schema, key)` (a `pl.Schema`); `OEWS_VINTAGES` (year -> `methodology_code`, `area_vintage`); `oews_years(con, table)`, the years `lake.raw.bls.oews` holds a workbook for (through `duckdata.tables`); `build_oews(con, table, year)`; `oews_checks(con, table, year, built)`; `write_oews(con, table, year, built)` |
 | `dd_clean/bls/_oews_series.py` | `OEWS_SERIES`, the `DataTable` of `oews.series`; `build_oews_series(con)`; `oews_series_checks(con, built)`; `write_oews_series(con, built)` |
-| `dd_clean/bls/_ces.py` | `CES_FILES`, each raw file's `Table(name, schema)` for `scan`; `CES_TABLES`, each table's `DataTable(name, schema, key)`; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000), `CES_DIFFUSION`, `CES_RATES`, `CES_SUPERSECTORS`, `CES_REAL_EARNINGS` and `CES_NULLABLE` (per table); `build_ces(con, table)`; `ces_checks(con, table, built)`; `write_ces(con, table, built)` |
+| `dd_clean/bls/_ces.py` | `CES_FILES`, each raw file's `Table(name, schema)` for `scan`; `CES_TABLES`, each table's `DataTable(name, schema, key)`; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000), `CES_DIFFUSION`, `CES_RATES`, `CES_SUPERSECTORS`, `CES_REAL_EARNINGS`, `CES_RAW_ONLY` (the data types no table takes) and `CES_NULLABLE` (per table); `build_ces(con, table)` -> `CesBuild(rows, version)`; `ces_checks(con, table, built, version)`; `write_ces(con, table, built)` |
 | `dd_clean/bls/_qcew.py` | `QCEW_FILES` and `QCEW_TABLES`; `qcew_years(con, table)`; `build_qcew(con, table, year)`; `qcew_checks(con, table, year, built)`; `write_qcew(con, table, year, built)` (the QCEW section below) |
 | `dd_clean/cli.py` | The cyclopts entrypoint |
 
@@ -229,13 +229,13 @@ with open_lake("write") as con:
   inserts the frame in one `duckdata.transaction`, checking the inserted count before the commit: re-runs are
   idempotent, other years stay, and any failure keeps the previous rows.
 - **CES: polars, replaced whole.** `build_ces` reads the table's observations (its data types and periods pushed into
-  DuckDB's scan), slices each one's key out of its `series_id` (`lake.raw.bls.ces.series` is never read), pivots one
+  DuckDB's scan, every read at the lake snapshot the build started on), slices each one's key out of its `series_id` (`lake.raw.bls.ces.series` is never read), pivots one
   column per data type (per data type and seasonal code in `ces.diffusion`, per series in `ces.collection_rates`) and
   left-joins the industry labels, the supersector and `naics_code` derived on the 850-row `ce.industry` first.
   `write_ces` collects it once, runs `ces_checks` on the frame and `_polars.replace` swaps every row of the table in one
   `duckdata.transaction`: each BLS upload restates every series, so rows kept from an earlier build would mix
   vintages. A period that is not a month (`S01`) fails the date parse, so the build raises instead of filing it under
-  one. The checks (`unique_key`, `fixed_adjustment`, `labels_found`, `supersector_parent`, `naics_code_unique`,
+  one. The checks (`unique_key`, `fixed_adjustment`, `known_data_types`, `labels_found`, `supersector_parent`, `naics_code_unique`,
   `effective_matches_period`, `values_reconcile`, `counts_whole`, `one_vintage`, `annual_unadjusted`,
   `footnote_b_scoped`, `preliminary_whole_row`) are tabulated with the tables they cover in
   `docs/knowledge-base/bls/ces/clean_tables.md` section 6.

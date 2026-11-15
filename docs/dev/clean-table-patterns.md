@@ -31,7 +31,7 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
 | Codes verbatim, as `<thing>_code` beside `<thing>_name` | Used | Values join back to raw and to the source's documentation unchanged |
-| Translating codes to a canonical scheme | Used once | `oews.series` decodes BLS's `time.series` codes into the workbook tables' (`31--34` -> `31-33`, `611002` -> `611000` owned by `state`, `151252` -> `15-1252`) and keeps `industry_code` beside them, so it joins the workbook tables, whose codes are the workbook's own and match `lake.data.bls.qcew` (`31-33`, an ownership column). Every rule leaves an unknown code null, for `labels_found` to refuse |
+| Translating codes to a canonical scheme | Used twice | `oews.series` decodes BLS's `time.series` codes into the workbook tables' (`31--34` -> `31-33`, `611002` -> `611000` owned by `state`, `151252` -> `15-1252`) and keeps `industry_code` beside them, so it joins the workbook tables, whose codes are the workbook's own and match `lake.data.bls.qcew` (`31-33`, an ownership column). Every rule leaves an unknown code null, for `labels_found` to refuse. CES `naics_code` translates BLS's NAICS text into that form where it is one code and is null by design otherwise (a list, a `part` code), so nothing refuses an unknown shape there; `naics_code_unique` and a hand-row test guard it |
 | Level columns derived by lookup from the one column that states the level; a level the source publishes is kept verbatim | Used | Code length or shape does not give the level in general. A code outside the mapping gets no level and fails the build rather than a guess |
 | A level derived from the shape of the code, where no column states it in every year | Used once | OEWS `industry_level` (`sector`, `naics3`-`naics6`): the workbook's `i_group` exists only from May 2017. Measured on May 2025: equal to `i_group` on every national industry but the 6 also listed as `4-digit`, which shape files as `naics3` |
 | Self-describing measure names, with unit, base year and group in the name (`hourly_median_wage`, `..._index_2007`, `production_...`) | Used | Spelled once, read forever. A rebase then has to be a rename, not a silent reinterpretation |
@@ -49,7 +49,7 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
-| Only measures are nullable (plus a free-text field whose sentinel means "none"); everything else `not null` in the migration | Used | A null always means "the source published no number for this cell" |
+| Only measures are nullable (plus a free-text field whose sentinel means "none"); everything else `not null` in the migration | Used | A null always means "the source published no number for this cell". CES adds derived parent and code columns null where no single value exists (`supersector_code` / `supersector_name` on levels 0-1, `naics_code` for a list or `part` code) |
 | Nothing filled or imputed: no 0 for a suppressed value, no cap for a top-coded one | Used | A published 0 stays 0 and is distinguishable from a null |
 | Null where the source writes 0 for a division by zero | Used | A 0 there reads as a wage of $0 |
 | Null where the source zero-fills in some eras only | Used | A constant names the first year the value is real |

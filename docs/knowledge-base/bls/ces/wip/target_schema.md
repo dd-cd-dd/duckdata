@@ -233,19 +233,20 @@ label table (`ce.industry`, 850 rows, with each industry's parent and NAICS colu
 | Check | Tables | What it guards |
 |---|---|---|
 | `unique_key` | all | a join fanning out |
+| `known_data_types` (new, review) | all | every raw data type is one a table takes or one of the six kept in raw (`CES_RAW_ONLY`: 19, 20, 25, 26, 36, 37), so a type BLS adds fails the build instead of reaching no table (41 types on this vintage) |
 | `labels_found` | all | only the nullable columns of section 5 are null (an unknown industry, seasonal code or a missing `employment` or diffusion span) |
 | `supersector_parent` (new) | monthly, annual | `supersector_code` is one of the 11 `display_level = 2` codes on every row at levels 2-7, the one the industry's code prefix names (`30000000` for 30-32, `40000000` for 40-44, else the prefix's own), and null exactly on levels 0-1 (#047); a new level-2 row or a re-sorted `ce.industry` fails it |
 | `naics_code_unique` (new) | monthly, annual | at most one `industry_code` per non-null `naics_code` (706 codes, #048), so a join to OEWS cannot fan out |
 | `effective_matches_period` | all | `dd_effective_date` = first of the month after `date`; January 1 of `year` + 1 in `ces.annual` (#041) |
-| `values_reconcile` | all | per `year`, non-null cells in the frame = non-null raw values of the table's data types and periods (8,065,984 monthly, 323,713 annual, 3,440 diffusion, 1,850 rates on this vintage) |
+| `values_reconcile` | all | per `year`, non-null cells in the frame = non-null raw values of the table's data types and periods (8,065,984 monthly, 323,713 annual, 3,440 diffusion, 1,850 rates on this vintage); raw is counted in one read of `year` and `value`, not in the build's year bands, so a year no band reads fails |
 | `counts_whole` | monthly, annual | no raw value of the 9 count types has a fraction after x 1,000 (#025) |
-| `one_vintage` | all | one `dd_as_at_date` over the table's raw observations (#001) |
+| `one_vintage` | all | one `dd_as_at_date` and `dd_sourced_at` over the table's raw observations and the built rows (#001) |
 | `annual_unadjusted` | annual | no `M13` on an S series (#028), so the constant `seasonally_adjusted = false` is true |
 | `footnote_b_scoped` (new) | annual | `B` only on `M13` of types 12, 13, 31, 32, and on all or none of a row's such observations (#011); anything else would make `real_earnings_omit_october` describe the wrong cells |
 | `preliminary_whole_row` (new) | monthly, diffusion | `P` on all or none of a row's observations (0 mixed of 2,042 keys, #010); today a mixed row would silently read as preliminary |
 | `fixed_adjustment` (new) | diffusion, collection_rates | 21-23 only S, 24 only U; C1-C3 only on `CEU00000000`, RR only on `CEU05000000` (#038, #039): these tables have no adjustment or industry column for a stray series to land in |
 | A test pinning every measure column to its raw data type on hand-computed rows | all | two measures swapped, which a reconcile cannot see |
-| A test pinning `naics_code` and `supersector_code` on hand rows: `3364` -> `336400`, `56132` -> `561320`, `23` -> `23`, `30000000` -> `31-33`, `3361,2,3` and `part 2382` -> null; `31336100` -> `30000000`, `41423000` -> `40000000`, `05000000` -> null | monthly, annual | a padding or parent rule drifting |
+| A test pinning `naics_code` and `supersector_code` on hand rows: `3364` -> `336400`, `56132` -> `561320`, `23` -> `23`, `236118` -> `236118`, `30000000` -> `31-33`, `42000000` -> `44-45`, `3361,2,3` and `part 2382` -> null; `31336100` -> `30000000`, `41423000` -> `40000000`, `05000000` -> null | monthly, annual | a padding or parent rule drifting |
 
 No accounting identity is asserted (#022, #030 stay reference figures), as in the patterns doc.
 
@@ -267,6 +268,10 @@ No accounting identity is asserted (#022, #030 stay reference figures), as in th
   `60000000`, still one of the 11 codes, so the check passed on a wrong parent. With the prefix rule it fails.
 - *`fixed_adjustment`* runs right after `unique_key`: a stray series (a `CEU..21`, a `C1` under another industry) is
   dropped by the pivot, so `values_reconcile` would otherwise fail first and name it only as a count.
+- *One snapshot* (review): every read of a build (the bands, `ce.industry`, the checks' raw re-reads) is of the lake
+  snapshot the build started on (DuckLake `at (version => n)`, `CesBuild.version`). Unpinned, a fetch committed by
+  another process between two band reads wrote `ces.monthly` from two uploads with every check passing, since each
+  check re-read raw at its own, later snapshot.
 - *`ces.annual.seasonally_adjusted`* is derived from the series code like `ces.monthly`'s (`U` false), not written as a
   literal; `annual_unadjusted` (no `M13` on a series whose code is not `U`) makes it always false.
 
@@ -277,7 +282,10 @@ in `annual` the two new columns), and creates `lake.data.bls.ces.diffusion` and 
 `not null` on every column not marked nullable. No data migration: the next build replaces every table whole.
 `clean_tables.md` must then say that `supersector_code` is the level-2 parent (grouping by it sums the whole subtree
 unless `display_level = 2` is also filtered), that CES `industry_code` is not QCEW's, and that `naics_code` joins
-`oews.national_industry.naics_code` (the join coverage is unmeasured: this worktree's OEWS tables are empty).
+`oews.national_industry.naics_code` like for like only by ownership: every CES industry with a `naics_code` is private
+(#049) while OEWS's 611xxx / 622xxx `national_industry` rows are all-owner, so those join
+`oews.national_ownership` with `ownership = 'private'` (and QCEW its private rows). The join coverage is unmeasured
+(this worktree's OEWS tables are empty); its measurement on the main lake includes the 61, 62, 611xxx and 622xxx codes.
 
 **Deviations from [clean-table-patterns.md](../../../../dev/clean-table-patterns.md)**:
 
@@ -289,6 +297,13 @@ unless `display_level = 2` is also filtered), that CES `industry_code` is not QC
   QCEW" and the banded read becomes a new row.
 - *Codes verbatim beside names*: `ces.collection_rates` carries no `industry_code`. The series are filed under
   `00000000` and `05000000` but measure the survey; the total-private scope of RR is in its column name (`private_`).
+- *Only measures are nullable*: `supersector_code` / `supersector_name` (levels 0-1, which contain several
+  supersectors) and `naics_code` (a list or `part` code) are derived columns that are null where no single value
+  exists; `naics_text` is the free text whose sentinel `-` becomes null.
+- *Translating codes to a canonical scheme, every rule leaving an unknown code null for `labels_found`*: `naics_code` is a
+  second translation (after `oews.series`), into the OEWS form, and its null is by design, so no check refuses an
+  unknown shape; `naics_code_unique` and the hand-row test guard it instead. `labels_found` refuses an unknown
+  industry, seasonal code or level; `known_data_types` an unknown data type.
 - *Wide, one typed column per measure*: kept; `ces.diffusion` is wide by span, because each span has exactly one
   adjustment (#038), so the S/U code is not a key there.
 
