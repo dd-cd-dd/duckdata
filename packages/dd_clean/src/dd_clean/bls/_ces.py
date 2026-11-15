@@ -15,7 +15,7 @@ rule does not know is left null, never guessed, and ``labels_found`` then refuse
 """
 
 from collections.abc import Mapping
-from typing import Final, Literal
+from typing import Final, Literal, NamedTuple
 
 import duckdb
 import narwhals as nw
@@ -252,53 +252,94 @@ CES_NULLABLE: Final[Mapping[CesTable, frozenset[str]]] = {
 diffusion span, which BLS has published for every row it published anything for), the supersector
 of the 5 industries at levels 0-1, which contain several, and the NAICS columns of an industry
 that has no single NAICS code."""
-_MEASURE_COLUMNS: Final[Mapping[CesTable, tuple[str, ...]]] = {
-    "ces.monthly": tuple(CES_MEASURES),
-    "ces.annual": tuple(CES_MEASURES),
-    "ces.diffusion": tuple(CES_DIFFUSION),
-    "ces.collection_rates": tuple(CES_RATES),
+_FOOTNOTE_B: Final = (
+    pl.col("footnote_codes").str.split(",").list.contains("B").fill_null(value=False)
+)
+"""True when an observation's comma-separated ``footnote_codes`` hold ``B`` (a real-earnings
+annual average that omits October 2025); never null."""
+_FOOTNOTE_P: Final = (
+    pl.col("footnote_codes").str.split(",").list.contains("P").fill_null(value=False)
+)
+"""True when an observation's ``footnote_codes`` hold ``P`` (preliminary); never null."""
+
+
+class _Source(NamedTuple):
+    """How a ``CesTable`` is read from ``data_0_allcesseries`` and merged into its rows."""
+
+    data_types: tuple[str, ...]
+    """The data types (``series_id`` characters 12-13) of the observations it is built from."""
+    periods: str
+    """The DuckDB predicate on ``period`` of the observations it is built from."""
+    bands: tuple[str, ...]
+    """The DuckDB predicates on ``year`` its observations are read and merged in, one at a time,
+    covering every year once, so that no row (and no group a check reads) spans two."""
+    group: tuple[str, ...]
+    """The observation columns one of its rows merges on: its key, before ``date`` is parsed."""
+    measures: Mapping[str, pl.Expr]
+    """Measure column, in column order -> an observation's ``value`` where the observation is of
+    that measure, else null: the ``max`` over a row's observations is the measure."""
+    flags: Mapping[str, pl.Expr]
+    """Flag column -> whether an observation sets it: the ``max`` over a row's is the flag."""
+
+
+_PER_TYPE: Final[Mapping[str, pl.Expr]] = {
+    m: pl.when(pl.col("data_type_code") == c).then(pl.col("value")) for m, c in CES_MEASURES.items()
 }
-"""Table -> its measure columns: one raw observation each."""
-_DATA_TYPES: Final[Mapping[CesTable, tuple[str, ...]]] = {
-    "ces.monthly": tuple(CES_MEASURES.values()),
-    "ces.annual": tuple(CES_MEASURES.values()),
-    "ces.diffusion": tuple(code for code, _ in CES_DIFFUSION.values()),
-    "ces.collection_rates": tuple(series[-2:] for series in CES_RATES.values()),
-}
-"""Table -> the data types of the raw observations it is built from."""
-_PERIODS: Final[Mapping[CesTable, str]] = {
-    "ces.monthly": "period <> 'M13'",
-    "ces.annual": "period = 'M13'",
-    "ces.diffusion": "true",  # monthly only: an M13 would fail the date parse
-    "ces.collection_rates": "period <> 'M13'",  # their annual averages stay in raw
-}
-"""Table -> the DuckDB predicate on ``period`` of the raw observations it is built from."""
-_GROUP: Final[Mapping[CesTable, tuple[str, ...]]] = {
-    "ces.monthly": ("year", "period", "industry_code", "seasonally_adjusted"),
-    "ces.annual": ("year", "period", "industry_code", "seasonally_adjusted"),
-    "ces.diffusion": ("year", "period", "industry_code"),
-    "ces.collection_rates": ("year", "period"),
-}
-"""Table -> the observation columns one of its rows merges on: its key, before ``date`` is parsed
-(in ``ces.annual`` ``period`` is always ``M13`` and ``seasonally_adjusted`` false)."""
-_BANDS: Final[Mapping[CesTable, tuple[str, ...]]] = {
-    "ces.monthly": (
-        "year < 1990",
-        "year between 1990 and 2005",
-        "year between 2006 and 2015",
-        "year >= 2016",
+"""Every ``CES_MEASURES`` column -> the observation's ``value`` where it is of that data type."""
+_SOURCES: Final[Mapping[CesTable, _Source]] = {
+    "ces.monthly": _Source(
+        tuple(CES_MEASURES.values()),
+        "period <> 'M13'",
+        (
+            "year < 1990",
+            "year between 1990 and 2005",
+            "year between 2006 and 2015",
+            "year >= 2016",
+        ),
+        ("year", "period", "industry_code", "seasonally_adjusted"),
+        _PER_TYPE,
+        {"preliminary": _FOOTNOTE_P},
     ),
-    "ces.annual": ("true",),
-    "ces.diffusion": ("true",),
-    "ces.collection_rates": ("true",),
+    "ces.annual": _Source(
+        tuple(CES_MEASURES.values()),
+        "period = 'M13'",
+        ("true",),
+        # period is always M13 and seasonally_adjusted false (annual_unadjusted)
+        ("year", "period", "industry_code", "seasonally_adjusted"),
+        _PER_TYPE,
+        {
+            "real_earnings_omit_october": _FOOTNOTE_B
+            & pl.col("data_type_code").is_in(CES_REAL_EARNINGS)
+        },
+    ),
+    "ces.diffusion": _Source(
+        tuple(code for code, _ in CES_DIFFUSION.values()),
+        "true",  # monthly only: an M13 would fail the date parse
+        ("true",),
+        ("year", "period", "industry_code"),
+        {
+            m: pl.when((pl.col("data_type_code") == c) & (pl.col("seasonal") == s)).then(
+                pl.col("value")
+            )
+            for m, (c, s) in CES_DIFFUSION.items()
+        },
+        {"preliminary": _FOOTNOTE_P},
+    ),
+    "ces.collection_rates": _Source(
+        tuple(series[-2:] for series in CES_RATES.values()),
+        "period <> 'M13'",  # their annual averages stay in raw
+        ("true",),
+        ("year", "period"),
+        {m: pl.when(pl.col("series_id") == s).then(pl.col("value")) for m, s in CES_RATES.items()},
+        {},
+    ),
 }
-"""Table -> the year bands its observations are read and merged in, one at a time: DuckDB
-predicates that cover every year once, so no row (and no group a check reads) spans two. They
-bound the memory of ``ces.monthly``, whose 8,069,884 observations are read as 356,802 / 2,247,888
-/ 2,622,264 / 2,842,930 rows; the last band, open-ended, grows by about 290,000 a year. Measured
-(2026-11-15, ``dd-clean bls build ces.monthly``, checks included, ``/usr/bin/time -v``): one read
-peaked at 4.0 GB RSS, the four bands at 1.9 GB. The other tables read at most 323,713 rows and
-are read whole: four reads of them cost 45 MB more than one."""
+"""Every ``CesTable`` -> how it is read and merged. Only ``ces.monthly`` is read in year bands:
+its 8,069,884 observations are read as 356,802 / 2,247,888 / 2,622,264 / 2,842,930 rows, the
+last band, open-ended, growing by about 290,000 a year. Measured (2026-11-15, ``dd-clean bls
+build ces.monthly``, checks included, ``/usr/bin/time -v``): one read peaked at 4.0 GB RSS, the
+four bands at 2.2 GB. The other tables read at most 323,713 rows and are read whole: four reads
+of them cost 45 MB more than one."""
 
 
 def _raw(name: CesFile) -> tuple[str, pl.Schema]:
@@ -306,27 +347,23 @@ def _raw(name: CesFile) -> tuple[str, pl.Schema]:
     return bls_table(name), pl.Schema({**file_schema(CE, name), **LINEAGE_SCHEMA})
 
 
-def _footnoted(code: str) -> pl.Expr:
-    """True when the observation's comma-separated ``footnote_codes`` hold ``code``; never null."""
-    return pl.col("footnote_codes").str.split(",").list.contains(code).fill_null(value=False)
-
-
 def _observations(con: duckdb.DuckDBPyConnection, table: CesTable, band: str) -> pl.LazyFrame:
     """The ``data_0_allcesseries`` rows of ``band`` ``table`` is built from, codes as columns.
 
-    DuckDB reads the rows of ``table``'s data types and periods (``_DATA_TYPES``, ``_PERIODS``)
-    in the years of ``band`` (one of ``_BANDS[table]``) when this is called. Added from
-    ``series_id``: ``seasonal`` (``S`` / ``U``), ``seasonally_adjusted`` (null for any other code,
-    for ``labels_found``), ``industry_code`` and ``data_type_code``.
+    DuckDB reads the rows of ``table``'s data types and periods (``_SOURCES``) in the years of
+    ``band`` (one of its ``bands``) when this is called. Added from ``series_id``: ``seasonal``
+    (``S`` / ``U``), ``seasonally_adjusted`` (null for any other code, for ``labels_found``),
+    ``industry_code`` and ``data_type_code``.
     """
     series_id: pl.Expr = pl.col("series_id")
     seasonal: pl.Expr = series_id.str.slice(2, 1)
-    types: str = ", ".join(f"'{t}'" for t in _DATA_TYPES[table])
+    source: _Source = _SOURCES[table]
+    types: str = ", ".join(f"'{t}'" for t in source.data_types)
     return read(
         con,
         *_raw("ce.data.0.AllCESSeries"),
         columns=["series_id", "year", "period", "value", "footnote_codes", *LINEAGE],
-        where=f"substr(series_id, 12, 2) in ({types}) and {_PERIODS[table]} and {band}",
+        where=f"substr(series_id, 12, 2) in ({types}) and {source.periods} and {band}",
     ).with_columns(
         seasonal=seasonal,
         # no otherwise: an unknown seasonal code stays null for labels_found to report
@@ -389,56 +426,41 @@ def _industries(con: duckdb.DuckDBPyConnection) -> pl.LazyFrame:
 def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> pl.LazyFrame:
     """The rows of ``table``, lazily: its observations pivoted to one column per measure, labelled.
 
-    One row per ``_GROUP`` of observations (in ``ces.monthly`` and ``ces.annual`` one per raw
-    ``(seasonal, industry, year, period)``), each measure the ``value`` of its data type (and, in
-    ``ces.diffusion``, seasonal code; in ``ces.collection_rates``, series) or null: every
-    observation is spread to its measure's column, null in the others, and the ``max`` of each
-    column over the row picks the one observation; were there ever two, ``values_reconcile``
-    fails rather than one being dropped. The observations are read and merged one band of
-    ``_BANDS[table]`` at a time, when this is called; what is returned is lazy over the merged
-    rows (808,868 x 35 for ``ces.monthly``, 205 MB). Counts are ``round(value * 1000)``;
-    ``date`` is the first of the month ``period`` names (a period that is not a month fails when
-    the frame is collected); ``preliminary`` is footnote ``P`` on any of the row's observations,
-    ``real_earnings_omit_october`` footnote ``B`` on any of its real-earnings ones; the lineage
-    columns are the max over the row's observations. Labels are left-joined from
-    ``_industries``, so an unknown industry keeps its row with null labels for ``labels_found``.
+    One row per ``group`` of observations (``_SOURCES``; in ``ces.monthly`` and ``ces.annual``
+    one per raw ``(seasonal, industry, year, period)``), each measure the ``value`` of its data
+    type (and, in ``ces.diffusion``, seasonal code; in ``ces.collection_rates``, series) or null:
+    each observation is spread to its measure's column, null in the others, and the ``max`` of
+    each column over the row picks the one observation; were there ever two,
+    ``values_reconcile`` fails rather than one being dropped. The observations are read and
+    merged one of the table's ``bands`` at a time, when this is called; what is returned is lazy
+    over the merged rows (808,868 x 35 for ``ces.monthly``, 205 MB). Counts are
+    ``round(value * 1000)``; ``date`` is the first of the month ``period`` names (a period that is
+    not a month fails when the frame is collected); ``preliminary`` is footnote ``P`` on any of
+    the row's observations, ``real_earnings_omit_october`` footnote ``B`` on any of its
+    real-earnings ones (``flags``); the lineage columns are the max over the row's observations.
+    Labels are left-joined from ``_industries``, so an unknown industry keeps its row with null
+    labels for ``labels_found``.
     """
-    value: pl.Expr = pl.col("value")
-    data_type: pl.Expr = pl.col("data_type_code")
-    measures: Mapping[str, pl.Expr] = {
-        "ces.monthly": {m: pl.when(data_type == c).then(value) for m, c in CES_MEASURES.items()},
-        "ces.annual": {m: pl.when(data_type == c).then(value) for m, c in CES_MEASURES.items()},
-        "ces.diffusion": {
-            m: pl.when((data_type == c) & (pl.col("seasonal") == s)).then(value)
-            for m, (c, s) in CES_DIFFUSION.items()
-        },
-        "ces.collection_rates": {
-            m: pl.when(pl.col("series_id") == s).then(value) for m, s in CES_RATES.items()
-        },
-    }[table]
-    flags: Mapping[str, pl.Expr] = {
-        "ces.monthly": {"preliminary": _footnoted("P")},
-        "ces.annual": {
-            "real_earnings_omit_october": _footnoted("B") & data_type.is_in(CES_REAL_EARNINGS)
-        },
-        "ces.diffusion": {"preliminary": _footnoted("P")},
-        "ces.collection_rates": {},
-    }[table]
+    source: _Source = _SOURCES[table]
     rows: pl.LazyFrame = (
         pl.concat(
             [  # each band merged and collected before the next is read
                 _observations(con, table, band)
-                .select(*_GROUP[table], *LINEAGE, **flags, **measures)
-                .group_by(_GROUP[table])
+                .select(*source.group, *LINEAGE, **source.flags, **source.measures)
+                .group_by(source.group)
                 .max()
                 .collect()
-                for band in _BANDS[table]
+                for band in source.bands
             ]
         )
         .lazy()
         .with_columns(
             # thousands to whole units; value * 1000 is integral only to within float error
-            **{c: pl.col(c).mul(1000).round().cast(pl.Int64) for c in CES_COUNTS if c in measures}
+            **{
+                c: pl.col(c).mul(1000).round().cast(pl.Int64)
+                for c in CES_COUNTS
+                if c in source.measures
+            }
         )
     )
     dated: pl.LazyFrame = (
@@ -453,7 +475,7 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> pl.LazyFrame:
     )
     labelled: pl.LazyFrame = (
         dated.join(_industries(con), on="industry_code", how="left")
-        if "industry_code" in _GROUP[table]
+        if "industry_code" in source.group
         else dated
     )
     return labelled.select(CES_TABLES[table].schema.names()).sort(CES_TABLES[table].key)
@@ -470,7 +492,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
     ``footnote_b_scoped`` and ``preliminary_whole_row``, each on the tables
     ``docs/knowledge-base/bls/ces/clean_tables.md`` lists. ``fixed_adjustment`` and the checks
     from ``values_reconcile`` on read the table's raw observations again, not ``built``: band by
-    band (``_BANDS[table]``), each reduced to its offending rows (to its counts per year for
+    band (``_SOURCES``), each reduced to its offending rows (to its counts per year for
     ``values_reconcile``, its upload stamps for ``one_vintage``) before the next is read; no
     group they are checked on spans two bands, as each holds ``year``. ``fixed_adjustment`` runs
     early, as a stray series would otherwise fail ``values_reconcile`` first, which names it less
@@ -479,11 +501,9 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
     target, schema, key = CES_TABLES[table]
     lf: pl.LazyFrame = built.lazy()
     required: list[str] = [c for c in schema if c not in CES_NULLABLE[table]]
-    data_type: pl.Expr = pl.col("data_type_code")
-    footnote_b: pl.Expr = _footnoted("B")
-    footnote_p: pl.Expr = _footnoted("P")
+    source: _Source = _SOURCES[table]
     bands: list[dict[_RawCheck, pl.DataFrame]] = []
-    for band in _BANDS[table]:
+    for band in source.bands:
         observed: pl.LazyFrame = _observations(con, table, band)
         reduced: dict[_RawCheck, pl.LazyFrame] = {
             "values_reconcile": observed.group_by("year").agg(published=pl.col("value").count()),
@@ -492,7 +512,8 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
         if table == "ces.diffusion":
             reduced["fixed_adjustment"] = observed.filter(
                 pl.any_horizontal(
-                    (data_type == c) & (pl.col("seasonal") != s) for c, s in CES_DIFFUSION.values()
+                    (pl.col("data_type_code") == c) & (pl.col("seasonal") != s)
+                    for c, s in CES_DIFFUSION.values()
                 )
             ).select("series_id", "year", "period")
         if table == "ces.collection_rates":
@@ -502,7 +523,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
         if table in ("ces.monthly", "ces.annual"):
             thousands: pl.Expr = pl.col("value") * 1000
             reduced["counts_whole"] = observed.filter(
-                data_type.is_in([CES_MEASURES[c] for c in CES_COUNTS]),
+                pl.col("data_type_code").is_in([CES_MEASURES[c] for c in CES_COUNTS]),
                 (thousands - thousands.round()).abs() > 1e-3,  # float error is under 1e-4 at 2e11
             ).select("year", "period", "industry_code", "data_type_code", "value")
         if table == "ces.annual":
@@ -510,9 +531,9 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
                 "year", "industry_code", "data_type_code", "seasonal"
             )
             reduced["footnote_b_scoped"] = (
-                observed.filter(data_type.is_in(CES_REAL_EARNINGS))
+                observed.filter(pl.col("data_type_code").is_in(CES_REAL_EARNINGS))
                 .group_by("year", "industry_code")
-                .agg(some=footnote_b.any(), every=footnote_b.all())
+                .agg(some=_FOOTNOTE_B.any(), every=_FOOTNOTE_B.all())
                 .filter(pl.col("some") != pl.col("every"))
                 .select(
                     "year",
@@ -522,8 +543,8 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
             )
         if table in ("ces.monthly", "ces.diffusion"):
             reduced["preliminary_whole_row"] = (
-                observed.group_by(_GROUP[table])
-                .agg(some=footnote_p.any(), every=footnote_p.all())
+                observed.group_by(source.group)
+                .agg(some=_FOOTNOTE_P.any(), every=_FOOTNOTE_P.all())
                 .filter(pl.col("some") != pl.col("every"))
             )
         bands.append(dict(zip(reduced, pl.collect_all(reduced.values()), strict=True)))
@@ -624,7 +645,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
         "types and periods (fewer: two observations of one cell, or one under a series or "
         "seasonal code the table does not take).",
         lf.group_by("year")
-        .agg(built=pl.sum_horizontal(pl.col(_MEASURE_COLUMNS[table]).count()))
+        .agg(built=pl.sum_horizontal(pl.col(*source.measures).count()))
         .join(raw["values_reconcile"], on="year", how="full", coalesce=True)
         .with_columns(pl.col("built", "published").fill_null(0))
         .filter(pl.col("built") != pl.col("published"))
@@ -668,7 +689,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
                         where="footnote_codes like '%B%'",
                     )
                     .filter(
-                        footnote_b,
+                        _FOOTNOTE_B,
                         (pl.col("period") != "M13")
                         | ~pl.col("series_id").str.slice(11, 2).is_in(CES_REAL_EARNINGS),
                     )
@@ -687,7 +708,7 @@ def ces_checks(con: duckdb.DuckDBPyConnection, table: CesTable, built: pl.DataFr
             "preliminary_whole_row",
             "footnote P is on all or none of a row's observations, so preliminary describes the "
             "whole row.",
-            raw["preliminary_whole_row"].sort(_GROUP[table]),
+            raw["preliminary_whole_row"].sort(source.group),
         )
 
 
