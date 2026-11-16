@@ -229,9 +229,9 @@ the observations of `data_1_alldata`, one to one).
 | `nonmetro` | `series` | `area_code = nonmetro_code` (135 of 137: `6600001` and `7800001`, 425 rows, have no series) |
 | `national_industry` | `series` | `naics_code`, `occupation_code`, `ownership = 'all'`, `area_type = 'national'` |
 | `national_ownership` | `series` | `naics_code`, `ownership`, `occupation_code` |
-| `state` | QCEW | `area_fips = state_fips \|\| '000'`; QCEW has no Guam (`66`) |
-| `metro` | QCEW | `area_fips = 'C' \|\| left(metro_code, 4)`; the metro sets match from May 2024 only |
-| `national_industry` | QCEW | Sector codes as they are; other NAICS codes right-stripped of zeros ([identifiers](identifiers_and_crosswalks.md#industries-and-ownership)) |
+| `state` | QCEW | `area_fips = state_fips \|\| '000'`, or `using (year, state_fips)` on the clean `qcew.state_*`: 53 of 54 in every May 2011-2025, names identical; QCEW has no Guam (`66`, 3,692 rows) |
+| `metro` | QCEW | `area_fips = 'C' \|\| left(metro_code, 4)`, or `using (year, metro_code)` on the clean `qcew.msa_*`; the metro sets match from May 2024 only (393 of 393). 350 of 380 match in May 2011-2012, 343 of 380 in 2013-2014 and 373 of 394-396 in 2015-2023 (the 21 New England NECTAs never match); in May 2013-2014 at least 22 matched codes cover other counties (41540 Salisbury: OEWS 0.35 of QCEW) |
+| `national_industry` | QCEW | Sector codes as they are; other NAICS codes right-stripped of zeros ([identifiers](identifiers_and_crosswalks.md#industries-and-ownership)). Against QCEW of the same year, May 2022-2025 match sector 20 of 20, NAICS3 85 of 85, NAICS4 224 of 241, NAICS5 52 of 52, NAICS6 10 of 10 (NAICS4 227 of 244 in 2017-2021); the misses are the `A` groups (`3250A1`) and `999100`-`999300`. OEWS `99` and `999000` (government) join QCEW's Unclassified `99`/`999` by code: exclude them. May 2011 also misses `722100`, `722200`, `443120` (QCEW 2011 is on NAICS 2012) |
 
 **Reading the rows.**
 

@@ -257,16 +257,16 @@ over its 5 quarters peaks at 4.1 GB RSS in 23 s, all twelve tables in one run at
   those states' and the nation's (`US000` wages are the sum of the states) 1995 and 1999 Q1 and annual wages and
   pay: NJ `avg_annual_pay` 33,412 / 49,313 / 35,954 in 1994-1996, MD 33,443 / 42,030 / 36,438 in 1998-2000.
 
-**Joins** to the other `lake.data.bls` datasets (the OEWS and CES clean tables are empty in this lake, so the
-coverage below was measured against their cached raw files):
+**Joins** to the other `lake.data.bls` datasets (measured on the clean `oews.*` and `ces.*` tables on 2026-11-16;
+OEWS May 2011-2025, CES 1939-01 to 2026-10):
 
 | From | To | On | Where it does not line up |
 |---|---|---|---|
-| `msa_*` | OEWS `metro` | `using (metro_code)`, never `area_code` | 393 of 393 May 2025 metros match (0 on `area_code`). Metro sets match from 2024 data and May 2024 only |
-| `state_*` | OEWS `state` | `using (state_fips)` with `aggregation_level = 'total'` | 53 of OEWS's 54: QCEW has no Guam (`66`) |
-| `national_*` sectors | OEWS `national_industry.naics_code` | Equal as written (`31-33`) | |
-| `national_*` NAICS3-6 | OEWS `naics_code` | `rpad(industry_code, 6, '0') = naics_code` | Distinct 2026 Q1 national codes found in the OEWS May 2025 industry list: NAICS3 85 of 97, NAICS4 224 of 309, NAICS5 52 of 688, NAICS6 40 of 1,029; the rest OEWS publishes only coarser |
-| `national_quarterly` | CES `monthly` | `ces.date = qcew.date + interval (k - 1) month` for `employment_month<k>`, `not seasonally_adjusted`; CES `00000000` total nonfarm with `ownership = 'all'`, `05000000` total private with `'private'` | CES includes non-covered jobs and excludes agriculture and private households: March 2025 CES total nonfarm 157,540,000 against 154,686,369, private 133,646,000 against 131,752,512, government 23,894,000 against federal + state + local 22,933,857. CES industry codes below the supersector have no QCEW counterpart without a map |
+| `msa_*` | OEWS `metro` | `using (metro_code)`, never `area_code` | 393 of 393 May 2024 and 2025 metros match (0 on `area_code`). QCEW year Y against OEWS May Y matches 350 of OEWS's 380 in 2011-2012, 343 of 380 in 2013-2014 and 373 of 394-396 in 2015-2023: OEWS's 21 New England NECTAs never match, and the rest are codes OMB changed between OEWS's vintage and QCEW's delineation. A code matched before 2024 can cover other counties (Salisbury 41540: OEWS 0.35 of QCEW in May 2013-2014) |
+| `state_*` | OEWS `state` | `using (state_fips)` with `aggregation_level = 'total'` | 53 of OEWS's 54 in every year 2011-2025: QCEW has no Guam (`66`) |
+| `national_*` sectors | OEWS `national_industry.naics_code` | Equal as written (`31-33`) | 20 of 21 2026 Q1 codes are equal, but QCEW `99` is Unclassified and OEWS `99` government (OEWS designation): 19 match. QCEW `92` has no OEWS code |
+| `national_*` NAICS3-6 | OEWS `naics_code` | `rpad(industry_code, 6, '0') = naics_code` | Distinct 2026 Q1 national codes found in the OEWS May 2025 industry list: NAICS3 85 of 97 (`999` falsely, as `99`), NAICS4 224 of 309, NAICS5 52 of 688, NAICS6 10 of 1,029 (40 under `rpad`, but 30 of those are OEWS NAICS5 codes: `237130` is `23713`); the rest OEWS publishes only coarser |
+| `national_quarterly` | CES `monthly` | `ces.date = qcew.date + interval (k - 1) month` for `employment_month<k>`, `not seasonally_adjusted`; CES `00000000` total nonfarm with `ownership = 'all'`, `05000000` total private with `'private'` | CES includes non-covered jobs and excludes agriculture and private households: March 2025 CES total nonfarm 157,540,000 against 154,686,369, private 133,646,000 against 131,752,512, government 23,894,000 against federal + state + local 22,933,857. All 435 QCEW months of 1990-01 to 2026-03 have their CES month. Detailed industries join CES `naics_text` (`naics_code` for the three hyphenated sectors) to private (`ownership_code = '5'`) `industry_code`: all 706 CES industries with a `naics_code` match every month from 2022 Q1 (706 of the 2,069 private sector-to-NAICS6 codes of 2026 Q1), 619-628 a quarter in 1990-2021, when QCEW was on older NAICS editions ([CES](../ces/clean_tables.md#joins)). CES's other 144 industries (lists, partials, aggregates) need a map |
 | `county_*` | `state_*` | `(year[, quarter], state_fips, ownership_code, industry_code)` | Counties add up to the state only with `SS999` and where nothing is suppressed. Before 2001 counties fall short of their state at `total` (no `SS999` rows, suppressed cells absent): 1.54% of annual wages in 1990, 1.61% in 1995 without New Jersey (3.20% with it, history above), 2.51% in 2000; 0.01% in 2001 |
 
 More crosswalks (SAE, HMDA, the raw `area_fips` of other programs) are in
@@ -294,7 +294,7 @@ More crosswalks (SAE, HMDA, the raw `area_fips` of other programs) are in
 | The rules a history build relies on | Seeded and unit-tested in `test_clean_qcew.py`: MSA detail before 2025 Q3, establishments nulled before 2004 and checked, a suppressed 2001-2003 MicroSA, VI areas, NAICS12 titles, one code built as an MSA in 1990-2023 and a MicroSA from 2024 under its one current title |
 | Earlier years | Every yearly file of 1990-2024 is landed in raw and was measured there ([facts](measured_file_facts.md#7-older-files)). Built into the lake on 2026-11-15 for 1990, 2001, 2012, 2013, 2023 and 2024, all twelve tables: 180 periods, each passed `qcew_checks`, no null outside the measures (34 min, 4.0 GB peak RSS). The other years build by the same rules; their row counts in the first table are measured on raw. In 1990-2000 a `-` row also stands for a suppressed cell, which the build drops as a non-cell: a cell absent from those years is "no cell or suppressed", and the 1990 tables hold no null measure at all |
 | `preliminary` across a year roll | Tested on seeded rows; on a copy of this lake re-flagging every 2025 row of the twelve tables took 8.4 s at 2.6 GB |
-| The OEWS and CES joins | Measured against the cached OEWS May 2025 `oe.area` and `oe.industry` files and the CES file of 2026-11-10, not against their clean tables (empty in this lake) |
+| The OEWS and CES joins | Re-measured on 2026-11-16 against the clean OEWS (May 2011-2025) and CES (to 2026-10) tables of the main lake: the earlier figures from the cached `oe.area`/`oe.industry` and CES files reproduce; NAICS6 is 10 of 1,029 once the 30 hits on OEWS NAICS5 codes are dropped |
 
 ## 10. Reference figures a correct build reproduces
 

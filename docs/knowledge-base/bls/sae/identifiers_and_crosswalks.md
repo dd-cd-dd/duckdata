@@ -254,11 +254,11 @@ Loan-level mortgage data; the only bridge is metro geography.
 
 | Join | Verdict | Condition |
 |---|---|---|
-| `state_fips` to QCEW, OEWS, Census | Safe | QCEW through `\|\| '000'`; OEWS has Guam, SAE does not |
-| `metro_code` to QCEW `C` + 4 digits or `oews.metro` | Safe within one vintage | QCEW 2024+, OEWS May 2024+ |
-| `metro_code` / `division_code` to HMDA `derived_msa_md` | Safe within one vintage | HMDA 2024+ |
-| Supersector-level `industry_code` to `ces.*` | Safe except `15`, `41`, `43` | The codes above |
-| Detailed `industry_code` to `ces.*` or NAICS | Caution | Partial overlap; special codes are not NAICS |
+| `state_fips` to QCEW, OEWS, Census | Safe | QCEW through `\|\| '000'`; OEWS has Guam, SAE does not. Measured on 2026-11-16: 53 of 53 in QCEW 1990-2025 and OEWS May 2011-2025 |
+| `metro_code` to QCEW `C` + 4 digits or `oews.metro` | Safe within one vintage | QCEW 2024+, OEWS May 2024+ (393 of 393). Earlier QCEW matches 344 of 392-393 a year (1990-2012) and 373 of 393 (2013-2023), OEWS 335 (2011-2014) and 358-360 (2015-2023), and matched codes can cover other counties (Salisbury 41540) |
+| `metro_code` / `division_code` to HMDA `derived_msa_md` | Safe within one vintage | HMDA 2024+: 380 SAE MSAs and all 37 divisions match, with no HMDA-only code; the 13 MSAs that have divisions appear only as divisions. 2018-2023: 390-394 of HMDA's 410-412 codes, 93-96% of loans with a CBSA code |
+| Supersector-level `industry_code` to `ces.*` | Safe except `15`, `41`, `43` | The codes above: 19 of 22 supersector-level codes join like for like |
+| Detailed `industry_code` to `ces.*` or NAICS | Caution | Partial overlap; special codes are not NAICS. 282 of the 310 codes of all SAE tables are CES codes, and every SAE month of those has a CES month |
 | Unadjusted employment to QCEW levels | Caution | Scope, units, benchmark status of the month |
 | Adjusted employment to QCEW | Wrong | QCEW is unadjusted |
 | Metros to a state, or states to the nation | Wrong | Overlap, multi-state areas, no nonmetro remainder, independent estimation |
