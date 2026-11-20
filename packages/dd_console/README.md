@@ -178,7 +178,8 @@ A result is reused only when it is safe to:
 - **Cells.** Every value is formatted as DuckDB's own `::varchar` prints it, from the raw Arrow
   buffers where Arrow's own values are lossy: integers, decimals (HUGEINT included; a
   DECIMAL(p,p) has no integer digit, `.5`), floats (`1.0`, `1e+16`, `nan`, `-0.0`), dates,
-  timestamps (TIMESTAMPTZ in UTC, `+00`: the engine runs with `TimeZone = 'UTC'`), times, intervals, and lists,
+  timestamps (TIMESTAMPTZ in UTC, `+00`: the engine runs with `TimeZone = 'UTC'`), times, intervals, blobs
+  (printable ASCII as itself, other bytes as `\xHH`: `a\x00b`), and lists,
   structs and maps item by item (`[1, 2, NULL]`, `{'a': x}`, `{k=1}`). Known limits, each pinned in
   `tests/unit/cells.test.ts`: UHUGEINT values of 2^127 and above arrive as a signed Decimal(38,0)
   and show as negative; TIMETZ arrives as a plain TIME, so its offset is dropped (`12:34:56` for

@@ -276,6 +276,42 @@ describe("formatCell", () => {
     ]);
   });
 
+  it("names nested decimals as DuckDB writes them, not as Arrow's Decimal[5e+2]", () => {
+    const table = stored(
+      "select [1.25::decimal(5,2), -0.5::decimal(2,1)] l, {'x': 0.5::decimal(1,1)} s, " +
+        "[1::hugeint] h, map {'a': 1.5::decimal(3,1)} m, [1.5, 2.5]::decimal(3,1)[2] a",
+    );
+    expect(table.schema.fields.map((field) => typeText(field.type))).toEqual([
+      "List<Decimal(5,2)>",
+      "Struct<{x:Decimal(1,1)}>",
+      "List<Decimal(38,0)>",
+      "Map<{key:Utf8, value:Decimal(3,1)}>",
+      "FixedSizeList[2]<Decimal(3,1)>",
+    ]);
+  });
+
+  it("prints BLOBs as DuckDB does: printable ASCII as itself, other bytes and \\ \" ' as \\xHH", () => {
+    const blobs = [
+      "'abc'::blob",
+      "'a\\x00b'::blob",
+      "'\\x41\\x7F\\x80'::blob",
+      "'\\x5C\\x22\\x27\\x20\\x7E\\x61'::blob",
+      "['hi'::blob]",
+      "{'k': 'x\\x01'::blob}",
+    ];
+    const cells = blobs.map((blob) =>
+      againstDuckDB(stored(`select ${blob} v, ${blob}::varchar t`)),
+    );
+    expect(cells).toEqual([
+      [["abc", "abc"]],
+      [["a\\x00b", "a\\x00b"]],
+      [["A\\x7F\\x80", "A\\x7F\\x80"]],
+      [["\\x5C\\x22\\x27 ~a", "\\x5C\\x22\\x27 ~a"]],
+      [["[hi]", "[hi]"]],
+      [["{'k': 'x\\\\x01'}", "{'k': 'x\\\\x01'}"]],
+    ]);
+  });
+
   it("prints FLOAT and DOUBLE as DuckDB's own text does", () => {
     const doubles = [
       "0.1",
