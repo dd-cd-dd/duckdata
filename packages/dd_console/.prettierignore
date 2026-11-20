@@ -1,0 +1,5 @@
+.lake
+dist
+pnpm-lock.yaml
+test-results
+playwright-report

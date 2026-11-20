@@ -11,3 +11,8 @@ __pycache__/
 /site/catalog.duckdb
 /site/duckdata/
 .wrangler/
+node_modules/
+/packages/dd_console/.lake/
+/packages/dd_console/dist/
+test-results/
+playwright-report/
