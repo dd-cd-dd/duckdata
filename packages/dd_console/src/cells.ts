@@ -104,6 +104,16 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
   }
   const text = (t: string): CellText => ({ text: t, kind: "text" });
   const number = (t: string): CellText => ({ text: t, kind: "number" });
+  /**
+   * A value whose buffer is not what apache-arrow 17 gives this type, so it cannot be read
+   * exactly. Said as a note, never get()'s lossy text passed off as the value.
+   */
+  const unreadable = (found: unknown): CellText =>
+    text(
+      `(cannot show this ${typeText(type)} value: unexpected ${
+        typeof found === "object" && found !== null ? found.constructor.name : typeof found
+      })`,
+    );
 
   // The chunk that holds the row, and the row's index in it. Data is never sliced here, so the
   // index into a chunk's value buffers is `local` itself.
@@ -144,13 +154,13 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
     const value: unknown = vector.get(row);
     return typeof value === "number" || typeof value === "bigint"
       ? number(value.toString())
-      : text(String(value));
+      : unreadable(value);
   }
   if (DataType.isFloat(type)) {
     const value: unknown = vector.get(row);
     return typeof value === "number"
       ? number(floatText(value, type.precision === Precision.DOUBLE ? "float64" : "float32"))
-      : text(String(value));
+      : unreadable(value);
   }
   if (DataType.isDecimal(type)) {
     // DECIMAL, and HUGEINT/UHUGEINT, which DuckDB sends as Decimal with scale 0: little-endian
@@ -164,22 +174,25 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
             type.scale,
           ),
         )
-      : text(String(vector.get(row)));
+      : unreadable(values);
   }
   if (DataType.isBool(type)) {
     const value: unknown = vector.get(row);
-    return text(value === true ? "true" : value === false ? "false" : String(value));
+    return typeof value === "boolean" ? text(value ? "true" : "false") : unreadable(value);
   }
   if (DataType.isBinary(type) || DataType.isLargeBinary(type)) {
+    // DuckDB's Blob::ToString: printable ASCII as itself, except \, " and ', which are escaped
+    // like every other byte as \xHH.
     const value: unknown = vector.get(row);
     if (!(value instanceof Uint8Array)) {
-      return text(String(value));
+      return unreadable(value);
     }
-    const hex = Array.from(
-      value.subarray(0, BINARY_SHOWN),
-      (byte) => `\\x${byte.toString(16).toUpperCase().padStart(2, "0")}`,
+    const shown = Array.from(value.subarray(0, BINARY_SHOWN), (byte) =>
+      byte >= 0x20 && byte <= 0x7e && byte !== 0x5c && byte !== 0x22 && byte !== 0x27
+        ? String.fromCharCode(byte)
+        : `\\x${byte.toString(16).toUpperCase().padStart(2, "0")}`,
     ).join("");
-    return text(value.length > BINARY_SHOWN ? `${hex}… (${String(value.length)} bytes)` : hex);
+    return text(value.length > BINARY_SHOWN ? `${shown}… (${String(value.length)} bytes)` : shown);
   }
   if (DataType.isList(type)) {
     const { begin, end } = span();
@@ -223,7 +236,7 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
             )
           : undefined;
     if (days === undefined) {
-      return text(String(vector.get(row)));
+      return unreadable(values);
     }
     return text(
       days === INT32_MAX ? "infinity" : days === -INT32_MAX ? "-infinity" : dateText(BigInt(days)),
@@ -232,7 +245,7 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
   if (DataType.isTimestamp(type)) {
     const value = values instanceof BigInt64Array ? values[local] : undefined;
     if (value === undefined) {
-      return text(String(vector.get(row)));
+      return unreadable(values);
     }
     if (value === INT64_MAX || value === -INT64_MAX) {
       return text(value > 0n ? "infinity" : "-infinity");
@@ -252,9 +265,7 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
         : values instanceof Int32Array
           ? ((n) => (n === undefined ? undefined : BigInt(n)))(values[local])
           : undefined;
-    return value === undefined
-      ? text(String(vector.get(row)))
-      : text(clockText(value, PER_SECOND[type.unit]));
+    return value === undefined ? unreadable(values) : text(clockText(value, PER_SECOND[type.unit]));
   }
   if (DataType.isInterval(type) && type.unit === IntervalUnit.MONTH_DAY_NANO) {
     // 16 bytes a row: months int32, days int32, nanoseconds int64 (low word first).
@@ -262,7 +273,7 @@ export function formatCell(vector: Vector<DataType>, row: number): CellText {
     const words = values instanceof Int32Array ? values.subarray(i, i + 4) : new Int32Array(0);
     const [months, days, low, high] = words;
     if (months === undefined || days === undefined || low === undefined || high === undefined) {
-      return text(String(vector.get(row)));
+      return unreadable(values);
     }
     return text(
       intervalText(months, days, BigInt.asIntN(64, (BigInt(high) << 32n) | BigInt(low >>> 0))),
@@ -385,11 +396,45 @@ function floatText(value: number, width: "float32" | "float64"): string {
   return `${sign}${whole}.${fraction === "" ? "0" : fraction}`;
 }
 
-/** Arrow's name for a column type, e.g. "Utf8", "Int64", "Timestamp<MICROSECOND, UTC>"; decimals
- * as DuckDB writes them, "Decimal(10,2)". */
+/**
+ * Arrow's name for a column type, e.g. "Utf8", "Int64", "Timestamp<MICROSECOND, UTC>", with every
+ * decimal, nested ones included, as DuckDB writes it: "Decimal(10,2)", "List<Decimal(5,2)>", never
+ * Arrow's "Decimal[5e+2]". Nested types are built from their children's typeText, in Arrow's form.
+ */
 export function typeText(type: DataType): string {
+  // apache-arrow types a nested type's parts (field.type, valueType, indices, dictionary) as any,
+  // so each is checked to be a DataType before it is named. instanceof alone narrows to
+  // DataType<any>; the predicate states the DataType it is.
+  const isType = (found: unknown): found is DataType => found instanceof DataType;
+  const part = (found: unknown): string => {
+    if (!isType(found)) {
+      throw new TypeError(`a ${Type[type.typeId]} type has a part that is not an Arrow type`);
+    }
+    return typeText(found);
+  };
+  const fields = (children: readonly Field[]): string =>
+    children.map((field) => `${field.name}:${part(field.type)}`).join(", ");
   if (DataType.isDecimal(type)) {
     return `Decimal(${String(type.precision)},${String(type.scale)})`;
+  }
+  if (DataType.isList(type)) {
+    return `List<${part(type.valueType)}>`;
+  }
+  if (DataType.isFixedSizeList(type)) {
+    return `FixedSizeList[${String(type.listSize)}]<${part(type.valueType)}>`;
+  }
+  if (DataType.isStruct(type)) {
+    return `Struct<{${fields(type.children)}}>`;
+  }
+  if (DataType.isMap(type)) {
+    // A map's one child is its entries struct, {key, value}.
+    return `Map<{${fields(type.children.flatMap((entries) => entries.type.children))}}>`;
+  }
+  if (DataType.isDictionary(type)) {
+    return `Dictionary<${part(type.indices)}, ${part(type.dictionary)}>`;
+  }
+  if (DataType.isUnion(type)) {
+    return `Union<${type.children.map((field) => part(field.type)).join(" | ")}>`;
   }
   return DataType.isNull(type) ||
     DataType.isInt(type) ||
@@ -404,13 +449,7 @@ export function typeText(type: DataType): string {
     DataType.isTimestamp(type) ||
     DataType.isInterval(type) ||
     DataType.isDuration(type) ||
-    DataType.isList(type) ||
-    DataType.isStruct(type) ||
-    DataType.isUnion(type) ||
-    DataType.isFixedSizeBinary(type) ||
-    DataType.isFixedSizeList(type) ||
-    DataType.isMap(type) ||
-    DataType.isDictionary(type)
+    DataType.isFixedSizeBinary(type)
     ? type.toString()
     : Type[type.typeId];
 }
