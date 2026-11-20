@@ -194,6 +194,11 @@ CELLS: list[tuple[OewsYearTable, dict[str, object], dict[str, object]]] = [
         {"year": 2025, "metro_code": "10180", "occupation_code": "15-1254"},
         {"employment": 60, "hourly_mean_wage": None, "hourly_wages_top_coded": False},
     ),
+    (  # mean_prse -100: a placeholder for "no relative standard error", null as * is
+        "oews.metro",
+        {"year": 2012, "metro_code": "44700"},
+        {"employment": 191840, "hourly_mean_wage": 21.07, "mean_wage_rse_pct": None},
+    ),
     (  # a division's area-relative measures, from the 29-column workbook
         "oews.metro_division",
         {"year": 2012, "division_code": "35644", "occupation_code": "15-1134"},

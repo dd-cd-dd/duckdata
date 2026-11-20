@@ -105,7 +105,7 @@ instead of the build guessing. Each was checked on all 15 workbooks.
 | `occupation_group` | `o_group`, `detail` -> `detailed`. In 2011 only the total and major rows have an `o_group`; the 796 other codes are detailed occupations, so a blank is `detailed` in that year only |
 | `state_fips`, `metro_code`, `division_code`, `nonmetro_code` | The workbook's `area` as written: 2, 5, 5 and 7 characters. `nonmetro.state_fips` is the first two characters of `nonmetro_code` |
 | `methodology_code`, `area_vintage` | From `year` (`OEWS_VINTAGES`); tables and evidence in [methodology_and_comparability.md](methodology_and_comparability.md#methodology_code) |
-| Measures | Strict casts of the workbook's text. `*`, `**` and `#` become null, `#` also sets its unit's top-code flag; any other non-number fails the build. `employment` 99999 (31 placeholder rows: 26 in `national_ownership` 2011, 1 in `national_industry` 2012, 4 in `national_occupation` 2013) is kept as published |
+| Measures | Strict casts of the workbook's text. `*`, `**` and `#` become null, as does `mean_prse` `-100` (no RSE published: 1,332 rows in the 2011, 2012 and 2014 workbooks); `#` also sets its unit's top-code flag; any other non-number fails the build. `employment` 99999 (31 placeholder rows: 26 in `national_ownership` 2011, 1 in `national_industry` 2012, 4 in `national_occupation` 2013) is kept as published |
 
 A metro's state is deliberately not carried: the workbook's `prim_state` (2020 on) is a primary state only, so
 a filter or rollup on it drops multi-state metros from every other state. A metro's states are the postal

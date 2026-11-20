@@ -278,8 +278,13 @@ WORKBOOKS: Final[Mapping[int, list[dict[str, str | None]]]] = {
             loc_quotient="1.6",
         ),
         _row(CALIFORNIA, ("000000", "Cross-industry", "5"), ALL, tot_emp="14298670"),
-        _row(
-            ("44700", "Stockton, CA", "4"), ("000000", "Cross-industry", "5"), ALL, tot_emp="191840"
+        _row(  # a placeholder BLS printed instead of * for "no relative standard error"
+            ("44700", "Stockton, CA", "4"),
+            ("000000", "Cross-industry", "5"),
+            ALL,
+            tot_emp="191840",
+            h_mean="21.07",
+            mean_prse="-100",
         ),
         _row(NONMETRO, ("000000", "Cross-industry", "5"), ALL, tot_emp="112030"),
     ],

@@ -42,6 +42,8 @@ MB3 reruns of 2015-2020 [MB3 research] are not in the lake.
 | `#` | 12 wage columns, never `mean_prse` | 5 | At or above the percentile ceiling: right-censored |
 | `~` | `pct_rpt` (national, 2021+) | none | Under 0.5% of establishments report it (per BLS field notes; unverified) |
 
+- `mean_prse` `-100` (1,332 rows in the 2011, 2012 and 2014 workbooks) means no RSE published; the next
+  workbook prints `*` in the same cells, and the clean tables null it like `*`.
 - time.series `value` is null exactly when `footnote_codes` is 4, 5 or 8 (counts in the
   [data dictionary](oews_data_dictionary.md)). A workbook `*` alone does not say which of 4 or 8 applies.
 - A cell with neither employment nor wages is omitted. Withheld occupations stay inside the group and

@@ -185,6 +185,11 @@ _UNPUBLISHED: Final = ("*", "**", "#")
 """What a workbook measure cell holds instead of a number: ``*`` wage not available, ``**``
 employment not available, ``#`` top-coded. All three become null; ``#`` also sets a flag. Any
 other text fails the build's cast."""
+_NO_RSE: Final = "-100"
+"""What ``mean_prse`` holds instead of ``*`` on 1,332 rows of May 2011, 2012 and 2014 (Postal
+Service and TSA occupations, both means published): null too, since a relative standard error is
+never negative and the next year's workbook prints ``*`` in the same cells. No other measure
+column of any workbook holds a negative number."""
 _OCCUPATION_GROUPS: Final[Mapping[str, OccupationGroup]] = {
     "total": "total",
     "major": "major",
@@ -556,7 +561,11 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> pl
                 for flag, wages in _TOP_CODED.items()
             },
             **{
-                measure: pl.when(~pl.col(raw).is_in(_UNPUBLISHED))
+                measure: pl.when(
+                    ~pl.col(raw).is_in(
+                        (*_UNPUBLISHED, _NO_RSE) if raw == "mean_prse" else _UNPUBLISHED
+                    )
+                )
                 .then(pl.col(raw))
                 .cast(pl.Int64 if measure == "employment" else pl.Float64)  # a whole number of jobs
                 for measure, raw in OEWS_MEASURES.items()

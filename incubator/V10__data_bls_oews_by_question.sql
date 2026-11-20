@@ -14,8 +14,9 @@
 -- Conventions of every table:
 -- * NOT NULL on everything but the measures (and series.value). A null measure means BLS
 --   published no number for the cell (suppressed, not applicable or top-coded), never 0.
---   employment 99999 on 31 rows of 2011-2013 is a BLS placeholder, kept as published: exclude it
---   from sums.
+--   Two BLS placeholders: employment 99999 on 31 rows of 2011-2013 is kept as published (exclude
+--   it from sums); mean_prse -100 on 1,332 rows of 2011, 2012 and 2014 is null, as the `*` later
+--   workbooks print in those cells is (a relative standard error is never negative).
 -- * No primary key, unique or check: DuckLake does not support them. Each table's key is stated
 --   above it and asserted by the build (`unique_key`).
 -- * No `comment on`: DuckDB 2.0 cannot address a table in a nested schema there ("Too many
