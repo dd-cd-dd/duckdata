@@ -2,23 +2,24 @@
 
 Establishments, monthly employment and quarterly wages of the jobs covered by unemployment insurance, by area,
 ownership and industry, from BLS with the state workforce agencies. How the files are fetched is in the
-[sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md).
+[sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md). The lake holds 1990 to
+2026 Q1 as of the 2026-08-28 release (2025 final, 2026 Q1 preliminary).
 
 | Aspect | Value |
 |---|---|
 | Unit | One aggregate cell: area x ownership x industry, per quarter or per year. No establishment or employer records |
 | Nature | A census of employers' UI tax reports: no sampling error, no standard errors; late reports imputed without a marker |
 | Measures | Establishments; employment in each month; total wages, UI-taxable wages, UI contributions; average weekly wage. Annual: average establishments and employment, the sums, average annual pay. The raw files add a location quotient and an over-the-year change for every measure |
-| Universe | About 95% of wage and salary civilian jobs; no proprietors, self-employed, railroad workers, armed forces; agriculture about 44% ([overview](https://www.bls.gov/cew/overview.htm)) |
-| Raw tables | `lake.raw.bls.qcew.qtrly_singlefile` and `annual_singlefile` (one per yearly NAICS file fetched, 1990 on, partitioned by `filename`) and the five `*_titles` tables |
+| Universe | About 95% of wage and salary civilian jobs; no proprietors, self-employed, railroad workers or armed forces ([coverage](methodology_and_comparability.md#source-and-coverage)) |
+| Raw tables | `lake.raw.bls.qcew.qtrly_singlefile` and `annual_singlefile` (every yearly NAICS file, 1990 on, partitioned by `filename`) and the five `*_titles` tables |
+| Clean tables | `lake.data.bls.qcew.<geography>_<grain>`: `national`, `state`, `county`, `msa`, `microsa`, `csa` by `quarterly`, `annual` ([clean_tables.md](clean_tables.md)) |
 | Geography | U.S. (without PR and VI), states, DC, PR, VI, counties, MSAs, MicroSAs, CSAs. No metropolitan divisions |
 | Frequency | Quarterly, about five months after the quarter; each year revised until the next year's Q1 release |
 
-The clean tables are one per geography and grain: `lake.data.bls.qcew.national_quarterly`, `state_quarterly`,
-`county_quarterly`, `msa_quarterly`, `microsa_quarterly`, `csa_quarterly` and the six `*_annual` tables, built
-one period of each yearly file at a time: [clean_tables.md](clean_tables.md).
-
 ## Quirks
+
+In raw terms; the clean tables resolve 1, 3 and 7 and state the rest as query rules in
+[clean_tables.md](clean_tables.md#7-using-the-tables).
 
 1. **A zero is often a placeholder.** A withheld cell is a row with `disclosure_code` `N` and every measure but
    its establishment count written `0` (57% of 2026 Q1 rows); a cell that does not exist that quarter is a `-` row
@@ -50,20 +51,19 @@ one period of each yearly file at a time: [clean_tables.md](clean_tables.md).
 | [qcew_data_dictionary.md](qcew_data_dictionary.md) | Raw tables `lake.raw.bls.qcew.*`, field by field |
 | [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | Row key; area, ownership, industry and aggregation-level codes; `EN` series ids; joins to CES, SAE, OEWS, HMDA |
 | [methodology_and_comparability.md](methodology_and_comparability.md) | Coverage, concepts, derived measures, disclosure and suppression by era, breaks between years, revisions |
-| [measured_file_facts.md](measured_file_facts.md) | What the raw files were measured to contain: shape, what nests, how BLS computes each column, older files |
+| [measured_file_facts.md](measured_file_facts.md) | Counts measured on the raw files: disclosure, what nests, what holds in every year |
 | [clean_tables.md](clean_tables.md), [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | The twelve `lake.data.bls.qcew` tables: how they are derived and queried safely; field by field |
 
 ## References
+
+The full citation key is in [methodology_and_comparability.md](methodology_and_comparability.md#references).
 
 | Document | What it covers |
 |---|---|
 | [QCEW home](https://www.bls.gov/cew/) and [overview](https://www.bls.gov/cew/overview.htm) | Entry point; coverage, exclusions, uses |
 | [Questions and answers](https://www.bls.gov/cew/questions-and-answers.htm) | Suppression by era, totals versus sums, revisions, NAICS versions, the MSA change |
 | [Handbook of Methods: QCEW](https://www.bls.gov/opub/hom/cew/home.htm) | Concepts, sources, design, calculation, history |
-| [Field definitions](https://www.bls.gov/help/def/ew.htm) | Employment, wages, establishments; weekly wage and annual pay |
-| [Quarterly](https://www.bls.gov/cew/about-data/downloadable-file-layouts/quarterly/naics-based-quarterly-layout.htm) and [annual](https://www.bls.gov/cew/about-data/downloadable-file-layouts/annual/naics-based-annual-layout.htm) file layouts | Fields of the single files |
+| [Quarterly](https://www.bls.gov/cew/about-data/downloadable-file-layouts/quarterly/naics-based-quarterly-layout.htm) and [annual](https://www.bls.gov/cew/about-data/downloadable-file-layouts/annual/naics-based-annual-layout.htm) file layouts, [field definitions](https://www.bls.gov/help/def/ew.htm) | Fields of the single files |
 | [Classifications](https://www.bls.gov/cew/classifications/) | Area, industry, ownership, size and aggregation-level codes and crosswalks |
-| [Revisions](https://www.bls.gov/cew/revisions/) and its [CSV](https://www.bls.gov/cew/revisions/qcew-revisions.csv) | Revision schedule; every published vintage of the U.S. and state totals from 2017 |
-| [Release calendar](https://www.bls.gov/cew/release-calendar.htm), [news release notes](https://www.bls.gov/cew/about-data/news-release-notes.htm) | Release dates; dated log of changes and anomalies |
-| [Employment and Wages, Annual Averages](https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/current/) | Annual headline totals |
-| [County Employment and Wages, Q1 2026](https://www.bls.gov/news.release/cewqtr.nr0.htm) | The latest release: 154.8 million jobs, $1,654 a week |
+| [Revisions](https://www.bls.gov/cew/revisions/), [release calendar](https://www.bls.gov/cew/release-calendar.htm), [news release notes](https://www.bls.gov/cew/about-data/news-release-notes.htm) | Revision schedule and vintages; release dates; dated log of changes and anomalies |
+| [County Employment and Wages](https://www.bls.gov/news.release/cewqtr.nr0.htm), [Annual Averages](https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/current/) | The latest quarterly release; annual headline totals |

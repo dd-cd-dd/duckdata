@@ -3,8 +3,8 @@
 How to decode each QCEW code and what it joins to, in the raw files and other datasets. Field types are in the
 [data dictionary](qcew_data_dictionary.md); how the codes change between years in
 [methodology_and_comparability.md](methodology_and_comparability.md#comparability-over-time); joins of the clean
-tables in [clean_tables.md](clean_tables.md#7-using-the-tables). Figures marked "measured" are in
-[measured_file_facts.md](measured_file_facts.md).
+tables in [clean_tables.md](clean_tables.md#7-using-the-tables). "Measured" figures are from
+[measured_file_facts.md](measured_file_facts.md) (2026-08-28 release).
 
 ## Row key
 
@@ -30,9 +30,11 @@ Five characters ([area guide](https://www.bls.gov/cew/classifications/areas/area
 | `CSxxx` | CSA: `CS` + the 3-digit CSA code | `30` |
 
 - No Metropolitan Divisions. A multi-state MSA is one row with no state.
-- `area_titles` is the current list (4,649 rows): a code has one title, its current or last, for every year. It
-  includes legacy codes (Dade `12025` beside Miami-Dade `12086`) and duplicate names (`Park County, Montana` is
-  `30067` and `30901`): join on the code.
+- `area_titles` is the current list (4,649 rows): a code has one title, its current or last, for every year, and
+  every code of 1990-2026 has one (measured). It includes legacy codes (Dade `12025` beside Miami-Dade `12086`)
+  and duplicate names (`Park County, Montana` is `30067` and `30901`): join on the code.
+- `Cxxxx` and `CSxxx` codes follow the delineation of the data year and can cover other counties across
+  2012/2013 and 2023/2024: [metro delineations](methodology_and_comparability.md#metro-delineations).
 - BLS's [county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm)
   (one sheet per delineation) is not in the lake.
 
@@ -41,8 +43,10 @@ Five characters ([area guide](https://www.bls.gov/cew/classifications/areas/area
 [Ownership titles](https://www.bls.gov/cew/classifications/ownerships/ownership-titles.htm): `0` total covered;
 leaves `1` federal, `2` state, `3` local government, `5` private; rollups `8` total government (1 + 2 + 3, levels
 `95`, `96`) and `9` total UI-covered excluding federal (2 + 3 + 5, level `94`); `4` international government is
-in private from 1995 and never occurs. Ownership is orthogonal to industry: government reaches NAICS6, and
-`industry_code` `92` / `1028` is public administration only, not all of government (measured).
+in private from 1995 and never occurs. Ownership is orthogonal to industry: government reaches NAICS6 (at `US000`
+in 2026 Q1, elementary and secondary schools `611110` is 7,861,702 local-government and 1,010,620 private jobs),
+and `industry_code` `92` / `1028` is public administration only, under own 1, 2, 3: 7,662,799 of the 22,768,045
+government jobs (measured).
 
 ## Industry: `industry_code`
 
@@ -69,7 +73,7 @@ files hold 44 at most:
 | Codes | Area | Detail | In the single files |
 |---|---|---|---|
 | `10` / `11`-`18` | National | Total / by ownership: total, domain, supersector, sector, NAICS3-6 | Yes |
-| `21`-`28`, `61`-`64` | National, state | Private by establishment size class | No: a separate first-quarter product (`size_code` 1-9, [size files](https://www.bls.gov/cew/additional-resources/open-data/csv-data-slices.htm), e.g. `https://data.bls.gov/cew/data/api/2026/1/size/1.csv`) |
+| `21`-`28`, `61`-`64` | National, state | Private by establishment size class | No: a separate first-quarter product (`size_code` 1-9, [size files](https://www.bls.gov/cew/additional-resources/open-data/csv-data-slices.htm)) |
 | `30` | CSA | Total | Yes |
 | `40` / `41` / `42`-`48` | MSA | Total / by ownership / private domain to NAICS6 | `41`-`48` to 2025 Q2 |
 | `50` / `51`-`58` | State | As national | Yes |
@@ -80,13 +84,10 @@ files hold 44 at most:
 
 ## LABSTAT `EN` series
 
-BLS also serves a subset of QCEW as `EN` time series ([format](https://www.bls.gov/help/hlpforma.htm#EN), API
-only; the bulk `time.series/en/` is retired, see the
-[sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md)). The id is
-`EN` + `U` + area (5) + data type (1 employment, 2 establishments, 3 wages in thousands, 4 average weekly wage, 5
-average annual pay) + size + ownership + industry. Values equal the single files: `ENU0600010010` (California
-employment) 2026 M01-M03 is 18,095,223 / 18,186,278 / 18,211,770 and 2025 M13 18,210,243, the `06000` own 0
-industry 10 row (measured against the [API](https://api.bls.gov/publicAPI/v1/timeseries/data/ENU0600010010)).
+BLS serves a subset of QCEW as `EN` series through its API only ([format](https://www.bls.gov/help/hlpforma.htm#EN);
+no bulk files, see [sourcing](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md#not-collected)): `EN` + `U` + area (5) + data type (1 employment, 2
+establishments, 3 wages in thousands, 4 average weekly wage, 5 average annual pay) + size + ownership + industry.
+Values equal the single files (`ENU0600010010` is the `06000` own 0 industry 10 employment row).
 
 ## Relationships to other datasets
 
@@ -95,15 +96,16 @@ QCEW is the near-universe the other programs are built on ([overview](https://ww
 benchmark, the OEWS employment benchmark, Business Employment Dynamics (the same microdata, linked), LAUS inputs and
 BEA wages. It has no occupations, no employer identifiers and nothing below the county.
 
+Join conditions and match counts for CES, OEWS and SAE on the clean tables are in
+[clean_tables.md](clean_tables.md#7-using-the-tables). In raw terms:
+
 | Dataset | Join | Caveats |
 |---|---|---|
-| [CES national](../ces/README.md) | Date only: QCEW quarter month k is CES `date = date + interval (k - 1) month`, not seasonally adjusted | CES is a sample in thousands, excludes agriculture and private households and includes non-covered workers ([CES benchmark](https://www.bls.gov/web/empsit/cesbmart.htm)): March 2025 total nonfarm 157,540 thousand against QCEW 154,686,369, private 133,646 against 131,752,512, government 23,894 against own 1 + 2 + 3 22,933,857 (CES file of 2026-11-10). CES industry codes are 8-digit; QCEW supersectors resemble but do not equal CES's. Detailed industries: CES `naics_text` (`naics_code` for `31-33`, `44-45`, `48-49`) = private `industry_code` matches all 706 CES industries with a `naics_code` every quarter 2022 Q1-2026 Q1 and 619-628 a quarter in 1990-2021, when QCEW was on older NAICS editions and some codes meant other industries (`516` before 2007) (measured 2026-11-16) |
-| [SAE](../sae/README.md) | State `SS000`; MSA `'C' \|\| left(area_code, 4)` | Benchmarked to QCEW ([SAE benchmark](https://www.bls.gov/sae/publications/benchmark-article/annual-benchmark-article.htm)). SAE history is on the July 2023 delineations throughout, QCEW on the data year's: MSAs line up from 2024 only. Divisions have no QCEW row. Measured 2026-11-16: states 53 of 53 every year 1990-2025; MSAs 393 of 393 in 2024-2026 Q1, 373 of SAE's 393 a year in 2013-2023 and 344 in 1990-2012 (the unmatched are MicroSAs or later MSAs in QCEW's year, or retired QCEW codes), and about 40 matched codes change counties at each break |
-| [OEWS](../oews/README.md) | State FIPS + `000`; MSA: OEWS 5-digit CBSA = `substr(area_fips, 2) \|\| '0'` (393 of 393 May 2025 metros); NAICS: OEWS zero-pads to 6 (`541100`) | OEWS employment is benchmarked to QCEW's May and November months ([technical notes](https://www.bls.gov/oes/current/oes_tec.htm)). OEWS has Guam (`66`), QCEW does not; OEWS's narrower scope and three-year pooling make totals agree only approximately |
-| [HMDA](../../ffiec/hmda/README.md) | `county_code` = `area_fips` at county levels; `derived_msa_md` -> `'C' \|\| left(code, 4)` for MSA codes | Geographic context only. HMDA `state_code` is postal, not FIPS. Connecticut planning regions from 2024 in both. Pair with the annual file. Measured 2026-11-16 on the 2018-2025 snapshot LAR: `county_code` matches for at least 99.994% of rows with a county code (97.1-98.9% of all rows; the rest `NA`, Guam `66010`, Valdez-Cordova `02261` in 2020-2021). `derived_msa_md` codes ending in `0` match 380 of 380 in 2024-2025 and 375 of 381 in 2019-2023; QCEW has no divisions, and the rule maps division `47664` to Warrensburg MicroSA `C4766` |
+| [CES national](../ces/README.md) | Date only: QCEW quarter month k is CES `date = date + interval (k - 1) month`, not seasonally adjusted | CES is a sample in thousands, excludes agriculture and private households and includes non-covered workers ([CES benchmark](https://www.bls.gov/web/empsit/cesbmart.htm)). CES industry codes are 8-digit; QCEW supersectors resemble but do not equal CES's |
+| [SAE](../sae/README.md) | State `SS000`; MSA `'C' \|\| left(area_code, 4)` | Benchmarked to QCEW ([SAE benchmark](https://www.bls.gov/sae/publications/benchmark-article/annual-benchmark-article.htm)). SAE history is on the July 2023 delineations throughout: states match 53 of 53 every year, MSAs 393 of 393 from 2024, 373 of SAE's 393 in 2013-2023 and 344 in 1990-2012. Divisions have no QCEW row |
+| [OEWS](../oews/README.md) | State FIPS + `000`; MSA: OEWS 5-digit CBSA = `substr(area_fips, 2) \|\| '0'`; NAICS: OEWS zero-pads to 6 (`541100`) | OEWS employment is benchmarked to QCEW's May and November months ([technical notes](https://www.bls.gov/oes/current/oes_tec.htm)). OEWS has Guam (`66`), QCEW does not; OEWS's narrower scope and three-year pooling make totals agree only approximately |
+| [HMDA](../../ffiec/hmda/README.md) | `county_code` = `area_fips` at county levels; `derived_msa_md` -> `'C' \|\| left(code, 4)` for MSA codes | Geographic context only; pair with the annual file. HMDA `state_code` is postal, not FIPS; Connecticut is planning regions from 2024 in both. On the 2018-2025 snapshot LAR, `county_code` matches for at least 99.994% of rows with a county code (the rest Guam `66010`, Valdez-Cordova `02261` in 2020-2021). `derived_msa_md` codes ending in `0` match 380 of 380 in 2024-2025 and 375 of 381 in 2019-2023; QCEW has no divisions, and the rule maps division `47664` to Warrensburg MicroSA `C4766` |
 | CPS / LAUS, County Business Patterns, QWI | Not in the lake | Persons by residence, not jobs by workplace; CBP is the week of March 12, excludes most government, uses noise infusion ([concepts](https://www.bls.gov/opub/hom/cew/concepts.htm)) |
 
-Never join on `area_fips` alone (every area has many ownership and industry rows), never treat a `Cxxxx` code as
-one area across 2012/2013 or 2023/2024 (1,095 of the 1,272 CBSA and CSA codes of 1990-2026 span more than one
-delineation; 41 are an MSA in one and a MicroSA in another), and never equate CES government, QCEW own 8 and
-QCEW industry 92.
+Never join on `area_fips` alone (every area has many ownership and industry rows), and never equate CES
+government, QCEW own 8 and QCEW industry 92.

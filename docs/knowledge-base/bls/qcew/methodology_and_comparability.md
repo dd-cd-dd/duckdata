@@ -1,8 +1,9 @@
 # QCEW methodology and comparability
 
 What QCEW counts, how BLS computes and withholds each measure, and what changes between years and vintages.
-[Name] cites the [References](#references); figures marked "measured" are in
-[measured_file_facts.md](measured_file_facts.md), with the files they were measured on.
+[Name] cites the [References](#references). "Measured" means measured on `lake.raw.bls.qcew`, which holds every
+yearly file of 1990-2026 as of the 2026-08-28 release (2025 final, 2026 Q1 preliminary); the counts behind it are
+in [measured_file_facts.md](measured_file_facts.md).
 
 ## Source and coverage
 
@@ -30,20 +31,21 @@ What QCEW counts, how BLS computes and withholds each measure, and what changes 
 | Establishment | A single economic unit, usually one location, with one predominant activity; not a firm ("a firm ... may consist of one or more establishments" [Q&A]). No firm count or employer id is published. A multi-unit employer changing how it reports moves the count with no real change |
 | Employment | Covered workers "who worked during, or received pay for, the pay period which included the 12th day of the month" [definitions]: filled jobs, full- and part-time, at the place of work. "A multi-job holder will be counted two or more times" [Q&A]. `month1`-`month3` are the quarter's months (Q1: January-March) |
 | Total wages | "Paid by Unemployment Insurance covered employers during the calendar quarter, regardless of when the services were performed" [definitions]: bonuses, stock options, severance, tips, in some states employer 401(k) contributions; not employer social-insurance or pension contributions [concepts]. Whole nominal dollars |
-| Taxable wages, contributions | State UI tax quantities: each state sets its own wage base and schedule, so neither is comparable across states (inference, unverified on a BLS page). 0 for federal and other reimbursing employers (measured) |
+| Taxable wages, contributions | State UI tax quantities: each state sets its own wage base and schedule, so neither is comparable across states (inference, unverified on a BLS page). 0 on every federal row, most state-government rows and about half of local-government rows (reimbursing employers; measured) |
 
 ## Derived measures
 
-BLS's formulas [definitions], and how the files round them (measured):
+BLS's formulas [definitions] and how the files round them. "Measured" is the rule that reproduces the published
+column on the 2025 and 2026 Q1 files.
 
-| Measure | Formula | As published |
-|---|---|---|
-| `avg_wkly_wage` | `total_qtrly_wages / mean(month1..3) / 13` | Whole dollars, half up; **0 when the three months sum to 0**, even with wages paid |
-| `annual_avg_estabs`, `annual_avg_emplvl` | Mean of the 4 quarterly counts, of the 12 months | Ties to even; the divisor is 4 or 12 even for a cell that existed part of the year; can round to 0 |
-| Annual wages, taxable wages, contributions | Sum of the 4 quarters | Exact |
-| `avg_annual_pay`, `annual_avg_wkly_wage` | Annual wages / average employment (/ 52) | On the **unrounded** average: not reproducible from the published columns, and non-zero on rows whose `annual_avg_emplvl` is 0 |
-| `lq_<m>` | `(cell / area all-industry all-ownership total) / (U.S. same industry and ownership / U.S. total)` [LQ]; the U.S. is always the base | 2 decimals |
-| `oty_<m>_chg`, `_pct_chg` | Current minus the same cell a year earlier, from the rounded published values [OTY] | Percent to tenths; `100.0` from a prior of 0, `0.0` when both are 0; a prior `-` counts as 0 |
+| Measure | Formula | As published | Measured |
+|---|---|---|---|
+| `avg_wkly_wage` | `total_qtrly_wages / mean(month1..3) / 13` | Whole dollars; **0 when the three months sum to 0**, even with wages paid | Round half up, exact on every published row with employment: `(6 W + 13 S) // (26 S)`, `S` the three months' sum |
+| `annual_avg_estabs`, `annual_avg_emplvl` | Mean of the 4 quarterly counts, of the 12 months | The divisor is 4 or 12 even for a cell that existed part of the year (a `-` quarter counts as 0); can round to 0 | Ties to even, exact on every row |
+| Annual wages, taxable wages, contributions | Sum of the 4 quarters | Exact | Exact on every published row |
+| `avg_annual_pay`, `annual_avg_wkly_wage` | Annual wages / average employment (/ 52) | On the **unrounded** average: non-zero on rows whose `annual_avg_emplvl` is 0 | Within 0.5 of wages / the unrounded mean; differs from the ratio of the two published columns on most rows |
+| `lq_<m>` | `(cell / area all-industry all-ownership total) / (U.S. same industry and ownership / U.S. total)` [LQ]; the U.S. is always the base | 2 decimals | Within 0.0051 on all but 3 published 2026 Q1 rows (rollup levels) |
+| `oty_<m>_chg`, `_pct_chg` | Current minus the same cell a year earlier, from the rounded published values [OTY] | Percent to tenths; `100.0` from a prior of 0, `0.0` when both are 0; a prior `-` counts as 0 | Exact on every key published in both years; percent ties to even |
 
 - **Average weekly wage is not a wage rate.** It moves with bonuses (Q1 and Q4 in finance), the number of paydays
   in the quarter, and the full-/part-time mix; wages cover the quarter, employment three pay periods [AWW].
@@ -53,7 +55,7 @@ BLS's formulas [definitions], and how the files round them (measured):
   Licking County, OH +3.6% where the file says +5.5% [release]. The prior value is the one current when BLS
   built the file.
 - **Use the annual file for annual figures.** Annual cells have their own disclosure decisions, stricter than
-  the quarters', and annual pay uses unrounded means; four summed quarters mix published and zero-filled cells.
+  the quarters', and annual pay uses unrounded means.
 
 ## Disclosure and suppression
 
@@ -68,8 +70,8 @@ withheld or absent cell is a row of zeros with the flag [Q&A 13].
 
 - Withholding protects employer identity; the rules are not published, and complementary suppression withholds
   safe cells that would reveal a sibling by subtraction [Q&A 13], [calculation]. About "60 percent of the most
-  detailed level data are suppressed" [Q&A 6]; measured shares rise from 2.5% of county `ownership_total` rows to
-  67.5% at county NAICS6.
+  detailed level data are suppressed" [Q&A 6]; measured shares rise from 2.5% of county ownership totals to 67.5%
+  at county NAICS6 (2025 Q4).
 - "Published totals of higher-level aggregations, when disclosed, include the suppressed lower-level data"
   [Q&A 9]: a sum of published children is at most the parent. Take a total from its row.
 - Building an area BLS does not publish from counties (an MSA's industries after 2025 Q2) works only if every
@@ -105,13 +107,10 @@ geography current for it, and history is not recoded.
   [NAICS hierarchy crosswalk](https://www.bls.gov/cew/classifications/industry/qcew-naics-hierarchy-crosswalk.htm)).
 - **Ownership.** Oregon public universities moved from state to local government in 2016 Q1 [Q&A 12];
   international government (`own_code` 4) is in private from 1995 [ownership titles].
-- **Areas.** A `Cxxxx` code can cover different counties across 2012/2013 and 2023/2024, and both breaks are
-  measured (369 MSAs to 2012, 388 in 2013-2023, 393 from 2024; [facts](measured_file_facts.md#7-older-files)).
-  Connecticut's nine planning regions `09110`-`09190` replace its counties from 2024 Q1 with no one-to-one
+- **Counties.** Connecticut's nine planning regions `09110`-`09190` replace its counties from 2024 Q1 with no one-to-one
   mapping [Connecticut]. Other county recodes: Shannon SD `46113` -> Oglala Lakota `46102` and Wade Hampton AK `02270` -> Kusilvak `02158` (2015 Q3 [release notes]); Bedford city VA
   `51515` into `51019` (2013), Valdez-Cordova AK `02261` -> `02063` + `02066` (2019) per [Census county changes]
-  (when QCEW adopted these two: unverified). A consistent metro series is built from counties with one vintage of
-  the [county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm).
+  (when QCEW adopted these two: unverified).
 - **MSA industry detail ends with 2025 Q2.** Q&A 22 and the [notice] say "beginning in the 3rd quarter of 2025",
   and the files agree (measured); the [area guide] and [overview] say the 2nd quarter. MSA-by-industry figures
   are in CES State and Metro Area, or aggregated from counties.
@@ -119,6 +118,33 @@ geography current for it, and history is not recoded.
   imputed-employment error corrected 2021-09-01 [imputation]; state-specific anomalies are logged in the
   [release notes] (South Carolina 2018 Q1-Q3, Colorado industry data suspended 2024-11-20 to 2025-02-19).
 - **No seasonal adjustment** anywhere: compare a quarter with the same quarter of another year.
+- **Two state-quarters carry wages their counties do not** (measured). New Jersey (`34000`) 1995 Q1 total wages
+  are $83.1B against $29.5B in its counties, Maryland (`24000`) 1999 Q1 $36.4B against $18.4B. As published, they
+  inflate those states' and the nation's Q1 and annual wages and pay for 1995 and 1999 (NJ `avg_annual_pay`
+  33,412 / 49,313 / 35,954 in 1994-1996).
+
+### Metro delineations
+
+MSA, MicroSA and CSA rows are as BLS published them for the data year, and one code set holds within each
+delineation (measured, annual files):
+
+| Data years | Delineation | MSAs | MicroSAs | CSAs |
+|---|---|---:|---:|---:|
+| 1990-2012 | Dec 2003 | 369 | 578 | 123 |
+| 2013-2023 | Feb 2013 | 388 | 541 | 169 |
+| 2024 on | Jul 2023 | 393 | 542 | 184 |
+
+```sql
+case when year < 2013 then '2003-12' when year < 2024 then '2013-02' else '2023-07' end as delineation
+```
+
+A `Cxxxx` or `CSxxx` code can cover different counties on each side of a break: of the 1,272 CBSA and CSA codes of
+1990-2026, 1,095 occur in more than one delineation and 41 are an MSA in one and a MicroSA in another. `C4154`
+(Salisbury) averages 50,721 jobs in 2012 and 143,489 in 2013, 168,243 in 2023 and 53,103 in 2024. Compare a metro
+year over year on `(area_code, delineation)`. A consistent series across delineations must be rebuilt from
+counties with one vintage of BLS's
+[county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm), which is
+not in the lake.
 
 ## Revisions
 
@@ -128,7 +154,8 @@ geography current for it, and history is not recoded.
   of the 2026-08-28 release, and the lake's `US000` rows equal the [revisions CSV]'s "Final Value" for 2025 Q1-Q4
   and "Initial Value" for 2026 Q1 (measured).
 - The single files carry no status. The clean tables' `preliminary` derives it from which files raw holds
-  ([clean_tables.md](clean_tables.md#1-decisions)); `dd_as_at_date` is the same for both current quarterly files.
+  ([clean_tables.md](clean_tables.md#1-decisions)); `dd_as_at_date` does not tell a final file from a preliminary
+  one.
 - Establishment counts are revised down more than the revisions page's "rarely change more than +/- 1%": `US000`
   initial -> final 2025 Q1-Q4 -2.3%, -1.7%, -1.6%, -1.1% (2024 Q1 -2.1%); March 2025 employment +0.11%, Q1 2025
   wages +0.3% [revisions CSV]. So the 2026 Q1 file's over-the-year establishment change (+3.5%) compares a
