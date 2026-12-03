@@ -1,10 +1,9 @@
 # SAE identifiers and crosswalks
 
 The code systems behind `series_id` (state, area, industry, data type), which series exist for which geography,
-and how SAE's codes meet the other datasets in the lake. Counts are from the upload stamped 2026-10-20 (raw) and
-the tables built from it (2026-11-15). The clean tables' join rules are in
+and how SAE differs from the other datasets in the lake. Join keys and match counts for the clean tables are in
 [clean_tables.md](clean_tables.md#5-using-the-tables); field definitions in the [raw](sae_data_dictionary.md) and
-[clean](sae_clean_data_dictionary.md) data dictionaries.
+[clean](sae_clean_data_dictionary.md) data dictionaries; the vintage of the counts in the [README](README.md).
 
 ## Series ID
 
@@ -33,7 +32,7 @@ the tables built from it (2026-11-15). The clean tables' join rules are in
 `lake.raw.bls.sae.state` has 55 rows: the 50 states and DC (FIPS), `72` Puerto Rico, `78` Virgin Islands, and two
 pseudo-states that carry only the 8 diffusion-index series: `00` All States (filed under area `00000`, so a filter
 `area_code = '00000'` also returns its 4 series) and `99` All Metropolitan Statistical Areas (area `99999`). There is
-no U.S. total and BLS compiles no sum-of-states series. `sm.txt` gives PR as `43` and VI as `52`; neither occurs.
+no U.S. total and BLS compiles no sum-of-states series.
 
 ## Areas
 
@@ -60,16 +59,12 @@ no U.S. total and BLS compiles no sum-of-states series. `sm.txt` gives PR as `43
   [NYS DOL](https://dol.ny.gov/new-york-state-geography)). It lies strictly inside division `35614`, inside MSA
   `35620`, in all 441 monthly total nonfarm values since 1990 (2026-09: 4,801,900 < 6,390,300 < 10,019,900).
 - **A state code is a filing key, not containment.** Each area appears under exactly one `state_code`; 47 of the 431
-  metro areas are multi-state, and a division is often filed under another state than its MSA: Newark `35084` and
-  Lakewood-New Brunswick `29484` under `34` while New York `35620` is under `36`; Wilmington `48864` under `10` and
-  Camden `15804` under `34` while Philadelphia `37980` is under `42`; Lake County IN `29414` under `18` while Chicago
-  `16980` is under `17`; Arlington `11694` under `51` and Frederick `23224` under `24` while Washington `47900` is
-  under `11`; Rockingham `40484` under `33` while Boston `14460` is under `25`. The clean tables carry no state on a
-  metro: its states are the postal codes after the last `, ` of its name.
-- **No roll-up to states.** In 2026-09 the MSAs filed under a state exceed its statewide total in 5 of 53 (DC 4.58x,
-  RI 1.44x, NY 1.27x, MO 1.08x, PA 1.06x), while New Jersey's misses its parts of the New York and Philadelphia
-  MSAs. Nonmetropolitan territory has no series, so "statewide minus metros" is not computable. No micropolitan or
-  county series exist.
+  metro areas are multi-state (Washington `47900` is under `11`), and a division is often filed under another state
+  than its MSA. The clean tables carry no state on a metro: its states are the postal codes after the last `, ` of
+  its name.
+- **No roll-up to states.** The MSAs filed under a state can exceed its statewide total (DC 4.58x in 2026-09), and
+  nonmetropolitan territory has no series, so "statewide minus metros" is not computable. No micropolitan or county
+  series exist.
 
 ### Metropolitan divisions and their MSA
 
@@ -122,27 +117,22 @@ statewide), with the exceptions in [methodology](methodology_and_comparability.m
 Supersector `15` is published beside its own parts: all 53 statewide units and 371 of 431 metro areas publish `15`;
 116 areas also publish `20`; 54 metros publish neither. Every area publishes `00`, `05`, `06`, `07`, `08` and `90`.
 
-Codes that are not plain NAICS:
+Codes that are not plain NAICS (totals, aggregates, NAICS 2-digit sectors and government codes are told apart by
+the clean tables' `industry_level`: [clean_tables.md](clean_tables.md#3-decode-rules)):
 
-| Code(s) | Title | Note |
+| Code | Title | Note |
 |---|---|---|
-| `00000000`, `05000000`-`08000000` | Totals and aggregates | Sums of supersectors |
 | `15000000` | Mining, Logging and Construction | Combined supersector; no CES national code |
 | `41000000` | Wholesale Trade | NAICS 42 under CES supersector 41 |
 | `43000000` | Transportation, Warehousing, and Utilities | Includes utilities `43220000`; `lake.raw.bls.sae.supersector` names `43` "Transportation and Utilities" |
 | `43400089` | Transportation and Warehousing | NAICS 48-49 inside supersector 43; BLS does not define the `89` suffix (unverified) |
-| `xxNN0000` outside `90` (11 codes: `10210000` Mining, Quarrying, and Oil and Gas Extraction, `43220000` Utilities, `55520000`, `55530000`, `60540000`, `60550000`, `60560000`, `65610000`, `65620000`, `70710000`, `70720000`) | NAICS 2-digit sectors | Their 3-digit children are `xxNNN000` codes: in 2026-09, 467 sector rows in 181 areas had 936 published 3-digit children |
 | `70722590` | Limited-Service Restaurants and Other Eating Places | A CES combination of six-digit industries, beside `70722511` Full-Service Restaurants |
-| `90910000`, `90920000`, `90930000` | Federal, State, Local Government | By ownership, not NAICS: include public schools and hospitals |
-| `90940000` | Total State and Local Government | Replaces the state/local split in 12 areas (6 Alabama and 5 Arizona MSAs, DC statewide), which publish no `90920000` or `90930000` in any month |
-| Other `909xxxxx` (19 codes: "... excluding ...", Department of Defense, Postal Service, `90931150` Indian Tribes, `90940001` District of Columbia Government, education and hospitals by owner) | Government detail | Overlapping constructs, not a partition: `90922000` State excl. Education holds `90922622` State Hospitals |
+| `90940000` | Total State and Local Government | Replaces the state/local split in 12 areas (6 Alabama and 5 Arizona MSAs, DC statewide), which publish no `90920000` or `90930000` in any month. Government codes are by ownership, not NAICS: they include public schools and hospitals |
 
-Detailed industries are a partial set under each parent: in June 2025, of 470 (area, NAICS-3 parent) cells with
-published NAICS-4 children, the children sum to the parent in 102 and never exceed it. Which series exist is set by
-BLS's publication rules, not the classification: statewide units publish 31 to 242 industries (median 72), metro
-areas 6 to 132 (median 24), the smallest 17 metros only `00`, `05`-`08` and `90`
-([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)).
-A missing (area, industry) means "not published", never 0.
+Which series exist is set by BLS's publication rules, not the classification
+([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)):
+statewide units publish 31 to 242 industries (median 72), metro areas 6 to 132 (median 24). A missing (area,
+industry) means "not published", never 0.
 
 ## Data types and where each exists
 
@@ -174,12 +164,8 @@ Series counts by `data_type_code`, `seasonal` and geography:
 
 ## Other datasets
 
-| Dataset | Shares with SAE | Key | Main trap |
-|---|---|---|---|
-| [CES national](../ces/README.md) | Survey, sample, concepts, code design | `industry_code`, `seasonal`/`seasonally_adjusted`, period | Estimated independently: states do not sum to the nation; several codes differ |
-| [QCEW](../qcew/README.md) | Employment concept and reference period; QCEW is SAE's frame and benchmark | State FIPS; `'C'` + 4 CBSA digits | Scope; delineation vintage; units |
-| [OEWS](../oews/README.md) | Nonfarm wage-and-salary scope, CBSA areas | `state_fips`, `metro_code`, `division_code` verbatim | Not a time series; divisions 2011-2017 only |
-| [HMDA](../../ffiec/hmda/README.md) | Metro geography only | `derived_msa_md` = MSA or division code | `99999` means the opposite; vintages before 2024 |
+What SAE shares with each, and where the concepts differ. Join keys, match counts and vintage caveats for the clean
+tables are in one place: [clean_tables.md](clean_tables.md#5-using-the-tables).
 
 ### CES national
 
@@ -195,7 +181,10 @@ The same monthly survey and sample, estimated separately with other cells, model
 - **Codes.** `ce` series ids have no geography, so the join is on `industry_code`, seasonal adjustment and period.
   Codes that do not mean the same industry: `15000000` (none in `ce`), `41000000` (`ce` wholesale is `41420000`),
   `43000000` (here with utilities, in `ce` without), `43220000` (`ce` utilities is `44220000`, supersector `44`),
-  `43400089` (`ce` transportation and warehousing is `43000000`) ([CES identifiers](../ces/identifiers_and_crosswalks.md)).
+  `43400089` (`ce` transportation and warehousing is `43000000`) ([CES identifiers](../ces/identifiers_and_crosswalks.md));
+  also `55522000`/`55522100` (SAE includes the central bank) and `65611300` (SAE excludes junior colleges). The
+  other 19 of the 22 supersector-level codes join like for like. SAE's clean `supersector_code` is 2 digits (`30`),
+  CES's `supersector_industry_code` an 8-character `industry_code` (`30000000`).
 - **Measures.** `sm` has 13 of `ce`'s data types under the same codes. The diffusion indexes share `21`-`24` but
   average over industries in `ce` and over areas here.
 
@@ -216,9 +205,9 @@ SAE months are QCEW plus noncovered employment, not an independent measurement
 | Government | Supersector `90` by ownership | NAICS industry plus ownership code |
 
 - Compare only unadjusted employment with QCEW. SAE annual averages are conceptually comparable with QCEW's.
-- Areas ([QCEW area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm)): state `SS000`; MSA `C` +
-  the first four CBSA digits (`33100` -> `C3310`); QCEW has no divisions (0 division titles in its area file) and
-  no NYC area.
+- Raw QCEW `area_fips` ([QCEW area guide](https://www.bls.gov/cew/classifications/areas/area-guide.htm)): state
+  `SS000`; MSA `C` + the first four CBSA digits (`33100` -> `C3310`). The clean QCEW tables carry `state_fips` and
+  `metro_code` as SAE writes them. QCEW has no divisions (0 division titles in its area file) and no NYC area.
 - QCEW uses the delineation of its data year: the July 2023 one from 2024
   ([county-MSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm)). From Q3
   2025 data it publishes only totals per MSA; industry detail must be summed from counties
@@ -230,11 +219,9 @@ SAE months are QCEW plus noncovered employment, not an independent measurement
 
 Employment and wages by occupation, annually (May), for states, metros and nonmetropolitan areas.
 
-- **Codes.** The clean OEWS tables write the codes as SAE does: `oews.state.state_fips`, `oews.metro.metro_code`,
-  `oews.metro_division.division_code`. `oews.series.area_code` and the raw `oe.area` are 7 characters
-  (`'00' || metro_code`, `state_fips || '00000'`) ([OEWS identifiers](../oews/identifiers_and_crosswalks.md)).
-- **Vintage.** OEWS adopted the July 2023 delineations with May 2024; earlier years use earlier definitions for the
-  same code. OEWS published divisions 2011-2017 only, and has Guam and nonmetropolitan areas SAE lacks.
+- **Codes.** The clean OEWS tables write the codes as SAE does (`state_fips`, `metro_code`, `division_code`).
+  `oews.series.area_code` and the raw `oe.area` are 7 characters (`'00' || metro_code`, `state_fips || '00000'`)
+  ([OEWS identifiers](../oews/identifiers_and_crosswalks.md)). OEWS has Guam and nonmetropolitan areas SAE lacks.
 - **Not a time series.** OEWS pools three years of sample ([OEWS Q&A](https://www.bls.gov/oes/oes_ques.htm)). Its
   wages are straight-time pay by occupation, not SAE's payroll per hour paid.
 
@@ -246,20 +233,5 @@ Loan-level mortgage data; the only bridge is metro geography.
   publishes both levels, so it matches `metro_code` or `division_code`
   ([LAR data fields](https://ffiec.cfpb.gov/documentation/publications/loan-level-datasets/lar-data-fields)).
 - HMDA follows the delineations of its reporting year: July 2023 from 2024 data
-  ([CFPB 2023 summary](https://www.consumerfinance.gov/data-research/hmda/summary-of-2023-data-on-mortgage-lending)),
-  so the join is exact from 2024 only.
+  ([CFPB 2023 summary](https://www.consumerfinance.gov/data-research/hmda/summary-of-2023-data-on-mortgage-lending)).
 - `99999` is "not in an MSA/MD" in HMDA and "All MSAs" here: drop both sides' sentinel.
-
-### Join safety at a glance
-
-| Join | Verdict | Condition |
-|---|---|---|
-| `state_fips` to QCEW, OEWS, Census | Safe | QCEW through `\|\| '000'`; OEWS has Guam, SAE does not. Measured on 2026-11-16: 53 of 53 in QCEW 1990-2025 and OEWS May 2011-2025 |
-| `metro_code` to QCEW `C` + 4 digits or `oews.metro` | Safe within one vintage | QCEW 2024+, OEWS May 2024+ (393 of 393). Earlier QCEW matches 344 of 392-393 a year (1990-2012) and 373 of 393 (2013-2023), OEWS 335 (2011-2014) and 358-360 (2015-2023), and matched codes can cover other counties (Salisbury 41540) |
-| `metro_code` / `division_code` to HMDA `derived_msa_md` | Safe within one vintage | HMDA 2024+: 380 SAE MSAs and all 37 divisions match, with no HMDA-only code; the 13 MSAs that have divisions appear only as divisions. 2018-2023: 390-394 of HMDA's 410-412 codes, 93-96% of loans with a CBSA code |
-| Supersector-level `industry_code` to `ces.*` | Safe except `15`, `41`, `43` | The codes above: 19 of 22 supersector-level codes join like for like |
-| Detailed `industry_code` to `ces.*` or NAICS | Caution | Partial overlap; special codes are not NAICS. 282 of the 310 codes of all SAE tables are CES codes, and every SAE month of those has a CES month |
-| Unadjusted employment to QCEW levels | Caution | Scope, units, benchmark status of the month |
-| Adjusted employment to QCEW | Wrong | QCEW is unadjusted |
-| Metros to a state, or states to the nation | Wrong | Overlap, multi-state areas, no nonmetro remainder, independent estimation |
-| Divisions or NYC to QCEW, or to OEWS after 2017 | Not possible | No counterpart published |

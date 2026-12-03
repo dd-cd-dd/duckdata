@@ -1,7 +1,8 @@
 # SAE clean tables data dictionary (`lake.data.bls.sae.*`)
 
-Counts measured 2026-11-15 on tables built from the 2026-10-20 upload (data through September 2026). Derivation
-rules: [clean_tables.md](clean_tables.md). Built by `dd-clean bls build sae.<table>`, each table replaced whole.
+Counts are from the tables built from the BLS files stamped 2026-10-20 14:00 UTC (data through September 2026).
+Derivation rules: [clean_tables.md](clean_tables.md). Built by `dd-clean bls build sae.<table>`, each table replaced
+whole.
 
 ## Tables
 
@@ -23,9 +24,9 @@ rules: [clean_tables.md](clean_tables.md). Built by `dd-clean bls build sae.<tab
 |---|---|---|---|
 | `year` | smallint | Always; every table. 1939 to 2026 on monthly tables, to 2025 on annual ones. | Calendar year of the reference month; on an annual table the year averaged. |
 | `date` | date | Always; monthly tables and `diffusion_index`. | First day of the reference month. The estimate refers to the pay period that includes the 12th ([HOM concepts](https://www.bls.gov/opub/hom/sae/concepts.htm)). |
-| `state_fips` | varchar | Always; `state_*` tables. 53 values; 46 in 1939, all 53 from 1980. | 2-digit FIPS code as BLS writes it: the 50 states, DC `11`, Puerto Rico `72`, Virgin Islands `78`. Joins `oews.state.state_fips`; QCEW as `state_fips \|\| '000'`. |
+| `state_fips` | varchar | Always; `state_*` tables. 53 values; 46 in 1939, all 53 from 1980. | 2-digit FIPS code as BLS writes it: the 50 states, DC `11`, Puerto Rico `72`, Virgin Islands `78`. Joins `oews.state` and `qcew.state_*` on `state_fips`. |
 | `state_name` | varchar | Always; `state_*` tables. | From `lake.raw.bls.sae.state`, e.g. `Puerto Rico`. |
-| `metro_code` | varchar | Always; `metro_*` tables. 393 values, every one ending `0`. | 5-digit OMB CBSA code of an MSA on the July 2023 delineations, for all history. Joins `oews.metro.metro_code` (May 2024 on); QCEW as `'C' \|\| left(metro_code, 4)`. |
+| `metro_code` | varchar | Always; `metro_*` tables. 393 values, every one ending `0`. | 5-digit OMB CBSA code of an MSA on the July 2023 delineations, for all history. Joins `oews.metro` (like for like from May 2024) and `qcew.msa_*` (from 2024) on `metro_code` ([joins](clean_tables.md#5-using-the-tables)). |
 | `metro_name` | varchar | Always; `metro_*` tables. | OMB title from `lake.raw.bls.sae.area`, e.g. `Dallas-Fort Worth-Arlington, TX`; the six PR metros end `, PR`. The postal codes after the last `, ` are the metro's states. |
 | `division_code` | varchar | Always; `metro_division_*` tables. 37 values, every one ending `4`. | 5-digit OMB metropolitan division code. Its MSA is not a column: [the 37-row map](identifiers_and_crosswalks.md#metropolitan-divisions-and-their-msa). |
 | `division_name` | varchar | Always; `metro_division_*` tables. | OMB title, ending `Metropolitan Division`. |
@@ -54,7 +55,7 @@ values that year (40 values in all).
 | `production_employment` | bigint | Nullable. 137 series: 28,817 statewide monthly rows, 11,496 metro, 855 division, none for NYC; from 2001. | Production and nonsupervisory employee jobs (`06` U): production workers in goods industries, nonsupervisory employees in services. |
 | `avg_weekly_hours` | double | Nullable. Statewide for total private and most private supersectors, metro and division for total private only; none for government; from 2007 (2011 for 68 metros new under the 2023 delineations). | All-employee average weekly hours paid, not worked (`02` U). |
 | `avg_hourly_earnings` | double | Nullable; present with `avg_weekly_hours`. | All-employee average hourly earnings, USD (`03` U): gross payroll incl. overtime premiums, excl. benefits and irregular bonuses, over hours paid. An average, not a wage rate. |
-| `avg_weekly_earnings` | double | Nullable; present with `avg_weekly_hours`. | All-employee average weekly earnings, USD (`11` U). Hours x hourly earnings only approximately: off by $0.02 to $2.56 on 3,239 monthly rows. |
+| `avg_weekly_earnings` | double | Nullable; present with `avg_weekly_hours`. | All-employee average weekly earnings, USD (`11` U). Hours x hourly earnings only approximately: off by $0.11 to $2.56 on 3,239 monthly rows. |
 | `production_avg_weekly_hours` | double | Nullable. 314 series, mostly manufacturing; from 2001. | Production and nonsupervisory average weekly hours (`07` U). Reaches 80.0 in the Virgin Islands' manufacturing, 2025 M10-M12, as published. |
 | `production_avg_hourly_earnings` | double | Nullable; as `production_avg_weekly_hours`. | Production and nonsupervisory average hourly earnings, USD (`08` U). |
 | `production_avg_weekly_earnings` | double | Nullable; as `production_avg_weekly_hours`, but not always with it: on 429 rows of 2001-2004 only this or only the other two are published. | Production and nonsupervisory average weekly earnings, USD (`30` U). |
@@ -75,7 +76,7 @@ values that year (40 values in all).
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `universe` | varchar | Always; `states` or `msas`. | What the index averages over: `states` the 50 states + DC (series `SMS000000000000000xx`), `msas` the 387 U.S. MSAs, 386 before 2000 (`SMS999999900000000xx`): no PR, no divisions, no NYC. The `msas` universe is measured, not documented by BLS ([clean_tables.md](clean_tables.md#8-rejected-left-out-and-how-to-recompute-it)). |
+| `universe` | varchar | Always; `states` or `msas`. | What the index averages over: `states` the 50 states + DC (series `SMS000000000000000xx`), `msas` the 387 U.S. MSAs, 386 before 2000 (`SMS999999900000000xx`): no PR, no divisions, no NYC. The `msas` universe is measured, not documented by BLS ([clean_tables.md](clean_tables.md#8-left-out-and-how-to-recompute-it)). |
 | `span_months` | bigint | Always; 1, 3, 6 or 12. | The span of the change: data types `21`, `22`, `23`, `24`. |
 | `diffusion_index` | double | Always (NOT NULL); 0 to 100, one decimal. | Mean over the units of 100 if adjusted total nonfarm rose over the span, 50 if unchanged, 0 if it fell. Over 50: more units grew than shrank. Unweighted: Wyoming counts as much as California. Not additive. |
 
@@ -83,6 +84,6 @@ values that year (40 values in all).
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `dd_effective_date` | date | Always. | The first of the month after `date` on monthly rows (2026-09 -> 2026-10-01), January 1 of `year + 1` on annual rows: when BLS schedules the period's first release. Nominal: a revision, a benchmark or a late release never moves it. The `max` over the observations a row merges, which all agree. |
-| `dd_as_at_date` | timestamptz | Always; one value per build (2026-10-20 14:00 UTC). | The `Last-Modified` of `sm.data.1.AllData`: the BLS vintage every row of the table is from. |
-| `dd_sourced_at` | timestamptz | Always; one value per build (2026-11-12 23:46:11 UTC). | When the `dd-scrape` run that downloaded the file started. Never the build's clock. |
+| `dd_effective_date` | date | Always. | The first of the month after `date` on monthly rows (2026-09 -> 2026-10-01), January 1 of `year + 1` on annual rows; a revision never moves it ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#fetch-and-change-detection)). |
+| `dd_as_at_date` | timestamptz | Always; one value per build. | The `Last-Modified` of `sm.data.1.AllData`: the BLS vintage every row of the table is from. |
+| `dd_sourced_at` | timestamptz | Always; one value per build. | When the `dd-scrape` run that downloaded the file started. Never the build's clock. |

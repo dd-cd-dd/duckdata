@@ -2,8 +2,8 @@
 
 What the numbers mean, how BLS produces and revises them, and where a long series is not comparable with itself.
 The primary source is the [Handbook of Methods, CES State and Area](https://www.bls.gov/opub/hom/sae/) (HOM).
-Figures marked "lake" were measured on the upload stamped 2026-10-20 (raw) and the tables built from it
-(2026-11-15); the query behind each is in [clean_tables.md](clean_tables.md) or named here.
+Figures in a "Lake" column or without a source link were measured on the lake, on the vintage named in the
+[README](README.md).
 
 ## Concepts
 
@@ -27,7 +27,7 @@ From [HOM concepts](https://www.bls.gov/opub/hom/sae/concepts.htm) and the [SAE 
 | `01`, `06` | Thousands of jobs, 1 | Level estimate | Every value a multiple of 0.1 thousand, so `round(value * 1000)` is exact; a bare cast is wrong on 29,889 values of `01`, `06`, `26`. Range 0.0 to 18,234.0 |
 | `02`, `07` | Hours per week, 1 | Aggregate weekly hours / employees | `07` reaches 80.0 (VI manufacturing, 2025 M10-M12), as published |
 | `03`, `08` | Dollars per hour, 2 | Weekly-equivalent payroll / aggregate hours | |
-| `11`, `30` | Dollars per week, 2 | Weekly hours x hourly earnings | In exact cents `round(02 x 03, 2)` differs from `11` on 3,239 of 225,021 monthly rows (by $0.02 to $2.56, BLS multiplies unrounded values) and `round(07 x 08, 2)` from `30` on 151 of 92,352: weekly earnings are kept as published |
+| `11`, `30` | Dollars per week, 2 | Weekly hours x hourly earnings | In exact cents `round(02 x 03, 2)` differs from `11` on 3,239 of 225,021 monthly rows (by $0.11 to $2.56, BLS multiplies unrounded values) and `round(07 x 08, 2)` from `30` on 151 of 92,352: weekly earnings are kept as published |
 | `26` | Thousands of jobs, 1, S | Average monthly change over the last three months, (AE<sub>t</sub> - AE<sub>t-3</sub>) / 3 on the S `01` series | Recomputes exactly: 235,086 of 235,086. Statewide total nonfarm and total private, metro total nonfarm; no U, no `M13`. Range -905.5 to 282.8 |
 | `21`-`24` | Index 0-100, 1, S | Diffusion index over 1, 3, 6, 12 months (below) | 429 months each, 1991-01 on |
 
@@ -37,21 +37,17 @@ Eugene-Springfield state government educational services from 2014, below). No h
 ### Annual averages (`M13`)
 
 - `M13` (659,020 rows) exists only on U series of the eight level types, through 2025 (no 2026 `M13` yet).
-- **Employment**: the exact mean of the 12 published months, rounded half up to 0.1 thousand, on every complete
-  series-year (579,171 of 579,171 for `01`, 3,327 of 3,327 for `06`, in integer tenths). A floating-point
-  `round(avg(value), 1)` is not safe: 47,839 of those means end in .x5, and it then disagrees with `M13` on about
-  10,690 of them, a count that changes between identical runs.
+- **Employment**: the mean of the 12 published months, rounded half up to 0.1 thousand, on every complete
+  series-year (in integer tenths). A floating-point `round(avg(value), 1)` disagrees with it on about 10,690
+  series-years: read `M13`, do not recompute it.
 - **Hours and earnings** are weighted annual averages (aggregate hours over employment, aggregate payroll over
   aggregate hours; [HOM calculation](https://www.bls.gov/opub/hom/sae/calculation.htm)), off the simple 12-month mean
   by up to 1.90 hours (AE weekly hours), $1.76 (AE hourly), $25.49 (AE weekly), 5.43 hours, $2.08 and $123.27 (PE).
-- **Not always 12 months.** BLS publishes `M13` for 40 partial first years: 21 Puerto Rico total-private AE hours
-  and earnings years starting `M04` of 2013 or 2015 (9 months), and 19 PE years of 2005 starting `M02` (11 months);
-  7 statewide, 24 metro, 9 division. On all 40 the same cell's employment has 12 months. The clean annual tables
-  null them.
-- The mean of 12 adjusted months is not the annual average: in integer tenths it differs from `M13` in 1,496 of
-  1,908 statewide total-nonfarm state-years (up to 3.6 thousand) and 4,879 of 15,506 metro area-years.
-- Annual identities (`00` = `05` + `90`, ...) fail by up to 0.1 thousand, because each average is rounded on its
-  own (00 = 05 + 90 on 4,354 of 17,411 area-years).
+- **Not always 12 months.** BLS publishes `M13` for 40 partial first years (9 or 11 months), unmarked; the clean
+  annual tables null them ([which](clean_tables.md#2-which-raw-row-lands-in-which-table)).
+- There is no adjusted annual average, and the mean of 12 adjusted months is not `M13` (it differs in 1,496 of 1,908
+  statewide total-nonfarm state-years, by up to 3.6 thousand). Annual identities (`00` = `05` + `90`, ...) fail by
+  up to 0.1 thousand, because each average is rounded on its own.
 
 ### Diffusion indexes
 
@@ -61,11 +57,9 @@ CES index, which averages over industries, the unit here is a geography, unweigh
 history to 1991 ([HOM history](https://www.bls.gov/opub/hom/sae/history.htm)).
 
 The HOM names the MSA universe only "an aggregate of all metropolitan statistical areas". Measured on the lake,
-both universes rebuild exactly for every span and month (3,432 of 3,432): `00` over the 50 states + DC (51 units,
-no PR or VI, every value a multiple of 50/51), `99` over the U.S. MSAs with an adjusted value in both compared
-months, excluding the 6 Puerto Rico MSAs, the 37 divisions and NYC (386 before Walla Walla enters in 2000, then
-387). Over all 431 metro areas only 15 of 429 one-month values match. The rebuild query is in
-[clean_tables.md](clean_tables.md#8-rejected-left-out-and-how-to-recompute-it).
+both rebuild exactly (3,432 of 3,432): `00` over the 50 states + DC, `99` over the 387 U.S. MSAs (386 before Walla
+Walla enters in 2000), without Puerto Rico, the divisions or NYC. The recipe is in
+[clean_tables.md](clean_tables.md#8-left-out-and-how-to-recompute-it).
 
 ## How the estimates are made
 
@@ -90,8 +84,10 @@ From [HOM design](https://www.bls.gov/opub/hom/sae/design.htm) and [HOM calculat
    wherever every term is published, for U statewide and metro and for S statewide (0 differences above 0.05
    thousand), with two exceptions: California U `15` against `10` + `20` is off by 0.1 thousand in 131 months of
    1990-2024, and Puerto Rico's adjusted supersectors exceed its total in 13 months of 2001-2002 (up to 2.5 thousand;
-   its S `06` against `15` + `30` is off in 21 months). Government ownership adds where every part is published
-   ([clean_tables.md](clean_tables.md#5-using-the-tables)).
+   its S `06` against `15` + `30` is off in 21 months). Government by ownership (federal + state + local, or federal
+   + `90940000`) equals `90000000` in all 194,100 area-months that publish every part; in 7 metro months without a
+   federal row, state + local exceeds the government total by up to 1.0 thousand (Ponce 2006-07, 2009-07, 2010-10;
+   Mayaguez 2009-07; Muncie 2023-08, 2024-06, 2024-07).
 6. **States and the nation** are estimated independently ([state release technical note](https://www.bls.gov/news.release/laus.tn.htm)).
 
 **What gets published** ([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)):
@@ -130,20 +126,18 @@ From the [SAE seasonal adjustment page](https://www.bls.gov/sae/seasonal-adjustm
 - **Every release restates history in place**, so only a whole-table replace keeps one vintage, and the lake's
   history is the latest vintage: BLS keeps no database of first-published values
   ([Q&A](https://www.bls.gov/sae/questions-and-answers.htm)). Revision tables are published separately
-  ([revisions](https://www.bls.gov/sae/tables/revisions/home.htm)); they are not in the lake. `dd_as_at_date` is the
-  vintage; `dd_effective_date` is the nominal first-release month and never moves.
+  ([revisions](https://www.bls.gov/sae/tables/revisions/home.htm)); they are not in the lake. `dd_as_at_date`
+  identifies the vintage
+  ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#fetch-and-change-detection)).
 - **The benchmark** replaces sample levels with QCEW counts plus noncovered employment, through September
   ([benchmark article](https://www.bls.gov/sae/publications/benchmark-article/annual-benchmark-article.htm)). The
   2025 benchmark (published 2026-04-08 with January 2026 data, later than the usual March) replaced unadjusted
   April 2024-September 2025, re-estimated October-December 2025 and revised adjusted data from January 2021. Mean
   absolute revision of September 2025 total nonfarm: 0.9% for states (-3.7% to 1.4%), 1.2% for MSAs (-5.8% to
   5.1%). A break in month-to-month change can appear at the seams in U series.
-- **Significance and standard errors are not in the files.** The releases headline changes significant at 90%
-  ([technical note](https://www.bls.gov/news.release/laus.tn.htm)); ranking by size differs: in September 2026 New
-  York had the largest adjusted over-the-month gain (+19,600) though the release names only New Jersey, South
-  Carolina and Wisconsin, and the metro release omits Houston and Los Angeles, the 2nd and 3rd largest unadjusted
-  over-the-year gains. Standard errors: the
-  [reliability page](https://www.bls.gov/sae/additional-resources/reliability-of-state-and-area-estimates.htm).
+- **Significance and standard errors are not in the files.** The releases headline only changes significant at 90%,
+  which is not a ranking by size ([technical note](https://www.bls.gov/news.release/laus.tn.htm),
+  [reliability page](https://www.bls.gov/sae/additional-resources/reliability-of-state-and-area-estimates.htm)).
 
 ### Corrections
 
@@ -181,6 +175,15 @@ A series' begin date can therefore move forward between vintages.
 Clean monthly rows per year: `state_monthly` 552 in 1939, 46,836 in 1990, 49,944 in 2025; `metro_monthly` 624 in
 1980, 114,492 in 1990, 119,724 in 2025. A cross-area hours or earnings panel before 2011 is unbalanced.
 
+Events that changed how the estimates were produced, without a marker in the data:
+
+- 2011: BLS takes over production of the estimates from the states
+  ([HOM history](https://www.bls.gov/opub/hom/sae/history.htm)).
+- October 2012 - November 2016: an error in metro hours and earnings; about 1,000 series were suppressed on
+  2016-12-16 and republished ([2016 notice](https://www.bls.gov/sae/notices/2016/hours-and-earnings-error-suppression.htm)).
+- March 2020 - October 2021: COVID-19 outliers and temporary model changes
+  ([HOM history](https://www.bls.gov/opub/hom/sae/history.htm)).
+
 ## Classification and delineation vintages
 
 All history is on one industry classification and one set of areas; each change was handled by reconstructing
@@ -198,21 +201,3 @@ Ownership reclassifications are published without a flag: from July 2014 Oregon 
 services drops to 0.0 in Corvallis (11.0 thousand in June 2014) and Eugene-Springfield, while statewide Oregon state
 government falls from 81.1 thousand (2013) to 55.9 (2016) and local government rises from 180.3 to 222.6. History
 was not reconstructed, so these series break.
-
-### Timeline
-
-| When (data month) | Event | Source |
-|---|---|---|
-| 1939 | Statewide total nonfarm begins | [`sm.txt`](https://download.bls.gov/pub/time.series/sm/sm.txt) |
-| 1990 | Most NAICS-based series begin | [Q&A](https://www.bls.gov/sae/questions-and-answers.htm) |
-| Jan 2003 | SIC to NAICS | [Data access tips](https://www.bls.gov/sae/data/ces-state-and-area-data-access-tips.htm) |
-| 2007 | First AE hours and earnings in the files | [HOM history](https://www.bls.gov/opub/hom/sae/history.htm) |
-| 2011 | BLS takes over production of the estimates from the states | [HOM history](https://www.bls.gov/opub/hom/sae/history.htm) |
-| Oct 2012 - Nov 2016 | Error in metro hours and earnings; about 1,000 series suppressed 2016-12-16 and republished | [2016 notice](https://www.bls.gov/sae/notices/2016/hours-and-earnings-error-suppression.htm) |
-| Jan 2018 | Concurrent seasonal adjustment | [Seasonal adjustment](https://www.bls.gov/sae/seasonal-adjustment/) |
-| Mar 2020 - Oct 2021 | COVID-19 outliers, temporary model changes | [HOM history](https://www.bls.gov/opub/hom/sae/history.htm) |
-| Jan 2022 | Third-generation small-area model | [HOM calculation](https://www.bls.gov/opub/hom/sae/calculation.htm) |
-| Jan 2023 | NAICS 2022 | [NAICS schedule](https://www.bls.gov/bls/naics-implementation-schedule.htm) |
-| Jan 2025 | OMB Bulletin 23-01 delineations | [Notice](https://www.bls.gov/sae/notices/2024/upcoming-changes-to-metropolitan-statistical-area-delineations.htm) |
-| Oct 2025 | Funding lapse: October published with November in January 2026 | [Revised release dates](https://www.bls.gov/bls/2025-lapse-revised-release-dates.htm) |
-| Jan 2026 | Birth-death model change; about 900 series discontinued; 2025 benchmark (April 2026) | [Series notice](https://www.bls.gov/sae/notices/2026/notice-of-publication-changes-with-the-release-of-january-2026-data.htm) |
