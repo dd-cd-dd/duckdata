@@ -10,6 +10,8 @@ __pycache__/
 .tmp/
 /site/catalog.duckdb
 /site/duckdata/
+/site/index.html
+/site/assets/
 .wrangler/
 node_modules/
 /packages/dd_console/.lake/

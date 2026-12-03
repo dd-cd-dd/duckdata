@@ -185,8 +185,10 @@ A result is reused only when it is safe to:
   and show as negative; TIMETZ arrives as a plain TIME, so its offset is dropped (`12:34:56` for
   `12:34:56+02`); BIT arrives as BLOB bytes (`\x05\xFD` for `101`); BIGNUM is not decoded and says
   `(BIGNUM: cast to varchar to view)`. Cast to varchar to see any of these exactly.
-- **Production publishing is out of scope.** `dist/` is deployable beside a published lake, but
-  replacing `site/index.html` and the Pages headers is a separate decision.
+- **Production.** `scripts/publish-pages.sh` builds `dist/` into `site/` (`index.html`, `assets/`),
+  so https://mallard.fish/ is the console over the lake beside it. It must be served from the custom
+  domain: `*.pages.dev` answers a ranged GET with the whole file, and DuckDB then fails with
+  `Server sent back more data than expected`.
 
 ## Engine notes
 

@@ -76,7 +76,7 @@ flock .cache/heavy.lock uv run dd-scrape ffiec hmda fetch
 
 ## Publishing
 
-The lake is served read-only from Cloudflare Pages at `https://mallard.fish` (project `duckdata`, declared in `infra/`). Any DuckDB attaches it with no credentials:
+The lake is served read-only from Cloudflare Pages at `https://mallard.fish` (project `duckdata`, declared in `infra/`). The page there is the lake console (`packages/dd_console`), and any DuckDB attaches the lake with no credentials:
 
 ```sql
 attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
@@ -84,7 +84,7 @@ from duckdata.data.bls.ces.annual limit 10;
 ```
 
 ```sh
-scripts/publish-pages.sh              # dd-flock build into site/, then wrangler pages deploy site (needs CLOUDFLARE_API_TOKEN)
+scripts/publish-pages.sh              # build the console and dd-flock build into site/, then wrangler pages deploy site (needs CLOUDFLARE_API_TOKEN)
 scripts/publish-pages.sh --verify     # then dd-flock verify the published lake against the local one (downloads ~14 GB, ~6 min)
 ```
 

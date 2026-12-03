@@ -64,8 +64,9 @@ created for it.
 
 ## Publishing
 
-The local lake is canonical. `scripts/publish-pages.sh` rebuilds `site/` from it and deploys that to
-Cloudflare Pages, where any DuckDB reads it at `https://mallard.fish`. The patterns tried and their
+The local lake is canonical. `scripts/publish-pages.sh` rebuilds `site/` from it, builds the lake
+console (`packages/dd_console`) in as the site's page, and deploys that to Cloudflare Pages, where any
+DuckDB reads it at `https://mallard.fish` and a browser opens the console there. The patterns tried and their
 measurements are in [lake-patterns.md](lake-patterns.md#publishing).
 
 ```mermaid
@@ -78,7 +79,8 @@ flowchart LR
     subgraph site["site/ · the Pages deploy directory"]
         catalog[("catalog.duckdb<br/>DuckDB-file copy, latest snapshot only<br/>data_path https://mallard.fish/duckdata/")]
         site_parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>hardlinks to the live files only"/]
-        static["_headers · 404.html · index.html<br/>checked in"]
+        static["_headers · 404.html<br/>checked in"]
+        console["index.html · assets/<br/>the lake console, built from packages/dd_console"]
     end
 
     pages["Cloudflare Pages<br/>project duckdata<br/>ignores Range"]
@@ -93,6 +95,7 @@ flowchart LR
     catalog -- "wrangler pages deploy<br/>uploads only new content" --> pages
     site_parquet --> pages
     static --> pages
+    console --> pages
     pages -- "miss: whole file<br/>catalog: revalidated every request" --> cache
     rule -. "makes cacheable" .-> cache
     cache <-- "HEAD: Content-Length<br/>GET Range: bytes=a-b → 206" --> client
