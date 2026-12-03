@@ -81,15 +81,13 @@ TINYINT, `selectable` BOOLEAN.
 | `release` | `release_date`, `description` | One row: `2025A01` (an identifier, not a date), `May 2025` |
 | `seasonal` | `seasonal_code`, `seasonal_text` | `S`, `U` |
 
-## Lineage columns (every raw table, never null)
+## Lineage columns (every raw table, never null; [model](../../../dev/ARCHITECTURE.md#lineage))
 
 | Field | Type | Semantics |
 |---|---|---|
-| `dd_effective_date` | DATE | Workbooks, `data_1_alldata`: April 1 after the May reference (`oesm24all`: |
-| | | `2025-04-01`) |
-| | | Other tables: UTC date of `dd_as_at_date` |
-| `dd_as_at_date` | TIMESTAMPTZ | Source `Last-Modified`; workbooks re-posted each release: an upper bound |
-| `dd_sourced_at` | TIMESTAMPTZ | Start of the fetch run that downloaded the file; >= `dd_as_at_date` |
+| `dd_effective_date` | DATE | Workbooks, `data_1_alldata`: April 1 after the May reference (`oesm24all`: `2025-04-01`); other tables: UTC date of `dd_as_at_date` |
+| `dd_as_at_date` | TIMESTAMPTZ | Source `Last-Modified`; workbooks are re-posted each release, so an upper bound |
+| `dd_sourced_at` | TIMESTAMPTZ | Start of the fetch run that downloaded the file |
 
 ## References
 

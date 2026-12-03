@@ -26,7 +26,7 @@ MB3 reruns of 2015-2020 [MB3 research] are not in the lake.
 
 | Measure | Definition and precision |
 |---|---|
-| Employment | Jobs, rounded to 10. `99999` is a placeholder (26 / 1 / 4 rows in 2011 / 2012 / 2013) |
+| Employment | Jobs, rounded to 10. `99999` is a placeholder on 31 rows of 2011-2013 ([where](oews_clean_data_dictionary.md#columns-shared-by-the-seven-workbook-tables)) |
 | Hourly wage | Straight-time gross pay incl. tips, commissions; excl. overtime, shift pay [concepts]. Cents |
 | Annual wage | Hourly x 2,080 rounded to $10 (within $15.60). Not earnings: hours are not collected |
 | One unit only | Teachers, pilots: annual only; actors, musicians: hourly only; other unit `*` (footnote 4) |
@@ -54,6 +54,10 @@ MB3 reruns of 2015-2020 [MB3 research] are not in the lake.
 - From May 2025 BLS publishes "specific wage estimates for many percentiles" above the ceiling [FAQ]:
   `h_pct90 = '#'` falls from 13,380 rows (2024) to 376 and `h_pct90` reaches 467.53, while footnote 5 still
   reads "$115.00 per hour or $239,200 per year".
+- Clean rows with a top-code flag (`hourly_wages_top_coded` or `annual_wages_top_coded`), per year through
+  2024 / in 2025: `national_occupation` 35-83 / 0; `national_industry` 2,920-8,554 / 26; `national_ownership`
+  262-831 / 4; `state` 1,046-1,774 / 98; `metro` 3,324-5,104 / 212; `metro_division` 777-1,149 (to 2017);
+  `nonmetro` 652-1,010 / 40.
 
 ## methodology_code
 

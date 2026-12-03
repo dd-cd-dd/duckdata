@@ -12,9 +12,9 @@ Employment and wages by occupation, from BLS with the state workforce agencies. 
 | Raw tables | `lake.raw.bls.oews.oesm11all`..`oesm25all`: one all-data workbook per May 2011-2025, all text. `series`, `data_1_alldata` and code tables: the `time.series` files, May 2025 only |
 | Geography | U.S.; 50 states, DC, Guam, Puerto Rico, Virgin Islands; 393 metros and 137 nonmetro areas (May 2025); metropolitan divisions to May 2017. No county |
 
-The clean tables are one per analyst question: `lake.data.bls.oews.national_occupation`, `national_industry`,
-`national_ownership`, `state`, `metro`, `metro_division`, `nonmetro` (May 2011 on, from the workbooks; `metro_division` to 2017) and `series`
-(the current `time.series` release): [clean_tables.md](clean_tables.md).
+Query the eight clean tables, `lake.data.bls.oews.*`, one per analyst question: [clean_tables.md](clean_tables.md).
+These docs write table names as the local lake has them (`lake.<layer>.bls.oews.<table>`); in the published lake
+at mallard.fish the same table is `duckdata.<layer>.bls.oews.<table>`.
 
 ## Quirks
 
@@ -24,8 +24,8 @@ The clean tables are one per analyst question: `lake.data.bls.oews.national_occu
    each bundle: [methodology_and_comparability.md](methodology_and_comparability.md#methodology_code).
 2. **Two sources per release.** The workbooks hold every year; `time.series` holds the current release under
    other codes (`151252` vs `15-1252`, `31--34` vs `31-33`, ownership folded into `611002`). For May 2025 they
-   agree on employment and wages; the workbook adds 290 single-child occupation groups and the Guam and Virgin
-   Islands nonmetro areas. Decoding: [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md).
+   agree on employment and wages ([what differs](clean_tables.md#5-series-timeseries-current-release)).
+   Decoding: [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md).
 3. **A missing number is a BLS marker.** `*` wage not released or paid in the other unit, `**` employment not
    released, `#` at or above a top-code ceiling that changes by release; May 2025 publishes percentiles above
    it. A cell with nothing releasable is absent, never 0:
@@ -35,9 +35,8 @@ The clean tables are one per analyst question: `lake.data.bls.oews.national_occu
    codes; divisions overlap their metros; metros plus nonmetro areas fall short of the nation; a metro has one
    `prim_state` although 43 of 393 cross state lines.
 5. **Industry detail is national only.** Every state, metro and nonmetro row is all industries, all owners.
-6. **The workbook key repeats from May 2017.** An occupation listed as both broad and detailed, or an
-   industry at two levels, gives the same (`area`, `naics`, `own_code`, `occ_code`) two or four rows:
-   [data dictionary](oews_data_dictionary.md).
+6. **The raw workbook key repeats from May 2017** ([data dictionary](oews_data_dictionary.md)); the clean
+   tables merge the copies.
 7. **Annual wages are hourly x 2,080**, rounded to $10, not observed earnings. Teachers and pilots are
    published annual-only; actors and musicians hourly-only.
 
