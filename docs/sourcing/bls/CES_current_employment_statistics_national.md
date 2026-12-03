@@ -2,11 +2,11 @@
 
 Index: <https://download.bls.gov/pub/time.series/ce/> (directory listing of every `ce.*` flat file; program data page: <https://www.bls.gov/ces/data/>).
 
-Raw lake tables: `lake.raw.bls.ces.*`, one table per fetched file (`ce.series` -> `lake.raw.bls.ces.series`, `ce.data.0.AllCESSeries` -> `lake.raw.bls.ces.data_0_allcesseries`). Below, `ces.<table>` is short for `lake.raw.bls.ces.<table>`; a `ce.` name is always BLS's file.
+Raw lake tables: `lake.raw.bls.ces.*`, one table per fetched file (`ce.series` -> `lake.raw.bls.ces.series`, `ce.data.0.AllCESSeries` -> `lake.raw.bls.ces.data_0_allcesseries`). A `ce.` name is always BLS's file.
 
 CES National is the national half of the BLS Current Employment Statistics payroll survey: monthly nonfarm employment, hours and earnings estimates by industry, some series back to 1939 ([program home](https://www.bls.gov/ces/)). BLS publishes the whole database as tab-separated text files in the LABSTAT `time.series` directory `ce`. We fetch the series catalogue, the six mapping files and the single all-series data file (8 files, about 357 MB uncompressed) and land each one unchanged, apart from trimming and typing, as its own table. Meaning of the codes, measures and revisions is in the [CES knowledge base](../../knowledge-base/bls/ces/README.md); producer-wide notes are in the [BLS sourcing README](README.md).
 
-Observations below are dated 2026-11-09 unless stated otherwise; the files served then were stamped `Fri, 06 Nov 2026 13:30:00 GMT` (the October 2026 Employment Situation release).
+Observations below are dated 2026-11-09 unless stated otherwise; the files served then were stamped `Fri, 06 Nov 2026 13:30:00 GMT` (the October 2026 Employment Situation release). Counts in the knowledge base are from the next upload (2026-11-10, Real Earnings), which added 296 rows.
 
 ## Where we source from
 
@@ -22,16 +22,16 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 
 `dd-scrape bls fetch --db ce` with no names fetches these, in this order (mapping files, then the series file, then the data file):
 
-| File | Lake table | Bytes | Rows | Columns as landed |
+| File | Table in `lake.raw.bls.ces` | Bytes | Rows | Columns as landed |
 |---|---|---:|---:|---|
-| `ce.datatype` | `ces.datatype` | 2,509 | 41 | `data_type_code`, `data_type_text` |
-| `ce.footnote` | `ces.footnote` | 488 | 7 | `footnote_code`, `footnote_text` |
-| `ce.industry` | `ces.industry` | 58,769 | 850 | `industry_code`, `naics_code`, `publishing_status`, `industry_name`, `display_level`, `selectable`, `sort_sequence` |
-| `ce.period` | `ces.period` | 419 | 13 | `period`, `mm`, `month` |
-| `ce.seasonal` | `ces.seasonal` | 79 | 2 | `seasonal_code`, `seasonal_text` |
-| `ce.supersector` | `ces.supersector` | 551 | 22 | `supersector_code`, `supersector_name` |
-| `ce.series` | `ces.series` | 3,941,924 | 22,049 | `series_id`, `supersector_code`, `industry_code`, `data_type_code`, `seasonal`, `series_title`, `footnote_codes`, `begin_year`, `begin_period`, `end_year`, `end_period` |
-| `ce.data.0.AllCESSeries` | `ces.data_0_allcesseries` | 352,986,134 | 8,403,729 | `series_id`, `year`, `period`, `value`, `footnote_codes` |
+| `ce.datatype` | `datatype` | 2,509 | 41 | `data_type_code`, `data_type_text` |
+| `ce.footnote` | `footnote` | 488 | 7 | `footnote_code`, `footnote_text` |
+| `ce.industry` | `industry` | 58,769 | 850 | `industry_code`, `naics_code`, `publishing_status`, `industry_name`, `display_level`, `selectable`, `sort_sequence` |
+| `ce.period` | `period` | 419 | 13 | `period`, `mm`, `month` |
+| `ce.seasonal` | `seasonal` | 79 | 2 | `seasonal_code`, `seasonal_text` |
+| `ce.supersector` | `supersector` | 551 | 22 | `supersector_code`, `supersector_name` |
+| `ce.series` | `series` | 3,941,924 | 22,049 | `series_id`, `supersector_code`, `industry_code`, `data_type_code`, `seasonal`, `series_title`, `footnote_codes`, `begin_year`, `begin_period`, `end_year`, `end_period` |
+| `ce.data.0.AllCESSeries` | `data_0_allcesseries` | 352,986,134 | 8,403,729 | `series_id`, `year`, `period`, `value`, `footnote_codes` |
 
 Total 356,990,873 bytes uncompressed. Byte sizes are from the directory listing; rows exclude the header. The `ce.data.0.AllCESSeries` and `ce.series` row counts were counted from the 2026-11-06 files; the mapping-file counts were counted on the 2026-10-14 files, whose byte sizes are unchanged.
 
@@ -59,15 +59,13 @@ Per file, sequentially:
 
 The comparison is equality rather than "newer", so a file BLS rolls back to an older upload is fetched again. `If-Modified-Since` is not used because the server answers 304 for any date at or after `Last-Modified` (checked 2026-11-08 on `oe.release`), so a 304 only means "not newer". `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
 
-Every table ends with three lineage columns, in this order, never null (the sink sets each `not null` inside its transaction, straight after the `create or replace table`, so a null rolls the sink back):
+Every table ends with the three lineage columns, never null ([model](../../dev/ARCHITECTURE.md#lineage), [BLS rules](README.md)):
 
-| Column | Type | Definition | In `lake.raw.bls.ces.*` |
-|---|---|---|---|
-| `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `ce.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M10)` -> `2026-11-01`, `(1939, M01)` -> `1939-02-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `ce.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`ce.period` `2019-11-01`, `ce.seasonal` `2018-10-11`) |
-| `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per table. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `ce.series` and four mapping files on Real Earnings day as well as on Employment Situation day, whether or not payroll values changed |
-| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache/raw/bls/ces/` run directory) | One value per table: the run that actually downloaded it. A file skipped as `unchanged` keeps the value of the earlier run |
-
-`dd_as_at_date <= dd_sourced_at` on every row. Nothing relates a data row's `dd_effective_date` to its `dd_as_at_date`: the 1939 rows and the latest month share one `dd_as_at_date`.
+| Column | In `lake.raw.bls.ces.*` |
+|---|---|
+| `dd_effective_date` | `ce.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M10)` -> `2026-11-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `ce.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` |
+| `dd_as_at_date` | The file's `Last-Modified`; one value per table |
+| `dd_sourced_at` | Start of the run that downloaded the file; one value per table. A file skipped as `unchanged` keeps the value of the earlier run |
 
 The schema `lake.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its parents `lake.raw` and `lake.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL. Fetching into a lake without that schema fails with a `CatalogException` asking for `incubate migrate`. The `.cache/raw/bls/ces/` run directories are lineage only; nothing reads them back.
 
@@ -89,20 +87,7 @@ The schema `lake.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its
 
 All 55 `ce.data.*` files share the five-column data layout, are sorted by `series_id`, `year`, `period`, and no duplicate of that triple was found in any file checked.
 
-Per-supersector file naming:
-
-- `<SS>` is a supersector code and `<pkg>` a package letter: `a` = `Employment`, `b` = `AllEmployeeHoursAndEarnings`, `c` = `ProductionEmployeeHoursAndEarnings`.
-- 18 groups: `00`, `05`, `10`, `20`, `30`, `31`, `32`, `40`, `41`, `42`, `43`, `50`, `55`, `60`, `65`, `70`, `80`, `90`. `00` (TotalNonfarm) and `90` (Government) have only `a`; the other 16 have `a`, `b`, `c`.
-- The `05*` files also carry supersectors `06`, `07` and `08`; the `43*` files (`TransportationAndWarehousingAndUtilities`) also carry `44`.
-- Each file mixes seasonally adjusted and unadjusted series.
-- Sizes range from 194,599 bytes (`40b`) to 22,210,949 bytes (`31c`).
-
-Why `AllCESSeries` alone is sufficient:
-
-- The 50 per-supersector files sum to 81,123 bytes less than `AllCESSeries`. That gap (plus 49 extra header lines) is about 2,000 rows, matching the four series present only in `AllCESSeries`: `CEU00000000C1`, `CEU00000000C2`, `CEU00000000C3` (collection rates, from 1981) and `CEU05000000RR` (response rate, from 2009).
-- On the 2026-10-14 files, the first 8 MB of `AllCESSeries` (427 series) was compared row for row with 12 downloaded subset files: 205 overlapping series, 116,869 rows, 0 differences.
-- `01a`, `02b`, `03c` and `Goog` are cross-cutting re-slices of the same rows.
-- A full row-level anti-join of every subset against `AllCESSeries` has not been run (unverified).
+The 54 other data files are re-slices of `ce.data.0.AllCESSeries`: 50 by supersector group and package (`a` = `Employment`, `b` = `AllEmployeeHoursAndEarnings`, `c` = `ProductionEmployeeHoursAndEarnings`) and 4 cross-cutting (`01a`, `02b`, `03c`, `Goog`). Only `AllCESSeries` holds the four rate series (`CEU00000000C1`-`C3`, `CEU05000000RR`). On the 2026-10-14 files, 12 subset files were compared row for row with it: 205 overlapping series, 116,869 rows, 0 differences. A full anti-join of every subset has not been run (unverified).
 
 ## Source format
 
@@ -140,19 +125,15 @@ How the reader lands it (`_common.replace_raw_table`): every column is read as a
 
 Codes stay strings because they are zero-padded and not all numeric (`industry_code` `00000000`, `supersector_code` `05`, `data_type_code` `C1`, `RR`). `ce.industry.naics_code` is free text (`1133`, `part 238`, `21221,3,9`) and is `-` on 37 aggregate rows; that `-` is landed as the string `-`, not null. A token that does not cast (for example a non-numeric `value` other than `-`) raises and aborts the file rather than becoming null.
 
-`series_id` is 13 characters once trimmed: `CE` + seasonal (1) + industry (8, the first 2 being the supersector) + data type (2), e.g. `CEU0800000003` ([BLS series ID formats](https://www.bls.gov/help/hlpforma.htm)). The component columns of `ce.series` concatenate back to `series_id` on every row, so nothing has to be parsed out of the id at extraction time. Decoding is covered in the [knowledge base](../../knowledge-base/bls/ces/README.md).
+`series_id` is 13 characters once trimmed; its anatomy is in the [knowledge base](../../knowledge-base/bls/ces/identifiers_and_crosswalks.md#series_id-anatomy). Nothing is parsed out of it at extraction time.
 
-The only checks the extraction enforces are the header names, the strict casts and the row-count equality. The facts below are observations of the files, not guarantees of the code.
+The only checks the extraction enforces are the header names, the strict casts and the row-count equality.
 
-Values observed in `ce.data.0.AllCESSeries` (2026-11-06 files):
-
-- 22,049 distinct `series_id`, all present in `ce.series`; `year` 1939 to 2026.
-- `period`: `M01` to `M12` and `M13` (annual average). `M13` occurs only on unadjusted series and is present through 2025. Quarterly-average data types (`19`, `20`, `25`, `36`, `37`) have rows only at `M03`, `M06`, `M09`, `M12`.
-- `footnote_codes`: empty on 8,374,274 rows; `P` 23,593; `A` 3,902; `B` 1,950; `E` 7; `D` 2; `E,F` 1. Multiple codes are comma-separated in one field.
-- `value` is `-` on exactly the 3,902 rows with footnote `A` (3,901 at 2025 `M10`, 1 at 2025 `M09`); these land as null `value`.
-- Negative values are legitimate (data type `26`, three-month average change), so missing values must be detected by the whole trimmed token `-`, not by a leading minus sign.
+`value` is `-` on exactly the rows with footnote `A` (3,902), which land as null `value`. Negative values are legitimate (data type `26`), so a missing value is detected by the whole trimmed token `-`, not by a leading minus sign. What the values and footnotes mean is in the [knowledge base](../../knowledge-base/bls/ces/README.md).
 
 ## Quirks
+
+Extraction quirks only; what the data means (latest-month coverage, footnotes, the 2025 lapse) is in the [knowledge base](../../knowledge-base/bls/ces/README.md#quirks-that-are-not-apparent-from-the-data).
 
 - **`ce.txt` is inaccurate.** The [README](https://download.bls.gov/pub/time.series/ce/ce.txt) (stamped 2026-02-12) disagrees with the files it describes:
 
@@ -167,14 +148,9 @@ Values observed in `ce.data.0.AllCESSeries` (2026-11-06 files):
   | `begin_period`/`end_period` can be `M13` | never observed |
   | Preliminary footnote `p` | `P` |
 
-  Take file names and layouts from the directory listing and the files, never from the README.
-- **The latest month covers only part of the series.** In the 2026-11-06 files only 1,549 of 22,049 series (777 adjusted, 772 unadjusted; supersector and 2- to 3-digit industry level) have a 2026 `M10` row. `ce.series.end_period` for 2026 is `M09` on 20,498 series, `M10` on 1,549 and `M08` on 2 (`CEU00000000C3`, `CEU05000000RR`). Do not assume one `end_period` for all series. BLS documentation of this staggering was not found (unverified as a rule).
-- **`P` marks the latest two months.** In the 2026-11-06 files `P` sits on 2026 `M09` (22,045 rows) and `M10` (1,548 rows); `M08`, preliminary in the previous upload, has no footnote.
-- **2025 lapse in appropriations.** Footnotes `A`, `B`, `D`, `E`, `F` and every `-` value stem from it: October 2025 CES data were published with November 2025 data on 2025-12-16, and October 2025 real earnings were never produced ([revised release dates](https://www.bls.gov/bls/2025-lapse-revised-release-dates.htm)).
+  Take file names and layouts from the directory listing and the files, never from the README. The [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm) is also wrong that the flat files hold only seasonally adjusted data.
 - **Mixed modification dates.** All 55 data files, `ce.series`, `ce.industry`, `ce.datatype`, `ce.footnote` and `ce.supersector` are restamped at every publish, whether or not their content changed (`ce.series` kept its byte size between the 2026-10-14 and 2026-11-06 uploads but its content changed). `ce.period` (2019-11-01) and `ce.seasonal` (2018-10-11) are not, so they stay `unchanged` across fetches. `ce.contacts` is from 2007-02-07.
 - **Series can be added without notice in the files.** The four rate series (`C1`, `C2`, `C3`, `RR`) were added on 2024-12-06 ([BLS notice](https://www.bls.gov/ces/notices/2024/ces-collection-rates-have-been-added-to-the-online-public-database.htm)); they are why `data_type_code` is not all digits. The published series set is reviewed annually ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)).
-- **The CES FAQ misdescribes the files.** It says the flat files contain only seasonally adjusted data ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)); `ce.series` holds 11,027 adjusted and 11,022 unadjusted series.
-- **`ce.series.footnote_codes`** is either empty or `I` (8,272 series on 2026-10-14).
 - **Mapping text differs from the state and metro database.** The data type file is `ce.datatype` here and `sm.data_type` in `sm`. The two databases are landed in separate tables and never merged at extraction.
 - **ETag is useless per file.** All files from one publish share one ETag (`"03c1ecf26ddd1:0"` on the 2026-11-06 files) and `If-None-Match` is ignored.
 - **`FetchResult.bytes`** reported by a fetch is the size of the level-1 gzip written to the run directory under `.cache/raw/bls/ces/`, not the source size listed above.
@@ -206,16 +182,18 @@ Values observed in `ce.data.0.AllCESSeries` (2026-11-06 files):
 
 ## Update frequency and revisions
 
+What the revisions mean for analysis is in the [knowledge base](../../knowledge-base/bls/ces/methodology_and_comparability.md#revisions).
+
 | Aspect | Detail |
 |---|---|
 | Cadence | Monthly, with two uploads per month |
-| Release timing | The Employment Situation release, 8:30 ET, usually the third Friday after the week containing the 12th ([schedule](https://www.bls.gov/schedule/news_release/empsit.htm)); the Real Earnings release follows on CPI day, 8:30 ET, a few days to two weeks later ([schedule](https://www.bls.gov/schedule/news_release/realer.htm)). Upcoming: Real Earnings for October 2026 on 2026-11-10; November 2026 data on 2026-12-04 and 2026-12-10; December 2026 data on 2027-01-08 and 2027-01-13; January 2027 data (with the annual benchmark) on 2027-02-05 and 2027-02-11 |
-| Scheduled first release (`dd_effective_date`) | Reference month + 1 month: the Employment Situation release comes out the month after the reference month ([schedule](https://www.bls.gov/schedule/news_release/empsit.htm)), so October 2026 (`M10`) is `2026-11-01`. The annual average `M13` of year Y is January of Y+1 (`2026-01-01` for 2025), since it first exists with December's release. Always the first day of the month, derived from (`year`, `period`) and this one rule: no release calendar is read, so slips (October 2025 data, delayed by the lapse in appropriations), holidays and earlier schedules are deliberately ignored, and a revision or the annual benchmark never moves it |
-| When the files change | Observed stamps: `2026-10-14 12:30 GMT` (Real Earnings day, 8:30 EDT) and `2026-11-06 13:30 GMT` (Employment Situation day, 8:30 EST). The files are stamped at the release minute. That every release of both kinds restamps the directory is inferred from these two observations |
+| Release timing | The Employment Situation release, 8:30 ET, usually the third Friday after the week containing the 12th ([schedule](https://www.bls.gov/schedule/news_release/empsit.htm)); the Real Earnings release follows on CPI day, 8:30 ET, a few days to two weeks later ([schedule](https://www.bls.gov/schedule/news_release/realer.htm)) |
+| Scheduled first release (`dd_effective_date`) | Reference month + 1 month; the annual average `M13` of year Y is January of Y+1. Derived from (`year`, `period`) alone: no release calendar is read, so slips, revisions and the benchmark never move it |
+| When the files change | At the release minute. Observed stamps: `2026-10-14 12:30 GMT` (Real Earnings day), `2026-11-06 13:30 GMT` (Employment Situation day) and `2026-11-10 13:30 GMT` (Real Earnings day). That every release of both kinds restamps the directory is inferred from these observations |
 | What a publish touches | All 55 data files, `ce.series` and four mapping files (`ce.industry`, `ce.datatype`, `ce.footnote`, `ce.supersector`) get a new `Last-Modified`, whether or not their content changed |
-| Monthly revision | Each release carries the first preliminary estimate for the reference month, the second for the month before and the third (final sample-based) for two months before ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)). The latest two months carry footnote `P`. Seasonally adjusted series are re-adjusted concurrently ([benchmark technical notes](https://www.bls.gov/web/empsit/cestn.htm)) |
-| Annual benchmark | Published with January data in February. Not seasonally adjusted data are revised for 21 months and seasonally adjusted data for 5 years, more where a series is reconstructed. The March 2025 benchmark came out on 2026-02-11 and revised April 2024 to December 2025 unadjusted and January 2021 to December 2025 adjusted ([benchmark article](https://www.bls.gov/web/empsit/cesbmart.htm), [technical notes](https://www.bls.gov/web/empsit/cestn.htm)). The next is due 2027-02-05; its preliminary estimate ([announced 2026-08-28](https://www.bls.gov/news.release/prebmk.htm)) does not change the files |
-| Corrections and series changes | Ad hoc, announced on the [CES notices page](https://www.bls.gov/ces/notices/) (e.g. response rates corrected in the database on 2025-02-07). Series are added or dropped with a release. Whether a correction reaches the flat files on its announcement date or at the next publish is unverified |
-| How revisions are shipped | In place. Each publish replaces every file in full with the latest values; there is no delta file, no vintage column and no archive of earlier uploads (LABSTAT holds only the latest published statistics, per the [CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)) |
-| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_as_at_date`, downloads the file and replaces the whole table, which then carries the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped (`ce.period`, `ce.seasonal`) are skipped after one `HEAD`. Capturing both monthly uploads requires a fetch after each release |
-| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. It says when BLS last posted the file, not when a given row last changed (the Real Earnings upload restamps payroll values it did not touch). Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/raw/bls/ces/`. A publish that is never fetched is not recoverable from BLS, except for the series covered by the vintage data files |
+| Monthly revision | Each release revises the two previous months (footnote `P` on the latest two) and re-adjusts seasonally adjusted series ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)) |
+| Annual benchmark | With January data in February: 21 months of unadjusted and 5 years of adjusted data are revised ([benchmark article](https://www.bls.gov/web/empsit/cesbmart.htm)) |
+| Corrections and series changes | Ad hoc, announced on the [CES notices page](https://www.bls.gov/ces/notices/). Series are added or dropped with a release. Whether a correction reaches the flat files on its announcement date or at the next publish is unverified |
+| How revisions are shipped | In place. Each publish replaces every file in full; there is no delta file, no vintage column and no archive of earlier uploads ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)) |
+| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_as_at_date`, downloads the file and replaces the whole table. Files not restamped (`ce.period`, `ce.seasonal`) are skipped after one `HEAD`. Capturing both monthly uploads requires a fetch after each release |
+| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/raw/bls/ces/`. A publish that is never fetched is not recoverable from BLS, except for the series covered by the vintage data files |
