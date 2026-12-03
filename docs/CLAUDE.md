@@ -13,6 +13,7 @@ docs/
       <DATASET>_<long_name>.md          # one file per collected dataset
   knowledge-base/                       # what the data MEANS
     <producer>/
+      README.md                         # producer overview; per dataset a summary, key details, sample queries
       <dataset>/
         README.md
         <dataset>_data_dictionary.md
@@ -55,6 +56,14 @@ point-in-time plan.
 
 ## knowledge-base/
 
+One `README.md` per producer (`knowledge-base/<producer>/README.md`), the entry point that answers "what am I looking
+at" and "how do I query it": 100-200 words on the organisation and the kind of data it produces, a table of contents,
+then one section per dataset with a short summary of each clean table (linked to its clean data dictionary), key
+details (modeled or counted, lag, missing data, update frequency) and 2-3 sample queries. It summarises and links to
+the dataset directories; it does not repeat them. Its queries are written against the published lake
+(`attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only)`, so `duckdata.<layer>...`); the
+dataset docs write `lake.<layer>...`, the name the same catalog has when opened locally.
+
 One directory per dataset:
 
 - `README.md`: brief overview of what the dataset contains and the quirks that are not apparent without external
@@ -76,5 +85,6 @@ One directory per dataset:
 - The source code and `incubator/*.sql` are authoritative for table names, column names and types.
 - Back claims about external data with a link to a public source; mark what could not be confirmed as "unverified".
 - Use relative links between docs.
-- Adding a dataset means: a sourcing file, a row in the producer README, and a knowledge-base directory with a README
-  and a data dictionary. Adding a producer means a new directory in both `sourcing/` and `knowledge-base/`.
+- Adding a dataset means: a sourcing file, a row in the producer's sourcing README, a section in the producer's
+  knowledge-base README, and a knowledge-base directory with a README and a data dictionary. Adding a producer means a
+  new directory in both `sourcing/` and `knowledge-base/`, each with its README.

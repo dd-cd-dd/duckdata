@@ -14,6 +14,8 @@ Access notes shared by the CFPB hosts, observed from our host on 2026-11-09 (det
 |---|---|---|---|---|
 | HMDA public LAR and Transmittal Sheet, 2018+ (Snapshot and Dynamic national files) | [HMDA_home_mortgage_disclosure_act.md](HMDA_home_mortgage_disclosure_act.md) | [hmda](../../knowledge-base/ffiec/hmda/README.md) | `lake.raw.ffiec.hmda.lar`, `lake.raw.ffiec.hmda.ts` | Snapshot: annual, a new year around late June. Dynamic: rebuilt weekly for the three most recent years |
 
+What the dataset contains and how to query it: [FFIEC knowledge-base README](../../knowledge-base/ffiec/README.md).
+
 Scraper: `packages/dd_scrape/src/dd_scrape/ffiec/hmda/` (`dd-scrape ffiec hmda discover`, `dd-scrape ffiec hmda fetch`). Migration: `incubator/V6__raw_ffiec_hmda.sql`.
 
 ## Discovering more
