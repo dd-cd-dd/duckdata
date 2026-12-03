@@ -2,7 +2,7 @@
 
 Seven LAR columns are computed by the CFPB, not reported by the lender. This file gives the published decision rules. Summary and index: [README](README.md).
 
-The only published rules for ethnicity, race, sex and the conforming loan limit are in the hmda-platform wiki page [Derived Fields Categorization 2018 Onward](https://github.com/cfpb/hmda-platform/wiki/Derived-Fields-Categorization-2018-Onward) (read 2026-11-09). The wiki is informal: rules overlap, leave some combinations unassigned and do not state an evaluation order. The tables below restate it without resolving those gaps; the platform source code ([cfpb/hmda-platform](https://github.com/cfpb/hmda-platform)) is the final authority and was not read (unverified).
+The only published rules for ethnicity, race, sex and the conforming loan limit are in the hmda-platform wiki page [Derived Fields Categorization 2018 Onward](https://github.com/cfpb/hmda-platform/wiki/Derived-Fields-Categorization-2018-Onward). The wiki is informal: rules overlap, leave some combinations unassigned and do not state an evaluation order. The tables below restate it without resolving those gaps; the platform source code ([cfpb/hmda-platform](https://github.com/cfpb/hmda-platform)) is the final authority (not read; unverified).
 
 Notation: "applicant fields" means the five slots `applicant_<x>_1` to `_5`; "co-applicant fields" the five `co_applicant_<x>_1` to `_5`. "Blank" is the empty string in the lake.
 
@@ -98,9 +98,6 @@ Caveats:
 
 ## `derived_msa_md`
 
-The 5-digit code of the Metropolitan Statistical Area containing the property or, where the MSA is subdivided, of the Metropolitan Division ([public LAR data fields](https://ffiec.cfpb.gov/documentation/publications/loan-level-datasets/lar-data-fields)). Derived by the CFPB from the reported county and tract since 2018; before 2018 lenders reported it ([cfpb/hmda-census](https://github.com/cfpb/hmda-census)).
+The 5-digit code of the Metropolitan Statistical Area containing the property or, where the MSA is subdivided, of the Metropolitan Division ([public LAR data fields](https://ffiec.cfpb.gov/documentation/publications/loan-level-datasets/lar-data-fields)). The CFPB derives it from the reported county and tract; no algorithm is published.
 
-- No derivation algorithm is published. From hmda-census: the MSA/MD definitions used are those in effect on December 31 of the year preceding the collection year. Vintages by year: [geography_and_comparability.md](geography_and_comparability.md#msamd-delineations).
-- Rows in a divided MSA carry the division code, not the MSA code. Aggregating to the MSA requires the OMB delineation file of the matching vintage.
-- `99999`: property outside every MSA/MD. This pools micropolitan areas and rural counties. The token is not explained on any official page (observed; its meaning follows from the rows' counties).
-- `0`: appears in 2018-2022 files, almost only on rows with `census_tract = 'NA'`; from 2023 such rows carry `99999` (observed in the lake; undocumented). Treat both as "no MSA/MD assigned", but note that `0` rows are mostly ungeocoded, not known to be rural.
+Delineation vintages by year: [geography_and_comparability.md](geography_and_comparability.md#msamd-delineations). The `99999` and `0` tokens: [Non-value tokens](public_file_modifications_and_sentinels.md#non-value-tokens).
