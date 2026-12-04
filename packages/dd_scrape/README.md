@@ -20,8 +20,8 @@ migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run i
 is no option to point it elsewhere. `series_id` is a column, not a table name. Source file names never change: the CLI,
 the cache and the `filename` column spell a file as BLS does (`oe.series`, `sm.data_type`,
 `qcew.2024_qtrly_singlefile`), and `--db` takes BLS's own database codes. See `docs/dev/ARCHITECTURE.md` for the
-layout and each dataset's file under `docs/sourcing/bls/` for its source. HMDA and FRED's catalog have their own
-sections below.
+layout and each dataset's file under `docs/sourcing/bls/` for its source. HMDA, FRED's catalog and FRED series have
+their own sections below.
 
 OEWS also has a second source, because its `time.series` directory only ever holds the current release: the yearly
 all-data workbooks at `https://www.bls.gov/oes/special-requests/oesm<YY>all.zip` (May 2011 on), each its own all-text
@@ -336,8 +336,9 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
 | `category_series` | `category/series` | every category but the root (`category_id`) | 5,602 |
 
 - **Sweeps are data.** `SWEEPS` holds one `Sweep` per table (request template, id parameter, list key, item fields,
-  which sweeps each item's `id` leads to); `Crawl.fetch` (one request), `crawl` (the schedule) and `land` (the six
-  tables) have no per-endpoint code.
+  which sweeps each item's `id` leads to); `fetch` (one request), `crawl` (the roots) and `land` (the six tables)
+  have no per-endpoint code. The limiter, the retries, the held files and the schedule are `dd_scrape.fred._api`'s
+  (`Api.hold`, `crawl`, `begin`), shared with the series scraper below.
 - **As published.** Columns are the id asked for (where the endpoint takes one), then the item's fields under FRED's
   names in response order with their JSON types (dates and timestamps stay the strings FRED sent), then lineage.
   `notes` and `link` are null where FRED omits the key (it never sends them null or empty); every other column is
@@ -377,6 +378,42 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
 ```bash
 uv run dd-scrape fred catalog fetch            # the whole catalog: 12,064 requests, about 100 minutes
 uv run dd-scrape fred catalog fetch --resume   # continue the latest run after it died: nothing held is requested again
+```
+
+## FRED series (`dd-scrape fred series`, `dd_scrape.fred.series`)
+
+All FRED holds about the series ids it is given, into `lake.raw.fred.series`, declared by
+`incubator/V16__raw_fred_series.sql`: `observations` (every value each observation has held, one row per vintage it
+changed in), `series` (the versions of its metadata), `release` (the release that carried it over time) and `tags`.
+The request plan and what was measured are in `docs/sourcing/fred/series.md`; what the columns mean, and where the
+as-at date is missing, in `docs/knowledge-base/fred/series/`.
+
+- **Plan.** Per series: `series/vintagedates`, then `series/observations` over the whole realtime range
+  (`1776-07-04` to `9999-12-31`) in one request per 1,999 vintage dates, `series` and `series/release` over the whole
+  range, and `series/tags`. A series ALFRED does not hold (SP500) answers the first with a 400 that is held as its
+  answer; the rest is then asked without a range and its realtime fields land null. 5 requests for most series, 7 for
+  DFF. `ENDPOINTS` holds the five endpoints and `fetch` what each response leads to.
+- **Everything.** Each page leads to the next until `count` is reached; a range with more vintage dates than one
+  request may span is cut, never capped. FRED clips a row to the range asked: `land` keeps, per date in vintage order,
+  the rows whose value differs from the one before, which is FRED's own row over the whole range.
+- **Schedule, retries, resume.** As the catalog: `dd_scrape.fred._api`, one file per response in
+  `.cache/raw/fred/series/<stamp>/<endpoint>/<id>_<realtime_start>_<realtime_end>_<offset>.json.gz`. `--resume`
+  continues the latest run for the ids given; a range that gained vintage dates since it was cut asks for its own
+  vintage dates and is cut again.
+- **Landing.** One transaction once every response is held. `observations` is insert-only: a row is written unless
+  the row most recently sourced for its (`series_id`, `date`, `realtime_start`) has the same `value`, so a second pull
+  adds nothing and what FRED stops serving stays. The series' rows in `series`, `release` and `tags` are replaced.
+  Each table's columns are `COLUMNS[table]`, which a test compares with V16.
+- **Lineage.** `dd_as_at_date` is the `Last-Modified` of the response that carried the row; `dd_effective_date` is an
+  observation's own `date` and, in the other three tables, the UTC date of `dd_as_at_date`; `dd_sourced_at` is the
+  run's start.
+- **Measured** (2026-12-04, live): DFEDTARU, PAYEMS and SP500 interrupted with 13 of 16 responses held, resumed with
+  3 requests, 22,869 observations landed equal to the counts the API states (6,563, 13,697, 2,609); a second run
+  adding DFF wrote DFF's 28,119 rows and none for the other three.
+
+```bash
+uv run dd-scrape fred series fetch SP500 DFF PAYEMS            # 17 requests, a few seconds
+uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the latest run after it died
 ```
 
 ## Full rebuild

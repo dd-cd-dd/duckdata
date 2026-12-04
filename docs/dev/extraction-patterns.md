@@ -40,8 +40,9 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 
 ## Crawling an API
 
-For a source that is thousands of paged JSON responses behind a rate limit (`dd_scrape.fred.catalog`); the
-measurements are in [requests.md](../sourcing/fred/requests.md) unless a row says otherwise.
+For a source that is paged JSON responses behind a rate limit (`dd_scrape.fred`: the catalog crawl, and the series
+scraper where a row says `fred.series`); the measurements are in [requests.md](../sourcing/fred/requests.md) and
+[series.md](../sourcing/fred/series.md) unless a row says otherwise.
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
@@ -64,6 +65,15 @@ measurements are in [requests.md](../sourcing/fred/requests.md) unless a row say
 | Every table of the crawl replaced in one transaction, each listing's pages checked against the `count` they state, the lake's row count against the items held | Used | The tables describe one crawl. The check names the ids that miss their count and the files to delete before `--resume`; a per-table sum hides which listing drifted, and a drifted run could not be finished without guessing. It collects each page's id, `count` and list length before windowing over the id: `.over` does not stream, and with it in the scan the 1.06M-row table peaked at 1.93 GB against 0.50 GB. A synthetic catalog of the real size (7,533 files, 2.48 GB of JSON, 1.92M rows) lands in 10 s at 4.1 GB peak RSS |
 | `dd_as_at_date` from each response's `Last-Modified` | Used | It is the source's own stamp and a true upper bound: on 2,747 of 2,747 recorded 200s and 198 of 198 live. A cached list reads hours old (`sources` 13.4 h) and a series page seconds old, so it can exceed `dd_sourced_at` |
 | `dd_as_at_date` as the run's start | Rejected | Not from the source and not an upper bound: 24 series changed between two passes of one crawl |
+| The limiter, the retries, the held files and the schedule in one module (`dd_scrape.fred._api`), each dataset supplying one function from a request to the requests its response leads to | Used | The catalog crawl and the series scraper spend one key's budget by the same rules; a second copy would let them drift |
+| A 400 that is an answer held as a response, recognised by its message | Used (`fred.series`) | "does not exist in ALFRED" on `series/vintagedates` says the series has no vintages and "exceeds the maximum number of vintage dates" that a range must be cut again. Held, a resumed run does not ask twice; it reads as nulls but for `id`, so the list being null is the test |
+| A realtime range cut on the series' vintage dates, 1,999 per request, the rows de-clipped by sorting on (`date`, `realtime_start`) and keeping a row whose value differs from the one before | Used (`fred.series`) | FRED allows 2,000 vintage dates a request and counts one more for a bound that is not a vintage. A request over part of the range clips every row to it: 74,604 rows for DFF's 28,118. The sort-and-drop needs no date arithmetic and tolerates overlapping ranges; it reproduced the unwindowed rows on FEDFUNDS (923) |
+| Merging clipped rows where `realtime_end` + 1 day = the next `realtime_start` | Rejected | Needs `realtime_end`, which is not landed, and breaks on a range cut twice |
+| Each page of a listing leads to the next (`offset + limit < count`) | Used (`fred.series`) | No series listing of 23 probed needed a second page, so nothing is lost to paging in turn, and the windows are cut only once the last page of vintage dates is held, with no check that every page arrived |
+| A range that outgrew one request since it was cut asks for its own vintage dates and is cut again | Used (`fred.series`) | A run resumed days later holds a stale list and FRED refuses the last range. The new list is another request (the range in its file name), so nothing held is deleted or asked twice |
+| Insert-only landing: a fetched row is written unless the row most recently sourced for its key has the same value, the anti-join done in polars against `arg_max(value, dd_sourced_at)` read from the lake | Used (`fred.series.observations`) | FRED stops serving old observations of licence-windowed series, so a pull must never delete. An anti-join on key and value would lose the third row of a value that goes A, B, A. Live: a second pull of 3 series wrote 0 of 22,869 rows |
+| Replacing a series' rows with one `merge into ... on false when not matched by source and <the series> then delete when not matched then insert by name` | Used (`fred.series`: `series`, `release`, `tags`) | One statement, where `delete` then `insert` is two |
+| A polars `DataFrame` registered with DuckDB as such | Rejected | DuckDB reads it through pyarrow, which production does not install: register `frame.lazy().collect_batches(lazy=True)` |
 
 ## Reading
 

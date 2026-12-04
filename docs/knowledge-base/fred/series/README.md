@@ -1,6 +1,6 @@
 # FRED series: observations, revisions and metadata (`fred/series`)
 
-What FRED holds about one series: its values with every revision FRED kept, the versions of its metadata, the release that carried it over time, and its tags. One schema holds any series, whatever its frequency, units or source. Columns are in [series_data_dictionary.md](series_data_dictionary.md); the two dates of an observation, and where the second is missing, in [as_at_dates.md](as_at_dates.md); API behaviour in [requests.md](../../../sourcing/fred/requests.md). The tables are declared by [V16](../../../../incubator/V16__raw_fred_series.sql).
+What FRED holds about one series: its values with every revision FRED kept, the versions of its metadata, the release that carried it over time, and its tags. One schema holds any series, whatever its frequency, units or source. Columns are in [series_data_dictionary.md](series_data_dictionary.md); the two dates of an observation, and where the second is missing, in [as_at_dates.md](as_at_dates.md); how they are pulled in [series.md](../../../sourcing/fred/series.md) and [requests.md](../../../sourcing/fred/requests.md). The tables are declared by [V16](../../../../incubator/V16__raw_fred_series.sql).
 
 | Aspect | Value |
 |---|---|
