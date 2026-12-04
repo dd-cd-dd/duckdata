@@ -382,7 +382,8 @@ uv run dd-scrape fred catalog fetch --resume   # continue the latest run after i
 
 ## FRED series (`dd-scrape fred series`, `dd_scrape.fred.series`)
 
-All FRED holds about the series ids it is given, into `lake.raw.fred.series`, declared by
+All FRED holds about the series ids it is given (without any, the 18 of `dd_scrape.fred.included`: S&P 500 prices,
+Fed interest rates and job postings), into `lake.raw.fred.series`, declared by
 `incubator/V16__raw_fred_series.sql`: `observations` (every value each observation has held, one row per vintage it
 changed in), `series` (the versions of its metadata), `release` (the release that carried it over time) and `tags`.
 The request plan and what was measured are in `docs/sourcing/fred/series.md`; what the columns mean, and where the
@@ -412,7 +413,8 @@ as-at date is missing, in `docs/knowledge-base/fred/series/`.
   adding DFF wrote DFF's 28,119 rows and none for the other three.
 
 ```bash
-uv run dd-scrape fred series fetch SP500 DFF PAYEMS            # 17 requests, a few seconds
+uv run dd-scrape fred series fetch                             # the series of dd_scrape.fred.included
+uv run dd-scrape fred series fetch SP500 DFF PAYEMS            # these three instead: 17 requests, a few seconds
 uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the latest run after it died
 ```
 

@@ -13,6 +13,7 @@ import gzip
 import http
 import io
 import json
+import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -29,6 +30,7 @@ from urllib3.response import HTTPResponse
 from dd_scrape import cli
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, series
+from dd_scrape.fred.included import INCLUDED
 from duckdata import LINEAGE, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -424,6 +426,22 @@ def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
         "select arg_max(value, dd_sourced_at), count(*) from lake.raw.fred.series.observations "
         "where series_id = 'SNAP' and date = '2026-12-02'"
     ).rows() == [("11", 3)]
+
+
+def test_included_is_fred_series_ids_each_once() -> None:
+    assert INCLUDED
+    assert len(set(INCLUDED)) == len(INCLUDED)
+    # as every id of the catalog is, and as fetch asks for it: no case to fold, nothing to escape
+    assert [i for i in INCLUDED if not re.fullmatch(r"[A-Z0-9]+", i)] == []
+
+
+def test_fetch_without_ids_pulls_the_included_series(
+    fred: Fred, lake: Lake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(series, "INCLUDED", ("SNAP",))
+    fetch()
+    assert sorted(fred.sent) == sorted(what for what in PLAN if "=SNAP" in what)
+    assert observations(lake) == {("SNAP", day, None, value) for day, value in SNAP}
 
 
 def test_an_id_fred_does_not_know_lands_nothing(fred: Fred, lake: Lake) -> None:

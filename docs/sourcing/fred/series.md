@@ -1,6 +1,6 @@
 # FRED series: observations, revisions and metadata (`fred/series`)
 
-Everything FRED holds about the series ids it is given, from the per-series endpoints of the FRED API ([index][v1]; find an id in `duckdata.raw.fred.catalog.release_series` or the [category walk](datasets/README.md)). Lands in `duckdata.raw.fred.series` (`observations`, `series`, `release`, `tags`), declared by [V16](../../../incubator/V16__raw_fred_series.sql) and written by `dd-scrape fred series fetch` (`dd_scrape.fred.series`).
+Everything FRED holds about the series ids it is given, from the per-series endpoints of the FRED API ([index][v1]; find an id in `duckdata.raw.fred.catalog.release_series` or the [category walk](datasets/README.md)). Lands in `duckdata.raw.fred.series` (`observations`, `series`, `release`, `tags`), declared by [V16](../../../incubator/V16__raw_fred_series.sql) and written by `dd-scrape fred series fetch` (`dd_scrape.fred.series`). Given no ids it pulls the 18 series of `dd_scrape.fred.included`: the S&P 500, Fed interest-rate and job-postings series the schema was designed on.
 
 Per series the scraper asks for its vintage dates, then for every value each observation has held, every version of its metadata, the release that carried it over time and its tags. Pacing, retries and status codes are in [requests.md](requests.md) and shared with the catalog crawl; what the columns mean, and where the as-at date is missing, in the [knowledge base](../../knowledge-base/fred/series/README.md). Every figure is from 2026-12-04: probes of 23 series (the samples were scratch and are not committed) and the live runs at the end.
 
@@ -41,7 +41,8 @@ Per series the scraper asks for its vintage dates, then for every value each obs
 - **Failures.** An unknown id, a request that fails for good, the edge's 403 or Ctrl-C end the run non-zero with nothing landed; fix the ids or wait, then `--resume`.
 
 ```bash
-uv run dd-scrape fred series fetch SP500 DFF PAYEMS            # 17 requests, a few seconds
+uv run dd-scrape fred series fetch                             # the series of dd_scrape.fred.included
+uv run dd-scrape fred series fetch SP500 DFF PAYEMS            # these three instead: 17 requests, a few seconds
 uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the latest run after it died
 ```
 

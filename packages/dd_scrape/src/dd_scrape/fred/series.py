@@ -24,6 +24,7 @@ from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import CACHE_ROOT, Run
 from dd_scrape.fred import _api
 from dd_scrape.fred.catalog import RELEASE, SERIES
+from dd_scrape.fred.included import INCLUDED
 from duckdata import SOURCED_AT, open_lake, table, transaction
 
 type Table = Literal["observations", "series", "release", "tags"]
@@ -263,14 +264,14 @@ def land(run: Run, ids: Sequence[str]) -> dict[Table, int]:
 
 app: Final = App(
     name="series",
-    help="All FRED holds about the series ids given (every observation with every revision, the "
-    "versions of its metadata, its release over time and its tags) from api.stlouisfed.org into "
-    "lake.raw.fred.series.",
+    help="All FRED holds about the series ids given, or about those of dd_scrape.fred.included "
+    "(every observation with every revision, the versions of its metadata, its release over time "
+    "and its tags) from api.stlouisfed.org into lake.raw.fred.series.",
 )
 
 
 @app.command(name="fetch")
-def series_fetch(ids: list[str], /, *, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
+def series_fetch(*ids: str, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     """Pull everything FRED holds about each series id into lake.raw.fred.series.
 
     Per series: its vintage dates, then its observations over the whole realtime range (every
@@ -289,7 +290,8 @@ def series_fetch(ids: list[str], /, *, resume: bool = False, cache: Path = CACHE
     Parameters
     ----------
     ids
-        FRED series ids, in any case: SP500 DFF PAYEMS.
+        FRED series ids, in any case: SP500 DFF PAYEMS. Default: the series of
+        dd_scrape.fred.included (S&P 500 prices, Fed interest rates, job postings).
     resume
         Continue the latest run (never one still running) rather than start a new one: only the
         responses it does not hold are fetched, for the ids given now, and the rows keep that
@@ -298,10 +300,10 @@ def series_fetch(ids: list[str], /, *, resume: bool = False, cache: Path = CACHE
         Where run directories go.
     """
     key, run = _api.begin("fred.series", "vintagedates", resume=resume, cache=cache)
-    ids = list(dict.fromkeys(i.upper() for i in ids))
+    asked = list(dict.fromkeys(i.upper() for i in ids or INCLUDED))
     try:
-        crawl(key, run.dir("fred.series"), ids)
-        rows = land(run, ids)
+        crawl(key, run.dir("fred.series"), asked)
+        rows = land(run, asked)
     except _api.FAILURES as e:
         sys.exit(
             f"{type(e).__name__}: {e}\n"
