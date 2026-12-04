@@ -49,7 +49,9 @@ LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
 type Layer = Literal["raw", "data"]
 """The first level of the lake: ``raw`` holds each source file as published, ``data`` the friendly
 tables built from it."""
-type DataSet = Literal["bls.oews", "bls.ces", "bls.sae", "bls.qcew", "ffiec.hmda", "fred.catalog"]
+type DataSet = Literal[
+    "bls.oews", "bls.ces", "bls.sae", "bls.qcew", "ffiec.hmda", "fred.catalog", "fred.series"
+]
 """``<source>.<dataset>`` as one literal, so an invalid pair cannot be spelled."""
 
 
