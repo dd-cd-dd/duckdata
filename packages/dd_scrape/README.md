@@ -341,7 +341,8 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
 - **As published.** Columns are the id asked for (where the endpoint takes one), then the item's fields under FRED's
   names in response order with their JSON types (dates and timestamps stay the strings FRED sent), then lineage.
   `notes` and `link` are null where FRED omits the key (it never sends them null or empty); every other column is
-  NOT NULL. The envelope is paging state and is not kept; its `count` is checked. Nothing is derived, joined or
+  NOT NULL. A key FRED adds to an item is not read until `SWEEPS` and the migration declare it: it stays in the held
+  responses. The envelope is paging state and is not kept; its `count` is checked. Nothing is derived, joined or
   deduplicated: a release appears once per source in `source_releases`, a series once per category in
   `category_series`.
 - **Schedule.** 8 threads behind one limiter of 118 request starts per rolling 60 s, retries included. The further
@@ -349,14 +350,15 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
   release's series, a category's children and series) goes to the back, so the tree is walked breadth-first. About
   12,064 requests, 100 minutes.
 - **Retries.** A 429 waits until 1 s into the next UTC minute and spends no retry. A timeout, a reset, a 502, the
-  generic 500 and a 200 that does not read as the page expected (no `Last-Modified`, not JSON, no list, a type FRED
-  never sent) are retried 5 times with back-off, 2 s doubling to 32 s. Anything else (400, 404, a 500 with its own
+  generic 500 and a 200 that does not read as the page expected (no `Last-Modified`, not JSON, no list, no `count` on
+  a paged listing, a type FRED never sent) are retried 5 times with back-off, 2 s doubling to 32 s. Anything else (400, 404, a 500 with its own
   message, the edge's 403) fails at once. The first request to fail for good stops the crawl before another starts.
 - **Resumable.** Every response is one gzipped line in
   `.cache/raw/fred/catalog/<stamp>/<table>/<id>_<offset>.json.gz` (`id` is 0 where the endpoint takes none): FRED's
   JSON object as sent behind two keys of ours, `id` and `last_modified`, written aside, fsynced, then renamed. A
   file that exists is complete and is never requested again: `--resume` re-enters the latest run directory, reads
-  what it holds for the requests it leads to and fetches only the rest. This is the one dataset whose cache is read
+  what it holds for the requests it leads to and fetches only the rest. Nothing stops two processes crawling one
+  directory: never resume a run that is still going. This is the one dataset whose cache is read
   back. A run that ends early (a failed request, Ctrl-C, a failed landing) exits non-zero, names the run directory
   and says to run again with `--resume`; the API key is never in a file, a log line or an error.
 - **All or nothing.** The six tables are replaced in one transaction, only after every response is held, the pages
@@ -370,7 +372,7 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
 - **Measured** (2026-12-04, 213 live requests pruned to sweeps 1-3, five releases and a 14-category subtree, killed
   twice and resumed): 198 responses each answered once, 42,960 items landed equal to the bodies received field by
   field. Offline at the real size (7,533 files, 2.48 GB of JSON, 1.92M rows): a resume re-reads everything held in
-  4 s, and landing takes 10 s at 4.7 GB peak RSS.
+  4 s, and landing takes 10 s at 4.1 GB peak RSS.
 
 ```bash
 uv run dd-scrape fred catalog fetch            # the whole catalog: 12,064 requests, about 100 minutes

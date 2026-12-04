@@ -12,6 +12,7 @@ import http
 import io
 import json
 import signal
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -294,6 +295,8 @@ def test_transient_failures_are_retried_and_never_log_the_key(
             niquests.ConnectionError(f"reset by peer: /fred/release/series?api_key={KEY}"),
             TimeoutError("a socket error niquests did not wrap"),
         ],
+        # a page that states no count could not be checked against the pages that follow it
+        "category/series?category_id=3&limit=2&offset=0": [(200, b'{"seriess":[]}')],
         # pacing: however many, they spend no retry
         "sources?limit=2&offset=0": [TOO_MANY] * (catalog.RETRIES + 2),
     }
@@ -350,12 +353,24 @@ def test_a_listing_short_of_its_count_keeps_the_rows_of_the_run_before(
         assert stamps.item() == first.sourced_at
 
 
+def test_a_report_that_cannot_be_printed_does_not_say_nothing_landed(
+    fred: Fred, lake: Lake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "stdout", closed := io.StringIO())
+    closed.close()
+    with pytest.raises(ValueError, match="closed file"):
+        fetch()
+    assert landed(lake) == ROWS
+
+
 @pytest.mark.parametrize("stopped_by", [(403, b"<H1>Access Denied</H1>"), "Ctrl-C"])
 def test_a_stopped_run_resumes_without_refetching_what_it_holds(
     fred: Fred, lake: Lake, stopped_by: Fault
 ) -> None:
     """The edge's 403 stops the crawl at once; a SIGINT reaches the main thread within a second,
     and the request that was answered meanwhile is held like any other."""
+    (other := RUNS / "99991231T235959Z").mkdir(parents=True)  # sorts last, but is not a crawl
+    (other / "releases.parquet").touch()
     with pytest.raises(SystemExit, match="--resume: no run under"):
         fetch("--resume")
     roots = [
@@ -367,7 +382,7 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
     fred.lag = 0.2  # the crawl is stopped while the other two roots are still in flight
     with pytest.raises(SystemExit, match="--resume"):
         fetch()
-    (run_dir,) = RUNS.iterdir()
+    run_dir = min(RUNS.iterdir())
     assert sum(landed(lake).values()) == 0
     refused = roots[: stopped_by != "Ctrl-C"]
     if refused:
@@ -378,7 +393,7 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
     fred.lag = 0.0
     fetch("--resume")
     assert sorted(fred.sent) == sorted([*PLAN, *refused])  # nothing held was asked again
-    assert list(RUNS.iterdir()) == [run_dir]
+    assert sorted(RUNS.iterdir()) == [run_dir, other]
     assert landed(lake) == ROWS
 
 

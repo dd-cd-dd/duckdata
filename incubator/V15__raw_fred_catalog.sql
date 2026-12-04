@@ -4,9 +4,10 @@
 -- led by the id the request asked for where the endpoint takes one, then the three lineage
 -- columns; they must match dd_scrape.fred.catalog.SWEEPS[<table>].columns exactly. `link` and
 -- `notes` are null where FRED omits the key (it never sends them empty); every other column is
--- NOT NULL. `dd_as_at_date` is the `Last-Modified` of the response that carried the row (when
--- FRED generated it: hours before the run for a cached list, during it for a series page, so it
--- can be later than `dd_sourced_at`) and `dd_effective_date` its UTC date.
+-- NOT NULL. A key FRED adds to an item is not read until it is declared here and in SWEEPS: it
+-- stays in the run's held responses. `dd_as_at_date` is the `Last-Modified` of the response that
+-- carried the row (when FRED generated it: hours before the run for a cached list, during it for
+-- a series page, so it can be later than `dd_sourced_at`) and `dd_effective_date` its UTC date.
 create schema lake.raw.fred;
 create schema lake.raw.fred.catalog;
 

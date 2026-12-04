@@ -71,7 +71,8 @@ class Sweep(NamedTuple):
     items: str
     """The list in the response: one row per element."""
     item: pl.Struct
-    """An element's fields in response order, as JSON types them; a key FRED omits reads null."""
+    """An element's fields in response order, as JSON types them; a key FRED omits reads null, a key
+    it adds is not read (it stays in the held file)."""
     seeds: tuple[Table, ...] = ()
     """The sweeps asked about each item's ``id``."""
 
@@ -209,7 +210,8 @@ class Crawl(NamedTuple):
                 if status == 200:
                     modified = resp.headers["Last-Modified"].encode()
                     line = b'{"id":%d,"last_modified":"%b",%b' % (r.id, modified, body[1:])
-                    if pl.read_ndjson(line, schema=sweep.page)[sweep.items].count() == 1:
+                    page = pl.read_ndjson(line, schema=sweep.page).select(sweep.items, "count")
+                    if page.count().row(0) == (1, PAGED in sweep.path):
                         tmp = path.with_suffix(".tmp")
                         with tmp.open("wb") as f:
                             f.write(gzip.compress(line))
@@ -283,9 +285,9 @@ def land(run: Run) -> dict[Table, int]:
         for name, sweep in SWEEPS.items():
             held = run.dir("fred.catalog") / name
             pages = pl.scan_ndjson(held / "*.json.gz", schema=sweep.page)
-            n = pl.col(sweep.items).list.len()
-            short = pl.col("id").filter(pl.col("count") != n.sum().over("id")).unique().sort()
-            match pages.select(n.sum(), short.implode()).collect().row(0):
+            sizes = pages.select("id", "count", n=pl.col(sweep.items).list.len()).collect()
+            short = pl.col("id").filter(pl.col("count") != pl.col("n").sum().over("id"))
+            match sizes.select(pl.col("n").sum(), short.unique().sort().implode()).row(0):
                 case (int(total), []):
                     rows[name] = total
                 case (_, ids):
@@ -336,8 +338,8 @@ def catalog_fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     Parameters
     ----------
     resume
-        Continue the latest run directory rather than start a new one: only the responses it
-        does not hold are fetched, and the rows keep that run's dd_sourced_at.
+        Continue the latest run (never one still running) rather than start a new one: only the
+        responses it does not hold are fetched, and the rows keep that run's dd_sourced_at.
     cache
         Where run directories go.
     """
@@ -346,7 +348,7 @@ def catalog_fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     run = Run(datetime.now(UTC).replace(microsecond=0), cache)
     if resume:
         runs = run.dir("fred.catalog").parent
-        if not (latest := max((p.name for p in runs.glob("*")), default="")):
+        if not (latest := max((p.parent.name for p in runs.glob("*/releases")), default="")):
             sys.exit(f"--resume: no run under {runs}")
         run = Run(datetime.strptime(latest, RUN_STAMP).replace(tzinfo=UTC), cache)
     run_dir = run.dir("fred.catalog")
@@ -354,7 +356,7 @@ def catalog_fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     logger.info(f"run directory {run_dir}")
     try:
         crawl(key, run_dir)
-        for name, rows in land(run).items():
-            print(f"{table('raw', 'fred.catalog', name):<40}{rows:>10,} rows", flush=True)
+        rows = land(run)
     except (OSError, ValueError, duckdb.Error, pl.exceptions.PolarsError, KeyboardInterrupt) as e:
         sys.exit(f"{type(e).__name__}: {e}\nnothing landed: run again with --resume ({run_dir})")
+    print("\n".join(f"{table('raw', 'fred.catalog', t):<40}{n:>10,} rows" for t, n in rows.items()))
