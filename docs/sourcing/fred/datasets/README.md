@@ -4,7 +4,7 @@ A walk through every kind of data in the catalog of FRED (Federal Reserve Econom
 
 **How it was made.** The catalog's 853,468 series were cut into 79 chunks, mostly along releases (the publications FRED groups series into), with the largest releases cut further by topic. An agent read each chunk's series titles, units and notes, wrote one row per kind of data it found, and assigned every series to exactly one row. That gave 2,178 rows; 106 of them, which described the same kind of data as a row in another chunk, were merged into it, leaving 2,072. Every number in the tables (series counts, spans, frequencies, shares, release order and the first example) is computed by a script from that series-to-kind assignment; none is typed by hand.
 
-**The descriptions are agent-written** from the catalog's own titles and notes. They are unverified against the publishers' documentation: read them as a map of what is there, and check the publisher before relying on a definition.
+**The text is agent-written and was reviewed against the series.** A second pass gave every 30 to 40 rows to an agent that checked each name, description, breakdown and geography against the row's own series (titles, units, frequencies, seasonal adjustment, notes) and tightened the wording; a reviewer then tried to refute each correction and restored any caveat lost. That changed a fact on 534 of the 2,072 rows. Each topic file opens with a summary of what it holds, written from the same catalog and recomputed figure by figure by a second agent. Apart from a few claims looked up on a publisher's site, none of it is verified against the publishers' documentation: read it as a map of what is there, and check the publisher before relying on a definition.
 
 ## How to read the tables
 
