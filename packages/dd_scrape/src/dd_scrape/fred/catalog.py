@@ -218,7 +218,7 @@ class Crawl(NamedTuple):
                         tmp.replace(path)
                         continue
                 problem = f"HTTP {status} {body.decode(errors='replace')}"
-            except (OSError, KeyError, pl.exceptions.ComputeError) as e:
+            except (OSError, KeyError, pl.exceptions.PolarsError) as e:
                 # timeout or reset; no Last-Modified; not JSON or not the types of sweep.page
                 status, body, problem = 0, b"", repr(e)
             problem = f"{what}: {problem}".replace(self.key, "***")
