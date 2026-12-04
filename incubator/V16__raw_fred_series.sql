@@ -27,6 +27,14 @@
 -- began to track the series, the lowest `series.realtime_start` of its id:
 -- docs/knowledge-base/fred/series/as_at_dates.md.
 --
+-- Two more limits of what FRED serves, stored as sent. `series/observations` returns no date
+-- before 1600-01-01, so the nine series that start earlier (release 389, the Bank of England's
+-- "A Millennium of Macroeconomic Data for the UK": POPENA from 1086) land from 1600 on while
+-- `series.observation_start` states their true start; the earlier values are served only by v2
+-- `release/observations`, as today's values with no vintage. And on some daily series FRED stamps
+-- a vintage with the observation's business day, not with the day it loaded the value (VIXCLS,
+-- BAMLH0A0HYM2): there `realtime_start` is earlier than the day the value could be known.
+--
 -- `observations` is insert-only. FRED stops serving the old observations of a licence-windowed
 -- series, vintages and all (SP500 keeps a rolling ten years; BAMLH0A0HYM2, which ALFRED holds,
 -- three), so the table comes to hold more than FRED does and a pull never deletes from it. Hence

@@ -30,7 +30,9 @@ Joins: `series.id` = `observations.series_id` = `release.series_id` = `tags.seri
 4. **The lake holds more than FRED serves.** FRED drops old observations of licence-windowed series (SP500 and DJIA keep ten years, BAMLH0A0HYM2 three); the rows stay here.
 5. **`.` is a value version.** A withdrawn number is revised to `.`, and `.` rows exist outside `observation_start` to `observation_end`.
 6. **Units belong to a metadata version.** CPIAUCSL changed index base in 1988: join `observations` to the `series` row whose interval holds its `realtime_start`.
-7. **`dd_effective_date` is `date`**, the period itself and not a nominal release month as in the BLS datasets: FRED's sources share no lag ([lineage](../../../dev/ARCHITECTURE.md#effective-date)).
+7. **Nothing before 1600.** FRED's observations endpoint has a floor of 1600-01-01: the nine series that start earlier (release 389, POPENA from 1086) land from 1600 on. [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date).
+8. **A vintage can be back-dated.** On VIXCLS and BAMLH0A0HYM2 `realtime_start` is the observation's business day, not the day FRED loaded the value, so an as-of query sees a close a day early. Same section.
+9. **`dd_effective_date` is `date`**, the period itself and not a nominal release month as in the BLS datasets: FRED's sources share no lag ([lineage](../../../dev/ARCHITECTURE.md#effective-date)).
 
 ## What the schema was checked against
 
