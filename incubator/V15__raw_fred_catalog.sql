@@ -2,11 +2,11 @@
 -- per item of its response lists, replaced together in one transaction. Columns are the item's
 -- fields under FRED's names, in response order and JSON types (dates stay the strings FRED sent),
 -- led by the id the request asked for where the endpoint takes one, then the three lineage
--- columns; they must match dd_scrape.fred.catalog.SCHEMAS exactly. `link` and `notes` are null
--- where FRED omits the key (it never sends them empty); every other column is NOT NULL.
--- `dd_as_at_date` is the `Last-Modified` of the response that carried the row (when FRED generated
--- it: hours before the run for a cached list, during it for a series page, so it can be later
--- than `dd_sourced_at`) and `dd_effective_date` its UTC date.
+-- columns; they must match dd_scrape.fred.catalog.SWEEPS[<table>].columns exactly. `link` and
+-- `notes` are null where FRED omits the key (it never sends them empty); every other column is
+-- NOT NULL. `dd_as_at_date` is the `Last-Modified` of the response that carried the row (when
+-- FRED generated it: hours before the run for a cached list, during it for a series page, so it
+-- can be later than `dd_sourced_at`) and `dd_effective_date` its UTC date.
 create schema lake.raw.fred;
 create schema lake.raw.fred.catalog;
 

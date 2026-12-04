@@ -5,14 +5,14 @@ retry rules used here. ``crawl`` holds every response as one file in the run dir
 turns those files into the six tables in one transaction, and ``dd-scrape fred catalog fetch``
 (``app``) runs one after the other.
 
-A held response is one gzipped line: FRED's JSON object plus ``id`` (the id asked for, 0 where
-the endpoint takes none) and ``last_modified`` (the response's ``Last-Modified``), so the files
-are all ``land`` reads. A file that exists is complete (written aside, fsynced, renamed), so a
-run that died is resumed by crawling into its directory again.
+A held response is one gzipped line: FRED's JSON object as sent, behind two keys of ours, ``id``
+(the id asked for, 0 where the endpoint takes none) and ``last_modified`` (the response's
+``Last-Modified``), so the files are all ``land`` reads. A file that exists is complete (it read
+as its ``Sweep.page``, was written aside, fsynced and renamed), so a run that died is resumed by
+crawling into its directory again.
 """
 
 import gzip
-import json
 import os
 import sys
 import time
@@ -24,6 +24,7 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import Final, Literal, NamedTuple
 
+import duckdb
 import niquests
 import polars as pl
 from cyclopts import App
@@ -51,9 +52,13 @@ WINDOW_S: Final = 60.0
 UTC minute and blocks a client that keeps going over."""
 LIMIT: Final = 1000
 """FRED's largest page."""
-ATTEMPTS: Final = 6
-BACKOFF_S: Final = 2.0
-"""A transient failure waits ``BACKOFF_S`` before its retry, doubling each time: 62 s in all."""
+RETRIES: Final = 5
+BACKOFF_S: Final = 1.0
+"""A transient failure is retried ``RETRIES`` times, ``BACKOFF_S`` doubling before each: 62 s in
+all."""
+SKEW_S: Final = 1.0
+"""A 429 is pacing, not a failure: it spends no retry and waits until ``SKEW_S`` into the next UTC
+minute, since FRED counts a request 0.1-0.2 s after it is sent and our clock may run ahead."""
 
 
 class Sweep(NamedTuple):
@@ -61,8 +66,8 @@ class Sweep(NamedTuple):
 
     path: str
     """The request without its key: a template over ``id``, ``limit`` and ``offset``."""
-    key: str | None
-    """The parameter ``id`` fills, the table's first column; None where the endpoint takes none."""
+    by: tuple[str, ...]
+    """The parameter ``id`` fills, the table's first column; empty where the endpoint takes none."""
     items: str
     """The list in the response: one row per element."""
     item: pl.Struct
@@ -70,12 +75,31 @@ class Sweep(NamedTuple):
     seeds: tuple[Table, ...] = ()
     """The sweeps asked about each item's ``id``."""
 
+    @property
+    def page(self) -> pl.Schema:
+        """What is read of a held response; ``count`` is null where the endpoint does not page."""
+        return pl.Schema(
+            {
+                "id": pl.Int64,
+                "last_modified": pl.String,
+                "count": pl.Int64,
+                self.items: pl.List(self.item),
+            }
+        )
+
+    @property
+    def columns(self) -> pl.Schema:
+        """The table as it lands and as ``incubator/V15__raw_fred_catalog.sql`` declares it."""
+        return pl.Schema(
+            {**dict.fromkeys(self.by, pl.Int64), **self.item.to_schema(), **LINEAGE_SCHEMA}
+        )
+
 
 class Request(NamedTuple):
     """One request of the plan; ``id`` is 0 for the root category and where there is none."""
 
     table: Table
-    id: int = 0
+    id: int
     offset: int = 0
 
 
@@ -125,32 +149,27 @@ SERIES: Final = pl.Struct(
 )
 PAGED: Final = "limit={limit}&offset={offset}"
 SWEEPS: Final[Mapping[Table, Sweep]] = {
-    "releases": Sweep("releases?" + PAGED, None, "releases", RELEASE, ("release_series",)),
-    "sources": Sweep("sources?" + PAGED, None, "sources", SOURCE, ("source_releases",)),
+    "releases": Sweep("releases?" + PAGED, (), "releases", RELEASE, ("release_series",)),
+    "sources": Sweep("sources?" + PAGED, (), "sources", SOURCE, ("source_releases",)),
     "source_releases": Sweep(
-        "source/releases?source_id={id}&" + PAGED, "source_id", "releases", RELEASE
+        "source/releases?source_id={id}&" + PAGED, ("source_id",), "releases", RELEASE
     ),
     "release_series": Sweep(
-        "release/series?release_id={id}&" + PAGED, "release_id", "seriess", SERIES
+        "release/series?release_id={id}&" + PAGED, ("release_id",), "seriess", SERIES
     ),
     "category_children": Sweep(
         "category/children?category_id={id}",
-        "category_id",
+        ("category_id",),
         "categories",
         CATEGORY,
         ("category_children", "category_series"),
     ),
     "category_series": Sweep(
-        "category/series?category_id={id}&" + PAGED, "category_id", "seriess", SERIES
+        "category/series?category_id={id}&" + PAGED, ("category_id",), "seriess", SERIES
     ),
 }
-SCHEMAS: Final[Mapping[Table, pl.Schema]] = {
-    name: pl.Schema(
-        {**({s.key: pl.Int64} if s.key else {}), **s.item.to_schema(), **LINEAGE_SCHEMA}
-    )
-    for name, s in SWEEPS.items()
-}
-"""Each table as it lands and as ``incubator/V15__raw_fred_catalog.sql`` declares it."""
+ROOTS: Final = (Request("releases", 0), Request("sources", 0), Request("category_children", 0))
+"""The requests no response leads to."""
 
 
 class Crawl(NamedTuple):
@@ -165,86 +184,75 @@ class Crawl(NamedTuple):
     stop: Event
     """Set when the crawl ends: every wait is cut short and no further request starts."""
 
-    def get(self, what: str) -> tuple[str, dict[str, object]]:
-        """``Last-Modified`` and body of a 200 for ``what``, retried as requests.md's status table.
+    def fetch(self, r: Request) -> list[Request]:
+        """Hold ``r``'s response unless it is held; the requests it leads to, none once stopped.
 
-        Raises an ``OSError`` that never carries the key once ``what`` has failed for good.
+        A timeout, a reset, a 502, the generic 500 and a 200 that is not ``Sweep.page`` are
+        retried; anything else (400, 404, a 500 with a message of its own, the edge's 403) is
+        final, an ``OSError`` that never carries the key.
         """
-        delay, problem = 0.0, ""
-        for attempt in range(ATTEMPTS):
-            self.stop.wait(delay)
+        sweep = SWEEPS[r.table]
+        what = sweep.path.format(id=r.id, limit=LIMIT, offset=r.offset)
+        path = self.dir / r.table / f"{r.id}_{r.offset}.json.gz"
+        retries = 0
+        while not path.exists():
             with self.lock:  # the limiter: wait until the PER_WINDOW-th last start is WINDOW_S old
                 full = len(self.starts) == PER_WINDOW
                 if self.stop.wait(self.starts[0] + WINDOW_S - time.monotonic() if full else 0):
-                    raise RuntimeError("the crawl has stopped")
+                    return []
                 self.starts.append(time.monotonic())
             try:
                 resp = SESSION.get(
                     f"{BASE}/{what}", params={"api_key": self.key, "file_type": "json"}
                 )
-                if resp.status_code == 200:
-                    return resp.headers["Last-Modified"], json.loads(resp.content or b"")
-                status, problem = resp.status_code, f"HTTP {resp.status_code} {resp.text}"
-            except (niquests.RequestException, ValueError) as e:  # timeout, reset, invalid JSON
-                status, problem = 0, repr(e)
+                status, body = resp.status_code, resp.content or b""
+                if status == 200:
+                    modified = resp.headers["Last-Modified"].encode()
+                    line = b'{"id":%d,"last_modified":"%b",%b' % (r.id, modified, body[1:])
+                    if pl.read_ndjson(line, schema=sweep.page)[sweep.items].count() == 1:
+                        tmp = path.with_suffix(".tmp")
+                        with tmp.open("wb") as f:
+                            f.write(gzip.compress(line))
+                            f.flush()
+                            os.fsync(f.fileno())  # or a power loss could leave the file empty
+                        tmp.replace(path)
+                        continue
+                problem = f"HTTP {status} {body.decode(errors='replace')}"
+            except (OSError, KeyError, pl.exceptions.ComputeError) as e:
+                # timeout or reset; no Last-Modified; not JSON or not the types of sweep.page
+                status, body, problem = 0, b"", repr(e)
             problem = f"{what}: {problem}".replace(self.key, "***")
-            logger.warning(problem)
-            if status == 429:  # the minute's budget is spent: it is whole again at the next :00
-                delay = 60 - time.time() % 60
-            elif status in (0, 502) or (
-                status == 500 and '"error_message":"Internal Server Error"' in problem
+            if status == 429:
+                delay = 60 + SKEW_S - time.time() % 60
+            elif retries < RETRIES and (
+                status in (0, 200, 502) or (status == 500 and b'"Internal Server Error"' in body)
             ):
-                delay = BACKOFF_S * 2**attempt
-            else:  # 400, 404, a 500 with a message of its own, the edge's 403
-                break
-        raise OSError(problem)
-
-    def fetch(self, r: Request) -> list[Request]:
-        """Hold ``r``'s response, fetching it unless already held; the requests it leads to."""
-        sweep = SWEEPS[r.table]
-        path = self.dir / r.table / f"{r.id}_{r.offset}.json.gz"
-        page: dict[str, object]
-        if path.exists():
-            page = json.loads(gzip.decompress(path.read_bytes()))
-        else:
-            modified, body = self.get(sweep.path.format(id=r.id, limit=LIMIT, offset=r.offset))
-            page = {**body, "id": r.id, "last_modified": modified}
-            tmp = path.with_suffix(".tmp")
-            with tmp.open("wb") as f:
-                f.write(gzip.compress(json.dumps(page).encode()))
-                f.flush()
-                os.fsync(f.fileno())  # or a power loss could leave the renamed file empty
-            tmp.replace(path)
-        then: list[Request] = []
-        match page:
-            case {"count": int(count)} if r.offset == 0:
-                then += [r._replace(offset=o) for o in range(LIMIT, count, LIMIT)]
-        match page:
-            case {sweep.items: list(items)}:
-                then += [
-                    Request(seed, i)
-                    for item in items
-                    if isinstance(i := item.get("id"), int)
-                    for seed in sweep.seeds
-                ]
-        return then
+                retries += 1
+                delay = BACKOFF_S * 2**retries
+            else:
+                raise OSError(problem)
+            logger.warning(f"{problem}; again in {delay:.0f} s")
+            self.stop.wait(delay)
+        page = pl.read_ndjson(path, schema=sweep.page)
+        count, ids = page["count"].item(), page[sweep.items].explode().struct.field("id")
+        pages = range(LIMIT, count if isinstance(count, int) and not r.offset else 0, LIMIT)
+        seeded = (Request(s, i) for i in ids.to_list() if isinstance(i, int) for s in sweep.seeds)
+        return [*(r._replace(offset=offset) for offset in pages), *seeded]
 
 
 def crawl(key: str, run_dir: Path) -> None:
     """Hold the response to every request of the plan in ``run_dir``, fetching those not yet held.
 
-    From the three requests that need no parent, ``WORKERS`` threads at a time: what a response
-    discovers joins the back of the queue (breadth-first), the further pages of its listing the
-    front, so a listing is paged before its ``count`` can drift. The first request to fail for
-    good stops the crawl at once and is raised; what is held stays, so crawling ``run_dir`` again
-    fetches only the rest.
+    ``WORKERS`` threads at a time, from ``ROOTS``: what a response discovers joins the back of
+    the queue (breadth-first), the further pages of its listing the front, so a listing is paged
+    before its ``count`` can drift. The first request to fail for good stops the crawl before
+    another starts and is raised; what is held stays, so crawling ``run_dir`` again fetches only
+    the rest.
     """
     for name in SWEEPS:
-        (run_dir / name).mkdir(parents=True, exist_ok=True)
+        (run_dir / name).mkdir(exist_ok=True)
     workers = Crawl(key, run_dir, deque(maxlen=PER_WINDOW), Lock(), Event())
-    todo = deque([Request("releases"), Request("sources"), Request("category_children", id=0)])
-    running: set[Future[list[Request]]] = set()
-    held = 0
+    todo, running, held = deque(ROOTS), set[Future[list[Request]]](), 0
     with ThreadPoolExecutor(WORKERS) as pool:
         try:
             while todo or running:
@@ -273,45 +281,36 @@ def land(run: Run) -> dict[Table, int]:
     rows: dict[Table, int] = {}
     with open_lake("write") as con, transaction(con):
         for name, sweep in SWEEPS.items():
-            pages = pl.scan_ndjson(
-                run.dir("fred.catalog") / name / "*.json.gz",
-                schema={
-                    "id": pl.Int64,
-                    "last_modified": pl.String,
-                    "count": pl.Int64,
-                    sweep.items: pl.List(sweep.item),
-                },
-            )
-            sizes = pages.select("id", "count", n=pl.col(sweep.items).list.len())
-            short = pl.col("id").filter(pl.col("count") != pl.col("n").sum().over("id")).unique()
-            match sizes.select(pl.col("n").sum(), short.implode()).collect().row(0):
-                case (int(held), []):
-                    pass
-                case got:
+            held = run.dir("fred.catalog") / name
+            pages = pl.scan_ndjson(held / "*.json.gz", schema=sweep.page)
+            n = pl.col(sweep.items).list.len()
+            short = pl.col("id").filter(pl.col("count") != n.sum().over("id")).unique().sort()
+            match pages.select(n.sum(), short.implode()).collect().row(0):
+                case (int(total), []):
+                    rows[name] = total
+                case (_, ids):
                     raise ValueError(
-                        f"{name}: (items held, ids whose pages miss their count) {got}"
+                        f"{name}: the pages of ids {ids} do not hold the count FRED stated: "
+                        f"delete {held}/<id>_*.json.gz for each, then run again with --resume"
                     )
             items = stamp(
                 pages.select(
-                    *([pl.col("id").alias(sweep.key)] if sweep.key else []),
-                    "last_modified",
-                    sweep.items,
+                    *(pl.col("id").alias(by) for by in sweep.by), "last_modified", sweep.items
                 )
                 .explode(sweep.items)
                 .unnest(sweep.items),
                 effective_date=as_at.dt.date(),
                 as_at=as_at,
                 sourced_at=run.sourced_at,
-            ).select(SCHEMAS[name].names())
+            ).select(sweep.columns.names())
             con.register(name, items.collect_batches(engine="streaming", lazy=True))
             target = table("raw", "fred.catalog", name)
             con.execute(f"delete from {target}")  # noqa: S608
             wrote: list[tuple[object, ...]] = con.execute(
                 f"insert into {target} by name from {name}"
             ).fetchall()
-            if wrote != [(held,)]:
-                raise ValueError(f"{name}: the lake wrote {wrote}, the pages hold {held}")
-            rows[name] = held
+            if wrote != [(rows[name],)]:
+                raise ValueError(f"{name}: the lake wrote {wrote}, the pages hold {rows[name]}")
     return rows
 
 
@@ -345,12 +344,17 @@ def catalog_fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     if not (key := os.environ.get("FRED_API_KEY", "")):
         sys.exit("FRED_API_KEY is not set: https://fred.stlouisfed.org/docs/api/api_key.html")
     run = Run(datetime.now(UTC).replace(microsecond=0), cache)
-    if resume and (stamps := sorted(p.name for p in run.dir("fred.catalog").parent.glob("*"))):
-        run = Run(datetime.strptime(stamps[-1], RUN_STAMP).replace(tzinfo=UTC), cache)
-    logger.info(f"run directory {run.dir('fred.catalog')}")
+    if resume:
+        runs = run.dir("fred.catalog").parent
+        if not (latest := max((p.name for p in runs.glob("*")), default="")):
+            sys.exit(f"--resume: no run under {runs}")
+        run = Run(datetime.strptime(latest, RUN_STAMP).replace(tzinfo=UTC), cache)
+    run_dir = run.dir("fred.catalog")
+    run_dir.mkdir(parents=True, exist_ok=resume)  # two new runs in one second must not share one
+    logger.info(f"run directory {run_dir}")
     try:
-        crawl(key, run.dir("fred.catalog"))
-    except OSError as e:
-        sys.exit(f"{e}\nnothing landed: run again with --resume")
-    for name, rows in land(run).items():
-        print(f"{table('raw', 'fred.catalog', name)} {rows:>10,} rows", flush=True)
+        crawl(key, run_dir)
+        for name, rows in land(run).items():
+            print(f"{table('raw', 'fred.catalog', name):<40}{rows:>10,} rows", flush=True)
+    except (OSError, ValueError, duckdb.Error, pl.exceptions.PolarsError, KeyboardInterrupt) as e:
+        sys.exit(f"{type(e).__name__}: {e}\nnothing landed: run again with --resume ({run_dir})")

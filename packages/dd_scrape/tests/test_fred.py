@@ -1,6 +1,6 @@
 """``dd-scrape fred catalog fetch`` against a fake ``api.stlouisfed.org`` and a real ``tmp_path``
 lake (V15): the whole plan for a three-level tree, paging (``LIMIT`` is 2), retries, failures
-that must land nothing, resuming a stopped run, and the limiter.
+that must land nothing, resuming a run that was stopped or interrupted, and the limiter.
 
 ``Fred`` stands in for the socket only: requests go through the real ``catalog.SESSION``, and the
 bodies carry FRED's envelope and item fields as the probes recorded them, keys in response order,
@@ -11,11 +11,12 @@ import gzip
 import http
 import io
 import json
+import signal
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Final, override
+from typing import Final, Literal, override
 
 import niquests
 import polars as pl
@@ -26,13 +27,15 @@ from urllib3.response import HTTPResponse
 
 from dd_scrape import cli
 from dd_scrape._lineage import LINEAGE_SCHEMA
+from dd_scrape._run import Run
 from dd_scrape.fred import catalog
-from duckdata import LINEAGE, open_lake, tables
+from duckdata import LINEAGE, SOURCED_AT, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
 type Item = dict[str, object]
-type Fault = tuple[int, bytes] | Exception
-"""What ``Fred`` answers one attempt with instead of the listing: a status and body, or a raise."""
+type Fault = tuple[int, bytes] | Exception | Literal["no Last-Modified", "Ctrl-C"]
+"""What ``Fred`` does on one attempt instead of answering with the listing: another status and
+body, a raise, the listing without its header, or the listing after a SIGINT to this process."""
 
 KEY: Final = "0123456789abcdef0123456789abcdef"
 TODAY: Final[Item] = {"realtime_start": "2026-12-04", "realtime_end": "2026-12-04"}
@@ -114,7 +117,20 @@ PLAN: Final = [
 ]
 """Every request the crawl must make, each once and without the key, in the order one worker
 makes them: breadth-first, the rest of a listing straight after its first page."""
-GENERIC_500: Final = b'{"error_code":500,"error_message":"Internal Server Error"}'
+GENERIC_500: Final = (500, b'{"error_code":500,"error_message":"Internal Server Error"}')
+TOO_MANY: Final = (
+    429,
+    b'{"error_code":429,"error_message":"Too Many Requests.  Exceeded Rate Limit"}',
+)
+BAD_GATEWAY: Final = (502, b"<html>502 Bad Gateway</html>")
+ROWS: Final = {
+    "releases": 3,
+    "sources": 2,
+    "source_releases": 3,
+    "release_series": 4,
+    "category_children": 3,
+    "category_series": 4,
+}
 RUNS: Final = Path(".cache/raw/fred/catalog")
 
 
@@ -144,22 +160,24 @@ class Fred(HTTPAdapter):
             limit, offset = (int(n) for n in paging.split("&offset="))
             doc = {**TODAY, "order_by": "series_id", "sort_order": "asc", "count": len(items)}
             doc |= {"offset": offset, "limit": limit, name: items[offset:][:limit]}
-        status, body = 200, json.dumps(doc).encode()
-        match self.faults.get(what, []).copy():
-            case [Exception() as error, *_]:
-                del self.faults[what][0]
-                raise error
-            case [(int(status), bytes(body)), *_]:
-                del self.faults[what][0]
-            case _:
-                time.sleep(self.lag)
+        status, body = 200, json.dumps(doc, separators=(",", ":")).encode()
         cached = listing in ("releases?", "category/children?category_id=0")
+        modified = f"{'Thu, 03' if cached else 'Fri, 04'} Dec 2026 23:59:59 GMT"
+        headers = {"Content-Length": str(len(body)), "Last-Modified": modified}
+        match (faults := self.faults.get(what, [])) and faults.pop(0):
+            case []:
+                time.sleep(self.lag)
+            case Exception() as error:
+                raise error
+            case "no Last-Modified":
+                del headers["Last-Modified"]
+            case "Ctrl-C":
+                signal.raise_signal(signal.SIGINT)
+            case (int(status), bytes(body)):
+                headers["Content-Length"] = str(len(body))
         raw = HTTPResponse(
             body=io.BytesIO(body),
-            headers={
-                "Content-Length": str(len(body)),
-                "Last-Modified": f"{'Thu, 03' if cached else 'Fri, 04'} Dec 2026 23:59:59 GMT",
-            },
+            headers=headers,
             status=status,
             reason=http.HTTPStatus(status).phrase,
             preload_content=False,
@@ -177,6 +195,8 @@ def fred(monkeypatch: pytest.MonkeyPatch, lake: Lake) -> Fred:
     monkeypatch.setenv("FRED_API_KEY", KEY)
     monkeypatch.setattr(catalog, "LIMIT", 2)
     monkeypatch.setattr(catalog, "BACKOFF_S", 0.0)
+    monkeypatch.setattr(catalog, "SKEW_S", 0.0)
+    monkeypatch.setattr(time, "time", lambda: 59.99)  # a 429 waits 10 ms for the next UTC minute
     return fake
 
 
@@ -192,13 +212,13 @@ def landed(lake: Lake) -> dict[str, int]:
 
 
 def test_v15_declares_each_table_as_land_writes_it(lake: Lake) -> None:
-    for name, schema in catalog.SCHEMAS.items():
-        assert lake(f"from lake.raw.fred.catalog.{name} limit 0").schema == schema
+    for name, sweep in catalog.SWEEPS.items():
+        assert lake(f"from lake.raw.fred.catalog.{name} limit 0").schema == sweep.columns
         nullable = lake(f"describe lake.raw.fred.catalog.{name}").filter(pl.col("null") == "YES")
-        assert set(nullable["column_name"]) == {"link", "notes"} & set(schema)
-        assert list(schema.items())[-3:] == list(LINEAGE_SCHEMA.items())
+        assert set(nullable["column_name"]) == {"link", "notes"} & set(sweep.columns)
+        assert list(sweep.columns.items())[-3:] == list(LINEAGE_SCHEMA.items())
     with open_lake() as con:
-        assert tables(con, "raw", "fred.catalog") == sorted(catalog.SCHEMAS)
+        assert tables(con, "raw", "fred.catalog") == sorted(catalog.SWEEPS)
 
 
 def test_fetch_asks_the_plan_once_and_lands_every_item(
@@ -208,15 +228,7 @@ def test_fetch_asks_the_plan_once_and_lands_every_item(
     fetch()
     assert fred.sent == PLAN
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        [f"lake.raw.fred.catalog.{name}", str(rows), "rows"]
-        for name, rows in [
-            ("releases", 3),
-            ("sources", 2),
-            ("source_releases", 3),
-            ("release_series", 4),
-            ("category_children", 3),
-            ("category_series", 4),
-        ]
+        [f"lake.raw.fred.catalog.{name}", str(rows), "rows"] for name, rows in ROWS.items()
     ]
     (run_dir,) = RUNS.iterdir()
     sourced_at = datetime.strptime(run_dir.name, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
@@ -251,31 +263,50 @@ def test_fetch_asks_the_plan_once_and_lands_every_item(
     assert lake(
         f"select distinct {', '.join(LINEAGE)} from lake.raw.fred.catalog.releases"  # noqa: S608
     ).rows() == [(date(2026, 12, 3), datetime(2026, 12, 3, 23, 59, 59, tzinfo=UTC), sourced_at)]
-    held = list(run_dir.rglob("*.*"))
+    # a held response is FRED's bytes behind the id asked for and its Last-Modified, never the key
+    held = {
+        p.relative_to(run_dir).as_posix(): gzip.decompress(p.read_bytes())
+        for p in run_dir.rglob("*.*")
+    }
     assert len(held) == len(PLAN)
-    assert not any(KEY.encode() in gzip.decompress(p.read_bytes()) for p in held)
+    assert not any(KEY.encode() in line for line in held.values())
+    sent = {"count": 3, "offset": 2, "limit": 2, "seriess": [series("C")]}
+    assert (
+        held["category_series/1_2.json.gz"]
+        == json.dumps(
+            {"id": 1, "last_modified": "Fri, 04 Dec 2026 23:59:59 GMT", **TODAY}
+            | {"order_by": "series_id", "sort_order": "asc", **sent},
+            separators=(",", ":"),
+        ).encode()
+    )
 
 
-@pytest.mark.parametrize(
-    "fault",
-    [
-        (500, GENERIC_500),
-        (502, b"<html>502 Bad Gateway</html>"),
-        (200, b"<html>not JSON</html>"),
-        (429, b'{"error_code":429,"error_message":"Too Many Requests.  Exceeded Rate Limit"}'),
-        niquests.ConnectionError(f"reset by peer: /fred/category/children?api_key={KEY}"),
-    ],
-)
-def test_a_transient_failure_is_retried_and_never_logs_the_key(
-    fred: Fred, lake: Lake, logs: list[str], monkeypatch: pytest.MonkeyPatch, fault: Fault
+def test_transient_failures_are_retried_and_never_log_the_key(
+    fred: Fred, lake: Lake, logs: list[str]
 ) -> None:
-    monkeypatch.setattr(time, "time", lambda: 59.99)  # a 429 waits for the next UTC minute
-    what = "category/children?category_id=1"
-    fred.faults[what] = [fault, fault]
+    fred.faults = {
+        "category/children?category_id=1": [GENERIC_500, BAD_GATEWAY],
+        "category/children?category_id=2": [
+            (200, b"<html>not JSON</html>"),
+            (200, b'{"error_message":"no list"}'),
+            (200, b'{"categories":[{"id":"a type FRED never sent","name":"x","parent_id":2}]}'),
+            "no Last-Modified",
+        ],
+        "release/series?release_id=10&limit=2&offset=2": [
+            niquests.ConnectionError(f"reset by peer: /fred/release/series?api_key={KEY}"),
+            TimeoutError("a socket error niquests did not wrap"),
+        ],
+        # pacing: however many, they spend no retry
+        "sources?limit=2&offset=0": [TOO_MANY] * (catalog.RETRIES + 2),
+    }
+    retried = [what for what, faults in fred.faults.items() for _ in faults]
     fetch()
-    assert sorted(fred.sent) == sorted([*PLAN, what, what])
-    assert sum(landed(lake).values()) == 19
-    assert sum(line.startswith(f"{what}: ") for line in logs) == 2
+    assert sorted(fred.sent) == sorted([*PLAN, *retried])
+    assert landed(lake) == ROWS
+    assert sorted(line.partition(": ")[0] for line in logs if "; again in " in line) == sorted(
+        retried
+    )
+    assert "api_key=***" in "\n".join(logs)
     assert KEY not in "\n".join(logs)
 
 
@@ -283,51 +314,83 @@ def test_a_transient_failure_is_retried_and_never_logs_the_key(
     ("faults", "attempts"),
     [
         ([(400, b'{"error_code":400,"error_message":"Bad Request.  No such category."}')], 1),
-        ([(500, GENERIC_500.replace(b'r"', b'r.  Start date must come first"'))], 1),
+        ([(500, GENERIC_500[1].replace(b'r"', b'r.  Start date must come first"'))], 1),
+        ([(500, GENERIC_500[1] + b"\n"), (404, b"<html>Not Found</html>")], 2),
         ([(403, f"<H1>Access Denied</H1> /fred/category/series?api_key={KEY}".encode())], 1),
-        ([(502, b"<html>502 Bad Gateway</html>")] * catalog.ATTEMPTS, catalog.ATTEMPTS),
-        ([(200, json.dumps({"count": 5, "seriess": [series("C")]}).encode())], 1),
+        ([BAD_GATEWAY] * (catalog.RETRIES + 1), catalog.RETRIES + 1),
+        (["no Last-Modified"] * (catalog.RETRIES + 1), catalog.RETRIES + 1),
     ],
 )
-def test_a_request_that_fails_for_good_or_a_short_listing_lands_nothing(
+def test_a_request_that_fails_for_good_lands_nothing(
     fred: Fred, lake: Lake, faults: list[Fault], attempts: int
 ) -> None:
     what = "category/series?category_id=3&limit=2&offset=0"
-    fred.faults[what] = faults
-    with pytest.raises((SystemExit, ValueError)) as failed:
+    fred.faults[what] = faults.copy()
+    with pytest.raises(SystemExit, match="--resume") as failed:
         fetch()
+    assert str(failed.value).startswith(f"OSError: {what}: ")
     assert fred.sent.count(what) == attempts
     assert KEY not in str(failed.value)
     assert sum(landed(lake).values()) == 0
 
 
-def test_a_stopped_run_resumes_without_refetching_what_it_holds(fred: Fred, lake: Lake) -> None:
+def test_a_listing_short_of_its_count_keeps_the_rows_of_the_run_before(
+    fred: Fred, lake: Lake, tmp_path: Path
+) -> None:
+    first, second = (Run(datetime(2026, 12, 4, 1, 25, s, tzinfo=UTC), tmp_path) for s in (0, 1))
+    for run in (first, second):
+        run.dir("fred.catalog").mkdir(parents=True)
+    catalog.crawl(KEY, first.dir("fred.catalog"))
+    assert catalog.land(first) == ROWS
+    # the last table landed misses FRED's count: the five before it are rolled back with it
+    short = json.dumps({"count": 5, "seriess": [series("C")]}).encode()
+    fred.faults["category/series?category_id=3&limit=2&offset=0"] = [(200, short)]
+    catalog.crawl(KEY, second.dir("fred.catalog"))
+    with pytest.raises(ValueError, match=r"ids \[3\].*category_series/<id>_\*\.json\.gz.*--resume"):
+        catalog.land(second)
+    for name in catalog.SWEEPS:
+        stamps = lake(f"select distinct {SOURCED_AT} from lake.raw.fred.catalog.{name}")  # noqa: S608
+        assert stamps.item() == first.sourced_at
+
+
+@pytest.mark.parametrize("stopped_by", [(403, b"<H1>Access Denied</H1>"), "Ctrl-C"])
+def test_a_stopped_run_resumes_without_refetching_what_it_holds(
+    fred: Fred, lake: Lake, stopped_by: Fault
+) -> None:
+    """The edge's 403 stops the crawl at once; a SIGINT reaches the main thread within a second,
+    and the request that was answered meanwhile is held like any other."""
+    with pytest.raises(SystemExit, match="--resume: no run under"):
+        fetch("--resume")
     roots = [
         "category/children?category_id=0",
         "releases?limit=2&offset=0",
         "sources?limit=2&offset=0",
     ]
-    fred.faults[roots[0]] = [(403, b"<H1>Access Denied</H1>")]
-    fred.lag = 0.05  # the edge's 403 is back while the other two roots are still in flight
+    fred.faults[roots[0]] = [stopped_by]
+    fred.lag = 0.2  # the crawl is stopped while the other two roots are still in flight
     with pytest.raises(SystemExit, match="--resume"):
         fetch()
     (run_dir,) = RUNS.iterdir()
-    assert sorted(fred.sent) == roots  # what the two held lead to was never asked
-    assert len(list(run_dir.rglob("*.json.gz"))) == 2
     assert sum(landed(lake).values()) == 0
+    refused = roots[: stopped_by != "Ctrl-C"]
+    if refused:
+        assert set(fred.sent) <= set(roots)  # what the roots in flight lead to was never asked
+    assert len(list(run_dir.rglob("*.json.gz"))) == len(fred.sent) - len(refused)
+    # a power loss mid-write leaves the part written aside, which is not a response
+    (run_dir / "category_children" / "0_0.json.tmp").write_bytes(b"\x1f\x8b")
     fred.lag = 0.0
     fetch("--resume")
-    assert len(fred.sent) - 1 == len(PLAN)
-    assert sorted(set(fred.sent)) == sorted(PLAN)
+    assert sorted(fred.sent) == sorted([*PLAN, *refused])  # nothing held was asked again
     assert list(RUNS.iterdir()) == [run_dir]
-    assert sum(landed(lake).values()) == 19
+    assert landed(lake) == ROWS
 
 
 def test_no_window_holds_more_request_starts_than_the_limit(
     fred: Fred, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(catalog, "PER_WINDOW", 6)
-    monkeypatch.setattr(catalog, "WINDOW_S", 0.15)
+    monkeypatch.setattr(catalog, "WINDOW_S", 0.2)
+    fred.faults["sources?limit=2&offset=0"] = [GENERIC_500]  # a retry is a request start too
     fetch()
-    assert len(fred.at) == len(PLAN)
-    assert min(later - earlier for earlier, later in zip(fred.at, fred.at[6:], strict=False)) > 0.1
+    assert len(fred.at) == len(PLAN) + 1
+    assert min(later - earlier for earlier, later in zip(fred.at, fred.at[6:], strict=False)) > 0.19
