@@ -4,7 +4,7 @@ A run's raw downloads land in ``.cache/raw/<source>/<dataset>/<sourced_at>/<name
 the cache mirrors the lake path of what it feeds (``lake.raw.<source>.<dataset>``), the directory
 stamp is the rows' ``dd_sourced_at`` and the file stamp their ``dd_as_at_date``. It is lineage
 only: nothing reads an earlier run, change detection compares against the lake. The exception is
-``dd_scrape.fred.catalog``, whose ``--resume`` continues a run from the responses it holds.
+``dd_scrape.fred``, whose ``--resume`` continues a run from the responses it holds.
 """
 
 from datetime import datetime
