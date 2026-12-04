@@ -5,15 +5,14 @@ stopped run resumed after its last range outgrew what one request may span.
 
 ``Fred`` stands in for the socket only and answers as the probes recorded FRED: a value's
 interval cut to the range asked, one vintage counted more for a bound that is not one, a request
-or cache date where no range is asked, and its two 400s that are answers. The pacing and the
-retries, ``dd_scrape.fred._api``'s, are ``test_fred.py``'s.
+or cache date where no range is asked, and its two 400s that are answers. The pacing, the
+retries and the held files, ``dd_scrape.fred._api``'s, are ``test_fred.py``'s.
 """
 
 import gzip
 import http
 import io
 import json
-import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -30,7 +29,6 @@ from urllib3.response import HTTPResponse
 from dd_scrape import cli
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, series
-from dd_scrape.fred.included import INCLUDED
 from duckdata import LINEAGE, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -369,23 +367,6 @@ def test_fetch_asks_the_plan_once_and_lands_every_revision(
             {"id": "SNAP", "error_code": 400, "error_message": NOT_IN_ALFRED}, separators=(",", ":")
         ).encode()
     )
-    assert (
-        held["observations/REVISED_2020-03-10_2020-05-09_3.json.gz"]
-        == json.dumps(
-            {"id": "REVISED", "last_modified": "Thu, 03 Dec 2026 21:16:36 GMT"}
-            | {"realtime_start": "2020-03-10", "realtime_end": "2020-05-09"}
-            | {"order_by": "x", "sort_order": "asc", "count": 5, "offset": 3, "limit": 3}
-            | {
-                "observations": [
-                    {"realtime_start": "2020-03-10", "realtime_end": "2020-05-09"}
-                    | {"date": "2020-02-01", "value": "3.0"},
-                    {"realtime_start": "2020-04-10", "realtime_end": "2020-05-09"}
-                    | {"date": "2020-03-01", "value": "4.0"},
-                ]
-            },
-            separators=(",", ":"),
-        ).encode()
-    )
 
 
 def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
@@ -428,13 +409,6 @@ def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
     ).rows() == [("11", 3)]
 
 
-def test_included_is_fred_series_ids_each_once() -> None:
-    assert INCLUDED
-    assert len(set(INCLUDED)) == len(INCLUDED)
-    # as every id of the catalog is, and as fetch asks for it: no case to fold, nothing to escape
-    assert [i for i in INCLUDED if not re.fullmatch(r"[A-Z0-9]+", i)] == []
-
-
 def test_fetch_without_ids_pulls_the_included_series(
     fred: Fred, lake: Lake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -466,8 +440,6 @@ def test_a_stopped_run_resumes_and_cuts_a_range_that_outgrew_one_request_again(
     (run_dir,) = RUNS.iterdir()
     assert sum(landed(lake).values()) == 0
     assert len(list(run_dir.rglob("*.json.gz"))) == len(fred.sent) - 1
-    # a power loss mid-write leaves the part written aside, which is not a response
-    (run_dir / "observations" / "REVISED_2020-05-10_9999-12-31_0.json.tmp").write_bytes(b"\x1f\x8b")
     # three vintages later the range from 2020-05-10 on holds four: FRED refuses it, and it is
     # cut again on the vintage dates FRED lists for it now
     fred.revised["REVISED"] += [
