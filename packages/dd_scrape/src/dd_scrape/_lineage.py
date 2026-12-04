@@ -24,7 +24,7 @@ schema."""
 
 
 def stamp(
-    frame: pl.LazyFrame, *, effective_date: pl.Expr, as_at: datetime, sourced_at: datetime
+    frame: pl.LazyFrame, *, effective_date: pl.Expr, as_at: datetime | pl.Expr, sourced_at: datetime
 ) -> pl.LazyFrame:
     """``frame`` plus the three lineage columns, last, in ``LINEAGE`` order.
 
@@ -39,7 +39,8 @@ def stamp(
         A ``pl.Date`` expression, per row or a literal; whatever it is named, it lands as
         ``dd_effective_date``.
     as_at
-        The server's ``Last-Modified`` of the file that delivered the rows, tz-aware.
+        The server's ``Last-Modified`` of the file that delivered the rows, tz-aware; a
+        ``Datetime("us", "UTC")`` expression where the frame's rows came from several files.
     sourced_at
         The start of the run that downloaded the rows, tz-aware.
 
@@ -49,10 +50,12 @@ def stamp(
         ``frame`` with ``dd_effective_date``, ``dd_as_at_date`` and ``dd_sourced_at`` appended,
         the two stamps converted to UTC.
     """
-    if as_at.utcoffset() is None or sourced_at.utcoffset() is None:
+    if any(isinstance(s, datetime) and s.utcoffset() is None for s in (as_at, sourced_at)):
         raise ValueError(f"a lineage stamp is naive, it must be tz-aware: {as_at=}, {sourced_at=}")
+    if isinstance(as_at, datetime):
+        as_at = pl.lit(as_at.astimezone(UTC), LINEAGE_SCHEMA[AS_AT_DATE])
     return frame.with_columns(
         effective_date.alias(EFFECTIVE_DATE),
-        pl.lit(as_at.astimezone(UTC), LINEAGE_SCHEMA[AS_AT_DATE]).alias(AS_AT_DATE),
+        as_at.alias(AS_AT_DATE),
         pl.lit(sourced_at.astimezone(UTC), LINEAGE_SCHEMA[SOURCED_AT]).alias(SOURCED_AT),
     )
