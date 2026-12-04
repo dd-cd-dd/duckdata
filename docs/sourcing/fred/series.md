@@ -25,6 +25,9 @@ Per series the scraper asks for its vintage dates, then for every value each obs
 
 | Fact | Evidence |
 |---|---|
+| With no realtime parameters every endpoint but `series/vintagedates` answers for today, and the `realtime_start` and `realtime_end` on each row are one request or cache date | Fetched 2026-12-04: IHLIDXUS rows said 2026-11-18, DFEDTAR 2026-10-26, FEDFUNDS 2026-12-03 and, minutes later, 2026-12-01. The vintage is stated only over a range ([real-time periods][rt]) |
+| Over the whole range a row is one value of one date with the days it held, both inclusive, `9999-12-31` if it still does | Per date the intervals leave no gap and consecutive rows differ in value; the rows ending `9999-12-31` equal the plain response (21 of 21 series) |
+| Largest page: 100,000 observations, 10,000 vintage dates | `limit=100001` and `limit=10001` are a 400 "Variable limit is not between 1 and N". `count` is the true total, an offset past the end a 200 with an empty list, and 4 pages of 10,000 equal the one 32,302-row response. `series/tags` echoes `limit` 1,000 by default; more was not tried (unverified) |
 | A realtime range may hold 2,000 vintage dates | 2,001 is a 400 "There are N vintage dates in the specified real-time period ... exceeds the maximum number of vintage dates allowed for this file type (2000)" |
 | A bound that is a real date but not a vintage date counts as one more | 2,000 inside with a non-vintage end: 400 reporting 2,001; 1,999: 200. `1776-07-04` and `9999-12-31` add nothing. Hence 1,999 per range |
 | A request over part of the range clips each row's `realtime_start` and `realtime_end` to it | DFF: 74,604 rows over 3 ranges for 28,118 value versions. Per date, sorted by `realtime_start`, a row is kept when its value differs from the row before: this reproduced the unwindowed rows exactly (FEDFUNDS 923) |
@@ -72,5 +75,8 @@ uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the la
 | Revised | Yes, and FRED keeps every revision it saw as a vintage (ALFRED), back to the day it began tracking the series. Not for the series ALFRED does not hold, where a revision is caught only between two pulls |
 | Dropped upstream | Licence-windowed series lose their oldest observations (SP500 and DJIA serve ten years, BAMLH0A0HYM2 three) |
 | Detecting a change | `Last-Modified` of `series` and `series/observations` is the series' last update; the scraper does not use it yet and pulls everything each run |
+| `dd_effective_date` | An observation's own `date`, with no lag; in `series`, `release` and `tags`, whose rows state no period, the UTC date of `dd_as_at_date` ([lineage](../../dev/ARCHITECTURE.md#effective-date)) |
+| History kept in the lake | `observations` keeps every row any pull has seen. `series`, `release` and `tags` hold FRED's answer at the last pull of the series; what they held before survives only as DuckLake snapshots |
 
 [v1]: https://fred.stlouisfed.org/docs/api/fred/
+[rt]: https://fred.stlouisfed.org/docs/api/fred/realtime_period.html

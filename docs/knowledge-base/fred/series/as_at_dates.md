@@ -42,24 +42,24 @@ SP500 and DJIA also serve only a rolling ten years ("FRED and its associated ser
 
 ## Queries
 
-On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`. Dates are `YYYY-MM-DD` strings and compare correctly as text.
+On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`. Dates are `YYYY-MM-DD` strings and compare correctly as text. The series queried are in the lake (those of `dd_scrape.fred.included`) and the results quoted were read from it on 2026-12-04; GDP, PAYEMS, UNRATE, CPIAUCSL and DGS10, cited elsewhere in this file, were probed but not landed.
 
-1. The latest value of every observation of one series; this equalled FRED's own plain response on 21 of 21 series.
+1. The latest value of every observation of one series; this equalled FRED's own plain response on 21 of 21 probed series and, in the lake, on 18 of 18.
 
 ```sql
 select date, arg_max(value, (realtime_start, dd_sourced_at)) as value
 from duckdata.raw.fred.series.observations
-where series_id = 'GDP'
+where series_id = 'FEDFUNDS'
 group by all
 order by date;
 ```
 
-2. The series as known on a day. GDP for 2019-10-01 read `21734.266` on 2020-01-30, `21729.124` on 2020-04-01 and reads `21933.217` today.
+2. The series as known on a day. JTSJOL for 2015-04-01 read `5376` on 2015-06-15 and reads `5598` today; the 173 dates known that day equal FRED's own answer for it (`realtime_start=realtime_end=2015-06-15`).
 
 ```sql
 select date, arg_max(value, (realtime_start, dd_sourced_at)) as value
 from duckdata.raw.fred.series.observations
-where series_id = 'GDP' and realtime_start <= '2020-04-01'
+where series_id = 'JTSJOL' and realtime_start <= '2015-06-15'
 group by all
 order by date;
 ```
@@ -80,7 +80,7 @@ order by date;
 with first_seen as (
     select date, min(realtime_start) as vintage
     from duckdata.raw.fred.series.observations
-    where series_id = 'GDP'
+    where series_id = 'FEDFUNDS'
     group by all
 ),
 
@@ -97,7 +97,7 @@ where date > latest_date_before
 order by date;
 ```
 
-5. Every version of one observation with its interval and the units it was published in: `234` and `234.1` under `Index 1967=100`, then `.`, then `78.0` under `Index 1982-1984=100`.
+5. Every version of one observation with its interval and the units it was published in: `.` under `Percent Change from Year Ago` until 2021-02-09, then `-1.5` under `Percent Change from Feb 01, 2020`.
 
 ```sql
 select
@@ -111,7 +111,7 @@ select
 from duckdata.raw.fred.series.observations as o
 inner join duckdata.raw.fred.series.series as s
     on o.series_id = s.id and o.realtime_start between s.realtime_start and s.realtime_end
-where o.series_id = 'CPIAUCSL' and o.date = '1980-01-01'
+where o.series_id = 'IHLCHGUS' and o.date = '2020-02-29'
 order by o.realtime_start, o.dd_sourced_at;
 ```
 

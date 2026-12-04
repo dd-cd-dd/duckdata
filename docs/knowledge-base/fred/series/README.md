@@ -8,7 +8,7 @@ What FRED holds about one series: its values with every revision FRED kept, the 
 | Effective date | `date`: the day, the first day of a month, quarter or year, or the stated day of a week |
 | As-at date | `realtime_start`: the [ALFRED](https://alfred.stlouisfed.org/) vintage, a US Central calendar date. Null for a series ALFRED does not hold |
 | Values | FRED's strings, never cast; `.` is missing |
-| Coverage | The series asked for, not all of FRED. Every other series is in `duckdata.raw.fred.catalog`, without values |
+| Coverage | The series asked for, not all of FRED: as pulled on 2026-12-04, the 18 of `dd_scrape.fred.included` (165,968 value versions; the local lake also holds DGS2, INDPRO, PAYEMS and TOTBKCR from verification runs). Every other series is in `duckdata.raw.fred.catalog`, without values |
 | Not here | Categories (`duckdata.raw.fred.catalog.category_series`), anything FRED computes on request (`units=`, `frequency=`), release calendars |
 
 ## Tables
