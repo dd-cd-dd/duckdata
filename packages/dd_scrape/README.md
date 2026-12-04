@@ -20,7 +20,8 @@ migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run i
 is no option to point it elsewhere. `series_id` is a column, not a table name. Source file names never change: the CLI,
 the cache and the `filename` column spell a file as BLS does (`oe.series`, `sm.data_type`,
 `qcew.2024_qtrly_singlefile`), and `--db` takes BLS's own database codes. See `docs/dev/ARCHITECTURE.md` for the
-layout and each dataset's file under `docs/sourcing/bls/` for its source. HMDA has its own section below.
+layout and each dataset's file under `docs/sourcing/bls/` for its source. HMDA and FRED's catalog have their own
+sections below.
 
 OEWS also has a second source, because its `time.series` directory only ever holds the current release: the yearly
 all-data workbooks at `https://www.bls.gov/oes/special-requests/oesm<YY>all.zip` (May 2011 on), each its own all-text
@@ -318,6 +319,64 @@ hmda.fetch(run, "hmda.snapshot_2025_ts")  # FetchResult(name, status, as_at, byt
 hmda.partition_as_at("hmda.snapshot_2025_ts")  # the dd_as_at_date the partition holds (None: never sunk)
 ```
 
+## FRED catalog (`dd-scrape fred catalog`, `dd_scrape.fred.catalog`)
+
+FRED's catalog from `https://api.stlouisfed.org/fred` (needs `FRED_API_KEY`) into `lake.raw.fred.catalog`, declared by
+`incubator/V15__raw_fred_catalog.sql`: one table per endpoint swept, one row per item of its response lists. The
+measured facts behind every choice (rate limit, status codes, the request plan) are in
+`docs/sourcing/fred/requests.md`.
+
+| Table | Endpoint | Asked for | Requests |
+|---|---|---|---:|
+| `releases` | `releases` | once | 1 |
+| `sources` | `sources` | once | 1 |
+| `source_releases` | `source/releases` | every source (`source_id`) | 127 |
+| `release_series` | `release/series` | every release (`release_id`): every series, once | 1,131 |
+| `category_children` | `category/children` | every category from the root, 0 (`category_id`) | 5,202 |
+| `category_series` | `category/series` | every category but the root (`category_id`) | 5,602 |
+
+- **Sweeps are data.** `SWEEPS` holds one `Sweep` per table (request template, id parameter, list key, item fields,
+  which sweeps each item's `id` leads to); `Crawl.fetch` (one request), `crawl` (the schedule) and `land` (the six
+  tables) have no per-endpoint code.
+- **As published.** Columns are the id asked for (where the endpoint takes one), then the item's fields under FRED's
+  names in response order with their JSON types (dates and timestamps stay the strings FRED sent), then lineage.
+  `notes` and `link` are null where FRED omits the key (it never sends them null or empty); every other column is
+  NOT NULL. The envelope is paging state and is not kept; its `count` is checked. Nothing is derived, joined or
+  deduplicated: a release appears once per source in `source_releases`, a series once per category in
+  `category_series`.
+- **Schedule.** 8 threads behind one limiter of 118 request starts per rolling 60 s, retries included. The further
+  pages of a listing go to the front of the queue as soon as page 0 gives `count`; what a response discovers (a
+  release's series, a category's children and series) goes to the back, so the tree is walked breadth-first. About
+  12,064 requests, 100 minutes.
+- **Retries.** A 429 waits until 1 s into the next UTC minute and spends no retry. A timeout, a reset, a 502, the
+  generic 500 and a 200 that does not read as the page expected (no `Last-Modified`, not JSON, no list, a type FRED
+  never sent) are retried 5 times with back-off, 2 s doubling to 32 s. Anything else (400, 404, a 500 with its own
+  message, the edge's 403) fails at once. The first request to fail for good stops the crawl before another starts.
+- **Resumable.** Every response is one gzipped line in
+  `.cache/raw/fred/catalog/<stamp>/<table>/<id>_<offset>.json.gz` (`id` is 0 where the endpoint takes none): FRED's
+  JSON object as sent behind two keys of ours, `id` and `last_modified`, written aside, fsynced, then renamed. A
+  file that exists is complete and is never requested again: `--resume` re-enters the latest run directory, reads
+  what it holds for the requests it leads to and fetches only the rest. This is the one dataset whose cache is read
+  back. A run that ends early (a failed request, Ctrl-C, a failed landing) exits non-zero, names the run directory
+  and says to run again with `--resume`; the API key is never in a file, a log line or an error.
+- **All or nothing.** The six tables are replaced in one transaction, only after every response is held, the pages
+  of every listing hold the `count` each of them states, and the lake wrote as many rows as the pages hold items. A
+  listing that changed between its pages fails the landing and names its ids: delete `<table>/<id>_*.json.gz` for
+  each, then `--resume`.
+- **Lineage.** `dd_as_at_date` is the `Last-Modified` of the response that delivered the row: hours before the run
+  for a list FRED serves from its cache, during the run for a series page (so it can be later than `dd_sourced_at`).
+  `dd_effective_date` is its UTC date, as for any row with no period. `dd_sourced_at` is the run's start, kept by a
+  resumed run.
+- **Measured** (2026-12-04, 213 live requests pruned to sweeps 1-3, five releases and a 14-category subtree, killed
+  twice and resumed): 198 responses each answered once, 42,960 items landed equal to the bodies received field by
+  field. Offline at the real size (7,533 files, 2.48 GB of JSON, 1.92M rows): a resume re-reads everything held in
+  4 s, and landing takes 10 s at 4.7 GB peak RSS.
+
+```bash
+uv run dd-scrape fred catalog fetch            # the whole catalog: 12,064 requests, about 100 minutes
+uv run dd-scrape fred catalog fetch --resume   # continue the latest run after it died: nothing held is requested again
+```
+
 ## Full rebuild
 
 Wiping the cache and the lake and rebuilding full history, one process per dataset in parallel. Run from the repo
@@ -329,7 +388,7 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 ```sh
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
 uv run incubate init
-uv run incubate migrate               # V1..V14
+uv run incubate migrate               # V1..V15
 mkdir -p .cache                       # home of the lock files below
 ```
 

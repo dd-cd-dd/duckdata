@@ -49,7 +49,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V12__data_bls_ces_by_question.sql` drops V8's `monthly` and `annual` and declares the four tables `dd-clean bls build` writes to `lake.data.bls.ces` (`monthly`, `annual`, `diffusion`, `collection_rates`), NOT NULL on every column but the measures and the supersector and NAICS columns; their columns must match the schemas in `dd_clean.bls.CES_TABLES` exactly (`docs/knowledge-base/bls/ces/clean_tables.md`)
 - `V13__data_bls_sae_by_question.sql` creates `lake.data.bls.sae` and declares the nine tables `dd-clean bls build` writes there, NOT NULL on every column but the measures (never `employment_not_seasonally_adjusted`); their columns must match the schemas in `dd_clean.bls.SAE_TABLES` exactly (`docs/knowledge-base/bls/sae/clean_tables.md`)
 - `V14__data_bls_qcew_by_geography.sql` drops `quarterly` and `annual` and declares the twelve tables `dd-clean bls build` writes to `lake.data.bls.qcew`, NOT NULL on every column but the measures (and on every column of `csa_*`); their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/knowledge-base/bls/qcew/clean_tables.md`)
-- `V15__raw_fred_catalog.sql` creates `lake.raw.fred` and `lake.raw.fred.catalog` and declares the six tables `dd-scrape fred catalog fetch` replaces together, NOT NULL on every column but `link` and `notes` (null where FRED omits the key); their columns must match `dd_scrape.fred.catalog.SCHEMAS` exactly
+- `V15__raw_fred_catalog.sql` creates `lake.raw.fred` and `lake.raw.fred.catalog` and declares the six tables `dd-scrape fred catalog fetch` replaces together, NOT NULL on every column but `link` and `notes` (null where FRED omits the key); their columns must match each `dd_scrape.fred.catalog.SWEEPS[table].columns` exactly
 - A schema change ships as a new `V16+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
 - `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
@@ -61,7 +61,7 @@ The short form; the commands per dataset, the concurrency rules and the verifica
 # 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
 uv run incubate init
-uv run incubate migrate               # V1..V14
+uv run incubate migrate               # V1..V15
 mkdir -p .cache                       # home of the lock files below
 
 # 2. one process per dataset, in parallel; within a dataset, in order

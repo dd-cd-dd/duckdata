@@ -164,8 +164,10 @@ shares one `dd_sourced_at` across its dataset directories; the directories are c
 and an existing one is an error (two runs of one dataset in the same second must not share a
 directory). The cache is lineage only: nothing reads an earlier run, and old run directories can be
 deleted freely. The one exception is a crawl of thousands of API responses (`dd-scrape fred catalog
-fetch`): its run directory holds one file per response, `<table>/<id>_<offset>.json.gz`, and
-`--resume` continues the latest one, reading what it holds instead of fetching it again.
+fetch`): its run directory holds one file per response, `<table>/<id>_<offset>.json.gz` (the
+response's `Last-Modified` is a key in the file, not a stamp in its name), and `--resume` re-enters
+the latest one, reading what it holds instead of fetching it again. A new run still refuses an
+existing directory.
 
 ## Lineage
 
