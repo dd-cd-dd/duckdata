@@ -49,7 +49,7 @@ flowchart LR
     src(["bls.gov"])
     cache[/".cache/raw/bls/oews/"/]
 
-    subgraph lake["lake · DuckLake (duckdata/catalog.sqlite + parquet)"]
+    subgraph lake["lake · DuckLake (Postgres catalog + parquet)"]
         raw_oews[("duckdata.raw.bls.oews<br/>series · data_1_alldata · ...<br/>oesm11all .. oesm25all")]
         data_oews[("duckdata.data.bls.oews<br/>national_occupation · state · metro · ...<br/>series")]
     end
@@ -72,7 +72,7 @@ measurements are in [lake-patterns.md](lake-patterns.md#publishing).
 ```mermaid
 flowchart LR
     subgraph local["local lake · canonical, full history"]
-        sqlite[("duckdata/catalog.sqlite")]
+        sqlite[("Postgres catalog<br/>localhost:6543")]
         parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>live and ended files"/]
     end
 
@@ -101,8 +101,8 @@ flowchart LR
     cache <-- "HEAD: Content-Length<br/>GET Range: bytes=a-b → 206" --> client
 ```
 
-- **Build** (`dd-flock build`): the SQLite catalog is copied into a DuckDB file, because DuckDB reads
-  SQLite over HTTP 4 KB a request. The copy's data path is the site's URL and it is expired to the
+- **Build** (`dd-flock build`): the Postgres catalog is copied into a DuckDB file, because a browser reads
+  only a file over HTTPS. The copy's data path is the site's URL and it is expired to the
   latest snapshot, so it names exactly the live data and delete files; those are hardlinked into
   `site/duckdata/` at the same relative paths. The published lake has no time travel.
 - **Deploy** (`wrangler pages deploy site`): every deployment lists the whole site, but only files

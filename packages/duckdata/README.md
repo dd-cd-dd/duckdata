@@ -3,13 +3,13 @@
 The library of code every duckdata package wants that is not itself extraction, cleaning or
 analysis. For now that is the lake, the paths of its tables and the names of its lineage columns:
 
-- `LAKE`: the DuckDB `ATTACH` target, `ducklake:sqlite:duckdata/catalog.sqlite` (cwd-relative: run
-  from the repo root). `incubator.lake_database()` must return the same string.
+- `LAKE`: the DuckDB `ATTACH` target, `ducklake:postgres:` (the compose Postgres, from the `PG*`
+  variables of `.env`; its data path is cwd-relative: run from the repo root). `incubator.lake_database()` must return the same string.
 - `open_lake(mode="read" | "write", *, target=LAKE)`: a context manager yielding a fresh in-memory
   DuckDB connection, session `TimeZone` `UTC`, with the lake attached as `lake` (read-only unless
   `"write"`). It sets `ducklake_max_retry_count = 100` on every connection: concurrent writers of
-  different tables contend for the SQLite catalog's write lock, and DuckLake's default of 10
-  retries now and then loses a commit to `database is locked`.
+  different tables contend on the catalog, and on the SQLite catalog the lake first had,
+  DuckLake's default of 10 retries now and then lost a commit.
 - `transaction(con)`: a context manager that `begin`s on `con`, commits when the block finishes and
   rolls back (re-raising) when it raises.
 - `Layer` (`"raw" | "data"`) and `DataSet` (`"bls.oews" | "bls.ces" | "bls.sae" | "bls.qcew" |

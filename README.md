@@ -35,7 +35,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - CLI: `uv run incubate init | migrate | repeatable | step <n>` (from the repo root: paths are cwd-relative); also usable as a python library
 
 ### `incubator/`
-- The repo's incubator module: the lake is `ducklake:sqlite:duckdata/catalog.sqlite` with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
+- The repo's incubator module: the lake is `ducklake:postgres:` (the compose Postgres catalog, its connection details in `.env`) with its data under `duckdata/`, and migration state lives in `duckdata/incubator.duckdb` schema `incubator`
 - `egg.sql` hatches the ducklake; versioned migrations live alongside it and build `lake.<layer>.<source>.<dataset>.<table>`, DuckLake schemas nested three deep, from an empty lake (plain `create schema` / `create table`, no `if not exists`), so run `uv run incubate init && uv run incubate migrate` before the first fetch. Every declared table ends with the three lineage columns `dd_effective_date` (`date`), `dd_as_at_date` and `dd_sourced_at` (`timestamptz`), all NOT NULL
 - `V1__lake.sql` sets DuckLake's `target_file_size` to 20 MB for every table (`V11` lowers it), then creates the layers and the sources under them: `lake.raw`, `lake.data`, `lake.raw.bls`, `lake.raw.ffiec`, `lake.data.bls` (a nested schema needs its parent first)
 - `V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql` and `V4__raw_bls_sae.sql` create only the schemas `lake.raw.bls.oews`, `lake.raw.bls.ces` and `lake.raw.bls.sae`: each holds one table per `oe.*` / `ce.*` / `sm.*` file, created or replaced whole by every `dd-scrape bls fetch` sink, which also sets the lineage columns NOT NULL
@@ -51,7 +51,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V14__data_bls_qcew_by_geography.sql` drops `quarterly` and `annual` and declares the twelve tables `dd-clean bls build` writes to `lake.data.bls.qcew`, NOT NULL on every column but the measures (and on every column of `csa_*`); their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/knowledge-base/bls/qcew/clean_tables.md`)
 - `V15__raw_fred_catalog.sql` creates `lake.raw.fred` and `lake.raw.fred.catalog` and declares the six tables `dd-scrape fred catalog fetch` replaces together, NOT NULL on every column but `link` and `notes` (null where FRED omits the key); their columns must match each `dd_scrape.fred.catalog.SWEEPS[table].columns` exactly
 - A schema change ships as a new `V16+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
-- `duckdata/` is generated state and git-ignored: `uv run incubate init` recreates it, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
+- `duckdata/` is generated state and git-ignored. The lake's catalog is a Postgres on port 6543 (`compose.yaml`), its data in `duckdata/postgres/`: `cp .env.example .env` and `mkdir -p duckdata/postgres && docker compose up -d --wait` before anything else. `just` loads `.env`; a bare `uv run` needs `--env-file .env` or `export UV_ENV_FILE=.env`. `uv run incubate init` recreates the lake, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
 ## Rebuilding the lake from nothing
 
@@ -59,7 +59,7 @@ The short form; the commands per dataset, the concurrency rules and the verifica
 
 ```sh
 # 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
-just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
+just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
 uv run incubate init
 uv run incubate migrate               # V1..V15
 mkdir -p .cache                       # home of the lock files below

@@ -10,7 +10,7 @@ lazy [polars](https://pola.rs/): DuckDB only reads the lake, with the projection
 and writes the result (`dd_clean/_polars.py`). `describe` reads the raw tables as
 [narwhals](https://narwhals-dev.github.io/narwhals/) frames over DuckDB relations (`dd_clean/_lake.py`), so they never
 pass through Python. Run it from the repo root: the lake is
-`duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`), relative to the working directory, must be migrated
+`duckdata.LAKE` (`ducklake:postgres:`), must be migrated
 (`incubate migrate`, which runs `incubator/V8__data_bls_ces.sql`, `V9__data_bls_qcew.sql`,
 `V10__data_bls_oews_by_question.sql`, `V12__data_bls_ces_by_question.sql`, `V13__data_bls_sae_by_question.sql` and
 `V14__data_bls_qcew_by_geography.sql`) and must already hold the raw tables (`just seed`).
