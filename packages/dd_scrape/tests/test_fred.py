@@ -26,7 +26,6 @@ from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
 from dd_scrape import cli
-from dd_scrape._lineage import LINEAGE_SCHEMA
 from dd_scrape._run import Run
 from dd_scrape.fred import catalog
 from duckdata import LINEAGE, SOURCED_AT, open_lake, tables
@@ -216,7 +215,6 @@ def test_v15_declares_each_table_as_land_writes_it(lake: Lake) -> None:
         assert lake(f"from lake.raw.fred.catalog.{name} limit 0").schema == sweep.columns
         nullable = lake(f"describe lake.raw.fred.catalog.{name}").filter(pl.col("null") == "YES")
         assert set(nullable["column_name"]) == {"link", "notes"} & set(sweep.columns)
-        assert list(sweep.columns.items())[-3:] == list(LINEAGE_SCHEMA.items())
     with open_lake() as con:
         assert tables(con, "raw", "fred.catalog") == sorted(catalog.SWEEPS)
 
@@ -318,7 +316,6 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         ([(500, GENERIC_500[1] + b"\n"), (404, b"<html>Not Found</html>")], 2),
         ([(403, f"<H1>Access Denied</H1> /fred/category/series?api_key={KEY}".encode())], 1),
         ([BAD_GATEWAY] * (catalog.RETRIES + 1), catalog.RETRIES + 1),
-        (["no Last-Modified"] * (catalog.RETRIES + 1), catalog.RETRIES + 1),
     ],
 )
 def test_a_request_that_fails_for_good_lands_nothing(

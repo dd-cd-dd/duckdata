@@ -66,7 +66,7 @@ class Sweep(NamedTuple):
 
     path: str
     """The request without its key: a template over ``id``, ``limit`` and ``offset``."""
-    by: tuple[str, ...]
+    by: tuple[()] | tuple[str]
     """The parameter ``id`` fills, the table's first column; empty where the endpoint takes none."""
     items: str
     """The list in the response: one row per element."""
