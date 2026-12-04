@@ -250,7 +250,8 @@ def crawl(key: str, run_dir: Path) -> None:
             while todo or running:
                 while todo and len(running) < WORKERS:
                     running.add(pool.submit(workers.fetch, todo.popleft()))
-                done, running = wait(running, return_when=FIRST_COMPLETED)
+                # the timeout lets Ctrl-C in while every worker waits on the limiter
+                done, running = wait(running, timeout=1, return_when=FIRST_COMPLETED)
                 for then in [f.result() for f in done]:
                     todo.extendleft(r for r in then if r.offset)
                     todo.extend(r for r in then if not r.offset)
