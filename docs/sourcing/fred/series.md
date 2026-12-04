@@ -48,7 +48,7 @@ uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the la
 
 ## Measured live
 
-2026-12-04 22:37 to 22:40 UTC, into the local lake.
+2026-12-04 22:37 to 23:05 UTC, into the local lake.
 
 | Step | Result |
 |---|---|
@@ -59,6 +59,10 @@ uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the la
 | SP500 (not in ALFRED) | 2,609 rows = the plain `count`, every `realtime_start` null |
 | A second run, `fetch dfedtaru PAYEMS SP500 DFF` (23 requests, 6.8 s) | 28,119 observations written, all DFF's (3 ranges; 26,454 dates and 5,179 vintages, as the API states); none for the three already held. 0 keys held twice in 50,988 rows |
 | Latest value per date against the plain request | Equal on 4 of 4 series (36,681 dates) |
+| `fetch` with no ids, the 18 series of `dd_scrape.fred.included` (23:00:48) | 95 responses in 37 s (98 requests: three generic 500s, each retried once). 126,067 observations written, all of the 14 series the lake did not hold yet, none for the four it did; 32 `series`, 23 `release` and 177 `tags` rows |
+| The same again (23:04:14) | 95 requests in 9 s; 1 observation written: DJIA's 2026-12-04, which FRED published at 23:01:33, after the first run had held DJIA |
+| Those 18 series against the responses held, stitched by a script that shares no code with the scraper | The same (`date`, `realtime_start`, `value`) rows on 18 of 18 (165,968). No date has a gap between two realtime intervals or a last interval that ends before `9999-12-31` |
+| Those 18 series against FRED asked another way (62 requests) | Latest row per date equals the plain request on 18 of 18 after the second run (17 before it). Read as of a vintage date `V` (per date the greatest `realtime_start <= V`), the lake equals the request with `realtime_start=realtime_end=V` for the first, middle and last vintage of each of the 16 series ALFRED holds: 44 of 44 |
 
 ## Updates and revisions
 

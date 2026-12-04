@@ -410,7 +410,8 @@ as-at date is missing, in `docs/knowledge-base/fred/series/`.
   run's start.
 - **Measured** (2026-12-04, live): DFEDTARU, PAYEMS and SP500 interrupted with 13 of 16 responses held, resumed with
   3 requests, 22,869 observations landed equal to the counts the API states (6,563, 13,697, 2,609); a second run
-  adding DFF wrote DFF's 28,119 rows and none for the other three.
+  adding DFF wrote DFF's 28,119 rows and none for the other three. The 18 included series: 95 requests in 37 s,
+  165,968 observations in the lake equal to what FRED serves, as of today and as of 44 of 44 vintage dates asked.
 
 ```bash
 uv run dd-scrape fred series fetch                             # the series of dd_scrape.fred.included
