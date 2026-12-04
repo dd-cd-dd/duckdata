@@ -59,6 +59,7 @@ The short form; the commands per dataset, the concurrency rules and the verifica
 
 ```sh
 # 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
+export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
 uv run incubate init
 uv run incubate migrate               # V1..V15

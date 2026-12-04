@@ -2,7 +2,7 @@ services:
   postgres:
     image: postgres:19
     network_mode: host
-    # The host user's ids, so duckdata/ stays its own; `mkdir -p duckdata/postgres` first.
+    # Owns duckdata/postgres: set UID and GID in .env unless yours are 1000; `mkdir -p duckdata/postgres` first.
     user: "${UID:-1000}:${GID:-1000}"
     environment:
       PGPORT: ${PGPORT}

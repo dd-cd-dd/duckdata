@@ -363,5 +363,5 @@ with open_lake("write") as con:
 ## Development
 
 ```sh
-uv run pytest -q packages/dd_clean && just check
+uv run --env-file .env pytest -q packages/dd_clean && just check
 ```

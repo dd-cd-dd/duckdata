@@ -386,6 +386,7 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 **1. Serial preamble** (one process, before anything else starts):
 
 ```sh
+export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
 uv run incubate init
 uv run incubate migrate               # V1..V15
@@ -490,5 +491,5 @@ the `oe.oesm<YY>all` workbooks; those tables are covered by the per-table lineag
 ## Development
 
 ```sh
-uv run pytest -q && uv run pyrefly check && uv run ruff check && uv run ruff format --check
+uv run --env-file .env pytest -q && uv run pyrefly check && uv run ruff check && uv run ruff format --check
 ```

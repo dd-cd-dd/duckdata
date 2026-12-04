@@ -8,6 +8,7 @@
 # local one, table by table (downloads ~14 GB). Requires CLOUDFLARE_API_TOKEN (from ~/.bashrc).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export UV_ENV_FILE=.env # the lake catalog's Postgres connection (PG*)
 pnpm --dir packages/dd_console install --frozen-lockfile
 pnpm --dir packages/dd_console build
 rm -rf site/assets
