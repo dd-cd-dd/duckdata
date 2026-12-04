@@ -42,7 +42,8 @@ flowchart LR
 
 The same shape for every dataset; OEWS is the example. The datasets that exist are the members of
 `duckdata.DataSet`, and each producer's sourcing README
-([bls](../sourcing/bls/README.md), [ffiec](../sourcing/ffiec/README.md)) lists their tables.
+([bls](../sourcing/bls/README.md), [ffiec](../sourcing/ffiec/README.md),
+[fred](../sourcing/fred/README.md)) lists their tables.
 
 ```mermaid
 flowchart LR
@@ -126,8 +127,10 @@ flowchart LR
   the source's own prefix: `oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
   `duckdata.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->
   `duckdata.raw.bls.qcew.qtrly_singlefile`, `hmda.snapshot_2025_lar` -> `duckdata.raw.ffiec.hmda.lar`. Leaf
-  names therefore repeat across schemas (`series` three times, `industry` three times, `annual`
-  twice).
+  names therefore repeat across schemas (`series` five times, `industry` three times, `release`
+  twice). A table filled from an API is named after its endpoint: `fred/release/series` ->
+  `duckdata.raw.fred.catalog.release_series`, `fred/series/observations` ->
+  `duckdata.raw.fred.series.observations`.
 - **Source file names do not change.** The CLI, the cache file names and the `filename` partition
   column spell a file as its source does (`oe.series`, `sm.data_type`, `qcew.2024_qtrly_singlefile`),
   and `dd-scrape bls --db` takes BLS's own database codes (`oe`, `ce`, `sm`, `qcew`). Raw mirrors
@@ -302,6 +305,11 @@ What "the lake holds for it" means depends on how the file is stored:
   partition is never one upload short of a quarter; `--quarter` on an empty partition sinks the
   whole file. A partition whose quarters came from different uploads holds two values, and a
   whole-file fetch treats it as changed.
+
+The FRED crawls test nothing before they ask: a run requests its whole plan again. What changed is
+settled at landing: `raw.fred.catalog` is replaced whole, and `raw.fred.series.observations` gains
+only the rows whose value the lake does not hold for their key
+([extraction-patterns.md](extraction-patterns.md#crawling-an-api)).
 
 ## Patterns
 
