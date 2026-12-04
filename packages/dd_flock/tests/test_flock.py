@@ -21,7 +21,7 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, catalog: str) -> Path:
     with duckdb.connect() as con:
         con.execute((INCUBATOR / "egg.sql").read_text(encoding="utf-8"))
         con.execute("create schema lake.other")
-        con.execute("create table lake.main.small as select 1::integer as x, 'a' as y")
+        con.execute("create table lake.main.small as select 1::integer as x, 'é' as y")
         con.execute("create table lake.main.big as select range as x from range(5000)")
         con.execute("create table lake.other.t as select 0.5::double as z")
         con.execute(
