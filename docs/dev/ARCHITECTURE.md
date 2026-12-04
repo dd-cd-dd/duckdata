@@ -211,16 +211,21 @@ back.
 of the datapoint: its reference period plus one documented lag per dataset. OEWS May 2025 is
 `2026-04-01` although it really came out on 2026-05-15, whatever is revised later. A row the source
 labels with no period (a code list, a series catalogue, a title file) is defined as available when
-the source posted the file: the UTC calendar date of its own `dd_as_at_date`.
+the source posted the file: the UTC calendar date of its own `dd_as_at_date`. A FRED observation is
+the exception to the lag: FRED's series come from 127 sources with no lag in common, and FRED states
+the vintage each value was published in, so the effective date is the period FRED dates the
+observation by and its availability is the `realtime_start` column
+([as_at_dates.md](../knowledge-base/fred/series/as_at_dates.md)).
 
 Each dataset has exactly one rule, cited in the final table of its sourcing file. The rules take
-three shapes:
+four shapes:
 
 | Kind of row | Rule | Example |
 |---|---|---|
 | a monthly series (CES) | reference month + 1 month; an annual average is filed with its last period | `(2026, M10)` -> `2026-11-01`; `(2025, M13)` -> `2026-01-01` |
 | a yearly file whose name carries the period (an OEWS workbook) | a constant per file, from its name | `oe.oesm24all` -> `2025-04-01` |
 | any file with no period | the UTC date of `dd_as_at_date` | `ce.period` -> `2019-11-01` |
+| an observation of a source that keeps its own vintages (`raw.fred.series.observations`) | the observation's own date: the period, with no lag | `GDP` `2026-07-01` -> `2026-07-01`; `SP500` `2026-12-03` -> `2026-12-03` |
 
 `dd_scrape.bls.effective_date(name, as_at)` derives it for every BLS file from the shape of the
 file name; a source with one rule for all its files (HMDA) passes the constant in its own sink.
@@ -238,16 +243,19 @@ What follows is the same for every dataset:
 - The mapping is strict. An unknown period code raises in polars, a file name of no known shape is
   a `ValueError` (nothing falls through to the as-at date), and a null year or period becomes a
   null date, which the `not null` constraint rejects.
-- Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog`, where a
-  response FRED generates on request is stamped after its run began); on a no-period table
+- Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog` and
+  `raw.fred.series`, where a response FRED generates on request is stamped after its run began);
+  on a no-period table
   `dd_effective_date = (dd_as_at_date at time zone 'UTC')::date` (always spelled with `at time zone
-  'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1`.
+  'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1` (but in
+  `raw.fred.series.observations`, dated by FRED's own day).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
   its release, and old files are restamped years later.
 
 Two alternatives were rejected. The first day of the reference period itself (`2025-05-01` for
 OEWS May 2025) restates the `year` and `period` columns and is not when anything was meant to be
-available. The actual scheduled day from the source's release calendars is in no file we fetch,
+available (FRED observations take it all the same, for want of one lag: above). The actual
+scheduled day from the source's release calendars is in no file we fetch,
 is undocumented before about 2021, and would be a hand-kept table.
 
 ### Clean tables
