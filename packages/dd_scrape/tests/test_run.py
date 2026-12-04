@@ -8,7 +8,14 @@ from dd_scrape._run import CACHE_ROOT, RUN_STAMP, FetchResult, RawFile, Run
 from duckdata import DataSet
 
 SOURCED: datetime = datetime(2026, 11, 11, 18, 0, 5, tzinfo=UTC)
-DATASETS: tuple[DataSet, ...] = ("bls.oews", "bls.ces", "bls.sae", "bls.qcew", "ffiec.hmda")
+DATASETS: tuple[DataSet, ...] = (
+    "bls.oews",
+    "bls.ces",
+    "bls.sae",
+    "bls.qcew",
+    "ffiec.hmda",
+    "fred.catalog",
+)
 
 
 def test_stamp_format_is_iso_basic_utc_seconds() -> None:
@@ -26,6 +33,7 @@ def test_stamp_format_is_iso_basic_utc_seconds() -> None:
         ("bls.sae", ".cache/raw/bls/sae/20261111T180005Z"),
         ("bls.qcew", ".cache/raw/bls/qcew/20261111T180005Z"),
         ("ffiec.hmda", ".cache/raw/ffiec/hmda/20261111T180005Z"),
+        ("fred.catalog", ".cache/raw/fred/catalog/20261111T180005Z"),
     ],
 )
 def test_run_dir_mirrors_the_lake_path(dataset: DataSet, expected: str) -> None:

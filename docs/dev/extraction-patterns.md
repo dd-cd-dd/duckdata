@@ -38,6 +38,19 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 | A failed file is logged and skipped, the command exits 1, and a rerun is the retry | Used | Files already sunk answer `unchanged` after one HEAD |
 | `flock` per shared host and around the big-memory steps when datasets are fetched in parallel | Used | One process per host keeps the polite delay honest; one writer process per table is a lake rule ([lake-patterns.md](lake-patterns.md#concurrency)) |
 
+## Crawling an API
+
+For a source that is thousands of paged JSON responses behind a rate limit (`dd_scrape.fred.catalog`).
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| A thread pool behind one lock-and-deque limiter of request starts per rolling window, retries counted | Used | The limit is on starts and one worker cannot reach it. A response returns the requests it leads to and only the main thread submits, so the crawl is breadth-first with no shared queue logic |
+| One file per response, written aside, fsynced and renamed; a file that exists is never fetched again (`--resume`) | Used | A crawl of 100 minutes must survive a crash, Ctrl-C or power loss. No index to keep in step with the files: a resumed crawl re-reads held responses for what they lead to (10 s for 11,840 files, 3 GB of JSON) |
+| An append-only log of responses | Rejected | A torn last line needs repair on resume, and gzip does not append cleanly |
+| The request's id and the response's `Last-Modified` added to the JSON object on the way to disk | Used | The cached file is exactly what the sink reads (as QCEW's `filename`): one `pl.scan_ndjson` over a directory, then `explode` and `unnest` |
+| The first request to fail for good stops the crawl; nothing lands until every response is held | Used | A partial catalog is indistinguishable from a small one. One code path for a 400, spent retries and the edge's 403, and the rerun fetches only what is missing |
+| Every table of the crawl replaced in one transaction, each listing's rows checked against the `count` it stated | Used | The tables describe one crawl; 2.5M rows land in 9 s at 2.8 GB peak |
+
 ## Reading
 
 | Pattern | Status | Why, and what was observed |

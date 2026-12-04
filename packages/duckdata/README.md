@@ -13,8 +13,9 @@ analysis. For now that is the lake, the paths of its tables and the names of its
 - `transaction(con)`: a context manager that `begin`s on `con`, commits when the block finishes and
   rolls back (re-raising) when it raises.
 - `Layer` (`"raw" | "data"`) and `DataSet` (`"bls.oews" | "bls.ces" | "bls.sae" | "bls.qcew" |
-  "ffiec.hmda"`): every table lives at `lake.<layer>.<source>.<dataset>.<table>`, DuckLake schemas
-  nested three deep, and `<source>.<dataset>` is one literal so an invalid pair cannot be spelled.
+  "ffiec.hmda" | "fred.catalog"`): every table lives at `lake.<layer>.<source>.<dataset>.<table>`,
+  DuckLake schemas nested three deep, and `<source>.<dataset>` is one literal so an invalid pair
+  cannot be spelled.
 - `table(layer, dataset, name)`: that path, `table("raw", "bls.oews", "series")` ->
   `lake.raw.bls.oews.series`. Always fully qualify: `use lake.raw.bls.oews` is a parser error.
 - `tables(con, layer, dataset)`: the sorted table names of one schema, `duckdb.CatalogException`

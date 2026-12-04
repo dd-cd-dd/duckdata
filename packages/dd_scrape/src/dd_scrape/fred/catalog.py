@@ -18,7 +18,7 @@ import sys
 import time
 from collections import deque
 from collections.abc import Mapping
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Lock
@@ -72,7 +72,7 @@ class Sweep(NamedTuple):
 
 
 class Request(NamedTuple):
-    """One request of the plan; ``offset`` is 0 where the endpoint does not page."""
+    """One request of the plan; ``id`` is 0 for the root category and where there is none."""
 
     table: Table
     id: int = 0
@@ -125,13 +125,13 @@ SERIES: Final = pl.Struct(
 )
 PAGED: Final = "limit={limit}&offset={offset}"
 SWEEPS: Final[Mapping[Table, Sweep]] = {
-    "releases": Sweep(f"releases?{PAGED}", None, "releases", RELEASE, ("release_series",)),
-    "sources": Sweep(f"sources?{PAGED}", None, "sources", SOURCE, ("source_releases",)),
+    "releases": Sweep("releases?" + PAGED, None, "releases", RELEASE, ("release_series",)),
+    "sources": Sweep("sources?" + PAGED, None, "sources", SOURCE, ("source_releases",)),
     "source_releases": Sweep(
-        f"source/releases?source_id={{id}}&{PAGED}", "source_id", "releases", RELEASE
+        "source/releases?source_id={id}&" + PAGED, "source_id", "releases", RELEASE
     ),
     "release_series": Sweep(
-        f"release/series?release_id={{id}}&{PAGED}", "release_id", "seriess", SERIES
+        "release/series?release_id={id}&" + PAGED, "release_id", "seriess", SERIES
     ),
     "category_children": Sweep(
         "category/children?category_id={id}",
@@ -141,7 +141,7 @@ SWEEPS: Final[Mapping[Table, Sweep]] = {
         ("category_children", "category_series"),
     ),
     "category_series": Sweep(
-        f"category/series?category_id={{id}}&{PAGED}", "category_id", "seriess", SERIES
+        "category/series?category_id={id}&" + PAGED, "category_id", "seriess", SERIES
     ),
 }
 SCHEMAS: Final[Mapping[Table, pl.Schema]] = {
@@ -233,27 +233,31 @@ class Crawl(NamedTuple):
 def crawl(key: str, run_dir: Path) -> None:
     """Hold the response to every request of the plan in ``run_dir``, fetching those not yet held.
 
-    Breadth-first from the three requests that need no id: a response leads to the further pages
-    of its listing and to the sweeps its items seed. ``WORKERS`` threads share one limiter. The
-    first request to fail for good stops the crawl at once and is raised; what is held stays, so
-    crawling ``run_dir`` again fetches only the rest.
+    From the three requests that need no parent, ``WORKERS`` threads at a time: what a response
+    discovers joins the back of the queue (breadth-first), the further pages of its listing the
+    front, so a listing is paged before its ``count`` can drift. The first request to fail for
+    good stops the crawl at once and is raised; what is held stays, so crawling ``run_dir`` again
+    fetches only the rest.
     """
     for name in SWEEPS:
         (run_dir / name).mkdir(parents=True, exist_ok=True)
     workers = Crawl(key, run_dir, deque(maxlen=PER_WINDOW), Lock(), Event())
-    pool = ThreadPoolExecutor(WORKERS)
-    roots = (Request("releases"), Request("sources"), Request("category_children"))
-    pending = {pool.submit(workers.fetch, r) for r in roots}
+    todo = deque([Request("releases"), Request("sources"), Request("category_children", id=0)])
+    running: set[Future[list[Request]]] = set()
     held = 0
-    try:
-        while pending:
-            done, pending = wait(pending, return_when=FIRST_COMPLETED)
-            pending |= {pool.submit(workers.fetch, r) for f in done for r in f.result()}
-            if (held := held + len(done)) % 500 < len(done):
-                logger.info(f"{held:,} responses held, {len(pending):,} more requests known")
-    finally:
-        workers.stop.set()
-        pool.shutdown(cancel_futures=True)
+    with ThreadPoolExecutor(WORKERS) as pool:
+        try:
+            while todo or running:
+                while todo and len(running) < WORKERS:
+                    running.add(pool.submit(workers.fetch, todo.popleft()))
+                done, running = wait(running, return_when=FIRST_COMPLETED)
+                for then in [f.result() for f in done]:
+                    todo.extendleft(r for r in then if r.offset)
+                    todo.extend(r for r in then if not r.offset)
+                if (held := held + len(done)) % 500 < len(done):
+                    logger.info(f"{held:,} responses held, {len(todo):,} more requests known")
+        finally:
+            workers.stop.set()
 
 
 def land(run: Run) -> dict[Table, int]:
@@ -277,13 +281,15 @@ def land(run: Run) -> dict[Table, int]:
                     sweep.items: pl.List(sweep.item),
                 },
             )
-            n = pl.col(sweep.items).list.len()
-            short = (pl.col("count") != n.sum().over("id")).sum()
-            match pages.select(n.sum(), short).collect().row(0):
-                case (int(held), 0):
+            sizes = pages.select("id", "count", n=pl.col(sweep.items).list.len())
+            short = pl.col("id").filter(pl.col("count") != pl.col("n").sum().over("id")).unique()
+            match sizes.select(pl.col("n").sum(), short.implode()).collect().row(0):
+                case (int(held), []):
                     pass
                 case got:
-                    raise ValueError(f"{name}: (items, pages of a listing not of its count) {got}")
+                    raise ValueError(
+                        f"{name}: (items held, ids whose pages miss their count) {got}"
+                    )
             items = stamp(
                 pages.select(
                     *([pl.col("id").alias(sweep.key)] if sweep.key else []),

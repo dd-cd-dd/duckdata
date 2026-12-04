@@ -2,7 +2,7 @@
 
 A plain-English tour of the FRED (Federal Reserve Bank of St. Louis) category tree: what each branch holds, where the data comes from, and how current it is.
 
-**Source:** full crawl of the FRED API taken on 2026-12-04 with `uv run dd-scrape fred catalog`. The output is in `.cache/raw/fred/catalog/20261204T012555Z/`, and the counts below are computed from those parquet files.
+**Source:** full crawl of the FRED API taken on 2026-12-04 with the crawler that `uv run dd-scrape fred catalog fetch` (into `duckdata.raw.fred.catalog`) has since replaced. Its output was parquet in `.cache/raw/fred/catalog/20261204T012555Z/`, and the counts below are computed from those files.
 
 | | |
 |---|---|

@@ -93,14 +93,27 @@ LISTINGS: Final[dict[str, tuple[str, list[Item]]]] = {
 }
 """The catalog: each request, up to its paging parameters, and the list it pages through. The
 root has no ``category/series``: the plan never asks."""
-PLAN: Final = sorted(
-    [
-        *(what for what in LISTINGS if "children" in what),
-        *(f"{what}limit=2&offset=0" for what in LISTINGS if "children" not in what),
-        *(f"{what}limit=2&offset=2" for what, (_, items) in LISTINGS.items() if len(items) > 2),
-    ]
-)
-"""Every request the crawl must make, each once, without the key: 17."""
+PLAN: Final = [
+    "releases?limit=2&offset=0",
+    "releases?limit=2&offset=2",
+    "sources?limit=2&offset=0",
+    "category/children?category_id=0",
+    "release/series?release_id=10&limit=2&offset=0",
+    "release/series?release_id=10&limit=2&offset=2",
+    "release/series?release_id=11&limit=2&offset=0",
+    "release/series?release_id=12&limit=2&offset=0",
+    "source/releases?source_id=1&limit=2&offset=0",
+    "source/releases?source_id=2&limit=2&offset=0",
+    "category/children?category_id=1",
+    "category/series?category_id=1&limit=2&offset=0",
+    "category/series?category_id=1&limit=2&offset=2",
+    "category/children?category_id=2",
+    "category/series?category_id=2&limit=2&offset=0",
+    "category/children?category_id=3",
+    "category/series?category_id=3&limit=2&offset=0",
+]
+"""Every request the crawl must make, each once and without the key, in the order one worker
+makes them: breadth-first, the rest of a listing straight after its first page."""
 GENERIC_500: Final = b'{"error_code":500,"error_message":"Internal Server Error"}'
 RUNS: Final = Path(".cache/raw/fred/catalog")
 
@@ -189,11 +202,11 @@ def test_v15_declares_each_table_as_land_writes_it(lake: Lake) -> None:
 
 
 def test_fetch_asks_the_plan_once_and_lands_every_item(
-    fred: Fred, lake: Lake, capsys: pytest.CaptureFixture[str]
+    fred: Fred, lake: Lake, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(catalog, "WORKERS", 1)
     fetch()
-    assert sorted(fred.sent) == PLAN
-    assert len(PLAN) == 17
+    assert fred.sent == PLAN
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
         [f"lake.raw.fred.catalog.{name}", str(rows), "rows"]
         for name, rows in [
@@ -305,7 +318,7 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(fred: Fred, lake
     fred.lag = 0.0
     fetch("--resume")
     assert len(fred.sent) - 1 == len(PLAN)
-    assert sorted(set(fred.sent)) == PLAN
+    assert sorted(set(fred.sent)) == sorted(PLAN)
     assert list(RUNS.iterdir()) == [run_dir]
     assert sum(landed(lake).values()) == 19
 

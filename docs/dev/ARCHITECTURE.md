@@ -163,7 +163,9 @@ cache path states two of the three lineage values. One `dd-scrape bls fetch` ove
 shares one `dd_sourced_at` across its dataset directories; the directories are created up front,
 and an existing one is an error (two runs of one dataset in the same second must not share a
 directory). The cache is lineage only: nothing reads an earlier run, and old run directories can be
-deleted freely.
+deleted freely. The one exception is a crawl of thousands of API responses (`dd-scrape fred catalog
+fetch`): its run directory holds one file per response, `<table>/<id>_<offset>.json.gz`, and
+`--resume` continues the latest one, reading what it holds instead of fetching it again.
 
 ## Lineage
 
@@ -234,7 +236,8 @@ What follows is the same for every dataset:
 - The mapping is strict. An unknown period code raises in polars, a file name of no known shape is
   a `ValueError` (nothing falls through to the as-at date), and a null year or period becomes a
   null date, which the `not null` constraint rejects.
-- Invariants: `dd_as_at_date <= dd_sourced_at` on every row; on a no-period table
+- Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog`, where a
+  response FRED generates on request is stamped after its run began); on a no-period table
   `dd_effective_date = (dd_as_at_date at time zone 'UTC')::date` (always spelled with `at time zone
   'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1`.
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before

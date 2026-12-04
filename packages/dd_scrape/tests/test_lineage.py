@@ -80,6 +80,19 @@ def test_per_row_expression_reads_the_frame_and_an_unaliased_date_lands_as_effec
     assert "date" not in got.columns
 
 
+def test_an_as_at_expression_stamps_each_row_with_its_own_file() -> None:
+    rows = ROWS.with_columns(modified=pl.lit(AS_AT) + pl.duration(days=pl.int_range(pl.len())))
+    got = stamp(
+        rows,
+        effective_date=pl.col("modified").dt.date(),
+        as_at=pl.col("modified"),
+        sourced_at=SOURCED,
+    ).collect()
+    assert got.schema[AS_AT_DATE] == LINEAGE_SCHEMA[AS_AT_DATE]
+    assert got[AS_AT_DATE].to_list() == [AS_AT + timedelta(days=d) for d in range(3)]
+    assert got[EFFECTIVE_DATE].to_list() == [date(2026, 5, 15 + d) for d in range(3)]
+
+
 def test_a_null_period_column_gives_a_null_effective_date_for_the_sink_to_reject() -> None:
     rows = pl.LazyFrame({"year": [2025, None]}, schema={"year": pl.Int16})
     got = stamp(
