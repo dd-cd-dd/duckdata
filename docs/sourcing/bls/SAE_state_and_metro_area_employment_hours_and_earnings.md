@@ -2,7 +2,7 @@
 
 Index: <https://download.bls.gov/pub/time.series/sm/> (directory listing of every `sm.*` flat file; program data page: <https://www.bls.gov/sae/data/>).
 
-Raw lake tables: `lake.raw.bls.sae.*`, one table per fetched file (`sm.series` -> `lake.raw.bls.sae.series`, `sm.data.1.AllData` -> `lake.raw.bls.sae.data_1_alldata`). Below, `sae.<table>` is short for `lake.raw.bls.sae.<table>`; an `sm.` name is always BLS's file.
+Raw lake tables: `duckdata.raw.bls.sae.*`, one table per fetched file (`sm.series` -> `duckdata.raw.bls.sae.series`, `sm.data.1.AllData` -> `duckdata.raw.bls.sae.data_1_alldata`). Below, `sae.<table>` is short for `duckdata.raw.bls.sae.<table>`; an `sm.` name is always BLS's file.
 
 SAE is the state and metropolitan-area half of the BLS Current Employment Statistics (CES) payroll survey: monthly employment, hours and earnings estimates by industry for the 50 states, DC, Puerto Rico, the Virgin Islands and about 430 metropolitan areas and divisions ([program home](https://www.bls.gov/sae/)). BLS publishes the whole database as tab-separated text files in the LABSTAT `time.series` directory `sm`. We fetch the series catalogue, the eight mapping files and the single all-history data file (10 files, about 549 MB uncompressed) and land each one unchanged, apart from trimming and typing, as its own table. Meaning of the codes, measures and revisions is in the [SAE knowledge base](../../knowledge-base/bls/sae/README.md); producer-wide notes are in the [BLS sourcing README](README.md).
 
@@ -55,7 +55,7 @@ The comparison is equality rather than "newer", so a file BLS rolls back to an o
 
 Every table ends with three lineage columns, in this order, never null (the sink sets each `not null` inside its transaction, straight after the `create or replace table`, so a null rolls the sink back):
 
-| Column | Type | Definition | In `lake.raw.bls.sae.*` |
+| Column | Type | Definition | In `duckdata.raw.bls.sae.*` |
 |---|---|---|---|
 | `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `sm.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M09)` -> `2026-10-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `sm.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`sm.period` `2020-05-29`, `sm.seasonal` `2018-10-12`) |
 | `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per table. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `sm.series` and six mapping files at each monthly publish, whether or not their content changed |
@@ -63,7 +63,7 @@ Every table ends with three lineage columns, in this order, never null (the sink
 
 `dd_as_at_date <= dd_sourced_at` on every row. Nothing relates a data row's `dd_effective_date` to its `dd_as_at_date`: the 1939 rows and the latest month share one `dd_as_at_date`.
 
-The schema `lake.raw.bls.sae` is created by `incubator/V4__raw_bls_sae.sql` (its parents `lake.raw` and `lake.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL.
+The schema `duckdata.raw.bls.sae` is created by `incubator/V4__raw_bls_sae.sql` (its parents `duckdata.raw` and `duckdata.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL.
 
 ## The other files in the directory
 

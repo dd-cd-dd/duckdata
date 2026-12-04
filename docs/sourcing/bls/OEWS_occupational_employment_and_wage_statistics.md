@@ -2,7 +2,7 @@
 
 Index: <https://download.bls.gov/pub/time.series/oe/> (directory listing of the BLS `time.series` database `oe`, current release only) and <https://www.bls.gov/oes/tables.htm> (links to the yearly spreadsheet zips, the only source of history; program home <https://www.bls.gov/oes/>).
 
-Raw lake tables: schema `lake.raw.bls.oews`, one table per source file. From `time.series`: `area`, `areatype`, `datatype`, `footnote`, `industry`, `occupation`, `release`, `seasonal`, `sector`, `series`, `data_1_alldata`. From the workbooks: `oesm11all` to `oesm25all`, every column text. Field by field: [raw data dictionary](../../knowledge-base/bls/oews/oews_data_dictionary.md).
+Raw lake tables: schema `duckdata.raw.bls.oews`, one table per source file. From `time.series`: `area`, `areatype`, `datatype`, `footnote`, `industry`, `occupation`, `release`, `seasonal`, `sector`, `series`, `data_1_alldata`. From the workbooks: `oesm11all` to `oesm25all`, every column text. Field by field: [raw data dictionary](../../knowledge-base/bls/oews/oews_data_dictionary.md).
 
 OEWS is the annual BLS estimate of employment and wages by occupation, for the nation (with industry detail), states and metropolitan/nonmetropolitan areas. Two sources, both plain HTTPS with no account:
 
@@ -29,7 +29,7 @@ Other files in the directory:
 
 | File | Handling |
 |---|---|
-| `oe.data.0.Current` | Byte-identical to `oe.data.1.AllData` (observed 2026-11-03; whether they can differ is unverified). Fetched only when named: `dd-scrape bls fetch oe.data.0.Current` -> `lake.raw.bls.oews.data_0_current` |
+| `oe.data.0.Current` | Byte-identical to `oe.data.1.AllData` (observed 2026-11-03; whether they can differ is unverified). Fetched only when named: `dd-scrape bls fetch oe.data.0.Current` -> `duckdata.raw.bls.oews.data_0_current` |
 | `oe.txt`, `oe.contacts` | Prose. Listed by `discover` as `doc`, never fetched |
 
 `dd-scrape bls discover --db oe` classifies each directory entry as `table` (a hard-coded fixed table), `data` (name of the shape `oe.data.<ASCII letters, digits, dots>`), `doc` or `unknown`. It is informational: `fetch` does not call it. A data file BLS adds can be fetched by name without a code change; a new mapping file cannot. A name of the right shape that BLS does not serve is an HTTP 404.
@@ -56,7 +56,7 @@ The 11 `time.series` files follow the [shared `time.series` format](README.md#ti
 
 How we read it: `polars.scan_csv(separator="\t", infer_schema=False, quote_char=None` (`'"'` for `oe.occupation`)`, empty_string_is_null=False)`, header names and values stripped, then a strict cast. The header must equal the expected column list exactly, and a token that does not cast raises instead of becoming null.
 
-Types as landed in `lake.raw.bls.oews` (everything not listed is `String`; codes stay strings because of leading zeros and values such as industry code `11--12`):
+Types as landed in `duckdata.raw.bls.oews` (everything not listed is `String`; codes stay strings because of leading zeros and values such as industry code `11--12`):
 
 | Table | Columns, in file order |
 |---|---|
@@ -171,7 +171,7 @@ Every cell has to be read as text: measure columns mix numbers with marker strin
 
 ### Overlap with `time.series`
 
-May 2025 is in both sources with the same employment and wage values; what each holds that the other lacks is in [clean tables, section 5](../../knowledge-base/bls/oews/clean_tables.md#5-series-timeseries-current-release). Workbook fields with no `time.series` datatype: `pct_total`, `pct_rpt`, the `annual` / `hourly` flags, `o_group`, `i_group`, `own_code`, `prim_state`. The workbook has no `series_id` and no footnote codes: the markers play that role.
+May 2025 is in both sources with the same employment and wage values; what each holds that the other lacks is in [clean tables, `series`](../../knowledge-base/bls/oews/clean_tables.md#series-timeseries-current-release). Workbook fields with no `time.series` datatype: `pct_total`, `pct_rpt`, the `annual` / `hourly` flags, `o_group`, `i_group`, `own_code`, `prim_state`. The workbook has no `series_id` and no footnote codes: the markers play that role.
 
 ## Not collected
 

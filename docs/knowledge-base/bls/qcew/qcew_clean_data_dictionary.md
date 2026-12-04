@@ -1,4 +1,4 @@
-# QCEW clean tables data dictionary (`lake.data.bls.qcew.<geography>_<grain>`)
+# QCEW clean tables data dictionary (`duckdata.data.bls.qcew.<geography>_<grain>`)
 
 ## Tables
 
@@ -35,7 +35,7 @@ Presence notes hold for every period built, 1990 Q1-2026 Q1 (2026-08-28 release)
 | `area_name` | varchar | all but national | Always. | `area_titles.area_title` without its type suffix: `Wyoming`, `Weston County, Wyoming`, `Abilene, TX`, `Unknown Or Undefined, Wyoming`. The code's current or last BLS title is used for every year, so for a metro code on an earlier delineation the name can be wrong (`C4154` `Salisbury, MD` covers Sussex County, DE in 2013-2023). Unique within a year of each table, not across years (`Peoria-Canton, IL` is `CS426` to 2023 and `CS427` from 2024). Key on `area_code`, and identify a metro by `(area_code, delineation)`, not by name. |
 | `state_fips` | varchar | state, county | Always. | `left(area_code, 2)`; joins OEWS `state.state_fips`. |
 | `in_us_total` | boolean | all but national | Always. | False for areas of Puerto Rico and the Virgin Islands (state FIPS `72`, `78`; CBSA and CSA titles listing `PR` or `VI`), which US000 excludes. `where in_us_total` makes a table add up to the national row. |
-| `ownership_code` | varchar | detailed | Always; `0`, `1`, `2`, `3`, `5`. | Raw `own_code`. `0` exists only at `aggregation_level = 'total'`; the leaves `1`, `2`, `3`, `5` are disjoint. BLS's rollups `8` and `9` are not carried ([recipes](clean_tables.md#4-what-is-not-carried-and-how-to-recompute-it)). |
+| `ownership_code` | varchar | detailed | Always; `0`, `1`, `2`, `3`, `5`. | Raw `own_code`. `0` exists only at `aggregation_level = 'total'`; the leaves `1`, `2`, `3`, `5` are disjoint. BLS's rollups `8` and `9` are not carried ([recipes](clean_tables.md#what-is-not-carried-and-how-to-recompute-it)). |
 | `ownership` | varchar | detailed | Always; `all`, `federal`, `state`, `local`, `private`. | The label of `ownership_code`. Government is an ownership, not an industry. |
 | `industry_code` | varchar | detailed | Always. NAICS vintage of the data year. | Raw `industry_code`, verbatim: `10` all industries, `101`/`102` domains, `1011`-`1029` supersectors, sectors (`31-33`, `44-45`, `48-49` hyphenated), 3- to 6-digit NAICS. `10` is at two levels (`total` and `ownership_total`): never filter on it alone. |
 | `industry_name` | varchar | detailed | Always. | `industry_titles.industry_title` without its code prefix (`NAICS 31-33 Manufacturing` -> `Manufacturing`; `NAICS12 21111 ...` too). |

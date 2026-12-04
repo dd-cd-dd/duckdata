@@ -1,11 +1,12 @@
 # QCEW: measured facts about the raw files
 
-Counts measured on `lake.raw.bls.qcew` that the rules of [clean_tables.md](clean_tables.md) and the statements of
+Counts measured on `duckdata.raw.bls.qcew` that the rules of [clean_tables.md](clean_tables.md) and the statements of
 [methodology_and_comparability.md](methodology_and_comparability.md) rest on. Raw holds every yearly file of
-1990-2026 as of the 2026-08-28 release (405,363,915 quarterly and 100,008,232 annual rows); sections 1-3 are
-measured on the 2025 files (final) and the 2026 file (Q1, preliminary), section 4 on every year.
+1990-2026 as of the 2026-08-28 release (405,363,915 quarterly and 100,008,232 annual rows); all sections but
+the last are measured on the 2025 files (final) and the 2026 file (Q1, preliminary); [All years](#all-years-1990-2026)
+is measured on every year.
 
-## 1. Disclosure: `N`, `-` and fillers
+## Disclosure: `N`, `-` and fillers
 
 | File | Rows | Published (null) | `N` | `-` |
 |---|---:|---:|---:|---:|
@@ -35,10 +36,10 @@ measured on the 2025 files (final) and the 2026 file (Q1, preliminary), section 
   and `56000` in every quarter. Nationally only state and local government detail is suppressed.
 - **Share of annual rows `N` by year**: 60.3% (2017), 60.3% (2020), 55.6% (2023), 61.4% (2024), 60.2% (2025).
 
-## 2. What nests
+## What nests
 
 Measured on 2026 Q1 `month3_emplvl`. The sums an analyst needs are on the clean tables in
-[clean_tables.md](clean_tables.md#7-using-the-tables).
+[clean_tables.md](clean_tables.md#using-the-tables).
 
 | Identity | Result |
 |---|---|
@@ -50,7 +51,7 @@ Measured on 2026 Q1 `month3_emplvl`. The sums an analyst needs are on the clean 
 | PR and VI | States and counties by `area_fips` `72`, `78`; CBSAs and CSAs by the state list in the title (every one of 1,119 titles ends `, XX[-YY] MSA\|MicroSA\|CSA`, or ` Combined Statistical` for the truncated `CS122`). No CBSA or CSA lists VI or mixes PR with a state |
 | Everything overlaps | `month3_emplvl` over every 2026 Q1 row is 4,808,165,427, 31.1x the nation; national rows alone 9.0x, county rows 8.3x |
 
-## 3. Taxable wages, and cells between quarters
+## Taxable wages, and cells between quarters
 
 - **Taxable wages and contributions are UI-law quantities.** On published 2026 Q1 rows both are 0 on all 117,405
   federal rows, 94,292 of 101,821 state-government and 71,570 of 141,499 local-government rows. The taxable share
@@ -65,7 +66,7 @@ Measured on 2026 Q1 `month3_emplvl`. The sums an analyst needs are on the clean 
 The formulas that reproduce each derived column are in
 [methodology](methodology_and_comparability.md#derived-measures).
 
-## 4. All years, 1990-2026
+## All years, 1990-2026
 
 | Claim | Measured |
 |---|---|

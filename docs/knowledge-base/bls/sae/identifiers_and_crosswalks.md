@@ -2,7 +2,7 @@
 
 The code systems behind `series_id` (state, area, industry, data type), which series exist for which geography,
 and how SAE differs from the other datasets in the lake. Join keys and match counts for the clean tables are in
-[clean_tables.md](clean_tables.md#5-using-the-tables); field definitions in the [raw](sae_data_dictionary.md) and
+[clean_tables.md](clean_tables.md#using-the-tables); field definitions in the [raw](sae_data_dictionary.md) and
 [clean](sae_clean_data_dictionary.md) data dictionaries; the vintage of the counts in the [README](README.md).
 
 ## Series ID
@@ -10,7 +10,7 @@ and how SAE differs from the other datasets in the lake. Join keys and match cou
 20 characters, fixed positions ([BLS series ID formats](https://www.bls.gov/help/hlpforma.htm),
 [`sm.txt`](https://download.bls.gov/pub/time.series/sm/sm.txt)):
 
-| Position | Length | Component | Column in `lake.raw.bls.sae.series` | Example `SMU19197802023800001` |
+| Position | Length | Component | Column in `duckdata.raw.bls.sae.series` | Example `SMU19197802023800001` |
 |---|---:|---|---|---|
 | 1-2 | 2 | Survey prefix | | `SM` |
 | 3 | 1 | Seasonal adjustment | `seasonal` | `U` |
@@ -20,8 +20,8 @@ and how SAE differs from the other datasets in the lake. Join keys and match cou
 | 19-20 | 2 | Data type | `data_type_code` | `01` (all employees) |
 
 - `'SM' || seasonal || state_code || area_code || industry_code || data_type_code` equals `series_id` on all 22,927
-  series, and `supersector_code` always equals the first two characters of `industry_code`: neither carries
-  anything beyond the other columns. `lake.raw.bls.sae.series` and `data_1_alldata` hold the same 22,927 ids.
+  series (2026-10-20 upload), and `supersector_code` always equals the first two characters of `industry_code`: neither carries
+  anything beyond the other columns. `duckdata.raw.bls.sae.series` and `data_1_alldata` hold the same 22,927 ids.
 - Every code of the label tables is used by a series and every series' code resolves, so inner joins lose nothing.
 - All components are zero-padded strings; casting one to an integer destroys it.
 - The id carries no vintage: the same id returns other values in another upload
@@ -29,14 +29,14 @@ and how SAE differs from the other datasets in the lake. Join keys and match cou
 
 ## States
 
-`lake.raw.bls.sae.state` has 55 rows: the 50 states and DC (FIPS), `72` Puerto Rico, `78` Virgin Islands, and two
+`duckdata.raw.bls.sae.state` has 55 rows: the 50 states and DC (FIPS), `72` Puerto Rico, `78` Virgin Islands, and two
 pseudo-states that carry only the 8 diffusion-index series: `00` All States (filed under area `00000`, so a filter
 `area_code = '00000'` also returns its 4 series) and `99` All Metropolitan Statistical Areas (area `99999`). There is
 no U.S. total and BLS compiles no sum-of-states series.
 
 ## Areas
 
-`lake.raw.bls.sae.area` has 433 codes, and the last digit gives the kind exactly:
+`duckdata.raw.bls.sae.area` has 433 codes, and the last digit gives the kind exactly:
 
 | Kind | Last digit | Count | Clean table |
 |---|---|---:|---|
@@ -57,7 +57,7 @@ no U.S. total and BLS compiles no sum-of-states series.
   which do not list its counties). The New York State Department of Labor defines the New York City labour market
   area as the five boroughs (Bronx, Kings, New York, Queens, Richmond;
   [NYS DOL](https://dol.ny.gov/new-york-state-geography)). It lies strictly inside division `35614`, inside MSA
-  `35620`, in all 441 monthly total nonfarm values since 1990 (2026-09: 4,801,900 < 6,390,300 < 10,019,900).
+  `35620`, in all 441 monthly total nonfarm values since 1990 (2026-09, 2026-10-20 upload: 4,801,900 < 6,390,300 < 10,019,900).
 - **A state code is a filing key, not containment.** Each area appears under exactly one `state_code`; 47 of the 431
   metro areas are multi-state (Washington `47900` is under `11`), and a division is often filed under another state
   than its MSA. The clean tables carry no state on a metro: its states are the postal codes after the last `, ` of
@@ -89,18 +89,18 @@ division of the MSA is published, with 0 differences.
 | `47900` | Washington-Arlington-Alexandria, DC-VA-MD-WV | `11694`, `23224`, `47764` |
 
 Seasonally adjusted divisions do not add (BLS adjusts MSA and division total nonfarm directly), nor do annual
-averages: [clean_tables.md](clean_tables.md#5-using-the-tables). Tacoma-Lakewood `45104` begins in 1950, its MSA
+averages: [clean_tables.md](clean_tables.md#using-the-tables). Tacoma-Lakewood `45104` begins in 1950, its MSA
 in 1990.
 
 ## Industries
 
 `industry_code` = 2-digit CES supersector + a 6-digit NAICS-2022-based code, right-padded with zeros
 ([code structure](https://www.bls.gov/sae/additional-resources/state-and-area-ces-series-code-structure-under-naics.htm)):
-`20236000` is NAICS 236, `42445000` NAICS 445. `lake.raw.bls.sae.industry` has 310 codes and only a code and a name:
+`20236000` is NAICS 236, `42445000` NAICS 445. `duckdata.raw.bls.sae.industry` has 310 codes and only a code and a name:
 no level, parent or NAICS column. The clean tables' `industry_level` and `supersector_code` supply them
-([clean_tables.md](clean_tables.md#3-decode-rules)).
+([clean_tables.md](clean_tables.md#decode-rules)).
 
-The 22 supersector codes (`lake.raw.bls.sae.supersector`) form a hierarchy the digits do not encode:
+The 22 supersector codes (`duckdata.raw.bls.sae.supersector`) form a hierarchy the digits do not encode:
 
 ```
 00 Total Nonfarm = 05 Total Private + 90 Government
@@ -118,13 +118,13 @@ Supersector `15` is published beside its own parts: all 53 statewide units and 3
 116 areas also publish `20`; 54 metros publish neither. Every area publishes `00`, `05`, `06`, `07`, `08` and `90`.
 
 Codes that are not plain NAICS (totals, aggregates, NAICS 2-digit sectors and government codes are told apart by
-the clean tables' `industry_level`: [clean_tables.md](clean_tables.md#3-decode-rules)):
+the clean tables' `industry_level`: [clean_tables.md](clean_tables.md#decode-rules)):
 
 | Code | Title | Note |
 |---|---|---|
 | `15000000` | Mining, Logging and Construction | Combined supersector; no CES national code |
 | `41000000` | Wholesale Trade | NAICS 42 under CES supersector 41 |
-| `43000000` | Transportation, Warehousing, and Utilities | Includes utilities `43220000`; `lake.raw.bls.sae.supersector` names `43` "Transportation and Utilities" |
+| `43000000` | Transportation, Warehousing, and Utilities | Includes utilities `43220000`; `duckdata.raw.bls.sae.supersector` names `43` "Transportation and Utilities" |
 | `43400089` | Transportation and Warehousing | NAICS 48-49 inside supersector 43; BLS does not define the `89` suffix (unverified) |
 | `70722590` | Limited-Service Restaurants and Other Eating Places | A CES combination of six-digit industries, beside `70722511` Full-Service Restaurants |
 | `90940000` | Total State and Local Government | Replaces the state/local split in 12 areas (6 Alabama and 5 Arizona MSAs, DC statewide), which publish no `90920000` or `90930000` in any month. Government codes are by ownership, not NAICS: they include public schools and hospitals |
@@ -136,7 +136,7 @@ industry) means "not published", never 0.
 
 ## Data types and where each exists
 
-Series counts by `data_type_code`, `seasonal` and geography:
+Series counts by `data_type_code`, `seasonal` and geography (2026-10-20 upload):
 
 | `data_type_code` | Measure | S statewide | S metro | U statewide | U metro | First year |
 |---|---|---:|---:|---:|---:|---|
@@ -165,7 +165,7 @@ Series counts by `data_type_code`, `seasonal` and geography:
 ## Other datasets
 
 What SAE shares with each, and where the concepts differ. Join keys, match counts and vintage caveats for the clean
-tables are in one place: [clean_tables.md](clean_tables.md#5-using-the-tables).
+tables are in one place: [clean_tables.md](clean_tables.md#using-the-tables).
 
 ### CES national
 

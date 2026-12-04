@@ -2,7 +2,7 @@
 
 The national half of the monthly BLS payroll (establishment) survey behind the "nonfarm payrolls" figure of the Employment Situation release ([program home](https://www.bls.gov/ces/), [Handbook of Methods](https://www.bls.gov/opub/hom/ces/)).
 
-Table names in this directory are written without the catalog: `raw.bls.ces.series` is `lake.raw.bls.ces.series`, `data.bls.ces.monthly` is `lake.data.bls.ces.monthly`. A `ce.` name (`ce.series`) is BLS's file. Counts are from the upload stamped 2026-11-10 13:30 UTC (the Real Earnings release for October 2026) unless stated otherwise. How the files are fetched is in the [sourcing file](../../../sourcing/bls/CES_current_employment_statistics_national.md).
+Table names in this directory are written without the catalog: `raw.bls.ces.series` is `duckdata.raw.bls.ces.series`, `data.bls.ces.monthly` is `duckdata.data.bls.ces.monthly`. A `ce.` name (`ce.series`) is BLS's file. Counts are from the upload stamped 2026-11-10 13:30 UTC (the Real Earnings release for October 2026) unless stated otherwise. How the files are fetched is in the [sourcing file](../../../sourcing/bls/CES_current_employment_statistics_national.md).
 
 ## What the dataset is
 
@@ -16,7 +16,7 @@ Table names in this directory are written without the catalog: `raw.bls.ces.seri
 | Geography | United States only (50 states and DC). Sub-national detail is [SAE](../sae/README.md) |
 | Industry | 850 CES industry codes built on NAICS 2022, in an overlapping hierarchy. Government is defined by ownership. No occupation dimension |
 | Time span | Monthly; 1939 to present for 108 series (aggregates), 1990 for most employment and production-employee series, March 2006 for all-employee hours and earnings. Annual averages on unadjusted series |
-| Size | 22,049 series (11,027 seasonally adjusted, 11,022 not); 8,404,025 observations |
+| Size | 22,049 series (11,027 seasonally adjusted, 11,022 not); 8,404,025 observations (2026-11-10 upload) |
 | Frequency | Two uploads a month (Employment Situation, then Real Earnings); every upload replaces the full history |
 
 ## Tables
@@ -37,7 +37,7 @@ The raw tables `raw.bls.ces.*` are BLS's files as landed (observations, the seri
 - **Industries overlap.** Only `display_level = 2` (the 11 supersector totals) within one adjustment sums to total nonfarm; `display_level` is print indentation, not a tree. See [what adds up](clean_tables.md#what-adds-up) and [the hierarchy](identifiers_and_crosswalks.md#supersectors-and-the-aggregation-hierarchy).
 - **Adjusted and unadjusted are two estimates of the same thing.** Filter one; never add them. See [seasonal code](identifiers_and_crosswalks.md#seasonal-code).
 - **Every pull is a vintage.** Values are revised in place every month and every February, and no row marks a revision. See [revisions](methodology_and_comparability.md#revisions).
-- **The latest month covers about 8% of series** (1,845 of 22,049): detailed industries are published a month late and real earnings wait for the CPI. An absent row means "not yet published". See [latest-month coverage](methodology_and_comparability.md#latest-month-coverage).
+- **The latest month covers about 8% of series** (1,845 of 22,049 in the 2026-11-10 upload): detailed industries are published a month late and real earnings wait for the CPI. An absent row means "not yet published". See [latest-month coverage](methodology_and_comparability.md#latest-month-coverage).
 - **Measures differ in industry detail and history.** All-employee jobs exist for all 850 industries, hours and earnings for 549, production-employee measures for 426, overtime for manufacturing only, government has employment only. See [availability](identifiers_and_crosswalks.md#data-types-by-availability) and [`publishing_status`](identifiers_and_crosswalks.md#publishing_status).
 - **No cell suppression, and only currently published series are present.** A dropped series disappears with its history. The only nulls are the 3,902 observations BLS never produced after the 2025 lapse in appropriations. See [missing values](methodology_and_comparability.md#missing-values-and-footnotes).
 - **Annual averages of hours and earnings are weighted**, not means of the 12 months. See [annual averages](methodology_and_comparability.md#annual-averages-m13).

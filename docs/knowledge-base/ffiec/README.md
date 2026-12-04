@@ -2,6 +2,8 @@
 
 The Federal Financial Institutions Examination Council is a US interagency body, established in 1979 under the Financial Institutions Regulatory and Interest Rate Control Act of 1978, that sets uniform principles, standards and report forms for the federal examination of financial institutions. Its members are the Federal Reserve Board, the FDIC, the NCUA, the OCC, the CFPB and a State Liaison Committee of state supervisors. It collects no data of its own: it publishes the regulatory filings that institutions submit to its member agencies. Those include quarterly bank financial statements (Call Reports) and the peer-comparison ratios built from them (UBPR), Community Reinvestment Act small business and small farm lending, Home Mortgage Disclosure Act mortgage application records, the tract-level census file used for HMDA and CRA reporting, and institution structure and ownership through the National Information Center. The data is administrative, filed under legal mandate by the institutions each rule covers, so each dataset describes the covered filers, not a sample or a full market. This lake holds one FFIEC dataset: the HMDA public Loan/Application Register and Transmittal Sheet for 2018 onward, which the CFPB collects and publishes on the FFIEC's behalf.
 
+To inspect a table, use `describe duckdata.<layer>.ffiec.<dataset>.<table>`: `information_schema` and `duckdb_tables()` report only the last schema segment, so a dataset's raw and data tables will look like one table. `duckdb_schemas()` keeps the full path in its `parent_schema` column.
+
 - [HMDA: Home Mortgage Disclosure Act](#hmda-home-mortgage-disclosure-act): loan-level mortgage application records and the filer list, annual
 
 ## HMDA: Home Mortgage Disclosure Act

@@ -2,7 +2,7 @@
 
 Index: <https://www.bls.gov/cew/downloadable-data-files.htm> (HTML page linking every yearly zip; program home <https://www.bls.gov/cew/>, title files under <https://www.bls.gov/cew/classifications/>).
 
-Raw lake tables: schema `lake.raw.bls.qcew`, seven tables declared by `incubator/V5__raw_bls_qcew.sql`:
+Raw lake tables: schema `duckdata.raw.bls.qcew`, seven tables declared by `incubator/V5__raw_bls_qcew.sql`:
 `qtrly_singlefile`, `annual_singlefile`, `area_titles`, `industry_titles`, `ownership_titles`, `size_titles`, `agglevel_titles`.
 
 QCEW is the BLS quarterly tabulation of establishments, monthly employment and wages from state unemployment-insurance records, by area, ownership and industry. We extract the NAICS-based yearly "singlefile" CSV zips from `data.bls.gov` (one quarterly and one annual file per year, 1990 onward: 37 + 36 files as of the 2026-08-28 release) plus five code-title CSVs from `www.bls.gov`. No account or key is needed. The whole set is about 11.0 GB zipped, 76.4 GB of CSV and 505 million rows, so it is opt-in (`dd-scrape bls fetch --db qcew`). All yearly files of a kind share one lake table partitioned by `filename`; a fetch replaces only that file's partition. QCEW is not available as a `time.series` flat-file database. Meaning of the measures, codes, disclosure flags and comparability breaks: [knowledge base](../../knowledge-base/bls/qcew/README.md). Producer overview: [BLS](README.md).

@@ -1,7 +1,7 @@
 # QCEW methodology and comparability
 
 What QCEW counts, how BLS computes and withholds each measure, and what changes between years and vintages.
-[Name] cites the [References](#references). "Measured" means measured on `lake.raw.bls.qcew`, which holds every
+[Name] cites the [References](#references). "Measured" means measured on `duckdata.raw.bls.qcew`, which holds every
 yearly file of 1990-2026 as of the 2026-08-28 release (2025 final, 2026 Q1 preliminary); the counts behind it are
 in [measured_file_facts.md](measured_file_facts.md).
 
@@ -154,7 +154,7 @@ not in the lake.
   of the 2026-08-28 release, and the lake's `US000` rows equal the [revisions CSV]'s "Final Value" for 2025 Q1-Q4
   and "Initial Value" for 2026 Q1 (measured).
 - The single files carry no status. The clean tables' `preliminary` derives it from which files raw holds
-  ([clean_tables.md](clean_tables.md#1-decisions)); `dd_as_at_date` does not tell a final file from a preliminary
+  ([clean_tables.md](clean_tables.md#decisions)); `dd_as_at_date` does not tell a final file from a preliminary
   one.
 - Establishment counts are revised down more than the revisions page's "rarely change more than +/- 1%": `US000`
   initial -> final 2025 Q1-Q4 -2.3%, -1.7%, -1.6%, -1.1% (2024 Q1 -2.1%); March 2025 employment +0.11%, Q1 2025

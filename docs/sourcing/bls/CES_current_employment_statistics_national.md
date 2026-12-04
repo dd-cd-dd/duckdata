@@ -2,7 +2,7 @@
 
 Index: <https://download.bls.gov/pub/time.series/ce/> (directory listing of every `ce.*` flat file; program data page: <https://www.bls.gov/ces/data/>).
 
-Raw lake tables: `lake.raw.bls.ces.*`, one table per fetched file (`ce.series` -> `lake.raw.bls.ces.series`, `ce.data.0.AllCESSeries` -> `lake.raw.bls.ces.data_0_allcesseries`). A `ce.` name is always BLS's file.
+Raw lake tables: `duckdata.raw.bls.ces.*`, one table per fetched file (`ce.series` -> `duckdata.raw.bls.ces.series`, `ce.data.0.AllCESSeries` -> `duckdata.raw.bls.ces.data_0_allcesseries`). A `ce.` name is always BLS's file.
 
 CES National is the national half of the BLS Current Employment Statistics payroll survey: monthly nonfarm employment, hours and earnings estimates by industry, some series back to 1939 ([program home](https://www.bls.gov/ces/)). BLS publishes the whole database as tab-separated text files in the LABSTAT `time.series` directory `ce`. We fetch the series catalogue, the six mapping files and the single all-series data file (8 files, about 357 MB uncompressed) and land each one unchanged, apart from trimming and typing, as its own table. Meaning of the codes, measures and revisions is in the [CES knowledge base](../../knowledge-base/bls/ces/README.md); producer-wide notes are in the [BLS sourcing README](README.md).
 
@@ -22,7 +22,7 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 
 `dd-scrape bls fetch --db ce` with no names fetches these, in this order (mapping files, then the series file, then the data file):
 
-| File | Table in `lake.raw.bls.ces` | Bytes | Rows | Columns as landed |
+| File | Table in `duckdata.raw.bls.ces` | Bytes | Rows | Columns as landed |
 |---|---|---:|---:|---|
 | `ce.datatype` | `datatype` | 2,509 | 41 | `data_type_code`, `data_type_text` |
 | `ce.footnote` | `footnote` | 488 | 7 | `footnote_code`, `footnote_text` |
@@ -35,7 +35,7 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 
 Total 356,990,873 bytes uncompressed. Byte sizes are from the directory listing; rows exclude the header. The `ce.data.0.AllCESSeries` and `ce.series` row counts were counted from the 2026-11-06 files; the mapping-file counts were counted on the 2026-10-14 files, whose byte sizes are unchanged.
 
-Any other file in the directory can be fetched by name (`dd-scrape bls fetch ce.data.00a.TotalNonfarm.Employment`, landing in `lake.raw.bls.ces.data_00a_totalnonfarm_employment`). A name is accepted if it is one of the seven fixed tables above or has the shape `ce.data.<ASCII letters, digits, dots>`; anything else is rejected before any request. A well-formed name that BLS does not serve is an HTTP 404. The table name is the file name lowercased with `.` replaced by `_`.
+Any other file in the directory can be fetched by name (`dd-scrape bls fetch ce.data.00a.TotalNonfarm.Employment`, landing in `duckdata.raw.bls.ces.data_00a_totalnonfarm_employment`). A name is accepted if it is one of the seven fixed tables above or has the shape `ce.data.<ASCII letters, digits, dots>`; anything else is rejected before any request. A well-formed name that BLS does not serve is an HTTP 404. The table name is the file name lowercased with `.` replaced by `_`.
 
 ### Discovery
 
@@ -61,13 +61,13 @@ The comparison is equality rather than "newer", so a file BLS rolls back to an o
 
 Every table ends with the three lineage columns, never null ([model](../../dev/ARCHITECTURE.md#lineage), [BLS rules](README.md)):
 
-| Column | In `lake.raw.bls.ces.*` |
+| Column | In `duckdata.raw.bls.ces.*` |
 |---|---|
 | `dd_effective_date` | `ce.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M10)` -> `2026-11-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `ce.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` |
 | `dd_as_at_date` | The file's `Last-Modified`; one value per table |
 | `dd_sourced_at` | Start of the run that downloaded the file; one value per table. A file skipped as `unchanged` keeps the value of the earlier run |
 
-The schema `lake.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its parents `lake.raw` and `lake.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL. Fetching into a lake without that schema fails with a `CatalogException` asking for `incubate migrate`. The `.cache/raw/bls/ces/` run directories are lineage only; nothing reads them back.
+The schema `duckdata.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its parents `duckdata.raw` and `duckdata.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL. Fetching into a lake without that schema fails with a `CatalogException` asking for `incubate migrate`. The `.cache/raw/bls/ces/` run directories are lineage only; nothing reads them back.
 
 ## The full directory
 

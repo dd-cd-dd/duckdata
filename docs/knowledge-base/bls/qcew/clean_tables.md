@@ -1,14 +1,14 @@
 # QCEW clean tables: how they are derived
 
-`lake.data.bls.qcew` is twelve tables: one per geography BLS publishes and per grain, so that within a table
+`duckdata.data.bls.qcew` is twelve tables: one per geography BLS publishes and per grain, so that within a table
 areas are disjoint and the only thing that nests is `aggregation_level`. Columns are in the
 [clean data dictionary](qcew_clean_data_dictionary.md); the build is `dd_clean/bls/_qcew.py`, the DDL
-`incubator/V14__data_bls_qcew_by_geography.sql`. Tables are written `qcew.<table>` for `lake.data.bls.qcew.<table>`.
+`incubator/V14__data_bls_qcew_by_geography.sql`. Tables are written `qcew.<table>` for `duckdata.data.bls.qcew.<table>`.
 
 Every period of 1990 Q1-2026 Q1 (quarterly) and 1990-2025 (annual) is built. Figures are of the 2026-08-28 release:
 2025 final, 2026 Q1 preliminary.
 
-| Table | Analyst question | Key (unique, non-null) | Raw `agglvl_code` | Rows, latest period |
+| Table | Analyst question | Key (unique, non-null) | Raw `agglvl_code` | Rows, latest period (2026-08-28 release) |
 |---|---|---|---|---:|
 | `national_quarterly` | The nation by ownership and industry, a quarter | `(year, quarter, ownership_code, industry_code)` | `10`-`18` | 4,483 |
 | `state_quarterly` | A state (or DC, PR, VI) by ownership and industry | `(year, quarter, area_code, ownership_code, industry_code)` | `50`-`58` | 136,317 |
@@ -35,23 +35,23 @@ from qcew.state_annual    where year = (select max(year) from qcew.state_annual)
 `aggregation_level = 'total'` gives each area's total; MicroSA and CSA tables hold totals only and have no such
 column.
 
-## 1. Decisions
+## Decisions
 
 | Question | Decision | Why |
 |---|---|---|
 | Shape | One table per geography (national, state, county, MSA, MicroSA, CSA) and grain (quarterly, annual) | Every area type overlaps another (states = counties; MSAs inside CSAs; PR in states but not the nation); within one type areas are disjoint. Annual cells have their own disclosure and are not four quarters |
 | What nests | `aggregation_level` and nothing else | Within a geography the levels form one chain: `total` (all ownerships) > `ownership_total` > `domain` > `supersector` > `sector` > `naics3`-`naics6`. Each level partitions the one above; the ownerships 1, 2, 3, 5 are disjoint |
-| Rollups | Ownerships 8 and 9 and the areas `USMSA`, `USCMS`, `USNMS` are left in raw | Each is a sum of rows the tables hold (section 4); kept, they would be a second chain beside `aggregation_level` |
+| Rollups | Ownerships 8 and 9 and the areas `USMSA`, `USCMS`, `USNMS` are left in raw | Each is a sum of rows the tables hold ([what is not carried](#what-is-not-carried-and-how-to-recompute-it)); kept, they would be a second chain beside `aggregation_level` |
 | Suppression | The row is kept; every measure but the establishment count is null | BLS writes 0 on `N` rows; the count is real from 2004 and adds up through suppression. "Suppressed" is "employment is null" |
 | PR and VI | `in_us_total` on every sub-national table | With it each area type adds up to the national row |
 | `preliminary` | True on every row of the latest year the quarterly file holds, quarterly and annual | A year is final once a later year's quarterly file exists ([revisions](methodology_and_comparability.md#revisions)); derived from the files raw holds, not a calendar |
 | Metro and CSA rows | As published, on their year's delineation | The delineation is a function of `year` ([comparability](methodology_and_comparability.md#metro-delineations)) |
-| Nullable columns | The measures only, and none in `csa_*` | No CSA total is suppressed in 1990-2026; one MicroSA total is ([facts](measured_file_facts.md#4-all-years-1990-2026)) |
+| Nullable columns | The measures only, and none in `csa_*` | No CSA total is suppressed in 1990-2026; one MicroSA total is ([facts](measured_file_facts.md#all-years-1990-2026)) |
 
 Patterns shared with the other clean tables, and the shapes rejected for this one, are in
 [clean-table-patterns.md](../../../dev/clean-table-patterns.md).
 
-## 2. Which raw row lands in which table
+## Which raw row lands in which table
 
 The table is a function of `agglvl_code` alone; the build refuses a period holding a code not listed here.
 
@@ -68,7 +68,7 @@ The table is a function of `agglvl_code` alone; the build refuses a period holdi
 
 The codes themselves are in [identifiers](identifiers_and_crosswalks.md#aggregation-level-agglvl_code).
 
-## 3. Decode rules
+## Decode rules
 
 Applied per period of a yearly file: a `(year, qtr)` of `qtrly_singlefile`, a `year` of `annual_singlefile`.
 
@@ -90,7 +90,7 @@ Applied per period of a yearly file: a `(year, qtr)` of `qtrly_singlefile`, a `y
 A code no rule knows (an untitled area, an `own_code` outside the five, a CBSA title whose state list does not
 parse) fails the build's `labels_found` check: nothing is guessed.
 
-## 4. What is not carried, and how to recompute it
+## What is not carried, and how to recompute it
 
 | Raw rows or columns | Why left out | How to get it |
 |---|---|---|
@@ -99,7 +99,7 @@ parse) fails the build's `labels_found` check: nothing is guessed.
 | `lq_*` | Recomputable from the kept rows | `(cell / area total) / (national same ownership and industry / national total)`, joining `national_*` on `(ownership_code, industry_code)` |
 | `oty_*` | Differences against the same key a year earlier. BLS's placeholder values (`100.0` from a 0 prior, a `-` prior as 0) are not reproduced: recomputed they are null | A self-join on the key with `year - 1` |
 | Establishment size classes | A separate BLS product (Q1, private only, levels `21`-`28`, `61`-`64`), not in the single files or the lake | `https://data.bls.gov/cew/data/api/<year>/1/size/<size_code>.csv` |
-| `disclosure_code`, `size_code`, `filename`, `agglevel_titles`, `size_titles` | Said by the null pattern, constant, or a function of year and grain | `lake.raw.bls.qcew` |
+| `disclosure_code`, `size_code`, `filename`, `agglevel_titles`, `size_titles` | Said by the null pattern, constant, or a function of year and grain | `duckdata.raw.bls.qcew` |
 
 ```sql
 -- Government (own 8) by state: null unless every leaf ownership is published.
@@ -126,18 +126,18 @@ the sector, and only measures are nullable; the parent rule is in
 analysis. MSA-by-industry figures after 2025 Q2 are in CES State and Metro Area, or a sum of the MSA's counties
 when every one is published.
 
-## 5. Null policy
+## Null policy
 
 - **Only measures are nullable**, in every table but `csa_*`; keys, codes, names, labels, flags and lineage are
   NOT NULL in the DDL. Nothing is filled, imputed or rebuilt.
 - **Every measure null but establishments**: a suppressed cell (before 2004 its establishments are null too).
-  1,733,947 of the 3,050,193 rows of 2026 Q1 (57%), 1,708,712 of them county rows.
+  1,733,947 of the 3,050,193 rows of 2026 Q1 (57%, 2026-08-28 release), 1,708,712 of them county rows.
 - **Only the wage per job null**: published, with no employment to divide by (9,322 rows of 2026 Q1).
 - The annual rule cannot tell 0 / 0 from a real $0 of pay: of the 6,688 such rows of 2025, 52 have employment in
   some month and no wages. They stay null.
 - MSA, MicroSA and CSA tables have no null in 2025-2026.
 
-## 6. What a build guarantees
+## What a build guarantees
 
 `dd-clean bls build qcew.<geography>_<grain>` builds each period raw holds (or the `--year`s named), one
 transaction per period. A period that fails a check keeps its previous rows and the run exits 1. After a table's
@@ -158,9 +158,9 @@ in raw.
 Accounting identities (own 8 = 1 + 2 + 3, in-US states = `US000`) are reference figures, not checks: they do not
 hold in every vintage.
 
-## 7. Using the tables
+## Using the tables
 
-**What adds up** (2026 Q1 `employment_month3`). Never add rows of two tables.
+**What adds up** (2026 Q1 `employment_month3`, 2026-08-28 release). Never add rows of two tables.
 
 | Sum | Result |
 |---|---:|
@@ -187,7 +187,7 @@ hold in every vintage.
   MSA industry detail, pre-2001 suppression) are in
   [comparability](methodology_and_comparability.md#comparability-over-time).
 
-**Joins** to the other `lake.data.bls` datasets:
+**Joins** to the other `duckdata.data.bls` datasets:
 
 | From | To | On | Caveat |
 |---|---|---|---|
@@ -197,14 +197,14 @@ hold in every vintage.
 | `national_*` sectors | OEWS `national_industry.naics_code` | Equal as written (`31-33`), excluding `99` | 19 of QCEW's 21 sector codes join: `92` has no OEWS code, and `99` is unclassified in QCEW but government in OEWS |
 | `national_*` NAICS3-6 | OEWS `naics_code` | `rpad(industry_code, 6, '0') = naics_code` | OEWS publishes most detail only coarser: of the 2026 Q1 codes, 85 of 97 NAICS3, 224 of 309 NAICS4, 52 of 688 NAICS5 and 10 of 1,029 NAICS6 are in the May 2025 list |
 | `national_quarterly` | CES `monthly` | `ces.date = qcew.date + interval (k - 1) month` for `employment_month<k>`, `not seasonally_adjusted`; CES `00000000` with `ownership = 'all'`, `05000000` with `'private'` | CES includes non-covered jobs and excludes agriculture and private households: March 2025 total nonfarm 157,540,000 against 154,686,369. Detailed industries: CES `naics_text` = private `industry_code`, all 706 CES industries with a `naics_code` from 2022 Q1 ([CES](../ces/clean_tables.md#joins)) |
-| `county_*` | `state_*` | `(year[, quarter], state_fips, ownership_code, industry_code)` | Counties add up to the state only with `SS999` and where nothing is suppressed; before 2001 they fall short at `total` too ([facts](measured_file_facts.md#4-all-years-1990-2026)) |
+| `county_*` | `state_*` | `(year[, quarter], state_fips, ownership_code, industry_code)` | Counties add up to the state only with `SS999` and where nothing is suppressed; before 2001 they fall short at `total` too ([facts](measured_file_facts.md#all-years-1990-2026)) |
 
 HMDA and the raw `area_fips` forms are in
 [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#relationships-to-other-datasets).
 
-## 8. Reference figures a correct build reproduces
+## Reference figures a correct build reproduces
 
-Each is tied to a number BLS publishes elsewhere.
+Each is tied to a number BLS publishes elsewhere; values are from the 2026-08-28 release.
 
 | # | BLS source | Query | Value |
 |---|---|---|---|

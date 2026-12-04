@@ -9,12 +9,10 @@ Employment and wages by occupation, from BLS with the state workforce agencies. 
 | Measures | Employment (jobs, rounded to 10) and its RSE; hourly and annual mean and p10/p25/median/p75/p90 wage; RSE of the mean wage; for states and areas also jobs per 1,000 and location quotient |
 | Universe | Wage-and-salary jobs; no self-employed, military, private households or farms (NAICS 111, 112, 814) |
 | Reference | May of each year, pooling six semiannual panels over three years ([technical notes](https://www.bls.gov/oes/2025/may/oes_tec.htm)) |
-| Raw tables | `lake.raw.bls.oews.oesm11all`..`oesm25all`: one all-data workbook per May 2011-2025, all text. `series`, `data_1_alldata` and code tables: the `time.series` files, May 2025 only |
+| Raw tables | `duckdata.raw.bls.oews.oesm11all`..`oesm25all`: one all-data workbook per May 2011-2025, all text. `series`, `data_1_alldata` and code tables: the `time.series` files, May 2025 only |
 | Geography | U.S.; 50 states, DC, Guam, Puerto Rico, Virgin Islands; 393 metros and 137 nonmetro areas (May 2025); metropolitan divisions to May 2017. No county |
 
-Query the eight clean tables, `lake.data.bls.oews.*`, one per analyst question: [clean_tables.md](clean_tables.md).
-These docs write table names as the local lake has them (`lake.<layer>.bls.oews.<table>`); in the published lake
-at mallard.fish the same table is `duckdata.<layer>.bls.oews.<table>`.
+Query the eight clean tables, `duckdata.data.bls.oews.*`, one per analyst question: [clean_tables.md](clean_tables.md).
 
 ## Quirks
 
@@ -24,7 +22,7 @@ at mallard.fish the same table is `duckdata.<layer>.bls.oews.<table>`.
    each bundle: [methodology_and_comparability.md](methodology_and_comparability.md#methodology_code).
 2. **Two sources per release.** The workbooks hold every year; `time.series` holds the current release under
    other codes (`151252` vs `15-1252`, `31--34` vs `31-33`, ownership folded into `611002`). For May 2025 they
-   agree on employment and wages ([what differs](clean_tables.md#5-series-timeseries-current-release)).
+   agree on employment and wages ([what differs](clean_tables.md#series-timeseries-current-release)).
    Decoding: [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md).
 3. **A missing number is a BLS marker.** `*` wage not released or paid in the other unit, `**` employment not
    released, `#` at or above a top-code ceiling that changes by release; May 2025 publishes percentiles above
@@ -44,10 +42,10 @@ at mallard.fish the same table is `duckdata.<layer>.bls.oews.<table>`.
 
 | File | Content |
 |---|---|
-| [oews_data_dictionary.md](oews_data_dictionary.md) | Raw tables `lake.raw.bls.oews.*`, field by field |
+| [oews_data_dictionary.md](oews_data_dictionary.md) | Raw tables `duckdata.raw.bls.oews.*`, field by field |
 | [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | Area, industry, ownership, occupation and `series_id` codes; joins to QCEW, CES, Census, SOC, O*NET |
 | [methodology_and_comparability.md](methodology_and_comparability.md) | Scope, estimation, measures and precision, markers and top-codes, `methodology_code`, `area_vintage`, breaks between years |
-| [clean_tables.md](clean_tables.md), [oews_clean_data_dictionary.md](oews_clean_data_dictionary.md) | The eight `lake.data.bls.oews` tables: how they are derived and queried safely; field by field |
+| [clean_tables.md](clean_tables.md), [oews_clean_data_dictionary.md](oews_clean_data_dictionary.md) | The eight `duckdata.data.bls.oews` tables: how they are derived and queried safely; field by field |
 
 ## References
 

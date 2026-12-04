@@ -1,4 +1,4 @@
-# SAE clean tables data dictionary (`lake.data.bls.sae.*`)
+# SAE clean tables data dictionary (`duckdata.data.bls.sae.*`)
 
 Counts are from the tables built from the BLS files stamped 2026-10-20 14:00 UTC (data through September 2026).
 Derivation rules: [clean_tables.md](clean_tables.md). Built by `dd-clean bls build sae.<table>`, each table replaced
@@ -8,15 +8,15 @@ whole.
 
 | Table | Grain and key | Rows | Column order |
 |---|---|---|---|
-| `lake.data.bls.sae.state_monthly` | One row per (`date`, `state_fips`, `industry_code`): a statewide unit (50 states, DC, PR, VI), all its published measures. | 1,829,094; 1939-01 to 2026-09; 4,162 in 2026-09. | `year`, `date`, `state_fips`, `state_name`, the industry columns, the nine measures, `preliminary`, lineage. |
-| `lake.data.bls.sae.state_annual` | One row per (`year`, `state_fips`, `industry_code`): BLS's annual averages (`M13`). | 149,303; 1939 to 2025; 4,162 in 2025. | `year`, `state_fips`, `state_name`, the industry columns, the eight unadjusted measures, lineage. |
-| `lake.data.bls.sae.metro_monthly` | One row per (`date`, `metro_code`, `industry_code`): one of 393 MSAs (387 U.S., 6 PR). | 4,353,969; 1949-01 to 2026-09; 9,977 in 2026-09. | `year`, `date`, `metro_code`, `metro_name`, then as `state_monthly`. |
-| `lake.data.bls.sae.metro_annual` | One row per (`year`, `metro_code`, `industry_code`). | 355,348; 1949 to 2025; 9,977 in 2025. | `year`, `metro_code`, `metro_name`, then as `state_annual`. |
-| `lake.data.bls.sae.metro_division_monthly` | One row per (`date`, `division_code`, `industry_code`): one of 37 metropolitan divisions; each lies inside a row of `metro_monthly`. | 867,258; 1949-01 to 2026-09; 1,986 in 2026-09. | `year`, `date`, `division_code`, `division_name`, then as `state_monthly`. |
-| `lake.data.bls.sae.metro_division_annual` | One row per (`year`, `division_code`, `industry_code`). | 70,782; 1949 to 2025; 1,986 in 2025. | `year`, `division_code`, `division_name`, then as `state_annual`. |
-| `lake.data.bls.sae.new_york_city_monthly` | One row per (`date`, `industry_code`): New York City (`93561`), inside division `35614`. | 45,801; 1950-01 to 2026-09; 105 in 2026-09. | `year`, `date`, the industry columns, the measures, `preliminary`, lineage. |
-| `lake.data.bls.sae.new_york_city_annual` | One row per (`year`, `industry_code`). | 3,738; 1950 to 2025; 105 in 2025. | `year`, the industry columns, the measures, lineage. |
-| `lake.data.bls.sae.diffusion_index` | One row per (`date`, `universe`, `span_months`). | 3,432: 2 universes x 4 spans x 429 months, 1991-01 to 2026-09; 8 in 2026-09. | `year`, `date`, `universe`, `span_months`, `diffusion_index`, `preliminary`, lineage. |
+| `duckdata.data.bls.sae.state_monthly` | One row per (`date`, `state_fips`, `industry_code`): a statewide unit (50 states, DC, PR, VI), all its published measures. | 1,829,094; 1939-01 to 2026-09; 4,162 in 2026-09. | `year`, `date`, `state_fips`, `state_name`, the industry columns, the nine measures, `preliminary`, lineage. |
+| `duckdata.data.bls.sae.state_annual` | One row per (`year`, `state_fips`, `industry_code`): BLS's annual averages (`M13`). | 149,303; 1939 to 2025; 4,162 in 2025. | `year`, `state_fips`, `state_name`, the industry columns, the eight unadjusted measures, lineage. |
+| `duckdata.data.bls.sae.metro_monthly` | One row per (`date`, `metro_code`, `industry_code`): one of 393 MSAs (387 U.S., 6 PR). | 4,353,969; 1949-01 to 2026-09; 9,977 in 2026-09. | `year`, `date`, `metro_code`, `metro_name`, then as `state_monthly`. |
+| `duckdata.data.bls.sae.metro_annual` | One row per (`year`, `metro_code`, `industry_code`). | 355,348; 1949 to 2025; 9,977 in 2025. | `year`, `metro_code`, `metro_name`, then as `state_annual`. |
+| `duckdata.data.bls.sae.metro_division_monthly` | One row per (`date`, `division_code`, `industry_code`): one of 37 metropolitan divisions; each lies inside a row of `metro_monthly`. | 867,258; 1949-01 to 2026-09; 1,986 in 2026-09. | `year`, `date`, `division_code`, `division_name`, then as `state_monthly`. |
+| `duckdata.data.bls.sae.metro_division_annual` | One row per (`year`, `division_code`, `industry_code`). | 70,782; 1949 to 2025; 1,986 in 2025. | `year`, `division_code`, `division_name`, then as `state_annual`. |
+| `duckdata.data.bls.sae.new_york_city_monthly` | One row per (`date`, `industry_code`): New York City (`93561`), inside division `35614`. | 45,801; 1950-01 to 2026-09; 105 in 2026-09. | `year`, `date`, the industry columns, the measures, `preliminary`, lineage. |
+| `duckdata.data.bls.sae.new_york_city_annual` | One row per (`year`, `industry_code`). | 3,738; 1950 to 2025; 105 in 2025. | `year`, the industry columns, the measures, lineage. |
+| `duckdata.data.bls.sae.diffusion_index` | One row per (`date`, `universe`, `span_months`). | 3,432: 2 universes x 4 spans x 429 months, 1991-01 to 2026-09; 8 in 2026-09. | `year`, `date`, `universe`, `span_months`, `diffusion_index`, `preliminary`, lineage. |
 
 ## Period and area columns
 
@@ -25,9 +25,9 @@ whole.
 | `year` | smallint | Always; every table. 1939 to 2026 on monthly tables, to 2025 on annual ones. | Calendar year of the reference month; on an annual table the year averaged. |
 | `date` | date | Always; monthly tables and `diffusion_index`. | First day of the reference month. The estimate refers to the pay period that includes the 12th ([HOM concepts](https://www.bls.gov/opub/hom/sae/concepts.htm)). |
 | `state_fips` | varchar | Always; `state_*` tables. 53 values; 46 in 1939, all 53 from 1980. | 2-digit FIPS code as BLS writes it: the 50 states, DC `11`, Puerto Rico `72`, Virgin Islands `78`. Joins `oews.state` and `qcew.state_*` on `state_fips`. |
-| `state_name` | varchar | Always; `state_*` tables. | From `lake.raw.bls.sae.state`, e.g. `Puerto Rico`. |
-| `metro_code` | varchar | Always; `metro_*` tables. 393 values, every one ending `0`. | 5-digit OMB CBSA code of an MSA on the July 2023 delineations, for all history. Joins `oews.metro` (like for like from May 2024) and `qcew.msa_*` (from 2024) on `metro_code` ([joins](clean_tables.md#5-using-the-tables)). |
-| `metro_name` | varchar | Always; `metro_*` tables. | OMB title from `lake.raw.bls.sae.area`, e.g. `Dallas-Fort Worth-Arlington, TX`; the six PR metros end `, PR`. The postal codes after the last `, ` are the metro's states. |
+| `state_name` | varchar | Always; `state_*` tables. | From `duckdata.raw.bls.sae.state`, e.g. `Puerto Rico`. |
+| `metro_code` | varchar | Always; `metro_*` tables. 393 values, every one ending `0`. | 5-digit OMB CBSA code of an MSA on the July 2023 delineations, for all history. Joins `oews.metro` (like for like from May 2024) and `qcew.msa_*` (from 2024) on `metro_code` ([joins](clean_tables.md#using-the-tables)). |
+| `metro_name` | varchar | Always; `metro_*` tables. | OMB title from `duckdata.raw.bls.sae.area`, e.g. `Dallas-Fort Worth-Arlington, TX`; the six PR metros end `, PR`. The postal codes after the last `, ` are the metro's states. |
 | `division_code` | varchar | Always; `metro_division_*` tables. 37 values, every one ending `4`. | 5-digit OMB metropolitan division code. Its MSA is not a column: [the 37-row map](identifiers_and_crosswalks.md#metropolitan-divisions-and-their-msa). |
 | `division_name` | varchar | Always; `metro_division_*` tables. | OMB title, ending `Metropolitan Division`. |
 
@@ -35,11 +35,11 @@ whole.
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `industry_code` | varchar | Always. 310 codes over all area tables: 308 in `state_monthly`, 166 in `metro_monthly`, 186 in `metro_division_monthly`, 105 in `new_york_city_monthly`. Which exist for an area is set by BLS's publication rules. | 8-digit CES code as BLS writes it: 2-digit supersector + 6-digit NAICS-based code (`20236000` = NAICS 236). `00000000` total nonfarm, `05000000` total private. Not always the same industry as in `ces.*` ([clean_tables.md](clean_tables.md#5-using-the-tables)). |
-| `industry_name` | varchar | Always. | From `lake.raw.bls.sae.industry` (NAICS 2022 titles). |
+| `industry_code` | varchar | Always. 310 codes over all area tables: 308 in `state_monthly`, 166 in `metro_monthly`, 186 in `metro_division_monthly`, 105 in `new_york_city_monthly`. Which exist for an area is set by BLS's publication rules. | 8-digit CES code as BLS writes it: 2-digit supersector + 6-digit NAICS-based code (`20236000` = NAICS 236). `00000000` total nonfarm, `05000000` total private. Not always the same industry as in `ces.*` ([clean_tables.md](clean_tables.md#using-the-tables)). |
+| `industry_name` | varchar | Always. | From `duckdata.raw.bls.sae.industry` (NAICS 2022 titles). |
 | `industry_level` | varchar | Always. `total` 1 code, `aggregate` 4, `supersector` 10, `supersector_part` 7, `government_ownership` 4, `government_detail` 19, `sector` 12, `naics3` 72, `naics4` 163, `naics5_6` 18. | What the code is, which says what adds up: filter one level before summing. `supersector` rows sum to `total`; `government_ownership` to `90000000` where all parts are published; `supersector_part`, `sector`, `naics3`, `naics4`, `naics5_6` each sum to less than their parent; `aggregate` and `government_detail` nest and are never summed. `sector`, `naics3`, `naics4` mean what they mean in `oews.national_industry`. |
 | `supersector_code` | varchar | Always; 15 values. | The one of the ten summing supersectors (`15`, `30`, `40`, `50`, `55`, `60`, `65`, `70`, `80`, `90`) the code falls under: its first two digits with `10`, `20` -> `15`, `31`, `32` -> `30`, `41`, `42`, `43` -> `40`. Totals and aggregates keep `00`, `05`-`08`. Not the raw `supersector_code`, which is the first two digits. Differs from `ces.monthly`'s `supersector_industry_code`, an 8-character `industry_code` (`30000000`) ([CES](../ces/ces_clean_data_dictionary.md)). |
-| `supersector_name` | varchar | Always. | From `lake.raw.bls.sae.supersector`, e.g. `Mining, Logging, and Construction`. |
+| `supersector_name` | varchar | Always. | From `duckdata.raw.bls.sae.supersector`, e.g. `Mining, Logging, and Construction`. |
 
 ## Measures (area tables)
 
@@ -72,11 +72,11 @@ values that year (40 values in all).
 | `production_avg_weekly_hours`, `production_avg_hourly_earnings` | 68,894 | 5,570 | 17,446 | 1,404 | 5,265 | 421 | 903 | 73 |
 | `production_avg_weekly_earnings` | 68,870 | 5,568 | 17,434 | 1,403 | 5,385 | 431 | 903 | 73 |
 
-## `lake.data.bls.sae.diffusion_index`
+## `duckdata.data.bls.sae.diffusion_index`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `universe` | varchar | Always; `states` or `msas`. | What the index averages over: `states` the 50 states + DC (series `SMS000000000000000xx`), `msas` the 387 U.S. MSAs, 386 before 2000 (`SMS999999900000000xx`): no PR, no divisions, no NYC. The `msas` universe is measured, not documented by BLS ([clean_tables.md](clean_tables.md#8-left-out-and-how-to-recompute-it)). |
+| `universe` | varchar | Always; `states` or `msas`. | What the index averages over: `states` the 50 states + DC (series `SMS000000000000000xx`), `msas` the 387 U.S. MSAs, 386 before 2000 (`SMS999999900000000xx`): no PR, no divisions, no NYC. The `msas` universe is measured, not documented by BLS ([clean_tables.md](clean_tables.md#left-out-and-how-to-recompute-it)). |
 | `span_months` | bigint | Always; 1, 3, 6 or 12. | The span of the change: data types `21`, `22`, `23`, `24`. |
 | `diffusion_index` | double | Always (NOT NULL); 0 to 100, one decimal. | Mean over the units of 100 if adjusted total nonfarm rose over the span, 50 if unchanged, 0 if it fell. Over 50: more units grew than shrank. Unweighted: Wyoming counts as much as California. Not additive. |
 

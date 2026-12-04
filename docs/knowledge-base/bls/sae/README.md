@@ -1,8 +1,8 @@
 # SAE: CES State and Metro Area Employment, Hours and Earnings (BLS `sm`)
 
-Semantics of the raw tables `lake.raw.bls.sae.*` and of the analysis-ready tables `lake.data.bls.sae.*` built from them. In the raw sections `sae.<table>` is short for `lake.raw.bls.sae.<table>` (`sae.series`); an `sm.` name (`sm.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md); field-by-field definitions are in the [raw](sae_data_dictionary.md) and [clean](sae_clean_data_dictionary.md) data dictionaries.
+Semantics of the raw tables `duckdata.raw.bls.sae.*` and of the analysis-ready tables `duckdata.data.bls.sae.*` built from them. In the raw sections `sae.<table>` is short for `duckdata.raw.bls.sae.<table>` (`sae.series`); an `sm.` name (`sm.series`) is BLS's file. How the files are fetched and landed is in the [sourcing file](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md); field-by-field definitions are in the [raw](sae_data_dictionary.md) and [clean](sae_clean_data_dictionary.md) data dictionaries.
 
-Counts and figures in this directory are from the BLS files stamped 2026-10-20 14:00 UTC (data through September 2026, 2025 benchmark) and the clean tables built from them, unless stated otherwise. SQL is written against the local catalog name `lake`; the published lake at mallard.fish attaches as `duckdata`, so `lake.data.bls.sae.state_monthly` there is `duckdata.data.bls.sae.state_monthly`.
+Counts and figures in this directory are from the BLS files stamped 2026-10-20 14:00 UTC (data through September 2026, 2025 benchmark) and the clean tables built from them, unless stated otherwise.
 
 ## What the dataset is
 
@@ -18,12 +18,12 @@ SAE is the state and metropolitan-area half of the Current Employment Statistics
 | Geography | 50 states, DC, Puerto Rico, Virgin Islands (statewide), and 430 metropolitan areas and divisions plus New York City. No counties, no micropolitan areas, no nonmetropolitan balance, no national total |
 | Industry | 310 CES industry codes built on NAICS 2022, grouped in 22 supersectors. No occupation dimension |
 | Time span | Monthly, 1939 to present for 46 statewide total nonfarm series; 1990 for most employment series; 2001 or later for PE series; 2007 or later for AE hours and earnings |
-| Size | 22,927 series (8,396 statewide, 14,531 metro; 20,207 not seasonally adjusted, 2,720 seasonally adjusted); 9,943,746 observations |
+| Size | 22,927 series (8,396 statewide, 14,531 metro; 20,207 not seasonally adjusted, 2,720 seasonally adjusted); 9,943,746 observations (2026-10-20 upload) |
 | Frequency | Monthly release about 5 weeks after the reference week; every release replaces the full history ([SAE Q&A](https://www.bls.gov/sae/questions-and-answers.htm)) |
 
 ## The clean tables
 
-Nine tables in `lake.data.bls.sae`, one per geography and grain: `state_monthly` / `state_annual` (53 statewide units), `metro_monthly` / `metro_annual` (393 MSAs), `metro_division_monthly` / `metro_division_annual` (37 divisions), `new_york_city_monthly` / `new_york_city_annual`, and `diffusion_index`. A row is one (period, area, industry) cell with every measure BLS publishes for it as a column.
+Nine tables in `duckdata.data.bls.sae`, one per geography and grain: `state_monthly` / `state_annual` (53 statewide units), `metro_monthly` / `metro_annual` (393 MSAs), `metro_division_monthly` / `metro_division_annual` (37 divisions), `new_york_city_monthly` / `new_york_city_annual`, and `diffusion_index`. A row is one (period, area, industry) cell with every measure BLS publishes for it as a column.
 
 The latest month is `where preliminary`. Filter `industry_level` before summing.
 
@@ -71,15 +71,15 @@ Only AE employment (`01`) and the two derived measures have seasonally adjusted 
 
 | File | Content |
 |---|---|
-| [sae_data_dictionary.md](sae_data_dictionary.md) | Field-level dictionary for every `lake.raw.bls.sae.*` table |
-| [sae_clean_data_dictionary.md](sae_clean_data_dictionary.md) | Field-level dictionary for every `lake.data.bls.sae.*` table, with row counts |
+| [sae_data_dictionary.md](sae_data_dictionary.md) | Field-level dictionary for every `duckdata.raw.bls.sae.*` table |
+| [sae_clean_data_dictionary.md](sae_clean_data_dictionary.md) | Field-level dictionary for every `duckdata.data.bls.sae.*` table, with row counts |
 | [clean_tables.md](clean_tables.md) | How the clean tables are derived, how to query and join them, what is left out, the figures a build reproduces |
 | [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | `series_id` anatomy; state, area (with the division-to-MSA map) and industry codes; which measures exist where; how SAE differs from CES national, QCEW, OEWS and HMDA |
 | [methodology_and_comparability.md](methodology_and_comparability.md) | Concepts, the arithmetic of the measures and annual averages, estimation, seasonal adjustment, revisions and corrections, coverage over time, classification and delineation vintages |
 
 ## Relationship to other datasets
 
-Join keys and match counts: [clean_tables.md](clean_tables.md#5-using-the-tables). Concept and scope differences: [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#other-datasets).
+Join keys and match counts: [clean_tables.md](clean_tables.md#using-the-tables). Concept and scope differences: [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md#other-datasets).
 
 | Dataset | Relationship |
 |---|---|

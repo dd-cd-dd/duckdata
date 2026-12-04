@@ -7,7 +7,7 @@ What the HMDA rows in the lake mean. How the files are fetched, their wire forma
 | Aspect | Value |
 |---|---|
 | Producer | Covered lenders file under Regulation C ([12 CFR part 1003](https://www.ecfr.gov/current/title-12/chapter-X/part-1003)); the CFPB publishes the data on behalf of the FFIEC ([CFPB HMDA page](https://www.consumerfinance.gov/data-research/hmda/)) |
-| Tables | `lake.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `lake.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Raw only: there are no `lake.data` tables, so every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
+| Tables | `duckdata.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `duckdata.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Raw only: there are no `duckdata.data` tables, so every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
 | Unit of observation, LAR | One record of a covered-loan application, origination, purchased loan or preapproval request on which the filer took final action in the year. A record is not a loan: `action_taken` says which kind it is |
 | Unit of observation, TS | One filing institution per year and product |
 | Universe | Closed-end mortgage loans and open-end lines of credit secured by a dwelling, reported by institutions that meet the Regulation C coverage tests. Not a census of mortgage lending ([coverage_and_universe.md](coverage_and_universe.md)) |
@@ -34,7 +34,7 @@ select derived_loan_product_type,
        count(*) filter (where action_taken = '1') as originations,
        count(*) filter (where action_taken = '3') / count(*) as denial_rate,
        median(try_cast(interest_rate as double)) filter (where action_taken = '1') as median_rate
-from lake.raw.ffiec.hmda.lar
+from duckdata.raw.ffiec.hmda.lar
 where filename = 'hmda.snapshot_2025_lar'
   and action_taken in ('1', '2', '3', '4', '5')
 group by all;
@@ -48,7 +48,7 @@ Institutions above the Regulation C asset, location and loan-volume tests report
 
 The LAR has no pre-aggregated measures; every statistic is a count or a sum over records of one product and one `activity_year`.
 
-| Quantity | Definition over `lake.raw.ffiec.hmda.lar` |
+| Quantity | Definition over `duckdata.raw.ffiec.hmda.lar` |
 |---|---|
 | Records | All rows |
 | Originations | `action_taken = '1'` |

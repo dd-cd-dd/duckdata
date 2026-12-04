@@ -1,4 +1,4 @@
-# Extraction patterns: source -> cache -> `lake.raw`
+# Extraction patterns: source -> cache -> `duckdata.raw`
 
 The patterns `packages/dd_scrape` uses to find, download, read and land a source file, and the ones that were tried
 or weighed and left out. One row per pattern: **Used** is in the code today, **Rejected** was investigated and
@@ -52,7 +52,7 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 | DuckDB `read_xlsx(all_varchar = true)` | Rejected | 0.2 to 0.3 GB, but it returns numbers as stored in the sheet XML (`6.4000000000000001E-2`) and needs the workbook as a real file. The fallback if memory ever matters |
 | A column added to the file on the way to disk (QCEW's `filename`), so the cached file is exactly what the sink reads | Used | The partition key is in the bytes, not only in the code |
 
-## Landing in `lake.raw`
+## Landing in `duckdata.raw`
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
@@ -62,4 +62,4 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 | Tables named after the source file without the source's prefix; source file names never translated | Used | The schema carries the prefix. The CLI, the cache and `filename` spell a file as its source does |
 | Replacing part of a partition (`--quarter`) | Used | The sink also inserts every quarter the partition lacks, so a partition is never one upload short |
 | A source that does not fit the shared engine gets its own module, sharing only the run model, the lineage stamp and the sink shape | Used | Bending the `time.series` descriptor to another host, container, separator and URL rule touched every field. HMDA duplicates a few dozen lines of session and retry on purpose |
-| pyarrow, pytz | Not done | Arrow data crosses as the Arrow C stream, which polars and DuckDB both speak; tests block the pyarrow import |
+| pyarrow | Not done | Arrow data crosses as the Arrow C stream, which polars and DuckDB both speak; tests block the pyarrow import |

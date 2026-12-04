@@ -1,4 +1,4 @@
-# HMDA public LAR data dictionary (`lake.raw.ffiec.hmda.lar`)
+# HMDA public LAR data dictionary (`duckdata.raw.ffiec.hmda.lar`)
 
 ## Keys and lineage
 

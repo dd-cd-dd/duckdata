@@ -2,7 +2,7 @@
 
 ## Conceptual
 
-Every table lives at `lake.<layer>.<source>.<dataset>.<table>`: DuckLake schemas nested three deep.
+Every table lives at `duckdata.<layer>.<source>.<dataset>.<table>`: DuckLake schemas nested three deep.
 The layer comes first (`raw`: each source file as published; `data`: the analysis-ready tables built
 from raw), then the source (the publishing organisation), then the dataset. The cache mirrors the
 path of what it feeds.
@@ -13,17 +13,17 @@ flowchart LR
     cache[/".cache/raw/&lt;source&gt;/&lt;dataset&gt;/"/]
 
     subgraph lake["lake"]
-        subgraph raw["schema lake.raw"]
-            subgraph raw_source["nested schema lake.raw.&lt;source&gt;"]
-                raw_a[("lake.raw.&lt;source&gt;.&lt;dataset a&gt;<br/>tables as published")]
-                raw_b[("lake.raw.&lt;source&gt;.&lt;dataset b&gt;<br/>tables as published")]
+        subgraph raw["schema duckdata.raw"]
+            subgraph raw_source["nested schema duckdata.raw.&lt;source&gt;"]
+                raw_a[("duckdata.raw.&lt;source&gt;.&lt;dataset a&gt;<br/>tables as published")]
+                raw_b[("duckdata.raw.&lt;source&gt;.&lt;dataset b&gt;<br/>tables as published")]
                 raw_n[("...")]
             end
         end
-        subgraph data["schema lake.data"]
-            subgraph data_source["nested schema lake.data.&lt;source&gt;"]
-                data_a[("lake.data.&lt;source&gt;.&lt;dataset a&gt;<br/>analysis-ready tables")]
-                data_b[("lake.data.&lt;source&gt;.&lt;dataset b&gt;<br/>analysis-ready tables")]
+        subgraph data["schema duckdata.data"]
+            subgraph data_source["nested schema duckdata.data.&lt;source&gt;"]
+                data_a[("duckdata.data.&lt;source&gt;.&lt;dataset a&gt;<br/>analysis-ready tables")]
+                data_b[("duckdata.data.&lt;source&gt;.&lt;dataset b&gt;<br/>analysis-ready tables")]
                 data_n[("...")]
             end
         end
@@ -50,8 +50,8 @@ flowchart LR
     cache[/".cache/raw/bls/oews/"/]
 
     subgraph lake["lake · DuckLake (duckdata/catalog.sqlite + parquet)"]
-        raw_oews[("lake.raw.bls.oews<br/>series · data_1_alldata · ...<br/>oesm11all .. oesm25all")]
-        data_oews[("lake.data.bls.oews<br/>national_occupation · state · metro · ...<br/>series")]
+        raw_oews[("duckdata.raw.bls.oews<br/>series · data_1_alldata · ...<br/>oesm11all .. oesm25all")]
+        data_oews[("duckdata.data.bls.oews<br/>national_occupation · state · metro · ...<br/>series")]
     end
 
     src -- "dd-scrape bls fetch --db oe" --> cache
@@ -119,13 +119,13 @@ flowchart LR
 ## Schema hierarchy
 
 - **Paths come from `duckdata`.** `table(layer, dataset, name)` builds the path
-  (`table("raw", "bls.oews", "series")` -> `lake.raw.bls.oews.series`) and `tables(con, layer,
+  (`table("raw", "bls.oews", "series")` -> `duckdata.raw.bls.oews.series`) and `tables(con, layer,
   dataset)` lists a schema's tables. `DataSet` is `<source>.<dataset>` as one literal (`"bls.oews"`,
   `"ffiec.hmda"`, ...), so an invalid pair cannot be spelled.
 - **The schema carries what a prefix used to.** A raw table is named after its source file without
-  the source's own prefix: `oe.series` -> `lake.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
-  `lake.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->
-  `lake.raw.bls.qcew.qtrly_singlefile`, `hmda.snapshot_2025_lar` -> `lake.raw.ffiec.hmda.lar`. Leaf
+  the source's own prefix: `oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
+  `duckdata.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->
+  `duckdata.raw.bls.qcew.qtrly_singlefile`, `hmda.snapshot_2025_lar` -> `duckdata.raw.ffiec.hmda.lar`. Leaf
   names therefore repeat across schemas (`series` three times, `industry` three times, `annual`
   twice).
 - **Source file names do not change.** The CLI, the cache file names and the `filename` partition
@@ -133,7 +133,7 @@ flowchart LR
   and `dd-scrape bls --db` takes BLS's own database codes (`oe`, `ce`, `sm`, `qcew`). Raw mirrors
   the source, down to `datatype` (CES) beside `data_type` (SAE). Our own names are dataset names:
   `dd-clean bls build oews.state`.
-- **Always fully qualify.** `use lake.raw.bls.oews` and `comment on table` at this depth are parser
+- **Always fully qualify.** `use duckdata.raw.bls.oews` and `comment on table` at this depth are parser
   errors.
 - **One catalog query.** `duckdb_schemas().parent_schema` names only the immediate parent and
   `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
@@ -298,6 +298,6 @@ in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/)
 
 | File | Holds |
 |---|---|
-| [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `lake.raw`: change detection, downloading, reading, how a file lands |
+| [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `duckdata.raw`: change detection, downloading, reading, how a file lands |
 | [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, concurrency, storage, publishing (`dd_flock`) |
-| [clean-table-patterns.md](clean-table-patterns.md) | `lake.raw` -> `lake.data`: table shape, columns, nulls and flags, build and write, checks |
+| [clean-table-patterns.md](clean-table-patterns.md) | `duckdata.raw` -> `duckdata.data`: table shape, columns, nulls and flags, build and write, checks |

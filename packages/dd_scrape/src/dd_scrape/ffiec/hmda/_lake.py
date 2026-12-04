@@ -127,8 +127,9 @@ def partition_as_at(name: str) -> datetime | None:
 
     ``None`` if the partition is absent or its rows carry more than one stamp (one sink writes one
     upload, so that should not happen; if it does, no single upload is what the lake holds and
-    ``fetch`` must treat it as changed). Read as ``epoch_us``: DuckDB hands a ``timestamptz`` to
-    Python only through pytz. A lake without the table raises ``duckdb.CatalogException``.
+    ``fetch`` must treat it as changed). Read as ``epoch_us``, which skips the pytz round trip
+    DuckDB makes to hand a ``timestamptz`` to Python. A lake without the table raises
+    ``duckdb.CatalogException``.
     """
     table: str = HmdaFile.parse(name).table
     with open_lake("read") as con:

@@ -1,4 +1,4 @@
-# OEWS raw data dictionary (`lake.raw.bls.oews.*`)
+# OEWS raw data dictionary (`duckdata.raw.bls.oews.*`)
 
 Two independent sources: the yearly all-data workbooks (May 2011 to May 2025) and the `time.series` files
 (current release only). Their codes differ: see [identifiers and crosswalks](identifiers_and_crosswalks.md).

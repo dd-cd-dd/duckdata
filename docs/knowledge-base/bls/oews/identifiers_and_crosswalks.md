@@ -66,7 +66,7 @@ Industry and owner detail exist only on national rows; other areas have `naics` 
   broad codes are also published as detailed and listed twice with identical figures: 6 codes in 2017-2018,
   13 in 2019-2020, 7 from 2021 (`13-1020`, `13-2020`, `29-2010`, `31-1120`, `39-7010`, `47-4090`, `51-2090`).
 - The workbook also lists each broad or minor group with a single child; `time.series` does not
-  ([clean tables](clean_tables.md#5-series-timeseries-current-release)).
+  ([clean tables](clean_tables.md#series-timeseries-current-release)).
 - Nothing is crosswalked across SOC vintages (2019-2020 [hybrid structure][hybrid]); use the
   [SOC crosswalks][soc].
 - O*NET-SOC 2019 codes are a 2018 SOC code plus an extension (`11-1011.03`; [structure][onet]): join

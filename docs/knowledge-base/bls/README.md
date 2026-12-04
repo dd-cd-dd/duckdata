@@ -2,6 +2,8 @@
 
 The Bureau of Labor Statistics (<https://www.bls.gov/>) is the statistical agency of the U.S. Department of Labor, founded in 1884, and the principal federal agency measuring labor market activity, working conditions and price changes. It produces employment and unemployment figures (the monthly Employment Situation), wages and compensation, consumer and producer price indexes, productivity, and workplace injury statistics. Its numbers come from sample surveys of households and establishments and from administrative records, chiefly the unemployment insurance tax reports that employers file with the states; several programs are run jointly with the state workforce agencies. Estimates are published on a fixed release calendar, and many are later revised or benchmarked to fuller counts. This lake holds four of its establishment-based employment and wage datasets: CES, OEWS, QCEW and SAE. Their clean tables are `duckdata.data.bls.<dataset>.<table>`.
 
+To inspect a table, use `describe duckdata.<layer>.bls.<dataset>.<table>`: `information_schema` and `duckdb_tables()` report only the last schema segment, so the raw and data tables of a dataset look like one table (`oews.series` shows both). `duckdb_schemas()` keeps the full path in its `parent_schema` column.
+
 - [CES](#ces-current-employment-statistics-national): monthly national payroll jobs, hours and earnings by industry
 - [OEWS](#oews-occupational-employment-and-wage-statistics): annual employment and wages by occupation, area and industry
 - [QCEW](#qcew-quarterly-census-of-employment-and-wages): quarterly establishments, employment and wages from UI records, down to county
@@ -131,7 +133,7 @@ The current BLS `time.series` release in long form: one row per (`series_id`, `y
 - **Missing data is null, never 0.** A null measure means suppressed, not applicable (paid in the other unit) or top-coded. In `metro` for 2025, `employment` is null on 2,939 of 150,023 rows. Only `series.value_status` tells suppressed from not applicable.
 - **Top-coding.** Through 2024 a wage at or above the year's ceiling is null with `hourly_wages_top_coded` / `annual_wages_top_coded` true, so the best-paid occupations sort last unless you order by the flag. In 2025 the flags are rare (none in `national_occupation`).
 - **Trap: comparing years.** BLS does not encourage time-series use. Only compare years that share a `methodology_code` (for example `M22`, 2022-2024), and for metro and nonmetro areas an `area_vintage`. See [comparability](oews/methodology_and_comparability.md).
-- **Trap: double counting.** A total is a row, not a sum. Filter `occupation_group` and `industry_level` before adding; under `naics_code = '000000'`, `government` already contains `federal`, `state` and `local`; `metro_division` rows lie inside `metro` rows. `employment = 99999` (31 rows, 2011-2013) is a BLS placeholder. See [what adds up](oews/clean_tables.md#8-using-the-tables).
+- **Trap: double counting.** A total is a row, not a sum. Filter `occupation_group` and `industry_level` before adding; under `naics_code = '000000'`, `government` already contains `federal`, `state` and `local`; `metro_division` rows lie inside `metro` rows. `employment = 99999` (31 rows, 2011-2013) is a BLS placeholder. See [what adds up](oews/clean_tables.md#using-the-tables).
 
 ### Usage
 How did median pay move from 2022 to 2024 in the ten largest occupations (one methodology panel)?
@@ -277,7 +279,7 @@ One row per month, `universe` (`states`: 50 states + DC; `msas`: 387 U.S. MSAs) 
 - **Reference period and lag.** The pay period including the 12th of the month; first published about 5 weeks later. The lake holds the BLS vintage of 2026-10-20 (`dd_as_at_date`), data through September 2026.
 - **Revised in place.** The latest month is `preliminary` and revised a month later; the annual benchmark (with January data) replaces about 21 months of unadjusted and 5 years of adjusted data. Every release restates history, so the lake is one vintage, not first-published values. See [revisions](sae/methodology_and_comparability.md#revisions).
 - **Missing means not published, never zero.** There are no suppression flags. `employment_not_seasonally_adjusted` is on every row; every other measure is nullable. Only total nonfarm exists before 1990; adjusted employment starts in 1990 and, for metros, divisions and NYC, covers total nonfarm only; hours and earnings start in 2007, production-worker series in 2001, and none exist for government.
-- **Trap: industry rows nest.** Filter `industry_level` before summing. For 2026-09 an unfiltered sum of `state_monthly` is 1,056,555,400 jobs against 160,096,000 for `'total'` (and for the ten `'supersector'` rows). See [what adds up](sae/clean_tables.md#5-using-the-tables).
+- **Trap: industry rows nest.** Filter `industry_level` before summing. For 2026-09 an unfiltered sum of `state_monthly` is 1,056,555,400 jobs against 160,096,000 for `'total'` (and for the ten `'supersector'` rows). See [what adds up](sae/clean_tables.md#using-the-tables).
 - **Trap: geographies do not add.** Metros do not sum to states (47 are multi-state, non-metro territory has no series), and states do not sum to national CES, which is estimated independently. A division's MSA is not a column: use [the map](sae/identifiers_and_crosswalks.md#metropolitan-divisions-and-their-msa).
 - **Trap: jobs are not people, earnings are nominal.** A person is counted once per employer, by place of work. Hours and earnings are averages: read the aggregate industry's own row, never average across rows. Annual tables hold BLS's own annual averages, which a mean of the months does not reproduce for hours and earnings.
 
@@ -325,3 +327,12 @@ where s.industry_code = '05000000'  -- total private
 order by hourly_2025 desc
 limit 10;
 ```
+
+---
+
+Lake last refreshed 2026-12-04. Latest `dd_as_at_date` (the source file's `Last-Modified`) and latest period per dataset:
+
+- OEWS: 2026-05-15 (May 2025 estimates)
+- CES: 2026-11-10 (data to 2026-10)
+- SAE: 2026-11-20 (data to 2026-10)
+- QCEW: quarterly 2026-11-18 (through 2026 Q2); annual 2026-08-21 (through 2025)

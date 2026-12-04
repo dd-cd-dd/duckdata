@@ -20,13 +20,13 @@ C E U 0 8 0 0 0 0 0 0 0 3
 ```
 
 - Positions 4-11 together are `industry_code`; BLS prints it as `08-000000`.
-- `raw.bls.ces.series` carries every component as a column, and the columns concatenate back to `series_id` on all 22,049 rows, so the id never needs parsing.
+- `raw.bls.ces.series` carries every component as a column, and the columns concatenate back to `series_id` on all 22,049 rows (2026-11-10 upload), so the id never needs parsing.
 - There is no geography: every series is national, covering the 50 states and DC ([benchmark technical notes](https://www.bls.gov/web/empsit/cestn.htm)). Puerto Rico and the Virgin Islands are estimated only by the state and area program; BLS text stating their exclusion from the national total outright was not found (unverified).
 - All codes are strings: `data_type_code` is not always numeric (`C1`, `C2`, `C3`, `RR`), and `supersector_code`/`industry_code` have leading zeros.
 
 ## Seasonal code
 
-| `seasonal` | Series | Notes |
+| `seasonal` | Series (2026-11-10 upload) | Notes |
 |---|---:|---|
 | `S` | 11,027 | Seasonally adjusted. Never has `M13` (annual average) rows |
 | `U` | 11,022 | Not seasonally adjusted. Has `M13` rows, except data type `24` |
@@ -91,7 +91,7 @@ Every identity in the tree holds exactly in all-employee jobs (checked 2026 `M09
 - Government (`90`) is defined by ownership, not by NAICS sector 92: federal, state and local government establishments of any industry (hospitals, education, utilities, the Postal Service) are in `90` and absent from the private industry with the same activity.
 - `10` Mining and logging is NAICS 21 plus logging (NAICS 1133), the only part of NAICS sector 11 in scope.
 - The 703 plain codes are 15 two-digit, 73 three-digit, 216 four-digit, 268 five-digit and 131 six-digit.
-- The clean tables carry it twice: verbatim as `naics_text` (`-` nulled) and, where it is one code, as `naics_code` in the OEWS workbook form (706 industries, all private; rules in [clean_tables.md](clean_tables.md#3-rules-column-by-column)).
+- The clean tables carry it twice: verbatim as `naics_text` (`-` nulled) and, where it is one code, as `naics_code` in the OEWS workbook form (706 industries, all private; rules in [clean_tables.md](clean_tables.md#rules-column-by-column)).
 
 ### `display_level` and `sort_sequence`
 
@@ -181,7 +181,7 @@ One or two letters stating which measures BLS publishes for the industry: a base
 | `C1`, `C2`, `C3` | Collection rate at first, second, third closing | 0 + 1 each | 1981 | `00` |
 | `RR` | Response rate at third closing | 0 + 1 | 2009 `M04` | `05` |
 
-"Private only" means every supersector except `00`, `07` and `90`. Government (`90`) has only `01` and `10` ([HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)). `begin_year` clusters on two years: 10,418 series begin in 1990 and 10,311 in 2006; only 108 begin in 1939.
+"Private only" means every supersector except `00`, `07` and `90`. Government (`90`) has only `01` and `10` ([HOM concepts](https://www.bls.gov/opub/hom/ces/concepts.htm)). `begin_year` clusters on two years: 10,418 series begin in 1990 and 10,311 in 2006 (2026-11-10 upload); only 108 begin in 1939.
 
 ## Other datasets
 

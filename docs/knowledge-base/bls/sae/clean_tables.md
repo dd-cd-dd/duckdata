@@ -1,6 +1,6 @@
 # SAE clean tables: how they are derived
 
-Why `lake.data.bls.sae` is nine tables, and the rules that turn the observations of `sm.data.1.AllData` into them.
+Why `duckdata.data.bls.sae` is nine tables, and the rules that turn the observations of `sm.data.1.AllData` into them.
 Column by column they are in the [clean data dictionary](sae_clean_data_dictionary.md) (row counts and date
 ranges included); the codes in [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md), what the measures
 mean and how BLS revises them in [methodology_and_comparability.md](methodology_and_comparability.md). The build is
@@ -8,8 +8,8 @@ mean and how BLS revises them in [methodology_and_comparability.md](methodology_
 tables, rejected designs included, are in [clean-table-patterns.md](../../../dev/clean-table-patterns.md).
 
 One table per question an analyst asks, so that a query with no `where` on a "type" column cannot double count
-across geographies. Figures are from the vintage named in the [README](README.md). Tables are written `sae.<table>`
-for short (`sae.state_monthly` is `lake.data.bls.sae.state_monthly`); a raw table is written in full.
+across geographies. Figures are from the 2026-10-20 vintage named in the [README](README.md). Tables are written `sae.<table>`
+for short (`sae.state_monthly` is `duckdata.data.bls.sae.state_monthly`); a raw table is written in full.
 
 | Table | Analyst question | Key (unique, non-null) | Raw rows that feed it |
 |---|---|---|---|
@@ -31,15 +31,15 @@ Every series ends in the same month and footnote `P` is on exactly that month's 
 the latest month on every monthly table; the latest annual averages are the last complete calendar year:
 
 ```sql
-from lake.data.bls.sae.state_monthly where preliminary and industry_level = 'total';  -- 53 rows: total nonfarm per state
-from lake.data.bls.sae.metro_annual where year = 2025;                                -- 9,977 rows: the latest annual averages
+from duckdata.data.bls.sae.state_monthly where preliminary and industry_level = 'total';  -- 53 rows: total nonfarm per state
+from duckdata.data.bls.sae.metro_annual where year = 2025;                                -- 9,977 rows (2026-10-20 upload): the latest annual averages
 ```
 
 A monthly row holds every measure BLS publishes for its cell. Each release restates every series, so each table is
 replaced whole from one raw vintage, and the latest month will be revised once, in the next release
 ([revisions](methodology_and_comparability.md#revisions)).
 
-## 1. Decisions
+## Decisions
 
 | Question | Decision | Why (measured) |
 |---|---|---|
@@ -47,15 +47,15 @@ replaced whole from one raw vintage, and the latest month will be revised once, 
 | Two grains | **Monthly and annual tables** | `M13` is BLS's annual average and not derivable from the months: hours and earnings are weighted ([methodology](methodology_and_comparability.md#annual-averages-m13)). `M13` exists only on unadjusted series, so the annual tables have no adjusted column |
 | Partial-year averages | **Null**: an annual measure is null when its series has fewer than 12 monthly values that year | BLS publishes 40 `M13` values averaging 9 or 11 months, unmarked. On all 40 the same row's employment covers 12 months, so a count column would be wrong on the row |
 | Seasonal adjustment | **Two columns, `employment_not_seasonally_adjusted` and `employment_seasonally_adjusted`**, not a key column | Only employment is adjusted and every adjusted month has its unadjusted twin (0 exceptions). A key column would add 956,628 rows whose seven other measures are null and make an unfiltered sum count the month twice |
-| Which measures | **Eight published level types: `01` U and S, `06`, `02`, `03`, `11`, `07`, `08`, `30`**; the diffusion indexes in their own table. Type `26` stays in raw | `26` recomputes exactly from `employment_seasonally_adjusted` (section 8). Weekly earnings are kept: hours x hourly earnings misses on 3,239 monthly AE and 151 PE rows |
+| Which measures | **Eight published level types: `01` U and S, `06`, `02`, `03`, `11`, `07`, `08`, `30`**; the diffusion indexes in their own table. Type `26` stays in raw | `26` recomputes exactly from `employment_seasonally_adjusted` ([left out](#left-out-and-how-to-recompute-it)). Weekly earnings are kept: hours x hourly earnings misses on 3,239 monthly AE and 151 PE rows |
 | Units | **Jobs as whole jobs, `bigint`**: `round(value * 1000)` | Every jobs value is a multiple of 0.1 thousand, so the conversion is exact; a bare cast is a job short on 29,875 area values. Hours and dollars stay `double` as published |
-| Industry level | **`industry_level`**, hand-kept for 27 codes, by shape for the rest (section 3) | `lake.raw.bls.sae.industry` states no level. It says which rows add up (section 5): the ten `supersector` rows sum to total nonfarm, while an unfiltered sum is 6.6x. `sector`, `naics3`, `naics4` are OEWS's values; `ces.*.industry_level` is BLS's numeric display level, a different column under the same name |
+| Industry level | **`industry_level`**, hand-kept for 27 codes, by shape for the rest ([decode rules](#decode-rules)) | `duckdata.raw.bls.sae.industry` states no level. It says which rows add up ([using the tables](#using-the-tables)): the ten `supersector` rows sum to total nonfarm, while an unfiltered sum is 6.6x. `sector`, `naics3`, `naics4` are OEWS's values; `ces.*.industry_level` is BLS's numeric display level, a different column under the same name |
 | Supersector | **`supersector_code`: the one of the ten summing supersectors a row falls under** | The raw `supersector_code` is the first two digits, which puts 2,073 detail rows of 2026-09 under `10`, `20`, `31`, `32`, `41`, `42` or `43`, codes of no `supersector` row. Totals and aggregates keep their own code (`00`, `05`-`08`) |
 
-## 2. Which raw row lands in which table
+## Which raw row lands in which table
 
 The route is a pure function of `series_id` (`SM` + seasonal + state + area + industry + data type), so the build
-reads `lake.raw.bls.sae.data_1_alldata` alone. The last digit of the area code says the kind: 393 MSAs end in `0`,
+reads `duckdata.raw.bls.sae.data_1_alldata` alone. The last digit of the area code says the kind: 393 MSAs end in `0`,
 the 37 divisions in `4`, NYC `93561` in `1`, the pseudo-area `99999` in `9`.
 
 | Raw rows | Table | Column |
@@ -66,16 +66,16 @@ the 37 divisions in `4`, NYC `93561` in `1`, the pseudo-area `99999` in `9`.
 | `area_code` ending `0`, not `00000` | `metro_monthly` / `metro_annual` | as above |
 | `area_code` ending `4` | `metro_division_monthly` / `metro_division_annual` | as above |
 | `area_code` `93561` | `new_york_city_monthly` / `new_york_city_annual` | as above |
-| Type `26`, 3-month average change (537 series, 235,086 values) | none | recomputes exactly (section 8) |
+| Type `26`, 3-month average change (537 series, 235,086 values) | none | recomputes exactly ([left out](#left-out-and-how-to-recompute-it)) |
 | `value` null (65 rows of `SMU53451040000000001`) | none | fillers with no number and no other measure in those months |
 | Partial-year `M13` (40 values: 7 state, 24 metro, 9 division) | the row is kept, the measure null | 21 Puerto Rico total-private AE hours and earnings years from `M04` of 2013 or 2015 (9 months), 19 PE years of 2005 from `M02` (11 months) |
 | Footnote `C` (41 values) | the values are kept, the flag is not | mixed within a row ([corrections](methodology_and_comparability.md#corrections)) |
 
-A series on no route, or on two, fails the build. Accounting: the eight area tables hold 9,705,123 non-null measure
+A series on no route, or on two, fails the build. Accounting for the 2026-10-20 upload: the eight area tables hold 9,705,123 non-null measure
 values and `diffusion_index` 3,432, together 9,708,555 = 9,943,746 observations - 65 nulls - 235,086 type-26 values -
 40 partial-year averages.
 
-## 3. Decode rules
+## Decode rules
 
 Each rule leaves a code it does not know null, and the `labels_found` check then refuses the table.
 
@@ -88,14 +88,14 @@ Each rule leaves a code it does not know null, and the `labels_found` check then
 | `universe`, `span_months` | `00` -> `states`, `99` -> `msas`; `21` -> 1, `22` -> 3, `23` -> 6, `24` -> 12 |
 | `preliminary` | Footnote `P` on the row's observations (never on some of a row's observations only) |
 | Annual measures | The `M13` value, null when the same series has fewer than 12 non-null monthly values that year |
-| Names | `state_name` from `lake.raw.bls.sae.state`, `metro_name` / `division_name` from `area.area_name`, `industry_name` from `industry`, `supersector_name` from `supersector` by the mapped `supersector_code` (so "Mining, Logging, and Construction" and "Transportation and Utilities", `supersector`'s spellings) |
+| Names | `state_name` from `duckdata.raw.bls.sae.state`, `metro_name` / `division_name` from `area.area_name`, `industry_name` from `industry`, `supersector_name` from `supersector` by the mapped `supersector_code` (so "Mining, Logging, and Construction" and "Transportation and Utilities", `supersector`'s spellings) |
 
 `naics5_6` is one level because shape cannot tell five digits from six: six of the codes ending in one `0` are
 five-digit NAICS industries that are also their own only six-digit industry, and `70722590` is a CES combination of
 six-digit industries ([NAICS 2022](https://www.census.gov/naics/)). No two codes of one of `sector`, `naics3`,
 `naics4`, `naics5_6` nest (check `levels_disjoint`).
 
-## 4. Null policy
+## Null policy
 
 - **Nullable: the measures only, never `employment_not_seasonally_adjusted`.** A null means "BLS publishes no such
   series for this area and industry, or not in this month", and on an annual row also "the year is partial".
@@ -107,10 +107,10 @@ six-digit industries ([NAICS 2022](https://www.census.gov/naics/)). No two codes
   employment for 137 series only, and the PE triple is incomplete on 429 rows of 2001-2004, so each column is null on
   its own. Counts per column are in the [clean data dictionary](sae_clean_data_dictionary.md#non-null-values).
 
-## 5. Using the tables
+## Using the tables
 
 **What adds up.** Within each table the areas do not overlap and adjusted employment is a column, so the one
-nesting left is the industry hierarchy, behind `industry_level`. Employment summed for 2026-09:
+nesting left is the industry hierarchy, behind `industry_level`. Employment summed for 2026-09 (2026-10-20 upload):
 
 | Table | Unfiltered | `industry_level = 'total'` | `industry_level = 'supersector'` | Against |
 |---|---:|---:|---:|---|
@@ -135,7 +135,7 @@ Which levels add up within one area and month:
 Over every monthly row of the four area tables, 1939-2026, no "Yes" level sums to more than 50 jobs above total
 nonfarm in any area-month.
 
-- Never sum two levels with each other, and read a total as its own row: California's 2026-09 `naics3` rows sum to
+- Never sum two levels with each other, and read a total as its own row: California's 2026-09 `naics3` rows (2026-10-20 upload) sum to
   13,252,600 and its `sector` rows to 10,035,900 against 18,113,700 total nonfarm. The few months where BLS's own
   hierarchy does not add (California `15`, Puerto Rico adjusted) are in
   [methodology](methodology_and_comparability.md#how-the-estimates-are-made).
@@ -144,7 +144,7 @@ nonfarm in any area-month.
   not (5,497 of 5,733 months differ, up to 23,400 jobs: BLS adjusts MSAs and divisions directly), nor do annual
   averages (5,225 of 17,357 cells, up to 200 jobs).
 - Metros never add to states, and states are not the nation: the 50 states + DC (`state_fips not in ('72', '78')`)
-  sum to 159,034,300 adjusted in 2026-09 against national CES's 159,128 thousand (section 7).
+  sum to 159,034,300 adjusted in 2026-09 against national CES's 159,128 thousand ([reference figures](#figures-a-correct-build-reproduces)).
 - Hours and earnings are averages: read the aggregate industry's own row; an average across areas cannot be
   weighted from SAE (no aggregate hours or payrolls are published). `diffusion_index` has no additive measure:
   filter `universe` and `span_months` before reading it.
@@ -166,13 +166,13 @@ scope differences: [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md
 | `metro_*`, `metro_division_*` | HMDA `derived_msa_md` | `metro_code` or `division_code` | Exact from HMDA 2024 only: 380 MSAs and all 37 divisions match (the 13 MSAs with divisions appear in HMDA only as divisions). 2018-2023: 390-394 of HMDA's 410-412 codes |
 | `new_york_city_*`, `diffusion_index` | any | none | No counterpart area |
 
-## 6. Checks the build runs
+## Checks the build runs
 
 Each is a query of offending rows, run before the write; a failure keeps the previous table.
 
 | Check | Invariant |
 |---|---|
-| `routed` | Every series of `lake.raw.bls.sae.series` and of `data_1_alldata` falls in exactly one route of section 2 |
+| `routed` | Every series of `duckdata.raw.bls.sae.series` and of `data_1_alldata` falls in exactly one route of [which raw row lands in which table](#which-raw-row-lands-in-which-table) |
 | `annual_unadjusted` | No adjusted series of the table's route has an `M13` |
 | `unique_key` | One row per key (DuckLake cannot enforce UNIQUE) |
 | `labels_found` | Only the nullable measures are null: no unknown state, area, industry, span or universe, no cell without unadjusted employment |
@@ -183,27 +183,27 @@ Each is a query of offending rows, run before the write; a failure keeps the pre
 | `footnote_whole_row` | No row mixes `P` and non-`P` observations |
 | `one_vintage` | One `dd_as_at_date` over every observation read |
 
-`values_reconcile` proves counts and sums, not each cell. The accounting identities of section 5 are reference
+`values_reconcile` proves counts and sums, not each cell. The accounting identities of [using the tables](#using-the-tables) are reference
 figures, not checks: some break on months BLS published, and every annual identity is off by rounding.
 
-## 7. Figures a correct build reproduces
+## Figures a correct build reproduces
 
 BLS's published figures for the 2026-10-20 vintage (thousands in the source are whole jobs in the tables). They
 change with every release:
 
 | BLS figure (source) | Query | Result |
 |---|---|---|
-| New Jersey +14,900 over the month, adjusted ([state release](https://www.bls.gov/news.release/laus.nr0.htm)) | `select date, employment_seasonally_adjusted from lake.data.bls.sae.state_monthly where state_fips = '34' and industry_code = '00000000' and date in ('2026-08-01', '2026-09-01')` | 4,362,500 -> 4,377,400 |
+| New Jersey +14,900 over the month, adjusted ([state release](https://www.bls.gov/news.release/laus.nr0.htm)) | `select date, employment_seasonally_adjusted from duckdata.data.bls.sae.state_monthly where state_fips = '34' and industry_code = '00000000' and date in ('2026-08-01', '2026-09-01')` | 4,362,500 -> 4,377,400 |
 | Texas +154,300 over the year, adjusted (same) | the same, `'48'`, dates `2025-09-01`, `2026-09-01` | 14,307,000 -> 14,461,300 |
-| Dallas-Fort Worth-Arlington +43,900 over the year, unadjusted ([metro release](https://www.bls.gov/news.release/metro.nr0.htm)) | `select date, employment_not_seasonally_adjusted from lake.data.bls.sae.metro_monthly where metro_code = '19100' and industry_code = '00000000' and date in ('2025-09-01', '2026-09-01')` | 4,308,200 -> 4,352,100 |
-| California total private average hourly earnings 41.78 (2025-09), 42.74 (2026-08), 42.58 P (2026-09); 2025 annual average 41.32 ([API, SMU06000000500000003](https://api.bls.gov/publicAPI/v2/timeseries/data/SMU06000000500000003)) | `select date, avg_hourly_earnings, preliminary from lake.data.bls.sae.state_monthly where state_fips = '06' and industry_code = '05000000' and date >= '2025-09-01'`; `select avg_hourly_earnings from lake.data.bls.sae.state_annual where state_fips = '06' and industry_code = '05000000' and year = 2025` | 41.78; 42.74; 42.58, `preliminary`; 41.32 |
-| Diffusion 2026-09: states 49.0 (1 month), 79.4 (12); MSAs 41.9, 62.1 (series `SMS00000000000000021`/`24`, `SMS99999990000000021`/`24`) | `select universe, span_months, diffusion_index from lake.data.bls.sae.diffusion_index where preliminary` | states 49.0, 58.8, 74.5, 79.4; msas 41.9, 52.1, 64.1, 62.1 |
-| National CES total nonfarm, adjusted, 159,128 P ([API, CES0000000001](https://api.bls.gov/publicAPI/v2/timeseries/data/CES0000000001)): not the sum of states | `select sum(employment_seasonally_adjusted) from lake.data.bls.sae.state_monthly where industry_code = '00000000' and date = '2026-09-01' and state_fips not in ('72', '78')` | 159,034,300 (93,700 short; 160,024,100 with PR and VI) |
+| Dallas-Fort Worth-Arlington +43,900 over the year, unadjusted ([metro release](https://www.bls.gov/news.release/metro.nr0.htm)) | `select date, employment_not_seasonally_adjusted from duckdata.data.bls.sae.metro_monthly where metro_code = '19100' and industry_code = '00000000' and date in ('2025-09-01', '2026-09-01')` | 4,308,200 -> 4,352,100 |
+| California total private average hourly earnings 41.78 (2025-09), 42.74 (2026-08), 42.58 P (2026-09); 2025 annual average 41.32 ([API, SMU06000000500000003](https://api.bls.gov/publicAPI/v2/timeseries/data/SMU06000000500000003)) | `select date, avg_hourly_earnings, preliminary from duckdata.data.bls.sae.state_monthly where state_fips = '06' and industry_code = '05000000' and date >= '2025-09-01'`; `select avg_hourly_earnings from duckdata.data.bls.sae.state_annual where state_fips = '06' and industry_code = '05000000' and year = 2025` | 41.78; 42.74; 42.58, `preliminary`; 41.32 |
+| Diffusion 2026-09: states 49.0 (1 month), 79.4 (12); MSAs 41.9, 62.1 (series `SMS00000000000000021`/`24`, `SMS99999990000000021`/`24`) | `select universe, span_months, diffusion_index from duckdata.data.bls.sae.diffusion_index where preliminary` | states 49.0, 58.8, 74.5, 79.4; msas 41.9, 52.1, 64.1, 62.1 |
+| National CES total nonfarm, adjusted, 159,128 P ([API, CES0000000001](https://api.bls.gov/publicAPI/v2/timeseries/data/CES0000000001)): not the sum of states | `select sum(employment_seasonally_adjusted) from duckdata.data.bls.sae.state_monthly where industry_code = '00000000' and date = '2026-09-01' and state_fips not in ('72', '78')` | 159,034,300 (93,700 short; 160,024,100 with PR and VI) |
 
 Also: 0 rows with `employment_not_seasonally_adjusted` null; Dallas 2023-07 total nonfarm 4,191,900 (a bare cast
 gives 4,191,899); Puerto Rico total private 2013 annual hours and earnings null (a partial-year `M13` in raw).
 
-## 8. Left out, and how to recompute it
+## Left out, and how to recompute it
 
 - **Type `26`**, the 3-month average change, recomputes exactly (235,086 of 235,086 values) on statewide `00000000`
   and `05000000` and on metro, division and NYC total nonfarm, in thousands:
@@ -215,8 +215,8 @@ gives 4,191,899); Puerto Rico total private 2013 annual hours and earnings null 
   `state_monthly` without `72` and `78`; `msas` over `metro_monthly` without the six `%, PR` metros; round to one
   decimal. Over all 431 metro areas only 15 of 429 one-month values match.
 - **Partial-year `M13`**: the 40 published values stay in raw:
-  `select series_id, year, value from lake.raw.bls.sae.data_1_alldata where period = 'M13' and (series_id, year) in
-  (select series_id, year from lake.raw.bls.sae.data_1_alldata where period <> 'M13' and value is not null group by
+  `select series_id, year, value from duckdata.raw.bls.sae.data_1_alldata where period = 'M13' and (series_id, year) in
+  (select series_id, year from duckdata.raw.bls.sae.data_1_alldata where period <> 'M13' and value is not null group by
   all having count(*) < 12)`.
 - **Not carried**: a state column on metro tables (a metro's raw `state_code` is a filing key) and a division's MSA
   (no BLS file gives it); both are in [identifiers](identifiers_and_crosswalks.md#areas).

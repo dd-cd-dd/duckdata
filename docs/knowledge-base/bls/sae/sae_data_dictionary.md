@@ -1,6 +1,6 @@
 # SAE (BLS `sm`) raw data dictionary
 
-## lake.raw.bls.sae.series
+## duckdata.raw.bls.sae.series
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -18,7 +18,7 @@
 | `end_year` | SMALLINT | Always; 2026 for every series. | Last year with data. Does not mark discontinuation: discontinued series are deleted from the file ([deleted series](methodology_and_comparability.md#deleted-series-and-missing-values)). |
 | `end_period` | VARCHAR | Always; `M09` for every series in the 2026-10-20 vintage. | Last month with data; equals the latest released month. |
 
-## lake.raw.bls.sae.data_1_alldata
+## duckdata.raw.bls.sae.data_1_alldata
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -26,44 +26,44 @@
 | `year` | SMALLINT | Always; 1939-2026. | Calendar year of the reference month. |
 | `period` | VARCHAR | Always; `M01`-`M12`, plus `M13` on `U` series only. | Reference month (pay period including the 12th); `M13` = BLS's annual average, including 40 partial first years ([methodology](methodology_and_comparability.md#annual-averages-m13)). Filter out `M13` before building monthly time series. Joins to `sae.period`. |
 | `value` | DOUBLE | Null where the file has `-` (65 rows, all `SMU53451040000000001` Tacoma-Lakewood total nonfarm 1982-1986, no footnote); otherwise populated. | The estimate, in the unit of the series' data type: jobs in thousands (1 dp), hours (1 dp), dollars (2 dp), diffusion index 0-100 (above 50 = employment rose in more states / MSAs than it fell), or 3-month average change in thousands (can be negative). Revised in place ([revisions](methodology_and_comparability.md#revisions)). |
-| `footnote_codes` | VARCHAR | Null on almost all rows; `P` on the latest month of every series (22,927 rows), `C` on 41 rows. | `P` preliminary (will be revised), `C` corrected after publication ([corrections](methodology_and_comparability.md#corrections)). Joins to `sae.footnote.footnote_code`. |
+| `footnote_codes` | VARCHAR | Null on almost all rows; `P` on the latest month of every series (22,927 rows), `C` on 41 rows (2026-10-20 vintage). | `P` preliminary (will be revised), `C` corrected after publication ([corrections](methodology_and_comparability.md#corrections)). Joins to `sae.footnote.footnote_code`. |
 
-## lake.raw.bls.sae.state
+## duckdata.raw.bls.sae.state
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `state_code` | VARCHAR | Always; 55 rows. | 50 states + DC (FIPS), `72` Puerto Rico, `78` Virgin Islands, `00` All States, `99` All Metropolitan Statistical Areas. |
 | `state_name` | VARCHAR | Always. | Display name, e.g. `Puerto Rico`. |
 
-## lake.raw.bls.sae.area
+## duckdata.raw.bls.sae.area
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `area_code` | VARCHAR | Always; 433 rows, every one used by `sae.series`. | `00000` Statewide, `99999` All Metropolitan Statistical Areas, `93561` New York City, NY; the rest are CBSA MSA codes (387 U.S. + 6 PR) and 37 metropolitan division codes ([MSA definitions](https://www.bls.gov/sae/additional-resources/metropolitan-statistical-area-definitions.htm)). `99999` means the opposite ("not in an MSA") in HMDA. |
 | `area_name` | VARCHAR | Always. | OMB title, e.g. `Kansas City, MO-KS`; division titles contain `Metropolitan Division`. |
 
-## lake.raw.bls.sae.industry
+## duckdata.raw.bls.sae.industry
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `industry_code` | VARCHAR | Always; 310 rows. | 8-digit CES industry code (see `sae.series.industry_code`); 22 rows ending `000000` are supersector totals. No NAICS column, unlike `ces.industry`. |
 | `industry_name` | VARCHAR | Always. | NAICS 2022 title (e.g. `Food and Beverage Retailers`). |
 
-## lake.raw.bls.sae.supersector
+## duckdata.raw.bls.sae.supersector
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `supersector_code` | VARCHAR | Always; 22 rows. | `00` total nonfarm, `05` total private, `06` goods-producing, `07` service-providing, `08` private service-providing, `10` mining & logging, `15` mining, logging & construction, `20` construction, `30` manufacturing (`31` durable, `32` nondurable), `40` trade, transportation & utilities (`41` wholesale, `42` retail, `43` transportation & utilities), `50` information, `55` financial, `60` professional & business, `65` education & health, `70` leisure & hospitality, `80` other services, `90` government. |
 | `supersector_name` | VARCHAR | Always. | Display name. |
 
-## lake.raw.bls.sae.data_type
+## duckdata.raw.bls.sae.data_type
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `data_type_code` | VARCHAR | Always; 13 rows. | See `sae.series.data_type_code`. Read as string: `ce` has alphanumeric codes. |
 | `data_type_text` | VARCHAR | Always. | Label carrying the unit, e.g. `All Employees, In Thousands`, `Average Hourly Earnings of Production Employees, In Dollars`. Earnings are gross average earnings incl. overtime, excl. benefits; hours are hours paid, not worked ([HOM concepts](https://www.bls.gov/opub/hom/sae/concepts.htm)). |
 
-## lake.raw.bls.sae.period
+## duckdata.raw.bls.sae.period
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -71,21 +71,21 @@
 | `mm` | VARCHAR | Always. | 3-letter abbreviation (`JAN`); `AN AV` for `M13`. Padding stripped. |
 | `month` | VARCHAR | Always. | Full name (`January`); `Annual Average` for `M13`. |
 
-## lake.raw.bls.sae.seasonal
+## duckdata.raw.bls.sae.seasonal
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `seasonal_code` | VARCHAR | Always; 2 rows. | `S` or `U`; joins to `sae.series.seasonal`. |
 | `seasonal_text` | VARCHAR | Always. | `Seasonally Adjusted` / `Not Seasonally Adjusted`. |
 
-## lake.raw.bls.sae.footnote
+## duckdata.raw.bls.sae.footnote
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `footnote_code` | VARCHAR | Always; 2 rows. | `C` or `P`; joins to `footnote_codes` in the data tables. |
 | `footnote_text` | VARCHAR | Always. | `Correction` / `Preliminary`. |
 
-## Lineage columns on every lake.raw.bls.sae.* table
+## Lineage columns on every duckdata.raw.bls.sae.* table
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|

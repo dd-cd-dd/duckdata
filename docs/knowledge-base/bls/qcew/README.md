@@ -11,29 +11,29 @@ ownership and industry, from BLS with the state workforce agencies. How the file
 | Nature | A census of employers' UI tax reports: no sampling error, no standard errors; late reports imputed without a marker |
 | Measures | Establishments; employment in each month; total wages, UI-taxable wages, UI contributions; average weekly wage. Annual: average establishments and employment, the sums, average annual pay. The raw files add a location quotient and an over-the-year change for every measure |
 | Universe | About 95% of wage and salary civilian jobs; no proprietors, self-employed, railroad workers or armed forces ([coverage](methodology_and_comparability.md#source-and-coverage)) |
-| Raw tables | `lake.raw.bls.qcew.qtrly_singlefile` and `annual_singlefile` (every yearly NAICS file, 1990 on, partitioned by `filename`) and the five `*_titles` tables |
-| Clean tables | `lake.data.bls.qcew.<geography>_<grain>`: `national`, `state`, `county`, `msa`, `microsa`, `csa` by `quarterly`, `annual` ([clean_tables.md](clean_tables.md)) |
+| Raw tables | `duckdata.raw.bls.qcew.qtrly_singlefile` and `annual_singlefile` (every yearly NAICS file, 1990 on, partitioned by `filename`) and the five `*_titles` tables |
+| Clean tables | `duckdata.data.bls.qcew.<geography>_<grain>`: `national`, `state`, `county`, `msa`, `microsa`, `csa` by `quarterly`, `annual` ([clean_tables.md](clean_tables.md)) |
 | Geography | U.S. (without PR and VI), states, DC, PR, VI, counties, MSAs, MicroSAs, CSAs. No metropolitan divisions |
 | Frequency | Quarterly, about five months after the quarter; each year revised until the next year's Q1 release |
 
 ## Quirks
 
 In raw terms; the clean tables resolve 1, 3 and 7 and state the rest as query rules in
-[clean_tables.md](clean_tables.md#7-using-the-tables).
+[clean_tables.md](clean_tables.md#using-the-tables).
 
 1. **A zero is often a placeholder.** A withheld cell is a row with `disclosure_code` `N` and every measure but
-   its establishment count written `0` (57% of 2026 Q1 rows); a cell that does not exist that quarter is a `-` row
+   its establishment count written `0` (57% of 2026 Q1 rows, 2026-08-28 release); a cell that does not exist that quarter is a `-` row
    of zeros; before 2004 a withheld cell's establishments are 0 too, and before 2001 most withheld cells are
    simply absent: [suppression](methodology_and_comparability.md#disclosure-and-suppression).
 2. **Nothing sums.** Every aggregation level and the rollup ownerships `0`, `8`, `9` are rows of the same table:
-   summing a quarter's rows gives 31 times the nation. Totals include suppressed cells, so published children
+   summing a quarter's rows gives 31 times the nation (2026 Q1). Totals include suppressed cells, so published children
    fall short of their parent. Read a total from its row.
 3. **`agglvl_code` is the only reliable level.** `C` codes are both MSAs and MicroSAs, and `industry_code`
    length does not give the level (`10` is the total, `11` a sector): [identifiers](identifiers_and_crosswalks.md).
 4. **Government is an ownership** (`own_code` 1, 2, 3; total `8`), not industry `92`, which is public
    administration only.
 5. **National totals exclude Puerto Rico and the Virgin Islands**, which have state, county and metro rows.
-   `SS999` "unknown" county rows are real jobs (3.8% of county employment) that belong to no county.
+   `SS999` "unknown" county rows are real jobs (3.8% of county employment, 2026-08-28 release) that belong to no county.
 6. **Not a time series.** NAICS versions and metro delineations change between years and history is not
    recoded; Connecticut's counties become planning regions in 2024; MSA industry detail ends with 2025 Q2;
    government detail opens up in 2022: [comparability](methodology_and_comparability.md#comparability-over-time).
@@ -48,11 +48,11 @@ In raw terms; the clean tables resolve 1, 3 and 7 and state the rest as query ru
 
 | File | Content |
 |---|---|
-| [qcew_data_dictionary.md](qcew_data_dictionary.md) | Raw tables `lake.raw.bls.qcew.*`, field by field |
+| [qcew_data_dictionary.md](qcew_data_dictionary.md) | Raw tables `duckdata.raw.bls.qcew.*`, field by field |
 | [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) | Row key; area, ownership, industry and aggregation-level codes; `EN` series ids; joins to CES, SAE, OEWS, HMDA |
 | [methodology_and_comparability.md](methodology_and_comparability.md) | Coverage, concepts, derived measures, disclosure and suppression by era, breaks between years, revisions |
 | [measured_file_facts.md](measured_file_facts.md) | Counts measured on the raw files: disclosure, what nests, what holds in every year |
-| [clean_tables.md](clean_tables.md), [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | The twelve `lake.data.bls.qcew` tables: how they are derived and queried safely; field by field |
+| [clean_tables.md](clean_tables.md), [qcew_clean_data_dictionary.md](qcew_clean_data_dictionary.md) | The twelve `duckdata.data.bls.qcew` tables: how they are derived and queried safely; field by field |
 
 ## References
 

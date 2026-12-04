@@ -444,8 +444,8 @@ def table_as_at(db: BlsDatabase, name: str) -> datetime | None:
 def raw_table_as_at(name: str) -> datetime | None:
     """``max(dd_as_at_date)`` of ``bls_table(name)``; ``None`` if it is missing or empty.
 
-    Constant across the table: one sink writes it whole. Read as ``epoch_us`` because DuckDB hands a
-    ``timestamptz`` to Python only through pytz, which this package does not depend on. ``name``
+    Constant across the table: one sink writes it whole. Read as ``epoch_us``, which skips the pytz
+    round trip DuckDB makes to hand a ``timestamptz`` to Python. ``name``
     goes into SQL through ``bls_table``, so the caller must have passed it through its dataset's
     ``file_schema`` first (``table_as_at`` does; ``_oews.fetch`` does for a history workbook). A
     lake without the file's ``lake.raw.bls.<dataset>`` schema is ``duckdata.tables``'s

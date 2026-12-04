@@ -17,20 +17,20 @@ docs/
       <dataset>/
         README.md
         <dataset>_data_dictionary.md
-        clean_tables.md                 # how the dataset's lake.data tables are derived
+        clean_tables.md                 # how the dataset's duckdata.data tables are derived
         <topic>.md                      # details files
 ```
 
 `<producer>` is the publishing organisation (`bls`, `ffiec`) and `<dataset>` one thing it publishes (`oews`, `hmda`):
-the `<source>` and `<dataset>` of the lake path `lake.<layer>.<source>.<dataset>.<table>`, so HMDA is `ffiec/hmda` here
-and `lake.raw.ffiec.hmda` in the lake.
+the `<source>` and `<dataset>` of the lake path `duckdata.<layer>.<source>.<dataset>.<table>`, so HMDA is `ffiec/hmda` here
+and `duckdata.raw.ffiec.hmda` in the lake.
 
 ## dev/
 
 General information about how this project is built: nothing here is specific to one dataset, and nothing is a
 point-in-time plan.
 
-- `ARCHITECTURE.md`: the source -> [cache, `lake.raw.<source>.<dataset>`] -> `lake.data.<source>.<dataset>` overview
+- `ARCHITECTURE.md`: the source -> [cache, `duckdata.raw.<source>.<dataset>`] -> `duckdata.data.<source>.<dataset>` overview
   and the lineage model (the three `dd_*` columns every table ends with). It lists the other files.
 - `<stage>-patterns.md` (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`): an index of the
   patterns investigated for one stage. One table row per pattern: what it is, whether it is used, rejected or not
@@ -60,9 +60,7 @@ One `README.md` per producer (`knowledge-base/<producer>/README.md`), the entry 
 at" and "how do I query it": 100-200 words on the organisation and the kind of data it produces, a table of contents,
 then one section per dataset with a short summary of each clean table (linked to its clean data dictionary), key
 details (modeled or counted, lag, missing data, update frequency) and 2-3 sample queries. It summarises and links to
-the dataset directories; it does not repeat them. Its queries are written against the published lake
-(`attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only)`, so `duckdata.<layer>...`); the
-dataset docs write `lake.<layer>...`, the name the same catalog has when opened locally.
+the dataset directories; it does not repeat them.
 
 One directory per dataset:
 
@@ -74,7 +72,7 @@ One directory per dataset:
   with distinct table groups may have several (`oews_data_dictionary.md` and `oews_clean_data_dictionary.md`).
 - Details files (`lowercase_snake_case.md`): topics that outgrow the README (identifiers, coverage, suppression,
   comparability over time, relationships to other datasets). Backed by links to external sources.
-- `clean_tables.md`: for a dataset with `lake.data` tables, why they have their shape, the rules that derive them
+- `clean_tables.md`: for a dataset with `duckdata.data` tables, why they have their shape, the rules that derive them
   from raw, how to query them safely, what was deliberately left out and the figures a correct build reproduces.
   Measurements of the raw files that those rules rest on may have a details file of their own.
 
@@ -85,6 +83,9 @@ One directory per dataset:
 - The source code and `incubator/*.sql` are authoritative for table names, column names and types.
 - Back claims about external data with a link to a public source; mark what could not be confirmed as "unverified".
 - Use relative links between docs.
+- Every doc writes tables as `duckdata.<layer>.<source>.<dataset>.<table>`, the name after the documented
+  `attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only)`. A local `duckdata.open_lake()`
+  connection attaches the same catalog as `lake`, so locally either attach it `as duckdata` or swap the prefix.
 - Adding a dataset means: a sourcing file, a row in the producer's sourcing README, a section in the producer's
   knowledge-base README, and a knowledge-base directory with a README and a data dictionary. Adding a producer means a
   new directory in both `sourcing/` and `knowledge-base/`, each with its README.

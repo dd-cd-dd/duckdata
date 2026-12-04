@@ -1,4 +1,4 @@
-# QCEW data dictionary (`lake.raw.bls.qcew`)
+# QCEW data dictionary (`duckdata.raw.bls.qcew`)
 
 Presence notes are measured on every yearly file of 1990-2026 (2026-08-28 release). Codes are decoded in [identifiers](identifiers_and_crosswalks.md), suppression and formulas in [methodology](methodology_and_comparability.md), lineage in the [sourcing file](../../../sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md#lineage-columns).
 

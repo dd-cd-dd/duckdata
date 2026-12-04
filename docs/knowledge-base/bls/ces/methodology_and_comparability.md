@@ -25,7 +25,7 @@ Average hourly earnings are not wage rates: they move with the mix of industries
 
 ## Units and precision
 
-Units of the raw `value` by data type. The clean tables convert every "thousands" type to whole units ([clean_tables.md](clean_tables.md#1-decisions)).
+Units of the raw `value` by data type. The clean tables convert every "thousands" type to whole units ([clean_tables.md](clean_tables.md#decisions)).
 
 | Data types | Unit | Decimals |
 |---|---|---|
@@ -46,7 +46,7 @@ Only employment (AE, PE, WE), average weekly hours (AWH), average weekly overtim
 
 | Data type (AE / PE) | Formula | Checked |
 |---|---|---|
-| `11` / `30` Average weekly earnings (AWE) | AWH x AHE (`02` x `03`; `07` x `08`) | Equals the product of the published inputs to within half a cent on all 672,070 rows |
+| `11` / `30` Average weekly earnings (AWE) | AWH x AHE (`02` x `03`; `07` x `08`) | Equals the product of the published inputs to within half a cent on all 672,070 rows (2026-11-10 upload) |
 | `56` / `81` Aggregate weekly hours | EMP x AWH | Within 0.5% |
 | `57` / `82` Aggregate weekly payrolls | EMP x AWH x AHE | Within 0.1% |
 | `58` / `83` Aggregate weekly overtime hours | EMP x average weekly overtime hours | Within 2% (overtime hours have one decimal) |
@@ -108,7 +108,7 @@ The row for month *t* is the rate when month *t* was first published (`C1`), rev
 
 ### Footnote `I`
 
-`raw.bls.ces.series.footnote_codes` = `I` ("Seasonally Adjusted Independently") is on 8,272 of the 11,027 adjusted series and on no unadjusted series. HOM defines them as the series published after the first preliminary estimates, which "are seasonally adjusted directly but are not used in aggregation" ([HOM calculation](https://www.bls.gov/opub/hom/ces/calculation.htm)); in the data the overlap with series published a month late is close but not exact (18 `I` series reach the newest month). An adjusted series flagged `I` is not a building block of any adjusted aggregate, so `I` series need not sum to their published adjusted parent. The flag varies by measure within an industry and is not carried into the clean tables.
+`raw.bls.ces.series.footnote_codes` = `I` ("Seasonally Adjusted Independently") is on 8,272 of the 11,027 adjusted series (2026-11-10 upload) and on no unadjusted series. HOM defines them as the series published after the first preliminary estimates, which "are seasonally adjusted directly but are not used in aggregation" ([HOM calculation](https://www.bls.gov/opub/hom/ces/calculation.htm)); in the data the overlap with series published a month late is close but not exact (18 `I` series reach the newest month). An adjusted series flagged `I` is not a building block of any adjusted aggregate, so `I` series need not sum to their published adjusted parent. The flag varies by measure within an industry and is not carried into the clean tables.
 
 ## Revisions
 
@@ -128,7 +128,7 @@ The lake holds no earlier CES upload, so first prints cannot be reproduced from 
 
 The newest month does not exist for most series:
 
-| `raw.bls.ces.series.end_period` (all `end_year` 2026) | Series | Which |
+| `raw.bls.ces.series.end_period` (all `end_year` 2026; 2026-11-10 upload) | Series | Which |
 |---|---:|---|
 | `M10` | 1,845 | 925 adjusted, 920 unadjusted |
 | `M09` | 20,202 | Everything else, including the 11 quarterly-average series |
@@ -156,7 +156,7 @@ A level comparison across a benchmark month within one vintage is clean, but gro
 
 CES national has no disclosure suppression: a series either exists with a value in every period of its span or is not published at all. An industry that fails the publication standards is removed as a whole series, with its history, at the annual review ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm), [HOM data sources](https://www.bls.gov/opub/hom/ces/data.htm)), so `raw.bls.ces.series` lists only live series and `end_year` is always the current year.
 
-Checked: every monthly series has a row for every month between its catalogue begin and end, and every quarterly-average series a row for every quarter end, on all 22,049 series. The two exceptions are absent rows (not nulls): `CEU00000000C2` has no 1982 `M05` and `CEU00000000C3` no 1981 `M02`. Annual averages (`M13`) exist for exactly the series-years with 12 monthly rows.
+Checked: every monthly series has a row for every month between its catalogue begin and end, and every quarterly-average series a row for every quarter end, on all 22,049 series (2026-11-10 upload). The two exceptions are absent rows (not nulls): `CEU00000000C2` has no 1982 `M05` and `CEU00000000C3` no 1981 `M02`. Annual averages (`M13`) exist for exactly the series-years with 12 monthly rows.
 
 The only null values, and all footnotes other than `P` and the series footnote `I`, come from one event.
 
@@ -164,7 +164,7 @@ The only null values, and all footnotes other than `P` and the series footnote `
 
 Federal appropriations lapsed from 2025-10-01 to 2025-11-12. October 2025 CES estimates were published together with November data on 2025-12-16, and October 2025 real earnings were never produced because the October CPI could not be collected ([revised release dates](https://www.bls.gov/bls/2025-lapse-revised-release-dates.htm); footnote texts in [ce.footnote](https://download.bls.gov/pub/time.series/ce/ce.footnote)):
 
-| Footnote | Raw rows | Where | Raw `value` | In the clean tables |
+| Footnote | Raw rows (2026-11-10 upload) | Where | Raw `value` | In the clean tables |
 |---|---:|---|---|---|
 | `A` data unavailable | 3,902 | 2025 `M10` on every real earnings series (`12`, `13`, `31`, `32`; both adjustments; 3,900 rows), `CEU00000000C1` 2025 `M10`, `CEU00000000C2` 2025 `M09` | null | Null cells; no flag (the footnote is exactly the nulls) |
 | `B` annual average omits October | 1,950 | 2025 `M13` on every unadjusted real earnings series | present (an 11-month average) | `annual.real_earnings_omit_october` |

@@ -17,7 +17,7 @@ column names. Its docstrings are the API reference; the layout and lineage model
 | Session `TimeZone` set to `UTC` by `open_lake` | Used | `timestamptz` then reads as `Datetime("us", "UTC")` on every machine; `Etc/UTC` does not compare equal to it. A bare `::date` uses the session zone: write `at time zone 'UTC'` |
 | The alias `lake` spelled literally, not exported as a constant | Used | The migrations and `egg.sql` spell it in SQL anyway |
 | The lake's target in three places that must agree (`duckdata.LAKE`, `incubator.lake_database()`, the `attach` in `incubator/egg.sql`), with a test | Used | `incubate` is data-agnostic and cannot depend on `duckdata`. The target and its `data_path` are cwd-relative: every tool runs from the repo root |
-| Schemas nested three deep, always fully qualified, paths built by `table()` | Used | `use lake.raw.bls.oews` is a parser error at this depth. On disk a nested schema is a UUID directory: the tree does not mirror the hierarchy |
+| Schemas nested three deep, always fully qualified, paths built by `table()` | Used | `use duckdata.raw.bls.oews` is a parser error at this depth. On disk a nested schema is a UUID directory: the tree does not mirror the hierarchy |
 | One catalog query, `tables()`, walking `duckdb_schemas()` by oid | Used | `dd_flock.verify` walks two whole lakes the same way, and `dd_flock.build` reads DuckLake's own metadata tables ([Publishing](#publishing)). `duckdb_tables().schema_name` names only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same there |
 | `<source>.<dataset>` as one `Literal` | Used | An invalid pair cannot be spelled |
 | `comment on table` / `column` | Rejected | A parser error on a nested-schema table. Meanings live in the data dictionaries |
@@ -83,8 +83,9 @@ Traps, each of which cost a debugging session:
 5. **Row order is not preserved.** DuckDB scans the stream and writes on several threads; a sorted insert comes
    back as runs. Read back with `order by`. Only `threads = 1` keeps order, at twice the wall time. Files still hold
    near-disjoint key ranges, so a sort is worth it for pruning.
-6. **`fetchall` on `timestamptz` needs pytz.** Read back with `pl.DataFrame(con.sql(...))` or `epoch_us()`. That
-   read makes nanobind print "leaked N instances" at exit, harmlessly.
+6. **`fetchall` on `timestamptz` needs pytz**, which `duckdata` depends on, and returns UTC `datetime`s. Reading with
+   `pl.DataFrame(con.sql(...))` or `epoch_us()` avoids it, but that read makes nanobind print "leaked N instances"
+   at exit, harmlessly.
 7. **Lineage timestamps must be tz-aware.** polars reads a naive value as UTC without complaint;
    `dd_scrape._lineage.stamp` rejects one and converts any other zone.
 8. **DuckDB results are `tuple[Any, ...]`.** Annotate them `list[tuple[object, ...]]` and narrow with `isinstance`

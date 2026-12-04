@@ -36,7 +36,7 @@ Eugene-Springfield state government educational services from 2014, below). No h
 
 ### Annual averages (`M13`)
 
-- `M13` (659,020 rows) exists only on U series of the eight level types, through 2025 (no 2026 `M13` yet).
+- `M13` (659,020 rows) exists only on U series of the eight level types, through 2025 (no 2026 `M13` yet, as of the 2026-10-20 upload).
 - **Employment**: the mean of the 12 published months, rounded half up to 0.1 thousand, on every complete
   series-year (in integer tenths). A floating-point `round(avg(value), 1)` disagrees with it on about 10,690
   series-years: read `M13`, do not recompute it.
@@ -44,7 +44,7 @@ Eugene-Springfield state government educational services from 2014, below). No h
   aggregate hours; [HOM calculation](https://www.bls.gov/opub/hom/sae/calculation.htm)), off the simple 12-month mean
   by up to 1.90 hours (AE weekly hours), $1.76 (AE hourly), $25.49 (AE weekly), 5.43 hours, $2.08 and $123.27 (PE).
 - **Not always 12 months.** BLS publishes `M13` for 40 partial first years (9 or 11 months), unmarked; the clean
-  annual tables null them ([which](clean_tables.md#2-which-raw-row-lands-in-which-table)).
+  annual tables null them ([which](clean_tables.md#which-raw-row-lands-in-which-table)).
 - There is no adjusted annual average, and the mean of 12 adjusted months is not `M13` (it differs in 1,496 of 1,908
   statewide total-nonfarm state-years, by up to 3.6 thousand). Annual identities (`00` = `05` + `90`, ...) fail by
   up to 0.1 thousand, because each average is rounded on its own.
@@ -59,7 +59,7 @@ history to 1991 ([HOM history](https://www.bls.gov/opub/hom/sae/history.htm)).
 The HOM names the MSA universe only "an aggregate of all metropolitan statistical areas". Measured on the lake,
 both rebuild exactly (3,432 of 3,432): `00` over the 50 states + DC, `99` over the 387 U.S. MSAs (386 before Walla
 Walla enters in 2000), without Puerto Rico, the divisions or NYC. The recipe is in
-[clean_tables.md](clean_tables.md#8-left-out-and-how-to-recompute-it).
+[clean_tables.md](clean_tables.md#left-out-and-how-to-recompute-it).
 
 ## How the estimates are made
 
@@ -152,10 +152,10 @@ A series' begin date can therefore move forward between vintages.
 
 ### Deleted series and missing values
 
-- `lake.raw.bls.sae.series` lists live series only: a discontinued series is deleted with its history. With January
+- `duckdata.raw.bls.sae.series` lists live series only: a discontinued series is deleted with its history. With January
   2026 data BLS discontinued about 900 detailed series
   ([notice](https://www.bls.gov/sae/notices/2026/notice-of-publication-changes-with-the-release-of-january-2026-data.htm)).
-- Within a series no month is missing: every series runs without a gap from its first month to 2026-09, October
+- Within a series no month is missing: every series runs without a gap from its first month to 2026-09 (2026-10-20 upload), October
   2025 included (never released on its own because of the funding lapse,
   [revised release dates](https://www.bls.gov/bls/2025-lapse-revised-release-dates.htm)).
 - 65 rows have a null `value`: `SMU53451040000000001` (Tacoma-Lakewood total nonfarm, U), January 1982 to the 1986

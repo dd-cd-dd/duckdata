@@ -5,7 +5,7 @@ per value), so the table keeps one row per series rather than pivoting to the wo
 ``series`` joined 1:1 to ``data_1_alldata``, its codes decoded to the workbook tables' (a sector,
 an ownership slice, an occupation code with its hyphen) and its names inlined. ``time.series`` is
 one release (May 2025, ``A01``, on every row), so the table is replaced whole. The design:
-``docs/knowledge-base/bls/oews/clean_tables.md`` section 5; the columns:
+``docs/knowledge-base/bls/oews/clean_tables.md#series-timeseries-current-release``; the columns:
 ``incubator/V10__data_bls_oews_by_question.sql``.
 """
 

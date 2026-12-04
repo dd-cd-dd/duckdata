@@ -1,15 +1,15 @@
-# CES clean tables data dictionary (`lake.data.bls.ces.*`)
+# CES clean tables data dictionary (`duckdata.data.bls.ces.*`)
 
-Derivation rules, joins and safe querying: [clean_tables.md](clean_tables.md). Counts are from the reference vintage named in the [README](README.md).
+Derivation rules, joins and safe querying: [clean_tables.md](clean_tables.md). Counts are from the 2026-11-10 upload named in the [README](README.md).
 
 ## Tables
 
 | Table | Grain and key | Rows | Source and scope |
 |---|---|---|---|
-| `lake.data.bls.ces.monthly` | One row per (`date`, `industry_code`, `seasonally_adjusted`) with an employment value. | 808,868: 405,669 unadjusted (850 industries), 403,199 adjusted (842); 1,054 months, 1939-01 to 2026-10; 1,692 for 2026-09, 350 for 2026-10. 41 columns. | The 27 measure data types of `lake.raw.bls.ces.data_0_allcesseries`, periods `M01`-`M12`, one column each ([ce.datatype](https://download.bls.gov/pub/time.series/ce/ce.datatype)), industry labels from `ce.industry`. Not here: quarterly averages (19, 20, 25, 36, 37) and the 3-month average change (26), which recompute from it. |
-| `lake.data.bls.ces.annual` | One row per (`year`, `industry_code`) with an annual average. | 33,152: 850 industries, 1939 to 2025. No row for the current year. 40 columns. | The same 27 data types, period `M13`: BLS's annual averages, which exist only for unadjusted series and complete years. Not derivable from `monthly`: [annual averages](methodology_and_comparability.md#annual-averages-m13). |
-| `lake.data.bls.ces.diffusion` | One row per (`date`, `industry_code`): total private and manufacturing. | 860: 430 months, 1991-01 to 2026-10, all four spans on every row. 12 columns. | Data types 21-24 ([diffusion indexes](methodology_and_comparability.md#diffusion-indexes)). Not computable from `monthly`: BLS's component list is not in the lake. |
-| `lake.data.bls.ces.collection_rates` | One row per `date` with at least one rate. | 550: 1981-01 to 2026-10. 9 columns. | `CEU00000000C1`-`C3` and `CEU05000000RR`, percent ([collection and response rates](methodology_and_comparability.md#collection-and-response-rates)). They describe the survey, so there is no industry column. Their annual averages stay in `lake.raw.bls.ces`. |
+| `duckdata.data.bls.ces.monthly` | One row per (`date`, `industry_code`, `seasonally_adjusted`) with an employment value. | 808,868: 405,669 unadjusted (850 industries), 403,199 adjusted (842); 1,054 months, 1939-01 to 2026-10; 1,692 for 2026-09, 350 for 2026-10. 41 columns. | The 27 measure data types of `duckdata.raw.bls.ces.data_0_allcesseries`, periods `M01`-`M12`, one column each ([ce.datatype](https://download.bls.gov/pub/time.series/ce/ce.datatype)), industry labels from `ce.industry`. Not here: quarterly averages (19, 20, 25, 36, 37) and the 3-month average change (26), which recompute from it. |
+| `duckdata.data.bls.ces.annual` | One row per (`year`, `industry_code`) with an annual average. | 33,152: 850 industries, 1939 to 2025. No row for the current year. 40 columns. | The same 27 data types, period `M13`: BLS's annual averages, which exist only for unadjusted series and complete years. Not derivable from `monthly`: [annual averages](methodology_and_comparability.md#annual-averages-m13). |
+| `duckdata.data.bls.ces.diffusion` | One row per (`date`, `industry_code`): total private and manufacturing. | 860: 430 months, 1991-01 to 2026-10, all four spans on every row. 12 columns. | Data types 21-24 ([diffusion indexes](methodology_and_comparability.md#diffusion-indexes)). Not computable from `monthly`: BLS's component list is not in the lake. |
+| `duckdata.data.bls.ces.collection_rates` | One row per `date` with at least one rate. | 550: 1981-01 to 2026-10. 9 columns. | `CEU00000000C1`-`C3` and `CEU05000000RR`, percent ([collection and response rates](methodology_and_comparability.md#collection-and-response-rates)). They describe the survey, so there is no industry column. Their annual averages stay in `duckdata.raw.bls.ces`. |
 
 | All tables | |
 |---|---|
@@ -17,7 +17,7 @@ Derivation rules, joins and safe querying: [clean_tables.md](clean_tables.md). C
 | Row order | Not guaranteed (written clustered by the key): use `order by`. |
 | Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage). |
 
-## `lake.data.bls.ces.monthly`
+## `duckdata.data.bls.ces.monthly`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -63,7 +63,7 @@ Derivation rules, joins and safe querying: [clean_tables.md](clean_tables.md). C
 | `dd_as_at_date` | timestamptz | Always (NOT NULL); one value across the table. | Lineage: BLS `Last-Modified` of `ce.data.0.AllCESSeries`, UTC: the vintage of every number in the table. An upper bound on when a value last changed, not a revision date. |
 | `dd_sourced_at` | timestamptz | Always (NOT NULL). | Lineage: UTC start of the `dd-scrape` run that downloaded the observations; not the time of the build. |
 
-## `lake.data.bls.ces.annual`
+## `duckdata.data.bls.ces.annual`
 
 Measure columns are the annual average (`M13`) of the `monthly` column of the same name, in the same units, unadjusted.
 
@@ -110,7 +110,7 @@ Measure columns are the annual average (`M13`) of the `monthly` column of the sa
 | `dd_as_at_date` | timestamptz | Always (NOT NULL); one value across the table. | Lineage, as in `monthly`. |
 | `dd_sourced_at` | timestamptz | Always (NOT NULL). | Lineage, as in `monthly`. |
 
-## `lake.data.bls.ces.diffusion`
+## `duckdata.data.bls.ces.diffusion`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -127,7 +127,7 @@ Measure columns are the annual average (`M13`) of the `monthly` column of the sa
 | `dd_as_at_date` | timestamptz | Always. | Lineage, as in `monthly`. |
 | `dd_sourced_at` | timestamptz | Always. | Lineage, as in `monthly`. |
 
-## `lake.data.bls.ces.collection_rates`
+## `duckdata.data.bls.ces.collection_rates`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|

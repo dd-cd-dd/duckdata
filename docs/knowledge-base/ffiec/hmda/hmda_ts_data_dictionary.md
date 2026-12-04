@@ -1,4 +1,4 @@
-# HMDA transmittal sheet data dictionary (`lake.raw.ffiec.hmda.ts`)
+# HMDA transmittal sheet data dictionary (`duckdata.raw.ffiec.hmda.ts`)
 
 | Field | Type | Presence | Semantics |
 | --- | --- | --- | --- |

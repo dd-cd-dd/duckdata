@@ -17,7 +17,7 @@ pass through Python. Run it from the repo root: the lake is
 
 ## Tables (`lake.data.bls`)
 
-| Table | Grain | Key | Rows, May 2011 to May 2025 | Rows, May 2025 |
+| Table | Grain | Key | Rows, May 2011 to May 2025 (2026-05-15 release) | Rows, May 2025 |
 |---|---|---|---:|---:|
 | `oews.national_occupation` | year x occupation: the nation, all industries, all owners | `(year, occupation_code)` | 20,149 | 1,394 |
 | `oews.national_industry` | year x industry x occupation: the nation, every industry level | `(year, naics_code, occupation_code)` | 2,229,923 | 152,332 |
@@ -85,7 +85,7 @@ design and its reasons, the joins and the figures a build reproduces are in `doc
 
 ## Querying the tables
 
-Figures are from the May 2025 release.
+Figures are from the May 2025 estimates (2026-05-15 release).
 
 - **Totals are rows, not sums.** `occupation_code = '00-0000'` is All Occupations, `naics_code = '000000'` all
   industries, and each level of a hierarchy is a row beside its parts: read a total, don't add one up.
@@ -122,7 +122,7 @@ Figures are from the May 2025 release.
 - **Unpivot after `collect`.** narwhals' DuckDB `unpivot` runs on the default connection and cannot see `open_lake`'s
   relation (`InvalidInputException: ... not suitable for replacement scan`).
 
-For the CES tables (figures from the 2026-11-10 upload; more in `docs/knowledge-base/bls/ces/clean_tables.md` section 6):
+For the CES tables (figures from the 2026-11-10 upload; more in [`docs/knowledge-base/bls/ces/clean_tables.md`](../../docs/knowledge-base/bls/ces/clean_tables.md#querying-the-tables)):
 
 - **Always filter `seasonally_adjusted` in `ces.monthly`.** Adjusted and unadjusted are two estimates of the same
   jobs, so a sum or average across them double-counts. `true` for month-to-month change, `false` for levels compared
@@ -145,7 +145,7 @@ For the CES tables (figures from the 2026-11-10 upload; more in `docs/knowledge-
 - **`order by` when order matters.** The files are clustered by `date`, so date filters prune, but rows come back in
   no promised order.
 
-For the SAE tables (figures from the 2026-10-20 upload; more in `docs/knowledge-base/bls/sae/clean_tables.md` section 5):
+For the SAE tables (figures from the 2026-10-20 upload; more in [`docs/knowledge-base/bls/sae/clean_tables.md`](../../docs/knowledge-base/bls/sae/clean_tables.md#using-the-tables)):
 
 - **The latest month is `where preliminary`**: every series ends in the same month, so it keeps 4,162 state rows and
   9,977 metro rows of 2026-09. The latest annual averages are `year = 2025`.
@@ -236,7 +236,7 @@ with open_lake("write") as con:
 - **OEWS: lazy polars, DuckDB as IO.** `read` hands a build only the columns and rows it asks for (DuckDB runs the
   projection and the `area_type` filter in its scan of the lake, then streams the rows into polars as Arrow, no
   pyarrow); every rule after that is a polars expression. A workbook table reads one year's workbook rows; `oews.series`
-  reads `data_1_alldata` and `series` (6,023,970 rows each) and joins them whole, with the area, industry and
+  reads `data_1_alldata` and `series` (6,023,970 rows each, 2026-05-15 release) and joins them whole, with the area, industry and
   occupation names. Measured (`dd_clean/_polars.py`): `data_1_alldata`'s 7 columns in 0.5 s at 0.96 GB peak RSS, 2.0 GB
   with `series`'s 6 beside them; a year of metro rows peaks at 0.23 GB.
 - **Verified schemas.** `read`, `verified` and `scan` raise `ValueError` unless the table is exactly the schema of its
@@ -270,7 +270,7 @@ with open_lake("write") as con:
   one. The checks (`unique_key`, `fixed_adjustment`, `known_data_types`, `labels_found`, `supersector_parent`, `naics_code_unique`,
   `effective_matches_period`, `values_reconcile`, `counts_whole`, `one_vintage`, `annual_unadjusted`,
   `footnote_b_scoped`, `preliminary_whole_row`) are tabulated with the tables they cover in
-  `docs/knowledge-base/bls/ces/clean_tables.md` section 5.
+  [`docs/knowledge-base/bls/ces/clean_tables.md`](../../docs/knowledge-base/bls/ces/clean_tables.md#what-a-build-guarantees).
 - **Two sources of truth, one test.** `incubator/V10__data_bls_oews_by_question.sql` and the `OEWS_TABLES` and `OEWS_SERIES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V12__data_bls_ces_by_question.sql` and
   `CES_TABLES`, for `V13__data_bls_sae_by_question.sql` and `SAE_TABLES`, and for `V14__data_bls_qcew_by_geography.sql` and
@@ -305,7 +305,7 @@ Opt-in, as its fetch is: `uv run dd-scrape bls fetch --db qcew` (or `--year 2025
 named. One table per geography the single files publish and per grain; a raw row lands in the table its `agglvl_code`
 names, and the rollups `91`-`96` (USMSA, USCMS, USNMS, ownerships 8 and 9) in none.
 
-| Table | One row per | Key | Rows, all loaded (2025 Q1-2026 Q1 / 2025) |
+| Table | One row per | Key | Rows, all loaded (2025 Q1-2026 Q1 / 2025; 2026-08-28 release) |
 |---|---|---|---:|
 | `qcew.national_quarterly` | quarter x ownership x industry | `(year, quarter, ownership_code, industry_code)` | 22,413 |
 | `qcew.state_quarterly` | quarter x state (DC, PR, VI) x ownership x industry | `(year, quarter, area_code, ownership_code, industry_code)` | 681,405 |
@@ -328,7 +328,7 @@ Querying:
 
 - **One filter per table.** Areas of one table are disjoint; within it only `aggregation_level` nests (`total` >
   `ownership_total` > `domain` > `supersector` > `sector` > `naics3`..`naics6`), so `aggregation_level = 'total'` is
-  one row per area: 154,771,941 jobs for the nation in 2026 Q1, and the states and counties `where in_us_total` sum
+  one row per area: 154,771,941 jobs for the nation in 2026 Q1 (2026-08-28 release), and the states and counties `where in_us_total` sum
   to the same. Never add rows of two tables: states are their counties, MSAs lie in CSAs.
 - **Totals are rows, not sums.** Suppressed cells are null, so below `total` the detail falls short wherever a cell
   is suppressed. A sum of leaves stands for the whole only when none is null:

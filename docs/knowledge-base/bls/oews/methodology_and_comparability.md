@@ -1,7 +1,7 @@
 # OEWS methodology and comparability
 
 How OEWS estimates are made, what the numbers mean and what changes between years. [Name] cites the
-[References](#references); "lake" figures are measured on `lake.raw.bls.oews.oesm11all`..`oesm25all`.
+[References](#references); "lake" figures are measured on `duckdata.raw.bls.oews.oesm11all`..`oesm25all`.
 
 **Scope.** Wage-and-salary jobs; no self-employed [footnote 1], military (SOC 55 never appears), NAICS 111,
 112 or 814 (no row in any year; NAICS 11 is only 113 and 115). Federal and state government are an annual

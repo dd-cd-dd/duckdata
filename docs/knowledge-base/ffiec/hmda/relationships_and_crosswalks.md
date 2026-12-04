@@ -6,8 +6,8 @@ How the two HMDA tables join to each other, to external reference data, and to t
 
 ```sql
 select l.*, t.respondent_name, t.agency_code
-from lake.raw.ffiec.hmda.lar l
-join lake.raw.ffiec.hmda.ts t
+from duckdata.raw.ffiec.hmda.lar l
+join duckdata.raw.ffiec.hmda.ts t
   on  t.activity_year = l.activity_year
   and t.lei = l.lei
   and t.filename = replace(l.filename, '_lar', '_ts')

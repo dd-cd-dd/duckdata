@@ -7,11 +7,11 @@ Within one table the areas are disjoint and the only thing that nests is ``aggre
 double counts; ``microsa_*`` and ``csa_*`` hold area totals only. A raw row lands in the table its
 ``agglvl_code`` names (``QCEW_LEVELS``) or, for the rollups ``91``-``96``, in none.
 
-The rules hold on every yearly file of 1990-2026 as measured on raw (``measured_file_facts.md``
-section 7). MSA, MicroSA and CSA rows are on
-their data year's delineation (Dec 2003 to 2012, Feb 2013 to 2023, Jul 2023 from 2024), so a ``C``
-or ``CS`` code is one area only within one delineation. ``area_name`` is BLS's current or last
-title for the code, whatever the year.
+The rules hold on every yearly file of 1990-2026 as measured on raw
+(``docs/knowledge-base/bls/qcew/measured_file_facts.md#all-years-1990-2026``). MSA, MicroSA and CSA
+rows are on their data year's delineation (Dec 2003 to 2012, Feb 2013 to 2023, Jul 2023 from 2024),
+so a ``C`` or ``CS`` code is one area only within one delineation. ``area_name`` is BLS's current or
+last title for the code, whatever the year.
 
 The design and the measurements behind it: ``docs/knowledge-base/bls/qcew/clean_tables.md`` (the raw
 facts the rules rest on: ``measured_file_facts.md`` beside it); the columns:
@@ -221,7 +221,8 @@ total and ``11`` a sector, and a ``C`` area code is an MSA or a MicroSA."""
 QCEW_LEFT_OUT: Final = ("91", "92", "93", "94", "95", "96")
 """The ``agglvl_code``s of the single files no table holds: USMSA, USCMS and USNMS, ownership 9 at
 US000 and ownership 8 at US000 and by state. Each is a sum of rows the tables hold (recipes:
-``clean_tables.md`` section 4); kept, they would be a second chain beside ``aggregation_level``."""
+``docs/knowledge-base/bls/qcew/clean_tables.md#what-is-not-carried-and-how-to-recompute-it``);
+kept, they would be a second chain beside ``aggregation_level``."""
 _OWNERSHIPS: Final[Mapping[str, QcewOwnership]] = {
     "0": "all",
     "1": "federal",

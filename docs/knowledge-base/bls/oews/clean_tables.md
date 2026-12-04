@@ -1,6 +1,6 @@
 # OEWS clean tables: how they are derived
 
-Why `lake.data.bls.oews` is eight tables, the rules that turn a raw row into a clean one, and how to query
+Why `duckdata.data.bls.oews` is eight tables, the rules that turn a raw row into a clean one, and how to query
 them safely. Related: the [clean data dictionary](oews_clean_data_dictionary.md) (column by column),
 [markers and top-coding](methodology_and_comparability.md#markers-and-top-coding) (how to read nulls),
 [identifiers_and_crosswalks.md](identifiers_and_crosswalks.md) (codes and outside joins) and
@@ -23,7 +23,7 @@ workbooks and the May 2025 `time.series` release.
 | `nonmetro` | Rural balance of a state | `(year, nonmetro_code, occupation_code)` | `area_type` 6 | 757,298 | 48,689 |
 | `series` | The current release as BLS's series, by `series_id` | `(series_id, year)` | `series`, `data_1_alldata`, `area`, `industry`, `occupation` | 6,023,970 | 6,023,970 |
 
-Rows per year (the workbook's rows of each table's scope, repeats merged, section 4):
+Rows per year (the workbook's rows of each table's scope, repeats merged, [repeated rows](#repeated-rows)):
 
 | Year | national_occupation | national_industry | national_ownership | state | metro | metro_division | nonmetro |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -47,9 +47,9 @@ Areas by year: 54 states in every year (the 50, DC, Guam `66`, Puerto Rico `72`,
 metros, divisions and nonmetro areas per `area_vintage` are in
 [methodology_and_comparability.md](methodology_and_comparability.md#methodology_code).
 
-## 1. Shape and what is not carried
+## Shape and what is not carried
 
-- **Source**: the all-data workbooks (`lake.raw.bls.oews.oesm<YY>all`) for the seven yearly tables, May 2025
+- **Source**: the all-data workbooks (`duckdata.raw.bls.oews.oesm<YY>all`) for the seven yearly tables, May 2025
   included, so every year follows one set of rules; `time.series` holds one release and feeds only `series`.
 - **Codes** are kept as the workbook writes them (`naics_code` `31-33`, `occupation_code` `15-1252`,
   `state_fips` `06`, `metro_code` `10180`), with ownership in its own column; levels are strings
@@ -68,7 +68,7 @@ Not carried, or deliberately not done:
   state. A metro's states are in `metro_name` ([dictionary](oews_clean_data_dictionary.md#lakedatablsoewsmetro-metro_division-nonmetro)).
 - **`pct_rpt`** (2021 on), **`own_code`** and **`i_group`** as columns: `own_code` drifts
   ([identifiers](identifiers_and_crosswalks.md#industries-and-ownership)) and `i_group` exists only from 2017
-  (section 2). The `annual` / `hourly` flags are dropped too: the other unit's six columns are null.
+  ([routing](#which-workbook-row-lands-in-which-table)). The `annual` / `hourly` flags are dropped too: the other unit's six columns are null.
 - **Crosswalks** of occupations, industries or areas across vintages: each year is published as BLS classified
   it. `year` is a vintage label, not a panel index.
 - **Per-measure status columns** in the workbook tables: a workbook `*` does not say which footnote applies.
@@ -76,11 +76,11 @@ Not carried, or deliberately not done:
 - **Separate SOC / NAICS vintage or wage-ceiling columns**: constant within a `methodology_code`. Area
   definitions stay out of that code (they do not touch national tables), hence `area_vintage`.
 - **A wide `series`, or `series` merged into the workbook tables**: it would duplicate the May 2025 workbook
-  rows and lose `series_id` and the per-value status (section 5).
-- **Dropping the single-child occupation groups** to match `time.series`: they are published rows (section 5).
+  rows and lose `series_id` and the per-value status ([`series`](#series-timeseries-current-release)).
+- **Dropping the single-child occupation groups** to match `time.series`: they are published rows ([`series`](#series-timeseries-current-release)).
 - **Dimension tables**: names are inlined beside their codes.
 
-## 2. Which workbook row lands in which table
+## Which workbook row lands in which table
 
 A workbook row lands in exactly one table. Rows of `area_type` 2 to 6 are all cross-industry (`naics` `000000`,
 checked in every year) and go to the area table of their type; `rows_reconcile` fails a year that holds an
@@ -107,7 +107,7 @@ checked in every year) and go to the area table of their type; `rows_reconcile` 
 - `national_industry` therefore has no cross-industry row and no ownership slice. Its 408 `naics_code` values
   of 2025, the cross-industry row and the 35 ownership slices are the 444 codes of `oe.industry`.
 
-## 3. Decode rules
+## Decode rules
 
 The rule for each column is in its row of the [clean data dictionary](oews_clean_data_dictionary.md). What
 holds for all of them:
@@ -123,7 +123,7 @@ holds for all of them:
 - The two untitled industries (`491100` in 2011, `722511` in 2012) take the next year's title from
   `_MISSING_TITLES`; a third would fail `labels_found`.
 
-## 4. Repeated rows
+## Repeated rows
 
 From May 2017 a workbook repeats a row under each group it belongs to, the copies differing only in `o_group`
 or `i_group`: an occupation that is a `broad` group and its only `detailed` occupation, and an industry that
@@ -135,7 +135,7 @@ A number against an empty or marked cell is not a difference, and the number is 
 years (May 2017, state government `999201`, occupation `15-2090`: `tot_emp` is `290` on the `broad` row and
 `**` on the `detailed` one).
 
-## 5. `series` (time.series, current release)
+## `series` (time.series, current release)
 
 Long, one row per BLS series (`series_id`) of the current release, because the series and its per-value
 status are what `time.series` adds over the workbooks. Columns and counts are in the
@@ -152,7 +152,7 @@ status are what `time.series` adds over the workbooks. Columns and counts are in
 - **Names differ** (`National` for `U.S.`, `Sector 22 - Utilities` for `Utilities`, two occupation names);
   each table keeps its source's names.
 
-## 6. Null policy
+## Null policy
 
 - **Nullable: the measure columns only** (15 in the national tables, plus `pct_of_industry_employment` or the
   two area measures; `value` in `series`). A null always means "BLS published no number for this cell".
@@ -164,21 +164,21 @@ status are what `time.series` adds over the workbooks. Columns and counts are in
 - How to read a null pattern, with counts:
   [methodology_and_comparability.md](methodology_and_comparability.md#markers-and-top-coding).
 
-## 7. What a build guarantees
+## What a build guarantees
 
 Before a year is written, `oews_checks` asserts four invariants on it, each naming its offending rows:
 
 | Check | Invariant | Catches |
 |---|---|---|
 | `unique_key` | One row per key | A sector with two titles fanning the `sector_name` join out. DuckLake cannot enforce UNIQUE |
-| `labels_found` | Only the measures are null | A year after the last verified one (no `methodology_code`); an untitled industry, occupation or area; a sector or an all-owner industry with no row of its own; an `o_group`, NAICS or area code the rules of section 3 do not know |
+| `labels_found` | Only the measures are null | A year after the last verified one (no `methodology_code`); an untitled industry, occupation or area; a sector or an all-owner industry with no row of its own; an `o_group`, NAICS or area code the [decode rules](#decode-rules) do not know |
 | `effective_matches_period` | `dd_effective_date` is April 1 of `year + 1` | A workbook stamped under another year's file name, or the release rule changed in `dd_scrape` and not here |
-| `rows_reconcile` | The year holds exactly the keys of its workbook's rows for the table, the rows of one key agree on every name, value and flag, and every workbook row is of an `area_type` some table takes | A repeated row whose copies differ (section 4), a frame that is not this year's build (filtered, or another year's), a new `area_type` |
+| `rows_reconcile` | The year holds exactly the keys of its workbook's rows for the table, the rows of one key agree on every name, value and flag, and every workbook row is of an `area_type` some table takes | A repeated row whose copies differ ([repeated rows](#repeated-rows)), a frame that is not this year's build (filtered, or another year's), a new `area_type` |
 
 `series` has the same checks per `series_id` (`oews_series_checks`), plus `value_matches_status` (`value` is
 null exactly when `value_status` is not `published`) and `single_period` (one `(year, period)`).
 
-## 8. Using the tables
+## Using the tables
 
 **What adds up** (May 2025; a total is always a row, never a sum, so filter the level before adding):
 
@@ -190,7 +190,7 @@ null exactly when `value_status` is not `published`) and `single_period` (one `(
 | `national_occupation`, `occupation_group = 'detailed'` | 155,495,730 | 13,890 short: withheld occupations stay inside the totals |
 | `state`, `occupation_code = '00-0000'`, `state_fips < '60'` (50 states and DC) | the nation | Within 50 jobs in every year but 2024 (+6,130). The territories are not in the national tables |
 | `metro` + `nonmetro`, all occupations | the nation | 150,863,000: short of the nation |
-| `national_ownership`, `naics_code = '000000'`: `private` + `government` | 155,495,730 | Exact; never add `government` to `federal`, `state`, `local`, and never sum across `naics_code` (section 2) |
+| `national_ownership`, `naics_code = '000000'`: `private` + `government` | 155,495,730 | Exact; never add `government` to `federal`, `state`, `local`, and never sum across `naics_code` ([routing](#which-workbook-row-lands-in-which-table)) |
 
 **Joins.**
 
@@ -200,7 +200,7 @@ null exactly when `value_status` is not `published`) and `single_period` (one `(
 | `nonmetro` | `state` | `(year, state_fips)` |
 | `state` | `series` | `area_code = state_fips \|\| '00000'`, `area_type = 'state'` |
 | `metro` | `series` | `area_code = '00' \|\| metro_code` (all 393 match) |
-| `nonmetro` | `series` | `area_code = nonmetro_code` (135 of 137, section 5) |
+| `nonmetro` | `series` | `area_code = nonmetro_code` (135 of 137, [`series`](#series-timeseries-current-release)) |
 | `national_industry` | `series` | `naics_code`, `occupation_code`, `ownership = 'all'`, `area_type = 'national'` |
 | `national_ownership` | `series` | `naics_code`, `ownership`, `occupation_code` |
 | `state` | QCEW | `using (year, state_fips)` on the clean `qcew.state_*` (raw: `area_fips = state_fips \|\| '000'`). QCEW has no Guam (`66`) |

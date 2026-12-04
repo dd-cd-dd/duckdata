@@ -1,6 +1,6 @@
 # HMDA coverage and universe
 
-Which institutions and transactions end up in `lake.raw.ffiec.hmda.lar`, what one record represents, how the rules changed over 2018-2025, and how the two captures in the lake differ. Summary and index: [README](README.md). Rule links go to the CFPB's interactive edition of [12 CFR part 1003](https://www.consumerfinance.gov/rules-policy/regulations/1003/).
+Which institutions and transactions end up in `duckdata.raw.ffiec.hmda.lar`, what one record represents, how the rules changed over 2018-2025, and how the two captures in the lake differ. Summary and index: [README](README.md). Rule links go to the CFPB's interactive edition of [12 CFR part 1003](https://www.consumerfinance.gov/rules-policy/regulations/1003/).
 
 ## What a record is
 

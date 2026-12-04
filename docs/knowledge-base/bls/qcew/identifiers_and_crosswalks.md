@@ -3,7 +3,7 @@
 How to decode each QCEW code and what it joins to, in the raw files and other datasets. Field types are in the
 [data dictionary](qcew_data_dictionary.md); how the codes change between years in
 [methodology_and_comparability.md](methodology_and_comparability.md#comparability-over-time); joins of the clean
-tables in [clean_tables.md](clean_tables.md#7-using-the-tables). "Measured" figures are from
+tables in [clean_tables.md](clean_tables.md#using-the-tables). "Measured" figures are from
 [measured_file_facts.md](measured_file_facts.md) (2026-08-28 release).
 
 ## Row key
@@ -97,7 +97,7 @@ benchmark, the OEWS employment benchmark, Business Employment Dynamics (the same
 BEA wages. It has no occupations, no employer identifiers and nothing below the county.
 
 Join conditions and match counts for CES, OEWS and SAE on the clean tables are in
-[clean_tables.md](clean_tables.md#7-using-the-tables). In raw terms:
+[clean_tables.md](clean_tables.md#using-the-tables). In raw terms:
 
 | Dataset | Join | Caveats |
 |---|---|---|
