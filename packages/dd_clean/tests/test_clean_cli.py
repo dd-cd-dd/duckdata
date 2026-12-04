@@ -198,7 +198,7 @@ def test_without_a_lake_it_exits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(SystemExit, match=r"^cannot open the lake ducklake:sqlite:"):
+    with pytest.raises(SystemExit, match=r"^cannot open the lake ducklake:postgres:"):
         cli.app(["bls", command])
 
 

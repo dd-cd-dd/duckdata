@@ -1,3 +1,6 @@
+# .env holds the lake catalog's Postgres connection (PG*), read by libpq in every recipe
+set dotenv-load
+
 default:
     @just --list
 
@@ -19,12 +22,15 @@ seed:
     uv run dd-scrape bls fetch
 
 clean-slate:
+    docker compose down
     rm -rf .cache/
     rm -rf duckdata/
+    mkdir -p duckdata/postgres
+    docker compose up -d --wait
 
 # Browse the lake in harlequin
 ducklake-harlequin:
-    uv run harlequin -a duckdb ducklake:sqlite:duckdata/catalog.sqlite
+    uv run harlequin -a duckdb ducklake:postgres:
 
 # Build the lake console's local lake (catalog.duckdb + hardlinked parquet) served by vite
 console-lake:

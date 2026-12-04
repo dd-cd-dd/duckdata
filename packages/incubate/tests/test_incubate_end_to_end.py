@@ -1,4 +1,4 @@
-"""A real DuckLake with a SQLite catalog, hatched by the shipped egg and migrated into."""
+"""A real DuckLake with a Postgres catalog, hatched by the shipped egg and migrated into."""
 
 import shutil
 import subprocess
@@ -15,7 +15,7 @@ DUCKLAKE_INIT: str = '''"""Test incubator over a real ducklake."""
 
 
 def lake_database() -> str:
-    return "ducklake:sqlite:duckdata/catalog.sqlite"
+    return "ducklake:postgres:"
 
 
 def migration_storage() -> tuple[str, str]:
@@ -23,7 +23,7 @@ def migration_storage() -> tuple[str, str]:
 '''
 
 
-def test_ducklake_end_to_end(sandbox: Path) -> None:
+def test_ducklake_end_to_end(sandbox: Path, catalog: str) -> None:
     (sandbox / "__init__.py").write_text(DUCKLAKE_INIT, encoding="utf-8")
     shutil.copyfile(REPO_EGG, sandbox / "egg.sql")
     (sandbox / "V1__t.sql").write_text(
@@ -37,7 +37,6 @@ def test_ducklake_end_to_end(sandbox: Path) -> None:
         run(inc, limit=None, repeatables=True)
     init(inc)
     init(inc)
-    assert (Path("duckdata") / "catalog.sqlite").is_file()
     assert [a.filename for a in run(inc, limit=None, repeatables=True).results] == [
         "V1__t.sql",
         "R__010_v.sql",
@@ -45,14 +44,14 @@ def test_ducklake_end_to_end(sandbox: Path) -> None:
 
     con: duckdb.DuckDBPyConnection = duckdb.connect()
     with con:
-        con.execute("ATTACH 'ducklake:sqlite:duckdata/catalog.sqlite' AS lake")
+        con.execute("ATTACH 'ducklake:postgres:' AS lake")
         assert con.execute(
             "SELECT type FROM duckdb_databases() WHERE database_name = 'lake'"
         ).fetchall() == [("ducklake",)]
         assert con.execute("SELECT n FROM lake.v").fetchall() == [(10,)]
         assert con.execute(
             "SELECT catalog_type, data_path FROM ducklake_settings('lake')"
-        ).fetchall() == [("sqlite", "duckdata/")]
+        ).fetchall() == [("postgres", "duckdata/")]
         con.execute("ATTACH 'duckdata/incubator.duckdb' AS storage")
         sha: str = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=sandbox, capture_output=True, text=True, check=True
@@ -67,7 +66,7 @@ def test_ducklake_end_to_end(sandbox: Path) -> None:
 
 
 def test_the_repo_incubator_migrates_a_fresh_lake(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog: str
 ) -> None:
     """``incubate init`` then ``incubate migrate`` with the repo's own ``incubator`` in an empty
     directory: every shipped migration applies, in version order, and a second run has nothing to
@@ -107,7 +106,7 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     assert run(inc, limit=None, repeatables=False).results == []
 
     with duckdb.connect() as con:
-        con.execute("ATTACH 'ducklake:sqlite:duckdata/catalog.sqlite' AS lake")
+        con.execute("ATTACH 'ducklake:postgres:' AS lake")
         assert con.execute(
             "WITH RECURSIVE s(oid, path) AS ("
             "SELECT oid, schema_name FROM duckdb_schemas() "

@@ -231,7 +231,7 @@ def fetch(
     file that fails (HTTP, network, parse, lake) is logged and skipped; the exit status is 1 if
     any failed.
 
-    Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
+    Run from the repo root: the lake is ducklake:postgres: with its data under
     duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates
     lake.raw.bls, V2 to V4 the oews, ces and sae schemas, V5 the qcew schema and its tables.
 

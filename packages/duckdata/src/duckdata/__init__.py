@@ -12,9 +12,10 @@ the workspace spells the target or calls ``attach`` on the lake itself, except `
 data-agnostic and reads the target from the repo's ``incubator`` module, whose
 ``lake_database()`` must return exactly ``LAKE`` (``incubate`` does not depend on this package).
 
-The target is relative to the working directory, as is the ``data_path`` (``duckdata/``) that
-``incubate init`` records in it, so run from the repo root; tests ``chdir`` into a temporary
-directory holding a hatched ``duckdata/``, or pass their own ``target``.
+The ``data_path`` (``duckdata/``) that ``incubate init`` records in the target is relative to the
+working directory, so run from the repo root; tests ``chdir`` into a temporary directory holding a
+hatched ``duckdata/`` with ``PGDATABASE`` naming a database of their own, or pass their own
+``target``.
 """
 
 from collections.abc import Generator
@@ -23,8 +24,9 @@ from typing import Final, Literal
 
 import duckdb
 
-LAKE: Final = "ducklake:sqlite:duckdata/catalog.sqlite"
-"""The DuckDB ``ATTACH`` target of the lake: a DuckLake over a SQLite catalog in ``./duckdata/``.
+LAKE: Final = "ducklake:postgres:"
+"""The DuckDB ``ATTACH`` target of the lake: a DuckLake over the compose Postgres catalog, its
+connection details read by libpq from the ``PG*`` variables of ``.env``.
 ``incubator.lake_database()`` must return the same string."""
 
 EFFECTIVE_DATE: Final = "dd_effective_date"
@@ -119,8 +121,8 @@ def open_lake(
     transaction still open on it. A lake that was never hatched fails here with a ``duckdb.Error``.
 
     ``ducklake_max_retry_count`` is 100 on every connection, not DuckLake's 10: concurrent writers
-    of different tables contend for the SQLite catalog's one write lock, and with 10 retries a
-    commit now and then fails with ``database is locked``.
+    of different tables contend on the catalog, and on the SQLite catalog the lake first had, 10
+    retries now and then lost a commit.
 
     Parameters
     ----------

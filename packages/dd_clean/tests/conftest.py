@@ -11,6 +11,7 @@ import importlib.abc
 import shutil
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from importlib.machinery import ModuleSpec
 from pathlib import Path
@@ -773,7 +774,14 @@ def logs() -> Iterator[list[str]]:
 
 
 @pytest.fixture(scope="session")
-def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def template(database: Callable[[str], AbstractContextManager[str]]) -> Iterator[str]:
+    """The database holding ``hatched``'s catalog, which each test's ``catalog`` copies."""
+    with database("template1") as name:
+        yield name
+
+
+@pytest.fixture(scope="session")
+def hatched(tmp_path_factory: pytest.TempPathFactory, template: str) -> Path:
     """The seeded lake's ``duckdata`` directory, hatched and filled from ``RAW`` once a session."""
     root: Path = tmp_path_factory.mktemp("hatched")
     (root / "duckdata").mkdir()
@@ -782,6 +790,7 @@ def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
     )
     with pytest.MonkeyPatch.context() as m:
         m.chdir(root)
+        m.setenv("PGDATABASE", template)
         with duckdb.connect() as con:
             for migration in [INCUBATOR / "egg.sql", *migrations]:
                 con.execute(migration.read_text(encoding="utf-8"))
@@ -793,7 +802,7 @@ def hatched(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
-def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path) -> Execute:
+def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path, catalog: str) -> Execute:
     """A copy of the seeded lake in ``tmp_path``, chdir'd into so ``duckdata.LAKE`` resolves to
     it. ``lake(sql)`` runs one statement on it through ``open_lake("write")`` (UTC session).
     """

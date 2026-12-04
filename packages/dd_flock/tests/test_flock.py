@@ -12,7 +12,7 @@ INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
 
 
 @pytest.fixture
-def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, catalog: str) -> Path:
     """Hatch a lake in ``tmp_path``: ``main.small`` is inlined in the catalog, ``main.big`` is a
     data file with inlined deletes and a delete file, ``other.t`` sits in a second schema and
     ``main.parts`` has a ``filename`` column. Returns the directory to publish to."""
@@ -46,7 +46,7 @@ def test_build_then_verify_matches(lake: Path, capsys: pytest.CaptureFixture[str
 def test_verify_flags_a_changed_table(lake: Path) -> None:
     dd_flock.build(str(lake / "duckdata"), lake)
     with duckdb.connect() as con:
-        con.execute("attach 'ducklake:sqlite:duckdata/catalog.sqlite' as lake")
+        con.execute("attach 'ducklake:postgres:' as lake")
         con.execute("insert into lake.main.small values (2, 'b')")
     assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is False
 
@@ -62,7 +62,7 @@ def test_verify_flags_a_changed_table(lake: Path) -> None:
 def test_verify_flags_a_changed_partition(lake: Path, change: str) -> None:
     dd_flock.build(str(lake / "duckdata"), lake)
     with duckdb.connect() as con:
-        con.execute("attach 'ducklake:sqlite:duckdata/catalog.sqlite' as lake")
+        con.execute("attach 'ducklake:postgres:' as lake")
         con.execute(change)
     assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is False
 
