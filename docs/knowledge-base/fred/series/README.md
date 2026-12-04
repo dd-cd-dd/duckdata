@@ -1,0 +1,56 @@
+# FRED series: observations, revisions and metadata (`fred/series`)
+
+What FRED holds about one series: its values with every revision FRED kept, the versions of its metadata, the release that carried it over time, and its tags. One schema holds any series, whatever its frequency, units or source. Columns are in [series_data_dictionary.md](series_data_dictionary.md); the two dates of an observation, and where the second is missing, in [as_at_dates.md](as_at_dates.md); API behaviour in [requests.md](../../../sourcing/fred/requests.md). The tables are declared by [V16](../../../../incubator/V16__raw_fred_series.sql).
+
+| Aspect | Value |
+|---|---|
+| Unit | One value version: a series, the period it describes (`date`) and the vintage it was published in (`realtime_start`) |
+| Effective date | `date`: the day, the first day of a month, quarter or year, or the stated day of a week |
+| As-at date | `realtime_start`: the [ALFRED](https://alfred.stlouisfed.org/) vintage, a US Central calendar date. Null for a series ALFRED does not hold |
+| Values | FRED's strings, never cast; `.` is missing |
+| Coverage | The series asked for, not all of FRED. Every other series is in `duckdata.raw.fred.catalog`, without values |
+| Not here | Categories (`duckdata.raw.fred.catalog.category_series`), anything FRED computes on request (`units=`, `frequency=`), release calendars |
+
+## Tables
+
+| Table | One row per | Key | Written | Endpoint |
+|---|---|---|---|---|
+| `duckdata.raw.fred.series.observations` | Value an observation has held | (`series_id`, `date`, `realtime_start`); the latest `dd_sourced_at` where FRED changed a value without a new vintage | Insert-only: a row is added when the latest row held for its key has another `value`. Nothing is updated or deleted | [`fred/series/observations`](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) over the whole realtime range |
+| `duckdata.raw.fred.series.series` | Version of a series' metadata | (`id`, `realtime_start`) | A pull replaces the series' rows | [`fred/series`](https://fred.stlouisfed.org/docs/api/fred/series.html) over the whole realtime range |
+| `duckdata.raw.fred.series.release` | Release that carried a series over an interval | (`series_id`, `realtime_start`) | A pull replaces the series' rows | [`fred/series/release`](https://fred.stlouisfed.org/docs/api/fred/series_release.html) over the whole realtime range |
+| `duckdata.raw.fred.series.tags` | Tag of a series, today | (`series_id`, `name`) | A pull replaces the series' rows | [`fred/series/tags`](https://fred.stlouisfed.org/docs/api/fred/series_tags.html) |
+
+Joins: `series.id` = `observations.series_id` = `release.series_id` = `tags.series_id` = `id` in `duckdata.raw.fred.catalog.release_series` and `category_series`; `release.id` = `duckdata.raw.fred.catalog.releases.id` for a release FRED still lists. The catalog's `release_series` row is the series' metadata as of the catalog crawl; the `series` row ending `9999-12-31` is the same item as of the series pull.
+
+## Quirks
+
+1. **Two dates, and the second can be null.** A series ALFRED does not hold (SP500, DJIA) has no vintages: `realtime_start` is null and the only as-at evidence is `dd_sourced_at`. [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date).
+2. **`realtime_start` is not always a publication date.** For an observation older than ALFRED's tracking of its series it is the day tracking began (18,624 of 26,453 DFF dates carry 2005-06-28). [The test, and FRED's own first-release rule](as_at_dates.md#queries).
+3. **No `realtime_end` on `observations`.** A value held until the day before the next row of the same date; read the latest with `arg_max(value, (realtime_start, dd_sourced_at))`. `series` and `release` do carry it.
+4. **The lake holds more than FRED serves.** FRED drops old observations of licence-windowed series (SP500 and DJIA keep ten years, BAMLH0A0HYM2 three); the rows stay here.
+5. **`.` is a value version.** A withdrawn number is revised to `.`, and `.` rows exist outside `observation_start` to `observation_end`.
+6. **Units belong to a metadata version.** CPIAUCSL changed index base in 1988: join `observations` to the `series` row whose interval holds its `realtime_start`.
+7. **`dd_effective_date` is `date`**, the period itself and not a nominal release month as in the BLS datasets: FRED's sources share no lag ([lineage](../../../dev/ARCHITECTURE.md#effective-date)).
+
+## What the schema was checked against
+
+Probes of 2026-12-04, loaded through V16 in a scratch lake (the samples are not committed): 21 series ALFRED holds and 2 it does not, 205,434 value versions.
+
+| Group | Series |
+|---|---|
+| Equity and housing indexes | SP500 and DJIA (not in ALFRED), CSUSHPINSA, VIXCLS, M1125AUSM343NNBR |
+| Fed interest rates | DFF, FEDFUNDS, EFFR, DFEDTARU, DFEDTAR, IORB, SOFR |
+| Job postings and labour market | IHLIDXUS, IHLIDXUSCA, IHLCHGUS (Indeed: FRED carries no LinkedIn series), JTSJOL, JTS00WEJOL, ICSA |
+| Other macro series | GDP, PAYEMS, UNRATE, CPIAUCSL, DGS10 |
+
+## References
+
+| Document | What it covers |
+|---|---|
+| [`fred/series/observations`](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) | The observation item, realtime parameters, `output_type`, limits |
+| [`fred/series`](https://fred.stlouisfed.org/docs/api/fred/series.html), [`fred/series/release`](https://fred.stlouisfed.org/docs/api/fred/series_release.html), [`fred/series/tags`](https://fred.stlouisfed.org/docs/api/fred/series_tags.html) | The other three endpoints landed |
+| [`fred/series/vintagedates`](https://fred.stlouisfed.org/docs/api/fred/series_vintagedates.html) | A series' vintage dates |
+| [Real-time periods](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html) | What `realtime_start` and `realtime_end` mean |
+| [ALFRED](https://alfred.stlouisfed.org/) | The vintage archive behind the realtime parameters |
+| [How FRED updates its database](https://fred.stlouisfed.org/help/data/understanding-the-data/how-does-fred-update-its-database) | Vintages, and replaced versions archived in ALFRED |
+| [API terms](https://fred.stlouisfed.org/legal/#api) | Storing FRED content is not settled: [access](../../../sourcing/fred/requests.md#access) |
