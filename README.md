@@ -51,7 +51,8 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V14__data_bls_qcew_by_geography.sql` drops `quarterly` and `annual` and declares the twelve tables `dd-clean bls build` writes to `lake.data.bls.qcew`, NOT NULL on every column but the measures (and on every column of `csa_*`); their columns must match the schemas in `dd_clean.bls.QCEW_TABLES` exactly (`docs/knowledge-base/bls/qcew/clean_tables.md`)
 - `V15__raw_fred_catalog.sql` creates `lake.raw.fred` and `lake.raw.fred.catalog` and declares the six tables `dd-scrape fred catalog fetch` replaces together, NOT NULL on every column but `link` and `notes` (null where FRED omits the key); their columns must match each `dd_scrape.fred.catalog.SWEEPS[table].columns` exactly
 - `V16__raw_fred_series.sql` creates `lake.raw.fred.series` and declares the four tables that hold any FRED series: `observations` (one row per value an observation has held: `date` is the effective date and `realtime_start` the as-at date, the ALFRED vintage, null for a series ALFRED does not hold; insert-only, because FRED stops serving old observations of licence-windowed series), and `series`, `release` and `tags` (the versions of a series' metadata, its release over time and its tags). NOT NULL on every column but the realtime columns, `link` and `notes` (`docs/knowledge-base/fred/series/as_at_dates.md`). Nothing fills them yet
-- A schema change ships as a new `V17+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
+- `V17__raw_fred_catalog_row_groups.sql` sets `parquet_row_group_size` to 20,000 rows for `lake.raw.fred.catalog`: FRED's `notes` make a default row group of `category_series` up to 16.6 MB, which carried one file past the Pages limit (29.3 MiB); the largest is now 16.3 MiB
+- A schema change ships as a new `V18+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
 - `duckdata/` is generated state and git-ignored. The lake's catalog is a Postgres on port 6543 (`compose.yaml`), its data in `duckdata/postgres/`: `cp .env.example .env` and `mkdir -p duckdata/postgres && docker compose up -d --wait` before anything else. `just` loads `.env`; a bare `uv run` needs `--env-file .env` or `export UV_ENV_FILE=.env`. `uv run incubate init` recreates the lake, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
 
 ## Rebuilding the lake from nothing
@@ -63,7 +64,7 @@ The short form; the commands per dataset, the concurrency rules and the verifica
 export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
 uv run incubate init
-uv run incubate migrate               # V1..V15
+uv run incubate migrate               # V1..V17
 mkdir -p .cache                       # home of the lock files below
 
 # 2. one process per dataset, in parallel; within a dataset, in order

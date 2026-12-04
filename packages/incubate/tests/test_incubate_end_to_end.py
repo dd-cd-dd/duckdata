@@ -103,6 +103,7 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
         "V14__data_bls_qcew_by_geography.sql",
         "V15__raw_fred_catalog.sql",
         "V16__raw_fred_series.sql",
+        "V17__raw_fred_catalog_row_groups.sql",
     ]
     assert run(inc, limit=None, repeatables=False).results == []
 

@@ -391,7 +391,7 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
 uv run incubate init
-uv run incubate migrate               # V1..V15
+uv run incubate migrate               # V1..V17
 mkdir -p .cache                       # home of the lock files below
 ```
 
