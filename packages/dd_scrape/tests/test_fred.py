@@ -2,7 +2,7 @@
 lake (V15): the whole plan for a three-level tree, paging (``LIMIT`` is 2), retries, failures
 that must land nothing, resuming a run that was stopped or interrupted, and the limiter.
 
-``Fred`` stands in for the socket only: requests go through the real ``catalog.SESSION``, and the
+``Fred`` stands in for the socket only: requests go through the real ``_api.SESSION``, and the
 bodies carry FRED's envelope and item fields as the probes recorded them, keys in response order,
 ``notes`` and ``link`` omitted where FRED has none.
 """
@@ -28,7 +28,7 @@ from urllib3.response import HTTPResponse
 
 from dd_scrape import cli
 from dd_scrape._run import Run
-from dd_scrape.fred import catalog
+from dd_scrape.fred import _api, catalog
 from duckdata import LINEAGE, SOURCED_AT, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -150,7 +150,7 @@ class Fred(HTTPAdapter):
     def send(self, request: PreparedRequest, *args: object, **kwargs: object) -> niquests.Response:
         self.at.append(time.monotonic())
         assert isinstance(request.url, str)
-        what = request.url.removeprefix(f"{catalog.BASE}/")
+        what = request.url.removeprefix(f"{_api.BASE}/")
         what = what.removesuffix(f"&api_key={KEY}&file_type=json")
         self.sent.append(what)
         listing, _, paging = what.partition("limit=")
@@ -191,11 +191,11 @@ def fred(monkeypatch: pytest.MonkeyPatch, lake: Lake) -> Fred:
     """A fault-free ``Fred`` on the real session, in a migrated lake's directory: pages of 2 and
     no back-off."""
     fake = Fred()
-    monkeypatch.setitem(catalog.SESSION.adapters, "https://", fake)
+    monkeypatch.setitem(_api.SESSION.adapters, "https://", fake)
     monkeypatch.setenv("FRED_API_KEY", KEY)
     monkeypatch.setattr(catalog, "LIMIT", 2)
-    monkeypatch.setattr(catalog, "BACKOFF_S", 0.0)
-    monkeypatch.setattr(catalog, "SKEW_S", 0.0)
+    monkeypatch.setattr(_api, "BACKOFF_S", 0.0)
+    monkeypatch.setattr(_api, "SKEW_S", 0.0)
     monkeypatch.setattr(time, "time", lambda: 59.99)  # a 429 waits 10 ms for the next UTC minute
     return fake
 
@@ -223,7 +223,7 @@ def test_v15_declares_each_table_as_land_writes_it(lake: Lake) -> None:
 def test_fetch_asks_the_plan_once_and_lands_every_item(
     fred: Fred, lake: Lake, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(catalog, "WORKERS", 1)
+    monkeypatch.setattr(_api, "WORKERS", 1)
     fetch()
     assert fred.sent == PLAN
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
@@ -298,7 +298,7 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         # a page that states no count could not be checked against the pages that follow it
         "category/series?category_id=3&limit=2&offset=0": [(200, b'{"seriess":[]}')],
         # pacing: however many, they spend no retry
-        "sources?limit=2&offset=0": [TOO_MANY] * (catalog.RETRIES + 2),
+        "sources?limit=2&offset=0": [TOO_MANY] * (_api.RETRIES + 2),
     }
     retried = [what for what, faults in fred.faults.items() for _ in faults]
     fetch()
@@ -318,7 +318,7 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         ([(500, GENERIC_500[1].replace(b'r"', b'r.  Start date must come first"'))], 1),
         ([(500, GENERIC_500[1] + b"\n"), (404, b"<html>Not Found</html>")], 2),
         ([(403, f"<H1>Access Denied</H1> /fred/category/series?api_key={KEY}".encode())], 1),
-        ([BAD_GATEWAY] * (catalog.RETRIES + 1), catalog.RETRIES + 1),
+        ([BAD_GATEWAY] * (_api.RETRIES + 1), _api.RETRIES + 1),
     ],
 )
 def test_a_request_that_fails_for_good_lands_nothing(
@@ -400,8 +400,8 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
 def test_no_window_holds_more_request_starts_than_the_limit(
     fred: Fred, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(catalog, "PER_WINDOW", 6)
-    monkeypatch.setattr(catalog, "WINDOW_S", 0.2)
+    monkeypatch.setattr(_api, "PER_WINDOW", 6)
+    monkeypatch.setattr(_api, "WINDOW_S", 0.2)
     fred.faults["sources?limit=2&offset=0"] = [GENERIC_500]  # a retry is a request start too
     fetch()
     assert len(fred.at) == len(PLAN) + 1
