@@ -18,3 +18,4 @@ node_modules/
 /packages/dd_console/dist/
 test-results/
 playwright-report/
+.env
