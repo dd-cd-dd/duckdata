@@ -2,8 +2,10 @@
 
 Self-contained: its own session and pacing, nothing from ``dd_scrape.bls`` or ``dd_scrape.ffiec``.
 Every response is parsed by ``pl.read_json`` against an explicit schema (a field FRED omits reads
-as null, a field it adds is ignored), so nothing untyped leaves ``Client.get``; the required
-columns are then checked for nulls once, in ``catalog``.
+as null, a field it adds is ignored), so nothing untyped leaves ``Client.get``. ``crawl`` writes
+what it gets as it goes, untouched but for lineage columns, into ``<run>/raw/`` (``RAW_*``):
+``assemble`` turns that into the catalog's tables and checks the required columns for nulls, and
+can be rerun on a run directory without crawling again.
 
 Request plan (the cheapest that captures every series' release): one ``category/children`` and
 ``ceil(count / 1000)`` ``category/series`` pages per category, then ``releases`` and
@@ -17,6 +19,7 @@ import io
 import time
 from collections import deque
 from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import Final, Literal, NamedTuple
 
 import attrs
@@ -150,28 +153,28 @@ FAILURES_SCHEMA: Final = pl.Schema(
 )
 """Requests that still failed after every retry; a failed ``category/children`` loses that
 category's whole subtree."""
+RAW_CATEGORY: Final = pl.Schema(
+    {**CATEGORY.to_schema(), "ancestor_ids": pl.List(pl.Int64), "path": pl.List(pl.String)}
+)
+"""``raw/categories/<parent id | root>.parquet``: one ``category/children`` response (or the root
+itself), its categories not reached before, each with its root-to-self ids and names."""
+RAW_CATEGORY_SERIES: Final = pl.Schema({**SERIES.to_schema(), "category_id": pl.Int64})
+"""``raw/category_series/<category id>.parquet``: every ``category/series`` page of one category;
+written once its pages are done, empty for a category with no series."""
+RAW_RELEASE_SERIES: Final = pl.Schema({**SERIES.to_schema(), "release_id": pl.Int64})
+"""``raw/release_series/<release id>.parquet``: every ``release/series`` page of one release."""
+RAW_RELEASES: Final = pl.Schema(RELEASE.to_schema())
+"""``raw/releases.parquet``: every ``releases`` page."""
 
 
 class Catalog(NamedTuple):
-    """Everything ``catalog`` crawled: one frame per output file, each in its ``*_SCHEMA``."""
+    """The catalog's tables, each in its ``*_SCHEMA``: what ``assemble`` builds."""
 
     categories: pl.DataFrame
     category_series: pl.DataFrame
     series: pl.DataFrame
     releases: pl.DataFrame
     failures: pl.DataFrame
-    requests: int
-
-
-class Tree(NamedTuple):
-    """What ``crawl_categories`` gathered, untouched but for ``category_id`` on each series row."""
-
-    categories: list[pl.DataFrame]
-    """``CATEGORY`` rows: the root, then every ``category/children`` response."""
-    series: list[pl.DataFrame]
-    """``SERIES`` rows plus ``category_id``, one frame per ``category/series`` page."""
-    lineage: dict[int, tuple[list[int], list[str], int, int]]
-    """category id -> ancestor ids and names (root first, itself last), children, direct series."""
 
 
 @attrs.define
@@ -232,27 +235,34 @@ class Client:
                 return
 
 
-def crawl_categories(client: Client) -> Tree:
-    """Walk ``category/children`` breadth-first from the root, paging each category's series."""
+def crawl(client: Client, raw: Path) -> None:
+    """Crawl the whole category tree breadth-first from the root, then every release, into ``raw``.
+
+    Each response lands on disk as soon as its pages are done (``RAW_*``); a request that fails
+    after every retry is logged and becomes a row of ``raw/failures.parquet``, written last.
+    """
+    for sub in ("categories", "category_series", "release_series"):
+        (raw / sub).mkdir(parents=True)
     root = (
         client.get("category", {"category_id": ROOT_ID})
         .select(pl.col("categories").explode())
         .unnest("categories")
+        .with_columns(
+            ancestor_ids=pl.concat_list(pl.col("id")), path=pl.concat_list(pl.col("name"))
+        )
     )
-    tree = Tree([root], [], {})
-    tree.lineage[ROOT_ID] = (
-        [ROOT_ID],
-        [n for n in root.get_column("name") if isinstance(n, str)],
-        0,
-        0,
-    )
+    root.match_to_schema(RAW_CATEGORY).write_parquet(raw / "categories" / "root.parquet")
+    lineage: dict[int, tuple[list[int], list[str]]] = {
+        ROOT_ID: ([ROOT_ID], [n for n in root.get_column("name") if isinstance(n, str)])
+    }
+    """category id -> its ancestor ids and names, root first, itself last."""
     queue: deque[int] = deque([ROOT_ID])
     while queue:
         cid: int = queue.popleft()
-        ids, names, _, _ = tree.lineage[cid]
-        n_children: int = 0
+        ids, names = lineage[cid]
+        children: list[tuple[int, list[int], list[str]]] = []
         try:
-            children = (
+            response = (
                 client.get("category/children", {"category_id": cid})
                 .select(pl.col("categories").explode())
                 .unnest("categories")
@@ -261,83 +271,102 @@ def crawl_categories(client: Client) -> Tree:
             logger.error(str(e))
             client.failures.append(("category/children", cid, 0, str(e)))
         else:
-            tree.categories.append(children)
-            for child_id, child_name in children.select("id", "name").iter_rows():
+            for child_id, child_name in response.select("id", "name").iter_rows():
                 if not isinstance(child_id, int) or not isinstance(child_name, str):
                     client.failures.append(("category/children", cid, 0, "child without id/name"))
-                elif child_id in tree.lineage:
+                elif child_id in lineage:
                     logger.warning(f"category {child_id} under {cid} was already reached")
                 else:
-                    tree.lineage[child_id] = ([*ids, child_id], [*names, child_name], 0, 0)
+                    lineage[child_id] = ([*ids, child_id], [*names, child_name])
+                    children.append((child_id, *lineage[child_id]))
                     queue.append(child_id)
-                    n_children += 1
-        series = [
-            rows.with_columns(category_id=pl.lit(cid, pl.Int64))
-            for rows in client.pages("category/series", "seriess", {"category_id": cid})
-        ]
-        tree.series.extend(series)
-        n_series: int = sum(rows.height for rows in series)
-        tree.lineage[cid] = (ids, names, n_children, n_series)
+            response.join(
+                pl.DataFrame(
+                    children,
+                    schema={
+                        "id": pl.Int64,
+                        "ancestor_ids": pl.List(pl.Int64),
+                        "path": pl.List(pl.String),
+                    },
+                    orient="row",
+                ),
+                on="id",
+                maintain_order="right",
+            ).match_to_schema(RAW_CATEGORY).write_parquet(raw / "categories" / f"{cid}.parquet")
+        series = pl.concat(
+            [
+                pl.DataFrame(schema=RAW_CATEGORY_SERIES),
+                *(
+                    rows.with_columns(category_id=pl.lit(cid, pl.Int64))
+                    for rows in client.pages("category/series", "seriess", {"category_id": cid})
+                ),
+            ]
+        )
+        series.write_parquet(raw / "category_series" / f"{cid}.parquet")
         logger.info(
-            f"category {cid} ({' > '.join(names)}): {n_children} children, {n_series} series; "
-            f"{len(tree.lineage) - len(queue)} done, {len(queue)} queued, "
+            f"category {cid} ({' > '.join(names)}): {len(children)} children, {series.height} "
+            f"series; {len(lineage) - len(queue)} done, {len(queue)} queued, "
             f"{client.requests} requests"
         )
-    return tree
 
-
-def catalog(key: str) -> Catalog:
-    """Crawl the whole category tree, then every release, and join them into ``Catalog``.
-
-    Keeps going past a request that fails after every retry: it is logged and becomes a row of
-    ``failures``. Raises ``ValueError`` if a required field came back null (FRED's schema moved).
-    """
-    client = Client(key)
-    tree = crawl_categories(client)
-    release_pages: list[pl.DataFrame] = list(client.pages("releases", "releases", {}))
-    release_series_pages: list[pl.DataFrame] = []
-    for rid in pl.concat([pl.DataFrame(schema=RELEASE.to_schema()), *release_pages]).get_column(
-        "id"
-    ):
+    releases = pl.concat(
+        [pl.DataFrame(schema=RAW_RELEASES), *client.pages("releases", "releases", {})]
+    )
+    releases.write_parquet(raw / "releases.parquet")
+    for rid in releases.get_column("id"):
         if isinstance(rid, int):
-            release_series_pages.extend(
-                rows.with_columns(release_id=pl.lit(rid, pl.Int64))
-                for rows in client.pages("release/series", "seriess", {"release_id": rid})
-            )
+            pl.concat(
+                [
+                    pl.DataFrame(schema=RAW_RELEASE_SERIES),
+                    *(
+                        rows.with_columns(release_id=pl.lit(rid, pl.Int64))
+                        for rows in client.pages("release/series", "seriess", {"release_id": rid})
+                    ),
+                ]
+            ).write_parquet(raw / "release_series" / f"{rid}.parquet")
             logger.info(f"release {rid}: done; {client.requests} requests")
+    pl.DataFrame(client.failures, schema=FAILURES_SCHEMA, orient="row").write_parquet(
+        raw / "failures.parquet"
+    )
 
-    series_cols: Final = SERIES.to_schema()
-    by_category = pl.concat(
-        [pl.DataFrame(schema={**series_cols, "category_id": pl.Int64}), *tree.series]
-    ).lazy()
-    by_release = pl.concat(
-        [pl.DataFrame(schema={**series_cols, "release_id": pl.Int64}), *release_series_pages]
-    ).lazy()
-    releases = pl.concat([pl.DataFrame(schema=RELEASE.to_schema()), *release_pages]).lazy()
+
+def assemble(raw: Path) -> Catalog:
+    """Build the catalog's tables from a ``crawl``'s ``raw`` directory.
+
+    Series are taken from their categories first (``category/series`` carries notes), then from
+    releases; each series gets its release (the lowest id, warned about, should FRED ever list one
+    under several). Raises ``ValueError`` if a required field is null (FRED's schema moved).
+    """
+
+    def scan(pattern: str, schema: pl.Schema) -> pl.LazyFrame:
+        files: list[Path] = sorted(raw.glob(pattern))
+        return pl.scan_parquet(files, schema=schema) if files else pl.LazyFrame(schema=schema)
+
+    tree = scan("categories/*.parquet", RAW_CATEGORY).unique("id", keep="first")
+    by_category = scan("category_series/*.parquet", RAW_CATEGORY_SERIES)
+    by_release = scan("release_series/*.parquet", RAW_RELEASE_SERIES)
+    releases = scan("releases.parquet", RAW_RELEASES).unique("id", keep="first")
     edges = by_category.select("category_id", series_id="id").unique()
-    lineage = pl.DataFrame(
-        [(i, *v) for i, v in tree.lineage.items()],
-        schema={
-            "id": pl.Int64,
-            "ancestor_ids": pl.List(pl.Int64),
-            "path": pl.List(pl.String),
-            "n_children": pl.UInt32,
-            "n_series": pl.UInt32,
-        },
-        orient="row",
-    ).lazy()
     subtree = (
-        lineage.select(pl.col("id").alias("category_id"), "ancestor_ids")
+        tree.select(category_id="id", ancestor_ids="ancestor_ids")
         .join(edges, on="category_id")
-        .select(pl.col("ancestor_ids").explode().alias("id"), "series_id")
-        .group_by("id")
+        .explode("ancestor_ids")
+        .group_by(id="ancestor_ids")
         .agg(n_series_subtree=pl.col("series_id").n_unique().cast(pl.UInt32))
     )
     categories_out = (
-        pl.concat(tree.categories)
-        .lazy()
-        .unique("id", keep="first")
-        .join(lineage, on="id")
+        tree.join(
+            tree.filter(pl.col("id") != ROOT_ID)
+            .group_by(id="parent_id")
+            .agg(n_children=pl.len().cast(pl.UInt32)),
+            on="id",
+            how="left",
+        )
+        .join(
+            edges.group_by(id="category_id").agg(n_series=pl.len().cast(pl.UInt32)),
+            on="id",
+            how="left",
+        )
         .join(subtree, on="id", how="left")
         .select(
             pl.col("id").alias("category_id"),
@@ -347,17 +376,15 @@ def catalog(key: str) -> Catalog:
             "path",
             "ancestor_ids",
             pl.col("notes").replace("", None),
-            "n_children",
-            "n_series",
-            pl.col("n_series_subtree").fill_null(0),
+            pl.col("n_children", "n_series", "n_series_subtree").fill_null(0),
         )
         .sort("ancestor_ids")
     )
     release_of = (
-        by_release.select(pl.col("id").alias("series_id"), "release_id")
+        by_release.select(series_id="id", release_id="release_id")
         .unique()
         .sort("release_id")
-        .unique("series_id", keep="first")
+        .unique("series_id", keep="first", maintain_order=True)
         .join(releases.select(release_id="id", release_name="name"), on="release_id", how="left")
     )
     multi_release = (
@@ -392,11 +419,9 @@ def catalog(key: str) -> Catalog:
         .sort("series_id")
     )
     releases_out = (
-        releases.unique("id", keep="first")
-        .join(
-            release_of.group_by("release_id").agg(n_series=pl.len().cast(pl.UInt32)),
-            left_on="id",
-            right_on="release_id",
+        releases.join(
+            release_of.group_by(id="release_id").agg(n_series=pl.len().cast(pl.UInt32)),
+            on="id",
             how="left",
         )
         .select(
@@ -409,13 +434,14 @@ def catalog(key: str) -> Catalog:
         )
         .sort("release_id")
     )
-    categories, category_series, series, releases_df, multi = pl.collect_all(
+    categories, category_series, series, releases_df, multi, failures = pl.collect_all(
         [
             categories_out,
             edges.sort("category_id", "series_id"),
             series_out,
             releases_out,
             multi_release,
+            scan("failures.parquet", FAILURES_SCHEMA),
         ]
     )
     if n_multi := multi.item():
@@ -425,8 +451,7 @@ def catalog(key: str) -> Catalog:
         category_series.match_to_schema(CATEGORY_SERIES_SCHEMA),
         series.match_to_schema(SERIES_SCHEMA),
         releases_df.match_to_schema(RELEASES_SCHEMA),
-        pl.DataFrame(client.failures, schema=FAILURES_SCHEMA, orient="row"),
-        client.requests,
+        failures.match_to_schema(FAILURES_SCHEMA),
     )
     nullable: set[str] = {"notes", "link", "release_id", "release_name"}
     for frame in (out.categories, out.category_series, out.series, out.releases):
