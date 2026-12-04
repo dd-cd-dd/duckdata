@@ -34,17 +34,18 @@ INLINED_TYPES: Final = {
     "date": "DATE",
     "timestamptz": "TIMESTAMPTZ",
 }
-"""DuckLake column type to the DuckDB type of its inlined-data column. A SQLite catalog stores
-every inlined column as VARCHAR or BIGINT and DuckLake rejects that in a DuckDB-file catalog, so
-the columns are cast back. A type missing here is a ``KeyError``, never a silent mis-cast."""
+"""DuckLake column type to the DuckDB type of its inlined-data column. A Postgres catalog stores
+an inlined string as BLOB and a date or timestamp as VARCHAR, and DuckLake rejects that in a
+DuckDB-file catalog, so the columns are cast back (a BLOB decoded as UTF-8: a cast would escape
+it). A type missing here is a ``KeyError``, never a silent mis-cast."""
 
 
 @app.command
 def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> None:
     """Write ``out/catalog.duckdb`` with data path ``url`` and link the live files beside it.
 
-    The published catalog is a DuckDB file, not the SQLite one: DuckDB reads SQLite over HTTPS 4 KB
-    a request. It keeps only the latest snapshot, so it names exactly the live data and delete
+    The published catalog is a DuckDB file, not the Postgres one: a browser reads only a file
+    over HTTPS. It keeps only the latest snapshot, so it names exactly the live data and delete
     files, which are hardlinked into ``out/duckdata/`` at their paths under the lake's data path
     (no extra disk, but ``out`` must be on the lake's filesystem): pass ``url`` as
     ``<site>/duckdata/``. Links from an earlier build that are no longer live are removed. A local
@@ -73,7 +74,7 @@ def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> Non
     catalog.parent.mkdir(parents=True, exist_ok=True)
     meta = "__ducklake_metadata_lake"
     with duckdata.open_lake("read", target=local) as con:
-        # A fresh DuckDB-file DuckLake gives the exact metadata DDL; fill it from the SQLite one.
+        # A fresh DuckDB-file DuckLake gives the exact metadata DDL; fill it from the local one.
         con.execute("attach ? as fresh (data_path ?)", [f"ducklake:{catalog}", url])
         con.execute("detach fresh")
         con.execute("attach ? as cat", [str(catalog)])
@@ -95,14 +96,15 @@ def build(url: str, out: Path = Path("site"), local: str = duckdata.LAKE) -> Non
                     [table_id],
                 ).fetchall()
             )
-            described: list[tuple[str]] = con.execute(
-                f"select column_name from (describe {meta}.{name})"  # noqa: S608
+            described: list[tuple[str, str]] = con.execute(
+                f"select column_name, column_type from (describe {meta}.{name})"  # noqa: S608
             ).fetchall()
             columns = ", ".join(
                 column
                 if column.startswith("_ducklake")
-                else f'cast("{column}" as {INLINED_TYPES[kinds[column]]}) as "{column}"'
-                for (column,) in described
+                else f'cast({"decode" if stored == "BLOB" else ""}("{column}") '
+                f'as {INLINED_TYPES[kinds[column]]}) as "{column}"'
+                for column, stored in described
             )
             con.execute(f"create table cat.{name} as select {columns} from {meta}.{name}")  # noqa: S608
         tids: list[tuple[int]] = con.execute(

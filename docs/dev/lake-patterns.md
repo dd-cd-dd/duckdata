@@ -13,10 +13,10 @@ column names. Its docstrings are the API reference; the layout and lineage model
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
-| A fresh in-memory connection per unit of work, the lake attached as `lake`, read-only unless asked | Used | A read-only attach refuses every write with `duckdb.Error`. `ATTACH` autoloads `ducklake` and `sqlite_scanner` |
+| A fresh in-memory connection per unit of work, the lake attached as `lake`, read-only unless asked | Used | A read-only attach refuses every write with `duckdb.Error`. `ATTACH` autoloads `ducklake` and `postgres_scanner` |
 | Session `TimeZone` set to `UTC` by `open_lake` | Used | `timestamptz` then reads as `Datetime("us", "UTC")` on every machine; `Etc/UTC` does not compare equal to it. A bare `::date` uses the session zone: write `at time zone 'UTC'` |
 | The alias `lake` spelled literally, not exported as a constant | Used | The migrations and `egg.sql` spell it in SQL anyway |
-| The lake's target in three places that must agree (`duckdata.LAKE`, `incubator.lake_database()`, the `attach` in `incubator/egg.sql`), with a test | Used | `incubate` is data-agnostic and cannot depend on `duckdata`. The target and its `data_path` are cwd-relative: every tool runs from the repo root |
+| The lake's target in three places that must agree (`duckdata.LAKE`, `incubator.lake_database()`, the `attach` in `incubator/egg.sql`), with a test | Used | `incubate` is data-agnostic and cannot depend on `duckdata`. Its `data_path` is cwd-relative: every tool runs from the repo root |
 | Schemas nested three deep, always fully qualified, paths built by `table()` | Used | `use duckdata.raw.bls.oews` is a parser error at this depth. On disk a nested schema is a UUID directory: the tree does not mirror the hierarchy |
 | One catalog query, `tables()`, walking `duckdb_schemas()` by oid | Used | `dd_flock.verify` walks two whole lakes the same way, and `dd_flock.build` reads DuckLake's own metadata tables ([Publishing](#publishing)). `duckdb_tables().schema_name` names only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same there |
 | `<source>.<dataset>` as one `Literal` | Used | An invalid pair cannot be spelled |
@@ -95,7 +95,7 @@ Traps, each of which cost a debugging session:
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
-| `set ducklake_max_retry_count = 100` on every connection | Used | Writers of different tables contend for the SQLite catalog's one write lock: at DuckLake's default of 10, five processes lost 1 to 4 of 140 commits to `database is locked`; at 100, none in that test. It is not enough under heavy writers: in a five-dataset parallel rebuild (2026-11-11) every dataset still lost commits to `database is locked` while the HMDA and QCEW sinks were writing, and two did not finish within three reruns. The rerun is the backstop |
+| `set ducklake_max_retry_count = 100` on every connection | Used | Measured on the SQLite catalog the lake first had, where writers of different tables contend for one write lock: at DuckLake's default of 10, five processes lost 1 to 4 of 140 commits to `database is locked`; at 100, none in that test. It is not enough under heavy writers: in a five-dataset parallel rebuild (2026-11-11) every dataset still lost commits to `database is locked` while the HMDA and QCEW sinks were writing, and two did not finish within three reruns. The rerun is the backstop |
 | One writer process per table | Used | Writers of one table conflict whatever the setting, even on different partitions (about half of all commits lost with three writers). The loser writes nothing and leaves no orphan files |
 | Splitting one dataset's fetch across processes | Rejected | They would share tables |
 
@@ -120,7 +120,7 @@ Traps, each of which cost a debugging session:
 |---|---|---|
 | A DuckDB-file copy of the catalog, its `data_path` the site's URL | Used | DuckDB reads a SQLite file over HTTP 4 KB a request: one filtered HMDA query took 1,386 catalog requests and 61 s from a local server, against 17 and 0.66 s for a DuckDB file. About 10 MB |
 | Publishing the SQLite catalog, attached with `override_data_path` | Rejected | As slow as above, and the option is attach-time only: the published catalog would never name its URL |
-| The copy made from a fresh DuckDB-file DuckLake's own DDL, every `ducklake_*` table filled from the SQLite one, then `data_path` updated | Used | DuckLake has no catalog migration. The inlined-data tables are rebuilt with native column types (SQLite holds them as `VARCHAR` and `BIGINT`, and DuckLake checks the type on read: `expected SMALLINT ... but read BIGINT`); deletes of inlined rows live in `ducklake_inlined_delete_<table_id>`, which no metadata table lists |
+| The copy made from a fresh DuckDB-file DuckLake's own DDL, every `ducklake_*` table filled from the local one, then `data_path` updated | Used | DuckLake has no catalog migration. The inlined-data tables are rebuilt with native column types (SQLite held them as `VARCHAR` and `BIGINT`, Postgres holds a string as `BLOB` and a date or timestamp as `VARCHAR`, and DuckLake checks the type on read: `expected SMALLINT ... but read BIGINT`); deletes of inlined rows live in `ducklake_inlined_delete_<table_id>`, which no metadata table lists |
 | The copy expired to its latest snapshot | Used | It then names only live files, so the ended, oversized ones are never staged. No time travel on the published lake; the local lake keeps its history |
 | Live data and delete files hardlinked into `site/duckdata/` at their paths under `duckdata/` | Used | No extra disk, and the deploy directory is exactly the catalog's live set. Symlinking the data directories would take ended files too |
 | wrangler's content-hash dedup | Used | Every deployment is a full manifest, so the whole lake is staged each time, but only files Cloudflare lacks are uploaded: a publish with no lake change sent 1 file (the rebuilt catalog) of 959. A first upload runs at about 4 MB/s, an hour for the lake, and resumes after a failure |

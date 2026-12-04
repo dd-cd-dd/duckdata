@@ -11,9 +11,9 @@ def lake_database() -> str:
     Returns
     -------
     str
-        A DuckLake over a SQLite catalog in ``duckdata/``.
+        A DuckLake over the compose Postgres catalog (``PG*`` in ``.env``).
     """
-    return "ducklake:sqlite:duckdata/catalog.sqlite"
+    return "ducklake:postgres:"
 
 
 def migration_storage() -> tuple[str, str]:

@@ -157,7 +157,7 @@ def hmda_fetch(
     request are logged (stderr). A file that fails (HTTP, network, zip, parse, lake) is logged and
     skipped; the exit status is 1 if any failed.
 
-    Run from the repo root: the lake is ducklake:sqlite:duckdata/catalog.sqlite with its data under
+    Run from the repo root: the lake is ducklake:postgres: with its data under
     duckdata/, migrated through V6 (`incubate init && incubate migrate`).
 
     Parameters

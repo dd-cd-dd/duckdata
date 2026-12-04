@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:19
+    network_mode: host
+    # Owns duckdata/postgres: set UID and GID in .env unless yours are 1000; `mkdir -p duckdata/postgres` first.
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      PGPORT: ${PGPORT}
+      PGUSER: ${PGUSER}
+      POSTGRES_PASSWORD: ${PGPASSWORD}
+    command: -c listen_addresses=localhost
+    volumes:
+      - type: bind
+        source: ./duckdata/postgres
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: pg_isready
+      interval: 1s

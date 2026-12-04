@@ -16,7 +16,7 @@ sources come from the `incubator/V1__lake.sql` migration, each dataset's schema 
 (`V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql`, `V4__raw_bls_sae.sql`) and the seven QCEW tables, typed and partitioned
 by `filename`, from `V5__raw_bls_qcew.sql` (the time.series tables are created by their sink), so hatch and
 migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run it from the repo root: the lake is
-`duckdata.LAKE` (`ducklake:sqlite:duckdata/catalog.sqlite`, the same as `incubator.lake_database()`) and its data path `duckdata/`, both relative to the working directory, so there
+`duckdata.LAKE` (`ducklake:postgres:`, the same as `incubator.lake_database()`) and its data path `duckdata/`, relative to the working directory, so there
 is no option to point it elsewhere. `series_id` is a column, not a table name. Source file names never change: the CLI,
 the cache and the `filename` column spell a file as BLS does (`oe.series`, `sm.data_type`,
 `qcew.2024_qtrly_singlefile`), and `--db` takes BLS's own database codes. See `docs/dev/ARCHITECTURE.md` for the
@@ -179,7 +179,7 @@ prefix, and each named file by the text before its first dot, to the module that
   but the three `*disclosure_code`, partitioned by `filename`), so a lake not migrated through V5 fails the sink with
   `duckdb.CatalogException`. A token that fails its cast surfaces as
   `duckdb.InvalidInputException` (a `duckdb.Error`, as is a lake that refuses the write). Each sink opens its own
-  short-lived connection (`duckdata.open_lake("write")`) and writes in one `duckdata.transaction`; the lake's SQLite catalog takes one writer at a time, so files are sunk sequentially.
+  short-lived connection (`duckdata.open_lake("write")`) and writes in one `duckdata.transaction`; files are sunk sequentially.
   Replaced tables' parquet files stay under `duckdata/` until `ducklake_expire_snapshots` /
   `ducklake_cleanup_old_files` clears them.
 - **The lake is the baseline.** What a download is compared against is what the lake already holds, never an earlier
@@ -388,7 +388,8 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 **1. Serial preamble** (one process, before anything else starts):
 
 ```sh
-just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state
+export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
+just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
 uv run incubate init
 uv run incubate migrate               # V1..V15
 mkdir -p .cache                       # home of the lock files below
@@ -424,8 +425,8 @@ on an empty lake every file is "never sunk". Do not pass `--force`.
    order). QCEW's zips come from `data.bls.gov` and HMDA's from `files.ffiec.cfpb.gov`, so they run freely alongside.
    `www.bls.gov` is shared between the OEWS workbooks and about 11 small QCEW requests and deliberately not locked.
 4. **Memory.** `.cache/heavy.lock` keeps the two big-memory steps (HMDA's sink, QCEW's build) from overlapping.
-5. **Retry.** A failed file (network, zip, lake conflict, or `Failed to commit DuckLake transaction ... database is
-   locked`, which `duckdata.open_lake`'s `ducklake_max_retry_count = 100` makes rare between writers of different
+5. **Retry.** A failed file (network, zip, lake conflict, or `Failed to commit DuckLake transaction`,
+   which `duckdata.open_lake`'s `ducklake_max_retry_count = 100` makes rare between writers of different
    tables) is logged and skipped and the command exits 1. On a non-zero exit rerun the *same* command, after waiting
    30 s, then 60 s, then 120 s: a rerun fetches only what the lake lacks (files already sunk answer `unchanged` after
    one HEAD) and a build rerun is idempotent. After the third failed rerun, stop and report the stderr; do not use
@@ -492,5 +493,5 @@ the `oe.oesm<YY>all` workbooks; those tables are covered by the per-table lineag
 ## Development
 
 ```sh
-uv run pytest -q && uv run pyrefly check && uv run ruff check && uv run ruff format --check
+uv run --env-file .env pytest -q && uv run pyrefly check && uv run ruff check && uv run ruff format --check
 ```

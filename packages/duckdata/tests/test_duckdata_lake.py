@@ -60,7 +60,7 @@ def test_writable_attach_writes(lake: Path) -> None:
 
 
 def test_unhatched_target_fails(lake: Path) -> None:
-    with pytest.raises(duckdb.Error), open_lake(target=LAKE.replace("duckdata/", "nowhere/")):
+    with pytest.raises(duckdb.Error), open_lake(target=LAKE + "dbname=nowhere"):
         pass
 
 
