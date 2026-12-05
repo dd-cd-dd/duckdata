@@ -139,10 +139,9 @@ def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
     if not api.hold(what, held, asked, e.page, needs=needs, answer=e.answer):
         return []
     page = pl.read_ndjson(held, schema=e.page)
-    count: int | None = page["count"].item()
     if page[e.items].has_nulls():  # FRED's answer: ALFRED does not hold the series
         return [Request(t, r.id) for t in COLUMNS]
-    if count is not None and r.offset + e.limit < count:
+    if r.offset + e.limit < page["count"].sum():  # null, so 0, where the endpoint does not page
         return [r._replace(offset=r.offset + e.limit)]
     if r.endpoint != "vintagedates":
         return []
@@ -175,7 +174,7 @@ def crawl(key: str, run_dir: Path, ids: Sequence[str]) -> None:
     _api.crawl(key, roots, lambda api, r: fetch(api, run_dir, r))
 
 
-def land(run: Run, ids: Sequence[str]) -> dict[Table, int]:
+def land(run: Run, ids: list[str]) -> dict[Table, int]:
     """Land what ``run`` holds about ``ids`` in one transaction; the rows written per table.
 
     ``observations`` only gains rows: a held row is written unless the row most recently sourced
@@ -206,36 +205,30 @@ def land(run: Run, ids: Sequence[str]) -> dict[Table, int]:
                 .unnest(e.items)
                 .with_columns(pl.when(pl.col("ranged")).then(cs.starts_with("realtime_")))
             )
-            effective_date, params = _api.AS_AT.dt.date(), [list(ids)]
+            effective_date = _api.AS_AT.dt.date()
+            # the series' rows the lake holds give way to the ones fetched
+            write = (
+                f"merge into {target} as held using {name} on false "
+                f"when not matched by source and list_contains(?, held.{columns.names()[0]}) "
+                "then delete when not matched then insert by name"
+            )
             if name == "observations":
-                effective_date, params = pl.col("date").str.to_date(), list[list[str]]()
+                effective_date, value = pl.col("date").str.to_date(), pl.col("value")
                 key = ["series_id", "date", "realtime_start"]
                 latest = pl.DataFrame(
                     con.sql(
                         f"from {target} select {', '.join(key)}, "
                         f"arg_max(value, {SOURCED_AT}) as held "
                         "where list_contains(?, series_id) group by all",
-                        params=[list(ids)],
+                        params=[ids],
                     )
                 )
                 items = (
-                    items.sort(key)
-                    .filter(
-                        pl.col("value").ne_missing(
-                            pl.col("value").shift().over("series_id", "date")
-                        )
-                    )
+                    items.filter(value.ne_missing(value.shift().over(key[:2], order_by=key[2])))
                     .join(latest.lazy(), on=key, how="left", nulls_equal=True)
-                    .filter(pl.col("value").ne_missing(pl.col("held")))
+                    .filter(value.ne_missing(pl.col("held")))
                 )
                 write = f"insert into {target} by name from {name}"
-            else:
-                # the series' rows the lake holds give way to the ones fetched
-                write = (
-                    f"merge into {target} as held using {name} on false "
-                    f"when not matched by source and list_contains(?, held.{columns.names()[0]}) "
-                    "then delete when not matched then insert by name"
-                )
             fetched = (
                 stamp(
                     items,
@@ -248,7 +241,7 @@ def land(run: Run, ids: Sequence[str]) -> dict[Table, int]:
             )
             # registered as batches, not as the frame: DuckDB reads a polars frame through pyarrow
             con.register(name, fetched.lazy().collect_batches(lazy=True))
-            con.execute(write, params)
+            con.execute(write, [ids] * write.count("?"))
             rows[name] = fetched.height
     return rows
 
