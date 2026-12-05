@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
-from typing import Final, NamedTuple, override
+from typing import Final, override
 
 import duckdb
 import polars as pl
@@ -37,156 +37,60 @@ AS_AT: Final = datetime(2026, 5, 15, 14, 0, 0, tzinfo=UTC)
 """Every seeded row's ``dd_as_at_date``: the ``Last-Modified`` of the file that delivered it."""
 
 
-class Obs(NamedTuple):
-    """One seeded observation: its ``oe.series`` key and datatype, then its ``oe.data`` row."""
-
-    areatype: str
-    area: str
-    state: str
-    industry: str
-    sector: str
-    occupation: str
-    datatype: str
-    value: float | None
-    footnote: str | None
-
-
-NATION_ALL: Final[Mapping[str, float]] = {
-    "01": 155495730.0, "02": 0.0, "03": 33.54, "04": 69770.0, "05": 0.1, "06": 15.0, "07": 18.07,
-    "08": 24.51, "09": 38.71, "10": 61.81, "11": 31200.0, "12": 37590.0, "13": 50980.0,
-    "14": 80520.0, "15": 128560.0,
-}  # fmt: skip
-"""``datatype_code`` -> value of the nation's All Occupations, all industries, May 2025: the real
-numbers, every one of the 15 national datatypes."""
-OBSERVATIONS: Final[tuple[Obs, ...]] = (
-    # national, all industries: All Occupations with every national datatype ...
-    *(
-        Obs("N", "0000000", "00", "000000", "00--01", "000000", datatype, value, None)
-        for datatype, value in NATION_ALL.items()
+TIME_SERIES: Final[tuple[tuple[str, str, str, str, str, float | None, str | None], ...]] = (
+    # areatype, area, industry, occupation, datatype, value, footnote: May 2025, A01
+    ("N", "0000000", "000000", "000000", "01", 155495730.0, None),
+    ("N", "0000000", "000000", "291211", "13", None, "5"),  # top-coded
+    ("N", "0000000", "11--12", "000000", "01", 418040.0, None),  # a one-sector range
+    ("N", "0000000", "31--34", "151252", "08", 61.04, None),  # a three-sector range
+    ("N", "0000000", "99-100", "000000", "01", 2181830.0, None),  # its end has three digits
+    ("N", "0000000", "3250A1", "000000", "01", 556340.0, None),  # a NAICS aggregate
+    ("N", "0000000", "999101", "000000", "01", 2775480.0, None),  # all industries, federal
+    ("N", "0000000", "611002", "000000", "01", 2640550.0, None),  # 611, state-owned
+    ("S", "0600000", "000000", "151252", "16", None, "8"),  # not released
+    ("M", "0010180", "000000", "000000", "17", 1.0, None),  # a metro
+    ("M", "3900002", "000000", "291211", "04", None, "4"),  # a nonmetro area; paid hourly only
+)
+"""The ``time.series`` release: one series of every kind the ``oews.series`` decode has a rule
+for, with the value and footnote BLS published (4, 5 and 8 are why a value is null)."""
+TIME_SERIES_LABELS: Final[Mapping[str, pl.DataFrame]] = {
+    "oe.area": pl.DataFrame(
+        [
+            ("00", "0000000", "N", "National"), ("06", "0600000", "S", "California"),
+            ("48", "0010180", "M", "Abilene, TX"), ("39", "3900002", "M", "Ohio nonmetro"),
+        ],
+        schema=file_schema(OE, "oe.area"),
+        orient="row",
     ),
-    # ... and Anesthesiologists with both medians top-coded
-    Obs("N", "0000000", "00", "000000", "00--01", "291211", "01", 31220.0, None),
-    Obs("N", "0000000", "00", "000000", "00--01", "291211", "03", 161.85, None),
-    Obs("N", "0000000", "00", "000000", "00--01", "291211", "08", None, "5"),
-    Obs("N", "0000000", "00", "000000", "00--01", "291211", "13", None, "5"),
-    # national, one detailed (6-digit) industry
-    Obs("N", "0000000", "00", "221111", "22", "000000", "01", 3520.0, None),
-    Obs("N", "0000000", "00", "221111", "22", "000000", "03", 52.66, None),
-    # national: a sector as time.series codes it, and the two kinds of ownership slice
-    Obs("N", "0000000", "00", "31--34", "31--34", "000000", "01", 12567860.0, None),
-    Obs("N", "0000000", "00", "000001", "00--01", "000000", "01", 132782040.0, None),
-    Obs("N", "0000000", "00", "611002", "61--62", "000000", "01", 2640550.0, None),
-    # a state: All Occupations with the area-relative 16 and 17, which never exist nationally
-    # (01-15 are pinned by the nation, in both tables) ...
-    Obs("S", "0600000", "06", "000000", "00--01", "000000", "01", 18213700.0, None),
-    Obs("S", "0600000", "06", "000000", "00--01", "000000", "16", 1000.0, None),
-    Obs("S", "0600000", "06", "000000", "00--01", "000000", "17", 1.0, None),
-    # ... and an annual-only occupation (hourly fn 4) whose annual p90 alone is top-coded
-    Obs("S", "0600000", "06", "000000", "00--01", "251071", "01", 22030.0, None),
-    Obs("S", "0600000", "06", "000000", "00--01", "251071", "03", None, "4"),
-    Obs("S", "0600000", "06", "000000", "00--01", "251071", "04", 151240.0, None),
-    Obs("S", "0600000", "06", "000000", "00--01", "251071", "15", None, "5"),
-    # a territory
-    Obs("S", "6600000", "66", "000000", "00--01", "000000", "01", 64460.0, None),
-    # a metro, its wages not released (fn 8)
-    Obs("M", "0010180", "48", "000000", "00--01", "151254", "01", 60.0, None),
-    Obs("M", "0010180", "48", "000000", "00--01", "151254", "03", None, "8"),
-    # the nonmetro whose name does not end in "nonmetropolitan area"
-    Obs("M", "3900002", "39", "000000", "00--01", "000000", "01", 126170.0, None),
-)
-"""Real-looking ``time.series`` observations (May 2025, ``A01``) with the footnotes 4, 5 and 8:
-what ``SERIES`` and ``DATA`` are generated from. ``describe``, the ``scan`` tests and the
-``oews.series`` build read these tables; the other OEWS builds read ``WORKBOOKS``."""
-SERIES: Final = pl.DataFrame(
-    [
-        {
-            "series_id": f"OEU{o.areatype}{o.area}{o.industry}{o.occupation}{o.datatype}",
-            "seasonal": "U",
-            "areatype_code": o.areatype,
-            "industry_code": o.industry,
-            "occupation_code": o.occupation,
-            "datatype_code": o.datatype,
-            "state_code": o.state,
-            "area_code": o.area,
-            "sector_code": o.sector,
-            "series_title": f"Datatype {o.datatype} for {o.occupation} in {o.industry} in {o.area}",
-            "footnote_codes": None,
-            "begin_year": 2025,
-            "begin_period": "A01",
-            "end_year": 2025,
-            "end_period": "A01",
-        }
-        for o in OBSERVATIONS
-    ],
-    schema=file_schema(OE, "oe.series"),
-)
-DATA: Final = pl.DataFrame(
-    {
-        "series_id": SERIES["series_id"],
-        "year": [2025] * len(OBSERVATIONS),
-        "period": ["A01"] * len(OBSERVATIONS),
-        "value": [o.value for o in OBSERVATIONS],
-        "footnote_codes": [o.footnote for o in OBSERVATIONS],
-    },
-    schema=file_schema(OE, "oe.data.1.AllData"),
-)
-"""The ``oe.data.1.AllData`` row of every observation; ``value`` is null where BLS printed ``-``."""
-INDUSTRY: Final = pl.DataFrame(
-    {
-        "industry_code": ["000000", "000001", "221111", "31--34", "611002"],
-        "industry_name": [
-            "Cross-Industry, Private, Federal, State, and Local",
-            "Cross-industry, Private Ownership only",
-            "Hydroelectric Power Generation",
-            "Sectors 31, 32, and 33 - Manufacturing",
-            "Educational Services, State Government Owned",
+    "oe.industry": pl.DataFrame(
+        [
+            (code, name, 0, True, n)
+            for n, (code, name) in enumerate(
+                [
+                    ("000000", "Cross-industry"), ("11--12", "Sector 11"),
+                    ("31--34", "Sectors 31-33"), ("99-100", "Sector 99"), ("3250A1", "Chemicals"),
+                    ("999101", "Federal"), ("611002", "Education, state"),
+                ]
+            )
         ],
-        "display_level": [0, 1, 5, 2, 4],
-        "selectable": [True, True, True, True, True],
-        "sort_sequence": [0, 1, 52, 60, 300],
-    },
-    schema=file_schema(OE, "oe.industry"),
-)
-SECTOR: Final = pl.DataFrame(
-    {"sector_code": ["00--01", "22"], "sector_name": ["Cross-industry", "Utilities"]},
-    schema=file_schema(OE, "oe.sector"),
-)
-OCCUPATION: Final = pl.DataFrame(
-    {
-        "occupation_code": ["000000", "151254", "251071", "291211"],
-        "occupation_name": [
-            "All Occupations",
-            "Web Developers",
-            "Health Specialties Teachers, Postsecondary",
-            "Anesthesiologists",
+        schema=file_schema(OE, "oe.industry"),
+        orient="row",
+    ),
+    "oe.occupation": pl.DataFrame(
+        [
+            (code, name, "", 0, True, n)
+            for n, (code, name) in enumerate(
+                [
+                    ("000000", "All Occupations"), ("151252", "Software Developers"),
+                    ("291211", "Anesthesiologists"),
+                ]
+            )
         ],
-        "occupation_description": [
-            "All Occupations",
-            "Develop and design websites and web applications or sites.",
-            "Teach courses in health specialties.",
-            "Physicians who administer anesthetics and analgesics.",
-        ],
-        "display_level": [0, 3, 3, 3],
-        "selectable": [True, True, True, True],
-        "sort_sequence": [1, 120, 520, 620],
-    },
-    schema=file_schema(OE, "oe.occupation"),
-)
-AREA: Final = pl.DataFrame(
-    {
-        "state_code": ["00", "06", "66", "48", "39"],
-        "area_code": ["0000000", "0600000", "6600000", "0010180", "3900002"],
-        "areatype_code": ["N", "S", "S", "M", "M"],
-        "area_name": [
-            "National",
-            "California",
-            "Guam",
-            "Abilene, TX",
-            "North Northeastern Ohio nonmetropolitan area (noncontiguous)",
-        ],
-    },
-    schema=file_schema(OE, "oe.area"),
-)
+        schema=file_schema(OE, "oe.occupation"),
+        orient="row",
+    ),
+}  # fmt: skip
+"""The label tables of ``TIME_SERIES``."""
 
 
 def _row(
@@ -564,18 +468,6 @@ CES_INDUSTRY: Final = pl.DataFrame(
 """Real ``ce.industry`` rows: the level-0 and -1 aggregates, five supersectors (level 2) and
 industries below them whose code prefix is not their supersector's (31, 41), with every shape of
 BLS NAICS text the build translates."""
-CES_SUPERSECTOR: Final = pl.DataFrame(
-    {
-        "supersector_code": ["00", "05", "30", "65"],
-        "supersector_name": [
-            "Total nonfarm",
-            "Total private",
-            "Manufacturing",
-            "Private education and health services",
-        ],
-    },
-    schema=file_schema(CE, "ce.supersector"),
-)
 SAE_CALIFORNIA: Final[Mapping[str, float]] = {
     "U01": 15542.3, "S01": 15398.7, "U06": 12441.6, "U02": 34.6, "U03": 42.58, "U11": 1473.27,
     "U07": 33.9, "U08": 35.12, "U30": 1190.57,
@@ -711,12 +603,40 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
     for name, df in (
         {name: pl.DataFrame(schema=file_schema(OE, name)) for name in OE.defaults}
         | {
-            "oe.series": SERIES,
-            "oe.data.1.AllData": DATA,
-            "oe.industry": INDUSTRY,
-            "oe.sector": SECTOR,
-            "oe.occupation": OCCUPATION,
-            "oe.area": AREA,
+            "oe.series": pl.DataFrame(
+                [
+                    # footnote 1 is the series' own, not its value's
+                    (
+                        f"OEU{a}{area}{i}{o}{d}",
+                        "U",
+                        a,
+                        i,
+                        o,
+                        d,
+                        area[:2],
+                        area,
+                        "00",
+                        "a title",
+                        "1",
+                        2025,
+                        "A01",
+                        2025,
+                        "A01",
+                    )
+                    for a, area, i, o, d, *_ in TIME_SERIES
+                ],
+                schema=file_schema(OE, "oe.series"),
+                orient="row",
+            ),
+            "oe.data.1.AllData": pl.DataFrame(
+                [
+                    (f"OEU{a}{area}{i}{o}{d}", 2025, "A01", value, footnote)
+                    for a, area, i, o, d, value, footnote in TIME_SERIES
+                ],
+                schema=file_schema(OE, "oe.data.1.AllData"),
+                orient="row",
+            ),
+            **TIME_SERIES_LABELS,
         }
         | {
             name: pl.DataFrame(
@@ -727,11 +647,7 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
             for name in [f"oe.oesm{year % 100}all"]
         }
         | {name: pl.DataFrame(schema=file_schema(CE, name)) for name in CE.defaults}
-        | {
-            "ce.data.0.AllCESSeries": CES_DATA,
-            "ce.industry": CES_INDUSTRY,
-            "ce.supersector": CES_SUPERSECTOR,
-        }
+        | {"ce.data.0.AllCESSeries": CES_DATA, "ce.industry": CES_INDUSTRY}
         | {name: pl.DataFrame(schema=file_schema(SM, name)) for name in SM.defaults}
         | {"sm.data.1.AllData": SAE_DATA, "sm.series": SAE_SERIES, **SAE_LABELS}
     ).items()

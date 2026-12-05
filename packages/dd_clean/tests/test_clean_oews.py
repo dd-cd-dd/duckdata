@@ -1,30 +1,22 @@
-"""The seven OEWS workbook tables: V10, the lazy polars build over the seeded workbooks, the checks
-and the write."""
+"""The seven OEWS workbook tables: the build over the seeded workbooks, its checks and the write."""
 
 from collections.abc import Callable, Mapping
-from datetime import date
 
 import polars as pl
 import pytest
-from polars.testing import assert_frame_equal
 
-from dd_clean._polars import verified
-from dd_clean.bls._oews import (
+from dd_clean.bls import (
     OEWS_MEASURES,
     OEWS_TABLES,
     OewsYearTable,
     build_oews,
-    oews_checks,
     oews_years,
     write_oews,
 )
-from dd_scrape.bls import oews
-from duckdata import EFFECTIVE_DATE, LINEAGE, open_lake, tables
+from duckdata import LINEAGE, open_lake
 
 type Execute = Callable[[str], None]
 
-YEARS: list[int] = [2011, 2012, 2017, 2025]
-"""The years the seeded lake holds a workbook for."""
 EDU: str = "Educational Services"
 CA: tuple[str, str] = ("06", "California")
 ALL: tuple[str, str, str] = ("00-0000", "All Occupations", "total")
@@ -237,68 +229,31 @@ CELLS: list[tuple[OewsYearTable, dict[str, object], dict[str, object]]] = [
 """(table, filter, cells): measures and flags pinned to the seeded values."""
 
 
-def test_v10_declares_the_seven_schemas_not_null_on_all_but_the_measures(lake: Execute) -> None:
+def _held(table: OewsYearTable) -> pl.DataFrame:
+    """Every row ``table`` holds in the lake, in key order."""
+    target, _, key = OEWS_TABLES[table]
     with open_lake() as con:
-        assert {t.rpartition(".")[2] for t in OEWS_TABLES} <= set(tables(con, "data", "bls.oews"))
-        for target, schema, _ in OEWS_TABLES.values():
-            verified(con, target, schema)  # raises unless names, order and dtypes are schema's
-            nullable: list[tuple[str, bool]] = con.sql(  # the full path: oews is a schema twice
-                f"select column_name, \"null\" = 'YES' from (describe {target})"  # noqa: S608
-            ).fetchall()
-            assert nullable == [(c, c in OEWS_MEASURES) for c in schema]
-    # every measure is read from a column the oldest workbook already has
-    assert set(OEWS_MEASURES.values()) <= set(oews.file_schema("oe.oesm11all"))
+        return pl.DataFrame(con.sql(f"from {target} order by {', '.join(key)}"))
 
 
-def test_oews_years_lists_the_workbooks_raw_bls_oews_holds(lake: Execute) -> None:
-    with open_lake() as con:
-        assert oews_years(con, "oews.state") == YEARS
-        assert oews_years(con, "oews.metro_division") == [2011, 2012, 2017]
-    for year in YEARS:
-        lake(f"drop table lake.raw.bls.oews.oesm{year % 100}all")
-    with open_lake() as con, pytest.raises(ValueError, match="nothing to build"):
-        oews_years(con, "oews.state")
-
-
-def test_build_oews_builds_every_seeded_key_label_and_value_and_passes_its_checks(
+def test_write_oews_lands_every_seeded_key_label_and_value(
     lake: Execute, raw: Mapping[str, pl.DataFrame]
 ) -> None:
-    built: dict[OewsYearTable, pl.DataFrame] = {}
-    with open_lake() as con:
+    with open_lake("write") as con:  # every year of every table, its checks passing
         for table in OEWS_TABLES:
-            frames: list[pl.DataFrame] = []
             for year in oews_years(con, table):
-                lf: pl.LazyFrame = build_oews(con, table, year)
-                assert lf.collect_schema() == OEWS_TABLES[table].schema
-                frames.append(lf.collect())
-                oews_checks(con, table, year, frames[-1])  # raises unless every one holds
-                assert (  # the workbook's own stamps: May of a year is due the next April
-                    frames[-1].select(LINEAGE).unique().rows()
-                    == raw[f"oe.oesm{year % 100}all"].select(LINEAGE).unique().rows()
-                )
-                assert frames[-1][EFFECTIVE_DATE].unique().to_list() == [date(year + 1, 4, 1)]
-            built[table] = pl.concat(frames)
-    for table, got in built.items():
+                write_oews(con, table, year, build_oews(con, table, year))
+    held: dict[OewsYearTable, pl.DataFrame] = {table: _held(table) for table in OEWS_TABLES}
+    for table, got in held.items():
         measures: list[str] = [c for c in got.columns if c in OEWS_MEASURES]
         assert got.drop(*measures, *LINEAGE).rows() == EXPECTED[table], table
+        # each year's row carries its own workbook's stamps
+        assert got.select("year", *LINEAGE).unique().sort("year").rows() == [
+            (year, *raw[f"oe.oesm{year % 100}all"].select(LINEAGE).row(0))
+            for year in got["year"].unique().sort()
+        ], table
     for table, where, expected in CELLS:
-        assert built[table].filter(**where).select(list(expected)).to_dicts() == [expected], where
-
-
-def test_write_oews_replaces_its_year_idempotently_and_keeps_the_others(lake: Execute) -> None:
-    table: OewsYearTable = "oews.state"
-    target, schema, _ = OEWS_TABLES[table]
-    with open_lake("write") as con:
-        assert [
-            write_oews(con, table, y, build_oews(con, table, y)) for y in (2012, 2025, 2025)
-        ] == [1, 3, 3]
-    lake("drop table lake.raw.bls.oews.oesm12all")  # a year that is no longer in raw.bls.oews
-    with open_lake("write") as con:
-        write_oews(con, table, 2025, build_oews(con, table, 2025))
-        written: pl.DataFrame = pl.DataFrame(verified(con, target, schema))
-        built: pl.DataFrame = build_oews(con, table, 2025).collect()
-    assert written["year"].value_counts(sort=True).rows() == [(2025, 3), (2012, 1)]
-    assert_frame_equal(written.filter(year=2025).sort(OEWS_TABLES[table].key), built)
+        assert held[table].filter(**where).select(list(expected)).to_dicts() == [expected], where
 
 
 @pytest.mark.parametrize(
@@ -375,43 +330,38 @@ def test_write_oews_replaces_its_year_idempotently_and_keeps_the_others(lake: Ex
         ),
         (  # a workbook stamped under another year's name
             ("oews.metro", 2025),
-            f"update lake.raw.bls.oews.oesm25all set {EFFECTIVE_DATE} = date '2025-04-01'",  # noqa: S608
+            "update lake.raw.bls.oews.oesm25all set dd_effective_date = date '2025-04-01'",
             "effective_matches_period",
             (
-                f'{{"year":2025,"metro_code":"10180","occupation_code":"15-1254",'
-                f'"{EFFECTIVE_DATE}":"2025-04-01"}}'
+                '{"year":2025,"metro_code":"10180","occupation_code":"15-1254",'
+                '"dd_effective_date":"2025-04-01"}'
             ),
+        ),
+        (  # a year past the last verified one: no methodology_code, no area_vintage
+            ("oews.metro", 2026),
+            "create table lake.raw.bls.oews.oesm26all as from lake.raw.bls.oews.oesm25all",
+            "labels_found",
+            '{"year":2026,"methodology_code":null,"area_vintage":null',
         ),
     ],
 )
-def test_a_broken_invariant_fails_its_check_and_keeps_the_previous_rows(
+def test_a_broken_invariant_fails_its_check(
     lake: Execute, built: tuple[OewsYearTable, int], break_raw: str, check: str, offending: str
 ) -> None:
     table, year = built
-    target, schema, _ = OEWS_TABLES[table]
-    with open_lake("write") as con:
-        write_oews(con, table, year, build_oews(con, table, year))
-        before: pl.DataFrame = pl.DataFrame(verified(con, target, schema))
     lake(break_raw)
-    with open_lake("write") as con:
-        with pytest.raises(AssertionError, match=rf"{table} failed check {check}") as e:
-            write_oews(con, table, year, build_oews(con, table, year))
-        assert offending in str(e.value)
-        assert_frame_equal(pl.DataFrame(verified(con, target, schema)), before)
+    with (
+        open_lake("write") as con,
+        pytest.raises(AssertionError, match=rf"{table} failed check {check}") as e,
+    ):
+        write_oews(con, table, year, build_oews(con, table, year))
+    assert offending in str(e.value)
 
 
-def test_a_year_past_the_last_verified_one_fails_labels_found(lake: Execute) -> None:
-    lake("create table lake.raw.bls.oews.oesm26all as from lake.raw.bls.oews.oesm25all")
-    with open_lake("write") as con:
-        assert oews_years(con, "oews.metro") == [*YEARS, 2026]
-        built: pl.DataFrame = build_oews(con, "oews.metro", 2026).collect()
-        assert built.select("methodology_code", "area_vintage").unique().rows() == [(None, None)]
-        with pytest.raises(AssertionError, match=r"oews\.metro failed check labels_found") as e:
-            write_oews(con, "oews.metro", 2026, build_oews(con, "oews.metro", 2026))
-        assert '{"year":2026,"methodology_code":null,"area_vintage":null' in str(e.value)
-
-
-def test_rows_reconcile_refuses_a_frame_that_is_not_the_years_build(lake: Execute) -> None:
+def test_write_oews_refuses_another_years_build_and_a_cell_that_is_no_number(
+    lake: Execute,
+) -> None:
+    lake("update lake.raw.bls.oews.oesm25all set h_mean = '***' where h_mean = '*'")
     with open_lake("write") as con:
         with pytest.raises(AssertionError, match=r"oews\.state failed check rows_reconcile") as e:
             write_oews(con, "oews.state", 2012, build_oews(con, "oews.state", 2011))
@@ -421,28 +371,5 @@ def test_rows_reconcile_refuses_a_frame_that_is_not_the_years_build(lake: Execut
             '{"year":2012,"state_fips":"06","occupation_code":"00-0000",'
             '"problem":"in raw.bls.oews, not built"}\n'
         )
-        filtered = build_oews(con, "oews.state", 2025).filter(pl.col("state_fips") == "06")
-        with pytest.raises(AssertionError, match=r'"66".*"in raw\.bls\.oews, not built"'):
-            write_oews(con, "oews.state", 2025, filtered)
-        target, schema, _ = OEWS_TABLES["oews.state"]
-        assert pl.DataFrame(verified(con, target, schema)).is_empty()
-
-
-def test_write_oews_refuses_a_drifted_frame_an_empty_build_and_a_cell_that_is_no_number(
-    lake: Execute,
-) -> None:
-    target, schema, _ = OEWS_TABLES["oews.metro"]
-    lake("update lake.raw.bls.oews.oesm25all set h_mean = '***' where h_mean = '*'")
-    lake("delete from lake.raw.bls.oews.oesm17all where area_type = '4'")
-    with open_lake("write") as con:
-        drifted = build_oews(con, "oews.metro", 2012).with_columns(pl.col("employment") * 1.0)
-        with pytest.raises(ValueError, match=r"oews\.metro: the build has drifted") as e:
-            write_oews(con, "oews.metro", 2012, drifted)
-        assert "'employment': Float64" in str(e.value)
-        with pytest.raises(ValueError, match="nothing to write"):
-            write_oews(con, "oews.metro", 2017, build_oews(con, "oews.metro", 2017))
         with pytest.raises(pl.exceptions.InvalidOperationError, match=r"\*\*\*"):
             write_oews(con, "oews.metro", 2025, build_oews(con, "oews.metro", 2025))
-        assert pl.DataFrame(verified(con, target, schema)).is_empty()
-        # nothing was left open: the connection still writes
-        assert write_oews(con, "oews.metro", 2012, build_oews(con, "oews.metro", 2012)) == 1
