@@ -73,9 +73,9 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     do. The lake ends up with ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three
     ``time.series`` raw schemas empty (their sinks create the tables), ``raw.bls.qcew`` holding
     V5's seven tables, ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six,
-    ``data.bls.oews`` V10's eight (V7's two dropped), ``.ces`` V12's four (V8's two dropped),
-    ``.qcew`` V14's twelve (V9's two dropped) and ``.sae`` V13's nine, each raw QCEW and HMDA
-    table partitioned by ``filename``.
+    ``raw.fred.series`` V16's four, ``data.bls.oews`` V10's eight (V7's two dropped), ``.ces``
+    V12's four (V8's two dropped), ``.qcew`` V14's twelve (V9's two dropped) and ``.sae`` V13's
+    nine, each raw QCEW and HMDA table partitioned by ``filename``.
 
     ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is
     rebuilt with the recursive CTE of ``duckdata.tables``, inlined: ``incubate`` does not depend on
@@ -102,6 +102,8 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
         "V13__data_bls_sae_by_question.sql",
         "V14__data_bls_qcew_by_geography.sql",
         "V15__raw_fred_catalog.sql",
+        "V16__raw_fred_series.sql",
+        "V17__raw_fred_catalog_row_groups.sql",
     ]
     assert run(inc, limit=None, repeatables=False).results == []
 
@@ -177,6 +179,10 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             ("raw.fred.catalog", "releases"),
             ("raw.fred.catalog", "source_releases"),
             ("raw.fred.catalog", "sources"),
+            ("raw.fred.series", "observations"),
+            ("raw.fred.series", "release"),
+            ("raw.fred.series", "series"),
+            ("raw.fred.series", "tags"),
         ]
         assert con.execute(  # every partition key in the lake: filename, per QCEW and HMDA table
             "SELECT c.column_name, count(DISTINCT pc.table_id) "

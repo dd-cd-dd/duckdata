@@ -2,7 +2,7 @@
 lake (V15): the whole plan for a three-level tree, paging (``LIMIT`` is 2), retries, failures
 that must land nothing, resuming a run that was stopped or interrupted, and the limiter.
 
-``Fred`` stands in for the socket only: requests go through the real ``catalog.SESSION``, and the
+``Fred`` stands in for the socket only: requests go through the real ``_api.SESSION``, and the
 bodies carry FRED's envelope and item fields as the probes recorded them, keys in response order,
 ``notes`` and ``link`` omitted where FRED has none.
 """
@@ -28,7 +28,7 @@ from urllib3.response import HTTPResponse
 
 from dd_scrape import cli
 from dd_scrape._run import Run
-from dd_scrape.fred import catalog
+from dd_scrape.fred import _api, catalog
 from duckdata import LINEAGE, SOURCED_AT, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -99,24 +99,25 @@ root has no ``category/series``: the plan never asks."""
 PLAN: Final = [
     "releases?limit=2&offset=0",
     "releases?limit=2&offset=2",
-    "sources?limit=2&offset=0",
-    "category/children?category_id=0",
+    "release/series?release_id=12&limit=2&offset=0",
     "release/series?release_id=10&limit=2&offset=0",
     "release/series?release_id=10&limit=2&offset=2",
     "release/series?release_id=11&limit=2&offset=0",
-    "release/series?release_id=12&limit=2&offset=0",
+    "sources?limit=2&offset=0",
     "source/releases?source_id=1&limit=2&offset=0",
     "source/releases?source_id=2&limit=2&offset=0",
+    "category/children?category_id=0",
     "category/children?category_id=1",
+    "category/children?category_id=3",
+    "category/series?category_id=3&limit=2&offset=0",
     "category/series?category_id=1&limit=2&offset=0",
     "category/series?category_id=1&limit=2&offset=2",
     "category/children?category_id=2",
     "category/series?category_id=2&limit=2&offset=0",
-    "category/children?category_id=3",
-    "category/series?category_id=3&limit=2&offset=0",
 ]
 """Every request the crawl must make, each once and without the key, in the order one worker
-makes them: breadth-first, the rest of a listing straight after its first page."""
+makes them: depth-first, what a response leads to before anything known earlier, the rest of its
+listing first."""
 GENERIC_500: Final = (500, b'{"error_code":500,"error_message":"Internal Server Error"}')
 TOO_MANY: Final = (
     429,
@@ -150,7 +151,7 @@ class Fred(HTTPAdapter):
     def send(self, request: PreparedRequest, *args: object, **kwargs: object) -> niquests.Response:
         self.at.append(time.monotonic())
         assert isinstance(request.url, str)
-        what = request.url.removeprefix(f"{catalog.BASE}/")
+        what = request.url.removeprefix(f"{_api.BASE}/")
         what = what.removesuffix(f"&api_key={KEY}&file_type=json")
         self.sent.append(what)
         listing, _, paging = what.partition("limit=")
@@ -191,11 +192,11 @@ def fred(monkeypatch: pytest.MonkeyPatch, lake: Lake) -> Fred:
     """A fault-free ``Fred`` on the real session, in a migrated lake's directory: pages of 2 and
     no back-off."""
     fake = Fred()
-    monkeypatch.setitem(catalog.SESSION.adapters, "https://", fake)
+    monkeypatch.setitem(_api.SESSION.adapters, "https://", fake)
     monkeypatch.setenv("FRED_API_KEY", KEY)
     monkeypatch.setattr(catalog, "LIMIT", 2)
-    monkeypatch.setattr(catalog, "BACKOFF_S", 0.0)
-    monkeypatch.setattr(catalog, "SKEW_S", 0.0)
+    monkeypatch.setattr(_api, "BACKOFF_S", 0.0)
+    monkeypatch.setattr(_api, "SKEW_S", 0.0)
     monkeypatch.setattr(time, "time", lambda: 59.99)  # a 429 waits 10 ms for the next UTC minute
     return fake
 
@@ -223,7 +224,7 @@ def test_v15_declares_each_table_as_land_writes_it(lake: Lake) -> None:
 def test_fetch_asks_the_plan_once_and_lands_every_item(
     fred: Fred, lake: Lake, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(catalog, "WORKERS", 1)
+    monkeypatch.setattr(_api, "WORKERS", 1)
     fetch()
     assert fred.sent == PLAN
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
@@ -298,7 +299,7 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         # a page that states no count could not be checked against the pages that follow it
         "category/series?category_id=3&limit=2&offset=0": [(200, b'{"seriess":[]}')],
         # pacing: however many, they spend no retry
-        "sources?limit=2&offset=0": [TOO_MANY] * (catalog.RETRIES + 2),
+        "sources?limit=2&offset=0": [TOO_MANY] * (_api.RETRIES + 2),
     }
     retried = [what for what, faults in fred.faults.items() for _ in faults]
     fetch()
@@ -318,7 +319,7 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         ([(500, GENERIC_500[1].replace(b'r"', b'r.  Start date must come first"'))], 1),
         ([(500, GENERIC_500[1] + b"\n"), (404, b"<html>Not Found</html>")], 2),
         ([(403, f"<H1>Access Denied</H1> /fred/category/series?api_key={KEY}".encode())], 1),
-        ([BAD_GATEWAY] * (catalog.RETRIES + 1), catalog.RETRIES + 1),
+        ([BAD_GATEWAY] * (_api.RETRIES + 1), _api.RETRIES + 1),
     ],
 )
 def test_a_request_that_fails_for_good_lands_nothing(
@@ -340,12 +341,12 @@ def test_a_listing_short_of_its_count_keeps_the_rows_of_the_run_before(
     first, second = (Run(datetime(2026, 12, 4, 1, 25, s, tzinfo=UTC), tmp_path) for s in (0, 1))
     for run in (first, second):
         run.dir("fred.catalog").mkdir(parents=True)
-    catalog.crawl(KEY, first.dir("fred.catalog"))
+    _api.crawl(KEY, first.dir("fred.catalog"), catalog.ROOTS, catalog.fetch)
     assert catalog.land(first) == ROWS
     # the last table landed misses FRED's count: the five before it are rolled back with it
     short = json.dumps({"count": 5, "seriess": [series("C")]}).encode()
     fred.faults["category/series?category_id=3&limit=2&offset=0"] = [(200, short)]
-    catalog.crawl(KEY, second.dir("fred.catalog"))
+    _api.crawl(KEY, second.dir("fred.catalog"), catalog.ROOTS, catalog.fetch)
     with pytest.raises(ValueError, match=r"ids \[3\].*category_series/<id>_\*\.json\.gz.*--resume"):
         catalog.land(second)
     for name in catalog.SWEEPS:
@@ -389,7 +390,7 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
         assert set(fred.sent) <= set(roots)  # what the roots in flight lead to was never asked
     assert len(list(run_dir.rglob("*.json.gz"))) == len(fred.sent) - len(refused)
     # a power loss mid-write leaves the part written aside, which is not a response
-    (run_dir / "category_children" / "0_0.json.tmp").write_bytes(b"\x1f\x8b")
+    (run_dir / "releases" / "0_2.json.tmp").write_bytes(b"\x1f\x8b")
     fred.lag = 0.0
     fetch("--resume")
     assert sorted(fred.sent) == sorted([*PLAN, *refused])  # nothing held was asked again
@@ -400,8 +401,8 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
 def test_no_window_holds_more_request_starts_than_the_limit(
     fred: Fred, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(catalog, "PER_WINDOW", 6)
-    monkeypatch.setattr(catalog, "WINDOW_S", 0.2)
+    monkeypatch.setattr(_api, "PER_WINDOW", 6)
+    monkeypatch.setattr(_api, "WINDOW_S", 0.2)
     fred.faults["sources?limit=2&offset=0"] = [GENERIC_500]  # a retry is a request start too
     fetch()
     assert len(fred.at) == len(PLAN) + 1

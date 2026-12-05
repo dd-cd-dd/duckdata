@@ -11,7 +11,8 @@ app: Final = App(
     help="Pull external data into the lake's raw layer, typed close to how it is published: BLS "
     "flat files (bls) into lake.raw.bls.*, FFIEC's HMDA national loan-level files (ffiec hmda) "
     "into lake.raw.ffiec.hmda, and FRED's catalog of releases, sources, categories and series "
-    "(fred catalog) into lake.raw.fred.catalog.",
+    "(fred catalog) into lake.raw.fred.catalog and its series with every revision (fred series) "
+    "into lake.raw.fred.series.",
     default_parameter=Parameter(negative_iterable=(), negative_bool=()),
 )
 app.command(bls.app)

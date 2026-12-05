@@ -15,6 +15,7 @@ DATASETS: tuple[DataSet, ...] = (
     "bls.qcew",
     "ffiec.hmda",
     "fred.catalog",
+    "fred.series",
 )
 
 
@@ -34,6 +35,7 @@ def test_stamp_format_is_iso_basic_utc_seconds() -> None:
         ("bls.qcew", ".cache/raw/bls/qcew/20261111T180005Z"),
         ("ffiec.hmda", ".cache/raw/ffiec/hmda/20261111T180005Z"),
         ("fred.catalog", ".cache/raw/fred/catalog/20261111T180005Z"),
+        ("fred.series", ".cache/raw/fred/series/20261111T180005Z"),
     ],
 )
 def test_run_dir_mirrors_the_lake_path(dataset: DataSet, expected: str) -> None:

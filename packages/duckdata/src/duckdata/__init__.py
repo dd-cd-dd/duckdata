@@ -32,7 +32,8 @@ connection details read by libpq from the ``PG*`` variables of ``.env``.
 EFFECTIVE_DATE: Final = "dd_effective_date"
 """``date``, never null: the first day of the month the source schedules the row's first release
 in (reference period + the dataset's documented lag); the UTC date of ``dd_as_at_date`` for a row
-with no period. Nominal: a late release or a revision never moves it."""
+with no period; a FRED observation's own date, FRED's sources sharing no lag. Nominal: a late
+release or a revision never moves it."""
 AS_AT_DATE: Final = "dd_as_at_date"
 """``timestamptz``, never null: the server's ``Last-Modified`` of the file that delivered the row.
 An upper bound on when the row last changed, not a per-row revision date: sources restamp files
@@ -49,7 +50,9 @@ LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
 type Layer = Literal["raw", "data"]
 """The first level of the lake: ``raw`` holds each source file as published, ``data`` the friendly
 tables built from it."""
-type DataSet = Literal["bls.oews", "bls.ces", "bls.sae", "bls.qcew", "ffiec.hmda", "fred.catalog"]
+type DataSet = Literal[
+    "bls.oews", "bls.ces", "bls.sae", "bls.qcew", "ffiec.hmda", "fred.catalog", "fred.series"
+]
 """``<source>.<dataset>`` as one literal, so an invalid pair cannot be spelled."""
 
 

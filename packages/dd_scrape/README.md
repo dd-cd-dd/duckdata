@@ -20,8 +20,8 @@ migrate the lake first: `uv run incubate init && uv run incubate migrate`. Run i
 is no option to point it elsewhere. `series_id` is a column, not a table name. Source file names never change: the CLI,
 the cache and the `filename` column spell a file as BLS does (`oe.series`, `sm.data_type`,
 `qcew.2024_qtrly_singlefile`), and `--db` takes BLS's own database codes. See `docs/dev/ARCHITECTURE.md` for the
-layout and each dataset's file under `docs/sourcing/bls/` for its source. HMDA and FRED's catalog have their own
-sections below.
+layout and each dataset's file under `docs/sourcing/bls/` for its source. HMDA, FRED's catalog and FRED series have
+their own sections below.
 
 OEWS also has a second source, because its `time.series` directory only ever holds the current release: the yearly
 all-data workbooks at `https://www.bls.gov/oes/special-requests/oesm<YY>all.zip` (May 2011 on), each its own all-text
@@ -336,8 +336,9 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
 | `category_series` | `category/series` | every category but the root (`category_id`) | 5,602 |
 
 - **Sweeps are data.** `SWEEPS` holds one `Sweep` per table (request template, id parameter, list key, item fields,
-  which sweeps each item's `id` leads to); `Crawl.fetch` (one request), `crawl` (the schedule) and `land` (the six
-  tables) have no per-endpoint code.
+  which sweeps each item's `id` leads to); `fetch` (one request) and `land` (the six tables) have no per-endpoint
+  code. The limiter, the retries, the held files, the schedule and the command itself are `dd_scrape.fred._api`'s
+  (`Api.hold`, `crawl`, `pull`), shared with the series scraper below.
 - **As published.** Columns are the id asked for (where the endpoint takes one), then the item's fields under FRED's
   names in response order with their JSON types (dates and timestamps stay the strings FRED sent), then lineage.
   `notes` and `link` are null where FRED omits the key (it never sends them null or empty); every other column is
@@ -345,10 +346,10 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
   responses. The envelope is paging state and is not kept; its `count` is checked. Nothing is derived, joined or
   deduplicated: a release appears once per source in `source_releases`, a series once per category in
   `category_series`.
-- **Schedule.** 8 threads behind one limiter of 118 request starts per rolling 60 s, retries included. The further
-  pages of a listing go to the front of the queue as soon as page 0 gives `count`; what a response discovers (a
-  release's series, a category's children and series) goes to the back, so the tree is walked breadth-first. About
-  12,064 requests, 100 minutes.
+- **Schedule.** 8 threads behind one limiter of 118 request starts per rolling 60 s, retries included. What a
+  response leads to goes to the front of the queue: the further pages of its listing as soon as page 0 gives
+  `count`, then what it discovers (a release's series, a category's children and series), so the tree is walked
+  depth-first. About 12,064 requests, 100 minutes.
 - **Retries.** A 429 waits until 1 s into the next UTC minute and spends no retry. A timeout, a reset, a 502, the
   generic 500 and a 200 that does not read as the page expected (no `Last-Modified`, not JSON, no list, no `count` on
   a paged listing, a type FRED never sent) are retried 5 times with back-off, 2 s doubling to 32 s. Anything else (400, 404, a 500 with its own
@@ -379,6 +380,25 @@ uv run dd-scrape fred catalog fetch            # the whole catalog: 12,064 reque
 uv run dd-scrape fred catalog fetch --resume   # continue the latest run after it died: nothing held is requested again
 ```
 
+## FRED series (`dd-scrape fred series`, `dd_scrape.fred.series`)
+
+All FRED holds about the series ids it is given (without any, the 18 of `dd_scrape.fred.included`: S&P 500 prices,
+Fed interest rates and job postings), into `lake.raw.fred.series`, declared by
+`incubator/V16__raw_fred_series.sql`: `observations` (every value each observation has held, one row per vintage it
+changed in), `series` (the versions of its metadata), `release` (the release that carried it over time) and `tags`.
+The request plan and what was measured are in `docs/sourcing/fred/series.md`; what the columns mean, and where the
+as-at date is missing, in `docs/knowledge-base/fred/series/`.
+
+- **Endpoints are data.** `ENDPOINTS` holds the five endpoints and `fetch` what each response leads to; each
+  table's columns are `COLUMNS[table]`, which a test compares with V16. The limiter, the retries, the held files,
+  the schedule and the command are `dd_scrape.fred._api`'s, as for the catalog.
+
+```bash
+uv run dd-scrape fred series fetch                             # the series of dd_scrape.fred.included
+uv run dd-scrape fred series fetch SP500 DFF PAYEMS            # these three instead: 17 requests, a few seconds
+uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the latest run after it died
+```
+
 ## Full rebuild
 
 Wiping the cache and the lake and rebuilding full history, one process per dataset in parallel. Run from the repo
@@ -391,7 +411,7 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
 just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
 uv run incubate init
-uv run incubate migrate               # V1..V15
+uv run incubate migrate               # V1..V17
 mkdir -p .cache                       # home of the lock files below
 ```
 

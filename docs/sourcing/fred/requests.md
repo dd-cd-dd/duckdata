@@ -88,7 +88,7 @@ No endpoint lists all series or all categories. "Requests" is the cost of a full
 | 2 | `sources?limit=1000` | 1 |
 | 3 | `source/releases?source_id=S&limit=1000` per source | 127 |
 | 4 | `release/series?release_id=R&limit=1000&offset=k` | 1,131 |
-| 5 | `category/children?category_id=C`, breadth-first from 0 | 5,202 |
+| 5 | `category/children?category_id=C`, from 0 down | 5,202 |
 | 6 | `category/series?category_id=C&limit=1000&offset=k`, every node but root (5,320 data pages + 282 empty) | 5,602 |
 | | **Total** | **12,064** |
 
