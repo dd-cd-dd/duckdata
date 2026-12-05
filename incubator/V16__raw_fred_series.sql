@@ -27,14 +27,6 @@
 -- began to track the series, the lowest `series.realtime_start` of its id:
 -- docs/knowledge-base/fred/series/as_at_dates.md.
 --
--- Two more limits of what FRED serves, stored as sent. `series/observations` returns no date
--- before 1600-01-01, so the nine series that start earlier (release 389, the Bank of England's
--- "A Millennium of Macroeconomic Data for the UK": POPENA from 1086) land from 1600 on while
--- `series.observation_start` states their true start; the earlier values are served only by v2
--- `release/observations`, as today's values with no vintage. And on some daily series FRED stamps
--- a vintage with the observation's business day, not with the day it loaded the value (VIXCLS,
--- BAMLH0A0HYM2): there `realtime_start` is earlier than the day the value could be known.
---
 -- `observations` is insert-only. FRED stops serving the old observations of a licence-windowed
 -- series, vintages and all (SP500 keeps a rolling ten years; BAMLH0A0HYM2, which ALFRED holds,
 -- three), so the table comes to hold more than FRED does and a pull never deletes from it. Hence
@@ -42,22 +34,11 @@
 -- only what the next row says. `series`, `release` and `tags` are FRED's current answer about a
 -- series: a pull replaces the series' rows in each, so they keep `realtime_end` as sent.
 --
--- Not landed, because the lake holds it or it adds nothing: `series/categories` (no history:
--- `lake.raw.fred.catalog.category_series`); `series/vintagedates` (the distinct `realtime_start`
--- of the series' observations from its lowest `series.realtime_start` on: asked only to cut the
--- realtime range into requests); a tag's `series_count` (a count over FRED's whole catalog that
--- differs between identical calls minutes apart); and whatever FRED computes on request
--- (`units=`, `frequency=`, `aggregation_method=`, `output_type` 2 to 4).
---
 -- Nullable: the realtime columns (above); `link` and a series' or release's `notes`, null where
 -- FRED omits the key; a tag's `notes`, which FRED sends as null or ''. Every other column is NOT
 -- NULL. A missing value is the string `.`, as sent, and is a row like any other: a value FRED
--- withdraws is revised to `.`. `dd_as_at_date` is the `Last-Modified` of the response that carried
--- the row: on `series` and `observations`, as a rule, the instant FRED last updated the series; on
--- `release` and `tags` about when FRED generated the response (so it can be later than
--- `dd_sourced_at`, as in V15). It is per response, never the vintage of a row.
--- `dd_effective_date` is `date` as a date on `observations` and, on the other three, whose rows
--- state no period, the UTC date of `dd_as_at_date`.
+-- withdraws is revised to `.`. Lineage as in V15, but `dd_effective_date` is `date` as a date on
+-- `observations`: docs/knowledge-base/fred/series/series_data_dictionary.md.
 create schema lake.raw.fred.series;
 
 -- `series/observations?series_id=`: one row per value an observation has held. From the vintage
@@ -128,6 +109,8 @@ create table lake.raw.fred.series.release (
 
 -- `series/tags?series_id=`: the series' tags today; FRED keeps no history of them. A tag has no
 -- id: `name` is its key. The `cc` group is the series' licence class, which the catalog lacks.
+-- Its `series_count` is not landed: a count over FRED's whole catalog, not about the series, that
+-- differs between identical calls minutes apart.
 create table lake.raw.fred.series.tags (
     series_id varchar not null,
     name varchar not null,
