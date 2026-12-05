@@ -101,7 +101,6 @@ def ranged(start: str, end: str, offset: int) -> str:
 PLAN: Final = [
     "series/vintagedates?series_id=REVISED&limit=4&offset=0",
     "series/vintagedates?series_id=REVISED&limit=4&offset=4",
-    "series/vintagedates?series_id=SNAP&limit=4&offset=0",
     ranged("1776-07-04", "2020-03-09", 0),
     ranged("2020-03-10", "2020-05-09", 0),
     ranged("2020-03-10", "2020-05-09", 3),
@@ -111,6 +110,7 @@ PLAN: Final = [
     f"series/release?series_id=REVISED&{WHOLE}",
     "series/tags?series_id=REVISED&limit=2&offset=0",
     "series/tags?series_id=REVISED&limit=2&offset=2",
+    "series/vintagedates?series_id=SNAP&limit=4&offset=0",
     "series/observations?series_id=SNAP&limit=3&offset=0",
     "series/observations?series_id=SNAP&limit=3&offset=3",
     "series?series_id=SNAP",
@@ -118,8 +118,8 @@ PLAN: Final = [
     "series/tags?series_id=SNAP&limit=2&offset=0",
 ]
 """Every request the crawl must make, each once and without the key, in the order one worker
-makes them: each series' vintage dates, then what they lead to, a listing's next page straight
-after the one before."""
+makes them: a series' vintage dates, then all they lead to before the next series, a listing's
+next page straight after the one before."""
 NOT_IN_ALFRED: Final = (
     "Bad Request.  The series does not exist in ALFRED but may exist in FRED.  Try setting "
     "realtime_start and realtime_end to today's date or removing the realtime_start and "
@@ -373,7 +373,8 @@ def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
 
     def pull(run: Run) -> dict[series.Table, int]:
         run.dir("fred.series").mkdir(parents=True, exist_ok=True)
-        series.crawl(KEY, run.dir("fred.series"), ids)
+        roots = [series.Request("vintagedates", i) for i in ids]
+        _api.crawl(KEY, run.dir("fred.series"), roots, series.fetch)
         return series.land(run, ids)
 
     assert pull(first) == ROWS

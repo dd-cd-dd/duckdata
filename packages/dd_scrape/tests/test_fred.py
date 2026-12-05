@@ -99,24 +99,25 @@ root has no ``category/series``: the plan never asks."""
 PLAN: Final = [
     "releases?limit=2&offset=0",
     "releases?limit=2&offset=2",
-    "sources?limit=2&offset=0",
-    "category/children?category_id=0",
+    "release/series?release_id=12&limit=2&offset=0",
     "release/series?release_id=10&limit=2&offset=0",
     "release/series?release_id=10&limit=2&offset=2",
     "release/series?release_id=11&limit=2&offset=0",
-    "release/series?release_id=12&limit=2&offset=0",
+    "sources?limit=2&offset=0",
     "source/releases?source_id=1&limit=2&offset=0",
     "source/releases?source_id=2&limit=2&offset=0",
+    "category/children?category_id=0",
     "category/children?category_id=1",
+    "category/children?category_id=3",
+    "category/series?category_id=3&limit=2&offset=0",
     "category/series?category_id=1&limit=2&offset=0",
     "category/series?category_id=1&limit=2&offset=2",
     "category/children?category_id=2",
     "category/series?category_id=2&limit=2&offset=0",
-    "category/children?category_id=3",
-    "category/series?category_id=3&limit=2&offset=0",
 ]
 """Every request the crawl must make, each once and without the key, in the order one worker
-makes them: breadth-first, the rest of a listing straight after its first page."""
+makes them: depth-first, what a response leads to before anything known earlier, the rest of its
+listing first."""
 GENERIC_500: Final = (500, b'{"error_code":500,"error_message":"Internal Server Error"}')
 TOO_MANY: Final = (
     429,
@@ -340,12 +341,12 @@ def test_a_listing_short_of_its_count_keeps_the_rows_of_the_run_before(
     first, second = (Run(datetime(2026, 12, 4, 1, 25, s, tzinfo=UTC), tmp_path) for s in (0, 1))
     for run in (first, second):
         run.dir("fred.catalog").mkdir(parents=True)
-    catalog.crawl(KEY, first.dir("fred.catalog"))
+    _api.crawl(KEY, first.dir("fred.catalog"), catalog.ROOTS, catalog.fetch)
     assert catalog.land(first) == ROWS
     # the last table landed misses FRED's count: the five before it are rolled back with it
     short = json.dumps({"count": 5, "seriess": [series("C")]}).encode()
     fred.faults["category/series?category_id=3&limit=2&offset=0"] = [(200, short)]
-    catalog.crawl(KEY, second.dir("fred.catalog"))
+    _api.crawl(KEY, second.dir("fred.catalog"), catalog.ROOTS, catalog.fetch)
     with pytest.raises(ValueError, match=r"ids \[3\].*category_series/<id>_\*\.json\.gz.*--resume"):
         catalog.land(second)
     for name in catalog.SWEEPS:
@@ -389,7 +390,7 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
         assert set(fred.sent) <= set(roots)  # what the roots in flight lead to was never asked
     assert len(list(run_dir.rglob("*.json.gz"))) == len(fred.sent) - len(refused)
     # a power loss mid-write leaves the part written aside, which is not a response
-    (run_dir / "category_children" / "0_0.json.tmp").write_bytes(b"\x1f\x8b")
+    (run_dir / "releases" / "0_2.json.tmp").write_bytes(b"\x1f\x8b")
     fred.lag = 0.0
     fetch("--resume")
     assert sorted(fred.sent) == sorted([*PLAN, *refused])  # nothing held was asked again

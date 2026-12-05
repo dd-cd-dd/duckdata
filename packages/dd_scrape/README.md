@@ -336,9 +336,9 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
 | `category_series` | `category/series` | every category but the root (`category_id`) | 5,602 |
 
 - **Sweeps are data.** `SWEEPS` holds one `Sweep` per table (request template, id parameter, list key, item fields,
-  which sweeps each item's `id` leads to); `fetch` (one request), `crawl` (the roots) and `land` (the six tables)
-  have no per-endpoint code. The limiter, the retries, the held files and the schedule are `dd_scrape.fred._api`'s
-  (`Api.hold`, `crawl`, `begin`), shared with the series scraper below.
+  which sweeps each item's `id` leads to); `fetch` (one request) and `land` (the six tables) have no per-endpoint
+  code. The limiter, the retries, the held files, the schedule and the command itself are `dd_scrape.fred._api`'s
+  (`Api.hold`, `crawl`, `pull`), shared with the series scraper below.
 - **As published.** Columns are the id asked for (where the endpoint takes one), then the item's fields under FRED's
   names in response order with their JSON types (dates and timestamps stay the strings FRED sent), then lineage.
   `notes` and `link` are null where FRED omits the key (it never sends them null or empty); every other column is
@@ -346,10 +346,10 @@ measured facts behind every choice (rate limit, status codes, the request plan) 
   responses. The envelope is paging state and is not kept; its `count` is checked. Nothing is derived, joined or
   deduplicated: a release appears once per source in `source_releases`, a series once per category in
   `category_series`.
-- **Schedule.** 8 threads behind one limiter of 118 request starts per rolling 60 s, retries included. The further
-  pages of a listing go to the front of the queue as soon as page 0 gives `count`; what a response discovers (a
-  release's series, a category's children and series) goes to the back, so the tree is walked breadth-first. About
-  12,064 requests, 100 minutes.
+- **Schedule.** 8 threads behind one limiter of 118 request starts per rolling 60 s, retries included. What a
+  response leads to goes to the front of the queue: the further pages of its listing as soon as page 0 gives
+  `count`, then what it discovers (a release's series, a category's children and series), so the tree is walked
+  depth-first. About 12,064 requests, 100 minutes.
 - **Retries.** A 429 waits until 1 s into the next UTC minute and spends no retry. A timeout, a reset, a 502, the
   generic 500 and a 200 that does not read as the page expected (no `Last-Modified`, not JSON, no list, no `count` on
   a paged listing, a type FRED never sent) are retried 5 times with back-off, 2 s doubling to 32 s. Anything else (400, 404, a 500 with its own

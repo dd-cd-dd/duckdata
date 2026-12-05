@@ -1,13 +1,12 @@
 """FRED's catalog into ``lake.raw.fred.catalog``: six sweeps of ``api.stlouisfed.org/fred``.
 
 ``docs/sourcing/fred/requests.md`` measured the request plan (``SWEEPS``); the pacing, the retry
-rules and the held responses are ``dd_scrape.fred._api``'s. ``crawl`` holds every response as one
-file in the run directory (``id`` is 0 where the endpoint takes none), ``land`` turns those files
-into the six tables in one transaction, and ``dd-scrape fred catalog fetch`` (``app``) runs one
-after the other.
+rules, the held responses and the run are ``dd_scrape.fred._api``'s. ``fetch`` holds one response
+as one file in the run directory (``id`` is 0 where the endpoint takes none) and says what it
+leads to, ``land`` turns those files into the six tables in one transaction, and ``dd-scrape fred
+catalog fetch`` (``app``) crawls from ``ROOTS`` and lands.
 """
 
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final, Literal, NamedTuple
@@ -145,35 +144,19 @@ ROOTS: Final = (Request("releases", 0), Request("sources", 0), Request("category
 """The requests no response leads to."""
 
 
-def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
-    """Hold ``r``'s response in ``run_dir`` unless it is held; the requests it leads to.
+def fetch(api: _api.Api, r: Request) -> list[Request]:
+    """Hold ``r``'s response unless it is held; the requests it leads to.
 
-    The further pages of its listing and its sweep's ``seeds`` for each item; none once the crawl
-    stopped.
+    The further pages of its listing, then its sweep's ``seeds`` for each item.
     """
     sweep = SWEEPS[r.table]
     what = sweep.path.format(id=r.id, limit=LIMIT, offset=r.offset)
-    path = run_dir / r.table / f"{r.id}_{r.offset}.json.gz"
     needs = (sweep.items, "count")[: 1 + (PAGED in sweep.path)]
-    if not api.hold(what, path, b"%d" % r.id, sweep.page, needs=needs):
-        return []
-    page = pl.read_ndjson(path, schema=sweep.page)
+    page = api.hold(what, f"{r.table}/{r.id}_{r.offset}.json.gz", r.id, sweep.page, needs=needs)
     count, ids = page["count"].item(), page[sweep.items].explode().struct.field("id")
     pages = range(LIMIT, count if isinstance(count, int) and not r.offset else 0, LIMIT)
     seeded = (Request(s, i) for i in ids.to_list() if isinstance(i, int) for s in sweep.seeds)
     return [*(r._replace(offset=offset) for offset in pages), *seeded]
-
-
-def crawl(key: str, run_dir: Path) -> None:
-    """Hold the response to every request of the plan in ``run_dir``, fetching those not yet held.
-
-    From ``ROOTS``, as ``dd_scrape.fred._api.crawl`` schedules them: breadth-first, a listing
-    paged as soon as its first page is held. A request that fails for good is raised; what is held
-    stays, so crawling ``run_dir`` again fetches only the rest.
-    """
-    for name in SWEEPS:
-        (run_dir / name).mkdir(exist_ok=True)
-    _api.crawl(key, ROOTS, lambda api, r: fetch(api, run_dir, r))
 
 
 def land(run: Run) -> dict[Table, int]:
@@ -247,13 +230,4 @@ def catalog_fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     cache
         Where run directories go.
     """
-    key, run = _api.begin("fred.catalog", "releases", resume=resume, cache=cache)
-    try:
-        crawl(key, run.dir("fred.catalog"))
-        rows = land(run)
-    except _api.FAILURES as e:
-        sys.exit(
-            f"{type(e).__name__}: {e}\n"
-            f"nothing landed: run again with --resume ({run.dir('fred.catalog')})"
-        )
-    print("\n".join(f"{table('raw', 'fred.catalog', t):<40}{n:>10,} rows" for t, n in rows.items()))
+    _api.pull("fred.catalog", "releases", ROOTS, fetch, land, resume=resume, cache=cache)

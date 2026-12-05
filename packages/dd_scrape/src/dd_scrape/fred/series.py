@@ -1,17 +1,17 @@
 """FRED series into ``lake.raw.fred.series``: all FRED holds about each series id it is given.
 
-``docs/sourcing/fred/series.md`` has the request plan; the pacing, the retry rules and the held
-responses are ``dd_scrape.fred._api``'s. ``crawl`` holds every response as one file in the run
-directory, ``land`` turns those files into the four tables in one transaction, and ``dd-scrape
-fred series fetch`` (``app``) runs one after the other.
+``docs/sourcing/fred/series.md`` has the request plan; the pacing, the retry rules, the held
+responses and the run are ``dd_scrape.fred._api``'s. ``fetch`` holds one response as one file in
+the run directory and says what it leads to, ``land`` turns those files into the four tables in
+one transaction, and ``dd-scrape fred series fetch`` (``app``) crawls from each series' vintage
+dates and lands.
 
 A series' revisions are read over a realtime range, ``FIRST`` to ``LAST``, cut on its vintage
 dates wherever it has more than one request may span. A series ALFRED does not hold has none: it
 is asked without a range, for FRED's answer of today.
 """
 
-import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Final, Literal, NamedTuple
@@ -119,13 +119,13 @@ COLUMNS: Final[Mapping[Table, pl.Schema]] = {
 its first column, the id asked for where the item does not carry it."""
 
 
-def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
-    """Hold ``r``'s response in ``run_dir`` unless it is held; the requests it leads to.
+def fetch(api: _api.Api, r: Request) -> list[Request]:
+    """Hold ``r``'s response unless it is held; the requests it leads to.
 
-    None once the crawl stopped. A page leads to the next of its listing. A series' vintage dates
-    lead to the rest of the plan: its observations over the whole realtime range, one request per
-    ``VINTAGES`` of them, its metadata and release over that range, and its tags; all four
-    without a range where ALFRED does not hold the series.
+    A page leads to the next of its listing. A series' vintage dates lead to the rest of the plan:
+    its observations over the whole realtime range, one request per ``VINTAGES`` of them, its
+    metadata and release over that range, and its tags; all four without a range where ALFRED
+    does not hold the series.
     """
     e = ENDPOINTS[r.endpoint]
     what = (
@@ -133,12 +133,9 @@ def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
         + f"&realtime_start={r.start}&realtime_end={r.end}" * bool(r.start)
         + f"&limit={e.limit}&offset={r.offset}" * bool(e.limit)
     )
-    held = run_dir / r.endpoint / f"{r.id}_{r.start}_{r.end}_{r.offset}.json.gz"
+    held = f"{r.endpoint}/{r.id}_{r.start}_{r.end}_{r.offset}.json.gz"
     needs = (e.items, "count")[: 1 + bool(e.limit)]
-    asked = b'"%b"' % r.id.encode()
-    if not api.hold(what, held, asked, e.page, needs=needs, answer=e.answer):
-        return []
-    page = pl.read_ndjson(held, schema=e.page)
+    page = api.hold(what, held, r.id, e.page, needs=needs, answer=e.answer)
     if page[e.items].has_nulls():  # FRED's answer: ALFRED does not hold the series
         return [Request(t, r.id) for t in COLUMNS]
     if r.offset + e.limit < page["count"].sum():  # null, so 0, where the endpoint does not page
@@ -146,7 +143,7 @@ def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
     if r.endpoint != "vintagedates":
         return []
     cuts: list[str] = (
-        pl.scan_ndjson(held.with_name(f"{r.id}___*.json.gz"), schema=e.page)
+        pl.scan_ndjson(api.dir / r.endpoint / f"{r.id}___*.json.gz", schema=e.page)
         .select(pl.col(e.items).explode().sort().gather_every(VINTAGES, VINTAGES))
         .collect()
         .to_series()
@@ -159,19 +156,6 @@ def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
         Request("release", r.id, FIRST, LAST),
         Request("tags", r.id),
     ]
-
-
-def crawl(key: str, run_dir: Path, ids: Sequence[str]) -> None:
-    """Hold every response of the plan about ``ids`` in ``run_dir``, fetching those not yet held.
-
-    From each series' vintage dates, as ``dd_scrape.fred._api.crawl`` schedules them. A request
-    that fails for good (an id FRED does not know is one) is raised; what is held stays, so
-    crawling ``run_dir`` again fetches only the rest.
-    """
-    for name in ENDPOINTS:
-        (run_dir / name).mkdir(exist_ok=True)
-    roots = [Request("vintagedates", i) for i in ids]
-    _api.crawl(key, roots, lambda api, r: fetch(api, run_dir, r))
 
 
 def land(run: Run, ids: list[str]) -> dict[Table, int]:
@@ -283,14 +267,13 @@ def series_fetch(*ids: str, resume: bool = False, cache: Path = CACHE_ROOT) -> N
     cache
         Where run directories go.
     """
-    key, run = _api.begin("fred.series", "vintagedates", resume=resume, cache=cache)
     asked = list(dict.fromkeys(i.upper() for i in ids or INCLUDED))
-    try:
-        crawl(key, run.dir("fred.series"), asked)
-        rows = land(run, asked)
-    except _api.FAILURES as e:
-        sys.exit(
-            f"{type(e).__name__}: {e}\n"
-            f"nothing landed: run again with --resume ({run.dir('fred.series')})"
-        )
-    print("\n".join(f"{table('raw', 'fred.series', t):<40}{n:>10,} rows" for t, n in rows.items()))
+    _api.pull(
+        "fred.series",
+        "vintagedates",
+        [Request("vintagedates", i) for i in asked],
+        fetch,
+        lambda run: land(run, asked),
+        resume=resume,
+        cache=cache,
+    )
