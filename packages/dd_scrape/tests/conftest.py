@@ -115,7 +115,7 @@ def serve(
     response: the canned adapter is mounted on it, so its hooks and User-Agent are tested.
     """
 
-    def _serve(status: int, headers: Mapping[str, str], body: bytes = b"") -> Sent:
+    def _serve(status: int, headers: Mapping[str, str], body: bytes) -> Sent:
         sent: Sent = []
         monkeypatch.setitem(
             _common.SESSION.adapters, "https://", Canned(status, headers, body, sent)

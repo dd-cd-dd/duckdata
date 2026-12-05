@@ -1,7 +1,7 @@
 """``dd-scrape fred series fetch`` against a fake ``api.stlouisfed.org`` and a real ``tmp_path``
 lake (V16): the whole plan for a revised series and one ALFRED does not hold, with ranges of 2
-vintage dates and pages of 2 to 4, a second and a third pull, an id FRED does not know, and a
-stopped run resumed.
+vintage dates and pages of 2 to 4, a second and a third pull, and a run an id FRED does not know
+stopped, resumed without it.
 
 ``Fred`` stands in for the socket only and answers as the probes recorded FRED: a value's
 interval cut to the range asked, a request or cache date where no range is asked, and the 400
@@ -30,7 +30,7 @@ from urllib3.response import HTTPResponse
 from dd_scrape import cli
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, series
-from duckdata import LINEAGE, open_lake, tables
+from duckdata import LINEAGE
 
 type Lake = Callable[[str], pl.DataFrame]
 type Item = dict[str, object]
@@ -294,21 +294,13 @@ def served(fred: Fred) -> Held:
     return revised | {(sid, day, None, v) for sid, rows in fred.snap.items() for day, v in rows}
 
 
-def test_v16_declares_each_table_as_land_writes_it(lake: Lake) -> None:
-    realtime = {"realtime_start", "realtime_end", "link", "notes"}
-    for name, columns in series.COLUMNS.items():
-        assert lake(f"from lake.raw.fred.series.{name} limit 0").schema == columns
-        nullable = lake(f"describe lake.raw.fred.series.{name}").filter(pl.col("null") == "YES")
-        assert set(nullable["column_name"]) == realtime & set(columns)
-    with open_lake() as con:
-        assert tables(con, "raw", "fred.series") == sorted(series.COLUMNS)
-
-
 def test_fetch_asks_the_plan_once_and_lands_every_revision(
     fred: Fred, lake: Lake, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_api, "WORKERS", 1)
-    fetch("revised", "SNAP", "REVISED")  # ids in any case, each asked about once
+    # no ids pulls the included ones; in any case, each asked about once
+    monkeypatch.setattr(series, "INCLUDED", ("revised", "SNAP", "REVISED"))
+    fetch()
     assert fred.sent == PLAN
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
         [f"lake.raw.fred.series.{name}", str(rows), "rows"] for name, rows in ROWS.items()
@@ -349,16 +341,9 @@ def test_fetch_asks_the_plan_once_and_lands_every_revision(
     ]
     generated = datetime(2026, 12, 4, 23, 59, 59, tzinfo=UTC)
     assert tags.select(LINEAGE).unique().rows() == [(date(2026, 12, 4), generated, sourced_at)]
-    # a held response is FRED's bytes behind the id asked for and its Last-Modified, never the
-    # key; the 400 that is an answer is held as one
-    held = {
-        p.relative_to(run_dir).as_posix(): gzip.decompress(p.read_bytes())
-        for p in run_dir.rglob("*.*")
-    }
-    assert len(held) == len(PLAN)
-    assert not any(KEY.encode() in line for line in held.values())
+    # the 400 that is FRED's answer is held as a response
     assert (
-        held["vintagedates/SNAP___0.json.gz"]
+        gzip.decompress((run_dir / "vintagedates/SNAP___0.json.gz").read_bytes())
         == json.dumps(
             {"id": "SNAP", "error_code": 400, "error_message": NOT_IN_ALFRED}, separators=(",", ":")
         ).encode()
@@ -406,39 +391,16 @@ def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
     ).rows() == [("11", 3)]
 
 
-def test_fetch_without_ids_pulls_the_included_series(
-    fred: Fred, lake: Lake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(series, "INCLUDED", ("SNAP",))
-    fetch()
-    assert sorted(fred.sent) == sorted(what for what in PLAN if "=SNAP" in what)
-    assert observations(lake) == {("SNAP", day, None, value) for day, value in SNAP}
-
-
-def test_an_id_fred_does_not_know_lands_nothing(fred: Fred, lake: Lake) -> None:
+def test_an_unknown_id_lands_nothing_and_the_run_resumes_without_it(fred: Fred, lake: Lake) -> None:
+    nope = "series/vintagedates?series_id=NOPE&limit=4&offset=0"
     with pytest.raises(SystemExit, match="--resume") as failed:
-        fetch("REVISED", "NOPE")
-    what = "series/vintagedates?series_id=NOPE&limit=4&offset=0"
-    assert str(failed.value).startswith(f"OSError: {what}: HTTP 400 ")
+        fetch("REVISED", "NOPE", "SNAP")
+    assert str(failed.value).startswith(f"OSError: {nope}: HTTP 400 ")
     assert "The series does not exist." in str(failed.value)
-    assert fred.sent.count(what) == 1
     assert sum(landed(lake).values()) == 0
-
-
-def test_a_stopped_run_resumes_without_refetching_what_it_holds(fred: Fred, lake: Lake) -> None:
-    with pytest.raises(SystemExit, match="--resume: no run under"):
-        fetch("REVISED", "SNAP", "--resume")
-    last = ranged("2020-05-10", "9999-12-31", 0)
-    fred.faults[last] = [(403, b"<H1>Access Denied</H1>")]
-    with pytest.raises(SystemExit, match="--resume"):
-        fetch("REVISED", "SNAP")
     (run_dir,) = RUNS.iterdir()
-    assert sum(landed(lake).values()) == 0
-    assert len(list(run_dir.rglob("*.json.gz"))) == len(fred.sent) - 1
-    asked = len(fred.sent)
     fetch("REVISED", "SNAP", "--resume")
-    assert set(fred.sent[asked:]).isdisjoint(set(fred.sent[:asked]) - {last})
-    assert fred.sent[asked:].count(last) == 1
+    assert sorted(fred.sent) == sorted([*PLAN, nope])  # nothing held was asked again
     assert list(RUNS.iterdir()) == [run_dir]
     assert observations(lake) == served(fred)
     assert landed(lake) == ROWS

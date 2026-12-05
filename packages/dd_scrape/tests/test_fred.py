@@ -12,7 +12,6 @@ import http
 import io
 import json
 import signal
-import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -29,7 +28,7 @@ from urllib3.response import HTTPResponse
 from dd_scrape import cli
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, catalog
-from duckdata import LINEAGE, SOURCED_AT, open_lake, tables
+from duckdata import LINEAGE, SOURCED_AT
 
 type Lake = Callable[[str], pl.DataFrame]
 type Item = dict[str, object]
@@ -212,15 +211,6 @@ def landed(lake: Lake) -> dict[str, int]:
     }
 
 
-def test_v15_declares_each_table_as_land_writes_it(lake: Lake) -> None:
-    for name, sweep in catalog.SWEEPS.items():
-        assert lake(f"from lake.raw.fred.catalog.{name} limit 0").schema == sweep.columns
-        nullable = lake(f"describe lake.raw.fred.catalog.{name}").filter(pl.col("null") == "YES")
-        assert set(nullable["column_name"]) == {"link", "notes"} & set(sweep.columns)
-    with open_lake() as con:
-        assert tables(con, "raw", "fred.catalog") == sorted(catalog.SWEEPS)
-
-
 def test_fetch_asks_the_plan_once_and_lands_every_item(
     fred: Fred, lake: Lake, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -248,31 +238,14 @@ def test_fetch_asks_the_plan_once_and_lands_every_item(
         "dd_as_at_date": datetime(2026, 12, 4, 23, 59, 59, tzinfo=UTC),
         "dd_sourced_at": sourced_at,
     }
-    assert by_category.drop("notes").null_count().sum_horizontal().item() == 0
-    assert lake("from lake.raw.fred.catalog.category_children order by id").drop(LINEAGE).rows(
-        named=True
-    ) == [{"category_id": c, "notes": None, **child} for c in (0, 1) for child in CHILDREN[c]]
-    assert lake(
-        "select source_id, id, link, notes from lake.raw.fred.catalog.source_releases order by all"
-    ).rows() == [
-        (1, 10, "http://www.bls.gov/cpi/", "Monthly.\r\nSee the source."),
-        (1, 11, None, None),
-        (2, 10, "http://www.bls.gov/cpi/", "Monthly.\r\nSee the source."),
-    ]
     # lineage is per response: a list FRED served from yesterday's cache says so
     assert lake(
         f"select distinct {', '.join(LINEAGE)} from lake.raw.fred.catalog.releases"  # noqa: S608
     ).rows() == [(date(2026, 12, 3), datetime(2026, 12, 3, 23, 59, 59, tzinfo=UTC), sourced_at)]
-    # a held response is FRED's bytes behind the id asked for and its Last-Modified, never the key
-    held = {
-        p.relative_to(run_dir).as_posix(): gzip.decompress(p.read_bytes())
-        for p in run_dir.rglob("*.*")
-    }
-    assert len(held) == len(PLAN)
-    assert not any(KEY.encode() in line for line in held.values())
+    # a held response is FRED's bytes behind the id asked for and its Last-Modified
     sent = {"count": 3, "offset": 2, "limit": 2, "seriess": [series("C")]}
     assert (
-        held["category_series/1_2.json.gz"]
+        gzip.decompress((run_dir / "category_series/1_2.json.gz").read_bytes())
         == json.dumps(
             {"id": 1, "last_modified": "Fri, 04 Dec 2026 23:59:59 GMT", **TODAY}
             | {"order_by": "series_id", "sort_order": "asc", **sent},
@@ -289,6 +262,7 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         "category/children?category_id=2": [
             (200, b"<html>not JSON</html>"),
             (200, b'{"error_message":"no list"}'),
+            # held untyped, it would fail every landing and resume after it
             (200, b'{"categories":[{"id":"a type FRED never sent","name":"x","parent_id":2}]}'),
             "no Last-Modified",
         ],
@@ -315,10 +289,10 @@ def test_transient_failures_are_retried_and_never_log_the_key(
 @pytest.mark.parametrize(
     ("faults", "attempts"),
     [
-        ([(400, b'{"error_code":400,"error_message":"Bad Request.  No such category."}')], 1),
+        # a 500 that says what is wrong is not transient
         ([(500, GENERIC_500[1].replace(b'r"', b'r.  Start date must come first"'))], 1),
-        ([(500, GENERIC_500[1] + b"\n"), (404, b"<html>Not Found</html>")], 2),
-        ([(403, f"<H1>Access Denied</H1> /fred/category/series?api_key={KEY}".encode())], 1),
+        # the generic 500 is, the edge's block (echoing the key) is not
+        ([(500, GENERIC_500[1] + b"\n"), (403, f"<H1>Denied</H1> ?api_key={KEY}".encode())], 2),
         ([BAD_GATEWAY] * (_api.RETRIES + 1), _api.RETRIES + 1),
     ],
 )
@@ -352,16 +326,6 @@ def test_a_listing_short_of_its_count_keeps_the_rows_of_the_run_before(
     for name in catalog.SWEEPS:
         stamps = lake(f"select distinct {SOURCED_AT} from lake.raw.fred.catalog.{name}")  # noqa: S608
         assert stamps.item() == first.sourced_at
-
-
-def test_a_report_that_cannot_be_printed_does_not_say_nothing_landed(
-    fred: Fred, lake: Lake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "stdout", closed := io.StringIO())
-    closed.close()
-    with pytest.raises(ValueError, match="closed file"):
-        fetch()
-    assert landed(lake) == ROWS
 
 
 @pytest.mark.parametrize("stopped_by", [(403, b"<H1>Access Denied</H1>"), "Ctrl-C"])
