@@ -114,14 +114,3 @@ inner join duckdata.raw.fred.series.series as s
 where o.series_id = 'IHLCHGUS' and o.date = '2020-02-29'
 order by o.realtime_start, o.dd_sourced_at;
 ```
-
-## References
-
-| Document | What it covers |
-|---|---|
-| [ALFRED](https://alfred.stlouisfed.org/) | The vintage archive; a series' page is `series?seid=<ID>` |
-| [Real-time periods](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html) | What `realtime_start` and `realtime_end` mean in the API |
-| [`fred/series/observations`](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) | The observation item, `output_type` and the vintage limits |
-| [`fred/series/vintagedates`](https://fred.stlouisfed.org/docs/api/fred/series_vintagedates.html) | A series' vintage dates |
-| [How FRED updates its database](https://fred.stlouisfed.org/help/data/understanding-the-data/how-does-fred-update-its-database) | Vintages, and replaced versions archived in ALFRED |
-| [Date format](https://fred.stlouisfed.org/help/data/understanding-the-data/date-format) | Lower frequencies dated by the first day of the period |
