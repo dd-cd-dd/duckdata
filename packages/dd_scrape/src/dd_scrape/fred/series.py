@@ -259,7 +259,8 @@ def series_fetch(*ids: str, resume: bool = False, cache: Path = CACHE_ROOT) -> N
     ----------
     ids
         FRED series ids, in any case: SP500 DFF PAYEMS. Default: the series of
-        dd_scrape.fred.included (S&P 500 prices, Fed interest rates, job postings).
+        dd_scrape.fred.included (S&P 500 prices, Fed interest rates, job postings,
+        every mortgage series).
     resume
         Continue the latest run (never one still running) rather than start a new one: only the
         responses it does not hold are fetched, for the ids given now, and the rows keep that
