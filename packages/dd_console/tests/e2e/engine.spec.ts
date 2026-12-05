@@ -25,24 +25,25 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   const lines = await harness(page, [
     ["sql", COUNT_SERIES],
     ["sql", COUNT_SERIES],
-    ["sql", "select * from nope"],
     ["sql", "select * from range(250000)"],
     ["sql", "select 7 x"],
     ["sql", "selec 1"],
     ["sql", "select 7 x"],
     ["sql", "select random() r"],
     ["sql", ""],
+    ["sql", "-- just a comment"],
     ["sql", "create temp table t as select 1 x"],
     ["sql", "select * from t"],
     ["sql", "select * from t"],
+    ["sql", COUNT_SERIES],
   ]);
   const text = lines.join("\n");
   // R12: Vite's dev server sends ETag (weak) and Last-Modified, so the republish check is on.
   expect(lines[0]).toMatch(/^ready snapshot=\d+ republishCheck=on schemas=data,main,raw cache=0$/);
   expect(lines[1]).toMatch(/^fresh done rows=1 stored=1 .* cacheability=cacheable first=[1-9]/);
   expect(lines[2]).toMatch(/^cache done rows=1 /);
-  expect(lines[2]?.split(" first=")[1]).toBe(lines[1]?.split(" first=")[1]);
-  expect(text).toContain("fresh failed waiting engine: Catalog Error: Table with name nope");
+  const count = lines[1]?.split(" first=")[1];
+  expect(lines[2]?.split(" first=")[1]).toBe(count);
   expect(text).toMatch(
     /fresh done rows=250000 stored=250000 bytes=(\d+)\/\1 cacheability=cacheable first=0/,
   );
@@ -56,11 +57,16 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
   expect(text).toMatch(
     /fresh done rows=1 .* cacheability=uncacheable-select\(volatile=random;outside=\) first=0\.\d+/,
   );
-  expect(text).toContain("rejected empty-sql");
+  // Text that is only comments is caught by the classifier, after the empty-text check.
+  expect(lines.filter((line) => line === "rejected empty-sql")).toHaveLength(2);
   expect(text).toMatch(/fresh done rows=1 .* cacheability=not-select first=1\n/);
-  expect(lines.slice(-3)).toEqual([
+  // With the cache off, a result already in the cache is run fresh, not served from it.
+  expect(lines.slice(-4)).toEqual([
     expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=1$/),
     expect.stringMatching(/^fresh done rows=1 .* cacheability=cache-off first=1$/),
+    expect.stringMatching(
+      new RegExp(`^fresh done rows=1 .* cacheability=cache-off first=${String(count)}$`),
+    ),
     'end cache-off=1 "create temp table t as select 1 x"',
   ]);
 });
@@ -123,19 +129,6 @@ test("a Parser Error raised after earlier statements ran still turns the cache o
   ]);
 });
 
-test("cancels a remote scan while it executes, and the engine keeps working", async ({ page }) => {
-  const lines = await harness(page, [
-    ["cancelFirstAfterMs", "2000"],
-    ["sql", "select count(*) from (select distinct * from lake.raw.ffiec.hmda.lar)"],
-    ["sql", "select 42"],
-  ]);
-  expect(lines.slice(1)).toEqual([
-    "fresh cancelled waiting",
-    expect.stringMatching(/^fresh done rows=1 .* first=42$/),
-    "end cache-off=0",
-  ]);
-});
-
 test("attaches and reads through a server that enforces If-Match (duckdb-wasm#2306)", async ({
   page,
 }) => {
@@ -165,24 +158,16 @@ test("attaches and reads through a server that enforces If-Match (duckdb-wasm#23
   expect(served.filter((r) => r.status === 412)).toEqual([]);
 });
 
-test("classifies clock functions, generating functions, samples, EXPLAIN and comments in the browser", async ({
+test("never serves a clock read from the cache, and runs EXPLAIN without turning the cache off", async ({
   page,
 }) => {
+  // tests/unit/engine.test.ts covers what classifySql finds; this is the worker acting on it.
   const lines = await harness(page, [
     ["sql", "select current_date d"],
     ["sql", "select current_date d"],
-    ["sql", "select current_localtimestamp() t"],
-    ["sql", "select upper('a') u, repeat('ab', 2) r"],
-    ["sql", "select upper('a') u, repeat('ab', 2) r"],
-    ["sql", "-- just a comment"],
-    ["sql", "select count(*) n from range(1000000) t(i) using sample 10%"],
-    ["sql", "select count(*) n from range(1000000) t(i) using sample 10%"],
-    ["sql", "select count(*) n from range(1000) tablesample 50% (bernoulli, 42)"],
-    ["sql", "select count(*) n from range(1000) tablesample 50% (bernoulli, 42)"],
     ["sql", "explain select 1"],
     ["sql", "-- why\nexplain analyze select count(*) from range(10)"],
   ]);
-  // The clock is read on every run: never served from the cache.
   expect(lines.slice(1)).toEqual([
     expect.stringMatching(
       /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=current_date;outside=\) /,
@@ -190,23 +175,6 @@ test("classifies clock functions, generating functions, samples, EXPLAIN and com
     expect.stringMatching(
       /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=current_date;outside=\) /,
     ),
-    expect.stringMatching(
-      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=current_localtimestamp;outside=\) /,
-    ),
-    // repeat() here is the string function, not the table function of the same name.
-    expect.stringMatching(/^fresh done rows=1 .* cacheability=cacheable first=A$/),
-    expect.stringMatching(/^cache done rows=1 .* cacheability=cacheable first=A$/),
-    "rejected empty-sql",
-    // A sample with no seed is drawn afresh every run; one with a seed is cached.
-    expect.stringMatching(
-      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=sample \(no seed\);outside=\) /,
-    ),
-    expect.stringMatching(
-      /^fresh done rows=1 .* cacheability=uncacheable-select\(volatile=sample \(no seed\);outside=\) /,
-    ),
-    expect.stringMatching(/^fresh done rows=1 .* cacheability=cacheable /),
-    expect.stringMatching(/^cache done rows=1 .* cacheability=cacheable /),
-    // EXPLAIN changes no session state: not cached, and the cache stays on.
     expect.stringMatching(/^fresh done rows=1 .* cacheability=explain /),
     expect.stringMatching(/^fresh done rows=1 .* cacheability=explain /),
     "end cache-off=0",

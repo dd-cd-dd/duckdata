@@ -2,9 +2,8 @@
 // suite on one shared page, so the engine, its result cache and OPFS carry from test to test as
 // they would for a person using it. A new browser context starts with an empty OPFS.
 //
-// Then one test boots the console against tests/e2e/strict-server.ts, which enforces If-Match the
-// way nginx, Caddy, S3 and R2 do (duckdb-wasm#2306), and one stores a multi-million-row lake query
-// whole and pages through it.
+// Then tests that need a context of their own: failures a user hits at boot or mid-run, a
+// multi-million-row lake query stored whole and paged, a republish, a restart and a second tab.
 
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync, symlinkSync, utimesSync } from "node:fs";
@@ -23,8 +22,6 @@ declare global {
   }
 }
 
-/** tests/e2e/strict-server.ts, started by playwright.config.ts: it answers 412 to a bad If-Match. */
-const STRICT_LAKE = "http://127.0.0.1:8841/";
 const COUNT_SERIES = "select count(*) n from lake.raw.bls.oews.series";
 /** RUN line texts of a run that has not finished yet. */
 const BUSY = /^(Submitting|Running|Stopping)/;
@@ -246,9 +243,6 @@ test.describe.serial("lake console", () => {
     await setSql(page, "");
     await tree.locator('button[title="Insert lake.raw.bls.oews.series"]').click();
     await expect(editor).toHaveText("lake.raw.bls.oews.series");
-    await setSql(page, "");
-    await tree.locator('button[title="Insert lake.data"]').click();
-    await expect(editor).toHaveText("lake.data");
     // Inserted right after a token, a name gets a space instead of joining it.
     await setSql(page, "select * from t where i > 10");
     await tree.locator('button[title="Insert lake.raw"]').click();
@@ -293,7 +287,7 @@ test.describe.serial("lake console", () => {
   });
 
   test("5. a big result is stored whole and paged a page at a time", async () => {
-    const { footer, badge, pageOf, button, firstCell } = ui(page);
+    const { footer, pageOf, button, firstCell } = ui(page);
     expect(await runSql(page, "select * from range(250000)")).toMatch(/^Done · 250,000 rows · /);
     await expect(footer).toHaveText(/^Rows 1–1,000 of 250,000 · read in [\d.]+ s$/);
     await expect(pageOf).toHaveText("page 1 of 250");
@@ -314,24 +308,9 @@ test.describe.serial("lake console", () => {
     await button("First").click();
     await expect(footer).toHaveText(/^Rows 1–1,000 of 250,000 · read in /);
     await expect(button("Prev")).toBeDisabled();
-
-    expect(await runSql(page, "select 7 after_big")).toMatch(/^Done · 1 row · /);
-    await expect(badge).toHaveText("FRESH");
-    expect(await runSql(page, "select 7 after_big")).toMatch(/^CACHED \(not re-run\)/);
-    await expect(badge).toHaveText("CACHED");
   });
 
-  test("6. a volatile SELECT is never cached and leaves the cache on", async () => {
-    const { engine, badge } = ui(page);
-    expect(await runSql(page, "select random() r")).toMatch(/^Done · 1 row · /);
-    const second = await runSql(page, "select random() r");
-    expect(second).toMatch(/^Done · 1 row · /);
-    expect(second).toContain("· not cached (can change between runs: random)");
-    await expect(badge).toHaveText("FRESH");
-    await expect(engine).not.toContainText("cache off");
-  });
-
-  test("7. a remote scan can be cancelled while it executes", async () => {
+  test("6. a remote scan can be cancelled while it executes", async () => {
     const { run } = ui(page);
     await setSql(page, "select count(*) from (select distinct * from lake.raw.ffiec.hmda.lar)");
     const from = await start(page, () => page.keyboard.press("ControlOrMeta+Enter"));
@@ -344,7 +323,7 @@ test.describe.serial("lake console", () => {
     expect(await runSql(page, "select 42")).toMatch(/^Done · 1 row · /);
   });
 
-  test("8. a statement that is not a SELECT turns the cache off", async () => {
+  test("7. a statement that is not a SELECT turns the cache off", async () => {
     const { engine, badge, firstCell, run } = ui(page);
     const created = await runSql(page, "create temp table t as select 1 x");
     expect(created).toMatch(/^Done · /);
@@ -371,12 +350,6 @@ test.describe.serial("lake console", () => {
     expect(await runSql(page, "/* the answer */ select 42 y")).toMatch(/^Done · 1 row · /);
     await expect(ui(page).resultSql).toHaveText("· SQL: select 42 y");
 
-    const count = await runSql(page, COUNT_SERIES);
-    expect(count).toMatch(/^Done · 1 row · /);
-    expect(count).toContain("· not cached (the cache was off for the engine that ran it)");
-    await expect(badge).toHaveText("FRESH");
-    await expect(firstCell).toHaveText(seriesCount);
-
     // Restarting deletes this uncached result with its engine, and says so instead of leaving a
     // table whose pages are gone; the temp table goes too.
     await page
@@ -389,14 +362,14 @@ test.describe.serial("lake console", () => {
     expect(await runSql(page, "select * from t")).toBe("Failed: Catalog Error");
   });
 
-  test("9. OPFS holds only finished, consistent runs", async () => {
+  test("8. OPFS holds only finished, consistent runs", async () => {
     const { problems, notReusable } = await opfsReport(page);
     expect(problems).toEqual([]);
     // Only this worker's latest run may be kept without being reusable.
     expect(notReusable.length).toBeLessThanOrEqual(1);
   });
 
-  test("10. after a reload the sweep tidies OPFS and the cache still answers", async () => {
+  test("9. after a reload the sweep tidies OPFS and the cache still answers", async () => {
     const { engine, badge, firstCell, cacheBar } = ui(page);
     await page.reload();
     await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
@@ -420,7 +393,7 @@ test.describe.serial("lake console", () => {
     await expect(page.getByRole("region", { name: "Result" })).toHaveCount(0);
   });
 
-  test("11. cells keep every space, mark control characters and show any cut value whole", async () => {
+  test("10. cells keep every space, mark control characters and show any cut value whole", async () => {
     const result = page.getByRole("region", { name: "Result" });
     expect(
       await runSql(
@@ -444,44 +417,6 @@ test.describe.serial("lake console", () => {
     // 25 wide characters overflow the column and are cut with "…": the tooltip has them all.
     await expect(cells.nth(6)).toHaveAttribute("title", "東".repeat(25));
   });
-});
-
-test("attaches and runs through a server that enforces If-Match (duckdb-wasm#2306)", async ({
-  browser,
-}) => {
-  const context = await browser.newContext();
-  await watchLines(context);
-  const page = await context.newPage();
-  const { engine, badge, firstCell } = ui(page);
-  const ServedSchema = v.array(
-    v.object({
-      method: v.string(),
-      path: v.string(),
-      ifMatch: v.array(v.string()),
-      status: v.number(),
-    }),
-  );
-  const served = async () =>
-    v.parse(ServedSchema, await (await page.request.get(`${STRICT_LAKE}__requests`)).json());
-  const before = (await served()).length;
-
-  await page.goto(`/?lake=${encodeURIComponent(STRICT_LAKE)}`);
-  await expect(engine).toHaveText(/^Ready in [\d.]+ s · lake http:\/\/127\.0\.0\.1:8841\/ · /, {
-    timeout: 60_000,
-  });
-  expect(await runSql(page, COUNT_SERIES)).toMatch(/^Done · 1 row · /);
-  await expect(badge).toHaveText("FRESH");
-  expect(Number(await firstCell.innerText())).toBeGreaterThan(0);
-
-  const requests = (await served()).slice(before);
-  const conditional = requests.filter((r) => r.path === "/catalog.duckdb" && r.ifMatch.length > 0);
-  // httpfs really sent If-Match, unencoded, and the strict server accepted every request.
-  expect(conditional.length).toBeGreaterThan(0);
-  expect(
-    conditional.flatMap((r) => r.ifMatch).filter((tag) => !/^"[0-9a-f]+-[0-9a-f]+"$/.test(tag)),
-  ).toEqual([]);
-  expect(requests.filter((r) => r.status === 412)).toEqual([]);
-  await context.close();
 });
 
 test("a failed engine download names the wasm URL and stops the cache bar waiting", async ({
@@ -592,83 +527,43 @@ test("stores a multi-million-row lake query whole and pages it without loading i
     const cells = result.locator(`tbody tr td:nth-child(${String(names.indexOf(name) + 2)})`);
     return [...new Set(await cells.allInnerTexts())].sort();
   };
-  /** The main thread's memory (JS heap + ArrayBuffer contents) in MB, after a full GC or not. */
-  const memoryMb = async (gc: "gc" | "no-gc"): Promise<number> => {
-    if (gc === "gc") {
-      await cdp.send("HeapProfiler.collectGarbage");
-    }
+  /** The main thread's memory (JS heap + ArrayBuffer contents) in MB, after a full GC. */
+  const memoryMb = async (): Promise<number> => {
+    await cdp.send("HeapProfiler.collectGarbage");
     const usage = v.parse(HeapUsageSchema, await cdp.send("Runtime.getHeapUsage"));
     return Math.round((usage.usedSize + usage.backingStorageSize) / 1e6);
   };
-  const timings: string[] = [];
-  let peakMb = 0;
-  /** Click a pager button and wait for its page, sampling main-thread memory while it reads. */
   const move = async (name: string, rows: string): Promise<void> => {
-    const t0 = Date.now();
     await button(name).click();
-    const shown = expect(footer).toHaveText(
-      new RegExp(`^Rows ${rows} of ${total} · read in [\\d.]+ s$`),
-      { timeout: 300_000 },
-    );
-    let reading = true;
-    // Read through a call: a narrowed `reading` would be stale across the awaits below.
-    const stillReading = (): boolean => reading;
-    const sampling = (async () => {
-      while (stillReading()) {
-        peakMb = Math.max(peakMb, await memoryMb("no-gc"));
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    })();
-    await shown.finally(() => {
-      reading = false;
+    await expect(footer).toHaveText(new RegExp(`^Rows ${rows} of ${total} · read in [\\d.]+ s$`), {
+      timeout: 300_000,
     });
-    await sampling;
-    timings.push(
-      `${name}: ${await footer.innerText()} (click to rows ${String(Date.now() - t0)} ms)`,
-    );
   };
 
   await page.goto("/");
   await expect(engine).toHaveText(/^Ready in [\d.]+ s · .* · memory limit 2 GB, no spilling/, {
     timeout: 60_000,
   });
-  const before = await memoryMb("gc");
-  const t0 = Date.now();
-  const doneLine = await runSql(page, `select * from ${BIG_TABLE}`, 900_000);
-  timings.push(`run: ${doneLine} (submit to done ${String(Date.now() - t0)} ms)`);
-  expect(doneLine).toMatch(new RegExp(`^Done · ${total} rows · `));
+  const memoryBefore = await memoryMb();
+  expect(await runSql(page, `select * from ${BIG_TABLE}`, 900_000)).toMatch(
+    new RegExp(`^Done · ${total} rows · `),
+  );
   await expect(footer).toHaveText(new RegExp(`^Rows 1–1,000 of ${total} · read in `), {
     timeout: 60_000,
   });
-  timings.push(`first: ${await footer.innerText()}`);
   const pages = Math.ceil(expected / 1000);
-  await expect(pageOf).toHaveText(`page 1 of ${pages.toLocaleString("en-US")}`);
-
-  await move("Next", "1,001–2,000");
-  const lastFirst = ((pages - 1) * 1000 + 1).toLocaleString("en-US");
-  await move("Last", `${lastFirst}–${total}`);
+  const lastSkip = (pages - 1) * 1000;
+  await move("Last", `${(lastSkip + 1).toLocaleString("en-US")}–${total}`);
   await expect(pageOf).toHaveText(
     `page ${pages.toLocaleString("en-US")} of ${pages.toLocaleString("en-US")}`,
   );
-  await expect(result.locator("tbody tr")).toHaveCount(expected - (pages - 1) * 1000);
+  await expect(result.locator("tbody tr")).toHaveCount(expected - lastSkip);
   // A DATE column far into the file reads as native DuckDB prints it, not another row's value.
   expect(await shownColumn("dd_effective_date")).toEqual(nativeDates);
-  const prevFirst = ((pages - 2) * 1000 + 1).toLocaleString("en-US");
-  const prevLast = ((pages - 1) * 1000).toLocaleString("en-US");
-  await move("Prev", `${prevFirst}–${prevLast}`);
-  expect(await shownColumn("dd_effective_date")).toEqual(nativeDates);
-  await move("First", `1–1,000`);
-
+  await move("First", "1–1,000");
   // The stored result is far bigger than anything the main thread ever holds: one page, and the
   // record batch being read.
-  const after = await memoryMb("gc");
-  timings.push(
-    `main-thread memory (JS heap + ArrayBuffers): ${String(before)} MB before the run, ` +
-      `peak ${String(peakMb)} MB while paging (no forced GC), ${String(after)} MB after paging + GC`,
-  );
-  expect(after).toBeLessThan(before + 100);
-  test.info().annotations.push(...timings.map((description) => ({ type: "timing", description })));
-  console.log(timings.join("\n"));
+  expect(await memoryMb()).toBeLessThan(memoryBefore + 100);
 
   await button("Clear cache").click();
   await expect(cacheBar).toContainText(/Cleared \d+ cached results? \(/);

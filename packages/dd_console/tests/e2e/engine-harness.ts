@@ -1,10 +1,10 @@
 // A test-only page that drives the query worker with no UI, for tests/e2e/engine.spec.ts.
 //
-//   /tests/e2e/engine-harness.html?lake=<url>&sql=<text>&sql=<text>…&cancelFirstAfterMs=<n>
+//   /tests/e2e/engine-harness.html?lake=<url>&sql=<text>&sql=<text>…
 //
-// It boots the worker against `lake` (default: this origin), runs each `sql` in order with the
-// cache on, and cancels the first run after `cancelFirstAfterMs` if given. Each outcome is one
-// line in #result, read straight from the manifest and .arrows file in OPFS, as the UI will.
+// It boots the worker against `lake` (default: this origin) and runs each `sql` in order with the
+// cache on. Each outcome is one line in #result, read straight from the manifest and .arrows file
+// in OPFS, as the UI will.
 // <body data-done="yes"> marks the end.
 
 import { tableFromIPC, type TypeMap } from "apache-arrow";
@@ -24,7 +24,6 @@ import {
 const params = new URL(location.href).searchParams;
 const lakeUrl = params.get("lake") ?? new URL("/", location.href).href;
 const sqls = params.getAll("sql");
-const cancelFirstAfterMs = Number(params.get("cancelFirstAfterMs") ?? "-1");
 
 const element = (id: string): HTMLElement => {
   const found = document.getElementById(id);
@@ -155,7 +154,7 @@ async function main(): Promise<void> {
   out(
     `ready snapshot=${ready.lake.snapshotId} republishCheck=${ready.lake.catalogFingerprint.kind} schemas=${ready.catalog.map((n) => n.name).join(",")} cache=${String(ready.cache.reusableRuns)}`,
   );
-  for (const [index, sql] of sqls.entries()) {
+  for (const sql of sqls) {
     const runId = crypto.randomUUID();
     send({ type: "submit", runId, sql, cache: "use" });
     const reply = await next(
@@ -164,11 +163,6 @@ async function main(): Promise<void> {
         m.requestedRunId === runId,
     );
     if (reply.type === "accepted") {
-      if (index === 0 && cancelFirstAfterMs >= 0) {
-        setTimeout(() => {
-          send({ type: "cancel", runId });
-        }, cancelFirstAfterMs);
-      }
       out(await outcome(reply.key, reply.manifestRunId, reply.source));
       if (reply.source === "fresh") {
         // Every fresh run ends with a cache message; after it, the worker is idle again.
