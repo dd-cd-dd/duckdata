@@ -43,23 +43,17 @@ def test_build_then_verify_matches(lake: Path, capsys: pytest.CaptureFixture[str
     assert "DIFF" not in out
 
 
-def test_verify_flags_a_changed_table(lake: Path) -> None:
-    dd_flock.build(str(lake / "duckdata"), lake)
-    with duckdb.connect() as con:
-        con.execute("attach 'ducklake:postgres:' as lake")
-        con.execute("insert into lake.main.small values (2, 'b')")
-    assert dd_flock.verify(f"ducklake:{lake / 'catalog.duckdb'}") is False
-
-
 @pytest.mark.parametrize(
     "change",
     [
+        "insert into lake.main.small values (2, 'b')",
+        "alter table lake.other.t add column w integer",  # same rows, other columns
         "update lake.main.parts set x = 3 where filename = 'b'",
         "delete from lake.main.parts where filename = 'b'",  # only the remote has 'b' now
         "insert into lake.main.parts values (null, 3)",  # a row under no filename
     ],
 )
-def test_verify_flags_a_changed_partition(lake: Path, change: str) -> None:
+def test_verify_flags_a_local_change(lake: Path, change: str) -> None:
     dd_flock.build(str(lake / "duckdata"), lake)
     with duckdb.connect() as con:
         con.execute("attach 'ducklake:postgres:' as lake")

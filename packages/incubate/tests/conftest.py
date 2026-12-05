@@ -2,6 +2,7 @@
 
 import secrets
 import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -35,7 +36,7 @@ def run_git(directory: Path, *args: str) -> str:
 
 @pytest.fixture
 def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A fresh incubator package ``tmp_path/inc_<hex>/`` with one commit; cwd and sys.path set.
+    """A fresh incubator package ``tmp_path/inc_<hex>/`` with one commit, the cwd its parent.
 
     The schema (``incubator``) equals the storage file's catalog name on purpose: every test is a
     regression for the ambiguous-reference bug. Tests drop SQL files in; ``.name`` is the module.
@@ -47,7 +48,8 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     run_git(package, "init", "-q")
     run_git(package, "commit", "-q", "--allow-empty", "-m", "seed")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.syspath_prepend(str(tmp_path))
+    # a private sys.path: load_incubator must put the cwd on it itself, as for the console script
+    monkeypatch.setattr(sys, "path", [*sys.path])
     return package
 
 
