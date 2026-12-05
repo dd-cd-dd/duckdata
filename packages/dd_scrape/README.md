@@ -389,28 +389,9 @@ changed in), `series` (the versions of its metadata), `release` (the release tha
 The request plan and what was measured are in `docs/sourcing/fred/series.md`; what the columns mean, and where the
 as-at date is missing, in `docs/knowledge-base/fred/series/`.
 
-- **Plan.** Per series: `series/vintagedates`, then `series/observations` over the whole realtime range
-  (`1776-07-04` to `9999-12-31`) in one request per 1,999 vintage dates, `series` and `series/release` over the whole
-  range, and `series/tags`. A series ALFRED does not hold (SP500) answers the first with a 400 that is held as its
-  answer; the rest is then asked without a range and its realtime fields land null. 5 requests for most series, 7 for
-  DFF. `ENDPOINTS` holds the five endpoints and `fetch` what each response leads to.
-- **Everything.** Each page leads to the next until `count` is reached; a range with more vintage dates than one
-  request may span is cut, never capped. FRED clips a row to the range asked: `land` keeps, per date in vintage order,
-  the rows whose value differs from the one before, which is FRED's own row over the whole range.
-- **Schedule, retries, resume.** As the catalog: `dd_scrape.fred._api`, one file per response in
-  `.cache/raw/fred/series/<stamp>/<endpoint>/<id>_<realtime_start>_<realtime_end>_<offset>.json.gz`. `--resume`
-  continues the latest run for the ids given.
-- **Landing.** One transaction once every response is held. `observations` is insert-only: a row is written unless
-  the row most recently sourced for its (`series_id`, `date`, `realtime_start`) has the same `value`, so a second pull
-  adds nothing and what FRED stops serving stays. The series' rows in `series`, `release` and `tags` are replaced.
-  Each table's columns are `COLUMNS[table]`, which a test compares with V16.
-- **Lineage.** `dd_as_at_date` is the `Last-Modified` of the response that carried the row; `dd_effective_date` is an
-  observation's own `date` and, in the other three tables, the UTC date of `dd_as_at_date`; `dd_sourced_at` is the
-  run's start.
-- **Measured** (2026-12-04, live): DFEDTARU, PAYEMS and SP500 interrupted with 13 of 16 responses held, resumed with
-  3 requests, 22,869 observations landed equal to the counts the API states (6,563, 13,697, 2,609); a second run
-  adding DFF wrote DFF's 28,119 rows and none for the other three. The 18 included series: 95 requests in 37 s,
-  165,968 observations in the lake equal to what FRED serves, as of today and as of 44 of 44 vintage dates asked.
+- **Endpoints are data.** `ENDPOINTS` holds the five endpoints and `fetch` what each response leads to; each
+  table's columns are `COLUMNS[table]`, which a test compares with V16. The limiter, the retries, the held files,
+  the schedule and the command are `dd_scrape.fred._api`'s, as for the catalog.
 
 ```bash
 uv run dd-scrape fred series fetch                             # the series of dd_scrape.fred.included

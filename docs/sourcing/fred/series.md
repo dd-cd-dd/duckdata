@@ -10,7 +10,7 @@ Per series the scraper asks for its vintage dates, then for every value each obs
 
 | # | Request | Asked | Lands in |
 |---|---|---|---|
-| 1 | `series/vintagedates?limit=10000&offset=k` (its default range is the whole one) | Once per series, first | Nothing: the list only cuts the realtime range of 2 |
+| 1 | `series/vintagedates?limit=10000&offset=k` (its default range is the whole one) | Once per series, first | Nothing: the list only cuts the realtime range of 2, and is the distinct `realtime_start` of the series' observations (15 of 16 series; DFEDTARU's rows state 1,327 more) |
 | 2 | `series/observations?realtime_start=a&realtime_end=b&limit=100000&offset=k` | Once per 1,999 vintage dates: the first range starts at `1776-07-04`, each next one at its first vintage date, each ends the day before the next, the last at `9999-12-31`. One whole-range request up to 1,999 vintages | `observations` |
 | 3 | `series` over the whole range | Once | `series` |
 | 4 | `series/release` over the whole range | Once | `release` |
@@ -51,7 +51,7 @@ uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the la
 
 ## Measured live
 
-2026-12-04 22:37 to 23:05 UTC, into the local lake.
+2026-12-04 22:37 to 23:53 UTC, into the local lake.
 
 | Step | Result |
 |---|---|
@@ -65,6 +65,7 @@ uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the la
 | `fetch` with no ids, the 18 series of `dd_scrape.fred.included` (23:00:48) | 95 responses in 37 s (98 requests: three generic 500s, each retried once). 126,067 observations written, all of the 14 series the lake did not hold yet, none for the four it did; 32 `series`, 23 `release` and 177 `tags` rows |
 | The same again (23:04:14) | 95 requests in 9 s; 1 observation written: DJIA's 2026-12-04, which FRED published at 23:01:33, after the first run had held DJIA |
 | Those 18 series against the responses held, stitched by a script that shares no code with the scraper | The same (`date`, `realtime_start`, `value`) rows on 18 of 18 (165,968). No date has a gap between two realtime intervals or a last interval that ends before `9999-12-31` |
+| `fetch` with no ids after the scraper was simplified (23:52:38), killed with SIGKILL at 37 of 95 responses held, then `--resume` | Nothing landed by the killed run; the resume made 58 requests, none for a response already held, and wrote 0 observations: the four tables equal the ones before it in every column but `dd_sourced_at`. The same 95 responses landed into an empty lake: the same 165,968 observations, DJIA's with the `Last-Modified` of its 23:01:33 update |
 | Those 18 series against FRED asked another way (62 requests) | Latest row per date equals the plain request on 18 of 18 after the second run (17 before it). Read as of a vintage date `V` (per date the greatest `realtime_start <= V`), the lake equals the request with `realtime_start=realtime_end=V` for the first, middle and last vintage of each of the 16 series ALFRED holds: 44 of 44 |
 
 ## Updates and revisions
