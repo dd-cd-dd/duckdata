@@ -36,7 +36,6 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 | Exactly one data member per zip, never a derived member name | Used | Member names drift between years; 0 or 2+ candidates is an error naming them |
 | Every download kept gzipped under `.cache/raw/<source>/<dataset>/<run>/<file>_<as-at>.gz`, the gzip header stamped with `Last-Modified` | Used | The path states two lineage values, and the same body always gives the same bytes. Level 1; level 0 for a body already compressed (level 1 took 2.3 s of 11 s to save 3% of an `.xlsx`) |
 | A failed file is logged and skipped, the command exits 1, and a rerun is the retry | Used | Files already sunk answer `unchanged` after one HEAD |
-| `flock` per shared host and around the big-memory steps when datasets are fetched in parallel | Used | One process per host keeps the polite delay honest; one writer process per table is a lake rule ([lake-patterns.md](lake-patterns.md#concurrency)) |
 
 ## Crawling an API
 

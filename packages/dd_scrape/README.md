@@ -410,24 +410,23 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 ```sh
 export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
 just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V17)
-mkdir -p .cache                       # home of the lock files below
 ```
 
 `duckdata/incubator.duckdb` is exclusively locked while `incubate` runs: finish this first, and do not run `incubate`
 again during the rebuild.
 
 **2. One process per dataset, in parallel.** Each runs its commands in order, in the foreground, and nothing else
-writes its tables. `just refresh <dataset>` runs one row of the table below, locks included.
+writes its tables. `just refresh <dataset>` runs one row of the table below.
 
 | Dataset | Commands | Volume | Duration |
 |---|---|---|---|
-| **oews** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db oe` then `uv run dd-clean bls build oews.national_occupation oews.national_industry oews.national_ownership oews.state oews.metro oews.metro_division oews.nonmetro oews.series` | 11 time.series files (about 125 MB gz) + 15 workbooks 2011-2025 (1.13 GB of zips) | fetch about 5 min; build not timed alone (a bare `dd-clean bls build`, the eight OEWS and two CES tables, took 100 s on 2026-11-13) |
-| **ces** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db ce` then `uv run dd-clean bls build ces.monthly ces.annual ces.diffusion ces.collection_rates` | 8 files, 57 MB gz; `ce.data.0.AllCESSeries` is the whole history (1939 on) | fetch about 30 s (plus lock wait), build about 1 min |
-| **sae** | `flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db sm` then `uv run dd-clean bls build sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_annual sae.metro_division_monthly sae.metro_division_annual sae.new_york_city_monthly sae.new_york_city_annual sae.diffusion_index` | 10 files, 58 MB gz; `sm.data.1.AllData` is the whole history | fetch about 30 s (plus lock wait), build about 20 s at 3.3 GB peak |
-| **qcew** | `uv run dd-scrape bls fetch --db qcew` then `flock .cache/heavy.lock uv run dd-clean bls build qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual` | 5 titles + 36 annual + 37 quarterly files, 1990-2026; about 11 GB down, 15 GB cache, 15.8 GB raw parquet, 5.8 GB data | fetch about 31 min, build 3-4 min (peak about 7.8 GB RSS) |
-| **hmda** | `flock .cache/heavy.lock uv run dd-scrape ffiec hmda fetch` (no clean build exists) | 32 zips (snapshot + dynamic, 2018-2025, TS and LAR); 15.4 GB down, 14 GB cache, 14 GB lake | about 30 min (peak 4.3 GB RSS per 13.5M-row LAR; the 26M-row 2020/2021 files are larger, unmeasured) |
-| **fred-catalog** | `flock .cache/api.stlouisfed.org.lock uv run dd-scrape fred catalog fetch` (needs `FRED_API_KEY`) | about 12,000 requests | about 100 min (FRED allows 120 requests a minute) |
-| **fred-series** | `flock .cache/api.stlouisfed.org.lock uv run dd-scrape fred series fetch` (needs `FRED_API_KEY`) | the series of `dd_scrape.fred.included`, 5 requests for most | unmeasured |
+| **oews** | `uv run dd-scrape bls fetch --db oe` then `uv run dd-clean bls build oews.national_occupation oews.national_industry oews.national_ownership oews.state oews.metro oews.metro_division oews.nonmetro oews.series` | 11 time.series files (about 125 MB gz) + 15 workbooks 2011-2025 (1.13 GB of zips) | fetch about 5 min; build not timed alone (a bare `dd-clean bls build`, the eight OEWS and two CES tables, took 100 s on 2026-11-13) |
+| **ces** | `uv run dd-scrape bls fetch --db ce` then `uv run dd-clean bls build ces.monthly ces.annual ces.diffusion ces.collection_rates` | 8 files, 57 MB gz; `ce.data.0.AllCESSeries` is the whole history (1939 on) | fetch about 30 s, build about 1 min |
+| **sae** | `uv run dd-scrape bls fetch --db sm` then `uv run dd-clean bls build sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_annual sae.metro_division_monthly sae.metro_division_annual sae.new_york_city_monthly sae.new_york_city_annual sae.diffusion_index` | 10 files, 58 MB gz; `sm.data.1.AllData` is the whole history | fetch about 30 s, build about 20 s at 3.3 GB peak |
+| **qcew** | `uv run dd-scrape bls fetch --db qcew` then `uv run dd-clean bls build qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual` | 5 titles + 36 annual + 37 quarterly files, 1990-2026; about 11 GB down, 15 GB cache, 15.8 GB raw parquet, 5.8 GB data | fetch about 31 min, build 3-4 min (peak about 7.8 GB RSS) |
+| **hmda** | `uv run dd-scrape ffiec hmda fetch` (no clean build exists) | 32 zips (snapshot + dynamic, 2018-2025, TS and LAR); 15.4 GB down, 14 GB cache, 14 GB lake | about 30 min (peak 4.3 GB RSS per 13.5M-row LAR; the 26M-row 2020/2021 files are larger, unmeasured) |
+| **fred-catalog** | `uv run dd-scrape fred catalog fetch` (needs `FRED_API_KEY`) | about 12,000 requests | about 100 min (FRED allows 120 requests a minute) |
+| **fred-series** | `uv run dd-scrape fred series fetch` (needs `FRED_API_KEY`) | the series of `dd_scrape.fred.included`, 5 requests for most | unmeasured |
 
 Full history needs no flag: the BLS `All*` files and the yearly QCEW/HMDA/OEWS file lists are the whole history, and
 on an empty lake every file is "never sunk". Do not pass `--force`.
@@ -437,17 +436,11 @@ on an empty lake every file is "never sunk". Do not pass `--force`.
 1. **One writer process per table.** Writers of the same table conflict even on different `filename` partitions
    (`duckdb.TransactionException: ... Transaction conflict`, nothing written). One process per dataset satisfies it,
    because no table is shared between datasets. Never split one dataset across processes: not HMDA snapshot and
-   dynamic (both write `lar` and `ts`), not QCEW by year, not OEWS time.series and workbooks.
+   dynamic (both write `lar` and `ts`), not QCEW by year, not OEWS time.series and workbooks. Why, and what DuckLake does for concurrent writers:
+   [docs/dev/concurrency.md](../../docs/dev/concurrency.md).
 2. **A dataset's build starts only after its own fetch has exited 0** (the build reads its raw tables; CES
    `one_vintage` also needs both CES tables built in one invocation).
-3. **One process per BLS host.** `download.bls.gov` serves the oe, ce and sm time.series files behind Akamai: the
-   three fetches take `.cache/download.bls.gov.lock` and run one after another (about 7 minutes in total, in any
-   order). QCEW's zips come from `data.bls.gov` and HMDA's from `files.ffiec.cfpb.gov`, so they run freely alongside.
-   `www.bls.gov` is shared between the OEWS workbooks and about 11 small QCEW requests and deliberately not locked. Each
-   FRED process paces itself to the key's whole 120 requests a minute, so the two FRED fetches take
-   `.cache/api.stlouisfed.org.lock`.
-4. **Memory.** `.cache/heavy.lock` keeps the two big-memory steps (HMDA's sink, QCEW's build) from overlapping.
-5. **Retry.** A failed file (network, zip, lake conflict, or `Failed to commit DuckLake transaction`,
+3. **Retry.** A failed file (network, zip, lake conflict, or `Failed to commit DuckLake transaction`,
    which `duckdata.open_lake`'s `ducklake_max_retry_count = 100` makes rare between writers of different
    tables) is logged and skipped and the command exits 1. On a non-zero exit rerun the *same* command, after waiting
    30 s, then 60 s, then 120 s: a rerun fetches only what the lake lacks (files already sunk answer `unchanged` after
@@ -455,10 +448,10 @@ on an empty lake every file is "never sunk". Do not pass `--force`.
    `--force`, do not delete anything, do not touch another dataset's tables. FRED differs: a rerun starts the run over, so
    continue a dead FRED run with the same command plus `--resume`. A 403 means the User-Agent contact was
    rejected or the host is throttling: stop and report rather than retry (`DD_SCRAPE_CONTACT` sets the contact).
-6. `download.bls.gov` ignores `Range`: a broken download restarts that file. A QCEW or SAE release landing mid-run is
+4. `download.bls.gov` ignores `Range`: a broken download restarts that file. A QCEW or SAE release landing mid-run is
    harmless (each file is replaced whole). A Sunday 10:00-12:00 UTC run can straddle HMDA's weekly dynamic rebuild; a
    rerun fixes it.
-7. Verification only reads, with `open_lake()` (a read-only attach): no ad hoc writes.
+5. Verification only reads, with `open_lake()` (a read-only attach): no ad hoc writes.
 
 **3. Verification** (per dataset, after its last command exits 0; `uv run python` from the repo root). `show()`
 prints inside DuckDB, so no pytz is needed. `T0` is the instant the preamble started (UTC).

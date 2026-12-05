@@ -36,13 +36,10 @@ migrate: postgres
 # duckdata/incubator.duckdb, so parallel refreshes would fail on it. One writer process per table:
 # never split a dataset across processes, but different datasets may run in parallel shells
 # (`just refresh qcew` beside `just refresh hmda`). A dataset's build starts only after its own
-# fetch exited 0. download.bls.gov serves oews, ces and sae behind Akamai, so their fetches queue on
-# one lock; the two big-memory steps (QCEW's build, HMDA's sink) on another; and each FRED process
-# paces itself to the key's whole 120 requests a minute, so the two FRED fetches on a third.
-# A failure stops the run and says how to retry: BLS and HMDA rerun the same refresh (a fetch
-# downloads only what the lake lacks, a build is idempotent), but a FRED rerun starts over, so a
-# dead FRED run continues with --resume. Stop on a 403. Never --force.
-[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS only), in order, under the host and memory locks')]
+# fetch exited 0. A failure stops the run and says how to retry: BLS and HMDA rerun the same
+# refresh (a fetch downloads only what the lake lacks, a build is idempotent), but a FRED rerun
+# starts over, so a dead FRED run continues with --resume. Stop on a 403. Never --force.
+[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS only), in order')]
 [group('lake')]
 refresh +datasets: postgres
     #!/usr/bin/env bash
@@ -54,22 +51,20 @@ refresh +datasets: postgres
         *) echo "unknown dataset '$dataset': one of oews ces sae qcew hmda fred-series fred-catalog" >&2; exit 2 ;;
       esac
     done
-    mkdir -p .cache
-    bls=.cache/download.bls.gov.lock heavy=.cache/heavy.lock fred=.cache/api.stlouisfed.org.lock
     for dataset in "$@"; do
       case "$dataset" in
-        oews) flock "$bls" uv run dd-scrape bls fetch --db oe && uv run dd-clean bls build {{ oews_tables }} ;;
-        ces) flock "$bls" uv run dd-scrape bls fetch --db ce && uv run dd-clean bls build {{ ces_tables }} ;;
-        sae) flock "$bls" uv run dd-scrape bls fetch --db sm && uv run dd-clean bls build {{ sae_tables }} ;;
-        qcew) uv run dd-scrape bls fetch --db qcew && flock "$heavy" uv run dd-clean bls build {{ qcew_tables }} ;;
-        hmda) flock "$heavy" uv run dd-scrape ffiec hmda fetch ;;
-        fred-series) flock "$fred" uv run dd-scrape fred series fetch ;;
-        fred-catalog) flock "$fred" uv run dd-scrape fred catalog fetch ;;
+        oews) uv run dd-scrape bls fetch --db oe && uv run dd-clean bls build {{ oews_tables }} ;;
+        ces) uv run dd-scrape bls fetch --db ce && uv run dd-clean bls build {{ ces_tables }} ;;
+        sae) uv run dd-scrape bls fetch --db sm && uv run dd-clean bls build {{ sae_tables }} ;;
+        qcew) uv run dd-scrape bls fetch --db qcew && uv run dd-clean bls build {{ qcew_tables }} ;;
+        hmda) uv run dd-scrape ffiec hmda fetch ;;
+        fred-series) uv run dd-scrape fred series fetch ;;
+        fred-catalog) uv run dd-scrape fred catalog fetch ;;
       esac || {
         status=$?
         case "$dataset" in
           fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
-                    "flock $fred uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
+                    "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
                "after 30 s, then 60 s, then 120 s" >&2 ;;
         esac

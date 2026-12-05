@@ -320,5 +320,6 @@ in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/)
 | File | Holds |
 |---|---|
 | [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `duckdata.raw`: change detection, downloading, reading, how a file lands |
-| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, concurrency, storage, publishing (`dd_flock`) |
+| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, storage, publishing (`dd_flock`) |
+| [concurrency.md](concurrency.md) | No cross-process locking of our own: what DuckLake and the Postgres catalog guarantee, and what still conflicts |
 | [clean-table-patterns.md](clean-table-patterns.md) | `duckdata.raw` -> `duckdata.data`: table shape, columns, nulls and flags, build and write, checks |

@@ -12,10 +12,9 @@ nits already fixed are not listed. Delete an item when it is resolved.
 - Problem: the lake was refreshed and republished on 2026-12-04 (SAE to 2026-10, QCEW to 2026 Q2, HMDA dynamic
   2023-2025 to the 2026-11-29 rebuild), but only by hand. CES missed that day's Employment Situation (fetched at
   01:31 UTC, before the release). BLS and the CFPB overwrite files in place, so an upload that is never fetched
-  cannot be recovered. The five dataset chains run in parallel, as `README.md` advises, hit "database is locked" on
-  the SQLite catalog the lake then had.
+  cannot be recovered.
 - Resolution: schedule the HEAD-based fetches (they download only when `Last-Modified` changes) after each release,
-  or daily, followed by build and publish, serially.
+  or daily, followed by build and publish.
 
 ### 7. `docs/sourcing/bls/README.md` is missing two producer-wide facts and misstates one
 

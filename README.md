@@ -58,7 +58,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 
 ## Rebuilding the lake from nothing
 
-The short form; the commands per dataset, the concurrency rules and the verification queries are in `packages/dd_scrape/README.md` ("Full rebuild"). Run from the repo root (the lake path and `.cache` are cwd-relative), never with `python -O` (the checks are `assert`s). Needs about 30 GB of cache and 35 GB of lake; about 35-40 minutes with the five BLS and HMDA datasets in parallel.
+The short form; the commands per dataset, the rules and the verification queries are in `packages/dd_scrape/README.md` ("Full rebuild"). Run from the repo root (the lake path and `.cache` are cwd-relative), never with `python -O` (the checks are `assert`s). Needs about 30 GB of cache and 35 GB of lake; about 35-40 minutes with the five BLS and HMDA datasets in parallel.
 
 ```sh
 # 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
@@ -73,8 +73,7 @@ just refresh hmda
 just refresh fred-series fred-catalog # needs FRED_API_KEY; about 100 minutes, nearly all the catalog crawl
 ```
 
-- One writer process per table: never split one dataset across processes. A dataset's build starts only after its own fetch has exited 0
-- `download.bls.gov` serves `oe`, `ce` and `sm`, so `refresh` queues those three fetches on `.cache/download.bls.gov.lock`; `.cache/heavy.lock` keeps the two big-memory steps (the HMDA sink, the QCEW build) apart; and each FRED process paces itself to the key's whole 120 requests a minute, so the two FRED fetches queue on `.cache/api.stlouisfed.org.lock`. The justfile holds each dataset's commands
+- One writer process per table: never split one dataset across processes. A dataset's build starts only after its own fetch has exited 0 ([docs/dev/concurrency.md](docs/dev/concurrency.md))
 - Full history needs no flag: on an empty lake every file is "never sunk". On a non-zero exit rerun the same command (after 30 s, 60 s, then 120 s): a rerun fetches only what the lake lacks. A FRED rerun starts over instead, so a dead FRED run continues with `--resume` (`refresh` prints the command). Never `--force`; stop on a 403
 
 ## Publishing

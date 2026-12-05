@@ -34,6 +34,8 @@ column names. Its docstrings are the API reference; the layout and lineage model
 | Session settings (`threads`, flush thresholds) set before the transaction | Used | They are per connection, and each sink opens its own |
 | Nested transactions, savepoints | Not done | DuckDB has none |
 
+Concurrent writers and the commit retry count: [concurrency.md](concurrency.md).
+
 ## Constraints and schema
 
 | Pattern | Status | Why, and what was observed |
@@ -90,14 +92,6 @@ Traps, each of which cost a debugging session:
    `dd_scrape._lineage.stamp` rejects one and converts any other zone.
 8. **DuckDB results are `tuple[Any, ...]`.** Annotate them `list[tuple[object, ...]]` and narrow with `isinstance`
    or `match`, so no `Any` reaches typed code.
-
-## Concurrency
-
-| Pattern | Status | Why, and what was observed |
-|---|---|---|
-| `set ducklake_max_retry_count = 100` on every connection | Used | Measured on the SQLite catalog the lake first had, where writers of different tables contend for one write lock: at DuckLake's default of 10, five processes lost 1 to 4 of 140 commits to `database is locked`; at 100, none in that test. It is not enough under heavy writers: in a five-dataset parallel rebuild (2026-11-11) every dataset still lost commits to `database is locked` while the HMDA and QCEW sinks were writing, and two did not finish within three reruns. The rerun is the backstop |
-| One writer process per table | Used | Writers of one table conflict whatever the setting, even on different partitions (about half of all commits lost with three writers). The loser writes nothing and leaves no orphan files |
-| Splitting one dataset's fetch across processes | Rejected | They would share tables |
 
 ## Storage
 
