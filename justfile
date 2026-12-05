@@ -1,57 +1,178 @@
-# .env holds the lake catalog's Postgres connection (PG*), read by libpq in every recipe
+# Every recipe runs from the repo root whatever the cwd, which the lake needs: duckdata/, .cache/
+# and incubator/ are all cwd-relative. `.env` (cp .env.example .env) holds the catalog Postgres's
+# PG* connection and FRED_API_KEY; just exports it to every recipe, which a bare `uv run` does not
+# (that needs `--env-file .env` or `export UV_ENV_FILE=.env`).
 set dotenv-load
+set positional-arguments
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
-default:
-    @just --list
+# The lake.data tables each dataset's clean build writes (`dd-clean bls build --help` lists them),
+# all of a dataset in one dd-clean process: two writers of one table conflict.
+oews_tables := "oews.national_occupation oews.national_industry oews.national_ownership oews.state oews.metro oews.metro_division oews.nonmetro oews.series"
+ces_tables := "ces.monthly ces.annual ces.diffusion ces.collection_rates"
+sae_tables := "sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_annual sae.metro_division_monthly sae.metro_division_annual sae.new_york_city_monthly sae.new_york_city_annual sae.diffusion_index"
+qcew_tables := "qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual"
 
-# Typecheck, format, and lint
-check: console-check
-    uv run pyrefly check
-    uv run ruff format
-    uv run ruff check --fix
-    uv run sqlfluff fix .
+_default:
+    @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
 
-# Run unit tests
-test: console-test
-    uv run pytest
+# compose bind-mounts duckdata/postgres without creating it, and runs Postgres as UID:GID (default
+# 1000:1000), so pass ours: the data directory stays ours to delete. Idempotent; a no-op when up.
+[doc('Start the catalog Postgres (compose.yaml, on the PGPORT of .env) and wait until it is healthy')]
+[group('lake')]
+postgres:
+    @test -f .env || { echo 'no .env: cp .env.example .env (then set FRED_API_KEY for FRED fetches)' >&2; exit 1; }
+    @mkdir -p duckdata/postgres
+    env UID="$(id -u)" GID="$(id -g)" docker compose up -d --wait
 
-# Hatch and migrate the lake, then fetch the default BLS files into it
-seed:
+# `incubate init` is idempotent (egg.sql is all IF NOT EXISTS), so it is safe on an existing lake.
+[doc('Hatch the lake if new, then apply pending incubator/V*.sql; run alone: it locks duckdata/incubator.duckdb')]
+[group('lake')]
+migrate: postgres
     uv run incubate init
     uv run incubate migrate
-    uv run dd-scrape bls fetch
 
-clean-slate:
+# Needs a migrated lake (`just migrate`), which this does not run itself: incubate locks
+# duckdata/incubator.duckdb, so parallel refreshes would fail on it. One writer process per table:
+# never split a dataset across processes, but different datasets may run in parallel shells
+# (`just refresh qcew` beside `just refresh hmda`). A dataset's build starts only after its own
+# fetch exited 0. download.bls.gov serves oews, ces and sae behind Akamai, so their fetches queue on
+# one lock; the two big-memory steps (QCEW's build, HMDA's sink) on another; and each FRED process
+# paces itself to the key's whole 120 requests a minute, so the two FRED fetches on a third.
+# A failure stops the run and says how to retry: BLS and HMDA rerun the same refresh (a fetch
+# downloads only what the lake lacks, a build is idempotent), but a FRED rerun starts over, so a
+# dead FRED run continues with --resume. Stop on a 403. Never --force.
+[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS only), in order, under the host and memory locks')]
+[group('lake')]
+refresh +datasets: postgres
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for dataset in "$@"; do
+      case "$dataset" in
+        oews|ces|sae|qcew|hmda) ;;
+        fred-series|fred-catalog) [[ -n "${FRED_API_KEY:-}" ]] || { echo "$dataset needs FRED_API_KEY in .env" >&2; exit 2; } ;;
+        *) echo "unknown dataset '$dataset': one of oews ces sae qcew hmda fred-series fred-catalog" >&2; exit 2 ;;
+      esac
+    done
+    mkdir -p .cache
+    bls=.cache/download.bls.gov.lock heavy=.cache/heavy.lock fred=.cache/api.stlouisfed.org.lock
+    for dataset in "$@"; do
+      case "$dataset" in
+        oews) flock "$bls" uv run dd-scrape bls fetch --db oe && uv run dd-clean bls build {{ oews_tables }} ;;
+        ces) flock "$bls" uv run dd-scrape bls fetch --db ce && uv run dd-clean bls build {{ ces_tables }} ;;
+        sae) flock "$bls" uv run dd-scrape bls fetch --db sm && uv run dd-clean bls build {{ sae_tables }} ;;
+        qcew) uv run dd-scrape bls fetch --db qcew && flock "$heavy" uv run dd-clean bls build {{ qcew_tables }} ;;
+        hmda) flock "$heavy" uv run dd-scrape ffiec hmda fetch ;;
+        fred-series) flock "$fred" uv run dd-scrape fred series fetch ;;
+        fred-catalog) flock "$fred" uv run dd-scrape fred catalog fetch ;;
+      esac || {
+        status=$?
+        case "$dataset" in
+          fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
+                    "flock $fred uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
+          *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
+               "after 30 s, then 60 s, then 120 s" >&2 ;;
+        esac
+        [[ "$dataset" == "${@: -1}" ]] || echo "the datasets after $dataset did not run" >&2
+        exit "$status"
+      }
+    done
+
+# QCEW (~11 GB of zips) is opt-in: `just refresh qcew` once seeded.
+[doc('Hatch and migrate the lake, then fetch and build the default datasets: OEWS, CES and SAE')]
+[group('lake')]
+seed: migrate (refresh "oews" "ces" "sae")
+
+# Wipes ~30 GB of downloads and the whole lake. Afterwards the lake is empty but migrated: refresh
+# the datasets you need (README.md, "Rebuilding the lake from nothing").
+[confirm('Delete .cache/ (every download), duckdata/ (the lake, its catalog and migration state) and restart Postgres? [y/N]')]
+[doc('Wipe the download cache and the lake, then restart Postgres and hatch an empty migrated lake')]
+[group('lake')]
+clean-slate: && migrate
     docker compose down
-    rm -rf .cache/
-    rm -rf duckdata/
-    mkdir -p duckdata/postgres
-    docker compose up -d --wait
+    rm -rf .cache/ duckdata/
 
-# Browse the lake in harlequin
-ducklake-harlequin:
-    uv run harlequin -a duckdb ducklake:postgres:
+# The catalog stores the data path as duckdata/, relative, so this only finds the parquet from the
+# repo root. Writing here while a refresh runs conflicts with it; extra args go to harlequin.
+[doc('Browse and query the lake in harlequin')]
+[group('lake')]
+harlequin *args: postgres
+    uv run harlequin -a duckdb ducklake:postgres: "$@"
 
-# Build the lake console's local lake (catalog.duckdb + hardlinked parquet) served by vite
-console-lake:
-    uv run dd-flock build http://localhost:5173/duckdata/ --out packages/dd_console/.lake
+# Read-only (bar installing the console's node_modules) and needs no Postgres. Runs every checker
+# and reports all failures, not just the first.
+[doc('Typecheck, format-check and lint Python, SQL and the console without changing a tracked file')]
+[group('dev')]
+check: _console-deps
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=()
+    uv run pyrefly check || failed+=(pyrefly)
+    uv run ruff format --check || failed+=('ruff format')
+    uv run ruff check || failed+=('ruff check')
+    uv run sqlfluff lint . || failed+=(sqlfluff)
+    pnpm --dir packages/dd_console check || failed+=(console)
+    if (( ${#failed[@]} )); then
+      printf 'failed: %s\n' "${failed[*]}" >&2
+      echo 'just fix applies what can be fixed automatically' >&2
+      exit 1
+    fi
 
-# Install the lake console's pinned JS dependencies
-console-install:
+# ruff's fixes go first (pyproject.toml enables its unsafe fixes) and the formatter after, as fixes
+# can leave code unformatted. Fixers only report what they cannot fix: `check` then lists it.
+[doc('Apply every automatic fix (ruff, sqlfluff, eslint, prettier), then check what is left')]
+[group('dev')]
+fix: _console-deps && check
+    -uv run ruff check --fix --quiet
+    uv run ruff format
+    -uv run sqlfluff fix . --quiet
+    -pnpm --dir packages/dd_console fix
+
+# A test that needs a lake gets a throwaway database on the compose Postgres (conftest.py); none
+# touches the developer's lake, but Postgres must be up and PG* loaded.
+[doc('Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the console unit tests too')]
+[group('dev')]
+test *args: postgres
+    #!/usr/bin/env bash
+    set -euo pipefail
+    uv run pytest "$@"
+    if (( $# == 0 )); then "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test; fi
+
+# --frozen-lockfile: install exactly the pinned versions and fail rather than rewrite pnpm-lock.yaml.
+[private]
+_console-deps:
     pnpm --dir packages/dd_console install --frozen-lockfile
 
-# Serve the lake console and its local lake on http://localhost:5173/
-console-dev: console-install console-lake
+# The hardlinks need .lake on the same filesystem as duckdata/. Rerun after the lake changes: the
+# console then reports the lake was republished.
+[doc('Publish the local lake into packages/dd_console/.lake, served by vite at http://localhost:5173/')]
+[group('console')]
+console-lake: postgres
+    uv run dd-flock build http://localhost:5173/duckdata/ --out packages/dd_console/.lake
+
+[doc('Serve the lake console over the freshly published local lake on http://localhost:5173/')]
+[group('console')]
+console-dev: _console-deps console-lake
     pnpm --dir packages/dd_console dev
 
-# Typecheck, lint and format-check the lake console
-console-check: console-install
-    pnpm --dir packages/dd_console check
+[doc('Run the console unit tests (vitest, real duckdb-wasm in Node); args filter them')]
+[group('console')]
+console-test *args: _console-deps
+    pnpm --dir packages/dd_console test "$@"
 
-# Run the lake console's unit tests
-console-test: console-install
-    pnpm --dir packages/dd_console test
+# Playwright starts its own vite on 5173 (strictPort, never reusing one) and servers on 8841-8843.
+[doc('Run the console end-to-end tests (Playwright, headless Chromium) on the published local lake; args go to playwright')]
+[group('console')]
+console-e2e *args: _console-deps console-lake
+    @! (exec 3<>/dev/tcp/localhost/5173) 2>/dev/null || { echo 'port 5173 is in use (a running just console-dev?): stop it, playwright serves its own' >&2; exit 1; }
+    pnpm --dir packages/dd_console e2e "$@"
 
-# Run the lake console's end-to-end tests against the local lake
-console-e2e: console-install console-lake
-    pnpm --dir packages/dd_console e2e
+# Production. wrangler uploads only the files Cloudflare lacks: a publish with no lake change sends
+# the ~10 MB catalog; a first upload of the whole lake takes about an hour.
+[confirm('Deploy the console and the local lake to production, https://mallard.fish? [y/N]')]
+[doc('Deploy the console and the local lake to https://mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one (~14 GB download)')]
+[group('publish')]
+publish *args: postgres
+    @[[ $# -eq 0 || ( $# -eq 1 && $1 == --verify ) ]] || { echo 'publish takes no argument but --verify' >&2; exit 2; }
+    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
+    scripts/publish-pages.sh "$@"

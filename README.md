@@ -54,31 +54,28 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V16__raw_fred_series.sql` creates `lake.raw.fred.series` and declares the four tables that hold any FRED series: `observations` (one row per value an observation has held: `date` is the effective date and `realtime_start` the as-at date, the ALFRED vintage, null for a series ALFRED does not hold; insert-only, because FRED stops serving old observations of licence-windowed series), and `series`, `release` and `tags` (the versions of a series' metadata, its release over time and its tags). NOT NULL on every column but the realtime columns, `link` and `notes` (`docs/knowledge-base/fred/series/as_at_dates.md`); `dd-scrape fred series fetch` fills them, and their columns must match each `dd_scrape.fred.series.COLUMNS[table]` exactly
 - `V17__raw_fred_catalog_row_groups.sql` sets `parquet_row_group_size` to 20,000 rows for `lake.raw.fred.catalog`: FRED's `notes` make a default row group of `category_series` up to 16.6 MB, which carried one file past the Pages limit (29.3 MiB); the largest is now 16.3 MiB
 - A schema change ships as a new `V18+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
-- `duckdata/` is generated state and git-ignored. The lake's catalog is a Postgres on port 6543 (`compose.yaml`), its data in `duckdata/postgres/`: `cp .env.example .env` and `mkdir -p duckdata/postgres && docker compose up -d --wait` before anything else. `just` loads `.env`; a bare `uv run` needs `--env-file .env` or `export UV_ENV_FILE=.env`. `uv run incubate init` recreates the lake, and `just seed` runs `init`, `migrate` and the default `dd-scrape bls fetch` in one go
+- `duckdata/` is generated state and git-ignored. The lake's catalog is a Postgres on port 6543 (`compose.yaml`), its data in `duckdata/postgres/`: `cp .env.example .env`, then `just postgres` (creates `duckdata/postgres` and starts it) before anything else. `just` loads `.env` and starts Postgres for every recipe that needs it; a bare `uv run` needs `--env-file .env` or `export UV_ENV_FILE=.env`. `just migrate` runs `incubate init` (idempotent: it hatches the lake only if new) and `incubate migrate`; `just seed` runs that, then fetches and builds OEWS, CES and SAE. `just` with no arguments lists every recipe
 
 ## Rebuilding the lake from nothing
 
-The short form; the commands per dataset, the concurrency rules and the verification queries are in `packages/dd_scrape/README.md` ("Full rebuild"). Run from the repo root (the lake path and `.cache` are cwd-relative), never with `python -O` (the checks are `assert`s). Needs about 30 GB of cache and 35 GB of lake; about 35-40 minutes with the five datasets in parallel.
+The short form; the commands per dataset, the concurrency rules and the verification queries are in `packages/dd_scrape/README.md` ("Full rebuild"). Run from the repo root (the lake path and `.cache` are cwd-relative), never with `python -O` (the checks are `assert`s). Needs about 30 GB of cache and 35 GB of lake; about 35-40 minutes with the five BLS and HMDA datasets in parallel.
 
 ```sh
 # 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
-export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
-just clean-slate                      # rm -rf .cache/ duckdata/ : cache, lake, catalog and migration state; restarts the compose Postgres
-uv run incubate init
-uv run incubate migrate               # V1..V17
-mkdir -p .cache                       # home of the lock files below
+just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V17)
 
-# 2. one process per dataset, in parallel; within a dataset, in order
-flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db oe && uv run dd-clean bls build oews.national_occupation oews.national_industry oews.national_ownership oews.state oews.metro oews.metro_division oews.nonmetro oews.series
-flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db ce && uv run dd-clean bls build ces.monthly ces.annual ces.diffusion ces.collection_rates
-flock .cache/download.bls.gov.lock uv run dd-scrape bls fetch --db sm && uv run dd-clean bls build sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_annual sae.metro_division_monthly sae.metro_division_annual sae.new_york_city_monthly sae.new_york_city_annual sae.diffusion_index
-uv run dd-scrape bls fetch --db qcew && flock .cache/heavy.lock uv run dd-clean bls build qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual
-flock .cache/heavy.lock uv run dd-scrape ffiec hmda fetch
+# 2. one shell per dataset, in parallel; each fetches, then builds its lake.data tables
+just refresh oews
+just refresh ces
+just refresh sae
+just refresh qcew
+just refresh hmda
+just refresh fred-series fred-catalog # needs FRED_API_KEY; about 100 minutes, nearly all the catalog crawl
 ```
 
 - One writer process per table: never split one dataset across processes. A dataset's build starts only after its own fetch has exited 0
-- `download.bls.gov` serves `oe`, `ce` and `sm`, so those three fetches queue on one lock; `heavy.lock` keeps the two big-memory steps (the HMDA sink, the QCEW build) apart
-- Full history needs no flag: on an empty lake every file is "never sunk". On a non-zero exit rerun the same command (after 30 s, 60 s, then 120 s): a rerun fetches only what the lake lacks. Never `--force`; stop on a 403
+- `download.bls.gov` serves `oe`, `ce` and `sm`, so `refresh` queues those three fetches on `.cache/download.bls.gov.lock`; `.cache/heavy.lock` keeps the two big-memory steps (the HMDA sink, the QCEW build) apart; and each FRED process paces itself to the key's whole 120 requests a minute, so the two FRED fetches queue on `.cache/api.stlouisfed.org.lock`. The justfile holds each dataset's commands
+- Full history needs no flag: on an empty lake every file is "never sunk". On a non-zero exit rerun the same command (after 30 s, 60 s, then 120 s): a rerun fetches only what the lake lacks. A FRED rerun starts over instead, so a dead FRED run continues with `--resume` (`refresh` prints the command). Never `--force`; stop on a 403
 
 ## Publishing
 
@@ -90,8 +87,8 @@ from duckdata.data.bls.ces.annual limit 10;
 ```
 
 ```sh
-scripts/publish-pages.sh              # build the console and dd-flock build into site/, then wrangler pages deploy site (needs CLOUDFLARE_API_TOKEN)
-scripts/publish-pages.sh --verify     # then dd-flock verify the published lake against the local one (downloads ~14 GB, ~6 min)
+just publish                          # asks first; scripts/publish-pages.sh: build the console and dd-flock build into site/, then wrangler pages deploy site (needs CLOUDFLARE_API_TOKEN)
+just publish --verify                 # then dd-flock verify the published lake against the local one (downloads ~14 GB, ~6 min)
 ```
 
 - Every deployment lists the whole lake, but wrangler uploads only the files Cloudflare does not hold yet: a publish with no lake change uploads just the rebuilt catalog (~10 MB), while a first upload of the whole lake takes about an hour at ~4 MB/s
