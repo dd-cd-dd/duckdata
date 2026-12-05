@@ -1,12 +1,13 @@
 """``dd-scrape fred series fetch`` against a fake ``api.stlouisfed.org`` and a real ``tmp_path``
 lake (V16): the whole plan for a revised series and one ALFRED does not hold, with ranges of 2
 vintage dates and pages of 2 to 4, a second and a third pull, an id FRED does not know, and a
-stopped run resumed after its last range outgrew what one request may span.
+stopped run resumed.
 
 ``Fred`` stands in for the socket only and answers as the probes recorded FRED: a value's
-interval cut to the range asked, one vintage counted more for a bound that is not one, a request
-or cache date where no range is asked, and its two 400s that are answers. The pacing, the
-retries and the held files, ``dd_scrape.fred._api``'s, are ``test_fred.py``'s.
+interval cut to the range asked, a request or cache date where no range is asked, and the 400
+that is an answer; it fails a request that spans more vintage dates than FRED allows, where FRED
+counts one more for a bound that is not one. The pacing, the retries and the held files,
+``dd_scrape.fred._api``'s, are ``test_fred.py``'s.
 """
 
 import gzip
@@ -178,12 +179,7 @@ class Fred(HTTPAdapter):
         if ranged and sid in self.snap:
             raise BadRequestError(NOT_IN_ALFRED)
         assert ranged or sid in self.snap or endpoint == "series/tags", "a cache date was asked for"
-        if endpoint == "series/observations" and spanned > CAP:
-            raise BadRequestError(
-                f"Bad Request.  There are {spanned} vintage dates in the specified real-time "
-                f"period: {first} to {last}.  This exceeds the maximum number of vintage dates "
-                f"allowed for this file type ({CAP})."
-            )
+        assert endpoint != "series/observations" or spanned <= CAP, "more vintages than FRED allows"
         match endpoint:
             case "series/vintagedates":
                 return "vintage_dates", [v for v in vintages if first <= v <= last]
@@ -428,9 +424,7 @@ def test_an_id_fred_does_not_know_lands_nothing(fred: Fred, lake: Lake) -> None:
     assert sum(landed(lake).values()) == 0
 
 
-def test_a_stopped_run_resumes_and_cuts_a_range_that_outgrew_one_request_again(
-    fred: Fred, lake: Lake
-) -> None:
+def test_a_stopped_run_resumes_without_refetching_what_it_holds(fred: Fred, lake: Lake) -> None:
     with pytest.raises(SystemExit, match="--resume: no run under"):
         fetch("REVISED", "SNAP", "--resume")
     last = ranged("2020-05-10", "9999-12-31", 0)
@@ -440,25 +434,10 @@ def test_a_stopped_run_resumes_and_cuts_a_range_that_outgrew_one_request_again(
     (run_dir,) = RUNS.iterdir()
     assert sum(landed(lake).values()) == 0
     assert len(list(run_dir.rglob("*.json.gz"))) == len(fred.sent) - 1
-    # three vintages later the range from 2020-05-10 on holds four: FRED refuses it, and it is
-    # cut again on the vintage dates FRED lists for it now
-    fred.revised["REVISED"] += [
-        ("2020-04-01", "2020-06-10", "5.5"),
-        ("2020-05-01", "2020-07-10", "6"),
-        ("2020-05-01", "2020-08-10", "."),
-    ]
-    again = "series/vintagedates?series_id=REVISED&realtime_start=2020-05-10"
-    again += "&realtime_end=9999-12-31&limit=4&offset=0"
     asked = len(fred.sent)
     fetch("REVISED", "SNAP", "--resume")
     assert set(fred.sent[asked:]).isdisjoint(set(fred.sent[:asked]) - {last})
     assert fred.sent[asked:].count(last) == 1
-    assert sorted(what for what in fred.sent[asked:] if "2020-05-10" in what) == [
-        ranged("2020-05-10", "2020-07-09", 0),
-        ranged("2020-05-10", "2020-07-09", 3),
-        last,
-        again,
-    ]
     assert list(RUNS.iterdir()) == [run_dir]
     assert observations(lake) == served(fred)
-    assert landed(lake) == {**ROWS, "observations": 16}
+    assert landed(lake) == ROWS

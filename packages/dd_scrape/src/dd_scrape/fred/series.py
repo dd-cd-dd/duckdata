@@ -51,7 +51,7 @@ class Endpoint(NamedTuple):
     """FRED's largest page; 0 where the endpoint does not page."""
     answer: bytes = b""
     """What the message of a 400 holds when it is FRED's answer, held as a response whose list
-    reads null: the series has no vintage, or more than the range asked may span."""
+    reads null: ALFRED does not hold the series."""
 
     @property
     def page(self) -> pl.Schema:
@@ -100,13 +100,7 @@ ENDPOINTS: Final[Mapping[Name, Endpoint]] = {
     "vintagedates": Endpoint(
         "series/vintagedates", "vintage_dates", pl.String(), 10000, b"does not exist in ALFRED"
     ),
-    "observations": Endpoint(
-        "series/observations",
-        "observations",
-        ITEMS["observations"],
-        100000,
-        b"exceeds the maximum number of vintage dates",
-    ),
+    "observations": Endpoint("series/observations", "observations", ITEMS["observations"], 100000),
     "series": Endpoint("series", "seriess", ITEMS["series"]),
     "release": Endpoint("series/release", "releases", ITEMS["release"]),
     "tags": Endpoint("series/tags", "tags", ITEMS["tags"], 1000),
@@ -129,11 +123,9 @@ def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
     """Hold ``r``'s response in ``run_dir`` unless it is held; the requests it leads to.
 
     None once the crawl stopped. A page leads to the next of its listing. A series' vintage dates
-    lead to the rest of the plan: its observations over the range they were asked for, one request
-    per ``VINTAGES`` of them, and, where that range is FRED's default, its metadata and release
-    over the whole range and its tags; all four without a range where ALFRED does not hold the
-    series. Observations whose range has outgrown ``VINTAGES`` since it was cut (a run resumed
-    days later) lead to the vintage dates of that range, to cut it again.
+    lead to the rest of the plan: its observations over the whole realtime range, one request per
+    ``VINTAGES`` of them, its metadata and release over that range, and its tags; all four
+    without a range where ALFRED does not hold the series.
     """
     e = ENDPOINTS[r.endpoint]
     what = (
@@ -148,27 +140,26 @@ def fetch(api: _api.Api, run_dir: Path, r: Request) -> list[Request]:
         return []
     page = pl.read_ndjson(held, schema=e.page)
     count: int | None = page["count"].item()
-    if page[e.items].has_nulls():  # FRED's answer: more vintages than the range may span, or none
-        again = r.endpoint == "observations"
-        return (
-            [r._replace(endpoint="vintagedates")] if again else [Request(t, r.id) for t in COLUMNS]
-        )
+    if page[e.items].has_nulls():  # FRED's answer: ALFRED does not hold the series
+        return [Request(t, r.id) for t in COLUMNS]
     if count is not None and r.offset + e.limit < count:
         return [r._replace(offset=r.offset + e.limit)]
     if r.endpoint != "vintagedates":
         return []
     cuts: list[str] = (
-        pl.scan_ndjson(held.with_name(f"{r.id}_{r.start}_{r.end}_*.json.gz"), schema=e.page)
+        pl.scan_ndjson(held.with_name(f"{r.id}___*.json.gz"), schema=e.page)
         .select(pl.col(e.items).explode().sort().gather_every(VINTAGES, VINTAGES))
         .collect()
         .to_series()
         .to_list()
     )
-    starts = [r.start or FIRST, *cuts]
-    ends = [*((date.fromisoformat(cut) - timedelta(1)).isoformat() for cut in cuts), r.end or LAST]
-    windows = [Request("observations", r.id, *window) for window in zip(starts, ends, strict=True)]
-    whole = [Request("series", r.id, FIRST, LAST), Request("release", r.id, FIRST, LAST)]
-    return windows if r.start else [*windows, *whole, Request("tags", r.id)]
+    ends = [*((date.fromisoformat(cut) - timedelta(1)).isoformat() for cut in cuts), LAST]
+    return [
+        *(Request("observations", r.id, *w) for w in zip([FIRST, *cuts], ends, strict=True)),
+        Request("series", r.id, FIRST, LAST),
+        Request("release", r.id, FIRST, LAST),
+        Request("tags", r.id),
+    ]
 
 
 def crawl(key: str, run_dir: Path, ids: Sequence[str]) -> None:
@@ -211,7 +202,7 @@ def land(run: Run, ids: Sequence[str]) -> dict[Table, int]:
                     e.items,
                     ranged=pl.col("realtime_start") != pl.col("realtime_end"),
                 )
-                .explode(e.items, keep_nulls=False)
+                .explode(e.items)
                 .unnest(e.items)
                 .with_columns(pl.when(pl.col("ranged")).then(cs.starts_with("realtime_")))
             )

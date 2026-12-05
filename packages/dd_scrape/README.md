@@ -399,8 +399,7 @@ as-at date is missing, in `docs/knowledge-base/fred/series/`.
   the rows whose value differs from the one before, which is FRED's own row over the whole range.
 - **Schedule, retries, resume.** As the catalog: `dd_scrape.fred._api`, one file per response in
   `.cache/raw/fred/series/<stamp>/<endpoint>/<id>_<realtime_start>_<realtime_end>_<offset>.json.gz`. `--resume`
-  continues the latest run for the ids given; a range that gained vintage dates since it was cut asks for its own
-  vintage dates and is cut again.
+  continues the latest run for the ids given.
 - **Landing.** One transaction once every response is held. `observations` is insert-only: a row is written unless
   the row most recently sourced for its (`series_id`, `date`, `realtime_start`) has the same `value`, so a second pull
   adds nothing and what FRED stops serving stays. The series' rows in `series`, `release` and `tags` are replaced.
