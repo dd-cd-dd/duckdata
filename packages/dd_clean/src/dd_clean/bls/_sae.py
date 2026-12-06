@@ -27,8 +27,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import read, replace, verified
-from dd_clean.bls._oews import DataTable, Table, _refuse
+from dd_clean._polars import DataTable, read, refuse, replace, verified
+from dd_clean.bls._oews import Table
 from dd_scrape.bls import LINEAGE_SCHEMA, SM, bls_table, file_schema
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
@@ -502,7 +502,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
     target, schema, key = SAE_TABLES[name]
     route, grain = _SHAPES[name]
     routes: str = " + ".join(f"coalesce(({p})::integer, 0)" for p in _ROUTES.values())
-    _refuse(
+    refuse(
         target,
         "routed",
         "every series of raw.bls.sae.series and raw.bls.sae.data_1_alldata is on exactly one "
@@ -516,7 +516,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
             ]
         ).sort("file", "series_id"),
     )
-    _refuse(
+    refuse(
         target,
         "annual_unadjusted",
         "no seasonally adjusted series of the route has an M13 (BLS averages unadjusted series "
@@ -544,7 +544,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
             )
             .filter(pl.col("level").is_in(["sector", "naics3", "naics4", "naics5_6"]))
         )
-        _refuse(
+        refuse(
             target,
             "levels_disjoint",
             nesting,
@@ -566,13 +566,13 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
         observed: pl.LazyFrame = (
             published.filter(pl.col("year").is_between(first, last)).collect().lazy()
         )
-        _refuse(
+        refuse(
             target,
             "unique_key",
             f"one row per {key} (a label table that repeats a code repeats rows).",
             frame.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
         )
-        _refuse(
+        refuse(
             target,
             "labels_found",
             "only the nullable measures are null (an unknown industry, supersector, state, area, "
@@ -580,7 +580,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
             "employment leaves employment_not_seasonally_adjusted null).",
             frame.filter(pl.any_horizontal(pl.col(required).is_null())).select(required),
         )
-        _refuse(
+        refuse(
             target,
             "effective_matches_period",
             f"{EFFECTIVE_DATE} is the first of the month after date (January 1 of year + 1 on an "
@@ -613,7 +613,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
                 how="semi",
             )
         )
-        _refuse(
+        refuse(
             target,
             "values_reconcile",
             "per year and measure, the table holds as many non-null values as raw.bls.sae "
@@ -650,7 +650,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
             .sort("year", "measure"),
         )
         if route != "diffusion":
-            _refuse(
+            refuse(
                 target,
                 "levels_disjoint",
                 nesting,
@@ -667,7 +667,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
                     )
                 ),
             )
-        _refuse(
+        refuse(
             target,
             "counts_whole",
             "every jobs value (types 01, 06) is a whole number of jobs, so the bigint loses "
@@ -677,7 +677,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
                 & ((thousands - thousands.round()).abs() > 1e-3)
             ).select("series_id", "year", "period", "value"),
         )
-        _refuse(
+        refuse(
             target,
             "footnote_whole_row",
             "footnote P is on all or none of a row's observations, so preliminary is exact.",
@@ -688,7 +688,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
             .sort("year", "period", "state_code", "area_code", "industry_code"),
         )
         vintages.append(observed.select(AS_AT_DATE).unique().collect())
-    _refuse(
+    refuse(
         target,
         "one_vintage",
         "every observation read is from one upload of sm.data.1.AllData (each upload restates "

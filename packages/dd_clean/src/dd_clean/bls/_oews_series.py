@@ -15,15 +15,8 @@ from typing import Final, Literal
 import duckdb
 import polars as pl
 
-from dd_clean._polars import read, replace, verified
-from dd_clean.bls._oews import (
-    _CROSS_INDUSTRY_OWNERS,
-    _METHODOLOGY_CODE,
-    _SPLIT_OWNERS,
-    DataTable,
-    _raw,
-    _refuse,
-)
+from dd_clean._polars import DataTable, read, refuse, replace, verified
+from dd_clean.bls._oews import _CROSS_INDUSTRY_OWNERS, _METHODOLOGY_CODE, _SPLIT_OWNERS, _raw
 from dd_scrape.bls import LINEAGE_SCHEMA
 from duckdata import EFFECTIVE_DATE, LINEAGE, table
 
@@ -255,13 +248,13 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
     """
     _, schema, key = OEWS_SERIES
     labels: list[str] = [c for c in schema if c != "value"]
-    _refuse(
+    refuse(
         OEWS_SERIES.name,
         "unique_key",
         "one row per series_id (a label table that repeats a code repeats rows).",
         built.lazy().group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
-    _refuse(
+    refuse(
         OEWS_SERIES.name,
         "labels_found",
         "only value is null (an observation without a series, a code without a name, a year "
@@ -269,7 +262,7 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
         "footnote the build does not know leaves a label null).",
         built.lazy().filter(pl.any_horizontal(pl.col(labels).is_null())).select(labels),
     )
-    _refuse(
+    refuse(
         OEWS_SERIES.name,
         "value_matches_status",
         "value is null exactly when value_status is not published.",
@@ -277,7 +270,7 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
         .filter(pl.col("value").is_null() != (pl.col("value_status") != "published"))
         .select(*key, "value", "value_status"),
     )
-    _refuse(
+    refuse(
         OEWS_SERIES.name,
         "effective_matches_period",
         f"{EFFECTIVE_DATE} is April 1 of the year after the row's (May of a year is scheduled "
@@ -289,7 +282,7 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
     observed: pl.LazyFrame = read(
         con, *_raw("oe.data.1.AllData"), columns=["series_id", "year", "period"]
     )
-    _refuse(
+    refuse(
         OEWS_SERIES.name,
         "single_period",
         "data_1_alldata holds one (year, period), the annual A01 (time.series is the current "
@@ -300,7 +293,7 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
         .sort("year", "period"),
     )
     listed: pl.LazyFrame = read(con, *_raw("oe.series"), columns=["series_id"])
-    _refuse(
+    refuse(
         OEWS_SERIES.name,
         "rows_reconcile",
         "the rows are the series of raw.bls.oews.series and the observations of "

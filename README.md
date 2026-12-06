@@ -53,7 +53,8 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `V15__raw_fred_catalog.sql` creates `lake.raw.fred` and `lake.raw.fred.catalog` and declares the six tables `dd-scrape fred catalog fetch` replaces together, NOT NULL on every column but `link` and `notes` (null where FRED omits the key); their columns must match each `dd_scrape.fred.catalog.SWEEPS[table].columns` exactly
 - `V16__raw_fred_series.sql` creates `lake.raw.fred.series` and declares the four tables that hold any FRED series: `observations` (one row per value an observation has held: `date` is the effective date and `realtime_start` the as-at date, the ALFRED vintage, null for a series ALFRED does not hold; insert-only, because FRED stops serving old observations of licence-windowed series), and `series`, `release` and `tags` (the versions of a series' metadata, its release over time and its tags). NOT NULL on every column but the realtime columns, `link` and `notes` (`docs/knowledge-base/fred/series/as_at_dates.md`); `dd-scrape fred series fetch` fills them, and their columns must match each `dd_scrape.fred.series.COLUMNS[table]` exactly
 - `V17__raw_fred_catalog_row_groups.sql` sets `parquet_row_group_size` to 20,000 rows for `lake.raw.fred.catalog`: FRED's `notes` make a default row group of `category_series` up to 16.6 MB, which carried one file past the Pages limit (29.3 MiB); the largest is now 16.3 MiB
-- A schema change ships as a new `V18+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
+- `V18__data_fred_series.sql` creates `lake.data.fred` and `lake.data.fred.series` and declares `observations`, which `dd-clean fred build` replaces whole: one row per published version of each value, keyed (`series_id`, `date`, `dd_as_at_date`), `latest` marking the current one; `dd_as_at_date` is the value's ALFRED vintage at 00:00 America/Chicago (FRED's `Last-Modified` where ALFRED holds none, `as_at_basis`), `dd_effective_date` FRED's `date`. NOT NULL on every column but `value` (null where FRED sent `.`); its columns must match `dd_clean.fred.OBSERVATIONS` exactly (`docs/knowledge-base/fred/series/clean_tables.md`)
+- A schema change ships as a new `V19+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
 - `duckdata/` is generated state and git-ignored. The lake's catalog is a Postgres on port 6543 (`compose.yaml`), its data in `duckdata/postgres/`: `cp .env.example .env`, then `just postgres` (creates `duckdata/postgres` and starts it) before anything else. `just` loads `.env` and starts Postgres for every recipe that needs it; a bare `uv run` needs `--env-file .env` or `export UV_ENV_FILE=.env`. `just migrate` runs `incubate init` (idempotent: it hatches the lake only if new) and `incubate migrate`; `just seed` runs that, then fetches and builds OEWS, CES and SAE. `just` with no arguments lists every recipe
 
 ## Rebuilding the lake from nothing
@@ -62,7 +63,7 @@ The short form; the commands per dataset, the rules and the verification queries
 
 ```sh
 # 1. serial preamble: finish it before anything else starts (incubate locks duckdata/incubator.duckdb)
-just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V17)
+just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V18)
 
 # 2. one shell per dataset, in parallel; each fetches, then builds its lake.data tables
 just refresh oews

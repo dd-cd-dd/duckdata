@@ -6,7 +6,7 @@ geographies or ownerships. Seven are built from the yearly all-data workbooks
 ``national_industry`` and ``national_ownership`` split the nation's rows, ``state``, ``metro``,
 ``metro_division`` and ``nonmetro`` the rows of every other area. The eighth, ``series``, is the
 current ``time.series`` release (``dd_clean.bls._oews_series``), which reuses ``_METHODOLOGY_CODE``,
-the two ownership maps, ``_raw`` and ``_refuse`` from here. The design:
+the two ownership maps and ``_raw`` from here. The design:
 ``docs/knowledge-base/bls/oews/clean_tables.md``; the columns:
 ``incubator/V10__data_bls_oews_by_question.sql``.
 
@@ -23,7 +23,7 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import read, replace, verified
+from dd_clean._polars import DataTable, read, refuse, replace, verified
 from dd_scrape.bls import LINEAGE_SCHEMA, OE, bls_table, file_schema, oews
 from duckdata import EFFECTIVE_DATE, LINEAGE, table, tables
 
@@ -35,18 +35,6 @@ class Table(NamedTuple):
     """Qualified: ``lake.raw.bls.oews.series``, ``lake.data.bls.ces.monthly``."""
     schema: nw.Schema
     """Exact, order included."""
-
-
-class DataTable(NamedTuple):
-    """A table of ``lake.data.bls.oews`` as the polars builds write it."""
-
-    name: str
-    """Qualified: ``lake.data.bls.oews.state``."""
-    schema: pl.Schema
-    """Exact, order included: what the migration declares and a build returns."""
-    key: tuple[str, ...]
-    """Its unique key: a build merges and sorts by it and, DuckLake having no UNIQUE, the checks
-    assert it."""
 
 
 type OewsFile = Literal[
@@ -378,15 +366,6 @@ def _raw(name: str) -> tuple[str, pl.Schema]:
     return bls_table(name), pl.Schema({**oews.file_schema(name), **LINEAGE_SCHEMA})
 
 
-def _refuse(target: str, check: str, invariant: str, offending: pl.LazyFrame) -> None:
-    """``AssertionError`` naming ``check`` and up to five ``offending`` rows, if there is any."""
-    sample: pl.DataFrame = offending.head(5).collect()
-    assert sample.is_empty(), (  # noqa: S101
-        f"{target} failed check {check}: {invariant} Offending rows (up to 5):\n"
-        f"{sample.write_ndjson()}"
-    )
-
-
 def oews_years(con: duckdb.DuckDBPyConnection, table: OewsYearTable) -> list[int]:
     """The years ``table`` can be built for, ascending: those ``raw.bls.oews`` holds a workbook of.
 
@@ -616,13 +595,13 @@ def oews_checks(
     """
     target, schema, key = OEWS_TABLES[table]
     required: list[str] = [c for c in schema if c not in OEWS_MEASURES]
-    _refuse(
+    refuse(
         target,
         "unique_key",
         f"one row per {key}.",
         built.lazy().group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
-    _refuse(
+    refuse(
         target,
         "labels_found",
         "only measures are null (a year after the last verified one, an untitled code, a sector "
@@ -630,7 +609,7 @@ def oews_checks(
         "the build does not know leaves a label null).",
         built.lazy().filter(pl.any_horizontal(pl.col(required).is_null())).select(required),
     )
-    _refuse(
+    refuse(
         target,
         "effective_matches_period",
         f"{EFFECTIVE_DATE} is April 1 of the year after the row's (May of a year is scheduled "
@@ -657,7 +636,7 @@ def oews_checks(
         for area_type in types
         if area_type != "5" or year <= DIVISIONS_THROUGH
     )
-    _refuse(
+    refuse(
         target,
         "rows_reconcile",
         f"{year} holds one row per key of its workbook in raw.bls.oews, whose rows agree on "

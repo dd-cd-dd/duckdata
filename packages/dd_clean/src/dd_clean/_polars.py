@@ -14,12 +14,33 @@ rows are materialised, not batched: every build joins or groups them whole anywa
 """
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import duckdb
 import polars as pl
 
 from duckdata import transaction
+
+
+class DataTable(NamedTuple):
+    """A table of ``lake.data`` as the polars builds write it."""
+
+    name: str
+    """Qualified: ``lake.data.bls.oews.state``."""
+    schema: pl.Schema
+    """Exact, order included: what the migration declares and a build returns."""
+    key: tuple[str, ...]
+    """Its unique key: a build merges and sorts by it and, DuckLake having no UNIQUE, the checks
+    assert it."""
+
+
+def refuse(target: str, check: str, invariant: str, offending: pl.LazyFrame) -> None:
+    """``AssertionError`` naming ``check`` and up to five ``offending`` rows, if there is any."""
+    sample: pl.DataFrame = offending.head(5).collect()
+    assert sample.is_empty(), (  # noqa: S101
+        f"{target} failed check {check}: {invariant} Offending rows (up to 5):\n"
+        f"{sample.write_ndjson()}"
+    )
 
 
 def verified(

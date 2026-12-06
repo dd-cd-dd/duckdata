@@ -2,8 +2,9 @@
 
 The lake is hatched once per session as ``incubate`` would (``egg.sql``, then every migration) and
 its raw tables are written as ``dd_scrape`` writes them (at its ``bls_table`` path under
-``lake.raw.bls.<dataset>``, stamped by its ``stamp`` with its ``effective_date``), so ``dd_clean``
-reads the real catalog, dtypes and lineage; only the rows are small. Each test gets its own copy:
+``lake.raw.bls.<dataset>``, stamped by its ``stamp`` with its ``effective_date``; FRED's into the
+tables V16 declares, with the lineage its landing stamps), so ``dd_clean`` reads the real catalog,
+dtypes and lineage; only the rows are small. Each test gets its own copy:
 DuckLake's ``data_path`` is relative, so a copied directory is an independent lake.
 """
 
@@ -12,11 +13,11 @@ import shutil
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
-from typing import Final, override
+from typing import Final, Literal, override
 
 import duckdb
 import polars as pl
@@ -24,7 +25,8 @@ import pytest
 from loguru import logger
 
 from dd_scrape.bls import CE, OE, SM, bls_table, effective_date, file_schema, oews, stamp
-from duckdata import open_lake
+from dd_scrape.fred import series
+from duckdata import open_lake, table
 
 type Execute = Callable[[str], None]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
@@ -658,6 +660,110 @@ then ``AS_AT`` and ``SOURCED``): the ``time.series`` files (those nothing here f
 with their exact schema) and one all-data workbook per year of ``WORKBOOKS``."""
 
 
+FRED_RUNS: Final = (SOURCED, datetime(2026, 12, 5, 12, 0, 0, tzinfo=UTC))
+"""The ``dd_sourced_at`` of the two seeded FRED series runs."""
+_FRED_LANDED: Final = (
+    datetime(2026, 11, 7, 16, 51, 30, tzinfo=UTC),
+    datetime(2026, 12, 5, 12, 0, 40, tzinfo=UTC),
+)
+"""FRED's ``Last-Modified`` of each run's responses about the series ALFRED holds: generated on
+request, so after the run began."""
+SP500_MODIFIED: Final = (
+    datetime(2026, 11, 6, 21, 5, 0, tzinfo=UTC),
+    datetime(2026, 12, 4, 23, 1, 33, tzinfo=UTC),
+)
+"""FRED's ``Last-Modified`` of each run's SP500 response: when the index last changed, before the
+run."""
+
+
+def _observation(
+    series_id: str, vintage: str | None, day: str, value: str, run: int
+) -> tuple[str, str | None, str, str, date, datetime, datetime]:
+    """A row of ``raw.fred.series.observations`` as landed by seeded run ``run`` (0 or 1)."""
+    landed: datetime = (SP500_MODIFIED if vintage is None else _FRED_LANDED)[run]
+    return (series_id, vintage, day, value, date.fromisoformat(day), landed, FRED_RUNS[run])
+
+
+def _version(
+    series_id: str,
+    vintages: tuple[str, str] | None,
+    frequency: tuple[str, str],
+    units: str,
+    adjustment: tuple[str, str],
+) -> tuple[
+    str, str | None, str | None, str, str, str, str, str, str, str, str, str, str, int, None,
+    date, datetime, datetime,
+]:  # fmt: skip
+    """A row of ``raw.fred.series.series`` (one metadata version) as landed by the second run."""
+    start, end = vintages or (None, None)
+    return (
+        series_id, start, end, f"{series_id}: a title", "1776-07-04", "2026-12-04",
+        *frequency, units, units, *adjustment, "2026-12-04 07:48:03-06", 50, None,
+        _FRED_LANDED[1].date(), _FRED_LANDED[1], FRED_RUNS[1],
+    )  # fmt: skip
+
+
+RAW_FRED: Final[Mapping[Literal["observations", "series"], pl.DataFrame]] = {
+    "observations": pl.DataFrame(
+        [
+            _observation("DFEDTARU", "2008-12-17", "2008-12-16", "0.25", 0),  # before its version
+            _observation("DFEDTARU", "2026-12-02", "2026-12-01", "4.00", 1),
+            _observation("FYFSD", "2026-10-09", "2026-09-30", "-1775000", 1),  # fiscal year end
+            _observation("GDP", "2026-07-30", "2026-04-01", "30000.1", 0),  # the first vintage
+            _observation("GDP", "2026-10-30", "2026-07-01", "30500.2", 0),  # CDT
+            _observation("GDP", "2026-11-25", "2026-07-01", "30510.3", 1),  # CST
+            _observation("ICSA", "2026-12-03", "2026-11-28", "216000", 1),  # week ending Saturday
+            _observation("IORB", "2026-12-02", "2026-12-03", "4.15", 1),  # set the day before
+            _observation("PAYEMS", "2026-09-05", "2026-08-01", "159400", 0),
+            _observation("PAYEMS", "2026-10-03", "2026-09-01", "159500", 0),
+            _observation("PAYEMS", "2026-10-03", "2026-09-01", "159520", 1),  # same vintage
+            _observation("PAYEMS", "2026-11-07", "2026-09-01", "159550", 1),  # revised
+            _observation("PAYEMS", "2026-12-05", "2026-09-01", ".", 1),  # withdrawn
+            _observation("REITMIQ027S", "2025-12-11", "2025-07-01", "41000", 1),  # "Quarterly"
+            _observation("REITMIQ027S", "2026-03-12", "2025-10-01", "42000", 1),  # End of Period
+            _observation("SP500", None, "2026-11-06", "6700.1", 0),  # no vintage: Last-Modified
+            _observation("SP500", None, "2026-11-06", "6700.5", 1),
+        ],
+        schema=series.COLUMNS["observations"],
+        orient="row",
+    ),
+    "series": pl.DataFrame(
+        [
+            _version("DFEDTARU", ("2012-01-01", series.LAST), ("Daily", "D"), "Percent",
+                     ("Not Seasonally Adjusted", "NSA")),
+            _version("FYFSD", ("2026-01-01", series.LAST), ("Annual, Fiscal Year", "A"),
+                     "Millions of Dollars", ("Not Seasonally Adjusted", "NSA")),
+            _version("GDP", ("2026-01-01", series.LAST), ("Quarterly", "Q"), "Billions of Dollars",
+                     ("Seasonally Adjusted Annual Rate", "SAAR")),
+            _version("ICSA", ("2020-01-01", series.LAST), ("Weekly, Ending Saturday", "W"),
+                     "Number", ("Seasonally Adjusted", "SA")),
+            _version("IORB", ("2021-07-29", series.LAST), ("Daily, 7-Day", "D"), "Percent",
+                     ("Not Seasonally Adjusted", "NSA")),
+            _version("PAYEMS", ("2026-09-10", "2026-10-31"), ("Monthly", "M"),
+                     "Thousands of Persons", ("Seasonally Adjusted", "SA")),
+            _version("PAYEMS", ("2026-11-01", series.LAST), ("Monthly", "M"),
+                     "Thousands of Jobs", ("Seasonally Adjusted", "SA")),
+            _version("REITMIQ027S", ("2020-09-21", "2026-01-08"), ("Quarterly", "Q"),
+                     "Millions of Dollars", ("Not Seasonally Adjusted", "NSA")),
+            _version("REITMIQ027S", ("2026-01-09", series.LAST), ("Quarterly, End of Period", "Q"),
+                     "Millions of Dollars", ("Not Seasonally Adjusted", "NSA")),
+            _version("SP500", None, ("Daily, Close", "D"), "Index",
+                     ("Not Seasonally Adjusted", "NSA")),
+        ],
+        schema=series.COLUMNS["series"],
+        orient="row",
+    ),
+}  # fmt: skip
+"""``raw.fred.series``'s observations and metadata versions, one real quirk each: PAYEMS' value
+changed under one vintage between the two runs, revised, then withdrawn (``.``) and rebased
+between its two versions (its first vintage is older than its first version); GDP's vintages
+either side of the end of daylight saving time; a fiscal year dated its last day (FYFSD, September
+30); a week dated its ending Saturday (ICSA); a series whose versions differ only in their
+``frequency`` text, as FRED relabelled Z.1's on 2026-01-09 (REITMIQ027S); a rate
+published the day before it applies (IORB); DFEDTARU's vintage older than its one version; and
+SP500, which ALFRED does not hold, pulled twice with a changed value."""
+
+
 class NoPyarrow(importlib.abc.MetaPathFinder):
     """Makes ``import pyarrow`` fail, as on a production install (dd-clean doesn't depend on it;
     the dev group drags it in through harlequin).
@@ -714,6 +820,10 @@ def hatched(tmp_path_factory: pytest.TempPathFactory, template: str) -> Path:
                 con.register("src", df.lazy().collect_batches(lazy=True))
                 con.execute(f"create or replace table {bls_table(name)} as from src")
                 con.unregister("src")
+            for name, df in RAW_FRED.items():  # V16 declares these
+                con.register("src", df.lazy().collect_batches(lazy=True))
+                con.execute(f"insert into {table('raw', 'fred.series', name)} by name from src")
+                con.unregister("src")
     return root / "duckdata"
 
 
@@ -737,3 +847,10 @@ def raw() -> Mapping[str, pl.DataFrame]:
     """``RAW``: what each raw table of the ``lake`` fixture holds, the three lineage columns
     included."""
     return RAW
+
+
+@pytest.fixture
+def raw_fred() -> Mapping[Literal["observations", "series"], pl.DataFrame]:
+    """``RAW_FRED``: what ``raw.fred.series.observations`` and ``.series`` of the ``lake`` fixture
+    hold, the three lineage columns included."""
+    return RAW_FRED

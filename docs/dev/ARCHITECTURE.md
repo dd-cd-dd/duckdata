@@ -181,7 +181,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 | Order | Column | DuckDB type | polars dtype | Grain |
 |---|---|---|---|---|
 | 1 | `dd_effective_date` | `date` | `pl.Date` | per row |
-| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table |
+| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations` |
 | 3 | `dd_sourced_at` | `timestamptz` | `pl.Datetime("us", "UTC")` | per run that actually downloaded the rows |
 
 - **`dd_effective_date`**: according to the source, when the datapoint was meant to be available.
@@ -190,7 +190,11 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 - **`dd_as_at_date`**: according to the source, when the data was last modified: the server's
   `Last-Modified` of the file that delivered the row (for a zipped file, of the zip). It is a
   timestamp despite its name: change detection compares it for equality, to the second, with the
-  `Last-Modified` a HEAD returns, and a `date` would miss a same-day re-upload.
+  `Last-Modified` a HEAD returns, and a `date` would miss a same-day re-upload. One exception, in
+  `data.fred.series.observations`: the value's publication date, its ALFRED vintage at 00:00
+  America/Chicago stored as UTC, or FRED's `Last-Modified` where ALFRED holds none (the row's
+  `as_at_basis` says which). The raw table keeps the API's timestamp; the clean table dates each
+  value by its own vintage ([clean_tables.md](../knowledge-base/fred/series/clean_tables.md)).
 - **`dd_sourced_at`**: when we started to fetch the batch: the start of the run that downloaded
   the row, whole UTC seconds, which is also the stamp of the run's cache directories (see
   "Cache"). A file skipped as unchanged keeps the `dd_sourced_at` of the run that downloaded it. It
@@ -228,7 +232,7 @@ four shapes:
 | a monthly series (CES) | reference month + 1 month; an annual average is filed with its last period | `(2026, M10)` -> `2026-11-01`; `(2025, M13)` -> `2026-01-01` |
 | a yearly file whose name carries the period (an OEWS workbook) | a constant per file, from its name | `oe.oesm24all` -> `2025-04-01` |
 | any file with no period | the UTC date of `dd_as_at_date` | `ce.period` -> `2019-11-01` |
-| an observation of a source that keeps its own vintages (`raw.fred.series.observations`) | the observation's own date: the period, with no lag | `GDP` `2026-07-01` -> `2026-07-01`; `SP500` `2026-12-03` -> `2026-12-03` |
+| an observation of a source that keeps its own vintages (`raw.fred.series.observations`, and `data.fred.series.observations` unchanged: `= date`) | the observation's own date: the period, with no lag | `GDP` `2026-07-01` -> `2026-07-01`; `SP500` `2026-12-03` -> `2026-12-03` |
 
 `dd_scrape.bls.effective_date(name, as_at)` derives it for every BLS file from the shape of the
 file name; a source with one rule for all its files (HMDA) passes the constant in its own sink.
@@ -246,12 +250,18 @@ What follows is the same for every dataset:
 - The mapping is strict. An unknown period code raises in polars, a file name of no known shape is
   a `ValueError` (nothing falls through to the as-at date), and a null year or period becomes a
   null date, which the `not null` constraint rejects.
-- Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog` and
-  `raw.fred.series`, where a response FRED generates on request is stamped after its run began);
+- Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog`,
+  `raw.fred.series` and `data.fred.series.observations`: a FRED run, and a `--resume` of it,
+  keeps its start as `dd_sourced_at` for responses fetched hours or days later, which carry a
+  later `Last-Modified` or vintage, and raw never restamps a held value;
+  `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
+  raw snapshot it read);
   on a no-period table
   `dd_effective_date = (dd_as_at_date at time zone 'UTC')::date` (always spelled with `at time zone
   'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1` (but in
-  `raw.fred.series.observations`, dated by FRED's own day).
+  `raw.fred.series.observations` and `data.fred.series.observations`, dated by FRED's own day: day
+  1 for a month, quarter, half or year, the last day of a month for a fiscal year, which FRED dates
+  at its end, any day of a daily, weekly or biweekly series).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
   its release, and old files are restamped years later.
 
@@ -267,7 +277,9 @@ is undocumented before about 2021, and would be a hand-kept table.
   contribute none: a title re-upload must not mask the data's vintage.
 - A row-preserving build (one raw row in, one clean row out: QCEW, `oews.series`) carries the
   three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
-  workbook tables, CES, SAE) takes the `max` of each over the rows it merges.
+  workbook tables, CES, SAE) takes the `max` of each over the rows it merges. FRED observations
+  are the exception: their `dd_as_at_date` is re-derived from the value's vintage (above), their
+  `dd_effective_date` and `dd_sourced_at` carried from raw.
 - `dd_sourced_at` therefore still names a fetch run. It is never the build's own clock.
 - Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
   the built row's own period columns.

@@ -9,7 +9,7 @@ import polars as pl
 from cyclopts import App, Parameter
 from loguru import logger
 
-from dd_clean import bls
+from dd_clean import bls, fred
 from duckdata import LAKE, open_lake
 
 app: Final = App(
@@ -22,6 +22,11 @@ bls_app: Final = App(
     help="BLS: read the schemas of lake.raw.bls (from dd-scrape), write those of lake.data.bls.",
 )
 app.command(bls_app)
+fred_app: Final = App(
+    name="fred",
+    help="FRED: read lake.raw.fred.series (from dd-scrape), write lake.data.fred.series.",
+)
+app.command(fred_app)
 
 
 def _each[T: str](
@@ -266,4 +271,41 @@ def build(
     todo: Sequence[
         bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable
     ] = tables or [*bls.OEWS_TABLES, "oews.series", *bls.CES_TABLES, *bls.SAE_TABLES]
+    _each("write", todo, one)
+
+
+@fred_app.command(name="build")
+def fred_build(*tables: fred.FredTable) -> None:
+    """Build the tables of lake.data.fred.series from lake.raw.fred.series.
+
+    Run from the repo root, after dd-scrape fred series fetch and incubate migrate. Each table is
+    built from one lake snapshot and checked, then replaced whole in one transaction, so a build
+    that fails a check keeps its previous rows, and prints its rows
+    (lake.data.fred.series.observations 440,239 rows). A failed table is logged; exits 1.
+
+    series.observations holds every published version of every value, one row each: filter
+    latest for today's values. Its lineage is the data's own, not the API's: dd_as_at_date is the
+    value's ALFRED vintage (realtime_start, its publication date) at 00:00 America/Chicago, stored
+    as UTC, or FRED's Last-Modified of the pull where ALFRED holds no vintage (SP500, DJIA;
+    as_at_basis says which); dd_effective_date is FRED's own date of the observation (the first
+    day of a month, quarter or year, but the last day of a fiscal year; the stated day of a day or
+    week), as in raw; dd_sourced_at is the dd-scrape run that downloaded the value, never the
+    build's own clock.
+
+    Parameters
+    ----------
+    tables
+        Each is its table's path under lake.data.fred: series.observations. Defaults to every
+        table.
+    """
+
+    def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
+        match table:
+            case "series.observations":
+                print(
+                    f"{fred.OBSERVATIONS.name:<40} {fred.write_observations(con):>12,} rows",
+                    flush=True,
+                )
+
+    todo: Sequence[fred.FredTable] = tables or ["series.observations"]
     _each("write", todo, one)

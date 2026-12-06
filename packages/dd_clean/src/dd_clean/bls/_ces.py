@@ -25,8 +25,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import read, replace, snapshot, verified
-from dd_clean.bls._oews import DataTable, Table, _refuse
+from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
+from dd_clean.bls._oews import Table
 from dd_scrape.bls import CE, LINEAGE_SCHEMA, bls_table, file_schema
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
@@ -590,7 +590,7 @@ def ces_checks(
     raw: dict[_RawCheck, pl.LazyFrame] = {
         check: pl.concat([band[check] for band in bands]).lazy() for check in bands[0]
     }
-    _refuse(
+    refuse(
         target,
         "unique_key",
         f"one row per {key} (a duplicate key in ce.industry, or two bands sharing a year, repeats "
@@ -598,7 +598,7 @@ def ces_checks(
         lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
     if table == "ces.diffusion":
-        _refuse(
+        refuse(
             target,
             "fixed_adjustment",
             "the 1-, 3- and 6-month diffusion indexes (21-23) are published seasonally adjusted "
@@ -607,7 +607,7 @@ def ces_checks(
             raw["fixed_adjustment"].sort("series_id", "year", "period"),
         )
     if table == "ces.collection_rates":
-        _refuse(
+        refuse(
             target,
             "fixed_adjustment",
             f"the collection and response rates are published only as {sorted(CES_RATES.values())}"
@@ -622,7 +622,7 @@ def ces_checks(
             *CES_RAW_ONLY,
         }
     )
-    _refuse(
+    refuse(
         target,
         "known_data_types",
         f"raw.bls.ces holds only the data types {known}: a new one would reach no table.",
@@ -637,7 +637,7 @@ def ces_checks(
         .agg(observations=pl.len(), series=pl.col("series_id").unique().sort().head(3))
         .sort("data_type_code"),
     )
-    _refuse(
+    refuse(
         target,
         "labels_found",
         f"only {sorted(CES_NULLABLE[table])} are null (an industry missing from ce.industry, a "
@@ -649,7 +649,7 @@ def ces_checks(
         level: pl.Expr = pl.col("display_level")
         parent: pl.Expr = pl.col("supersector_industry_code")
         prefix: pl.Expr = pl.col("industry_code").str.slice(0, 2)
-        _refuse(
+        refuse(
             target,
             "supersector_parent",
             f"supersector_industry_code is one of {sorted(CES_SUPERSECTORS)} on every row at "
@@ -674,7 +674,7 @@ def ces_checks(
             .select(*key, "display_level", "supersector_industry_code", "supersector_industry_name")
             .sort(key),
         )
-        _refuse(
+        refuse(
             target,
             "naics_code_unique",
             "at most one industry_code per non-null naics_code, so a join to OEWS or QCEW on it "
@@ -685,7 +685,7 @@ def ces_checks(
             .filter(pl.col("industries").list.len() > 1)
             .sort("naics_code"),
         )
-    _refuse(
+    refuse(
         target,
         "effective_matches_period",
         f"{EFFECTIVE_DATE} is the first of the month after the row's reference month (January 1 "
@@ -701,7 +701,7 @@ def ces_checks(
         .select(*key, EFFECTIVE_DATE)
         .sort(key),
     )
-    _refuse(
+    refuse(
         target,
         "values_reconcile",
         "each year holds as many measure values as raw.bls.ces publishes for the table's data "
@@ -728,14 +728,14 @@ def ces_checks(
         .sort("year"),
     )
     if table in ("ces.monthly", "ces.annual"):
-        _refuse(
+        refuse(
             target,
             "counts_whole",
             "every value BLS publishes in thousands is a whole number of jobs, hours or dollars, "
             "so storing it as a bigint loses nothing.",
             raw["counts_whole"].sort("year", "period", "industry_code", "data_type_code"),
         )
-    _refuse(
+    refuse(
         target,
         "one_vintage",
         "every observation, raw and built, is from one upload of ce.data.0.AllCESSeries (BLS "
@@ -746,14 +746,14 @@ def ces_checks(
         .sort(AS_AT_DATE, SOURCED_AT),
     )
     if table == "ces.annual":
-        _refuse(
+        refuse(
             target,
             "annual_unadjusted",
             "BLS publishes annual averages only of series that are not seasonally adjusted, "
             "which is what seasonally_adjusted = false on every row says.",
             raw["annual_unadjusted"].sort("year", "industry_code", "data_type_code"),
         )
-        _refuse(
+        refuse(
             target,
             "footnote_b_scoped",
             "footnote B is only on annual averages (M13) of the real-earnings data types 12, 13, "
@@ -783,7 +783,7 @@ def ces_checks(
             ).sort("year", "industry_code"),
         )
     if table in ("ces.monthly", "ces.diffusion"):
-        _refuse(
+        refuse(
             target,
             "preliminary_whole_row",
             "footnote P is on all or none of a row's observations, so preliminary describes the "

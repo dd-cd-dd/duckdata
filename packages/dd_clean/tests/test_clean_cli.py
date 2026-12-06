@@ -1,5 +1,5 @@
-"""``dd-clean bls describe`` and ``dd-clean bls build`` end to end over a real seeded lake: what
-each prints, what it writes, and how it fails."""
+"""``dd-clean bls describe``, ``dd-clean bls build`` and ``dd-clean fred build`` end to end over a
+real seeded lake: what each prints, what it writes, and how it fails."""
 
 import re
 from collections.abc import Callable, Mapping
@@ -8,10 +8,10 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from dd_clean import cli
+from dd_clean import cli, fred
 from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES, SAE_TABLES
 from dd_scrape.bls import CE, OE, SM, bls_table
-from duckdata import open_lake, tables
+from duckdata import open_lake, table, tables
 
 type Execute = Callable[[str], None]
 
@@ -172,6 +172,38 @@ def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list
         cli.app(["bls", "build", "oews.national_occupation"])
     (failure,) = logs
     assert failure.startswith("oews.national_occupation: ValueError: nothing to build: ")
+
+
+def test_fred_build_writes_the_observations_and_prints_its_rows(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.app(["fred", "build"], result_action="return_value")
+    assert logs == []
+    # one line, the rows the table now holds: one per value version seeded (conftest.RAW_FRED)
+    out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert (
+        out
+        == _held(fred.OBSERVATIONS.name, yearly=False)
+        == [[fred.OBSERVATIONS.name, "16", "rows"]]
+    )
+
+
+def test_fred_build_on_a_broken_raw_logs_the_check_keeps_the_table_and_exits_1(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    obs: str = table("raw", "fred.series", "observations")
+    lake(f"update {obs} set value = '1,234.5' where series_id = 'PAYEMS'")  # noqa: S608
+    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: series\.observations$"):
+        cli.app(["fred", "build", "series.observations"])
+    (failure,) = logs
+    assert failure.startswith(
+        "series.observations: AssertionError: lake.data.fred.series.observations failed check "
+        "values_numeric: "
+    )
+    assert capsys.readouterr().out == ""
+    assert _held(fred.OBSERVATIONS.name, yearly=False) == [
+        [fred.OBSERVATIONS.name, "0", "rows"]
+    ]  # refused before any write
 
 
 def test_without_a_lake_it_exits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

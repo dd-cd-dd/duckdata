@@ -35,7 +35,9 @@ in (reference period + the dataset's documented lag); the UTC date of ``dd_as_at
 with no period; a FRED observation's own date, FRED's sources sharing no lag. Nominal: a late
 release or a revision never moves it."""
 AS_AT_DATE: Final = "dd_as_at_date"
-"""``timestamptz``, never null: the server's ``Last-Modified`` of the file that delivered the row.
+"""``timestamptz``, never null: the server's ``Last-Modified`` of the file that delivered the row,
+except in ``data.fred.series.observations``: the value's ALFRED vintage at 00:00 America/Chicago,
+or FRED's ``Last-Modified`` where ALFRED holds none (``as_at_basis``).
 An upper bound on when the row last changed, not a per-row revision date: sources restamp files
 whose content did not change (BLS re-posts every older OEWS workbook at each release, so 2011 data
 reads as modified in 2026). A timestamp despite its name: change detection compares it for

@@ -40,8 +40,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import read, replace, verified
-from dd_clean.bls._oews import Table, _refuse
+from dd_clean._polars import read, refuse, replace, verified
+from dd_clean.bls._oews import Table
 from dd_scrape.bls import LINEAGE_SCHEMA, bls_table, qcew
 from duckdata import EFFECTIVE_DATE, LINEAGE, table, transaction
 
@@ -550,13 +550,13 @@ def qcew_checks(
     measures: Mapping[str, str] = QCEW_MEASURES[grain]
     required: list[str] = [c for c in schema if geography == "csa" or c not in measures]
     employment: list[str] = [c for c in measures if "employment" in c]
-    _refuse(
+    refuse(
         target,
         "unique_key",
         f"one row per {key}.",
         built.lazy().group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
-    _refuse(
+    refuse(
         target,
         "labels_found",
         "only measures are null, and nothing in a CSA table (an own_code outside QcewOwnership, "
@@ -565,7 +565,7 @@ def qcew_checks(
         built.lazy().filter(pl.any_horizontal(pl.col(required).is_null())).select(required),
     )
     year: pl.Expr = pl.col("year").cast(pl.Int32)
-    _refuse(
+    refuse(
         target,
         "effective_matches_period",
         f"{EFFECTIVE_DATE} is the first day of the month BLS schedules the period's first release "
@@ -607,7 +607,7 @@ def qcew_checks(
         **{c: e for c, e in keyed.items() if c in key},
         published=pl.col("disclosure_code").is_null(),
     )
-    _refuse(
+    refuse(
         target,
         "rows_reconcile",
         f"{period} holds one row per cell of its single file in raw.bls.qcew (a row lost or "
@@ -623,7 +623,7 @@ def qcew_checks(
             ]
         ),
     )
-    _refuse(
+    refuse(
         target,
         "rows_reconcile",
         f"{period} holds as many employment values as raw.bls.qcew publishes there (a disclosed "
@@ -640,7 +640,7 @@ def qcew_checks(
     )
     source: Table = QCEW_FILES[QCEW_SOURCES[grain]]
     every: str = ", ".join(f"'{c}'" for c in (*QCEW_LEVELS, *QCEW_LEFT_OUT))
-    _refuse(
+    refuse(
         target,
         "levels_known",
         "every agglvl_code of the period is in QCEW_LEVELS or QCEW_LEFT_OUT (a new BLS level "
@@ -653,7 +653,7 @@ def qcew_checks(
             where=f"year = {period.year} and qtr = '{period.qtr}' and agglvl_code not in ({every})",
         ).unique(),
     )
-    _refuse(
+    refuse(
         target,
         "disclosure_domain",
         "disclosure_code is null (published), N (suppressed) or - (no cell).",
@@ -670,7 +670,7 @@ def qcew_checks(
         for c in measures.values()
         if period.year < ESTABLISHMENTS_DISCLOSED_FROM or not c.endswith("_estabs")
     ]
-    _refuse(
+    refuse(
         target,
         "suppressed_zero",
         "a suppressed (N) row holds 0 in every measure the build nulls (all but its "

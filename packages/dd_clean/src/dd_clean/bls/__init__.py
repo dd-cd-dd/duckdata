@@ -11,6 +11,7 @@ merge); joined label tables contribute none.
 """
 
 from dd_clean._lake import LakeFrame, collect, scan
+from dd_clean._polars import DataTable
 from dd_clean.bls._ces import (
     CES_COUNTS,
     CES_DIFFUSION,
@@ -33,7 +34,6 @@ from dd_clean.bls._oews import (
     OEWS_MEASURES,
     OEWS_TABLES,
     OEWS_VINTAGES,
-    DataTable,
     MethodologyCode,
     OccupationGroup,
     OewsFile,

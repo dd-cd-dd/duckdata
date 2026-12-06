@@ -12,6 +12,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+from dd_clean import fred
 from dd_clean._polars import read, replace, verified
 from dd_clean.bls import (
     CES_NULLABLE,
@@ -47,7 +48,8 @@ SCRATCH_SCHEMA: Final = pl.Schema(
 
 def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Execute) -> None:
     """Each table with its build's schema, order included, NOT NULL on all but the columns where
-    null means "BLS published no number"; no table a build does not write (V7's are gone)."""
+    null means "the source published no number"; no table a build does not write (V7's are
+    gone)."""
     built: list[tuple[str, pl.Schema, frozenset[str]]] = [
         *((t.name, t.schema, frozenset(OEWS_MEASURES)) for t in OEWS_TABLES.values()),
         (OEWS_SERIES.name, OEWS_SERIES.schema, frozenset({"value"})),
@@ -57,9 +59,10 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Ex
             (t.name, t.schema, frozenset(() if t.geography == "csa" else QCEW_MEASURES[t.grain]))
             for t in QCEW_TABLES.values()
         ),
+        (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, frozenset({"value"})),
     ]
     with open_lake() as con:
-        for dataset in ("bls.oews", "bls.ces", "bls.sae", "bls.qcew"):
+        for dataset in ("bls.oews", "bls.ces", "bls.sae", "bls.qcew", "fred.series"):
             assert tables(con, "data", dataset) == sorted(
                 leaf
                 for name, _, _ in built
