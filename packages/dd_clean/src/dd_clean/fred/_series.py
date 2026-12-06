@@ -26,7 +26,7 @@ from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verifie
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
-type FredTable = Literal["series.observations"]
+type FredTable = Literal["series.observations", "series.meta"]
 type AsAtBasis = Literal["vintage", "first_vintage", "last_modified"]
 """What ``dd_as_at_date`` is: ``vintage``, the ALFRED vintage the value was published in;
 ``first_vintage``, the series' earliest ALFRED vintage, from when ALFRED tracked it, so the value
@@ -34,10 +34,9 @@ was published no later; ``last_modified``, FRED's ``Last-Modified`` of the pull,
 vintage."""
 AS_AT_BASES: Final[tuple[AsAtBasis, ...]] = ("vintage", "first_vintage", "last_modified")
 
-_RAW: Final[Mapping[Literal["observations", "series"], str]] = {
-    n: table("raw", "fred.series", n) for n in ("observations", "series")
-}
-_VINTAGE_ZONE: Final = "America/Chicago"
+RAW: Final[Mapping[series.Table, str]] = {n: table("raw", "fred.series", n) for n in series.COLUMNS}
+"""Each ``lake.raw.fred.series`` table the builds read, by its ``dd_scrape`` name."""
+VINTAGE_ZONE: Final = "America/Chicago"
 """ALFRED's vintages are US Central calendar dates: a vintage is dated from its midnight there."""
 _BEFORE_ANY: Final = date(1, 1, 1)
 """The ``start`` of a series' earliest metadata version, so a vintage older than it takes it."""
@@ -83,7 +82,7 @@ OBSERVATIONS: Final = DataTable(
 def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     """Every value version raw holds at lake snapshot ``version``, typed, labelled and dated.
 
-    ``dd_as_at_date`` is the vintage at 00:00 ``_VINTAGE_ZONE`` as UTC, or raw's (FRED's
+    ``dd_as_at_date`` is the vintage at 00:00 ``VINTAGE_ZONE`` as UTC, or raw's (FRED's
     ``Last-Modified``) where the series has no vintage; raw rows of one (``series_id``, ``date``,
     ``dd_as_at_date``) collapse to those last sourced (a tie survives, for ``unique_key``). The
     labels are those of the metadata version in force at the vintage (as-of join on its
@@ -95,7 +94,7 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
     versions: pl.LazyFrame = (
         read(
             con,
-            _RAW["series"],
+            RAW["series"],
             series.COLUMNS["series"],
             columns=["id", "realtime_start", "units", "seasonal_adjustment_short"],
             version=version,
@@ -114,7 +113,7 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
     return (
         read(
             con,
-            _RAW["observations"],
+            RAW["observations"],
             series.COLUMNS["observations"],
             columns=["series_id", "realtime_start", "date", "value", *LINEAGE],
             version=version,
@@ -124,7 +123,7 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
             pl.coalesce(
                 pl.col("vintage")
                 .cast(pl.Datetime("us"))
-                .dt.replace_time_zone(_VINTAGE_ZONE)
+                .dt.replace_time_zone(VINTAGE_ZONE)
                 .dt.convert_time_zone("UTC"),
                 as_at,
             ).alias(AS_AT_DATE),
@@ -179,7 +178,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
         "null value here, read as a withdrawal).",
         read(
             con,
-            _RAW["observations"],
+            RAW["observations"],
             series.COLUMNS["observations"],
             columns=["series_id", "date", "realtime_start", "value"],
             where=r"value <> '.' and not regexp_full_match(value, '-?[0-9]+(\.[0-9]+)?')",
@@ -195,7 +194,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
             "vintages_or_none",
             f"in raw.fred.series.{name}, a series' rows all have a realtime_start or none do "
             "(as_at_basis and the labels' as-of join take a series whole).",
-            read(con, _RAW[name], series.COLUMNS[name], columns=columns, version=version)
+            read(con, RAW[name], series.COLUMNS[name], columns=columns, version=version)
             .group_by(series_id=columns[0])
             .agg(vintaged=pl.col("realtime_start").count(), rows=pl.len())
             .filter(pl.col("vintaged").is_between(1, pl.col("rows") - 1))
@@ -210,7 +209,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
         f"last ends {series.LAST} (a gap would label its vintages with the previous version).",
         read(
             con,
-            _RAW["series"],
+            RAW["series"],
             series.COLUMNS["series"],
             columns=["id", "realtime_start", "realtime_end"],
             where="realtime_start is not null",
@@ -242,7 +241,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
     periods: pl.LazyFrame = (
         read(
             con,
-            _RAW["series"],
+            RAW["series"],
             series.COLUMNS["series"],
             columns=["id", "frequency_short", "frequency"],
             version=version,
@@ -310,13 +309,13 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
         lf.filter(pl.col(AS_AT_DATE) > pl.lit(committed)).select(*key, SOURCED_AT, "as_at_basis"),
     )
     observations: duckdb.DuckDBPyRelation = verified(
-        con, _RAW["observations"], series.COLUMNS["observations"], version=version
+        con, RAW["observations"], series.COLUMNS["observations"], version=version
     )
     restated: pl.LazyFrame = pl.DataFrame(
         observations.query(
             "o",
             "select distinct series_id, date::date as date, "  # noqa: S608 constants, never input
-            f"coalesce((realtime_start::date)::timestamp at time zone '{_VINTAGE_ZONE}', "
+            f"coalesce((realtime_start::date)::timestamp at time zone '{VINTAGE_ZONE}', "
             f"{AS_AT_DATE}) as {AS_AT_DATE} from o",
         )
     ).lazy()
@@ -346,7 +345,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
                 observations.query(
                     "o",
                     "select series_id, date::date as date, nullif(arg_max(value, (coalesce("  # noqa: S608
-                    f"(realtime_start::date)::timestamp at time zone '{_VINTAGE_ZONE}', "
+                    f"(realtime_start::date)::timestamp at time zone '{VINTAGE_ZONE}', "
                     f"{AS_AT_DATE}), {SOURCED_AT})), '.')::double as raw from o group by all",
                 )
             ).lazy(),

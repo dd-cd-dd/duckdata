@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
-from typing import Final, Literal, override
+from typing import Final, override
 
 import duckdb
 import polars as pl
@@ -25,8 +25,8 @@ import pytest
 from loguru import logger
 
 from dd_scrape.bls import CE, OE, SM, bls_table, effective_date, file_schema, oews, stamp
-from dd_scrape.fred import series
-from duckdata import open_lake, table
+from dd_scrape.fred import catalog, series
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, table
 
 type Execute = Callable[[str], None]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
@@ -690,20 +690,56 @@ def _version(
     frequency: tuple[str, str],
     units: str,
     adjustment: tuple[str, str],
+    *,
+    notes: str | None = None,
 ) -> tuple[
-    str, str | None, str | None, str, str, str, str, str, str, str, str, str, str, int, None,
+    str, str | None, str | None, str, str, str, str, str, str, str, str, str, str, int, str | None,
     date, datetime, datetime,
 ]:  # fmt: skip
     """A row of ``raw.fred.series.series`` (one metadata version) as landed by the second run."""
     start, end = vintages or (None, None)
     return (
         series_id, start, end, f"{series_id}: a title", "1776-07-04", "2026-12-04",
-        *frequency, units, units, *adjustment, "2026-12-04 07:48:03-06", 50, None,
+        *frequency, units, units, *adjustment, "2026-12-04 07:48:03-06", 50, notes,
         _FRED_LANDED[1].date(), _FRED_LANDED[1], FRED_RUNS[1],
     )  # fmt: skip
 
 
-RAW_FRED: Final[Mapping[Literal["observations", "series"], pl.DataFrame]] = {
+def _release(
+    series_id: str,
+    vintages: tuple[str, str] | None,
+    release: tuple[int, str],
+    link: str | None,
+    notes: str | None = None,
+) -> tuple[
+    str, int, str | None, str | None, str, bool, str | None, str | None, date, datetime, datetime
+]:
+    """A row of ``raw.fred.series.release`` (the series' release over ``vintages``) as landed by
+    the second run."""
+    start, end = vintages or (None, None)
+    return (
+        series_id, release[0], start, end, release[1], True, link, notes,
+        _FRED_LANDED[1].date(), _FRED_LANDED[1], FRED_RUNS[1],
+    )  # fmt: skip
+
+
+def _tags(
+    series_id: str, licence: str, frequency: str
+) -> list[tuple[str, str, str, str | None, str, int, date, datetime, datetime]]:
+    """The ``raw.fred.series.tags`` rows of a series as landed by the second run: its licence
+    (``cc``) and its frequency."""
+    return [
+        (series_id, name, group, None, "2012-02-27 10:18:19-06", 90,
+         _FRED_LANDED[1].date(), _FRED_LANDED[1], FRED_RUNS[1])
+        for group, name in (("cc", licence), ("freq", frequency))
+    ]  # fmt: skip
+
+
+_H15: Final = (18, "H.15 Selected Interest Rates")
+_PUBLIC: Final = "public domain: citation requested"
+
+
+RAW_FRED: Final[Mapping[series.Table, pl.DataFrame]] = {
     "observations": pl.DataFrame(
         [
             _observation("DFEDTARU", "2008-12-17", "2008-12-16", "0.25", 0),  # before its version
@@ -730,7 +766,7 @@ RAW_FRED: Final[Mapping[Literal["observations", "series"], pl.DataFrame]] = {
     "series": pl.DataFrame(
         [
             _version("DFEDTARU", ("2012-01-01", series.LAST), ("Daily", "D"), "Percent",
-                     ("Not Seasonally Adjusted", "NSA")),
+                     ("Not Seasonally Adjusted", "NSA"), notes="The target.\n\nSee the FOMC."),
             _version("FYFSD", ("2026-01-01", series.LAST), ("Annual, Fiscal Year", "A"),
                      "Millions of Dollars", ("Not Seasonally Adjusted", "NSA")),
             _version("GDP", ("2026-01-01", series.LAST), ("Quarterly", "Q"), "Billions of Dollars",
@@ -740,17 +776,55 @@ RAW_FRED: Final[Mapping[Literal["observations", "series"], pl.DataFrame]] = {
             _version("IORB", ("2021-07-29", series.LAST), ("Daily, 7-Day", "D"), "Percent",
                      ("Not Seasonally Adjusted", "NSA")),
             _version("PAYEMS", ("2026-09-10", "2026-10-31"), ("Monthly", "M"),
-                     "Thousands of Persons", ("Seasonally Adjusted", "SA")),
+                     "Thousands of Persons", ("Seasonally Adjusted", "SA"), notes="Payroll notes."),
             _version("PAYEMS", ("2026-11-01", series.LAST), ("Monthly", "M"),
-                     "Thousands of Jobs", ("Seasonally Adjusted", "SA")),
+                     "Thousands of Jobs", ("Seasonally Adjusted", "SA"), notes="Payroll notes."),
             _version("REITMIQ027S", ("2020-09-21", "2026-01-08"), ("Quarterly", "Q"),
-                     "Millions of Dollars", ("Not Seasonally Adjusted", "NSA")),
+                     "Millions of Dollars", ("Not Seasonally Adjusted", "NSA"), notes="Z.1 notes."),
             _version("REITMIQ027S", ("2026-01-09", series.LAST), ("Quarterly, End of Period", "Q"),
-                     "Millions of Dollars", ("Not Seasonally Adjusted", "NSA")),
+                     "Millions of Dollars", ("Not Seasonally Adjusted", "NSA"),
+                     notes="Z.1 notes, relabelled."),
             _version("SP500", None, ("Daily, Close", "D"), "Index",
-                     ("Not Seasonally Adjusted", "NSA")),
+                     ("Not Seasonally Adjusted", "NSA"), notes="Copyright S&P."),
         ],
         schema=series.COLUMNS["series"],
+        orient="row",
+    ),
+    "release": pl.DataFrame(
+        [
+            _release("DFEDTARU", ("2012-01-01", series.LAST), _H15, "http://fed.gov/h15/"),
+            _release("FYFSD", ("2026-01-01", series.LAST), (86, "Monthly Treasury Statement"),
+                     "http://treasury.gov/mts/"),
+            # one release, renamed: two rows, contiguous
+            _release("GDP", ("2026-01-01", "2026-06-30"), (53, "Gross Domestic Product"),
+                     "http://bea.gov/gdp/", "GDP notes."),
+            _release("GDP", ("2026-07-01", series.LAST), (53, "GDP and Personal Income"),
+                     "http://bea.gov/gdp/", "GDP notes."),
+            _release("ICSA", ("2020-01-01", series.LAST),
+                     (180, "Unemployment Insurance Weekly Claims Report"), "http://dol.gov/ui/"),
+            _release("IORB", ("2021-07-29", series.LAST), _H15, "http://fed.gov/h15/"),
+            _release("PAYEMS", ("2026-09-10", series.LAST), (50, "Employment Situation"),
+                     "http://bls.gov/ces/"),
+            _release("REITMIQ027S", ("2020-09-21", series.LAST),
+                     (52, "Z.1 Financial Accounts of the United States"), "http://fed.gov/z1/"),
+            # no realtime, as its metadata; an empty notes, which reads null
+            _release("SP500", None, (321, "S&P Market Indices"), "http://spglobal.com/", ""),
+        ],
+        schema=series.COLUMNS["release"],
+        orient="row",
+    ),
+    "tags": pl.DataFrame(
+        [
+            *_tags("DFEDTARU", _PUBLIC, "daily"),
+            *_tags("FYFSD", _PUBLIC, "annual"),
+            *_tags("GDP", _PUBLIC, "quarterly"),
+            *_tags("ICSA", _PUBLIC, "weekly"),
+            *_tags("IORB", _PUBLIC, "daily"),
+            *_tags("PAYEMS", _PUBLIC, "monthly"),
+            *_tags("REITMIQ027S", _PUBLIC, "quarterly"),
+            *_tags("SP500", "copyrighted: pre-approval required", "daily"),
+        ],
+        schema=series.COLUMNS["tags"],
         orient="row",
     ),
 }  # fmt: skip
@@ -761,7 +835,101 @@ either side of the end of daylight saving time; a fiscal year dated its last day
 30); a week dated its ending Saturday (ICSA); a series whose versions differ only in their
 ``frequency`` text, as FRED relabelled Z.1's on 2026-01-09 (REITMIQ027S); a rate
 published the day before it applies (IORB); DFEDTARU's vintage older than its one version; and
-SP500, which ALFRED does not hold, pulled twice with a changed value."""
+SP500, which ALFRED does not hold, pulled twice with a changed value. Their releases and tags, for
+``series.meta``: PAYEMS' notes unchanged across its two versions, REITMIQ027S' changed, SP500's
+release with no realtime and an empty notes, GDP's release renamed; one licence and one frequency
+tag each."""
+type _Cell = str | int | bool | date | datetime | None
+_CATALOG_CRAWL: Final = datetime(2026, 12, 1, 19, 12, 0, tzinfo=UTC)
+"""The ``dd_sourced_at`` of the seeded catalog crawl, before the second series run."""
+_LISTED: Final[Mapping[str, _Cell]] = {
+    "realtime_start": "2026-12-01", "realtime_end": "2026-12-01", "press_release": True,
+    "observation_start": "1776-07-04", "observation_end": "2026-11-30", "frequency": "Monthly",
+    "frequency_short": "M", "units": "Units", "units_short": "Units",
+    "seasonal_adjustment": "Not Seasonally Adjusted", "seasonal_adjustment_short": "NSA",
+    "last_updated": "2026-11-30 07:48:03-06", "popularity": 50, "group_popularity": 50,
+    EFFECTIVE_DATE: _CATALOG_CRAWL.date(), AS_AT_DATE: _CATALOG_CRAWL, SOURCED_AT: _CATALOG_CRAWL,
+}  # fmt: skip
+"""A catalog item's fields the crawl lands that ``series.meta`` does not read: one value for all."""
+
+
+def _catalog(name: catalog.Table, rows: Sequence[Mapping[str, _Cell]]) -> pl.DataFrame:
+    """``rows`` of ``raw.fred.catalog.<name>`` as the crawl lands them: a field not given is
+    ``_LISTED``'s, or null."""
+    columns: pl.Schema = catalog.SWEEPS[name].columns
+    return pl.DataFrame(
+        [{c: row.get(c, _LISTED.get(c)) for c in columns} for row in rows], schema=columns
+    )
+
+
+_SERIES_RELEASES: Final[Mapping[str, int]] = {
+    "DFEDTARU": 18, "FYFSD": 86, "GDP": 53, "ICSA": 180, "IORB": 18, "PAYEMS": 50,
+    "REITMIQ027S": 52, "SP500": 321,
+}  # fmt: skip
+"""Each seeded series' current release."""
+_SERIES_CATEGORIES: Final[Mapping[str, tuple[int, ...]]] = {
+    "DFEDTARU": (22,), "FYFSD": (32992,), "GDP": (106, 32992), "ICSA": (10,), "IORB": (22,),
+    "PAYEMS": (10,), "REITMIQ027S": (32992,), "SP500": (32255,),
+}  # fmt: skip
+"""The categories FRED files each seeded series in: GDP in two."""
+RAW_FRED_CATALOG: Final[Mapping[catalog.Table, pl.DataFrame]] = {
+    "releases": _catalog("releases", []),
+    "sources": _catalog(
+        "sources",
+        [
+            {"id": 1, "name": "Board of Governors of the Federal Reserve System (US)",
+             "link": "http://www.federalreserve.gov/"},
+            {"id": 18, "name": "U.S. Bureau of Economic Analysis", "link": "http://www.bea.gov/"},
+            {"id": 19, "name": "U.S. Department of the Treasury. Fiscal Service",
+             "link": "http://www.fiscal.treasury.gov/"},
+            {"id": 21, "name": "U.S. Employment and Training Administration",
+             "link": "http://www.doleta.gov/"},
+            {"id": 22, "name": "U.S. Bureau of Labor Statistics", "link": "http://www.bls.gov/"},
+            # a source FRED gives no link for
+            {"id": 57, "name": "S&P Dow Jones Indices LLC", "notes": "Index data."},
+        ],
+    ),
+    "source_releases": _catalog(
+        "source_releases",
+        [
+            {"source_id": source, "id": release, "name": f"release {release}"}
+            for source, release in ((1, 18), (1, 52), (18, 52), (18, 53), (19, 86), (21, 180),
+                                    (22, 50), (57, 321))
+        ],  # Z.1 (52) has two sources
+    ),
+    "release_series": _catalog(
+        "release_series",
+        [
+            # a release's group popularity, not the series' own (50)
+            {"release_id": release, "id": series_id, "title": f"{series_id}: a title",
+             "group_popularity": 60 + n}
+            for n, (series_id, release) in enumerate(_SERIES_RELEASES.items())
+        ],
+    ),
+    "category_children": _catalog(
+        "category_children",
+        [
+            {"category_id": parent, "id": category, "name": name, "parent_id": parent}
+            for category, name, parent in (
+                (32991, "Money, Banking, & Finance", 0), (22, "Interest Rates", 32991),
+                (32255, "Stock Market Indexes", 32991),
+                (10, "Population, Employment, & Labor Markets", 0),
+                (32992, "National Accounts", 0), (106, "GDP/GNP", 32992),
+            )
+        ],
+    ),
+    "category_series": _catalog(
+        "category_series",
+        [
+            {"category_id": category, "id": series_id, "title": f"{series_id}: a title"}
+            for series_id, categories in _SERIES_CATEGORIES.items()
+            for category in categories
+        ],
+    ),
+}  # fmt: skip
+"""``raw.fred.catalog`` as one crawl lands it, the rows ``series.meta`` reads: each seeded series'
+release with its group popularity, the release's sources (one without a link), and the
+categories the series is filed in under a two-level tree."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):
@@ -820,9 +988,12 @@ def hatched(tmp_path_factory: pytest.TempPathFactory, template: str) -> Path:
                 con.register("src", df.lazy().collect_batches(lazy=True))
                 con.execute(f"create or replace table {bls_table(name)} as from src")
                 con.unregister("src")
-            for name, df in RAW_FRED.items():  # V16 declares these
+            for target, df in (  # V15 and V16 declare these
+                *((table("raw", "fred.series", n), df) for n, df in RAW_FRED.items()),
+                *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
+            ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                con.execute(f"insert into {table('raw', 'fred.series', name)} by name from src")
+                con.execute(f"insert into {target} by name from src")
                 con.unregister("src")
     return root / "duckdata"
 
@@ -850,7 +1021,7 @@ def raw() -> Mapping[str, pl.DataFrame]:
 
 
 @pytest.fixture
-def raw_fred() -> Mapping[Literal["observations", "series"], pl.DataFrame]:
-    """``RAW_FRED``: what ``raw.fred.series.observations`` and ``.series`` of the ``lake`` fixture
-    hold, the three lineage columns included."""
+def raw_fred() -> Mapping[series.Table, pl.DataFrame]:
+    """``RAW_FRED``: what each ``raw.fred.series`` table of the ``lake`` fixture holds, the three
+    lineage columns included."""
     return RAW_FRED

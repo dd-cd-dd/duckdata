@@ -3,7 +3,7 @@ own vintage and period, and each check refusing the raw quirk it guards against.
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
-from typing import Final, Literal
+from typing import Final
 
 import polars as pl
 import pytest
@@ -11,6 +11,7 @@ from polars.testing import assert_frame_equal
 
 from dd_clean import fred
 from dd_clean._polars import snapshot
+from dd_scrape.fred import series
 from duckdata import SOURCED_AT, open_lake, table
 
 type Execute = Callable[[str], None]
@@ -74,7 +75,7 @@ EXPECTED: Final[tuple[Row, ...]] = (
 
 
 def test_write_dates_each_value_by_its_vintage_and_its_period(
-    lake: Execute, raw_fred: Mapping[Literal["observations", "series"], pl.DataFrame]
+    lake: Execute, raw_fred: Mapping[series.Table, pl.DataFrame]
 ) -> None:
     with open_lake("write") as con:
         assert fred.write_observations(con) == len(EXPECTED)

@@ -181,7 +181,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 | Order | Column | DuckDB type | polars dtype | Grain |
 |---|---|---|---|---|
 | 1 | `dd_effective_date` | `date` | `pl.Date` | per row |
-| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations` |
+| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations`; per series (the max over its observations) in `data.fred.series.meta` |
 | 3 | `dd_sourced_at` | `timestamptz` | `pl.Datetime("us", "UTC")` | per run that actually downloaded the rows |
 
 - **`dd_effective_date`**: according to the source, when the datapoint was meant to be available.
@@ -251,9 +251,9 @@ What follows is the same for every dataset:
   a `ValueError` (nothing falls through to the as-at date), and a null year or period becomes a
   null date, which the `not null` constraint rejects.
 - Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog`,
-  `raw.fred.series` and `data.fred.series.observations`: a FRED run, and a `--resume` of it,
-  keeps its start as `dd_sourced_at` for responses fetched hours or days later, which carry a
-  later `Last-Modified` or vintage, and raw never restamps a held value;
+  `raw.fred.series`, `data.fred.series.observations` and `data.fred.series.meta`: a FRED run, and
+  a `--resume` of it, keeps its start as `dd_sourced_at` for responses fetched hours or days
+  later, which carry a later `Last-Modified` or vintage, and raw never restamps a held value;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
   raw snapshot it read);
   on a no-period table
@@ -279,7 +279,10 @@ is undocumented before about 2021, and would be a hand-kept table.
   three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
   workbook tables, CES, SAE) takes the `max` of each over the rows it merges. FRED observations
   are the exception: their `dd_as_at_date` is re-derived from the value's vintage (above), their
-  `dd_effective_date` and `dd_sourced_at` carried from raw.
+  `dd_effective_date` and `dd_sourced_at` carried from raw. `data.fred.series.meta` is an
+  aggregating build over them: one row per series, the `max` of each lineage column over its rows
+  in `data.fred.series.observations` (its latest publication, the last period FRED dates, the last
+  run that downloaded a value); its metadata, tags and catalog rows are labels and contribute none.
 - `dd_sourced_at` therefore still names a fetch run. It is never the build's own clock.
 - Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
   the built row's own period columns.

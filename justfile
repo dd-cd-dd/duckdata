@@ -12,7 +12,7 @@ oews_tables := "oews.national_occupation oews.national_industry oews.national_ow
 ces_tables := "ces.monthly ces.annual ces.diffusion ces.collection_rates"
 sae_tables := "sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_annual sae.metro_division_monthly sae.metro_division_annual sae.new_york_city_monthly sae.new_york_city_annual sae.diffusion_index"
 qcew_tables := "qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual"
-fred_tables := "series.observations"
+fred_tables := "series.observations series.meta"
 
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
@@ -40,8 +40,10 @@ migrate: postgres
 # fetch exited 0. A failure stops the run and says how to retry: BLS and HMDA rerun the same
 # refresh (a fetch downloads only what the lake lacks, a build is idempotent), but a FRED fetch
 # rerun starts over, so a dead FRED fetch continues with --resume, and a failed FRED build is
-# rerun alone (the fetch landed). Stop on a 403. Never --force.
-[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS and FRED series), in order')]
+# rerun alone (the fetch landed). Stop on a 403. Never --force. fred-series builds series.meta,
+# which needs fred-catalog landed once (and again for a series added since): run `just refresh
+# fred-catalog fred-series` the first time.
+[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS and FRED series; fred-series needs fred-catalog landed once), in order')]
 [group('lake')]
 refresh +datasets: postgres
     #!/usr/bin/env bash
@@ -67,7 +69,8 @@ refresh +datasets: postgres
         status=$?
         case "$dataset:$step" in
           fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
-                    "uv run --env-file .env dd-clean fred build {{ fred_tables }}" >&2 ;;
+                    "uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
+                    "(after just refresh fred-catalog if it failed catalog_found)" >&2 ;;
           fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
                     "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \

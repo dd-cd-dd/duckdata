@@ -60,6 +60,7 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Ex
             for t in QCEW_TABLES.values()
         ),
         (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, frozenset({"value"})),
+        (fred.META.name, fred.META.schema, frozenset()),
     ]
     with open_lake() as con:
         for dataset in ("bls.oews", "bls.ces", "bls.sae", "bls.qcew", "fred.series"):

@@ -276,12 +276,13 @@ def build(
 
 @fred_app.command(name="build")
 def fred_build(*tables: fred.FredTable) -> None:
-    """Build the tables of lake.data.fred.series from lake.raw.fred.series.
+    """Build the tables of lake.data.fred.series from lake.raw.fred.series and .catalog.
 
-    Run from the repo root, after dd-scrape fred series fetch and incubate migrate. Each table is
-    built from one lake snapshot and checked, then replaced whole in one transaction, so a build
-    that fails a check keeps its previous rows, and prints its rows
-    (lake.data.fred.series.observations 440,239 rows). A failed table is logged; exits 1.
+    Run from the repo root, after dd-scrape fred series fetch, dd-scrape fred catalog fetch (once,
+    and again for a series added since) and incubate migrate. Each table is built from one lake
+    snapshot and checked, then replaced whole in one transaction, so a build that fails a check
+    keeps its previous rows, and prints its rows (lake.data.fred.series.observations 440,239
+    rows). A failed table is logged and the rest still run; exits 1 if any failed.
 
     series.observations holds every published version of every value, one row each: filter
     latest for today's values. Its lineage is the data's own, not the API's: dd_as_at_date is the
@@ -292,11 +293,21 @@ def fred_build(*tables: fred.FredTable) -> None:
     week), as in raw; dd_sourced_at is the dd-scrape run that downloaded the value, never the
     build's own clock.
 
+    series.meta, built from series.observations (so after it), holds one row per cleaned series:
+    its current labels, its metadata versions, notes and releases as nested lists, its licence,
+    FRED's tags, and the sources, categories and group popularity of lake.raw.fred.catalog, which
+    must list every series. Its lineage is the max of its observations': dd_as_at_date the
+    series' latest publication, dd_effective_date the last period FRED dates. first_date and
+    last_date bound its latest values; recent_releases are the dates of its last 13 releases
+    (distinct vintages) and release_periodicity the band of their lower median gap (daily,
+    weekly, biweekly, monthly, quarterly, semiannual, annual, multiyear; none under two). tags is
+    an empty placeholder: the table is rebuilt whole, so a tag written into it by hand is lost.
+
     Parameters
     ----------
     tables
-        Each is its table's path under lake.data.fred: series.observations. Defaults to every
-        table.
+        Each is its table's path under lake.data.fred: series.observations, series.meta.
+        Defaults to both, in that order.
     """
 
     def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
@@ -306,6 +317,8 @@ def fred_build(*tables: fred.FredTable) -> None:
                     f"{fred.OBSERVATIONS.name:<40} {fred.write_observations(con):>12,} rows",
                     flush=True,
                 )
+            case "series.meta":
+                print(f"{fred.META.name:<40} {fred.write_meta(con):>12,} rows", flush=True)
 
-    todo: Sequence[fred.FredTable] = tables or ["series.observations"]
+    todo: Sequence[fred.FredTable] = tables or ["series.observations", "series.meta"]
     _each("write", todo, one)

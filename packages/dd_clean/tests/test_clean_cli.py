@@ -174,18 +174,36 @@ def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list
     assert failure.startswith("oews.national_occupation: ValueError: nothing to build: ")
 
 
-def test_fred_build_writes_the_observations_and_prints_its_rows(
+def test_fred_build_writes_the_observations_then_the_meta_and_prints_their_rows(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.app(["fred", "build"], result_action="return_value")
     assert logs == []
-    # one line, the rows the table now holds: one per value version seeded (conftest.RAW_FRED)
+    # a line per table, observations first, the rows each now holds: one per value version
+    # seeded (conftest.RAW_FRED, two of PAYEMS' collapsing), then one per series
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
     assert (
         out
-        == _held(fred.OBSERVATIONS.name, yearly=False)
-        == [[fred.OBSERVATIONS.name, "16", "rows"]]
+        == [*_held(fred.OBSERVATIONS.name, yearly=False), *_held(fred.META.name, yearly=False)]
+        == [[fred.OBSERVATIONS.name, "16", "rows"], [fred.META.name, "8", "rows"]]
     )
+
+
+def test_fred_build_without_a_series_in_the_catalog_writes_the_observations_and_exits_1(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    release_series: str = table("raw", "fred.catalog", "release_series")
+    lake(f"delete from {release_series} where id = 'ICSA'")  # noqa: S608
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: series\.meta$"):
+        cli.app(["fred", "build"])
+    (failure,) = logs
+    assert failure.startswith(
+        "series.meta: AssertionError: lake.data.fred.series.meta failed check catalog_found: "
+    )
+    assert "dd-scrape fred catalog fetch" in failure
+    out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert out == [[fred.OBSERVATIONS.name, "16", "rows"]]
+    assert _held(fred.META.name, yearly=False) == [[fred.META.name, "0", "rows"]]
 
 
 def test_fred_build_on_a_broken_raw_logs_the_check_keeps_the_table_and_exits_1(
