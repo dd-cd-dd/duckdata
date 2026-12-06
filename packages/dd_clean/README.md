@@ -9,11 +9,14 @@ raw table is named by its BLS file (`oe.series`), as `dd-scrape` fetches it. The
 lazy [polars](https://pola.rs/): DuckDB only reads the lake, with the projection and row filter pushed into its scan,
 and writes the result (`dd_clean/_polars.py`). `describe` reads the raw tables as
 [narwhals](https://narwhals-dev.github.io/narwhals/) frames over DuckDB relations (`dd_clean/_lake.py`), so they never
-pass through Python. Run it from the repo root: the lake is
+pass through Python. For FRED it reads `lake.raw.fred.series` and `lake.raw.fred.catalog` (landed by `dd-scrape fred`)
+and writes `lake.data.fred.series` (`observations`, `meta`), named `series.observations` and `series.meta` on the CLI
+([FRED](#fred-lakedatafredseries) below). Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:postgres:`), must be migrated
 (`incubate migrate`, which runs `incubator/V8__data_bls_ces.sql`, `V9__data_bls_qcew.sql`,
-`V10__data_bls_oews_by_question.sql`, `V12__data_bls_ces_by_question.sql`, `V13__data_bls_sae_by_question.sql` and
-`V14__data_bls_qcew_by_geography.sql`) and must already hold the raw tables (`just seed`).
+`V10__data_bls_oews_by_question.sql`, `V12__data_bls_ces_by_question.sql`, `V13__data_bls_sae_by_question.sql`,
+`V14__data_bls_qcew_by_geography.sql`, `V18__data_fred_series.sql` and `V19__data_fred_series_meta.sql`) and must
+already hold the raw tables (`just seed` for BLS, `just refresh fred-catalog fred-series` for FRED).
 
 ## Tables (`lake.data.bls`)
 
@@ -168,6 +171,8 @@ uv run dd-clean bls build oews.state ces.monthly      # just these
 uv run dd-clean bls build oews.metro --year 2025      # one year of a yearly table
 uv run dd-clean bls describe qcew.qtrly_singlefile    # a raw QCEW table (never part of a bare describe)
 uv run dd-clean bls build qcew.county_quarterly      # a QCEW table, by name only (the QCEW section below)
+uv run dd-clean fred build                            # both tables of lake.data.fred.series, observations first (the FRED section below)
+uv run dd-clean fred build series.meta                # just this one
 ```
 
 `describe` prints one line per table (`lake.raw.bls.oews.series  6,023,970 rows  series_id String, ...`); `build` prints
@@ -229,6 +234,8 @@ with open_lake("write") as con:
 | `dd_clean/bls/_ces.py` | `CES_FILES`, each raw file's `Table(name, schema)` for `scan`; `CES_TABLES`, each table's `DataTable(name, schema, key)`; `CES_MEASURES` (column -> data type code), `CES_COUNTS` (the columns stored x 1,000), `CES_DIFFUSION`, `CES_RATES`, `CES_SUPERSECTORS`, `CES_REAL_EARNINGS`, `CES_RAW_ONLY` (the data types no table takes) and `CES_NULLABLE` (per table); `build_ces(con, table)` -> `CesBuild(rows, version)`; `ces_checks(con, table, built, version)`; `write_ces(con, table, built)` |
 | `dd_clean/bls/_sae.py` | `SAE_FILES` and `SAE_TABLES` (each table's `DataTable(name, schema, key)`); `SAE_MEASURES` (column -> seasonal code and data type), `SAE_COUNTS`, `SAE_NULLABLE`; `industry_level(code)` and `supersector_code(code)`, the two hand-kept code rules; `sae_bands(con, table)`, the slices of years a build is collected in; `build_sae(con, table)`; `sae_checks(con, table, built)`; `write_sae(con, table)`, which builds, checks and replaces the whole table |
 | `dd_clean/bls/_qcew.py` | `QCEW_FILES`, each raw table's `Table(name, schema)`; `QCEW_TABLES`, each table's `QcewDataTable(name, schema, key, geography, grain)` (a `pl.Schema`); `QCEW_LEVELS` (`agglvl_code` -> geography, `aggregation_level`); `qcew_periods(con, grain)`, the `QcewPeriod(year, qtr)`s of a single file; `build_qcew(con, table, period)`; `qcew_checks(con, table, period, built)`; `write_qcew(con, table, period, built)` (the QCEW section below) |
+| `dd_clean/fred/_series.py` | `OBSERVATIONS`, the `DataTable` of `fred.series.observations`; `AsAtBasis` and `AS_AT_BASES`; `build_observations(con, version)`; `observations_checks(con, built, version)`; `write_observations(con)`, which builds, checks and replaces the whole table (the FRED section below) |
+| `dd_clean/fred/_series_meta.py` | `META`, the `DataTable` of `fred.series.meta`; `ReleasePeriodicity` and `RELEASE_PERIODICITIES`; `build_meta(con, version)`; `meta_checks(con, built, version)`; `write_meta(con)` |
 | `dd_clean/cli.py` | The cyclopts entrypoint |
 
 ## Behaviour
@@ -273,8 +280,8 @@ with open_lake("write") as con:
   [`docs/knowledge-base/bls/ces/clean_tables.md`](../../docs/knowledge-base/bls/ces/clean_tables.md#what-a-build-guarantees).
 - **Two sources of truth, one test.** `incubator/V10__data_bls_oews_by_question.sql` and the `OEWS_TABLES` and `OEWS_SERIES` schemas must agree on names, order,
   dtypes and nullability; a test checks them on a freshly hatched lake. The same holds for `V12__data_bls_ces_by_question.sql` and
-  `CES_TABLES`, for `V13__data_bls_sae_by_question.sql` and `SAE_TABLES`, and for `V14__data_bls_qcew_by_geography.sql` and
-  `QCEW_TABLES`.
+  `CES_TABLES`, for `V13__data_bls_sae_by_question.sql` and `SAE_TABLES`, for `V14__data_bls_qcew_by_geography.sql` and
+  `QCEW_TABLES`, for `V18__data_fred_series.sql` and `OBSERVATIONS`, and for `V19__data_fred_series_meta.sql` and `META`.
 - **Lineage.** Every built table ends with `dd_effective_date` (`date`), `dd_as_at_date` and `dd_sourced_at` (both
   `timestamptz`), never null: `duckdata.LINEAGE` names them and each schema ends with `LINEAGE_SCHEMA`
   (`docs/dev/ARCHITECTURE.md`, "Lineage"). They come from the fact rows only: the joined label tables (CES industry,
@@ -293,6 +300,12 @@ with open_lake("write") as con:
   | `sae.*_annual` | January 1 of `year + 1` | 2025 -> `2026-01-01` |
   | `qcew.*_quarterly` | Q1 -> August, Q2 -> December, Q3 -> March of `year + 1`, Q4 -> June of `year + 1` | 2026 Q1 -> `2026-08-01` |
   | `qcew.*_annual` | June 1 of `year + 1` | 2025 -> `2026-06-01` |
+  | `fred.series.observations` | `date`, FRED's own period label | `2026-11-01` -> `2026-11-01` |
+  | `fred.series.meta` | max `date` over the series' observations | FEDFUNDS -> `2026-11-01` |
+
+  `fred.series.observations` is the one exception to carrying `dd_as_at_date`: it is re-derived as the value's ALFRED
+  vintage at 00:00 America/Chicago (FRED's `Last-Modified` where ALFRED holds none, as `as_at_basis` says), the
+  publication date of the value rather than the API's timestamp (`docs/dev/ARCHITECTURE.md`, "Lineage").
 - **UTC.** DuckDB reports `timestamp with time zone` in the session's time zone; `duckdata.open_lake` pins it to `UTC`
   so `dd_as_at_date` and `dd_sourced_at` always read as `Datetime("us", "UTC")`.
 - **No pyarrow.** narwhals' own `collect()` on DuckDB needs pyarrow, which is not a dependency; `collect` reads the
@@ -360,8 +373,47 @@ with open_lake("write") as con:
   A period that fails is logged and keeps its previous rows, the others still run, and the table counts as failed.
 - **Order.** Rows are sorted by the key in each write; a scan returns sorted runs: `ORDER BY` when order matters.
 
+## FRED (`lake.data.fred.series`)
+
+`incubator/V18__data_fred_series.sql` and `V19__data_fred_series_meta.sql` declare the tables; `dd-clean fred build`
+replaces them whole from `lake.raw.fred.series`, and `meta` also from `lake.raw.fred.catalog`, which must be crawled
+first (and again after adding a series).
+
+| Table | Grain | Key | Rows, 2026-12-06 (22 series) |
+|---|---|---|---:|
+| `series.observations` | every published version of every value | `(series_id, date, dd_as_at_date)` | 440,239 (99,156 `latest`) |
+| `series.meta` | series | `(series_id)` | 22 |
+
+`series.observations` carries `series_id`, `date`, the `units` and `seasonal_adjustment_short` in force at the row's
+vintage, `value` (a double, null where FRED sent `.`), `latest` (today's value of each date: filter it, or revisions
+count twice), `as_at_basis` (`vintage` | `first_vintage` | `last_modified`) and the lineage columns, `dd_as_at_date`
+being the value's publication date. `series.meta` has the current labels, `licence`, release and catalog
+`group_popularity`, `first_date`/`last_date` of the latest values, `releases`, `recent_releases` and
+`release_periodicity`, the histories `versions`, `notes`, `release_history`, `sources`, `categories` and `fred_tags`
+as `LIST<STRUCT>`, and `tags`, an empty placeholder that each build resets. Every column is described in
+`docs/knowledge-base/fred/series/series_clean_data_dictionary.md`; the design, the checks, the traps and the figures a
+build reproduces are in [`docs/knowledge-base/fred/series/clean_tables.md`](../../docs/knowledge-base/fred/series/clean_tables.md).
+
+- **CLI.** `dd-clean fred build` prints each table once (`lake.data.fred.series.observations  440,239 rows`, then
+  `lake.data.fred.series.meta  22 rows`, padded to columns); a table that fails is logged, keeps its previous rows,
+  the other still runs, and the exit status is 1. Measured 2026-12-06: `series.observations` 2.07 s at about 0.8 GB peak RSS with its checks
+  and insert; `series.meta` built and checked in 1.7 s at 0.71 GB.
+- **Lazy polars, one snapshot, replaced whole.** Each build is a polars expression over the rows `read` hands it, every
+  read (its checks' included) pinned to one lake snapshot, and `_polars.replace` swaps every row in one transaction.
+  The checks (`values_numeric`, `vintages_or_none`, `versions_contiguous`, `unique_key`, `labels_found`,
+  `effective_matches_period`, `as_at_not_after_snapshot`, `rows_reconcile`, `values_reconcile`; for `meta`
+  `catalog_found`, `one_licence`, `nulls_where_documented`, `intervals_contiguous`, `lineage_reconcile`,
+  `coverage_reconcile`, `releases_reconcile`, `labels_reconcile`) restate the builds in DuckDB SQL where they
+  reconcile, and are tabulated in [`clean_tables.md`](../../docs/knowledge-base/fred/series/clean_tables.md#what-a-build-guarantees).
+  One bad series fails its whole table.
+- **Order.** `meta` reads `observations`, so build `observations` first; a `meta` built after a fetch that
+  `observations` has not seen fails `lineage_reconcile`.
+
 ## Development
 
 ```sh
 just test -q packages/dd_clean && just fix   # fix applies every automatic fix, then runs the read-only `just check`
 ```
+
+The FRED test seeds use vintages up to 2026-12-05 06:00 UTC, and `as_at_not_after_snapshot` compares them with the
+seeded lake's real commit time: a reseed must keep its vintages in the past.

@@ -1,6 +1,6 @@
 # FRED series: observations, revisions and metadata (`fred/series`)
 
-What FRED holds about one series: its values with every revision FRED kept, the versions of its metadata, the release that carried it over time, and its tags. One schema holds any series, whatever its frequency, units or source. Columns are in [series_data_dictionary.md](series_data_dictionary.md); the two dates of an observation, and where the second is missing, in [as_at_dates.md](as_at_dates.md); how they are pulled in [series.md](../../../sourcing/fred/series.md) and [requests.md](../../../sourcing/fred/requests.md). The tables are declared by [V16](../../../../incubator/V16__raw_fred_series.sql).
+What FRED holds about one series: its values with every revision FRED kept, the versions of its metadata, the release that carried it over time, and its tags. One schema holds any series, whatever its frequency, units or source. Columns are in [series_data_dictionary.md](series_data_dictionary.md); the two dates of an observation, and where the second is missing, in [as_at_dates.md](as_at_dates.md); how they are pulled in [series.md](../../../sourcing/fred/series.md) and [requests.md](../../../sourcing/fred/requests.md). The tables are declared by [V16](../../../../incubator/V16__raw_fred_series.sql). They are built into `duckdata.data.fred.series` (`observations`, every published version dated by its vintage; `meta`, one row per series) by `dd-clean fred build`: [clean_tables.md](clean_tables.md), [series_clean_data_dictionary.md](series_clean_data_dictionary.md); declared by [V18](../../../../incubator/V18__data_fred_series.sql) and [V19](../../../../incubator/V19__data_fred_series_meta.sql).
 
 | Aspect | Value |
 |---|---|
@@ -26,13 +26,13 @@ Joins: `series.id` = `observations.series_id` = `release.series_id` = `tags.seri
 
 1. **Two dates, and the second can be null.** A series ALFRED does not hold (SP500, DJIA) has no vintages: `realtime_start` is null and the only as-at evidence is `dd_sourced_at`. [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date).
 2. **`realtime_start` is not always a publication date.** For an observation older than ALFRED's tracking of its series it is the day tracking began (18,624 of 26,453 DFF dates carry 2005-06-28). [The test, and FRED's own first-release rule](as_at_dates.md#queries).
-3. **No `realtime_end` on `observations`.** A value held until the day before the next row of the same date; read the latest with `arg_max(value, (realtime_start, dd_sourced_at))`. `series` and `release` do carry it.
+3. **No `realtime_end` on `observations`.** A value held until the day before the next row of the same date; read the latest with `arg_max(value, (realtime_start, dd_sourced_at))`, or filter `latest` in the clean table. `series` and `release` do carry it.
 4. **The lake holds more than FRED serves.** FRED drops old observations of licence-windowed series (SP500 and DJIA keep ten years, BAMLH0A0HYM2 three); the rows stay here.
 5. **`.` is a value version.** A withdrawn number is revised to `.`, and `.` rows exist outside `observation_start` to `observation_end`.
 6. **Units belong to a metadata version.** CPIAUCSL changed index base in 1988: join `observations` to the `series` row whose interval holds its `realtime_start`.
 7. **Nothing before 1600.** FRED's observations endpoint has a floor of 1600-01-01: the nine series that start earlier (release 389, POPENA from 1086) land from 1600 on. [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date).
 8. **A vintage can be back-dated.** On VIXCLS and BAMLH0A0HYM2 `realtime_start` is the observation's business day, not the day FRED loaded the value, so an as-of query sees a close a day early. Same section.
-9. **`dd_effective_date` is `date`**, the period itself and not a nominal release month as in the BLS datasets: FRED's sources share no lag ([lineage](../../../dev/ARCHITECTURE.md#effective-date)).
+9. **`dd_effective_date` is `date`**, the period itself and not a nominal release month as in the BLS datasets: FRED's sources share no lag ([lineage](../../../dev/ARCHITECTURE.md#effective-date)). Unchanged in `duckdata.data.fred.series.observations`, where `dd_as_at_date` becomes the vintage ([clean tables](clean_tables.md#lineage-dated-by-the-data-not-the-api)).
 
 ## What the schema was checked against
 

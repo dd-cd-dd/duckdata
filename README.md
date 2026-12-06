@@ -72,7 +72,7 @@ just refresh ces
 just refresh sae
 just refresh qcew
 just refresh hmda
-just refresh fred-series fred-catalog # needs FRED_API_KEY; about 100 minutes, nearly all the catalog crawl
+just refresh fred-catalog fred-series # needs FRED_API_KEY; about 5 hours: ~100 min catalog crawl, then ~3.5 h for the 4,904 default series; the catalog first: fred-series builds series.meta from it
 ```
 
 - One writer process per table: never split one dataset across processes. A dataset's build starts only after its own fetch has exited 0 ([docs/dev/concurrency.md](docs/dev/concurrency.md))

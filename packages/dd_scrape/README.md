@@ -409,7 +409,7 @@ root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (
 
 ```sh
 export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
-just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V17)
+just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V19)
 ```
 
 `duckdata/incubator.duckdb` is exclusively locked while `incubate` runs: finish this first, and do not run `incubate`
@@ -426,7 +426,7 @@ writes its tables. `just refresh <dataset>` runs one row of the table below.
 | **qcew** | `uv run dd-scrape bls fetch --db qcew` then `uv run dd-clean bls build qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual` | 5 titles + 36 annual + 37 quarterly files, 1990-2026; about 11 GB down, 15 GB cache, 15.8 GB raw parquet, 5.8 GB data | fetch about 31 min, build 3-4 min (peak about 7.8 GB RSS) |
 | **hmda** | `uv run dd-scrape ffiec hmda fetch` (no clean build exists) | 32 zips (snapshot + dynamic, 2018-2025, TS and LAR); 15.4 GB down, 14 GB cache, 14 GB lake | about 30 min (peak 4.3 GB RSS per 13.5M-row LAR; the 26M-row 2020/2021 files are larger, unmeasured) |
 | **fred-catalog** | `uv run dd-scrape fred catalog fetch` (needs `FRED_API_KEY`) | about 12,000 requests | about 100 min (FRED allows 120 requests a minute) |
-| **fred-series** | `uv run dd-scrape fred series fetch` (needs `FRED_API_KEY`) | the series of `dd_scrape.fred.included`, 5 requests for most | unmeasured |
+| **fred-series** | `uv run dd-scrape fred series fetch` (needs `FRED_API_KEY`) then `uv run dd-clean fred build series.observations series.meta` (needs fred-catalog landed first) | the series of `dd_scrape.fred.included`, 5 requests for most | unmeasured |
 
 Full history needs no flag: the BLS `All*` files and the yearly QCEW/HMDA/OEWS file lists are the whole history, and
 on an empty lake every file is "never sunk". Do not pass `--force`.
@@ -482,6 +482,14 @@ Must hold for every table of every dataset: `n > 0`; `null_stamps = 0`; `as_at_a
 every other table (the two columns are meaningless the other way round); `src_min >= T0` and `src_max <= now`;
 `as_at_min >= 2014-01-01`; within one dataset's raw schema `src_min = src_max` unless a rerun was needed (then at most
 one value per attempt).
+FRED's tables are the exception (`docs/dev/ARCHITECTURE.md`, "Lineage"): `as_at_after_sourced` can be non-zero in
+`raw.fred.*` and `data.fred.*` (a run, and its `--resume`, keeps its start as `dd_sourced_at`); `eff_not_day_1` is
+non-zero on the daily and weekly series of `raw.fred.series.observations` and `data.fred.series.observations`, which
+keep FRED's own `date`, and on `data.fred.series.meta` (15 of 22 rows on 2026-12-06), whose `dd_effective_date` is a
+series' max `date`; `as_at_min >= 2014-01-01` fails in `raw.fred.series` (2012-08-27 20:37:19Z, the `Last-Modified` of
+a discontinued series), on `data.fred.series.meta` (2005-08-01) and on `data.fred.series.observations`, whose
+`dd_as_at_date` is the value's vintage, back to 1927-01-26 (INDPRO's first); and `src_min = src_max` does not hold
+within `raw.fred.series`, whose `dd_sourced_at` spans its runs (2026-12-04 22:37:29Z to 2026-12-05 00:19:52Z).
 
 Per dataset (counts are as of 2026-11-10; "at least" where the source grows with each release):
 

@@ -2,6 +2,8 @@
 
 Every observation in `duckdata.raw.fred.series.observations` has two dates. `date` is the **effective date**, the period the value describes. `realtime_start` is the **as-at date**, the vintage from which that value was the published one. This file says where the as-at date comes from, how to query it and where it is missing or is not a publication date. Columns are in [series_data_dictionary.md](series_data_dictionary.md); the schema is [V16](../../../../incubator/V16__raw_fred_series.sql).
 
+The clean table `duckdata.data.fred.series.observations` turns `realtime_start` into `dd_as_at_date` (the vintage at 00:00 America/Chicago, stored as UTC) and labels each case below with `as_at_basis`: a publication date is `vintage` (backfills included), an observation older than ALFRED's tracking `first_vintage`, a series ALFRED does not hold `last_modified`. How to read and query it: [clean_tables.md](clean_tables.md#reading-the-rows).
+
 Figures are from probes of 23 series on 2026-12-04 (205,434 value versions; the samples were scratch and are not committed), loaded through V16 in a scratch lake. The series are named in the [README](README.md#what-the-schema-was-checked-against).
 
 ## ALFRED is where vintages live
@@ -42,7 +44,7 @@ SP500 and DJIA also serve only a rolling ten years ("FRED and its associated ser
 
 ## Queries
 
-On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`. Dates are `YYYY-MM-DD` strings and compare correctly as text. The series queried are in the lake (those of `dd_scrape.fred.included`) and the results quoted were read from it on 2026-12-04; GDP, PAYEMS, UNRATE, CPIAUCSL and DGS10, cited elsewhere in this file, were probed but not landed.
+Queries 1, 2 and 4 have clean-table forms in [clean_tables.md](clean_tables.md#querying-the-tables). On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`. Dates are `YYYY-MM-DD` strings and compare correctly as text. The series queried are in the lake (those of `dd_scrape.fred.included`) and the results quoted were read from it on 2026-12-04; GDP, PAYEMS, UNRATE, CPIAUCSL and DGS10, cited elsewhere in this file, were probed but not landed.
 
 1. The latest value of every observation of one series; this equalled FRED's own plain response on 21 of 21 probed series and, in the lake, on 18 of 18.
 
