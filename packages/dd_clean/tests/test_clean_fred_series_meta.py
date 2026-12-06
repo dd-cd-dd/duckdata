@@ -250,7 +250,6 @@ _TABLES: Final[Mapping[series.Table | catalog.Table, str]] = {
         ("catalog_found", "delete from {source_releases} where id = 50"),  # PAYEMS' release
         # Interest Rates' parent is not in the tree
         ("catalog_found", "update {category_children} set parent_id = 999999 where id = 22"),
-        ("one_licence", "delete from {tags} where series_id = 'ICSA' and group_id = 'cc'"),
         (
             "one_licence",
             (
@@ -291,6 +290,17 @@ def test_a_broken_input_fails_its_meta_check(lake: Execute, check: str, broken: 
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_meta(con)
     assert _held().is_empty()  # refused before any write
+
+
+def test_a_series_fred_gives_no_licence_has_licence_unstated(lake: Execute) -> None:
+    # FRED tags 24 Z.1 series with no cc
+    lake(f"delete from {RAW['tags']} where series_id = 'ICSA' and group_id = 'cc'")  # noqa: S608
+    with open_lake("write") as con:
+        fred.write_observations(con)
+        fred.write_meta(con)
+    held: pl.DataFrame = _held()
+    assert held.filter(series_id="ICSA")["licence"].to_list() == ["unstated"]
+    assert "unstated" not in held.filter(pl.col("series_id") != "ICSA")["licence"]
 
 
 def test_a_stale_observations_table_fails_lineage_reconcile(lake: Execute) -> None:

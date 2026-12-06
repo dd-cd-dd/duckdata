@@ -110,7 +110,7 @@ _SOURCE: Final = pl.Struct(
 _CATEGORY: Final = pl.Struct({"id": pl.Int64(), "path": pl.List(pl.String())})
 """A category FRED files the series in, with its names from the root's child down to it."""
 _TAG: Final = pl.Struct({"group_id": pl.String(), "name": pl.String()})
-"""One of FRED's own tags of the series (``group_id`` ``cc`` is its licence)."""
+"""One of FRED's own tags of the series (``group_id`` ``cc`` is its licence, if FRED states one)."""
 _LABELS: Final = tuple(n for n in _VERSION.to_schema() if not n.startswith("realtime_"))
 """The fields of ``_VERSION`` whose change starts a new interval."""
 
@@ -391,6 +391,8 @@ def build_meta(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
         .with_columns(
             notes=pl.col("notes").fill_null(pl.lit([], dtype=pl.List(_NOTE))),
             fred_tags=pl.col("fred_tags").fill_null(pl.lit([], dtype=pl.List(_TAG))),
+            # FRED gives some series no cc (24 Z.1, BOGZ1F[ALRU]4630636*): say so, not null
+            licence=pl.col("licence").fill_null(pl.lit("unstated")),
             tags=pl.lit([], dtype=pl.List(pl.String())),
         )
         .select(META.schema.names())
@@ -403,13 +405,14 @@ def meta_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: in
 
     First what the build relies on: ``catalog_found`` (each series has one ``release_series``
     row, a category, every category a path to the root, and its current release a source the
-    catalog lists: fetch the catalog first) and ``one_licence`` (one ``cc`` tag per series). Then
-    the build: ``unique_key``, ``nulls_where_documented`` (no top-level null; inside the lists a
-    null only where FRED states nothing: ``realtime_*`` exactly where ``as_at_basis`` is
-    ``last_modified``, a release's or source's ``link`` and ``notes``; the lists a series always
-    has are non-empty; ``recent_releases`` strictly ascending, at most ``_RECENT_RELEASES``),
-    ``intervals_contiguous`` (``versions`` and ``release_history`` tile realtime to
-    ``series.LAST``; ``notes`` do not overlap) and ``effective_matches_period``
+    catalog lists: fetch the catalog first) and ``one_licence`` (at most one ``cc`` tag per
+    series; with none its licence is ``unstated``). Then the build: ``unique_key``,
+    ``nulls_where_documented`` (no top-level null; inside the lists a null only where FRED states
+    nothing: ``realtime_*`` exactly where ``as_at_basis`` is ``last_modified``, a release's or
+    source's ``link`` and ``notes``; the lists a series always has are non-empty;
+    ``recent_releases`` strictly ascending, at most ``_RECENT_RELEASES``), ``intervals_contiguous``
+    (``versions`` and ``release_history`` tile realtime to ``series.LAST``; ``notes`` do not
+    overlap) and ``effective_matches_period``
     (``dd_effective_date``, the last period FRED dates, is no earlier than ``last_date``). Last,
     against DuckDB SQL restating the build: ``lineage_reconcile`` (each series' lineage and
     ``as_at_basis`` from raw observations, and exactly raw's series: a stale ``observations``
@@ -505,7 +508,7 @@ def meta_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: in
     refuse(
         target,
         "one_licence",
-        "raw.fred.series.tags holds exactly one group_id 'cc' tag (the licence) per series.",
+        "raw.fred.series.tags holds at most one group_id 'cc' tag (the licence) per series.",
         lf.select(key)
         .join(
             read(
@@ -521,7 +524,7 @@ def meta_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: in
             on="series_id",
             how="left",
         )
-        .filter(pl.col("licences").fill_null(0) != 1)
+        .filter(pl.col("licences") > 1)
         .sort(key),
     )
     refuse(
@@ -749,7 +752,8 @@ def meta_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: in
             "select s.id as series_id, s.title, s.units, s.units_short, s.frequency, "  # noqa: S608
             "s.frequency_short, s.seasonal_adjustment, s.seasonal_adjustment_short, "
             "strptime(s.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, s.popularity, "
-            "c.group_popularity, t.name as licence, r.id as release_id, r.name as release_name, "
+            "c.group_popularity, coalesce(t.name, 'unstated') as licence, r.id as release_id, "
+            "r.name as release_name, "
             "s.observation_start::date as observation_start, s.observation_end::date as "
             f"observation_end from {RAW['series']} as s {at} left join {RAW['release']} as r "
             f"{at} on r.series_id = s.id and coalesce(r.realtime_end, '{series.LAST}') = "

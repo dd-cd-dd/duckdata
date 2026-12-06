@@ -42,7 +42,7 @@ The raw tables date a row by the API: their `dd_as_at_date` is the `Last-Modifie
 | Release cadence | **`recent_releases` and `release_periodicity`** ([below](#release-periodicity)) | "Periodicity of recent releases" from the data, not FRED's `frequency` text |
 | Histories | **`LIST<STRUCT>` columns** (`versions`, `notes`, `release_history`, `sources`, `categories`, `fred_tags`), NOT NULL, their insides asserted | One row per series. VARIANT reads into polars as an opaque `Extension` type it can neither build nor inspect; JSON reads as text the schema check cannot see into; a MAP has one value type ([patterns](../../../dev/clean-table-patterns.md)) |
 | `versions`, `notes` | **Consecutive metadata versions with equal labels (or equal note text) merged into one interval** | A version whose only change is a field the list does not keep is not history: INDPRO's 18 metadata versions are 16 label intervals and 4 note intervals |
-| Tags | **`fred_tags`, FRED's own (`group_id`, `name`); `licence`, the one `cc` tag; `tags`, always `[]`** | `tags` is a placeholder for tags of our own; it needs a source the build joins (see [deliberately not done](#deliberately-not-done)) |
+| Tags | **`fred_tags`, FRED's own (`group_id`, `name`); `licence`, the one `cc` tag, `unstated` where FRED gives none; `tags`, always `[]`** | `tags` is a placeholder for tags of our own; it needs a source the build joins (see [deliberately not done](#deliberately-not-done)) |
 | Inlining | **Off for the schema, set in V19 before the create** | `dd_flock` cannot publish an inlined `LIST` or `STRUCT` column ([lake-patterns.md](../../../dev/lake-patterns.md)) |
 
 ## Which raw row lands where
@@ -102,7 +102,7 @@ A release is a distinct America/Chicago date of a series' `as_at_basis = 'vintag
 | `rows_reconcile` | `observations` | The build's keys are raw's, each once, restated in DuckDB SQL |
 | `values_reconcile` | `observations` | Each `latest` value is raw's last published value of its date, ranked in DuckDB SQL as the build ranks (vintage in Chicago, or raw `dd_as_at_date` where none, then `dd_sourced_at`): a second formulation, so a rule the build gets wrong is not checked against itself |
 | `catalog_found` | `meta` | Each series has one catalog `release_series` row, a category, a path to the root for every category, and a listed source for its current release: fetch the catalog first |
-| `one_licence` | `meta` | Exactly one `cc` tag per series |
+| `one_licence` | `meta` | At most one `cc` tag per series (none is licence `unstated`: FRED tags 24 Z.1 series with none) |
 | `nulls_where_documented` | `meta` | No top-level null; nested nulls only where documented (above); no `''`; `as_at_basis` and `release_periodicity` in their `Literal`s; `versions`, `release_history`, `sources`, `categories` non-empty; `recent_releases` strictly ascending, at most 13 |
 | `intervals_contiguous` | `meta` | `versions` and `release_history` tile realtime to `9999-12-31`; `notes` do not overlap |
 | `effective_matches_period` | `meta` | `dd_effective_date` is no earlier than `last_date` |

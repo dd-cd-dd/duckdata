@@ -42,7 +42,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `last_updated` | timestamptz | Always. | When FRED last updated the series, as of the pull. |
 | `popularity` | bigint | Always; 0 to 100. | FRED's popularity of the series, as of the pull. |
 | `group_popularity` | bigint | Always. | The catalog's `group_popularity` from `duckdata.raw.fred.catalog.release_series`, as of the crawl; joined on `series_id` alone. |
-| `licence` | varchar | Always; 3 values. | The series' one `cc` tag: `public domain: citation requested`, `copyrighted: citation required`, `copyrighted: pre-approval required`. |
+| `licence` | varchar | Always; 4 values. | The series' one `cc` tag: `public domain: citation requested`, `copyrighted: citation required`, `copyrighted: pre-approval required`; `unstated` where FRED tags the series with no `cc` (24 Z.1 series on 2026-12-06, `BOGZ1F[ALRU]4630636{05,73,83}{A,Q}`). |
 | `release_id`, `release_name` | bigint, varchar | Always. | The release carrying the series now. |
 | `first_date`, `last_date` | date | Always. | Min and max `date` of the series' `latest` non-null values in the lake. `last_date` can be in the future (IORB 2026-12-07). |
 | `latest_values` | bigint | Always. | Count of those values. |
