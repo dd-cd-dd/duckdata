@@ -85,6 +85,7 @@ For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 mi
 | [geography_and_comparability.md](geography_and_comparability.md) | Tract, county and MSA/MD vintages; breaks over time |
 | [relationships_and_crosswalks.md](relationships_and_crosswalks.md) | Joins to the TS, to external reference data and to the BLS datasets |
 | [limitations.md](limitations.md) | Verified limits of the dataset as a whole, and for every raw column its non-value tokens, public-file modification, applicability, changes over 2018-2025, quality limits and what a cleaned table must do |
+| [clean_tables.md](clean_tables.md) | Design of the `duckdata.data.hmda.mortgages` tables (not built yet): the eight tables, the loan key, the snapshot-only rule, the rule deriving every column from raw, how to query them and what is left in raw |
 
 ## Relationship to other datasets
 
