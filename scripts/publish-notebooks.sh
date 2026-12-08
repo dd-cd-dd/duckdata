@@ -8,32 +8,44 @@
 # A visitor's saved copy of a notebook lives in their browser and shadows the published one from
 # then on. overrides.json turns autosave off, which made such a copy two minutes after a cell ran,
 # so only an explicit save does; a new contentsStorageName in jupyter-lite.json shows every visitor
-# the published files again and orphans (does not delete) what they saved.
+# the published files again and makes everything they saved or created unreachable (it stays in
+# the old IndexedDB database, which no UI reads).
 # jupyterlite/404.html is load-bearing: without it Pages answers a missing path with index.html
-# and a 200. Deploying requires CLOUDFLARE_API_TOKEN (from ~/.bashrc).
+# and a 200. jupyterlite/index.html replaces the root page, which can only open the Launcher, with
+# one that opens welcome.ipynb. Deploying requires CLOUDFLARE_API_TOKEN (from ~/.bashrc).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# -eq 0 || ( $# -eq 1 && $1 == --build-only ) ]] ||
   { echo 'usage: publish-notebooks.sh [--build-only]' >&2; exit 2; }
+# notebooks/ is published whole, working tree and all: measured, an untracked data.csv, README.md
+# and sub/inner.ipynb all reached files/ at exit 0. So what is deployed must be what is committed.
+[[ "${1:-}" == --build-only || -z "$(git status --porcelain --ignored -- notebooks)" ]] ||
+  { echo 'notebooks/ differs from HEAD: commit or remove what git status --ignored shows' >&2
+    exit 1; }
 unset UV_ENV_FILE # nothing here reads .env; exported, it fails `uv run` where there is no .env
 rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db
 # By default jupyter_lite_config.json is also read from the cwd and the Jupyter config dirs
 # (~/.jupyter, ...): `apps: ["lab"]` in either built 471 files, exit 0. The last flag stops that.
 uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site \
   --LiteBuildApp.config_file_paths=jupyterlite
-cp jupyterlite/404.html notebook-site/
+cp jupyterlite/404.html jupyterlite/index.html notebook-site/
 # The build fails open, each measured at exit 0: an unparsable jupyter_lite_config.json or
-# jupyter-lite.json is skipped, a mistyped key is a warning, a missing overrides.json is nothing.
+# jupyter-lite.json is skipped, a mistyped key is a warning, a missing overrides.json is nothing
+# and so is a mistyped plugin id in it: autosave is read on the line after the right id.
 { [[ -z "$(find notebook-site -name '*.map' -print -quit)" ]] &&
   grep -q contentsStorageName notebook-site/jupyter-lite.json &&
-  grep -q '"autosave": false' notebook-site/jupyter-lite.json; } ||
+  grep -A1 -F '"@jupyterlab/docmanager-extension:plugin": {' notebook-site/jupyter-lite.json |
+    grep -q '"autosave": false'; } ||
   { echo 'jupyterlite/*.json not in the build: sourcemaps, storage name or autosave' >&2; exit 1; }
 # In files/ but not in all.json, a notebook is listed nowhere and Lab says it does not exist.
+# Names must be ASCII: all.json escapes anything else, so café.ipynb is reported missing.
 for notebook in notebooks/*.ipynb; do
   { cmp -s "$notebook" "notebook-site/files/${notebook##*/}" &&
     grep -qF "\"path\": \"${notebook##*/}\"" notebook-site/api/contents/all.json; } ||
     { echo "$notebook did not reach the build" >&2; exit 1; }
 done
+[[ -f notebook-site/files/welcome.ipynb ]] ||
+  { echo 'jupyterlite/index.html opens welcome.ipynb, which is not in the build' >&2; exit 1; }
 # The Pages limits: 25 MiB a file, 20,000 files a deployment.
 oversized=$(find notebook-site -type f -size +26214400c)
 [[ -z "$oversized" ]] || { printf 'over 25 MiB:\n%s\n' "$oversized" >&2; exit 1; }
