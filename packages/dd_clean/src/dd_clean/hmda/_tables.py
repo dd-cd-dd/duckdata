@@ -73,6 +73,7 @@ from dd_clean.hmda._codes import (
     TOTAL_UNITS_EXACT,
     TRACT_VINTAGES,
     YES_NO,
+    ZIP_PLACEHOLDER,
 )
 from dd_scrape.ffiec.hmda import SCHEMAS
 from duckdata import LINEAGE, table
@@ -186,7 +187,7 @@ TABLES: Final[Mapping[HmdaTable, MortgagesTable]] = {
             }
         ),
         ("activity_year", "lei"),
-        frozenset({"tax_id"}),
+        frozenset({"tax_id", "respondent_zip_code"}),
         "ts",
         (
             "lei",
@@ -616,13 +617,9 @@ def number(column: str, tokens: tuple[str, ...] = TOKENS) -> pl.Expr:
     return pl.when(~pl.col(column).is_in(tokens)).then(parsed) if tokens else parsed
 
 
-def _label(column: str, codes: Mapping[str, str] | tuple[str, ...]) -> pl.Expr:
+def _label(column: str, codes: Mapping[str, str]) -> pl.Expr:
     """The label of each code of ``column``; null for a value ``codes`` does not list."""
-    return pl.col(column).replace_strict(
-        codes if isinstance(codes, Mapping) else {c: c for c in codes},
-        default=None,
-        return_dtype=pl.String,
-    )
+    return pl.col(column).replace_strict(codes, default=None, return_dtype=pl.String)
 
 
 def _flag(column: str, codes: Mapping[str, bool | None] = YES_NO) -> pl.Expr:
@@ -658,14 +655,11 @@ def _list(
 
 
 def _person(role: Role) -> dict[str, pl.Expr]:
-    """``applicants``' columns of ``role``, from its own raw fields."""
+    """``applicants``' columns of ``role`` between the key and the lineage, from its own fields."""
     codes: _Person = _PEOPLE[role]
     ethnicities, ethnicity_status = _list(f"{role}_ethnicity", 5, ETHNICITY, codes.ethnicity_states)
     races, race_status = _list(f"{role}_race", 5, RACE, codes.race_states)
     return {
-        LOAN_ID: pl.col(LOAN_ID),
-        "activity_year": pl.col("activity_year"),
-        "applicant_role": pl.lit(role),
         "ethnicities": ethnicities,
         "ethnicity_status": ethnicity_status,
         "ethnicity_observed": _flag(f"{role}_ethnicity_observed", codes.observed),
@@ -677,17 +671,7 @@ def _person(role: Role) -> dict[str, pl.Expr]:
         "age_band": _label(f"{role}_age", codes.age),
         "age_62_or_older": _flag(f"{role}_age_above_62", AGE_62),
         "credit_score_model": _label(f"{role}_credit_score_type", codes.credit_score_model),
-        **{c: pl.col(c) for c in LINEAGE},
     }
-
-
-def has_co_applicant() -> pl.Expr:
-    """The ``applicants`` row rule: whether a record has a co-applicant row.
-
-    It does unless its co-applicant ethnicity, race and sex all hold their "no co-applicant" code
-    (``NO_CO_APPLICANT``).
-    """
-    return ~pl.all_horizontal(pl.col(c) == v for c, v in NO_CO_APPLICANT.items())
 
 
 def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
@@ -701,6 +685,9 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
     target: MortgagesTable = TABLES[name]
     keys: dict[str, pl.Expr] = {LOAN_ID: pl.col(LOAN_ID), "activity_year": pl.col("activity_year")}
     lineage: dict[str, pl.Expr] = {c: pl.col(c) for c in LINEAGE}
+    tract_vintage: pl.Expr = pl.col("activity_year").replace_strict(
+        TRACT_VINTAGES, default=None, return_dtype=pl.Int16
+    )
     built: pl.LazyFrame
     match name:
         case "mortgages.filers":
@@ -713,8 +700,11 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 tax_id=pl.when(pl.col("tax_id") != TAX_ID_PLACEHOLDER).then(pl.col("tax_id")),
                 respondent_state=pl.col("respondent_state"),
                 respondent_city=pl.col("respondent_city"),
-                # 537 rows of the 2018 snapshot lost their leading zeros; +4 is left in raw
-                respondent_zip_code=pl.when(zip_code.str.contains(r"^[0-9]{5}(-[0-9]{4})?$"))
+                # 537 rows of the 2018 snapshot lost their leading zeros; +4 is left in raw; any
+                # other form fails codes_formed
+                respondent_zip_code=pl.when(zip_code == ZIP_PLACEHOLDER)
+                .then(None)
+                .when(zip_code.str.contains(r"^[0-9]{5}(-[0-9]{4})?$"))
                 .then(zip_code.str.slice(0, 5))
                 .when(zip_code.str.contains(r"^[0-9]{3,4}$"))
                 .then(zip_code.str.zfill(5)),
@@ -751,16 +741,30 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 initially_payable_to_institution=_label(
                     "initially_payable_to_institution", INITIALLY_PAYABLE
                 ),
-                derived_ethnicity=_label("derived_ethnicity", DERIVED_ETHNICITY),
-                derived_race=_label("derived_race", DERIVED_RACE),
-                derived_sex=_label("derived_sex", DERIVED_SEX),
+                # verbatim; labels_found holds them to their lists
+                derived_ethnicity=pl.col("derived_ethnicity"),
+                derived_race=pl.col("derived_race"),
+                derived_sex=pl.col("derived_sex"),
                 **lineage,
             )
         case "mortgages.applicants":
+            # a co-applicant row unless all three fields say there is none
             built = pl.concat(
                 [
-                    raw.select(**_person("applicant")),
-                    raw.filter(has_co_applicant()).select(**_person("co_applicant")),
+                    raw.select(
+                        **keys,
+                        applicant_role=pl.lit("applicant"),
+                        **_person("applicant"),
+                        **lineage,
+                    ),
+                    raw.filter(
+                        ~pl.all_horizontal(pl.col(c) == v for c, v in NO_CO_APPLICANT.items())
+                    ).select(
+                        **keys,
+                        applicant_role=pl.lit("co_applicant"),
+                        **_person("co_applicant"),
+                        **lineage,
+                    ),
                 ]
             )
         case "mortgages.underwriting":
@@ -818,14 +822,14 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 origination_charges=number("origination_charges"),
                 origination_charges_status=_status("origination_charges"),
                 # the FIG asks for a blank when no points or credits were paid: a reported 0
-                discount_points=pl.when(pl.col("discount_points") == "")
-                .then(pl.lit(0.0))
-                .otherwise(number("discount_points")),
-                discount_points_status=_status("discount_points"),
-                lender_credits=pl.when(pl.col("lender_credits") == "")
-                .then(pl.lit(0.0))
-                .otherwise(number("lender_credits")),
-                lender_credits_status=_status("lender_credits"),
+                **{
+                    k: e
+                    for c in ("discount_points", "lender_credits")
+                    for k, e in (
+                        (c, pl.when(pl.col(c) == "").then(pl.lit(0.0)).otherwise(number(c))),
+                        (f"{c}_status", _status(c)),
+                    )
+                },
                 **lineage,
             )
         case "mortgages.subject_properties":
@@ -841,9 +845,7 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 census_tract=pl.when(pl.col("census_tract").str.contains(r"^[0-9]{11}$")).then(
                     pl.col("census_tract")
                 ),
-                tract_vintage=pl.col("activity_year").replace_strict(
-                    TRACT_VINTAGES, default=None, return_dtype=pl.Int16
-                ),
+                tract_vintage=tract_vintage,
                 # 0, or an area income of 0: the publisher found no census record
                 msa_md_code=pl.when((pl.col("derived_msa_md") != "0") & (income != 0)).then(
                     pl.col("derived_msa_md")
@@ -875,7 +877,9 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
             island: pl.Expr = pl.col("census_tract").str.slice(0, 2).is_in(ISLAND_STATES)
             population: pl.Expr = number("tract_population", ())
             age: pl.Expr = number("tract_median_age_of_housing_units", ())
-            acs: pl.Expr = pl.col("acs_vintage")
+            acs: pl.Expr = pl.col("activity_year").replace_strict(
+                ACS_VINTAGES, default=None, return_dtype=pl.String
+            )
             age_status: pl.Expr = (
                 pl.when(age == -1)
                 .then(pl.lit("unavailable"))
@@ -906,36 +910,22 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
 
             minority: pl.Expr = number("tract_minority_population_percent", ())
             ratio: pl.Expr = number("tract_to_msa_income_percentage", ())
-            built = (
-                raw.with_columns(
-                    acs_vintage=pl.col("activity_year").replace_strict(
-                        ACS_VINTAGES, default=None, return_dtype=pl.String
-                    )
-                )
-                .with_columns(median_housing_age_status=age_status)
-                .select(
-                    activity_year=pl.col("activity_year"),
-                    census_tract=pl.col("census_tract"),
-                    tract_vintage=pl.col("activity_year").replace_strict(
-                        TRACT_VINTAGES, default=None, return_dtype=pl.Int16
-                    ),
-                    acs_vintage=acs,
-                    population=count("tract_population"),
-                    # 0 / 0 on a tract without population; raw carries float noise
-                    minority_population_percent=pl.when(
-                        (population != 0) & ~(island & (minority == 0))
-                    ).then(minority.round(2)),
-                    tract_to_msa_income_percent=pl.when(ratio != 0).then(ratio),
-                    owner_occupied_units=count("tract_owner_occupied_units"),
-                    one_to_four_family_homes=count("tract_one_to_four_family_homes"),
-                    median_housing_age_years=pl.when(
-                        pl.col("median_housing_age_status") == "reported"
-                    )
-                    .then(age)
-                    .cast(pl.Int64),
-                    median_housing_age_status=pl.col("median_housing_age_status"),
-                    **lineage,
-                )
+            built = raw.select(
+                activity_year=pl.col("activity_year"),
+                census_tract=pl.col("census_tract"),
+                tract_vintage=tract_vintage,
+                acs_vintage=acs,
+                population=count("tract_population"),
+                # 0 / 0 on a tract without population; raw carries float noise
+                minority_population_percent=pl.when(
+                    (population != 0) & ~(island & (minority == 0))
+                ).then(minority.round(2)),
+                tract_to_msa_income_percent=pl.when(ratio != 0).then(ratio),
+                owner_occupied_units=count("tract_owner_occupied_units"),
+                one_to_four_family_homes=count("tract_one_to_four_family_homes"),
+                median_housing_age_years=pl.when(age_status == "reported").then(age).cast(pl.Int64),
+                median_housing_age_status=age_status,
+                **lineage,
             )
     return built.select(target.schema.names()).sort(target.key)
 
@@ -943,12 +933,7 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
 TRACT_COLUMNS: Final = (
     "activity_year",
     "census_tract",
-    "tract_population",
-    "tract_minority_population_percent",
-    "tract_to_msa_income_percentage",
-    "tract_owner_occupied_units",
-    "tract_one_to_four_family_homes",
-    "tract_median_age_of_housing_units",
+    *(c for c in TABLES["mortgages.census_tracts"].reads if c.startswith("tract_")),
 )
 """A raw tract row of ``census_tracts``: its tract and the values the CFPB appended for it."""
 

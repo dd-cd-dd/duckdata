@@ -224,13 +224,13 @@ Who filed in a year: the name, federal supervisor and contact office behind an `
 |---|---|---|---|---|---|
 | `activity_year` | `smallint` | no | `ts.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Half of the filer key: a filer has one row per year, and its attributes change |
 | `lei` | `varchar` | no | `ts.lei` | `upper(lei)`; must match `^[A-Z0-9]{20}$`. 84 rows of 2018 and 25 of 2020 are lowercase in raw. | Filer key, uppercased: 109 snapshot rows are lowercase in raw and would not join |
-| `respondent_name` | `varchar` | no | `ts.respondent_name` | Verbatim. | Filer-typed name for this year; spelling drifts, so group filers by lei |
+| `respondent_name` | `varchar` | no | `ts.respondent_name` | Verbatim; must be neither blank nor padded with spaces. 23 rows of 2018-2020 hold only digits (`13017`, `93`, `1`, `00000099241`) and 2 rows of 2021-2022 the LEI itself, before edit V719 refused both from 2023 (measured on raw); they are kept as filed. | Filer-typed name for this year, 25 are a number or the lei; group filers by lei |
 | `agency` | `varchar` | no | `ts.agency_code` | `1` `occ`, `2` `frb`, `3` `fdic`, `5` `ncua`, `7` `hud`, `9` `cfpb`; any other code fails the build. | Federal supervisor, not lender type: cfpb mixes large banks with nonbanks |
 | `tax_id` | `varchar` | yes | `ts.tax_id` | Null when `99-9999999` (the FIG's format example, used by one 2025 filer); else verbatim, which must match `^[0-9]{2}-[0-9]{7}$`. | Attribute, never a key: affiliates share one, it can change; null = placeholder |
 | `respondent_state` | `varchar` | no | `ts.respondent_state` | Verbatim; must match `^[A-Z]{2}$`. | State of the filer's contact office, not of its lending: see subject_properties |
-| `respondent_city` | `varchar` | no | `ts.respondent_city` | Verbatim. | Contact office city as typed; free text, not a geography to join on |
-| `respondent_zip_code` | `varchar` | no | `ts.respondent_zip_code` | The first five digits of `NNNNN` or `NNNNN-NNNN`; a value of 3 or 4 digits is left-padded with `0` to five (537 rows of the 2018 snapshot lost their leading zeros); any other form fails the build. | Contact office ZIP as 5 digits; 2018 leading zeros restored, +4 left in raw |
-| `lar_count` | `bigint` | no | `ts.lar_count` | Unchanged. | The filer's own record total, a control for loans; 23 filers of 2018 differ |
+| `respondent_city` | `varchar` | no | `ts.respondent_city` | Verbatim; must be neither blank nor padded with spaces. | Contact office city as typed; free text, not a geography to join on |
+| `respondent_zip_code` | `varchar` | yes | `ts.respondent_zip_code` | Null when `00000` (a placeholder, one 2025 filer whose ZIP is `25414` in every other year, as the `tax_id` placeholder); else the first five digits of `NNNNN` or `NNNNN-NNNN`; a value of 3 or 4 digits is left-padded with `0` to five (537 rows of the 2018 snapshot lost their leading zeros); any other form fails the build. | Contact office ZIP as 5 digits; 2018 zeros restored; null = 00000 placeholder |
+| `lar_count` | `bigint` | no | `ts.lar_count` | Unchanged; must be above 0 (edit V606). | The filer's own record total, a control for loans; 23 filers of 2018 differ |
 | `dd_effective_date` | `date` | no | `ts.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, the filing deadline; same rule as loans |
 | `dd_as_at_date` | `timestamptz` | no | `ts.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot TS file, seconds apart from the LAR file's |
 | `dd_sourced_at` | `timestamptz` | no | `ts.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the TS row; traces a filer row to its download |
@@ -253,7 +253,7 @@ The hub: one row per LAR record with who filed it, what kind of record it is, ho
 
 - Grain: One row per record of the snapshot LAR: an application, an originated loan, a purchased loan or a preapproval request.
 - Key (unique, never null): `(loan_id)`
-- Rows: Every row of the partition `hmda.snapshot_<year>_lar` of `duckdata.raw.ffiec.hmda.lar`, exact duplicates included. No snapshot row is dropped; a placeholder row (`lei` = `''` or `action_taken` = `-1`), which only the 2018 and 2019 dynamic files hold, fails the build (`no_placeholders`).
+- Rows: Every row of the partition `hmda.snapshot_<year>_lar` of `duckdata.raw.ffiec.hmda.lar`, exact duplicates included. No snapshot row is dropped; a placeholder row (`lei` = `''` or `action_taken` = `-1`), which only the 2018 and 2019 dynamic files hold, fails the build (`codes_formed` on the `lei`, `labels_found` on `-1`).
 
 | Column | Type | Null | Raw source | Rule | Column comment (why it is in this table) |
 |---|---|---|---|---|---|
@@ -268,12 +268,12 @@ The hub: one row per LAR record with who filed it, what kind of record it is, ho
 | `lien_status` | `varchar` | no | `lar.lien_status` | `1` `first_lien`, `2` `subordinate_lien`. | Product class: lien position sets pricing and limits; reported, not verified |
 | `reverse_mortgage` | `boolean` | yes | `lar.reverse_mortgage` | `1` true, `2` false, `1111` null. | Decides what loan_amount_midpoint measures; null = exempt filer, product unknown |
 | `open_end_line_of_credit` | `boolean` | yes | `lar.open_end_line_of_credit` | `1` true, `2` false, `1111` null. | True makes the amount a credit limit, not a balance; null = exempt, unknown |
-| `business_or_commercial_purpose` | `boolean` | yes | `lar.business_or_commercial_purpose` | `1` true, `2` false, `1111` null. | True puts the loan outside Regulation Z: no fees or spread; null = exempt |
-| `loan_amount_midpoint` | `bigint` | yes | `lar.loan_amount` | `n = number(loan_amount)`; `n` when `n > 0` and `n mod 10000 = 5000`, else null. Null on 5 snapshot rows: 3 negative amounts in 2019, 1 in 2020 and one `2147483647` in 2018, all 32-bit overflow in the publisher. | Center of a $10,000 band, not the amount; what it measures depends on the record |
+| `business_or_commercial_purpose` | `boolean` | yes | `lar.business_or_commercial_purpose` | `1` true, `2` false, `1111` null. | True puts the loan outside Regulation Z: no fees, rarely a spread; null = exempt |
+| `loan_amount_midpoint` | `bigint` | yes | `lar.loan_amount` | `n = number(loan_amount)`; `n` when `n > 0` and `n mod 10000 = 5000`, else null. Null on 5 snapshot rows: 3 negative amounts in 2019, 1 in 2020 and one `2147483647` in 2018, all 32-bit overflow in the publisher, which fixed it in May 2021: from activity year 2021 such an amount fails the build (`midpoints_formed`). | Center of a $10,000 band, not the amount; what it measures depends on the record |
 | `conforming_loan_limit` | `varchar` | no | `lar.conforming_loan_limit` | `C` `conforming`, `NC` `nonconforming`, `U` `undetermined`, `NA` `not_applicable`. | Beside the amount it qualifies: CFPB set it from the exact amount; do not redo |
-| `hoepa_status` | `varchar` | no | `lar.hoepa_status` | `1` `high_cost`, `2` `not_high_cost`, `3` `not_applicable`. | A legal class of the loan, not a term; not_applicable on every non-loan |
+| `hoepa_status` | `varchar` | no | `lar.hoepa_status` | `1` `high_cost`, `2` `not_high_cost`, `3` `not_applicable`; `not_applicable` on every record whose `action_taken` is not `1` or `6` (`hoepa_only_on_loans`). | A legal class of the loan, not a term; not_applicable on every non-loan |
 | `submission_of_application` | `varchar` | no | `lar.submission_of_application` | `1` `direct`, `2` `not_direct`, `3` `not_applicable`, `1111` `exempt`. | How the record reached the filer: with the next column, the channel |
-| `initially_payable_to_institution` | `varchar` | no | `lar.initially_payable_to_institution` | `1` `yes`, `2` `no`, `3` `not_applicable`, `1111` `exempt`. | Other half of the channel data point; exempt on the same rows as submission |
+| `initially_payable_to_institution` | `varchar` | no | `lar.initially_payable_to_institution` | `1` `yes`, `2` `no`, `3` `not_applicable`, `1111` `exempt`; `exempt` on the same rows as `submission_of_application` (`channel_exempt_together`). | Other half of the channel data point; exempt on the same rows as submission |
 | `derived_ethnicity` | `varchar` | no | `lar.derived_ethnicity` | Verbatim (`Hispanic or Latino`, `Not Hispanic or Latino`, `Joint`, `Ethnicity Not Available`, `Free Form Text Only`). | CFPB's label for the record, not a person: here, while people are in applicants |
 | `derived_race` | `varchar` | no | `lar.derived_race` | Verbatim (nine labels, from `White` to `Race Not Available`). | CFPB's record label, applicant-led; to match CFPB tables, not to count people |
 | `derived_sex` | `varchar` | no | `lar.derived_sex` | Verbatim (`Male`, `Female`, `Joint`, `Sex Not Available`). | CFPB's record label; Joint also arises from one applicant selecting both |
@@ -286,7 +286,7 @@ Table comment:
 ```
 Every HMDA record once: filer, kind, outcome and amount
 
-The hub: every other mortgages table joins here on loan_id
+The hub: five tables join here on loan_id, filers on (activity_year, lei)
 A row is an application, loan, purchase or preapproval: filter action_taken
 Snapshot filings of 2018-2025; late and corrected filings stay in raw
 loan_id is the raw row's id, not a loan number: it changes if raw reloads
@@ -324,7 +324,7 @@ The people on a record as the filer described them: ethnicity, race, sex, age ba
 Table comment:
 
 ```
-Race, ethnicity, sex and age band of each person on a record
+Ethnicity, race, sex, age band, score model of each person
 
 One row for the applicant, a second if there is a first co-applicant
 Filter applicant_role = 'applicant' to keep one row per loan
@@ -348,7 +348,7 @@ What the credit decision rested on: the income and ratios the lender relied on, 
 | `income_dollars` | `bigint` | yes | `lar.income` | Null when `income` is `NA`; else `number(income)` x 1,000 (filed in thousands, whole). Negative values, zeros and `1111` are kept. | One figure per record, maybe several people's, so not on applicants; null = NA |
 | `debt_to_income_band` | `varchar` | no | `lar.debt_to_income_ratio` | The published value verbatim (`<20%`, `20%-<30%`, `30%-<36%`, `36` to `49`, `50%-60%`, `>60%`); `NA` `not_applicable`; `Exempt` `exempt`. | The public file's DTI, a band; 50%-60% includes 60, and 36-49 are whole points |
 | `debt_to_income_percent` | `bigint` | yes | `lar.debt_to_income_ratio` | The integer when the value is `36` to `49`; else null. | The truncated percent where the file gives one, 36-49 only; else read the band |
-| `combined_loan_to_value_ratio` | `double` | yes | `lar.combined_loan_to_value_ratio` | Null when `combined_loan_to_value_ratio` is `NA` or `Exempt`; else `number(combined_loan_to_value_ratio)`. Percent (80 = 80%). Kept as published, whatever its size. | The lender's own ratio over all collateral; midpoints cannot rebuild it |
+| `combined_loan_to_value_ratio` | `double` | yes | `lar.combined_loan_to_value_ratio` | Null when `combined_loan_to_value_ratio` is `NA` or `Exempt`; else `number(combined_loan_to_value_ratio)`. Percent (80 = 80%). Kept as published, whatever its size. | The lender's ratio over all collateral, in percent (80 = 80%), kept as filed |
 | `combined_loan_to_value_status` | `varchar` | no | `lar.combined_loan_to_value_ratio` | `not_applicable` when `combined_loan_to_value_ratio` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the ratio is null: not applicable to the record, or an exempt filer |
 | `aus_systems` | `varchar[]` | no | `lar.aus_1..5` | The labels of the non-empty slots, in slot order, duplicates kept: `1` `desktop_underwriter`, `2` `loan_prospector_or_product_advisor`, `3` `total_scorecard`, `4` `guaranteed_underwriting_system`, `5` `other`, `7` `internal_proprietary_system` (from 2021). Empty when `aus_1` is `6` or `1111`. No null element. | The five unranked AUS slots as one list; a system may repeat; no result public |
 | `aus_status` | `varchar` | no | `lar.aus_1` | `6` `not_applicable`, `1111` `exempt`, else `reported`. | Why aus_systems is empty: no AUS applied, or an exempt filer |
@@ -384,13 +384,13 @@ The contract: the interest rate and its spread over the prime benchmark, the ter
 | `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Copied from loans: fix it on both sides of a join so files are pruned |
 | `interest_rate` | `double` | yes | `lar.interest_rate` | Null when `interest_rate` is `NA` or `Exempt`; else `number(interest_rate)`. Percent. 0 is a real rate from 2019. Kept as published, whatever its size. | The headline repayment term; 0 is real from 2019, above 20 is usually an error |
 | `interest_rate_status` | `varchar` | no | `lar.interest_rate` | `not_applicable` when `interest_rate` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the rate is null: no rate on a denied or withdrawn file, or an exempt filer |
-| `rate_spread` | `double` | yes | `lar.rate_spread` | Null when `rate_spread` is `NA` or `Exempt`; else `number(rate_spread)`. Percentage points, signed. Kept as published. | Beside the rate it is measured from: APR minus the prime benchmark, can be < 0 |
+| `rate_spread` | `double` | yes | `lar.rate_spread` | Null when `rate_spread` is `NA` or `Exempt`; else `number(rate_spread)`. Percentage points, signed. Kept as published. | Next to the rate: APR (not published) minus the prime benchmark; can be below 0 |
 | `rate_spread_status` | `varchar` | no | `lar.rate_spread` | `not_applicable` when `rate_spread` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the spread is null; never reported on purchased loans or reverse mortgages |
 | `loan_term_months` | `bigint` | yes | `lar.loan_term` | Null when `loan_term` is `NA` or `Exempt`; else `number(loan_term)`. The parsed value must be whole. Typed sentinels (`1111`, `8888`, `999`) are kept as numbers. | Months to maturity, not amortization; above 600 is an error or a typed code |
-| `loan_term_status` | `varchar` | no | `lar.loan_term` | `not_applicable` when `loan_term` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the term is null: no fixed term (reverse mortgages), or an exempt filer |
-| `intro_rate_period_months` | `bigint` | yes | `lar.intro_rate_period` | Null when `intro_rate_period` is `NA` or `Exempt`; else `number(intro_rate_period)`. The parsed value must be whole. | Months until the rate may first change: a number means adjustable, not a teaser |
+| `loan_term_status` | `varchar` | no | `lar.loan_term` | `not_applicable` when `loan_term` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the term is null: no definite term (not only reverse mortgages), or exempt |
+| `intro_rate_period_months` | `bigint` | yes | `lar.intro_rate_period` | Null when `intro_rate_period` is `NA` or `Exempt`; else `number(intro_rate_period)`. The parsed value must be whole. Typed codes are kept as numbers (`1111` and `8888` in 2018-2020, values above 600 in every year but 2021). | Months until the rate may first change (adjustable); above 600 is a typed code |
 | `intro_rate_period_status` | `varchar` | no | `lar.intro_rate_period` | `not_applicable` when `intro_rate_period` is `NA`; `exempt` when `Exempt`; else `reported`. | not_applicable is a fixed rate; exempt is unknown, so never count it as fixed |
-| `prepayment_penalty_term_months` | `bigint` | yes | `lar.prepayment_penalty_term` | Null when `prepayment_penalty_term` is `NA` or `Exempt`; else `number(prepayment_penalty_term)`. The parsed value must be whole. 0 is kept (1,062 to 8,733 rows a year), although the FIG asks for a number above 0. | Months a prepayment penalty may apply; mostly an open-end feature |
+| `prepayment_penalty_term_months` | `bigint` | yes | `lar.prepayment_penalty_term` | Null when `prepayment_penalty_term` is `NA` or `Exempt`; else `number(prepayment_penalty_term)`. The parsed value must be whole. 0 is kept (1,062 to 8,733 rows a year), although the FIG asks for a number above 0: it is not a penalty term, so `is not null` overstates penalties (by 18% of closed-end ones in 2018). | Months a prepayment penalty may apply, mostly on lines; 0 is filed, not a term |
 | `prepayment_penalty_term_status` | `varchar` | no | `lar.prepayment_penalty_term` | `not_applicable` when `prepayment_penalty_term` is `NA`; `exempt` when `Exempt`; else `reported`. | not_applicable mixes no penalty with not covered; the two cannot be split |
 | `negative_amortization` | `boolean` | yes | `lar.negative_amortization` | `1` true, `2` false, `1111` null. | Contract allows the balance to grow; null = exempt, on all four flags at once |
 | `interest_only_payment` | `boolean` | yes | `lar.interest_only_payment` | `1` true, `2` false, `1111` null. | Contract allows interest-only payments; common on lines, so split by product |
@@ -429,7 +429,7 @@ What closing cost the borrower: total loan costs or total points and fees, origi
 | `fee_total_status` | `varchar` | no | `lar.total_loan_costs, lar.total_points_and_fees` | `exempt` when both are `Exempt`; `not_applicable` when both are `NA`; `reported` when exactly one is a number. Any other combination fails the build. | One status for the two totals: they are one data point, exempt together |
 | `origination_charges` | `double` | yes | `lar.origination_charges` | Null when `origination_charges` is `NA` or `Exempt`; else `number(origination_charges)`. Dollars. 0 is a reported zero. | Borrower-paid part of the total, box A; 0 is real on piggy-back seconds |
 | `origination_charges_status` | `varchar` | no | `lar.origination_charges` | `not_applicable` when `origination_charges` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the charge is null; its own data point, so it can differ from the total's |
-| `discount_points` | `double` | yes | `lar.discount_points` | Null when `NA` or `Exempt`; 0 when `''` (the FIG says to leave the field blank when no points were paid); else `number(discount_points)`. Dollars. | Points paid by anyone, in dollars; 0 = the blank the FIG asks for when none |
+| `discount_points` | `double` | yes | `lar.discount_points` | Null when `NA` or `Exempt`; 0 when `''` (the FIG says to leave the field blank when no points were paid) on every loan; else `number(discount_points)`. Dollars. No filed 0 exists in any year, so a 0 is always a blank. A blank also sits beside a null `total_loan_costs` on 62,856 (2023) to 216,558 (2021) loans a year (2024: 60,512 with origination charges reported, 9,927 on the `total_points_and_fees` basis, where no Closing Disclosure exists, 6,508 with neither, 321 exempt), where it may be a missing value rather than a zero (measured on raw); `total_loan_costs is not null` keeps the CFPB's own reading. | Points paid by anyone, in dollars; 0 = the blank the FIG asks for when none |
 | `discount_points_status` | `varchar` | no | `lar.discount_points` | `not_applicable` when `discount_points` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why points are null; a blank is a reported zero, not missing |
 | `lender_credits` | `double` | yes | `lar.lender_credits` | As `discount_points`, from `lender_credits`. | General lender credits only, a lower bound; 0 = the blank filed when none |
 | `lender_credits_status` | `varchar` | no | `lar.lender_credits` | `not_applicable` when `lender_credits` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why credits are null; a blank is a reported zero, not missing |
@@ -443,10 +443,10 @@ Table comment:
 Closing costs, points and lender credits of each loan
 
 One row per originated or purchased loan: other records cannot have fees
-Inner join to loans on loan_id; applications drop out by design
 total_loan_costs and total_points_and_fees are alternatives: never add them
-Each amount has a _status: null is either not_applicable or exempt
-A 0 in discount_points or lender_credits is a real none, from a blank
+The two totals share fee_total_status: when reported, one of them is null
+Amounts are as filed, unbounded: one 2025 total is $110 billion; use medians
+A blank is 0 with status reported; trust it where total_loan_costs is set
 ```
 
 ### `subject_properties`
@@ -462,21 +462,21 @@ The dwelling a record is about: where it is, what kind of building, how it is oc
 | `loan_id` | `bigint` | no | `lar rowid` | DuckLake `rowid` of the raw row in `duckdata.raw.ffiec.hmda.lar`, read at the build's pinned snapshot. | Join key to loans, one row each: the property the record identifies |
 | `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Repeated from loans; also half of the join to census_tracts |
 | `state_code` | `varchar` | yes | `lar.state_code` | Null when `NA`; else verbatim (two letters). | Property state as reported; null is not rural: location is optional on some |
-| `county_code` | `varchar` | yes | `lar.county_code` | Verbatim when it matches `^[0-9]{5}$`; else null (`NA`, `na`, `''`, `N/AN/`). | 5-digit FIPS of the property; codes follow the year (CT 2024, AK 2022) |
-| `census_tract` | `varchar` | yes | `lar.census_tract` | Verbatim when it matches `^[0-9]{11}$`; else null (`NA` in any case, `''`). | 11-digit tract as reported; joins census_tracts, within one tract_vintage only |
+| `county_code` | `varchar` | yes | `lar.county_code` | Verbatim when it matches `^[0-9]{5}$`; null for `NA`, `na`, `''`, `N/AN/`; any other form fails the build (`codes_formed`). | 5-digit FIPS of the property; codes follow the year (CT 2024, AK 2022) |
+| `census_tract` | `varchar` | yes | `lar.census_tract` | Verbatim when it matches `^[0-9]{11}$`; null for `NA` in any case and `''`; any other form fails the build (`codes_formed`). | 11-digit tract as reported; joins census_tracts, within one tract_vintage only |
 | `tract_vintage` | `smallint` | no | `lar.activity_year` | `2010` for activity years 2018-2021, `2020` for 2022-2025. A year outside the hand-kept map fails the build. | Census whose boundaries the tract code uses; the same code differs across them |
 | `msa_md_code` | `varchar` | yes | `lar.derived_msa_md, lar.ffiec_msa_md_median_family_income` | Null when `derived_msa_md` is `0` or `number(ffiec_msa_md_median_family_income)` is 0 (the publisher found no census record); else verbatim, `99999` (outside any MSA/MD) included. | CFPB lookup from tract, else county; 99999 = outside any metro, null = unknown |
-| `msa_md_median_family_income` | `bigint` | yes | `lar.ffiec_msa_md_median_family_income` | Null when the parsed value is 0; else `number(...)`, whole dollars. | Area income of the year, same lookup as msa_md_code; never sum over loans |
+| `msa_md_median_family_income` | `bigint` | yes | `lar.ffiec_msa_md_median_family_income` | Null when the parsed value is 0; else `number(...)`, whole dollars; a negative value fails the build. | Area income of the year, same lookup as msa_md_code; never sum over loans |
 | `construction_method` | `varchar` | no | `lar.construction_method` | `1` `site_built`, `2` `manufactured`. | Site-built or manufactured home; modular homes count as site-built |
 | `occupancy_type` | `varchar` | no | `lar.occupancy_type` | `1` `principal_residence`, `2` `second_residence`, `3` `investment_property`. | Declared use of this property, not verified; investors are understated |
 | `total_units_band` | `varchar` | no | `lar.total_units` | Verbatim (`1`, `2`, `3`, `4`, `5-24`, `25-49`, `50-99`, `100-149`, `>149`); the known stray `0` (one row of 2019) `invalid`. | Units securing the loan as published: exact to 4, bands from 5 (multifamily) |
 | `total_units` | `bigint` | yes | `lar.total_units` | The integer when the value is `1` to `4`; else null. | The exact count where the file gives one, 1-4 only; else read the band |
 | `property_value_midpoint` | `bigint` | yes | `lar.property_value` | Null when `NA` or `Exempt`, and when `number(property_value)` = 2147483647; else the number, which must be above 0 and end in 5000. | Center of a $10,000 band of the value relied on; use CLTV, not amount/value |
 | `property_value_status` | `varchar` | no | `lar.property_value` | `NA` `not_applicable`, `Exempt` `exempt`, `2147483647` `top_coded` (2 to 9 rows a year), else `reported`. | Why the value is null; top_coded = about $2.1 billion or more |
-| `manufactured_home_secured_property_type` | `varchar` | no | `lar.manufactured_home_secured_property_type` | `1` `home_and_land`, `2` `home_only`, `3` `not_applicable`, `1111` `exempt`. | Whether land secures a manufactured-home loan; not_applicable if site-built |
+| `manufactured_home_secured_property_type` | `varchar` | no | `lar.manufactured_home_secured_property_type` | `1` `home_and_land`, `2` `home_only`, `3` `not_applicable`, `1111` `exempt`. | Whether land secures a manufactured home; site-built is not_applicable or exempt |
 | `manufactured_home_land_property_interest` | `varchar` | no | `lar.manufactured_home_land_property_interest` | `1` `direct_ownership`, `2` `indirect_ownership`, `3` `paid_leasehold`, `4` `unpaid_leasehold`, `5` `not_applicable`, `1111` `exempt`. | How the borrower holds the land under a manufactured home; pairs with the above |
 | `multifamily_affordable_units_percent` | `bigint` | yes | `lar.multifamily_affordable_units` | Null when `multifamily_affordable_units` is `NA` or `Exempt`; else `number(multifamily_affordable_units)`. The parsed value must be whole. Must lie in 0 to 100. | Income-restricted share of units, a percent, not a count; 5+ unit dwellings only |
-| `multifamily_affordable_units_status` | `varchar` | no | `lar.multifamily_affordable_units` | `not_applicable` when `multifamily_affordable_units` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the share is null: under 5 units (not_applicable) or an exempt filer |
+| `multifamily_affordable_units_status` | `varchar` | no | `lar.multifamily_affordable_units` | `not_applicable` when `multifamily_affordable_units` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the share is null: not_applicable (under 5 units, some 5+) or exempt filer |
 | `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; not the date the property was valued |
 | `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip; one value on every row of the year |
 | `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the raw row; traces the property row to its download |
@@ -506,7 +506,7 @@ The census context the CFPB appends to every record, once per tract and year ins
 | `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Half of the key: the appended values are those of this year's FFIEC census file |
 | `census_tract` | `varchar` | no | `lar.census_tract` | Verbatim; matches `^[0-9]{11}$`. | Half of the key and the join to subject_properties; 11-digit GEOID |
 | `tract_vintage` | `smallint` | no | `lar.activity_year` | `2010` for activity years 2018-2021, `2020` for 2022-2025; a year outside the hand-kept map fails the build. | Census whose boundaries the code uses; never compare a code across vintages |
-| `acs_vintage` | `varchar` | no | `lar.activity_year` | `2011-2015` for activity years 2018-2021, `2016-2020` for 2022-2025; a year outside the hand-kept map fails the build (the FFIEC refreshes its census data in 2027). | ACS sample behind every measure here; values step only when it changes |
+| `acs_vintage` | `varchar` | no | `lar.activity_year` | `2011-2015` for activity years 2018-2021, `2016-2020` for 2022-2025; a year outside the hand-kept map fails the build (the FFIEC refreshes its census data in 2027). From 2022 the population, and the minority share computed from it, are the 2020 Census count on 2020 tracts, not ACS estimates. | ACS behind income and housing; from 2022, population and minority: 2020 Census |
 | `population` | `bigint` | yes | `lar.tract_population` | `number(tract_population)`, whole. Null when 0 on an island-area tract (state FIPS `60`, `66`, `69`, `78`), where the publisher zero-fills fields its source leaves empty. | Tract total, a constant per tract and year: here once so it is never summed |
 | `minority_population_percent` | `double` | yes | `lar.tract_minority_population_percent` | `round(number(...), 2)`. Null when `tract_population` is 0 (0 / 0), and when 0 on an island-area tract (state FIPS `60`, `66`, `69`, `78`). | Share not non-Hispanic White alone; rounded to 2 places, raw has float noise |
 | `tract_to_msa_income_percent` | `double` | yes | `lar.tract_to_msa_income_percentage` | `number(...)`; null when 0 (never a real 0%: the tract's median income is unavailable). | Tract income relative to its area; whole percent in most years, 2 places in 2023 |
@@ -526,7 +526,7 @@ Population, income and housing context of a property's tract
 One row per tract and year, not per loan: join, never sum over loans
 Join subject_properties on (activity_year, census_tract)
 Only tracts with at least one HMDA record that year are listed
-Values are the FFIEC census file's: 2011-2015 ACS to 2021, 2016-2020 after
+FFIEC census file: ACS 2011-2015 to 2021, then ACS 2016-2020 and Census 2020
 Median housing age is censored: read median_housing_age_status first
 ```
 
@@ -557,7 +557,7 @@ clipped, rescaled, imputed or deduplicated.
   value of the status column beside it. `value_matches_status` asserts that a number is null exactly when its
   status is not `reported`.
 - Keys, labels, statuses, lists and lineage are `not null` in the DDL. Nullable: the numbers, the yes/no flags that
-  have an exempt code, the three location codes, `msa_md_code`, `tax_id`, the three `_observed` flags,
+  have an exempt code, the three location codes, `msa_md_code`, `tax_id`, `respondent_zip_code`, the three `_observed` flags,
   `age_62_or_older`, `total_units`, `debt_to_income_percent`.
 - A list is never null and holds no null element; an empty list is explained by its status.
 - A published 0 stays 0: `interest_rate` (a real rate from 2019), `income_dollars`, the fee totals,
@@ -567,7 +567,11 @@ clipped, rescaled, imputed or deduplicated.
   `msa_md_median_family_income`, the minority share of a tract without population, and the counts of island-area
   tracts, whose source fields are empty in some years (measured on raw: every island tract has 0 in
   `tract_minority_population_percent` and `tract_one_to_four_family_homes` in every year, and every one has 0
-  population in 2022).
+  population in 2022). The island rule cannot tell an empty field from a real 0 in a year whose source fills the
+  field: joined to the CFPB's census file of each year, at most 3 island tracts a year hold a real 0 that the table
+  shows as null (population 2 tracts in 2018, 3 in 2020, 2 in 2021, 2 in 2025; owner-occupied units 2 in 2021, 1 in
+  2023, 2 in 2025), for example Guam `66010950100` in 2025, 0 owner-occupied units. No null stands where the file
+  has a positive number.
 
 ## What a build guarantees
 
@@ -579,22 +583,24 @@ the run exits 1. Every read of one build is pinned to one lake snapshot.
 |---|---|
 | `unique_key` | One row per key |
 | `labels_found` | Every raw value of a coded column is in its code list, the known strays included (checked on the raw rows of each band, so the column and value are named); only the nullable columns are null; no list holds a null |
-| `value_matches_status` | A number is null exactly when its status is not `reported`; a list is empty exactly when its status is not `reported`; `age_62_or_older` is null exactly when `age_band` is not a band |
+| `value_matches_status` | A number is null exactly when its status is not `reported` (the parse held to its tokens); `age_62_or_older` is null exactly when `age_band` is not a band. A list and its status, `debt_to_income_percent` and `total_units` are computed from the column they would be checked against and hold by construction |
 | `effective_matches_period` | `dd_effective_date` = March 1 of `activity_year` + 1 |
 | `rows_reconcile` | The year's keys are exactly raw's under the table's row rule, restated as a DuckDB predicate on raw: the row count and, on the loan-grain tables, the min, max and sum of `loan_id` |
 | `keys_in_loans` (every table but `loans` and `filers`) | `loans` holds exactly the raw partition's row ids for the year, with the same `dd_as_at_date` and `dd_sourced_at`: a `loans` built from an earlier load of raw fails the child and names the fix |
 | `filer_found` (`loans`) | Every (`activity_year`, `lei`) has its row in the snapshot TS |
-| `values_numeric` | Every free value that is not a documented token parses as a finite number; integer columns are whole; `multifamily_affordable_units` lies in 0 to 100 |
-| `codes_formed` | The identifiers kept verbatim have their form: `lei` 20 capitals or digits (the TS's after `upper()`), `state_code` two capitals or `NA`, `derived_msa_md` 5 digits or `0`, `respondent_state` two capitals, `tax_id` `NN-NNNNNNN` or the placeholder |
-| `no_placeholders` | No row with `lei` = `''` or `action_taken` = `-1` |
+| `values_numeric` | Every free value that is not a documented token parses as a finite number; integer columns are whole and below 2^53 (a float holds them exactly); `multifamily_affordable_units` lies in 0 to 100; the area income is not negative; a tract's housing age is -1, 0, or 0 to 76 (2011-2015 ACS) or 6 to 80 (2016-2020 ACS), its minority share 0 to 100, its counts and income ratio not negative |
+| `codes_formed` | The identifiers kept verbatim have their form: `lei` 20 capitals or digits (the TS's after `upper()`), `state_code` two capitals or `NA`, `derived_msa_md` 5 digits or `0`, `county_code` 5 digits and `census_tract` 11 or a form of `NA` or blank, `respondent_state` two capitals, `tax_id` `NN-NNNNNNN`, `respondent_zip_code` `NNNNN`, `NNNNN-NNNN` or 3-4 digits; `respondent_name` and `respondent_city` neither blank nor padded; `lar_count` above 0 |
 | `one_load` | The partition holds one `dd_as_at_date` and one `dd_sourced_at` |
 | `fees_only_on_loans` | A record that is not originated or purchased has `NA` or `Exempt` in all five fee columns |
 | `fee_total_one_basis` | The two fee totals are never both numbers, and are `Exempt` together |
+| `fees_not_negative` | No fee amount is below 0 (edits V672-V676) |
+| `channel_exempt_together` (`loans`) | `submission_of_application` and `initially_payable_to_institution` are `1111` together |
+| `hoepa_only_on_loans` (`loans`) | `hoepa_status` is `3` on every record whose `action_taken` is not `1` or `6` |
 | `flags_exempt_together` | The four non-amortizing flags are `1111` together |
-| `states_alone` | A non-value code in slot 1 (ethnicity `3`, `4`, `5`; race `6`, `7`, `8`; AUS `6`, `1111`; denial `10`, `1111`) leaves the other slots empty |
+| `states_alone` | A non-value code in slot 1 (every code of the field's status list, its strays included: ethnicity `3`, `4`, `5`, and `24` on the applicant, `8` on the co-applicant; race `6`, `7`, and `-1` on the applicant, `8` on the co-applicant; AUS `6`, `1111`; denial `10`, `1111`) leaves the other slots empty |
 | `denials_have_reasons` | Reasons `1`-`9` occur only on `action_taken` `3` and `7`, and `10` never does |
-| `observed_follows_code` | A co-applicant `_observed` flag is `4` exactly when its field is the "no co-applicant" code; `age_above_62` is `NA` exactly when the age is `8888` or `9999` |
-| `midpoints_formed` | Every `property_value` number but `2147483647` is above 0 and ends in 5000; so is every `loan_amount` but the overflows (negative, or `2147483647`), so `loan_amount_midpoint` is null only on them |
+| `observed_follows_code` | A co-applicant `_observed` flag is `4` exactly when its field is the "no co-applicant" code (the applicant's flags have no `4`: `labels_found`) |
+| `midpoints_formed` | Every `property_value` number but `2147483647` is above 0 and ends in 5000; so is every `loan_amount` but the overflows (negative, or `2147483647`) of activity years to 2020, so `loan_amount_midpoint` is null only on them |
 | `one_value_per_tract` | A tract has one value of each `tract_` column in the partition |
 | `census_record_consistent` | `derived_msa_md` = `0` only where the area income is 0 |
 | `derived_recompute` | The two dropped `derived_` columns equal their recomputation on every row with a valid `total_units` |
@@ -603,8 +609,10 @@ the run exits 1. Every read of one build is pinned to one lake snapshot.
 The checks from `values_numeric` down are assumptions about raw that the schema bakes in; each holds on the eight
 snapshot partitions (every table's `raw_checks` run on every year of the live lake, 2026-12-08). They run as DuckDB
 predicates on raw, so only offending rows cross. `unique_key`, `labels_found`, `value_matches_status` and
-`effective_matches_period` run on each built band (on the whole frame for `census_tracts` and `filers`);
-`rows_reconcile` and `keys_in_loans` run inside the write's transaction, after the insert.
+`effective_matches_period` run on each built band (on the whole frame for `census_tracts` and `filers`).
+`rows_reconcile` and `keys_in_loans` run inside the write's transaction, after the insert, for a loan-grain table;
+for `census_tracts` and `filers` they run on the built frame just before the `replace`, which then checks the
+count it wrote (so for them `keys_in_loans` is not atomic with the write).
 
 ## Build
 
@@ -634,8 +642,9 @@ The build of one table and year:
    DuckLake scan, built with polars expressions (every rule above is per row, so no join or group is needed), checked
    (`band_checks`), sorted by the key and yielded. Both connections run at `open_lake`'s defaults.
 4. On the write connection, in one transaction: delete the year, one `insert ... by name` from
-   `collect_batches(engine="streaming", lazy=True)` of that source, then the row count against the bands' own count,
-   `rows_reconcile` against raw and `keys_in_loans` (`written_checks`), then commit. A check that fails inside a band
+   `collect_batches(engine="streaming", lazy=True)` of that source (which refuses a pushed-down filter, projection
+   or limit: the insert takes the whole year), then `rows_reconcile` against raw and `keys_in_loans`
+   (`written_checks`), then commit. A check that fails inside a band
    raises through the stream as a DuckDB error and rolls the year back; the build re-raises the check's own
    `AssertionError`.
 
@@ -706,7 +715,10 @@ Nothing else differs: every table, column, type, row rule and reference figure a
   months, CLTV up to 100 billion. The FIG's own warning thresholds: `interest_rate <= 20` (and not between 0 and 0.5),
   `loan_term_months <= 600`, `combined_loan_to_value_ratio between 1.5 and 150`, `income_dollars < 10000000`.
   Sentinels typed as numbers survive (`1111`, `8888`, `999` in the term columns of 2018-2021, `1111` as a rate in
-  2018-2019); the same bounds remove them.
+  2018-2019); the same bounds remove them. The fee amounts have no bound either: one 2025 `total_loan_costs` of
+  $110,377,000,000 is 70.6% of the year's sum, and one 2019 `lender_credits` 47.3% of that year's; 137 loans of 2025
+  (146 of 2024) have `total_loan_costs` above `loan_amount_midpoint` and hold 70.8% of the 2025 sum. Prefer medians,
+  or bound with `total_loan_costs < loan_amount_midpoint`.
 - **Exempt is unknown, not "no".** A null yes/no flag, or a status of `exempt`, comes only from small banks and
   credit unions, so statistics on exemptable columns over-represent large lenders. Do not count
   `intro_rate_period_status = 'exempt'` as fixed rate or a null `open_end_line_of_credit` as closed-end.
@@ -720,7 +732,9 @@ Nothing else differs: every table, column, type, row rule and reference figure a
   ([geography_and_comparability.md](geography_and_comparability.md)).
 - **Fee columns are not one measure.** `total_loan_costs` and `total_points_and_fees` follow different regulations and
   are alternatives; `discount_points` includes points paid by anyone; `lender_credits` is a lower bound. Do not add
-  or net them.
+  or net them. A 0 in `discount_points` or `lender_credits` is always a filed blank: on loans with a
+  `total_loan_costs` it is the zero the FIG asks for; restrict to `total_loan_costs is not null` where a blank
+  beside no Closing Disclosure total (62,856 to 216,558 loans a year) should not count as a zero.
 
 ```sql
 -- Denial rate by the applicant's race selections, CFPB denominator, 2024

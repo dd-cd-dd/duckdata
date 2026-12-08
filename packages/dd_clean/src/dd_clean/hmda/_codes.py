@@ -31,6 +31,9 @@ TOKENS: Final = (NA, EXEMPT)
 TOP_CODED: Final = 2147483647
 """``property_value`` and ``loan_amount`` at the 32-bit maximum: the publisher's overflow, not a
 value."""
+OVERFLOW_LAST_YEAR: Final = 2020
+"""The last activity year whose ``loan_amount`` may hold the publisher's 32-bit overflows (negative,
+or ``TOP_CODED``): 5 rows of 2018-2020; the publisher fixed it in May 2021."""
 ISLAND_STATES: Final = ("60", "66", "69", "78")
 """The state FIPS of American Samoa, Guam, the Northern Mariana Islands and the Virgin Islands,
 where the publisher zero-fills the tract fields its census source leaves empty."""
@@ -247,18 +250,19 @@ NO_CO_APPLICANT: Final[Mapping[str, str]] = {
 """The one combination the FIG calls "no co-applicant" (edits V680, V705): a record has no
 co-applicant row exactly when all three fields hold their code."""
 
+DEBT_TO_INCOME_PERCENTS: Final = tuple(str(p) for p in range(36, 50))
+"""The ``debt_to_income_ratio`` values that are a whole percent, each its own band."""
 DEBT_TO_INCOME: Final[Mapping[str, str]] = {
     "<20%": "<20%",
     "20%-<30%": "20%-<30%",
     "30%-<36%": "30%-<36%",
-    **{str(p): str(p) for p in range(36, 50)},
+    **{p: p for p in DEBT_TO_INCOME_PERCENTS},
     "50%-60%": "50%-60%",
     ">60%": ">60%",
     NA: "not_applicable",
     EXEMPT: "exempt",
 }
 """``debt_to_income_ratio``: the band verbatim (whole percents 36 to 49 are their own band)."""
-DEBT_TO_INCOME_PERCENTS: Final = tuple(str(p) for p in range(36, 50))
 AUS: Final[Mapping[str, str]] = {
     "1": "desktop_underwriter",
     "2": "loan_prospector_or_product_advisor",
@@ -318,12 +322,13 @@ AGENCY: Final[Mapping[str, str]] = {
 }
 TAX_ID_PLACEHOLDER: Final = "99-9999999"
 """The FIG's format example, filed as a tax id by one 2025 filer: no tax id."""
+ZIP_PLACEHOLDER: Final = "00000"
+"""An all-zero ZIP, filed by one 2025 filer whose ZIP is 25414 in every other year: no ZIP."""
 
 CODES_FROM: Final[Mapping[str, Mapping[str, int]]] = {
-    "applicant_credit_score_type": {"11": 2022, **dict.fromkeys(("12", "13", "14", "15"), 2024)},
-    "co_applicant_credit_score_type": {
-        "11": 2022,
-        **dict.fromkeys(("12", "13", "14", "15"), 2024),
+    **{
+        f"{p}_credit_score_type": {"11": 2022, **dict.fromkeys(("12", "13", "14", "15"), 2024)}
+        for p in ("applicant", "co_applicant")
     },
     **{f"aus_{i}": {"7": 2021} for i in range(1, 6)},
 }

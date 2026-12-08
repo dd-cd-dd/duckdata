@@ -15,7 +15,7 @@ create table lake.data.hmda.mortgages.filers (
     tax_id varchar,
     respondent_state varchar not null,
     respondent_city varchar not null,
-    respondent_zip_code varchar not null,
+    respondent_zip_code varchar,
     lar_count bigint not null,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
@@ -173,7 +173,7 @@ comment on column lake.data.hmda.mortgages.filers.activity_year is
 comment on column lake.data.hmda.mortgages.filers.lei is
     'Filer key, uppercased: 109 snapshot rows are lowercase in raw and would not join';
 comment on column lake.data.hmda.mortgages.filers.respondent_name is
-    'Filer-typed name for this year; spelling drifts, so group filers by lei';
+    'Filer-typed name for this year, 25 are a number or the lei; group filers by lei';
 comment on column lake.data.hmda.mortgages.filers.agency is
     'Federal supervisor, not lender type: cfpb mixes large banks with nonbanks';
 comment on column lake.data.hmda.mortgages.filers.tax_id is
@@ -183,7 +183,7 @@ comment on column lake.data.hmda.mortgages.filers.respondent_state is
 comment on column lake.data.hmda.mortgages.filers.respondent_city is
     'Contact office city as typed; free text, not a geography to join on';
 comment on column lake.data.hmda.mortgages.filers.respondent_zip_code is
-    'Contact office ZIP as 5 digits; 2018 leading zeros restored, +4 left in raw';
+    'Contact office ZIP as 5 digits; 2018 zeros restored; null = 00000 placeholder';
 comment on column lake.data.hmda.mortgages.filers.lar_count is
     'The filer''s own record total, a control for loans; 23 filers of 2018 differ';
 comment on column lake.data.hmda.mortgages.filers.dd_effective_date is
@@ -217,7 +217,7 @@ comment on column lake.data.hmda.mortgages.loans.reverse_mortgage is
 comment on column lake.data.hmda.mortgages.loans.open_end_line_of_credit is
     'True makes the amount a credit limit, not a balance; null = exempt, unknown';
 comment on column lake.data.hmda.mortgages.loans.business_or_commercial_purpose is
-    'True puts the loan outside Regulation Z: no fees or spread; null = exempt';
+    'True puts the loan outside Regulation Z: no fees, rarely a spread; null = exempt';
 comment on column lake.data.hmda.mortgages.loans.loan_amount_midpoint is
     'Center of a $10,000 band, not the amount; what it measures depends on the record';
 comment on column lake.data.hmda.mortgages.loans.conforming_loan_limit is
@@ -289,7 +289,7 @@ comment on column lake.data.hmda.mortgages.underwriting.debt_to_income_band is
 comment on column lake.data.hmda.mortgages.underwriting.debt_to_income_percent is
     'The truncated percent where the file gives one, 36-49 only; else read the band';
 comment on column lake.data.hmda.mortgages.underwriting.combined_loan_to_value_ratio is
-    'The lender''s own ratio over all collateral; midpoints cannot rebuild it';
+    'The lender''s ratio over all collateral, in percent (80 = 80%), kept as filed';
 comment on column lake.data.hmda.mortgages.underwriting.combined_loan_to_value_status is
     'Why the ratio is null: not applicable to the record, or an exempt filer';
 comment on column lake.data.hmda.mortgages.underwriting.aus_systems is
@@ -317,19 +317,19 @@ comment on column lake.data.hmda.mortgages.repayment_terms.interest_rate is
 comment on column lake.data.hmda.mortgages.repayment_terms.interest_rate_status is
     'Why the rate is null: no rate on a denied or withdrawn file, or an exempt filer';
 comment on column lake.data.hmda.mortgages.repayment_terms.rate_spread is
-    'Beside the rate it is measured from: APR minus the prime benchmark, can be < 0';
+    'Next to the rate: APR (not published) minus the prime benchmark; can be below 0';
 comment on column lake.data.hmda.mortgages.repayment_terms.rate_spread_status is
     'Why the spread is null; never reported on purchased loans or reverse mortgages';
 comment on column lake.data.hmda.mortgages.repayment_terms.loan_term_months is
     'Months to maturity, not amortization; above 600 is an error or a typed code';
 comment on column lake.data.hmda.mortgages.repayment_terms.loan_term_status is
-    'Why the term is null: no fixed term (reverse mortgages), or an exempt filer';
+    'Why the term is null: no definite term (not only reverse mortgages), or exempt';
 comment on column lake.data.hmda.mortgages.repayment_terms.intro_rate_period_months is
-    'Months until the rate may first change: a number means adjustable, not a teaser';
+    'Months until the rate may first change (adjustable); above 600 is a typed code';
 comment on column lake.data.hmda.mortgages.repayment_terms.intro_rate_period_status is
     'not_applicable is a fixed rate; exempt is unknown, so never count it as fixed';
 comment on column lake.data.hmda.mortgages.repayment_terms.prepayment_penalty_term_months is
-    'Months a prepayment penalty may apply; mostly an open-end feature';
+    'Months a prepayment penalty may apply, mostly on lines; 0 is filed, not a term';
 comment on column lake.data.hmda.mortgages.repayment_terms.prepayment_penalty_term_status is
     'not_applicable mixes no penalty with not covered; the two cannot be split';
 comment on column lake.data.hmda.mortgages.repayment_terms.negative_amortization is
@@ -407,13 +407,13 @@ comment on column lake.data.hmda.mortgages.subject_properties.property_value_mid
 comment on column lake.data.hmda.mortgages.subject_properties.property_value_status is
     'Why the value is null; top_coded = about $2.1 billion or more';
 comment on column lake.data.hmda.mortgages.subject_properties.manufactured_home_secured_property_type is
-    'Whether land secures a manufactured-home loan; not_applicable if site-built';
+    'Whether land secures a manufactured home; site-built is not_applicable or exempt';
 comment on column lake.data.hmda.mortgages.subject_properties.manufactured_home_land_property_interest is
     'How the borrower holds the land under a manufactured home; pairs with the above';
 comment on column lake.data.hmda.mortgages.subject_properties.multifamily_affordable_units_percent is
     'Income-restricted share of units, a percent, not a count; 5+ unit dwellings only';
 comment on column lake.data.hmda.mortgages.subject_properties.multifamily_affordable_units_status is
-    'Why the share is null: under 5 units (not_applicable) or an exempt filer';
+    'Why the share is null: not_applicable (under 5 units, some 5+) or exempt filer';
 comment on column lake.data.hmda.mortgages.subject_properties.dd_effective_date is
     'March 1 after the activity year; not the date the property was valued';
 comment on column lake.data.hmda.mortgages.subject_properties.dd_as_at_date is
@@ -429,7 +429,7 @@ comment on column lake.data.hmda.mortgages.census_tracts.census_tract is
 comment on column lake.data.hmda.mortgages.census_tracts.tract_vintage is
     'Census whose boundaries the code uses; never compare a code across vintages';
 comment on column lake.data.hmda.mortgages.census_tracts.acs_vintage is
-    'ACS sample behind every measure here; values step only when it changes';
+    'ACS behind income and housing; from 2022, population and minority: 2020 Census';
 comment on column lake.data.hmda.mortgages.census_tracts.population is
     'Tract total, a constant per tract and year: here once so it is never summed';
 comment on column lake.data.hmda.mortgages.census_tracts.minority_population_percent is
@@ -465,14 +465,14 @@ lar_count is the filer''s own total; in 2018 it can differ from loans';
 comment on table lake.data.hmda.mortgages.loans is
 'Every HMDA record once: filer, kind, outcome and amount
 
-The hub: every other mortgages table joins here on loan_id
+The hub: five tables join here on loan_id, filers on (activity_year, lei)
 A row is an application, loan, purchase or preapproval: filter action_taken
 Snapshot filings of 2018-2025; late and corrected filings stay in raw
 loan_id is the raw row''s id, not a loan number: it changes if raw reloads
 Never add originated and purchased rows: one loan can be filed as both';
 
 comment on table lake.data.hmda.mortgages.applicants is
-'Race, ethnicity, sex and age band of each person on a record
+'Ethnicity, race, sex, age band, score model of each person
 
 One row for the applicant, a second if there is a first co-applicant
 Filter applicant_role = ''applicant'' to keep one row per loan
@@ -502,10 +502,10 @@ comment on table lake.data.hmda.mortgages.origination_fees is
 'Closing costs, points and lender credits of each loan
 
 One row per originated or purchased loan: other records cannot have fees
-Inner join to loans on loan_id; applications drop out by design
 total_loan_costs and total_points_and_fees are alternatives: never add them
-Each amount has a _status: null is either not_applicable or exempt
-A 0 in discount_points or lender_credits is a real none, from a blank';
+The two totals share fee_total_status: when reported, one of them is null
+Amounts are as filed, unbounded: one 2025 total is $110 billion; use medians
+A blank is 0 with status reported; trust it where total_loan_costs is set';
 
 comment on table lake.data.hmda.mortgages.subject_properties is
 'Where the property is and what kind of dwelling it is
@@ -522,5 +522,5 @@ comment on table lake.data.hmda.mortgages.census_tracts is
 One row per tract and year, not per loan: join, never sum over loans
 Join subject_properties on (activity_year, census_tract)
 Only tracts with at least one HMDA record that year are listed
-Values are the FFIEC census file''s: 2011-2015 ACS to 2021, 2016-2020 after
+FFIEC census file: ACS 2011-2015 to 2021, then ACS 2016-2020 and Census 2020
 Median housing age is censored: read median_housing_age_status first';

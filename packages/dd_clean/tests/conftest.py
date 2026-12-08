@@ -1002,6 +1002,17 @@ _DENIAL: Final[Mapping[str, str]] = {
     "denial_reason_1": "1", "denial_reason_2": "3", "denial_reason_3": "4",
 }  # fmt: skip
 """What a denied application changes on ``_ORIGINATION``: no price, no fee, three reasons."""
+_TRACT_FIELDS: Final = (
+    "tract_population", "tract_minority_population_percent", "tract_to_msa_income_percentage",
+    "tract_owner_occupied_units", "tract_one_to_four_family_homes",
+    "tract_median_age_of_housing_units",
+)  # fmt: skip
+"""The six census values the CFPB appends to a record with a tract."""
+_NEW_YORK: Final[Mapping[str, str]] = {
+    "lei": LEI[2], "derived_msa_md": "35614", "state_code": "NY", "county_code": "36061",
+    "ffiec_msa_md_median_family_income": "71300",
+}  # fmt: skip
+"""Where the 2018 filer lends: a Metropolitan Division, 2010 tracts."""
 HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
     "hmda.snapshot_2024_lar": (
         ("plain", _ORIGINATION),
@@ -1017,8 +1028,9 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
                 "interest_rate": "0006.5",
                 "rate_spread": "-1.0E-4",
                 "combined_loan_to_value_ratio": "1.000000005E11",
-                "lender_credits": "1.5E3",
+                "lender_credits": "",
                 "discount_points": "2000",
+                "negative_amortization": "1",
                 "aus_2": "2",
                 "aus_3": "1",
                 "applicant_race_1": "5",
@@ -1065,13 +1077,16 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
                 "submission_of_application": "3",
                 "initially_payable_to_institution": "3",
                 "aus_1": "6",
+                "other_nonamortizing_features": "1",
             },
         ),
         (
-            "preapproval_denied",  # a preapproval request denied, three reasons
+            "preapproval_denied",  # a preapproval request denied, three reasons, a gap in the slots
             {
                 **_ORIGINATION,
                 **_DENIAL,
+                "denial_reason_2": "",
+                "denial_reason_4": "3",
                 "action_taken": "7",
                 "preapproval": "1",
                 "property_value": "NA",
@@ -1123,6 +1138,17 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
                 "derived_sex": "Joint",
                 "co_applicant_sex": "2",
                 "co_applicant_sex_observed": "2",
+                "co_applicant_credit_score_type": "12",
+                # a typed sentinel kept as income, a whole-percent DTI, AUS code 7, a slot gap
+                "income": "1111",
+                "debt_to_income_ratio": "49",
+                "aus_1": "7",
+                "aus_3": "5",
+                # a well-formed tract the publisher found no census record for
+                "census_tract": "06001400900",
+                "derived_msa_md": "99999",
+                "ffiec_msa_md_median_family_income": "0",
+                **dict.fromkeys(_TRACT_FIELDS, "0"),
             },
         ),
         (
@@ -1137,32 +1163,49 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
                 "co_applicant_ethnicity_observed": "2",
                 "total_units": "0",
                 "derived_dwelling_category": "Single Family (1-4 Units):Site-Built",
+                "income": "0",
+                "interest_rate": "6.8754321",
+                "prepayment_penalty_term": "0",  # filed, though the FIG asks for above 0
+                # a Virgin Islands tract: every census field empty in the source
+                "state_code": "VI",
+                "county_code": "78010",
+                "census_tract": "78010990000",
+                "derived_msa_md": "99999",
+                "ffiec_msa_md_median_family_income": "61300",
+                **dict.fromkeys(_TRACT_FIELDS, "0"),
+                "tract_median_age_of_housing_units": "-1",
             },
         ),
         (
-            "overflow",  # the publisher's 32-bit overflows, nothing else wrong
-            {**_ORIGINATION, "loan_amount": "2147483647", "property_value": "2147483647"},
-        ),
-        (
-            "no_census_record",  # no location, no census record; a negative amount
+            "overflow",  # a top-coded property value; every person code a different one
             {
                 **_ORIGINATION,
-                "loan_amount": "-14235",
-                "state_code": "NA",
-                "county_code": "NA",
-                "census_tract": "NA",
-                "derived_msa_md": "0",
-                "ffiec_msa_md_median_family_income": "0",
-                "tract_population": "0",
-                "tract_minority_population_percent": "0",
-                "tract_to_msa_income_percentage": "0",
-                "tract_owner_occupied_units": "0",
-                "tract_one_to_four_family_homes": "0",
-                "tract_median_age_of_housing_units": "0",
+                "property_value": "2147483647",
+                **{
+                    f"applicant_ethnicity_{i}": c
+                    for i, c in enumerate(("1", "11", "12", "13", "14"), 1)
+                },
+                **{f"applicant_race_{i}": c for i, c in enumerate(("1", "2", "21", "23", "24"), 1)},
+                "applicant_sex": "6",
+                "applicant_age": "55-64",
+                "applicant_age_above_62": "Yes",
+                "applicant_credit_score_type": "2",
             },
         ),
         (
-            "island",  # a Guam tract: zero-filled census fields, outside any MSA
+            "no_census_record",  # no location and no census record, as 2023-2025 file it
+            {
+                **_ORIGINATION,
+                "state_code": "NA",
+                "county_code": "na",
+                "census_tract": "Na",
+                "derived_msa_md": "99999",
+                "ffiec_msa_md_median_family_income": "0",
+                **dict.fromkeys(_TRACT_FIELDS, "0"),
+            },
+        ),
+        (
+            "island",  # a Guam tract: empty census fields zero-filled, outside any MSA
             {
                 **_ORIGINATION,
                 "state_code": "GU",
@@ -1170,22 +1213,44 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
                 "census_tract": "66010950100",
                 "derived_msa_md": "99999",
                 "ffiec_msa_md_median_family_income": "61300",
-                "tract_population": "0",
-                "tract_minority_population_percent": "0",
-                "tract_to_msa_income_percentage": "0",
-                "tract_owner_occupied_units": "0",
-                "tract_one_to_four_family_homes": "0",
-                "tract_median_age_of_housing_units": "0",
+                **dict.fromkeys(_TRACT_FIELDS, "0"),
+                "tract_population": "1347",
+                "tract_to_msa_income_percentage": "74",
+                "tract_median_age_of_housing_units": "-1",
+                # each fee in a state of its own
+                "total_loan_costs": "0",
+                "origination_charges": "NA",
+                "discount_points": "Exempt",
+                "lender_credits": "1.5E3",
+                # an empty first slot before a selection; later race slots
+                "applicant_ethnicity_1": "",
+                "applicant_ethnicity_2": "2",
+                **{
+                    f"applicant_race_{i}": c for i, c in enumerate(("25", "26", "27", "4", "41"), 1)
+                },
+                "applicant_sex": "3",
+                "applicant_age": ">74",
+                "applicant_age_above_62": "Yes",
+                "applicant_credit_score_type": "3",
             },
         ),
         (
-            "multifamily",  # a business-purpose loan on 5-24 units, 0% affordable
+            "multifamily",  # a business-purpose loan on 5-24 units, half affordable
             {
                 **_ORIGINATION,
                 "business_or_commercial_purpose": "1",
                 "occupancy_type": "3",
                 "total_units": "5-24",
-                "multifamily_affordable_units": "0",
+                "multifamily_affordable_units": "50",
+                "balloon_payment": "1",
+                # a mainland tract without population
+                "census_tract": "06001400400",
+                **dict.fromkeys(_TRACT_FIELDS, "0"),
+                "tract_to_msa_income_percentage": "87",
+                "applicant_ethnicity_1": "3",
+                "applicant_race_1": "6",
+                "applicant_age": "<25",
+                "applicant_credit_score_type": "4",
                 "derived_dwelling_category": "Multifamily:Site-Built",
                 "total_loan_costs": "NA",
                 "origination_charges": "NA",
@@ -1218,6 +1283,13 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
                 "intro_rate_period": "12",
                 "interest_only_payment": "1",
                 "aus_1": "6",
+                "occupancy_type": "2",
+                "total_units": "3",
+                "census_tract": "06001400500",
+                "tract_median_age_of_housing_units": "76",  # top coded only in 2011-2015
+                **{f"applicant_race_{i}": c for i, c in enumerate(("42", "43", "44"), 1)},
+                "applicant_age": "45-54",
+                "applicant_credit_score_type": "5",
             },
         ),
         (
@@ -1234,10 +1306,17 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
                 "denial_reason_3": "",
                 "loan_term": "NA",
                 "income": "-5",
-                "manufactured_home_secured_property_type": "1",
-                "manufactured_home_land_property_interest": "1",
+                "manufactured_home_secured_property_type": "2",
+                "manufactured_home_land_property_interest": "3",
                 "construction_method": "2",
                 "derived_dwelling_category": "Single Family (1-4 Units):Manufactured",
+                # 2016-2020: a 0 age with population is built 1939 or earlier, or unavailable
+                "census_tract": "06001400300",
+                "tract_population": "2500",
+                "tract_median_age_of_housing_units": "0",
+                "applicant_age": "65-74",
+                "applicant_age_above_62": "Yes",
+                "applicant_credit_score_type": "6",
             },
         ),
     ),
@@ -1246,16 +1325,12 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
             "strays_2018",  # the applicant strays of the early years
             {
                 **_ORIGINATION,
-                "lei": LEI[2],
+                **_NEW_YORK,
                 "applicant_ethnicity_1": "5",
                 "applicant_race_1": "-1",
                 "applicant_age": "9999",
                 "applicant_age_above_62": "NA",
-                "derived_msa_md": "35614",
-                "state_code": "NY",
-                "county_code": "36061",
                 "census_tract": "36061000100",
-                "ffiec_msa_md_median_family_income": "71300",
                 "tract_median_age_of_housing_units": "76",
             },
         ),
@@ -1263,14 +1338,32 @@ HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
             "unavailable_2018",  # the 2011-2015 ACS's unavailable housing age
             {
                 **_ORIGINATION,
-                "lei": LEI[2],
-                "derived_msa_md": "35614",
-                "state_code": "NY",
-                "county_code": "36061",
+                **_NEW_YORK,
                 "census_tract": "36061000200",
-                "ffiec_msa_md_median_family_income": "71300",
                 "tract_median_age_of_housing_units": "0",
                 "tract_population": "2000",
+                "loan_amount": "2147483647",  # the publisher's overflow, to 2020
+            },
+        ),
+        (
+            "no_tract_2018",  # no tract and no census record, as 2018 files it; an overflow
+            {
+                **_ORIGINATION,
+                **_NEW_YORK,
+                "census_tract": "",
+                "derived_msa_md": "0",
+                "ffiec_msa_md_median_family_income": "0",
+                **dict.fromkeys(_TRACT_FIELDS, "0"),
+                "loan_amount": "-1396245000",
+            },
+        ),
+        (
+            "young_tract_2018",  # 6 years is a reported age in the 2011-2015 ACS
+            {
+                **_ORIGINATION,
+                **_NEW_YORK,
+                "census_tract": "36061000300",
+                "tract_median_age_of_housing_units": "6",
             },
         ),
     ),
@@ -1283,12 +1376,33 @@ HMDA_TS: Final[Mapping[str, tuple[tuple[str, ...], ...]]] = {
     "hmda.snapshot_2024_ts": (
         (LEI[0], "94-1234567", "9", "Big Mortgage Co", "CA", "San Francisco", "94105-1804", "12"),
         (LEI[1], "99-9999999", "3", "Small Town Bank", "IA", "Ames", "50010", "1"),
-        # a filer with no LAR row this year
-        ("549300ABCDEFGHIJ0K99", "12-3456789", "5", "Credit Union", "ME", "Bangor", "04401", "0"),
+        # filers with no LAR row this year; an all-zero ZIP is no ZIP
+        ("549300ABCDEFGHIJ0K99", "12-3456789", "5", "Credit Union", "ME", "Bangor", "04401", "3"),
+        (
+            "549300FEDMEMBERBANK2",
+            "31-7654321",
+            "2",
+            "Member Bank",
+            "WV",
+            "Charles Town",
+            "00000",
+            "25",
+        ),
     ),
     "hmda.snapshot_2018_ts": (
         # lowercase in raw; its ZIP lost the leading zeros
         (LEI[2].lower(), "13-1234567", "1", "Old Bank NA", "NJ", "Newark", "7102", "2"),
+        # a Puerto Rico ZIP that lost two zeros
+        (
+            "549300PRHOUSING00007",
+            "66-0123456",
+            "7",
+            "Banco Hipotecario",
+            "PR",
+            "San Juan",
+            "601",
+            "40",
+        ),
     ),
     "hmda.dynamic_2024_ts": (
         (LEI[0], "94-1234567", "9", "Big Mortgage Co", "CA", "San Francisco", "94105", "13"),
