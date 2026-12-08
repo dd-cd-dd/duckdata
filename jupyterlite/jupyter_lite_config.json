@@ -5,6 +5,6 @@
   },
   "PyodideLockAddon": {
     "enabled": true,
-    "wheels": ["../dist/ddb-notebook-host"]
+    "wheels": ["../dist/ddb-notebook-host", "../dist/duckdb-pyodide"]
   }
 }

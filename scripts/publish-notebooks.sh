@@ -6,8 +6,10 @@
 # all its packages are not in the site: the kernel loads them from jsDelivr. ddb-notebook-host is:
 # built here into dist/ddb-notebook-host, it goes with the kernel's own few pure-Python wheels into
 # static/pyodide-lock/, where the config's PyodideLockAddon writes the site's pyodide-lock.json,
-# so a notebook imports it with no %pip. A build is incremental and never deletes, so each one
-# starts from nothing.
+# so a notebook imports it with no %pip. So is the kernel's duckdb, which this does not build:
+# packages/duckdb_pyodide/build.sh leaves it in dist/duckdb-pyodide (about 5 minutes), and the lock
+# then gives `import duckdb` that wheel instead of Pyodide's 1.5.1, which cannot read the lake.
+# A build is incremental and never deletes, so each one starts from nothing.
 # A visitor's saved copy of a notebook lives in their browser and shadows the published one from
 # then on. overrides.json turns autosave off, which made such a copy two minutes after a cell ran,
 # so only an explicit save does; a new contentsStorageName in jupyter-lite.json shows every visitor
@@ -26,6 +28,8 @@ cd "$(dirname "$0")/.."
   { echo 'notebooks/ differs from HEAD: commit or remove what git status --ignored shows' >&2
     exit 1; }
 unset UV_ENV_FILE # nothing here reads .env; exported, it fails `uv run` where there is no .env
+compgen -G 'dist/duckdb-pyodide/duckdb-*.whl' >/dev/null ||
+  { echo 'no wheel in dist/duckdb-pyodide: run packages/duckdb_pyodide/build.sh' >&2; exit 1; }
 rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db dist/ddb-notebook-host
 uv build --quiet --package ddb-notebook-host --wheel --out-dir dist/ddb-notebook-host
 # By default jupyter_lite_config.json is also read from the cwd and the Jupyter config dirs
@@ -43,6 +47,24 @@ cp jupyterlite/404.html jupyterlite/index.html notebook-site/
   grep -A1 -F '"@jupyterlab/docmanager-extension:plugin": {' notebook-site/jupyter-lite.json |
     grep -q '"autosave": false'; } ||
   { echo 'jupyterlite/*.json not in the build: sourcemaps, lock, storage name or autosave' >&2
+    exit 1; }
+# The lock's duckdb must be the site's own wheel (Pyodide's is a bare file name, on jsDelivr), of
+# the DuckDB the lake is written with (the workspace's), and bring tzdata.
+uv run python - <<'EOF' ||
+import json
+import pathlib
+
+import duckdb
+
+lock = json.loads(pathlib.Path("notebook-site/static/pyodide-lock/pyodide-lock.json").read_text())
+entry = lock["packages"]["duckdb"]
+raise SystemExit(
+    entry["version"] != duckdb.__version__
+    or "static/pyodide-lock/" not in entry["file_name"]
+    or "tzdata" not in entry["depends"]
+)
+EOF
+  { echo "the lock's duckdb is not dist/duckdb-pyodide's wheel at the workspace's version" >&2
     exit 1; }
 # In files/ but not in all.json, a notebook is listed nowhere and Lab says it does not exist.
 # Names must be ASCII: all.json escapes anything else, so café.ipynb is reported missing.
