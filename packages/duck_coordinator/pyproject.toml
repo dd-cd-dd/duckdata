@@ -1,0 +1,21 @@
+[project]
+name = "duck-coordinator"
+version = "0.1.0"
+description = "The DBOS worker that orchestrates the duckdata lake"
+readme = "README.md"
+authors = [
+    { name = "cd", email = "cd@mallard.fish" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "cyclopts>=5.7.2",
+    "dbos>=3.7.0,<3.8",
+    "duckdb>=2.0.1",
+]
+
+[project.scripts]
+duck-coordinator = "duck_coordinator:app"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"

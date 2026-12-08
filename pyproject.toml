@@ -8,6 +8,7 @@ dependencies = [
     "dd-clean",
     "dd-flock",
     "dd-scrape",
+    "duck-coordinator",
     "duckdata",
     "duckdb>=2.0.1",
     "incubate",
@@ -47,6 +48,7 @@ members = [
     "packages/dd_clean",
     "packages/dd_flock",
     "packages/dd_scrape",
+    "packages/duck_coordinator",
     "packages/duckdata",
     "packages/incubate",
 ]
@@ -55,6 +57,7 @@ members = [
 dd-clean = { workspace = true }
 dd-flock = { workspace = true }
 dd-scrape = { workspace = true }
+duck-coordinator = { workspace = true }
 duckdata = { workspace = true }
 incubate = { workspace = true }
 
@@ -106,10 +109,10 @@ extend-immutable-calls = ["dd_scrape.bls._common.FetchArgs"]  # frozen attrs: a 
 "**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/dd_clean/tests", "packages/dd_flock/tests", "packages/dd_scrape/tests", "packages/duckdata/tests", "packages/incubate/tests"]
+testpaths = ["packages/dd_clean/tests", "packages/dd_flock/tests", "packages/dd_scrape/tests", "packages/duck_coordinator/tests", "packages/duckdata/tests", "packages/incubate/tests"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["dd_clean", "dd_flock", "dd_scrape", "duckdata", "incubate"]
+known-first-party = ["dd_clean", "dd_flock", "dd_scrape", "duck_coordinator", "duckdata", "incubate"]
 
 [tool.sqlfluff]
 core.dialect = "duckdb"
