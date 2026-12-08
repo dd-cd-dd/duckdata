@@ -9,24 +9,24 @@ select l.*, t.respondent_name, t.agency_code
 from duckdata.raw.ffiec.hmda.lar l
 join duckdata.raw.ffiec.hmda.ts t
   on  t.activity_year = l.activity_year
-  and t.lei = l.lei
+  and upper(t.lei) = l.lei
   and t.filename = replace(l.filename, '_lar', '_ts')
 where l.filename = 'hmda.snapshot_2025_lar';
 ```
 
-- One TS row per `lei` per file; the product must match because the snapshot and dynamic filer sets differ. The join keeps every row of the 2025 snapshot LAR (observed).
+- One TS row per `lei` per file; the product must match because the snapshot and dynamic filer sets differ. `upper()` is needed: the snapshot TS holds 84 (2018) and 25 (2020) LEIs in lowercase while the LAR is uppercase, and an exact join drops 106,554 and 25,735 LAR rows there. With it, every LAR row finds its filer in every partition except the placeholder rows (`lei` = '') of the 2018 and 2019 dynamic files (observed).
 - `sum(ts.lar_count)` against the LAR row count: see `lar_count` in the [TS dictionary](hmda_ts_data_dictionary.md).
-- The Philadelphia Fed reports LEIs duplicated between the LAR and the TS/panel in 2018 and 2019 and one LEI with 23 duplicated LAR records in 2023 ([Lender File methodology](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-methodology)); not checked against the lake (unverified).
+- Known bad filers, from the Philadelphia Fed's [Lender File methodology](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-methodology) and confirmed in the lake: Landings Credit Union files under two LEIs in the 2018 and 2019 dynamic files, its whole filing counted twice (107 and 70 rows; `894500SMOMUFH0UZXT46` is the one to drop, `984500DA79C1B97ACF16` the one used from 2020); a test filer `B90YWS6AFX2LGWOXJ111` ("Bank0", 2 rows) is in the 2021 dynamic file only; Chelsea State Bank is `254900FR7KYE3QFAIX50` in the 2023 snapshot and `254900QI30VK43QFSL75` in the 2023 dynamic file. The 23 duplicated records the Philadelphia Fed reports for 2023 concern the One Year file, which is not in the lake.
 
 ## Filer reference data
 
 | Need | Source | Key | Notes |
 |---|---|---|---|
-| Legal name, legal address, entity status, direct and ultimate parent | [GLEIF](https://www.gleif.org/en/lei-data/gleif-golden-copy/download-the-golden-copy) Golden Copy files or API | `lei` | Free. HMDA filer names for 2018+ come from GLEIF ([identifiers FAQ](https://ffiec.cfpb.gov/documentation/faq/identifiers-faq)). GLEIF publishes no LEI-to-RSSD mapping |
+| Legal name, legal address, entity status, direct and ultimate parent | [GLEIF](https://www.gleif.org/en/lei-data/gleif-golden-copy/download-the-golden-copy) Golden Copy files or API | `lei` | Free. The names in the CFPB Reporter Panel come from GLEIF ([identifiers FAQ](https://ffiec.cfpb.gov/documentation/faq/identifiers-faq)); the TS `respondent_name` is typed by the filer, so GLEIF is the source for a legal name. GLEIF also records the successor of a merged or retired LEI. It publishes no LEI-to-RSSD mapping |
 | RSSD id, parent and top-holder RSSD, institution type, CRA entity, pre-2018 respondent id | [Philadelphia Fed HMDA Lender File](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/home-mortgage-disclosure-act-lender-file) ("Avery file"), 2018-2025 plus a legacy 1990-2017 file | `lei` + year | The practical successor to the CFPB Reporter Panel. Self-described as not official; nondepository matches are incomplete ([methodology](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-methodology), [variable definitions](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-variable-definitions)) |
 | Assets, parent and top holder for 2018-2023 | CFPB Reporter Panel files ([not loaded](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#not-collected)) | `lei` + year | Discontinued; none for 2024+ |
 
-An LEI identifies a legal entity, so following a lender through a merger or charter conversion needs the Lender File or GLEIF successor data; `respondent_name` and `tax_id` are not stable keys.
+An LEI identifies a legal entity, never a parent or affiliate, so following a lender through a merger or charter conversion needs the Lender File or GLEIF successor data; `respondent_name` and `tax_id` are not stable keys, and `tax_id` is not unique (two pairs of 2018 filers share one; observed). An LEI is not a company either: an industry count for 2024 finds 4,758 companies behind 4,908 filing LEIs ([MBA](https://newslink.mba.org/mba-newslinks/2025/august/mba-newslink-monday-august-4-2025/chart-of-the-week-2024-hmda-respondents/)). TS `agency_code` does not give the filer type: only the Lender File does.
 
 ## Property-side reference data
 
@@ -38,7 +38,7 @@ An LEI identifies a legal entity, so following a lender through a merger or char
 | MSA/MD names for `derived_msa_md` | CFPB MSA/MD description file ([not loaded](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#not-collected)) | code + year | |
 | Conforming loan limits | [FHFA](https://www.fhfa.gov/data/conforming-loan-limit) county-level limit files by year | `county_code` + `total_units` + year | Input to `conforming_loan_limit` ([derived_fields.md](derived_fields.md#conforming_loan_limit)) |
 | Average prime offer rates | FFIEC APOR tables ([not loaded](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#not-collected)) | rate-set date, term, fixed/adjustable | Input to `rate_spread`. The rate-set date is not public, so the spread cannot be recomputed from the public file |
-| Tract income level and other FFIEC census attributes | [FFIEC census flat files](https://www.ffiec.gov/data/census/flat-files) (unverified) | tract + year | Source of the appended `tract_*` columns |
+| Tract income level and other FFIEC census attributes | [FFIEC census flat files](https://www.ffiec.gov/data/census/flat-files) (page not verified); the extract the platform uses is in [cfpb/hmda-platform](https://github.com/cfpb/hmda-platform/blob/master/common/src/main/resources/ffiec_census_2018.txt), one file per activity year | tract + year | Source of the appended `tract_*` columns ([cfpb/hmda-census](https://github.com/cfpb/hmda-census)). Needed to tell censored from missing values of `tract_median_age_of_housing_units` |
 
 ## BLS datasets in this lake
 
@@ -57,7 +57,7 @@ Match counts measured on 2026-11-16 on the 2018-2025 snapshot LAR.
 
 ### Why CBSA codes should not be joined directly
 
-- Vintage: HMDA uses the 2020 delineations for 2021-2023 and Bulletin 23-01 from 2024. QCEW uses the February 2013 delineations for 2013-2023 data and Bulletin 23-01 from 2024 Q1 ([QCEW county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm)). OEWS adopts 23-01 with the May 2024 estimates ([OEWS notice](https://www.bls.gov/oes/notices/2024/msa-changes.htm)) and SAE with January 2025 data ([SAE notice](https://www.bls.gov/sae/notices/2024/upcoming-changes-to-metropolitan-statistical-area-delineations.htm)). Only from 2024 do the programs share a delineation.
+- Vintage: HMDA uses one set of codes for 2019-2023 (Bulletin 18-04, unchanged by the 2020 list) and Bulletin 23-01 from 2024. QCEW uses the February 2013 delineations for 2013-2023 data and Bulletin 23-01 from 2024 Q1 ([QCEW county-MSA-CSA crosswalk](https://www.bls.gov/cew/classifications/areas/county-msa-csa-crosswalk.htm)). OEWS adopts 23-01 with the May 2024 estimates ([OEWS notice](https://www.bls.gov/oes/notices/2024/msa-changes.htm)) and SAE with January 2025 data ([SAE notice](https://www.bls.gov/sae/notices/2024/upcoming-changes-to-metropolitan-statistical-area-delineations.htm)). Only from 2024 do the programs share a delineation.
 - New England: before those dates OEWS and SAE metro areas in the six New England states were town-based NECTAs with different codes; HMDA and QCEW were county-based.
 - Divisions: in the divided MSAs, HMDA rows carry the Metropolitan Division code (31 codes a year, 37 from 2024). QCEW publishes MSA-level codes only, and OEWS has no division rows after 2017. `'C' || left(code, 4)` on a division code lands on the whole MSA (`31084`, `16984`) or an unrelated area (`47664` becomes Warrensburg MO MicroSA `C4766`). SAE publishes divisions.
 - Non-metro: HMDA `99999` pools all non-MSA territory nationwide. It corresponds to neither QCEW micropolitan areas nor OEWS state nonmetropolitan areas.

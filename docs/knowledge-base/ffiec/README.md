@@ -16,7 +16,7 @@ The public Loan/Application Register. One row per application, origination, purc
 [Knowledge Base](hmda/hmda_lar_data_dictionary.md)
 
 ### Raw Data: `duckdata.raw.ffiec.hmda.ts`
-The public Transmittal Sheet. One row per filing institution per year: `lei`, legal name, tax id, supervising `agency_code`, the filer's address and `lar_count`, the number of LAR records it submitted. 2018-2025, 4,333 to 5,683 filers per year in the snapshot. Joins to the LAR on (`activity_year`, `lei`).
+The public Transmittal Sheet. One row per filing institution per year: `lei`, the name the filer entered, tax id, supervising `agency_code`, the address of the filer's contact office and `lar_count`, the number of LAR records it submitted. 2018-2025, 4,333 to 5,683 filers per year in the snapshot. Joins to the LAR on (`activity_year`, `upper(lei)`): the 2018 and 2020 snapshot TS hold some LEIs in lowercase.
 
 [Knowledge Base](hmda/hmda_ts_data_dictionary.md)
 

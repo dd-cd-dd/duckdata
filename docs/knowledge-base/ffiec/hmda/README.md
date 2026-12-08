@@ -23,11 +23,11 @@ What the HMDA rows in the lake mean. How the files are fetched, their wire forma
 - **`lei` + `activity_year`** identify the filer-year. Filer attributes beyond the TS (RSSD id, parent, assets) are not in the lake ([relationships_and_crosswalks.md](relationships_and_crosswalks.md#filer-reference-data)).
 - **There is no loan or application identifier** ([84 FR 649](https://www.govinfo.gov/content/pkg/FR-2019-01-31/html/2018-28404.htm)). The LAR has no primary key: records cannot be followed across years, matched between an originator and a purchaser, or matched between the snapshot and dynamic products.
 - **`filename`** (`hmda.<snapshot|dynamic>_<year>_<lar|ts>`) is the partition and the product selector. Every query must fix it, otherwise each filing is counted twice.
-- **LAR to TS**: join on (`activity_year`, `lei`) within the same product ([recipe](relationships_and_crosswalks.md#lar-to-ts)).
+- **LAR to TS**: join on (`activity_year`, `upper(lei)`) within the same product: the 2018 and 2020 snapshot TS hold some LEIs in lowercase ([recipe](relationships_and_crosswalks.md#lar-to-ts)).
 
 ## Querying
 
-Fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null):
+Fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)):
 
 ```sql
 select derived_loan_product_type,
@@ -42,7 +42,7 @@ group by all;
 
 ## Coverage
 
-Institutions above the Regulation C asset, location and loan-volume tests report; the volume thresholds changed several times between 2018 and 2023, so the filer population is not constant. Roughly 90% of originations nationally are covered, less in rural areas. Details, citations and the threshold table: [coverage_and_universe.md](coverage_and_universe.md).
+Institutions above the Regulation C asset, location and loan-volume tests report; the volume thresholds changed several times between 2018 and 2023, so the filer population is not constant. The CFPB estimates that HMDA covered 93-97% of first-lien closed-end originations in 2015-2019 and about 80% of home-equity lines from 2018 ([CFPB voluntary review, 2023](https://files.consumerfinance.gov/f/documents/cfpb_hmda-voluntary-review_2023-03.pdf)); coverage is lower in rural areas. Details, citations and the threshold table: [coverage_and_universe.md](coverage_and_universe.md).
 
 ## Measures and how to count
 
@@ -53,9 +53,9 @@ The LAR has no pre-aggregated measures; every statistic is a count or a sum over
 | Records | All rows |
 | Originations | `action_taken = '1'` |
 | Applications | `action_taken in ('1','2','3','4','5')`. Excludes purchased loans (6) and preapproval requests that did not become applications (7, 8) |
-| Denial rate | `count(action_taken = '3') / count(action_taken in ('1','2','3','4','5'))`. Conventions differ on whether withdrawn (4) and incomplete (5) files stay in the denominator; state the choice |
+| Denial rate | `count(action_taken = '3') / count(action_taken in ('1','2','3','4','5'))`. Conventions differ on whether withdrawn (4) and incomplete (5) files stay in the denominator; state the choice. The CFPB's own rate leaves them out: denied / (denied + approved not accepted + originated) ([CFPB voluntary review, 2023](https://files.consumerfinance.gov/f/documents/cfpb_hmda-voluntary-review_2023-03.pdf)) |
 | Purchased loans | `action_taken = '6'`. Purchases can duplicate originations reported by another filer in the same or an earlier year, so originations + purchases double counts loans |
-| Dollar volume | `sum(loan_amount)` over the chosen records, cast to a number. Each term is the midpoint of a $10,000 interval |
+| Dollar volume | `sum(loan_amount)` over the chosen records, cast to a number. Each term is the midpoint of a $10,000 interval, and the amount is a note amount, a credit limit, a principal limit, a purchased balance or a requested amount depending on the record ([limitations.md](limitations.md#unit-of-observation)) |
 
 For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 million applications + 1.6 million purchased loans + about 201,000 preapproval requests; 8.4 million originations ([CFPB summary of 2022 data](https://www.consumerfinance.gov/data-research/hmda/summary-of-2022-data-on-mortgage-lending/)).
 
@@ -64,11 +64,12 @@ For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 mi
 - **Rows are records, not loans.** Filter on `action_taken` before counting ([What a record is](coverage_and_universe.md#what-a-record-is)).
 - **Two products per year share each table** and differ by tens of thousands of rows. The snapshot is the stable, citable figure; the dynamic file is the most current ([Captures](coverage_and_universe.md#captures-snapshot-and-dynamic)).
 - **The public file is deliberately coarsened.** Amounts are interval midpoints, age and DTI are text bins, dates and credit scores are removed ([public_file_modifications_and_sentinels.md](public_file_modifications_and_sentinels.md)).
-- **"No value" is an in-band token, never a SQL null**, and the tokens (`NA`, `Exempt`, `1111`, `8888`, `9999`, `99999`, empty string) mean different things ([Non-value tokens](public_file_modifications_and_sentinels.md#non-value-tokens)).
-- **`Exempt` is not random missingness.** Only small insured banks and credit unions may use it, so dropping those rows removes small community lenders selectively ([Partial exemption](coverage_and_universe.md#partial-exemption-exempt-1111)).
-- **Tract, county and MSA/MD codes change vintage** (tracts at 2022, MSA/MD at 2021 and 2024, Connecticut counties at 2024), and the `tract_*` columns describe the census vintage, not the activity year ([geography_and_comparability.md](geography_and_comparability.md)).
+- **"No value" is an in-band token, never a SQL null**, and the tokens (`NA`, `Exempt`, `1111`, `8888`, `9999`, `99999`, `0`, `-1`, empty string) mean different things ([Non-value tokens](public_file_modifications_and_sentinels.md#non-value-tokens)). An empty `discount_points` or `lender_credits` means zero.
+- **`Exempt` is not random missingness.** Only small insured banks and credit unions may use it, so dropping those rows removes small community lenders selectively. It is chosen per data point, so a row can be exempt in one column and reported in another ([Partial exemption](coverage_and_universe.md#partial-exemption-exempt-1111)).
+- **Tract, county and MSA/MD codes change vintage** (tracts at 2022, MSA/MD at 2019 and 2024, Connecticut counties at 2024), and the `tract_*` columns describe the census vintage, not the activity year ([geography_and_comparability.md](geography_and_comparability.md)).
 - **The reporting population changes between years** with the volume thresholds, so changes in filer and record counts are partly regulatory ([Threshold history](coverage_and_universe.md#threshold-history)).
 - **Values are not validated to plausible ranges.** Trim or winsorize before averaging ([Plausibility](public_file_modifications_and_sentinels.md#plausibility-is-not-enforced)).
+- **Co-applicant presence has no single flag.** The "no co-applicant" codes of ethnicity, race, sex, age and credit score type disagree on 0.4% to 1.9% of rows a year, and the credit score code on 13-15% ([limitations.md](limitations.md#unit-of-observation)).
 - **`derived_race`, `derived_ethnicity`, `derived_sex` describe the application, not a person**: they combine applicant and co-applicant ([derived_fields.md](derived_fields.md)).
 - **HMDA alone does not establish discrimination.** The public file lacks credit scores and other underwriting inputs; the CFPB states that HMDA data "are generally not used alone to determine whether a lender is complying with fair lending laws" ([CFPB summary of 2022 data](https://www.consumerfinance.gov/data-research/hmda/summary-of-2022-data-on-mortgage-lending/)).
 
@@ -83,6 +84,7 @@ For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 mi
 | [derived_fields.md](derived_fields.md) | Decision rules for the CFPB-derived columns |
 | [geography_and_comparability.md](geography_and_comparability.md) | Tract, county and MSA/MD vintages; breaks over time |
 | [relationships_and_crosswalks.md](relationships_and_crosswalks.md) | Joins to the TS, to external reference data and to the BLS datasets |
+| [limitations.md](limitations.md) | Verified limits of the dataset as a whole, and for every raw column its non-value tokens, public-file modification, applicability, changes over 2018-2025, quality limits and what a cleaned table must do |
 
 ## Relationship to other datasets
 
@@ -104,3 +106,7 @@ HMDA shares no industry or occupation classification with the BLS datasets in th
 | [HMDA change log](https://raw.githubusercontent.com/cfpb/hmda-frontend/master/src/updates-notes/change-log.md) | Dated releases and corrections of the published datasets |
 | [CFPB summary of 2022 data on mortgage lending](https://www.consumerfinance.gov/data-research/hmda/summary-of-2022-data-on-mortgage-lending/) | Record breakdown, partial exemption counts, geography vintage and comparability caveats |
 | [cfpb/hmda-census](https://github.com/cfpb/hmda-census) | How census tract and MSA/MD data are prepared and appended to the LAR |
+| [cfpb/hmda-platform](https://github.com/cfpb/hmda-platform) | Source code of the filing and publication platform: the binning of the public file, the derived fields and the census lookup |
+| [A Guide to HMDA Reporting: Getting It Right (2024)](https://www.federalreserve.gov/supervisionreg/caletters/CA%2024-3%20attachment.pdf) | FFIEC reporting guide: coverage tests, action taken rules, which data points are exempt |
+| [Introducing New and Revised Data Points in HMDA (CFPB, 2019)](https://files.consumerfinance.gov/f/documents/cfpb_new-revised-data-points-in-hmda_report.pdf) | The CFPB's description and first analysis of each data point added in 2018 |
+| [Philadelphia Fed HMDA Lender File methodology](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-methodology) | Known defects of the published LAR and TS by year |
