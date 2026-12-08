@@ -22,7 +22,9 @@ import duckdb
 from dbos import DBOS, DBOSConfig
 
 NAME: Final = "duck-coordinator"
-"""The DBOS application name, and the name of the one queue the worker takes workflows from."""
+"""The DBOS application name and version, and the name of the one queue the worker takes workflows
+from. The version is pinned because DBOS otherwise hashes the workflows' source, and a worker whose
+hash is not the newest launched never takes a workflow enqueued from SQL."""
 
 app: Final = cyclopts.App(
     name=NAME, help="Run the DBOS worker that orchestrates the duckdata lake."
@@ -104,6 +106,7 @@ def work() -> None:
     dbos, _ = environment()
     config: DBOSConfig = {
         "name": NAME,
+        "application_version": NAME,
         "system_database_url": dbos["system_database_url"],
         "dbos_system_schema": "dbos",
         "run_migrations": False,
