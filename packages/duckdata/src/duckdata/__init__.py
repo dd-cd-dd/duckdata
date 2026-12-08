@@ -54,7 +54,14 @@ type Layer = Literal["raw", "data"]
 """The first level of the lake: ``raw`` holds each source file as published, ``data`` the friendly
 tables built from it."""
 type DataSet = Literal[
-    "bls.oews", "bls.ces", "bls.sae", "bls.qcew", "ffiec.hmda", "fred.catalog", "fred.series"
+    "bls.oews",
+    "bls.ces",
+    "bls.sae",
+    "bls.qcew",
+    "ffiec.hmda",
+    "fred.catalog",
+    "fred.series",
+    "hmda.mortgages",
 ]
 """``<source>.<dataset>`` as one literal, so an invalid pair cannot be spelled."""
 

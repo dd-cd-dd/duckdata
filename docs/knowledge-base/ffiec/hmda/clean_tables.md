@@ -302,7 +302,7 @@ The people on a record as the filer described them: ethnicity, race, sex, age ba
 | Column | Type | Null | Raw source | Rule | Column comment (why it is in this table) |
 |---|---|---|---|---|---|
 | `loan_id` | `bigint` | no | `lar rowid` | DuckLake `rowid` of the raw row in `duckdata.raw.ffiec.hmda.lar`, read at the build's pinned snapshot. | Join key to loans; with applicant_role it is this table's key |
-| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Repeated from loans so a year can be filtered and replaced without a join |
+| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | On both rows of a record, so a year of people is filtered and replaced alone |
 | `applicant_role` | `varchar` | no | `(row rule)` | `applicant` or `co_applicant`. | Which person the row describes; filter to applicant for one row per loan |
 | `ethnicities` | `varchar[]` | no | `lar.applicant_ethnicity_1..5, lar.co_applicant_ethnicity_1..5` | From `applicant_ethnicity_1..5` on the `applicant` row, `co_applicant_ethnicity_1..5` on the `co_applicant` row. The labels of the slots that hold a selection code, in slot order: `1` `hispanic_or_latino`, `11` `mexican`, `12` `puerto_rican`, `13` `cuban`, `14` `other_hispanic_or_latino`, `2` `not_hispanic_or_latino`. Every other slot value adds nothing. No null element. | The five unordered slots as one list: test membership; subgroups do not roll up |
 | `ethnicity_status` | `varchar` | no | `lar.applicant_ethnicity_1, lar.co_applicant_ethnicity_1` | `reported` when `ethnicities` is not empty; else by slot 1: `''` `free_form_only`, `3` `not_provided`, `4` `not_applicable`, `5` `no_co_applicant` (co-applicant row only); a known stray (applicant `5` in 2018 and 2019, `24` in 2020; co-applicant `8` in 2023) `invalid`; any other value fails the build. | Why ethnicities is empty: not provided, not applicable and free-form differ |
@@ -315,9 +315,9 @@ The people on a record as the filer described them: ethnicity, race, sex, age ba
 | `age_band` | `varchar` | no | `lar.applicant_age, lar.co_applicant_age` | The band verbatim (`<25`, `25-34`, `35-44`, `45-54`, `55-64`, `65-74`, `>74`); `8888` `not_applicable`; `9999` `no_co_applicant` on the co-applicant row and `invalid` on the applicant row (1,097 rows of 2018-2021). | Age at application as the public band, never a number; bands are unequal |
 | `age_62_or_older` | `boolean` | yes | `lar.applicant_age_above_62, lar.co_applicant_age_above_62` | `Yes` true, `No` false, `NA` null. Null exactly when `age_band` is not a band. | Splits the 55-64 band at 62 (true from 62, despite the raw name); null = no age |
 | `credit_score_model` | `varchar` | no | `lar.applicant_credit_score_type, lar.co_applicant_credit_score_type` | `1` `equifax_beacon_5`, `2` `experian_fair_isaac_v2`, `3` `transunion_fico_classic_04`, `4` `transunion_fico_classic_98`, `5` `vantagescore_2`, `6` `vantagescore_3`, `7` `more_than_one`, `8` `other`, `11` `fico_9` (from 2022), `12` `fico_8`, `13` `fico_10`, `14` `fico_10t`, `15` `vantagescore_4` (from 2024), `9` `not_applicable`, `1111` `exempt`; on the co-applicant row `10` `no_co_applicant`. A code before its first year fails the build. | Filed per person, so here: which scoring model, never the score itself |
-| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, as on the loans row it belongs to |
-| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot file; equal to loans or the tables are out of step |
-| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that loaded the raw row; must equal loans for the same year |
+| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, as on the record both people belong to |
+| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Snapshot file's Last-Modified; unequal to loans' only if built from stale raw |
+| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | dd-scrape run that loaded the raw row; equal to loans', else rebuild the year |
 
 Table comment:
 
@@ -342,7 +342,7 @@ What the credit decision rested on: the income and ratios the lender relied on, 
 | Column | Type | Null | Raw source | Rule | Column comment (why it is in this table) |
 |---|---|---|---|---|---|
 | `loan_id` | `bigint` | no | `lar rowid` | DuckLake `rowid` of the raw row in `duckdata.raw.ffiec.hmda.lar`, read at the build's pinned snapshot. | Join key to loans, one row each: split off so loans stays narrow |
-| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Repeated from loans so a year can be filtered and replaced without a join |
+| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Copied from loans so a year of underwriting prunes and replaces with no join |
 | `income_dollars` | `bigint` | yes | `lar.income` | Null when `income` is `NA`; else `number(income)` x 1,000 (filed in thousands, whole). Negative values, zeros and `1111` are kept. | One figure per record, maybe several people's, so not on applicants; null = NA |
 | `debt_to_income_band` | `varchar` | no | `lar.debt_to_income_ratio` | The published value verbatim (`<20%`, `20%-<30%`, `30%-<36%`, `36` to `49`, `50%-60%`, `>60%`); `NA` `not_applicable`; `Exempt` `exempt`. | The public file's DTI, a band; 50%-60% includes 60, and 36-49 are whole points |
 | `debt_to_income_percent` | `bigint` | yes | `lar.debt_to_income_ratio` | The integer when the value is `36` to `49`; else null. | The truncated percent where the file gives one, 36-49 only; else read the band |
@@ -352,9 +352,9 @@ What the credit decision rested on: the income and ratios the lender relied on, 
 | `aus_status` | `varchar` | no | `lar.aus_1` | `6` `not_applicable`, `1111` `exempt`, else `reported`. | Why aus_systems is empty: no AUS applied, or an exempt filer |
 | `denial_reasons` | `varchar[]` | no | `lar.denial_reason_1..4` | The labels of the non-empty slots, in slot order: `1` `debt_to_income_ratio`, `2` `employment_history`, `3` `credit_history`, `4` `collateral`, `5` `insufficient_cash`, `6` `unverifiable_information`, `7` `credit_application_incomplete`, `8` `mortgage_insurance_denied`, `9` `other`. Empty when `denial_reason_1` is `10` or `1111`. No null element. | Up to four stated reasons as one list; filled on denied records only |
 | `denial_reasons_status` | `varchar` | no | `lar.denial_reason_1` | `10` `not_applicable`, `1111` `exempt`, else `reported`. | Why denial_reasons is empty; exempt on a non-denial does not mean denied |
-| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, as on the loans row it belongs to |
-| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot file; equal to loans or the tables are out of step |
-| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that loaded the raw row; must equal loans for the same year |
+| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year: the filing deadline of the record's LAR |
+| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip; keys_in_loans holds it equal to loans' |
+| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the raw row, never the build's clock; equal to loans' |
 
 Table comment:
 
@@ -379,7 +379,7 @@ The contract: the interest rate and its spread over the prime benchmark, the ter
 | Column | Type | Null | Raw source | Rule | Column comment (why it is in this table) |
 |---|---|---|---|---|---|
 | `loan_id` | `bigint` | no | `lar rowid` | DuckLake `rowid` of the raw row in `duckdata.raw.ffiec.hmda.lar`, read at the build's pinned snapshot. | Join key to loans, one row each: the contract's terms split off the hub |
-| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Repeated from loans so a year can be filtered and replaced without a join |
+| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Copied from loans: fix it on both sides of a join so files are pruned |
 | `interest_rate` | `double` | yes | `lar.interest_rate` | Null when `interest_rate` is `NA` or `Exempt`; else `number(interest_rate)`. Percent. 0 is a real rate from 2019. Kept as published, whatever its size. | The headline repayment term; 0 is real from 2019, above 20 is usually an error |
 | `interest_rate_status` | `varchar` | no | `lar.interest_rate` | `not_applicable` when `interest_rate` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the rate is null: no rate on a denied or withdrawn file, or an exempt filer |
 | `rate_spread` | `double` | yes | `lar.rate_spread` | Null when `rate_spread` is `NA` or `Exempt`; else `number(rate_spread)`. Percentage points, signed. Kept as published. | Beside the rate it is measured from: APR minus the prime benchmark, can be < 0 |
@@ -394,9 +394,9 @@ The contract: the interest rate and its spread over the prime benchmark, the ter
 | `interest_only_payment` | `boolean` | yes | `lar.interest_only_payment` | `1` true, `2` false, `1111` null. | Contract allows interest-only payments; common on lines, so split by product |
 | `balloon_payment` | `boolean` | yes | `lar.balloon_payment` | `1` true, `2` false, `1111` null. | Contract allows a balloon; a term of 360 with a balloon is common, read both |
 | `other_nonamortizing_features` | `boolean` | yes | `lar.other_nonamortizing_features` | `1` true, `2` false, `1111` null. | Residual flag for any other non-amortizing term; null = exempt filer |
-| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, as on the loans row it belongs to |
-| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot file; equal to loans or the tables are out of step |
-| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that loaded the raw row; must equal loans for the same year |
+| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; not the closing or rate-lock date |
+| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip the terms were read from, as on loans |
+| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the raw row; loan_id joins only rows of that same load |
 
 Table comment:
 
@@ -421,7 +421,7 @@ What closing cost the borrower: total loan costs or total points and fees, origi
 | Column | Type | Null | Raw source | Rule | Column comment (why it is in this table) |
 |---|---|---|---|---|---|
 | `loan_id` | `bigint` | no | `lar rowid` | DuckLake `rowid` of the raw row in `duckdata.raw.ffiec.hmda.lar`, read at the build's pinned snapshot. | Join key to loans; present only for originated and purchased loans |
-| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Repeated from loans so a year can be filtered and replaced without a join |
+| `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Copied from loans so a year of fees is filtered and replaced with no join |
 | `total_loan_costs` | `double` | yes | `lar.total_loan_costs` | Null when `total_loan_costs` is `NA` or `Exempt`; else `number(total_loan_costs)`. Dollars. 0 is a reported zero. | Borrower-paid costs from the Closing Disclosure; the usual fee total |
 | `total_points_and_fees` | `double` | yes | `lar.total_points_and_fees` | Null when `total_points_and_fees` is `NA` or `Exempt`; else `number(total_points_and_fees)`. Dollars. Never non-null together with `total_loan_costs`. | The total for loans without a Closing Disclosure; another law, never add the two |
 | `fee_total_status` | `varchar` | no | `lar.total_loan_costs, lar.total_points_and_fees` | `exempt` when both are `Exempt`; `not_applicable` when both are `NA`; `reported` when exactly one is a number. Any other combination fails the build. | One status for the two totals: they are one data point, exempt together |
@@ -431,9 +431,9 @@ What closing cost the borrower: total loan costs or total points and fees, origi
 | `discount_points_status` | `varchar` | no | `lar.discount_points` | `not_applicable` when `discount_points` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why points are null; a blank is a reported zero, not missing |
 | `lender_credits` | `double` | yes | `lar.lender_credits` | As `discount_points`, from `lender_credits`. | General lender credits only, a lower bound; 0 = the blank filed when none |
 | `lender_credits_status` | `varchar` | no | `lar.lender_credits` | `not_applicable` when `lender_credits` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why credits are null; a blank is a reported zero, not missing |
-| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, as on the loans row it belongs to |
-| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot file; equal to loans or the tables are out of step |
-| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that loaded the raw row; must equal loans for the same year |
+| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; the public file removes the closing date |
+| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip; a re-posted file moves it and loan_id |
+| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the raw row; a refetch renumbers loan_id, so rebuild all |
 
 Table comment:
 
@@ -475,9 +475,9 @@ The dwelling a record is about: where it is, what kind of building, how it is oc
 | `manufactured_home_land_property_interest` | `varchar` | no | `lar.manufactured_home_land_property_interest` | `1` `direct_ownership`, `2` `indirect_ownership`, `3` `paid_leasehold`, `4` `unpaid_leasehold`, `5` `not_applicable`, `1111` `exempt`. | How the borrower holds the land under a manufactured home; pairs with the above |
 | `multifamily_affordable_units_percent` | `bigint` | yes | `lar.multifamily_affordable_units` | Null when `multifamily_affordable_units` is `NA` or `Exempt`; else `number(multifamily_affordable_units)`. The parsed value must be whole. Must lie in 0 to 100. | Income-restricted share of units, a percent, not a count; 5+ unit dwellings only |
 | `multifamily_affordable_units_status` | `varchar` | no | `lar.multifamily_affordable_units` | `not_applicable` when `multifamily_affordable_units` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the share is null: under 5 units (not_applicable) or an exempt filer |
-| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, as on the loans row it belongs to |
-| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot file; equal to loans or the tables are out of step |
-| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that loaded the raw row; must equal loans for the same year |
+| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; not the date the property was valued |
+| `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip; one value on every row of the year |
+| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the raw row; traces the property row to its download |
 
 Table comment:
 
