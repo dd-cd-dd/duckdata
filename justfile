@@ -179,6 +179,21 @@ notebooks-dev port="8844":
     scripts/publish-notebooks.sh --build-only
     npx --yes wrangler@4.154.0 pages dev notebook-site --port {{ port }}
 
+# Not part of a site build: the wheel changes only with the lake's DuckDB or the kernel's Pyodide,
+# and a site build fails without it.
+[doc("Build the kernel's own duckdb (2.0.1 for Pyodide, httpfs and ducklake linked in) into dist/duckdb-pyodide: about 5 minutes cold")]
+[group('notebooks')]
+notebooks-duckdb:
+    packages/duckdb_pyodide/build.sh
+
+# Needs the internet and the wheel (just notebooks-duckdb): the kernel loads Pyodide from jsDelivr
+# and both sides read https://mallard.fish.
+[doc("Build the JupyterLite site and check in headless Chromium that its kernel's duckdb reads the published lake as native DuckDB does")]
+[group('notebooks')]
+notebooks-duckdb-check: _console-deps
+    scripts/publish-notebooks.sh --build-only
+    node packages/duckdb_pyodide/check.mjs
+
 # Production. wrangler uploads only the files Cloudflare lacks: a publish with no lake change sends
 # the ~10 MB catalog; a first upload of the whole lake takes about an hour.
 [confirm('Deploy the console and the local lake to production, https://mallard.fish? [y/N]')]

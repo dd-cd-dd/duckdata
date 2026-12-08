@@ -84,6 +84,7 @@ unsafe-fixes = true
 [tool.ruff.per-file-target-version]
 "notebooks/**" = "py314"
 "packages/ddb_notebook_host/**" = "py314"
+"packages/duckdb_pyodide/**" = "py314"
 
 [tool.ruff.format]
 exclude = ["*.md"]
