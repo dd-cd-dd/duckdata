@@ -8,7 +8,6 @@ How the FRED API (`api.stlouisfed.org`) behaves under load and the cheapest rout
 |---|---|
 | Base URL | `https://api.stlouisfed.org/fred/<endpoint>`, GET only (POST/PUT -> 400 "Only GET is supported"). `file_type=json`; omitted, the body is XML |
 | Key | 32 lowercase alphanumerics, sent as `api_key` ([key page][key]: "All web service requests require an API key"; "a distinct API key for each application"). Missing, malformed and unregistered keys are each a 400, checked before the rate limit (3 of 3 each while exhausted) |
-| Terms | [API terms][legal] prohibit "storing, caching, or archiving any portion of the FRED® Services or FRED® Content ... or incorporating any FRED® Content in any database" (l) and "wholesale downloading ... in violation of the FRED® Services Terms of Use" (m). Whether a lake copy of the catalog is permitted is **not settled here**; ask via the [contact form](https://fred.stlouisfed.org/contactus/) |
 | Transport | Akamai edge -> AWS ELB -> Apache. HTTP/2 by ALPN, HTTP/3 by `Alt-Svc` (niquests used h3 for 636 of 637 requests). gzip only: a 1000-series page is 2,445,401 bytes decoded, 37,698 on the wire |
 
 ## Rate limit and pacing
@@ -112,5 +111,4 @@ No endpoint lists all series or all categories. "Requests" is the cost of a full
 [v2]: https://fred.stlouisfed.org/docs/api/fred/v2/index.html
 [err]: https://fred.stlouisfed.org/docs/api/fred/errors.html
 [key]: https://fred.stlouisfed.org/docs/api/api_key.html
-[legal]: https://fred.stlouisfed.org/legal/#api
 [rt]: https://fred.stlouisfed.org/docs/api/fred/realtime_period.html

@@ -96,7 +96,7 @@ order by category;
 
 ## Not in the catalog
 
-The values, revisions and vintages, and the tags, of the series asked for are in [`fred/series`](../series/README.md) ([`fred/series/observations`](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) with the series `id`; vintages from [ALFRED](https://fred.stlouisfed.org/help/data/understanding-the-data/how-does-fred-update-its-database)). Not in the lake at all: release dates (`last_updated` is only a series' latest change), the tags and licences of every other series, table layouts and related categories: what is not crawled and why is in [discovery routes](../../../sourcing/fred/requests.md#discovery-routes). Whether a lake copy is permitted under FRED's terms is not settled ([access](../../../sourcing/fred/requests.md#access)).
+The values, revisions and vintages, and the tags, of the series asked for are in [`fred/series`](../series/README.md) ([`fred/series/observations`](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) with the series `id`; vintages from [ALFRED](https://fred.stlouisfed.org/help/data/understanding-the-data/how-does-fred-update-its-database)). Not in the lake at all: release dates (`last_updated` is only a series' latest change), the tags and licences of every other series, table layouts and related categories: what is not crawled and why is in [discovery routes](../../../sourcing/fred/requests.md#discovery-routes).
 
 ## References
 

@@ -86,10 +86,9 @@ The release that carried the series over each interval, and the series' tags tod
 - **Reported by each source on its own schedule**, daily to annual; modeled or counted is a property of the source, stated in `series.notes`. `meta.release_periodicity` is the observed publication cadence, not the observation frequency (the daily Indeed series release weekly). Units and seasonal adjustment are per metadata version and can change over a series' life: `latest` rows keep their own vintage's, so read today's labels from `meta`.
 - **`meta` needs the catalog**: a series the crawl does not list fails the build (`catalog_found`), so crawl again after adding series.
 - **Updated by hand**: a pull adds the values and revisions the lake lacks and never deletes, so the lake keeps observations FRED has stopped serving (SP500 and DJIA serve ten years).
-- **Licence** is per series; storing FRED content is [not settled](../../sourcing/fred/requests.md#access).
 
 ### Usage
-Which series are here, how often are they released, and what may be republished? DFF is `D` and releases `daily`; the Indeed series are `D` but `weekly`.
+Which series are here, and how often are they released? DFF is `D` and releases `daily`; the Indeed series are `D` but `weekly`.
 
 ```sql
 select series_id, title, frequency_short, release_periodicity, first_date, last_date, licence

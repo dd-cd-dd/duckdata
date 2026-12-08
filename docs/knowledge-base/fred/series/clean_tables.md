@@ -177,7 +177,6 @@ order by date;
 | The gaps, in days, between recent releases | `select list_transform(range(1, len(recent_releases)), lambda i: recent_releases[i + 1] - recent_releases[i]) from duckdata.data.fred.series.meta where series_id = 'PAYEMS'` | `[24, 33, 23, 28, 35, 28, 27, 36, 28, 28, 35, 28]` |
 | Which release carried a series when (in place of the raw `release` table) | `select h.realtime_start, h.realtime_end, h.id, h.name from duckdata.data.fred.series.meta, unnest(release_history) as u(h) where series_id = 'FEDFUNDS'` | 131 (G.13) to 2002-02-03, then 18 (H.15) |
 | Where FRED files a series | `select categories[1].path from duckdata.data.fred.series.meta where series_id = 'DFF'` | `['Money, Banking, & Finance', 'Interest Rates', 'FRB Rates - discount, fed funds, primary credit']` |
-| What may be republished | `select licence, count(*) from duckdata.data.fred.series.meta group by all` | public domain: citation requested 12; copyrighted: citation required 4; copyrighted: pre-approval required 6 (CSUSHPINSA, DJIA, IHLCHGUS, IHLIDXUS, IHLIDXUSCA, SP500) |
 
 ### Reading the rows
 
@@ -202,7 +201,6 @@ order by date;
   - `vintages_or_none` fails for good if a series moves into or out of ALFRED, because raw is insert-only: delete that series' stale raw rows by hand, or drop the series.
   - `as_at_not_after_snapshot` could fail for a few hours if FRED stamped an evening Central-time release with the next day's vintage: it passes after 06:00 UTC (05:00 under daylight saving time). 0 rows today.
   - A version gap, or a missing `frequency_short`, in one series blocks `observations`; a series without a catalog row, a `cc` tag or a latest non-null value, or with a `''` note, blocks `meta` (rerun the catalog crawl for a new series). At about 4,900 series after the mortgage fetch, that is an operational risk by design.
-- `just publish` exposes `meta`'s notes for the pre-approval series, as the raw tables already do ([access](../../../sourcing/fred/requests.md#access)).
 
 ## Deliberately not done
 

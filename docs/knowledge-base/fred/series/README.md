@@ -56,4 +56,3 @@ Probes of 2026-12-04, loaded through V16 in a scratch lake (the samples are not 
 | [ALFRED](https://alfred.stlouisfed.org/) | The vintage archive behind the realtime parameters |
 | [How FRED updates its database](https://fred.stlouisfed.org/help/data/understanding-the-data/how-does-fred-update-its-database) | Vintages, and replaced versions archived in ALFRED |
 | [Date format](https://fred.stlouisfed.org/help/data/understanding-the-data/date-format) | Lower frequencies dated by the first day of the period |
-| [API terms](https://fred.stlouisfed.org/legal/#api) | Storing FRED content is not settled: [access](../../../sourcing/fred/requests.md#access) |

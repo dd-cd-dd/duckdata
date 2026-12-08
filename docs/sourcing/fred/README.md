@@ -15,7 +15,6 @@ Measured on 2026-12-04; the evidence for every row is in [requests.md](requests.
 | Edge block | A burst is answered `403 Access Denied` by the Akamai edge for about 10 minutes, keyless requests included. Never retried: the run stops |
 | Realtime parameters | With none, a response is FRED's answer of today and the `realtime_start` and `realtime_end` it echoes are a request or cache date, never stored. The catalog sends none; the series scraper sends the whole range, `1776-07-04` to `9999-12-31` ([real-time periods](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html)) |
 | Resume | Each response is one file under `.cache/raw/fred/<dataset>/<run>/`; `--resume` fetches only what the latest run does not hold |
-| Terms | The [API terms](https://fred.stlouisfed.org/legal/#api) prohibit storing FRED content; whether a lake copy is permitted is [not settled](requests.md#access). A series' licence class is its `cc` tag (`duckdata.raw.fred.series.tags`): SP500, DJIA, CSUSHPINSA and the Indeed series are `copyrighted: pre-approval required` |
 
 ## Datasets we source
 
