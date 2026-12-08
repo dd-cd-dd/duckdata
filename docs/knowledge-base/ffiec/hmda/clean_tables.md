@@ -1,9 +1,10 @@
 # HMDA clean tables: how they are derived
 
-Status: design of 2026-12-08. No table is built yet: the migration (`incubator/V22__data_hmda_mortgages.sql`) and the
-build (`dd_clean/hmda/`) follow this file. A figure is marked "measured on raw" when it was measured that day on the
-snapshot partitions of `duckdata.raw.ffiec.hmda` with the rule stated here, and "to be measured" when only a build can
-give it.
+Status: built as designed on 2026-12-08 (`incubator/V22__data_hmda_mortgages.sql`, `packages/dd_clean/src/dd_clean/hmda/`,
+`dd-clean hmda build`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
+is marked "measured on raw" when it was measured that day on the snapshot partitions of `duckdata.raw.ffiec.hmda` with
+the rule stated here, and "measured on a build" when every table and year was built from the live lake into a
+scratch DuckLake that day and the figure read back.
 
 `duckdata.data.hmda.mortgages` models the 99-column public Loan/Application Register as eight narrower tables: a
 central `loans` table with one row per record, five tables that hang off it on one key, and two small tables at
@@ -191,7 +192,8 @@ Exemption is per data point, not per row: in 2024 the exempt count runs from 284
 (`aus_1`). The four non-amortizing flags are exempt together on every row of every snapshot, as are the two fee totals
 and the two channel columns (measured on raw); the two credit score types differ on 4 rows of 2019.
 
-Known stray values, each mapped to the label `invalid` (measured on raw; any other out-of-list value fails the build):
+Known stray values, each mapped to the label `invalid` in any year (measured on raw; any other out-of-list value fails the
+build):
 
 | Column | Value | Rows |
 |---|---|---|
@@ -576,13 +578,14 @@ the run exits 1. Every read of one build is pinned to one lake snapshot.
 | Check | Invariant |
 |---|---|
 | `unique_key` | One row per key |
-| `labels_found` | Only the nullable columns are null; every code had a label; no list holds a null |
+| `labels_found` | Every raw value of a coded column is in its code list, the known strays included (checked on the raw rows of each band, so the column and value are named); only the nullable columns are null; no list holds a null |
 | `value_matches_status` | A number is null exactly when its status is not `reported`; a list is empty exactly when its status is not `reported`; `age_62_or_older` is null exactly when `age_band` is not a band |
 | `effective_matches_period` | `dd_effective_date` = March 1 of `activity_year` + 1 |
 | `rows_reconcile` | The year's keys are exactly raw's under the table's row rule, restated as a DuckDB predicate on raw: the row count and, on the loan-grain tables, the min, max and sum of `loan_id` |
 | `keys_in_loans` (every table but `loans` and `filers`) | `loans` holds exactly the raw partition's row ids for the year, with the same `dd_as_at_date` and `dd_sourced_at`: a `loans` built from an earlier load of raw fails the child and names the fix |
 | `filer_found` (`loans`) | Every (`activity_year`, `lei`) has its row in the snapshot TS |
-| `values_numeric` | Every free value that is not a documented token parses as a finite number; integer columns are whole |
+| `values_numeric` | Every free value that is not a documented token parses as a finite number; integer columns are whole; `multifamily_affordable_units` lies in 0 to 100 |
+| `codes_formed` | The identifiers kept verbatim have their form: `lei` 20 capitals or digits (the TS's after `upper()`), `state_code` two capitals or `NA`, `derived_msa_md` 5 digits or `0`, `respondent_state` two capitals, `tax_id` `NN-NNNNNNN` or the placeholder |
 | `no_placeholders` | No row with `lei` = `''` or `action_taken` = `-1` |
 | `one_load` | The partition holds one `dd_as_at_date` and one `dd_sourced_at` |
 | `fees_only_on_loans` | A record that is not originated or purchased has `NA` or `Exempt` in all five fee columns |
@@ -591,14 +594,17 @@ the run exits 1. Every read of one build is pinned to one lake snapshot.
 | `states_alone` | A non-value code in slot 1 (ethnicity `3`, `4`, `5`; race `6`, `7`, `8`; AUS `6`, `1111`; denial `10`, `1111`) leaves the other slots empty |
 | `denials_have_reasons` | Reasons `1`-`9` occur only on `action_taken` `3` and `7`, and `10` never does |
 | `observed_follows_code` | A co-applicant `_observed` flag is `4` exactly when its field is the "no co-applicant" code; `age_above_62` is `NA` exactly when the age is `8888` or `9999` |
-| `midpoints_formed` | Every `property_value` number but `2147483647` is above 0 and ends in 5000 |
+| `midpoints_formed` | Every `property_value` number but `2147483647` is above 0 and ends in 5000; so is every `loan_amount` but the overflows (negative, or `2147483647`), so `loan_amount_midpoint` is null only on them |
 | `one_value_per_tract` | A tract has one value of each `tract_` column in the partition |
 | `census_record_consistent` | `derived_msa_md` = `0` only where the area income is 0 |
 | `derived_recompute` | The two dropped `derived_` columns equal their recomputation on every row with a valid `total_units` |
 | `codes_in_force` | Credit score codes `11` not before 2022 and `12`-`15` not before 2024; AUS code `7` not before 2021 |
 
 The checks from `values_numeric` down are assumptions about raw that the schema bakes in; each holds on the eight
-snapshot partitions (measured on raw 2026-12-08). They run as DuckDB predicates on raw, so only offending rows cross.
+snapshot partitions (every table's `raw_checks` run on every year of the live lake, 2026-12-08). They run as DuckDB
+predicates on raw, so only offending rows cross. `unique_key`, `labels_found`, `value_matches_status` and
+`effective_matches_period` run on each built band (on the whole frame for `census_tracts` and `filers`);
+`rows_reconcile` and `keys_in_loans` run inside the write's transaction, after the insert.
 
 ## Build
 
@@ -617,36 +623,65 @@ columns in, 1.46 rows out per record), writing to a scratch DuckLake from the li
 | Bands of 2 million records, one `insert` per band, all in one transaction | 2023: 6.6 GB peak. RSS grows 0.6 to 0.9 GB per band until the commit, also with a plain DuckDB file as the target and with the reads on a second connection | Rejected: about 15 GB for 2021 (extrapolated) |
 | The same with a commit per band | 2023: 3.7 GB, flat, 18 s | Rejected: a year would be replaced band by band, and a failure would leave it half rebuilt with nothing to show it |
 | Each band copied into a `temp` table and inserted from it, one transaction | 2023: 9.3 GB peak: a dropped `temp` table is also kept until the commit | Rejected |
-| One `insert` per year, fed by a stream of bands | 2021, the largest year (26,124,552 records, 38,246,487 rows out), bands of 1 million: 3.0 GB peak RSS in 79 s with 4 threads and a 4 GB `memory_limit` on both connections; 4.3 GB in 37 s at `open_lake`'s defaults (16 threads, no limit). Bands of 2 million: 5.0 GB, 76 s. `loans` 2021, bands of 2 million: 4.6 GB, 31 s | Used |
+| One `insert` per year, fed by a stream of bands | 2021, the largest year (26,124,552 records, 38,246,487 rows out), bands of 1 million: 3.0 GB peak RSS in 79 s with 4 threads and a 4 GB `memory_limit` on both connections; 4.3 GB in 37 s at `open_lake`'s defaults (16 threads, no limit). Bands of 2 million: 5.0 GB, 76 s. `loans` 2021, bands of 2 million: 4.6 GB, 31 s. The build as written, measured on a build: 4.6 GB, 40 s | Used |
 
 The build of one table and year:
 
-1. Pin the lake snapshot. Run the assumption checks on the raw partition.
+1. Pin the lake snapshot. Run the assumption checks on the raw partition (`raw_checks`).
 2. Split the partition's `rowid` range into bands of 1,000,000 ids (27 bands for 2021).
 3. A polars IO source (`polars.io.plugins.register_io_source`) yields one frame per band: the band is read on a
    second, read-only connection with the projection and `filename = ? and rowid between ? and ?` pushed into the
-   DuckLake scan, built with polars expressions (every rule above is per row, so no join or group is needed), checked,
-   sorted by the key and yielded.
+   DuckLake scan, built with polars expressions (every rule above is per row, so no join or group is needed), checked
+   (`band_checks`), sorted by the key and yielded. Both connections run at `open_lake`'s defaults.
 4. On the write connection, in one transaction: delete the year, one `insert ... by name` from
-   `collect_batches(engine="streaming", lazy=True)` of that source, then the row count against the bands' own count
-   and `rows_reconcile` against raw, then commit. A check that fails inside a band raises through the stream and
-   rolls the year back.
+   `collect_batches(engine="streaming", lazy=True)` of that source, then the row count against the bands' own count,
+   `rows_reconcile` against raw and `keys_in_loans` (`written_checks`), then commit. A check that fails inside a band
+   raises through the stream as a DuckDB error and rolls the year back; the build re-raises the check's own
+   `AssertionError`.
 
 polars marks the IO-source API unstable (2.2). If it changes, the fallback is the commit per band, with the band's id
 range in the delete, at the cost named in the table.
 
 `census_tracts` reads its columns in the same bands, keeps the distinct tracts of each band and then of the year
 (at most 84,136 rows), and is written with the default `replace`; `filers` is a few thousand rows a year and uses the
-default read and `replace`. Both: to be measured.
+default read and `replace`.
 
-`_polars.read` needs one extension: selecting the virtual `rowid` (the relation is built from
+`_polars.read(..., rowid="loan_id")` selects the virtual `rowid` (the relation is built from
 `select rowid as loan_id, * from <table> at (version => n)`, through which the filter on `loan_id` is still pushed
 into the scan). The migration switches data inlining off for the schema before the creates, as V19 does, because
 `applicants` and `underwriting` hold list columns.
 
-Size on disk, measured on the scratch lake: `applicants` 2021 224 MB in 15 files, `loans` 2021 198 MB in 13 files,
-the largest file 15.95 MB. All eight tables and years: to be measured (about 1.2 GB for `applicants` and 1.0 GB for
-`loans` by row count). Every rebuild adds a full copy until snapshots are expired.
+Measured on a build of every table and year from the live lake read-only into a scratch DuckLake with a DuckDB-file
+catalog (2026-12-08, bands of 1,000,000, `open_lake`'s defaults), peak RSS of the process and wall time:
+
+| Table | Peak RSS, any year | 2021 (largest) | All 8 years |
+|---|---:|---:|---:|
+| `filers` | 0.3 GB | 0.4 s | 3 s |
+| `loans` | 4.6 GB | 16 s | 90 s |
+| `applicants` | 4.6 GB | 40 s | 220 s |
+| `underwriting` | 3.4 GB | 21 s | 115 s |
+| `repayment_terms` | 3.3 GB | 10 s | 55 s |
+| `origination_fees` | 2.9 GB | 8 s | 45 s |
+| `subject_properties` | 4.2 GB | 13 s | 70 s |
+| `census_tracts` | 2.1 GB | 8 s | 45 s |
+
+All eight tables of the eight years: about 11 minutes, 8.1 GB on disk in 549 files (877 MB for 2018 to 1,568 MB for
+2021), the largest file 17.6 MB (under the 25 MiB Pages limit). The commit against the Postgres catalog was not
+measured. Every rebuild adds a full copy until snapshots are expired.
+
+## Deviations from the design
+
+Where the build differs from the design committed in `8b58f98`, and why:
+
+| Design | Build | Why |
+|---|---|---|
+| The column comments of `activity_year` and the three lineage columns repeated word for word across the child tables | A comment of its own per table (the rule tables above) | Every column comment says why the column is in that table; a repeated one says nothing about the table |
+| `labels_found`: a code without a label leaves a null that the check refuses | The raw value of every coded column is checked against its code list in each band, before the build's nulls | A nullable flag's null cannot tell `1111` from an unknown code; checking the raw value names the column and the value |
+| `midpoints_formed` on `property_value` only | Also on `loan_amount`: every number but the overflows (negative, `2147483647`) ends in 5000 | The rule nulls any amount that is not a midpoint, so without it a new malformed amount would become a null silently |
+| No format check on the identifiers kept verbatim | `codes_formed` (`lei`, `state_code`, `derived_msa_md`, the TS's `lei`, `respondent_state`, `tax_id`) | The rules say they "must match" a form; `values_numeric` also bounds `multifamily_affordable_units` to 0-100 as its rule says |
+| The known strays listed with their years | Tolerated in any year, as `invalid` | A stray recurring in another year is the same defect; a new value still fails |
+
+Nothing else differs: every table, column, type, row rule and reference figure above was reproduced by the build.
 
 ## Using the tables
 
@@ -725,8 +760,8 @@ code ([relationships_and_crosswalks.md](relationships_and_crosswalks.md)).
 
 ## Reference figures a correct build reproduces
 
-Rows per table and year, measured on raw 2026-12-08 with the row rules above (snapshot partitions as loaded on
-2026-12-06; the 2025 snapshot was posted 2026-06-23, the others 2025-11-21):
+Rows per table and year, measured on raw 2026-12-08 with the row rules above and reproduced exactly by a build the same
+day (snapshot partitions as loaded on 2026-12-06; the 2025 snapshot was posted 2026-06-23, the others 2025-11-21):
 
 | Year | `filers` | `loans`, `underwriting`, `repayment_terms`, `subject_properties` | `applicants` | `origination_fees` | `census_tracts` |
 |---|---:|---:|---:|---:|---:|
@@ -739,7 +774,7 @@ Rows per table and year, measured on raw 2026-12-08 with the row rules above (sn
 | 2024 | 4,908 | 12,229,298 | 17,820,590 | 7,449,365 | 83,890 |
 | 2025 | 4,782 | 13,543,606 | 19,841,571 | 8,405,955 | 83,917 |
 
-The `applicants` counts of 2021 and 2023 were also produced by a prototype of the build.
+A build of every table and year also reproduced every figure below but 7, which is a property of raw.
 
 | # | Source | Query | Value |
 |---|---|---|---|
@@ -757,6 +792,6 @@ The `applicants` counts of 2021 and 2023 were also produced by a prototype of th
 | 12 | Income, 2024 | `count(income_dollars), sum(income_dollars)` of `underwriting` 2024 | 10,453,014; 3,358,256,632,000 (measured on raw) |
 | 13 | Zero rates | `count(*)` of `repayment_terms` where `interest_rate = 0`, 2018-2025 | 0; 47,180; 67,813; 74,124; 57,865; 78,967; 82,473; 79,023 (measured on raw) |
 | 14 | Fee totals, 2024 | `count(total_loan_costs), count(total_points_and_fees)` of `origination_fees` 2024 | 5,503,315; 106,869 (measured on raw) |
-| 15 | Statuses of each number by year; label counts of each coded column; size on disk; build time and peak memory of each table | | to be measured |
+| 15 | Statuses of each number by year; label counts of each coded column | | not yet recorded; size on disk, build time and peak memory are under [Build](#build) |
 
 The dynamic counts in [limitations.md](limitations.md#snapshot-and-dynamic) are not reference figures: they drift.

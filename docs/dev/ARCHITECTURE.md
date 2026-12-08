@@ -60,8 +60,9 @@ flowchart LR
     raw_oews -- "dd-clean bls build oews.state ..." --> data_oews
 ```
 
-A dataset with no clean tables yet (HMDA) has a `raw` schema only: no empty `data` schema is
-created for it.
+A dataset with no clean tables has a `raw` schema only: no empty `data` schema is created for it.
+A data schema may be named for what it holds rather than mirror its raw path: HMDA's clean tables are
+`duckdata.data.hmda.mortgages`, built from `duckdata.raw.ffiec.hmda`.
 
 ## Publishing
 
@@ -276,9 +277,9 @@ is undocumented before about 2021, and would be a hand-kept table.
 
 - Lineage comes from the fact rows only. Joined label tables (industry names, area titles)
   contribute none: a title re-upload must not mask the data's vintage.
-- A row-preserving build (one raw row in, one clean row out: QCEW, `oews.series`) carries the
-  three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
-  workbook tables, CES, SAE) takes the `max` of each over the rows it merges. FRED observations
+- A row-preserving build (one raw row in, one clean row out: QCEW, `oews.series`, the HMDA
+  loan-grain tables, `applicants` two rows from one) carries the three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
+  workbook tables, CES, SAE, HMDA `census_tracts`) takes the `max` of each over the rows it merges. FRED observations
   are the exception: their `dd_as_at_date` is re-derived from the value's vintage (above), their
   `dd_effective_date` and `dd_sourced_at` carried from raw. `data.fred.series.meta` is an
   aggregating build over them: one row per series, the `max` of each lineage column over its rows

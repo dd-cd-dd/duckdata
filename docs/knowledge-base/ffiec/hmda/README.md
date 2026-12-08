@@ -7,7 +7,7 @@ What the HMDA rows in the lake mean. How the files are fetched, their wire forma
 | Aspect | Value |
 |---|---|
 | Producer | Covered lenders file under Regulation C ([12 CFR part 1003](https://www.ecfr.gov/current/title-12/chapter-X/part-1003)); the CFPB publishes the data on behalf of the FFIEC ([CFPB HMDA page](https://www.consumerfinance.gov/data-research/hmda/)) |
-| Tables | `duckdata.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `duckdata.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Raw only: there are no `duckdata.data` tables, so every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
+| Tables | `duckdata.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `duckdata.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Clean tables, typed and labelled, keyed by `loan_id`: `duckdata.data.hmda.mortgages` ([clean_tables.md](clean_tables.md)); in raw every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
 | Unit of observation, LAR | One record of a covered-loan application, origination, purchased loan or preapproval request on which the filer took final action in the year. A record is not a loan: `action_taken` says which kind it is |
 | Unit of observation, TS | One filing institution per year and product |
 | Universe | Closed-end mortgage loans and open-end lines of credit secured by a dwelling, reported by institutions that meet the Regulation C coverage tests. Not a census of mortgage lending ([coverage_and_universe.md](coverage_and_universe.md)) |
@@ -85,7 +85,7 @@ For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 mi
 | [geography_and_comparability.md](geography_and_comparability.md) | Tract, county and MSA/MD vintages; breaks over time |
 | [relationships_and_crosswalks.md](relationships_and_crosswalks.md) | Joins to the TS, to external reference data and to the BLS datasets |
 | [limitations.md](limitations.md) | Verified limits of the dataset as a whole, and for every raw column its non-value tokens, public-file modification, applicability, changes over 2018-2025, quality limits and what a cleaned table must do |
-| [clean_tables.md](clean_tables.md) | Design of the `duckdata.data.hmda.mortgages` tables (not built yet): the eight tables, the loan key, the snapshot-only rule, the rule deriving every column from raw, how to query them and what is left in raw |
+| [clean_tables.md](clean_tables.md) | How the `duckdata.data.hmda.mortgages` tables are derived (`dd-clean hmda build`): the eight tables, the loan key, the snapshot-only rule, the rule deriving every column from raw, how to query them and what is left in raw |
 
 ## Relationship to other datasets
 

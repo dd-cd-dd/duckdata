@@ -8,7 +8,7 @@ To inspect a table, use `describe duckdata.<layer>.ffiec.<dataset>.<table>`: `in
 
 ## HMDA: Home Mortgage Disclosure Act
 
-Mortgage application records that covered lenders file each year under Regulation C, published by the CFPB on the FFIEC's behalf. Overview and quirks: [hmda/README.md](hmda/README.md). There are no `duckdata.data.ffiec.hmda` tables yet; query the raw layer, where every source column is `NOT NULL` and all but `activity_year` (smallint) and `lar_count` (bigint) are text.
+Mortgage application records that covered lenders file each year under Regulation C, published by the CFPB on the FFIEC's behalf. Overview and quirks: [hmda/README.md](hmda/README.md). The clean tables are `duckdata.data.hmda.mortgages` (`loans` and the seven tables around it, [clean_tables.md](hmda/clean_tables.md)); in the raw layer every source column is `NOT NULL` and all but `activity_year` (smallint) and `lar_count` (bigint) are text.
 
 ### Raw Data: `duckdata.raw.ffiec.hmda.lar`
 The public Loan/Application Register. One row per application, origination, purchased loan or preapproval request on which a filer took final action in the year; `action_taken` says which. 99 source columns: loan terms, pricing, property, applicant demographics, property geography down to census tract. 2018-2025, 11.5 to 26.1 million rows per year.

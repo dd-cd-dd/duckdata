@@ -1,7 +1,7 @@
 [project]
 name = "dd-clean"
 version = "0.1.0"
-description = "Turn the duckdata lake's raw tables (lake.raw.bls.*, lake.raw.fred.series and .catalog) into friendly, analysis-ready ones (lake.data.bls.*, lake.data.fred.series: observations and one row of metadata per series), wrangled in polars, DuckDB as the lake's IO"
+description = "Turn the duckdata lake's raw tables (lake.raw.bls.*, lake.raw.fred.series and .catalog, lake.raw.ffiec.hmda) into friendly, analysis-ready ones (lake.data.bls.*, lake.data.fred.series: observations and one row of metadata per series, lake.data.hmda.mortgages: loans and the tables around them), wrangled in polars, DuckDB as the lake's IO"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }
