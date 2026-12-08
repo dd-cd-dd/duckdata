@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
-from typing import Final, override
+from typing import Final, Literal, override
 
 import duckdb
 import polars as pl
@@ -25,6 +25,7 @@ import pytest
 from loguru import logger
 
 from dd_scrape.bls import CE, OE, SM, bls_table, effective_date, file_schema, oews, stamp
+from dd_scrape.ffiec import hmda
 from dd_scrape.fred import catalog, series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, table
 
@@ -932,6 +933,398 @@ release with its group popularity, the release's sources (one without a link), a
 categories the series is filed in under a two-level tree."""
 
 
+_HMDA_LOADED: Final[Mapping[str, datetime]] = {
+    "hmda.snapshot_2018_lar": datetime(2025, 11, 21, 18, 20, 4, tzinfo=UTC),
+    "hmda.snapshot_2018_ts": datetime(2025, 11, 21, 18, 19, 58, tzinfo=UTC),
+    "hmda.snapshot_2024_lar": datetime(2025, 8, 14, 15, 2, 11, tzinfo=UTC),
+    "hmda.snapshot_2024_ts": datetime(2025, 8, 14, 15, 2, 7, tzinfo=UTC),
+    "hmda.dynamic_2024_lar": datetime(2026, 11, 30, 6, 0, 0, tzinfo=UTC),
+    "hmda.dynamic_2024_ts": datetime(2026, 11, 30, 6, 0, 0, tzinfo=UTC),
+}
+"""Each seeded HMDA file -> its ``dd_as_at_date``, the zip's ``Last-Modified``: one per file."""
+LEI: Final = ("5493001KJTIIGC8Y1R12", "254900ZZTOP0000BANK1", "B4TYDEB6GKMZO031MB27")
+"""The seeded filers: a large lender, a partially exempt bank, a filer of 2018 only."""
+_APPLICANT_ALONE: Final[Mapping[str, str]] = {
+    "applicant_ethnicity_1": "2", "applicant_ethnicity_observed": "2",
+    "applicant_race_1": "5", "applicant_race_observed": "2",
+    "applicant_sex": "1", "applicant_sex_observed": "2",
+    "applicant_age": "35-44", "applicant_age_above_62": "No", "applicant_credit_score_type": "1",
+    "co_applicant_ethnicity_1": "5", "co_applicant_ethnicity_observed": "4",
+    "co_applicant_race_1": "8", "co_applicant_race_observed": "4",
+    "co_applicant_sex": "5", "co_applicant_sex_observed": "4",
+    "co_applicant_age": "9999", "co_applicant_age_above_62": "NA",
+    "co_applicant_credit_score_type": "10",
+}  # fmt: skip
+"""One applicant, no co-applicant: the co-applicant fields all say there is none."""
+_NOT_APPLICABLE_PEOPLE: Final[Mapping[str, str]] = {
+    f"{p}_{f}": v
+    for p in ("applicant", "co_applicant")
+    for f, v in (
+        ("ethnicity_1", "4"), ("ethnicity_observed", "3"), ("race_1", "7"),
+        ("race_observed", "3"), ("sex", "4"), ("sex_observed", "3"), ("age", "8888"),
+        ("age_above_62", "NA"), ("credit_score_type", "9"),
+    )
+}  # fmt: skip
+"""A purchased loan's people: every field not applicable, the co-applicant's too."""
+_ORIGINATION: Final[Mapping[str, str]] = {
+    "lei": LEI[0], "derived_msa_md": "41860", "state_code": "CA", "county_code": "06001",
+    "census_tract": "06001400100", "conforming_loan_limit": "C",
+    "derived_loan_product_type": "Conventional:First Lien",
+    "derived_dwelling_category": "Single Family (1-4 Units):Site-Built",
+    "derived_ethnicity": "Not Hispanic or Latino", "derived_race": "White", "derived_sex": "Male",
+    "action_taken": "1", "purchaser_type": "1", "preapproval": "2", "loan_type": "1",
+    "loan_purpose": "1", "lien_status": "1", "reverse_mortgage": "2",
+    "open_end_line_of_credit": "2", "business_or_commercial_purpose": "2",
+    "loan_amount": "305000.0", "combined_loan_to_value_ratio": "80.0", "interest_rate": "6.875",
+    "rate_spread": "0.412", "hoepa_status": "2", "total_loan_costs": "4500.5",
+    "total_points_and_fees": "NA", "origination_charges": "1200.0", "discount_points": "",
+    "lender_credits": "", "loan_term": "360", "prepayment_penalty_term": "NA",
+    "intro_rate_period": "NA", "negative_amortization": "2", "interest_only_payment": "2",
+    "balloon_payment": "2", "other_nonamortizing_features": "2", "property_value": "405000",
+    "construction_method": "1", "occupancy_type": "1",
+    "manufactured_home_secured_property_type": "3",
+    "manufactured_home_land_property_interest": "5", "total_units": "1",
+    "multifamily_affordable_units": "NA", "income": "120", "debt_to_income_ratio": "36",
+    **_APPLICANT_ALONE,
+    "submission_of_application": "1", "initially_payable_to_institution": "1",
+    "aus_1": "1", "denial_reason_1": "10",
+    "tract_population": "4512", "tract_minority_population_percent": "35.12345678901",
+    "ffiec_msa_md_median_family_income": "149600", "tract_to_msa_income_percentage": "112",
+    "tract_owner_occupied_units": "1200", "tract_one_to_four_family_homes": "1500",
+    "tract_median_age_of_housing_units": "45",
+}  # fmt: skip
+"""A plain origination of 2024: one applicant, every number reported. Every slot not given is
+``''``."""
+_DENIAL: Final[Mapping[str, str]] = {
+    "action_taken": "3", "purchaser_type": "0", "interest_rate": "NA", "rate_spread": "NA",
+    "hoepa_status": "3", "total_loan_costs": "NA", "origination_charges": "NA",
+    "discount_points": "NA", "lender_credits": "NA", "loan_term": "360",
+    "denial_reason_1": "1", "denial_reason_2": "3", "denial_reason_3": "4",
+}  # fmt: skip
+"""What a denied application changes on ``_ORIGINATION``: no price, no fee, three reasons."""
+HMDA_LAR: Final[Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]] = {
+    "hmda.snapshot_2024_lar": (
+        ("plain", _ORIGINATION),
+        ("duplicate", _ORIGINATION),  # an exact duplicate row is kept, with its own loan_id
+        (
+            "joint",  # two people, several selections each; numbers in every text form
+            {
+                **_ORIGINATION,
+                "derived_ethnicity": "Joint",
+                "derived_race": "Joint",
+                "derived_sex": "Joint",
+                "loan_amount": "1.45E5",
+                "interest_rate": "0006.5",
+                "rate_spread": "-1.0E-4",
+                "combined_loan_to_value_ratio": "1.000000005E11",
+                "lender_credits": "1.5E3",
+                "discount_points": "2000",
+                "aus_2": "2",
+                "aus_3": "1",
+                "applicant_race_1": "5",
+                "applicant_race_2": "3",
+                "co_applicant_ethnicity_1": "1",
+                "co_applicant_ethnicity_2": "11",
+                "co_applicant_ethnicity_observed": "1",
+                "co_applicant_race_1": "22",
+                "co_applicant_race_observed": "1",
+                "co_applicant_sex": "2",
+                "co_applicant_sex_observed": "1",
+                "co_applicant_age": "25-34",
+                "co_applicant_age_above_62": "No",
+                "co_applicant_credit_score_type": "11",
+                "census_tract": "06001400200",
+                "tract_population": "3000",
+                "tract_minority_population_percent": "50.0",
+                "tract_to_msa_income_percentage": "98",
+                "tract_owner_occupied_units": "0",
+                "tract_one_to_four_family_homes": "800",
+                "tract_median_age_of_housing_units": "6",
+                "debt_to_income_ratio": "50%-60%",
+            },
+        ),
+        (
+            "purchased",  # sold on, so no fees reported; its people not applicable
+            {
+                **_ORIGINATION,
+                **_NOT_APPLICABLE_PEOPLE,
+                "action_taken": "6",
+                "purchaser_type": "0",
+                "derived_ethnicity": "Ethnicity Not Available",
+                "derived_race": "Race Not Available",
+                "derived_sex": "Sex Not Available",
+                "rate_spread": "NA",
+                "hoepa_status": "3",
+                "total_loan_costs": "NA",
+                "origination_charges": "NA",
+                "discount_points": "NA",
+                "lender_credits": "NA",
+                "income": "NA",
+                "debt_to_income_ratio": "NA",
+                "combined_loan_to_value_ratio": "NA",
+                "submission_of_application": "3",
+                "initially_payable_to_institution": "3",
+                "aus_1": "6",
+            },
+        ),
+        (
+            "preapproval_denied",  # a preapproval request denied, three reasons
+            {
+                **_ORIGINATION,
+                **_DENIAL,
+                "action_taken": "7",
+                "preapproval": "1",
+                "property_value": "NA",
+                "combined_loan_to_value_ratio": "95.5",
+                "debt_to_income_ratio": ">60%",
+            },
+        ),
+        (
+            "exempt",  # a partially exempt filer: every exemptable data point exempt
+            {
+                **_ORIGINATION,
+                "lei": LEI[1],
+                "purchaser_type": "3",
+                "reverse_mortgage": "1111",
+                "open_end_line_of_credit": "1111",
+                "business_or_commercial_purpose": "1111",
+                "combined_loan_to_value_ratio": "Exempt",
+                "interest_rate": "Exempt",
+                "rate_spread": "Exempt",
+                "total_loan_costs": "Exempt",
+                "total_points_and_fees": "Exempt",
+                "origination_charges": "Exempt",
+                "discount_points": "Exempt",
+                "lender_credits": "Exempt",
+                "loan_term": "Exempt",
+                "prepayment_penalty_term": "Exempt",
+                "intro_rate_period": "Exempt",
+                "negative_amortization": "1111",
+                "interest_only_payment": "1111",
+                "balloon_payment": "1111",
+                "other_nonamortizing_features": "1111",
+                "property_value": "Exempt",
+                "manufactured_home_secured_property_type": "1111",
+                "manufactured_home_land_property_interest": "1111",
+                "multifamily_affordable_units": "Exempt",
+                "debt_to_income_ratio": "Exempt",
+                "aus_1": "1111",
+                "denial_reason_1": "1111",
+                "applicant_credit_score_type": "1111",
+                "co_applicant_credit_score_type": "1111",
+                "submission_of_application": "1111",
+                "initially_payable_to_institution": "1111",
+            },
+        ),
+        (
+            "co_applicant_disagrees",  # ethnicity and race say none, sex says a woman
+            {
+                **_ORIGINATION,
+                "derived_sex": "Joint",
+                "co_applicant_sex": "2",
+                "co_applicant_sex_observed": "2",
+            },
+        ),
+        (
+            "strays",  # free-form-only selections, a stray co-applicant code, the units stray
+            {
+                **_ORIGINATION,
+                "derived_ethnicity": "Free Form Text Only",
+                "derived_race": "Free Form Text Only",
+                "applicant_ethnicity_1": "",
+                "applicant_race_1": "",
+                "co_applicant_ethnicity_1": "8",
+                "co_applicant_ethnicity_observed": "2",
+                "total_units": "0",
+                "derived_dwelling_category": "Single Family (1-4 Units):Site-Built",
+            },
+        ),
+        (
+            "overflow",  # the publisher's 32-bit overflows, nothing else wrong
+            {**_ORIGINATION, "loan_amount": "2147483647", "property_value": "2147483647"},
+        ),
+        (
+            "no_census_record",  # no location, no census record; a negative amount
+            {
+                **_ORIGINATION,
+                "loan_amount": "-14235",
+                "state_code": "NA",
+                "county_code": "NA",
+                "census_tract": "NA",
+                "derived_msa_md": "0",
+                "ffiec_msa_md_median_family_income": "0",
+                "tract_population": "0",
+                "tract_minority_population_percent": "0",
+                "tract_to_msa_income_percentage": "0",
+                "tract_owner_occupied_units": "0",
+                "tract_one_to_four_family_homes": "0",
+                "tract_median_age_of_housing_units": "0",
+            },
+        ),
+        (
+            "island",  # a Guam tract: zero-filled census fields, outside any MSA
+            {
+                **_ORIGINATION,
+                "state_code": "GU",
+                "county_code": "66010",
+                "census_tract": "66010950100",
+                "derived_msa_md": "99999",
+                "ffiec_msa_md_median_family_income": "61300",
+                "tract_population": "0",
+                "tract_minority_population_percent": "0",
+                "tract_to_msa_income_percentage": "0",
+                "tract_owner_occupied_units": "0",
+                "tract_one_to_four_family_homes": "0",
+                "tract_median_age_of_housing_units": "0",
+            },
+        ),
+        (
+            "multifamily",  # a business-purpose loan on 5-24 units, 0% affordable
+            {
+                **_ORIGINATION,
+                "business_or_commercial_purpose": "1",
+                "occupancy_type": "3",
+                "total_units": "5-24",
+                "multifamily_affordable_units": "0",
+                "derived_dwelling_category": "Multifamily:Site-Built",
+                "total_loan_costs": "NA",
+                "origination_charges": "NA",
+                "discount_points": "NA",
+                "lender_credits": "NA",
+                "debt_to_income_ratio": "NA",
+                "income": "NA",
+                "rate_spread": "NA",
+                "loan_amount": "1205000",
+                "property_value": "2505000",
+            },
+        ),
+        (
+            "line_of_credit",  # an open-end line: points-and-fees basis, a zero rate, an IO term
+            {
+                **_ORIGINATION,
+                "open_end_line_of_credit": "1",
+                "lien_status": "2",
+                "derived_loan_product_type": "Conventional:Subordinate Lien",
+                "purchaser_type": "0",
+                "interest_rate": "0",
+                "rate_spread": "NA",
+                "total_loan_costs": "NA",
+                "total_points_and_fees": "3500",
+                "origination_charges": "NA",
+                "discount_points": "NA",
+                "lender_credits": "NA",
+                "loan_term": "8888",
+                "prepayment_penalty_term": "36",
+                "intro_rate_period": "12",
+                "interest_only_payment": "1",
+                "aus_1": "6",
+            },
+        ),
+        (
+            "withdrawn",  # a withdrawn reverse mortgage with a negative income
+            {
+                **_ORIGINATION,
+                **_DENIAL,
+                "action_taken": "4",
+                "reverse_mortgage": "1",
+                "loan_type": "2",
+                "derived_loan_product_type": "FHA:First Lien",
+                "denial_reason_1": "10",
+                "denial_reason_2": "",
+                "denial_reason_3": "",
+                "loan_term": "NA",
+                "income": "-5",
+                "manufactured_home_secured_property_type": "1",
+                "manufactured_home_land_property_interest": "1",
+                "construction_method": "2",
+                "derived_dwelling_category": "Single Family (1-4 Units):Manufactured",
+            },
+        ),
+    ),
+    "hmda.snapshot_2018_lar": (
+        (
+            "strays_2018",  # the applicant strays of the early years
+            {
+                **_ORIGINATION,
+                "lei": LEI[2],
+                "applicant_ethnicity_1": "5",
+                "applicant_race_1": "-1",
+                "applicant_age": "9999",
+                "applicant_age_above_62": "NA",
+                "derived_msa_md": "35614",
+                "state_code": "NY",
+                "county_code": "36061",
+                "census_tract": "36061000100",
+                "ffiec_msa_md_median_family_income": "71300",
+                "tract_median_age_of_housing_units": "76",
+            },
+        ),
+        (
+            "unavailable_2018",  # the 2011-2015 ACS's unavailable housing age
+            {
+                **_ORIGINATION,
+                "lei": LEI[2],
+                "derived_msa_md": "35614",
+                "state_code": "NY",
+                "county_code": "36061",
+                "census_tract": "36061000200",
+                "ffiec_msa_md_median_family_income": "71300",
+                "tract_median_age_of_housing_units": "0",
+                "tract_population": "2000",
+            },
+        ),
+    ),
+    "hmda.dynamic_2024_lar": (("placeholder", {**_ORIGINATION, "lei": "", "action_taken": "-1"}),),
+}
+"""Each seeded LAR file -> its rows, named for the quirk each carries, in file (and so
+``rowid``) order. Every LAR column a row does not give is ``''``."""
+HMDA_TS: Final[Mapping[str, tuple[tuple[str, ...], ...]]] = {
+    # lei, tax_id, agency_code, respondent_name, state, city, zip, lar_count
+    "hmda.snapshot_2024_ts": (
+        (LEI[0], "94-1234567", "9", "Big Mortgage Co", "CA", "San Francisco", "94105-1804", "12"),
+        (LEI[1], "99-9999999", "3", "Small Town Bank", "IA", "Ames", "50010", "1"),
+        # a filer with no LAR row this year
+        ("549300ABCDEFGHIJ0K99", "12-3456789", "5", "Credit Union", "ME", "Bangor", "04401", "0"),
+    ),
+    "hmda.snapshot_2018_ts": (
+        # lowercase in raw; its ZIP lost the leading zeros
+        (LEI[2].lower(), "13-1234567", "1", "Old Bank NA", "NJ", "Newark", "7102", "2"),
+    ),
+    "hmda.dynamic_2024_ts": (
+        (LEI[0], "94-1234567", "9", "Big Mortgage Co", "CA", "San Francisco", "94105", "13"),
+    ),
+}
+"""Each seeded TS file -> its rows."""
+
+
+def _hmda(filename: str) -> pl.DataFrame:
+    """``filename``'s seeded rows as the HMDA sink lands them, stamped with its lineage."""
+    kind: Literal["lar", "ts"] = "lar" if filename.endswith("_lar") else "ts"
+    year: int = int(filename.split("_")[1])
+    stamps: Mapping[str, object] = {
+        "activity_year": year, "filename": filename, EFFECTIVE_DATE: date(year + 1, 3, 1),
+        AS_AT_DATE: _HMDA_LOADED[filename], SOURCED_AT: SOURCED,
+    }  # fmt: skip
+    rows: list[Mapping[str, object]] = (
+        [{**dict.fromkeys(hmda.LAR_COLUMNS, ""), **cells} for _, cells in HMDA_LAR[filename]]
+        if kind == "lar"
+        else [
+            dict(zip(("lei", "tax_id", "agency_code", "respondent_name", "respondent_state",
+                      "respondent_city", "respondent_zip_code", "lar_count"), row, strict=True))
+            | {"calendar_quarter": "4", "lar_count": int(row[-1])}
+            for row in HMDA_TS[filename]
+        ]
+    )  # fmt: skip
+    return pl.DataFrame([{**r, **stamps} for r in rows], schema=hmda.SCHEMAS[kind])
+
+
+RAW_HMDA: Final[Mapping[str, pl.DataFrame]] = {
+    name: _hmda(name) for name in sorted((*HMDA_TS, *HMDA_LAR), key=lambda n: (n[-2:], n))
+}
+"""Every seeded HMDA file -> its rows of ``lake.raw.ffiec.hmda.lar`` or ``.ts``, in the order they
+are landed, one insert per file (so each LAR file's ``rowid``\\s are one range, as in the lake)."""
+
+
 class NoPyarrow(importlib.abc.MetaPathFinder):
     """Makes ``import pyarrow`` fail, as on a production install (dd-clean doesn't depend on it;
     the dev group drags it in through harlequin).
@@ -995,6 +1388,13 @@ def hatched(tmp_path_factory: pytest.TempPathFactory, template: str) -> Path:
                 con.register("src", df.lazy().collect_batches(lazy=True))
                 con.execute(f"insert into {target} by name from src")
                 con.unregister("src")
+            for name, df in RAW_HMDA.items():  # V6 declares these; one insert per file
+                con.register("src", df.lazy().collect_batches(lazy=True))
+                con.execute(
+                    f"insert into {table('raw', 'ffiec.hmda', name[-3:].lstrip('_'))} "
+                    "by name from src"
+                )
+                con.unregister("src")
     return root / "duckdata"
 
 
@@ -1018,6 +1418,18 @@ def raw() -> Mapping[str, pl.DataFrame]:
     """``RAW``: what each raw table of the ``lake`` fixture holds, the three lineage columns
     included."""
     return RAW
+
+
+@pytest.fixture
+def raw_hmda() -> Mapping[str, pl.DataFrame]:
+    """``RAW_HMDA``: each seeded HMDA file's rows of ``lake.raw.ffiec.hmda``, by ``filename``."""
+    return RAW_HMDA
+
+
+@pytest.fixture
+def hmda_seeds() -> Mapping[str, tuple[tuple[str, Mapping[str, str]], ...]]:
+    """``HMDA_LAR``: each seeded LAR file's rows, named for their quirk, in ``rowid`` order."""
+    return HMDA_LAR
 
 
 @pytest.fixture

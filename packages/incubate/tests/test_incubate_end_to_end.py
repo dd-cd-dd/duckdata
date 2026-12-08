@@ -20,8 +20,9 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     schemas empty (their sinks create the tables), ``raw.bls.qcew`` holding V5's seven tables,
     ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
     ``data.bls.oews`` V10's eight (V7's two dropped), ``.ces`` V12's four (V8's two dropped),
-    ``.qcew`` V14's twelve (V9's two dropped), ``.sae`` V13's nine and ``data.fred.series`` V18's
-    and V19's one each, each raw QCEW and HMDA table partitioned by ``filename``.
+    ``.qcew`` V14's twelve (V9's two dropped), ``.sae`` V13's nine, ``data.fred.series`` V18's
+    and V19's one each and ``data.hmda.mortgages`` V22's eight, each raw QCEW and HMDA table
+    partitioned by ``filename``.
 
     The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``, and
     ``init`` is safe to re-run. ``duckdb_schemas()`` names only a schema's leaf and immediate
@@ -97,6 +98,15 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             ("data.fred", None),
             ("data.fred.series", "meta"),
             ("data.fred.series", "observations"),
+            ("data.hmda", None),
+            ("data.hmda.mortgages", "applicants"),
+            ("data.hmda.mortgages", "census_tracts"),
+            ("data.hmda.mortgages", "filers"),
+            ("data.hmda.mortgages", "loans"),
+            ("data.hmda.mortgages", "origination_fees"),
+            ("data.hmda.mortgages", "repayment_terms"),
+            ("data.hmda.mortgages", "subject_properties"),
+            ("data.hmda.mortgages", "underwriting"),
             ("raw", None),
             ("raw.bls", None),
             ("raw.bls.ces", None),

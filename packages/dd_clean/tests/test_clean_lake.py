@@ -12,7 +12,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from dd_clean import fred
+from dd_clean import fred, hmda
 from dd_clean._polars import read, replace, verified
 from dd_clean.bls import (
     CES_NULLABLE,
@@ -61,9 +61,17 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Ex
         ),
         (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, frozenset({"value"})),
         (fred.META.name, fred.META.schema, frozenset()),
+        *((t.name, t.schema, t.nullable) for t in hmda.TABLES.values()),
     ]
     with open_lake() as con:
-        for dataset in ("bls.oews", "bls.ces", "bls.sae", "bls.qcew", "fred.series"):
+        for dataset in (
+            "bls.oews",
+            "bls.ces",
+            "bls.sae",
+            "bls.qcew",
+            "fred.series",
+            "hmda.mortgages",
+        ):
             assert tables(con, "data", dataset) == sorted(
                 leaf
                 for name, _, _ in built
@@ -76,6 +84,46 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Ex
             assert con.sql(
                 f"select column_name, \"null\" = 'YES' from (describe {name})"  # noqa: S608
             ).fetchall() == [(c, c in nullable) for c in schema], name
+
+
+def test_every_data_table_and_column_says_why_it_is_there(lake: Execute) -> None:
+    """``comment on table`` (V21's layout: a summary of at most 60 characters, a blank line, then
+    one to five lines) and ``comment on column`` (1 to 80 characters) on every table of
+    ``lake.data``, so each says why it exists. The schema path is walked by oid, as
+    ``duckdata.tables`` does: ``raw.fred.series`` and ``data.fred.series`` share a leaf name."""
+    with open_lake() as con:
+        found: list[tuple[object, ...]] = con.sql(
+            """
+            with recursive s(oid, path) as (
+                select oid, schema_name from duckdb_schemas()
+                where database_name = 'lake' and parent_schema_oid is null
+                union all
+                select c.oid, s.path || '.' || c.schema_name
+                from duckdb_schemas() c join s on c.parent_schema_oid = s.oid
+                where c.database_name = 'lake'
+            )
+            select s.path || '.' || t.table_name, t.comment, c.column_name, c.comment
+            from s
+            join duckdb_tables() t on t.schema_oid = s.oid and t.database_name = 'lake'
+            join duckdb_columns() c on c.table_oid = t.table_oid
+            where s.path like 'data.%'
+            order by all
+            """
+        ).fetchall()
+    assert {name for name, *_ in found} >= {
+        t.name.removeprefix("lake.") for t in hmda.TABLES.values()
+    }
+    for name, about, column, why in found:
+        match about:
+            case str():
+                summary, blank, *body = about.split("\n")
+                assert 0 < len(summary) <= 60, (name, summary)
+                assert blank == "", name
+                assert 0 < len(body) <= 5, (name, body)
+            case _:
+                raise AssertionError(f"{name} has no comment on table")
+        assert isinstance(why, str), (name, column)
+        assert 0 < len(why) <= 80, (name, column, why)
 
 
 def test_collect_reads_without_pyarrow_and_keeps_the_promised_dtypes_in_any_time_zone(
