@@ -200,7 +200,6 @@ order by date;
 - **Known failures and remedies:**
   - `vintages_or_none` fails for good if a series moves into or out of ALFRED, because raw is insert-only: delete that series' stale raw rows by hand, or drop the series.
   - `as_at_not_after_snapshot` could fail for a few hours if FRED stamped an evening Central-time release with the next day's vintage: it passes after 06:00 UTC (05:00 under daylight saving time). 0 rows today.
-  - A version gap, or a missing `frequency_short`, in one series blocks `observations`; a series without a catalog row, a `cc` tag or a latest non-null value, or with a `''` note, blocks `meta` (rerun the catalog crawl for a new series). At about 4,900 series after the mortgage fetch, that is an operational risk by design.
 
 ## Deliberately not done
 
