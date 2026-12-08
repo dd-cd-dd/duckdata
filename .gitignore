@@ -17,6 +17,7 @@ node_modules/
 /packages/dd_console/.lake/
 /packages/dd_console/dist/
 /notebook-site/
+/dist/
 /.jupyterlite.doit.db
 test-results/
 playwright-report/

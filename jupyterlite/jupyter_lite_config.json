@@ -2,5 +2,9 @@
   "LiteBuildConfig": {
     "contents": ["../notebooks"],
     "no_sourcemaps": true
+  },
+  "PyodideLockAddon": {
+    "enabled": true,
+    "wheels": ["../dist/ddb-notebook-host"]
   }
 }

@@ -2,9 +2,12 @@
 # Publish the JupyterLite site to the duckdata-notebook Pages project (production,
 # https://notebook.mallard.fish); with --build-only, stop once notebook-site/ is built and checked.
 # jupyterlite/ is the lite dir: jupyter_lite_config.json configures the build, jupyter-lite.json
-# the page, overrides.json the settings; notebooks/ becomes the site's files. Pyodide is not in the
-# site: the kernel loads it from jsDelivr (and `comm` from PyPI) at every start. A build is
-# incremental and never deletes, so each one starts from nothing.
+# the page, overrides.json the settings; notebooks/ becomes the site's files. Pyodide and nearly
+# all its packages are not in the site: the kernel loads them from jsDelivr. ddb-notebook-host is:
+# built here into dist/ddb-notebook-host, it goes with the kernel's own few pure-Python wheels into
+# static/pyodide-lock/, where the config's PyodideLockAddon writes the site's pyodide-lock.json,
+# so a notebook imports it with no %pip. A build is incremental and never deletes, so each one
+# starts from nothing.
 # A visitor's saved copy of a notebook lives in their browser and shadows the published one from
 # then on. overrides.json turns autosave off, which made such a copy two minutes after a cell ran,
 # so only an explicit save does; a new contentsStorageName in jupyter-lite.json shows every visitor
@@ -23,7 +26,8 @@ cd "$(dirname "$0")/.."
   { echo 'notebooks/ differs from HEAD: commit or remove what git status --ignored shows' >&2
     exit 1; }
 unset UV_ENV_FILE # nothing here reads .env; exported, it fails `uv run` where there is no .env
-rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db
+rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db dist/ddb-notebook-host
+uv build --quiet --package ddb-notebook-host --wheel --out-dir dist/ddb-notebook-host
 # By default jupyter_lite_config.json is also read from the cwd and the Jupyter config dirs
 # (~/.jupyter, ...): `apps: ["lab"]` in either built 471 files, exit 0. The last flag stops that.
 uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site \
@@ -31,12 +35,15 @@ uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site \
 cp jupyterlite/404.html jupyterlite/index.html notebook-site/
 # The build fails open, each measured at exit 0: an unparsable jupyter_lite_config.json or
 # jupyter-lite.json is skipped, a mistyped key is a warning, a missing overrides.json is nothing
-# and so is a mistyped plugin id in it: autosave is read on the line after the right id.
+# and so is a mistyped plugin id in it: autosave is read on the line after the right id. A wheel
+# the lock addon cannot find is a warning, and the lock is then written without it.
 { [[ -z "$(find notebook-site -name '*.map' -print -quit)" ]] &&
+  grep -q '"ddb-notebook-host"' notebook-site/static/pyodide-lock/pyodide-lock.json &&
   grep -q contentsStorageName notebook-site/jupyter-lite.json &&
   grep -A1 -F '"@jupyterlab/docmanager-extension:plugin": {' notebook-site/jupyter-lite.json |
     grep -q '"autosave": false'; } ||
-  { echo 'jupyterlite/*.json not in the build: sourcemaps, storage name or autosave' >&2; exit 1; }
+  { echo 'jupyterlite/*.json not in the build: sourcemaps, lock, storage name or autosave' >&2
+    exit 1; }
 # In files/ but not in all.json, a notebook is listed nowhere and Lab says it does not exist.
 # Names must be ASCII: all.json escapes anything else, so café.ipynb is reported missing.
 for notebook in notebooks/*.ipynb; do
