@@ -9,7 +9,7 @@ import polars as pl
 from cyclopts import App, Parameter
 from loguru import logger
 
-from dd_clean import bls, fred
+from dd_clean import bls, fred, hmda
 from duckdata import LAKE, open_lake
 
 app: Final = App(
@@ -27,6 +27,12 @@ fred_app: Final = App(
     help="FRED: read lake.raw.fred.series (from dd-scrape), write lake.data.fred.series.",
 )
 app.command(fred_app)
+hmda_app: Final = App(
+    name="hmda",
+    help="HMDA: read the snapshot files of lake.raw.ffiec.hmda (from dd-scrape), write "
+    "lake.data.hmda.mortgages.",
+)
+app.command(hmda_app)
 
 
 def _each[T: str](
@@ -322,3 +328,67 @@ def fred_build(*tables: fred.FredTable) -> None:
 
     todo: Sequence[fred.FredTable] = tables or ["series.observations", "series.meta"]
     _each("write", todo, one)
+
+
+@hmda_app.command(name="build")
+def hmda_build(
+    *tables: hmda.HmdaTable,
+    year: Annotated[tuple[int, ...], Parameter(metavar="YYYY", show_default=False)] = (),
+) -> None:
+    """Build the tables of lake.data.hmda.mortgages from the snapshot files of lake.raw.ffiec.hmda.
+
+    Run from the repo root, after dd-scrape ffiec hmda fetch and incubate migrate. Each table is
+    built for each activity year raw holds a snapshot file of, one transaction per table and
+    year that replaces that year only, every read of it pinned to one lake snapshot, and prints
+    its rows as it lands (lake.data.hmda.mortgages.loans 2024 12,229,298 rows). A year that fails
+    a check is logged and keeps its previous rows; the other years still run and the table counts
+    as failed; exits 1 if any failed. The dynamic files stay in raw.
+
+    loans holds one row per snapshot LAR record, keyed by loan_id, the raw row's DuckLake rowid:
+    the same on every read of one load of raw, new when a partition is fetched again, so a
+    refetched year must be rebuilt in every table (each table but loans and filers checks that
+    loans holds this load's keys, keys_in_loans, and fails otherwise). A loan-grain year is built
+    in bands of 1,000,000 rowids streamed into one insert (about 4.5 GB peak RSS on the largest
+    year). Every row ends with the raw row's lineage: dd_effective_date (March 1 after the
+    activity year, the filing deadline), dd_as_at_date (the Last-Modified of the snapshot zip) and
+    dd_sourced_at (the dd-scrape run that downloaded it; never the build's own clock).
+
+    Parameters
+    ----------
+    tables
+        Each is its table's path under lake.data.hmda: mortgages.filers, mortgages.loans,
+        mortgages.applicants, mortgages.underwriting, mortgages.repayment_terms,
+        mortgages.origination_fees, mortgages.subject_properties, mortgages.census_tracts.
+        Built in that order whatever order they are named in (loans before the tables that
+        check against it). Defaults to all eight.
+    year
+        Build only these activity years (repeat: --year 2023 --year 2024); a year raw holds no
+        snapshot file of fails the table. Defaults to every year raw holds.
+    """
+    wanted: list[int] = sorted(set(year))
+    order: list[hmda.HmdaTable] = list(hmda.TABLES)
+
+    def one(con: duckdb.DuckDBPyConnection, table: hmda.HmdaTable) -> None:
+        available: list[int] = hmda.years(con, table)
+        if not available:
+            raise ValueError("raw holds no snapshot file to build from: dd-scrape ffiec hmda fetch")
+        if missing := [y for y in wanted if y not in available]:
+            raise ValueError(
+                f"no snapshot file of {', '.join(map(str, missing))} to build: raw holds "
+                f"{', '.join(map(str, available))}"
+            )
+        years: list[int] = [y for y in available if not wanted or y in wanted]
+        failed: list[int] = []
+        for y in years:
+            try:
+                rows: int = hmda.write(con, table, y)
+                print(f"{hmda.TABLES[table].name + ' ' + str(y):<48} {rows:>12,} rows", flush=True)
+            except (ValueError, AssertionError, duckdb.Error, pl.exceptions.PolarsError) as e:
+                logger.error(f"{table} {y}: {type(e).__name__}: {e}")
+                failed.append(y)
+        if failed:
+            raise ValueError(
+                f"{len(failed)} of {len(years)} years failed: {', '.join(map(str, failed))}"
+            )
+
+    _each("write", sorted(tables, key=order.index) if tables else order, one)

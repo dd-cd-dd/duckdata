@@ -13,6 +13,7 @@ ces_tables := "ces.monthly ces.annual ces.diffusion ces.collection_rates"
 sae_tables := "sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_annual sae.metro_division_monthly sae.metro_division_annual sae.new_york_city_monthly sae.new_york_city_annual sae.diffusion_index"
 qcew_tables := "qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual"
 fred_tables := "series.observations series.meta"
+hmda_tables := "mortgages.filers mortgages.loans mortgages.applicants mortgages.underwriting mortgages.repayment_terms mortgages.origination_fees mortgages.subject_properties mortgages.census_tracts"
 
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
@@ -43,7 +44,7 @@ migrate: postgres
 # rerun alone (the fetch landed). Stop on a 403. Never --force. fred-series builds series.meta,
 # which needs fred-catalog landed once (and again for a series added since): run `just refresh
 # fred-catalog fred-series` the first time.
-[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS and FRED series; fred-series needs fred-catalog landed once), in order')]
+[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once), in order')]
 [group('lake')]
 refresh +datasets: postgres
     #!/usr/bin/env bash
@@ -62,7 +63,7 @@ refresh +datasets: postgres
         ces) uv run dd-scrape bls fetch --db ce && uv run dd-clean bls build {{ ces_tables }} ;;
         sae) uv run dd-scrape bls fetch --db sm && uv run dd-clean bls build {{ sae_tables }} ;;
         qcew) uv run dd-scrape bls fetch --db qcew && uv run dd-clean bls build {{ qcew_tables }} ;;
-        hmda) uv run dd-scrape ffiec hmda fetch ;;
+        hmda) uv run dd-scrape ffiec hmda fetch && uv run dd-clean hmda build {{ hmda_tables }} ;;
         fred-series) uv run dd-scrape fred series fetch && step=build && uv run dd-clean fred build {{ fred_tables }} ;;
         fred-catalog) uv run dd-scrape fred catalog fetch ;;
       esac || {
