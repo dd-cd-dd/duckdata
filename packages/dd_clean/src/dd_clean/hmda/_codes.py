@@ -5,9 +5,9 @@ case of the FIG's wording (``docs/knowledge-base/ffiec/hmda/clean_tables.md`` gi
 every label). A list is also the column's whole domain: ``labels_found`` refuses a raw value that
 is in none of the lists a column is decoded by, so a code the FIG adds, or a new malformed value,
 fails the build instead of becoming a null. The only out-of-list values tolerated are the six
-strays the 2018-2025 snapshots hold, each decoded to ``invalid`` where its list is defined. Codes the FIG added later are
-listed with the first activity year they may occur in (``CODES_FROM``), which ``codes_in_force``
-asserts.
+strays the 2018-2025 snapshots hold, each decoded to ``invalid`` in the list that holds it. Codes
+the FIG added later are listed with the first activity year they may occur in (``CODES_FROM``),
+which ``codes_in_force`` asserts.
 """
 
 from collections.abc import Mapping
