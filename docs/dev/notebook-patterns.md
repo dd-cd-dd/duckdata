@@ -22,8 +22,8 @@ the visitor's browser. `scripts/publish-notebooks.sh` builds `jupyterlite/` (the
 
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
-| Exact pins in the root `dev` group: `jupyterlite-core[contents]==0.8.8`, `jupyterlite-pyodide-kernel==0.8.8`, `pyodide-py==314.0.8` | Used | A kernel release hard-codes its Pyodide (0.8.8: Pyodide 314.0.8, so CPython 3.14.2, duckdb 1.5.1 and polars 1.33.1 in the browser): an upgrade is a decision, not a side effect of `uv lock --upgrade`. `[contents]` is jupyter-server, without which a build with notebooks raises `jupyter-server is not installed`. `pyodide-py` and `types-tzdata` are there only for pyrefly |
-| Pyodide and its wheels loaded from jsDelivr at every kernel start | Used | The site stays about 20 MB. One cold kernel start fetched 20 files, 10.2 MB, from `cdn.jsdelivr.net` and 3 small ones from PyPI for `comm` |
+| Exact pins in the root `dev` group: `jupyterlite-core[contents]==0.8.8`, `jupyterlite-pyodide-kernel[lock]==0.8.8`, `pyodide-py==314.0.8` | Used | A kernel release hard-codes its Pyodide (0.8.8: Pyodide 314.0.8, so CPython 3.14.2, duckdb 1.5.1 and polars 1.33.1 in the browser): an upgrade is a decision, not a side effect of `uv lock --upgrade`. `[contents]` is jupyter-server, without which a build with notebooks raises `jupyter-server is not installed`. `[lock]` is what the build needs to write the site's `pyodide-lock.json` ("Lake access" below). `pyodide-py` and `types-tzdata` are there only for pyrefly |
+| Pyodide and its wheels loaded from jsDelivr at every kernel start | Used | The site stays about 20 MB. One cold kernel start fetched 20 files, 10.2 MB, from `cdn.jsdelivr.net` and 3 small ones from PyPI for `comm`; since the site has its own lock, `comm` ships in the site and PyPI is not contacted |
 | Self-hosting the Pyodide runtime (`--pyodide`) | Not done | It builds, but the large wheels (polars 18 MB, duckdb 8.7 MB) would still come from jsDelivr |
 | `no_sourcemaps` | Used | 512 files and 20.3 MB against 792 files and 70.4 MB (281 `.map` files) for the blank site |
 | All six apps (`apps` unset) | Used | Listing four (`lab`, `repl`, `notebooks`, `tree`) saved about 0.65 MB and broke the file list: opening a file from `/tree/` went to `/edit`, a 404 |
@@ -43,6 +43,18 @@ same name, whatever is republished.
 | Autosave off (`jupyterlite/overrides.json`) | Used | With autosave a copy was saved 140 s after a visitor merely ran a cell, so every later republish was invisible to them; without it none after the same 140 s. Only an explicit save makes a copy now, and renaming or deleting that copy shows the published notebook again. Lab asks before closing a tab with unsaved changes |
 | `contentsStorageName` (`notebook.mallard.fish contents v1` in `jupyter-lite.json`) as the one lever on our side | Used | A new name shows every visitor the published files again and makes everything they saved or created unreachable (it stays in the old database, which no UI reads); switching back restores it. Change it only when a republished notebook must reach visitors who saved a copy |
 | Keeping autosave and changing the storage name on every republish | Rejected | Every republish would hide every visitor's own files |
+
+## Lake access
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| `import duckdb` and `import polars` with no configuration | Used | Both are in the Pyodide distribution (duckdb 1.5.1, polars 1.33.1) and load on first import; polars is an 18.2 MB download |
+| The kernel's own duckdb reading the lake | Rejected | No `httpfs` or `ducklake` build exists for its platform (`wasm_eh_pyodide`), and 1.5.1 refuses the catalog DuckDB 2.0.1 writes (`version number 999`) |
+| `ddb_notebook_host.Lake`: duckdb-wasm's blocking build inside the kernel's worker, results to polars as Arrow IPC | Used | The console's DuckDB (`DUCKDB_WASM_VERSION` must match `packages/dd_console/package.json`), so `httpfs` and `ducklake` attach the lake as they do there. On production, cold: connect 3.6 s, a first query of `ces.annual` 2.8 s, a later query 0.5 s. Connecting downloads about 9 MB (wasm 6.45 MB, extensions about 2.5 MB). A result is held whole in the tab's memory |
+| The engine's JS imported from jsDelivr (`.../duckdb-browser-blocking.mjs/+esm`) | Used | No JS build step and nothing but one Python module in the wheel (3.7 kB). The wasm (33.75 MB) is over the Pages file limit and comes from jsDelivr either way |
+| Bundling the engine's JS into the wheel | Not done | Worked in a trial (one 798 kB file), but adds a node build before `uv build` for a host the wasm already depends on |
+| The wheel built by `uv build --package ddb-notebook-host` and listed in the site's `pyodide-lock.json` by `PyodideLockAddon` (`wheels` in `jupyter_lite_config.json`) | Used | `from ddb_notebook_host import Lake` then loads the wheel, polars and tzdata with no `%pip install`. The package declares `requires-python >=3.14`: with `>=3.15` the lock step fails. A missing wheel only warns and the build exits 0, so the script checks the lock names the package |
+| The wheel directory as a CLI flag (`--pyodide-lock-wheels`) | Rejected | It logged a TraitError, exited 0 and built a site with no lock |
 
 ## Notebooks
 

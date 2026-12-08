@@ -29,6 +29,9 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ### `packages/dd_console`
 - The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/. A standalone pnpm package, not a uv member; see `packages/dd_console/README.md`
 
+### `packages/ddb_notebook_host`
+- The lake from a notebook on `https://notebook.mallard.fish`: `lake = await Lake.connect()`, then `lake.sql(query)` returns a polars frame and `lake.register(name, frame)` makes a frame a table SQL can join with the lake. The kernel's own duckdb cannot read the lake, so `Lake` runs duckdb-wasm (the console's DuckDB) inside the kernel; see `packages/ddb_notebook_host/README.md`. A uv member that runs only in that kernel, so it needs Python 3.14, not 3.15
+
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
 - Reads where the lake and the state live from a python module (default `incubator`): `lake_database() -> str` is the DuckDB `ATTACH` target, `migration_storage() -> tuple[str, str]` is the DuckDB file and schema holding `migrations` / `repeatables` (filename, applied_at, applied_at_git_commit); the module's directory is the migrations directory
@@ -106,6 +109,7 @@ just notebooks-dev                    # build into notebook-site/ (scripts/publi
 just publish-notebooks                # asks first; scripts/publish-notebooks.sh: build, check, then wrangler pages deploy (needs CLOUDFLARE_API_TOKEN; not the lake or Postgres)
 ```
 
+- `import duckdb`, `import polars` and `from ddb_notebook_host import Lake` need no `%pip install`: the first two come with Pyodide, and the publish script builds the third as a wheel (`uv build --package ddb-notebook-host`) that the site's `pyodide-lock.json` lists
 - `jupyterlite/` configures the site; `notebooks/` is published whole as the site's files, so put nothing else there. A deploy refuses a `notebooks/` that differs from HEAD
 - A committed notebook has no outputs or execution counts, the full `language_info` the kernel reports (copy `welcome.ipynb`'s, or it opens marked unsaved), an ASCII name at the top of `notebooks/`, and code that runs on the kernel's Python 3.14, duckdb 1.5.1 and polars 1.33.1 (ruff checks `notebooks/` as py314)
 - A visitor's saved copy of a notebook lives in their browser and shadows the published one from then on; autosave is off, so only an explicit save makes one. Changing `contentsStorageName` in `jupyterlite/jupyter-lite.json` shows every visitor the published notebooks again but hides everything they saved: do it only when a republished notebook must reach them
