@@ -24,14 +24,18 @@ dev = [
     "hypothesis>=6.170.28",
     # The JupyterLite site (scripts/publish-notebooks.sh). Exact: a kernel release hard-codes its
     # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2, duckdb 1.5.1 and polars 1.33.1 in the browser),
-    # so an upgrade is a decision, not a side effect of `uv lock --upgrade`.
-    "jupyterlite-core==0.8.8",
+    # so an upgrade is a decision, not a side effect of `uv lock --upgrade`. [contents] is
+    # jupyter-server, which the build needs to publish notebooks/; pyodide-py (the kernel's own
+    # `pyodide` package) and types-tzdata are here only as types pyrefly checks notebooks/ against.
+    "jupyterlite-core[contents]==0.8.8",
     "jupyterlite-pyodide-kernel==0.8.8",
+    "pyodide-py==314.0.8",
     "pyrefly>=1.5.2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "rust-just>=1.59.0",
     "sqlfluff>=4.6.0",
+    "types-tzdata>=2026.0.0.20260408",
     "xlsxwriter>=3.3.5",
 ]
 
@@ -69,6 +73,11 @@ strict-callable-subtyping = false
 target-version = "py315"
 line-length = 100
 unsafe-fixes = true
+
+# The site's kernel is CPython 3.14 (the Pyodide pin above): keep a UP fix from rewriting a notebook
+# cell into syntax it cannot run.
+[tool.ruff.per-file-target-version]
+"notebooks/**" = "py314"
 
 [tool.ruff.format]
 exclude = ["*.md"]
