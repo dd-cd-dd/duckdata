@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Publish the JupyterLite site to the duckdata-notebook Pages project (production,
+# https://notebook.mallard.fish); with --build-only, stop once notebook-site/ is built and checked.
+# jupyterlite/ is the lite dir: jupyter_lite_config.json configures the build, jupyter-lite.json
+# the page. Pyodide is not in the site: the kernel loads it from jsDelivr (and `comm` from PyPI) at
+# every start. A build is incremental and never deletes, so each one starts from nothing.
+# jupyterlite/404.html is load-bearing: without it Pages answers a missing path with index.html
+# and a 200. Deploying requires CLOUDFLARE_API_TOKEN (from ~/.bashrc).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $# -eq 0 || ( $# -eq 1 && $1 == --build-only ) ]] ||
+  { echo 'usage: publish-notebooks.sh [--build-only]' >&2; exit 2; }
+unset UV_ENV_FILE # nothing here reads .env; exported, it fails `uv run` where there is no .env
+rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db
+uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site
+cp jupyterlite/404.html notebook-site/
+# Either config file fails open: unparsable, it is skipped and the build still exits 0 (measured).
+{ [[ -z "$(find notebook-site -name '*.map' -print -quit)" ]] &&
+  grep -q contentsStorageName notebook-site/jupyter-lite.json; } ||
+  { echo 'jupyterlite/*.json did not reach the build: sourcemaps, or no storage name' >&2; exit 1; }
+# The Pages limits: 25 MiB a file, 20,000 files a deployment.
+oversized=$(find notebook-site -type f -size +26214400c)
+[[ -z "$oversized" ]] || { printf 'over 25 MiB:\n%s\n' "$oversized" >&2; exit 1; }
+files=$(find notebook-site -type f | wc -l)
+(( files <= 20000 )) || { echo "$files files: over 20,000" >&2; exit 1; }
+bytes=$(find notebook-site -type f -printf '%s\n' | awk '{b += $1} END {print b}')
+echo "notebook-site: $files files, $bytes bytes"
+[[ "${1:-}" != --build-only ]] || exit 0
+CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 \
+  npx --yes wrangler@4.154.0 pages deploy notebook-site \
+  --project-name=duckdata-notebook \
+  --branch=main \
+  --commit-dirty=true

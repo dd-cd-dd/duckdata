@@ -170,6 +170,15 @@ console-e2e *args: _console-deps console-lake
     @! (exec 3<>/dev/tcp/localhost/5173) 2>/dev/null || { echo 'port 5173 is in use (a running just console-dev?): stop it, playwright serves its own' >&2; exit 1; }
     pnpm --dir packages/dd_console e2e "$@"
 
+# wrangler's Pages emulation rather than `jupyter lite serve`, so a missing path gets 404.html and
+# /lab/index.html redirects to /lab/ as published. The kernel still needs the internet: Pyodide
+# comes from jsDelivr.
+[doc('Build the JupyterLite site (no deploy) and serve it as Pages would on http://localhost:8844/ (or the port given)')]
+[group('notebooks')]
+notebooks-dev port="8844":
+    scripts/publish-notebooks.sh --build-only
+    npx --yes wrangler@4.154.0 pages dev notebook-site --port {{ port }}
+
 # Production. wrangler uploads only the files Cloudflare lacks: a publish with no lake change sends
 # the ~10 MB catalog; a first upload of the whole lake takes about an hour.
 [confirm('Deploy the console and the local lake to production, https://mallard.fish? [y/N]')]
@@ -179,3 +188,12 @@ publish *args: postgres
     @[[ $# -eq 0 || ( $# -eq 1 && $1 == --verify ) ]] || { echo 'publish takes no argument but --verify' >&2; exit 2; }
     @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
     scripts/publish-pages.sh "$@"
+
+# Production, but a Pages project of its own (duckdata-notebook, infra/main.tf): this cannot touch
+# the lake's deployment, and needs neither the lake nor Postgres.
+[confirm('Deploy the JupyterLite site to production, https://notebook.mallard.fish? [y/N]')]
+[doc('Build the JupyterLite site and deploy it to https://notebook.mallard.fish (Cloudflare Pages)')]
+[group('publish')]
+publish-notebooks:
+    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
+    scripts/publish-notebooks.sh
