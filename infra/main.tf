@@ -42,7 +42,9 @@ resource "cloudflare_pages_project" "notebook" {
 }
 
 # After its CNAME: the order the apex pair happened to get (DNS 0.46 s before the domain), which
-# verified. Nothing else orders the two, and the provider does not wait for a domain to verify.
+# verified. Nothing else orders the two, and the provider does not wait for a domain to verify:
+# this one read `error` ("Domain is incorrectly configured") for a minute after the apply, then
+# `pending` while its certificate was issued, and `active` within 5 minutes.
 resource "cloudflare_pages_domain" "notebook_mallard_fish" {
   account_id   = cloudflare_pages_project.notebook.account_id
   project_name = cloudflare_pages_project.notebook.name
@@ -133,8 +135,10 @@ resource "cloudflare_ruleset" "mallard_fish_response_headers" {
 # a Worker can answer 204, and a Workers route cannot match on method, so a route on the lake paths
 # would spend the 100k Worker requests a day on the reads themselves (an attach alone is ~24). So
 # this rule moves only the OPTIONS requests to one path, and only that path is routed to the Worker:
-# GET and HEAD never reach it. The response-header rule above no longer matches a rewritten
-# preflight, so the Worker sets its own CORS headers.
+# GET and HEAD never reach it. Cloudflare's docs do not say whether a Workers route is matched
+# before or after a URL rewrite; measured here, it is after: OPTIONS /catalog.duckdb gets the
+# Worker's 204. The response-header rule above no longer matches a rewritten preflight, so the
+# Worker sets its own CORS headers.
 resource "cloudflare_ruleset" "mallard_fish_preflight" {
   zone_id = data.cloudflare_zone.mallard_fish.id
   name    = "default"
