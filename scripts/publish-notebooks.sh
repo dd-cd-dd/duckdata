@@ -2,8 +2,9 @@
 # Publish the JupyterLite site to the duckdata-notebook Pages project (production,
 # https://notebook.mallard.fish); with --build-only, stop once notebook-site/ is built and checked.
 # jupyterlite/ is the lite dir: jupyter_lite_config.json configures the build, jupyter-lite.json
-# the page. Pyodide is not in the site: the kernel loads it from jsDelivr (and `comm` from PyPI) at
-# every start. A build is incremental and never deletes, so each one starts from nothing.
+# the page; notebooks/ becomes the site's files. Pyodide is not in the site: the kernel loads it
+# from jsDelivr (and `comm` from PyPI) at every start. A build is incremental and never deletes, so
+# each one starts from nothing.
 # jupyterlite/404.html is load-bearing: without it Pages answers a missing path with index.html
 # and a 200. Deploying requires CLOUDFLARE_API_TOKEN (from ~/.bashrc).
 set -euo pipefail
@@ -17,10 +18,17 @@ rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db
 uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site \
   --LiteBuildApp.config_file_paths=jupyterlite
 cp jupyterlite/404.html notebook-site/
-# Either config file fails open: unparsable, it is skipped and the build still exits 0 (measured).
+# The build fails open, each measured at exit 0: an unparsable jupyter_lite_config.json or
+# jupyter-lite.json is skipped, and a mistyped key is a warning.
 { [[ -z "$(find notebook-site -name '*.map' -print -quit)" ]] &&
   grep -q contentsStorageName notebook-site/jupyter-lite.json; } ||
   { echo 'jupyterlite/*.json did not reach the build: sourcemaps, or no storage name' >&2; exit 1; }
+# In files/ but not in all.json, a notebook is listed nowhere and Lab says it does not exist.
+for notebook in notebooks/*.ipynb; do
+  { cmp -s "$notebook" "notebook-site/files/${notebook##*/}" &&
+    grep -qF "\"path\": \"${notebook##*/}\"" notebook-site/api/contents/all.json; } ||
+    { echo "$notebook did not reach the build" >&2; exit 1; }
+done
 # The Pages limits: 25 MiB a file, 20,000 files a deployment.
 oversized=$(find notebook-site -type f -size +26214400c)
 [[ -z "$oversized" ]] || { printf 'over 25 MiB:\n%s\n' "$oversized" >&2; exit 1; }
