@@ -81,6 +81,7 @@ def read(
     columns: Sequence[str],
     where: str = "true",
     version: int | Literal["latest"] = "latest",
+    rowid: str | None = None,
 ) -> pl.LazyFrame:
     """The ``columns`` of the rows of ``table`` that pass ``where``, as a lazy polars frame.
 
@@ -90,13 +91,21 @@ def read(
     Scan``), so the rows are read once, here, and what is returned is lazy over them in memory.
     Write ``where`` from literals only, never from input. ``version`` reads ``table`` at that lake
     snapshot (``snapshot``), so that several reads see one state of the lake whatever another
-    process commits between them. ``ValueError`` for a column ``schema`` does not hold.
+    process commits between them. ``rowid`` names a first ``Int64`` column holding each row's
+    DuckLake ``rowid`` (the same for a stored row at every snapshot, new when the row is written
+    again), which ``where`` may test under that name: a range on it is pushed into the scan too.
+    ``ValueError`` for a column ``schema`` does not hold.
     """
     relation: duckdb.DuckDBPyRelation = verified(con, table, schema, version=version)
     if unknown := [c for c in columns if c not in schema]:
         raise ValueError(f"{table} has no column {unknown}")
+    if rowid is not None:  # a virtual column: only a select names it, `from` does not carry it
+        at: str = "" if version == "latest" else f" at (version => {version:d})"
+        relation = con.sql(f"select rowid as {rowid}, * from {table}{at}")  # noqa: S608
     return pl.DataFrame(
-        relation.filter(where).select(*(duckdb.ColumnExpression(c) for c in columns))
+        relation.filter(where).select(
+            *(duckdb.ColumnExpression(c) for c in ([rowid] if rowid else []) + list(columns))
+        )
     ).lazy()
 
 
