@@ -167,12 +167,12 @@ def _stream(
     """Replace ``year`` of a loan-grain table from its bands, built as DuckDB reads them; its rows.
 
     One transaction: delete the year, ONE ``insert ... by name`` from a polars IO source over the
-    bands (each read on a second, read-only connection, built, checked and sorted), the inserted
-    count against the bands', ``written_checks``, commit. A check failing in a band arrives as a
-    DuckDB error, which rolls the year back; the check's own ``AssertionError`` is raised.
+    bands (each read on a second, read-only connection, built, checked and sorted),
+    ``written_checks`` (whose ``rows_reconcile`` holds the count written to raw's), commit. A
+    check failing in a band arrives as a DuckDB error, which rolls the year back; the check's own
+    ``AssertionError`` is raised.
     """
     target: MortgagesTable = TABLES[name]
-    yielded: list[int] = []
     failed: list[Exception] = []
     with open_lake() as reader:
 
@@ -182,21 +182,24 @@ def _stream(
             n_rows: int | None,
             batch_size: int | None,  # noqa: ARG001 a band is the batch
         ) -> Iterator[pl.DataFrame]:
-            """Each band of the year built, checked and sorted, as polars asks for it."""
+            """Each band of the year built, checked and sorted, as polars asks for it.
+
+            The insert asks for every row and column: a pushed-down filter, projection or limit
+            would write part of a year, so it is refused.
+            """
+            if with_columns is not None or predicate is not None or n_rows is not None:
+                failed.append(
+                    ValueError(
+                        f"{target.name}: the band stream takes no pushdown ({with_columns=}, "
+                        f"{predicate=}, {n_rows=})"
+                    )
+                )
+                raise failed[-1]
             try:
                 for raw in _bands(reader, name, year, version, span):
                     band: pl.DataFrame = rows(name, raw.lazy()).collect()
                     band_checks(name, year, raw, band)
-                    if predicate is not None:
-                        band = band.filter(predicate)
-                    if with_columns is not None:
-                        band = band.select(with_columns)
-                    if n_rows is not None:
-                        band = band.head(n_rows - sum(yielded))
-                    yielded.append(band.height)
                     yield band
-                    if n_rows is not None and sum(yielded) >= n_rows:
-                        return
             except Exception as e:  # DuckDB re-raises it as its own: keep it to raise as is
                 failed.append(e)
                 raise
@@ -213,19 +216,15 @@ def _stream(
         try:
             with transaction(con):
                 con.execute(f"delete from {target.name} where activity_year = ?", [year])  # noqa: S608
-                wrote: list[tuple[object, ...]] = con.execute(
-                    f"insert into {target.name} by name from {_STREAM}"
-                ).fetchall()
-                if wrote != [(sum(yielded),)]:
-                    raise ValueError(
-                        f"{target.name}: the lake wrote {wrote} rows of {year}, the bands held "
-                        f"{sum(yielded)}"
-                    )
-                written_checks(con, name, year, version, sum(yielded))
+                match con.execute(f"insert into {target.name} by name from {_STREAM}").fetchall():
+                    case [(int() as wrote,)]:
+                        written_checks(con, name, year, version, wrote)
+                    case other:
+                        raise ValueError(f"{target.name}: the insert of {year} returned {other}")
         except duckdb.Error as e:
             if failed:
                 raise failed[0] from e
             raise
         finally:
             con.unregister(_STREAM)
-    return sum(yielded)
+    return wrote

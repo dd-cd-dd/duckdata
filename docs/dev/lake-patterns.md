@@ -67,7 +67,7 @@ DuckDB, which pulls it batch by batch into one `create or replace table ... as` 
 |---|---|---|
 | polars lazy frame -> `collect_batches(lazy=True)` -> registered Arrow C stream -> one DuckLake write | Used | No frame is collected whole and no pyarrow is needed. Against collect-then-write: 8.0 GB -> 3.9 GB and 5.2 s -> 2.8 s on a 1.26 GB file, and the peak grows far more slowly than the file |
 | A collected frame registered as `rows.lazy().collect_batches(lazy=True)` (`dd_clean._polars.replace`) | Used | Where the frame must be whole anyway, to be checked before the write. DuckDB reads a registered `pl.DataFrame` through pyarrow, which is not a dependency |
-| A polars IO source (`polars.io.plugins.register_io_source`, a Python generator) yielding frames built from reads on a second, read-only lake connection, registered as `collect_batches(engine="streaming", lazy=True)` and consumed by one `insert` | Used for HMDA | Memory is bounded by a band, not the year (above). polars 2.2 marks the API unstable; the measured fallback is a commit per band. An exception in the generator reaches the caller as a `duckdb` error, so the generator keeps it to re-raise as is |
+| A polars IO source (`polars.io.plugins.register_io_source`, a Python generator) yielding frames built from reads on a second, read-only lake connection, registered as `collect_batches(engine="streaming", lazy=True)` and consumed by one `insert` | Used for HMDA | Memory is bounded by a band, not the year (above). polars 2.2 marks the API unstable; the measured fallback is a commit per band. An exception in the generator reaches the caller as a `duckdb` error, so the generator keeps it to re-raise as is. The `insert` pushes no filter, projection or limit into the source (measured: one call with all three `None`); the source raises if one ever arrives, since it would write part of a year |
 | Several `insert`s of one table in one transaction | Rejected for large writes | RSS grew 0.6-0.9 GB per 2M-row insert until the commit, against a DuckLake and a plain DuckDB file alike, reading on the same or a second connection; not diagnosed, avoided by one insert fed by a stream |
 | Collecting the frame and writing it through ADBC (`write_database`) | Rejected | Peak memory grows in step with the file: 19.6 GB for 3.8 GB of input |
 | narwhals' own polars-to-DuckDB hand-off | Rejected | There is no lazy path: `lazy(backend="duckdb")` exists only on a collected frame and builds on DuckDB's default connection, not the one with the lake attached |
@@ -79,7 +79,8 @@ DuckDB, which pulls it batch by batch into one `create or replace table ... as` 
 Traps, each of which cost a debugging session:
 
 1. **A registered stream can be read once.** A second read returns 0 rows with no error, so a stray `count()` before
-   the write would replace a table with an empty one. Hence the independent row count, compared before commit.
+   the write would replace a table with an empty one. Hence `rows_reconcile`, which compares the rows written with
+   raw's (count, min, max and sum of the key) before commit.
 2. **`collect_batches(lazy=True)`.** The default starts the query at once; an abandoned eager stream kept running
    (1.8 GB, 1.3 s of CPU).
 3. **Register the stream by name.** A replacement scan of a Python variable looks unused to ruff (`F841`), and
