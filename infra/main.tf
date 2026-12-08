@@ -33,18 +33,21 @@ resource "cloudflare_dns_record" "mallard_fish_pages" {
 # The JupyterLite site, https://notebook.mallard.fish: a second direct-upload Pages project (so no
 # source or build_config), filled by scripts/publish-notebooks.sh. Its own project and origin keep
 # a notebook publish from ever touching the lake's deployment, and notebook code out of the lake's
-# origin. The CNAME targets .subdomain because pages.dev names are global: two other projects on
-# this account were given a suffixed one (www-6sw.pages.dev).
+# origin. The CNAME targets .subdomain because pages.dev names are global, so a project can be
+# given a suffixed one.
 resource "cloudflare_pages_project" "notebook" {
   account_id        = cloudflare_pages_project.duckdata.account_id
   name              = "duckdata-notebook"
   production_branch = "main"
 }
 
+# After its CNAME: the order the apex pair happened to get (DNS 0.46 s before the domain), which
+# verified. Nothing else orders the two, and the provider does not wait for a domain to verify.
 resource "cloudflare_pages_domain" "notebook_mallard_fish" {
   account_id   = cloudflare_pages_project.notebook.account_id
   project_name = cloudflare_pages_project.notebook.name
   name         = local.notebook_host
+  depends_on   = [cloudflare_dns_record.notebook_mallard_fish_pages]
 }
 
 resource "cloudflare_dns_record" "notebook_mallard_fish_pages" {
@@ -96,9 +99,10 @@ resource "cloudflare_ruleset" "mallard_fish_cache" {
 # CORS for the lake, so a page on another origin (notebook.mallard.fish) can read it. Pages already
 # sends Access-Control-Allow-Origin: * on these files; this states it instead of leaning on a
 # default, and adds what the default lacks: scripts may read Content-Range and Accept-Ranges, and a
-# page under COEP require-corp may load the files (Cross-Origin-Resource-Policy). `*` rather than
-# the notebook origin: the lake is public, read-only and takes no credentials, and a static header
-# cannot echo Origin, so no Vary is needed either.
+# page under COEP require-corp may load the files in no-cors mode (Cross-Origin-Resource-Policy;
+# CORS reads work under COEP without it, measured). `*` rather than the notebook origin: the lake
+# is public, read-only and takes no credentials, and a static header cannot echo Origin, so no Vary
+# is needed either.
 # NEVER add ETag to the exposed headers. duckdb-wasm's httpfs sends If-Match as soon as it can read
 # an ETag, and through its encodeURI bug (duckdb-wasm#2306) a malformed one, `%22<etag>%22`; that
 # header needs a preflight, so every cross-origin reader that works today would then depend on the
