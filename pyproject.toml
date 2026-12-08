@@ -22,6 +22,11 @@ dev = [
     "cyclopts>=5.7.2",
     "harlequin>=2.18.0",
     "hypothesis>=6.170.28",
+    # The JupyterLite site (scripts/publish-notebooks.sh). Exact: a kernel release hard-codes its
+    # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2, duckdb 1.5.1 and polars 1.33.1 in the browser),
+    # so an upgrade is a decision, not a side effect of `uv lock --upgrade`.
+    "jupyterlite-core==0.8.8",
+    "jupyterlite-pyodide-kernel==0.8.8",
     "pyrefly>=1.5.2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
