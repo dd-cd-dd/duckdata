@@ -136,8 +136,9 @@ flowchart LR
   and `dd-scrape bls --db` takes BLS's own database codes (`oe`, `ce`, `sm`, `qcew`). Raw mirrors
   the source, down to `datatype` (CES) beside `data_type` (SAE). Our own names are dataset names:
   `dd-clean bls build oews.state`.
-- **Always fully qualify.** `use duckdata.raw.bls.oews` and `comment on table` at this depth are parser
-  errors.
+- **Always fully qualify.** `use duckdata.raw.bls.oews` at this depth is a parser error.
+- **Comments live in the catalog.** `comment on column` says why each column exists and `comment on table`
+  why to use the table (`incubator/V20`, `V21`): `duckdb_columns().comment` and `duckdb_tables().comment`.
 - **One catalog query.** `duckdb_schemas().parent_schema` names only the immediate parent and
   `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
   there. `duckdata.tables` walks the schema tree by oid and is the only catalog query in the
