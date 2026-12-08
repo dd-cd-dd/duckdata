@@ -12,7 +12,10 @@ cd "$(dirname "$0")/.."
   { echo 'usage: publish-notebooks.sh [--build-only]' >&2; exit 2; }
 unset UV_ENV_FILE # nothing here reads .env; exported, it fails `uv run` where there is no .env
 rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db
-uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site
+# By default jupyter_lite_config.json is also read from the cwd and the Jupyter config dirs
+# (~/.jupyter, ...): `apps: ["lab"]` in either built 471 files, exit 0. The last flag stops that.
+uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site \
+  --LiteBuildApp.config_file_paths=jupyterlite
 cp jupyterlite/404.html notebook-site/
 # Either config file fails open: unparsable, it is skipped and the build still exits 0 (measured).
 { [[ -z "$(find notebook-site -name '*.map' -print -quit)" ]] &&
@@ -26,6 +29,8 @@ files=$(find notebook-site -type f | wc -l)
 bytes=$(find notebook-site -type f -printf '%s\n' | awk '{b += $1} END {print b}')
 echo "notebook-site: $files files, $bytes bytes"
 [[ "${1:-}" != --build-only ]] || exit 0
+# Checked here as well as in the justfile: without it wrangler would use a stored OAuth login.
+: "${CLOUDFLARE_API_TOKEN:?publishing needs CLOUDFLARE_API_TOKEN}"
 CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 \
   npx --yes wrangler@4.154.0 pages deploy notebook-site \
   --project-name=duckdata-notebook \
