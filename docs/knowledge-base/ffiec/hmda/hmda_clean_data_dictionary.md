@@ -1,19 +1,19 @@
-# HMDA clean tables data dictionary (`duckdata.data.hmda.mortgages.*`)
+# HMDA clean tables data dictionary (`duckdata.data.ffiec.hmda.*`)
 
-Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md). Verified limits of each raw column, with their sources: [limitations.md](limitations.md). Raw columns: [LAR](hmda_lar_data_dictionary.md), [TS](hmda_ts_data_dictionary.md). Types and column order from [V22](../../../../incubator/V22__data_hmda_mortgages.sql). Every count was measured on the tables as built on the live lake on 2026-12-08 (snapshot files fetched 2026-12-06) and carries its activity year; "a year" ranges run over 2018-2025. A label is followed by the raw code it stands for, as `label` (`code`).
+Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md). Verified limits of each raw column, with their sources: [limitations.md](limitations.md). Raw columns: [LAR](hmda_lar_data_dictionary.md), [TS](hmda_ts_data_dictionary.md). Types and column order from [V22](../../../../incubator/V22__data_ffiec_hmda.sql). Every count was measured on the tables as built on the live lake on 2026-12-08 (snapshot files fetched 2026-12-06) and carries its activity year; "a year" ranges run over 2018-2025. A label is followed by the raw code it stands for, as `label` (`code`).
 
 ## Tables
 
 | Table | Grain and key | Rows | Columns | Raw source and row rule |
 |---|---|---|---|---|
-| `duckdata.data.hmda.mortgages.filers` | One row per filing institution and activity year: (`activity_year`, `lei`). | 39,262: 4,333 (2021) to 5,683 (2018) a year. | 12 | `duckdata.raw.ffiec.hmda.ts`, partitions `hmda.snapshot_<year>_ts`: every row. |
-| `duckdata.data.hmda.mortgages.loans` | One row per snapshot LAR record (an application, an originated loan, a purchased loan or a preapproval request): `loan_id`. | 137,678,531: 11,483,889 (2023) to 26,124,552 (2021) a year. | 23 | `duckdata.raw.ffiec.hmda.lar`, partitions `hmda.snapshot_<year>_lar`: every row, exact duplicates included. |
-| `duckdata.data.hmda.mortgages.applicants` | One row per described person of a record, the applicant and the first co-applicant if any: (`loan_id`, `applicant_role`). | 202,206,485: 16,799,162 (2023) to 38,246,487 (2021) a year; 137,678,531 `applicant` and 64,527,954 `co_applicant`. | 17 | Same partitions: every row as `applicant`; a second row `co_applicant` unless `co_applicant_ethnicity_1`, `co_applicant_race_1` and `co_applicant_sex` all hold their "no co-applicant" code (`5`, `8`, `5`). |
-| `duckdata.data.hmda.mortgages.underwriting` | One row per snapshot LAR record: `loan_id`. | 137,678,531, as `loans` every year. | 14 | Same partitions: every row. |
-| `duckdata.data.hmda.mortgages.repayment_terms` | One row per snapshot LAR record: `loan_id`. | 137,678,531, as `loans` every year. | 19 | Same partitions: every row. |
-| `duckdata.data.hmda.mortgages.origination_fees` | One row per originated or purchased loan: `loan_id`. | 89,050,188: 6,954,643 (2023) to 17,676,178 (2021) a year. | 14 | Same partitions: the rows whose `action_taken` is `1` or `6`. |
-| `duckdata.data.hmda.mortgages.subject_properties` | One row per snapshot LAR record, the one property it identifies: `loan_id`. | 137,678,531, as `loans` every year. | 21 | Same partitions: every row. |
-| `duckdata.data.hmda.mortgages.census_tracts` | One row per census tract and activity year, for tracts named by at least one record of the year: (`activity_year`, `census_tract`). | 627,934: 72,949 (2019) to 84,136 (2022) a year. | 14 | Same partitions: the distinct 11-digit `census_tract` values of the year that have a census record (`ffiec_msa_md_median_family_income` not 0). |
+| `duckdata.data.ffiec.hmda.filers` | One row per filing institution and activity year: (`activity_year`, `lei`). | 39,262: 4,333 (2021) to 5,683 (2018) a year. | 12 | `duckdata.raw.ffiec.hmda.ts`, partitions `hmda.snapshot_<year>_ts`: every row. |
+| `duckdata.data.ffiec.hmda.loans` | One row per snapshot LAR record (an application, an originated loan, a purchased loan or a preapproval request): `loan_id`. | 137,678,531: 11,483,889 (2023) to 26,124,552 (2021) a year. | 23 | `duckdata.raw.ffiec.hmda.lar`, partitions `hmda.snapshot_<year>_lar`: every row, exact duplicates included. |
+| `duckdata.data.ffiec.hmda.applicants` | One row per described person of a record, the applicant and the first co-applicant if any: (`loan_id`, `applicant_role`). | 202,206,485: 16,799,162 (2023) to 38,246,487 (2021) a year; 137,678,531 `applicant` and 64,527,954 `co_applicant`. | 17 | Same partitions: every row as `applicant`; a second row `co_applicant` unless `co_applicant_ethnicity_1`, `co_applicant_race_1` and `co_applicant_sex` all hold their "no co-applicant" code (`5`, `8`, `5`). |
+| `duckdata.data.ffiec.hmda.underwriting` | One row per snapshot LAR record: `loan_id`. | 137,678,531, as `loans` every year. | 14 | Same partitions: every row. |
+| `duckdata.data.ffiec.hmda.repayment_terms` | One row per snapshot LAR record: `loan_id`. | 137,678,531, as `loans` every year. | 19 | Same partitions: every row. |
+| `duckdata.data.ffiec.hmda.origination_fees` | One row per originated or purchased loan: `loan_id`. | 89,050,188: 6,954,643 (2023) to 17,676,178 (2021) a year. | 14 | Same partitions: the rows whose `action_taken` is `1` or `6`. |
+| `duckdata.data.ffiec.hmda.subject_properties` | One row per snapshot LAR record, the one property it identifies: `loan_id`. | 137,678,531, as `loans` every year. | 21 | Same partitions: every row. |
+| `duckdata.data.ffiec.hmda.census_tracts` | One row per census tract and activity year, for tracts named by at least one record of the year: (`activity_year`, `census_tract`). | 627,934: 72,949 (2019) to 84,136 (2022) a year. | 14 | Same partitions: the distinct 11-digit `census_tract` values of the year that have a census record (`ffiec_msa_md_median_family_income` not 0). |
 
 | Rows by activity year | `filers` | `loans`, `underwriting`, `repayment_terms`, `subject_properties` | `applicants` | `origination_fees` | `census_tracts` |
 |---|---:|---:|---:|---:|---:|
@@ -35,7 +35,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | What `loan_id` is not | Not a loan number: the public LAR has no loan identifier ([84 FR 649](https://www.govinfo.gov/content/pkg/FR-2019-01-31/html/2018-28404.htm)), and an origination and its purchase share nothing. Not stable: a partition fetched again gets new ids, and every table of that year must be rebuilt. Not comparable across years, products or lakes; never store it outside the lake. |
 | Product | The snapshot files only, one capture per activity year; late filings and resubmissions stay in the dynamic partitions of raw ([clean_tables.md](clean_tables.md#snapshot-and-dynamic), [static dataset FAQ](https://ffiec.cfpb.gov/documentation/faq/static-dataset-faq)). |
 | Span | Activity years 2018-2025. A year appears when its snapshot is posted. |
-| Rebuilt | One table and year per transaction, the year replaced whole (`dd-clean hmda build`); other years are not touched. |
+| Rebuilt | One table and year per transaction, the year replaced whole (`dd-clean ffiec build`); other years are not touched. |
 | Row order | Not guaranteed: use `order by`. |
 | A row is a record | Not a loan, a borrower or a property: filter `action_taken` first, and never add `originated` and `purchased` rows ([comment 4(a)-2](https://www.consumerfinance.gov/rules-policy/regulations/1003/interp-4/)). |
 | Labels | This project's snake case of the FIG wording; no `_code` column beside them. A raw value outside a column's code list fails the build; the six known strays are labelled `invalid`. |
@@ -44,7 +44,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | Numbers | Kept as published: bands stay bands, outliers and sentinels typed as numbers are not clipped or flagged. Bound them in the query ([clean_tables.md](clean_tables.md#using-the-tables)). |
 | Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table, carried from the raw row: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage). |
 
-## `duckdata.data.hmda.mortgages.filers`
+## `duckdata.data.ffiec.hmda.filers`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -61,7 +61,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always; one value per year. | `Last-Modified` of the snapshot TS file: 2025-11-21 for 2018-2024, 2026-06-23 13:29:50 UTC for 2025. Equal to `loans.dd_as_at_date` of the year in 2018, 2020 and 2024, and 1 to 10 seconds after it in the other years. |
 | `dd_sourced_at` | timestamptz | Always. | Start of the dd-scrape run that downloaded the row (2026-12-06 21:23:39 UTC on every row); never the build's clock. |
 
-## `duckdata.data.hmda.mortgages.loans`
+## `duckdata.data.ffiec.hmda.loans`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -89,7 +89,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always; one value per year. | `Last-Modified` of the snapshot LAR file: 2025-11-21 18:27:40 to 18:27:51 UTC for 2018-2024, 2026-06-23 13:29:40 UTC for 2025. It moves only if the CFPB posts the snapshot again. |
 | `dd_sourced_at` | timestamptz | Always. | Start of the dd-scrape run that loaded the raw row (2026-12-06 21:23:39 UTC on every row). `loan_id` is valid for that load only. |
 
-## `duckdata.data.hmda.mortgages.applicants`
+## `duckdata.data.ffiec.hmda.applicants`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always; one value per year. | `Last-Modified` of the snapshot LAR file, equal to `loans.dd_as_at_date` of the year. |
 | `dd_sourced_at` | timestamptz | Always. | The dd-scrape run that loaded the raw row, equal to `loans.dd_sourced_at`; if not, rebuild the year. |
 
-## `duckdata.data.hmda.mortgages.underwriting`
+## `duckdata.data.ffiec.hmda.underwriting`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -130,7 +130,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always; one value per year. | `Last-Modified` of the snapshot LAR file, equal to `loans.dd_as_at_date` of the year. |
 | `dd_sourced_at` | timestamptz | Always. | The dd-scrape run that loaded the raw row, equal to `loans.dd_sourced_at`. |
 
-## `duckdata.data.hmda.mortgages.repayment_terms`
+## `duckdata.data.ffiec.hmda.repayment_terms`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -154,7 +154,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always; one value per year. | `Last-Modified` of the snapshot LAR file, equal to `loans.dd_as_at_date` of the year. |
 | `dd_sourced_at` | timestamptz | Always. | The dd-scrape run that loaded the raw row, equal to `loans.dd_sourced_at`. |
 
-## `duckdata.data.hmda.mortgages.origination_fees`
+## `duckdata.data.ffiec.hmda.origination_fees`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -173,7 +173,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always; one value per year. | `Last-Modified` of the snapshot LAR file, equal to `loans.dd_as_at_date` of the year. |
 | `dd_sourced_at` | timestamptz | Always. | The dd-scrape run that loaded the raw row, equal to `loans.dd_sourced_at`. |
 
-## `duckdata.data.hmda.mortgages.subject_properties`
+## `duckdata.data.ffiec.hmda.subject_properties`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -199,7 +199,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always; one value per year. | `Last-Modified` of the snapshot LAR file, equal to `loans.dd_as_at_date` of the year. |
 | `dd_sourced_at` | timestamptz | Always. | The dd-scrape run that loaded the raw row, equal to `loans.dd_sourced_at`. |
 
-## `duckdata.data.hmda.mortgages.census_tracts`
+## `duckdata.data.ffiec.hmda.census_tracts`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|

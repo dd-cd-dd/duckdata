@@ -12,7 +12,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from dd_clean import fred, hmda
+from dd_clean import fred
 from dd_clean._polars import read, replace, verified
 from dd_clean.bls import (
     CES_NULLABLE,
@@ -28,6 +28,7 @@ from dd_clean.bls import (
     collect,
     scan,
 )
+from dd_clean.ffiec import hmda
 from duckdata import AS_AT_DATE, open_lake, tables
 
 type Execute = Callable[[str], None]
@@ -69,8 +70,8 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Ex
             "bls.ces",
             "bls.sae",
             "bls.qcew",
+            "ffiec.hmda",
             "fred.series",
-            "hmda.mortgages",
         ):
             assert tables(con, "data", dataset) == sorted(
                 leaf

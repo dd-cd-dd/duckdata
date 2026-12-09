@@ -61,7 +61,6 @@ type DataSet = Literal[
     "ffiec.hmda",
     "fred.catalog",
     "fred.series",
-    "hmda.mortgages",
 ]
 """``<source>.<dataset>`` as one literal, so an invalid pair cannot be spelled."""
 

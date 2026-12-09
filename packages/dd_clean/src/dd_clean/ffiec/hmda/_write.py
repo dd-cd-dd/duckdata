@@ -1,4 +1,4 @@
-r"""Building and writing ``lake.data.hmda.mortgages``: one table and activity year per transaction.
+r"""Building and writing ``lake.data.ffiec.hmda``: one table and activity year per transaction.
 
 A year of a loan-grain table does not fit in memory the way the other builds work (collect the
 year, check it, ``replace``: 15.6 GB for ``applicants`` of 2023, the smallest year). So the year's
@@ -25,15 +25,15 @@ import polars as pl
 from polars.io.plugins import register_io_source
 
 from dd_clean._polars import read, replace, snapshot, verified
-from dd_clean.hmda._checks import band_checks, partition, raw_checks, written_checks
-from dd_clean.hmda._tables import (
+from dd_clean.ffiec.hmda._checks import band_checks, partition, raw_checks, written_checks
+from dd_clean.ffiec.hmda._tables import (
     LAR,
     LOAN_ID,
     TABLES,
     TS,
     HmdaTable,
-    MortgagesTable,
     Source,
+    Target,
     rows,
     tract_rows,
 )
@@ -87,7 +87,7 @@ def _bands(
     ``span`` is the partition's first and last ``rowid``. Each band is read when it is asked for,
     with the band and the projection pushed into the lake's scan.
     """
-    target: MortgagesTable = TABLES[name]
+    target: Target = TABLES[name]
     first, last = span
     for start in range(first, last + 1, BAND):
         yield read(
@@ -114,10 +114,10 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
     ``AssertionError`` is a failed check (from inside the stream too), ``ValueError`` a drifted
     schema, a year raw holds no snapshot of, or a count the lake disagrees with.
     """
-    target: MortgagesTable = TABLES[name]
+    target: Target = TABLES[name]
     verified(con, target.name, target.schema)  # the migration is applied and agrees: before work
     version: int = snapshot(con)
-    if name == "mortgages.filers":
+    if name == "hmda.filers":
         ts: pl.DataFrame = read(
             con,
             TS,
@@ -139,7 +139,7 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
     if span is None:
         raise ValueError(f"{target.name}: raw holds no {partition('lar', year)}")
     raw_checks(con, name, year, version)
-    if name == "mortgages.census_tracts":
+    if name == "hmda.census_tracts":
         merged: pl.DataFrame = rows(
             name,
             tract_rows(
@@ -172,7 +172,7 @@ def _stream(
     check failing in a band arrives as a DuckDB error, which rolls the year back; the check's own
     ``AssertionError`` is raised.
     """
-    target: MortgagesTable = TABLES[name]
+    target: Target = TABLES[name]
     failed: list[Exception] = []
     with open_lake() as reader:
 

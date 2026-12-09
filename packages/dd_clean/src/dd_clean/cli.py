@@ -9,7 +9,8 @@ import polars as pl
 from cyclopts import App, Parameter
 from loguru import logger
 
-from dd_clean import bls, fred, hmda
+from dd_clean import bls, fred
+from dd_clean.ffiec import hmda
 from duckdata import LAKE, open_lake
 
 app: Final = App(
@@ -27,12 +28,12 @@ fred_app: Final = App(
     help="FRED: read lake.raw.fred.series (from dd-scrape), write lake.data.fred.series.",
 )
 app.command(fred_app)
-hmda_app: Final = App(
-    name="hmda",
-    help="HMDA: read the snapshot files of lake.raw.ffiec.hmda (from dd-scrape), write "
-    "lake.data.hmda.mortgages.",
+ffiec_app: Final = App(
+    name="ffiec",
+    help="FFIEC: read the snapshot files of lake.raw.ffiec.hmda (from dd-scrape), write "
+    "lake.data.ffiec.hmda.",
 )
-app.command(hmda_app)
+app.command(ffiec_app)
 
 
 def _each[T: str](
@@ -330,17 +331,17 @@ def fred_build(*tables: fred.FredTable) -> None:
     _each("write", todo, one)
 
 
-@hmda_app.command(name="build")
-def hmda_build(
+@ffiec_app.command(name="build")
+def ffiec_build(
     *tables: hmda.HmdaTable,
     year: Annotated[tuple[int, ...], Parameter(metavar="YYYY", show_default=False)] = (),
 ) -> None:
-    """Build the tables of lake.data.hmda.mortgages from the snapshot files of lake.raw.ffiec.hmda.
+    """Build the tables of lake.data.ffiec.hmda from the snapshot files of lake.raw.ffiec.hmda.
 
     Run from the repo root, after dd-scrape ffiec hmda fetch and incubate migrate. Each table is
     built for each activity year raw holds a snapshot file of, one transaction per table and
     year that replaces that year only, every read of it pinned to one lake snapshot, and prints
-    its rows as it lands (lake.data.hmda.mortgages.loans 2024 12,229,298 rows). A year that fails
+    its rows as it lands (lake.data.ffiec.hmda.loans 2024 12,229,298 rows). A year that fails
     a check is logged and keeps its previous rows; the other years still run and the table counts
     as failed; exits 1 if any failed. The dynamic files stay in raw.
 
@@ -356,9 +357,9 @@ def hmda_build(
     Parameters
     ----------
     tables
-        Each is its table's path under lake.data.hmda: mortgages.filers, mortgages.loans,
-        mortgages.applicants, mortgages.underwriting, mortgages.repayment_terms,
-        mortgages.origination_fees, mortgages.subject_properties, mortgages.census_tracts.
+        Each is its table's path under lake.data.ffiec: hmda.filers, hmda.loans,
+        hmda.applicants, hmda.underwriting, hmda.repayment_terms,
+        hmda.origination_fees, hmda.subject_properties, hmda.census_tracts.
         Built in that order whatever order they are named in (loans before the tables that
         check against it). Defaults to all eight.
     year

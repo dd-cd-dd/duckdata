@@ -21,7 +21,7 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
     ``data.bls.oews`` V10's eight (V7's two dropped), ``.ces`` V12's four (V8's two dropped),
     ``.qcew`` V14's twelve (V9's two dropped), ``.sae`` V13's nine, ``data.fred.series`` V18's
-    and V19's one each and ``data.hmda.mortgages`` V22's eight, each raw QCEW and HMDA table
+    and V19's one each and ``data.ffiec.hmda`` V22's eight, each raw QCEW and HMDA table
     partitioned by ``filename``.
 
     The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``, and
@@ -95,18 +95,18 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             ("data.bls.sae", "new_york_city_monthly"),
             ("data.bls.sae", "state_annual"),
             ("data.bls.sae", "state_monthly"),
+            ("data.ffiec", None),
+            ("data.ffiec.hmda", "applicants"),
+            ("data.ffiec.hmda", "census_tracts"),
+            ("data.ffiec.hmda", "filers"),
+            ("data.ffiec.hmda", "loans"),
+            ("data.ffiec.hmda", "origination_fees"),
+            ("data.ffiec.hmda", "repayment_terms"),
+            ("data.ffiec.hmda", "subject_properties"),
+            ("data.ffiec.hmda", "underwriting"),
             ("data.fred", None),
             ("data.fred.series", "meta"),
             ("data.fred.series", "observations"),
-            ("data.hmda", None),
-            ("data.hmda.mortgages", "applicants"),
-            ("data.hmda.mortgages", "census_tracts"),
-            ("data.hmda.mortgages", "filers"),
-            ("data.hmda.mortgages", "loans"),
-            ("data.hmda.mortgages", "origination_fees"),
-            ("data.hmda.mortgages", "repayment_terms"),
-            ("data.hmda.mortgages", "subject_properties"),
-            ("data.hmda.mortgages", "underwriting"),
             ("raw", None),
             ("raw.bls", None),
             ("raw.bls.ces", None),

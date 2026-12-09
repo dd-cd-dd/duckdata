@@ -2,36 +2,36 @@
 
 The Federal Financial Institutions Examination Council is a US interagency body, established in 1979 under the Financial Institutions Regulatory and Interest Rate Control Act of 1978, that sets uniform principles, standards and report forms for the federal examination of financial institutions. Its members are the Federal Reserve Board, the FDIC, the NCUA, the OCC, the CFPB and a State Liaison Committee of state supervisors. It collects no data of its own: it publishes the regulatory filings that institutions submit to its member agencies. Those include quarterly bank financial statements (Call Reports) and the peer-comparison ratios built from them (UBPR), Community Reinvestment Act small business and small farm lending, Home Mortgage Disclosure Act mortgage application records, the tract-level census file used for HMDA and CRA reporting, and institution structure and ownership through the National Information Center. The data is administrative, filed under legal mandate by the institutions each rule covers, so each dataset describes the covered filers, not a sample or a full market. This lake holds one FFIEC dataset: the HMDA public Loan/Application Register and Transmittal Sheet for 2018 onward, which the CFPB collects and publishes on the FFIEC's behalf.
 
-To inspect a table, use `describe duckdata.raw.ffiec.<dataset>.<table>` (for HMDA's clean tables, whose schema is named for what it holds, `describe duckdata.data.hmda.mortgages.<table>`): `information_schema` and `duckdb_tables()` report only the last schema segment, so a dataset's raw and data tables will look like one table. `duckdb_schemas()` keeps the full path in its `parent_schema` column.
+To inspect a table, use `describe duckdata.raw.ffiec.<dataset>.<table>` (for HMDA's clean tables, whose schema is named for what it holds, `describe duckdata.data.ffiec.hmda.<table>`): `information_schema` and `duckdb_tables()` report only the last schema segment, so a dataset's raw and data tables will look like one table. `duckdb_schemas()` keeps the full path in its `parent_schema` column.
 
 - [HMDA: Home Mortgage Disclosure Act](#hmda-home-mortgage-disclosure-act): loan-level mortgage application records and the filer list, annual
 
 ## HMDA: Home Mortgage Disclosure Act
 
-Mortgage application records that covered lenders file each year under Regulation C, published by the CFPB on the FFIEC's behalf. Overview and quirks: [hmda/README.md](hmda/README.md); how the clean tables are derived and queried: [clean_tables.md](hmda/clean_tables.md); what the public file cannot tell: [limitations.md](hmda/limitations.md). The eight clean tables of `duckdata.data.hmda.mortgages` hold the snapshot filings of 2018-2025 with a label for every code and a typed number for every value: query those, and the raw layer for the dynamic product and the columns the clean tables leave out. In the raw layer every source column is `NOT NULL` and all but `activity_year` (smallint) and `lar_count` (bigint) are text. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
+Mortgage application records that covered lenders file each year under Regulation C, published by the CFPB on the FFIEC's behalf. Overview and quirks: [hmda/README.md](hmda/README.md); how the clean tables are derived and queried: [clean_tables.md](hmda/clean_tables.md); what the public file cannot tell: [limitations.md](hmda/limitations.md). The eight clean tables of `duckdata.data.ffiec.hmda` hold the snapshot filings of 2018-2025 with a label for every code and a typed number for every value: query those, and the raw layer for the dynamic product and the columns the clean tables leave out. In the raw layer every source column is `NOT NULL` and all but `activity_year` (smallint) and `lar_count` (bigint) are text. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
 
-### Clean Data: `duckdata.data.hmda.mortgages.loans`
+### Clean Data: `duckdata.data.ffiec.hmda.loans`
 The hub: one row per record of the snapshot LAR (an application, an originated loan, a purchased loan or a preapproval request), keyed by `loan_id`. Who filed it (`lei`), what kind of record it is and how it ended (`action_taken`), who bought it, loan type, purpose and lien, the reverse, open-end and business-purpose flags, `loan_amount_midpoint` and the CFPB's record-level ethnicity, race and sex labels. 137,678,531 rows, 11.5 million (2023) to 26.1 million (2021) a year. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagesloans)
 
-### Clean Data: `duckdata.data.hmda.mortgages.applicants`
+### Clean Data: `duckdata.data.ffiec.hmda.applicants`
 The people on a record: one row for the applicant and a second for the first co-applicant if there is one (`applicant_role`). Ethnicity and race selections as lists with a status saying why a list is empty, sex, whether each was recorded by observation, the age band and the credit score model (never the score). 202,206,485 rows; 45.7% of the records of 2024 have a co-applicant row. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagesapplicants)
 
-### Clean Data: `duckdata.data.hmda.mortgages.underwriting`
+### Clean Data: `duckdata.data.ffiec.hmda.underwriting`
 What the decision rested on, one row per record: `income_dollars`, the debt-to-income band (and the whole percent where the file gives one, 36 to 49), the combined loan-to-value ratio, the automated underwriting systems used and the stated denial reasons as lists. 137,678,531 rows. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagesunderwriting)
 
-### Clean Data: `duckdata.data.hmda.mortgages.repayment_terms`
+### Clean Data: `duckdata.data.ffiec.hmda.repayment_terms`
 The contract, one row per record: interest rate, rate spread over the prime benchmark, term, the months until the rate may first change, the prepayment penalty term, each with a `_status`, and the four non-amortizing flags (negative amortization, interest-only, balloon, other). 137,678,531 rows. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagesrepayment_terms)
 
-### Clean Data: `duckdata.data.hmda.mortgages.origination_fees`
+### Clean Data: `duckdata.data.ffiec.hmda.origination_fees`
 What closing cost, one row per originated or purchased loan: total loan costs or, for loans without a Closing Disclosure, total points and fees (never both), origination charges, discount points and lender credits, in dollars, each with a status. 89,050,188 rows. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagesorigination_fees)
 
-### Clean Data: `duckdata.data.hmda.mortgages.subject_properties`
+### Clean Data: `duckdata.data.ffiec.hmda.subject_properties`
 Where and what the dwelling is, one row per record: state, county and census tract as reported, the tract vintage, the CFPB's MSA/MD code and that area's median family income, construction method, occupancy, units, `property_value_midpoint` and the manufactured-home and multifamily columns. 137,678,531 rows. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagessubject_properties)
 
-### Clean Data: `duckdata.data.hmda.mortgages.census_tracts`
+### Clean Data: `duckdata.data.ffiec.hmda.census_tracts`
 The census context the CFPB appends, once per tract and year instead of once per record: population, minority share, tract income relative to its area, owner-occupied units, 1-4 family homes and the median housing age with its censoring status. Only tracts named by a record of the year: 627,934 rows, 83,890 tracts in 2024. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagescensus_tracts)
 
-### Clean Data: `duckdata.data.hmda.mortgages.filers`
+### Clean Data: `duckdata.data.ffiec.hmda.filers`
 Who the lender behind an `lei` is, one row per filer and year from the snapshot Transmittal Sheet: the name it typed, its federal supervisor (`agency`), tax id, the state, city and ZIP of its contact office, and `lar_count`, its own record total. 39,262 rows, 4,333 (2021) to 5,683 (2018) filers a year. [Knowledge Base](hmda/hmda_clean_data_dictionary.md#duckdatadatahmdamortgagesfilers)
 
 ### Raw Data: `duckdata.raw.ffiec.hmda.lar`
@@ -69,7 +69,7 @@ select activity_year,
              / count(*) filter (where action_taken in ('originated', 'approved_not_accepted', 'denied')), 1) as denial_pct,
        -- each amount is the midpoint of a $10,000 band; drops implausible amounts of $50M and over
        round(sum(loan_amount_midpoint) filter (where action_taken = 'originated' and loan_amount_midpoint < 5e7) / 1e9) as originated_usd_bn
-from duckdata.data.hmda.mortgages.loans
+from duckdata.data.ffiec.hmda.loans
 group by all
 order by activity_year;
 ```
@@ -81,9 +81,9 @@ Which lenders originated the most home purchase loans in 2025, and at what media
 select f.lei, f.respondent_name, f.agency, count(*) as originations,
        -- the filter drops typed outliers; not_applicable and exempt rates are null and stay out of the median
        round(median(t.interest_rate) filter (where t.interest_rate <= 20), 3) as median_rate
-from duckdata.data.hmda.mortgages.loans l
-join duckdata.data.hmda.mortgages.filers f using (activity_year, lei)
-join duckdata.data.hmda.mortgages.repayment_terms t using (activity_year, loan_id)
+from duckdata.data.ffiec.hmda.loans l
+join duckdata.data.ffiec.hmda.filers f using (activity_year, lei)
+join duckdata.data.ffiec.hmda.repayment_terms t using (activity_year, loan_id)
 where l.activity_year = 2025
   and l.action_taken = 'originated' and l.loan_purpose = 'home_purchase'
 group by all
@@ -100,9 +100,9 @@ select p.state_code,
              / count(*) filter (where l.action_taken in ('originated', 'approved_not_accepted', 'denied')), 1) as denial_pct,
        median(u.income_dollars) filter (where l.action_taken = 'originated') as median_income_usd,
        median(l.loan_amount_midpoint) filter (where l.action_taken = 'originated') as median_loan_usd
-from duckdata.data.hmda.mortgages.loans l
-join duckdata.data.hmda.mortgages.subject_properties p using (activity_year, loan_id)
-join duckdata.data.hmda.mortgages.underwriting u using (activity_year, loan_id)
+from duckdata.data.ffiec.hmda.loans l
+join duckdata.data.ffiec.hmda.subject_properties p using (activity_year, loan_id)
+join duckdata.data.ffiec.hmda.underwriting u using (activity_year, loan_id)
 where l.activity_year = 2025
   and l.action_taken in ('originated', 'approved_not_accepted', 'denied', 'withdrawn', 'closed_incomplete')
   and l.loan_purpose = 'home_purchase' and l.lien_status = 'first_lien'

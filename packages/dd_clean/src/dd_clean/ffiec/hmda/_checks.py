@@ -1,4 +1,4 @@
-"""The checks of ``lake.data.hmda.mortgages``: on raw, on each built band, after the write.
+"""The checks of ``lake.data.ffiec.hmda``: on raw, on each built band, after the write.
 
 ``raw_checks`` asserts, as DuckDB predicates on the year's snapshot partition (so only offending
 rows cross), every assumption about raw a table's schema bakes in. ``band_checks`` asserts what a
@@ -19,7 +19,7 @@ import duckdb
 import polars as pl
 
 from dd_clean._polars import read, refuse
-from dd_clean.hmda._codes import (
+from dd_clean.ffiec.hmda._codes import (
     ACS_VINTAGES,
     AGE_BANDS,
     AUS_STATES,
@@ -40,7 +40,7 @@ from dd_clean.hmda._codes import (
     TOP_CODED,
     effective_date,
 )
-from dd_clean.hmda._tables import (
+from dd_clean.ffiec.hmda._tables import (
     LAR,
     LOAN_ID,
     NUMBERS,
@@ -48,8 +48,8 @@ from dd_clean.hmda._tables import (
     TRACT_COLUMNS,
     TS,
     HmdaTable,
-    MortgagesTable,
     Source,
+    Target,
     number,
 )
 from dd_scrape.ffiec.hmda import SCHEMAS
@@ -58,25 +58,25 @@ from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT
 _TOKENS: Final = ", ".join(f"'{t}'" for t in TOKENS)
 """The free values' tokens as a DuckDB list."""
 ROW_RULES: Final[Mapping[HmdaTable, Mapping[str, str]]] = {
-    "mortgages.loans": {"": "true"},
-    "mortgages.applicants": {
+    "hmda.loans": {"": "true"},
+    "hmda.applicants": {
         "applicant": "true",
         "co_applicant": "not ("
         + " and ".join(f"{c} = '{v}'" for c, v in NO_CO_APPLICANT.items())
         + ")",
     },
-    "mortgages.underwriting": {"": "true"},
-    "mortgages.repayment_terms": {"": "true"},
-    "mortgages.origination_fees": {
+    "hmda.underwriting": {"": "true"},
+    "hmda.repayment_terms": {"": "true"},
+    "hmda.origination_fees": {
         "": "action_taken in (" + ", ".join(f"'{a}'" for a in ORIGINATED_OR_PURCHASED) + ")"
     },
-    "mortgages.subject_properties": {"": "true"},
+    "hmda.subject_properties": {"": "true"},
 }
 """Each loan-grain table's row rule restated as DuckDB predicates on the raw LAR, one per
 ``applicant_role`` (``''`` for a table without one): a second formulation of ``_tables.rows``'s
 polars, for ``rows_reconcile``."""
 _STATES_ALONE: Final[Mapping[HmdaTable, Mapping[str, tuple[int, tuple[str, ...]]]]] = {
-    "mortgages.applicants": {
+    "hmda.applicants": {
         prefix: (5, tuple(c for c in states if c))
         for prefix, states in (
             ("applicant_ethnicity", ETHNICITY_STATES),
@@ -85,7 +85,7 @@ _STATES_ALONE: Final[Mapping[HmdaTable, Mapping[str, tuple[int, tuple[str, ...]]
             ("co_applicant_race", CO_RACE_STATES),
         )
     },
-    "mortgages.underwriting": {
+    "hmda.underwriting": {
         "aus": (5, tuple(AUS_STATES)),
         "denial_reason": (4, tuple(DENIAL_STATES)),
     },
@@ -97,7 +97,7 @@ _HOUSING_AGES: Final[Mapping[str, tuple[int, int]]] = {"2011-2015": (0, 76), "20
 """ACS vintage -> the range of ``tract_median_age_of_housing_units`` besides ``-1`` (and ``0`` in
 2016-2020): 0 to 76 (76 = top coded), then 6 (bottom coded) to 80, measured in all 8 snapshots."""
 _DERIVED: Final[Mapping[HmdaTable, tuple[str, str]]] = {
-    "mortgages.loans": (
+    "hmda.loans": (
         "derived_loan_product_type",
         (
             "case loan_type when '1' then 'Conventional' when '2' then 'FHA' when '3' then 'VA' "
@@ -105,7 +105,7 @@ _DERIVED: Final[Mapping[HmdaTable, tuple[str, str]]] = {
             "when '2' then 'Subordinate Lien' end"
         ),
     ),
-    "mortgages.subject_properties": (
+    "hmda.subject_properties": (
         "derived_dwelling_category",
         (
             "case when total_units in ('1', '2', '3', '4') then 'Single Family (1-4 Units)' "
@@ -178,7 +178,7 @@ def raw_checks(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int, versi
     (``census_tracts``) and ``derived_recompute`` (the two ``derived_`` columns left out equal
     their recomputation).
     """
-    target: MortgagesTable = TABLES[name]
+    target: Target = TABLES[name]
     p: _Partition = _Partition(con, target.source, year, version)
     source: Source = target.source
     refuse(
@@ -212,14 +212,14 @@ def raw_checks(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int, versi
             ),
         )
     formed: Mapping[str, str] = {
-        "mortgages.filers": "not regexp_full_match(upper(lei), '[A-Z0-9]{20}') "
+        "hmda.filers": "not regexp_full_match(upper(lei), '[A-Z0-9]{20}') "
         "or not regexp_full_match(respondent_state, '[A-Z]{2}') "
         "or not regexp_full_match(tax_id, '[0-9]{2}-[0-9]{7}') "
         "or not regexp_full_match(respondent_zip_code, '[0-9]{5}(-[0-9]{4})?|[0-9]{3,4}') "
         "or respondent_name = '' or respondent_name <> trim(respondent_name) "
         "or respondent_city = '' or respondent_city <> trim(respondent_city) or lar_count < 1",
-        "mortgages.loans": "not regexp_full_match(lei, '[A-Z0-9]{20}')",
-        "mortgages.subject_properties": f"(state_code <> '{NA}' and "
+        "hmda.loans": "not regexp_full_match(lei, '[A-Z0-9]{20}')",
+        "hmda.subject_properties": f"(state_code <> '{NA}' and "
         "not regexp_full_match(state_code, '[A-Z]{2}')) "
         "or (derived_msa_md <> '0' and not regexp_full_match(derived_msa_md, '[0-9]{5}')) "
         "or (upper(county_code) not in ('NA', '', 'N/AN/') "
@@ -298,10 +298,10 @@ def raw_checks(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int, versi
 
 def _table_checks(p: _Partition, name: HmdaTable) -> None:
     """``raw_checks``' assumptions that only one or two tables rest on."""
-    target: MortgagesTable = TABLES[name]
+    target: Target = TABLES[name]
     year, version = p.year, p.version
     match name:
-        case "mortgages.loans":
+        case "hmda.loans":
             # the dynamic files' placeholder rows (lei '', action_taken -1) fail codes_formed and
             # labels_found
             refuse(
@@ -349,7 +349,7 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                     "and hoepa_status <> '3'",
                 ),
             )
-        case "mortgages.applicants":
+        case "hmda.applicants":
             # the applicant's flags have no 4 (labels_found), and age_62_or_older's null is
             # value_matches_status's
             observed: Mapping[str, str] = {
@@ -369,7 +369,7 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                     ),
                 ),
             )
-        case "mortgages.underwriting":
+        case "hmda.underwriting":
             # slot 1 suffices: states_alone empties slots 2-4 beside 10 and 1111, labels_found
             # refuses a blank slot 1
             denied: str = ", ".join(f"'{a}'" for a in DENIED)
@@ -385,7 +385,7 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                     f"(action_taken in ({denied}) and denial_reason_1 = '10')",
                 ),
             )
-        case "mortgages.repayment_terms":
+        case "hmda.repayment_terms":
             flags: tuple[str, ...] = tuple(target.domains)  # the four flags, all coded alike
             exempt: str = " + ".join(f"({f} = '{EXEMPT_CODE}')::int" for f in flags)
             refuse(
@@ -395,7 +395,7 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                 "data point.",
                 p.rows(list(flags), f"{exempt} between 1 and 3"),
             )
-        case "mortgages.origination_fees":
+        case "hmda.origination_fees":
             fees: tuple[str, ...] = tuple(NUMBERS[name])
             refuse(
                 target.name,
@@ -429,7 +429,7 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                     f"or (total_loan_costs = '{NA}' and total_points_and_fees not in ({_TOKENS})))",
                 ),
             )
-        case "mortgages.subject_properties":
+        case "hmda.subject_properties":
             refuse(
                 target.name,
                 "midpoints_formed",
@@ -464,7 +464,7 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                     "derived_msa_md = '0' and ffiec_msa_md_median_family_income::double <> 0",
                 ),
             )
-        case "mortgages.census_tracts":
+        case "hmda.census_tracts":
             age: str = "tract_median_age_of_housing_units::double"
             low, high = _HOUSING_AGES.get(ACS_VINTAGES.get(year, ""), (-1, -1))
             refuse(
@@ -511,28 +511,28 @@ def _numbers(*columns: str) -> dict[str, tuple[pl.Expr, pl.Expr]]:
 
 
 _MATCHES: Final[Mapping[HmdaTable, Mapping[str, tuple[pl.Expr, pl.Expr]]]] = {
-    "mortgages.filers": {},
-    "mortgages.loans": {},
-    "mortgages.applicants": {
+    "hmda.filers": {},
+    "hmda.loans": {},
+    "hmda.applicants": {
         "age_62_or_older": (
             pl.col("age_62_or_older").is_null(),
             ~pl.col("age_band").is_in(AGE_BANDS),
         ),
     },
-    "mortgages.underwriting": {
+    "hmda.underwriting": {
         "combined_loan_to_value_ratio": (
             pl.col("combined_loan_to_value_ratio").is_null(),
             _unreported("combined_loan_to_value_status"),
         ),
     },
-    "mortgages.repayment_terms": _numbers(
+    "hmda.repayment_terms": _numbers(
         "interest_rate",
         "rate_spread",
         "loan_term_months",
         "intro_rate_period_months",
         "prepayment_penalty_term_months",
     ),
-    "mortgages.origination_fees": {
+    "hmda.origination_fees": {
         "fee_total": (
             pl.sum_horizontal(
                 pl.col("total_loan_costs").is_not_null(),
@@ -543,7 +543,7 @@ _MATCHES: Final[Mapping[HmdaTable, Mapping[str, tuple[pl.Expr, pl.Expr]]]] = {
         ),
         **_numbers("origination_charges", "discount_points", "lender_credits"),
     },
-    "mortgages.subject_properties": {
+    "hmda.subject_properties": {
         "property_value_midpoint": (
             pl.col("property_value_midpoint").is_null(),
             _unreported("property_value_status"),
@@ -553,7 +553,7 @@ _MATCHES: Final[Mapping[HmdaTable, Mapping[str, tuple[pl.Expr, pl.Expr]]]] = {
             _unreported("multifamily_affordable_units_status"),
         ),
     },
-    "mortgages.census_tracts": {
+    "hmda.census_tracts": {
         "median_housing_age_years": (
             pl.col("median_housing_age_years").is_null(),
             _unreported("median_housing_age_status"),
@@ -580,7 +580,7 @@ def band_checks(name: HmdaTable, year: int, raw: pl.DataFrame | None, built: pl.
     every row is of ``year``, ``dd_effective_date`` March 1 after it. ``raw`` is ``None`` where
     the rows were merged from several bands (``census_tracts``), which has no coded column.
     """
-    target: MortgagesTable = TABLES[name]
+    target: Target = TABLES[name]
     if raw is not None and target.domains:
         unknown: dict[str, pl.Expr] = {
             c: ~pl.col(c).is_in(sorted(d)) for c, d in target.domains.items()
@@ -665,17 +665,17 @@ def written_checks(
     with its ``dd_as_at_date`` and ``dd_sourced_at``, so every key here joins this load's row
     (a ``loans`` built from an earlier load of raw fails here and names the fix).
     """
-    target: MortgagesTable = TABLES[name]
+    target: Target = TABLES[name]
     raw: str = (
         f"{LAR if target.source == 'lar' else TS} at (version => {version:d}) "
         f"where filename = '{partition(target.source, year)}'"
     )
     found: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = []
     match name:
-        case "mortgages.filers":
+        case "hmda.filers":
             ((held,),) = con.sql(f"select count(*) from {raw}").fetchall()  # noqa: S608
             found.append(("rows", (rows,), (int(str(held)),)))
-        case "mortgages.census_tracts":
+        case "hmda.census_tracts":
             ((held,),) = con.sql(
                 f"select count(distinct census_tract) from {raw} "  # noqa: S608
                 "and regexp_full_match(census_tract, '[0-9]{11}') "
@@ -712,9 +712,9 @@ def written_checks(
             orient="row",
         ).filter(pl.col("built") != pl.col("raw")),
     )
-    if name in ("mortgages.loans", "mortgages.filers"):
+    if name in ("hmda.loans", "hmda.filers"):
         return
-    loans: str = TABLES["mortgages.loans"].name
+    loans: str = TABLES["hmda.loans"].name
     lineage: str = f"string_agg(distinct {AS_AT_DATE} || ' ' || {SOURCED_AT}, ', ')"
     match (
         con.sql(
@@ -733,7 +733,7 @@ def written_checks(
                 "keys_in_loans",
                 f"{loans} holds exactly {partition('lar', year)}'s rows (count, min, max, sum "
                 "of loan_id, lineage) as raw holds it now: it was built from another load of "
-                f"raw, so rebuild mortgages.loans for {year} first.",
+                f"raw, so rebuild hmda.loans for {year} first.",
                 pl.LazyFrame(
                     [("loans", str(held)), ("raw", str(restated))],
                     schema={"table": pl.String, "keys": pl.String},

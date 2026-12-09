@@ -1,20 +1,20 @@
 # HMDA clean tables: how they are derived
 
-Status: built as designed on 2026-12-08 (`incubator/V22__data_hmda_mortgages.sql`, four comments restated by `V23`, `packages/dd_clean/src/dd_clean/hmda/`,
-`dd-clean hmda build`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
+Status: built as designed on 2026-12-08 (`incubator/V22__data_ffiec_hmda.sql`, four comments restated by `V23`, `packages/dd_clean/src/dd_clean/ffiec/hmda/`,
+`dd-clean ffiec build`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
 is marked "measured on raw" when it was measured that day on the snapshot partitions of `duckdata.raw.ffiec.hmda` with
 the rule stated here, and "measured on a build" when every table and year was built from the live lake into a
 scratch DuckLake that day and the figure read back. The tables were then built on the live lake the same day (all
 eight tables and eight years, exit 0: [Build](#build)), and the figures of this file that the clean tables can show
 were read again from them: where one differed, the built tables won.
 
-`duckdata.data.hmda.mortgages` models the 99-column public Loan/Application Register as eight narrower tables: a
+`duckdata.data.ffiec.hmda` models the 99-column public Loan/Application Register as eight narrower tables: a
 central `loans` table with one row per record, five tables that hang off it on one key, and two small tables at
-their own grain (the filer, the census tract). The schema name is the owner's and deliberately differs from the raw
-path `duckdata.raw.ffiec.hmda`. What the columns mean, and every limit a rule below rests on, is in
+their own grain (the filer, the census tract). The schema is the raw path `duckdata.raw.ffiec.hmda` under `data`,
+as every clean schema is. What the columns mean, and every limit a rule below rests on, is in
 [limitations.md](limitations.md); every column with its presence, labels and measured counts is in
-[hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md). Tables are written `mortgages.<table>` for
-`duckdata.data.hmda.mortgages.<table>`.
+[hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md). Tables are written `hmda.<table>` for
+`duckdata.data.ffiec.hmda.<table>`.
 
 | Table | Question | Grain | Key | Rows, 2018-2025 (measured on raw and on the built tables) |
 |---|---|---|---|---:|
@@ -33,8 +33,8 @@ Every table carries `activity_year` (2018-2025) and ends with the three lineage 
 ```sql
 -- Originations and their median rate by loan type, 2024
 select l.loan_type, count(*) as originations, median(t.interest_rate) filter (where t.interest_rate <= 20) as rate
-from duckdata.data.hmda.mortgages.loans l
-join duckdata.data.hmda.mortgages.repayment_terms t using (activity_year, loan_id)
+from duckdata.data.ffiec.hmda.loans l
+join duckdata.data.ffiec.hmda.repayment_terms t using (activity_year, loan_id)
 where l.activity_year = 2024 and l.action_taken = 'originated'
 group by all;
 ```
@@ -581,7 +581,7 @@ clipped, rescaled, imputed or deduplicated.
 
 ## What a build guarantees
 
-`dd-clean hmda build` builds each table for each year raw holds a snapshot of (or the `--year`s named), one
+`dd-clean ffiec build` builds each table for each year raw holds a snapshot of (or the `--year`s named), one
 transaction per table and year that replaces that year only. A year that fails a check keeps its previous rows and
 the run exits 1. Every read of one build is pinned to one lake snapshot.
 
@@ -622,10 +622,10 @@ count it wrote (so for them `keys_in_loans` is not atomic with the write).
 
 ## Build
 
-`dd-clean hmda build [mortgages.<table> ...] [--year YYYY ...]`, wired as `dd-clean fred build` is: a cyclopts
-sub-app `hmda` of `dd_clean.cli`, the package `dd_clean.hmda`, the literal
-`HmdaTable = Literal["mortgages.filers", "mortgages.loans", "mortgages.applicants", "mortgages.underwriting", "mortgages.repayment_terms", "mortgages.origination_fees", "mortgages.subject_properties", "mortgages.census_tracts"]`,
-and `"hmda.mortgages"` added to `duckdata.DataSet`. With no table named it builds all eight in that order (`filers`
+`dd-clean ffiec build [hmda.<table> ...] [--year YYYY ...]`, wired as `dd-clean fred build` is: a cyclopts
+sub-app `hmda` of `dd_clean.cli`, the package `dd_clean.ffiec.hmda`, the literal
+`HmdaTable = Literal["hmda.filers", "hmda.loans", "hmda.applicants", "hmda.underwriting", "hmda.repayment_terms", "hmda.origination_fees", "hmda.subject_properties", "hmda.census_tracts"]`,
+and `"ffiec.hmda"` added to `duckdata.DataSet`. With no table named it builds all eight in that order (`filers`
 and `loans` first: the others check against `loans`). `just refresh hmda` runs it after the fetch.
 
 A year does not fit in memory the way the other builds work. Measured on `applicants`, the widest table (34 raw
@@ -684,7 +684,7 @@ All eight tables of the eight years: about 11 minutes, 8.1 GB on disk in 549 fil
 2021), the largest file 17.6 MB (under the 25 MiB Pages limit). Every rebuild adds a full copy until snapshots are
 expired.
 
-The build on the live lake (2026-12-08, `dd-clean hmda build` with no argument, Postgres catalog, commits included):
+The build on the live lake (2026-12-08, `dd-clean ffiec build` with no argument, Postgres catalog, commits included):
 all eight tables and eight years, exit 0, 15 min 27 s wall, 4.47 GB peak RSS. The tables it wrote, measured on the
 lake afterwards: 550 files, 8.14 GB (`subject_properties` 2.26 GB in 144 files, `origination_fees` 1.38 GB, `underwriting`
 1.30 GB, `applicants` 1.17 GB, `loans` 1.05 GB, `repayment_terms` 0.97 GB, `census_tracts` 9.9 MB, `filers` 2.2 MB), the
@@ -710,7 +710,7 @@ Nothing else differs: every table, column, type, row rule and reference figure a
   `action_taken = 'originated'`; applications are every action but `purchased` and the two `preapproval_` ones.
   Never add `originated` and `purchased`: a purchased loan can be another filer's origination.
 - **Join on `loan_id`**, with `activity_year` on both sides so files are pruned:
-  `join mortgages.<table> using (activity_year, loan_id)`. `underwriting`, `repayment_terms` and
+  `join hmda.<table> using (activity_year, loan_id)`. `underwriting`, `repayment_terms` and
   `subject_properties` have exactly one row per `loans` row. An inner join to `origination_fees` keeps originated and
   purchased loans only. A join to `applicants` doubles joint applications unless `applicant_role` is fixed.
 - **Never add rows of `census_tracts` over loans.** Join it to `subject_properties` on
@@ -753,8 +753,8 @@ Nothing else differs: every table, column, type, row rule and reference figure a
 -- Denial rate by the applicant's race selections, CFPB denominator, 2024
 select a.race_status, list_sort(a.races) as races,
        count(*) filter (where l.action_taken = 'denied') / count(*) as denial_rate, count(*) as decided
-from duckdata.data.hmda.mortgages.loans l
-join duckdata.data.hmda.mortgages.applicants a using (activity_year, loan_id)
+from duckdata.data.ffiec.hmda.loans l
+join duckdata.data.ffiec.hmda.applicants a using (activity_year, loan_id)
 where l.activity_year = 2024 and a.applicant_role = 'applicant'
   and l.action_taken in ('originated', 'approved_not_accepted', 'denied')
 group by all order by decided desc;
@@ -762,16 +762,16 @@ group by all order by decided desc;
 -- Joint or solo: count the people on each record
 select n_people, count(*) from (
     select loan_id, count(*) as n_people
-    from duckdata.data.hmda.mortgages.applicants where activity_year = 2024 group by loan_id
+    from duckdata.data.ffiec.hmda.applicants where activity_year = 2024 group by loan_id
 ) group by all;
 
 -- Loans by tract income level: the level is derived here, not stored
 select case when t.tract_to_msa_income_percent < 50 then 'low' when t.tract_to_msa_income_percent < 80 then 'moderate'
             when t.tract_to_msa_income_percent < 120 then 'middle' else 'upper' end as tract_income_level,
        count(*) as originations
-from duckdata.data.hmda.mortgages.loans l
-join duckdata.data.hmda.mortgages.subject_properties p using (activity_year, loan_id)
-join duckdata.data.hmda.mortgages.census_tracts t using (activity_year, census_tract)
+from duckdata.data.ffiec.hmda.loans l
+join duckdata.data.ffiec.hmda.subject_properties p using (activity_year, loan_id)
+join duckdata.data.ffiec.hmda.census_tracts t using (activity_year, census_tract)
 where l.activity_year = 2024 and l.action_taken = 'originated' and t.tract_to_msa_income_percent is not null
 group by all;
 

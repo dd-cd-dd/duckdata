@@ -7,7 +7,7 @@ What the HMDA rows in the lake mean. How the files are fetched, their wire forma
 | Aspect | Value |
 |---|---|
 | Producer | Covered lenders file under Regulation C ([12 CFR part 1003](https://www.ecfr.gov/current/title-12/chapter-X/part-1003)); the CFPB publishes the data on behalf of the FFIEC ([CFPB HMDA page](https://www.consumerfinance.gov/data-research/hmda/)) |
-| Tables | `duckdata.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `duckdata.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Clean tables, typed and labelled: the eight tables of `duckdata.data.hmda.mortgages`, six joined on `loan_id` (`loans`, `applicants`, `underwriting`, `repayment_terms`, `origination_fees`, `subject_properties`) and two at their own grain (`census_tracts` on (`activity_year`, `census_tract`), `filers` on (`activity_year`, `lei`)), built from the snapshot files of 2018-2025 (137,678,531 records; [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md), [clean_tables.md](clean_tables.md)); in raw every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
+| Tables | `duckdata.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `duckdata.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Clean tables, typed and labelled: the eight tables of `duckdata.data.ffiec.hmda`, six joined on `loan_id` (`loans`, `applicants`, `underwriting`, `repayment_terms`, `origination_fees`, `subject_properties`) and two at their own grain (`census_tracts` on (`activity_year`, `census_tract`), `filers` on (`activity_year`, `lei`)), built from the snapshot files of 2018-2025 (137,678,531 records; [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md), [clean_tables.md](clean_tables.md)); in raw every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
 | Unit of observation, LAR | One record of a covered-loan application, origination, purchased loan or preapproval request on which the filer took final action in the year. A record is not a loan: `action_taken` says which kind it is |
 | Unit of observation, TS | One filing institution per year and product |
 | Universe | Closed-end mortgage loans and open-end lines of credit secured by a dwelling, reported by institutions that meet the Regulation C coverage tests. Not a census of mortgage lending ([coverage_and_universe.md](coverage_and_universe.md)) |
@@ -34,8 +34,8 @@ select l.loan_type, l.lien_status,
        count(*) filter (where l.action_taken = 'originated') as originations,
        count(*) filter (where l.action_taken = 'denied') / count(*) as denial_rate,
        median(t.interest_rate) filter (where l.action_taken = 'originated') as median_rate
-from duckdata.data.hmda.mortgages.loans l
-join duckdata.data.hmda.mortgages.repayment_terms t using (activity_year, loan_id)
+from duckdata.data.ffiec.hmda.loans l
+join duckdata.data.ffiec.hmda.repayment_terms t using (activity_year, loan_id)
 where l.activity_year = 2025
   and l.action_taken in ('originated', 'approved_not_accepted', 'denied', 'withdrawn', 'closed_incomplete')
 group by all;
@@ -93,14 +93,14 @@ For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 mi
 |---|---|
 | [hmda_lar_data_dictionary.md](hmda_lar_data_dictionary.md) | Every `lar` column: type, presence, codes, observed oddities |
 | [hmda_ts_data_dictionary.md](hmda_ts_data_dictionary.md) | Every `ts` column |
-| [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md) | Every column of the eight `duckdata.data.hmda.mortgages` tables: type, presence with counts measured on the built tables, labels with their raw codes, traps |
+| [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md) | Every column of the eight `duckdata.data.ffiec.hmda` tables: type, presence with counts measured on the built tables, labels with their raw codes, traps |
 | [coverage_and_universe.md](coverage_and_universe.md) | What a record is, who reports, thresholds, partial exemption, snapshot vs dynamic |
 | [public_file_modifications_and_sentinels.md](public_file_modifications_and_sentinels.md) | What the public file removes or bins; every non-value token |
 | [derived_fields.md](derived_fields.md) | Decision rules for the CFPB-derived columns |
 | [geography_and_comparability.md](geography_and_comparability.md) | Tract, county and MSA/MD vintages; breaks over time |
 | [relationships_and_crosswalks.md](relationships_and_crosswalks.md) | Joins to the TS, to external reference data and to the BLS datasets |
 | [limitations.md](limitations.md) | Verified limits of the dataset as a whole, and for every raw column its non-value tokens, public-file modification, applicability, changes over 2018-2025, quality limits and what a cleaned table must do |
-| [clean_tables.md](clean_tables.md) | How the `duckdata.data.hmda.mortgages` tables are derived (`dd-clean hmda build`): the eight tables, the loan key, the snapshot-only rule, the rule deriving every column from raw, how to query them and what is left in raw |
+| [clean_tables.md](clean_tables.md) | How the `duckdata.data.ffiec.hmda` tables are derived (`dd-clean ffiec build`): the eight tables, the loan key, the snapshot-only rule, the rule deriving every column from raw, how to query them and what is left in raw |
 
 ## Relationship to other datasets
 

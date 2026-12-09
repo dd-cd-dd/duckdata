@@ -62,7 +62,7 @@ flowchart LR
 
 A dataset with no clean tables has a `raw` schema only: no empty `data` schema is created for it.
 A data schema may be named for what it holds rather than mirror its raw path: HMDA's clean tables are
-`duckdata.data.hmda.mortgages`, built from `duckdata.raw.ffiec.hmda`.
+`duckdata.data.ffiec.hmda`, built from `duckdata.raw.ffiec.hmda`.
 
 ## Publishing
 

@@ -1,4 +1,4 @@
-"""The HMDA code lists the ``lake.data.hmda.mortgages`` builds decode, and their year maps.
+"""The HMDA code lists the ``lake.data.ffiec.hmda`` builds decode, and their year maps.
 
 Each list maps a raw value of the public LAR or TS to the label the clean table stores: the snake
 case of the FIG's wording (``docs/knowledge-base/ffiec/hmda/clean_tables.md`` gives the FIG code of
