@@ -1,6 +1,6 @@
 # HMDA clean tables: how they are derived
 
-Status: built as designed on 2026-12-08 (`incubator/V22__data_hmda_mortgages.sql`, `packages/dd_clean/src/dd_clean/hmda/`,
+Status: built as designed on 2026-12-08 (`incubator/V22__data_hmda_mortgages.sql`, four comments restated by `V23`, `packages/dd_clean/src/dd_clean/hmda/`,
 `dd-clean hmda build`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
 is marked "measured on raw" when it was measured that day on the snapshot partitions of `duckdata.raw.ffiec.hmda` with
 the rule stated here, and "measured on a build" when every table and year was built from the live lake into a
@@ -230,7 +230,7 @@ Who filed in a year: the name, federal supervisor and contact office behind an `
 |---|---|---|---|---|---|
 | `activity_year` | `smallint` | no | `ts.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Half of the filer key: a filer has one row per year, and its attributes change |
 | `lei` | `varchar` | no | `ts.lei` | `upper(lei)`; must match `^[A-Z0-9]{20}$`. 84 rows of 2018 and 25 of 2020 are lowercase in raw. | Filer key, uppercased: 109 snapshot rows are lowercase in raw and would not join |
-| `respondent_name` | `varchar` | no | `ts.respondent_name` | Verbatim; must be neither blank nor padded with spaces. 23 rows of 2018-2020 hold only digits (`13017`, `93`, `1`, `00000099241`), before edit V719 refused them from 2021, and 2 rows of 2021-2022 the LEI itself, before V719 was extended to them from 2023; 1 row of 2021 holds the filer's tax id (`33-0777764`) (measured on raw); they are kept as filed. | Filer-typed name for this year, 25 are a number or the lei; group filers by lei |
+| `respondent_name` | `varchar` | no | `ts.respondent_name` | Verbatim; must be neither blank nor padded with spaces. 23 rows of 2018-2020 hold only digits (`13017`, `93`, `1`, `00000099241`), before edit V719 refused them from 2021, and 2 rows of 2021-2022 the LEI itself, before V719 was extended to them from 2023; 1 row of 2021 holds the filer's tax id (`33-0777764`) (measured on raw); they are kept as filed. | Filer-typed name for this year; 26 are not a name at all; group filers by lei |
 | `agency` | `varchar` | no | `ts.agency_code` | `1` `occ`, `2` `frb`, `3` `fdic`, `5` `ncua`, `7` `hud`, `9` `cfpb`; any other code fails the build. | Federal supervisor, not lender type: cfpb mixes large banks with nonbanks |
 | `tax_id` | `varchar` | yes | `ts.tax_id` | Null when `99-9999999` (the FIG's format example, used by one 2025 filer); else verbatim, which must match `^[0-9]{2}-[0-9]{7}$`. | Attribute, never a key: affiliates share one, it can change; null = placeholder |
 | `respondent_state` | `varchar` | no | `ts.respondent_state` | Verbatim; must match `^[A-Z]{2}$`. | State of the filer's contact office, not of its lending: see subject_properties |
@@ -238,7 +238,7 @@ Who filed in a year: the name, federal supervisor and contact office behind an `
 | `respondent_zip_code` | `varchar` | yes | `ts.respondent_zip_code` | Null when `00000` (a placeholder, one 2025 filer whose ZIP is `25414` in every other year, as the `tax_id` placeholder); else the first five digits of `NNNNN` or `NNNNN-NNNN`; a value of 3 or 4 digits is left-padded with `0` to five (537 rows of the 2018 snapshot lost their leading zeros); any other form fails the build. | Contact office ZIP as 5 digits; 2018 zeros restored; null = 00000 placeholder |
 | `lar_count` | `bigint` | no | `ts.lar_count` | Unchanged; must be above 0 (edit V606). | The filer's own record total, a control for loans; 23 filers of 2018 differ |
 | `dd_effective_date` | `date` | no | `ts.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year, the filing deadline; same rule as loans |
-| `dd_as_at_date` | `timestamptz` | no | `ts.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot TS file, seconds apart from the LAR file's |
+| `dd_as_at_date` | `timestamptz` | no | `ts.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot TS file, within 10 seconds of the LAR file's |
 | `dd_sourced_at` | `timestamptz` | no | `ts.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the TS row; traces a filer row to its download |
 
 Table comment:
@@ -400,7 +400,7 @@ The contract: the interest rate and its spread over the prime benchmark, the ter
 | `prepayment_penalty_term_status` | `varchar` | no | `lar.prepayment_penalty_term` | `not_applicable` when `prepayment_penalty_term` is `NA`; `exempt` when `Exempt`; else `reported`. | not_applicable mixes no penalty with not covered; the two cannot be split |
 | `negative_amortization` | `boolean` | yes | `lar.negative_amortization` | `1` true, `2` false, `1111` null. | Contract allows the balance to grow; null = exempt, on all four flags at once |
 | `interest_only_payment` | `boolean` | yes | `lar.interest_only_payment` | `1` true, `2` false, `1111` null. | Contract allows interest-only payments; common on lines, so split by product |
-| `balloon_payment` | `boolean` | yes | `lar.balloon_payment` | `1` true, `2` false, `1111` null. | Contract allows a balloon; a term of 360 with a balloon is common, read both |
+| `balloon_payment` | `boolean` | yes | `lar.balloon_payment` | `1` true, `2` false, `1111` null. | Contract allows a balloon; long terms beside a balloon are common, read both |
 | `other_nonamortizing_features` | `boolean` | yes | `lar.other_nonamortizing_features` | `1` true, `2` false, `1111` null. | Residual flag for any other non-amortizing term; null = exempt filer |
 | `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; not the closing or rate-lock date |
 | `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip the terms were read from, as on loans |
@@ -439,7 +439,7 @@ What closing cost the borrower: total loan costs or total points and fees, origi
 | `discount_points_status` | `varchar` | no | `lar.discount_points` | `not_applicable` when `discount_points` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why points are null; a blank is a reported zero, not missing |
 | `lender_credits` | `double` | yes | `lar.lender_credits` | As `discount_points`, from `lender_credits`. | General lender credits only, a lower bound; 0 = the blank filed when none |
 | `lender_credits_status` | `varchar` | no | `lar.lender_credits` | `not_applicable` when `lender_credits` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why credits are null; a blank is a reported zero, not missing |
-| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; the public file removes the closing date |
+| `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; the public file removes the action date |
 | `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip; a re-posted file moves it and loan_id |
 | `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the raw row; a refetch renumbers loan_id, so rebuild all |
 
