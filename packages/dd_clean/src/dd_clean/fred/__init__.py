@@ -12,10 +12,19 @@ The series metadata tables beside it (``_series``, ``_releases``, ``_categories`
 ``_meta_series`` builds ``series._series``: one row per series of ``observations``, its current
 labels, what its values cover, how often and how recently new ones land (``publications``,
 ``last_publication``, ``publication_periodicity``) and its ``group_popularity`` from the catalog
-crawl; its lineage is the max over the series' observations rows. The other four have no build
-yet.
+crawl; its lineage is the max over the series' observations rows. ``_meta_releases`` builds
+``series._releases``: one row per release interval of each series, the release that carried it
+over time with ``current`` marking today's, each row with the lineage of the raw row it states.
+The other three have no build yet.
 """
 
+from dd_clean.fred._meta_releases import (
+    RELEASES,
+    RELEASES_NULLABLE,
+    build_releases,
+    releases_checks,
+    write_releases,
+)
 from dd_clean.fred._meta_series import (
     PUBLICATION_PERIODICITIES,
     SERIES,
@@ -39,15 +48,20 @@ __all__ = [
     "AS_AT_BASES",
     "OBSERVATIONS",
     "PUBLICATION_PERIODICITIES",
+    "RELEASES",
+    "RELEASES_NULLABLE",
     "SERIES",
     "SERIES_NULLABLE",
     "AsAtBasis",
     "FredTable",
     "PublicationPeriodicity",
     "build_observations",
+    "build_releases",
     "build_series",
     "observations_checks",
+    "releases_checks",
     "series_checks",
     "write_observations",
+    "write_releases",
     "write_series",
 ]

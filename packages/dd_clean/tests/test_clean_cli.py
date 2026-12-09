@@ -173,15 +173,20 @@ def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list
 
 
 @pytest.mark.usefixtures("lake")
-def test_fred_build_writes_the_observations_then_the_series(
+def test_fred_build_writes_the_observations_then_the_series_tables(
     logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.app(["fred", "build"], result_action="return_value")
     assert logs == []
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
-    assert out == [[fred.OBSERVATIONS.name, "16", "rows"], [fred.SERIES.name, "8", "rows"]]
+    assert out == [
+        [fred.OBSERVATIONS.name, "16", "rows"],
+        [fred.SERIES.name, "8", "rows"],
+        [fred.RELEASES.name, "9", "rows"],
+    ]
     assert [
-        _held(name, yearly=False)[0] for name in (fred.OBSERVATIONS.name, fred.SERIES.name)
+        _held(name, yearly=False)[0]
+        for name in (fred.OBSERVATIONS.name, fred.SERIES.name, fred.RELEASES.name)
     ] == out
 
 
@@ -189,23 +194,25 @@ def test_fred_build_writes_the_observations_then_the_series(
 def test_fred_build_builds_the_tables_named_in_their_order(
     logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # _series checks against observations, so it is built after it whatever the order named
+    # the series tables check against observations, so they are built after it whatever the order
     cli.app(
-        ["fred", "build", "series._series", "series.observations"], result_action="return_value"
+        ["fred", "build", "series._releases", "series._series", "series.observations"],
+        result_action="return_value",
     )
     assert logs == []
     assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == [
         fred.OBSERVATIONS.name,
         fred.SERIES.name,
+        fred.RELEASES.name,
     ]
 
 
-def test_fred_build_without_a_series_in_the_catalog_writes_the_observations_and_exits_1(
+def test_fred_build_without_a_series_in_the_catalog_writes_the_others_and_exits_1(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     release_series: str = table("raw", "fred.catalog", "release_series")
     lake(f"delete from {release_series} where id = 'ICSA'")  # noqa: S608
-    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: series\._series$"):
+    with pytest.raises(SystemExit, match=r"^1 of 3 tables failed: series\._series$"):
         cli.app(["fred", "build"])
     (failure,) = logs
     assert failure.startswith(
@@ -213,7 +220,7 @@ def test_fred_build_without_a_series_in_the_catalog_writes_the_observations_and_
     )
     assert "dd-scrape fred catalog fetch" in failure
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
-    assert out == [[fred.OBSERVATIONS.name, "16", "rows"]]
+    assert out == [[fred.OBSERVATIONS.name, "16", "rows"], [fred.RELEASES.name, "9", "rows"]]
     assert _held(fred.SERIES.name, yearly=False) == [[fred.SERIES.name, "0", "rows"]]
 
 
