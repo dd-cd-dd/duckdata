@@ -162,11 +162,20 @@ def test_defaults_and_discover(serve: Serve) -> None:
     ]
     assert entries[3].modified == datetime(2026, 5, 15, 9, 0, tzinfo=LISTING_TZ)
     assert entries[-1].modified == MODIFIED
-    # a page that lost its links, or some of them, must not shrink a bare fetch to time.series
-    for page in ("<html>moved</html>", TABLES_PAGE.replace("oesm12all", "oesm12nat")):
-        serve(200, {}, page.encode())
-        with pytest.raises(ValueError, match=r"expected oe\.oesm11all on with no gap"):
-            oews.defaults()
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        pytest.param("<html>moved</html>", id="no-links"),
+        pytest.param(TABLES_PAGE.replace("oesm12all", "oesm12nat"), id="lost-2012"),
+    ],
+)
+def test_defaults_refuse_a_tables_page_that_lost_links(serve: Serve, page: str) -> None:
+    """A page that lost its links, or some of them, must not shrink a bare fetch to time.series."""
+    serve(200, {}, page.encode())
+    with pytest.raises(ValueError, match=r"expected oe\.oesm11all on with no gap"):
+        oews.defaults()
 
 
 def test_fetch_reads_occupation_quoted_skips_follows_a_rollback_and_forces(

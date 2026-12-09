@@ -52,12 +52,15 @@ def test_a_period_with_no_release_month_fails_rather_than_guessing(
         frame.select(effective_date(name, MODIFIED)).collect()
 
 
-def test_a_file_without_a_period_is_effective_on_the_utc_date_it_was_posted() -> None:
-    """Tokyo's 16 May 08:00 is 15 May in UTC; a name of no known shape (the year-less QCEW table,
-    a stray suffix) has no rule at all: nothing falls through to the as-at date."""
+@pytest.mark.parametrize("name", ["oe.series", "qcew.area_titles"])
+def test_a_file_without_a_period_is_effective_on_the_utc_date_it_was_posted(name: str) -> None:
+    """Tokyo's 16 May 08:00 is 15 May in UTC."""
     tokyo = datetime(2026, 5, 16, 8, 0, 0, tzinfo=timezone(timedelta(hours=9)))
-    for name in ("oe.series", "qcew.area_titles"):
-        assert pl.select(effective_date(name, tokyo)).item() == date(2026, 5, 15)
-    for name in ("qcew.qtrly_singlefile", "qcew.2025_qtrly_singlefile.csv"):
-        with pytest.raises(ValueError, match="no effective date rule"):
-            effective_date(name, tokyo)
+    assert pl.select(effective_date(name, tokyo)).item() == date(2026, 5, 15)
+
+
+@pytest.mark.parametrize("name", ["qcew.qtrly_singlefile", "qcew.2025_qtrly_singlefile.csv"])
+def test_a_name_of_no_known_shape_has_no_effective_date_rule(name: str) -> None:
+    """The year-less QCEW table, a stray suffix: nothing falls through to the as-at date."""
+    with pytest.raises(ValueError, match="no effective date rule"):
+        effective_date(name, MODIFIED)

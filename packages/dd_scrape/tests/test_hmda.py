@@ -13,7 +13,7 @@ import zipfile
 from collections.abc import Buffer, Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Final, override
+from typing import Final, Literal, override
 
 import duckdb
 import niquests
@@ -181,27 +181,46 @@ def publish_years(site: Site, last: int, products: tuple[hmda.Product, ...]) -> 
                 site.put(hmda.HmdaFile(product, year, kind).name, f"{product}{year}{kind}".encode())
 
 
-def test_names_build_the_published_urls_and_nothing_else_parses() -> None:
-    """The grammar is matched whole: path tricks, padding, a newline and non-ASCII digits fail, and
-    so does a year before 2018 (another schema). The column tuples are the observed headers (the
-    md5s of the header lines
-    ``docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md`` records)."""
-    assert [hmda.HmdaFile.parse(n).url for n in (LAR_2025, "hmda.dynamic_2024_ts")] == [
-        "https://files.ffiec.cfpb.gov/static-data/snapshot/2025/2025_public_lar_pipe.zip",
-        "https://files.ffiec.cfpb.gov/dynamic-data/2024/2024_ts.zip",
-    ]
-    for name in (
-        "hmda.snapshot_2017_lar",
-        "hmda.oneyear_2024_lar",
-        "hmda.snapshot_2025_panel",
-        "snapshot_2025_lar",
-        "hmda.snapshot_2025_lar\n",
-        "hmda.snapshot_2025_lar/../x",
-        "hmda.snapshot_20250_lar",
-        "hmda.snapshot_\uff12\uff10\uff12\uff15_lar",  # fullwidth digits
-    ):
-        with pytest.raises(ValueError, match="not an hmda file"):
-            hmda.HmdaFile.parse(name)
+@pytest.mark.parametrize(
+    ("name", "url"),
+    [
+        pytest.param(
+            LAR_2025,
+            "https://files.ffiec.cfpb.gov/static-data/snapshot/2025/2025_public_lar_pipe.zip",
+            id="snapshot-lar",
+        ),
+        pytest.param(
+            "hmda.dynamic_2024_ts",
+            "https://files.ffiec.cfpb.gov/dynamic-data/2024/2024_ts.zip",
+            id="dynamic-ts",
+        ),
+    ],
+)
+def test_names_build_the_published_urls(name: str, url: str) -> None:
+    assert hmda.HmdaFile.parse(name).url == url
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("hmda.snapshot_2017_lar", id="year-before-2018"),  # another schema
+        pytest.param("hmda.oneyear_2024_lar", id="unknown-product"),
+        pytest.param("hmda.snapshot_2025_panel", id="unknown-kind"),
+        pytest.param("snapshot_2025_lar", id="no-prefix"),
+        pytest.param("hmda.snapshot_2025_lar\n", id="trailing-newline"),
+        pytest.param("hmda.snapshot_2025_lar/../x", id="path-trick"),
+        pytest.param("hmda.snapshot_20250_lar", id="padded-year"),
+        pytest.param("hmda.snapshot_\uff12\uff10\uff12\uff15_lar", id="fullwidth-digits"),
+    ],
+)
+def test_the_name_grammar_is_matched_whole(name: str) -> None:
+    with pytest.raises(ValueError, match="not an hmda file"):
+        hmda.HmdaFile.parse(name)
+
+
+def test_the_column_tuples_are_the_observed_headers() -> None:
+    """The md5s of the header lines ``docs/sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md``
+    records."""
     assert [
         hashlib.md5(("|".join(c) + "\n").encode(), usedforsecurity=False).hexdigest()
         for c in (hmda.LAR_COLUMNS, hmda.LAR_2018_COLUMNS)
@@ -262,7 +281,7 @@ def test_download_refuses_what_it_cannot_rewrap_and_leaves_nothing(
 
 @pytest.mark.parametrize("field", ["crc", "body"])
 def test_a_corrupt_member_is_found_by_the_sink_before_the_lake(
-    site: Site, lake: Lake, tmp_path: Path, field: str
+    site: Site, lake: Lake, tmp_path: Path, field: Literal["crc", "body"]
 ) -> None:
     """``download`` copies the deflate stream unchecked; the sink's line pass inflates it all and
     checks the CRC before opening the lake, so the partition and the snapshots stay as they were."""
@@ -324,16 +343,25 @@ def test_sink_lands_every_value_verbatim_and_stamped(lake: Lake, tmp_path: Path)
     ]  # fmt: skip
 
 
-def test_sink_refuses_drifted_headers_and_naive_stamps_before_the_lake(tmp_path: Path) -> None:
-    """No lake fixture: each is refused before the sink attaches one. The 2018 rename is for
-    exactly the 2018 header, not for any header with ``loan_to_value_ratio``."""
-    for text in (
-        lar({}).replace("lei", "legal_entity_id", 1),
-        lar({}).replace("combined_loan_to_value_ratio", "loan_to_value_ratio|x", 1),
-        TS,  # a TS where a LAR is due
-    ):
-        with pytest.raises(ValueError, match=r"columns .* != expected"):
-            sink(tmp_path, LAR_2025, text)
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(lar({}).replace("lei", "legal_entity_id", 1), id="renamed-column"),
+        # the 2018 rename is for exactly the 2018 header, not any header with the substring
+        pytest.param(
+            lar({}).replace("combined_loan_to_value_ratio", "loan_to_value_ratio|x", 1),
+            id="extra-column-after-ltv-rename",
+        ),
+        pytest.param(TS, id="ts-where-a-lar-is-due"),
+    ],
+)
+def test_sink_refuses_drifted_headers_before_the_lake(tmp_path: Path, text: str) -> None:
+    """No lake fixture: refused before the sink attaches one."""
+    with pytest.raises(ValueError, match=r"columns .* != expected"):
+        sink(tmp_path, LAR_2025, text)
+
+
+def test_sink_refuses_naive_stamps_before_the_lake(tmp_path: Path) -> None:
     (src := tmp_path / "x.gz").write_bytes(gzip.compress(lar({}).encode()))
     with pytest.raises(ValueError, match="naive"):
         hmda.replace_file_partition(

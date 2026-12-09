@@ -110,66 +110,86 @@ def test_write_dates_each_value_by_its_vintage_and_its_period(
 @pytest.mark.parametrize(
     ("check", "broken"),
     [
-        (
+        pytest.param(
             "unique_key",
             "insert into {o} select * replace ('0' as value) from {o} where series_id = 'ICSA'",
+            id="duplicate-key",
         ),
-        ("values_numeric", "update {o} set value = '1,234.5' where series_id = 'PAYEMS'"),
-        (
+        pytest.param(
+            "values_numeric",
+            "update {o} set value = '1,234.5' where series_id = 'PAYEMS'",
+            id="value-not-numeric",
+        ),
+        pytest.param(
             "effective_matches_period",  # a month dated mid-month
             (
                 "update {o} set date = '2026-09-15', dd_effective_date = '2026-09-15' "
                 "where series_id = 'PAYEMS' and date = '2026-09-01'"
             ),
+            id="month-dated-mid-month",
         ),
-        (
+        pytest.param(
             "effective_matches_period",  # a quarter starting in August
             (
                 "update {o} set date = '2026-08-01', dd_effective_date = '2026-08-01' "
                 "where series_id = 'GDP'"
             ),
+            id="quarter-starting-in-august",
         ),
-        (
+        pytest.param(
             "effective_matches_period",  # a fiscal year dated by its first day, not its last
             (
                 "update {o} set date = '2025-10-01', dd_effective_date = '2025-10-01' "
                 "where series_id = 'FYFSD'"
             ),
+            id="fiscal-year-dated-by-first-day",
         ),
-        (
+        pytest.param(
             "effective_matches_period",
             "update {o} set dd_effective_date = '2026-09-02' where series_id = 'PAYEMS'",
+            id="effective-date-off-date",
         ),
-        ("effective_matches_period", "update {s} set frequency_short = 'NA' where id = 'GDP'"),
-        (
+        pytest.param(
+            "effective_matches_period",
+            "update {s} set frequency_short = 'NA' where id = 'GDP'",
+            id="frequency-unknown",
+        ),
+        pytest.param(
             "effective_matches_period",  # a series whose versions differ in frequency_short
             (
                 "update {s} set frequency_short = 'M' "
                 "where id = 'REITMIQ027S' and realtime_end = '9999-12-31'"
             ),
+            id="versions-disagree-on-frequency",
         ),
-        ("labels_found", "delete from {s} where id = 'ICSA'"),
-        (
+        pytest.param(
+            "labels_found", "delete from {s} where id = 'ICSA'", id="series-metadata-missing"
+        ),
+        pytest.param(
             "vintages_or_none",  # the latest vintage only
             (
                 "update {o} set realtime_start = null "
                 "where series_id = 'PAYEMS' and realtime_start = '2026-12-05'"
             ),
+            id="only-the-latest-vintage",
         ),
-        (
+        pytest.param(
             "as_at_not_after_snapshot",  # a vintage after the lake held it
             "update {o} set realtime_start = '2099-01-01' where series_id = 'IORB'",
+            id="vintage-after-snapshot",
         ),
-        (
+        pytest.param(
             "as_at_not_after_snapshot",
             "update {o} set dd_as_at_date = now() + interval 1 day where series_id = 'SP500'",
+            id="as-at-after-snapshot",
         ),
-        (
+        pytest.param(
             "versions_contiguous",
             (
                 "update {s} set realtime_end = '2026-01-01' "
                 "where id = 'PAYEMS' and realtime_end = '9999-12-31'"
             ),
+            id="versions-not-contiguous",
         ),
     ],
 )

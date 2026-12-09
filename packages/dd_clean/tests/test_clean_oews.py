@@ -259,61 +259,70 @@ def test_write_oews_lands_every_seeded_key_label_and_value(
 @pytest.mark.parametrize(
     ("built", "break_raw", "check", "offending"),
     [
-        (  # an industry BLS left untitled, outside the two the build knows of
+        pytest.param(  # an industry BLS left untitled, outside the two the build knows of
             ("oews.national_industry", 2025),
             "update lake.raw.bls.oews.oesm25all set naics_title = null where naics = '221111'",
             "labels_found",
             '"naics_code":"221111","industry_name":null,"industry_level":"naics6"',
+            id="industry-untitled",
         ),
-        (  # a sector with no row of its own to take a name from
+        pytest.param(  # a sector with no row of its own to take a name from
             ("oews.national_industry", 2025),
             "delete from lake.raw.bls.oews.oesm25all where naics = '22'",
             "labels_found",
             '"industry_level":"naics5","sector_code":null,"sector_name":null',
+            id="sector-row-missing",
         ),
-        (  # an o_group the build does not know
+        pytest.param(  # an o_group the build does not know
             ("oews.national_occupation", 2025),
             "update lake.raw.bls.oews.oesm25all set o_group = 'line' where occ_code = '29-1211'",
             "labels_found",
             '"occupation_name":"Anesthesiologists","occupation_group":null',
+            id="o-group-unknown",
         ),
-        (  # an industry split by an owner of a 611 / 622 industry with no all-owner row
+        pytest.param(  # an industry split by an owner of a 611 / 622 industry with no all-owner row
             ("oews.national_ownership", 2025),
             "delete from lake.raw.bls.oews.oesm25all where naics = '622000' and own_code = '235'",
             "labels_found",
             '"naics_code":"622000","industry_name":null,"ownership":"local"',
+            id="ownership-without-all-owner-row",
         ),
-        (  # an area code of another shape than its area_type's
+        pytest.param(  # an area code of another shape than its area_type's
             ("oews.state", 2025),
             "update lake.raw.bls.oews.oesm25all set area = '6' where area = '66'",
             "labels_found",
             '"state_fips":null,"state_name":"Guam"',
+            id="area-code-wrong-shape",
         ),
-        (  # an area row that is not cross-industry: industry detail is national only
+        pytest.param(  # an area row that is not cross-industry: industry detail is national only
             ("oews.nonmetro", 2025),
             "update lake.raw.bls.oews.oesm25all set naics = '611000' where area_type = '6'",
             "labels_found",
             '"nonmetro_code":null,"nonmetro_name":"North Northeastern Ohio',
+            id="area-row-not-cross-industry",
         ),
-        (  # the two rows of one key publish different numbers: max would pick one
+        pytest.param(  # the two rows of one key publish different numbers: max would pick one
             ("oews.national_occupation", 2017),
             "update lake.raw.bls.oews.oesm17all set tot_emp = '419000' where tot_emp = '**'",
             "rows_reconcile",
             '{"year":2017,"occupation_code":"13-1020","problem":"its rows in raw.bls.oews differ"}',
+            id="duplicate-rows-differ-in-numbers",
         ),
-        (  # ... or different names
+        pytest.param(  # ... or different names
             ("oews.national_occupation", 2017),
             "update lake.raw.bls.oews.oesm17all set occ_title = 'Buyers' where o_group = 'broad'",
             "rows_reconcile",
             '{"year":2017,"occupation_code":"13-1020","problem":"its rows in raw.bls.oews differ"}',
+            id="duplicate-rows-differ-in-names",
         ),
-        (  # ... or one is top-coded where the other has a number
+        pytest.param(  # ... or one is top-coded where the other has a number
             ("oews.national_occupation", 2017),
             "update lake.raw.bls.oews.oesm17all set h_pct90 = '#' where o_group = 'broad'",
             "rows_reconcile",
             '{"year":2017,"occupation_code":"13-1020","problem":"its rows in raw.bls.oews differ"}',
+            id="duplicate-rows-differ-in-top-code",
         ),
-        (  # a row of an area_type no table takes fails every table's year
+        pytest.param(  # a row of an area_type no table takes fails every table's year
             ("oews.national_industry", 2012),
             "update lake.raw.bls.oews.oesm12all set area_type = '7' where area_type = '5'",
             "rows_reconcile",
@@ -321,14 +330,16 @@ def test_write_oews_lands_every_seeded_key_label_and_value(
                 '"naics_code":"area 35644 of area_type 7","occupation_code":"15-1134",'
                 '"problem":"in raw.bls.oews, of an area_type no table takes"'
             ),
+            id="area-type-no-table-takes",
         ),
-        (  # divisions end with May 2017: one in a later workbook has no table
+        pytest.param(  # divisions end with May 2017: one in a later workbook has no table
             ("oews.state", 2025),
             "update lake.raw.bls.oews.oesm25all set area_type = '5' where area = '10180'",
             "rows_reconcile",
             '"state_fips":"area 10180 of area_type 5"',
+            id="division-after-2017",
         ),
-        (  # a workbook stamped under another year's name
+        pytest.param(  # a workbook stamped under another year's name
             ("oews.metro", 2025),
             "update lake.raw.bls.oews.oesm25all set dd_effective_date = date '2025-04-01'",
             "effective_matches_period",
@@ -336,12 +347,14 @@ def test_write_oews_lands_every_seeded_key_label_and_value(
                 '{"year":2025,"metro_code":"10180","occupation_code":"15-1254",'
                 '"dd_effective_date":"2025-04-01"}'
             ),
+            id="workbook-stamped-under-another-year",
         ),
-        (  # a year past the last verified one: no methodology_code, no area_vintage
+        pytest.param(  # a year past the last verified one: no methodology_code, no area_vintage
             ("oews.metro", 2026),
             "create table lake.raw.bls.oews.oesm26all as from lake.raw.bls.oews.oesm25all",
             "labels_found",
             '{"year":2026,"methodology_code":null,"area_vintage":null',
+            id="year-past-last-verified",
         ),
     ],
 )

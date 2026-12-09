@@ -152,8 +152,16 @@ def test_collect_reads_without_pyarrow_and_keeps_the_promised_dtypes_in_any_time
 @pytest.mark.parametrize(
     ("select", "drift"),
     [
-        ("* replace (display_level::integer as display_level)", "{'display_level': Int32}"),
-        ("industry_name, * exclude (industry_name)", "columns in order ['industry_name'"),
+        pytest.param(
+            "* replace (display_level::integer as display_level)",
+            "{'display_level': Int32}",
+            id="dtype",
+        ),
+        pytest.param(
+            "industry_name, * exclude (industry_name)",
+            "columns in order ['industry_name'",
+            id="column-order",
+        ),
     ],
 )
 def test_scan_read_and_replace_refuse_a_drifted_table(
@@ -238,16 +246,20 @@ def test_replace_swaps_the_rows_passing_where_and_keeps_the_rest(
 @pytest.mark.parametrize(
     ("rows", "where", "message"),
     [
-        (_rows(), "true", r"nothing to write$"),  # an aborted fetch must not empty a table
-        (  # another year's row would land beside the rows it never deleted
+        pytest.param(  # an aborted fetch must not empty a table
+            _rows(), "true", r"nothing to write$", id="no-rows"
+        ),
+        pytest.param(  # another year's row would land beside the rows it never deleted
             _rows((2011, "c", 2.0), (2012, "d", 3.0)),
             "year = 2011",
             r"after the write, \[\(1,\)\] rows pass `year = 2011` with \[\], the build holds 2",
+            id="row-outside-where",
         ),
-        (
+        pytest.param(
             _rows((2011, "c", 2.0)).with_columns(pl.col("value").cast(pl.Float32)),
             "true",
             r"drifted from its schema: they have \{'value': Float32\}",
+            id="drifted-rows",
         ),
     ],
 )

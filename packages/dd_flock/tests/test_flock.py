@@ -46,11 +46,13 @@ def test_build_then_verify_matches(lake: Path, capsys: pytest.CaptureFixture[str
 @pytest.mark.parametrize(
     "change",
     [
-        "insert into lake.main.small values (2, 'b')",
-        "alter table lake.other.t add column w integer",  # same rows, other columns
-        "update lake.main.parts set x = 3 where filename = 'b'",
-        "delete from lake.main.parts where filename = 'b'",  # only the remote has 'b' now
-        "insert into lake.main.parts values (null, 3)",  # a row under no filename
+        pytest.param("insert into lake.main.small values (2, 'b')", id="extra-row"),
+        pytest.param("alter table lake.other.t add column w integer", id="extra-column"),
+        pytest.param("update lake.main.parts set x = 3 where filename = 'b'", id="changed-value"),
+        pytest.param(  # only the remote has 'b' now
+            "delete from lake.main.parts where filename = 'b'", id="deleted-filename-slice"
+        ),
+        pytest.param("insert into lake.main.parts values (null, 3)", id="null-filename"),
     ],
 )
 def test_verify_flags_a_local_change(lake: Path, change: str) -> None:

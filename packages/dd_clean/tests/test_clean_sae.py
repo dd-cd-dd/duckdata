@@ -155,8 +155,9 @@ def test_industry_level_and_supersector_by_code_then_shape() -> None:
 @pytest.mark.parametrize(
     ("band", "bands"),
     [
-        (150_000, [(-(2**15), 2**15 - 1)]),  # the seeds: one slice
-        (40, [(-(2**15), 2025), (2026, 2**15 - 1)]),  # 2013, 2025: 32 + 24 monthly observations
+        pytest.param(150_000, [(-(2**15), 2**15 - 1)], id="seeds-one-slice"),
+        # 2013, 2025: 32 + 24 monthly observations
+        pytest.param(40, [(-(2**15), 2025), (2026, 2**15 - 1)], id="split-between-years"),
     ],
 )
 def test_bands_start_at_a_year_and_cover_every_year(
@@ -237,103 +238,151 @@ def _industry(code: str, name: str) -> str:
 @pytest.mark.parametrize(
     ("name", "mutations", "check", "offending"),
     [
-        (  # a label table that repeats a code
+        pytest.param(  # a label table that repeats a code
             "sae.state_monthly",
-            [("insert into lake.raw.bls.sae.industry from lake.raw.bls.sae.industry "
-             "where industry_code = '05000000'")],
+            [
+                (
+                    "insert into lake.raw.bls.sae.industry from lake.raw.bls.sae.industry "
+                    "where industry_code = '05000000'"
+                )
+            ],
             "unique_key",
             '{"date":"2013-01-01","state_fips":"72","industry_code":"05000000","rows":2}',
+            id="label-code-repeated",
         ),
-        (  # an adjusted month with no unadjusted twin
+        pytest.param(  # an adjusted month with no unadjusted twin
             "sae.state_monthly",
             [_observation("SMS06000000500000001", 2026, "M08", 15390.2, None)],
             "labels_found",
             '"date":"2026-08-01","state_fips":"06"',
+            id="adjusted-month-without-unadjusted",
         ),
-        (  # an industry sm.industry does not name
+        pytest.param(  # an industry sm.industry does not name
             "sae.state_monthly",
             [_observation("SMU06000005551100001", 2026, "M09", 12.3)],
             "labels_found",
             '"industry_code":"55511000","industry_name":null',
+            id="industry-unnamed",
         ),
-        (  # a new xx000000 code: no level
+        pytest.param(  # a new xx000000 code: no level
             "sae.state_monthly",
-            [_industry("95000000", "Something New"),
-             _observation("SMU06000009500000001", 2026, "M09", 12.3)],
+            [
+                _industry("95000000", "Something New"),
+                _observation("SMU06000009500000001", 2026, "M09", 12.3),
+            ],
             "labels_found",
             '"industry_code":"95000000","industry_name":"Something New","industry_level":null',
+            id="industry-code-unleveled",
         ),
-        (  # a diffusion index of a span no column takes
+        pytest.param(  # a diffusion index of a span no column takes
             "sae.diffusion_index",
             [_observation("SMS00000000000000025", 2026, "M09", 50.0)],
             "labels_found",
             '"universe":"states","span_months":null',
+            id="diffusion-span-unknown",
         ),
-        (
+        pytest.param(
             "sae.metro_monthly",
-            [("update lake.raw.bls.sae.data_1_alldata set dd_effective_date = date '2026-09-01' "
-             "where substr(series_id, 4) = '48191000000000001' and year = 2026")],
+            [
+                (
+                    "update lake.raw.bls.sae.data_1_alldata "
+                    "set dd_effective_date = date '2026-09-01' "
+                    "where substr(series_id, 4) = '48191000000000001' and year = 2026"
+                )
+            ],
             "effective_matches_period",
-            ('{"date":"2026-09-01","metro_code":"19100","industry_code":"00000000",'
-            '"dd_effective_date":"2026-09-01"}'),
+            (
+                '{"date":"2026-09-01","metro_code":"19100","industry_code":"00000000",'
+                '"dd_effective_date":"2026-09-01"}'
+            ),
+            id="effective-date-off-period",
         ),
-        (
+        pytest.param(
             "sae.state_annual",
             [_observation("SMS06000000500000001", 2025, "M13", 15250.0, None)],
             "annual_unadjusted",
             '{"series_id":"SMS06000000500000001","year":2025,"period":"M13"}',
+            id="annual-adjusted-only",
         ),
-        (  # a data type no column takes
+        pytest.param(  # a data type no column takes
             "sae.state_monthly",
             [_observation("SMU06000000500000004", 2026, "M09", 3.1)],
             "values_reconcile",
             '{"year":2026,"measure":null,"built":0,"published":1,',
+            id="data-type-unknown",
         ),
-        (  # two codes of one level that nest
+        pytest.param(  # two codes of one level that nest
             "sae.state_monthly",
             [_industry("42449110", "Five"), _industry("42449111", "Six")],
             "levels_disjoint",
             '{"problem":"42449110 nests 42449111"}',
+            id="levels-nest",
         ),
-        (  # state government beside state and local
+        pytest.param(  # state government beside state and local
             "sae.state_monthly",
-            [_industry("90920000", "State Government"),
-             _observation("SMU11000009092000001", 2026, "M09", 20.1)],
+            [
+                _industry("90920000", "State Government"),
+                _observation("SMU11000009092000001", 2026, "M09", 20.1),
+            ],
             "levels_disjoint",
             '{"problem":"90940000 beside the state/local split in 2026-09-01 11"}',
+            id="state-beside-state-and-local",
         ),
-        (  # an area code of no route, observed and listed: its rows would be in no table
+        pytest.param(
+            # an area code of no route, observed and listed: its rows would be in no table
             "sae.state_monthly",
-            [_observation("SMU06123450000000001", 2026, "M09", 12.3),
-             ("insert into lake.raw.bls.sae.series select * replace "
-              "('SMU06123450000000001' as series_id) from lake.raw.bls.sae.series limit 1")],
+            [
+                _observation("SMU06123450000000001", 2026, "M09", 12.3),
+                (
+                    "insert into lake.raw.bls.sae.series select * replace "
+                    "('SMU06123450000000001' as series_id) from lake.raw.bls.sae.series limit 1"
+                ),
+            ],
             "routed",
-            ('{"series_id":"SMU06123450000000001","file":"sm.data.1.AllData"}\n'
-             '{"series_id":"SMU06123450000000001","file":"sm.series"}'),
+            (
+                '{"series_id":"SMU06123450000000001","file":"sm.data.1.AllData"}\n'
+                '{"series_id":"SMU06123450000000001","file":"sm.series"}'
+            ),
+            id="area-code-unrouted",
         ),
-        (
+        pytest.param(
             "sae.state_monthly",
-            [("update lake.raw.bls.sae.data_1_alldata set value = 12441.6123 "
-             "where series_id = 'SMU06000000500000006'")],
+            [
+                (
+                    "update lake.raw.bls.sae.data_1_alldata set value = 12441.6123 "
+                    "where series_id = 'SMU06000000500000006'"
+                )
+            ],
             "counts_whole",
             '"series_id":"SMU06000000500000006","year":2026,"period":"M09","value":12441.6123',
+            id="fractional-job",
         ),
-        (  # each slice one upload, but not the same one
+        pytest.param(  # each slice one upload, but not the same one
             "sae.state_monthly",
-            [("update lake.raw.bls.sae.data_1_alldata "
-             "set dd_as_at_date = dd_as_at_date + interval 1 day where year = 2025")],
+            [
+                (
+                    "update lake.raw.bls.sae.data_1_alldata "
+                    "set dd_as_at_date = dd_as_at_date + interval 1 day where year = 2025"
+                )
+            ],
             "one_vintage",
             '{"dd_as_at_date":"2026-05-16T14:00:00+00:00"}',
+            id="slices-from-two-uploads",
         ),
-        (
+        pytest.param(
             "sae.state_monthly",
-            [("update lake.raw.bls.sae.data_1_alldata set footnote_codes = null "
-             "where series_id = 'SMU06000000500000003' and year = 2026")],
+            [
+                (
+                    "update lake.raw.bls.sae.data_1_alldata set footnote_codes = null "
+                    "where series_id = 'SMU06000000500000003' and year = 2026"
+                )
+            ],
             "footnote_whole_row",
             '"industry_code":"05000000","any":true,"all":false',
+            id="footnote-on-part-of-row",
         ),
     ],
-)  # fmt: skip
+)
 def test_a_broken_invariant_fails_its_check_and_keeps_the_previous_rows(
     lake: Execute, name: SaeTable, mutations: list[str], check: str, offending: str
 ) -> None:

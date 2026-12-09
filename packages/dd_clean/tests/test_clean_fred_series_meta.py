@@ -202,9 +202,14 @@ _UNIFORM: Final = {
 @pytest.mark.parametrize(
     ("gaps", "expected"),
     [
-        *(((gap,) * 15, band) for gap, band in _UNIFORM.items()),
+        *(
+            pytest.param((gap,) * 15, band, id=f"every-{gap}-days")
+            for gap, band in _UNIFORM.items()
+        ),
         # the oldest gaps are not recent, and two outliers among the recent move no median
-        ((2000, 2000, 2000, *(30,) * 10, 5, 400), "monthly"),
+        pytest.param(
+            (2000, 2000, 2000, *(30,) * 10, 5, 400), "monthly", id="outliers-move-no-median"
+        ),
     ],
 )
 def test_recent_releases_are_the_last_13_and_the_periodicity_their_lower_median(
@@ -245,41 +250,77 @@ _TABLES: Final[Mapping[series.Table | catalog.Table, str]] = {
 @pytest.mark.parametrize(
     ("check", "broken"),
     [
-        ("catalog_found", "delete from {category_series} where id = 'GDP'"),
-        ("catalog_found", "delete from {release_series} where id = 'ICSA'"),
-        ("catalog_found", "delete from {source_releases} where id = 50"),  # PAYEMS' release
+        pytest.param(
+            "catalog_found",
+            "delete from {category_series} where id = 'GDP'",
+            id="category-series-missing",
+        ),
+        pytest.param(
+            "catalog_found",
+            "delete from {release_series} where id = 'ICSA'",
+            id="release-series-missing",
+        ),
+        pytest.param(
+            "catalog_found",
+            "delete from {source_releases} where id = 50",
+            id="source-release-missing",
+        ),  # PAYEMS' release
         # Interest Rates' parent is not in the tree
-        ("catalog_found", "update {category_children} set parent_id = 999999 where id = 22"),
-        (
+        pytest.param(
+            "catalog_found",
+            "update {category_children} set parent_id = 999999 where id = 22",
+            id="category-parent-orphaned",
+        ),
+        pytest.param(
             "one_licence",
             (
                 "insert into {tags} select * replace ('another' as name) from {tags} "
                 "where series_id = 'GDP' and group_id = 'cc'"
             ),
+            id="second-licence",
         ),
-        (
+        pytest.param(
             "unique_key",  # two current releases
             (
                 "insert into {release} select * from {release} "
                 "where series_id = 'GDP' and realtime_end = '9999-12-31'"
             ),
+            id="two-current-releases",
         ),
-        ("nulls_where_documented", "delete from {release} where series_id = 'ICSA'"),
-        (
+        pytest.param(
+            "nulls_where_documented",
+            "delete from {release} where series_id = 'ICSA'",
+            id="release-missing",
+        ),
+        pytest.param(
             "nulls_where_documented",  # a vintaged series' release with no realtime
             (
                 "update {release} set realtime_start = null, realtime_end = null "
                 "where series_id = 'GDP' and realtime_end = '9999-12-31'"
             ),
+            id="vintaged-release-without-realtime",
         ),
         # series notes are not read '' as null: an empty text
-        ("nulls_where_documented", "update {series} set notes = '' where id = 'PAYEMS'"),
-        (
+        pytest.param(
+            "nulls_where_documented",
+            "update {series} set notes = '' where id = 'PAYEMS'",
+            id="notes-empty-text",
+        ),
+        pytest.param(
             "intervals_contiguous",
             (
                 "update {release} set realtime_end = '2026-06-29' "
                 "where series_id = 'GDP' and realtime_start = '2026-01-01'"
             ),
+            id="release-intervals-gap",
+        ),
+        pytest.param(  # a new PAYEMS vintage lands after observations was built
+            "lineage_reconcile",
+            (
+                "insert into {observations} values ('PAYEMS', '2026-12-06', '2026-10-01', "
+                "'159700', '2026-10-01', '2026-12-05T12:00:00+00:00', '2026-12-05T12:00:00+00:00')"
+            ),
+            id="observations-stale",
         ),
     ],
 )
@@ -301,19 +342,6 @@ def test_a_series_fred_gives_no_licence_has_licence_unstated(lake: Execute) -> N
     held: pl.DataFrame = _held()
     assert held.filter(series_id="ICSA")["licence"].to_list() == ["unstated"]
     assert "unstated" not in held.filter(pl.col("series_id") != "ICSA")["licence"]
-
-
-def test_a_stale_observations_table_fails_lineage_reconcile(lake: Execute) -> None:
-    with open_lake("write") as con:
-        fred.write_observations(con)
-    # a new PAYEMS vintage lands after observations was built
-    lake(
-        f"insert into {_TABLES['observations']} values ('PAYEMS', '2026-12-06', "  # noqa: S608
-        f"'2026-10-01', '159700', '2026-10-01', '{_RUN.isoformat()}', '{_RUN.isoformat()}')"
-    )
-    stale: str = "check lineage_reconcile:"
-    with open_lake("write") as con, pytest.raises(AssertionError, match=stale):
-        fred.write_meta(con)
 
 
 def test_a_meta_build_that_alters_a_value_fails_its_reconcile(lake: Execute) -> None:

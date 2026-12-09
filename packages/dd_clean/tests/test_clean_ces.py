@@ -274,7 +274,7 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
 @pytest.mark.parametrize(
     ("table", "tamper", "check", "offending"),
     [
-        (  # an industry missing from ce.industry keeps its row, labels null
+        pytest.param(  # an industry missing from ce.industry keeps its row, labels null
             "ces.monthly",
             "delete from lake.raw.bls.ces.industry where industry_code = '65621100'",
             "labels_found",
@@ -282,8 +282,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
                 '"date":"2026-08-01","industry_code":"65621100","industry_name":null,'
                 '"display_level":null,'
             ),
+            id="industry-label-missing",
         ),
-        (  # a seasonal code that is neither S nor U
+        pytest.param(  # a seasonal code that is neither S nor U
             "ces.monthly",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set series_id = 'CEX' || "
@@ -294,20 +295,23 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
                 '"industry_code":"65621100","industry_name":"Offices of physicians","display_level"'
                 ':5,"seasonally_adjusted":null'
             ),
+            id="seasonal-code-unknown",
         ),
-        (  # a row of other measures without employment: BLS has never published one
+        pytest.param(  # a row of other measures without employment: BLS has never published one
             "ces.monthly",
             "delete from lake.raw.bls.ces.data_0_allcesseries where series_id = 'CES6562110001'",
             "labels_found",
             '"seasonally_adjusted":true,"employment":null',
+            id="employment-missing",
         ),
-        (  # a diffusion row without one of its spans
+        pytest.param(  # a diffusion row without one of its spans
             "ces.diffusion",
             "delete from lake.raw.bls.ces.data_0_allcesseries where series_id = 'CES3000000022'",
             "labels_found",
             '"diffusion_index_1_month":68.8,"diffusion_index_3_month":null,',
+            id="diffusion-span-missing",
         ),
-        (  # raw landed twice over, say: max would keep one of two observations
+        pytest.param(  # raw landed twice over, say: max would keep one of two observations
             "ces.monthly",
             (
                 "insert into lake.raw.bls.ces.data_0_allcesseries select * replace "
@@ -316,8 +320,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "values_reconcile",
             '{"year":2026,"built":45,"published":46}',
+            id="raw-landed-twice",
         ),
-        (  # DuckLake has no UNIQUE, so nothing stops a second Manufacturing row landing
+        pytest.param(  # DuckLake has no UNIQUE, so nothing stops a second Manufacturing row landing
             "ces.monthly",
             (
                 "insert into lake.raw.bls.ces.industry "
@@ -325,8 +330,10 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "unique_key",
             '"industry_code":"30000000","seasonally_adjusted":true,"rows":2}',
+            id="industry-row-duplicated",
         ),
-        (  # a fourth decimal of thousands: a fraction of a job, which a bigint would round away
+        pytest.param(
+            # a fourth decimal of thousands: a fraction of a job, which a bigint would round away
             "ces.monthly",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set value = 3058.8125 "
@@ -337,8 +344,10 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
                 '{"year":2026,"period":"M08","industry_code":"65621100","data_type_code":"01",'
                 '"value":3058.8125}'
             ),
+            id="fractional-job",
         ),
-        (  # one measure of a row from an earlier upload: the row's max lineage would hide it
+        pytest.param(
+            # one measure of a row from an earlier upload: the row's max lineage would hide it
             "ces.annual",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set dd_as_at_date = "
@@ -346,8 +355,10 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "one_vintage",
             '{"dd_as_at_date":"2026-04-15T14:00:00',
+            id="measure-from-earlier-upload",
         ),
-        (  # one measure stamped a month late: max would move its whole row off its release month
+        pytest.param(
+            # one measure stamped a month late: max would move its whole row off its release month
             "ces.monthly",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set dd_effective_date = "
@@ -358,8 +369,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
                 '{"date":"2026-08-01","industry_code":"65621100","seasonally_adjusted":true,'
                 '"dd_effective_date":"2026-10-01"}'
             ),
+            id="measure-effective-month-late",
         ),
-        (  # an annual average in the right month, but not its first day
+        pytest.param(  # an annual average in the right month, but not its first day
             "ces.annual",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set dd_effective_date = "
@@ -367,8 +379,10 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "effective_matches_period",
             '{"year":2025,"industry_code":"05000000","dd_effective_date":"2026-01-02"}',
+            id="annual-effective-not-first-day",
         ),
-        (  # an annual average only of the adjusted series: no second row for unique_key to see
+        pytest.param(
+            # an annual average only of the adjusted series: no second row for unique_key to see
             "ces.annual",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set series_id = 'CES6562110001' "
@@ -376,8 +390,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "annual_unadjusted",
             '{"year":2025,"industry_code":"65621100","data_type_code":"01","seasonal":"S"}',
+            id="annual-adjusted-only",
         ),
-        (  # a new level-2 row in ce.industry: a supersector the build does not know
+        pytest.param(  # a new level-2 row in ce.industry: a supersector the build does not know
             "ces.monthly",
             (
                 "update lake.raw.bls.ces.industry set display_level = 2 "
@@ -388,8 +403,10 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
                 '"industry_code":"41423000","seasonally_adjusted":true,"display_level":2,'
                 '"supersector_industry_code":"41423000"'
             ),
+            id="supersector-unknown",
         ),
-        (  # a re-sorted ce.industry: the nearest level-2 row before an industry is another
+        pytest.param(
+            # a re-sorted ce.industry: the nearest level-2 row before an industry is another
             # supersector's, still one of the 11 but not the parent its code prefix names
             "ces.annual",
             (
@@ -400,8 +417,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "supersector_parent",
             '"industry_code":"65621100","display_level":5,"supersector_industry_code":"60000000"',
+            id="industry-resorted",
         ),
-        (  # two industries with one NAICS code: a join to OEWS on it would fan out
+        pytest.param(  # two industries with one NAICS code: a join to OEWS on it would fan out
             "ces.monthly",
             (
                 "update lake.raw.bls.ces.industry set naics_code = '3364' "
@@ -409,8 +427,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "naics_code_unique",
             '{"naics_code":"336400","industries":["31336100","31336400"]}',
+            id="naics-code-shared",
         ),
-        (  # B on a monthly observation: not what real_earnings_omit_october describes
+        pytest.param(  # B on a monthly observation: not what real_earnings_omit_october describes
             "ces.annual",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set footnote_codes = 'B' "
@@ -418,8 +437,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "footnote_b_scoped",
             '{"year":2025,"industry_code":"05000000","problem":"B on CES0500000001 M10"}',
+            id="footnote-b-on-monthly",
         ),
-        (  # B on one of a row's two real-earnings averages only
+        pytest.param(  # B on one of a row's two real-earnings averages only
             "ces.annual",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set footnote_codes = null "
@@ -430,8 +450,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
                 '{"year":2025,"industry_code":"05000000",'
                 '"problem":"B on some of the row\'s real-earnings averages"}'
             ),
+            id="footnote-b-on-one-real-earnings",
         ),
-        (  # P on one measure of a row: the row would silently read as preliminary
+        pytest.param(  # P on one measure of a row: the row would silently read as preliminary
             "ces.monthly",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set footnote_codes = 'P' "
@@ -439,8 +460,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "preliminary_whole_row",
             '"industry_code":"65621100","seasonally_adjusted":true,"some":true,"every":false}',
+            id="preliminary-on-one-measure",
         ),
-        (  # the same on a diffusion row, whose group has no seasonal column
+        pytest.param(  # the same on a diffusion row, whose group has no seasonal column
             "ces.diffusion",
             (
                 "update lake.raw.bls.ces.data_0_allcesseries set footnote_codes = null "
@@ -448,8 +470,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "preliminary_whole_row",
             '"industry_code":"05000000","some":true,"every":false}',
+            id="preliminary-on-one-diffusion-span",
         ),
-        (  # a data type BLS adds: no table would take it
+        pytest.param(  # a data type BLS adds: no table would take it
             "ces.monthly",
             (
                 "insert into lake.raw.bls.ces.data_0_allcesseries select * replace "
@@ -458,8 +481,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "known_data_types",
             '{"data_type_code":"05","observations":1,"series":["CES6562110005"]}',
+            id="data-type-unknown",
         ),
-        (  # a 1-month diffusion index not seasonally adjusted: no column to hold it
+        pytest.param(  # a 1-month diffusion index not seasonally adjusted: no column to hold it
             "ces.diffusion",
             (
                 "insert into lake.raw.bls.ces.data_0_allcesseries select * replace "
@@ -468,8 +492,9 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "fixed_adjustment",
             '{"series_id":"CEU3000000021","year":2026,"period":"M08"}',
+            id="diffusion-index-unadjusted",
         ),
-        (  # a collection rate filed under another industry
+        pytest.param(  # a collection rate filed under another industry
             "ces.collection_rates",
             (
                 "insert into lake.raw.bls.ces.data_0_allcesseries select * replace "
@@ -478,6 +503,7 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
             ),
             "fixed_adjustment",
             '{"series_id":"CEU05000000C1","year":2025,"period":"M10"}',
+            id="collection-rate-misfiled",
         ),
     ],
 )

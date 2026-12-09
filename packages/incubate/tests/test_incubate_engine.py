@@ -48,8 +48,10 @@ def recorded(inc: Incubator) -> list[str]:
 @pytest.mark.parametrize(
     ("body", "cause"),
     [
-        (None, ImportError),  # run from the wrong directory
-        ("def lake_database():\n    return 'x'\n", AttributeError),
+        pytest.param(None, ImportError, id="module-not-importable"),  # the wrong directory
+        pytest.param(
+            "def lake_database():\n    return 'x'\n", AttributeError, id="no-migration-storage"
+        ),
     ],
 )
 def test_load_incubator_wraps_failures(
@@ -107,8 +109,12 @@ def test_discover_orders_versioned_numerically_and_repeatables_by_filename(sandb
 @pytest.mark.parametrize(
     ("files", "error"),
     [
-        (["V1__ok.sql", "V2024.01.01__dated.sql"], r"V2024\.01\.01__dated\.sql: not V<int>"),
-        (["V1__a.sql", "V01__b.sql"], r"duplicate version \(1,\)"),
+        pytest.param(
+            ["V1__ok.sql", "V2024.01.01__dated.sql"],
+            r"V2024\.01\.01__dated\.sql: not V<int>",
+            id="dated-version",
+        ),
+        pytest.param(["V1__a.sql", "V01__b.sql"], r"duplicate version \(1,\)", id="duplicate"),
     ],
 )
 def test_discover_rejects_bad_versions(sandbox: Path, files: list[str], error: str) -> None:

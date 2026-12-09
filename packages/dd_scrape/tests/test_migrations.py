@@ -21,9 +21,7 @@ from incubate import load_incubator
 type Lake = Callable[[str], pl.DataFrame]
 
 
-def test_each_declared_table_is_what_its_sink_writes(
-    lake: Lake, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_each_declared_table_is_what_its_sink_writes(lake: Lake) -> None:
     declared: list[tuple[str, pl.Schema, set[str]]] = [
         *(
             (
@@ -69,7 +67,11 @@ def test_each_declared_table_is_what_its_sink_writes(
             f"and t.table_name in ({', '.join(f"'{t}'" for t in leaves)})"
         ).rows()
     ) == sorted((t, "filename", "identity") for t in leaves)
-    # duckdata.LAKE is a copy of incubator.lake_database(): incubate does not depend on duckdata
+
+
+def test_lake_is_a_copy_of_the_incubators_lake_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``duckdata.LAKE`` is a copy of ``incubator.lake_database()``: incubate does not depend on
+    duckdata."""
     monkeypatch.syspath_prepend(repo := Path(__file__).resolve().parents[3])
     monkeypatch.chdir(repo)
     assert load_incubator().lake() == LAKE

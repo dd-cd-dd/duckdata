@@ -289,11 +289,19 @@ def test_transient_failures_are_retried_and_never_log_the_key(
 @pytest.mark.parametrize(
     ("faults", "attempts"),
     [
-        # a 500 that says what is wrong is not transient
-        ([(500, GENERIC_500[1].replace(b'r"', b'r.  Start date must come first"'))], 1),
-        # the generic 500 is, the edge's block (echoing the key) is not
-        ([(500, GENERIC_500[1] + b"\n"), (403, f"<H1>Denied</H1> ?api_key={KEY}".encode())], 2),
-        ([BAD_GATEWAY] * (_api.RETRIES + 1), _api.RETRIES + 1),
+        pytest.param(
+            # a 500 that says what is wrong is not transient
+            [(500, GENERIC_500[1].replace(b'r"', b'r.  Start date must come first"'))],
+            1,
+            id="specific-500",
+        ),
+        pytest.param(
+            # the generic 500 is, the edge's block (echoing the key) is not
+            [(500, GENERIC_500[1] + b"\n"), (403, f"<H1>Denied</H1> ?api_key={KEY}".encode())],
+            2,
+            id="generic-500-then-edge-403",
+        ),
+        pytest.param([BAD_GATEWAY] * (_api.RETRIES + 1), _api.RETRIES + 1, id="retries-exhausted"),
     ],
 )
 def test_a_request_that_fails_for_good_lands_nothing(
@@ -328,7 +336,13 @@ def test_a_listing_short_of_its_count_keeps_the_rows_of_the_run_before(
         assert stamps.item() == first.sourced_at
 
 
-@pytest.mark.parametrize("stopped_by", [(403, b"<H1>Access Denied</H1>"), "Ctrl-C"])
+@pytest.mark.parametrize(
+    "stopped_by",
+    [
+        pytest.param((403, b"<H1>Access Denied</H1>"), id="edge-403"),
+        pytest.param("Ctrl-C", id="sigint"),
+    ],
+)
 def test_a_stopped_run_resumes_without_refetching_what_it_holds(
     fred: Fred, lake: Lake, stopped_by: Fault
 ) -> None:

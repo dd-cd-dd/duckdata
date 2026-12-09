@@ -687,26 +687,6 @@ def test_describe_accepts_the_raw_qcew_tables(
     ]
 
 
-def test_build_writes_the_named_qcew_tables_period_by_period(
-    seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    cli.app(
-        ["bls", "build", "qcew.county_quarterly", "qcew.county_annual"],
-        result_action="return_value",
-    )
-    assert logs == []
-    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        ["lake.data.bls.qcew.county_quarterly", "2002", "Q1", "2", "rows"],
-        ["lake.data.bls.qcew.county_quarterly", "2025", "Q1", "5", "rows"],
-        ["lake.data.bls.qcew.county_quarterly", "2025", "Q2", "1", "rows"],
-        ["lake.data.bls.qcew.county_quarterly", "2026", "Q1", "1", "rows"],
-        ["lake.data.bls.qcew.county_annual", "2003", "1", "rows"],
-        ["lake.data.bls.qcew.county_annual", "2004", "1", "rows"],
-        ["lake.data.bls.qcew.county_annual", "2024", "1", "rows"],
-        ["lake.data.bls.qcew.county_annual", "2025", "4", "rows"],
-    ]
-
-
 def test_build_resets_a_stale_preliminary_whatever_year_and_tables_it_builds(
     seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -748,12 +728,25 @@ def test_build_resets_a_stale_preliminary_whatever_year_and_tables_it_builds(
     assert {p for _, p, _ in preliminary("qcew.county_annual")} == {False}
 
 
-def test_a_rebuild_replaces_each_period_and_deletes_one_raw_no_longer_holds(
+def test_build_writes_the_named_tables_period_by_period_and_a_rebuild_replaces_each(
     seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    cli.app(["bls", "build", "qcew.county_quarterly"], result_action="return_value")
+    cli.app(
+        ["bls", "build", "qcew.county_quarterly", "qcew.county_annual"],
+        result_action="return_value",
+    )
+    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
+        ["lake.data.bls.qcew.county_quarterly", "2002", "Q1", "2", "rows"],
+        ["lake.data.bls.qcew.county_quarterly", "2025", "Q1", "5", "rows"],
+        ["lake.data.bls.qcew.county_quarterly", "2025", "Q2", "1", "rows"],
+        ["lake.data.bls.qcew.county_quarterly", "2026", "Q1", "1", "rows"],
+        ["lake.data.bls.qcew.county_annual", "2003", "1", "rows"],
+        ["lake.data.bls.qcew.county_annual", "2004", "1", "rows"],
+        ["lake.data.bls.qcew.county_annual", "2024", "1", "rows"],
+        ["lake.data.bls.qcew.county_annual", "2025", "4", "rows"],
+    ]
+    # a period raw no longer holds is deleted on the rebuild, the rest replaced
     seeded("delete from lake.raw.bls.qcew.qtrly_singlefile where year = 2025 and qtr = '2'")
-    capsys.readouterr()
     cli.app(["bls", "build", "qcew.county_quarterly"], result_action="return_value")
     assert logs == []
     assert [line.split()[1:] for line in capsys.readouterr().out.splitlines()] == [

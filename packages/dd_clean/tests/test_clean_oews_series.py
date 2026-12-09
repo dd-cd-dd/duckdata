@@ -59,20 +59,47 @@ def test_write_decodes_every_kind_of_series(lake: Execute, raw: Mapping[str, pl.
 @pytest.mark.parametrize(
     ("check", "broken"),
     [  # each is one statement on the seeded raw tables, named by the check it must fail
-        ("labels_found", "update {d} set footnote_codes = '7' where footnote_codes = '8'"),
-        ("labels_found", "update {d} set year = 2026"),  # past the last verified year
-        ("labels_found", "update {s} set industry_code = '61--6x' where industry_code = '11--12'"),
-        ("labels_found", "delete from {s} where areatype_code = 'S'"),
-        ("unique_key", "insert into {o} from {o} where occupation_code = '151252'"),
-        ("value_matches_status", "update {d} set value = 0 where footnote_codes = '4'"),
-        ("effective_matches_period", "update {d} set dd_effective_date = '2026-05-01'"),
-        ("single_period", "update {d} set period = 'A02' where footnote_codes = '5'"),
-        (  # a series with no observation
+        pytest.param(
+            "labels_found",
+            "update {d} set footnote_codes = '7' where footnote_codes = '8'",
+            id="unknown-footnote",
+        ),
+        pytest.param("labels_found", "update {d} set year = 2026", id="year-past-last-verified"),
+        pytest.param(
+            "labels_found",
+            "update {s} set industry_code = '61--6x' where industry_code = '11--12'",
+            id="unparsable-industry-range",
+        ),
+        pytest.param(
+            "labels_found", "delete from {s} where areatype_code = 'S'", id="area-type-unseen"
+        ),
+        pytest.param(
+            "unique_key",
+            "insert into {o} from {o} where occupation_code = '151252'",
+            id="duplicate-occupation-label",
+        ),
+        pytest.param(
+            "value_matches_status",
+            "update {d} set value = 0 where footnote_codes = '4'",
+            id="value-with-null-status",
+        ),
+        pytest.param(
+            "effective_matches_period",
+            "update {d} set dd_effective_date = '2026-05-01'",
+            id="effective-date-off-period",
+        ),
+        pytest.param(
+            "single_period",
+            "update {d} set period = 'A02' where footnote_codes = '5'",
+            id="second-period",
+        ),
+        pytest.param(
             "rows_reconcile",
             "insert into {s} select * replace (series_id || 'X' as series_id) from {s}",
+            id="series-without-observation",
         ),
     ],
-)  # fmt: skip
+)
 def test_a_broken_release_fails_its_check(lake: Execute, check: str, broken: str) -> None:
     lake(
         broken.format(
