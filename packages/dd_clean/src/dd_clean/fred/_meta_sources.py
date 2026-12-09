@@ -25,9 +25,9 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, collect, scan
-from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
-from dd_clean.fred._series import CATALOG, OBSERVATIONS, RAW
+from dd_clean._lake import LakeFrame, scan
+from dd_clean._polars import DataTable, read, refuse, verified
+from dd_clean.fred._series import CATALOG, OBSERVATIONS, RAW, write_built
 from dd_scrape.fred import catalog, series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
@@ -120,30 +120,54 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a row:
-    its current release has a source in ``source_releases``; crawl the catalog). Then the build:
-    ``unique_key``, ``nulls_where_documented`` (no null but in ``SOURCES_NULLABLE``, so every
-    source the catalog lists for a release is named in ``sources``; no text is ``''``) and
-    ``effective_matches_period`` (``dd_effective_date`` is the UTC day of ``dd_as_at_date``).
-    Last, against DuckDB SQL restating the build, ``rows_reconcile``.
-    Being ``assert``s, they need a Python that is not run with ``-O``.
+    its current release has a source in ``source_releases``; crawl the catalog) and
+    ``one_current`` (a series has one current release row in raw: the sources of two would pass
+    for co-sources). Then the build: ``unique_key``, ``nulls_where_documented`` (no null but in
+    ``SOURCES_NULLABLE``, so every source the catalog lists for a release is named in ``sources``;
+    no text is ``''``) and ``effective_matches_period`` (``dd_effective_date`` is the UTC day of
+    ``dd_as_at_date``). Last, against DuckDB SQL restating the build, ``rows_reconcile``. Being
+    ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = SOURCES
     lf: pl.LazyFrame = built.lazy()
+    observed: pl.LazyFrame = read(
+        con, OBSERVATIONS.name, OBSERVATIONS.schema, columns=["series_id"], version=version
+    ).unique()
     refuse(
         target,
         "series_found",
         "the current release of each series of lake.data.fred.series.observations has a source in "
         "lake.raw.fred.catalog.source_releases. Crawl it: uv run --env-file .env dd-scrape fred "
         "catalog fetch.",
-        read(con, OBSERVATIONS.name, OBSERVATIONS.schema, columns=["series_id"], version=version)
-        .unique()
-        .join(lf.select("series_id").unique(), on="series_id", how="anti")
+        observed.join(lf.select("series_id").unique(), on="series_id", how="anti").sort(
+            "series_id"
+        ),
+    )
+    refuse(
+        target,
+        "one_current",
+        "each series of observations has one current row in lake.raw.fred.series.release "
+        f"(realtime_end {series.LAST} or null): with two, the sources of both releases would pass "
+        "for co-sources (series._releases fails it too).",
+        read(
+            con,
+            RAW["release"],
+            series.COLUMNS["release"],
+            columns=["series_id", "id", "realtime_end"],
+            version=version,
+        )
+        .filter(pl.col("realtime_end").fill_null(pl.lit(series.LAST)) == series.LAST)
+        .join(observed, on="series_id", how="semi")
+        .group_by("series_id")
+        .agg(releases=pl.col("id").sort())
+        .filter(pl.col("releases").list.len() > 1)
         .sort("series_id"),
     )
     refuse(
         target,
         "unique_key",
-        f"one row per {key} (a source lists a release once and a series has one current release).",
+        f"one row per {key} (source_releases lists a source of a release once and sources names "
+        "a source once).",
         lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
     refuse(
@@ -207,21 +231,9 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version:
 def write_sources(con: duckdb.DuckDBPyConnection) -> int:
     """Build, check and replace every row of ``SOURCES``; return the rows written.
 
-    As ``write_observations``: one transaction, from one lake snapshot every read is pinned to; a
-    failure keeps the previous rows. ``AssertionError`` is a failed ``sources_checks`` invariant,
-    ``ValueError`` a drifted schema or an empty build (build ``series.observations`` first).
+    ``write_built`` of ``build_sources`` and ``sources_checks``: one transaction, from one lake
+    snapshot every read is pinned to; a failure keeps the previous rows. ``AssertionError`` is a
+    failed ``sources_checks`` invariant, ``ValueError`` a drifted schema or an empty build (build
+    ``series.observations`` first).
     """
-    target, schema, _ = SOURCES
-    version: int = snapshot(con)
-    built: LakeFrame = build_sources(con, version)
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema().to_polars()) != schema:
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = collect(built)
-    if staged.is_empty():
-        raise ValueError(
-            f"{target}: nothing to write, {OBSERVATIONS.name} holds no rows: build "
-            "series.observations first"
-        )
-    sources_checks(con, staged, version)
-    return replace(con, target, schema, staged)
+    return write_built(con, SOURCES, build_sources, sources_checks)

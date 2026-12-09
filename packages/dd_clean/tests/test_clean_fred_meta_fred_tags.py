@@ -124,6 +124,11 @@ def test_a_tag_fred_adds_and_a_series_with_no_licence_are_held_as_sent(
             id="tags-missing",
         ),
         pytest.param(
+            "series_found",  # no tags fetched at all: not an empty observations
+            "delete from {tags}",
+            id="tags-never-fetched",
+        ),
+        pytest.param(
             "unique_key",  # a tag a series has twice
             "insert into {tags} select * from {tags} where series_id = 'ICSA' and name = 'weekly'",
             id="tag-listed-twice",

@@ -25,9 +25,9 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, collect, scan
-from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
-from dd_clean.fred._series import AS_AT_BASES, CATALOG, OBSERVATIONS, RAW, VINTAGE_ZONE
+from dd_clean._lake import LakeFrame, scan
+from dd_clean._polars import DataTable, read, refuse, verified
+from dd_clean.fred._series import AS_AT_BASES, CATALOG, OBSERVATIONS, RAW, VINTAGE_ZONE, write_built
 from dd_scrape.fred import catalog, series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
@@ -410,21 +410,9 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
 def write_series(con: duckdb.DuckDBPyConnection) -> int:
     """Build, check and replace every row of ``SERIES``; return the rows written.
 
-    As ``write_observations``: one transaction, from one lake snapshot every read is pinned to; a
-    failure keeps the previous rows. ``AssertionError`` is a failed ``series_checks`` invariant,
-    ``ValueError`` a drifted schema or an empty build (build ``series.observations`` first).
+    ``write_built`` of ``build_series`` and ``series_checks``: one transaction, from one lake
+    snapshot every read is pinned to; a failure keeps the previous rows. ``AssertionError`` is a
+    failed ``series_checks`` invariant, ``ValueError`` a drifted schema or an empty build (build
+    ``series.observations`` first).
     """
-    target, schema, _ = SERIES
-    version: int = snapshot(con)
-    built: LakeFrame = build_series(con, version)
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema().to_polars()) != schema:
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = collect(built)
-    if staged.is_empty():
-        raise ValueError(
-            f"{target}: nothing to write, {OBSERVATIONS.name} holds no rows: build "
-            "series.observations first"
-        )
-    series_checks(con, staged, version)
-    return replace(con, target, schema, staged)
+    return write_built(con, SERIES, build_series, series_checks)

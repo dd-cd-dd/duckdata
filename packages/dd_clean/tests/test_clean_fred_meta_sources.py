@@ -133,6 +133,17 @@ def test_a_link_that_fred_sends_empty_is_null(built_lake: Execute) -> None:
             id="release-missing",
         ),
         pytest.param(
+            "series_found",  # a first run, the catalog never crawled: not an empty observations
+            "delete from {source_releases}",
+            id="catalog-never-crawled",
+        ),
+        pytest.param(
+            "one_current",  # two current releases, whose sources would pass for co-sources
+            "update {release} set realtime_end = '9999-12-31', id = 50 where series_id = 'GDP' "
+            "and realtime_end = '2026-06-30'",
+            id="two-current-releases",
+        ),
+        pytest.param(
             "unique_key",  # a source listed twice for a release
             "insert into {source_releases} select * from {source_releases} where id = 180",
             id="source-listed-twice",

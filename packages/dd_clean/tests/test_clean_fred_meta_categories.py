@@ -115,6 +115,11 @@ def test_a_path_nine_levels_deep_fills_every_level(built_lake: Execute) -> None:
             id="filing-missing",
         ),
         pytest.param(
+            "series_found",  # a first run, the catalog never crawled: not an empty observations
+            "delete from {filings}",
+            id="catalog-never-crawled",
+        ),
+        pytest.param(
             "path_found",  # the parent of Interest Rates is not in the catalog
             "delete from {children} where id = 22",
             id="parent-missing",

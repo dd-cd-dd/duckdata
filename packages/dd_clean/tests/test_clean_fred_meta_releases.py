@@ -146,6 +146,11 @@ def test_a_new_interval_is_a_new_row_and_the_one_before_stops_being_current(
             id="release-missing",
         ),
         pytest.param(
+            "series_found",  # no release fetched at all: not an empty observations
+            "delete from {release}",
+            id="releases-never-fetched",
+        ),
+        pytest.param(
             "unique_key",
             "insert into {release} select * from {release} where series_id = 'GDP' and "
             "realtime_end = '9999-12-31'",
@@ -237,6 +242,7 @@ def test_a_release_build_that_alters_a_value_fails_its_check() -> None:
         version: int = snapshot(con)
         built: pl.DataFrame = collect(fred.build_releases(con, version))
         fred.releases_checks(con, built, version)  # as built, it passes
+        fred.releases_checks(con, built.reverse(), version)  # in any row order
         gdp: date = date(2026, 1, 1)
         for check, doctored in (
             ("series_found", built.filter(pl.col("series_id") != "ICSA")),

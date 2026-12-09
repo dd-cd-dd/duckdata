@@ -15,13 +15,14 @@ DuckDB is only the lake's IO (``dd_clean._polars``): the build is a polars expre
 so a rule the build gets wrong is not checked against itself.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from typing import Final, Literal
 
 import duckdb
 import polars as pl
 
+from dd_clean._lake import LakeFrame, collect
 from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
 from dd_scrape.fred import catalog, series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
@@ -388,3 +389,35 @@ def write_observations(con: duckdb.DuckDBPyConnection) -> int:
         raise ValueError(f"{target}: nothing to write, raw.fred.series holds no observations")
     observations_checks(con, staged, version)
     return replace(con, target, schema, staged)
+
+
+def write_built(
+    con: duckdb.DuckDBPyConnection,
+    target: DataTable,
+    build: Callable[[duckdb.DuckDBPyConnection, int], LakeFrame],
+    checks: Callable[[duckdb.DuckDBPyConnection, pl.DataFrame, int], None],
+) -> int:
+    """Build, check and replace every row of ``target``; return the rows written.
+
+    The body of the ``write_*`` of each table beside ``OBSERVATIONS``, given its ``build`` and its
+    ``checks``. As ``write_observations``: one transaction, from one lake snapshot every read is
+    pinned to; a failure keeps the previous rows. The checks run before the empty test, so a
+    missing raw or catalog input fails the check that names the fetch to run, and an empty build
+    that passes them can only be an empty ``OBSERVATIONS``. ``AssertionError`` is a failed
+    invariant of ``checks``, ``ValueError`` a drifted schema or an empty build (build
+    ``series.observations`` first).
+    """
+    name, schema, _ = target
+    version: int = snapshot(con)
+    built: LakeFrame = build(con, version)
+    verified(con, name, schema)  # the migration is applied and agrees with schema: before work
+    if (got := built.collect_schema().to_polars()) != schema:
+        raise ValueError(f"{name}: the build has drifted from its schema: {dict(got)}")
+    staged: pl.DataFrame = collect(built)
+    checks(con, staged, version)
+    if staged.is_empty():
+        raise ValueError(
+            f"{name}: nothing to write, {OBSERVATIONS.name} holds no rows: build "
+            "series.observations first"
+        )
+    return replace(con, name, schema, staged)

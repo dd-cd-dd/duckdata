@@ -24,9 +24,9 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, collect, scan
-from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
-from dd_clean.fred._series import OBSERVATIONS, RAW
+from dd_clean._lake import LakeFrame, scan
+from dd_clean._polars import DataTable, read, refuse, verified
+from dd_clean.fred._series import OBSERVATIONS, RAW, write_built
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
@@ -165,7 +165,9 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version
         .select(*key, "realtime_end", "undated")
         .sort(key),
     )
-    following: pl.Expr = pl.col("realtime_start").shift(-1).over("series_id")
+    following: pl.Expr = (
+        pl.col("realtime_start").shift(-1).over("series_id", order_by="realtime_start")
+    )
     refuse(
         target,
         "intervals_contiguous",
@@ -232,21 +234,9 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version
 def write_releases(con: duckdb.DuckDBPyConnection) -> int:
     """Build, check and replace every row of ``RELEASES``; return the rows written.
 
-    As ``write_observations``: one transaction, from one lake snapshot every read is pinned to; a
-    failure keeps the previous rows. ``AssertionError`` is a failed ``releases_checks`` invariant,
-    ``ValueError`` a drifted schema or an empty build (build ``series.observations`` first).
+    ``write_built`` of ``build_releases`` and ``releases_checks``: one transaction, from one lake
+    snapshot every read is pinned to; a failure keeps the previous rows. ``AssertionError`` is a
+    failed ``releases_checks`` invariant, ``ValueError`` a drifted schema or an empty build (build
+    ``series.observations`` first).
     """
-    target, schema, _ = RELEASES
-    version: int = snapshot(con)
-    built: LakeFrame = build_releases(con, version)
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema().to_polars()) != schema:
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = collect(built)
-    if staged.is_empty():
-        raise ValueError(
-            f"{target}: nothing to write, {OBSERVATIONS.name} holds no rows: build "
-            "series.observations first"
-        )
-    releases_checks(con, staged, version)
-    return replace(con, target, schema, staged)
+    return write_built(con, RELEASES, build_releases, releases_checks)
