@@ -54,11 +54,10 @@ FRED_TAGS_NULLABLE: Final[frozenset[str]] = frozenset()
 def build_fred_tags(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     """One row per tag row of a series of ``OBSERVATIONS`` at lake snapshot ``version``, lazy.
 
-    Sorted by ``FRED_TAGS.key``.
-
-    Each raw row of ``raw.fred.series.tags`` whose series ``observations`` holds becomes one row:
-    the series, the tag's group and name as sent, and the raw row's lineage unchanged. Every read
-    is pinned to ``version``; nothing runs until the frame is collected.
+    Sorted by ``FRED_TAGS.key``. Each raw row of ``raw.fred.series.tags`` whose series
+    ``observations`` holds becomes one row: the series, the tag's group and name as sent, and the
+    raw row's lineage unchanged. Every read is pinned to ``version``; nothing runs until the frame
+    is collected.
     """
     return (
         scan(
@@ -159,8 +158,8 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, versio
     verified(con, RAW["tags"], series.COLUMNS["tags"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
-            "select t.series_id, t.group_id, t.name, t.dd_effective_date, t.dd_as_at_date, "  # noqa: S608
-            f"t.dd_sourced_at from {RAW['tags']} as t {at} "
+            "select t.series_id, t.group_id, t.name, "  # noqa: S608
+            f"{', '.join(f't.{c}' for c in LINEAGE)} from {RAW['tags']} as t {at} "
             f"where t.series_id in (select series_id from {OBSERVATIONS.name} {at})"
         )
     ).lazy()

@@ -265,7 +265,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
         f"publication_periodicity one of {PUBLICATION_PERIODICITIES}.",
         lf.filter(
             pl.any_horizontal(
-                pl.exclude(*SERIES_NULLABLE).is_null(),
+                pl.exclude(SERIES_NULLABLE).is_null(),
                 pl.col("last_publication").is_null() != (pl.col("publications") == 0),
                 pl.col(pl.String) == "",
                 ~pl.col("as_at_basis").is_in(AS_AT_BASES),

@@ -1,6 +1,6 @@
 -- Why each column exists, in the catalog where `duckdb_columns()` and every client show it. One
 -- statement per column of each table declared before V18, grouped by the migration that made it;
--- V18 on comment their tables where they create them.
+-- from V18 on, each migration comments its tables where it creates them.
 
 -- lake.raw.bls.qcew.agglevel_titles (V5)
 comment on column lake.raw.bls.qcew.agglevel_titles.agglvl_code is

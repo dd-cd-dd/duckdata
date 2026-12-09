@@ -1,6 +1,7 @@
 -- Why someone would use each table, laid out as a git commit message: a summary line, a blank line,
 -- then what to know before querying it. Shown by `duckdb_tables()`, beside V20's column comments.
--- The tables declared before V18; V18 on comment their tables where they create them.
+-- The tables declared before V18; from V18 on, each migration comments its tables where it
+-- creates them.
 
 comment on table lake.raw.bls.qcew.agglevel_titles is
 'Tell which geography and industry depth a QCEW row is at

@@ -53,16 +53,14 @@ below the leaf."""
 def build_categories(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     """One row per filing of a series of ``OBSERVATIONS`` at lake snapshot ``version``, lazy.
 
-    Sorted by ``CATEGORIES.key``.
-
-    Each ``raw.fred.catalog.category_series`` row whose series ``observations`` holds becomes one
-    row: the series, the category, the names on the category's path from the root over
-    ``_LEVELS`` and the filing row's lineage unchanged. The tree of ``category_children`` is walked
-    top-down in ``len(_LEVELS) - 1`` bounded joins (the children of ``parent_id`` 0, then theirs,
-    to the ninth level) whose levels are stacked, one row per category reached; a category the
-    walk never reaches (below the ninth level, under a parent the catalog lacks, in a cycle) has
-    null levels, which ``categories_checks`` refuses. Every read is pinned to ``version``; nothing
-    runs until the frame is collected.
+    Sorted by ``CATEGORIES.key``. Each ``raw.fred.catalog.category_series`` row whose series
+    ``observations`` holds becomes one row: the series, the category, the names on the category's
+    path from the root over ``_LEVELS`` and the filing row's lineage unchanged. The tree of
+    ``category_children`` is walked top-down in ``len(_LEVELS) - 1`` bounded joins (the children of
+    ``parent_id`` 0, then theirs, to the ninth level) whose levels are stacked, one row per category
+    reached; a category the walk never reaches (below the ninth level, under a parent the catalog
+    lacks, in a cycle) has null levels, which ``categories_checks`` refuses. Every read is pinned to
+    ``version``; nothing runs until the frame is collected.
     """
     nodes: LakeFrame = scan(
         con,
@@ -170,7 +168,7 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, versi
         "nulls_where_documented",
         f"no column is null but {sorted(CATEGORIES_NULLABLE)}; no text is ''.",
         lf.filter(
-            pl.any_horizontal(pl.exclude(*CATEGORIES_NULLABLE).is_null(), pl.col(pl.String) == "")
+            pl.any_horizontal(pl.exclude(CATEGORIES_NULLABLE).is_null(), pl.col(pl.String) == "")
         ).select(*key, *_LEVELS),
     )
     refuse(

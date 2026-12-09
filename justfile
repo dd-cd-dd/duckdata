@@ -42,8 +42,9 @@ migrate: postgres
 # refresh (a fetch downloads only what the lake lacks, a build is idempotent), but a FRED fetch
 # rerun starts over, so a dead FRED fetch continues with --resume, and a failed FRED build is
 # rerun alone (the fetch landed). Stop on a 403. Never --force. fred-series builds
-# series.observations and series._series, which needs fred-catalog landed once (and again for a
-# series added since): run `just refresh fred-catalog fred-series` the first time.
+# series.observations and the five series._ tables beside it; _series, _categories and _sources
+# need fred-catalog landed once (and again for a series added since): run
+# `just refresh fred-catalog fred-series` the first time.
 [doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once), in order')]
 [group('lake')]
 refresh +datasets: postgres
@@ -71,7 +72,7 @@ refresh +datasets: postgres
         case "$dataset:$step" in
           fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
                     "uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
-                    "(after just refresh fred-catalog if it failed catalog_found)" >&2 ;;
+                    "(after just refresh fred-catalog if a check named dd-scrape fred catalog fetch)" >&2 ;;
           fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
                     "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \

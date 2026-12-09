@@ -57,14 +57,12 @@ link or notes (FRED's empty text is read as null)."""
 def build_releases(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     """One row per release row of a series of ``OBSERVATIONS`` at lake snapshot ``version``, lazy.
 
-    Sorted by ``RELEASES.key``.
-
-    Each raw row of ``raw.fred.series.release`` whose series ``observations`` holds becomes one
-    row: the realtime dates as dates (null where ALFRED holds none), ``current`` where its
-    ``realtime_end`` is ``series.LAST`` or null (today's release), the release's ``id`` and
-    ``name`` as ``release_id`` and ``release_name``, its link and notes with ``''`` read as null,
-    and the raw row's lineage unchanged. Every read is pinned to ``version``; nothing runs until
-    the frame is collected.
+    Sorted by ``RELEASES.key``. Each raw row of ``raw.fred.series.release`` whose series
+    ``observations`` holds becomes one row: the realtime dates as dates (null where ALFRED holds
+    none), ``current`` where its ``realtime_end`` is ``series.LAST`` or null (today's release), the
+    release's ``id`` and ``name`` as ``release_id`` and ``release_name``, its link and notes with
+    ``''`` read as null, and the raw row's lineage unchanged. Every read is pinned to ``version``;
+    nothing runs until the frame is collected.
     """
     return (
         scan(
@@ -155,7 +153,7 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version
         )
         .filter(
             pl.any_horizontal(
-                pl.exclude(*RELEASES_NULLABLE, "undated").is_null(),
+                pl.exclude(RELEASES_NULLABLE | {"undated"}).is_null(),
                 pl.col("realtime_start").is_null() != pl.col("realtime_end").is_null(),
                 pl.col("realtime_start").is_null() != pl.col("undated"),
                 pl.col("realtime_start") > pl.col("realtime_end"),
@@ -206,9 +204,9 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version
             "select r.series_id, r.realtime_start::date as realtime_start, r.realtime_end::date "  # noqa: S608
             f"as realtime_end, coalesce(r.realtime_end, '{series.LAST}') = '{series.LAST}' as "
             "current, r.id as release_id, r.name as release_name, nullif(r.link, '') as "
-            "release_link, nullif(r.notes, '') as release_notes, r.dd_effective_date, "
-            f"r.dd_as_at_date, r.dd_sourced_at from {RAW['release']} as r {at} where "
-            f"r.series_id in (select series_id from {OBSERVATIONS.name} {at})"
+            "release_link, nullif(r.notes, '') as release_notes, "
+            f"{', '.join(f'r.{c}' for c in LINEAGE)} from {RAW['release']} as r {at} "
+            f"where r.series_id in (select series_id from {OBSERVATIONS.name} {at})"
         )
     ).lazy()
     compared: list[str] = restated.collect_schema().names()

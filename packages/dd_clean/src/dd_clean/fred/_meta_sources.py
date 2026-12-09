@@ -52,15 +52,13 @@ null)."""
 def build_sources(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     """One row per source of the current release of each series of ``OBSERVATIONS`` at ``version``.
 
-    Sorted by ``SOURCES.key``.
-
-    The current release row of each series (``realtime_end`` ``series.LAST`` or null) of
-    ``raw.fred.series.release`` whose series ``observations`` holds is joined to the
-    ``source_releases`` rows of its release (inner: a release without a source has no row, which
-    ``sources_checks`` refuses) and these to ``sources`` (left: a source the catalog does not name
-    has a null ``source_name``, refused too) for the name and the link, ``''`` read as null. Each
-    lineage column is the later of the release row's and the ``source_releases`` row's. Every read
-    is pinned to ``version``; nothing runs until the frame is collected.
+    Sorted by ``SOURCES.key``. The current release row of each series (``realtime_end``
+    ``series.LAST`` or null) of ``raw.fred.series.release`` whose series ``observations`` holds is
+    joined to the ``source_releases`` rows of its release (inner: a release without a source has no
+    row, which ``sources_checks`` refuses) and these to ``sources`` (left: a source the catalog does
+    not name has a null ``source_name``, refused too) for the name and the link, ``''`` read as
+    null. Each lineage column is the later of the release row's and the ``source_releases`` row's.
+    Every read is pinned to ``version``; nothing runs until the frame is collected.
     """
     return (
         scan(
@@ -176,7 +174,7 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version:
         f"no column is null but {sorted(SOURCES_NULLABLE)}: a null source_name is a source "
         "source_releases lists and sources lacks (crawl the catalog); no text is ''.",
         lf.filter(
-            pl.any_horizontal(pl.exclude(*SOURCES_NULLABLE).is_null(), pl.col(pl.String) == "")
+            pl.any_horizontal(pl.exclude(SOURCES_NULLABLE).is_null(), pl.col(pl.String) == "")
         ).select(*key, "source_name", "source_link"),
     )
     refuse(
@@ -197,9 +195,7 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version:
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
             "select r.series_id, l.source_id, s.name as source_name, nullif(s.link, '') as "  # noqa: S608
-            "source_link, greatest(r.dd_effective_date, l.dd_effective_date) as "
-            "dd_effective_date, greatest(r.dd_as_at_date, l.dd_as_at_date) as dd_as_at_date, "
-            "greatest(r.dd_sourced_at, l.dd_sourced_at) as dd_sourced_at "
+            f"source_link, {', '.join(f'greatest(r.{c}, l.{c}) as {c}' for c in LINEAGE)} "
             f"from {RAW['release']} as r {at} "
             f"join {CATALOG['source_releases']} as l {at} on l.id = r.id "
             f"left join {CATALOG['sources']} as s {at} on s.id = l.source_id "

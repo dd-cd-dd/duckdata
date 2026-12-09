@@ -3,7 +3,7 @@ each cleaned series is on today, with the source's name and link and the later l
 fact rows it joins, and each check refusing the input it guards against."""
 
 from collections.abc import Callable, Mapping
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Final, NamedTuple
 
 import polars as pl
@@ -24,6 +24,9 @@ _RUN: Final = datetime(2026, 12, 5, 12, 0, 0, tzinfo=UTC)
 _LANDED: Final = datetime(2026, 12, 5, 12, 0, 40, tzinfo=UTC)
 """FRED's ``Last-Modified`` of those responses, later than the crawl's pages: each seeded row's
 ``dd_as_at_date``, with its UTC day (2026-12-05) as ``dd_effective_date``."""
+_CRAWL: Final = datetime(2026, 12, 1, 19, 12, 0, tzinfo=UTC)
+"""The seeded catalog crawl, the ``dd_as_at_date`` and ``dd_sourced_at`` of every
+``source_releases`` row: the earlier of the two fact rows a seeded row joins."""
 
 
 class Row(NamedTuple):
@@ -258,11 +261,12 @@ def test_a_source_build_that_alters_a_value_fails_its_check() -> None:
                 "rows_reconcile",
                 built.with_columns(only("ICSA", "source_link", pl.lit(None, pl.String))),
             ),
-            (  # the lineage of the release row alone, not the later of the two
+            (  # the lineage of the earlier of the two fact rows, not the later
                 "rows_reconcile",
                 built.with_columns(
-                    only("PAYEMS", "dd_as_at_date", pl.col("dd_as_at_date").dt.offset_by("-1h")),
-                    only("PAYEMS", "dd_effective_date", pl.lit(date(2026, 12, 5))),
+                    only("PAYEMS", "dd_effective_date", pl.lit(_CRAWL.date())),
+                    only("PAYEMS", "dd_as_at_date", pl.lit(_CRAWL)),
+                    only("PAYEMS", "dd_sourced_at", pl.lit(_CRAWL)),
                 ),
             ),
             (
