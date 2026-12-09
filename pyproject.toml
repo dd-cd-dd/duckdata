@@ -38,6 +38,7 @@ dev = [
     "ruff>=0.17.6",
     "rust-just>=1.59.0",
     "sqlfluff>=4.6.0",
+    "testcontainers[postgres]>=4.15.0",
     "types-tzdata>=2026.0.0.20260408",
     "xlsxwriter>=3.3.5",
 ]

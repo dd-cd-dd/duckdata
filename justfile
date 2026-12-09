@@ -132,11 +132,12 @@ fix: _console-deps && check
     -uv run sqlfluff fix . --quiet
     -pnpm --dir packages/dd_console fix
 
-# A test that needs a lake gets a throwaway database on the compose Postgres (conftest.py); none
-# touches the developer's lake, but Postgres must be up and PG* loaded.
+# A test that needs a lake gets a database of its own on a throwaway Postgres container that the
+# tests start themselves (conftest.py, testcontainers): Docker must be up, but not the compose
+# Postgres, and no test reaches it or the developer's lake whatever PG* .env loads.
 [doc('Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the console unit tests too')]
 [group('dev')]
-test *args: postgres
+test *args:
     #!/usr/bin/env bash
     set -euo pipefail
     uv run pytest "$@"

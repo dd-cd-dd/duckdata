@@ -517,5 +517,5 @@ the `oe.oesm<YY>all` workbooks; those tables are covered by the per-table lineag
 ## Development
 
 ```sh
-uv run --env-file .env pytest -q && uv run pyrefly check && uv run ruff check && uv run ruff format --check
+uv run pytest -q && uv run pyrefly check && uv run ruff check && uv run ruff format --check
 ```

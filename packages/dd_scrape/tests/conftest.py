@@ -13,7 +13,6 @@ import shutil
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
@@ -135,10 +134,9 @@ def logs() -> Iterator[list[str]]:
 
 
 @pytest.fixture(scope="session")
-def template(database: Callable[[str], AbstractContextManager[str]]) -> Iterator[str]:
+def template(database: Callable[[str], str]) -> str:
     """The database holding ``hatched``'s catalog, which each test's ``catalog`` copies."""
-    with database("template1") as name:
-        yield name
+    return database("template1")
 
 
 @pytest.fixture(scope="session")

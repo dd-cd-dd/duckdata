@@ -47,7 +47,8 @@ SCRATCH_SCHEMA: Final = pl.Schema(
 )
 
 
-def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Execute) -> None:
+@pytest.mark.usefixtures("read_lake")
+def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> None:
     """Each table with its build's schema, order included, NOT NULL on all but the columns where
     null means "the source published no number"; no table a build does not write (V7's are
     gone)."""
@@ -87,7 +88,8 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it(lake: Ex
             ).fetchall() == [(c, c in nullable) for c in schema], name
 
 
-def test_every_data_table_and_column_says_why_it_is_there(lake: Execute) -> None:
+@pytest.mark.usefixtures("read_lake")
+def test_every_data_table_and_column_says_why_it_is_there() -> None:
     """``comment on table`` (V21's layout: a summary of at most 60 characters, a blank line, then
     one to five lines) and ``comment on column`` (1 to 80 characters) on every table of
     ``lake.data``, so each says why it exists. The schema path is walked by oid, as
@@ -127,8 +129,9 @@ def test_every_data_table_and_column_says_why_it_is_there(lake: Execute) -> None
         assert 0 < len(why) <= 80, (name, column, why)
 
 
+@pytest.mark.usefixtures("read_lake")
 def test_collect_reads_without_pyarrow_and_keeps_the_promised_dtypes_in_any_time_zone(
-    lake: Execute, raw: Mapping[str, pl.DataFrame], monkeypatch: pytest.MonkeyPatch
+    raw: Mapping[str, pl.DataFrame], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     try:
         with monkeypatch.context() as m:  # a machine in UTC would prove nothing
@@ -182,8 +185,9 @@ def test_scan_read_and_replace_refuse_a_drifted_table(
             replace(con, *INDUSTRY, raw["oe.industry"])
 
 
+@pytest.mark.usefixtures("read_lake")
 def test_read_returns_the_columns_asked_of_the_rows_passing_where(
-    lake: Execute, raw: Mapping[str, pl.DataFrame]
+    raw: Mapping[str, pl.DataFrame],
 ) -> None:
     with open_lake() as con:
         got: pl.LazyFrame = read(

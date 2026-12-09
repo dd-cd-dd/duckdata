@@ -39,8 +39,8 @@ def _held(name: str, *, yearly: bool = True) -> list[list[str]]:
     return [[name, *map(str, key), f"{rows:,}", "rows"] for *key, rows in held]
 
 
+@pytest.mark.usefixtures("read_lake")
 def test_describe_prints_every_raw_table(
-    lake: Execute,
     raw: Mapping[str, pl.DataFrame],
     logs: list[str],
     capsys: pytest.CaptureFixture[str],

@@ -12,7 +12,6 @@ import importlib.abc
 import shutil
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime
 from importlib.machinery import ModuleSpec
 from pathlib import Path
@@ -1471,10 +1470,9 @@ def logs() -> Iterator[list[str]]:
 
 
 @pytest.fixture(scope="session")
-def template(database: Callable[[str], AbstractContextManager[str]]) -> Iterator[str]:
+def template(database: Callable[[str], str]) -> str:
     """The database holding ``hatched``'s catalog, which each test's ``catalog`` copies."""
-    with database("template1") as name:
-        yield name
+    return database("template1")
 
 
 @pytest.fixture(scope="session")
@@ -1525,6 +1523,16 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path, catalog
             con.execute(sql)
 
     return _execute
+
+
+@pytest.fixture
+def read_lake(monkeypatch: pytest.MonkeyPatch, hatched: Path, template: str) -> None:
+    """The session's seeded lake itself, not a copy, chdir'd into with ``PGDATABASE`` naming
+    ``template``: for a test that reads it only through ``open_lake()``, whose ``read_only``
+    attach makes a write raise rather than reach every later test's copy.
+    """
+    monkeypatch.chdir(hatched.parent)
+    monkeypatch.setenv("PGDATABASE", template)
 
 
 @pytest.fixture
