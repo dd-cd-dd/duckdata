@@ -871,10 +871,10 @@ _SERIES_RELEASES: Final[Mapping[str, int]] = {
 }  # fmt: skip
 """Each seeded series' current release."""
 _SERIES_CATEGORIES: Final[Mapping[str, tuple[int, ...]]] = {
-    "DFEDTARU": (22,), "FYFSD": (32992,), "GDP": (106, 32992), "ICSA": (10,), "IORB": (22,),
+    "DFEDTARU": (22,), "FYFSD": (32992,), "GDP": (106, 32992), "ICSA": (10,), "IORB": (118,),
     "PAYEMS": (10,), "REITMIQ027S": (32992,), "SP500": (32255,),
 }  # fmt: skip
-"""The categories FRED files each seeded series in: GDP in two."""
+"""The categories FRED files each seeded series in: GDP in two, IORB under a third level."""
 RAW_FRED_CATALOG: Final[Mapping[catalog.Table, pl.DataFrame]] = {
     "releases": _catalog("releases", []),
     "sources": _catalog(
@@ -918,6 +918,7 @@ RAW_FRED_CATALOG: Final[Mapping[catalog.Table, pl.DataFrame]] = {
                 (32255, "Stock Market Indexes", 32991),
                 (10, "Population, Employment, & Labor Markets", 0),
                 (32992, "National Accounts", 0), (106, "GDP/GNP", 32992),
+                (118, "Policy Rates", 22),
             )
         ],
     ),
@@ -932,7 +933,7 @@ RAW_FRED_CATALOG: Final[Mapping[catalog.Table, pl.DataFrame]] = {
 }  # fmt: skip
 """``raw.fred.catalog`` as one crawl lands it, the rows ``series.meta`` reads: each seeded series'
 release with its group popularity, the release's sources (one without a link), and the
-categories the series is filed in under a two-level tree."""
+categories the series are filed in under a tree three levels deep."""
 
 
 _HMDA_LOADED: Final[Mapping[str, datetime]] = {

@@ -315,15 +315,21 @@ def fred_build(*tables: fred.FredTable) -> None:
     current on today's row. Each row keeps the lineage of the raw row it states: dd_as_at_date is
     when FRED generated the release response, never a vintage.
 
-    The other series metadata tables V19 declares beside them (series._categories,
-    series._sources, series._fred_tags) have no build yet.
+    series._categories has a row per series and category FRED files it in directly (a series can
+    have several), with the category's path from the root over major, minor and detail_1 to
+    detail_7 (null below the leaf). It needs lake.raw.fred.catalog too and fails series_found,
+    naming dd-scrape fred catalog fetch, without it. Each row keeps the lineage of the catalog
+    row it states: dd_as_at_date is when FRED generated that page, dd_sourced_at the crawl.
+
+    The other series metadata tables V19 declares beside them (series._sources,
+    series._fred_tags) have no build yet.
 
     Parameters
     ----------
     tables
         Each is its table's path under lake.data.fred: series.observations, series._series,
-        series._releases. Built in that order whatever order they are named in (the series
-        tables are checked against observations). Defaults to all.
+        series._releases, series._categories. Built in that order whatever order they are named
+        in (the series tables are checked against observations). Defaults to all.
     """
 
     def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
@@ -337,8 +343,18 @@ def fred_build(*tables: fred.FredTable) -> None:
                 print(f"{fred.SERIES.name:<40} {fred.write_series(con):>12,} rows", flush=True)
             case "series._releases":
                 print(f"{fred.RELEASES.name:<40} {fred.write_releases(con):>12,} rows", flush=True)
+            case "series._categories":
+                print(
+                    f"{fred.CATEGORIES.name:<40} {fred.write_categories(con):>12,} rows",
+                    flush=True,
+                )
 
-    order: list[fred.FredTable] = ["series.observations", "series._series", "series._releases"]
+    order: list[fred.FredTable] = [
+        "series.observations",
+        "series._series",
+        "series._releases",
+        "series._categories",
+    ]
     _each("write", sorted(tables, key=order.index) if tables else order, one)
 
 

@@ -26,7 +26,9 @@ from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verifie
 from dd_scrape.fred import catalog, series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
-type FredTable = Literal["series.observations", "series._series", "series._releases"]
+type FredTable = Literal[
+    "series.observations", "series._series", "series._releases", "series._categories"
+]
 type AsAtBasis = Literal["vintage", "first_vintage", "last_modified"]
 """What ``dd_as_at_date`` is: ``vintage``, the ALFRED vintage the value was published in;
 ``first_vintage``, the series' earliest ALFRED vintage, from when ALFRED tracked it, so the value

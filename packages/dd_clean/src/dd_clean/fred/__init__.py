@@ -15,9 +15,18 @@ labels, what its values cover, how often and how recently new ones land (``publi
 crawl; its lineage is the max over the series' observations rows. ``_meta_releases`` builds
 ``series._releases``: one row per release interval of each series, the release that carried it
 over time with ``current`` marking today's, each row with the lineage of the raw row it states.
-The other three have no build yet.
+``_meta_categories`` builds ``series._categories``: one row per category FRED files a series in,
+with the category's path from the root over nine level columns and the lineage of the catalog row
+it states. The other two have no build yet.
 """
 
+from dd_clean.fred._meta_categories import (
+    CATEGORIES,
+    CATEGORIES_NULLABLE,
+    build_categories,
+    categories_checks,
+    write_categories,
+)
 from dd_clean.fred._meta_releases import (
     RELEASES,
     RELEASES_NULLABLE,
@@ -46,6 +55,8 @@ from dd_clean.fred._series import (
 
 __all__ = [
     "AS_AT_BASES",
+    "CATEGORIES",
+    "CATEGORIES_NULLABLE",
     "OBSERVATIONS",
     "PUBLICATION_PERIODICITIES",
     "RELEASES",
@@ -55,12 +66,15 @@ __all__ = [
     "AsAtBasis",
     "FredTable",
     "PublicationPeriodicity",
+    "build_categories",
     "build_observations",
     "build_releases",
     "build_series",
+    "categories_checks",
     "observations_checks",
     "releases_checks",
     "series_checks",
+    "write_categories",
     "write_observations",
     "write_releases",
     "write_series",

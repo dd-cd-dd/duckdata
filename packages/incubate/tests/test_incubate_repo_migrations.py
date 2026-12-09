@@ -97,17 +97,6 @@ _FRED_METADATA: list[tuple[str, pl.Schema, frozenset[str]]] = [
     )
     for name, columns, nullable in (
         (
-            "_categories",
-            {
-                "series_id": pl.String,
-                "id": pl.Int64,
-                "major": pl.String,
-                "minor": pl.String,
-                **{f"detail_{n}": pl.String for n in range(1, 8)},
-            },
-            {"minor", *(f"detail_{n}" for n in range(1, 8))},
-        ),
-        (
             "_sources",
             {
                 "series_id": pl.String,
@@ -141,6 +130,7 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
         (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, frozenset({"value"})),
         (fred.SERIES.name, fred.SERIES.schema, fred.SERIES_NULLABLE),
         (fred.RELEASES.name, fred.RELEASES.schema, fred.RELEASES_NULLABLE),
+        (fred.CATEGORIES.name, fred.CATEGORIES.schema, fred.CATEGORIES_NULLABLE),
         *_FRED_METADATA,
         *((t.name, t.schema, t.nullable) for t in clean_hmda.TABLES.values()),
     ]

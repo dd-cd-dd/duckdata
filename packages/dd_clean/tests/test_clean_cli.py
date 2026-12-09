@@ -183,10 +183,16 @@ def test_fred_build_writes_the_observations_then_the_series_tables(
         [fred.OBSERVATIONS.name, "16", "rows"],
         [fred.SERIES.name, "8", "rows"],
         [fred.RELEASES.name, "9", "rows"],
+        [fred.CATEGORIES.name, "9", "rows"],
     ]
     assert [
         _held(name, yearly=False)[0]
-        for name in (fred.OBSERVATIONS.name, fred.SERIES.name, fred.RELEASES.name)
+        for name in (
+            fred.OBSERVATIONS.name,
+            fred.SERIES.name,
+            fred.RELEASES.name,
+            fred.CATEGORIES.name,
+        )
     ] == out
 
 
@@ -196,7 +202,14 @@ def test_fred_build_builds_the_tables_named_in_their_order(
 ) -> None:
     # the series tables check against observations, so they are built after it whatever the order
     cli.app(
-        ["fred", "build", "series._releases", "series._series", "series.observations"],
+        [
+            "fred",
+            "build",
+            "series._categories",
+            "series._releases",
+            "series._series",
+            "series.observations",
+        ],
         result_action="return_value",
     )
     assert logs == []
@@ -204,6 +217,7 @@ def test_fred_build_builds_the_tables_named_in_their_order(
         fred.OBSERVATIONS.name,
         fred.SERIES.name,
         fred.RELEASES.name,
+        fred.CATEGORIES.name,
     ]
 
 
@@ -212,7 +226,7 @@ def test_fred_build_without_a_series_in_the_catalog_writes_the_others_and_exits_
 ) -> None:
     release_series: str = table("raw", "fred.catalog", "release_series")
     lake(f"delete from {release_series} where id = 'ICSA'")  # noqa: S608
-    with pytest.raises(SystemExit, match=r"^1 of 3 tables failed: series\._series$"):
+    with pytest.raises(SystemExit, match=r"^1 of 4 tables failed: series\._series$"):
         cli.app(["fred", "build"])
     (failure,) = logs
     assert failure.startswith(
@@ -220,7 +234,11 @@ def test_fred_build_without_a_series_in_the_catalog_writes_the_others_and_exits_
     )
     assert "dd-scrape fred catalog fetch" in failure
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
-    assert out == [[fred.OBSERVATIONS.name, "16", "rows"], [fred.RELEASES.name, "9", "rows"]]
+    assert out == [
+        [fred.OBSERVATIONS.name, "16", "rows"],
+        [fred.RELEASES.name, "9", "rows"],
+        [fred.CATEGORIES.name, "9", "rows"],
+    ]
     assert _held(fred.SERIES.name, yearly=False) == [[fred.SERIES.name, "0", "rows"]]
 
 
