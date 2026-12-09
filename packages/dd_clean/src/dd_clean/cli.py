@@ -321,15 +321,21 @@ def fred_build(*tables: fred.FredTable) -> None:
     naming dd-scrape fred catalog fetch, without it. Each row keeps the lineage of the catalog
     row it states: dd_as_at_date is when FRED generated that page, dd_sourced_at the crawl.
 
-    The other series metadata tables V19 declares beside them (series._sources,
-    series._fred_tags) have no build yet.
+    series._sources has a row per series and source of the release the series is on today (a
+    release can have several), with the source's name and link. It needs lake.raw.fred.catalog
+    too and fails series_found, naming dd-scrape fred catalog fetch, without it. Each row keeps
+    the later lineage of the release row and the catalog's source_releases row it joins.
+
+    The other series metadata table V19 declares beside them (series._fred_tags) has no build
+    yet.
 
     Parameters
     ----------
     tables
         Each is its table's path under lake.data.fred: series.observations, series._series,
-        series._releases, series._categories. Built in that order whatever order they are named
-        in (the series tables are checked against observations). Defaults to all.
+        series._releases, series._categories, series._sources. Built in that order whatever
+        order they are named in (the series tables are checked against observations). Defaults
+        to all.
     """
 
     def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
@@ -348,12 +354,15 @@ def fred_build(*tables: fred.FredTable) -> None:
                     f"{fred.CATEGORIES.name:<40} {fred.write_categories(con):>12,} rows",
                     flush=True,
                 )
+            case "series._sources":
+                print(f"{fred.SOURCES.name:<40} {fred.write_sources(con):>12,} rows", flush=True)
 
     order: list[fred.FredTable] = [
         "series.observations",
         "series._series",
         "series._releases",
         "series._categories",
+        "series._sources",
     ]
     _each("write", sorted(tables, key=order.index) if tables else order, one)
 

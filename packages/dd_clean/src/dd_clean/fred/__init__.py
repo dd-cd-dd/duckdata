@@ -17,7 +17,9 @@ crawl; its lineage is the max over the series' observations rows. ``_meta_releas
 over time with ``current`` marking today's, each row with the lineage of the raw row it states.
 ``_meta_categories`` builds ``series._categories``: one row per category FRED files a series in,
 with the category's path from the root over nine level columns and the lineage of the catalog row
-it states. The other two have no build yet.
+it states. ``_meta_sources`` builds ``series._sources``: one row per source of the release each
+series is on today, with the source's name and link and the later lineage of the two fact rows it
+joins. ``_fred_tags`` has no build yet.
 """
 
 from dd_clean.fred._meta_categories import (
@@ -43,6 +45,13 @@ from dd_clean.fred._meta_series import (
     series_checks,
     write_series,
 )
+from dd_clean.fred._meta_sources import (
+    SOURCES,
+    SOURCES_NULLABLE,
+    build_sources,
+    sources_checks,
+    write_sources,
+)
 from dd_clean.fred._series import (
     AS_AT_BASES,
     OBSERVATIONS,
@@ -63,6 +72,8 @@ __all__ = [
     "RELEASES_NULLABLE",
     "SERIES",
     "SERIES_NULLABLE",
+    "SOURCES",
+    "SOURCES_NULLABLE",
     "AsAtBasis",
     "FredTable",
     "PublicationPeriodicity",
@@ -70,12 +81,15 @@ __all__ = [
     "build_observations",
     "build_releases",
     "build_series",
+    "build_sources",
     "categories_checks",
     "observations_checks",
     "releases_checks",
     "series_checks",
+    "sources_checks",
     "write_categories",
     "write_observations",
     "write_releases",
     "write_series",
+    "write_sources",
 ]
