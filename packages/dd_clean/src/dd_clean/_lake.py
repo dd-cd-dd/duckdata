@@ -5,6 +5,8 @@ parquet files, so nothing reaches Python until ``collect``. The one module under
 sub-config (``pyproject.toml``) that lets a DuckDB relation pass as a narwhals native frame.
 """
 
+from typing import Literal
+
 import duckdb
 import narwhals as nw
 import polars as pl
@@ -12,14 +14,27 @@ import polars as pl
 type LakeFrame = nw.LazyFrame[duckdb.DuckDBPyRelation]
 
 
-def scan(con: duckdb.DuckDBPyConnection, table: str, schema: nw.Schema) -> LakeFrame:
+def scan(
+    con: duckdb.DuckDBPyConnection,
+    table: str,
+    schema: nw.Schema,
+    *,
+    version: int | Literal["latest"] = "latest",
+) -> LakeFrame:
     """``table`` as a lazy frame; ``ValueError`` unless its schema, order included, is ``schema``.
 
-    Only the catalog is read. ``con`` must come from ``duckdata.open_lake``: its UTC session is
-    what makes ``timestamptz`` columns (the lineage stamps ``dd_as_at_date`` and ``dd_sourced_at``)
-    read as ``Datetime("us", "UTC")`` on every machine.
+    Only the catalog is read. ``version`` is the lake snapshot (``dd_clean._polars.snapshot``) the
+    frame reads ``table`` at, its latest unless given, so that several scans see one state of the
+    lake whatever another process commits between them. ``con`` must come from
+    ``duckdata.open_lake``: its UTC session is what makes ``timestamptz`` columns (the lineage
+    stamps ``dd_as_at_date`` and ``dd_sourced_at``) read as ``Datetime("us", "UTC")`` on every
+    machine.
     """
-    lf: LakeFrame = nw.from_native(con.table(table))
+    lf: LakeFrame = nw.from_native(
+        con.table(table)
+        if version == "latest"
+        else con.sql(f"from {table} at (version => {version:d})")
+    )
     got: nw.Schema = lf.collect_schema()
     if got != schema:
         unexpected: dict[str, nw.dtypes.DType] = {

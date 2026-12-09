@@ -14,7 +14,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from dd_clean._polars import read, replace
+from dd_clean._polars import read, replace, snapshot
 from dd_clean.bls import (
     OEWS_FILES,
     collect,
@@ -91,6 +91,8 @@ def test_scan_read_and_replace_refuse_a_drifted_table(
         with pytest.raises(ValueError, match=drifted) as e:
             scan(con, DRIFTED, OEWS_FILES["oe.industry"].schema)
         assert drift in str(e.value)
+        with pytest.raises(ValueError, match=drifted):  # at a snapshot as well
+            scan(con, DRIFTED, OEWS_FILES["oe.industry"].schema, version=snapshot(con))
         with pytest.raises(ValueError, match=drifted):
             read(con, DRIFTED, INDUSTRY[1], columns=["industry_code"])
         with pytest.raises(ValueError, match=drifted):  # refused before any write
@@ -134,6 +136,23 @@ def scratch(shared_lake: Execute) -> Callable[[], pl.DataFrame]:
             return pl.DataFrame(con.sql(f"from {SCRATCH} order by all"))
 
     return held
+
+
+def test_scan_at_a_version_reads_the_table_as_of_that_snapshot(
+    scratch: Callable[[], pl.DataFrame],
+) -> None:
+    before: pl.DataFrame = scratch()
+    schema: nw.Schema = nw.Schema.from_polars(SCRATCH_SCHEMA)
+    with open_lake("write") as con:
+        version: int = snapshot(con)
+        replace(con, SCRATCH, SCRATCH_SCHEMA, _rows((2013, "e", 3.0)))
+        assert_frame_equal(collect(scan(con, SCRATCH, schema, version=version)), before)
+        for latest in (scan(con, SCRATCH, schema), scan(con, SCRATCH, schema, version="latest")):
+            assert_frame_equal(collect(latest), _rows((2013, "e", 3.0)))
+        assert_frame_equal(  # the earlier snapshot is read by a relation chained from it too
+            collect(scan(con, SCRATCH, schema, version=version).filter(nw.col("year") == 2012)),
+            before.filter(year=2012),
+        )
 
 
 def _rows(*rows: tuple[int, str | None, float | None]) -> pl.DataFrame:

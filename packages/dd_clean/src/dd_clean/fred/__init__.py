@@ -8,9 +8,23 @@ or FRED's ``Last-Modified`` where ALFRED holds none (``as_at_basis`` says which)
 ``dd_effective_date`` the observation's ``date``, as in raw. ``dd_sourced_at`` is carried from raw.
 
 The series metadata tables beside it (``_series``, ``_releases``, ``_categories``, ``_sources``,
-``_fred_tags``, declared by ``incubator/V19__data_fred_series_metadata.sql``) have no build yet.
+``_fred_tags``) are declared by ``incubator/V19__data_fred_series_metadata.sql``.
+``_meta_series`` builds ``series._series``: one row per series of ``observations``, its current
+labels, what its values cover, how often and how recently new ones land (``publications``,
+``last_publication``, ``publication_periodicity``) and its ``group_popularity`` from the catalog
+crawl; its lineage is the max over the series' observations rows. The other four have no build
+yet.
 """
 
+from dd_clean.fred._meta_series import (
+    PUBLICATION_PERIODICITIES,
+    SERIES,
+    SERIES_NULLABLE,
+    PublicationPeriodicity,
+    build_series,
+    series_checks,
+    write_series,
+)
 from dd_clean.fred._series import (
     AS_AT_BASES,
     OBSERVATIONS,
@@ -24,9 +38,16 @@ from dd_clean.fred._series import (
 __all__ = [
     "AS_AT_BASES",
     "OBSERVATIONS",
+    "PUBLICATION_PERIODICITIES",
+    "SERIES",
+    "SERIES_NULLABLE",
     "AsAtBasis",
     "FredTable",
+    "PublicationPeriodicity",
     "build_observations",
+    "build_series",
     "observations_checks",
+    "series_checks",
     "write_observations",
+    "write_series",
 ]

@@ -11,7 +11,7 @@ import pytest
 from dd_clean import cli, fred
 from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES, SAE_TABLES
 from dd_scrape.bls import CE, OE, SM, bls_table
-from duckdata import open_lake, tables
+from duckdata import open_lake, table, tables
 
 type Execute = Callable[[str], None]
 
@@ -173,14 +173,48 @@ def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list
 
 
 @pytest.mark.usefixtures("lake")
-def test_fred_build_writes_the_observations(
+def test_fred_build_writes_the_observations_then_the_series(
     logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.app(["fred", "build"], result_action="return_value")
     assert logs == []
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert out == [[fred.OBSERVATIONS.name, "16", "rows"], [fred.SERIES.name, "8", "rows"]]
+    assert [
+        _held(name, yearly=False)[0] for name in (fred.OBSERVATIONS.name, fred.SERIES.name)
+    ] == out
+
+
+@pytest.mark.usefixtures("lake")
+def test_fred_build_builds_the_tables_named_in_their_order(
+    logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # _series checks against observations, so it is built after it whatever the order named
+    cli.app(
+        ["fred", "build", "series._series", "series.observations"], result_action="return_value"
+    )
+    assert logs == []
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == [
+        fred.OBSERVATIONS.name,
+        fred.SERIES.name,
+    ]
+
+
+def test_fred_build_without_a_series_in_the_catalog_writes_the_observations_and_exits_1(
+    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    release_series: str = table("raw", "fred.catalog", "release_series")
+    lake(f"delete from {release_series} where id = 'ICSA'")  # noqa: S608
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: series\._series$"):
+        cli.app(["fred", "build"])
+    (failure,) = logs
+    assert failure.startswith(
+        "series._series: AssertionError: lake.data.fred.series._series failed check catalog_found: "
+    )
+    assert "dd-scrape fred catalog fetch" in failure
+    out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
     assert out == [[fred.OBSERVATIONS.name, "16", "rows"]]
-    assert _held(fred.OBSERVATIONS.name, yearly=False) == out
+    assert _held(fred.SERIES.name, yearly=False) == [[fred.SERIES.name, "0", "rows"]]
 
 
 def test_without_a_lake_it_exits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

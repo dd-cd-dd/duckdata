@@ -23,10 +23,10 @@ import duckdb
 import polars as pl
 
 from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
-from dd_scrape.fred import series
+from dd_scrape.fred import catalog, series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
-type FredTable = Literal["series.observations"]
+type FredTable = Literal["series.observations", "series._series"]
 type AsAtBasis = Literal["vintage", "first_vintage", "last_modified"]
 """What ``dd_as_at_date`` is: ``vintage``, the ALFRED vintage the value was published in;
 ``first_vintage``, the series' earliest ALFRED vintage, from when ALFRED tracked it, so the value
@@ -36,6 +36,10 @@ AS_AT_BASES: Final[tuple[AsAtBasis, ...]] = ("vintage", "first_vintage", "last_m
 
 RAW: Final[Mapping[series.Table, str]] = {n: table("raw", "fred.series", n) for n in series.COLUMNS}
 """Each ``lake.raw.fred.series`` table the builds read, by its ``dd_scrape`` name."""
+CATALOG: Final[Mapping[catalog.Table, str]] = {
+    n: table("raw", "fred.catalog", n) for n in catalog.SWEEPS
+}
+"""Each ``lake.raw.fred.catalog`` table the builds read, by its ``dd_scrape`` name."""
 VINTAGE_ZONE: Final = "America/Chicago"
 """ALFRED's vintages are US Central calendar dates: a vintage is dated from its midnight there."""
 _BEFORE_ANY: Final = date(1, 1, 1)

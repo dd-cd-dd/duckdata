@@ -97,34 +97,6 @@ _FRED_METADATA: list[tuple[str, pl.Schema, frozenset[str]]] = [
     )
     for name, columns, nullable in (
         (
-            "_series",
-            {
-                "series_id": pl.String,
-                "title": pl.String,
-                "units": pl.String,
-                "units_short": pl.String,
-                "frequency": pl.String,
-                "frequency_short": pl.String,
-                "seasonal_adjustment": pl.String,
-                "seasonal_adjustment_short": pl.String,
-                "observation_start": pl.Date,
-                "observation_end": pl.Date,
-                "first_date": pl.Date,
-                "last_date": pl.Date,
-                "latest_values": pl.Int64,
-                "publications": pl.Int64,
-                "last_publication": pl.Date,
-                "publication_periodicity": pl.String,
-                "last_updated": pl.Datetime("us", "UTC"),
-                "popularity": pl.Int64,
-                "group_popularity": pl.Int64,
-                "notes": pl.String,
-                "dd_tags": pl.List(pl.String),
-                "as_at_basis": pl.String,
-            },
-            {"last_publication", "notes"},
-        ),
-        (
             "_releases",
             {
                 "series_id": pl.String,
@@ -181,6 +153,7 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
             for t in QCEW_TABLES.values()
         ),
         (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, frozenset({"value"})),
+        (fred.SERIES.name, fred.SERIES.schema, fred.SERIES_NULLABLE),
         *_FRED_METADATA,
         *((t.name, t.schema, t.nullable) for t in clean_hmda.TABLES.values()),
     ]
