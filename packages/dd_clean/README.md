@@ -11,12 +11,15 @@ and writes the result (`dd_clean/_polars.py`). `describe` reads the raw tables a
 [narwhals](https://narwhals-dev.github.io/narwhals/) frames over DuckDB relations (`dd_clean/_lake.py`), so they never
 pass through Python. For FRED it reads `lake.raw.fred.series` and `lake.raw.fred.catalog` (landed by `dd-scrape fred`)
 and writes `lake.data.fred.series` (`observations`, `meta`), named `series.observations` and `series.meta` on the CLI
-([FRED](#fred-lakedatafredseries) below). Run it from the repo root: the lake is
+([FRED](#fred-lakedatafredseries) below). For HMDA it reads the snapshot files of `lake.raw.ffiec.hmda` (landed by
+`dd-scrape ffiec hmda fetch`) and writes the eight tables of `lake.data.hmda.mortgages`, named `mortgages.loans` and so
+on on the CLI ([HMDA](#hmda-lakedatahmdamortgages) below). Run it from the repo root: the lake is
 `duckdata.LAKE` (`ducklake:postgres:`), must be migrated
 (`incubate migrate`, which runs `incubator/V8__data_bls_ces.sql`, `V9__data_bls_qcew.sql`,
 `V10__data_bls_oews_by_question.sql`, `V12__data_bls_ces_by_question.sql`, `V13__data_bls_sae_by_question.sql`,
-`V14__data_bls_qcew_by_geography.sql`, `V18__data_fred_series.sql` and `V19__data_fred_series_meta.sql`) and must
-already hold the raw tables (`just seed` for BLS, `just refresh fred-catalog fred-series` for FRED).
+`V14__data_bls_qcew_by_geography.sql`, `V18__data_fred_series.sql`, `V19__data_fred_series_meta.sql` and
+`V22__data_hmda_mortgages.sql`) and must already hold the raw tables (`just seed` for BLS,
+`just refresh fred-catalog fred-series` for FRED, `dd-scrape ffiec hmda fetch` for HMDA).
 
 ## Tables (`lake.data.bls`)
 
@@ -173,6 +176,8 @@ uv run dd-clean bls describe qcew.qtrly_singlefile    # a raw QCEW table (never 
 uv run dd-clean bls build qcew.county_quarterly      # a QCEW table, by name only (the QCEW section below)
 uv run dd-clean fred build                            # both tables of lake.data.fred.series, observations first (the FRED section below)
 uv run dd-clean fred build series.meta                # just this one
+uv run dd-clean hmda build                            # the eight tables of lake.data.hmda.mortgages, every snapshot year (the HMDA section below)
+uv run dd-clean hmda build mortgages.loans --year 2024   # one table, one activity year
 ```
 
 `describe` prints one line per table (`lake.raw.bls.oews.series  6,023,970 rows  series_id String, ...`); `build` prints
@@ -408,6 +413,56 @@ build reproduces are in [`docs/knowledge-base/fred/series/clean_tables.md`](../.
   One bad series fails its whole table.
 - **Order.** `meta` reads `observations`, so build `observations` first; a `meta` built after a fetch that
   `observations` has not seen fails `lineage_reconcile`.
+
+## HMDA (`lake.data.hmda.mortgages`)
+
+```sh
+uv run dd-clean hmda build                                          # all eight tables, every snapshot year in raw
+uv run dd-clean hmda build mortgages.loans mortgages.applicants     # just these
+uv run dd-clean hmda build mortgages.loans --year 2024 --year 2025  # just these years
+```
+
+Reads the snapshot partitions of `lake.raw.ffiec.hmda.lar` and `ts` (`hmda.snapshot_<year>_lar`, `_ts`); the dynamic
+product stays in raw. Needs `incubator/V22__data_hmda_mortgages.sql` migrated and the snapshot files fetched
+(`dd-scrape ffiec hmda fetch`); `just refresh hmda` runs the fetch and then this build.
+
+| Table | Grain | Key | Rows, 2018-2025 (built 2026-12-08) |
+|---|---|---|---:|
+| `mortgages.filers` | filer x year (the Transmittal Sheet) | `(activity_year, lei)` | 39,262 |
+| `mortgages.loans` | LAR record | `(loan_id)` | 137,678,531 |
+| `mortgages.applicants` | applicant, plus the first co-applicant if any | `(loan_id, applicant_role)` | 202,206,485 |
+| `mortgages.underwriting` | LAR record | `(loan_id)` | 137,678,531 |
+| `mortgages.repayment_terms` | LAR record | `(loan_id)` | 137,678,531 |
+| `mortgages.origination_fees` | originated or purchased loan | `(loan_id)` | 89,050,188 |
+| `mortgages.subject_properties` | LAR record | `(loan_id)` | 137,678,531 |
+| `mortgages.census_tracts` | census tract x year | `(activity_year, census_tract)` | 627,934 |
+
+`loans` is the hub, one row per record of the public LAR keyed by `loan_id`, the raw row's DuckLake `rowid`; the other
+loan-grain tables join it `using (activity_year, loan_id)`, `filers` on `(activity_year, lei)` and `census_tracts` on
+`(activity_year, census_tract)` of `subject_properties`. Codes are labels, a yes/no code is a boolean, a free value is
+a number with a `<name>_status` (`reported`, `not_applicable`, `exempt`), repeat slots are a `varchar[]` with a status,
+and bands, outliers and typed sentinels are kept as published. Every column is described, with its measured presence
+and the raw code of each label, in `docs/knowledge-base/ffiec/hmda/hmda_clean_data_dictionary.md`; the design, the rule
+deriving every column, the checks, the traps and the figures a build reproduces are in
+[`docs/knowledge-base/ffiec/hmda/clean_tables.md`](../../docs/knowledge-base/ffiec/hmda/clean_tables.md).
+
+- **CLI.** `dd-clean hmda build` prints each table's rows as each year lands
+  (`lake.data.hmda.mortgages.loans 2024  12,229,298 rows`, padded to columns); a year that fails a check is logged
+  and keeps its previous rows, the other years and tables still run, and the exit status is 1. Measured on the live
+  lake 2026-12-08 (Postgres catalog): all eight tables and eight years in 15 min 27 s at 4.47 GB peak RSS, 8.14 GB in
+  550 files.
+- **One table and year per transaction, in bands.** A year of a loan-grain table does not fit in memory, so its
+  `rowid` range is split into bands of 1,000,000 and a polars IO source yields each band built and checked, read on a
+  second read-only connection, into one `insert` inside the transaction that deletes the year
+  (`dd_clean/hmda/_write.py`). `census_tracts` and `filers` are built whole and replaced. Every read of a build is
+  pinned to one lake snapshot.
+- **`loan_id` is valid for one load of raw.** A partition fetched again gets new row ids, so that year must be rebuilt
+  in every table; each table but `loans` and `filers` checks that `loans` holds this load's keys (`keys_in_loans`) and
+  fails otherwise.
+- **Order.** Tables are built `filers`, `loans`, then the rest, whatever order they are named in.
+- **Checks.** The code lists are each column's whole domain (`labels_found`): a raw value outside them fails the year
+  instead of becoming a null. The full list is in
+  [`clean_tables.md`](../../docs/knowledge-base/ffiec/hmda/clean_tables.md#what-a-build-guarantees).
 
 ## Development
 

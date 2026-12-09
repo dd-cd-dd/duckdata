@@ -4,15 +4,19 @@ Status: built as designed on 2026-12-08 (`incubator/V22__data_hmda_mortgages.sql
 `dd-clean hmda build`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
 is marked "measured on raw" when it was measured that day on the snapshot partitions of `duckdata.raw.ffiec.hmda` with
 the rule stated here, and "measured on a build" when every table and year was built from the live lake into a
-scratch DuckLake that day and the figure read back.
+scratch DuckLake that day and the figure read back. The tables were then built on the live lake the same day (all
+eight tables and eight years, exit 0: [Build](#build)), and the figures of this file that the clean tables can show
+were read again from them: where one differed, the built tables won.
 
 `duckdata.data.hmda.mortgages` models the 99-column public Loan/Application Register as eight narrower tables: a
 central `loans` table with one row per record, five tables that hang off it on one key, and two small tables at
 their own grain (the filer, the census tract). The schema name is the owner's and deliberately differs from the raw
 path `duckdata.raw.ffiec.hmda`. What the columns mean, and every limit a rule below rests on, is in
-[limitations.md](limitations.md); tables are written `mortgages.<table>` for `duckdata.data.hmda.mortgages.<table>`.
+[limitations.md](limitations.md); every column with its presence, labels and measured counts is in
+[hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md). Tables are written `mortgages.<table>` for
+`duckdata.data.hmda.mortgages.<table>`.
 
-| Table | Question | Grain | Key | Rows, 2018-2025 (measured on raw) |
+| Table | Question | Grain | Key | Rows, 2018-2025 (measured on raw and on the built tables) |
 |---|---|---|---|---:|
 | `loans` | What is this record, who filed it, how did it end, for how much | One LAR record | `(loan_id)` | 137,678,531 |
 | `applicants` | Who applied: ethnicity, race, sex, age band, score model | Applicant, plus first co-applicant if any | `(loan_id, applicant_role)` | 202,206,485 |
@@ -188,9 +192,11 @@ silently become a null. In the eight snapshot partitions the only tokens are `NA
 | Location code | `varchar`, kept only when well formed | no valid code was published |
 | Appended census value | number | no usable value: see each rule |
 
-Exemption is per data point, not per row: in 2024 the exempt count runs from 284,611 rows (`loan_term`) to 289,301
-(`aus_1`). The four non-amortizing flags are exempt together on every row of every snapshot, as are the two fee totals
-and the two channel columns (measured on raw); the two credit score types differ on 4 rows of 2019.
+Exemption is per data point, not per row: in 2024 the exempt count runs from 245,570 records (`denial_reason_1`,
+which OCC- and FDIC-supervised lenders report even when partially exempt) through 284,611 (`loan_term`, the least of
+the other columns) to 289,301 (`aus_1`), measured on the built tables. The four non-amortizing flags are exempt
+together on every row of every snapshot, as are the two fee totals and the two channel columns (measured on raw); the
+two credit score types differ on 4 rows of 2019.
 
 Known stray values, each mapped to the label `invalid` in any year (measured on raw; any other out-of-list value fails the
 build):
@@ -429,7 +435,7 @@ What closing cost the borrower: total loan costs or total points and fees, origi
 | `fee_total_status` | `varchar` | no | `lar.total_loan_costs, lar.total_points_and_fees` | `exempt` when both are `Exempt`; `not_applicable` when both are `NA`; `reported` when exactly one is a number. Any other combination fails the build. | One status for the two totals: they are one data point, exempt together |
 | `origination_charges` | `double` | yes | `lar.origination_charges` | Null when `origination_charges` is `NA` or `Exempt`; else `number(origination_charges)`. Dollars. 0 is a reported zero. | Borrower-paid part of the total, box A; 0 is real on piggy-back seconds |
 | `origination_charges_status` | `varchar` | no | `lar.origination_charges` | `not_applicable` when `origination_charges` is `NA`; `exempt` when `Exempt`; else `reported`. | Why the charge is null; its own data point, so it can differ from the total's |
-| `discount_points` | `double` | yes | `lar.discount_points` | Null when `NA` or `Exempt`; 0 when `''` (the FIG says to leave the field blank when no points were paid) on every loan; else `number(discount_points)`. Dollars. No filed 0 exists in any year, so a 0 is always a blank. A blank also sits beside a null `total_loan_costs` on 62,856 (2023) to 216,558 (2021) loans a year (2024: 60,512 with origination charges reported, 9,927 on the `total_points_and_fees` basis, where no Closing Disclosure exists, 6,508 with neither, 321 exempt), where it may be a missing value rather than a zero (measured on raw); `total_loan_costs is not null` keeps the CFPB's own reading. | Points paid by anyone, in dollars; 0 = the blank the FIG asks for when none |
+| `discount_points` | `double` | yes | `lar.discount_points` | Null when `NA` or `Exempt`; 0 when `''` (the FIG says to leave the field blank when no points were paid) on every loan; else `number(discount_points)`. Dollars. No filed 0 exists in any year, so a 0 is always a blank. A blank also sits beside a null `total_loan_costs` on 62,856 (2023) to 216,558 (2021) loans a year (2024: 67,247, of which 51,717 with origination charges reported and no total, 9,137 on the `total_points_and_fees` basis, where no Closing Disclosure exists, 6,124 with neither and 269 exempt; 77,268 loans of 2024 have such a blank in `discount_points` or `lender_credits`), where it may be a missing value rather than a zero (measured on the built tables); `total_loan_costs is not null` keeps the CFPB's own reading. | Points paid by anyone, in dollars; 0 = the blank the FIG asks for when none |
 | `discount_points_status` | `varchar` | no | `lar.discount_points` | `not_applicable` when `discount_points` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why points are null; a blank is a reported zero, not missing |
 | `lender_credits` | `double` | yes | `lar.lender_credits` | As `discount_points`, from `lender_credits`. | General lender credits only, a lower bound; 0 = the blank filed when none |
 | `lender_credits_status` | `varchar` | no | `lar.lender_credits` | `not_applicable` when `lender_credits` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why credits are null; a blank is a reported zero, not missing |
@@ -675,8 +681,14 @@ catalog (2026-12-08, bands of 1,000,000, `open_lake`'s defaults), peak RSS of th
 | `census_tracts` | 2.1 GB | 8 s | 45 s |
 
 All eight tables of the eight years: about 11 minutes, 8.1 GB on disk in 549 files (877 MB for 2018 to 1,568 MB for
-2021), the largest file 17.6 MB (under the 25 MiB Pages limit). The commit against the Postgres catalog was not
-measured. Every rebuild adds a full copy until snapshots are expired.
+2021), the largest file 17.6 MB (under the 25 MiB Pages limit). Every rebuild adds a full copy until snapshots are
+expired.
+
+The build on the live lake (2026-12-08, `dd-clean hmda build` with no argument, Postgres catalog, commits included):
+all eight tables and eight years, exit 0, 15 min 27 s wall, 4.47 GB peak RSS. The tables it wrote, measured on the
+lake afterwards: 550 files, 8.14 GB (`subject_properties` 2.26 GB in 144 files, `origination_fees` 1.38 GB, `underwriting`
+1.30 GB, `applicants` 1.17 GB, `loans` 1.05 GB, `repayment_terms` 0.97 GB, `census_tracts` 9.9 MB, `filers` 2.2 MB), the
+largest file 17.5 MB. Rows per table and year are those of the [reference table](#reference-figures-a-correct-build-reproduces).
 
 ## Deviations from the design
 
@@ -715,10 +727,10 @@ Nothing else differs: every table, column, type, row rule and reference figure a
   months, CLTV up to 100 billion. The FIG's own warning thresholds: `interest_rate <= 20` (and not between 0 and 0.5),
   `loan_term_months <= 600`, `combined_loan_to_value_ratio between 1.5 and 150`, `income_dollars < 10000000`.
   Sentinels typed as numbers survive (`1111`, `8888`, `999` in the term columns of 2018-2021, `1111` as a rate in
-  2018-2019); the same bounds remove them. The fee amounts have no bound either: one 2025 `total_loan_costs` of
-  $110,377,000,000 is 70.6% of the year's sum, and one 2019 `lender_credits` 47.3% of that year's; 137 loans of 2025
-  (146 of 2024) have `total_loan_costs` above `loan_amount_midpoint` and hold 70.8% of the 2025 sum. Prefer medians,
-  or bound with `total_loan_costs < loan_amount_midpoint`.
+  2018-2020: 364, 321 and 209 rows); the same bounds remove them. The fee amounts have no bound either: one 2025
+  `total_loan_costs` of $110,377,000,000 is 70.6% of the year's sum, and one 2019 `lender_credits` 47.3% of that
+  year's; 137 loans of 2025 (146 of 2024) have `total_loan_costs` above `loan_amount_midpoint` and hold 70.8% of the
+  2025 sum. Prefer medians, or bound with `total_loan_costs < loan_amount_midpoint`.
 - **Exempt is unknown, not "no".** A null yes/no flag, or a status of `exempt`, comes only from small banks and
   credit unions, so statistics on exemptable columns over-represent large lenders. Do not count
   `intro_rate_period_status = 'exempt'` as fixed rate or a null `open_end_line_of_credit` as closed-end.
@@ -775,7 +787,8 @@ code ([relationships_and_crosswalks.md](relationships_and_crosswalks.md)).
 ## Reference figures a correct build reproduces
 
 Rows per table and year, measured on raw 2026-12-08 with the row rules above and reproduced exactly by a build the same
-day (snapshot partitions as loaded on 2026-12-06; the 2025 snapshot was posted 2026-06-23, the others 2025-11-21):
+day and by the build on the live lake, whose tables hold these counts (snapshot partitions as loaded on 2026-12-06;
+the 2025 snapshot was posted 2026-06-23, the others 2025-11-21):
 
 | Year | `filers` | `loans`, `underwriting`, `repayment_terms`, `subject_properties` | `applicants` | `origination_fees` | `census_tracts` |
 |---|---:|---:|---:|---:|---:|
@@ -788,7 +801,8 @@ day (snapshot partitions as loaded on 2026-12-06; the 2025 snapshot was posted 2
 | 2024 | 4,908 | 12,229,298 | 17,820,590 | 7,449,365 | 83,890 |
 | 2025 | 4,782 | 13,543,606 | 19,841,571 | 8,405,955 | 83,917 |
 
-A build of every table and year also reproduced every figure below but 7, which is a property of raw.
+A build of every table and year also reproduced every figure below but 7, which is a property of raw; each of the
+others was read again from the tables of the live lake after its build.
 
 | # | Source | Query | Value |
 |---|---|---|---|
@@ -806,6 +820,6 @@ A build of every table and year also reproduced every figure below but 7, which 
 | 12 | Income, 2024 | `count(income_dollars), sum(income_dollars)` of `underwriting` 2024 | 10,453,014; 3,358,256,632,000 (measured on raw) |
 | 13 | Zero rates | `count(*)` of `repayment_terms` where `interest_rate = 0`, 2018-2025 | 0; 47,180; 67,813; 74,124; 57,865; 78,967; 82,473; 79,023 (measured on raw) |
 | 14 | Fee totals, 2024 | `count(total_loan_costs), count(total_points_and_fees)` of `origination_fees` 2024 | 5,503,315; 106,869 (measured on raw) |
-| 15 | Statuses of each number by year; label counts of each coded column | | not yet recorded; size on disk, build time and peak memory are under [Build](#build) |
+| 15 | Statuses of each number and label counts of each coded column, with the years they move in | Per column, the Presence cell of [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md) | measured on the built tables; size on disk, build time and peak memory are under [Build](#build) |
 
 The dynamic counts in [limitations.md](limitations.md#snapshot-and-dynamic) are not reference figures: they drift.

@@ -1,13 +1,13 @@
 # HMDA: Home Mortgage Disclosure Act public LAR and Transmittal Sheet, 2018+ (knowledge base)
 
-What the HMDA rows in the lake mean. How the files are fetched, their wire format and their release schedule are in the [sourcing file](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md). Field definitions and code lists are in the two data dictionaries listed under [Files](#files-in-this-directory). "Observed" means seen in the files or the lake (first on 2026-11-09); "unverified" means it could not be checked.
+What the HMDA rows in the lake mean. How the files are fetched, their wire format and their release schedule are in the [sourcing file](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md). Field definitions and code lists are in the data dictionaries listed under [Files](#files-in-this-directory): two for the raw tables, one for the clean tables. "Observed" means seen in the files or the lake (first on 2026-11-09); "unverified" means it could not be checked.
 
 ## What the dataset contains
 
 | Aspect | Value |
 |---|---|
 | Producer | Covered lenders file under Regulation C ([12 CFR part 1003](https://www.ecfr.gov/current/title-12/chapter-X/part-1003)); the CFPB publishes the data on behalf of the FFIEC ([CFPB HMDA page](https://www.consumerfinance.gov/data-research/hmda/)) |
-| Tables | `duckdata.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `duckdata.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Clean tables, typed and labelled, keyed by `loan_id`: `duckdata.data.hmda.mortgages` ([clean_tables.md](clean_tables.md)); in raw every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
+| Tables | `duckdata.raw.ffiec.hmda.lar`: the public Loan/Application Register (99 source columns). `duckdata.raw.ffiec.hmda.ts`: the public Transmittal Sheet (10 source columns). Clean tables, typed and labelled, keyed by `loan_id`: the eight tables of `duckdata.data.hmda.mortgages` (`loans`, `applicants`, `underwriting`, `repayment_terms`, `origination_fees`, `subject_properties`, `census_tracts`, `filers`), built from the snapshot files of 2018-2025 (137,678,531 records; [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md), [clean_tables.md](clean_tables.md)); in raw every column but `activity_year` and `lar_count` is text. The published catalog attaches as `duckdata` (`duckdata.raw.ffiec.hmda.lar`) |
 | Unit of observation, LAR | One record of a covered-loan application, origination, purchased loan or preapproval request on which the filer took final action in the year. A record is not a loan: `action_taken` says which kind it is |
 | Unit of observation, TS | One filing institution per year and product |
 | Universe | Closed-end mortgage loans and open-end lines of credit secured by a dwelling, reported by institutions that meet the Regulation C coverage tests. Not a census of mortgage lending ([coverage_and_universe.md](coverage_and_universe.md)) |
@@ -21,13 +21,27 @@ What the HMDA rows in the lake mean. How the files are fetched, their wire forma
 ## Identifiers
 
 - **`lei` + `activity_year`** identify the filer-year. Filer attributes beyond the TS (RSSD id, parent, assets) are not in the lake ([relationships_and_crosswalks.md](relationships_and_crosswalks.md#filer-reference-data)).
-- **There is no loan or application identifier** ([84 FR 649](https://www.govinfo.gov/content/pkg/FR-2019-01-31/html/2018-28404.htm)). The LAR has no primary key: records cannot be followed across years, matched between an originator and a purchaser, or matched between the snapshot and dynamic products.
+- **There is no loan or application identifier** ([84 FR 649](https://www.govinfo.gov/content/pkg/FR-2019-01-31/html/2018-28404.htm)). The LAR has no primary key: records cannot be followed across years, matched between an originator and a purchaser, or matched between the snapshot and dynamic products. The clean tables' `loan_id` is the raw row's id in the lake, not a loan number: it joins the clean tables to each other and to the raw row, and changes when raw is loaded again ([The loan key](clean_tables.md#the-loan-key)).
 - **`filename`** (`hmda.<snapshot|dynamic>_<year>_<lar|ts>`) is the partition and the product selector. Every query must fix it, otherwise each filing is counted twice.
 - **LAR to TS**: join on (`activity_year`, `upper(lei)`) within the same product: the 2018 and 2020 snapshot TS hold some LEIs in lowercase ([recipe](relationships_and_crosswalks.md#lar-to-ts)).
 
 ## Querying
 
-Fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)):
+In the clean tables (snapshot filings only) codes are labels, numbers are typed and each exemptable number has a `_status` that keeps "not applicable" and "exempt" apart. Fix `activity_year`, filter `action_taken`, and join on `loan_id` ([Using the tables](clean_tables.md#using-the-tables); every column: [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md)):
+
+```sql
+select l.loan_type, l.lien_status,
+       count(*) filter (where l.action_taken = 'originated') as originations,
+       count(*) filter (where l.action_taken = 'denied') / count(*) as denial_rate,
+       median(t.interest_rate) filter (where l.action_taken = 'originated') as median_rate
+from duckdata.data.hmda.mortgages.loans l
+join duckdata.data.hmda.mortgages.repayment_terms t using (activity_year, loan_id)
+where l.activity_year = 2025
+  and l.action_taken in ('originated', 'approved_not_accepted', 'denied', 'withdrawn', 'closed_incomplete')
+group by all;
+```
+
+The same from raw, which also holds the dynamic product and the columns the clean tables leave out: fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)). Both queries return the same eight rows (run 2026-12-09: 3,766,901 conventional first-lien originations at a median rate of 6.625, 15.1% of such applications denied):
 
 ```sql
 select derived_loan_product_type,
@@ -79,6 +93,7 @@ For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 mi
 |---|---|
 | [hmda_lar_data_dictionary.md](hmda_lar_data_dictionary.md) | Every `lar` column: type, presence, codes, observed oddities |
 | [hmda_ts_data_dictionary.md](hmda_ts_data_dictionary.md) | Every `ts` column |
+| [hmda_clean_data_dictionary.md](hmda_clean_data_dictionary.md) | Every column of the eight `duckdata.data.hmda.mortgages` tables: type, presence with counts measured on the built tables, labels with their raw codes, traps |
 | [coverage_and_universe.md](coverage_and_universe.md) | What a record is, who reports, thresholds, partial exemption, snapshot vs dynamic |
 | [public_file_modifications_and_sentinels.md](public_file_modifications_and_sentinels.md) | What the public file removes or bins; every non-value token |
 | [derived_fields.md](derived_fields.md) | Decision rules for the CFPB-derived columns |

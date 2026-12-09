@@ -70,7 +70,7 @@ Applicable from 2018 data; [12 CFR 1003.3(d)](https://www.consumerfinance.gov/ru
 | Threshold | Fewer than 500 closed-end mortgage loans in each of the two preceding calendar years; separately, fewer than 500 open-end lines of credit |
 | Disqualification | For an insured depository institution (not a credit union): a CRA rating of "needs to improve" at each of the two most recent examinations, or "substantial noncompliance" at the most recent one (1003.3(d)(6)) |
 | What may be omitted | 26 data points (pricing, fees, terms, underwriting, property value, channel and product flags). Column lists: [Non-value tokens](public_file_modifications_and_sentinels.md#non-value-tokens) |
-| Choice | Per data point: an eligible filer may still report any of them, and must then report every field of that data point (1003.3(d)(4)). The token counts therefore differ by column (284,611 to 289,301 rows in the 2024 snapshot; observed) |
+| Choice | Per data point: an eligible filer may still report any of them, and must then report every field of that data point (1003.3(d)(4)). The token counts therefore differ by column (245,570 rows for `denial_reason_1` to 289,301 for `aus_1` in the 2024 snapshot, 284,611 the fewest elsewhere; observed) |
 | In the file | Free-value columns read `Exempt`; coded columns read `1111`. A partially exempt filer may write `NA` instead where the field also does not apply (comment 3(d)(4)-3). `1111` is also a legitimate number in `income`, the fee columns and the `tract_*` columns |
 | Enforcement | Eligibility is checked only by confirm-only edits (Q646, Q647), and only from 2019 data ([FIG 2024](https://files.ffiec.cfpb.gov/documentation/2024-hmda-fig.pdf)). A few nondepository filers carry exempt tokens (observed) |
 
