@@ -45,9 +45,9 @@ EXPECTED: list[tuple[object, ...]] = [
 """The rows ``oews.series`` must hold, without the release's year, methodology and lineage."""
 
 
-def test_write_decodes_every_kind_of_series(lake: Execute, raw: Mapping[str, pl.DataFrame]) -> None:
-    with open_lake("write") as con:
-        write_oews_series(con, build_oews_series(con))
+@pytest.mark.usefixtures("read_built")
+def test_write_decodes_every_kind_of_series(raw: Mapping[str, pl.DataFrame]) -> None:
+    with open_lake() as con:
         held: pl.DataFrame = pl.DataFrame(con.sql(f"from {OEWS_SERIES.name} order by series_id"))
     assert held.drop("year", "methodology_code", *LINEAGE).rows() == EXPECTED
     # the observation's lineage, never the build's clock

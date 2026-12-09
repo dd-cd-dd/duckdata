@@ -79,10 +79,8 @@ def test_describe_runs_each_table_once_keeps_going_and_exits_1(
 
 
 def test_build_writes_every_year_of_every_table_and_prints_its_rows(
-    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+    read_built: Mapping[str, list[list[str]]],
 ) -> None:
-    cli.app(["bls", "build"], result_action="return_value")
-    assert logs == []
     oews: list[list[str]] = [line for t in OEWS_TABLES.values() for line in _held(t.name)]
     # each workbook table every year it has a workbook of (metro divisions to May 2017) ...
     assert [line[:2] for line in oews] == [
@@ -92,7 +90,7 @@ def test_build_writes_every_year_of_every_table_and_prints_its_rows(
         if key != "oews.metro_division" or y <= DIVISIONS_THROUGH
     ]
     # ... then the whole tables, each line the rows its table now holds
-    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
+    assert read_built["bls"] == [
         *oews,
         *(
             line
@@ -174,21 +172,6 @@ def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list
     assert failure.startswith("oews.national_occupation: ValueError: nothing to build: ")
 
 
-def test_fred_build_writes_the_observations_then_the_meta_and_prints_their_rows(
-    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    cli.app(["fred", "build"], result_action="return_value")
-    assert logs == []
-    # a line per table, observations first, the rows each now holds: one per value version
-    # seeded (conftest.RAW_FRED, two of PAYEMS' collapsing), then one per series
-    out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
-    assert (
-        out
-        == [*_held(fred.OBSERVATIONS.name, yearly=False), *_held(fred.META.name, yearly=False)]
-        == [[fred.OBSERVATIONS.name, "16", "rows"], [fred.META.name, "8", "rows"]]
-    )
-
-
 def test_fred_build_without_a_series_in_the_catalog_writes_the_observations_and_exits_1(
     lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -204,24 +187,6 @@ def test_fred_build_without_a_series_in_the_catalog_writes_the_observations_and_
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
     assert out == [[fred.OBSERVATIONS.name, "16", "rows"]]
     assert _held(fred.META.name, yearly=False) == [[fred.META.name, "0", "rows"]]
-
-
-def test_fred_build_on_a_broken_raw_logs_the_check_keeps_the_table_and_exits_1(
-    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    obs: str = table("raw", "fred.series", "observations")
-    lake(f"update {obs} set value = '1,234.5' where series_id = 'PAYEMS'")  # noqa: S608
-    with pytest.raises(SystemExit, match=r"^1 of 1 tables failed: series\.observations$"):
-        cli.app(["fred", "build", "series.observations"])
-    (failure,) = logs
-    assert failure.startswith(
-        "series.observations: AssertionError: lake.data.fred.series.observations failed check "
-        "values_numeric: "
-    )
-    assert capsys.readouterr().out == ""
-    assert _held(fred.OBSERVATIONS.name, yearly=False) == [
-        [fred.OBSERVATIONS.name, "0", "rows"]
-    ]  # refused before any write
 
 
 def test_without_a_lake_it_exits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

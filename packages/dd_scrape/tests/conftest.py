@@ -1,5 +1,6 @@
 """Shared offline fixtures: a canned niquests adapter in place of the socket, no real sleeping, and
-a real lake in ``tmp_path``.
+a real lake in ``tmp_path`` (a clone of the session's migrated repo lake, the root conftest's
+``hatched``).
 
 The canned body goes through a real urllib3 ``HTTPResponse`` (``Content-Length`` enforced, gzip
 decoded by niquests), so request headers, status handling, ``raise_for_status`` and tenacity's
@@ -9,16 +10,14 @@ retries are all exercised; only the socket is missing. No test touches the netwo
 import http
 import importlib.abc
 import io
-import shutil
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
-from typing import Final, override
+from typing import override
 
-import duckdb
 import niquests
 import polars as pl
 import pytest
@@ -34,8 +33,6 @@ type Sent = list[tuple[str, str, dict[str, str]]]
 """Every attempt the adapter saw: ``(method, url, request headers)``."""
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` runs one query with the lake attached as ``lake``."""
-INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
-"""The repo's real egg and migrations: the test lake is hatched exactly as ``incubate`` would."""
 
 
 class Canned(HTTPAdapter):
@@ -133,37 +130,30 @@ def logs() -> Iterator[list[str]]:
     logger.remove(sink)
 
 
-@pytest.fixture(scope="session")
-def template(database: Callable[[str], str]) -> str:
-    """The database holding ``hatched``'s catalog, which each test's ``catalog`` copies."""
-    return database("template1")
+@pytest.fixture
+def lake_db(
+    tmp_path: Path, clone: Callable[[tuple[Path, str], Path], str], hatched: tuple[Path, str]
+) -> tuple[Path, str]:
+    """The lake ``lake`` attaches: a clone of the session's migrated lake, the test's own.
 
-
-@pytest.fixture(scope="session")
-def hatched(tmp_path_factory: pytest.TempPathFactory, template: str) -> Path:
-    """The real lake hatched and migrated once per session (``egg.sql`` then every ``V<n>__*.sql``
-    in version order, as ``incubate init`` and ``incubate migrate`` would); ``lake`` copies it.
+    A module whose tests each write only tables no other test of it touches, wholly replaced
+    (create or replace, or delete and insert in one transaction), and compare snapshot counts only
+    within the test, overrides it with one module-scoped clone they all share.
     """
-    root: Path = tmp_path_factory.mktemp("hatched")
-    (root / "duckdata").mkdir()
-    migrations: list[Path] = sorted(
-        INCUBATOR.glob("V*__*.sql"), key=lambda p: int(p.name[1:].partition("__")[0])
-    )
-    with pytest.MonkeyPatch.context() as mp, duckdb.connect() as con:
-        mp.chdir(root)
-        mp.setenv("PGDATABASE", template)
-        for migration in [INCUBATOR / "egg.sql", *migrations]:
-            con.execute(migration.read_text(encoding="utf-8"))
-    return root / "duckdata"
+    return tmp_path, clone(hatched, tmp_path)
 
 
 @pytest.fixture
-def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hatched: Path, catalog: str) -> Lake:
-    """A fresh copy of the session's migrated lake in ``tmp_path`` and ``catalog``, chdir'd into so
-    ``duckdata.LAKE`` resolves to it; ``lake(sql)`` runs on a writable ``open_lake`` (UTC session)
-    and reads the result back into polars through DuckDB's Arrow C stream (no pyarrow).
+def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lake_db: tuple[Path, str]) -> Lake:
+    """``lake_db`` attached from ``tmp_path``, chdir'd into so ``duckdata.LAKE`` resolves to it (a
+    shared lake's ``duckdata/`` is symlinked in, so cwd-relative caches stay the test's own);
+    ``lake(sql)`` runs on a writable ``open_lake`` (UTC session) and reads the result back into
+    polars through DuckDB's Arrow C stream (no pyarrow).
     """
-    shutil.copytree(hatched, tmp_path / "duckdata")
+    root, name = lake_db
+    if root != tmp_path:
+        (tmp_path / "duckdata").symlink_to(root / "duckdata", target_is_directory=True)
+    monkeypatch.setenv("PGDATABASE", name)
     monkeypatch.chdir(tmp_path)
 
     def _query(sql: str) -> pl.DataFrame:

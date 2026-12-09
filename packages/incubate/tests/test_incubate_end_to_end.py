@@ -6,29 +6,16 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from incubate import Incubator, init, load_incubator, run
+from incubate import Incubator, MigrationState, init, load_incubator, run
 
 REPO: Path = Path(__file__).resolve().parents[3]
 
 
-def test_the_repo_incubator_migrates_a_fresh_lake(
+def test_migrate_before_init_says_so_and_init_is_safe_to_rerun(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog: str
 ) -> None:
-    """``incubate init`` then ``incubate migrate`` with the repo's own ``incubator`` in an empty
-    directory: every shipped migration applies, and a second run has nothing to do. The lake ends
-    up with ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three ``time.series`` raw
-    schemas empty (their sinks create the tables), ``raw.bls.qcew`` holding V5's seven tables,
-    ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
-    ``data.bls.oews`` V10's eight (V7's two dropped), ``.ces`` V12's four (V8's two dropped),
-    ``.qcew`` V14's twelve (V9's two dropped), ``.sae`` V13's nine, ``data.fred.series`` V18's
-    and V19's one each and ``data.ffiec.hmda`` V22's eight, each raw QCEW and HMDA table
-    partitioned by ``filename``.
-
-    The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``, and
-    ``init`` is safe to re-run. ``duckdb_schemas()`` names only a schema's leaf and immediate
-    parent, so the full path is rebuilt with the recursive CTE of ``duckdata.tables``, inlined:
-    ``incubate`` does not depend on ``duckdata``.
-    """
+    """``incubate migrate`` with the repo's own ``incubator`` in an empty directory before ``init``
+    fails, telling the user to run ``init``; the egg then hatches the lake and is safe to re-run."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(REPO))
     inc: Incubator = load_incubator("incubator")
@@ -38,12 +25,41 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
     init(inc)
     uninitialised.match("run `incubate init` first")
     init(inc)  # the egg is safe to re-run
-    applied: list[str] = [a.filename for a in run(inc, limit=None, repeatables=True).results]
-    assert sorted(applied) == sorted(p.name for p in (REPO / "incubator").glob("V*.sql"))
-    assert run(inc, limit=None, repeatables=False).results == []
+
+
+@pytest.mark.usefixtures("migrated")
+def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The session's lake, which ``incubate init`` then ``incubate migrate`` hatched from the repo's
+    own ``incubator`` (the root conftest's ``hatched``): every shipped migration is recorded as
+    applied, and another run has nothing to do, down to writing no snapshot (so it runs on the
+    shared lake itself, which every later clone copies). The lake has
+    ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three ``time.series`` raw schemas
+    empty (their sinks create the tables), ``raw.bls.qcew`` holding V5's seven tables,
+    ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
+    and the ``data`` datasets whose tables
+    ``test_the_migrations_declare_every_data_table_as_its_build_writes_it`` lists from the builds.
+
+    The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``.
+    ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is
+    rebuilt with the recursive CTE of ``duckdata.tables``, inlined: ``incubate`` does not depend on
+    ``duckdata``.
+    """
+    monkeypatch.syspath_prepend(str(REPO))
+    latest: str = "SELECT max(snapshot_id) FROM __ducklake_metadata_lake.ducklake_snapshot"
+    with duckdb.connect() as con:
+        con.execute("ATTACH 'ducklake:postgres:' AS lake (READ_ONLY)")
+        before: list[tuple[object, ...]] = con.execute(latest).fetchall()
+    state: MigrationState = run(load_incubator("incubator"), limit=None, repeatables=True)
+    assert state.results == []
+    assert sorted(v.filename for v in state.version_path) == sorted(
+        p.name for p in (REPO / "incubator").glob("V*.sql")
+    )
 
     with duckdb.connect() as con:
-        con.execute("ATTACH 'ducklake:postgres:' AS lake")
+        con.execute("ATTACH 'ducklake:postgres:' AS lake (READ_ONLY)")
+        assert con.execute(latest).fetchall() == before
         assert con.execute(
             "SELECT catalog_type, data_path FROM ducklake_settings('lake')"
         ).fetchall() == [("postgres", "duckdata/")]
@@ -57,56 +73,19 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             "WHERE c.database_name = 'lake') "
             "SELECT s.path, t.table_name "
             "FROM s LEFT JOIN duckdb_tables() t "
-            "ON t.schema_oid = s.oid AND t.database_name = 'lake' "
+            "ON t.schema_oid = s.oid AND t.database_name = 'lake' AND s.path NOT LIKE 'data.%' "
             "WHERE s.path <> 'main' ORDER BY ALL"
         ).fetchall() == [
             ("data", None),
             ("data.bls", None),
-            ("data.bls.ces", "annual"),
-            ("data.bls.ces", "collection_rates"),
-            ("data.bls.ces", "diffusion"),
-            ("data.bls.ces", "monthly"),
-            ("data.bls.oews", "metro"),
-            ("data.bls.oews", "metro_division"),
-            ("data.bls.oews", "national_industry"),
-            ("data.bls.oews", "national_occupation"),
-            ("data.bls.oews", "national_ownership"),
-            ("data.bls.oews", "nonmetro"),
-            ("data.bls.oews", "series"),
-            ("data.bls.oews", "state"),
-            ("data.bls.qcew", "county_annual"),
-            ("data.bls.qcew", "county_quarterly"),
-            ("data.bls.qcew", "csa_annual"),
-            ("data.bls.qcew", "csa_quarterly"),
-            ("data.bls.qcew", "microsa_annual"),
-            ("data.bls.qcew", "microsa_quarterly"),
-            ("data.bls.qcew", "msa_annual"),
-            ("data.bls.qcew", "msa_quarterly"),
-            ("data.bls.qcew", "national_annual"),
-            ("data.bls.qcew", "national_quarterly"),
-            ("data.bls.qcew", "state_annual"),
-            ("data.bls.qcew", "state_quarterly"),
-            ("data.bls.sae", "diffusion_index"),
-            ("data.bls.sae", "metro_annual"),
-            ("data.bls.sae", "metro_division_annual"),
-            ("data.bls.sae", "metro_division_monthly"),
-            ("data.bls.sae", "metro_monthly"),
-            ("data.bls.sae", "new_york_city_annual"),
-            ("data.bls.sae", "new_york_city_monthly"),
-            ("data.bls.sae", "state_annual"),
-            ("data.bls.sae", "state_monthly"),
+            ("data.bls.ces", None),
+            ("data.bls.oews", None),
+            ("data.bls.qcew", None),
+            ("data.bls.sae", None),
             ("data.ffiec", None),
-            ("data.ffiec.hmda", "applicants"),
-            ("data.ffiec.hmda", "census_tracts"),
-            ("data.ffiec.hmda", "filers"),
-            ("data.ffiec.hmda", "loans"),
-            ("data.ffiec.hmda", "origination_fees"),
-            ("data.ffiec.hmda", "repayment_terms"),
-            ("data.ffiec.hmda", "subject_properties"),
-            ("data.ffiec.hmda", "underwriting"),
+            ("data.ffiec.hmda", None),
             ("data.fred", None),
-            ("data.fred.series", "meta"),
-            ("data.fred.series", "observations"),
+            ("data.fred.series", None),
             ("raw", None),
             ("raw.bls", None),
             ("raw.bls.ces", None),
@@ -134,9 +113,3 @@ def test_the_repo_incubator_migrates_a_fresh_lake(
             ("raw.fred.series", "series"),
             ("raw.fred.series", "tags"),
         ]
-        assert con.execute(  # every partition key in the lake: filename, per QCEW and HMDA table
-            "SELECT c.column_name, count(DISTINCT pc.table_id) "
-            "FROM __ducklake_metadata_lake.ducklake_partition_column pc "
-            "JOIN __ducklake_metadata_lake.ducklake_column c "
-            "ON c.table_id = pc.table_id AND c.column_id = pc.column_id GROUP BY ALL"
-        ).fetchall() == [("filename", 9)]

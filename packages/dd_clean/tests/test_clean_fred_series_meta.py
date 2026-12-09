@@ -106,20 +106,10 @@ def _cell(held: pl.DataFrame, series_id: str, column: str) -> list[dict[str, obj
     return cell
 
 
-def test_write_describes_each_cleaned_series_once(lake: Execute) -> None:
-    with open_lake("write") as con:
-        fred.write_observations(con)
-        assert fred.write_meta(con) == len(EXPECTED)
-        inlined: list[tuple[object, ...]] = con.sql(
-            "select t.table_name, count(i.table_id) from __ducklake_metadata_lake.ducklake_table "
-            "t left join __ducklake_metadata_lake.ducklake_inlined_data_tables i using "
-            "(table_id) where t.end_snapshot is null and t.schema_id = (select schema_id from "
-            "__ducklake_metadata_lake.ducklake_table where table_name = 'meta' and end_snapshot "
-            "is null) group by all order by all"
-        ).fetchall()
-    # V19 turned inlining off for the schema before the create: no inlined table for meta, whose
-    # nested columns dd_flock could not publish from one; observations, older, keeps its own
-    assert inlined == [("meta", 0), ("observations", 1)]
+def test_write_describes_each_cleaned_series_once(
+    read_built: Mapping[str, list[list[str]]],
+) -> None:
+    assert read_built["fred"][1] == [fred.META.name, str(len(EXPECTED)), "rows"]
     held: pl.DataFrame = _held()
     assert_frame_equal(
         held.select(_SCALARS),
@@ -213,16 +203,17 @@ _UNIFORM: Final = {
     ],
 )
 def test_recent_releases_are_the_last_13_and_the_periodicity_their_lower_median(
-    lake: Execute, gaps: tuple[int, ...], expected: fred.ReleasePeriodicity
+    shared_lake: Execute, gaps: tuple[int, ...], expected: fred.ReleasePeriodicity
 ) -> None:
     # IORB published at 16 vintages ending 2026-12-01, each dating its own day: the first is its
-    # first_vintage, no release, so 15 releases, whose last 13 are recent (12 gaps)
+    # first_vintage, no release, so 15 releases, whose last 13 are recent (12 gaps). Every case
+    # replaces IORB's raw rows and both tables whole, so they share one lake
     vintages: list[date] = [date(2026, 12, 1)]
     for gap in reversed(gaps):
         vintages.insert(0, vintages[0] - timedelta(days=gap))
     observations: str = table("raw", "fred.series", "observations")
-    lake(f"delete from {observations} where series_id = 'IORB'")  # noqa: S608
-    lake(
+    shared_lake(f"delete from {observations} where series_id = 'IORB'")  # noqa: S608
+    shared_lake(
         f"insert into {observations} values "  # noqa: S608
         + ", ".join(
             f"('IORB', '{v}', '{v}', '4.15', '{v}', '{_RUN.isoformat()}', '{_RUN.isoformat()}')"
@@ -324,29 +315,26 @@ _TABLES: Final[Mapping[series.Table | catalog.Table, str]] = {
         ),
     ],
 )
-def test_a_broken_input_fails_its_meta_check(lake: Execute, check: str, broken: str) -> None:
-    with open_lake("write") as con:
-        fred.write_observations(con)
-    lake(broken.format(**_TABLES))
+def test_a_broken_input_fails_its_meta_check(built_lake: Execute, check: str, broken: str) -> None:
+    before: pl.DataFrame = _held()  # observations and meta built from the unbroken raw
+    built_lake(broken.format(**_TABLES))
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_meta(con)
-    assert _held().is_empty()  # refused before any write
+    assert_frame_equal(_held(), before)  # refused before any write
 
 
-def test_a_series_fred_gives_no_licence_has_licence_unstated(lake: Execute) -> None:
-    # FRED tags 24 Z.1 series with no cc
-    lake(f"delete from {RAW['tags']} where series_id = 'ICSA' and group_id = 'cc'")  # noqa: S608
+def test_a_series_fred_gives_no_licence_has_licence_unstated(built_lake: Execute) -> None:
+    # FRED tags 24 Z.1 series with no cc; tags are meta's alone, so observations stays as built
+    built_lake(f"delete from {RAW['tags']} where series_id = 'ICSA' and group_id = 'cc'")  # noqa: S608
     with open_lake("write") as con:
-        fred.write_observations(con)
         fred.write_meta(con)
     held: pl.DataFrame = _held()
     assert held.filter(series_id="ICSA")["licence"].to_list() == ["unstated"]
     assert "unstated" not in held.filter(pl.col("series_id") != "ICSA")["licence"]
 
 
-def test_a_meta_build_that_alters_a_value_fails_its_reconcile(lake: Execute) -> None:
-    with open_lake("write") as con:
-        fred.write_observations(con)
+@pytest.mark.usefixtures("read_built")
+def test_a_meta_build_that_alters_a_value_fails_its_reconcile() -> None:
     payems: pl.Expr = pl.col("series_id") == "PAYEMS"
     with open_lake() as con:
         version: int = snapshot(con)

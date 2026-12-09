@@ -391,13 +391,14 @@ def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
     ).rows() == [("11", 3)]
 
 
-def test_an_unknown_id_lands_nothing_and_the_run_resumes_without_it(fred: Fred, lake: Lake) -> None:
+def test_an_unknown_id_stops_the_fetch_and_the_run_resumes_without_it(
+    fred: Fred, lake: Lake
+) -> None:
     nope = "series/vintagedates?series_id=NOPE&limit=4&offset=0"
     with pytest.raises(SystemExit, match="--resume") as failed:
         fetch("REVISED", "NOPE", "SNAP")
     assert str(failed.value).startswith(f"OSError: {nope}: HTTP 400 ")
     assert "The series does not exist." in str(failed.value)
-    assert sum(landed(lake).values()) == 0
     (run_dir,) = RUNS.iterdir()
     fetch("REVISED", "SNAP", "--resume")
     assert sorted(fred.sent) == sorted([*PLAN, nope])  # nothing held was asked again

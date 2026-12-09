@@ -112,17 +112,18 @@ PINS: list[tuple[SaeTable, dict[str, object], dict[str, object]]] = [
 
 
 def test_write_holds_one_row_per_published_cell_built_a_year_at_a_time(
-    lake: Execute, raw: Mapping[str, pl.DataFrame], monkeypatch: pytest.MonkeyPatch
+    read_built: Mapping[str, list[list[str]]], raw: Mapping[str, pl.DataFrame]
 ) -> None:
-    """Every table through ``write_sae`` and its checks, a slice per year."""
+    """Every table through ``write_sae`` and its checks, a slice per year (``session_built``)."""
     stamps: list[tuple[object, ...]] = (
         raw["sm.data.1.AllData"].select(AS_AT_DATE, SOURCED_AT).unique().rows()
     )
-    monkeypatch.setattr("dd_clean.bls._sae._BAND", 1)
+    assert [line for line in read_built["bls"] if line[0].startswith("lake.data.bls.sae.")] == [
+        [target, str(len(EXPECTED[name])), "rows"] for name, (target, _, _) in SAE_TABLES.items()
+    ]
     written: dict[SaeTable, pl.DataFrame] = {}
-    with open_lake("write") as con:
+    with open_lake() as con:
         for name, (target, schema, key) in SAE_TABLES.items():
-            assert write_sae(con, name) == len(EXPECTED[name]), name
             written[name] = pl.DataFrame(verified(con, target, schema).order(", ".join(key)))
     for name, rows in written.items():
         dimensions: list[str] = [
@@ -160,8 +161,9 @@ def test_industry_level_and_supersector_by_code_then_shape() -> None:
         pytest.param(40, [(-(2**15), 2025), (2026, 2**15 - 1)], id="split-between-years"),
     ],
 )
+@pytest.mark.usefixtures("read_lake")
 def test_bands_start_at_a_year_and_cover_every_year(
-    lake: Execute, monkeypatch: pytest.MonkeyPatch, band: int, bands: list[tuple[int, int]]
+    monkeypatch: pytest.MonkeyPatch, band: int, bands: list[tuple[int, int]]
 ) -> None:
     monkeypatch.setattr("dd_clean.bls._sae._BAND", band)
     with open_lake() as con:
@@ -186,9 +188,8 @@ def test_write_refuses_an_empty_build(lake: Execute) -> None:
         write_sae(con, "sae.new_york_city_annual")
 
 
-def test_values_reconcile_refuses_a_lost_job_and_a_year_raw_does_not_publish(
-    lake: Execute,
-) -> None:
+@pytest.mark.usefixtures("read_lake")
+def test_values_reconcile_refuses_a_lost_job_and_a_year_raw_does_not_publish() -> None:
     with open_lake() as con:
         built: pl.DataFrame = build_sae(con, "sae.metro_monthly").collect()
         tampered: pl.DataFrame = pl.concat(
@@ -384,19 +385,23 @@ def _industry(code: str, name: str) -> str:
     ],
 )
 def test_a_broken_invariant_fails_its_check_and_keeps_the_previous_rows(
-    lake: Execute, name: SaeTable, mutations: list[str], check: str, offending: str
+    built_lake: Execute,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    name: SaeTable,
+    mutations: list[str],
+    check: str,
+    offending: str,
 ) -> None:
     """Checked a slice per year, as the checks of a large table are."""
     target, schema, _ = SAE_TABLES[name]
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr("dd_clean.bls._sae._BAND", 1)
-        with open_lake("write") as con:
+    with open_lake() as con:  # the table as built from the unbroken raw
+        before: pl.DataFrame = pl.DataFrame(verified(con, target, schema))
+    for sql in mutations:
+        built_lake(sql)
+    monkeypatch.setattr("dd_clean.bls._sae._BAND", 1)
+    with open_lake("write") as con:
+        with pytest.raises(AssertionError, match=rf"{target} failed check {check}: ") as e:
             write_sae(con, name)
-            before: pl.DataFrame = pl.DataFrame(verified(con, target, schema))
-        for sql in mutations:
-            lake(sql)
-        with open_lake("write") as con:
-            with pytest.raises(AssertionError, match=rf"{target} failed check {check}: ") as e:
-                write_sae(con, name)
-            assert offending in str(e.value)
-            assert_frame_equal(pl.DataFrame(verified(con, target, schema)), before)
+        assert offending in str(e.value)
+        assert_frame_equal(pl.DataFrame(verified(con, target, schema)), before)

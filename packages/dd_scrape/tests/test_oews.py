@@ -124,6 +124,19 @@ def zipped(members: Mapping[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+@pytest.fixture(scope="module")
+def lake_db(
+    clone: Callable[[tuple[Path, str], Path], str],
+    hatched: tuple[Path, str],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Path, str]:
+    """One lake for the module: each test creates or replaces tables no other test here writes
+    (``oe.occupation`` and ``oe.release``; ``oe.data.1.AllData``; ``oe.oesm12all`` and
+    ``oe.oesm25all``; ``oe.oesm13all``) and counts snapshots from its own start."""
+    root = tmp_path_factory.mktemp("oews_lake")
+    return root, clone(hatched, root)
+
+
 def started_run(tmp_path: Path, at: datetime) -> Run:
     """A run at ``at`` under ``tmp_path``, its ``bls.oews`` directory created."""
     run = Run(at, tmp_path)
@@ -360,12 +373,12 @@ def test_history_failures_leave_the_previous_table_standing(
 ) -> None:
     """A name that is no history file, a missing zip (a 301 to BLS's home page), a body that is no
     zip, a zip without exactly one workbook and a header of another year or spelling each raise and
-    commit nothing; a failed download keeps no raw file."""
+    commit nothing; a failed download keeps no raw file. 2013's workbook has 2012's 29 columns."""
     book: bytes = workbook(HEADER_2012, ROWS_2012)
     good: bytes = zipped({"all_oes_data_2012.xlsx": book})
     ok: dict[str, str] = {"Last-Modified": LAST_MODIFIED}
     serve(200, {**ok, "Content-Length": str(len(good))}, good)
-    assert oews.fetch(started_run(tmp_path, AT), "oe.oesm12all", OewsArgs()).rows == 2
+    assert oews.fetch(started_run(tmp_path, AT), "oe.oesm13all", OewsArgs()).rows == 2
     snapshots: int = lake("from lake.snapshots()").height
     run = started_run(tmp_path, LATER)
 
@@ -376,14 +389,14 @@ def test_history_failures_leave_the_previous_table_standing(
         with pytest.raises(ValueError, match="not a oe file"):
             oews.fetch(run, name, OewsArgs(force=True))
     with pytest.raises(ValueError, match="HEAD answered 301"):
-        oews.fetch(run, "oe.oesm12all", OewsArgs())
+        oews.fetch(run, "oe.oesm13all", OewsArgs())
     with pytest.raises(ValueError, match="HTTP 301"):
         oews.fetch(run, "oe.oesm10all", OewsArgs())  # never published: nothing held, so a GET
     assert [m for m, *_ in sent] == ["HEAD", "GET"]  # no redirect followed, no bad name requested
     html: bytes = b"<html><body>Occupational Employment and Wage Statistics</body></html>"
     serve(200, {**ok, "Content-Length": str(len(html))}, html)
     with pytest.raises(zipfile.BadZipFile):
-        oews.fetch(run, "oe.oesm12all", OewsArgs(force=True))
+        oews.fetch(run, "oe.oesm13all", OewsArgs(force=True))
     for members, count in [
         ({"a/all_oes_data_2012.xlsx": book, "a/field_descriptions.XLSX": book}, 2),
         ({"national_2012_dl.xls": book, "readme.txt": b"x"}, 0),
@@ -391,15 +404,15 @@ def test_history_failures_leave_the_previous_table_standing(
         body: bytes = zipped(members)
         serve(200, {**ok, "Content-Length": str(len(body))}, body)
         with pytest.raises(ValueError, match=rf"{count} zip members named \*\.xlsx, expected 1"):
-            oews.fetch(run, "oe.oesm12all", OewsArgs(force=True))
+            oews.fetch(run, "oe.oesm13all", OewsArgs(force=True))
     assert list(run.dir("bls.oews").iterdir()) == []
     for name, header in [
-        ("oe.oesm12all", [h.replace("tot_emp", "total_emp") for h in HEADER_2012]),
-        ("oe.oesm12all", HEADER_2025),  # 2025's 32 columns in a 2012 file
+        ("oe.oesm13all", [h.replace("tot_emp", "total_emp") for h in HEADER_2012]),
+        ("oe.oesm13all", HEADER_2025),  # 2025's 32 columns in a 2013 file
     ]:
         (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(workbook(header, [{}])))
         with pytest.raises(ValueError, match="!= expected"):
             oews.replace_history_table(name, src, as_at=LATER, sourced_at=LATER)
-    df: pl.DataFrame = lake("from lake.raw.bls.oews.oesm12all")
+    df: pl.DataFrame = lake("from lake.raw.bls.oews.oesm13all")
     assert (df.height, df[SOURCED_AT].unique().to_list()) == (2, [AT])
     assert lake("from lake.snapshots()").height == snapshots

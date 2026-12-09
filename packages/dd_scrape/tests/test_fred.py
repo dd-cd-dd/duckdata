@@ -1,6 +1,7 @@
-"""``dd-scrape fred catalog fetch`` against a fake ``api.stlouisfed.org`` and a real ``tmp_path``
-lake (V15): the whole plan for a three-level tree, paging (``LIMIT`` is 2), retries, failures
-that must land nothing, resuming a run that was stopped or interrupted, and the limiter.
+"""``dd-scrape fred catalog fetch`` against a fake ``api.stlouisfed.org`` and a real lake (V15)
+the module's tests share: the whole plan for a three-level tree, paging (``LIMIT`` is 2),
+retries, failures that must land nothing, resuming a run that was stopped or interrupted, and the
+limiter.
 
 ``Fred`` stands in for the socket only: requests go through the real ``_api.SESSION``, and the
 bodies carry FRED's envelope and item fields as the probes recorded them, keys in response order,
@@ -186,10 +187,23 @@ class Fred(HTTPAdapter):
         return self.build_response(request, raw)
 
 
+@pytest.fixture(scope="module")
+def lake_db(
+    clone: Callable[[tuple[Path, str], Path], str],
+    hatched: tuple[Path, str],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Path, str]:
+    """One lake for the module: a landing replaces all six tables in one transaction, so each test
+    asserts on what it landed, and on snapshots counted from its own start."""
+    root = tmp_path_factory.mktemp("fred_catalog_lake")
+    return root, clone(hatched, root)
+
+
 @pytest.fixture
-def fred(monkeypatch: pytest.MonkeyPatch, lake: Lake) -> Fred:
-    """A fault-free ``Fred`` on the real session, in a migrated lake's directory: pages of 2 and
-    no back-off."""
+def fred(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Fred:
+    """A fault-free ``Fred`` on the real session, in ``tmp_path`` (``RUNS`` is relative): pages of
+    2 and no back-off. A test that lands asks for ``lake`` too."""
+    monkeypatch.chdir(tmp_path)
     fake = Fred()
     monkeypatch.setitem(_api.SESSION.adapters, "https://", fake)
     monkeypatch.setenv("FRED_API_KEY", KEY)
@@ -202,6 +216,10 @@ def fred(monkeypatch: pytest.MonkeyPatch, lake: Lake) -> Fred:
 
 def fetch(*argv: str) -> None:
     cli.app(["fred", "catalog", "fetch", *argv], result_action="return_value")
+
+
+def snapshots(lake: Lake) -> int:
+    return lake("from lake.snapshots()").height
 
 
 def landed(lake: Lake) -> dict[str, int]:
@@ -276,9 +294,10 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         "sources?limit=2&offset=0": [TOO_MANY] * (_api.RETRIES + 2),
     }
     retried = [what for what, faults in fred.faults.items() for _ in faults]
+    before = snapshots(lake)
     fetch()
     assert sorted(fred.sent) == sorted([*PLAN, *retried])
-    assert landed(lake) == ROWS
+    assert (snapshots(lake), landed(lake)) == (before + 1, ROWS)  # one landing, all of it
     assert sorted(line.partition(": ")[0] for line in logs if "; again in " in line) == sorted(
         retried
     )
@@ -304,9 +323,10 @@ def test_transient_failures_are_retried_and_never_log_the_key(
         pytest.param([BAD_GATEWAY] * (_api.RETRIES + 1), _api.RETRIES + 1, id="retries-exhausted"),
     ],
 )
-def test_a_request_that_fails_for_good_lands_nothing(
-    fred: Fred, lake: Lake, faults: list[Fault], attempts: int
+def test_a_request_that_fails_for_good_stops_the_fetch(
+    fred: Fred, faults: list[Fault], attempts: int
 ) -> None:
+    """No lake: the crawl raises before ``land`` would attach one."""
     what = "category/series?category_id=3&limit=2&offset=0"
     fred.faults[what] = faults.copy()
     with pytest.raises(SystemExit, match="--resume") as failed:
@@ -314,7 +334,6 @@ def test_a_request_that_fails_for_good_lands_nothing(
     assert str(failed.value).startswith(f"OSError: {what}: ")
     assert fred.sent.count(what) == attempts
     assert KEY not in str(failed.value)
-    assert sum(landed(lake).values()) == 0
 
 
 def test_a_listing_short_of_its_count_keeps_the_rows_of_the_run_before(
@@ -350,6 +369,7 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
     and the request that was answered meanwhile is held like any other."""
     (other := RUNS / "99991231T235959Z").mkdir(parents=True)  # sorts last, but is not a crawl
     (other / "releases.parquet").touch()
+    before = snapshots(lake)
     with pytest.raises(SystemExit, match="--resume: no run under"):
         fetch("--resume")
     roots = [
@@ -362,7 +382,7 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
     with pytest.raises(SystemExit, match="--resume"):
         fetch()
     run_dir = min(RUNS.iterdir())
-    assert sum(landed(lake).values()) == 0
+    assert snapshots(lake) == before  # nothing landed
     refused = roots[: stopped_by != "Ctrl-C"]
     if refused:
         assert set(fred.sent) <= set(roots)  # what the roots in flight lead to was never asked
@@ -373,15 +393,17 @@ def test_a_stopped_run_resumes_without_refetching_what_it_holds(
     fetch("--resume")
     assert sorted(fred.sent) == sorted([*PLAN, *refused])  # nothing held was asked again
     assert sorted(RUNS.iterdir()) == [run_dir, other]
-    assert landed(lake) == ROWS
+    assert (snapshots(lake), landed(lake)) == (before + 1, ROWS)
 
 
 def test_no_window_holds_more_request_starts_than_the_limit(
-    fred: Fred, monkeypatch: pytest.MonkeyPatch
+    fred: Fred, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """The limiter is the crawl's: no lake."""
     monkeypatch.setattr(_api, "PER_WINDOW", 6)
     monkeypatch.setattr(_api, "WINDOW_S", 0.2)
     fred.faults["sources?limit=2&offset=0"] = [GENERIC_500]  # a retry is a request start too
-    fetch()
+    (run_dir := tmp_path / "fred.catalog").mkdir()
+    _api.crawl(KEY, run_dir, catalog.ROOTS, catalog.fetch)
     assert len(fred.at) == len(PLAN) + 1
     assert min(later - earlier for earlier, later in zip(fred.at, fred.at[6:], strict=False)) > 0.19

@@ -281,10 +281,11 @@ def test_download_refuses_what_it_cannot_rewrap_and_leaves_nothing(
 
 @pytest.mark.parametrize("field", ["crc", "body"])
 def test_a_corrupt_member_is_found_by_the_sink_before_the_lake(
-    site: Site, lake: Lake, tmp_path: Path, field: Literal["crc", "body"]
+    site: Site, tmp_path: Path, field: Literal["crc", "body"]
 ) -> None:
     """``download`` copies the deflate stream unchecked; the sink's line pass inflates it all and
-    checks the CRC before opening the lake, so the partition and the snapshots stay as they were."""
+    checks the CRC before opening the lake. No lake fixture: reaching it would be a
+    ``duckdb.Error``, not this ``OSError``."""
     body: bytes = zipped(
         ("2025_public_lar_pipe.txt", lar(*({"lei": str(i)} for i in range(500))).encode())
     )
@@ -295,12 +296,9 @@ def test_a_corrupt_member_is_found_by_the_sink_before_the_lake(
         if field == "crc"
         else body[:200] + bytes(b ^ 0x55 for b in body[200:260]) + body[260:],
     )
-    count: int = lake("from lake.snapshots()").height
     raw: hmda.RawFile = hmda.download(LAR_2025, started(tmp_path))
     with pytest.raises(OSError, match=r"corrupt (gzip|deflate) stream"):
         hmda.replace_file_partition(LAR_2025, raw.path, as_at=raw.as_at, sourced_at=AT)
-    assert lake("from lake.snapshots()").height == count
-    assert hmda.partition_as_at(LAR_2025) is None
 
 
 def test_sink_lands_every_value_verbatim_and_stamped(lake: Lake, tmp_path: Path) -> None:
@@ -417,7 +415,8 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
 ) -> None:
     """Never sunk: GET, no HEAD. The same upload again: one HEAD, no write. Another upload
     (equality, not "newer"): HEAD then GET. ``force``: GET, no HEAD. A partition holding two
-    uploads is no one upload: GET. Gone from the site: an error."""
+    uploads is no one upload: GET. Gone from the site: an error. A lake without the table (not
+    migrated through V6): an error before any request, even under ``force``."""
     ts_zip: bytes = zipped(("2025_public_ts_pipe.txt", TS.encode()))
     site.put(TS_2025, ts_zip)
     url: str = hmda.HmdaFile.parse(TS_2025).url
@@ -460,13 +459,10 @@ def test_fetch_downloads_only_when_the_served_upload_differs(
         hmda.fetch(run, TS_2025)
     assert site.sent == [("HEAD", url)]
 
-
-def test_fetch_on_a_lake_without_v6_fails_before_any_request(
-    site: Site, lake: Lake, tmp_path: Path
-) -> None:
+    site.sent.clear()
     lake("drop table lake.raw.ffiec.hmda.lar")
     with pytest.raises(duckdb.CatalogException, match="lar"):
-        hmda.fetch(started(tmp_path), LAR_2025, force=True)
+        hmda.fetch(run, LAR_2025, force=True)
     assert site.sent == []
 
 

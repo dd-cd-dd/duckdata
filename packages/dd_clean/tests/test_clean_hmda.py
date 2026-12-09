@@ -383,16 +383,13 @@ def _lineage(raw_hmda: Mapping[str, pl.DataFrame], filename: str) -> tuple[Cell 
 
 
 def test_build_pins_every_column_to_its_raw_column(
-    lake: Execute,
+    read_built: Mapping[str, list[list[str]]],
     raw_hmda: Mapping[str, pl.DataFrame],
     hmda_seeds: Seeds,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("dd_clean.ffiec.hmda._write.BAND", 4)  # 14 records of 2024 in four bands
-    cli.app(["ffiec", "build"], result_action="return_value")
-    # every table, every snapshot year, in build order; the dynamic files left in raw
-    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
+    # built with 2024's 14 records in four bands: every table, every snapshot year, in build
+    # order; the dynamic files left in raw
+    assert read_built["ffiec"] == [
         [t.name, str(y), f"{n:,}", "rows"]
         for t, counts in zip(
             hmda.TABLES.values(),
@@ -683,11 +680,9 @@ def test_the_cli_builds_named_tables_in_order_and_reports_failed_years(
     ],
 )  # fmt: skip
 def test_a_broken_raw_partition_fails_its_check(
-    lake: Execute, table: hmda.HmdaTable, year: int, check: str, broken: str
+    built_lake: Execute, table: hmda.HmdaTable, year: int, check: str, broken: str
 ) -> None:
-    with open_lake("write") as con:
-        if table not in ("hmda.loans", "hmda.filers"):  # the keys the others check
-            hmda.write(con, "hmda.loans", year)
+    with open_lake("write") as con:  # every table built, so loans holds the keys the others check
         con.execute(broken.format(lar=LAR, ts=TS, w="income = '-5'"))  # w: the withdrawn record
         with pytest.raises(AssertionError, match=f"check {check}:"):
             hmda.write(con, table, year)
@@ -722,8 +717,8 @@ def test_a_broken_raw_partition_fails_its_check(
          {"activity_year": pl.lit(2023, pl.Int16)}, id="underwriting-activity-year-off-period"),
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("read_lake")
 def test_a_broken_build_fails_its_check(
-    lake: Execute,
     table: hmda.HmdaTable,
     check: str,
     extra_row: bool,
@@ -750,12 +745,10 @@ def test_a_broken_build_fails_its_check(
         )
 
 
-def test_a_written_year_short_of_raw_fails_rows_reconcile(lake: Execute) -> None:
+def test_a_written_year_short_of_raw_fails_rows_reconcile(built_lake: Execute) -> None:
     loans: str = hmda.TABLES["hmda.loans"].name
     applicants: str = hmda.TABLES["hmda.applicants"].name
     with open_lake("write") as con:
-        hmda.write(con, "hmda.loans", 2024)
-        hmda.write(con, "hmda.applicants", 2024)
         version: int = snapshot(con)
         hmda.written_checks(con, "hmda.loans", 2024, version, 14)
         hmda.written_checks(con, "hmda.applicants", 2024, version, 18)

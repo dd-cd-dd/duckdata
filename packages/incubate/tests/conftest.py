@@ -1,4 +1,5 @@
-"""A throwaway incubator package on disk (plain DuckDB lake, tiny git repo) and a log sink."""
+"""A throwaway incubator package on disk (plain DuckDB lake, tiny git repo), a log sink, and the
+repo's own migrated lake (the root conftest's ``hatched``) to read."""
 
 import secrets
 import subprocess
@@ -51,6 +52,16 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # a private sys.path: load_incubator must put the cwd on it itself, as for the console script
     monkeypatch.setattr(sys, "path", [*sys.path])
     return package
+
+
+@pytest.fixture
+def migrated(monkeypatch: pytest.MonkeyPatch, hatched: tuple[Path, str]) -> None:
+    """The session's migrated repo lake itself, not a copy, chdir'd into with ``PGDATABASE`` naming
+    its catalog: for a test that writes nothing to it, as a write would reach every later clone.
+    Read it through ``open_lake()``, whose ``read_only`` attach makes a write raise; the one
+    writable use, ``run`` with nothing pending, is checked to write no snapshot."""
+    monkeypatch.chdir(hatched[0])
+    monkeypatch.setenv("PGDATABASE", hatched[1])
 
 
 @pytest.fixture

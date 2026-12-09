@@ -1,4 +1,5 @@
-from pathlib import Path
+"""``open_lake``, ``transaction`` and ``tables`` on one real lake (``lake``), each test on tables of
+its own."""
 
 import duckdb
 import polars as pl
@@ -7,8 +8,8 @@ import pytest
 from duckdata import Layer, open_lake, table, tables, transaction
 
 
-def rows(con: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
-    return con.execute("select x from lake.main.t order by x").fetchall()
+def rows(con: duckdb.DuckDBPyConnection, name: str) -> list[tuple[object, ...]]:
+    return con.execute(f"select x from lake.main.{name} order by x").fetchall()  # noqa: S608
 
 
 def write(con: duckdb.DuckDBPyConnection, *sql: str, fail: Exception | None = None) -> None:
@@ -20,35 +21,41 @@ def write(con: duckdb.DuckDBPyConnection, *sql: str, fail: Exception | None = No
             raise fail
 
 
-def test_open_lake_modes(lake: Path) -> None:
+@pytest.mark.usefixtures("lake")
+def test_open_lake_modes() -> None:
+    with open_lake("write") as con:
+        con.execute("create table lake.main.modes as select 1::integer as x")
     with open_lake() as con:
         assert con.execute(
             "select current_setting('TimeZone'), current_setting('ducklake_max_retry_count')"
         ).fetchall() == [("UTC", 100)]
         with pytest.raises(duckdb.Error, match="read-only"):
-            con.execute("insert into lake.main.t values (2)")
+            con.execute("insert into lake.main.modes values (2)")
     with open_lake("write") as con:
-        con.execute("insert into lake.main.t values (2)")
+        con.execute("insert into lake.main.modes values (2)")
     with open_lake() as con:
-        assert rows(con) == [(1,), (2,)]
+        assert rows(con, "modes") == [(1,), (2,)]
 
 
-def test_transaction_commits_or_rolls_back_everything(lake: Path) -> None:
+@pytest.mark.usefixtures("lake")
+def test_transaction_commits_or_rolls_back_everything() -> None:
     with open_lake("write") as con:
-        write(con, "delete from lake.main.t", "insert into lake.main.t values (2), (3)")
+        con.execute("create table lake.main.tx as select 1::integer as x")
+        write(con, "delete from lake.main.tx", "insert into lake.main.tx values (2), (3)")
         with pytest.raises(ValueError, match="counted"):
-            write(con, "delete from lake.main.t", fail=ValueError("the lake wrote 0, counted 2"))
-        assert rows(con) == [(2,), (3,)]  # the connection is still usable after the rollback
+            write(con, "delete from lake.main.tx", fail=ValueError("the lake wrote 0, counted 2"))
+        assert rows(con, "tx") == [(2,), (3,)]  # the connection is still usable after the rollback
         # a cast failing deep in a registered Arrow stream rolls back the delete before it too
         bad: pl.LazyFrame = pl.LazyFrame({"x": ["4", "y"]}).select(pl.col("x").cast(pl.Int32))
         con.register("src", bad.collect_batches(engine="streaming", lazy=True))
         with pytest.raises(duckdb.InvalidInputException):
-            write(con, "delete from lake.main.t", "insert into lake.main.t by name from src")
+            write(con, "delete from lake.main.tx", "insert into lake.main.tx by name from src")
     with open_lake() as con:
-        assert rows(con) == [(2,), (3,)]
+        assert rows(con, "tx") == [(2,), (3,)]
 
 
-def test_tables_lists_one_nested_schema(lake: Path) -> None:
+@pytest.mark.usefixtures("lake")
+def test_tables_lists_one_nested_schema() -> None:
     """``raw.bls.oews`` and ``data.bls.oews`` share a leaf and a parent name, and ``series``
     repeats across schemas: each listing holds only its own schema's tables."""
     with open_lake("write") as con:

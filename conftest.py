@@ -1,19 +1,33 @@
-"""Postgres catalogs for the tests' lakes, on a throwaway Postgres that testcontainers starts.
+"""Test lakes: catalogs on a throwaway Postgres, and the repo's lake migrated once a session.
 
 ``duckdata.LAKE`` takes its database from ``PGDATABASE``, so each test lake gets a database of its
 own. Every one lives on a ``postgres:19`` container started once a session (Docker must be up), with
 every ``PG*`` variable pointed at it for the session: the compose Postgres and its lake, which
 ``.env`` points libpq at, are never reached. Nothing is dropped: the databases go with the
 container at session end.
+
+The repo's own lake (``hatched``) is hatched and migrated once a session for every package to read
+or clone. A lake is a pair: a directory holding ``duckdata/`` (the egg's data path is the relative
+``duckdata/``, resolved against the cwd at ``ATTACH``) and a catalog database. Copying the one and
+``CREATE DATABASE ... TEMPLATE`` of the other (``clone``) makes an independent lake. Shared lakes
+are passed as ``(root, database)``: whoever holds the name has had the lake built.
 """
 
 import os
 import secrets
+import shutil
 from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Final
 
 import duckdb
 import pytest
 from testcontainers.community.postgres import PostgresContainer
+
+from incubate import init, load_incubator, run
+
+REPO: Final = Path(__file__).resolve().parent
+"""The repo root: ``incubator/`` (the egg and the migrations) is importable from here."""
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -23,7 +37,7 @@ def database() -> Iterator[Callable[[str], str]]:
     ``template`` is Postgres's empty ``template1``, or a database no connection is open on. Autouse,
     so the container is up and libpq points at it before any other fixture runs, and no test or
     session fixture can reach another Postgres: ``PGDATABASE`` names a database that does not exist,
-    so ``duckdata.LAKE`` fails to attach unless the test asks for ``catalog``. Durability is off
+    so ``duckdata.LAKE`` fails to attach unless the test asks for a lake. Durability is off
     (fsync, full-page writes, synchronous commit) and the data directory is on tmpfs, as nothing on
     the container outlives the session.
     """
@@ -57,15 +71,67 @@ def database() -> Iterator[Callable[[str], str]]:
             yield _database
 
 
-@pytest.fixture(scope="session")
-def template() -> str:
-    """The database ``catalog`` copies: empty here, a package's hatched lake where overridden."""
-    return "template1"
-
-
 @pytest.fixture
-def catalog(monkeypatch: pytest.MonkeyPatch, database: Callable[[str], str], template: str) -> str:
-    """A database of the test's own, a copy of ``template``, with ``PGDATABASE`` naming it."""
-    name: str = database(template)
+def catalog(monkeypatch: pytest.MonkeyPatch, database: Callable[[str], str]) -> str:
+    """An empty database of the test's own, with ``PGDATABASE`` naming it."""
+    name: str = database("template1")
     monkeypatch.setenv("PGDATABASE", name)
     return name
+
+
+@pytest.fixture(scope="session")
+def clone(database: Callable[[str], str]) -> Callable[[tuple[Path, str], Path], str]:
+    """``clone((root, name), into)``: a copy of the lake ``(root, name)`` in ``into``.
+
+    ``root/duckdata`` is copied to ``into/duckdata`` and a new database from ``name``, on which no
+    connection may be open; returns the new database's name. Neither chdirs nor sets
+    ``PGDATABASE``: the caller does, so the copy is the lake it attaches.
+    """
+
+    def _clone(lake: tuple[Path, str], into: Path) -> str:
+        root, name = lake
+        shutil.copytree(root / "duckdata", into / "duckdata")
+        return database(name)
+
+    return _clone
+
+
+@pytest.fixture(scope="session")
+def egg(
+    database: Callable[[str], str], tmp_path_factory: pytest.TempPathFactory
+) -> tuple[Path, str]:
+    """The repo's egg alone, hatched by ``incubate init`` into an empty database.
+
+    A bare DuckLake with no schema but ``main``, never written to afterwards: clone it.
+    """
+    root: Path = tmp_path_factory.mktemp("egg")
+    name: str = database("template1")
+    with pytest.MonkeyPatch.context() as m:
+        m.chdir(root)
+        m.setenv("PGDATABASE", name)
+        m.syspath_prepend(str(REPO))  # first: the restore then drops the cwd load_incubator adds
+        init(load_incubator("incubator"))
+    return root, name
+
+
+@pytest.fixture(scope="session")
+def hatched(
+    clone: Callable[[tuple[Path, str], Path], str],
+    egg: tuple[Path, str],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Path, str]:
+    """The repo's lake migrated once a session: the one place the real migrations run.
+
+    A clone of ``egg`` that ``incubate``'s own ``run`` takes through every ``incubator/V*.sql``,
+    recording them in ``duckdata/incubator.duckdb``. Never written to afterwards: read it with
+    ``open_lake()`` (``read_only``) or clone it. The one exception, ``incubate``'s end-to-end test,
+    runs ``run`` again with nothing pending and asserts it wrote no snapshot.
+    """
+    root: Path = tmp_path_factory.mktemp("hatched")
+    name: str = clone(egg, root)
+    with pytest.MonkeyPatch.context() as m:
+        m.chdir(root)
+        m.setenv("PGDATABASE", name)
+        m.syspath_prepend(str(REPO))
+        run(load_incubator("incubator"), limit=None, repeatables=True)
+    return root, name

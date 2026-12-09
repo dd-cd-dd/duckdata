@@ -3,6 +3,7 @@ seeded with a few hand-written yearly files."""
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Final, NamedTuple
 
 import polars as pl
@@ -398,15 +399,43 @@ EFFECTIVE: Final[Mapping[QcewPeriod, date]] = {
 of the year, an annual row June of the next."""
 
 
-@pytest.fixture
-def seeded(lake: Execute) -> Execute:
-    """The ``lake`` fixture with ``RAW`` inserted into V5's (empty) raw QCEW tables."""
-    with open_lake("write") as con:
-        for file, df in RAW.items():
-            con.register("src", df.lazy().collect_batches(lazy=True))
-            con.execute(f"insert into {QCEW_FILES[file].name} by name from src")
-            con.unregister("src")
+@pytest.fixture(scope="module")
+def qcew_lake(
+    clone: Callable[[tuple[Path, str], Path], str],
+    raw_lake: tuple[Path, str],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Path, str]:
+    """A clone of ``raw_lake`` with ``RAW`` inserted into V5's (empty) raw QCEW tables, once for
+    the module; never written to afterwards (``seeded`` clones it)."""
+    root: Path = tmp_path_factory.mktemp("qcew_lake")
+    lake: tuple[Path, str] = (root, clone(raw_lake, root))
+    with pytest.MonkeyPatch.context() as m:
+        m.chdir(root)
+        m.setenv("PGDATABASE", lake[1])
+        with open_lake("write") as con:
+            for file, df in RAW.items():
+                con.register("src", df.lazy().collect_batches(lazy=True))
+                con.execute(f"insert into {QCEW_FILES[file].name} by name from src")
+                con.unregister("src")
     return lake
+
+
+@pytest.fixture
+def seeded(
+    enter: Callable[[tuple[Path, str]], Execute],
+    tmp_path: Path,
+    clone: Callable[[tuple[Path, str], Path], str],
+    qcew_lake: tuple[Path, str],
+) -> Execute:
+    """The ``lake`` fixture, cloned from ``qcew_lake``."""
+    return enter((tmp_path, clone(qcew_lake, tmp_path)))
+
+
+@pytest.fixture
+def read_seeded(enter: Callable[[tuple[Path, str]], Execute], qcew_lake: tuple[Path, str]) -> None:
+    """``qcew_lake`` itself, for a test that reads it only through ``open_lake()``: as
+    ``read_lake``."""
+    enter(qcew_lake)
 
 
 def _written(table: QcewTable) -> pl.DataFrame:
@@ -643,9 +672,10 @@ def test_q3_and_q4_take_effect_in_march_and_june_of_the_next_year(seeded: Execut
             assert write_qcew(con, table, Q(2002, qtr), build_qcew(con, table, Q(2002, qtr))) == 2
 
 
-def test_a_build_that_is_not_its_periods_cells_fails_rows_reconcile(seeded: Execute) -> None:
+@pytest.mark.usefixtures("read_seeded")
+def test_a_build_that_is_not_its_periods_cells_fails_rows_reconcile() -> None:
     table: QcewTable = "qcew.county_quarterly"
-    with open_lake("write") as con:
+    with open_lake() as con:  # write_qcew checks before it writes: read only, nothing can land
         built: pl.DataFrame = build_qcew(con, table, Q(2025, "1")).collect()
         for wrong, offending in (
             (  # a row lost
@@ -677,8 +707,9 @@ def test_a_build_that_is_not_its_periods_cells_fails_rows_reconcile(seeded: Exec
     assert _written(table).is_empty()
 
 
+@pytest.mark.usefixtures("read_seeded")
 def test_describe_accepts_the_raw_qcew_tables(
-    seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+    logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.app(["bls", "describe", *QCEW_FILES], result_action="return_value")
     assert logs == []

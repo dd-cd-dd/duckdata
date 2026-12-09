@@ -10,7 +10,6 @@ from dd_clean.bls import (
     OEWS_TABLES,
     OewsYearTable,
     build_oews,
-    oews_years,
     write_oews,
 )
 from duckdata import LINEAGE, open_lake
@@ -236,13 +235,10 @@ def _held(table: OewsYearTable) -> pl.DataFrame:
         return pl.DataFrame(con.sql(f"from {target} order by {', '.join(key)}"))
 
 
+@pytest.mark.usefixtures("read_built")  # every year of every table written, its checks passing
 def test_write_oews_lands_every_seeded_key_label_and_value(
-    lake: Execute, raw: Mapping[str, pl.DataFrame]
+    raw: Mapping[str, pl.DataFrame],
 ) -> None:
-    with open_lake("write") as con:  # every year of every table, its checks passing
-        for table in OEWS_TABLES:
-            for year in oews_years(con, table):
-                write_oews(con, table, year, build_oews(con, table, year))
     held: dict[OewsYearTable, pl.DataFrame] = {table: _held(table) for table in OEWS_TABLES}
     for table, got in held.items():
         measures: list[str] = [c for c in got.columns if c in OEWS_MEASURES]

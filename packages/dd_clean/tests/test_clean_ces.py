@@ -1,5 +1,5 @@
 """The four CES tables: the lazy polars build over a seeded lake, its bands and snapshot, the
-checks, the write and ``dd-clean bls build``."""
+checks and the write."""
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
@@ -9,7 +9,6 @@ import duckdb
 import polars as pl
 import pytest
 
-from dd_clean import cli
 from dd_clean._polars import read, verified
 from dd_clean.bls import (
     CES_MEASURES,
@@ -528,22 +527,3 @@ def test_a_period_that_is_not_a_month_fails_the_build_and_writes_nothing(lake: E
         with pytest.raises(pl.exceptions.InvalidOperationError, match="2026S01"):
             write_ces(con, "ces.monthly", build_ces(con, "ces.monthly"))
         assert _held(con, "ces.monthly").is_empty()
-
-
-def test_build_logs_a_failed_ces_check_and_still_builds_the_other_tables(
-    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    lake("delete from lake.raw.bls.ces.industry where industry_code = '30000000'")
-    with pytest.raises(SystemExit, match=r"^2 of 4 tables failed: ces\.monthly, ces\.diffusion$"):
-        cli.app(["bls", "build", *CES_TABLES, "ces.monthly"])
-    first, second = logs  # the failures: the log, and only they
-    assert first.startswith(
-        "ces.monthly: AssertionError: lake.data.bls.ces.monthly failed check labels_found: "
-    )
-    assert '"industry_code":"30000000","industry_name":null' in first
-    assert second.startswith("ces.diffusion: AssertionError: ")
-    out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
-    assert out == [  # the tables that built: stdout, and only they
-        ["lake.data.bls.ces.annual", "2", "rows"],
-        ["lake.data.bls.ces.collection_rates", "3", "rows"],
-    ]

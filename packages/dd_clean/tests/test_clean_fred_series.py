@@ -75,10 +75,10 @@ EXPECTED: Final[tuple[Row, ...]] = (
 
 
 def test_write_dates_each_value_by_its_vintage_and_its_period(
-    lake: Execute, raw_fred: Mapping[series.Table, pl.DataFrame]
+    read_built: Mapping[str, list[list[str]]], raw_fred: Mapping[series.Table, pl.DataFrame]
 ) -> None:
-    with open_lake("write") as con:
-        assert fred.write_observations(con) == len(EXPECTED)
+    assert read_built["fred"][0] == [fred.OBSERVATIONS.name, str(len(EXPECTED)), "rows"]
+    with open_lake() as con:
         held: pl.DataFrame = pl.DataFrame(
             con.sql(f"from {fred.OBSERVATIONS.name} order by series_id, date, dd_as_at_date")
         )
@@ -222,7 +222,8 @@ def test_a_value_published_after_its_run_began_builds(lake: Execute) -> None:
     assert late.rows() == [("IORB", "first_vintage"), ("SP500", "last_modified")]
 
 
-def test_a_build_that_drops_or_alters_a_row_fails_its_reconcile(lake: Execute) -> None:
+@pytest.mark.usefixtures("read_lake")
+def test_a_build_that_drops_or_alters_a_row_fails_its_reconcile() -> None:
     with open_lake() as con:
         version: int = snapshot(con)
         built: pl.DataFrame = fred.build_observations(con, version).collect()
