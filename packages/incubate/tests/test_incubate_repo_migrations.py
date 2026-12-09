@@ -89,6 +89,83 @@ def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
     assert sorted(partitions) == sorted((t, "filename", "identity") for t in leaves)
 
 
+_FRED_METADATA: list[tuple[str, pl.Schema, frozenset[str]]] = [
+    (
+        table("data", "fred.series", name),
+        pl.Schema({**columns, **LINEAGE_SCHEMA}),
+        frozenset(nullable),
+    )
+    for name, columns, nullable in (
+        (
+            "_series",
+            {
+                "series_id": pl.String,
+                "title": pl.String,
+                "units": pl.String,
+                "units_short": pl.String,
+                "frequency": pl.String,
+                "frequency_short": pl.String,
+                "seasonal_adjustment": pl.String,
+                "seasonal_adjustment_short": pl.String,
+                "observation_start": pl.Date,
+                "observation_end": pl.Date,
+                "first_date": pl.Date,
+                "last_date": pl.Date,
+                "latest_values": pl.Int64,
+                "publications": pl.Int64,
+                "last_publication": pl.Date,
+                "publication_periodicity": pl.String,
+                "last_updated": pl.Datetime("us", "UTC"),
+                "popularity": pl.Int64,
+                "group_popularity": pl.Int64,
+                "notes": pl.String,
+                "dd_tags": pl.List(pl.String),
+                "as_at_basis": pl.String,
+            },
+            {"last_publication", "notes"},
+        ),
+        (
+            "_releases",
+            {
+                "series_id": pl.String,
+                "realtime_start": pl.Date,
+                "realtime_end": pl.Date,
+                "current": pl.Boolean,
+                "release_id": pl.Int64,
+                "release_name": pl.String,
+                "release_link": pl.String,
+                "release_notes": pl.String,
+            },
+            {"realtime_start", "realtime_end", "release_link", "release_notes"},
+        ),
+        (
+            "_categories",
+            {
+                "series_id": pl.String,
+                "id": pl.Int64,
+                "major": pl.String,
+                "minor": pl.String,
+                **{f"detail_{n}": pl.String for n in range(1, 8)},
+            },
+            {"minor", *(f"detail_{n}" for n in range(1, 8))},
+        ),
+        (
+            "_sources",
+            {
+                "series_id": pl.String,
+                "source_id": pl.Int64,
+                "source_name": pl.String,
+                "source_link": pl.String,
+            },
+            {"source_link"},
+        ),
+        ("_fred_tags", {"series_id": pl.String, "group_id": pl.String, "name": pl.String}, set()),
+    )
+]
+"""The FRED metadata tables V19 declares, which no build writes yet: as each gets its build, its
+entry becomes ``(fred.<TABLE>.name, fred.<TABLE>.schema, fred.<TABLE>_NULLABLE)``."""
+
+
 @pytest.mark.usefixtures("migrated")
 def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> None:
     """Each table with its build's schema, order included, NOT NULL on all but the columns where
@@ -104,7 +181,7 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
             for t in QCEW_TABLES.values()
         ),
         (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, frozenset({"value"})),
-        (fred.META.name, fred.META.schema, frozenset()),
+        *_FRED_METADATA,
         *((t.name, t.schema, t.nullable) for t in clean_hmda.TABLES.values()),
     ]
     with open_lake() as con:
@@ -129,13 +206,13 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
                 f"select column_name, \"null\" = 'YES' from (describe {name})"  # noqa: S608
             ).fetchall() == [(c, c in nullable) for c in schema], name
         # V19 and V22 turned inlining off for their schema before the creates: no inlined table
-        # behind meta or any HMDA table, whose nested columns dd_flock could not publish from one;
-        # observations, older than V19, keeps its own
+        # behind a FRED metadata table or any HMDA table, whose list columns dd_flock could not
+        # publish from one; observations, older than V19, keeps its own
         inlined: list[tuple[object, ...]] = con.sql(
             "select distinct t.table_name from __ducklake_metadata_lake.ducklake_table t "
             "join __ducklake_metadata_lake.ducklake_inlined_data_tables i using (table_id) "
             "where t.end_snapshot is null and t.schema_id in (select schema_id from "
-            "__ducklake_metadata_lake.ducklake_table where table_name in ('meta', 'loans') and "
+            "__ducklake_metadata_lake.ducklake_table where table_name in ('_series', 'loans') and "
             "end_snapshot is null)"
         ).fetchall()
     assert inlined == [("observations",)]

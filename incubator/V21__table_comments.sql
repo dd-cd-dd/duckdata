@@ -1,5 +1,6 @@
 -- Why someone would use each table, laid out as a git commit message: a summary line, a blank line,
 -- then what to know before querying it. Shown by `duckdb_tables()`, beside V20's column comments.
+-- The tables declared before V18; V18 on comment their tables where they create them.
 
 comment on table lake.raw.bls.qcew.agglevel_titles is
 'Tell which geography and industry depth a QCEW row is at
@@ -448,13 +449,13 @@ Pick it over the catalog when a series moved release: the catalog has today''s
 One row per interval; a release rename or notes change also starts a new row
 A series ALFRED lacks (SP500, DJIA) has one row with null realtime dates
 Joins observations and series on series_id, catalog releases on id
-For one row per series, data.fred.series.meta carries this as release_history';
+Typed, with today''s release flagged: data.fred.series._releases';
 
 comment on table lake.raw.fred.series.series is
 'Know what a FRED series meant as of each vintage
 
 Metadata history only: values are in observations, the publisher in release
-For today''s labels prefer data.fred.series.meta; the catalog keeps no history
+For today''s labels prefer data.fred.series._series; the catalog has no history
 One row per metadata version; the current one ends 9999-12-31
 Units can change: join observations to the version holding its realtime_start
 A series ALFRED lacks (SP500, DJIA) has one row with null realtime dates';
@@ -463,25 +464,7 @@ comment on table lake.raw.fred.series.tags is
 'Classify a series by place, frequency, source or licence
 
 FRED''s keyword labels; place (geo) and source (src) are in no sibling table
-One row per tag of a series, 7 to 16 each; joins the siblings on series_id
+One row per tag of a series, several each; joins the siblings on series_id
 Today''s tags only: a pull replaces them and FRED keeps no history, so no as-of
 The cc tag is the licence class the catalog lacks; a few series have none
-For one row per series with the licence resolved, read data.fred.series.meta';
-
-comment on table lake.data.fred.series.observations is
-'A FRED series'' values today, or as known on any past day
-
-One row per published version of each value, so revisions are kept, not lost
-For today''s numbers filter on latest; for current labels and cadence use meta
-As of day D: per date take the last version published on or before D
-Rows not dated by a true vintage are upper bounds, so as-of queries miss some
-Holds only the series downloaded, not FRED''s catalog; meta lists which ones';
-
-comment on table lake.data.fred.series.meta is
-'Find, label and cite the FRED series the lake holds
-
-One row per series in observations; values live there, labels and cadence here
-Join on series_id for today''s labels: observations rows keep their vintage''s
-Labels are current only; unnest versions, notes or release_history for the past
-Covers only series scraped, not FRED''s catalog; browse raw.fred.catalog for more
-Popularity and last_updated are as of the latest pull, unsafe in backtests';
+For the cleaned series only, read data.fred.series._fred_tags';

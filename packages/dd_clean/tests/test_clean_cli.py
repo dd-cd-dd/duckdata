@@ -11,7 +11,7 @@ import pytest
 from dd_clean import cli, fred
 from dd_clean.bls import CES_TABLES, DIVISIONS_THROUGH, OEWS_SERIES, OEWS_TABLES, SAE_TABLES
 from dd_scrape.bls import CE, OE, SM, bls_table
-from duckdata import open_lake, table, tables
+from duckdata import open_lake, tables
 
 type Execute = Callable[[str], None]
 
@@ -172,21 +172,15 @@ def test_build_before_any_workbook_was_fetched_exits_1(lake: Execute, logs: list
     assert failure.startswith("oews.national_occupation: ValueError: nothing to build: ")
 
 
-def test_fred_build_without_a_series_in_the_catalog_writes_the_observations_and_exits_1(
-    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+@pytest.mark.usefixtures("lake")
+def test_fred_build_writes_the_observations(
+    logs: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    release_series: str = table("raw", "fred.catalog", "release_series")
-    lake(f"delete from {release_series} where id = 'ICSA'")  # noqa: S608
-    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: series\.meta$"):
-        cli.app(["fred", "build"])
-    (failure,) = logs
-    assert failure.startswith(
-        "series.meta: AssertionError: lake.data.fred.series.meta failed check catalog_found: "
-    )
-    assert "dd-scrape fred catalog fetch" in failure
+    cli.app(["fred", "build"], result_action="return_value")
+    assert logs == []
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]
     assert out == [[fred.OBSERVATIONS.name, "16", "rows"]]
-    assert _held(fred.META.name, yearly=False) == [[fred.META.name, "0", "rows"]]
+    assert _held(fred.OBSERVATIONS.name, yearly=False) == out
 
 
 def test_without_a_lake_it_exits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -300,21 +300,14 @@ def fred_build(*tables: fred.FredTable) -> None:
     week), as in raw; dd_sourced_at is the dd-scrape run that downloaded the value, never the
     build's own clock.
 
-    series.meta, built from series.observations (so after it), holds one row per cleaned series:
-    its current labels, its metadata versions, notes and releases as nested lists, its licence,
-    FRED's tags, and the sources, categories and group popularity of lake.raw.fred.catalog, which
-    must list every series. Its lineage is the max of its observations': dd_as_at_date the
-    series' latest publication, dd_effective_date the last period FRED dates. first_date and
-    last_date bound its latest values; recent_releases are the dates of its last 13 releases
-    (distinct vintages) and release_periodicity the band of their lower median gap (daily,
-    weekly, biweekly, monthly, quarterly, semiannual, annual, multiyear; none under two). tags is
-    an empty placeholder: the table is rebuilt whole, so a tag written into it by hand is lost.
+    The series metadata tables V19 declares beside it (series._series, series._releases,
+    series._categories, series._sources, series._fred_tags) have no build yet.
 
     Parameters
     ----------
     tables
-        Each is its table's path under lake.data.fred: series.observations, series.meta.
-        Defaults to both, in that order.
+        Each is its table's path under lake.data.fred: series.observations, the only one so far.
+        Defaults to it.
     """
 
     def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
@@ -324,10 +317,8 @@ def fred_build(*tables: fred.FredTable) -> None:
                     f"{fred.OBSERVATIONS.name:<40} {fred.write_observations(con):>12,} rows",
                     flush=True,
                 )
-            case "series.meta":
-                print(f"{fred.META.name:<40} {fred.write_meta(con):>12,} rows", flush=True)
 
-    todo: Sequence[fred.FredTable] = tables or ["series.observations", "series.meta"]
+    todo: Sequence[fred.FredTable] = tables or ["series.observations"]
     _each("write", todo, one)
 
 
