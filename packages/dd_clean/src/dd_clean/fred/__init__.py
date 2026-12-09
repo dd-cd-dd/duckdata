@@ -19,7 +19,9 @@ over time with ``current`` marking today's, each row with the lineage of the raw
 with the category's path from the root over nine level columns and the lineage of the catalog row
 it states. ``_meta_sources`` builds ``series._sources``: one row per source of the release each
 series is on today, with the source's name and link and the later lineage of the two fact rows it
-joins. ``_fred_tags`` has no build yet.
+joins. ``_meta_fred_tags`` builds ``series._fred_tags``: one row per FRED tag of a series (its
+licence class, frequency, place, source and so on, by ``group_id``), with the lineage of the raw
+tag row it states.
 """
 
 from dd_clean.fred._meta_categories import (
@@ -28,6 +30,15 @@ from dd_clean.fred._meta_categories import (
     build_categories,
     categories_checks,
     write_categories,
+)
+from dd_clean.fred._meta_fred_tags import (
+    FRED_TAGS,
+    FRED_TAGS_NULLABLE,
+    TAG_GROUPS,
+    TagGroup,
+    build_fred_tags,
+    fred_tags_checks,
+    write_fred_tags,
 )
 from dd_clean.fred._meta_releases import (
     RELEASES,
@@ -66,6 +77,8 @@ __all__ = [
     "AS_AT_BASES",
     "CATEGORIES",
     "CATEGORIES_NULLABLE",
+    "FRED_TAGS",
+    "FRED_TAGS_NULLABLE",
     "OBSERVATIONS",
     "PUBLICATION_PERIODICITIES",
     "RELEASES",
@@ -74,20 +87,25 @@ __all__ = [
     "SERIES_NULLABLE",
     "SOURCES",
     "SOURCES_NULLABLE",
+    "TAG_GROUPS",
     "AsAtBasis",
     "FredTable",
     "PublicationPeriodicity",
+    "TagGroup",
     "build_categories",
+    "build_fred_tags",
     "build_observations",
     "build_releases",
     "build_series",
     "build_sources",
     "categories_checks",
+    "fred_tags_checks",
     "observations_checks",
     "releases_checks",
     "series_checks",
     "sources_checks",
     "write_categories",
+    "write_fred_tags",
     "write_observations",
     "write_releases",
     "write_series",

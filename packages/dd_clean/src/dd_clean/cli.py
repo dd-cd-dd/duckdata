@@ -326,16 +326,17 @@ def fred_build(*tables: fred.FredTable) -> None:
     too and fails series_found, naming dd-scrape fred catalog fetch, without it. Each row keeps
     the later lineage of the release row and the catalog's source_releases row it joins.
 
-    The other series metadata table V19 declares beside them (series._fred_tags) has no build
-    yet.
+    series._fred_tags has a row per FRED tag of each series (its licence class, frequency, place,
+    source and so on, by group_id; FRED keeps no tag history). Each row keeps the lineage of the
+    raw tag row: dd_as_at_date is when FRED generated the tags response, dd_sourced_at the pull.
 
     Parameters
     ----------
     tables
         Each is its table's path under lake.data.fred: series.observations, series._series,
-        series._releases, series._categories, series._sources. Built in that order whatever
-        order they are named in (the series tables are checked against observations). Defaults
-        to all.
+        series._releases, series._categories, series._sources, series._fred_tags. Built in that
+        order whatever order they are named in (the series tables are checked against
+        observations). Defaults to all.
     """
 
     def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
@@ -356,6 +357,11 @@ def fred_build(*tables: fred.FredTable) -> None:
                 )
             case "series._sources":
                 print(f"{fred.SOURCES.name:<40} {fred.write_sources(con):>12,} rows", flush=True)
+            case "series._fred_tags":
+                print(
+                    f"{fred.FRED_TAGS.name:<40} {fred.write_fred_tags(con):>12,} rows",
+                    flush=True,
+                )
 
     order: list[fred.FredTable] = [
         "series.observations",
@@ -363,6 +369,7 @@ def fred_build(*tables: fred.FredTable) -> None:
         "series._releases",
         "series._categories",
         "series._sources",
+        "series._fred_tags",
     ]
     _each("write", sorted(tables, key=order.index) if tables else order, one)
 

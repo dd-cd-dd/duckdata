@@ -32,6 +32,7 @@ type FredTable = Literal[
     "series._releases",
     "series._categories",
     "series._sources",
+    "series._fred_tags",
 ]
 type AsAtBasis = Literal["vintage", "first_vintage", "last_modified"]
 """What ``dd_as_at_date`` is: ``vintage``, the ALFRED vintage the value was published in;

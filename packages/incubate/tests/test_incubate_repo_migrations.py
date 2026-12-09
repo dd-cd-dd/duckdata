@@ -89,20 +89,6 @@ def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
     assert sorted(partitions) == sorted((t, "filename", "identity") for t in leaves)
 
 
-_FRED_METADATA: list[tuple[str, pl.Schema, frozenset[str]]] = [
-    (
-        table("data", "fred.series", name),
-        pl.Schema({**columns, **LINEAGE_SCHEMA}),
-        frozenset(nullable),
-    )
-    for name, columns, nullable in (
-        ("_fred_tags", {"series_id": pl.String, "group_id": pl.String, "name": pl.String}, set()),
-    )
-]
-"""The FRED metadata tables V19 declares, which no build writes yet: as each gets its build, its
-entry becomes ``(fred.<TABLE>.name, fred.<TABLE>.schema, fred.<TABLE>_NULLABLE)``."""
-
-
 @pytest.mark.usefixtures("migrated")
 def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> None:
     """Each table with its build's schema, order included, NOT NULL on all but the columns where
@@ -122,7 +108,7 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
         (fred.RELEASES.name, fred.RELEASES.schema, fred.RELEASES_NULLABLE),
         (fred.CATEGORIES.name, fred.CATEGORIES.schema, fred.CATEGORIES_NULLABLE),
         (fred.SOURCES.name, fred.SOURCES.schema, fred.SOURCES_NULLABLE),
-        *_FRED_METADATA,
+        (fred.FRED_TAGS.name, fred.FRED_TAGS.schema, fred.FRED_TAGS_NULLABLE),
         *((t.name, t.schema, t.nullable) for t in clean_hmda.TABLES.values()),
     ]
     with open_lake() as con:

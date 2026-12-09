@@ -185,6 +185,7 @@ def test_fred_build_writes_the_observations_then_the_series_tables(
         [fred.RELEASES.name, "9", "rows"],
         [fred.CATEGORIES.name, "9", "rows"],
         [fred.SOURCES.name, "9", "rows"],
+        [fred.FRED_TAGS.name, "16", "rows"],
     ]
     assert [
         _held(name, yearly=False)[0]
@@ -194,6 +195,7 @@ def test_fred_build_writes_the_observations_then_the_series_tables(
             fred.RELEASES.name,
             fred.CATEGORIES.name,
             fred.SOURCES.name,
+            fred.FRED_TAGS.name,
         )
     ] == out
 
@@ -207,6 +209,7 @@ def test_fred_build_builds_the_tables_named_in_their_order(
         [
             "fred",
             "build",
+            "series._fred_tags",
             "series._sources",
             "series._categories",
             "series._releases",
@@ -222,6 +225,7 @@ def test_fred_build_builds_the_tables_named_in_their_order(
         fred.RELEASES.name,
         fred.CATEGORIES.name,
         fred.SOURCES.name,
+        fred.FRED_TAGS.name,
     ]
 
 
@@ -230,7 +234,7 @@ def test_fred_build_without_a_series_in_the_catalog_writes_the_others_and_exits_
 ) -> None:
     release_series: str = table("raw", "fred.catalog", "release_series")
     lake(f"delete from {release_series} where id = 'ICSA'")  # noqa: S608
-    with pytest.raises(SystemExit, match=r"^1 of 5 tables failed: series\._series$"):
+    with pytest.raises(SystemExit, match=r"^1 of 6 tables failed: series\._series$"):
         cli.app(["fred", "build"])
     (failure,) = logs
     assert failure.startswith(
@@ -243,6 +247,7 @@ def test_fred_build_without_a_series_in_the_catalog_writes_the_others_and_exits_
         [fred.RELEASES.name, "9", "rows"],
         [fred.CATEGORIES.name, "9", "rows"],
         [fred.SOURCES.name, "9", "rows"],
+        [fred.FRED_TAGS.name, "16", "rows"],
     ]
     assert _held(fred.SERIES.name, yearly=False) == [[fred.SERIES.name, "0", "rows"]]
 
