@@ -47,10 +47,10 @@ The public Transmittal Sheet. One row per filing institution per year: `lei`, th
 ### Key details
 - Administrative filings, not a sample or a model, and not a census: small lenders and 13 transaction types are excluded, and rural lending is under-covered. See [coverage_and_universe.md](hmda/coverage_and_universe.md).
 - Annual. `activity_year` is the calendar year of final action; filings are due March 1 of the next year and the snapshot has been released late June to mid July (2025 data: 2026-06-23).
-- Two captures of every year. The clean tables hold the `snapshot` only: frozen and citable. The raw tables hold both, told apart only by `filename` (`hmda.<snapshot|dynamic>_<year>_<lar|ts>`): always filter on it there, or every filing counts twice. `dynamic` adds late filings and resubmissions (2025: 13,558,724 rows against 13,543,606) and is rebuilt weekly at source for the three latest years.
+- Two captures of every year. The clean tables hold the `snapshot` only: frozen and citable. The raw tables hold both, told apart only by `filename` (`hmda.<snapshot|dynamic>_<year>_<lar|ts>`): always filter on it there, or every filing counts twice. `dynamic` adds late filings and resubmissions (2025: 13,561,646 rows against 13,543,606) and is rebuilt weekly at source for the three latest years.
 - Rows are records, not loans. Originations are `action_taken = 'originated'` (raw `'1'`); applications are every action but `purchased` and the two `preapproval_` ones (raw `'1'` to `'5'`). Purchased loans (`'6'`) can repeat another filer's origination, so originations plus purchases double counts.
 - There is no loan id. Records cannot be followed across years or matched between the two captures. `loan_id` is the raw row's id in the lake: it joins the clean tables on `(activity_year, loan_id)` and nothing else, and changes when raw is loaded again.
-- Missing values. In the clean tables a number is null with a `_status` beside it saying `not_applicable` or `exempt`, a coded column has a label for each (`not_provided`, `no_co_applicant`), and a null yes/no flag means an exempt filer; `income_dollars` is null on 11.1% (2018) to 16.2% (2025) of records. In raw they are in-band text, never SQL null (`NA`, `Exempt`, `1111`, `8888`, `9999`, `99999`, the empty string): use `try_cast`. Full list: [public_file_modifications_and_sentinels.md](hmda/public_file_modifications_and_sentinels.md).
+- Missing values. In the clean tables a number is null with a `_status` beside it saying `not_applicable` or `exempt`, a coded column has a label for each (`not_provided`, `no_co_applicant`), and a null yes/no flag means an exempt filer, except in `applicants`, where a null `ethnicity_observed`, `race_observed`, `sex_observed` or `age_62_or_older` means not applicable (those fields are never exempt); `income_dollars` is null on 11.1% (2018) to 16.2% (2025) of records. In raw they are in-band text, never SQL null (`NA`, `Exempt`, `1111`, `8888`, `9999`, `99999`, the empty string): use `try_cast`. Full list: [public_file_modifications_and_sentinels.md](hmda/public_file_modifications_and_sentinels.md).
 - Exempt is unknown, not "no": only small banks and credit unions may leave a data point out, so statistics on exemptable columns over-represent large lenders.
 - `loan_amount_midpoint` and `property_value_midpoint` are midpoints of $10,000 intervals, with no upper limit; rates, terms, ratios, incomes and fees are published as filed, outliers and typed sentinels included. Bound them or use medians ([Using the tables](hmda/clean_tables.md#using-the-tables)).
 - Year-on-year comparisons are affected by changing reporting thresholds (2020 to 2023) and geography vintages (2020 census tracts from 2022, new Connecticut county codes from 2024). See [geography_and_comparability.md](hmda/geography_and_comparability.md).
@@ -77,14 +77,15 @@ order by activity_year;
 Which lenders originated the most home purchase loans in 2025, and at what median interest rate? United Wholesale Mortgage, 237,650 at 6.5%; `hud` on nine of the top ten says they are nondepository lenders.
 
 ```sql
-select f.respondent_name, f.agency, count(*) as originations,
-       round(median(t.interest_rate), 3) as median_rate
+-- lei is the key: several lenders can file under one typed name
+select f.lei, f.respondent_name, f.agency, count(*) as originations,
+       -- the filter drops typed outliers; not_applicable and exempt rates are null and stay out of the median
+       round(median(t.interest_rate) filter (where t.interest_rate <= 20), 3) as median_rate
 from duckdata.data.hmda.mortgages.loans l
 join duckdata.data.hmda.mortgages.filers f using (activity_year, lei)
 join duckdata.data.hmda.mortgages.repayment_terms t using (activity_year, loan_id)
 where l.activity_year = 2025
   and l.action_taken = 'originated' and l.loan_purpose = 'home_purchase'
-  and t.interest_rate <= 20  -- drops not_applicable and exempt (null) and typed outliers
 group by all
 order by originations desc
 limit 10;

@@ -230,7 +230,7 @@ Who filed in a year: the name, federal supervisor and contact office behind an `
 |---|---|---|---|---|---|
 | `activity_year` | `smallint` | no | `ts.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Half of the filer key: a filer has one row per year, and its attributes change |
 | `lei` | `varchar` | no | `ts.lei` | `upper(lei)`; must match `^[A-Z0-9]{20}$`. 84 rows of 2018 and 25 of 2020 are lowercase in raw. | Filer key, uppercased: 109 snapshot rows are lowercase in raw and would not join |
-| `respondent_name` | `varchar` | no | `ts.respondent_name` | Verbatim; must be neither blank nor padded with spaces. 23 rows of 2018-2020 hold only digits (`13017`, `93`, `1`, `00000099241`) and 2 rows of 2021-2022 the LEI itself, before edit V719 refused both from 2023 (measured on raw); they are kept as filed. | Filer-typed name for this year, 25 are a number or the lei; group filers by lei |
+| `respondent_name` | `varchar` | no | `ts.respondent_name` | Verbatim; must be neither blank nor padded with spaces. 23 rows of 2018-2020 hold only digits (`13017`, `93`, `1`, `00000099241`), before edit V719 refused them from 2021, and 2 rows of 2021-2022 the LEI itself, before V719 was extended to them from 2023; 1 row of 2021 holds the filer's tax id (`33-0777764`) (measured on raw); they are kept as filed. | Filer-typed name for this year, 25 are a number or the lei; group filers by lei |
 | `agency` | `varchar` | no | `ts.agency_code` | `1` `occ`, `2` `frb`, `3` `fdic`, `5` `ncua`, `7` `hud`, `9` `cfpb`; any other code fails the build. | Federal supervisor, not lender type: cfpb mixes large banks with nonbanks |
 | `tax_id` | `varchar` | yes | `ts.tax_id` | Null when `99-9999999` (the FIG's format example, used by one 2025 filer); else verbatim, which must match `^[0-9]{2}-[0-9]{7}$`. | Attribute, never a key: affiliates share one, it can change; null = placeholder |
 | `respondent_state` | `varchar` | no | `ts.respondent_state` | Verbatim; must match `^[A-Z]{2}$`. | State of the filer's contact office, not of its lending: see subject_properties |
@@ -731,8 +731,9 @@ Nothing else differs: every table, column, type, row rule and reference figure a
   `total_loan_costs` of $110,377,000,000 is 70.6% of the year's sum, and one 2019 `lender_credits` 47.3% of that
   year's; 137 loans of 2025 (146 of 2024) have `total_loan_costs` above `loan_amount_midpoint` and hold 70.8% of the
   2025 sum. Prefer medians, or bound with `total_loan_costs < loan_amount_midpoint`.
-- **Exempt is unknown, not "no".** A null yes/no flag, or a status of `exempt`, comes only from small banks and
-  credit unions, so statistics on exemptable columns over-represent large lenders. Do not count
+- **Exempt is unknown, not "no".** A null yes/no flag outside `applicants` (whose null `_observed` flags and
+  `age_62_or_older` mean not applicable), or a status of `exempt`, comes only from small banks and credit unions,
+  so statistics on exemptable columns over-represent large lenders. Do not count
   `intro_rate_period_status = 'exempt'` as fixed rate or a null `open_end_line_of_credit` as closed-end.
 - **Bands sort by a list, not as text.** Debt-to-income: `<20%`, `20%-<30%`, `30%-<36%`, `36` ... `49`, `50%-60%`,
   `>60%`. Age: `<25`, `25-34`, `35-44`, `45-54`, `55-64`, `65-74`, `>74`. Units: `1`-`4`, `5-24`, `25-49`, `50-99`,
