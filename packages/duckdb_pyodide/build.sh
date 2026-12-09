@@ -49,6 +49,15 @@ clone https://github.com/RoaringBitmap/CRoaring.git v4.3.1 \
 clone https://github.com/duckdb/duckdb-python.git v2.0.1 \
   de8eed775826e6c515af3656a6a88e00559a903b duckdb-python \
   --recurse-submodules --shallow-submodules
+# The compiler flags below reach clang through pyodide-build's wrapper, which ninja does not track,
+# so any change to this script or to the source changes starts from pristine sources and a fresh
+# build tree; an unchanged rerun reuses both.
+inputs=$(cat "$here/build.sh" "$here/http_client_xhr.inc" | sha256sum)
+[[ $(cat duckdb-python/build/inputs 2>/dev/null) == "$inputs" ]] || {
+  git -C duckdb-python checkout --quiet -- pyproject.toml
+  git -C duckdb-python/external/duckdb checkout --quiet -- src/main/http/http_client_httplib.cpp
+  rm -rf duckdb-python/build
+}
 # The two source changes, both idempotent. Under Emscripten httpfs has no HTTP client of its own
 # (no curl, no OpenSSL) and wraps whatever the host registered as "WasmHTTPUtils"; DuckDB's
 # built-in httplib client cannot open sockets there, so http_client_xhr.inc takes its place:
@@ -69,12 +78,20 @@ rm -rf dist
 (
   cd duckdb-python
   export DUCKDB_CUSTOM_PLATFORM=wasm_eh_pyodide OVERRIDE_GIT_DESCRIBE=v2.0.1
-  export CFLAGS=-fwasm-exceptions LDFLAGS=-fwasm-exceptions
+  # pyodide-build's compiler wrapper appends its own flags, ending in -Oz, after CMake's -O3, then
+  # these: they alone set the optimisation level, and for C++ only CXXFLAGS comes last. Hidden
+  # visibility keeps the module from importing its own inline and template functions (wasm-ld
+  # -shared imports every weak default-visibility definition, and Pyodide's loader binds each such
+  # import to a JavaScript stub). Together they take compute from 8.4x duckdb-wasm's time to 1.0x.
+  export CFLAGS="-fwasm-exceptions -O3 -fvisibility=hidden"
+  export CXXFLAGS="-O3 -fvisibility=hidden -fvisibility-inlines-hidden"
+  export LDFLAGS=-fwasm-exceptions
   export CMAKE_ARGS=-DDUCKDB_EXPLICIT_PLATFORM=wasm_eh_pyodide
   pyodide build --exports=pyinit --outdir "$work/dist" \
     -C 'cmake.define.BUILD_EXTENSIONS=core_functions;json;parquet;icu;httpfs;ducklake' \
     -C "cmake.define.roaring_DIR=$work/roaring-em/lib/cmake/roaring" -C wheel.py-api=
 )
+echo "$inputs" >duckdb-python/build/inputs
 
 # pyodide-build names the wheel for the Pyodide ABI (pyemscripten_2026_0_wasm32), as Pyodide's own
 # wheels are, but pyodide-lock 0.2.1 (the newest, and what the site build uses) only accepts the
