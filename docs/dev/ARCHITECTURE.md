@@ -69,7 +69,9 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 The local lake is canonical. `scripts/publish-pages.sh` rebuilds `site/` from it, builds the lake
 console (`packages/dd_console`) in as the site's page, and deploys that to Cloudflare Pages, where any
 DuckDB reads it at `https://mallard.fish` and a browser opens the console there. The patterns tried and their
-measurements are in [lake-patterns.md](lake-patterns.md#publishing).
+measurements are in [lake-patterns.md](lake-patterns.md#publishing). `scripts/publish-notebooks.sh` deploys a
+JupyterLite site to a separate Pages project at `https://notebook.mallard.fish`, whose in-browser kernel reads the
+lake cross-origin ([notebook-patterns.md](notebook-patterns.md)).
 
 ```mermaid
 flowchart LR
@@ -91,6 +93,7 @@ flowchart LR
     cache[("Cloudflare zone cache<br/>mallard.fish<br/>serves Range")]
 
     client(["DuckDB<br/>attach 'ducklake:https://mallard.fish/catalog.duckdb'"])
+    notebook(["notebook.mallard.fish<br/>JupyterLite, Pages project duckdata-notebook"])
 
     sqlite -- "dd-flock build" --> catalog
     parquet -- "dd-flock build" --> site_parquet
@@ -101,6 +104,7 @@ flowchart LR
     pages -- "miss: whole file<br/>catalog: revalidated every request" --> cache
     rule -. "makes cacheable" .-> cache
     cache <-- "HEAD: Content-Length<br/>GET Range: bytes=a-b → 206" --> client
+    cache <-- "cross-origin: CORS headers<br/>OPTIONS → preflight Worker, 204" --> notebook
 ```
 
 - **Build** (`dd-flock build`): the Postgres catalog is copied into a DuckDB file, because a browser reads
@@ -337,6 +341,7 @@ in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/)
 | File | Holds |
 |---|---|
 | [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `duckdata.raw`: change detection, downloading, reading, how a file lands |
-| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, storage, publishing (`dd_flock`) |
+| [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, storage, publishing (`dd_flock`, CORS) |
+| [notebook-patterns.md](notebook-patterns.md) | The JupyterLite site at `notebook.mallard.fish`: hosting, build, visitors' saved copies, notebook conventions |
 | [concurrency.md](concurrency.md) | No cross-process locking of our own: what DuckLake and the Postgres catalog guarantee, and what still conflicts |
 | [clean-table-patterns.md](clean-table-patterns.md) | `duckdata.raw` -> `duckdata.data`: table shape, columns, nulls and flags, build and write, checks |

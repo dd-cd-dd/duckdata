@@ -30,6 +30,9 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ### `packages/dd_console`
 - The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/. A standalone pnpm package, not a uv member; see `packages/dd_console/README.md`
 
+### `packages/ddb_notebook_host`
+- The lake from a notebook on `https://notebook.mallard.fish`: `lake = await Lake.connect()`, then `lake.sql(query)` returns a polars frame and `lake.register(name, frame)` makes a frame a table SQL can join with the lake. The kernel's own duckdb cannot read the lake, so `Lake` runs duckdb-wasm (the console's DuckDB) inside the kernel; see `packages/ddb_notebook_host/README.md`. A uv member that runs only in that kernel, so it needs Python 3.14, not 3.15
+
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
 - Reads where the lake and the state live from a python module (default `incubator`): `lake_database() -> str` is the DuckDB `ATTACH` target, `migration_storage() -> tuple[str, str]` is the DuckDB file and schema holding `migrations` / `repeatables` (filename, applied_at, applied_at_git_commit); the module's directory is the migrations directory
@@ -97,9 +100,25 @@ just publish --verify                 # then dd-flock verify the published lake 
 - Every deployment lists the whole lake, but wrangler uploads only the files Cloudflare does not hold yet: a publish with no lake change uploads just the rebuilt catalog (~10 MB), while a first upload of the whole lake takes about an hour at ~4 MB/s
 - The published lake has one snapshot (no time travel); the local lake keeps its history
 - A Cache Rule on the zone (`infra/main.tf`) makes `/duckdata/*` and `/catalog.duckdb` cacheable, which is what gets HTTP Range served: DuckDB reads only the byte ranges it needs (an attach plus a query of `ces.annual` is 19 ranged GETs, 5.8 MB). Without it Pages answers a ranged GET with the whole file. The catalog stays `no-cache` and is revalidated on every request, so a publish needs no cache purge. `site/404.html` is load-bearing: without it Pages answers a missing file with `index.html` and a 200
+- Browsers on other origins can read the lake: zone rules in `infra/` add CORS headers to the lake files (never exposing `ETag`) and answer CORS preflights with a small Worker, which GET and HEAD never reach (`docs/dev/lake-patterns.md`, "Publishing")
+
+### Notebooks
+
+`https://notebook.mallard.fish` is a JupyterLite site: Jupyter with a Pyodide kernel (CPython 3.14, duckdb, polars) running entirely in the visitor's browser, opening `welcome.ipynb`. It is a separate Pages project (`duckdata-notebook`, declared in `infra/`), so publishing it never touches the lake.
+
+```sh
+just notebooks-dev                    # build into notebook-site/ (scripts/publish-notebooks.sh --build-only) and serve it as Pages would on http://localhost:8844/
+just publish-notebooks                # asks first; scripts/publish-notebooks.sh: build, check, then wrangler pages deploy (needs CLOUDFLARE_API_TOKEN; not the lake or Postgres)
+```
+
+- `import duckdb`, `import polars` and `from ddb_notebook_host import Lake` need no `%pip install`: the first two come with Pyodide, and the publish script builds the third as a wheel (`uv build --package ddb-notebook-host`) that the site's `pyodide-lock.json` lists
+- `jupyterlite/` configures the site; `notebooks/` is published whole as the site's files, so put nothing else there. A deploy refuses a `notebooks/` that differs from HEAD
+- A committed notebook has no outputs or execution counts, the full `language_info` the kernel reports (copy `welcome.ipynb`'s, or it opens marked unsaved), an ASCII name at the top of `notebooks/`, and code that runs on the kernel's Python 3.14, duckdb 1.5.1 and polars 1.33.1 (ruff checks `notebooks/` as py314)
+- A visitor's saved copy of a notebook lives in their browser and shadows the published one from then on; autosave is off, so only an explicit save makes one. Changing `contentsStorageName` in `jupyterlite/jupyter-lite.json` shows every visitor the published notebooks again but hides everything they saved: do it only when a republished notebook must reach them
+- The patterns tried and their measurements are in `docs/dev/notebook-patterns.md`
 
 ## Documentation
-- `docs/dev/`: how this project is built. Start with `docs/dev/ARCHITECTURE.md` (the layout, and the lineage model: what `dd_effective_date`, `dd_as_at_date` and `dd_sourced_at` mean on every table); beside it, an index of the patterns investigated, used and unused, per stage (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`). Nothing there is specific to one dataset
+- `docs/dev/`: how this project is built. Start with `docs/dev/ARCHITECTURE.md` (the layout, and the lineage model: what `dd_effective_date`, `dd_as_at_date` and `dd_sourced_at` mean on every table); beside it, an index of the patterns investigated, used and unused, per stage (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`, `notebook-patterns.md`). Nothing there is specific to one dataset
 - `docs/sourcing/<producer>/`: how each dataset is extracted. A `README.md` per producer (`bls`, `ffiec`, `fred`) with its access rules, and one `<DATASET>_<long_name>.md` per dataset: where the files are, their format and quirks, sizes, update cadence and what is not collected
 - `docs/knowledge-base/<producer>/<dataset>/`: what the data means. A `README.md`, a `<dataset>_data_dictionary.md` for the lake tables, and detail files on identifiers, methodology, suppression, revisions and comparability
 

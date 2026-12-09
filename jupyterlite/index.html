@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- The site root: replaces JupyterLite's own, which can only send a visitor to an app (the
+     Launcher), with a redirect that opens the welcome notebook. Every app page fetches this file
+     and reads its jupyter-config-data script, so that stays, empty as in the original. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>mallard.fish notebooks</title>
+    <script id="jupyter-config-data" type="application/json" data-jupyter-lite-root=".">
+      {}
+    </script>
+    <script>
+      location.replace("lab/?path=welcome.ipynb");
+    </script>
+  </head>
+</html>

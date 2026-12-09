@@ -32,10 +32,10 @@ point-in-time plan.
 
 - `ARCHITECTURE.md`: the source -> [cache, `duckdata.raw.<source>.<dataset>`] -> `duckdata.data.<source>.<dataset>` overview
   and the lineage model (the three `dd_*` columns every table ends with). It lists the other files.
-- `<stage>-patterns.md` (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`): an index of the
-  patterns investigated for one stage. One table row per pattern: what it is, whether it is used, rejected or not
-  done, and why, with the measurement that decided it. Record a rejected pattern too: it is what stops it being
-  tried again. Keep rows current with the code.
+- `<stage>-patterns.md` (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`,
+  `notebook-patterns.md`): an index of the patterns investigated for one stage. One table row per pattern: what it
+  is, whether it is used, rejected or not done, and why, with the measurement that decided it. Record a rejected
+  pattern too: it is what stops it being tried again. Keep rows current with the code.
 - A plan may be committed while its work is in progress. Once carried out, remove it: general findings become
   pattern rows, dataset findings go to the knowledge base or the sourcing file, and the code and git history are
   the record of the rest.
