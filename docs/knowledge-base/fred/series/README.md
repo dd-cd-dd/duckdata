@@ -8,7 +8,7 @@ What FRED holds about one series: its values with every revision FRED kept, the 
 | Effective date | `date`: the day, the first day of a month, quarter or year, or the stated day of a week |
 | As-at date | `realtime_start`: the [ALFRED](https://alfred.stlouisfed.org/) vintage, a US Central calendar date. Null for a series ALFRED does not hold |
 | Values | FRED's strings, never cast; `.` is missing |
-| Coverage | The series asked for, not all of FRED: as pulled on 2026-12-06, the 4,904 of `dd_scrape.fred.included`, its test series and every series directly about mortgages (9,697,373 value versions). Every other series is in `duckdata.raw.fred.catalog`, without values |
+| Coverage | The series asked for, not all of FRED: as pulled on 2026-12-10, the 4,904 of `dd_scrape.fred.included`, its test series and every series directly about mortgages (9,697,465 value versions). Every other series is in `duckdata.raw.fred.catalog`, without values |
 | Not here | Categories (`duckdata.raw.fred.catalog.category_series`; for the series held, `duckdata.data.fred.series._categories`), anything FRED computes on request (`units=`, `frequency=`), release calendars |
 
 ## Tables
@@ -27,7 +27,7 @@ Joins: `series.id` = `observations.series_id` = `release.series_id` = `tags.seri
 1. **Two dates, and the second can be null.** A series ALFRED does not hold (SP500, DJIA) has no vintages: `realtime_start` is null and the only as-at evidence is `dd_sourced_at`. [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date).
 2. **`realtime_start` is not always a publication date.** For an observation older than ALFRED's tracking of its series it is the day tracking began (18,624 of 26,453 DFF dates carry 2005-06-28). [The test, and FRED's own first-release rule](as_at_dates.md#queries).
 3. **No `realtime_end` on `observations`.** A value held until the day before the next row of the same date; read the latest with `arg_max(value, (realtime_start, dd_sourced_at))`, or filter `latest` in the clean table. `series` and `release` do carry it.
-4. **The lake holds more than FRED serves.** FRED drops old observations of licence-windowed series (SP500 and DJIA keep ten years, BAMLH0A0HYM2 three); the rows stay here.
+4. **The lake can hold more than FRED serves.** FRED drops old observations of licence-windowed series (SP500 and DJIA keep ten years, BAMLH0A0HYM2 three); the rows stay here. The 2026-12-10 pull started from empty raw tables, so the 10 values FRED had already dropped then (SP500 and DJIA, 2016-12-05 to 2016-12-09) are not in the live tables.
 5. **`.` is a value version.** A withdrawn number is revised to `.`, and `.` rows exist outside `observation_start` to `observation_end`.
 6. **Units belong to a metadata version.** CPIAUCSL changed index base in 1988: join `observations` to the `series` row whose interval holds its `realtime_start`.
 7. **Nothing before 1600.** FRED's observations endpoint has a floor of 1600-01-01: the nine series that start earlier (release 389, POPENA from 1086) land from 1600 on. [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date).

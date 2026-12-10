@@ -314,7 +314,7 @@ with open_lake("write") as con:
   | `qcew.*_annual` | June 1 of `year + 1` | 2025 -> `2026-06-01` |
   | `fred.series.observations` | `date`, FRED's own period label | `2026-11-01` -> `2026-11-01` |
   | `fred.series._series` | max `date` over the series' observations | FEDFUNDS -> `2026-11-01` |
-  | `fred.series._releases`, `_categories`, `_sources`, `_fred_tags` | the UTC date of `dd_as_at_date` (no period) | `2026-12-06 21:16:38Z` -> `2026-12-06` |
+  | `fred.series._releases`, `_categories`, `_sources`, `_fred_tags` | the UTC date of `dd_as_at_date` (no period) | `2026-12-10 00:24:14Z` -> `2026-12-10` |
 
   `fred.series.observations` is the one exception to carrying `dd_as_at_date`: it is re-derived as the value's ALFRED
   vintage at 00:00 America/Chicago (FRED's `Last-Modified` where ALFRED holds none, as `as_at_basis` says), the
@@ -392,9 +392,9 @@ with open_lake("write") as con:
 build` replaces them whole from `lake.raw.fred.series`, and `_series`, `_categories` and `_sources` also from
 `lake.raw.fred.catalog`, which must be crawled first (and again after adding a series).
 
-| Table | Grain | Key | Rows, 2026-12-09 (4,904 series) |
+| Table | Grain | Key | Rows, 2026-12-10 (4,904 series) |
 |---|---|---|---:|
-| `series.observations` | every published version of every value | `(series_id, date, dd_as_at_date)` | 9,697,373 (1,209,417 `latest`) |
+| `series.observations` | every published version of every value | `(series_id, date, dd_as_at_date)` | 9,697,465 (1,209,505 `latest`) |
 | `series._series` | series | `(series_id)` | 4,904 |
 | `series._releases` | series x release interval | `(series_id, realtime_start)` | 5,005 |
 | `series._categories` | series x category it is filed in | `(series_id, id)` | 4,964 |
@@ -413,11 +413,11 @@ current release; `_fred_tags` FRED's tags, the `cc` one the licence. Every colum
 `docs/knowledge-base/fred/series/series_clean_data_dictionary.md`; the design, the checks, the traps and the figures a
 build reproduces are in [`docs/knowledge-base/fred/series/clean_tables.md`](../../docs/knowledge-base/fred/series/clean_tables.md).
 
-- **CLI.** `dd-clean fred build` prints each table once (`lake.data.fred.series.observations  9,697,373 rows`, then
+- **CLI.** `dd-clean fred build` prints each table once (`lake.data.fred.series.observations  9,697,465 rows`, then
   `lake.data.fred.series._series  4,904 rows` and so on, padded to columns); a table that fails is logged, keeps its
   previous rows, the others still run, and the exit status is 1. Tables are built in the order above, whatever order
-  they are named in. Measured 2026-12-09, read-only (no write): `series.observations` built and checked in 8.4 s at
-  5.8 GB peak RSS; the five metadata tables built and checked together in 5.3 s at 1.9 GB.
+  they are named in. Measured 2026-12-10, read-only (no write): `series.observations` built and checked in 8.6 s at
+  5.0 GB peak RSS; the five metadata tables built and checked together in 5.5 s at 1.9 GB.
 - **`observations`: lazy polars.** A polars expression over the rows `read` hands it.
 - **The metadata tables: lazy narwhals.** Each `build_*` is a `LakeFrame` over `scan(..., version=)` that DuckDB runs
   as one query; `write_built` collects it once, runs the table's checks on the polars frame and refuses an empty

@@ -1,10 +1,10 @@
 # FRED series clean tables: how they are derived
 
-Why `duckdata.data.fred.series` is six tables, the rules that turn the raw series and catalog tables into them, how to query and join them without double counting, what was left out and the figures a correct build reproduces. Every column is in the [clean data dictionary](series_clean_data_dictionary.md); where the raw vintages come from, and where they are not publication dates, in [as_at_dates.md](as_at_dates.md). The builds are `dd_clean/fred/` ([`_series.py`](../../../../packages/dd_clean/src/dd_clean/fred/_series.py) for `observations`; [`_meta_series.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_series.py), [`_meta_releases.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_releases.py), [`_meta_categories.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_categories.py), [`_meta_sources.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_sources.py) and [`_meta_fred_tags.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_fred_tags.py) for the five metadata tables), the DDL and comments [V18](../../../../incubator/V18__data_fred_series.sql) and [V19](../../../../incubator/V19__data_fred_series_metadata.sql); the patterns they share with every clean table, used and rejected, with their measurements, are in [clean-table-patterns.md](../../../dev/clean-table-patterns.md). Each table is built from one lake snapshot and replaced whole. Figures are of the lake on 2026-12-09 (snapshot 3100), the five metadata tables built read-only from it: 4,904 series, the default `dd_scrape.fred.included` (its test series and every series directly about mortgages; 3,606 are Z.1 `BOGZ1` series), from FRED's pulls of 2026-12-06 (the catalog crawl started 21:23:24Z, the series pull 23:05:50Z), with annual (`A`, 2,383), quarterly (`Q`, 2,171), weekly (`W`, 173), monthly (`M`, 135) and daily (`D`, 42) frequencies. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
+Why `duckdata.data.fred.series` is six tables, the rules that turn the raw series and catalog tables into them, how to query and join them without double counting, what was left out and the figures a correct build reproduces. Every column is in the [clean data dictionary](series_clean_data_dictionary.md); where the raw vintages come from, and where they are not publication dates, in [as_at_dates.md](as_at_dates.md). The builds are `dd_clean/fred/` ([`_series.py`](../../../../packages/dd_clean/src/dd_clean/fred/_series.py) for `observations`; [`_meta_series.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_series.py), [`_meta_releases.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_releases.py), [`_meta_categories.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_categories.py), [`_meta_sources.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_sources.py) and [`_meta_fred_tags.py`](../../../../packages/dd_clean/src/dd_clean/fred/_meta_fred_tags.py) for the five metadata tables), the DDL and comments [V18](../../../../incubator/V18__data_fred_series.sql) and [V19](../../../../incubator/V19__data_fred_series_metadata.sql); the patterns they share with every clean table, used and rejected, with their measurements, are in [clean-table-patterns.md](../../../dev/clean-table-patterns.md). Each table is built from one lake snapshot and replaced whole. Figures are of the lake on 2026-12-10 (snapshot 3342): 4,904 series, the default `dd_scrape.fred.included` (its test series and every series directly about mortgages; 3,606 are Z.1 `BOGZ1` series), from FRED's pulls of 2026-12-10 (the catalog crawl started 00:24:10Z, the series pull 02:06:29Z), with annual (`A`, 2,383), quarterly (`Q`, 2,171), weekly (`W`, 173), monthly (`M`, 135) and daily (`D`, 42) frequencies. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
 
-| Table | Analyst question | Key | Raw that feeds it | Rows, 2026-12-09 |
+| Table | Analyst question | Key | Raw that feeds it | Rows, 2026-12-10 |
 |---|---|---|---|---:|
-| `duckdata.data.fred.series.observations` | A series' values, today or as known on any day | (`series_id`, `date`, `dd_as_at_date`) | `duckdata.raw.fred.series.observations`, labelled from `duckdata.raw.fred.series.series` | 9,697,373 |
+| `duckdata.data.fred.series.observations` | A series' values, today or as known on any day | (`series_id`, `date`, `dd_as_at_date`) | `duckdata.raw.fred.series.observations`, labelled from `duckdata.raw.fred.series.series` | 9,697,465 |
 | `duckdata.data.fred.series._series` | What a series is, what it covers, how often new values land | `series_id` | `observations` above, the current `duckdata.raw.fred.series.series` row, `duckdata.raw.fred.catalog.release_series` (`group_popularity`) | 4,904 |
 | `duckdata.data.fred.series._releases` | Which release carried a series, today and before | (`series_id`, `realtime_start`) | `duckdata.raw.fred.series.release` | 5,005 |
 | `duckdata.data.fred.series._categories` | Where FRED files a series in its category tree | (`series_id`, `id`) | `duckdata.raw.fred.catalog.category_series`, `category_children` | 4,964 |
@@ -19,11 +19,11 @@ The raw tables date a row by the API: their `dd_as_at_date` is the `Last-Modifie
 
 `as_at_basis` says what `dd_as_at_date` is on each row:
 
-| `as_at_basis` | `dd_as_at_date` | Read it as | Rows (series), 2026-12-09 | Raw case |
+| `as_at_basis` | `dd_as_at_date` | Read it as | Rows (series), 2026-12-10 | Raw case |
 |---|---|---|---:|---|
-| `vintage` | The ALFRED vintage the value was published in | Its publication date (but see backfills below) | 8,727,115 (4,611) | [How a row reads](as_at_dates.md#how-a-row-reads) |
+| `vintage` | The ALFRED vintage the value was published in | Its publication date (but see backfills below) | 8,727,211 (4,611) | [How a row reads](as_at_dates.md#how-a-row-reads) |
 | `first_vintage` | The series' earliest ALFRED vintage, the day ALFRED began to track it | An upper bound: published no later than this | 961,329 (4,847) | [Observation older than ALFRED's tracking](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date) |
-| `last_modified` | FRED's `Last-Modified` of the pull, as raw held it (SP500, DJIA and 55 more) | An upper bound: published no later than the pull saw it | 8,929 (57) | [Series ALFRED does not hold](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date) |
+| `last_modified` | FRED's `Last-Modified` of the pull, as raw held it (SP500, DJIA and 55 more) | An upper bound: published no later than the pull saw it | 8,925 (57) | [Series ALFRED does not hold](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date) |
 
 The metadata tables follow two rules ([ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#clean-tables)):
 
@@ -34,7 +34,7 @@ The metadata tables follow two rules ([ARCHITECTURE.md](../../../dev/ARCHITECTUR
 
 | Question | Decision | Why (measured) |
 |---|---|---|
-| `observations` grain | **Every published version of every value**: key (`series_id`, `date`, `dd_as_at_date`). 9,697,373 rows for 1,209,417 values | "As-at = publication date" means something only per version: a latest-only table would date each value by its latest revision, and drop every as-of query |
+| `observations` grain | **Every published version of every value**: key (`series_id`, `date`, `dd_as_at_date`). 9,697,465 rows for 1,209,505 values | "As-at = publication date" means something only per version: a latest-only table would date each value by its latest revision, and drop every as-of query |
 | Today's values | **`latest`, the one filter**: true on the greatest `dd_as_at_date` of each (`series_id`, `date`) | Without it every reader writes `arg_max(value, dd_as_at_date) ... group by`, and a query that forgets double counts revisions. Never tied: the key holds |
 | `dd_as_at_date` | **The vintage at 00:00 America/Chicago, stored as UTC** | ALFRED vintages are US Central dates ([as_at_dates.md](as_at_dates.md#alfred-is-where-vintages-live)), so the Chicago date of the column is the vintage. Rejected: midnight UTC (the previous Chicago day), `last_updated` (the series', not the value's), `dd_sourced_at` (our clock) and the observation date ([patterns](../../../dev/clean-table-patterns.md)) |
 | No vintage (SP500, DJIA, 57 series in all) | **FRED's `Last-Modified` of the pull**, as raw held it | The only date FRED states for those values; `as_at_basis = 'last_modified'` marks it |
@@ -43,7 +43,7 @@ The metadata tables follow two rules ([ARCHITECTURE.md](../../../dev/ARCHITECTUR
 | Labels | **`units` and `seasonal_adjustment_short` as of the row's vintage**: the metadata version in force then, by an as-of join on its start; a series' earliest version also covers older vintages (DFEDTARU has 1,327 distinct vintages, 1,933 rows, before its first version) | Today's label on an old vintage mislabels it: HHMSDODNS 1945-10-01 is 18.71 in "Billions of Dollars" at vintage 2015-09-18 and 18706 in "Millions of U.S. Dollars" today |
 | `value` | **`double`, null exactly where FRED sent `.`**; those rows are kept | A withdrawal is a revision like any other (GDP 1946-01-01 has read `199.7`, `.`, `210.4` and `.`: [as_at_dates.md](as_at_dates.md#how-a-row-reads)): 57,940 rows, 55,317 of them `latest` |
 | Raw duplicates | **Raw rows of one key collapse to the last sourced** | A value FRED changed without a new vintage is a second raw row; a tie survives for `unique_key` to refuse |
-| No `frequency_short` in `observations` | **It is in `_series`** | A series has one; a column per value would repeat it 9,697,373 times |
+| No `frequency_short` in `observations` | **It is in `_series`** | A series has one; a column per value would repeat it 9,697,465 times |
 | Write | **Each table replaced whole in one transaction**, every read (the checks' included) pinned to one lake snapshot | A fetch landing mid-build cannot make the checks' raw disagree with the build's; a failure keeps the previous rows |
 | Metadata shape | **Five flat tables, each one grain, keyed `series_id` first**; the one list column is `_series.dd_tags` | One wide row per series with its histories as `LIST<STRUCT>` columns (the former `meta`) made every question about a release, a category or a tag an `unnest`, hid the grain of each list, and repeated today's release and licence beside their histories. Flat, a filter on a category level or a tag is a `where`, each table has a key `unique_key` holds, and each fact has one home ([patterns](../../../dev/clean-table-patterns.md#shape)) |
 | No fact in two tables | **Today's release is the `current` row of `_releases`; the licence is the `cc` row of `_fred_tags`**, not columns of `_series` | With flat tables each is one join, and a duplicate column can disagree with its home. No `cc` row means FRED states no licence (24 series) |
@@ -51,7 +51,7 @@ The metadata tables follow two rules ([ARCHITECTURE.md](../../../dev/ARCHITECTUR
 | Cadence names | **`publications`, `last_publication`, `publication_periodicity`** | "Release" is FRED's release entity, the subject of `_releases`: `publications` equals the series' row count in `_releases` on only 74 of 4,904 series |
 | `last_publication` | **The last publication day, null exactly where `publications = 0`** (293 series) | The recency scalar; a plain date, where `dd_as_at_date::date` is off by a day in a session that is not UTC |
 | `_series` rows | **One per `series_id` of `observations`**: the series downloaded and cleaned, not the catalog's 853,468 | The question is "everything we know about the series we hold"; `lineage_reconcile` requires the ids to be exactly raw's |
-| `_series` labels | **From the per-series pull; from the catalog only `group_popularity`** (and `_categories`, `_sources`) | The same item from the catalog is staler: the crawl's `observation_end` differs from the series pull's for 4 of 4,904 series |
+| `_series` labels | **From the per-series pull; from the catalog only `group_popularity`** (and `_categories`, `_sources`) | The same item from the catalog is staler: the crawl's `observation_end` differs from the series pull's for 9 of 4,904 series |
 | `group_popularity` | **Joined on `series_id` alone** | A series attribute FRED repeats in every listing: `category_series` and `release_series` agree on 1,052,631 of 1,052,631 rows, so the release it was listed under cannot make it another release's |
 | Coverage | **`first_date`, `last_date`, `latest_values` from the series' `latest` non-null values**, and FRED's `observation_start` and `observation_end` beside them | Equal on 4,899 of 4,904 (1 `first_date`, 4 `last_date` differ); they drift apart as FRED trims licence-windowed history the insert-only raw keeps |
 | Publication cadence | **`publications`, `last_publication` and `publication_periodicity`** ([below](#publication-cadence)) | "Periodicity of recent publications" from the data, not FRED's `frequency` text |
@@ -59,14 +59,14 @@ The metadata tables follow two rules ([ARCHITECTURE.md](../../../dev/ARCHITECTUR
 | `_categories.id` | **The category's id under the bare name `id`** | The one bare id; every other entity id is `<entity>_id` |
 | Category names | **As FRED sends them**, untrimmed | They join back to `category_children.name` unchanged; 4 of 5,201 names end in a space, none on a held path |
 | `''` | **Read as null in a nullable free-text column** (`_series.notes`, `release_link`, `release_notes`, `source_link`), refused in every other text column | FRED does send `''` for "none" (43,926 raw tag `notes`); 0 such values today in the four columns |
-| `_sources` grain | **The sources of the series' current release**, each lineage column the later of the release row's and the `source_releases` row's | FRED files a source per release, not per series, so a release's co-sources are all the series'; the release row is the later half on 2,094 of 4,904 rows |
+| `_sources` grain | **The sources of the series' current release**, each lineage column the later of the release row's and the `source_releases` row's | FRED files a source per release, not per series, so a release's co-sources are all the series'; the release row is the later half on 4,903 of 4,904 rows |
 | `_fred_tags` | **Every group FRED sends, (`group_id`, `name`) as sent**; key (`series_id`, `name`) | FRED's tag set whole; `group_id` is a function of `name`. `one_licence` lives here, the licence's one home |
 | Tags of our own | **`_series.dd_tags`, always `[]`** | A placeholder; it needs a source the build joins (see [deliberately not done](#deliberately-not-done)) |
 | Inlining | **Off for the schema, set in V19 before the creates** | `dd_flock` cannot publish an inlined `LIST` column (`dd_tags`) ([lake-patterns.md](../../../dev/lake-patterns.md#constraints-and-schema)) |
 
 ## Which raw row lands where
 
-Every raw observation is one `observations` row: 9,697,373 raw rows give 9,697,373 clean rows on 2026-12-09. The duplicate collapse (keep the greatest `dd_sourced_at` per key) never fires live: raw holds 0 duplicate (`series_id`, `date`, `realtime_start`); only the PAYEMS test seed exercises it. Raw `series` rows are labels: the version in force at a vintage lands in `observations` as `units` and `seasonal_adjustment_short`, the current one in `_series`. Each raw `release` row of a held series is one `_releases` row, each `tags` row one `_fred_tags` row, each catalog `category_series` filing one `_categories` row; the current release row joined to each of its `source_releases` rows is one `_sources` row. The earlier versions of a series' labels and notes land in no clean table ([deliberately not done](#deliberately-not-done)).
+Every raw observation is one `observations` row: 9,697,465 raw rows give 9,697,465 clean rows on 2026-12-10. The duplicate collapse (keep the greatest `dd_sourced_at` per key) never fires live: raw holds 0 duplicate (`series_id`, `date`, `realtime_start`); only the PAYEMS test seed exercises it. Raw `series` rows are labels: the version in force at a vintage lands in `observations` as `units` and `seasonal_adjustment_short`, the current one in `_series`. Each raw `release` row of a held series is one `_releases` row, each `tags` row one `_fred_tags` row, each catalog `category_series` filing one `_categories` row; the current release row joined to each of its `source_releases` rows is one `_sources` row. The earlier versions of a series' labels and notes land in no clean table ([deliberately not done](#deliberately-not-done)).
 
 ## Rules column by column
 
@@ -95,17 +95,17 @@ A publication is a distinct America/Chicago date of a series' `as_at_basis = 'vi
 
 - **Publication cadence, not observation frequency.** The Indeed series (IHLCHGUS, IHLIDXUS, IHLIDXUSCA) are `frequency_short` `D` but `weekly`; 1,033 annual series read `quarterly` (996 of them Z.1, revised with each quarterly release) and 65 monthly series `weekly` (18 of them H.8 bank loan series). Read `frequency_short` for the spacing of dates, `publication_periodicity` for how often new values land.
 - **`daily` covers business-day publications** (gaps of 1 and 3, median 1) as well as 7-day ones.
-- **The first vintage date is not a publication**, since it is when ALFRED began to track the series: DFF has 5,179 vintage dates and `publications` = 5,178. A series with two vintages has `publications` 1 and `none`; one with a single vintage, or none (SP500, DJIA), has 0, a null `last_publication` and `none` (293 series have 0, 369 read `none`).
+- **The first vintage date is not a publication**, since it is when ALFRED began to track the series: DFF has 5,182 vintage dates and `publications` = 5,181. A series with two vintages has `publications` 1 and `none`; one with a single vintage, or none (SP500, DJIA), has 0, a null `last_publication` and `none` (293 series have 0, 369 read `none`).
 - **A discontinued series keeps its last cadence.** IHLCHGUS last published on 2022-12-01 and still reads `weekly`: pair the column with `last_publication`.
 - **Backfills count as publications**: a date FRED added old values on is a vintage like any other.
-- Live, 2026-12-09: `quarterly` 3,110, `annual` 1,023, `none` 369, `weekly` 246, `semiannual` 60, `monthly` 38, `daily` 34, `biweekly` 21, `multiyear` 3.
+- Live, 2026-12-10: `quarterly` 3,110, `annual` 1,023, `none` 369, `weekly` 246, `semiannual` 60, `monthly` 38, `daily` 34, `biweekly` 21, `multiyear` 3.
 
 ## Null policy
 
 - **`observations`**: only `value` is nullable: 57,940 rows, exactly raw's `.` rows. A null is a holiday, a period never published, or a value FRED withdrew (CSUSHPINSA 1975-01 to 1986-12: 144 `latest` rows, all null since vintage 2018-01-30). Nothing is filled or imputed.
 - **The metadata tables**: a column is nullable only where FRED states nothing, and each module exports the set (`SERIES_NULLABLE` and so on) that `nulls_where_documented` holds the frame to. Live nulls:
 
-| Table | Nullable column | Null when | Null rows, 2026-12-09 |
+| Table | Nullable column | Null when | Null rows, 2026-12-10 |
 |---|---|---|---:|
 | `_series` | `last_publication` | `publications = 0` | 293 |
 | `_series` | `notes` | FRED gives the series no notes | 12 |
@@ -155,7 +155,7 @@ A publication is a distinct America/Chicago date of a series' `as_at_basis = 'vi
 
 ## Querying the tables
 
-Results quoted were read from the lake on 2026-12-09, the metadata tables as built from it.
+Results quoted were read from the lake on 2026-12-10.
 
 1. Today's values: `where latest`. FEDFUNDS for 2026-11-01 is 3.88.
 
@@ -282,12 +282,12 @@ order by realtime_start;
 
 ### Reading the rows
 
-- **57 series are all `last_modified`** (8,929 rows), each stamped with a pull's `Last-Modified`: SP500, DJIA and 55 mortgage series ALFRED does not hold (40 `RCMFL`, 10 `CROAS`, 5 `CRTIN`). Those are upper bounds, so an as-of query for a day before the pull returns none of their rows.
-- **As-at before the period:** 2,007 rows have a Chicago `dd_as_at_date` earlier than `date` (IORB 1,958, a rate announced ahead; VIXCLS 33, back-dated vintages: [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date); 16 rows of mortgage series). `date` can be in the future (IORB 2026-12-07). Never assume `dd_as_at_date >= date`.
-- **`latest` rows mix labels.** On 2,828 of 4,904 series the `latest` rows carry more than one `units` or `seasonal_adjustment_short`: VIXCLS's 9,633 are 6,203 `Percent` (1990-01-02 to 2014-04-16) and 3,430 `Index`; IHLCHGUS has 3 `NSA` `Percent Change from Year Ago` among 1,026 `SA` `Percent Change from Feb 01, 2020`. Never group today's values by `units`.
+- **57 series are all `last_modified`** (8,925 rows), each stamped with a pull's `Last-Modified`: SP500, DJIA and 55 mortgage series ALFRED does not hold (40 `RCMFL`, 10 `CROAS`, 5 `CRTIN`). Those are upper bounds, so an as-of query for a day before the pull returns none of their rows.
+- **As-at before the period:** 2,010 rows have a Chicago `dd_as_at_date` earlier than `date` (IORB 1,961, a rate announced ahead; VIXCLS 33, back-dated vintages: [as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date); 16 rows of mortgage series). `date` can be in the future (IORB 2026-12-10, pulled the evening before). Never assume `dd_as_at_date >= date`.
+- **`latest` rows mix labels.** On 2,828 of 4,904 series the `latest` rows carry more than one `units` or `seasonal_adjustment_short`: VIXCLS's 9,636 are 6,203 `Percent` (1990-01-02 to 2014-04-16) and 3,433 `Index`; IHLCHGUS has 3 `NSA` `Percent Change from Year Ago` among 1,026 `SA` `Percent Change from Feb 01, 2020`. Never group today's values by `units`.
 - **A date FRED drops keeps `latest = true`**: raw keeps no `realtime_end`. Every dropped date seen so far was withdrawn by a `.` row (CSUSHPINSA above); a date dropped without one would keep a stale value.
-- **`dd_sourced_at` can be earlier than `dd_as_at_date`**: a run, and a `--resume` of it, keeps its start for values fetched later. 0 such rows in `observations` today; not asserted. In the metadata siblings it is common, as a pull's responses carry `Last-Modified` stamps up to hours after its start (the series pull started 23:05:50Z, its last response is stamped 2026-12-07 02:34Z): 2,101 `_releases`, 4,866 `_categories`, 2,078 `_sources` and 29,839 `_fred_tags` rows.
-- **`_series.last_date` can be in the future** (IORB 2026-12-07), and `dd_effective_date` later than `last_date` where the last date's latest value was withdrawn (5 series).
+- **`dd_sourced_at` can be earlier than `dd_as_at_date`**: a run, and a `--resume` of it, keeps its start for values fetched later. 0 such rows in `observations` today; not asserted. In the metadata siblings it is common, as a pull's responses carry `Last-Modified` stamps up to hours after its start (the series pull started 02:06:29Z, its last response is stamped 2026-12-10 05:34Z): 4,982 `_releases`, 4,964 `_categories`, 4,881 `_sources` and 70,440 `_fred_tags` rows.
+- **`_series.last_date` can be in the future** (IORB 2026-12-10), and `dd_effective_date` later than `last_date` where the last date's latest value was withdrawn (5 series).
 - **`observation_start` and `observation_end` are FRED's** and drift from `first_date` and `last_date` as FRED trims licence-windowed history (5 series differ today).
 - **A rename or new notes is a new `_releases` row** for the same `release_id`: count releases with `count(distinct release_id)`, and take today's with `current`, never with `realtime_end = '9999-12-31'` (it misses the 57 undated series).
 - **`_categories`, `_sources` and `_fred_tags` are today's only**: FRED keeps no history of a filing, a source or a tag, so an as-of query finds nothing earlier than the pull. Only `_releases` has realtime intervals.
@@ -298,7 +298,7 @@ order by realtime_start;
 
 - Order: `just migrate` (V15-V19), `uv run --env-file .env dd-scrape fred catalog fetch` (once, and again after adding a series), `uv run --env-file .env dd-scrape fred series fetch`, then `uv run --env-file .env dd-clean fred build` (`series.observations`, then `series._series`, `series._releases`, `series._categories`, `series._sources`, `series._fred_tags`, whatever order they are named in; `dd-clean fred build series._releases` for one). `just refresh fred-catalog fred-series` does all but the migration, the first time; later `just refresh fred-series` fetches and builds all six tables.
 - `refresh` does not migrate. On a `step=build` failure the fetch has landed: rerun the build alone (`refresh` prints the command).
-- Each rebuild writes each table whole as a new DuckLake snapshot even when nothing changed: identical data, about 57 MB of churn per run for `observations` (4 files, 56,778,098 bytes on 2026-12-09), and about 0.7 MB for the five metadata tables (their frames written as parquet by DuckDB, not yet measured in the lake).
+- Each rebuild writes each table whole as a new DuckLake snapshot even when nothing changed: identical data, about 57 MB of churn per run for `observations` (4 files, 56,606,138 bytes on 2026-12-10), and about 0.7 MB for the five metadata tables (5 files, 703,823 bytes).
 - A table that fails is logged and keeps its previous rows; the others still run. If `observations` fails, the metadata tables still run from the previous `observations`, and `_series` fails `lineage_reconcile` once raw has moved.
 - **Known failures and remedies:**
   - `vintages_or_none` fails for good if a series moves into or out of ALFRED, because raw is insert-only: delete that series' stale raw rows by hand, or drop the series.
@@ -312,7 +312,7 @@ order by realtime_start;
 - **A period-end or recomputed `dd_effective_date`**: it invents dates FRED never states.
 - **A `status` column**: it would equal the null pattern of `value`.
 - **An `in_alfred` boolean**: `as_at_basis` subsumes it.
-- **Banding the `observations` build by `series_id`**: one collect is 5.8 GB peak RSS at 4,904 series; band only if a larger fetch demands it.
+- **Banding the `observations` build by `series_id`**: one collect is 5.0 GB peak RSS at 4,904 series; band only if a larger fetch demands it.
 - **FRED's `realtime_end` on observations**: raw does not store it and it derives from the next row's start ([as_at_dates.md](as_at_dates.md#how-a-row-reads)); storing it would need a raw change.
 - **The history of a series' labels and notes** (the former `meta.versions` and `meta.notes`): no table holds it. Units and the SA code per vintage are on `observations` and today's notes in `_series.notes`; the rest stays in `duckdata.raw.fred.series.series` (string dates; [query 10](#querying-the-tables)). Lost from `duckdata.data`: title history (3,850 series changed title, 1,975 beyond case and `(DISCONTINUED)`), frequency wording (2,743) and notes rewrites (3,576, 3,111 of them Z.1). A `_versions` table would be `raw.fred.series.series` retyped: its interval merge collapses 2 of 20,959 raw rows.
 - **The last 13 publication days as a list** (the former `meta.recent_releases`): recency is `last_publication`; the days are [query 9](#querying-the-tables).
@@ -327,28 +327,28 @@ order by realtime_start;
 
 ## Reference figures a correct build reproduces
 
-Of the lake on 2026-12-09 (snapshot 3100, 4,904 series, FRED pulls of 2026-12-06), the metadata tables built read-only from it. Figures to re-check after a change, not checks: the next fetch moves them. Re-measure and re-date them after the next pull.
+Of the lake on 2026-12-10 (snapshot 3342, 4,904 series, FRED pulls of 2026-12-10). Figures to re-check after a change, not checks: the next fetch moves them. Re-measure and re-date them after the next pull.
 
 | # | Figure | Query | Value |
 |---:|---|---|---|
-| 1 | Rows / `latest` / null `value` / null and `latest` | `select count(*), count(*) filter (where latest), count(*) filter (where value is null), count(*) filter (where latest and value is null) from duckdata.data.fred.series.observations` | 9,697,373 / 1,209,417 / 57,940 / 55,317 |
-| 2 | `as_at_basis` | `group by as_at_basis` | `vintage` 8,727,115; `first_vintage` 961,329; `last_modified` 8,929 |
-| 3 | `rows_reconcile`, `values_reconcile` differences | the checks, at snapshot 3100 | 0; 0 |
+| 1 | Rows / `latest` / null `value` / null and `latest` | `select count(*), count(*) filter (where latest), count(*) filter (where value is null), count(*) filter (where latest and value is null) from duckdata.data.fred.series.observations` | 9,697,465 / 1,209,505 / 57,940 / 55,317 |
+| 2 | `as_at_basis` | `group by as_at_basis` | `vintage` 8,727,211; `first_vintage` 961,329; `last_modified` 8,925 |
+| 3 | `rows_reconcile`, `values_reconcile` differences | the checks, at snapshot 3342 | 0; 0 |
 | 4 | `dd_effective_date <> date` | `count(*) filter (...)` | 0 |
 | 5 | `M`, `Q` and `A` rows with `day(date) <> 1` | join `_series` on `series_id` | 0 of 1,530,085; 0 of 1,106,165; 0 of 248,956 |
 | 6 | `dd_as_at_date > dd_sourced_at` in `observations` (holds, not checked) | `count(*) filter (...)` | 0 |
-| 7 | Chicago `dd_as_at_date` before `date` | `(dd_as_at_date at time zone 'America/Chicago')::date < date` | 2,007 (IORB 1,958, VIXCLS 33) |
+| 7 | Chicago `dd_as_at_date` before `date` | `(dd_as_at_date at time zone 'America/Chicago')::date < date` | 2,010 (IORB 1,961, VIXCLS 33) |
 | 8 | HHMSDODNS 1945-10-01 | first and `latest` rows | 18.71 "Billions of Dollars" at 2015-09-18 05:00 UTC; 18706 "Millions of U.S. Dollars" at 2026-01-09 06:00 UTC |
 | 9 | JTSJOL as of 2015-06-15 | query 2 | 2015-04-01 5376 (5598 now), as [as_at_dates.md query 2](as_at_dates.md#queries) |
-| 10 | Span and lineage of `observations` | `min(date)`, `max(date)`, `min(dd_as_at_date)`, `max(dd_sourced_at)` | 1853-01-01 to 2026-12-07; 1996-12-03 06:00Z; 2026-12-06 23:05:50Z |
+| 10 | Span and lineage of `observations` | `min(date)`, `max(date)`, `min(dd_as_at_date)`, `max(dd_sourced_at)` | 1853-01-01 to 2026-12-10; 1996-12-03 06:00Z; 2026-12-10 02:06:29Z |
 | 11 | Metadata rows | `count(*)` of each | `_series` 4,904; `_releases` 5,005; `_categories` 4,964; `_sources` 4,904; `_fred_tags` 70,440 |
-| 12 | `_series` | `sum(publications)`; `as_at_basis` | 249,771; `vintage` 4,611, `first_vintage` 236, `last_modified` 57 |
+| 12 | `_series` | `sum(publications)`; `as_at_basis` | 249,861; `vintage` 4,611, `first_vintage` 236, `last_modified` 57 |
 | 13 | `publication_periodicity` | `group by publication_periodicity` | quarterly 3,110, annual 1,023, none 369, weekly 246, semiannual 60, monthly 38, daily 34, biweekly 21, multiyear 3 |
 | 14 | Coverage against lineage and FRED | `dd_effective_date <> last_date`; `first_date <> observation_start or last_date <> observation_end` | 5; 5 |
 | 15 | `_releases` | series with 1 and 2 rows; `current` rows; null `realtime_start`; distinct `release_id` | 4,803 and 101; 4,904; 57; 39 |
 | 16 | `_categories` | series in 1 and 2 categories; distinct `id`; distinct `major`; null `detail_1`, `detail_2`, `detail_3` | 4,844 and 60; 75; 8; 3,769, 4,759, 4,964 |
-| 17 | `_sources` | distinct `source_id`; distinct `dd_as_at_date`; series with more than one source | 22; 1,531; 0 |
+| 17 | `_sources` | distinct `source_id`; distinct `dd_as_at_date`; series with more than one source | 22; 3,132; 0 |
 | 18 | `_fred_tags` | distinct `group_id`; tags per series; licence (query 5's `coalesce` grouped) | 8; 5 to 22; public domain: citation requested 4,735, copyrighted: citation required 119, copyrighted: pre-approval required 26, unstated 24 |
-| 19 | DFF publications | `publications` against distinct vintage dates | 5,178 of 5,179 |
+| 19 | DFF publications | `publications` against distinct vintage dates | 5,181 of 5,182 |
 
-Cost, 2026-12-09, read-only (no write): `series.observations` built in 5.0 s and checked by 8.4 s at 5.8 GB peak RSS (5,787,896 KB); the five metadata tables built and checked in one process in 5.3 s wall at 1.9 GB peak RSS, each build under 1.1 s and its checks under 0.7 s.
+Cost, 2026-12-10, read-only (no write): `series.observations` built in 5.2 s and checked by 8.6 s at 5.0 GB peak RSS (4,985,684 KB); the five metadata tables built and checked in one process in 5.5 s wall at 1.9 GB peak RSS (1,907,560 KB), each build under 1.0 s and its checks under 0.7 s.

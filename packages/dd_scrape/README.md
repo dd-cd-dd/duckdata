@@ -485,13 +485,13 @@ one value per attempt).
 FRED's tables are the exception (`docs/dev/ARCHITECTURE.md`, "Lineage"): `as_at_after_sourced` can be non-zero in
 `raw.fred.*` and `data.fred.*` (a run, and its `--resume`, keeps its start as `dd_sourced_at`); `eff_not_day_1` is
 non-zero on the daily and weekly series of `raw.fred.series.observations` and `data.fred.series.observations`, which
-keep FRED's own `date`, and on `data.fred.series._series` (215 of 4,904 rows on 2026-12-09), whose
+keep FRED's own `date`, and on `data.fred.series._series` (215 of 4,904 rows on 2026-12-10), whose
 `dd_effective_date` is a series' max `date`; the four other FRED series metadata tables are no-period tables
 (`eff_not_as_at = 0`); `as_at_min >= 2014-01-01` fails in `raw.fred.series` (2012-08-27 20:37:19Z, the `Last-Modified`
 of a discontinued series), on `data.fred.series._series` (2000-06-28, FHA30) and on `data.fred.series.observations`,
-whose `dd_as_at_date` is the value's vintage, back to 1996-12-03 06:00Z on 2026-12-09; and `src_min = src_max` need not
+whose `dd_as_at_date` is the value's vintage, back to 1996-12-03 06:00Z on 2026-12-10; and `src_min = src_max` need not
 hold within `raw.fred.series`, whose `dd_sourced_at` spans its runs where a series was fetched again (one run,
-2026-12-06 23:05:50Z, on 2026-12-09).
+2026-12-10 02:06:29Z, on 2026-12-10).
 
 Per dataset (counts are as of 2026-11-10; "at least" where the source grows with each release):
 

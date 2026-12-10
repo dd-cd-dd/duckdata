@@ -54,8 +54,8 @@
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `name` | VARCHAR | Unique with `series_id`; 5 to 22 per series (2026-12-06 pull, 4,904 series) | The tag, which has no id. Lowercase, with spaces and punctuation (`public domain: citation requested`). |
-| `group_id` | VARCHAR | Always | The tag's kind, 8 seen; meanings inferred from their members: `freq` frequency, `gen` general topic, `geo` place, `geot` kind of place, `rls` release, `seas` seasonal adjustment, `src` source, `cc` licence class. A series has at most one `cc` tag: `public domain: citation requested`, `copyrighted: citation required` or `copyrighted: pre-approval required` (26 series: SP500, DJIA, CSUSHPINSA, the three Indeed series and 20 mortgage series, `CROAS*`, `CRTINDEX*`, `NASDAQOMRX*`); 24 Z.1 series have none (`BOGZ1F[ALRU]4630636{05,73,83}{A,Q}`, 2026-12-06 pull). |
-| `notes` | VARCHAR | Null on 5,548 of 70,440, `''` on 43,926 (2026-12-06 pull) | Free text, as FRED sent it: it sends both null and the empty string. |
+| `name` | VARCHAR | Unique with `series_id`; 5 to 22 per series (2026-12-10 pull, 4,904 series) | The tag, which has no id. Lowercase, with spaces and punctuation (`public domain: citation requested`). |
+| `group_id` | VARCHAR | Always | The tag's kind, 8 seen; meanings inferred from their members: `freq` frequency, `gen` general topic, `geo` place, `geot` kind of place, `rls` release, `seas` seasonal adjustment, `src` source, `cc` licence class. A series has at most one `cc` tag: `public domain: citation requested`, `copyrighted: citation required` or `copyrighted: pre-approval required` (26 series: SP500, DJIA, CSUSHPINSA, the three Indeed series and 20 mortgage series, `CROAS*`, `CRTINDEX*`, `NASDAQOMRX*`); 24 Z.1 series have none (`BOGZ1F[ALRU]4630636{05,73,83}{A,Q}`, 2026-12-10 pull). |
+| `notes` | VARCHAR | Null on 5,548 of 70,440, `''` on 43,926 (2026-12-10 pull) | Free text, as FRED sent it: it sends both null and the empty string. |
 | `created` | VARCHAR | `YYYY-MM-DD HH:MM:SS-06` or `-05` | When the tag was created, same format as `last_updated`. |
 | `popularity` | BIGINT | 0 to 100 | The tag's, not the series': one value per `name` on all 362 names seen. |
