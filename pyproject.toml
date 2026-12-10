@@ -70,6 +70,8 @@ project-includes = [
     "**/*.py*",
     "**/*.ipynb",
 ]
+# pytest puts each tests/ directory on sys.path, so a test imports a sibling module by its name.
+search-path = ["packages/duckify/tests"]
 
 # narwhals' Native* protocols declare methods as `(*args: Any, **kwargs: Any) -> Any`, which strict
 # callable subtyping refuses, so `nw.LazyFrame[duckdb.DuckDBPyRelation]` and `nw.from_native` over a
