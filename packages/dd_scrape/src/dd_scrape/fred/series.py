@@ -18,7 +18,6 @@ from typing import Final, Literal, NamedTuple
 
 import polars as pl
 import polars.selectors as cs
-from cyclopts import App
 
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import CACHE_ROOT, Run
@@ -26,6 +25,7 @@ from dd_scrape.fred import _api
 from dd_scrape.fred.catalog import RELEASE, SERIES
 from dd_scrape.fred.included import INCLUDED
 from duckdata import SOURCED_AT, open_lake, table, transaction
+from duckify import App
 
 type Table = Literal["observations", "series", "release", "tags"]
 type Name = Table | Literal["vintagedates"]

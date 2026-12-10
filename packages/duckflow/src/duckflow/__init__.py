@@ -17,16 +17,17 @@ import signal
 import threading
 from typing import Final, TypedDict
 
-import cyclopts
 import duckdb
 from dbos import DBOS, DBOSConfig
+
+import duckify
 
 NAME: Final = "duckflow"
 """The DBOS application name and version, and the name of the one queue the worker takes workflows
 from. The version is pinned because DBOS otherwise hashes the workflows' source, and a worker whose
 hash is not the newest launched never takes a workflow enqueued from SQL."""
 
-app: Final = cyclopts.App(
+app: Final = duckify.App(
     name=NAME, help="Run the DBOS worker that polls the duckdata lake's queue."
 )
 

@@ -21,7 +21,6 @@ from typing import Annotated, Final
 
 import duckdb
 import polars as pl
-from cyclopts import App, Parameter
 from loguru import logger
 
 from dd_scrape._run import CACHE_ROOT, RUN_STAMP, FetchResult, RawFile, Run
@@ -52,6 +51,7 @@ from dd_scrape.ffiec.hmda._schemas import (
     Kind,
     Product,
 )
+from duckify import App, Parameter
 
 __all__ = [
     "BASE",

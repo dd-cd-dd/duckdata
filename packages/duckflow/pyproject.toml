@@ -8,9 +8,9 @@ authors = [
 ]
 requires-python = ">=3.15"
 dependencies = [
-    "cyclopts>=5.7.2",
     "dbos>=3.7.0,<3.8",
     "duckdb>=2.0.1",
+    "duckify",
 ]
 
 [project.scripts]

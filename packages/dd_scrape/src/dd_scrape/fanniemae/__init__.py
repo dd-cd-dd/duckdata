@@ -6,9 +6,8 @@ dataset registers its own sub-app on it (``dd-scrape fanniemae sflp discover | f
 
 from typing import Final
 
-from cyclopts import App
-
 from dd_scrape.fanniemae import sflp
+from duckify import App
 
 __all__ = ["app", "sflp"]
 

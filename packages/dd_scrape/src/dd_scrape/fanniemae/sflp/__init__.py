@@ -22,7 +22,6 @@ from typing import Final
 import duckdb
 import niquests
 import polars as pl
-from cyclopts import App
 from loguru import logger
 
 from dd_scrape._run import CACHE_ROOT, FetchResult, RawFile, Run
@@ -49,6 +48,7 @@ from dd_scrape.fanniemae.sflp._source import (
     scrub,
     walk,
 )
+from duckify import App
 
 __all__ = [
     "API",
