@@ -591,10 +591,14 @@ version = "0.1.0"
 source = { editable = "packages/duckify" }
 dependencies = [
     { name = "cyclopts" },
+    { name = "dbos" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "cyclopts", specifier = ">=5.7.5" }]
+requires-dist = [
+    { name = "cyclopts", specifier = ">=5.7.5" },
+    { name = "dbos", specifier = ">=3.7.0,<3.8" },
+]
 
 [[package]]
 name = "fastexcel"

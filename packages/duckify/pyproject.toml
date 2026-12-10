@@ -1,7 +1,7 @@
 [project]
 name = "duckify"
 version = "0.1.0"
-description = "The cyclopts API, as the duckdata workspace's one CLI dependency"
+description = "The cyclopts API, with each command also a DBOS step"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }
@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.15"
 dependencies = [
     "cyclopts>=5.7.5",
+    "dbos>=3.7.0,<3.8",
 ]
 
 [build-system]
