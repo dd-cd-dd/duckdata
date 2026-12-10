@@ -1,76 +1,102 @@
-"""The cyclopts API the workspace uses, and every command of an app as a DBOS step.
+"""cyclopts' API, whose decorators return each command function as a DBOS step if dbos is installed.
 
-``Parameter`` and ``Token`` are cyclopts' own; ``App`` is cyclopts' own plus ``step``, so a CLI
-built on it is the CLI cyclopts builds. Nothing here touches dbos until a step is asked for.
+Importing duckify checks once whether dbos is importable. If it is, ``@app.command`` and
+``@app.default``, bare or called, wrap each plain function as a DBOS step named
+``<module>.<qualname>`` as they register it, and return that step: imported and called in a
+workflow, a command is checkpointed; called anywhere else, it is a plain call that needs no DBOS.
+Without dbos, both decorators are cyclopts' own. Sub-apps, import paths and cyclopts' own bound
+methods pass through untouched.
 """
 
-from collections.abc import Callable
+import inspect
+from collections.abc import Callable, Iterable
+from types import FunctionType
+from typing import overload, override
 
 import cyclopts
 from cyclopts import Parameter, Token
 
-__all__ = ["App", "Parameter", "Token", "commands"]
+__all__ = ["App", "Parameter", "Token"]
 
+try:
+    from dbos import DBOS
+except ModuleNotFoundError as missing:
+    if missing.name != "dbos":  # dbos is installed but broken: say so rather than go inert
+        raise
 
-def commands(app: cyclopts.App, path: str) -> dict[Callable[..., object], str]:
-    """Every command function under ``app``, each with its CLI path from ``path``.
+    def step(function: FunctionType) -> Callable[..., object]:
+        """``function`` itself: dbos is not installed."""
+        return function
 
-    The walk is cyclopts' own surface: an app's default command, then each name it lists bar its
-    help and version flags, looked up as the CLI does (which imports a command registered by
-    import path). A function registered under several names keeps the first.
+else:
 
-    Parameters
-    ----------
-    app
-        The app to walk: a console script's root app, for paths as they are typed.
-    path
-        The path of ``app`` itself, which prefixes every other: the root app's name.
+    def step(function: FunctionType) -> Callable[..., object]:
+        """``function`` as a DBOS step named ``<module>.<qualname>``, unless DBOS has it already.
 
-    Returns
-    -------
-    dict[Callable[..., object], str]
-        Command function to path, as ``{fetch: "dd-scrape bls fetch"}``.
-    """
-    found: dict[Callable[..., object], str] = {}
-    if app.default_command is not None:
-        found[app.default_command] = path
-    for key in app:
-        if key not in app.help_flags and key not in app.version_flags:
-            for command, name in commands(app[key], f"{path} {key}").items():
-                found.setdefault(command, name)
-    return found
+        cyclopts registers a command by calling ``default`` on a fresh app, so each command passes
+        here twice; DBOS's own ``dbos_function_name`` marks it the second time.
+        """
+        if hasattr(function, "dbos_function_name"):
+            return function
+        return DBOS.step(name=f"{function.__module__}.{function.__qualname__}")(function)
 
 
 class App(cyclopts.App):
-    """cyclopts' ``App``, unchanged, plus ``step``."""
+    """cyclopts' ``App``, whose ``command`` and ``default`` return a function as a DBOS step."""
 
-    def step[**P, R](self, command: Callable[P, R]) -> Callable[P, R]:
-        """``command`` as a DBOS step, named by its CLI path from this app: ask the root app.
+    @overload
+    def command[T: Callable[..., object]](
+        self,
+        obj: T,
+        name: str | Iterable[str] | None = None,
+        *,
+        alias: str | Iterable[str] | None = None,
+        **kwargs: object,
+    ) -> T: ...
+    @overload
+    def command[T: Callable[..., object]](
+        self,
+        obj: None = None,
+        name: str | Iterable[str] | None = None,
+        *,
+        alias: str | Iterable[str] | None = None,
+        **kwargs: object,
+    ) -> Callable[[T], T]: ...
+    @overload
+    def command(
+        self,
+        obj: str,
+        name: str | Iterable[str] | None = None,
+        *,
+        alias: str | Iterable[str] | None = None,
+        **kwargs: object,
+    ) -> None: ...
+    @override
+    def command(
+        self,
+        obj: Callable[..., object] | str | None = None,
+        name: str | Iterable[str] | None = None,
+        *,
+        alias: str | Iterable[str] | None = None,
+        **kwargs: object,
+    ) -> object:
+        return super().command(
+            step(obj) if inspect.isfunction(obj) else obj, name, alias=alias, **kwargs
+        )
 
-        The tree is walked as it stands at the call and nothing is registered with DBOS, so a step
-        may be asked for before or after DBOS is constructed or launched. Called in a workflow, the
-        step runs ``command`` checkpointed under that name; outside one, it is a plain call, which
-        still needs DBOS constructed.
-
-        Parameters
-        ----------
-        command
-            A function registered as a command of this app or of a sub-app under it.
-
-        Returns
-        -------
-        Callable[P, R]
-            The step, taking and returning what ``command`` does.
-
-        Raises
-        ------
-        KeyError
-            ``command`` is not a command under this app.
-        """
-        name: str = commands(self, self.name[0])[command]
-        from dbos import DBOS  # noqa: PLC0415  the one place duckify touches dbos
-
-        def run(*args: P.args, **kwargs: P.kwargs) -> R:
-            return DBOS.run_step({"name": name}, command, *args, **kwargs)
-
-        return run
+    @overload
+    def default[T: Callable[..., object]](
+        self, obj: T, *, validator: Callable[..., object] | None = None
+    ) -> T: ...
+    @overload
+    def default[T: Callable[..., object]](
+        self, obj: None = None, *, validator: Callable[..., object] | None = None
+    ) -> Callable[[T], T]: ...
+    @override
+    def default(
+        self,
+        obj: Callable[..., object] | None = None,
+        *,
+        validator: Callable[..., object] | None = None,
+    ) -> object:
+        return super().default(step(obj) if inspect.isfunction(obj) else obj, validator=validator)
