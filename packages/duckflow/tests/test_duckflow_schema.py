@@ -94,13 +94,12 @@ def test_the_worker_runs_an_enqueued_check(catalog: str, monkeypatch: pytest.Mon
     ran: list[tuple[str, str]] = []
     with (
         duckdb.connect() as con,
-        subprocess.Popen([Path(sys.executable).with_name("duck-coordinator")]) as worker,
+        subprocess.Popen([Path(sys.executable).with_name("duckflow")]) as worker,
     ):
         try:
             con.execute("attach '' as pg (type postgres)")
             con.execute(
-                "call postgres_execute('pg', "
-                "$$select dbos.enqueue_workflow('check', 'duck-coordinator')$$)"
+                "call postgres_execute('pg', $$select dbos.enqueue_workflow('check', 'duckflow')$$)"
             )
             deadline: float = time.monotonic() + 60
             while ran != [("SUCCESS", "1")] and worker.poll() is None:

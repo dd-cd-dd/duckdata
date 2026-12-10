@@ -38,9 +38,9 @@ def database() -> Iterator[Callable[[str], str]]:
     so the container is up and libpq points at it before any other fixture runs, and no test or
     session fixture can reach another Postgres: ``PGDATABASE`` names a database that does not exist,
     so ``duckdata.LAKE`` fails to attach unless the test asks for a lake, and
-    ``DBOS_SYSTEM_DATABASE_URL``, which ``duck-coordinator`` reads, names the same missing
-    database. Durability is off (fsync, full-page writes, synchronous commit) and the data directory
-    is on tmpfs, as nothing on the container outlives the session.
+    ``DBOS_SYSTEM_DATABASE_URL``, which ``duckflow`` reads, names the same missing database.
+    Durability is off (fsync, full-page writes, synchronous commit) and the data directory is on
+    tmpfs, as nothing on the container outlives the session.
     """
     with (
         PostgresContainer("postgres:19", password=secrets.token_hex(16), driver=None)

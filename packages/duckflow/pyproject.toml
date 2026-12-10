@@ -1,7 +1,7 @@
 [project]
-name = "duck-coordinator"
+name = "duckflow"
 version = "0.1.0"
-description = "The DBOS worker that orchestrates the duckdata lake"
+description = "Defines the DBOS workers that poll the duckdata lake's queues"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-duck-coordinator = "duck_coordinator:app"
+duckflow = "duckflow:app"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

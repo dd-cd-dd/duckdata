@@ -1,4 +1,4 @@
-"""duck-coordinator: the DBOS worker that orchestrates the duckdata lake.
+"""duckflow: defines the DBOS workers that poll the duckdata lake's queues.
 
 One process and one workflow, ``check``. Configuration is two sets of environment variables, read
 by ``environment``: ``DBOS_*`` for raw DBOS details and ``DD_*`` for duckdata details.
@@ -8,7 +8,7 @@ incubator creates it (``incubator/V22__dbos_system_tables.sql``): the worker ver
 and never migrates it, so run ``incubate migrate`` first.
 
 A workflow is started by enqueueing it on the worker's queue, from anything that reaches that
-database: ``select dbos.enqueue_workflow('check', 'duck-coordinator')`` returns the workflow's id,
+database: ``select dbos.enqueue_workflow('check', 'duckflow')`` returns the workflow's id,
 ``dbos.workflow_status`` holds its ``status`` and ``dbos.workflow_output`` its ``output``.
 """
 
@@ -21,13 +21,13 @@ import cyclopts
 import duckdb
 from dbos import DBOS, DBOSConfig
 
-NAME: Final = "duck-coordinator"
+NAME: Final = "duckflow"
 """The DBOS application name and version, and the name of the one queue the worker takes workflows
 from. The version is pinned because DBOS otherwise hashes the workflows' source, and a worker whose
 hash is not the newest launched never takes a workflow enqueued from SQL."""
 
 app: Final = cyclopts.App(
-    name=NAME, help="Run the DBOS worker that orchestrates the duckdata lake."
+    name=NAME, help="Run the DBOS worker that polls the duckdata lake's queue."
 )
 
 

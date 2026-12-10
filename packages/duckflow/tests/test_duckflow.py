@@ -2,7 +2,7 @@
 
 import pytest
 
-import duck_coordinator
+import duckflow
 
 
 @pytest.fixture
@@ -13,7 +13,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_environment_reads_both_sets(env: None) -> None:
-    assert duck_coordinator.environment() == (
+    assert duckflow.environment() == (
         {"system_database_url": "postgresql:///no_lake_here"},
         {"duckdb_threads": 2},
     )
@@ -25,8 +25,8 @@ def test_the_worker_does_not_start_without_a_variable(
 ) -> None:
     monkeypatch.delenv(missing)
     with pytest.raises(KeyError, match=missing):
-        duck_coordinator.work()
+        duckflow.work()
 
 
 def test_select_one_answers_one(env: None) -> None:
-    assert duck_coordinator.select_one() == 1
+    assert duckflow.select_one() == 1

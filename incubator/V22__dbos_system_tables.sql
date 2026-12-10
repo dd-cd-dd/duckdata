@@ -1,4 +1,4 @@
--- DBOS, which duck-coordinator's worker runs on, keeps its workflows, steps, queues and schedules
+-- DBOS, which duckflow's worker runs on, keeps its workflows, steps, queues and schedules
 -- in Postgres. Its tables go in schema `dbos` of the database that holds the lake's catalog. That
 -- is Postgres DDL, which DuckDB cannot spell (jsonb, partial indexes, plpgsql), so it goes down the
 -- connection DuckLake already holds on that database, `__ducklake_metadata_lake`. `postgres_execute`
@@ -8,7 +8,7 @@
 -- DBOS keeps of its own migrations: schema version 136. The worker verifies that version at launch
 -- and never migrates (`run_migrations` off), so a dbos that expects a later one needs a new V file:
 -- `dbos migrate --print-migrations 137 --schema dbos`, without `concurrently`, in a block like this.
--- `test_coordinator_schema.py` fails while this schema and the installed dbos's differ.
+-- `test_duckflow_schema.py` fails while this schema and the installed dbos's differ.
 call postgres_execute('__ducklake_metadata_lake', $dbos$
 do $do$
 begin
