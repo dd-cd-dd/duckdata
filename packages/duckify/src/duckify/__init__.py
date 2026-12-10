@@ -8,7 +8,6 @@ Without dbos, both decorators are cyclopts' own. Sub-apps, import paths and cycl
 methods pass through untouched.
 """
 
-import inspect
 from collections.abc import Callable, Iterable
 from types import FunctionType
 from typing import overload, override
@@ -24,21 +23,22 @@ except ModuleNotFoundError as missing:
     if missing.name != "dbos":  # dbos is installed but broken: say so rather than go inert
         raise
 
-    def step(function: FunctionType) -> Callable[..., object]:
-        """``function`` itself: dbos is not installed."""
-        return function
+    def step[T](obj: T) -> T | Callable[..., object]:
+        """``obj`` itself: dbos is not installed."""
+        return obj
 
 else:
 
-    def step(function: FunctionType) -> Callable[..., object]:
-        """``function`` as a DBOS step named ``<module>.<qualname>``, unless DBOS has it already.
+    def step[T](obj: T) -> T | Callable[..., object]:
+        """``obj`` as a DBOS step named ``<module>.<qualname>`` if a plain function, else ``obj``.
 
-        cyclopts registers a command by calling ``default`` on a fresh app, so each command passes
-        here twice; DBOS's own ``dbos_function_name`` marks it the second time.
+        cyclopts registers a command by calling ``default`` on a fresh app, so a command passes here
+        twice: the second time, DBOS's ``dbos_function_name`` marks it wrapped, as it marks any
+        function DBOS decorated.
         """
-        if hasattr(function, "dbos_function_name"):
-            return function
-        return DBOS.step(name=f"{function.__module__}.{function.__qualname__}")(function)
+        if not isinstance(obj, FunctionType) or hasattr(obj, "dbos_function_name"):
+            return obj
+        return DBOS.step(name=f"{obj.__module__}.{obj.__qualname__}")(obj)
 
 
 class App(cyclopts.App):
@@ -80,9 +80,7 @@ class App(cyclopts.App):
         alias: str | Iterable[str] | None = None,
         **kwargs: object,
     ) -> object:
-        return super().command(
-            step(obj) if inspect.isfunction(obj) else obj, name, alias=alias, **kwargs
-        )
+        return super().command(step(obj), name, alias=alias, **kwargs)
 
     @overload
     def default[T: Callable[..., object]](
@@ -99,4 +97,4 @@ class App(cyclopts.App):
         *,
         validator: Callable[..., object] | None = None,
     ) -> object:
-        return super().default(step(obj) if inspect.isfunction(obj) else obj, validator=validator)
+        return super().default(step(obj), validator=validator)

@@ -21,6 +21,6 @@ Edges:
 
 - Only plain functions are wrapped. Sub-apps (`app.command(sub)`), import paths (`app.command("mod:fn")`) and cyclopts' own bound methods pass through, and a function DBOS already decorated stays as it is.
 - A step's name is where its code lives, so moving or renaming a command renames its step, and a pending workflow recorded under the old name will not replay. A module run as `python -m` names its steps `__main__.<qualname>`.
-- The decorated name is the step, not the function: `fetch is` the original is false, and `fetch.__wrapped__` is the original.
+- A decorated name holds the step, not the function, which is `fetch.__wrapped__`.
 - Inside a workflow, DBOS pickles a step's arguments and result, so a command called there must take and return what pickles.
 - Importing dbos adds about 0.35 s to every CLI's start while it is installed.

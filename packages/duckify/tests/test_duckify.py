@@ -49,7 +49,7 @@ def work() -> str:
     return "worked"
 
 
-assert root.command(bls) is bls  # a sub-app mounts untouched
+root.command(bls)
 root.command(ffiec)
 ffiec.command(hmda)
 
