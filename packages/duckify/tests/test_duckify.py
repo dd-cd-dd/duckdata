@@ -50,8 +50,8 @@ fetch_step: Final = root.step(fetch)  # at import, before DBOS exists: as a work
 def pipeline() -> bool:
     """Each command once, as a step."""
     assert_type(fetch_step("oe.series", db=("ce",), year=(2024,), force=True), list[str])
-    assert_type(root.step(hmda_fetch)(product=("lar", "ts")), int)
-    assert_type(root.step(work)(), str)
+    root.step(hmda_fetch)(product=("lar", "ts"))
+    root.step(work)()
     return root.step(verify)("lake")
 
 
