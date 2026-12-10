@@ -66,6 +66,7 @@ from dd_clean.fred._meta_sources import (
 from dd_clean.fred._series import (
     AS_AT_BASES,
     OBSERVATIONS,
+    OBSERVATIONS_NULLABLE,
     AsAtBasis,
     FredTable,
     build_observations,
@@ -80,6 +81,7 @@ __all__ = [
     "FRED_TAGS",
     "FRED_TAGS_NULLABLE",
     "OBSERVATIONS",
+    "OBSERVATIONS_NULLABLE",
     "PUBLICATION_PERIODICITIES",
     "RELEASES",
     "RELEASES_NULLABLE",

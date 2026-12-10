@@ -838,10 +838,10 @@ either side of the end of daylight saving time; a fiscal year dated its last day
 30); a week dated its ending Saturday (ICSA); a series whose versions differ only in their
 ``frequency`` text, as FRED relabelled Z.1's on 2026-01-09 (REITMIQ027S); a rate
 published the day before it applies (IORB); DFEDTARU's vintage older than its one version; and
-SP500, which ALFRED does not hold, pulled twice with a changed value. Their releases and tags, for
-``series.meta``: PAYEMS' notes unchanged across its two versions, REITMIQ027S' changed, SP500's
-release with no realtime and an empty notes, GDP's release renamed; one licence and one frequency
-tag each."""
+SP500, which ALFRED does not hold, pulled twice with a changed value. Their releases and tags,
+for the ``series._`` tables: PAYEMS' notes unchanged across its two versions, REITMIQ027S'
+changed, SP500's release with no realtime and an empty notes, GDP's release renamed; one licence
+and one frequency tag each."""
 type _Cell = str | int | bool | date | datetime | None
 _CATALOG_CRAWL: Final = datetime(2026, 12, 1, 19, 12, 0, tzinfo=UTC)
 """The ``dd_sourced_at`` of the seeded catalog crawl, before the second series run."""
@@ -853,7 +853,7 @@ _LISTED: Final[Mapping[str, _Cell]] = {
     "last_updated": "2026-11-30 07:48:03-06", "popularity": 50, "group_popularity": 50,
     EFFECTIVE_DATE: _CATALOG_CRAWL.date(), AS_AT_DATE: _CATALOG_CRAWL, SOURCED_AT: _CATALOG_CRAWL,
 }  # fmt: skip
-"""A catalog item's fields the crawl lands that ``series.meta`` does not read: one value for all."""
+"""A catalog item's fields the crawl lands that no FRED build reads: one value for all."""
 
 
 def _catalog(name: catalog.Table, rows: Sequence[Mapping[str, _Cell]]) -> pl.DataFrame:
@@ -931,8 +931,8 @@ RAW_FRED_CATALOG: Final[Mapping[catalog.Table, pl.DataFrame]] = {
         ],
     ),
 }  # fmt: skip
-"""``raw.fred.catalog`` as one crawl lands it, the rows ``series.meta`` reads: each seeded series'
-release with its group popularity, the release's sources (one without a link), and the
+"""``raw.fred.catalog`` as one crawl lands it, the rows the ``series._`` tables read: each seeded
+series' release with its group popularity, the release's sources (one without a link), and the
 categories the series are filed in under a tree three levels deep."""
 
 

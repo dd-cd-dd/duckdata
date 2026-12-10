@@ -288,8 +288,8 @@ def fred_build(*tables: fred.FredTable) -> None:
     Run from the repo root, after dd-scrape fred series fetch, dd-scrape fred catalog fetch (once,
     and again for a series added since) and incubate migrate. Each table is built from one lake
     snapshot and checked, then replaced whole in one transaction, so a build that fails a check
-    keeps its previous rows, and prints its rows (lake.data.fred.series.observations 440,239
-    rows). A failed table is logged and the rest still run; exits 1 if any failed.
+    keeps its previous rows, and prints its rows (lake.data.fred.series.observations N rows). A
+    failed table is logged and the rest still run; exits 1 if any failed.
 
     series.observations holds every published version of every value, one row each: filter
     latest for today's values. Its lineage is the data's own, not the API's: dd_as_at_date is the

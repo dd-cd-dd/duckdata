@@ -120,6 +120,8 @@ core.templater = "raw"
 core.max_line_length = 125
 # Lean on sqlfluff's curated core rules rather than every opinionated rule it ships.
 core.rules = "core"
+# A file over core.large_file_skip_byte_limit (20,000 bytes) is skipped with a warning, so V20-V22 go unlinted: V21
+# would pass, but V20's and V22's indented comment strings would each fail LT02 (layout.indent).
 # sqlfluff's duckdb dialect lags DuckLake (ATTACH ... (DATA_PATH ...), SET PARTITIONED BY, AT (VERSION => n)).
 # Stay quiet about it; note sqlfluff can't resync after an unparsable statement, so the rest of that file goes unlinted.
 core.ignore = "parsing"

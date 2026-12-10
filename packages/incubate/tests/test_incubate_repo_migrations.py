@@ -103,7 +103,7 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
             (t.name, t.schema, frozenset(() if t.geography == "csa" else QCEW_MEASURES[t.grain]))
             for t in QCEW_TABLES.values()
         ),
-        (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, frozenset({"value"})),
+        (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, fred.OBSERVATIONS_NULLABLE),
         (fred.SERIES.name, fred.SERIES.schema, fred.SERIES_NULLABLE),
         (fred.RELEASES.name, fred.RELEASES.schema, fred.RELEASES_NULLABLE),
         (fred.CATEGORIES.name, fred.CATEGORIES.schema, fred.CATEGORIES_NULLABLE),

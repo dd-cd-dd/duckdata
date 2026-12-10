@@ -89,6 +89,8 @@ OBSERVATIONS: Final = DataTable(
     ),
     ("series_id", "date", AS_AT_DATE),
 )
+OBSERVATIONS_NULLABLE: Final[frozenset[str]] = frozenset({"value"})
+"""The column where null is FRED's: a value withdrawn, sent as ``.``."""
 
 
 def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
@@ -243,10 +245,10 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
     refuse(
         target,
         "labels_found",
-        f"only value is ever null (a vintage with no metadata version, a series with no "
-        f"metadata, leave a label null) and as_at_basis is one of {AS_AT_BASES}.",
+        f"only {sorted(OBSERVATIONS_NULLABLE)} is ever null (a vintage with no metadata version, "
+        f"a series with no metadata, leave a label null) and as_at_basis is one of {AS_AT_BASES}.",
         lf.filter(
-            pl.any_horizontal(pl.exclude("value").is_null())
+            pl.any_horizontal(pl.exclude(OBSERVATIONS_NULLABLE).is_null())
             | ~pl.col("as_at_basis").is_in(AS_AT_BASES)
         ),
     )
