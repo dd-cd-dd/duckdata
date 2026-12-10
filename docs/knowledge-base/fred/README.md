@@ -2,10 +2,10 @@
 
 FRED (<https://fred.stlouisfed.org/>) is the economic time-series database "created and maintained by the Research Division at the Federal Reserve Bank of St. Louis" ([What is FRED](https://fred.stlouisfed.org/help/about/about-fred/what-is-fred/)). It is an aggregator, not a statistical agency: it republishes series from 127 sources, among them BLS, BEA, the Census Bureau, the Federal Reserve Board, the OECD and private firms such as S&P Dow Jones Indices and Indeed, under one id per series (`GDP`, `FEDFUNDS`) and one set of fields. A series is one measure at one frequency for one place: 853,468 of them, grouped into 337 releases and filed in a tree of 5,201 categories; more than half are annual and most are county, state, metro or country breakdowns of a few releases. What a value means (survey or count, methodology, lag) is its source's to say, in the series' `notes` and the source's own documentation. FRED adds one thing its sources mostly lack: [ALFRED](https://alfred.stlouisfed.org/), "a collection of vintage versions of U.S. economic data" ([help](https://alfred.stlouisfed.org/help)), which keeps what a series said on each day FRED updated it. This lake holds FRED's whole catalog, and the full history of the series asked for.
 
-To inspect a table, use `describe duckdata.<layer>.fred.<dataset>.<table>`: `information_schema` and `duckdb_tables()` report only the last schema segment. The series have clean tables, `duckdata.data.fred.series.observations` and `meta`: query those, and the raw layer for the catalog and what the clean tables leave out. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
+To inspect a table, use `describe duckdata.<layer>.fred.<dataset>.<table>`: `information_schema` and `duckdb_tables()` report only the last schema segment. The series have clean tables, `duckdata.data.fred.series.observations` and five metadata tables beside it (`_series`, `_releases`, `_categories`, `_sources`, `_fred_tags`): query those, and the raw layer for the catalog and what the clean tables leave out. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
 
 - [Catalog](#catalog-releases-sources-categories-and-series): every release, source, category and series FRED lists, without values
-- [Series](#series-observations-revisions-and-metadata): the values of the series asked for, with every revision FRED kept, and their clean tables: every published version dated by its vintage, and one row of metadata per series
+- [Series](#series-observations-revisions-and-metadata): the values of the series asked for, with every revision FRED kept, and their clean tables: every published version dated by its vintage, and flat metadata tables of its labels, releases, categories, sources and tags
 
 ## Catalog: releases, sources, categories and series
 
@@ -60,16 +60,19 @@ limit 10;
 
 ## Series: observations, revisions and metadata
 
-Everything FRED holds about each series pulled: on 2026-12-06 the lake holds 22 (S&P 500 and related indexes, Fed interest rates, job postings and labour-market series, industrial production, payrolls and bank credit; pulled 2026-12-04). One schema for any series, whatever its frequency or units. Overview and quirks: [series/README.md](series/README.md); every raw column: [series_data_dictionary.md](series/series_data_dictionary.md); the two dates of an observation: [as_at_dates.md](series/as_at_dates.md); how the clean tables are derived and queried: [clean_tables.md](series/clean_tables.md).
+Everything FRED holds about each series pulled: on 2026-12-09 the lake holds 4,904 (test series such as the S&P 500, Fed interest rates and job postings, and every series directly about mortgages, 3,606 of them from the Z.1 Financial Accounts; pulled 2026-12-06). One schema for any series, whatever its frequency or units. Overview and quirks: [series/README.md](series/README.md); every raw column: [series_data_dictionary.md](series/series_data_dictionary.md); the two dates of an observation: [as_at_dates.md](series/as_at_dates.md); how the clean tables are derived and queried: [clean_tables.md](series/clean_tables.md).
 
 ### Clean Data: `duckdata.data.fred.series.observations`
-One row per published version of every value: `series_id`, `date`, `value` (a double, null where FRED sent `.`), the `units` and `seasonal_adjustment_short` in force at its vintage, and `latest`, true on today's value of each date. `dd_as_at_date` is the value's publication date (its ALFRED vintage at Chicago midnight) and `as_at_basis` says where that is only a bound. 440,239 rows, 99,156 of them `latest` (2026-12-06). [Knowledge Base](series/series_clean_data_dictionary.md#duckdatadatafredseriesobservations)
+One row per published version of every value: `series_id`, `date`, `value` (a double, null where FRED sent `.`), the `units` and `seasonal_adjustment_short` in force at its vintage, and `latest`, true on today's value of each date. `dd_as_at_date` is the value's publication date (its ALFRED vintage at Chicago midnight) and `as_at_basis` says where that is only a bound. 9,697,373 rows, 1,209,417 of them `latest` (2026-12-09). [Knowledge Base](series/series_clean_data_dictionary.md#duckdatadatafredseriesobservations)
 
-### Clean Data: `duckdata.data.fred.series.meta`
-One row per cleaned series with all its metadata: current labels, licence and release, the dates its latest values cover, its last 13 release dates and their `release_periodicity`, and its metadata versions, notes, release history, sources, categories and FRED tags as lists of structs. 22 rows (2026-12-06); built from the catalog crawl as well as the series pull. [Knowledge Base](series/series_clean_data_dictionary.md#duckdatadatafredseriesmeta)
+### Clean Data: `duckdata.data.fred.series._series`
+One row per cleaned series: its current labels and notes, the dates its latest values cover, how many days it was published on, the last of them and their `publication_periodicity`, FRED's popularity and the catalog's `group_popularity`. 4,904 rows (2026-12-09). [Knowledge Base](series/series_clean_data_dictionary.md#duckdatadatafredseries_series)
+
+### Clean Data: `duckdata.data.fred.series._releases`, `_categories`, `_sources`, `_fred_tags`
+Flat tables keyed `series_id` first: the release that carried each series over each realtime interval, today's marked `current` (5,005 rows); each category FRED files it in, the path from the root over `major`, `minor`, `detail_1` to `detail_7` (4,964); the sources of its current release (4,904); FRED's tags, the `cc` one its licence (70,440). Today's only, but for `_releases`; `_categories` and `_sources` come from the catalog crawl. [Knowledge Base](series/series_clean_data_dictionary.md#duckdatadatafredseries_releases)
 
 ### Raw Data: `duckdata.raw.fred.series.observations`
-One row per value an observation has held: `series_id`, `date` (the period), `realtime_start` (the vintage the value was published in) and `value`. A revised observation has one row per revision; the current value is the row of the latest vintage. 440,239 rows for the 22 series, 1 to 190 per date (2026-12-06).
+One row per value an observation has held: `series_id`, `date` (the period), `realtime_start` (the vintage the value was published in) and `value`. A revised observation has one row per revision; the current value is the row of the latest vintage. 9,697,373 rows for the 4,904 series, 1 to 331 per date (2026-12-09).
 
 ### Raw Data: `duckdata.raw.fred.series.series`
 One row per version of a series' metadata (title, units, seasonal adjustment, notes), each with the interval it held over, `realtime_start` to `realtime_end`; the current one ends `9999-12-31`.
@@ -83,17 +86,28 @@ The release that carried the series over each interval, and the series' tags tod
 - **The clean table dates a value by its publication**: `dd_as_at_date` is the vintage at Chicago midnight, an upper bound where `as_at_basis` is `first_vintage`, and FRED's `Last-Modified` for SP500 and DJIA (`last_modified`). Raw's `dd_as_at_date` is the API response's `Last-Modified`; `dd_effective_date` is `date` in both ([lineage](series/clean_tables.md#lineage-dated-by-the-data-not-the-api)).
 - **The as-at date can be missing.** ALFRED does not hold SP500 or DJIA: their `realtime_start` is null and only `dd_sourced_at`, the run that first saw a row, says when. Elsewhere it is not always a publication date: an observation older than ALFRED's tracking of its series carries the day tracking began ([as_at_dates.md](series/as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date)).
 - **Raw `value` is FRED's string.** `.` is missing (a holiday, a period never published, a withdrawn value): `try_cast(value as double)` reads it as null; the clean table holds it as a null double.
-- **Reported by each source on its own schedule**, daily to annual; modeled or counted is a property of the source, stated in `series.notes`. `meta.release_periodicity` is the observed publication cadence, not the observation frequency (the daily Indeed series release weekly). Units and seasonal adjustment are per metadata version and can change over a series' life: `latest` rows keep their own vintage's, so read today's labels from `meta`.
-- **`meta` needs the catalog**: a series the crawl does not list fails the build (`catalog_found`), so crawl again after adding series.
+- **Reported by each source on its own schedule**, daily to annual; modeled or counted is a property of the source, stated in `series.notes`. `_series.publication_periodicity` is the observed publication cadence, not the observation frequency (the daily Indeed series publish weekly, most annual Z.1 series quarterly). Units and seasonal adjustment are per metadata version and can change over a series' life: `latest` rows keep their own vintage's, so read today's labels from `_series`.
+- **One join per fact**: today's release is the `current` row of `_releases`, the licence the `cc` row of `_fred_tags` (none on 24 series); a series can be filed in two categories and a release can have co-sources, so filter those tables before joining them, or select the series with `in`.
+- **`_series`, `_categories` and `_sources` need the catalog**: a series the crawl does not list fails their builds (`catalog_found`, `series_found`), so crawl again after adding series.
 - **Updated by hand**: a pull adds the values and revisions the lake lacks and never deletes, so the lake keeps observations FRED has stopped serving (SP500 and DJIA serve ten years).
 
 ### Usage
-Which series are here, and how often are they released? DFF is `D` and releases `daily`; the Indeed series are `D` but `weekly`.
+Which series are here, how often are they published, on which release and under which licence? DFF is `D`, published `daily` on H.15 Selected Interest Rates; the Indeed series are `D` but `weekly`; 24 Z.1 series state no licence.
 
 ```sql
-select series_id, title, frequency_short, release_periodicity, first_date, last_date, licence
-from duckdata.data.fred.series.meta
-order by series_id;
+select
+    s.series_id,
+    s.title,
+    s.frequency_short,
+    s.publication_periodicity,
+    s.first_date,
+    s.last_date,
+    r.release_name,
+    coalesce(t.name, 'unstated') as licence
+from duckdata.data.fred.series._series as s
+inner join duckdata.data.fred.series._releases as r on r.series_id = s.series_id and r.current
+left join duckdata.data.fred.series._fred_tags as t on t.series_id = s.series_id and t.group_id = 'cc'
+order by s.series_id;
 ```
 
 What is the monthly federal funds rate? Latest: 3.88 for 2026-11-01.

@@ -187,7 +187,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 | Order | Column | DuckDB type | polars dtype | Grain |
 |---|---|---|---|---|
 | 1 | `dd_effective_date` | `date` | `pl.Date` | per row |
-| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations`; per series (the max over its observations) in `data.fred.series.meta` |
+| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations`; per series (the max over its observations) in `data.fred.series._series`; per raw response its row states in the other FRED series metadata tables (the later of two in `_sources`) |
 | 3 | `dd_sourced_at` | `timestamptz` | `pl.Datetime("us", "UTC")` | per run that actually downloaded the rows |
 
 - **`dd_effective_date`**: according to the source, when the datapoint was meant to be available.
@@ -257,7 +257,7 @@ What follows is the same for every dataset:
   a `ValueError` (nothing falls through to the as-at date), and a null year or period becomes a
   null date, which the `not null` constraint rejects.
 - Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog`,
-  `raw.fred.series`, `data.fred.series.observations` and `data.fred.series.meta`: a FRED run, and
+  `raw.fred.series` and `data.fred.series`: a FRED run, and
   a `--resume` of it, keeps its start as `dd_sourced_at` for responses fetched hours or days
   later, which carry a later `Last-Modified` or vintage, and raw never restamps a held value;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
@@ -267,7 +267,8 @@ What follows is the same for every dataset:
   'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1` (but in
   `raw.fred.series.observations` and `data.fred.series.observations`, dated by FRED's own day: day
   1 for a month, quarter, half or year, the last day of a month for a fiscal year, which FRED dates
-  at its end, any day of a daily, weekly or biweekly series).
+  at its end, any day of a daily, weekly or biweekly series; and so in `data.fred.series._series`,
+  whose `dd_effective_date` is the max over the series' observations).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
   its release, and old files are restamped years later.
 
@@ -285,10 +286,14 @@ is undocumented before about 2021, and would be a hand-kept table.
   loan-grain tables, `applicants` two rows from one) carries the three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
   workbook tables, CES, SAE, HMDA `census_tracts`) takes the `max` of each over the rows it merges. FRED observations
   are the exception: their `dd_as_at_date` is re-derived from the value's vintage (above), their
-  `dd_effective_date` and `dd_sourced_at` carried from raw. `data.fred.series.meta` is an
+  `dd_effective_date` and `dd_sourced_at` carried from raw. `data.fred.series._series` is an
   aggregating build over them: one row per series, the `max` of each lineage column over its rows
   in `data.fred.series.observations` (its latest publication, the last period FRED dates, the last
-  run that downloaded a value); its metadata, tags and catalog rows are labels and contribute none.
+  run that downloaded a value); its metadata and catalog rows are labels and contribute none. The
+  other FRED series metadata tables (`_releases`, `_categories`, `_sources`, `_fred_tags`) are
+  row-preserving: each row carries the lineage of the raw release, filing or tag row it states,
+  with the no-period `dd_effective_date`; a `_sources` row states two fact rows (series to
+  release, release to source) and takes the `max` of each column over the two.
 - `dd_sourced_at` therefore still names a fetch run. It is never the build's own clock.
 - Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
   the built row's own period columns.
