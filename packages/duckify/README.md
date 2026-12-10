@@ -7,9 +7,11 @@ The cyclopts API, with each command also a DBOS step.
 `app.step(command)` returns `command` as a DBOS step with the same typed signature, named by its CLI path (for example `dd-scrape bls fetch`):
 
 ```python
+fetch_bls_step = cli.app.step(bls.fetch)
+
 @DBOS.workflow()
-def fetch_bls() -> list[str]:
-    return cli.app.step(bls.fetch)(db=("oe",))
+def fetch_bls() -> None:
+    fetch_bls_step(db=("oe",))
 ```
 
 `commands(app, path)` lists every command function under `app` with its CLI path.
