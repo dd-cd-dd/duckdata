@@ -121,7 +121,7 @@ flowchart LR
   `lake-site/duckdata/` at the same relative paths. The published lake has no time travel.
 - **Deploy** (`wrangler pages deploy lake-site`): every deployment lists the whole lake, but only files
   Cloudflare does not hold yet are uploaded. A publish with no lake change sends just the catalog.
-  The other three sites are deployed the same way, each to its own project, so none restages the lake.
+  The other four sites are deployed the same way, each to its own project, so none restages the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not
   cacheable by default, so without the Cache Rule Pages answers every ranged GET with the whole
   file. DuckDB HEADs a file for its length, then GETs one byte range at a time, each answered 206.
