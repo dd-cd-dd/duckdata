@@ -20,7 +20,8 @@ was run now (FRESH) or read back from this browser (CACHED, not re-run).
 From the repo root (the lake path is cwd-relative). Needs node >= 24.11 and pnpm 12.29.0. The
 console is an app of the repo's Vite+ workspace: one `pnpm install` at the root installs it, its
 format and lint config are the root's (`vite.config.ts`, `eslint.config.js`), and its tsconfigs
-extend the root `tsconfig.base.json`.
+(`tsconfig.json`, and `src/worker/tsconfig.json` for the web worker) extend the root
+`tsconfig.base.json`.
 
 | Recipe              | What it does                                                                                                                                              |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -28,7 +29,7 @@ extend the root `tsconfig.base.json`.
 | `just console-dev`  | Installs, publishes the lake, and serves the console and the lake on http://localhost:5173/                                                               |
 | `just console-test` | `vp test` (Vite+'s Vitest) unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                              |
 | `just console-e2e`  | Publishes the lake, then runs Playwright in headless Chromium against it; refuses to start while port 5173 is taken (Playwright serves its own Vite)      |
-| `just check`        | Read-only: with the Python checks, the `check` script: svelte-check, `tsc` for the worker and node projects, eslint, `vp fmt --check` (oxfmt)             |
+| `just check`        | Read-only: with the Python checks, the `check` script: svelte-check, `tsc` for the worker project, eslint, `vp fmt --check` (oxfmt)                       |
 | `just fix`          | The `fix` script (`vp fmt`, eslint fixes) and the Python and SQL fixers, then `just check`                                                                |
 
 Each recipe runs a script of `package.json`; from the root, any of them is

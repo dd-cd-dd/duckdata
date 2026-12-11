@@ -1,0 +1,12 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "webworker"],
+    "paths": {
+      "duckdb-blocking": [
+        "../../node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-blocking.d.ts"
+      ]
+    }
+  },
+  "include": ["./**/*.ts", "../shared/**/*.ts"]
+}
