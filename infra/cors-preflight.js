@@ -1,5 +1,5 @@
-// The lake's CORS preflight responder: infra/main.tf rewrites OPTIONS on the lake files to
-// /cors-preflight and routes that path here. Pages itself answers every OPTIONS with 405, which
+// The lake's CORS preflight responder: infra/main.tf rewrites every OPTIONS on lake.mallard.fish
+// to /cors-preflight and routes that path here. Pages itself answers every OPTIONS with 405, which
 // fails any cross-origin read a browser preflights: a suffix range (bytes=-N), If-None-Match, and
 // every call from Python `requests` in Firefox, which preflights its script-set User-Agent.
 // `*` for the headers because the lake is public and takes no credentials; GET and HEAD only
