@@ -4,7 +4,7 @@
   import { Chart, Svg } from "layerchart";
   import { Treemap } from "layerchart/hierarchy";
   import { plotly } from "../../palette";
-  import type { TableStat } from "./lake";
+  import { formatBytes, type TableStat } from "./lake";
 
   let { tables }: { tables: readonly TableStat[] } = $props();
 
@@ -41,60 +41,67 @@
       .sum((n) => n.bytes)
       .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   });
-
-  const size = (bytes: number) =>
-    bytes >= 1e9
-      ? `${(bytes / 1e9).toFixed(2)} GB`
-      : bytes >= 1e6
-        ? `${(bytes / 1e6).toFixed(1)} MB`
-        : `${(bytes / 1e3).toFixed(1)} KB`;
 </script>
 
 <div class="h-[520px]">
   <Chart>
     <Svg>
-      <Treemap
-        hierarchy={root}
-        tile="squarify"
-        paddingInner={1}
-        paddingOuter={2}
-        paddingTop={(n) => (n.depth === 0 || n.depth === 4 ? 2 : 14)}
-      >
+      <Treemap hierarchy={root} tile="squarify">
         {#snippet children({ nodes }: { nodes: HierarchyRectangularNode<Tile>[] })}
-          {#each nodes as n (n.data.id)}
+          <!-- Tiles abut with no padding; structure is conveyed by strokes, drawn after the fills. -->
+          {#each nodes.filter((n) => !n.children) as n (n.data.id)}
             {@const w = n.x1 - n.x0}
             {@const h = n.y1 - n.y0}
-            {@const v = n.value ?? 0}
             <g transform="translate({n.x0},{n.y0})">
-              <title>{n.data.id.slice(5)} ({size(v)})</title>
-              {#if n.depth === 4}
-                <rect width={w} height={h} fill={n.data.color} />
-                {#if w > n.data.name.length * 6.5 + 6 && h > 16}
-                  <text
-                    x="3"
-                    y="12"
-                    font-size="11"
-                    fill="currentColor"
-                    stroke={plotly.diverging[5]}
-                    stroke-width="2.5"
-                    paint-order="stroke"
-                  >
-                    {n.data.name}
-                  </text>
-                {/if}
-              {:else if n.depth > 0}
-                <rect
-                  width={w}
-                  height={h}
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-opacity="0.35"
-                />
-                {#if w > n.data.name.length * 7 + 6 && h > 16}
-                  <text x="3" y="11" font-size="11" font-weight="600" fill="currentColor">
-                    {n.data.name}
-                  </text>
-                {/if}
+              <title>{n.data.id.slice(5)} ({formatBytes(n.value ?? 0)})</title>
+              <rect
+                width={w}
+                height={h}
+                fill={n.data.color}
+                stroke="currentColor"
+                stroke-opacity="0.25"
+              />
+              {#if w > n.data.name.length * 6.5 + 6 && h > 16}
+                <text
+                  x="3"
+                  y={h - 4}
+                  font-size="11"
+                  fill="currentColor"
+                  stroke={plotly.diverging[5]}
+                  stroke-width="2.5"
+                  paint-order="stroke"
+                >
+                  {n.data.name}
+                </text>
+              {/if}
+            </g>
+          {/each}
+          {#each nodes.filter((n) => n.children && n.depth > 0) as n (n.data.id)}
+            {@const w = n.x1 - n.x0}
+            {@const h = n.y1 - n.y0}
+            {@const ty = 11 + (n.depth - 1) * 12}
+            <g transform="translate({n.x0},{n.y0})" pointer-events="none">
+              <rect
+                width={w}
+                height={h}
+                fill="none"
+                stroke="currentColor"
+                stroke-opacity="0.7"
+                stroke-width={Math.max(1, 3 - n.depth * 0.5)}
+              />
+              {#if w > n.data.name.length * 7 + 6 && h > ty + 20}
+                <text
+                  x="3"
+                  y={ty}
+                  font-size="11"
+                  font-weight="600"
+                  fill="currentColor"
+                  stroke={plotly.diverging[5]}
+                  stroke-width="3"
+                  paint-order="stroke"
+                >
+                  {n.data.name}
+                </text>
               {/if}
             </g>
           {/each}

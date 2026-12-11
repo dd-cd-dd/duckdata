@@ -68,3 +68,21 @@ group by file_name`,
     return footer ? [{ ...table, ...footer, ratio: footer.uncompressed / footer.compressed }] : [];
   });
 }
+
+const byteUnits = ["B", "KB", "MB", "GB", "TB"] as const;
+const significant = new Intl.NumberFormat("en", { maximumSignificantDigits: 3 });
+
+/** Decimal bytes to three significant figures: 1 KB, 12.3 MB, 1.05 GB. */
+export function formatBytes(bytes: number): string {
+  const unit = Math.max(
+    0,
+    Math.min(Math.floor(Math.log10(bytes) / 3 + 1e-9), byteUnits.length - 1),
+  );
+  return `${significant.format(bytes / 1000 ** unit)} ${byteUnits[unit] ?? "B"}`;
+}
+
+/** Powers of ten from the decade at or below `min` to the decade at or above `max`. */
+export function decades(min: number, max: number): number[] {
+  const [lo, hi] = [Math.floor(Math.log10(min)), Math.ceil(Math.log10(max))];
+  return Array.from({ length: hi - lo + 1 }, (_, i) => 10 ** (lo + i));
+}
