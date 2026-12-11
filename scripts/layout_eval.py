@@ -213,7 +213,7 @@ class Report(TypedDict):
     layouts: list[Layout]
 
 
-class _Ranges(BaseHTTPRequestHandler):
+class RangeServer(BaseHTTPRequestHandler):
     """Serve ``root`` read-only with single-range GETs, logging ``(path, start, length)``."""
 
     root: ClassVar[Path] = Path()
@@ -561,8 +561,8 @@ def probe(
                 best = min(best, time.monotonic() - started)
             timed[c.name, i] = (rows, best * 1000)
     con.execute("detach scratch")
-    _Ranges.root = run / "data"
-    server: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", 0), _Ranges)
+    RangeServer.root = run / "data"
+    server: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", 0), RangeServer)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         con.execute("load httpfs")
@@ -579,9 +579,9 @@ def probe(
                     hashed.format(c.name, p),
                     f"select count(*) from scratch.main.{c.name} where {p}",  # noqa: S608
                 ):
-                    _Ranges.fetched.clear()
+                    RangeServer.fetched.clear()
                     con.execute(sql).fetchall()
-                    log: list[tuple[str, int, int]] = list(_Ranges.fetched)
+                    log: list[tuple[str, int, int]] = list(RangeServer.fetched)
                     pair.append(
                         Fetch(
                             files=len({path for path, _, _ in log}),

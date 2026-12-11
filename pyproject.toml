@@ -63,6 +63,8 @@ incubate = { workspace = true }
 
 [tool.pyrefly]
 preset = "strict"
+# scripts/ are run as `python scripts/x.py`, which puts scripts/ on sys.path: layout_bench imports layout_eval.
+search-path = ["scripts"]
 project-includes = [
     "**/*.py*",
     "**/*.ipynb",
