@@ -1,8 +1,12 @@
 ---
+import { getCollection } from "astro:content";
+import Nav from "../components/Nav.astro";
+
 interface Props {
   title: string;
 }
 const { title } = Astro.props;
+const ids = (await getCollection("docs")).map((doc) => doc.id);
 ---
 
 <!doctype html>
@@ -19,9 +23,12 @@ const { title } = Astro.props;
       <a href="/">duckdata docs</a>
       <pagefind-modal-trigger compact></pagefind-modal-trigger>
     </header>
-    <main>
-      <slot />
-    </main>
+    <div class="shell">
+      <nav aria-label="Docs"><Nav ids={ids} prefix="" /></nav>
+      <main>
+        <slot />
+      </main>
+    </div>
     <pagefind-modal></pagefind-modal>
   </body>
 </html>
@@ -48,7 +55,7 @@ const { title } = Astro.props;
     }
   }
   body {
-    max-width: 52rem;
+    max-width: 74rem;
     margin: 0 auto;
     padding: 0 1rem 4rem;
     font: 1rem/1.6 system-ui, sans-serif;
@@ -67,6 +74,42 @@ const { title } = Astro.props;
   }
   a {
     color: var(--link);
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 1fr);
+    gap: 2rem;
+  }
+  @media (max-width: 52rem) {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+  }
+  nav {
+    padding-top: 1rem;
+    font-size: 0.9rem;
+    line-height: 1.4;
+  }
+  nav ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  nav ul ul {
+    padding-left: 0.9rem;
+    border-left: 1px solid var(--rule);
+  }
+  nav li {
+    padding: 0.15rem 0;
+    overflow-wrap: anywhere;
+  }
+  nav a[aria-current="page"] {
+    color: inherit;
+    font-weight: 600;
+  }
+  main {
+    max-width: 52rem;
   }
   h1,
   h2,

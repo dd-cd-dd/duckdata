@@ -1,0 +1,42 @@
+---
+import { urlOf } from "../routes.ts";
+import Nav from "./Nav.astro";
+
+// The sidebar tree, from the docs collection's ids (which are routes; the root README is "index").
+// It recurses once per directory: `prefix` is the directory's route plus a slash, "" at the root.
+interface Props {
+  ids: string[];
+  prefix: string;
+}
+const { ids, prefix } = Astro.props;
+const here = Astro.url.pathname.replace(/^\/|\/$/g, "") || "index";
+const names = [...new Set(ids.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length).split("/")[0] ?? id))]
+  .sort((a, b) => (a === "index" ? -1 : b === "index" ? 1 : a.localeCompare(b)));
+---
+
+<ul>
+  {
+    names.map((name) => {
+      const id = prefix + name;
+      const link = ids.includes(id) ? (
+        <a href={urlOf(id === "index" ? "" : id)} aria-current={id === here ? "page" : undefined}>
+          {name}
+        </a>
+      ) : (
+        name
+      );
+      return (
+        <li>
+          {ids.some((other) => other.startsWith(`${id}/`)) ? (
+            <details>
+              <summary>{link}</summary>
+              <Nav ids={ids} prefix={`${id}/`} />
+            </details>
+          ) : (
+            link
+          )}
+        </li>
+      );
+    })
+  }
+</ul>
