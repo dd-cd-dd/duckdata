@@ -47,6 +47,8 @@ from dd_clean.bls._oews import (
 )
 from dd_clean.bls._oews_series import (
     OEWS_SERIES,
+    OewsSeries,
+    OewsSeriesRows,
     OewsSeriesTable,
     SeriesAreaType,
     SeriesMeasure,
@@ -133,6 +135,8 @@ __all__ = [
     "OccupationGroup",
     "OewsFile",
     "OewsIndustryLevel",
+    "OewsSeries",
+    "OewsSeriesRows",
     "OewsSeriesTable",
     "OewsYearTable",
     "Ownership",

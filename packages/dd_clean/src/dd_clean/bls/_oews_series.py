@@ -10,13 +10,13 @@ one release (May 2025, ``A01``, on every row), so the table is replaced whole. T
 """
 
 from collections.abc import Mapping
-from typing import Final, Literal
+from typing import Annotated, Final, Literal, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, Table
+from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
 from dd_clean._polars import read, refuse, replace, verified
 from dd_clean.bls._oews import (
     _CROSS_INDUSTRY_OWNERS,
@@ -58,28 +58,53 @@ type SeriesMeasure = Literal[
 type ValueStatus = Literal["published", "not_released", "top_coded", "not_applicable"]
 """Why a series' ``value`` is, or is not, a number."""
 
-OEWS_SERIES: Final[Table] = Table(
+
+class OewsSeries(TypedDict, closed=True):
+    """The columns of ``lake.data.bls.oews.series``."""
+
+    series_id: nw.String
+    year: nw.Int16
+    methodology_code: nw.String
+    area_type: nw.String
+    area_code: nw.String
+    area_name: nw.String
+    industry_code: nw.String
+    industry_name: nw.String
+    naics_code: nw.String
+    ownership: nw.String
+    occupation_code: nw.String
+    occupation_name: nw.String
+    measure: nw.String
+    value: nw.Float64
+    value_status: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
+type OewsSeriesLazy = Annotated[pl.LazyFrame, OewsSeries]
+type OewsSeriesRows = Annotated[pl.DataFrame, OewsSeries]
+
+OEWS_SERIES: Final = Table[OewsSeries, LakeFrame, OewsSeriesRows](
     table("data", "bls.oews", "series"),
-    nw.Schema(
-        {
-            "series_id": nw.String(),
-            "year": nw.Int16(),
-            "methodology_code": nw.String(),
-            "area_type": nw.String(),
-            "area_code": nw.String(),
-            "area_name": nw.String(),
-            "industry_code": nw.String(),
-            "industry_name": nw.String(),
-            "naics_code": nw.String(),
-            "ownership": nw.String(),
-            "occupation_code": nw.String(),
-            "occupation_name": nw.String(),
-            "measure": nw.String(),
-            "value": nw.Float64(),
-            "value_status": nw.String(),
-            **LINEAGE_COLUMNS,
-        }
-    ),
+    {
+        "series_id": nw.String(),
+        "year": nw.Int16(),
+        "methodology_code": nw.String(),
+        "area_type": nw.String(),
+        "area_code": nw.String(),
+        "area_name": nw.String(),
+        "industry_code": nw.String(),
+        "industry_name": nw.String(),
+        "naics_code": nw.String(),
+        "ownership": nw.String(),
+        "occupation_code": nw.String(),
+        "occupation_name": nw.String(),
+        "measure": nw.String(),
+        "value": nw.Float64(),
+        "value_status": nw.String(),
+        **LINEAGE_COLUMNS,
+    },
     ("series_id", "year"),
 )
 """``lake.data.bls.oews.series``, which ``incubator/V10__data_bls_oews_by_question.sql`` must
@@ -237,7 +262,7 @@ def build_oews_series(con: duckdb.DuckDBPyConnection) -> pl.LazyFrame:
     )
 
 
-def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> None:
+def oews_series_checks(con: duckdb.DuckDBPyConnection, built: OewsSeriesRows) -> None:
     """Assert the invariants ``built`` must hold to be written as ``oews.series``.
 
     ``AssertionError`` names the first invariant broken with up to five offending rows:
@@ -254,11 +279,12 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
     """
     _, schema, key = OEWS_SERIES
     labels: list[str] = [c for c in schema if c != "value"]
+    lf: OewsSeriesLazy = built.lazy()
     refuse(
         OEWS_SERIES.name,
         "unique_key",
         "one row per series_id (a label table that repeats a code repeats rows).",
-        built.lazy().group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
+        lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
     )
     refuse(
         OEWS_SERIES.name,
@@ -266,24 +292,24 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
         "only value is null (an observation without a series, a code without a name, a year "
         "after the last verified one, or an area type, industry, occupation, datatype or "
         "footnote the build does not know leaves a label null).",
-        built.lazy().filter(pl.any_horizontal(pl.col(labels).is_null())).select(labels),
+        lf.filter(pl.any_horizontal(pl.col(labels).is_null())).select(labels),
     )
     refuse(
         OEWS_SERIES.name,
         "value_matches_status",
         "value is null exactly when value_status is not published.",
-        built.lazy()
-        .filter(pl.col("value").is_null() != (pl.col("value_status") != "published"))
-        .select(*key, "value", "value_status"),
+        lf.filter(pl.col("value").is_null() != (pl.col("value_status") != "published")).select(
+            *key, "value", "value_status"
+        ),
     )
     refuse(
         OEWS_SERIES.name,
         "effective_matches_period",
         f"{EFFECTIVE_DATE} is April 1 of the year after the row's (May of a year is scheduled "
         "for release the next April).",
-        built.lazy()
-        .filter(pl.col(EFFECTIVE_DATE) != pl.date(pl.col("year") + 1, 4, 1))
-        .select(*key, EFFECTIVE_DATE),
+        lf.filter(pl.col(EFFECTIVE_DATE) != pl.date(pl.col("year") + 1, 4, 1)).select(
+            *key, EFFECTIVE_DATE
+        ),
     )
     observed: pl.LazyFrame = read(
         con, OEWS_FILES["oe.data.1.AllData"], columns=["series_id", "year", "period"]
@@ -306,19 +332,19 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
         "data_1_alldata, one to one.",
         pl.concat(
             [
-                listed.join(built.lazy(), on="series_id", how="anti").select(
+                listed.join(lf, on="series_id", how="anti").select(
                     "series_id", problem=pl.lit("in raw.bls.oews.series, not built")
                 ),
                 listed.group_by("series_id")
                 .agg(rows=pl.len())
                 .filter(pl.col("rows") > 1)
                 .select("series_id", problem=pl.lit("twice in raw.bls.oews.series")),
-                observed.join(built.lazy(), on=key, how="anti").select(
+                observed.join(lf, on=key, how="anti").select(
                     "series_id", problem=pl.lit("in raw.bls.oews.data_1_alldata, not built")
                 ),
-                built.lazy()
-                .join(observed, on=key, how="anti")
-                .select("series_id", problem=pl.lit("built, not in raw.bls.oews.data_1_alldata")),
+                lf.join(observed, on=key, how="anti").select(
+                    "series_id", problem=pl.lit("built, not in raw.bls.oews.data_1_alldata")
+                ),
             ]
         ).sort("problem", "series_id"),
     )
@@ -334,9 +360,11 @@ def write_oews_series(con: duckdb.DuckDBPyConnection, built: pl.LazyFrame) -> in
     """
     target, schema, _ = OEWS_SERIES
     verified(con, OEWS_SERIES)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema()) != schema.to_polars():
+    if (got := built.collect_schema()) != nw.Schema(schema).to_polars():
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     staged: pl.DataFrame = built.collect()
+    if not OEWS_SERIES.staged(staged):
+        raise ValueError(f"{target}: the rows have drifted from its schema: {dict(staged.schema)}")
     if staged.is_empty():
         raise ValueError(f"{target}: nothing to write, raw.bls.oews holds no observations for it")
     oews_series_checks(con, staged)
