@@ -7,7 +7,6 @@ members = [
     "dd-clean",
     "dd-flock",
     "dd-scrape",
-    "ddb-notebook-host",
     "duckdata",
     "duckdata-workspace",
     "incubate",
@@ -358,21 +357,6 @@ requires-dist = [
 ]
 
 [[package]]
-name = "ddb-notebook-host"
-version = "0.1.0"
-source = { editable = "packages/ddb_notebook_host" }
-dependencies = [
-    { name = "polars" },
-    { name = "tzdata" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "polars" },
-    { name = "tzdata" },
-]
-
-[[package]]
 name = "defusedxml"
 version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -465,7 +449,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "cyclopts" },
-    { name = "ddb-notebook-host" },
     { name = "harlequin" },
     { name = "hypothesis" },
     { name = "jupyterlite-core", extra = ["contents"] },
@@ -500,7 +483,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "cyclopts", specifier = ">=5.7.2" },
-    { name = "ddb-notebook-host", editable = "packages/ddb_notebook_host" },
     { name = "harlequin", specifier = ">=2.18.0" },
     { name = "hypothesis", specifier = ">=6.170.28" },
     { name = "jupyterlite-core", extras = ["contents"], specifier = "==0.8.8" },

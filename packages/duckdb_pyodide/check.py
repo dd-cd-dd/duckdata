@@ -47,7 +47,6 @@ print(
             # A timestamptz into Python needs zoneinfo's data: the wheel's tzdata dependency.
             "now": duckdb.execute("select now()").fetchall()[0][0].isoformat(),
             "pyarrow": "pyarrow" in sys.modules,
-            "ddb_notebook_host": "ddb_notebook_host" in sys.modules,
         }
     ),
 )

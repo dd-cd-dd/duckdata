@@ -20,16 +20,15 @@ dependencies = [
 [dependency-groups]
 dev = [
     "cyclopts>=5.7.2",
-    "ddb-notebook-host",
     "harlequin>=2.18.0",
     "hypothesis>=6.170.28",
     # The JupyterLite site (scripts/publish-notebooks.sh). Exact: a kernel release hard-codes its
-    # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2, duckdb 1.5.1 and polars 1.33.1 in the browser),
-    # so an upgrade is a decision, not a side effect of `uv lock --upgrade`. [contents] is
-    # jupyter-server, which the build needs to publish notebooks/; [lock] is what puts the
-    # ddb-notebook-host wheel in the site's pyodide-lock.json (ddb-notebook-host is in this group so
-    # pyrefly can check the notebooks that import it); pyodide-py (the kernel's own
-    # `pyodide` package) and types-tzdata are here only as types pyrefly checks notebooks/ against.
+    # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2 and polars 1.33.1 in the browser; the site ships
+    # its own duckdb), so an upgrade is a decision, not a side effect of `uv lock --upgrade`.
+    # [contents] is jupyter-server, which the build needs to publish notebooks/; [lock] is what
+    # puts the site's own duckdb wheel (packages/duckdb_pyodide) in the site's pyodide-lock.json;
+    # pyodide-py (the kernel's own `pyodide` package) and types-tzdata are here only as types
+    # pyrefly checks notebooks/ against.
     "jupyterlite-core[contents]==0.8.8",
     "jupyterlite-pyodide-kernel[lock]==0.8.8",
     "pyodide-py==314.0.8",
@@ -45,7 +44,6 @@ dev = [
 
 [tool.uv.workspace]
 members = [
-    "packages/ddb_notebook_host",
     "packages/dd_clean",
     "packages/dd_flock",
     "packages/dd_scrape",
@@ -54,7 +52,6 @@ members = [
 ]
 
 [tool.uv.sources]
-ddb-notebook-host = { workspace = true }
 dd-clean = { workspace = true }
 dd-flock = { workspace = true }
 dd-scrape = { workspace = true }
@@ -83,10 +80,9 @@ line-length = 100
 unsafe-fixes = true
 
 # The site's kernel is CPython 3.14 (the Pyodide pin above): keep a UP fix from rewriting a notebook
-# cell, or the package the kernel imports, into syntax it cannot run.
+# cell, or the check the kernel runs, into syntax it cannot run.
 [tool.ruff.per-file-target-version]
 "notebooks/**" = "py314"
-"packages/ddb_notebook_host/**" = "py314"
 "packages/duckdb_pyodide/**" = "py314"
 
 [tool.ruff.format]
@@ -113,7 +109,7 @@ extend-immutable-calls = ["dd_scrape.bls._common.FetchArgs"]  # frozen attrs: a 
 testpaths = ["packages/dd_clean/tests", "packages/dd_flock/tests", "packages/dd_scrape/tests", "packages/duckdata/tests", "packages/incubate/tests"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["ddb_notebook_host", "dd_clean", "dd_flock", "dd_scrape", "duckdata", "incubate"]
+known-first-party = ["dd_clean", "dd_flock", "dd_scrape", "duckdata", "incubate"]
 
 [tool.sqlfluff]
 core.dialect = "duckdb"

@@ -3,12 +3,11 @@
 # https://notebook.mallard.fish); with --build-only, stop once notebook-site/ is built and checked.
 # jupyterlite/ is the lite dir: jupyter_lite_config.json configures the build, jupyter-lite.json
 # the page, overrides.json the settings; notebooks/ becomes the site's files. Pyodide and nearly
-# all its packages are not in the site: the kernel loads them from jsDelivr. ddb-notebook-host is:
-# built here into dist/ddb-notebook-host, it goes with the kernel's own few pure-Python wheels into
-# static/pyodide-lock/, where the config's PyodideLockAddon writes the site's pyodide-lock.json,
-# so a notebook imports it with no %pip. So is the kernel's duckdb, which this does not build:
-# packages/duckdb_pyodide/build.sh leaves it in dist/duckdb-pyodide (about 5 minutes), and the lock
-# then gives `import duckdb` that wheel instead of Pyodide's 1.5.1, which cannot read the lake.
+# all its packages are not in the site: the kernel loads them from jsDelivr. The kernel's duckdb
+# is: this does not build it, packages/duckdb_pyodide/build.sh leaves it in dist/duckdb-pyodide
+# (about 5 minutes). It goes with the kernel's own few pure-Python wheels into static/pyodide-lock/,
+# where the config's PyodideLockAddon writes the site's pyodide-lock.json, which then gives
+# `import duckdb` that wheel instead of Pyodide's 1.5.1, which cannot read the lake.
 # The lake is not part of this site: a notebook reads it cross-origin from https://lake.mallard.fish
 # (the duckdata-lake project, scripts/publish-lake.sh), so this needs neither it nor Postgres.
 # A build is incremental and never deletes, so each one starts from nothing.
@@ -32,8 +31,7 @@ cd "$(dirname "$0")/.."
 unset UV_ENV_FILE # nothing here reads .env; exported, it fails `uv run` where there is no .env
 compgen -G 'dist/duckdb-pyodide/duckdb-*.whl' >/dev/null ||
   { echo 'no wheel in dist/duckdb-pyodide: run packages/duckdb_pyodide/build.sh' >&2; exit 1; }
-rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db dist/ddb-notebook-host
-uv build --quiet --package ddb-notebook-host --wheel --out-dir dist/ddb-notebook-host
+rm -rf notebook-site jupyterlite/.cache .jupyterlite.doit.db
 # By default jupyter_lite_config.json is also read from the cwd and the Jupyter config dirs
 # (~/.jupyter, ...): `apps: ["lab"]` in either built 471 files, exit 0. The last flag stops that.
 uv run jupyter lite build --lite-dir jupyterlite --output-dir notebook-site \
@@ -44,7 +42,7 @@ cp jupyterlite/404.html jupyterlite/index.html notebook-site/
 # and so is a mistyped plugin id in it: autosave is read on the line after the right id. A wheel
 # the lock addon cannot find is a warning, and the lock is then written without it.
 { [[ -z "$(find notebook-site -name '*.map' -print -quit)" ]] &&
-  grep -q '"ddb-notebook-host"' notebook-site/static/pyodide-lock/pyodide-lock.json &&
+  [[ -f notebook-site/static/pyodide-lock/pyodide-lock.json ]] &&
   grep -q contentsStorageName notebook-site/jupyter-lite.json &&
   grep -A1 -F '"@jupyterlab/docmanager-extension:plugin": {' notebook-site/jupyter-lite.json |
     grep -q '"autosave": false'; } ||

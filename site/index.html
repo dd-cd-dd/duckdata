@@ -548,10 +548,9 @@
               <span class="tag">IN A NOTEBOOK</span>
               <h3>JupyterLite</h3>
               <p>
-                Jupyter with a Python kernel that also runs in your browser.
-                <code>lake = await Lake.connect()</code>, then <code>lake.sql(query)</code> returns
-                a polars frame, and <code>lake.register(name, frame)</code> makes a frame a table
-                SQL can join with the lake.
+                Jupyter with a Python kernel that also runs in your browser, with a DuckDB 2.0.1 of
+                its own: <code>import duckdb</code> attaches the lake as it would on your machine,
+                and <code>pl.DataFrame(duckdb.sql(query))</code> turns a result into a polars frame.
               </p>
               <p class="more"><a href="https://notebook.mallard.fish">notebook.mallard.fish</a></p>
             </li>

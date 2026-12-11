@@ -33,8 +33,8 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 ### `apps/dd-console`
 - The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/, and `https://console.mallard.fish` is the published one, which reads the lake cross-origin from `https://lake.mallard.fish/`. A Vite+ workspace app, not a uv member; see `apps/dd-console/README.md`
 
-### `packages/ddb_notebook_host`
-- The lake from a notebook on `https://notebook.mallard.fish`: `lake = await Lake.connect()`, then `lake.sql(query)` returns a polars frame and `lake.register(name, frame)` makes a frame a table SQL can join with the lake. The kernel's own duckdb cannot read the lake, so `Lake` runs duckdb-wasm (the console's DuckDB) inside the kernel; see `packages/ddb_notebook_host/README.md`. A uv member that runs only in that kernel, so it needs Python 3.14, not 3.15
+### `packages/duckdb_pyodide`
+- The notebook kernel's own duckdb: `build.sh` (`just notebooks-duckdb`, about 5 minutes cold) compiles duckdb-python 2.0.1, the lake's DuckDB, for Pyodide 314.0.8 with `httpfs` and `ducklake` linked in and a synchronous-XMLHttpRequest HTTP client (`http_client_xhr.inc`), into `dist/duckdb-pyodide/`; the notebook site ships that wheel, so `import duckdb` in a notebook attaches the lake as any DuckDB 2.0.1 does. `check.py` reads the published lake and prints what it got; `check.mjs` (`just notebooks-duckdb-check`) runs it in a built site's kernel in headless Chromium and natively, and fails unless the rows match. Not a uv member: it runs only in that kernel
 
 ### `packages/incubate`
 - A lean, data-agnostic, up-only SQL migration tool for the lake: flyway-named files, `V<version>__<description>.sql` (run once, in version order, on a single version path) and `R__<description>.sql` (re-run every time, in filename order), plus a special `egg.sql` that `incubate init` runs to create the lake itself
@@ -140,7 +140,7 @@ just notebooks-dev                    # build into notebook-site/ (scripts/publi
 just publish-notebooks                # asks first; scripts/publish-notebooks.sh: build, check, then wrangler pages deploy (needs CLOUDFLARE_API_TOKEN; not the lake or Postgres)
 ```
 
-- `import duckdb`, `import polars` and `from ddb_notebook_host import Lake` need no `%pip install`: polars comes with Pyodide, and the site's `pyodide-lock.json` lists the other two as the site's own wheels: the duckdb that `just notebooks-duckdb` builds (the lake's DuckDB, 2.0.1, in place of Pyodide's 1.5.1) and the `ddb-notebook-host` the publish script builds (`uv build --package ddb-notebook-host`)
+- `import duckdb` and `import polars` need no `%pip install`: polars comes with Pyodide, and the site's `pyodide-lock.json` lists duckdb as the site's own wheel, the one `just notebooks-duckdb` builds (the lake's DuckDB, 2.0.1, in place of Pyodide's 1.5.1), so a notebook attaches the lake with plain `duckdb` (`welcome.ipynb` shows how)
 - `jupyterlite/` configures the site; `notebooks/` is published whole as the site's files, so put nothing else there. A deploy refuses a `notebooks/` that differs from HEAD
 - A committed notebook has no outputs or execution counts, the full `language_info` the kernel reports (copy `welcome.ipynb`'s, or it opens marked unsaved), an ASCII name at the top of `notebooks/`, and code that runs on the kernel's Python 3.14, duckdb 2.0.1 and polars 1.33.1 (ruff checks `notebooks/` as py314)
 - A visitor's saved copy of a notebook lives in their browser and shadows the published one from then on; autosave is off, so only an explicit save makes one. Changing `contentsStorageName` in `jupyterlite/jupyter-lite.json` shows every visitor the published notebooks again but hides everything they saved: do it only when a republished notebook must reach them

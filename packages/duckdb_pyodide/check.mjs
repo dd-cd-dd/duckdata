@@ -140,7 +140,6 @@ const failures = [
   [kernel.platform === "wasm_eh_pyodide", `platform ${kernel.platform}`],
   [wheel.requests === 1, `${wheel.requests} fetches of the site's duckdb wheel`],
   [foreign.length === 0, `fetched ${foreign.map(({ url }) => url)}`],
-  [!kernel.ddb_notebook_host, "ddb_notebook_host was imported"],
   [!kernel.pyarrow, "pyarrow was loaded"],
 ]
   .filter(([passed]) => !passed)
