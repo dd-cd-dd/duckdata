@@ -214,7 +214,8 @@ publish *args: postgres
 
 # Production (duckdata-lake). wrangler uploads only the files Cloudflare lacks: a publish with no
 # lake change sends just the rebuilt catalog, while the first upload to an empty project sends the
-# whole lake (45.7 GB in 3,741 files on 2026-12-10). --verify reads every published table back.
+# whole lake (45.7 GB in 3,741 files, 3 hours on 2026-12-11). The script uploads in batches before
+# it deploys, so after a failure a rerun resumes. --verify reads every published table back.
 [confirm('Deploy the local lake to production, https://lake.mallard.fish? [y/N]')]
 [doc('Stage the local lake into lake-site/ and deploy it to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
