@@ -167,10 +167,16 @@ console-dev: _js-deps console-lake
 console-test *args: _js-deps
     pnpm exec vp run dd-console#test "$@"
 
-[doc('Serve docs/ as the docs site on http://localhost:4321/ (astro dev; a new or edited doc shows on reload)')]
+[doc('Serve docs/ as the docs site on http://localhost:4321/ (astro dev; a new or edited doc shows on reload; no search: that needs a build, see docs-preview)')]
 [group('docs')]
 docs-dev: _js-deps
     pnpm exec vp run dd-docs#dev
+
+[doc('Build the docs site with its search index and serve dist/ on http://localhost:4321/ (astro preview)')]
+[group('docs')]
+docs-preview: _js-deps
+    pnpm exec vp run dd-docs#build
+    pnpm exec vp run dd-docs#preview
 
 # Playwright starts its own vite on 5173 (strictPort, never reusing one) and servers on 8841-8843.
 [doc('Run the console end-to-end tests (Playwright, headless Chromium) on the published local lake; args go to playwright')]
