@@ -1,4 +1,0 @@
-# Scratch SQL and build output (git-ignored) are not part of the repo: `just check` lints and `just fix` fixes the tracked SQL only.
-.tmp/
-notebook-site/
-.cache/

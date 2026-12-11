@@ -116,6 +116,8 @@ core.dialect = "duckdb"
 # SQL runs as-is through duckdb, so nothing is templated: don't let jinja trip over {'struct': literals}.
 core.templater = "raw"
 core.max_line_length = 125
+# Scratch SQL and build output (git-ignored) are not part of the repo: `just check` lints and `just fix` fixes the tracked SQL only.
+core.ignore_paths = [".tmp/", "notebook-site/", ".cache/"]
 # Lean on sqlfluff's curated core rules rather than every opinionated rule it ships.
 core.rules = "core"
 # A file over core.large_file_skip_byte_limit (20,000 bytes) is skipped with a warning, so V20-V22 go unlinted: V21
