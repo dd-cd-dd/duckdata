@@ -90,7 +90,7 @@
                   stroke="currentColor"
                   stroke-opacity="0.35"
                 />
-                {#if w > n.data.name.length * 7 + 6}
+                {#if w > n.data.name.length * 7 + 6 && h > 16}
                   <text x="3" y="11" font-size="11" font-weight="600" fill="currentColor">
                     {n.data.name}
                   </text>
