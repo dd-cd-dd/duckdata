@@ -257,11 +257,8 @@ publish-notebooks:
     @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
     scripts/publish-notebooks.sh
 
-# Production (duckdata-docs). docs/ rendered by apps/dd-docs, docs/README.md as the index: this
-# needs neither the lake nor Postgres.
 [confirm('Deploy the docs site to production, https://docs.mallard.fish? [y/N]')]
 [doc('Build docs/ into the docs site and deploy it to https://docs.mallard.fish (Cloudflare Pages)')]
 [group('publish')]
 publish-docs:
-    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
     scripts/publish-docs.sh

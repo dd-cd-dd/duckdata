@@ -115,7 +115,7 @@ just publish --verify                 # the same, but dd-flock verify the publis
 just publish-lake                     # asks first; scripts/publish-lake.sh: dd-flock build into lake-site/, upload in batches, then wrangler pages deploy lake-site; takes --verify too
 just publish-site                     # asks first; scripts/publish-site.sh: wrangler pages deploy site, refused if site/ differs from HEAD
 just publish-console                  # asks first; scripts/publish-console.sh: vp build with VITE_LAKE_URL=https://lake.mallard.fish/, then wrangler pages deploy
-just publish-docs                     # asks first; scripts/publish-docs.sh: astro build of docs/ + pagefind, check the index is docs/README.md, then wrangler pages deploy
+just publish-docs                     # asks first; scripts/publish-docs.sh: astro build of docs/ + pagefind, then wrangler pages deploy
 ```
 
 - A deployment is one project's full manifest, so a publish of one site never restages or replaces another. Only `publish-lake` needs the lake and Postgres
