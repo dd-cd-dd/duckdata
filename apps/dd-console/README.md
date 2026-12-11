@@ -17,7 +17,7 @@ was run now (FRESH) or read back from this browser (CACHED, not re-run).
 
 ## Running it
 
-From the repo root (the lake path is cwd-relative). Needs node >= 24.11 and pnpm 11.17.0. The
+From the repo root (the lake path is cwd-relative). Needs node >= 24.11 and pnpm 12.29.0. The
 console is an app of the repo's Vite+ workspace: one `pnpm install` at the root installs it, its
 format and lint config are the root's (`vite.config.ts`, `eslint.config.js`), and its tsconfigs
 extend the root `tsconfig.base.json`.
