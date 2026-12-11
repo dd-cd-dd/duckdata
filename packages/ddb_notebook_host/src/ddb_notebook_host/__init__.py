@@ -1,9 +1,11 @@
-"""The published duckdata DuckLake from the notebook site's Pyodide kernel.
+"""The published duckdata DuckLake (https://lake.mallard.fish/) from the notebook site's kernel.
 
 The kernel's own duckdb cannot read the lake (no httpfs or ducklake extension, and too old for the
 catalog), so `Lake` runs duckdb-wasm's blocking build inside the kernel's Web Worker instead: httpfs
 reads the lake with synchronous ranged requests, and each result crosses into polars as Arrow IPC
 bytes. The engine's JS and wasm come from jsDelivr and its extensions from extensions.duckdb.org.
+The notebook site is another origin than the lake, so every read is a CORS request: the lake's
+headers and its preflight Worker (infra/main.tf) are what let it through.
 """
 
 import io
@@ -51,8 +53,12 @@ class Lake:
         self._db = db
 
     @classmethod
-    async def connect(cls, lake_url: str = "https://mallard.fish/") -> Self:
-        """Start duckdb-wasm in this kernel and attach the lake at `lake_url` (ending in /)."""
+    async def connect(cls, lake_url: str = "https://lake.mallard.fish/") -> Self:
+        """Start duckdb-wasm in this kernel and attach the lake at `lake_url` (ending in /).
+
+        The default is the published lake. Another lake must be published the same way
+        (`catalog.duckdb` and `duckdata/` under `lake_url`) and allow this page's origin with CORS.
+        """
         db: _JsDuckDB = await run_js(_BOOT_JS)(
             f"{_DIST}/duckdb-browser-blocking.mjs/+esm", f"{_DIST}/duckdb-base.wasm"
         )

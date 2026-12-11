@@ -19,7 +19,7 @@ QUERY = (
 )
 
 started = time.perf_counter()
-duckdb.sql("attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only)")
+duckdb.sql("attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only)")
 attached = time.perf_counter()
 # Through the Arrow C stream interface: .pl() and .arrow() need pyarrow, which the kernel would
 # have to download with numpy and pandas (about 17 MB).

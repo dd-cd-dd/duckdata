@@ -4,7 +4,7 @@
 // DuckDB. Passes when the kernel's own duckdb (the site's 2.0.1 wheel, platform wasm_eh_pyodide)
 // returned the rows native DuckDB did, and neither duckdb-wasm nor extensions.duckdb.org was
 // fetched. Prints the cell's timings and the bytes each origin sent. The kernel needs the
-// internet: Pyodide and polars come from jsDelivr, the lake from https://mallard.fish.
+// internet: Pyodide and polars come from jsDelivr, the lake from https://lake.mallard.fish.
 // Playwright is the console's (just _console-deps installs it).
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
@@ -118,7 +118,7 @@ const sent = (test) => {
   return { requests: matching.length, bytes: matching.reduce((sum, { bytes }) => sum + bytes, 0) };
 };
 const wheel = sent((url) => url.startsWith(origin) && url.endsWith(basename(locked.file_name)));
-const lake = sent((url) => url.startsWith("https://mallard.fish/"));
+const lake = sent((url) => url.startsWith("https://lake.mallard.fish/"));
 const cdn = sent((url) => url.startsWith("https://cdn.jsdelivr.net/"));
 const everything = sent(() => true);
 const foreign = transfers.filter(({ url }) => /duckdb-wasm|extensions\.duckdb\.org/.test(url));
