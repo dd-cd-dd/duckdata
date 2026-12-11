@@ -137,12 +137,12 @@ def _slots(prefix: str, n: int) -> tuple[str, ...]:
     return tuple(f"{prefix}_{i}" for i in range(1, n + 1))
 
 
-def _domain(*codes: Mapping[str, object] | tuple[str, ...]) -> frozenset[str]:
+def _domain(*codes: Mapping[str, str | bool | None] | tuple[str, ...]) -> frozenset[str]:
     return frozenset(c for m in codes for c in m)
 
 
 def _slot_domains(
-    prefix: str, n: int, codes: Mapping[str, str], first: Mapping[str, object]
+    prefix: str, n: int, codes: Mapping[str, str], first: Mapping[str, str | bool | None]
 ) -> dict[str, frozenset[str]]:
     """The first slot takes the codes and the states that stand alone; the rest codes or ``''``."""
     return {
