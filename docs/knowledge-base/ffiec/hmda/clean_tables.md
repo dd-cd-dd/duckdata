@@ -690,6 +690,27 @@ lake afterwards: 550 files, 8.14 GB (`subject_properties` 2.26 GB in 144 files, 
 1.30 GB, `applicants` 1.17 GB, `loans` 1.05 GB, `repayment_terms` 0.97 GB, `census_tracts` 9.9 MB, `filers` 2.2 MB), the
 largest file 17.5 MB. Rows per table and year are those of the [reference table](#reference-figures-a-correct-build-reproduces).
 
+### Layout
+
+`incubator/V24` sorts each table, and the build's one insert per year writes it in that order: zstd, Parquet V2
+(which delta-encodes `loan_id`), files of about 20 MB. Rewritten on 2026-12-11: the eight tables went from 549 files
+and 8.14 GB to 192 files and 3.33 GB, the largest 21.5 MiB.
+
+| Table | Sorted by | What it prunes |
+|---|---|---|
+| `loans` | `action_taken, loan_id` | One action is a few files of each year (`denied` 2023: 6.1 MB against 86.7 MB) |
+| `applicants` | `applicant_role, loan_id` | One role (`co_applicant`: 41.8 MB against 226.8 MB on 2021) |
+| `underwriting` | `loan_id >> 20, denial_reasons_status, debt_to_income_band, loan_id` | Buckets of about a million `loan_id`s keep the join from `loans` pruning; status and DTI cluster inside each |
+| `repayment_terms`, `origination_fees` | `loan_id` | One loan is in one file: a join from a filtered `loans` reads few row groups |
+| `subject_properties` | `state_code, county_code, census_tract, loan_id` | One state or county (California 2023: 4.3 MB against 187 MB); a `loan_id` range costs about 3 times what it did |
+| `census_tracts` | `activity_year, census_tract` | Already in this order: one file a year |
+| `filers` | `lei, activity_year` | Merged into one file after each build: a lender's history is one row group |
+
+The sorted insert holds the whole year, so the write connection streams under a 2 GB `memory_limit`
+(`dd_clean.ffiec.hmda.MEMORY_LIMIT`; beyond it the sort spills to `.tmp/`): `applicants` 2021, through
+`dd-clean ffiec build`, peaks at 5.8 GB RSS in 63 s (14.5 GB in 51 s with no limit). The figures in the table above
+predate the sort.
+
 ## Deviations from the design
 
 Where the build differs from the design committed in `8b58f98`, and why:
@@ -706,7 +727,8 @@ Nothing else differs: every table, column, type, row rule and reference figure a
 
 ## Using the tables
 
-- **Fix `activity_year` and filter `action_taken` first.** A row of `loans` is a record, not a loan. Originations are
+- **Fix `activity_year` and filter `action_taken` first.** Files are laid out for it (see [Layout](#layout)). A
+  row of `loans` is a record, not a loan. Originations are
   `action_taken = 'originated'`; applications are every action but `purchased` and the two `preapproval_` ones.
   Never add `originated` and `purchased`: a purchased loan can be another filer's origination.
 - **Join on `loan_id`**, with `activity_year` on both sides so files are pruned:

@@ -143,7 +143,7 @@ when every one is published.
 transaction per period. A period that fails a check keeps its previous rows and the run exits 1. After a table's
 periods, periods raw no longer holds are deleted and `preliminary` is reset on all twelve tables, so building one
 year or one table still turns the previous year final everywhere. Annual tables therefore need the quarterly file
-in raw.
+in raw. Last, the ten tables laid out as merged files ([layout](#layout)) are compacted, whatever failed.
 
 | Check | Invariant |
 |---|---|
@@ -186,6 +186,22 @@ hold in every vintage.
 - **Metro codes are not stable across 2012/2013 and 2023/2024**, and other breaks (NAICS versions, Connecticut,
   MSA industry detail, pre-2001 suppression) are in
   [comparability](methodology_and_comparability.md#comparability-over-time).
+
+### Layout
+
+`incubator/V24` lays the tables out so that a query fixing `aggregation_level` reads few files and row groups: zstd,
+files of about 20 MB, each insert sorted. Rewritten on 2026-12-11: 1,336 files and 6.65 GB became 403 files and
+5.37 GB, the largest 20.9 MiB.
+
+| Tables | Layout | What it prunes |
+|---|---|---|
+| `county_*` | A period's files sorted by `aggregation_level, area_code, ownership_code, industry_code`, row groups of 61,440 rows | One level, or one county within a level, is a few row groups of each period |
+| `state_*`, `msa_*` | Partitioned by `aggregation_level`, sorted by `industry_code, area_code, ownership_code, year[, quarter]`, merged across periods after each build | One level is its own files, a few for all of history; an industry or an area series is a few row groups of them |
+| `national_*` | One file sorted by `aggregation_level, industry_code, ownership_code, year[, quarter]`, row groups of 20,000 | An industry or a level is one or two row groups |
+| `csa_*`, `microsa_*` | One file sorted by `year[, quarter], area_code`, row groups of 20,000 | The latest period is one row group |
+
+So **fix `aggregation_level`** (and `ownership_code` for an industry). A query without it reads every level: one
+metro with no level filter reads all nine levels' files of `msa_*`.
 
 **Joins** to the other `duckdata.data.bls` datasets:
 
