@@ -1,9 +1,11 @@
-// Lakes that a test makes and serves itself, for what the shared .lake cannot show: a lake swapped
-// for another at the same URL, or a catalog that changes while the console is attached.
+// Lakes that a test makes and serves itself, for what the shared .lake on the page's own origin
+// cannot show: a lake swapped for another at the same URL, a catalog that changes while the
+// console is attached, or a lake on another origin with production's CORS headers.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import * as v from "valibot";
 
 /** The worktree root, where `uv run` finds the project's native DuckDB. */
 export const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -27,21 +29,30 @@ export function buildLake(dir: string, value: number): void {
 }
 
 /**
- * Serve `dir` with tests/e2e/strict-server.ts on `port` until close() is called. The server looks
- * every file up again on each request, so `dir` may be a symlink that is swapped meanwhile.
+ * Serve `dir` with tests/e2e/strict-server.ts on `port`, with its `cors` set of headers, until
+ * close() is called; close() resolves once the server has exited, so the port is free again. The
+ * server looks every file up again on each request, so `dir` may be a symlink that is swapped
+ * meanwhile.
  */
 export async function serveLake(
   dir: string,
   port: number,
-): Promise<{ url: string; close: () => void }> {
+  cors: "exposing" | "production",
+): Promise<{ url: string; close: () => Promise<void> }> {
   const server: ChildProcess = spawn(
     process.execPath,
-    [fileURLToPath(new URL("strict-server.ts", import.meta.url)), dir, String(port)],
+    [fileURLToPath(new URL("strict-server.ts", import.meta.url)), dir, String(port), cors],
     { stdio: "inherit" },
   );
+  const exited = new Promise<void>((resolve) => {
+    server.once("exit", () => {
+      resolve();
+    });
+  });
   const url = `http://127.0.0.1:${String(port)}/`;
-  const close = (): void => {
+  const close = (): Promise<void> => {
     server.kill();
+    return exited;
   };
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const up = await fetch(`${url}__requests`).then(
@@ -53,6 +64,19 @@ export async function serveLake(
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  close();
+  await close();
   throw new Error(`strict-server did not start on port ${String(port)}`);
+}
+
+/** One request strict-server.ts served, as /__requests lists it. */
+const ServedSchema = v.object({
+  method: v.string(),
+  path: v.string(),
+  ifMatch: v.array(v.string()),
+  status: v.number(),
+});
+
+/** Every request the strict-server at `url` has served so far, oldest first. */
+export async function servedBy(url: string): Promise<v.InferOutput<typeof ServedSchema>[]> {
+  return v.parse(v.array(ServedSchema), await (await fetch(`${url}__requests`)).json());
 }

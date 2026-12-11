@@ -6,6 +6,11 @@ hash of the lake snapshot and the SQL, and the UI polls OPFS for them. There is 
 static files: the page, the published lake (`catalog.duckdb` + `duckdata/`), jsDelivr for the
 wasm and extensions.duckdb.org for the extensions.
 
+In production the page is https://console.mallard.fish/ and the lake is
+https://lake.mallard.fish/: two Cloudflare Pages projects, so two origins, and every read of the
+lake is a CORS request (see [A lake on another origin](#a-lake-on-another-origin)). In dev and in
+the tests the lake is served beside the page.
+
 The UI is deliberately plain: every engine and run state is spelled out in words on the ENGINE and
 RUN lines, DuckDB errors are shown verbatim (caret included), and a result always says whether it
 was run now (FRESH) or read back from this browser (CACHED, not re-run).
@@ -23,13 +28,20 @@ From the repo root (the lake path is cwd-relative). Needs node >= 24 and pnpm 11
 | `just check`        | Read-only: with the Python checks, svelte-check, `tsc` for the worker, node and e2e projects, eslint, prettier (`pnpm check`)                                 |
 | `just fix`          | `pnpm fix` (prettier, eslint fixes) and the Python and SQL fixers, then `just check`                                                                          |
 
-`pnpm fix` formats and applies lint fixes. `pnpm build` writes a deployable `dist/` (it never
-copies the lake).
+`pnpm fix` formats and applies lint fixes. `pnpm build` writes `dist/`, the whole deployment:
+`index.html`, the hashed `assets/`, and Cloudflare Pages' own `_headers` and `404.html`, which the
+build copies from `pages/` (`vite.config.ts`). It never copies the lake.
 
-The lake defaults to the directory the page is served from (`new URL("./", document.baseURI)`):
-Vite's dev server serves `.lake` as its `publicDir`, so `/catalog.duckdb` and `/duckdata/**` sit
-beside the page, as they would in production. `?lake=<http(s) URL ending in />` points the console
-at another published lake. The URL in use is always on the ENGINE line.
+Which lake the console reads, first match wins (`chooseLakeUrl` in `src/shared/protocol.ts`):
+
+1. `?lake=<http(s) URL ending in />` in the page's URL: any published lake.
+2. `VITE_LAKE_URL` in the environment of `pnpm build`, when set and not empty.
+   `scripts/publish-console.sh` builds with `VITE_LAKE_URL=https://lake.mallard.fish/`.
+3. The directory the page is served from. Vite's dev server serves `.lake` as its `publicDir`, so
+   `/catalog.duckdb` and `/duckdata/**` sit beside the page: `just console-dev`, the unit tests and
+   the e2e suite all run this way, with the variable unset.
+
+The URL in use is always on the ENGINE line.
 
 ## Using it
 
@@ -67,7 +79,7 @@ at another published lake. The URL in use is always on the ENGINE line.
 A result is reused only when it is safe to:
 
 - The cache key is a SHA-256 of the format version, the wasm package, DuckDB's version
-  and source id, the lake URL, the lake's snapshot id and snapshot time, the catalog's HTTP
+  and source id, the lake URL, the lake's snapshot id and snapshot time, the catalog file's
   fingerprint (below) and the SQL (trimmed, trailing `;` removed; inner whitespace and case kept).
   A new snapshot or a new engine never reuses an old result. DuckLake numbers snapshots from 0, so
   a lake rebuilt by the same pipeline repeats its snapshot ids with other data; its snapshot time
@@ -116,7 +128,7 @@ A result is reused only when it is safe to:
  └──────────────┬───────────────┘                   └──────────────────┬───────────────────┘
                 │ read only                                            │ only writer
                 ▼                                                      ▼
-        OPFS /lake-console/v5/queries/<key>/<runId>.json    RunManifest (replaced atomically)
+        OPFS /lake-console/v6/queries/<key>/<runId>.json    RunManifest (replaced atomically)
                                             <runId>.arrows  schema + batches + EOS
 ```
 
@@ -147,9 +159,10 @@ A result is reused only when it is safe to:
   creation until its first write lands) is kept while any of its files is under 2 s old, and the
   UI retries such a manifest for 2 s too. Key directories are never removed, so no race with
   another tab can delete a directory it is about to write into.
-- **Republish check.** At attach the worker fingerprints `catalog.duckdb` (ETag, Last-Modified,
-  Content-Length) and re-checks it with a HEAD on every submit; if it changed, nothing runs and the
-  ENGINE line offers [Reattach].
+- **Republish check.** At attach the worker fingerprints `catalog.duckdb` (a hash of the file's
+  first 12,288 bytes, plus ETag and Last-Modified where the page may read them) and re-checks it
+  with one ranged GET on every submit; if it changed, nothing runs and the ENGINE line offers
+  [Reattach]. See [Republish check](#republish-check-r12).
 
 ## Constraints
 
@@ -166,15 +179,15 @@ A result is reused only when it is safe to:
   the page there. httpfs, ducklake, json and icu come from extensions.duckdb.org, loaded
   explicitly in that order, so every engine starts in the same state (ICU, with `TimeZone` set to
   UTC, makes TIMESTAMPTZ casts and arithmetic work from the first query). Dev and e2e therefore need the internet; neither runs offline.
-- **A cross-origin lake** must allow GET and HEAD with `Range` and `If-Match` and expose `ETag`,
-  `Last-Modified`, `Content-Range` and `Content-Length`; `tests/e2e/strict-server.ts` sends a set
-  that works.
+- **A lake on another origin** must send `Access-Control-Allow-Origin`. The set that is tested is
+  production's: `Content-Range` and `Accept-Ranges` exposed, `ETag` not. See
+  [A lake on another origin](#a-lake-on-another-origin).
 - **Chromium only, verified.** Tested in headless Chromium (Playwright 1.62.1). It needs
   WebAssembly exceptions, OPFS sync access handles and Web Locks; other browsers are untested.
 - **Each tab boots its own engine** (about 1.5 s plus the wasm).
 - **Big results take browser storage.** A result is as big as its Arrow IPC form (`select *` of
   the 6M-row `lake.raw.bls.oews.series` is about 1.6 GB), and it stays cached until [Clear cache]
-  or a quota error. Results are stored under format `v5`; [Clear cache] also removes the
+  or a quota error. Results are stored under format `v6`; [Clear cache] also removes the
   directories of older formats.
 - **Cells.** Every value is formatted as DuckDB's own `::varchar` prints it, from the raw Arrow
   buffers where Arrow's own values are lossy: integers, decimals (HUGEINT included; a
@@ -186,10 +199,14 @@ A result is reused only when it is safe to:
   and show as negative; TIMETZ arrives as a plain TIME, so its offset is dropped (`12:34:56` for
   `12:34:56+02`); BIT arrives as BLOB bytes (`\x05\xFD` for `101`); BIGNUM is not decoded and says
   `(BIGNUM: cast to varchar to view)`. Cast to varchar to see any of these exactly.
-- **Production.** `scripts/publish-pages.sh` builds `dist/` into `site/` (`index.html`, `assets/`),
-  so https://mallard.fish/ is the console over the lake beside it. It must be served from the custom
-  domain: `*.pages.dev` answers a ranged GET with the whole file, and DuckDB then fails with
-  `Server sent back more data than expected`.
+- **Production.** `scripts/publish-console.sh` builds `dist/` with
+  `VITE_LAKE_URL=https://lake.mallard.fish/` and deploys it to the Pages project
+  `duckdata-console`, https://console.mallard.fish/. `dist/_headers` caches the hashed `/assets/*`
+  for a year as immutable and has `/` revalidated on every visit, and `dist/404.html` makes a wrong
+  path a 404 (without one, Pages answers every path with `index.html`). The lake must be read from
+  its custom domain: `*.pages.dev` answers a ranged GET with the whole file, and DuckDB then fails
+  with `Server sent back more data than expected`. Results are cached per origin, so what a
+  browser stored under an earlier address of the console is not seen from this one.
 
 ## Engine notes
 
@@ -207,30 +224,96 @@ exactly what `encodeURI` produces. Why there, and not by stripping `ETag` from `
 a dev-server middleware:
 
 - Vite's dev server (sirv) never looks at If-Match, so the bug cannot bite in dev; stripping ETag
-  there would fix nothing and would weaken the republish fingerprint.
-- The bug bites on strict production hosts, which a dev middleware cannot reach. The worker fix
-  works on every host and keeps httpfs's own "ETag changed" check working.
+  there would fix nothing.
+- The bug bites on strict hosts that let the page read their ETag, which a dev middleware cannot
+  reach. The worker fix works on every such host and keeps httpfs's own "ETag changed" check
+  working.
 - When the runtime stops encoding, the fix passes values through unchanged.
 
-Three tests guard it. `tests/unit/engine.test.ts` fails when the bundled runtime stops URI-encoding
-header values, so the fix can then be removed. `tests/e2e/engine.spec.ts` (the worker alone) and
-the last test of `tests/e2e/console.spec.ts` (the whole UI, via `?lake=`) attach through
-`tests/e2e/strict-server.ts`, which answers 412 to a wrong If-Match, and check that httpfs really
-sent If-Match, unencoded. Without the fix both fail at ATTACH.
+It does nothing against production's lake, which is on another origin and exposes no ETag, so
+httpfs never sends If-Match there (next section).
 
-### Republish check headers (R12)
+Two tests guard it. `tests/unit/engine.test.ts` fails when the bundled runtime stops URI-encoding
+header values, so the fix can then be removed. `tests/e2e/engine.spec.ts` (the worker alone)
+attaches through `tests/e2e/strict-server.ts` with its `exposing` headers, which answers 412 to a
+wrong If-Match, and checks that httpfs really sent If-Match, unencoded. Without the fix it fails
+at ATTACH.
 
-The worker fingerprints `catalog.duckdb` from `ETag | Last-Modified | Content-Length`. Checked
-against Vite 8.3.8: the dev server serves `publicDir` through sirv with `etag: true`, so it sends a
-weak `ETag: W/"<size>-<mtime ms>"` and `Last-Modified`, and ignores `If-Match` (only
-`If-None-Match` is honoured). The republish check is therefore on in dev, and a rebuilt `.lake`
-changes the fingerprint. Cloudflare Pages also sends ETag. A server that sends neither ETag nor
-Last-Modified turns the check off, and the ENGINE line says `republish check off`.
+### A lake on another origin
+
+Production's console reads its lake from another origin, so the browser applies CORS to every
+request the page and the engine make. What that changes, and what the lake has to send
+(`infra/main.tf` sets it for https://lake.mallard.fish/; `tests/e2e/strict-server.ts production`
+sends the same):
+
+- **Reading at all** needs `Access-Control-Allow-Origin` on `catalog.duckdb` and every file under
+  `duckdata/`. Without it the browser reports only `Failed to fetch`, the same as for a lake that
+  is down, so the attach error names both causes:
+  `catalog not reachable: …: TypeError: Failed to fetch (the lake is on another origin than this
+page, …: either the request failed, or the lake does not send Access-Control-Allow-Origin for
+it)`.
+- **Response headers.** A script may read only the CORS-safelisted response headers
+  (`Content-Length`, `Content-Type`, `Last-Modified` among them) and those the lake lists in
+  `Access-Control-Expose-Headers`. The engine is handed whatever the script may read
+  (`getAllResponseHeaders`); production's lake exposes `Content-Range` and `Accept-Ranges` for it,
+  on top of the safelisted `Content-Length`.
+- **No ETag, so no If-Match.** httpfs sends `If-Match` only when it could read an `ETag`.
+  Production's lake does not expose one, on purpose: `If-Match` is a header browsers preflight, and
+  with duckdb-wasm#2306 it would also be malformed. So from another origin httpfs sends no
+  `If-Match`, the fix above has nothing to do, and httpfs itself cannot notice a catalog replaced
+  under it. The republish check below is then the only guard, which is why it reads the file
+  rather than its headers. A lake that does expose `ETag` (strict-server's `exposing` set) must
+  also answer `OPTIONS` and allow `If-Match`.
+- **Preflights.** The console sends none. Measured in the e2e suite against the production header
+  set: the engine's `HEAD`s and ranged `GET`s (`Range: bytes=a-b`, a CORS-safelisted form) and the
+  republish check's ranged `GET` with `cache: "no-store"` (which adds only headers the browser sets
+  itself) reach the lake with no `OPTIONS` before them. The lake's preflight Worker (it answers
+  `Access-Control-Allow-Headers: *` and `Access-Control-Allow-Methods: GET, HEAD`) is there for
+  other readers: suffix ranges (`bytes=-N`), `If-None-Match`, and Firefox's preflight of a
+  script-set `User-Agent`.
+- **The write-ahead log.** DuckDB asks for `catalog.duckdb.wal` at attach and gets a 404, the
+  only request the lake refuses in the e2e run. The lake's deployment keeps a `404.html` so that
+  Cloudflare Pages answers a missing path with a 404 and never with a page and status 200.
+- **Nothing else moves.** The wasm and the extensions come from jsDelivr and
+  extensions.duckdb.org either way, the console's own files and its worker stay on the page's
+  origin, and the page needs no COOP/COEP headers.
+
+### Republish check (R12)
+
+The worker fingerprints `catalog.duckdb` when it attaches and again before every run
+(`readCatalogFingerprint` in the worker, `catalogFingerprint` in `src/shared/protocol.ts`): one
+`GET` with `Range: bytes=0-12287` and `cache: "no-store"`. The fingerprint is the SHA-256 of those
+12,288 bytes, then the response's `ETag` and `Last-Modified` when the page may read them.
+
+- **Why the bytes.** They are the three 4096-byte blocks every DuckDB file starts with: the main
+  header and the two database headers. DuckDB gives a file a random 16-byte identifier when it
+  creates it, kept in the main header, and every checkpoint writes a database header with the next
+  iteration count. Measured with DuckDB 2.0.1: two files built by the same steps differ in the
+  identifier (and the header's checksum) and nowhere else in the head, and a write changes the
+  database headers. `dd-flock build` creates a new catalog file every time, so every publish has
+  a fingerprint of its own, on any host and from any origin.
+- **Why not the headers alone.** From another origin the page cannot read production's `ETag`,
+  Cloudflare Pages sends no `Last-Modified`, and `Content-Length` is 12,288 bytes plus a whole
+  number of 256 KiB blocks, which most republishes leave the same. The check used to be
+  `ETag | Last-Modified | Content-Length` from a `HEAD`, and read cross-origin from Pages it would
+  have compared sizes only.
+- **Why the validators stay in.** Where the page can read `ETag`, so can httpfs, which then sends
+  it as `If-Match`: a catalog replaced by the same bytes (`touch` in dev changes Vite's weak
+  `ETag: W/"<size>-<mtime ms>"` and its `Last-Modified`) fails httpfs's reads on a strict host, so
+  the engine must reattach then too.
+- **What it accepts.** A server that ignores `Range` and sends the whole file is read for its head
+  only. An answer that is an HTML page, or whose bytes are not the start of a DuckDB file (no
+  `DUCK` at byte 8, or under 12,288 bytes), fails the attach with `Check the lake URL.` A check
+  that cannot be made before a run (the network is down) is not taken for a republish.
+- **Limit.** A catalog file without the identifier (an older storage format) that is rebuilt by
+  the same steps to the same layout has the same head; only a readable `ETag` or `Last-Modified`
+  tells such builds apart.
 
 ## Tests
 
-- **Unit (`tests/unit`, vitest in Node).** `protocol` and `sql`: the contract, keys, quoting and
-  the catalog builder. `status`: every engine and run state gives a distinct, non-empty line.
+- **Unit (`tests/unit`, vitest in Node).** `protocol` and `sql`: the contract, keys, which lake
+  URL a page reads, the catalog fingerprint (two builds with no header to tell them apart, a
+  validator alone, bytes that are not a DuckDB file), quoting and the catalog builder. `status`: every engine and run state gives a distinct, non-empty line.
   `cells` and `engine` run real duckdb-wasm (the Node blocking build): exact cell strings for every
   type, and the engine behaviour the worker relies on (classifier verdicts, synchronous binder
   errors, the cancel message, last-statement results, all 250,000 rows of `range(250000)` streamed,
@@ -244,17 +327,24 @@ Last-Modified turns the check off, and the ENGINE line says `republish check off
   with the pager line on screen at 1280x720) then a cached run, a volatile SELECT, cancelling a
   remote scan of `lake.raw.ffiec.hmda.lar`, cache-off after `create temp table` and the header of a
   two-statement run, the OPFS invariants, a reload (sweep, cache hit, [Clear cache]), and cells
-  whose rendered text keeps spaces and marks control characters; then a boot against the strict
-  If-Match server; then `select * from lake.raw.bls.oews.series` (about 6M rows), whose stored row
-  count must match native DuckDB's `count(*)` (through `uv run`), paged Next, Last, Prev and First
-  with each page's read time logged, and the main thread's memory (JS heap plus ArrayBuffers, via
-  CDP) checked to stay flat; then a republish of a served copy of the catalog, [Reattach], and a
-  RUN line that no longer says to reattach.
+  whose rendered text keeps spaces and marks control characters; then, each in a context of its
+  own, boot failures (the wasm blocked, a lake URL that answers with an HTML page), a result
+  bigger than the storage quota, `select * from lake.raw.bls.oews.series` (about 6M rows), whose
+  stored row count must match native DuckDB's `count(*)` (through `uv run`), paged to its last
+  page and back with the main thread's memory (JS heap plus ArrayBuffers, via CDP) checked to
+  stay flat; then a republish of a served copy of the catalog, [Reattach], and a RUN line that no
+  longer says to reattach. Three tests pin the production shape, a lake on another origin with
+  production's CORS headers: a parquet scan whose answer matches native DuckDB's, with no
+  preflight, no If-Match and no refused request but the WAL probe; a lake swapped for another of
+  the same size, which no header the page can read shows, caught by the republish check and run
+  fresh after [Reattach]; and an unreachable lake, whose error says the origin may not be allowed.
   `engine.spec.ts` drives the worker alone through `tests/e2e/engine-harness.html`, including the
   classifier on clock functions, `repeat` and comment-only text, and two lakes built with the same
   snapshot ids served one after the other at one URL (the second must run fresh).
-  `playwright.config.ts` starts Vite on 5173 and the strict server on 127.0.0.1:8841; the tests
-  that build or copy a lake (`tests/e2e/lakes.ts`, through `uv run`) serve it on 8842 and 8843.
+  `playwright.config.ts` starts Vite on 5173 and the strict server on 127.0.0.1:8841, with its
+  `exposing` headers; the tests that build, copy or re-serve a lake (`tests/e2e/lakes.ts`, through
+  `uv run`) serve it on 8842 and 8843, with `exposing` or `production` headers. All of these are
+  other origins than the page's `localhost:5173`.
 
 ## Manual checks
 
@@ -279,8 +369,8 @@ with `just console-dev` and Chrome DevTools. Pausing the engine worker (Sources 
 4. **No reply.** Pause the worker while it is ready, then [Run]. After 5 s `Submitting…` adds
    `· no reply from engine for N s` and [Restart engine], which starts a new engine and fails the
    run with `engine restarted before the run finished`.
-5. **Republish check.** With the engine ready, `touch packages/dd_console/.lake/catalog.duckdb`
-   (or rerun `just console-lake`). The next [Run] reads `Not run: the lake was republished —
+5. **Republish check.** With the engine ready, rerun `just console-lake` (a new catalog file), or
+   `touch packages/dd_console/.lake/catalog.duckdb` (the same bytes under a new ETag). The next [Run] reads `Not run: the lake was republished —
 reattach first`, the ENGINE line says `Lake was republished since this engine attached`, and
    [Reattach] boots a new engine on the new catalog.
 6. **Two tabs.** Run a query in one tab, then the same SQL in a second: it is CACHED there too. Run

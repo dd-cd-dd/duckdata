@@ -182,10 +182,6 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
         `Ready in ${fmtElapsed(view.bootMs)} · lake ${lake.lakeUrl} · snapshot ${lake.snapshotId} ` +
         `(${lake.snapshotTime}) · DuckDB ${lake.duckdbVersion} (wasm ${lake.wasmPackage}) · ` +
         `memory limit ${String(MEMORY_LIMIT_GB)} GB, no spilling`;
-      const republish =
-        lake.catalogFingerprint.kind === "off"
-          ? " · republish check off (server sends no ETag/Last-Modified)"
-          : "";
       const cacheOff =
         view.cache.kind === "off"
           ? ` · cache off: ${
@@ -195,7 +191,7 @@ export function engineLine(view: EngineView, now: number): StatusLine<EngineActi
             } may have changed session state — restart engine to re-enable`
           : "";
       return {
-        text: base + republish + cacheOff,
+        text: base + cacheOff,
         detail: NO_DETAIL,
         actions: view.cache.kind === "off" ? ["reset-engine"] : [],
       };

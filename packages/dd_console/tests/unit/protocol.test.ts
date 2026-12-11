@@ -1,6 +1,9 @@
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import {
+  CATALOG_HEAD_BYTES,
+  catalogFingerprint,
+  chooseLakeUrl,
   duckdbErrorPrefix,
   errorText,
   keyInput,
@@ -17,7 +20,7 @@ const lake: LakeIdentity = {
   lakeUrl: "http://localhost:5173/",
   snapshotId: "239",
   snapshotTime: "2026-11-15 18:09:00+00",
-  catalogFingerprint: { kind: "on", value: '"9c2000-19a8"|Sat, 15 Nov 2026 18:09:00 GMT|10240000' },
+  catalogFingerprint: `${"3f".repeat(32)}|"9c2000-19a8"|Sat, 15 Nov 2026 18:09:00 GMT`,
   duckdbVersion: "v2.0.0",
   duckdbSourceId: "abc123",
   wasmPackage: "1.33.1-dev115.0",
@@ -62,15 +65,106 @@ describe("cache key", () => {
       [{ ...lake, snapshotId: "240" }, "select 1"],
       // A lake rebuilt by the same pipeline repeats its snapshot ids with other data.
       [{ ...lake, snapshotTime: "2026-11-15 18:09:00.000001+00" }, "select 1"],
-      [{ ...lake, catalogFingerprint: { kind: "off" } }, "select 1"],
-      [{ ...lake, catalogFingerprint: { kind: "on", value: '"9c2000-19a9"||' } }, "select 1"],
-      [{ ...lake, lakeUrl: "https://mallard.fish/" }, "select 1"],
+      [{ ...lake, catalogFingerprint: `${"40".repeat(32)}||` }, "select 1"],
+      [{ ...lake, lakeUrl: "https://lake.mallard.fish/" }, "select 1"],
       [{ ...lake, duckdbVersion: "v2.0.1" }, "select 1"],
       [{ ...lake, duckdbSourceId: "def456" }, "select 1"],
       [{ ...lake, wasmPackage: "1.33.1-dev116.0" }, "select 1"],
     ];
     const keys = await Promise.all(variants.map(([l, sql]) => sha256Hex(keyInput(l, sql))));
     expect(new Set(keys).size).toBe(variants.length);
+  });
+});
+
+describe("chooseLakeUrl", () => {
+  it.each([
+    [
+      "the page's own directory when the build names no lake",
+      "http://localhost:5173/",
+      "",
+      "http://localhost:5173/",
+    ],
+    [
+      "the page's directory without its file, query or fragment",
+      "http://localhost:5173/console/index.html?x=1#y",
+      "",
+      "http://localhost:5173/console/",
+    ],
+    [
+      "the lake the build names",
+      "https://console.mallard.fish/",
+      "https://lake.mallard.fish/",
+      "https://lake.mallard.fish/",
+    ],
+    [
+      "?lake= over the page's directory",
+      "http://localhost:5173/?lake=http%3A%2F%2F127.0.0.1%3A8843%2F",
+      "",
+      "http://127.0.0.1:8843/",
+    ],
+    [
+      "?lake= over the lake the build names",
+      "https://console.mallard.fish/?lake=https%3A%2F%2Fexample.org%2Flake%2F",
+      "https://lake.mallard.fish/",
+      "https://example.org/lake/",
+    ],
+  ])("is %s", (_label, pageUrl, built, lakeUrl) => {
+    expect(chooseLakeUrl(pageUrl, built)).toBe(lakeUrl);
+  });
+});
+
+describe("catalogFingerprint", () => {
+  /**
+   * The head of a DuckDB file as far as the fingerprint looks: the magic bytes after the 8-byte
+   * checksum, and `id` where DuckDB keeps the identifier it gives each file it creates.
+   */
+  const head = (id: number): Uint8Array<ArrayBuffer> => {
+    const bytes = new Uint8Array(CATALOG_HEAD_BYTES);
+    bytes.set(new TextEncoder().encode("DUCK"), 8);
+    bytes[124] = id;
+    return bytes;
+  };
+  const value = async (
+    bytes: Uint8Array<ArrayBuffer>,
+    etag: string,
+    lastModified: string,
+  ): Promise<string> => {
+    const fingerprint = await catalogFingerprint(bytes, etag, lastModified);
+    return fingerprint.kind === "fingerprint" ? fingerprint.value : fingerprint.kind;
+  };
+
+  it("is the hash of the head, then the validators", async () => {
+    expect(await value(head(1), '"abc"', "Sat, 15 Nov 2026 18:09:00 GMT")).toBe(
+      `${await sha256Hex(head(1))}|"abc"|Sat, 15 Nov 2026 18:09:00 GMT`,
+    );
+  });
+
+  it("tells two builds apart with no header to go by, as from another origin", async () => {
+    expect(await value(head(1), "", "")).toBe(await value(head(1), "", ""));
+    expect(await value(head(1), "", "")).not.toBe(await value(head(2), "", ""));
+  });
+
+  it("changes with a validator alone, for a file replaced by the same bytes", async () => {
+    const seen = await Promise.all([
+      value(head(1), "", ""),
+      value(head(1), '"a"', ""),
+      value(head(1), '"b"', ""),
+      value(head(1), '"a"', "Sat, 15 Nov 2026 18:09:00 GMT"),
+      value(head(1), '"a"', "Sat, 15 Nov 2026 18:09:01 GMT"),
+    ]);
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it("refuses bytes that are not the start of a DuckDB file", async () => {
+    const page = new Uint8Array(CATALOG_HEAD_BYTES);
+    page.set(new TextEncoder().encode("<!doctype html>"));
+    expect(
+      await Promise.all([
+        value(page, "", ""),
+        value(head(1).subarray(0, CATALOG_HEAD_BYTES - 1), "", ""),
+        value(new Uint8Array(0), "", ""),
+      ]),
+    ).toEqual(["not-duckdb", "not-duckdb", "not-duckdb"]);
   });
 });
 
@@ -88,12 +182,14 @@ it("recognises run files by name alone", () => {
 });
 
 it.each([
-  ["a manifest of another format version", { formatVersion: 4 }],
+  ["a manifest of another format version", { formatVersion: 5 }],
+  // Format 5 stored the fingerprint as an object.
+  ["a fingerprint that is not text", { lake: { ...lake, catalogFingerprint: { kind: "off" } } }],
   ["a run id that could escape its directory", { runId: "../../etc" }],
   ["a key that is not 64 lowercase hex", { key: "3FA9".padEnd(64, "0") }],
 ])("RunManifestSchema rejects %s", (_label, over) => {
   const done = {
-    formatVersion: 5,
+    formatVersion: 6,
     key: "3fa9".padEnd(64, "0"),
     runId: RUN_ID,
     workerId: RUN_ID,

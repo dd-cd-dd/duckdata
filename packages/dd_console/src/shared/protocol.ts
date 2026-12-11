@@ -4,7 +4,7 @@
 // trusted before it has been parsed.
 //
 // Shared code may only use APIs that both the dom and webworker libs provide: crypto.subtle,
-// TextEncoder and JSON.
+// TextEncoder, TextDecoder, URL and JSON.
 
 import * as v from "valibot";
 
@@ -12,7 +12,7 @@ import * as v from "valibot";
 // Constants
 // ---------------------------------------------------------------------------------------------
 
-export const FORMAT_VERSION = 5 as const;
+export const FORMAT_VERSION = 6 as const;
 /**
  * DuckDB's memory_limit, in GB, set when the engine starts, with spilling turned off (MEMORY_SQL).
  * Results stream to OPFS, so this bounds the engine only, never the size of a stored result.
@@ -104,17 +104,6 @@ export type RejectReason = v.InferOutput<typeof RejectReasonSchema>;
 // ---------------------------------------------------------------------------------------------
 
 /**
- * ETag | Last-Modified | Content-Length of <lakeUrl>catalog.duckdb, read when the engine attached;
- * "off" when the server sends neither ETag nor Last-Modified, which also turns the republish check
- * off.
- */
-const CatalogFingerprintSchema = v.variant("kind", [
-  v.object({ kind: v.literal("on"), value: v.string() }),
-  v.object({ kind: v.literal("off") }),
-]);
-export type CatalogFingerprint = v.InferOutput<typeof CatalogFingerprintSchema>;
-
-/**
  * Everything about the engine and the lake that a cached result depends on. DuckLake numbers
  * snapshots from 0, so a lake rebuilt by the same pipeline repeats its snapshot ids with other
  * data: the snapshot's time (to the microsecond) and the catalog file's fingerprint tell them
@@ -124,7 +113,8 @@ const LakeIdentitySchema = v.object({
   lakeUrl: v.string(),
   snapshotId: v.string(),
   snapshotTime: v.string(),
-  catalogFingerprint: CatalogFingerprintSchema,
+  /** catalogFingerprint(…) of <lakeUrl>catalog.duckdb, read when the engine attached. */
+  catalogFingerprint: v.string(),
   duckdbVersion: v.string(),
   duckdbSourceId: v.string(),
   wasmPackage: v.string(),
@@ -401,15 +391,69 @@ export function keyInput(lake: LakeIdentity, sql: string): string {
     lake.lakeUrl,
     lake.snapshotId,
     lake.snapshotTime,
-    lake.catalogFingerprint.kind === "on" ? lake.catalogFingerprint.value : "off",
+    lake.catalogFingerprint,
     normalizeSql(sql),
   ]);
 }
 
-/** SHA-256 of the UTF-8 text as 64 lowercase hex characters. */
-export async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+/** SHA-256 of the bytes, or of the text as UTF-8, as 64 lowercase hex characters. */
+export async function sha256Hex(data: string | Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    typeof data === "string" ? new TextEncoder().encode(data) : data,
+  );
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Which lake, and which publish of it
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The lake URL a page starts its engine on: `?lake=` when the page's URL has one, else the URL the
+ * build was given (`built`, VITE_LAKE_URL: production's console is not served beside its lake),
+ * else, with `built` empty, the page's own directory, where dev and the tests serve the lake.
+ * Nothing is validated here: the worker does that, and its error says what is wrong.
+ */
+export function chooseLakeUrl(pageUrl: string, built: string): string {
+  const page = new URL(pageUrl);
+  return page.searchParams.get("lake") ?? (built === "" ? new URL("./", page).href : built);
+}
+
+/**
+ * How much of catalog.duckdb the republish check reads: the three 4096-byte blocks every DuckDB
+ * file starts with, its main header and its two database headers.
+ */
+export const CATALOG_HEAD_BYTES = 3 * 4096;
+
+/**
+ * What tells one publish of <lakeUrl>catalog.duckdb from the next: the SHA-256 of `head`, the
+ * file's first CATALOG_HEAD_BYTES, then the ETag and Last-Modified of the response when the page
+ * may read them ("" when it may not, or the server sends none).
+ *
+ * The bytes carry the check. DuckDB gives a database file a random 16-byte identifier, kept in
+ * the main header, when it creates the file (measured with DuckDB 2.0.1: two files built by the
+ * same steps differ there and nowhere else in the head), and every checkpoint writes a database
+ * header with the next iteration count, so the head differs for every build of a catalog and
+ * after every write to one. Response headers cannot do this from another origin: a script reads
+ * only the headers CORS lets it, production's lake exposes no ETag (and must not: infra/main.tf),
+ * Cloudflare Pages sends no Last-Modified, and Content-Length is a whole number of DuckDB blocks,
+ * which a republish usually leaves the same. The validators stay in for a server that replaces
+ * the file without changing its bytes: httpfs sends the ETag it read as If-Match, so its reads
+ * fail from then on and the engine has to reattach.
+ *
+ * "not-duckdb" when `head` is not the start of a DuckDB file: too short, or no magic bytes.
+ */
+export async function catalogFingerprint(
+  head: Uint8Array<ArrayBuffer>,
+  etag: string,
+  lastModified: string,
+): Promise<{ kind: "fingerprint"; value: string } | { kind: "not-duckdb" }> {
+  // The main header is an 8-byte checksum, then the magic bytes.
+  return head.length === CATALOG_HEAD_BYTES &&
+    new TextDecoder().decode(head.subarray(8, 12)) === "DUCK"
+    ? { kind: "fingerprint", value: [await sha256Hex(head), etag, lastModified].join("|") }
+    : { kind: "not-duckdb" };
 }
 
 /** An error as text, verbatim: the message, prefixed by the name unless it is plain "Error". */

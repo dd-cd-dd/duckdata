@@ -41,13 +41,13 @@ const lake: LakeIdentity = {
   lakeUrl: "http://localhost:5173/",
   snapshotId: "239",
   snapshotTime: "2026-11-15 18:09:00+00",
-  catalogFingerprint: { kind: "on", value: 'W/"9c2000-19a8"|Sat, 15 Nov 2026 18:09:00 GMT|0' },
+  catalogFingerprint: `${"3f".repeat(32)}|W/"9c2000-19a8"|Sat, 15 Nov 2026 18:09:00 GMT`,
   duckdbVersion: "v2.0.0",
   duckdbSourceId: "abc123",
   wasmPackage: "1.33.1-dev115.0",
 };
 const base = {
-  formatVersion: 5,
+  formatVersion: 6,
   key: KEY,
   runId: RUN_ID,
   workerId: "22222222-2222-4222-8222-222222222222",
@@ -310,20 +310,20 @@ describe("engineLine", () => {
       ["restart-engine"],
     ],
     [
-      "ready with no republish check and the cache off",
+      "ready on a lake at another origin, with the cache off",
       {
         s: "ready",
-        lake: { ...lake, catalogFingerprint: { kind: "off" } },
+        lake: { ...lake, lakeUrl: "https://lake.mallard.fish/" },
         bootMs: 4200,
         cache: {
           kind: "off",
           cause: { kind: "statement", firstLine: "create temp table t as select 1 x" },
         },
       },
-      "Ready in 4.2 s · lake http://localhost:5173/ · snapshot 239 (2026-11-15 18:09:00+00) · " +
-        "DuckDB v2.0.0 (wasm 1.33.1-dev115.0) · memory limit 2 GB, no spilling · republish check off " +
-        '(server sends no ETag/Last-Modified) · cache off: "create temp table t as select 1 x" may ' +
-        "have changed session state — restart engine to re-enable",
+      "Ready in 4.2 s · lake https://lake.mallard.fish/ · snapshot 239 (2026-11-15 18:09:00+00) · " +
+        "DuckDB v2.0.0 (wasm 1.33.1-dev115.0) · memory limit 2 GB, no spilling · cache off: " +
+        '"create temp table t as select 1 x" may have changed session state — restart engine to ' +
+        "re-enable",
       ["reset-engine"],
     ],
   ])("%s", (_label, view, text, actions) => {

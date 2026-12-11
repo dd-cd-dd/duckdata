@@ -8,6 +8,7 @@
   import {
     type CacheMode,
     type CatalogNode,
+    chooseLakeUrl,
     type DoneManifest,
     type FromWorker,
     FromWorkerSchema,
@@ -41,11 +42,11 @@
   import type { Completion, EditorApi } from "./editor";
 
   /**
-   * ?lake=<http(s) URL ending in /> overrides the default: the directory this page is served
-   * from.
+   * ?lake=<http(s) URL ending in /> overrides the lake this build reads: VITE_LAKE_URL when the
+   * build was given one (production: the lake is on another origin), else the directory this page
+   * is served from (dev and the tests: Vite serves the lake beside the page).
    */
-  const lakeUrl: string =
-    new URL(location.href).searchParams.get("lake") ?? new URL("./", document.baseURI).href;
+  const lakeUrl: string = chooseLakeUrl(location.href, import.meta.env.VITE_LAKE_URL ?? "");
   const modKey = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl";
 
   let engineView = $state.raw<EngineView>({

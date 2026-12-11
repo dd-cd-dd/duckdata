@@ -5,10 +5,12 @@ import { mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import * as v from "valibot";
-import { buildLake, serveLake } from "./lakes";
+import { buildLake, serveLake, servedBy } from "./lakes";
 
-/** tests/e2e/strict-server.ts, started by playwright.config.ts: it answers 412 to a bad If-Match. */
+/**
+ * tests/e2e/strict-server.ts, started by playwright.config.ts: another origin than the page's, it
+ * lets the page read its ETag and answers 412 to a bad If-Match.
+ */
 const STRICT_LAKE = "http://127.0.0.1:8841/";
 
 async function harness(page: Page, params: [string, string][]): Promise<string[]> {
@@ -38,8 +40,7 @@ test("boots, runs, caches, stores whole results and classifies against the dev s
     ["sql", COUNT_SERIES],
   ]);
   const text = lines.join("\n");
-  // R12: Vite's dev server sends ETag (weak) and Last-Modified, so the republish check is on.
-  expect(lines[0]).toMatch(/^ready snapshot=\d+ republishCheck=on schemas=data,main,raw cache=0$/);
+  expect(lines[0]).toMatch(/^ready snapshot=\d+ schemas=data,main,raw cache=0$/);
   expect(lines[1]).toMatch(/^fresh done rows=1 stored=1 .* cacheability=cacheable first=[1-9]/);
   expect(lines[2]).toMatch(/^cache done rows=1 /);
   const count = lines[1]?.split(" first=")[1];
@@ -136,19 +137,9 @@ test("attaches and reads through a server that enforces If-Match (duckdb-wasm#23
     ["lake", STRICT_LAKE],
     ["sql", COUNT_SERIES],
   ]);
-  expect(lines[0]).toMatch(/^ready snapshot=\d+ republishCheck=on /);
+  expect(lines[0]).toMatch(/^ready snapshot=\d+ /);
   expect(lines[1]).toMatch(/^fresh done rows=1 .* first=[1-9]/);
-  const served = v.parse(
-    v.array(
-      v.object({
-        method: v.string(),
-        path: v.string(),
-        ifMatch: v.array(v.string()),
-        status: v.number(),
-      }),
-    ),
-    await (await page.request.get(`${STRICT_LAKE}__requests`)).json(),
-  );
+  const served = await servedBy(STRICT_LAKE);
   const conditional = served.filter((r) => r.path === "/catalog.duckdb" && r.ifMatch.length > 0);
   // httpfs really did send If-Match, unencoded, and the server accepted every request.
   expect(conditional.length).toBeGreaterThan(0);
@@ -203,7 +194,7 @@ test("a lake rebuilt with the same snapshot ids never answers from the old lake'
   buildLake(join(root, "b"), 2);
   const live = join(root, "live");
   symlinkSync("a", live);
-  const server = await serveLake(live, 8842);
+  const server = await serveLake(live, 8842, "exposing");
   try {
     const run: [string, string][] = [
       ["lake", server.url],
@@ -219,7 +210,7 @@ test("a lake rebuilt with the same snapshot ids never answers from the old lake'
     expect(second[0]).toMatch(/^ready snapshot=2 .* cache=1$/);
     expect(second[1]).toMatch(/^fresh done rows=1 .* first=2$/);
   } finally {
-    server.close();
+    await server.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

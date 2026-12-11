@@ -1,5 +1,6 @@
 // The query worker. It runs the duckdb-wasm blocking build in this module worker, attaches the
-// published lake over HTTP, and streams each run's raw Arrow IPC chunks straight into OPFS:
+// published lake over HTTP (from the page's own origin in dev, from another origin in production),
+// and streams each run's raw Arrow IPC chunks straight into OPFS:
 //
 //   QUERIES_PATH/<key>/<runId>.json    RunManifest, replaced atomically on every write
 //   QUERIES_PATH/<key>/<runId>.arrows  schema message + record batches + EOS
@@ -33,9 +34,10 @@ import {
 import * as v from "valibot";
 import {
   arrowsFileName,
+  CATALOG_HEAD_BYTES,
+  catalogFingerprint,
   type Cacheability,
   type CacheOffCause,
-  type CatalogFingerprint,
   type CacheMode,
   type CacheStats,
   type Cleared,
@@ -102,8 +104,16 @@ import {
 // The runtime looks XMLHttpRequest up on the global object for every request, so this worker
 // replaces it with a subclass that undoes the encoding on If-Match only, and only when the value is
 // exactly what encodeURI produces, so a runtime that stops encoding (upstream PR #2297) passes
-// through unchanged. Fixing it here, rather than stripping ETag on the server, keeps the ETag
-// check working on every host and keeps ETag in the republish fingerprint.
+// through unchanged. Fixing it here, rather than stripping ETag on the server, keeps httpfs's ETag
+// check working on every host that lets the page read the ETag.
+//
+// httpfs sends If-Match only when it could read an ETag. Same-origin it always can. From another
+// origin it can only when the lake lists ETag in Access-Control-Expose-Headers, and If-Match is
+// then a header the browser preflights, so that lake must also answer OPTIONS and allow it.
+// Production's lake (https://lake.mallard.fish/, read from https://console.mallard.fish/) exposes
+// no ETag on purpose (infra/main.tf): httpfs sends no If-Match there, this fix does nothing, no
+// request is preflighted, and nothing in httpfs notices a catalog replaced under it. That is the
+// republish check's job (readCatalogFingerprint below).
 // tests/unit/engine.test.ts fails when the bundled runtime stops encoding header values, and
 // tests/e2e/engine.spec.ts attaches through a server that answers 412 to a wrong If-Match.
 
@@ -414,12 +424,20 @@ function classifyText(conn: DuckDBConnection, sql: string): Classified {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The catalog's HTTP fingerprint, for the republish check
+// The catalog's fingerprint, for the republish check
 // ---------------------------------------------------------------------------------------------
 
-/** ETag | Last-Modified | Content-Length of <lakeUrl>catalog.duckdb; off when both are absent. */
-async function catalogFingerprint(lakeUrl: string): Promise<CatalogFingerprint> {
-  const response = await fetch(`${lakeUrl}catalog.duckdb`, { method: "HEAD", cache: "no-store" });
+/**
+ * catalogFingerprint of <lakeUrl>catalog.duckdb as it is served now: one ranged GET of the file's
+ * head, never a HEAD, because the lake is usually on another origin and its headers alone cannot
+ * tell two publishes apart there. A range of this form is CORS-safelisted, and `cache: "no-store"`
+ * adds only headers the browser sets itself, so the request is not preflighted.
+ */
+async function readCatalogFingerprint(lakeUrl: string): Promise<string> {
+  const response = await fetch(`${lakeUrl}catalog.duckdb`, {
+    headers: { Range: `bytes=0-${String(CATALOG_HEAD_BYTES - 1)}` },
+    cache: "no-store",
+  });
   if (!response.ok) {
     throw new Error(`HTTP ${String(response.status)} ${response.statusText}`.trimEnd());
   }
@@ -428,16 +446,33 @@ async function catalogFingerprint(lakeUrl: string): Promise<CatalogFingerprint> 
   if ((response.headers.get("content-type") ?? "").toLowerCase().startsWith("text/html")) {
     throw new Error("returned an HTML page, not a DuckDB file. Check the lake URL.");
   }
-  const etag = response.headers.get("etag");
-  const lastModified = response.headers.get("last-modified");
-  return etag === null && lastModified === null
-    ? { kind: "off" }
-    : {
-        kind: "on",
-        value: [etag ?? "", lastModified ?? "", response.headers.get("content-length") ?? ""].join(
-          "|",
-        ),
-      };
+  // A server that ignores Range (*.pages.dev) sends the whole file: take the head, drop the rest.
+  const head = new Uint8Array(CATALOG_HEAD_BYTES);
+  let filled = 0;
+  if (response.body !== null) {
+    const reader = response.body.getReader();
+    while (filled < head.length) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      const part = value.subarray(0, head.length - filled);
+      head.set(part, filled);
+      filled += part.length;
+    }
+    await reader.cancel();
+  }
+  const fingerprint = await catalogFingerprint(
+    head.subarray(0, filled),
+    response.headers.get("etag") ?? "",
+    response.headers.get("last-modified") ?? "",
+  );
+  if (fingerprint.kind === "not-duckdb") {
+    throw new Error(
+      `returned ${String(filled)} bytes that are not the start of a DuckDB file. Check the lake URL.`,
+    );
+  }
+  return fingerprint.value;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -749,8 +784,17 @@ async function start(lakeUrl: string): Promise<void> {
       throw new Error(`invalid lake URL: ${lakeUrl} (need an http(s) URL ending in /)`);
     }
     const lakeHref = url.href;
-    const fingerprint = await catalogFingerprint(lakeHref).catch((e: unknown) => {
-      throw new Error(`catalog not reachable: ${lakeHref}catalog.duckdb: ${errorText(e)}`);
+    const fingerprint = await readCatalogFingerprint(lakeHref).catch((e: unknown) => {
+      // fetch rejects with a bare TypeError both when the request fails and when CORS forbids
+      // reading the answer, so for a lake on another origin the message names both.
+      const crossOrigin =
+        e instanceof TypeError && url.origin !== location.origin
+          ? ` (the lake is on another origin than this page, ${location.origin}: either the ` +
+            "request failed, or the lake does not send Access-Control-Allow-Origin for it)"
+          : "";
+      throw new Error(
+        `catalog not reachable: ${lakeHref}catalog.duckdb: ${errorText(e)}${crossOrigin}`,
+      );
     });
     conn.query<NoColumns>(attachSql(lakeHref));
 
@@ -1318,17 +1362,14 @@ async function prepare(
   }
   previous = { kind: "none" };
 
+  // A check that cannot be made (the network is down, the lake answers an error) is not a
+  // republish: the run goes on and fails on its own reads if the lake really is gone.
   const attached = ready.lake.catalogFingerprint;
-  if (attached.kind === "on") {
-    const now = await catalogFingerprint(ready.lake.lakeUrl).catch(
-      (): CatalogFingerprint => attached,
-    );
-    if (now.kind === "off" || now.value !== attached.value) {
-      engine = { s: "lake-changed" };
-      post({ type: "lake-changed" });
-      post({ type: "rejected", requestedRunId: runId, reason: "lake-changed" });
-      return { kind: "settled" };
-    }
+  if ((await readCatalogFingerprint(ready.lake.lakeUrl).catch(() => attached)) !== attached) {
+    engine = { s: "lake-changed" };
+    post({ type: "lake-changed" });
+    post({ type: "rejected", requestedRunId: runId, reason: "lake-changed" });
+    return { kind: "settled" };
   }
 
   const key = await sha256Hex(keyInput(ready.lake, sql));

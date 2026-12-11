@@ -6,14 +6,22 @@
 // multi-million-row lake query stored whole and paged, a republish, a restart and a second tab.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync, symlinkSync, utimesSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import * as v from "valibot";
 import { QUERIES_PATH, runFile, RunManifestSchema } from "../../src/shared/protocol";
-import { REPO_ROOT, serveLake } from "./lakes";
+import { buildLake, REPO_ROOT, servedBy, serveLake } from "./lakes";
 
 declare global {
   interface Window {
@@ -576,7 +584,7 @@ test("Reattach after a republish leaves no stale 'reattach first' behind", async
   const root = mkdtempSync(join(tmpdir(), "dd-console-republish-"));
   copyFileSync(join(LAKE_DIR, "catalog.duckdb"), join(root, "catalog.duckdb"));
   symlinkSync(join(LAKE_DIR, "duckdata"), join(root, "duckdata"));
-  const server = await serveLake(root, 8843);
+  const server = await serveLake(root, 8843, "exposing");
   const context = await browser.newContext();
   await watchLines(context);
   const page = await context.newPage();
@@ -601,9 +609,119 @@ test("Reattach after a republish leaves no stale 'reattach first' behind", async
     expect(await runSql(page, "select 1")).toMatch(/^Done · 1 row · /);
   } finally {
     await context.close();
-    server.close();
+    await server.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// Production: the console on https://console.mallard.fish/ reads https://lake.mallard.fish/. The
+// two tests below serve a lake from another origin than the page's with the headers that lake
+// sends (strict-server.ts "production"): no ETag or Last-Modified the page can read.
+
+test("reads a lake on another origin through production's CORS headers, with no preflight", async ({
+  browser,
+}) => {
+  const server = await serveLake(LAKE_DIR, 8843, "production");
+  const context = await browser.newContext();
+  await watchLines(context);
+  const page = await context.newPage();
+  const { engine, firstCell } = ui(page);
+  try {
+    await page.goto(`/?lake=${encodeURIComponent(server.url)}`);
+    await expect(engine).toHaveText(
+      new RegExp(`^Ready in [\\d.]+ s · lake ${server.url} · snapshot \\d+ `),
+      { timeout: 60_000 },
+    );
+    // Not a count(*), which DuckLake answers from the catalog: this scans parquet by range.
+    const sql = "select count(distinct area_code)::varchar n from lake.raw.bls.oews.area";
+    expect(await runSql(page, sql)).toMatch(/^Done · 1 row · /);
+    await expect(firstCell).toHaveText(nativeColumn(sql)[0] ?? "no native count");
+
+    const served = await servedBy(server.url);
+    const ranged = (prefix: string): number =>
+      served.filter((r) => r.status === 206 && r.path.startsWith(prefix)).length;
+    expect(ranged("/catalog.duckdb")).toBeGreaterThan(0);
+    expect(ranged("/duckdata/")).toBeGreaterThan(0);
+    // Nothing the console sends is preflighted, httpfs sent no If-Match (it could read no ETag),
+    // and the lake refused nothing but DuckDB's look for a write-ahead log beside the catalog.
+    expect(served.filter((r) => r.method === "OPTIONS")).toEqual([]);
+    expect(served.filter((r) => r.ifMatch.length > 0)).toEqual([]);
+    expect([
+      ...new Set(
+        served
+          .filter((r) => r.status >= 400)
+          .map((r) => `${r.method} ${r.path} ${String(r.status)}`),
+      ),
+    ]).toEqual(["HEAD /catalog.duckdb.wal 404"]);
+  } finally {
+    await context.close();
+    await server.close();
+  }
+});
+
+test("sees a republish on another origin that no header the page can read shows", async ({
+  browser,
+}) => {
+  const root = mkdtempSync(join(tmpdir(), "dd-console-cross-origin-"));
+  // Built one after the other by the same steps: s.t holds 1 in one and 2 in the other, and the
+  // two catalogs are the same size, so even Content-Length is the same.
+  buildLake(join(root, "a"), 1);
+  buildLake(join(root, "b"), 2);
+  expect(statSync(join(root, "b", "catalog.duckdb")).size).toBe(
+    statSync(join(root, "a", "catalog.duckdb")).size,
+  );
+  const live = join(root, "live");
+  symlinkSync("a", live);
+  const server = await serveLake(live, 8843, "production");
+  const context = await browser.newContext();
+  await watchLines(context);
+  const page = await context.newPage();
+  const { engine, badge, firstCell } = ui(page);
+  const sql = "select v from lake.s.t";
+  try {
+    await page.goto(`/?lake=${encodeURIComponent(server.url)}`);
+    await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    expect(await runSql(page, sql)).toMatch(/^Done · 1 row · /);
+    await expect(firstCell).toHaveText("1");
+
+    unlinkSync(live);
+    symlinkSync("b", live);
+    expect(await runSql(page, sql)).toBe("Not run: the lake was republished — reattach first");
+    await expect(engine).toHaveText(/^Lake was republished since this engine attached/);
+
+    await page.getByRole("button", { name: "Reattach", exact: true }).click();
+    await expect(engine).toHaveText(/^Ready in /, { timeout: 60_000 });
+    // Lake A's result is still in this browser's cache, under lake A's fingerprint.
+    expect(await runSql(page, sql)).toMatch(/^Done · 1 row · /);
+    await expect(badge).toHaveText("FRESH");
+    await expect(firstCell).toHaveText("2");
+
+    const served = await servedBy(server.url);
+    expect(served.filter((r) => r.method === "OPTIONS")).toEqual([]);
+    expect(served.filter((r) => r.ifMatch.length > 0)).toEqual([]);
+  } finally {
+    await context.close();
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a lake on another origin that cannot be read says the origin may not be allowed", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const { engine } = ui(page);
+  // Nothing listens here. A lake that sends no Access-Control-Allow-Origin fails the same way:
+  // the browser tells a script nothing more than "Failed to fetch".
+  await page.goto(`/?lake=${encodeURIComponent("http://127.0.0.1:8843/")}`);
+  await expect(engine).toHaveText("Engine FAILED while attaching the lake:", { timeout: 60_000 });
+  await expect(page.locator("#engine-status > pre")).toHaveText(
+    "catalog not reachable: http://127.0.0.1:8843/catalog.duckdb: TypeError: Failed to fetch " +
+      "(the lake is on another origin than this page, http://localhost:5173: either the request " +
+      "failed, or the lake does not send Access-Control-Allow-Origin for it)",
+  );
+  await context.close();
 });
 
 test("Restart engine during a run says the run was cancelled by the restart", async ({

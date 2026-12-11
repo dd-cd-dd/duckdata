@@ -14,7 +14,7 @@ export default defineConfig({
     },
     {
       // Serves the same .lake but enforces If-Match, as nginx, Caddy, S3 and R2 do.
-      command: "node tests/e2e/strict-server.ts .lake 8841",
+      command: "node tests/e2e/strict-server.ts .lake 8841 exposing",
       url: "http://127.0.0.1:8841/catalog.duckdb",
       reuseExistingServer: false,
       timeout: 10_000,
