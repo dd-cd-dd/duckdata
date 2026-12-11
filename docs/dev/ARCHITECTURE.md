@@ -68,14 +68,15 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 
 The local lake is canonical. `scripts/publish-lake.sh` rebuilds `lake-site/` from it and deploys that to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
-a Pages project to itself, and four more sites each have their own: the landing page that explains the project
+a Pages project to itself, and five more sites each have their own: the landing page that explains the project
 (`site/`, `https://mallard.fish`, `scripts/publish-site.sh`), the lake console (`apps/dd-console`,
-`https://console.mallard.fish`, `scripts/publish-console.sh`), a JupyterLite site
+`https://console.mallard.fish`, `scripts/publish-console.sh`), the chart dashboards (`apps/dd-chart`,
+`https://chart.mallard.fish`, `scripts/publish-chart.sh`), a JupyterLite site
 (`https://notebook.mallard.fish`, `scripts/publish-notebooks.sh`,
 [notebook-patterns.md](notebook-patterns.md)) and these docs (`apps/dd-docs`, `https://docs.mallard.fish`,
 `scripts/publish-docs.sh`; full-text search by Pagefind, indexed at build time and run in the browser).
-The console and the notebook kernel run DuckDB in the browser and read the lake cross-origin. `infra/`
-declares the five projects as instances of one OpenTofu module, `infra/modules/pages_site`, and the zone
+The console, the chart dashboards and the notebook kernel run DuckDB in the browser and read the lake cross-origin. `infra/`
+declares the six projects as instances of one OpenTofu module, `infra/modules/pages_site`, and the zone
 rules that only the lake needs. The patterns tried and their measurements are in
 [lake-patterns.md](lake-patterns.md#publishing).
 
@@ -122,7 +123,7 @@ flowchart LR
   `lake-site/duckdata/` at the same relative paths. The published lake has no time travel.
 - **Deploy** (`wrangler pages deploy lake-site`): every deployment lists the whole lake, but only files
   Cloudflare does not hold yet are uploaded. A publish with no lake change sends just the catalog.
-  The other four sites are deployed the same way, each to its own project, so none restages the lake.
+  The other five sites are deployed the same way, each to its own project, so none restages the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not
   cacheable by default, so without the Cache Rule Pages answers every ranged GET with the whole
   file. DuckDB HEADs a file for its length, then GETs one byte range at a time, each answered 206.
@@ -143,7 +144,7 @@ flowchart LR
   the source's own prefix: `oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
   `duckdata.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->
   `duckdata.raw.bls.qcew.qtrly_singlefile`, `hmda.snapshot_2025_lar` -> `duckdata.raw.ffiec.hmda.lar`. Leaf
-  names therefore repeat across schemas (`series` five times, `industry` three times, `release`
+  names therefore repeat across schemas (`series` six times, `industry` three times, `release`
   twice). A table filled from an API is named after its endpoint: `fred/release/series` ->
   `duckdata.raw.fred.catalog.release_series`, `fred/series/observations` ->
   `duckdata.raw.fred.series.observations`.

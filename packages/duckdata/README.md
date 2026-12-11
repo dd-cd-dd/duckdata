@@ -22,7 +22,7 @@ analysis. For now that is the lake, the paths of its tables and the names of its
   if the schema does not exist (the lake is not migrated). It is the only catalog query in the
   workspace's source: `duckdb_schemas().parent_schema` names only the immediate parent and
   `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
-  there, and leaf table names repeat (`series` three times, `annual` twice).
+  there, and leaf table names repeat (`series` six times, `industry` three times).
 - `EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT` and `LINEAGE` (the three, in order): the names of
   the last three columns of every raw and data table, all never null. Nothing else in the workspace
   spells the strings.

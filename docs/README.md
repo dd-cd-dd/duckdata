@@ -35,12 +35,12 @@
 | [JupyterLite](https://jupyterlite.readthedocs.io/en/stable/) | Jupyter running entirely in the browser |
 | [Pyodide](https://pyodide.org/en/stable/) | CPython in WebAssembly, the notebook kernel |
 | [OpenTofu](https://opentofu.org/) | Infrastructure as code for the sites |
-| [Cloudflare Pages](https://developers.cloudflare.com/pages/) | Static hosting for all five hosts |
+| [Cloudflare Pages](https://developers.cloudflare.com/pages/) | Static hosting for all six hosts |
 | [Wrangler](https://developers.cloudflare.com/workers/wrangler/) | Cloudflare CLI that deploys the sites |
 | [Vite+](https://viteplus.dev/) | Unified web toolchain for the JS apps |
 | [Astro](https://astro.build/) | Static site generator for these docs |
 | [Pagefind](https://pagefind.app/) | Static full-text search for these docs |
-| [Svelte](https://svelte.dev/) | UI framework for the console |
+| [Svelte](https://svelte.dev/) | UI framework for the console and the chart dashboards |
 | [FRED](https://fred.stlouisfed.org/) | Federal Reserve Economic Data, St. Louis Fed |
 | [BLS](https://www.bls.gov/) | U.S. Bureau of Labor Statistics |
 | [FFIEC](https://www.ffiec.gov/) | Federal Financial Institutions Examination Council |

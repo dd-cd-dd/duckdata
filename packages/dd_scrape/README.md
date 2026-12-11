@@ -403,13 +403,13 @@ uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the la
 
 Wiping the cache and the lake and rebuilding full history, one process per dataset in parallel. Run from the repo
 root (the lake path and `.cache` are cwd-relative). Never run Python with `-O` (the checks are `assert`s). Disk: about
-30 GB of cache and 35 GB of lake. Wall clock: about 35-40 minutes, but FRED's catalog crawl alone takes about 100.
+35 GB of cache and more than 45 GB of lake. Wall clock: about 35-40 minutes, but FRED's catalog crawl alone takes about 100.
 
 **1. Serial preamble** (one process, before anything else starts):
 
 ```sh
 export UV_ENV_FILE=.env               # in every shell: a bare `uv run` does not load the catalog's connection
-just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V19)
+just clean-slate                      # asks first; rm -rf .cache/ duckdata/ (cache, lake, catalog, migration state), restarts Postgres, then init + migrate (V1..V24)
 ```
 
 `duckdata/incubator.duckdb` is exclusively locked while `incubate` runs: finish this first, and do not run `incubate`
@@ -498,9 +498,9 @@ Per dataset (counts are as of 2026-11-10; "at least" where the source grows with
 | Dataset | Tables | Row counts | Effective-date expectations |
 |---|---|---|---|
 | oews | raw: 26 (11 time.series + `oesm11all`..`oesm25all`); data: 8 | raw `series` and `data_1_alldata` 6,023,970 each; the 15 workbooks sum to 6,196,391; data `national_occupation` 20,149, `national_industry` 2,229,923, `national_ownership` 285,014, `state` 559,114, `metro` 2,175,496, `metro_division` 136,948, `nonmetro` 757,298, all holding `year` 2011..2025 (`metro_division` 2011..2017); data `series` 6,023,970, `year` 2025 only | `data_1_alldata`: all `2026-04-01`; `oesm<YY>all`: one value, April 1 of 20YY + 1; each data table: `select count(*) from ... where dd_effective_date <> make_date(year + 1, 4, 1)` = 0; `release`: one row, `May 2025` |
-| ces | raw: 8; data: 2 | `data_0_allcesseries` at least 8,404,025; `series` at least 22,049; `monthly` at least 808,868; `annual` at least 33,152 | data table: `1939-02-01` .. the month after the latest reference month; `monthly`: `dd_effective_date <> "date" + interval 1 month` = 0; `annual`: `<> make_date(year + 1, 1, 1)` = 0; one distinct `dd_as_at_date` in `monthly` and `annual` together |
+| ces | raw: 8; data: 4 | `data_0_allcesseries` at least 8,404,025; `series` at least 22,049; `monthly` at least 808,868; `annual` at least 33,152 | data table: `1939-02-01` .. the month after the latest reference month; `monthly`: `dd_effective_date <> "date" + interval 1 month` = 0; `annual`: `<> make_date(year + 1, 1, 1)` = 0; one distinct `dd_as_at_date` in `monthly` and `annual` together |
 | sae | raw: 10 | `data_1_alldata` at least 9,943,746; `series` at least 22,927 | data table: `1939-02-01` .. the month after the latest reference month; `count(*) where period = 'M13' and dd_effective_date <> make_date(year + 1, 1, 1)` = 0 |
-| qcew | raw: 7; data: 2 | `qtrly_singlefile` at least 405,363,915 in 37 `filename` partitions; `annual_singlefile` 100,008,232 in 36; titles 4,649 / 2,678 / 8 / 10 / 56 (area, industry, ownership, size, agglevel); `quarterly` about 395,899,607; `annual` 100,008,232 | raw quarterly: `1990-08-01` .. `2026-08-01`, and `select distinct qtr, month(dd_effective_date), year(dd_effective_date) - year` returns exactly `(1, 8, 0)`, `(2, 12, 0)`, `(3, 3, 1)`, `(4, 6, 1)`; raw and data annual: `<> make_date(year + 1, 6, 1)` = 0; per `filename`: one `dd_as_at_date` (`min = max`) |
+| qcew | raw: 7; data: 12 | `qtrly_singlefile` at least 405,363,915 in 37 `filename` partitions; `annual_singlefile` 100,008,232 in 36; titles 4,649 / 2,678 / 8 / 10 / 56 (area, industry, ownership, size, agglevel) | raw quarterly: `1990-08-01` .. `2026-08-01`, and `select distinct qtr, month(dd_effective_date), year(dd_effective_date) - year` returns exactly `(1, 8, 0)`, `(2, 12, 0)`, `(3, 3, 1)`, `(4, 6, 1)`; raw and data annual: `<> make_date(year + 1, 6, 1)` = 0; per `filename`: one `dd_as_at_date` (`min = max`) |
 | hmda | raw: 2 | `lar`: 16 partitions, snapshot 137,678,531 + dynamic at least 138,216,858; `ts`: 16 partitions, 39,262 + at least 39,551 | `2019-03-01` .. `2026-03-01`; `count(*) where dd_effective_date <> make_date(activity_year + 1, 3, 1)` = 0 (cast `activity_year` if it is text); per `filename`: `min = max` for each of the three stamps |
 
 Partition count check (QCEW, HMDA):
