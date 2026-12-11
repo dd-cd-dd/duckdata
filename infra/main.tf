@@ -55,6 +55,16 @@ module "console" {
   hostname     = "console.${data.cloudflare_zone.mallard_fish.name}"
 }
 
+# The dashboards, which read the lake cross-origin like the console: apps/dd-chart/dist/, by
+# scripts/publish-chart.sh.
+module "chart" {
+  source       = "./modules/pages_site"
+  account_id   = local.account_id
+  zone_id      = local.zone_id
+  project_name = "duckdata-chart"
+  hostname     = "chart.${data.cloudflare_zone.mallard_fish.name}"
+}
+
 # The JupyterLite site: notebook-site/, by scripts/publish-notebooks.sh.
 module "notebook" {
   source       = "./modules/pages_site"
@@ -118,8 +128,8 @@ resource "cloudflare_ruleset" "mallard_fish_cache" {
     # purge of the apex.
     # Its action is the lake rule's, but it is its own rule: this one is about freshness and the
     # lake's about Range, and neither should change with the other.
-    description = "Keep Pages' Cache-Control on the console, the notebook and the docs"
-    expression  = "(http.host in {\"${module.console.hostname}\" \"${module.notebook.hostname}\" \"${module.docs.hostname}\"})"
+    description = "Keep Pages' Cache-Control on the console, the charts, the notebook and the docs"
+    expression  = "(http.host in {\"${module.console.hostname}\" \"${module.chart.hostname}\" \"${module.notebook.hostname}\" \"${module.docs.hostname}\"})"
     action      = "set_cache_settings"
     action_parameters = {
       cache       = true

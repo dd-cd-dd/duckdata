@@ -262,6 +262,12 @@ publish-notebooks:
     @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
     scripts/publish-notebooks.sh
 
+[confirm('Deploy the chart dashboards to production, https://chart.mallard.fish? [y/N]')]
+[doc('Build the chart dashboards and deploy them to https://chart.mallard.fish (Cloudflare Pages)')]
+[group('publish')]
+publish-chart:
+    scripts/publish-chart.sh
+
 [confirm('Deploy the docs site to production, https://docs.mallard.fish? [y/N]')]
 [doc('Build docs/ into the docs site and deploy it to https://docs.mallard.fish (Cloudflare Pages)')]
 [group('publish')]

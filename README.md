@@ -71,7 +71,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `lake-site/` is the lake's deploy directory. `_headers` (data files immutable for a year, the catalog `no-cache`) and `404.html` are committed; `catalog.duckdb` and `duckdata/` are what `dd-flock build` stages there, and are git-ignored
 
 ### `infra/`
-- OpenTofu for the Cloudflare side, its state in an R2 bucket (`backend.tf`). `modules/pages_site` is one static site: a direct-upload Pages project, the proxied CNAME that points a hostname at it, and that hostname as the project's custom domain, created after the CNAME. `main.tf` instantiates it five times (`module.site`, `module.lake`, `module.console`, `module.notebook`, `module.docs`) and holds what only the lake needs, keyed to the host `lake.mallard.fish`: the cache rule that gets Range served, the CORS response headers, and the `OPTIONS` rewrite to the preflight Worker (`cors-preflight.js`) with its route. Its comments record what was measured. See "Publishing" below
+- OpenTofu for the Cloudflare side, its state in an R2 bucket (`backend.tf`). `modules/pages_site` is one static site: a direct-upload Pages project, the proxied CNAME that points a hostname at it, and that hostname as the project's custom domain, created after the CNAME. `main.tf` instantiates it six times (`module.site`, `module.lake`, `module.console`, `module.chart`, `module.notebook`, `module.docs`) and holds what only the lake needs, keyed to the host `lake.mallard.fish`: the cache rule that gets Range served, the CORS response headers, and the `OPTIONS` rewrite to the preflight Worker (`cors-preflight.js`) with its route. Its comments record what was measured. See "Publishing" below
 
 ## Rebuilding the lake from nothing
 
@@ -95,13 +95,14 @@ just refresh fred-catalog fred-series # needs FRED_API_KEY; about 5 hours: ~100 
 
 ## Publishing
 
-Five Cloudflare Pages projects, one per host, each deployed by its own script. `infra/` declares them with OpenTofu: one module, `infra/modules/pages_site` (a direct-upload project, its proxied CNAME and its custom domain), instantiated once per site, and `tofu output sites` lists them.
+Six Cloudflare Pages projects, one per host, each deployed by its own script. `infra/` declares them with OpenTofu: one module, `infra/modules/pages_site` (a direct-upload project, its proxied CNAME and its custom domain), instantiated once per site, and `tofu output sites` lists them.
 
 | Host | Pages project | Deploy directory | Recipe |
 |---|---|---|---|
 | `https://mallard.fish` | `duckdata-site` | `site/`: the landing page that explains the project, deployed as committed, no build | `just publish-site` (`scripts/publish-site.sh`) |
 | `https://lake.mallard.fish` | `duckdata-lake` | `lake-site/`: `_headers` and `404.html` are committed, `catalog.duckdb` and `duckdata/` are staged by `dd-flock build` and git-ignored | `just publish-lake [--verify]` (`scripts/publish-lake.sh`) |
 | `https://console.mallard.fish` | `duckdata-console` | `apps/dd-console/dist/`: the lake console, built by the script | `just publish-console` (`scripts/publish-console.sh`) |
+| `https://chart.mallard.fish` | `duckdata-chart` | `apps/dd-chart/dist/`: the chart dashboards, built by the script | `just publish-chart` (`scripts/publish-chart.sh`) |
 | `https://notebook.mallard.fish` | `duckdata-notebook` | `notebook-site/`: the JupyterLite site, built by the script | `just publish-notebooks` (`scripts/publish-notebooks.sh`) |
 | `https://docs.mallard.fish` | `duckdata-docs` | `apps/dd-docs/dist/`: `docs/` rendered by Astro and indexed by Pagefind, `docs/README.md` as the index, built by the script | `just publish-docs` (`scripts/publish-docs.sh`) |
 
@@ -118,6 +119,7 @@ just publish --verify                 # the same, but dd-flock verify the publis
 just publish-lake                     # asks first; scripts/publish-lake.sh: dd-flock build into lake-site/, upload in batches, then wrangler pages deploy lake-site; takes --verify too
 just publish-site                     # asks first; scripts/publish-site.sh: wrangler pages deploy site, refused if site/ differs from HEAD
 just publish-console                  # asks first; scripts/publish-console.sh: vp build with VITE_LAKE_URL=https://lake.mallard.fish/, then wrangler pages deploy
+just publish-chart                    # asks first; scripts/publish-chart.sh: vp build of apps/dd-chart, then wrangler pages deploy
 just publish-docs                     # asks first; scripts/publish-docs.sh: astro build of docs/ + pagefind, then wrangler pages deploy
 ```
 
@@ -125,7 +127,7 @@ just publish-docs                     # asks first; scripts/publish-docs.sh: ast
 - Every lake deployment lists the whole lake, but wrangler uploads only the files Cloudflare does not hold yet: a publish with no lake change uploads just the rebuilt catalog (12.6 MB on 2026-12-10), while the first upload to an empty project sends the whole lake (45.7 GB in 3,741 files, 3 hours on 2026-12-11). `scripts/publish-lake.sh` uploads in 2 GiB batches and then deploys, because one `wrangler pages deploy` cannot finish an upload that large and keeps nothing of one it does not finish; after a failure rerun it, and it resumes at the first batch that is not up (`docs/dev/lake-patterns.md`, "Publishing")
 - The published lake has one snapshot (no time travel); the local lake keeps its history
 - A Cache Rule on the zone (`infra/main.tf`) makes everything on `lake.mallard.fish` cacheable, which is what gets HTTP Range served: DuckDB reads only the byte ranges it needs (an attach plus a query of `ces.annual` was 19 ranged GETs, 5.8 MB). Without it Pages answers a ranged GET with the whole file, as it does at the project's `pages.dev` name, where no zone rule applies: read the lake at `lake.mallard.fish` only. The catalog stays `no-cache` and is revalidated on every request, so a publish needs no cache purge
-- Every deploy directory carries a `404.html` (`site/404.html`, `lake-site/404.html`, `apps/dd-console/pages/404.html`, `jupyterlite/404.html`, `apps/dd-docs/src/pages/404.astro`), and each is load-bearing: without it Pages answers a missing path with `index.html` and a 200
+- Every deploy directory carries a `404.html` (`site/404.html`, `lake-site/404.html`, `apps/dd-console/pages/404.html`, `apps/dd-chart/public/404.html`, `jupyterlite/404.html`, `apps/dd-docs/src/pages/404.astro`), and each is load-bearing: without it Pages answers a missing path with `index.html` and a 200
 - The console and the notebooks read the lake from other origins, as any browser page may: zone rules in `infra/` add CORS headers to everything on `lake.mallard.fish` (never exposing `ETag`) and answer CORS preflights with a small Worker, which GET and HEAD never reach (`docs/dev/lake-patterns.md`, "Publishing")
 
 ### Notebooks
