@@ -51,7 +51,7 @@ Notable datasets we do not collect:
 - [Philadelphia Fed HMDA Lender File](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/home-mortgage-disclosure-act-lender-file): filer attributes (RSSD, parent, assets); the successor to the discontinued HMDA reporter panel. Not an FFIEC product.
 - FFIEC census flat file: tract income level and demographics by year; the source of the `tract_*` columns appended to the public LAR.
 - FFIEC CRA aggregate and disclosure flat files: small business, small farm and community development lending by institution and geography.
-- FFIEC Call Reports (forms 031/041/051) and UBPR via the CDR: quarterly bank financials.
+- FFIEC Call Reports (forms 031/041/051) and UBPR via the CDR: quarterly bank financials. Delinquency schedules, bulk files and API notes: [CALL_call_report_delinquencies.md](CALL_call_report_delinquencies.md).
 - FFIEC National Information Center (`https://www.ffiec.gov/npw/`, unverified, 403): institution attributes, ownership relationships and history, keyed by RSSD.
 - [CFPB Consumer Complaint Database](https://www.consumerfinance.gov/data-research/consumer-complaints/) ([API](https://cfpb.github.io/api/ccdb/)): complaint-level records.
 - [CFPB credit card agreements and Terms of Credit Card Plans survey](https://www.consumerfinance.gov/data-research/credit-card-data/), [Consumer Credit Trends](https://www.consumerfinance.gov/data-research/consumer-credit-trends/), [Mortgage Performance Trends](https://www.consumerfinance.gov/data-research/mortgage-performance-trends/).
