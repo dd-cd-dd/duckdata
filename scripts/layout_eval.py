@@ -1,3 +1,16 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = [
+#     "cyclopts>=5.7.5",
+#     "duckdata",
+#     "duckdb>=2.0.1",
+#     "loguru>=0.8.0",
+# ]
+#
+# [tool.uv.sources]
+# duckdata = { path = "../packages/duckdata", editable = true }
+# ///
+
 """Judge candidate sort / partition / option layouts of one clean lake table without touching it.
 
 The slice is read from the lake (read-only, at one pinned snapshot) and written once per layout

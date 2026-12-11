@@ -1,3 +1,16 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = [
+#     "cyclopts>=5.7.5",
+#     "duckdata",
+#     "duckdb>=2.0.1",
+#     "loguru>=0.8.0",
+# ]
+#
+# [tool.uv.sources]
+# duckdata = { path = "../packages/duckdata", editable = true }
+# ///
+
 """Benchmark the lake's QCEW and HMDA clean tables so a layout change can be judged by what it does.
 
 ``scripts/layout_eval.py`` predicts a layout off the lake; this measures the real one, read-only,
