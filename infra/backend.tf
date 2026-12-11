@@ -6,9 +6,6 @@ terraform {
     }
   }
 
-  # The tfstate R2 bucket was created out-of-band. Authenticates from
-  # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY: the R2 S3 key pair of the
-  # CLOUDFLARE_API_TOKEN token.
   backend "s3" {
     bucket       = "tfstate"
     key          = "duckdata/terraform.tfstate"
@@ -26,5 +23,4 @@ terraform {
   }
 }
 
-# Authenticates from the CLOUDFLARE_API_TOKEN environment variable.
 provider "cloudflare" {}
