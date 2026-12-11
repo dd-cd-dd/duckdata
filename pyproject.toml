@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.15"
 dependencies = [
     "attrs>=26.1.0",
-    "cyclopts>=5.7.2",
+    "cyclopts>=5.7.5",
     "dd-clean",
     "dd-flock",
     "dd-scrape",
@@ -12,16 +12,16 @@ dependencies = [
     "duckdb>=2.0.1",
     "incubate",
     "loguru>=0.8.0",
-    "narwhals>=2.30.0",
-    "niquests>=3.21.3",
+    "narwhals>=2.31.0",
+    "niquests>=3.21.5",
     "polars>=2.2.0",
 ]
 
 [dependency-groups]
 dev = [
-    "cyclopts>=5.7.2",
+    "cyclopts>=5.7.5",
     "harlequin>=2.18.0",
-    "hypothesis>=6.170.28",
+    "hypothesis>=6.173.0",
     # The JupyterLite site (scripts/publish-notebooks.sh). Exact: a kernel release hard-codes its
     # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2 and polars 1.33.1 in the browser; the site ships
     # its own duckdb), so an upgrade is a decision, not a side effect of `uv lock --upgrade`.
@@ -32,9 +32,9 @@ dev = [
     "jupyterlite-core[contents]==0.8.8",
     "jupyterlite-pyodide-kernel[lock]==0.8.8",
     "pyodide-py==314.0.8",
-    "pyrefly>=1.5.2",
+    "pyrefly>=1.5.3",
     "pytest>=9.2.0",
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
     "rust-just>=1.59.0",
     "sqlfluff>=4.6.0",
     "testcontainers[postgres]>=4.15.0",
