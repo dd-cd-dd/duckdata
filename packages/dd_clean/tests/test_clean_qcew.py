@@ -793,6 +793,46 @@ def test_build_writes_the_named_tables_period_by_period_and_a_rebuild_replaces_e
     ]
 
 
+def test_a_build_merges_a_compacted_table_into_one_file_with_no_deleted_row(
+    seeded: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    def build() -> list[list[str]]:
+        """Build 2026 of ``national_quarterly``; what it printed, less the table name."""
+        cli.app(
+            ["bls", "build", "qcew.national_quarterly", "--year", "2026"],
+            result_action="return_value",
+        )
+        return [line.split()[1:3] for line in capsys.readouterr().out.splitlines()]
+
+    # a seeded period is a few rows, which DuckLake would inline in the catalog rather than write
+    # as a file (at most 10 rows by default): no real period is that small
+    seeded(
+        "call lake.set_option('data_inlining_row_limit', 0, schema => 'data.bls.qcew', "
+        "table_name => 'national_quarterly')"
+    )
+    assert build() == [["2026", "Q1"]]  # one file: nothing to merge
+    # a second period beside it, in a file of its own
+    seeded(
+        "insert into lake.data.bls.qcew.national_quarterly select * replace (2025 as year, "
+        "2 as quarter, false as preliminary) from lake.data.bls.qcew.national_quarterly"
+    )
+    # the rebuild drops 2026's file whole and merges the new one with 2025's; the next deletes
+    # 2026 out of that merged file, which is rewritten without it, then merged again
+    for merged in ("2", "3"):
+        assert build() == [["2026", "Q1"], ["compacted", merged]]
+        with open_lake() as con:
+            assert con.sql(
+                "select count(*), count(delete_file) from "
+                "ducklake_list_files('lake', 'national_quarterly', schema => 'data.bls.qcew')"
+            ).fetchall() == [(1, 0)]
+    assert logs == []
+    assert sorted(_written("qcew.national_quarterly").drop(LINEAGE, "date").rows()) == sorted(
+        (y, q, y == 2026, *row[4:])
+        for y, q in ((2025, 2), (2026, 1))
+        for row in EXPECTED["qcew.national_quarterly", Q(2026, "1")]
+    )
+
+
 def test_an_annual_build_without_the_quarterly_file_says_it_needs_it(
     seeded: Execute, logs: list[str]
 ) -> None:

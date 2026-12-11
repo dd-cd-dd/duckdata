@@ -60,6 +60,7 @@ from dd_clean.bls._oews_series import (
 )
 from dd_clean.bls._qcew import (
     ESTABLISHMENTS_DISCLOSED_FROM,
+    QCEW_COMPACTED,
     QCEW_FILES,
     QCEW_LEFT_OUT,
     QCEW_LEVELS,
@@ -115,6 +116,7 @@ __all__ = [
     "OEWS_SERIES",
     "OEWS_TABLES",
     "OEWS_VINTAGES",
+    "QCEW_COMPACTED",
     "QCEW_FILES",
     "QCEW_LEFT_OUT",
     "QCEW_LEVELS",

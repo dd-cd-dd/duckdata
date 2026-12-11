@@ -10,6 +10,7 @@ from cyclopts import App, Parameter
 from loguru import logger
 
 from dd_clean import bls, fred
+from dd_clean._polars import compact
 from dd_clean.ffiec import hmda
 from duckdata import LAKE, open_lake
 
@@ -40,10 +41,16 @@ def _each[T: str](
     mode: Literal["read", "write"],
     names: Sequence[T],
     run: Callable[[duckdb.DuckDBPyConnection, T], None],
+    finish: Callable[[duckdb.DuckDBPyConnection], None] = lambda _: None,
 ) -> None:
-    """``run`` each distinct name on one lake connection; log a failure, carry on, then exit 1."""
+    """``run`` each distinct name on one lake connection; log a failure, carry on, then exit 1.
+
+    ``finish`` runs on the same connection after every name, whatever failed (a compaction of what
+    the names wrote); its failure is logged and exits 1 too.
+    """
     todo: list[T] = list(dict.fromkeys(names))
     failed: list[T] = []
+    unfinished: list[str] = []
     try:
         with open_lake(mode) as con:
             for name in todo:
@@ -52,10 +59,24 @@ def _each[T: str](
                 except (ValueError, AssertionError, duckdb.Error, pl.exceptions.PolarsError) as e:
                     logger.error(f"{name}: {type(e).__name__}: {e}")
                     failed.append(name)
+            try:
+                finish(con)
+            except (ValueError, duckdb.Error) as e:
+                logger.error(f"after the tables: {type(e).__name__}: {e}")
+                unfinished.append(f"after the tables: {type(e).__name__}")
     except duckdb.Error as e:
         sys.exit(f"cannot open the lake {LAKE}: {e}")
     if failed:
-        sys.exit(f"{len(failed)} of {len(todo)} tables failed: {', '.join(failed)}")
+        unfinished.insert(0, f"{len(failed)} of {len(todo)} tables failed: {', '.join(failed)}")
+    if unfinished:
+        sys.exit("; ".join(unfinished))
+
+
+def _compact(con: duckdb.DuckDBPyConnection, names: Sequence[str]) -> None:
+    """``compact`` each lake table of ``names``; print the files it replaced, if it replaced any."""
+    for name in names:
+        if replaced := compact(con, name):
+            print(f"{name + ' compacted':<40} {replaced:>12,} files", flush=True)
 
 
 @bls_app.command(name="describe")
@@ -165,7 +186,10 @@ def build(
     lake.raw.bls.qcew no longer holds is deleted from it, and preliminary is reset on every row of
     every QCEW table it is stale on (the latest quarterly year), whatever --year and the tables
     named; each prints its rows (lake.data.bls.qcew.county_annual preliminary reset 2,947,425
-    rows).
+    rows). Then, once any QCEW table was named, the ten QCEW tables laid out as merged files
+    (every geography but county) are compacted, failed periods or not: their small files merged
+    across periods, each that changed printing the files it replaced
+    (lake.data.bls.qcew.state_quarterly compacted 9 files).
 
     Whole tables: oews.series (the current time.series release), the CES and the SAE tables are
     replaced whole, as BLS restates every series at each release, and print their rows
@@ -278,7 +302,17 @@ def build(
     todo: Sequence[
         bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable
     ] = tables or [*bls.OEWS_TABLES, "oews.series", *bls.CES_TABLES, *bls.SAE_TABLES]
-    _each("write", todo, one)
+    _each(
+        "write",
+        todo,
+        one,
+        lambda con: _compact(
+            con,
+            [bls.QCEW_TABLES[t].name for t in bls.QCEW_COMPACTED]
+            if any(t in bls.QCEW_TABLES for t in todo)
+            else [],
+        ),
+    )
 
 
 @fred_app.command(name="build")
@@ -392,10 +426,13 @@ def ffiec_build(
     the same on every read of one load of raw, new when a partition is fetched again, so a
     refetched year must be rebuilt in every table (each table but loans and filers checks that
     loans holds this load's keys, keys_in_loans, and fails otherwise). A loan-grain year is built
-    in bands of 1,000,000 rowids streamed into one insert (about 4.5 GB peak RSS on the largest
-    year). Every row ends with the raw row's lineage: dd_effective_date (March 1 after the
-    activity year, the filing deadline), dd_as_at_date (the Last-Modified of the snapshot zip) and
-    dd_sourced_at (the dd-scrape run that downloaded it; never the build's own clock).
+    in bands of 1,000,000 rowids streamed into one insert, sorted as it lands (about 6 GB peak
+    RSS on the largest year). Every row ends with the raw row's lineage: dd_effective_date (March
+    1 after the activity year, the filing deadline), dd_as_at_date (the Last-Modified of the
+    snapshot zip) and dd_sourced_at (the dd-scrape run that downloaded it; never the build's own
+    clock). Once
+    hmda.filers was named, its one file per year is compacted into one, failed years or not
+    (lake.data.ffiec.hmda.filers compacted 2 files).
 
     Parameters
     ----------
@@ -435,4 +472,12 @@ def ffiec_build(
                 f"{len(failed)} of {len(years)} years failed: {', '.join(map(str, failed))}"
             )
 
-    _each("write", sorted(tables, key=order.index) if tables else order, one)
+    todo: list[hmda.HmdaTable] = sorted(tables, key=order.index) if tables else order
+    _each(
+        "write",
+        todo,
+        one,
+        lambda con: _compact(
+            con, [hmda.TABLES["hmda.filers"].name] if "hmda.filers" in todo else []
+        ),
+    )
