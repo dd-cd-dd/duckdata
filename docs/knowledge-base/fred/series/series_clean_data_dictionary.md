@@ -7,7 +7,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | Table | Grain and key | Rows | Source and scope |
 |---|---|---|---|
 | `duckdata.data.fred.series.observations` | One row per published version of a value: (`series_id`, `date`, `dd_as_at_date`). | 9,697,465: 1,209,505 `latest`; 4,904 series; 1853-01-01 to 2026-12-10. 10 columns. | `duckdata.raw.fred.series.observations`, labelled from `duckdata.raw.fred.series.series`. Every series the FRED series scrape holds. |
-| `duckdata.data.fred.series._series` | One row per series of `observations`: `series_id`. | 4,904. 25 columns. | `observations`, the current `duckdata.raw.fred.series.series` row, `duckdata.raw.fred.catalog.release_series`. |
+| `duckdata.data.fred.series.series` | One row per series of `observations`: `series_id`. | 4,904. 25 columns. | `observations`, the current `duckdata.raw.fred.series.series` row, `duckdata.raw.fred.catalog.release_series`. |
 | `duckdata.data.fred.series._releases` | One row per release row of a series: a realtime interval over which one release carried it, as named then: (`series_id`, `realtime_start`). | 5,005: 4,803 series with one, 101 with two; 39 releases. 11 columns. | `duckdata.raw.fred.series.release`. |
 | `duckdata.data.fred.series._categories` | One row per category FRED files a series in directly: (`series_id`, `id`). | 4,964: 4,844 series in one, 60 in two; 75 categories. 14 columns. | `duckdata.raw.fred.catalog.category_series`, the path from `category_children`. |
 | `duckdata.data.fred.series._sources` | One row per source of the series' current release: (`series_id`, `source_id`). | 4,904: one source each today; 22 sources. 7 columns. | The current `duckdata.raw.fred.series.release` row, `duckdata.raw.fred.catalog.source_releases` and `sources`. |
@@ -35,7 +35,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always. | The value's publication date: its vintage at 00:00 America/Chicago, stored as UTC (06:00, 05:00 under daylight saving time), so `(dd_as_at_date at time zone 'America/Chicago')::date` is the vintage; FRED's `Last-Modified` of the response where `as_at_basis` is `last_modified`. Trap: on `first_vintage` and `last_modified` rows it is an upper bound, not a publication date; `vintage` rows include backfills ([as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date)). Can be earlier than `date` (2,010 rows). |
 | `dd_sourced_at` | timestamptz | Always. | Start of the dd-scrape run that downloaded the value, carried from raw. Can be earlier than `dd_as_at_date` (a resumed run). |
 
-## `duckdata.data.fred.series._series`
+## `duckdata.data.fred.series.series`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|

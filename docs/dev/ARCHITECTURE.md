@@ -187,7 +187,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 | Order | Column | DuckDB type | polars dtype | Grain |
 |---|---|---|---|---|
 | 1 | `dd_effective_date` | `date` | `pl.Date` | per row |
-| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations`; per series (the max over its observations) in `data.fred.series._series`; per raw response its row states in the other FRED series metadata tables (the later of two in `_sources`) |
+| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations`; per series (the max over its observations) in `data.fred.series.series`; per raw response its row states in the other FRED series metadata tables (the later of two in `_sources`) |
 | 3 | `dd_sourced_at` | `timestamptz` | `pl.Datetime("us", "UTC")` | per run that actually downloaded the rows |
 
 - **`dd_effective_date`**: according to the source, when the datapoint was meant to be available.
@@ -267,7 +267,7 @@ What follows is the same for every dataset:
   'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1` (but in
   `raw.fred.series.observations` and `data.fred.series.observations`, dated by FRED's own day: day
   1 for a month, quarter, half or year, the last day of a month for a fiscal year, which FRED dates
-  at its end, any day of a daily, weekly or biweekly series; and so in `data.fred.series._series`,
+  at its end, any day of a daily, weekly or biweekly series; and so in `data.fred.series.series`,
   whose `dd_effective_date` is the max over the series' observations).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
   its release, and old files are restamped years later.
@@ -286,7 +286,7 @@ is undocumented before about 2021, and would be a hand-kept table.
   loan-grain tables, `applicants` two rows from one) carries the three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
   workbook tables, CES, SAE, HMDA `census_tracts`) takes the `max` of each over the rows it merges. FRED observations
   are the exception: their `dd_as_at_date` is re-derived from the value's vintage (above), their
-  `dd_effective_date` and `dd_sourced_at` carried from raw. `data.fred.series._series` is an
+  `dd_effective_date` and `dd_sourced_at` carried from raw. `data.fred.series.series` is an
   aggregating build over them: one row per series, the `max` of each lineage column over its rows
   in `data.fred.series.observations` (its latest publication, the last period FRED dates, the last
   run that downloaded a value); its metadata and catalog rows are labels and contribute none. The

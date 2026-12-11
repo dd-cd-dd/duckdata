@@ -1,4 +1,4 @@
-"""``lake.data.fred.series._series`` over a real seeded lake: one row per cleaned series, its
+"""``lake.data.fred.series.series`` over a real seeded lake: one row per cleaned series, its
 lineage the max of its observations', its publications banded, and each check refusing the input it
 guards against."""
 
@@ -220,7 +220,7 @@ the data table ``{clean}`` is observations."""
 def test_a_broken_input_fails_its_series_check(
     built_lake: Execute, check: str, broken: str
 ) -> None:
-    before: pl.DataFrame = _held()  # observations and _series built from the unbroken raw
+    before: pl.DataFrame = _held()  # observations and series built from the unbroken raw
     built_lake(
         broken.format(**_TABLES, clean=fred.OBSERVATIONS.name),
     )

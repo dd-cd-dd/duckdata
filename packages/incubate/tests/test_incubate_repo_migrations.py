@@ -139,8 +139,8 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
             "select distinct t.table_name from __ducklake_metadata_lake.ducklake_table t "
             "join __ducklake_metadata_lake.ducklake_inlined_data_tables i using (table_id) "
             "where t.end_snapshot is null and t.schema_id in (select schema_id from "
-            "__ducklake_metadata_lake.ducklake_table where table_name in ('_series', 'loans') and "
-            "end_snapshot is null)"
+            "__ducklake_metadata_lake.ducklake_table where table_name in ('_releases', 'loans') "
+            "and end_snapshot is null)"
         ).fetchall()
     assert inlined == [("observations",)]
 

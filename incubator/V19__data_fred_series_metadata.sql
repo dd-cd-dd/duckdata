@@ -1,14 +1,15 @@
 -- The FRED series metadata tables beside V18's observations (docs/knowledge-base/fred/series/clean_tables.md),
--- flat and keyed by series_id first, each named with a leading underscore: _series one row per series,
--- _releases one per release interval, _categories one per category filing (its path from the root over
--- fixed level columns), _sources one per source of the current release, _fred_tags one per FRED tag.
+-- flat and keyed by series_id first: series one row per series, and beside it, each named with a leading
+-- underscore, _releases one per release interval, _categories one per category filing (its path from the
+-- root over fixed level columns), _sources one per source of the current release, _fred_tags one per FRED
+-- tag.
 -- Each create is followed by its comments, as V18's.
--- Inlining off before the creates: _series.dd_tags is a varchar[], dd_flock cannot publish an inlined
+-- Inlining off before the creates: series.dd_tags is a varchar[], dd_flock cannot publish an inlined
 -- LIST column, and a table-level option set after the create still leaves an inlined table
 -- (lake-patterns.md)
 call lake.set_option('data_inlining_row_limit', 0, schema => 'data.fred.series');
 
-create table lake.data.fred.series._series (
+create table lake.data.fred.series.series (
     series_id varchar not null,
     title varchar not null,
     units varchar not null,
@@ -35,57 +36,57 @@ create table lake.data.fred.series._series (
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
 );
-comment on column lake.data.fred.series._series.series_id is
+comment on column lake.data.fred.series.series.series_id is
 'Join key to observations and every _ table; unique here, the build asserts it';
-comment on column lake.data.fred.series._series.title is
+comment on column lake.data.fred.series.series.title is
 'Current title only; DISCONTINUED in it is FRED''s own word, not a lake flag';
-comment on column lake.data.fred.series._series.units is
+comment on column lake.data.fred.series.series.units is
 'Current units only; older observations may be in others, see their units';
-comment on column lake.data.fred.series._series.units_short is
+comment on column lake.data.fred.series.series.units_short is
 'Compact current units for chart axes; older observations may differ';
-comment on column lake.data.fred.series._series.frequency is
+comment on column lake.data.fred.series.series.frequency is
 'Spacing of observation dates; how often data lands: publication_periodicity';
-comment on column lake.data.fred.series._series.frequency_short is
+comment on column lake.data.fred.series.series.frequency_short is
 'Code to filter on by spacing; not how often new values are published';
-comment on column lake.data.fred.series._series.seasonal_adjustment is
+comment on column lake.data.fred.series.series.seasonal_adjustment is
 'Compare like with like, SA to SA; current only, older rows may differ';
-comment on column lake.data.fred.series._series.seasonal_adjustment_short is
+comment on column lake.data.fred.series.series.seasonal_adjustment_short is
 'Short SA or NSA code to filter on; current only, older rows may differ';
-comment on column lake.data.fred.series._series.observation_start is
+comment on column lake.data.fred.series.series.observation_start is
 'FRED''s start; earlier than first_date where the leading values are null';
-comment on column lake.data.fred.series._series.observation_end is
+comment on column lake.data.fred.series.series.observation_end is
 'FRED''s end as of the pull; a gap from last_date flags drift';
-comment on column lake.data.fred.series._series.first_date is
+comment on column lake.data.fred.series.series.first_date is
 'Start of usable history in the lake: the first latest non-null value';
-comment on column lake.data.fred.series._series.last_date is
+comment on column lake.data.fred.series.series.last_date is
 'Last period with a value today; ends early where FRED withdrew the tail';
-comment on column lake.data.fred.series._series.latest_values is
+comment on column lake.data.fred.series.series.latest_values is
 'Non-null latest values; size a series or spot gaps without scanning rows';
-comment on column lake.data.fred.series._series.publications is
+comment on column lake.data.fred.series.series.publications is
 'Days a vintage landed after ALFRED''s first; 0 if none; not rows of _releases';
-comment on column lake.data.fred.series._series.last_publication is
+comment on column lake.data.fred.series.series.last_publication is
 'Last such day, a Chicago date; null if none: use dd_as_at_date to spot dead';
-comment on column lake.data.fred.series._series.publication_periodicity is
+comment on column lake.data.fred.series.series.publication_periodicity is
 'Publication cadence, not observation spacing; a heuristic, none under two';
-comment on column lake.data.fred.series._series.last_updated is
+comment on column lake.data.fred.series.series.last_updated is
 'Spots stale series; FRED''s stamp as of the pull, unsafe in backtests';
-comment on column lake.data.fred.series._series.popularity is
+comment on column lake.data.fred.series.series.popularity is
 'Ranks series by FRED usage, 0 to 100, to pick headline ones; as of the pull';
-comment on column lake.data.fred.series._series.group_popularity is
+comment on column lake.data.fred.series.series.group_popularity is
 'Ranks the concept across its SA and NSA variants; as of the catalog crawl';
-comment on column lake.data.fred.series._series.notes is
+comment on column lake.data.fred.series.series.notes is
 'FRED''s current notes, defining the series and its breaks; null where none';
-comment on column lake.data.fred.series._series.dd_tags is
+comment on column lake.data.fred.series.series.dd_tags is
 'Our own tags, always [] for now; a tag written by hand is erased by a build';
-comment on column lake.data.fred.series._series.as_at_basis is
+comment on column lake.data.fred.series.series.as_at_basis is
 'Says if dd_as_at_date is a true vintage or only an upper bound; check it';
-comment on column lake.data.fred.series._series.dd_effective_date is
+comment on column lake.data.fred.series.series.dd_effective_date is
 'Last period FRED dates; past last_date where the last value was withdrawn';
-comment on column lake.data.fred.series._series.dd_as_at_date is
+comment on column lake.data.fred.series.series.dd_as_at_date is
 'Latest publication of any value; bound it so backtests see no later data';
-comment on column lake.data.fred.series._series.dd_sourced_at is
+comment on column lake.data.fred.series.series.dd_sourced_at is
 'Last scrape run that downloaded a value; not the later metadata pull';
-comment on table lake.data.fred.series._series is
+comment on table lake.data.fred.series.series is
 'Pick and label a FRED series held in the lake
 
 One row per series in observations; values live there, labels and cadence here
@@ -232,7 +233,7 @@ create table lake.data.fred.series._fred_tags (
     dd_sourced_at timestamptz not null
 );
 comment on column lake.data.fred.series._fred_tags.series_id is
-'Join key to _series and observations; a series has several tags here';
+'Join key to series and observations; a series has several tags here';
 comment on column lake.data.fred.series._fred_tags.group_id is
 'Kind of tag: freq gen geo geot rls seas src; cc is the licence class';
 comment on column lake.data.fred.series._fred_tags.name is
@@ -250,4 +251,4 @@ FRED''s own tags: one row per tag of a series, several each
 group_id is the kind; the cc tag is the licence: at most one, absent on some
 Filter to the tags wanted before joining on series_id, or rows multiply
 Today''s tags only: FRED keeps no history, so an as-of query finds none earlier
-Tags of our own are dd_tags in _series';
+Tags of our own are dd_tags in series';

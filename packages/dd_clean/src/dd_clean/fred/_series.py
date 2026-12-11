@@ -29,7 +29,7 @@ from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 type FredTable = Literal[
     "series.observations",
-    "series._series",
+    "series.series",
     "series._releases",
     "series._categories",
     "series._sources",

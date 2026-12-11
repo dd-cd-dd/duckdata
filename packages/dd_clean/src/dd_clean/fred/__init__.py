@@ -7,9 +7,9 @@ at its vintage. The lineage is re-oriented from the API's timestamps to the data
 or FRED's ``Last-Modified`` where ALFRED holds none (``as_at_basis`` says which), and
 ``dd_effective_date`` the observation's ``date``, as in raw. ``dd_sourced_at`` is carried from raw.
 
-The series metadata tables beside it (``_series``, ``_releases``, ``_categories``, ``_sources``,
+The series metadata tables beside it (``series``, ``_releases``, ``_categories``, ``_sources``,
 ``_fred_tags``) are declared by ``incubator/V19__data_fred_series_metadata.sql``.
-``_meta_series`` builds ``series._series``: one row per series of ``observations``, its current
+``_meta_series`` builds ``series.series``: one row per series of ``observations``, its current
 labels, what its values cover, how often and how recently new ones land (``publications``,
 ``last_publication``, ``publication_periodicity``) and its ``group_popularity`` from the catalog
 crawl; its lineage is the max over the series' observations rows. ``_meta_releases`` builds

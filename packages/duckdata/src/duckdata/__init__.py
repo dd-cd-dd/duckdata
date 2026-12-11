@@ -38,7 +38,7 @@ AS_AT_DATE: Final = "dd_as_at_date"
 """``timestamptz``, never null: the server's ``Last-Modified`` of the file that delivered the row,
 except in ``data.fred.series.observations``: the value's ALFRED vintage at 00:00 America/Chicago,
 or FRED's ``Last-Modified`` where ALFRED holds none (``as_at_basis``); in
-``data.fred.series._series`` the max of its series' observations; in ``data.fred.series._sources``
+``data.fred.series.series`` the max of its series' observations; in ``data.fred.series._sources``
 the later of the two files it joins, the series' release pull and the catalog's
 ``source_releases`` page.
 An upper bound on when the row last changed, not a per-row revision date: sources restamp files

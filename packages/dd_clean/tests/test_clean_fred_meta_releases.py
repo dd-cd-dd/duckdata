@@ -216,7 +216,7 @@ def test_a_new_interval_is_a_new_row_and_the_one_before_stops_being_current(
 def test_a_broken_input_fails_its_release_check(  # {release} is raw.fred.series.release
     built_lake: Execute, check: str, broken: str
 ) -> None:
-    before: pl.DataFrame = _held()  # observations, _series and _releases from the unbroken raw
+    before: pl.DataFrame = _held()  # observations, series and _releases from the unbroken raw
     built_lake(broken.format(**RAW))
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_releases(con)

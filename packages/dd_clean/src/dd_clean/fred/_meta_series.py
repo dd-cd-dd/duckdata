@@ -1,4 +1,4 @@
-"""``lake.data.fred.series._series``: one row per cleaned series, to pick it and use it as a series.
+"""``lake.data.fred.series.series``: one row per cleaned series, to pick it and use it as a series.
 
 One row per ``series_id`` of ``lake.data.fred.series.observations`` (the series downloaded and
 cleaned): what it is, how its values are spaced and measured, what it covers in FRED and in the
@@ -66,7 +66,7 @@ _PERIODICITY_DAYS: Final[tuple[tuple[int, PublicationPeriodicity], ...]] = (
 the last. A business-day series (gaps of 1 and 3, median 1) and a 7-day one are both ``daily``."""
 
 SERIES: Final = DataTable(
-    table("data", "fred.series", "_series"),
+    table("data", "fred.series", "series"),
     pl.Schema(
         {
             "series_id": pl.String(),

@@ -185,7 +185,7 @@ def test_a_tag_fred_adds_and_a_series_with_no_licence_are_held_as_sent(
     ],
 )
 def test_a_broken_input_fails_its_tag_check(built_lake: Execute, check: str, broken: str) -> None:
-    before: pl.DataFrame = _held()  # observations, _series and _fred_tags from the unbroken raw
+    before: pl.DataFrame = _held()  # observations, series and _fred_tags from the unbroken raw
     built_lake(broken.format(tags=RAW["tags"]))
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_fred_tags(con)

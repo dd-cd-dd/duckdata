@@ -213,7 +213,7 @@ def test_fred_build_builds_the_tables_named_in_their_order(
             "series._sources",
             "series._categories",
             "series._releases",
-            "series._series",
+            "series.series",
             "series.observations",
         ],
         result_action="return_value",
@@ -234,11 +234,11 @@ def test_fred_build_without_a_series_in_the_catalog_writes_the_others_and_exits_
 ) -> None:
     release_series: str = table("raw", "fred.catalog", "release_series")
     lake(f"delete from {release_series} where id = 'ICSA'")  # noqa: S608
-    with pytest.raises(SystemExit, match=r"^1 of 6 tables failed: series\._series$"):
+    with pytest.raises(SystemExit, match=r"^1 of 6 tables failed: series\.series$"):
         cli.app(["fred", "build"])
     (failure,) = logs
     assert failure.startswith(
-        "series._series: AssertionError: lake.data.fred.series._series failed check catalog_found: "
+        "series.series: AssertionError: lake.data.fred.series.series failed check catalog_found: "
     )
     assert "dd-scrape fred catalog fetch" in failure
     out: list[list[str]] = [line.split() for line in capsys.readouterr().out.splitlines()]

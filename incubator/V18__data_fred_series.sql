@@ -18,7 +18,7 @@ create table lake.data.fred.series.observations (
     dd_sourced_at timestamptz not null
 );
 comment on column lake.data.fred.series.observations.series_id is
-'Join key to _series for titles and current units, and to the other _ tables';
+'Join key to series for titles and current units, and to the other _ tables';
 comment on column lake.data.fred.series.observations.date is
 'Period label, not an event day: months sit on the 1st, fiscal years on their end';
 comment on column lake.data.fred.series.observations.units is
@@ -41,7 +41,7 @@ comment on table lake.data.fred.series.observations is
 'A FRED series'' values today, or as known on any past day
 
 One row per published version of each value, so revisions are kept, not lost
-For today''s numbers filter on latest; for current labels and cadence use _series
+For today''s numbers filter on latest; for current labels and cadence use series
 As of day D: per date take the last version published on or before D
 Rows not dated by a true vintage are upper bounds, so as-of queries miss some
-Holds only the series downloaded, not FRED''s catalog; _series lists which ones';
+Holds only the series downloaded, not FRED''s catalog; series lists which ones';

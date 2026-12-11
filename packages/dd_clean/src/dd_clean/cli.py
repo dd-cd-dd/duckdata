@@ -300,7 +300,7 @@ def fred_build(*tables: fred.FredTable) -> None:
     week), as in raw; dd_sourced_at is the dd-scrape run that downloaded the value, never the
     build's own clock.
 
-    series._series has one row per series of observations (every table beside it is keyed by
+    series.series has one row per series of observations (every table beside it is keyed by
     series_id first): its current title, units, frequency and seasonal adjustment, what its
     values cover (first_date, last_date, latest_values), how often and how recently new values
     landed (publications, last_publication, publication_periodicity), its popularity and its
@@ -333,7 +333,7 @@ def fred_build(*tables: fred.FredTable) -> None:
     Parameters
     ----------
     tables
-        Each is its table's path under lake.data.fred: series.observations, series._series,
+        Each is its table's path under lake.data.fred: series.observations, series.series,
         series._releases, series._categories, series._sources, series._fred_tags. Built in that
         order whatever order they are named in (the series tables are checked against
         observations). Defaults to all.
@@ -346,7 +346,7 @@ def fred_build(*tables: fred.FredTable) -> None:
                     f"{fred.OBSERVATIONS.name:<40} {fred.write_observations(con):>12,} rows",
                     flush=True,
                 )
-            case "series._series":
+            case "series.series":
                 print(f"{fred.SERIES.name:<40} {fred.write_series(con):>12,} rows", flush=True)
             case "series._releases":
                 print(f"{fred.RELEASES.name:<40} {fred.write_releases(con):>12,} rows", flush=True)
@@ -365,7 +365,7 @@ def fred_build(*tables: fred.FredTable) -> None:
 
     order: list[fred.FredTable] = [
         "series.observations",
-        "series._series",
+        "series.series",
         "series._releases",
         "series._categories",
         "series._sources",

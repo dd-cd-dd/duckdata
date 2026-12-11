@@ -164,7 +164,7 @@ def test_a_path_nine_levels_deep_fills_every_level(built_lake: Execute) -> None:
 def test_a_broken_input_fails_its_category_check(  # {filings} is raw.fred.catalog.category_series
     built_lake: Execute, check: str, broken: str
 ) -> None:
-    before: pl.DataFrame = _held()  # observations, _series and _categories from the unbroken raw
+    before: pl.DataFrame = _held()  # observations, series and _categories from the unbroken raw
     for statement in broken.format(
         filings=CATALOG["category_series"], children=CATALOG["category_children"]
     ).split("; "):

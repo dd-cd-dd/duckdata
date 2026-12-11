@@ -456,7 +456,7 @@ comment on table lake.raw.fred.series.series is
 'Know what a FRED series meant as of each vintage
 
 Metadata history only: values are in observations, the publisher in release
-For today''s labels prefer data.fred.series._series; the catalog has no history
+For today''s labels prefer data.fred.series.series; the catalog has no history
 One row per metadata version; the current one ends 9999-12-31
 Units can change: join observations to the version holding its realtime_start
 A series ALFRED lacks (SP500, DJIA) has one row with null realtime dates';

@@ -182,7 +182,7 @@ def test_a_link_that_fred_sends_empty_is_null(built_lake: Execute) -> None:
 def test_a_broken_input_fails_its_source_check(  # {source_releases}: raw.fred.catalog's
     built_lake: Execute, check: str, broken: str
 ) -> None:
-    before: pl.DataFrame = _held()  # observations, _series and _sources from the unbroken raw
+    before: pl.DataFrame = _held()  # observations, series and _sources from the unbroken raw
     built_lake(broken.format(release=RAW["release"], **CATALOG))
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_sources(con)
