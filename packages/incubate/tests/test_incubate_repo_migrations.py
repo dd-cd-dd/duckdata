@@ -39,7 +39,8 @@ from incubate import load_incubator
 def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
     """Names, order and dtypes; ``not null`` everywhere but the columns a source leaves empty; and
     the lake's only partitioning is each QCEW and HMDA table's by ``filename`` (identity), as a
-    file's sink replaces its own partition."""
+    file's sink replaces its own partition, and the four state and MSA tables of
+    ``lake.data.bls.qcew`` by ``aggregation_level`` (V24)."""
     declared: list[tuple[str, pl.Schema, set[str]]] = [
         *(
             (
@@ -86,7 +87,66 @@ def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
             "on c.table_id = pc.table_id and c.column_id = pc.column_id "
             "where pi.end_snapshot is null and t.end_snapshot is null"
         ).fetchall()
-    assert sorted(partitions) == sorted((t, "filename", "identity") for t in leaves)
+    assert sorted(partitions) == sorted(
+        [
+            *((t, "filename", "identity") for t in leaves),
+            *(
+                (f"{geography}_{grain}", "aggregation_level", "identity")
+                for geography in ("state", "msa")
+                for grain in ("quarterly", "annual")
+            ),
+        ]
+    )
+
+
+@pytest.mark.usefixtures("migrated")
+def test_every_clean_qcew_and_hmda_table_has_v24s_layout() -> None:
+    """Each of the 20 tables is sorted by a key that holds its unique key, and the two schemas
+    write zstd files of about 20 MB (Parquet V2 for HMDA), over V11's lake-wide 15 MB."""
+    with open_lake() as con:
+        sorts: dict[str, list[str]] = {}
+        for name, expression in con.sql(
+            "select t.table_name, e.expression "
+            "from __ducklake_metadata_lake.ducklake_sort_expression e "
+            "join __ducklake_metadata_lake.ducklake_sort_info i using (sort_id) "
+            "join __ducklake_metadata_lake.ducklake_table t on t.table_id = i.table_id "
+            "where i.end_snapshot is null and t.end_snapshot is null "
+            "order by t.table_name, e.sort_key_index"
+        ).fetchall():
+            sorts.setdefault(str(name), []).append(str(expression).strip('"'))
+        options: set[tuple[object, ...]] = set(
+            con.sql(
+                "select option_name, value, scope_entry from ducklake_options('lake') "
+                "where scope_entry like '\"data\".bls.qcew%' "
+                "or scope_entry like '\"data\".ffiec.hmda%'"
+            ).fetchall()
+        )
+    keyed: list[tuple[str, tuple[str, ...]]] = [
+        *((t.name, t.key) for t in QCEW_TABLES.values()),
+        *((t.name, t.key) for t in clean_hmda.TABLES.values()),
+    ]
+    assert sorted(sorts) == sorted(name.rsplit(".", 1)[1] for name, _ in keyed)
+    for name, key in keyed:
+        sort: list[str] = sorts[name.rsplit(".", 1)[1]]
+        # a total order within an insert, which writes one period: unchanged rows rewrite alike
+        assert set(key) - {"year", "quarter", "activity_year"} <= set(sort), name
+    assert {
+        ("parquet_compression", "zstd", '"data".bls.qcew'),
+        ("parquet_compression", "zstd", '"data".ffiec.hmda'),
+        ("parquet_version", "V2", '"data".ffiec.hmda'),
+        ("target_file_size", "20000000", '"data".bls.qcew'),
+        ("target_file_size", "20000000", '"data".ffiec.hmda'),
+        ("data_inlining_row_limit", "0", '"data".ffiec.hmda'),
+        *(
+            ("parquet_row_group_size", "61440", f'"data".bls.qcew.county_{grain}')
+            for grain in ("quarterly", "annual")
+        ),
+        *(
+            ("parquet_row_group_size", "20000", f'"data".bls.qcew.{geography}_{grain}')
+            for geography in ("national", "microsa", "csa")
+            for grain in ("quarterly", "annual")
+        ),
+    } == options
 
 
 @pytest.mark.usefixtures("migrated")
