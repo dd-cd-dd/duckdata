@@ -5,8 +5,7 @@ mapping, which ``pl.scan_parquet`` over the data files would not) and hands the 
 Arrow C stream, which polars reads without pyarrow (``relation.pl()``, lazy or not, needs
 pyarrow). ``read`` pushes the projection and the row filter into DuckDB's scan of the lake, so
 only the cells a build uses cross; everything after is polars. ``replace`` streams a frame back
-and swaps it for the rows it supersedes, in one transaction; ``compact`` then merges the small
-files of a table whose layout (``incubator/V24``) wants one file across periods.
+and swaps it for the rows it supersedes, in one transaction.
 
 Memory, measured on the lake (2026-11-12, read-only): ``data_1_alldata``'s 6,023,970 rows x 7
 columns read in 0.5 s into a 317 MB frame at a peak RSS of 0.96 GB, 2.0 GB with ``series``'s
@@ -174,38 +173,3 @@ def replace(
     finally:
         con.unregister("dd_clean_rows")
     return len(rows)
-
-
-def compact(con: duckdb.DuckDBPyConnection, table: str) -> int:
-    """Merge ``table``'s files into as few as fit its ``target_file_size``; return files replaced.
-
-    For a table each build writes as small files per period (and per partition value) that read
-    better merged: ``incubator/V24`` names them. ``ducklake_rewrite_data_files`` first rewrites
-    every file with a deleted row (a period rebuilt out of a merged file, an ``update`` of
-    ``preliminary``), as ``ducklake_merge_adjacent_files`` skips such files; then merges until a
-    pass merges nothing. A merged file is sorted by the table's ``sorted by``, so one written as
-    interleaved runs by a many-threaded partitioned insert comes out as one run. Each call commits
-    on its own, and the rows never change: a failure leaves the table as it was or partly merged.
-    ``ValueError`` for a name not under ``lake.`` or a merge that does not settle in 10 passes.
-    """
-    match table.split("."):
-        case ["lake", *schema, leaf] if schema:
-            at: list[str] = [leaf, ".".join(schema)]
-        case _:
-            raise ValueError(f"{table} is not a qualified lake table")
-    replaced: int = 0
-    calls: list[str] = [
-        "call ducklake_rewrite_data_files('lake', ?, schema => ?, delete_threshold => 0)",
-        *["call ducklake_merge_adjacent_files('lake', ?, schema => ?)"] * 10,
-    ]
-    for n, call in enumerate(calls):
-        done: list[tuple[object, ...]] = con.execute(call, at).fetchall()
-        if n and not done:
-            return replaced
-        for row in done:  # (schema, table, files processed, files created) per partition value
-            match row:
-                case (_, _, int() as processed, int()):
-                    replaced += processed
-                case other:
-                    raise ValueError(f"{table}: {call} returned {other}")
-    raise ValueError(f"{table}: ducklake_merge_adjacent_files still merged after 10 passes")

@@ -388,18 +388,15 @@ def test_build_pins_every_column_to_its_raw_column(
     hmda_seeds: Seeds,
 ) -> None:
     # built with 2024's 14 records in four bands: every table, every snapshot year, in build
-    # order, then filers' two years merged into one file; the dynamic files left in raw
+    # order; the dynamic files left in raw
     assert read_built["ffiec"] == [
-        *(
-            [t.name, str(y), f"{n:,}", "rows"]
-            for t, counts in zip(
-                hmda.TABLES.values(),
-                ((2, 4), (4, 14), (4, 18), (4, 14), (4, 14), (4, 12), (4, 14), (3, 7)),
-                strict=True,
-            )
-            for y, n in zip((2018, 2024), counts, strict=True)
-        ),
-        [hmda.TABLES["hmda.filers"].name, "compacted", "2", "files"],
+        [t.name, str(y), f"{n:,}", "rows"]
+        for t, counts in zip(
+            hmda.TABLES.values(),
+            ((2, 4), (4, 14), (4, 18), (4, 14), (4, 14), (4, 12), (4, 14), (3, 7)),
+            strict=True,
+        )
+        for y, n in zip((2018, 2024), counts, strict=True)
     ]
     ids: dict[str, int] = _loan_ids(hmda_seeds)
     year_of: dict[str, str] = {n: f for f, rows in hmda_seeds.items() for n, _ in rows}
@@ -525,24 +522,6 @@ def test_the_cli_builds_named_tables_in_order_and_reports_failed_years(
     assert logs[-1] == (
         "hmda.filers: ValueError: no snapshot file of 2019 to build: raw holds 2018, 2024"
     )
-
-
-def test_the_cli_compacts_filers_into_one_file_after_its_years(
-    lake: Execute, logs: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    for _ in range(2):  # the rebuild replaces both years out of the one merged file
-        cli.app(["ffiec", "build", "hmda.filers"], result_action="return_value")
-        assert [line.split()[1:] for line in capsys.readouterr().out.splitlines()][-1] == [
-            "compacted",
-            "2",
-            "files",
-        ]
-    assert logs == []
-    with open_lake() as con:
-        assert con.sql(
-            "select count(*), count(delete_file) from "
-            "ducklake_list_files('lake', 'filers', schema => 'data.ffiec.hmda')"
-        ).fetchall() == [(1, 0)]
 
 
 @pytest.mark.parametrize(

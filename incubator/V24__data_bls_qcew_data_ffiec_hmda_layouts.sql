@@ -25,7 +25,7 @@ call lake.set_option(
 call lake.set_option(
     'parquet_row_group_size', 61440, schema => 'data.bls.qcew', table_name => 'county_annual'
 );
--- The small tables become one merged file each (below), so row groups are what prunes there.
+-- The small tables become one merged file each, out of band, so row groups are what prunes there.
 call lake.set_option(
     'parquet_row_group_size', 20000, schema => 'data.bls.qcew', table_name => 'national_quarterly'
 );
@@ -55,7 +55,7 @@ alter table lake.data.bls.qcew.county_quarterly set sorted by (
 alter table lake.data.bls.qcew.county_annual set sorted by (
     aggregation_level, area_code, ownership_code, industry_code
 );
--- state and msa are partitioned by level (below) and merged after each build, which re-sorts
+-- state and msa are partitioned by level (below) and merged out of band, which re-sorts
 -- across periods: an industry or an area series is then a few row groups of one file.
 alter table lake.data.bls.qcew.state_quarterly set sorted by (
     industry_code, area_code, ownership_code, year, quarter
@@ -95,10 +95,10 @@ alter table lake.data.ffiec.hmda.subject_properties set sorted by (
     state_code, county_code, census_tract, loan_id
 );
 alter table lake.data.ffiec.hmda.census_tracts set sorted by (activity_year, census_tract);
--- filers is merged into one file after each build: a lender's history in one row group.
+-- filers is merged into one file out of band: a lender's history in one row group.
 alter table lake.data.ffiec.hmda.filers set sorted by (lei, activity_year);
 
--- A file per level, merged across periods after each build (dd_clean compact): a level-fixed query
+-- A file per level, merged across periods out of band: a level-fixed query
 -- reads only its level's files. A period's level is at most 1 MB, so every file is merged and the
 -- interleaved runs a 16-thread partitioned insert leaves are re-sorted away. Not county: its naics6
 -- files are about 10 MB a period, too big to merge. Last, as sqlfluff stops at set partitioned by.

@@ -302,13 +302,6 @@ QCEW_TABLES: Final[Mapping[QcewTable, QcewDataTable]] = {
 """Every ``QcewTable``, in build order -> its ``lake.data.bls.qcew`` table, which
 ``incubator/V14__data_bls_qcew_by_geography.sql`` must also declare: NOT NULL on all but the
 measures, and on every column of ``csa_*``."""
-QCEW_COMPACTED: Final[tuple[QcewTable, ...]] = tuple(
-    name for name, (geography, _) in _TABLES.items() if geography != "county"
-)
-"""The ten tables ``incubator/V24`` lays out as merged files across periods (state and MSA a file
-set per ``aggregation_level``, the small ones one file), which every build of any QCEW table
-compacts (``dd_clean._polars.compact``) after its periods: ``settle_qcew`` may update rows of any
-of them. Not county: a period of it is a file or more of its own already."""
 
 
 def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewPeriod]:

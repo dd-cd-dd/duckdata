@@ -704,11 +704,10 @@ and 8.14 GB to 192 files and 3.33 GB, the largest 21.5 MiB.
 | `repayment_terms`, `origination_fees` | `loan_id` | One loan is in one file: a join from a filtered `loans` reads few row groups |
 | `subject_properties` | `state_code, county_code, census_tract, loan_id` | One state or county (California 2023: 4.3 MB against 187 MB); a `loan_id` range costs about 3 times what it did |
 | `census_tracts` | `activity_year, census_tract` | Already in this order: one file a year |
-| `filers` | `lei, activity_year` | Merged into one file after each build: a lender's history is one row group |
+| `filers` | `lei, activity_year` | Merged into one file out of band, as the QCEW [layout](../../bls/qcew/clean_tables.md#layout) shows (the build writes a file a year): a lender's history is one row group |
 
-The sorted insert holds the whole year, so the write connection streams under a 2 GB `memory_limit`
-(`dd_clean.ffiec.hmda.MEMORY_LIMIT`; beyond it the sort spills to `.tmp/`): `applicants` 2021, through
-`dd-clean ffiec build`, peaks at 5.8 GB RSS in 63 s (14.5 GB in 51 s with no limit). The figures in the table above
+The sorted insert holds the whole year, and the build sets no `memory_limit`: `applicants` 2021 peaks at
+14.5 GB RSS in 51 s (7.8 GB in 56 s under 4 GB, 5.8 GB in 63 s under 2 GB, if one is set). The figures in the table above
 predate the sort.
 
 ## Deviations from the design

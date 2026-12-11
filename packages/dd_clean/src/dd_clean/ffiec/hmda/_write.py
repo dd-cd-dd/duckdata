@@ -8,9 +8,9 @@ the lake's scan. The write connection deletes the year and inserts it in one tra
 ONE ``insert ... by name`` fed by that stream: several inserts in one transaction kept 0.6-0.9 GB
 per 2M-row band until the commit. A check failing inside a band raises through the stream and
 rolls the year back. The table's ``sorted by`` (``incubator/V24``) makes DuckDB hold the year to
-sort it, so the write connection streams under ``MEMORY_LIMIT``. Measured on ``applicants`` 2021,
-the largest year (26,124,552 records, 38,246,487 rows), through ``dd-clean ffiec build``: 5.8 GB
-peak RSS, 63 s (``docs/knowledge-base/ffiec/hmda/clean_tables.md#build``).
+sort it. Measured on ``applicants`` 2021, the largest year (26,124,552 records, 38,246,487 rows):
+14.5 GB peak RSS, 51 s at ``open_lake``'s defaults, which set no ``memory_limit``
+(``docs/knowledge-base/ffiec/hmda/clean_tables.md#build``).
 
 ``census_tracts`` reads the same bands but keeps only each band's distinct tract rows (at most
 84,136 a year), and ``filers`` (a few thousand TS rows a year) reads its partition whole: both
@@ -44,11 +44,6 @@ from duckdata import LINEAGE, open_lake, transaction
 BAND: Final = 1_000_000
 """``rowid``\\s per band: 27 bands for 2021. Bands of 2M peaked at 5.0 GB on ``applicants`` 2021,
 against 4.3 GB (both at ``open_lake``'s defaults, before V24 sorted the insert)."""
-MEMORY_LIMIT: Final = "2GB"
-"""DuckDB's ``memory_limit`` on the write connection while a year streams in; past it the sort
-spills to ``.tmp/`` in the cwd (the repo root, gitignored). ``applicants`` 2021 peaked at 14.5 GB
-RSS in 51 s with no limit, 7.8 GB in 56 s at 4 GB, 5.8 GB in 63 s at 2 GB: the bands, the reading
-connection and the parquet writer are outside it."""
 _STREAM: Final = "dd_clean_hmda_rows"
 """The name the band stream is registered under on the write connection."""
 
@@ -219,7 +214,6 @@ def _stream(
                 explain_name=f"{partition('lar', year)} in bands of {BAND:,} rowids",
             ).collect_batches(engine="streaming", lazy=True),
         )
-        con.execute(f"set memory_limit = '{MEMORY_LIMIT}'")
         try:
             with transaction(con):
                 con.execute(f"delete from {target.name} where activity_year = ?", [year])  # noqa: S608
@@ -234,5 +228,4 @@ def _stream(
             raise
         finally:
             con.unregister(_STREAM)
-            con.execute("reset memory_limit")
     return wrote

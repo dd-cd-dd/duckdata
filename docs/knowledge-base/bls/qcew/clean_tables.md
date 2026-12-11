@@ -143,7 +143,7 @@ when every one is published.
 transaction per period. A period that fails a check keeps its previous rows and the run exits 1. After a table's
 periods, periods raw no longer holds are deleted and `preliminary` is reset on all twelve tables, so building one
 year or one table still turns the previous year final everywhere. Annual tables therefore need the quarterly file
-in raw. Last, the ten tables laid out as merged files ([layout](#layout)) are compacted, whatever failed.
+in raw. The build does not compact: the ten tables laid out as merged files are merged out of band ([layout](#layout)).
 
 | Check | Invariant |
 |---|---|
@@ -196,9 +196,20 @@ files of about 20 MB, each insert sorted. Rewritten on 2026-12-11: 1,336 files a
 | Tables | Layout | What it prunes |
 |---|---|---|
 | `county_*` | A period's files sorted by `aggregation_level, area_code, ownership_code, industry_code`, row groups of 61,440 rows | One level, or one county within a level, is a few row groups of each period |
-| `state_*`, `msa_*` | Partitioned by `aggregation_level`, sorted by `industry_code, area_code, ownership_code, year[, quarter]`, merged across periods after each build | One level is its own files, a few for all of history; an industry or an area series is a few row groups of them |
+| `state_*`, `msa_*` | Partitioned by `aggregation_level`, sorted by `industry_code, area_code, ownership_code, year[, quarter]`, merged across periods | One level is its own files, a few for all of history; an industry or an area series is a few row groups of them |
 | `national_*` | One file sorted by `aggregation_level, industry_code, ownership_code, year[, quarter]`, row groups of 20,000 | An industry or a level is one or two row groups |
 | `csa_*`, `microsa_*` | One file sorted by `year[, quarter], area_code`, row groups of 20,000 | The latest period is one row group |
+
+The merged layouts of every table but `county_*` hold only after an out-of-band compaction, which no build runs.
+Until then a rebuilt period is its own files: on `state_*` and `msa_*` nine per period, one per level, each
+holding one interleaved sorted run per writer thread. After any QCEW build, run for each of the ten tables (the
+rewrite first, since `settle_qcew`'s `preliminary` reset can leave deleted rows in a merged file, which the merge
+skips):
+
+```sql
+call ducklake_rewrite_data_files('lake', 'state_quarterly', schema => 'data.bls.qcew', delete_threshold => 0);
+call ducklake_merge_adjacent_files('lake', 'state_quarterly', schema => 'data.bls.qcew'); -- again until it returns no rows
+```
 
 So **fix `aggregation_level`** (and `ownership_code` for an industry). A query without it reads every level: one
 metro with no level filter reads all nine levels' files of `msa_*`.
