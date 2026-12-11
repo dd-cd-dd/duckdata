@@ -16,5 +16,7 @@ const title = headings.find((heading) => heading.depth === 1)?.text ?? doc.id;
 ---
 
 <Layout title={title}>
-  <Content />
+  <article data-pagefind-body>
+    <Content />
+  </article>
 </Layout>

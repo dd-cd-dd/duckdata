@@ -11,12 +11,18 @@ const { title } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
+    <link rel="stylesheet" href="/pagefind/pagefind-component-ui.css" />
+    <script is:inline type="module" src="/pagefind/pagefind-component-ui.js"></script>
   </head>
   <body>
-    <header><a href="/">duckdata docs</a></header>
+    <header>
+      <a href="/">duckdata docs</a>
+      <pagefind-modal-trigger compact></pagefind-modal-trigger>
+    </header>
     <main>
       <slot />
     </main>
+    <pagefind-modal></pagefind-modal>
   </body>
 </html>
 
@@ -27,6 +33,21 @@ const { title } = Astro.props;
     --rule: light-dark(#d4d4d8, #3f3f46);
     --tint: light-dark(#f4f4f5, #232326);
   }
+  /* Pagefind's search UI is light unless opted into dark with an attribute, and its elements reset
+     color-scheme (all: initial), so Canvas and light-dark() would resolve light inside it: dark
+     takes plain colours. The doubled :root outranks its stylesheet whichever loads first. */
+  @media (prefers-color-scheme: dark) {
+    :root:root {
+      --pf-text: #e4e4e7;
+      --pf-text-secondary: #a1a1aa;
+      --pf-text-muted: #8b8b94;
+      --pf-background: #18181b;
+      --pf-border: #3f3f46;
+      --pf-hover: #232326;
+      --pf-skeleton: #232326;
+      --pf-mark: #e4e4e7;
+    }
+  }
   body {
     max-width: 52rem;
     margin: 0 auto;
@@ -34,6 +55,10 @@ const { title } = Astro.props;
     font: 1rem/1.6 system-ui, sans-serif;
   }
   header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
     padding: 1rem 0;
     border-bottom: 1px solid var(--rule);
     font-weight: 600;
