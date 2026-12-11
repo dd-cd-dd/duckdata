@@ -13,12 +13,10 @@ __pycache__/
 .wrangler/
 node_modules/
 /apps/dd-console/.lake/
-/apps/dd-console/dist/
-/apps/dd-docs/dist/
+/apps/*/dist/
 /apps/dd-docs/.astro/
 /notebook-site/
 /dist/
 /.jupyterlite.doit.db
 test-results/
-playwright-report/
 .env

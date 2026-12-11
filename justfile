@@ -144,8 +144,7 @@ test *args:
     uv run pytest "$@"
     if (( $# == 0 )); then "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test; fi
 
-# The whole JS workspace (pnpm-workspace.yaml: every app under apps/) from the one root lockfile.
-# --frozen-lockfile: install exactly the pinned versions and fail rather than rewrite pnpm-lock.yaml.
+# Every app under apps/, from the one root lockfile, which this never rewrites.
 [private]
 _js-deps:
     pnpm install --frozen-lockfile

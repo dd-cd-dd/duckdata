@@ -1,13 +1,11 @@
 {
   "compilerOptions": {
-    "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
     "noPropertyAccessFromIndexSignature": true,
     "noFallthroughCasesInSwitch": true,
     "verbatimModuleSyntax": true,
-    "isolatedModules": true,
     "noEmit": true,
     "skipLibCheck": true,
     "target": "es2023",

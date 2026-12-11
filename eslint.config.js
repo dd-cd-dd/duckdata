@@ -9,14 +9,7 @@ import { defineConfig } from "eslint/config";
 // <script> of a .svelte file and runs neither eslint-plugin-svelte nor type-aware rules there.
 export default defineConfig(
   {
-    ignores: [
-      "**/dist",
-      "**/.astro",
-      "**/.lake",
-      "**/test-results",
-      "**/playwright-report",
-      "**/*.config.js",
-    ],
+    ignores: ["**/dist", "**/.astro", "**/.lake", "**/*.config.js"],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
@@ -27,15 +20,10 @@ export default defineConfig(
       globals: { ...globals.browser },
       parserOptions: { projectService: true, extraFileExtensions: [".svelte"] },
     },
-    linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "error" },
+    linterOptions: { noInlineConfig: true },
     rules: {
       "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],
-      "@typescript-eslint/no-non-null-assertion": "error",
-      "@typescript-eslint/no-explicit-any": "error",
-      "@typescript-eslint/ban-ts-comment": [
-        "error",
-        { "ts-ignore": true, "ts-expect-error": true, "ts-nocheck": true },
-      ],
+      "@typescript-eslint/ban-ts-comment": ["error", { "ts-expect-error": true }],
       "no-restricted-syntax": ["error", "TSEnumDeclaration"],
       "@typescript-eslint/switch-exhaustiveness-check": "error",
     },
