@@ -16,7 +16,7 @@ data "cloudflare_zone" "mallard_fish" {
   zone_id = local.zone_id
 }
 
-# Four direct-upload Pages projects, one per host, each filled by its own scripts/publish-*.sh. A
+# Five direct-upload Pages projects, one per host, each filled by its own scripts/publish-*.sh. A
 # Pages deployment is a project's full manifest, so separate projects keep a publish of one site
 # from ever restaging or replacing another; separate origins keep the notebook's code, which is
 # whatever a visitor runs, off the origins of the lake, the console and the landing page.
@@ -64,6 +64,16 @@ module "notebook" {
   hostname     = "notebook.${data.cloudflare_zone.mallard_fish.name}"
 }
 
+# The docs site, docs/ rendered by Astro with docs/README.md as its index: apps/dd-docs/dist/, by
+# scripts/publish-docs.sh.
+module "docs" {
+  source       = "./modules/pages_site"
+  account_id   = local.account_id
+  zone_id      = local.zone_id
+  project_name = "duckdata-docs"
+  hostname     = "docs.${data.cloudflare_zone.mallard_fish.name}"
+}
+
 # A zone has one ruleset per phase, so each ruleset below holds every rule of its phase, whichever
 # site the rule is for.
 resource "cloudflare_ruleset" "mallard_fish_cache" {
@@ -93,9 +103,11 @@ resource "cloudflare_ruleset" "mallard_fish_cache" {
     # does. Measured on this account's other Pages domain, same setting: favicon.ico came back
     # `max-age=14400` where Pages had sent `max-age=0`. respect_origin keeps Pages' header.
     # The notebook needs it: JupyterLite loads scripts by unhashed name (config-utils.js,
-    # bootstrap.js), so it would run old code after a republish. The console needs it least, Vite
-    # hashing every asset name, and is listed so that a file added under a plain name (a favicon)
-    # does not go stale.
+    # bootstrap.js), so it would run old code after a republish. So do the docs: Astro hashes its
+    # own assets, but Pagefind's search loads pagefind.js and pagefind-entry.json by plain name,
+    # and a stale entry file names index chunks the new deployment no longer has. The console
+    # needs it least, Vite hashing every asset name, and is listed so that a file added under a
+    # plain name (a favicon) does not go stale.
     # The landing page is left out. It is HTML only (styles and icon inline, and its CSP allows
     # nothing else), and HTML is not cached by default, so it has nothing to keep fresh. Listing it
     # would also make every path on the apex cache-eligible again, and the apex is where the lake
@@ -106,8 +118,8 @@ resource "cloudflare_ruleset" "mallard_fish_cache" {
     # purge of the apex.
     # Its action is the lake rule's, but it is its own rule: this one is about freshness and the
     # lake's about Range, and neither should change with the other.
-    description = "Keep Pages' Cache-Control on the console and the notebook"
-    expression  = "(http.host in {\"${module.console.hostname}\" \"${module.notebook.hostname}\"})"
+    description = "Keep Pages' Cache-Control on the console, the notebook and the docs"
+    expression  = "(http.host in {\"${module.console.hostname}\" \"${module.notebook.hostname}\" \"${module.docs.hostname}\"})"
     action      = "set_cache_settings"
     action_parameters = {
       cache       = true
