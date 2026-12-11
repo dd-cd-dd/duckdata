@@ -64,7 +64,8 @@ export type PageView =
 
 /** Why a page could not be read. */
 export type PageError =
-  { kind: "incomplete"; size: number; expected: number } | { kind: "invalid"; detail: string };
+  | { kind: "incomplete"; size: number; expected: number }
+  | { kind: "invalid"; detail: string };
 
 /**
  * Every non-idle variant carries the UI's runId. A poll applies its result only while the current

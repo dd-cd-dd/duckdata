@@ -4,15 +4,15 @@
 # lake cross-origin from https://lake.mallard.fish/, a URL baked in at build time from
 # VITE_LAKE_URL (unset, as in dev and the tests, the console reads the lake beside it; ?lake=
 # overrides either). So this needs neither the lake nor Postgres, and never touches the lake's
-# deployment. Needs node >= 24 and pnpm, and CLOUDFLARE_API_TOKEN (from ~/.bashrc).
+# deployment. Needs node >= 24.11 and pnpm, and CLOUDFLARE_API_TOKEN (from ~/.bashrc).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# -eq 0 ]] || { echo 'usage: publish-console.sh' >&2; exit 2; }
 lake=https://lake.mallard.fish/
 dist=apps/dd-console/dist
-pnpm --dir apps/dd-console install --frozen-lockfile
-# vite empties dist/ first, so nothing of an earlier build is deployed.
-VITE_LAKE_URL=$lake pnpm --dir apps/dd-console build
+pnpm install --frozen-lockfile
+# vp build (vite) empties dist/ first, so nothing of an earlier build is deployed.
+VITE_LAKE_URL=$lake pnpm exec vp run dd-console#build
 # The build itself emits 404.html and _headers, copied from apps/dd-console/pages/
 # (vite.config.ts). 404.html is load-bearing: without it Pages answers a missing path with
 # index.html and a 200. _headers makes the content-hashed /assets/* immutable and has the page that

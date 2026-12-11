@@ -3,7 +3,7 @@
 // Fixed per-state strings are reviewed in src/status.ts and seen end to end in tests/e2e.
 
 import { Table, type TypeMap } from "apache-arrow";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type {
   DoneManifest,
   FailedManifest,

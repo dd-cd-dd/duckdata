@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import type { DuckDBConnection } from "@duckdb/duckdb-wasm/blocking";
 import type { Int32, Utf8 } from "apache-arrow";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { duckdbErrorText } from "../../src/shared/protocol";
 import { classifySql, SAMPLE_WITHOUT_SEED } from "../../src/shared/sql";
 import { rowsFromStream } from "../../src/store";

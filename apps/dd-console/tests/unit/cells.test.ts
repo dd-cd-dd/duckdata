@@ -4,7 +4,7 @@
 
 import type { DuckDBConnection } from "@duckdb/duckdb-wasm/blocking";
 import { type DataType, type Table, tableFromIPC, type TypeMap, type Vector } from "apache-arrow";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { type CellText, columnCell, columnsOf, formatCell, textSegments } from "../../src/cells";
 import { rowsFromStream } from "../../src/store";
 import { connect, storedBytes } from "./duckdb";

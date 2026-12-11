@@ -1,0 +1,15 @@
+# The JS workspace: every app under apps/, one lockfile (pnpm-lock.yaml) here. The Python one is
+# uv's, in pyproject.toml; the two never share a package.
+packages:
+  - apps/*
+
+# Vite+ bundles its own Vite and Vitest (`vp toolchain` lists them). An app with a Vite plugin
+# declares `"vite": "catalog:"` to provide the plugin's peer; the overrides send every other
+# `vite` and `vitest` to the same copies, so plugins and `vp test` run against Vite+'s.
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vitest: 5.1.2
+
+overrides:
+  vite@*: "catalog:"
+  vitest@*: "catalog:"

@@ -1,6 +1,6 @@
 # DuckData - a sample ducklake project showing best practices
 
-This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed to showcase the end-to-end data lifecycle.
+This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed to showcase the end-to-end data lifecycle. Python lives in `packages/` (uv: `pyproject.toml`, `uv.lock`); the browser apps live in `apps/`, a [Vite+](https://viteplus.dev) pnpm workspace beside it whose shared config sits at the root as uv's does: `package.json` (the toolchain and shared devDependencies, the node and pnpm pins), `pnpm-workspace.yaml` (`apps/*`, the one `pnpm-lock.yaml`), `vite.config.ts` (oxfmt), `eslint.config.js` and `tsconfig.base.json`. `just check`, `just fix` and `just test` cover both; one app's script runs from the root with `pnpm exec vp run <app>#<script>` (`pnpm exec vp run dd-console#build`).
 
 ## Packages
 ### `packages/duckdata`
@@ -28,7 +28,7 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - `scripts/publish-lake.sh` runs both around a `wrangler pages deploy` of `lake-site/`; see "Publishing" below and `docs/dev/lake-patterns.md` ("Publishing")
 
 ### `apps/dd-console`
-- The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/, and `https://console.mallard.fish` is the published one, which reads the lake cross-origin from `https://lake.mallard.fish/`. A standalone pnpm package, not a uv member; see `apps/dd-console/README.md`
+- The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/, and `https://console.mallard.fish` is the published one, which reads the lake cross-origin from `https://lake.mallard.fish/`. A Vite+ workspace app, not a uv member; see `apps/dd-console/README.md`
 
 ### `packages/ddb_notebook_host`
 - The lake from a notebook on `https://notebook.mallard.fish`: `lake = await Lake.connect()`, then `lake.sql(query)` returns a polars frame and `lake.register(name, frame)` makes a frame a table SQL can join with the lake. The kernel's own duckdb cannot read the lake, so `Lake` runs duckdb-wasm (the console's DuckDB) inside the kernel; see `packages/ddb_notebook_host/README.md`. A uv member that runs only in that kernel, so it needs Python 3.14, not 3.15
@@ -113,7 +113,7 @@ just publish                          # asks once, then all four: the lake, the 
 just publish --verify                 # the same, but dd-flock verify the published lake against the local one before the other three (downloads the whole published lake)
 just publish-lake                     # asks first; scripts/publish-lake.sh: dd-flock build into lake-site/, upload in batches, then wrangler pages deploy lake-site; takes --verify too
 just publish-site                     # asks first; scripts/publish-site.sh: wrangler pages deploy site, refused if site/ differs from HEAD
-just publish-console                  # asks first; scripts/publish-console.sh: pnpm build with VITE_LAKE_URL=https://lake.mallard.fish/, then wrangler pages deploy
+just publish-console                  # asks first; scripts/publish-console.sh: vp build with VITE_LAKE_URL=https://lake.mallard.fish/, then wrangler pages deploy
 ```
 
 - A deployment is one project's full manifest, so a publish of one site never restages or replaces another. Only `publish-lake` needs the lake and Postgres

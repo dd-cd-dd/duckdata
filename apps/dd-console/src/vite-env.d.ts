@@ -1,4 +1,4 @@
-/// <reference types="vite/client" />
+/// <reference types="vite-plus/client" />
 /// <reference types="svelte" />
 
 // With this key present, import.meta.env has only Vite's own variables and the ones declared

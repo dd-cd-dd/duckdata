@@ -5,7 +5,7 @@
 // returned the rows native DuckDB did, and neither duckdb-wasm nor extensions.duckdb.org was
 // fetched. Prints the cell's timings and the bytes each origin sent. The kernel needs the
 // internet: Pyodide and polars come from jsDelivr, the lake from https://lake.mallard.fish.
-// Playwright is the console's (just _console-deps installs it).
+// Playwright is the console's (just _js-deps installs it).
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";

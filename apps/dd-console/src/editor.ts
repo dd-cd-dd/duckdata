@@ -11,7 +11,8 @@ export interface EditorApi {
 
 /** Completion data: none before the engine is ready, then the lake's catalog and keywords. */
 export type Completion =
-  { kind: "none" } | { kind: "lake"; nodes: CatalogNode[]; keywords: string[] };
+  | { kind: "none" }
+  | { kind: "lake"; nodes: CatalogNode[]; keywords: string[] };
 
 /** The catalog as nested completion namespaces: schema → … → table → columns (with types). */
 export function catalogNamespace(nodes: readonly CatalogNode[]): Record<string, SQLNamespace> {

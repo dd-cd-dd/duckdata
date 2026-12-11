@@ -104,11 +104,11 @@ clean-slate: && migrate
 harlequin *args: postgres
     uv run harlequin -a duckdb ducklake:postgres: "$@"
 
-# Read-only (bar installing the console's node_modules) and needs no Postgres. Runs every checker
-# and reports all failures, not just the first.
-[doc('Typecheck, format-check and lint Python, SQL and the console without changing a tracked file')]
+# Read-only (bar installing the JS workspace's node_modules) and needs no Postgres. Runs every
+# checker and reports all failures, not just the first.
+[doc('Typecheck, format-check and lint Python, SQL and the JS apps without changing a tracked file')]
 [group('dev')]
-check: _console-deps
+check: _js-deps
     #!/usr/bin/env bash
     set -uo pipefail
     failed=()
@@ -116,7 +116,7 @@ check: _console-deps
     uv run ruff format --check || failed+=('ruff format')
     uv run ruff check || failed+=('ruff check')
     uv run sqlfluff lint . || failed+=(sqlfluff)
-    pnpm --dir apps/dd-console check || failed+=(console)
+    pnpm exec vp run -r check || failed+=(apps)
     if (( ${#failed[@]} )); then
       printf 'failed: %s\n' "${failed[*]}" >&2
       echo 'just fix applies what can be fixed automatically' >&2
@@ -125,13 +125,13 @@ check: _console-deps
 
 # ruff's fixes go first (pyproject.toml enables its unsafe fixes) and the formatter after, as fixes
 # can leave code unformatted. Fixers only report what they cannot fix: `check` then lists it.
-[doc('Apply every automatic fix (ruff, sqlfluff, eslint, prettier), then check what is left')]
+[doc('Apply every automatic fix (ruff, sqlfluff, eslint, oxfmt), then check what is left')]
 [group('dev')]
-fix: _console-deps && check
+fix: _js-deps && check
     -uv run ruff check --fix --quiet
     uv run ruff format
     -uv run sqlfluff fix . --quiet
-    -pnpm --dir apps/dd-console fix
+    -pnpm exec vp run -r fix
 
 # A test that needs a lake gets a database of its own on a throwaway Postgres container that the
 # tests start themselves (conftest.py, testcontainers): Docker must be up, but not the compose
@@ -144,10 +144,11 @@ test *args:
     uv run pytest "$@"
     if (( $# == 0 )); then "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test; fi
 
+# The whole JS workspace (pnpm-workspace.yaml: every app under apps/) from the one root lockfile.
 # --frozen-lockfile: install exactly the pinned versions and fail rather than rewrite pnpm-lock.yaml.
 [private]
-_console-deps:
-    pnpm --dir apps/dd-console install --frozen-lockfile
+_js-deps:
+    pnpm install --frozen-lockfile
 
 # The hardlinks need .lake on the same filesystem as duckdata/. Rerun after the lake changes: the
 # console then reports the lake was republished.
@@ -158,20 +159,20 @@ console-lake: postgres
 
 [doc('Serve the lake console over the freshly published local lake on http://localhost:5173/')]
 [group('console')]
-console-dev: _console-deps console-lake
-    pnpm --dir apps/dd-console dev
+console-dev: _js-deps console-lake
+    pnpm exec vp run dd-console#dev
 
 [doc('Run the console unit tests (vitest, real duckdb-wasm in Node); args filter them')]
 [group('console')]
-console-test *args: _console-deps
-    pnpm --dir apps/dd-console test "$@"
+console-test *args: _js-deps
+    pnpm exec vp run dd-console#test "$@"
 
 # Playwright starts its own vite on 5173 (strictPort, never reusing one) and servers on 8841-8843.
 [doc('Run the console end-to-end tests (Playwright, headless Chromium) on the published local lake; args go to playwright')]
 [group('console')]
-console-e2e *args: _console-deps console-lake
+console-e2e *args: _js-deps console-lake
     @! (exec 3<>/dev/tcp/localhost/5173) 2>/dev/null || { echo 'port 5173 is in use (a running just console-dev?): stop it, playwright serves its own' >&2; exit 1; }
-    pnpm --dir apps/dd-console e2e "$@"
+    pnpm exec vp run dd-console#e2e "$@"
 
 # wrangler's Pages emulation rather than `jupyter lite serve`, so a missing path gets 404.html and
 # /lab/index.html redirects to /lab/ as published. The kernel still needs the internet: Pyodide
@@ -193,7 +194,7 @@ notebooks-duckdb:
 # and both sides read https://lake.mallard.fish.
 [doc("Build the JupyterLite site and check in headless Chromium that its kernel's duckdb reads the published lake as native DuckDB does")]
 [group('notebooks')]
-notebooks-duckdb-check: _console-deps
+notebooks-duckdb-check: _js-deps
     scripts/publish-notebooks.sh --build-only
     node packages/duckdb_pyodide/check.mjs
 

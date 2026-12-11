@@ -17,25 +17,30 @@ was run now (FRESH) or read back from this browser (CACHED, not re-run).
 
 ## Running it
 
-From the repo root (the lake path is cwd-relative). Needs node >= 24 and pnpm 11.17.0.
+From the repo root (the lake path is cwd-relative). Needs node >= 24.11 and pnpm 11.17.0. The
+console is an app of the repo's Vite+ workspace: one `pnpm install` at the root installs it, its
+format and lint config are the root's (`vite.config.ts`, `eslint.config.js`), and its tsconfigs
+extend the root `tsconfig.base.json`.
 
 | Recipe              | What it does                                                                                                                                              |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `just console-lake` | Publishes the local lake into `apps/dd-console/.lake` with `dd-flock build` (catalog copy + hardlinked parquet; `.lake` must be on the lake's filesystem) |
 | `just console-dev`  | Installs, publishes the lake, and serves the console and the lake on http://localhost:5173/                                                               |
-| `just console-test` | vitest unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                                                  |
+| `just console-test` | `vp test` (Vite+'s Vitest) unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                              |
 | `just console-e2e`  | Publishes the lake, then runs Playwright in headless Chromium against it; refuses to start while port 5173 is taken (Playwright serves its own Vite)      |
-| `just check`        | Read-only: with the Python checks, svelte-check, `tsc` for the worker, node and e2e projects, eslint, prettier (`pnpm check`)                             |
-| `just fix`          | `pnpm fix` (prettier, eslint fixes) and the Python and SQL fixers, then `just check`                                                                      |
+| `just check`        | Read-only: with the Python checks, the `check` script: svelte-check, `tsc` for the worker, node and e2e projects, eslint, `vp fmt --check` (oxfmt)        |
+| `just fix`          | The `fix` script (`vp fmt`, eslint fixes) and the Python and SQL fixers, then `just check`                                                                |
 
-`pnpm fix` formats and applies lint fixes. `pnpm build` writes `dist/`, the whole deployment:
-`index.html`, the hashed `assets/`, and Cloudflare Pages' own `_headers` and `404.html`, which the
-build copies from `pages/` (`vite.config.ts`). It never copies the lake.
+Each recipe runs a script of `package.json`; from the root, any of them is
+`pnpm exec vp run dd-console#<script>` (`dev`, `build`, `check`, `fix`, `test`, `e2e`). The
+`build` script (`vp build`) writes `dist/`, the whole deployment: `index.html`, the hashed
+`assets/`, and Cloudflare Pages' own `_headers` and `404.html`, which the build copies from
+`pages/` (`vite.config.ts`). It never copies the lake.
 
 Which lake the console reads, first match wins (`chooseLakeUrl` in `src/shared/protocol.ts`):
 
 1. `?lake=<http(s) URL ending in />` in the page's URL: any published lake.
-2. `VITE_LAKE_URL` in the environment of `pnpm build`, when set and not empty.
+2. `VITE_LAKE_URL` in the environment of the build, when set and not empty.
    `scripts/publish-console.sh` builds with `VITE_LAKE_URL=https://lake.mallard.fish/`.
 3. The directory the page is served from. Vite's dev server serves `.lake` as its `publicDir`, so
    `/catalog.duckdb` and `/duckdata/**` sit beside the page: `just console-dev`, the unit tests and
@@ -250,8 +255,8 @@ sends the same):
   `duckdata/`. Without it the browser reports only `Failed to fetch`, the same as for a lake that
   is down, so the attach error names both causes:
   `catalog not reachable: …: TypeError: Failed to fetch (the lake is on another origin than this
-page, …: either the request failed, or the lake does not send Access-Control-Allow-Origin for
-it)`.
+  page, …: either the request failed, or the lake does not send Access-Control-Allow-Origin for
+  it)`.
 - **Response headers.** A script may read only the CORS-safelisted response headers
   (`Content-Length`, `Content-Type`, `Last-Modified` among them) and those the lake lists in
   `Access-Control-Expose-Headers`. The engine is handed whatever the script may read
@@ -370,8 +375,8 @@ with `just console-dev` and Chrome DevTools. Pausing the engine worker (Sources 
    `· no reply from engine for N s` and [Restart engine], which starts a new engine and fails the
    run with `engine restarted before the run finished`.
 5. **Republish check.** With the engine ready, rerun `just console-lake` (a new catalog file), or
-   `touch apps/dd-console/.lake/catalog.duckdb` (the same bytes under a new ETag). The next [Run] reads `Not run: the lake was republished —
-reattach first`, the ENGINE line says `Lake was republished since this engine attached`, and
+   `touch apps/dd-console/.lake/catalog.duckdb` (the same bytes under a new ETag). The next [Run]
+   reads `Not run: the lake was republished — reattach first`, the ENGINE line says `Lake was republished since this engine attached`, and
    [Reattach] boots a new engine on the new catalog.
 6. **Two tabs.** Run a query in one tab, then the same SQL in a second: it is CACHED there too. Run
    `select random() r` in the first tab, then [Clear cache] in the second: the note says

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { CatalogNode } from "../../src/shared/protocol";
 import {
   buildCatalog,

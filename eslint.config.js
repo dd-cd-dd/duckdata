@@ -4,9 +4,12 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 import { defineConfig } from "eslint/config";
 
+// The workspace's one ESLint config: `eslint .` in an app finds it here (ESLint looks up from each
+// file), so the rules are the same in every app. Kept over Vite+'s oxlint, which reads only the
+// <script> of a .svelte file and runs neither eslint-plugin-svelte nor type-aware rules there.
 export default defineConfig(
   {
-    ignores: ["dist", ".lake", "node_modules", "test-results", "playwright-report", "*.config.js"],
+    ignores: ["**/dist", "**/.lake", "**/test-results", "**/playwright-report", "**/*.config.js"],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
