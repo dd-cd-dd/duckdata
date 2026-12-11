@@ -84,7 +84,7 @@ One directory per dataset:
 - Back claims about external data with a link to a public source; mark what could not be confirmed as "unverified".
 - Use relative links between docs.
 - Every doc writes tables as `duckdata.<layer>.<source>.<dataset>.<table>`, the name after the documented
-  `attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only)`. A local `duckdata.open_lake()`
+  `attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only)`. A local `duckdata.open_lake()`
   connection attaches the same catalog as `lake`, so locally either attach it `as duckdata` or swap the prefix.
 - Adding a dataset means: a sourcing file, a row in the producer's sourcing README, a section in the producer's
   knowledge-base README, and a knowledge-base directory with a README and a data dictionary. Adding a producer means a

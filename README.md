@@ -24,11 +24,11 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - CLI: `uv run dd-clean bls describe | build` (`build` takes `<dataset>.<table>` names: `oews.national_occupation`, ..., `oews.nonmetro`, `oews.series`, `ces.monthly`, `ces.annual`, `ces.diffusion`, `ces.collection_rates`, `sae.state_monthly`, ..., `sae.diffusion_index`, `qcew.national_quarterly`, ..., `qcew.csa_annual`); `uv run dd-clean fred build`, `uv run dd-clean ffiec build [mortgages.<table> ...] [--year YYYY ...]`; also usable as a python library (`dd_clean.bls`, `dd_clean.fred`, `dd_clean.ffiec.hmda`)
 
 ### `packages/dd_flock`
-- Publishes the lake over HTTPS, one file and two commands. `uv run dd-flock build <url> --out site` writes `site/catalog.duckdb`, a DuckDB-file copy of the catalog whose data path is `<url>`, expired to its latest snapshot, and hardlinks the live data and delete files into `site/duckdata/` (it refuses a file over the Pages limit of 25 MiB). `uv run dd-flock verify <remote>` compares every table of a remote lake with the local one (columns, row count, a hash of every row) and exits 1 on any difference
-- `scripts/publish-pages.sh` runs both around a `wrangler pages deploy`; see "Publishing" below and `docs/dev/lake-patterns.md` ("Publishing")
+- Publishes the lake over HTTPS, one file and two commands. `uv run dd-flock build <url> --out lake-site` writes `lake-site/catalog.duckdb`, a DuckDB-file copy of the catalog whose data path is `<url>`, expired to its latest snapshot, and hardlinks the live data and delete files into `lake-site/duckdata/` (it refuses a file over the Pages limit of 25 MiB). `uv run dd-flock verify <remote>` compares every table of a remote lake with the local one (columns, row count, a hash of every row) and exits 1 on any difference
+- `scripts/publish-lake.sh` runs both around a `wrangler pages deploy` of `lake-site/`; see "Publishing" below and `docs/dev/lake-patterns.md` ("Publishing")
 
 ### `packages/dd_console`
-- The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/. A standalone pnpm package, not a uv member; see `packages/dd_console/README.md`
+- The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/, and `https://console.mallard.fish` is the published one, which reads the lake cross-origin from `https://lake.mallard.fish/`. A standalone pnpm package, not a uv member; see `packages/dd_console/README.md`
 
 ### `packages/ddb_notebook_host`
 - The lake from a notebook on `https://notebook.mallard.fish`: `lake = await Lake.connect()`, then `lake.sql(query)` returns a polars frame and `lake.register(name, frame)` makes a frame a table SQL can join with the lake. The kernel's own duckdb cannot read the lake, so `Lake` runs duckdb-wasm (the console's DuckDB) inside the kernel; see `packages/ddb_notebook_host/README.md`. A uv member that runs only in that kernel, so it needs Python 3.14, not 3.15
@@ -63,6 +63,13 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - A schema change ships as a new `V23+` file beside the Python schema it must match; a test per table compares the two on a freshly hatched lake
 - `duckdata/` is generated state and git-ignored. The lake's catalog is a Postgres on port 6543 (`compose.yaml`), its data in `duckdata/postgres/`: `cp .env.example .env`, then `just postgres` (creates `duckdata/postgres` and starts it) before anything else. `just` loads `.env` and starts Postgres for every recipe that needs it; a bare `uv run` needs `--env-file .env` or `export UV_ENV_FILE=.env`. `just migrate` runs `incubate init` (idempotent: it hatches the lake only if new) and `incubate migrate`; `just seed` runs that, then fetches and builds OEWS, CES and SAE. `just` with no arguments lists every recipe
 
+### `site/`, `lake-site/`
+- `site/` is the landing page at `https://mallard.fish`: one self-contained `index.html` (styles and icon inline, no script, no request to anywhere else, which `site/_headers` enforces with a Content-Security-Policy) that explains the project, shows the attach statement and links the console and the notebooks, plus `404.html`. It is deployed as committed, with no build. Its list of datasets (tables and coverage of each) is written by hand: edit it when a dataset or a table is added
+- `lake-site/` is the lake's deploy directory. `_headers` (data files immutable for a year, the catalog `no-cache`) and `404.html` are committed; `catalog.duckdb` and `duckdata/` are what `dd-flock build` stages there, and are git-ignored
+
+### `infra/`
+- OpenTofu for the Cloudflare side, its state in an R2 bucket (`backend.tf`). `modules/pages_site` is one static site: a direct-upload Pages project, the proxied CNAME that points a hostname at it, and that hostname as the project's custom domain, created after the CNAME. `main.tf` instantiates it four times (`module.site`, `module.lake`, `module.console`, `module.notebook`) and holds what only the lake needs, keyed to the host `lake.mallard.fish`: the cache rule that gets Range served, the CORS response headers, and the `OPTIONS` rewrite to the preflight Worker (`cors-preflight.js`) with its route. Its comments record what was measured. See "Publishing" below
+
 ## Rebuilding the lake from nothing
 
 The short form; the commands per dataset, the rules and the verification queries are in `packages/dd_scrape/README.md` ("Full rebuild"). Run from the repo root (the lake path and `.cache` are cwd-relative), never with `python -O` (the checks are `assert`s). Needs about 30 GB of cache and 35 GB of lake; about 35-40 minutes with the five BLS and HMDA datasets in parallel.
@@ -85,35 +92,50 @@ just refresh fred-catalog fred-series # needs FRED_API_KEY; about 5 hours: ~100 
 
 ## Publishing
 
-The lake is served read-only from Cloudflare Pages at `https://mallard.fish` (project `duckdata`, declared in `infra/`). The page there is the lake console (`packages/dd_console`), and any DuckDB attaches the lake with no credentials:
+Four Cloudflare Pages projects, one per host, each deployed by its own script. `infra/` declares them with OpenTofu: one module, `infra/modules/pages_site` (a direct-upload project, its proxied CNAME and its custom domain), instantiated once per site, and `tofu output sites` lists them.
+
+| Host | Pages project | Deploy directory | Recipe |
+|---|---|---|---|
+| `https://mallard.fish` | `duckdata-site` | `site/`: the landing page that explains the project, deployed as committed, no build | `just publish-site` (`scripts/publish-site.sh`) |
+| `https://lake.mallard.fish` | `duckdata-lake` | `lake-site/`: `_headers` and `404.html` are committed, `catalog.duckdb` and `duckdata/` are staged by `dd-flock build` and git-ignored | `just publish-lake [--verify]` (`scripts/publish-lake.sh`) |
+| `https://console.mallard.fish` | `duckdata-console` | `packages/dd_console/dist/`: the lake console, built by the script | `just publish-console` (`scripts/publish-console.sh`) |
+| `https://notebook.mallard.fish` | `duckdata-notebook` | `notebook-site/`: the JupyterLite site, built by the script | `just publish-notebooks` (`scripts/publish-notebooks.sh`) |
+
+The lake is served read-only, and a DuckDB 2.0.1 or newer (the lake is written with 2.0.1; 1.5.1 refuses its catalog) attaches it with no credentials:
 
 ```sql
-attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
+attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only);
 from duckdata.data.bls.ces.annual limit 10;
 ```
 
 ```sh
-just publish                          # asks first; scripts/publish-pages.sh: build the console and dd-flock build into site/, then wrangler pages deploy site (needs CLOUDFLARE_API_TOKEN)
-just publish --verify                 # then dd-flock verify the published lake against the local one (downloads ~14 GB, ~6 min)
+just publish                          # asks once, then all four: the lake, the landing page, the console, the notebooks (needs CLOUDFLARE_API_TOKEN)
+just publish --verify                 # the same, but dd-flock verify the published lake against the local one before the other three (downloads the whole published lake)
+just publish-lake                     # asks first; scripts/publish-lake.sh: dd-flock build into lake-site/, then wrangler pages deploy lake-site; takes --verify too
+just publish-site                     # asks first; scripts/publish-site.sh: wrangler pages deploy site, refused if site/ differs from HEAD
+just publish-console                  # asks first; scripts/publish-console.sh: pnpm build with VITE_LAKE_URL=https://lake.mallard.fish/, then wrangler pages deploy
 ```
 
-- Every deployment lists the whole lake, but wrangler uploads only the files Cloudflare does not hold yet: a publish with no lake change uploads just the rebuilt catalog (~10 MB), while a first upload of the whole lake takes about an hour at ~4 MB/s
+- A deployment is one project's full manifest, so a publish of one site never restages or replaces another. Only `publish-lake` needs the lake and Postgres
+- Every lake deployment lists the whole lake, but wrangler uploads only the files Cloudflare does not hold yet: a publish with no lake change uploads just the rebuilt catalog (12.6 MB on 2026-12-10), while the first upload to an empty project sends the whole lake (45.7 GB in 3,741 files on 2026-12-10)
 - The published lake has one snapshot (no time travel); the local lake keeps its history
-- A Cache Rule on the zone (`infra/main.tf`) makes `/duckdata/*` and `/catalog.duckdb` cacheable, which is what gets HTTP Range served: DuckDB reads only the byte ranges it needs (an attach plus a query of `ces.annual` is 19 ranged GETs, 5.8 MB). Without it Pages answers a ranged GET with the whole file. The catalog stays `no-cache` and is revalidated on every request, so a publish needs no cache purge. `site/404.html` is load-bearing: without it Pages answers a missing file with `index.html` and a 200
-- Browsers on other origins can read the lake: zone rules in `infra/` add CORS headers to the lake files (never exposing `ETag`) and answer CORS preflights with a small Worker, which GET and HEAD never reach (`docs/dev/lake-patterns.md`, "Publishing")
+- A Cache Rule on the zone (`infra/main.tf`) makes everything on `lake.mallard.fish` cacheable, which is what gets HTTP Range served: DuckDB reads only the byte ranges it needs (an attach plus a query of `ces.annual` was 19 ranged GETs, 5.8 MB). Without it Pages answers a ranged GET with the whole file, as it does at the project's `pages.dev` name, where no zone rule applies: read the lake at `lake.mallard.fish` only. The catalog stays `no-cache` and is revalidated on every request, so a publish needs no cache purge
+- Every deploy directory carries a `404.html` (`site/404.html`, `lake-site/404.html`, `packages/dd_console/pages/404.html`, `jupyterlite/404.html`), and each is load-bearing: without it Pages answers a missing path with `index.html` and a 200
+- The console and the notebooks read the lake from other origins, as any browser page may: zone rules in `infra/` add CORS headers to everything on `lake.mallard.fish` (never exposing `ETag`) and answer CORS preflights with a small Worker, which GET and HEAD never reach (`docs/dev/lake-patterns.md`, "Publishing")
 
 ### Notebooks
 
-`https://notebook.mallard.fish` is a JupyterLite site: Jupyter with a Pyodide kernel (CPython 3.14, duckdb, polars) running entirely in the visitor's browser, opening `welcome.ipynb`. It is a separate Pages project (`duckdata-notebook`, declared in `infra/`), so publishing it never touches the lake.
+`https://notebook.mallard.fish` is a JupyterLite site: Jupyter with a Pyodide kernel (CPython 3.14, duckdb, polars) running entirely in the visitor's browser, opening `welcome.ipynb`. It is a Pages project of its own (`duckdata-notebook`, declared in `infra/`), so publishing it never touches the lake, which a notebook reads cross-origin from `https://lake.mallard.fish/`.
 
 ```sh
+just notebooks-duckdb                 # once: build the kernel's duckdb wheel into dist/duckdb-pyodide (about 5 minutes cold); a site build fails without it
 just notebooks-dev                    # build into notebook-site/ (scripts/publish-notebooks.sh --build-only) and serve it as Pages would on http://localhost:8844/
 just publish-notebooks                # asks first; scripts/publish-notebooks.sh: build, check, then wrangler pages deploy (needs CLOUDFLARE_API_TOKEN; not the lake or Postgres)
 ```
 
-- `import duckdb`, `import polars` and `from ddb_notebook_host import Lake` need no `%pip install`: the first two come with Pyodide, and the publish script builds the third as a wheel (`uv build --package ddb-notebook-host`) that the site's `pyodide-lock.json` lists
+- `import duckdb`, `import polars` and `from ddb_notebook_host import Lake` need no `%pip install`: polars comes with Pyodide, and the site's `pyodide-lock.json` lists the other two as the site's own wheels: the duckdb that `just notebooks-duckdb` builds (the lake's DuckDB, 2.0.1, in place of Pyodide's 1.5.1) and the `ddb-notebook-host` the publish script builds (`uv build --package ddb-notebook-host`)
 - `jupyterlite/` configures the site; `notebooks/` is published whole as the site's files, so put nothing else there. A deploy refuses a `notebooks/` that differs from HEAD
-- A committed notebook has no outputs or execution counts, the full `language_info` the kernel reports (copy `welcome.ipynb`'s, or it opens marked unsaved), an ASCII name at the top of `notebooks/`, and code that runs on the kernel's Python 3.14, duckdb 1.5.1 and polars 1.33.1 (ruff checks `notebooks/` as py314)
+- A committed notebook has no outputs or execution counts, the full `language_info` the kernel reports (copy `welcome.ipynb`'s, or it opens marked unsaved), an ASCII name at the top of `notebooks/`, and code that runs on the kernel's Python 3.14, duckdb 2.0.1 and polars 1.33.1 (ruff checks `notebooks/` as py314)
 - A visitor's saved copy of a notebook lives in their browser and shadows the published one from then on; autosave is off, so only an explicit save makes one. Changing `contentsStorageName` in `jupyterlite/jupyter-lite.json` shows every visitor the published notebooks again but hides everything they saved: do it only when a republished notebook must reach them
 - The patterns tried and their measurements are in `docs/dev/notebook-patterns.md`
 

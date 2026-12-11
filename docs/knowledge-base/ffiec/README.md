@@ -59,7 +59,7 @@ The public Transmittal Sheet. One row per filing institution per year: `lei`, th
 How many applications and originations were there each year, and what share of decided applications was denied? 2025: 11,766,671 applications, 6,827,891 originations, 22.6% denied (the CFPB's denominator: originated, approved not accepted, denied).
 
 ```sql
-attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
+attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only);
 
 select activity_year,
        count(*) as records,

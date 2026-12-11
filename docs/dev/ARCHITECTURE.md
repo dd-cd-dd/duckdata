@@ -66,12 +66,16 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 
 ## Publishing
 
-The local lake is canonical. `scripts/publish-pages.sh` rebuilds `site/` from it, builds the lake
-console (`packages/dd_console`) in as the site's page, and deploys that to Cloudflare Pages, where any
-DuckDB reads it at `https://mallard.fish` and a browser opens the console there. The patterns tried and their
-measurements are in [lake-patterns.md](lake-patterns.md#publishing). `scripts/publish-notebooks.sh` deploys a
-JupyterLite site to a separate Pages project at `https://notebook.mallard.fish`, whose in-browser kernel reads the
-lake cross-origin ([notebook-patterns.md](notebook-patterns.md)).
+The local lake is canonical. `scripts/publish-lake.sh` rebuilds `lake-site/` from it and deploys that to
+Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
+a Pages project to itself, and three more sites each have their own: the landing page that explains the project
+(`site/`, `https://mallard.fish`, `scripts/publish-site.sh`), the lake console (`packages/dd_console`,
+`https://console.mallard.fish`, `scripts/publish-console.sh`) and a JupyterLite site
+(`https://notebook.mallard.fish`, `scripts/publish-notebooks.sh`,
+[notebook-patterns.md](notebook-patterns.md)). The console and the notebook kernel run DuckDB in the browser and
+read the lake cross-origin. `infra/` declares the four projects as instances of one OpenTofu module,
+`infra/modules/pages_site`, and the zone rules that only the lake needs. The patterns tried and their
+measurements are in [lake-patterns.md](lake-patterns.md#publishing).
 
 ```mermaid
 flowchart LR
@@ -80,46 +84,51 @@ flowchart LR
         parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>live and ended files"/]
     end
 
-    subgraph site["site/ · the Pages deploy directory"]
-        catalog[("catalog.duckdb<br/>DuckDB-file copy, latest snapshot only<br/>data_path https://mallard.fish/duckdata/")]
+    subgraph site["lake-site/ · the lake's Pages deploy directory"]
+        catalog[("catalog.duckdb<br/>DuckDB-file copy, latest snapshot only<br/>data_path https://lake.mallard.fish/duckdata/")]
         site_parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>hardlinks to the live files only"/]
         static["_headers · 404.html<br/>checked in"]
-        console["index.html · assets/<br/>the lake console, built from packages/dd_console"]
     end
 
-    pages["Cloudflare Pages<br/>project duckdata<br/>ignores Range"]
+    pages["Cloudflare Pages<br/>project duckdata-lake<br/>ignores Range"]
 
-    rule{{"zone Cache Rule · infra/main.tf<br/>/duckdata/* and /catalog.duckdb<br/>cacheable, TTLs from _headers"}}
-    cache[("Cloudflare zone cache<br/>mallard.fish<br/>serves Range")]
+    rule{{"zone Cache Rule · infra/main.tf<br/>host lake.mallard.fish<br/>cacheable, TTLs from _headers"}}
+    cache[("Cloudflare zone cache<br/>lake.mallard.fish<br/>serves Range")]
 
-    client(["DuckDB<br/>attach 'ducklake:https://mallard.fish/catalog.duckdb'"])
+    client(["DuckDB<br/>attach 'ducklake:https://lake.mallard.fish/catalog.duckdb'"])
+    console(["console.mallard.fish<br/>the lake console, Pages project duckdata-console"])
     notebook(["notebook.mallard.fish<br/>JupyterLite, Pages project duckdata-notebook"])
+    landing(["mallard.fish<br/>the landing page, Pages project duckdata-site"])
 
     sqlite -- "dd-flock build" --> catalog
     parquet -- "dd-flock build" --> site_parquet
     catalog -- "wrangler pages deploy<br/>uploads only new content" --> pages
     site_parquet --> pages
     static --> pages
-    console --> pages
     pages -- "miss: whole file<br/>catalog: revalidated every request" --> cache
     rule -. "makes cacheable" .-> cache
     cache <-- "HEAD: Content-Length<br/>GET Range: bytes=a-b → 206" --> client
+    cache <-- "cross-origin: CORS headers" --> console
     cache <-- "cross-origin: CORS headers<br/>OPTIONS → preflight Worker, 204" --> notebook
+    landing -. "links" .-> console
+    landing -. "links" .-> notebook
 ```
 
 - **Build** (`dd-flock build`): the Postgres catalog is copied into a DuckDB file, because a browser reads
-  only a file over HTTPS. The copy's data path is the site's URL and it is expired to the
+  only a file over HTTPS. The copy's data path is the lake's URL and it is expired to the
   latest snapshot, so it names exactly the live data and delete files; those are hardlinked into
-  `site/duckdata/` at the same relative paths. The published lake has no time travel.
-- **Deploy** (`wrangler pages deploy site`): every deployment lists the whole site, but only files
+  `lake-site/duckdata/` at the same relative paths. The published lake has no time travel.
+- **Deploy** (`wrangler pages deploy lake-site`): every deployment lists the whole lake, but only files
   Cloudflare does not hold yet are uploaded. A publish with no lake change sends just the catalog.
+  The other three sites are deployed the same way, each to its own project, so none restages the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not
   cacheable by default, so without the Cache Rule Pages answers every ranged GET with the whole
   file. DuckDB HEADs a file for its length, then GETs one byte range at a time, each answered 206.
   `_headers` sets the TTLs the rule respects: a data file is `immutable` for a year (its name is
   never reused), and the catalog is `no-cache`, revalidated against Pages on every request, so a
-  publish is visible at once with no purge.
-- **Check** (`scripts/publish-pages.sh --verify`): `dd-flock verify` compares every table of the
+  publish is visible at once with no purge. Zone rules are keyed to the host, so the lake is read at
+  `lake.mallard.fish` and never at the project's `pages.dev` name.
+- **Check** (`scripts/publish-lake.sh --verify`): `dd-flock verify` compares every table of the
   published lake with the local one.
 
 ## Schema hierarchy

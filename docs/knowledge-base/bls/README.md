@@ -49,7 +49,7 @@ One row per month: the percent of the survey sample collected by the first, seco
 How many jobs did the economy add each month over the past year, and how broad-based was it?
 
 ```sql
-attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
+attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only);
 
 select m.date,
        m.employment,
@@ -139,7 +139,7 @@ The current BLS `time.series` release in long form: one row per (`series_id`, `y
 How did median pay move from 2022 to 2024 in the ten largest occupations (one methodology panel)?
 
 ```sql
-attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
+attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only);
 
 select occupation_code, occupation_name,
        max(employment) filter (year = 2024) as employment_2024,
@@ -207,7 +207,7 @@ Annual averages on the same keys without the quarter: average establishments, av
 Which private sectors are adding or losing jobs, latest quarter against a year earlier?
 
 ```sql
-attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
+attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only);
 
 select c.industry_name,
        c.employment_month3 as jobs,
@@ -287,7 +287,7 @@ One row per month, `universe` (`states`: 50 states + DC; `msas`: 387 U.S. MSAs) 
 Which states grew jobs fastest over the last 12 months (seasonally adjusted total nonfarm)?
 
 ```sql
-attach 'ducklake:https://mallard.fish/catalog.duckdb' as duckdata (read_only);
+attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only);
 
 select state_name,
        employment_seasonally_adjusted as jobs,
