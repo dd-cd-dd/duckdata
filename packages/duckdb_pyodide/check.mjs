@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
 const site = resolve(process.argv[2] ?? join(repo, "notebook-site"));
-const { chromium } = createRequire(join(repo, "packages/dd_console/package.json"))(
+const { chromium } = createRequire(join(repo, "apps/dd-console/package.json"))(
   "@playwright/test",
 );
 const parse = (text) => JSON.parse(/^CHECK (\{.*\})$/m.exec(text)?.[1] ?? "null");

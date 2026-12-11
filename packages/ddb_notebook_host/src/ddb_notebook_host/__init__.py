@@ -15,7 +15,7 @@ import polars as pl
 from pyodide.code import run_js
 from pyodide.ffi import to_js
 
-# Must match @duckdb/duckdb-wasm in packages/dd_console/package.json: the console's DuckDB.
+# Must match @duckdb/duckdb-wasm in apps/dd-console/package.json: the console's DuckDB.
 DUCKDB_WASM_VERSION = "1.33.1-dev115.0"
 _DIST = f"https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@{DUCKDB_WASM_VERSION}/dist"
 
@@ -63,7 +63,7 @@ class Lake:
             f"{_DIST}/duckdb-browser-blocking.mjs/+esm", f"{_DIST}/duckdb-base.wasm"
         )
         for statement in (
-            # As the console does (packages/dd_console/src/shared/sql.ts): with no spilling, an
+            # As the console does (apps/dd-console/src/shared/sql.ts): with no spilling, an
             # over-limit query fails with DuckDB's Out of Memory Error instead of growing the tab.
             "SET memory_limit = '2GB'",
             "SET max_temp_directory_size = '0GB'",

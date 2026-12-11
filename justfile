@@ -116,7 +116,7 @@ check: _console-deps
     uv run ruff format --check || failed+=('ruff format')
     uv run ruff check || failed+=('ruff check')
     uv run sqlfluff lint . || failed+=(sqlfluff)
-    pnpm --dir packages/dd_console check || failed+=(console)
+    pnpm --dir apps/dd-console check || failed+=(console)
     if (( ${#failed[@]} )); then
       printf 'failed: %s\n' "${failed[*]}" >&2
       echo 'just fix applies what can be fixed automatically' >&2
@@ -131,7 +131,7 @@ fix: _console-deps && check
     -uv run ruff check --fix --quiet
     uv run ruff format
     -uv run sqlfluff fix . --quiet
-    -pnpm --dir packages/dd_console fix
+    -pnpm --dir apps/dd-console fix
 
 # A test that needs a lake gets a database of its own on a throwaway Postgres container that the
 # tests start themselves (conftest.py, testcontainers): Docker must be up, but not the compose
@@ -147,31 +147,31 @@ test *args:
 # --frozen-lockfile: install exactly the pinned versions and fail rather than rewrite pnpm-lock.yaml.
 [private]
 _console-deps:
-    pnpm --dir packages/dd_console install --frozen-lockfile
+    pnpm --dir apps/dd-console install --frozen-lockfile
 
 # The hardlinks need .lake on the same filesystem as duckdata/. Rerun after the lake changes: the
 # console then reports the lake was republished.
-[doc('Publish the local lake into packages/dd_console/.lake, served by vite at http://localhost:5173/')]
+[doc('Publish the local lake into apps/dd-console/.lake, served by vite at http://localhost:5173/')]
 [group('console')]
 console-lake: postgres
-    uv run dd-flock build http://localhost:5173/duckdata/ --out packages/dd_console/.lake
+    uv run dd-flock build http://localhost:5173/duckdata/ --out apps/dd-console/.lake
 
 [doc('Serve the lake console over the freshly published local lake on http://localhost:5173/')]
 [group('console')]
 console-dev: _console-deps console-lake
-    pnpm --dir packages/dd_console dev
+    pnpm --dir apps/dd-console dev
 
 [doc('Run the console unit tests (vitest, real duckdb-wasm in Node); args filter them')]
 [group('console')]
 console-test *args: _console-deps
-    pnpm --dir packages/dd_console test "$@"
+    pnpm --dir apps/dd-console test "$@"
 
 # Playwright starts its own vite on 5173 (strictPort, never reusing one) and servers on 8841-8843.
 [doc('Run the console end-to-end tests (Playwright, headless Chromium) on the published local lake; args go to playwright')]
 [group('console')]
 console-e2e *args: _console-deps console-lake
     @! (exec 3<>/dev/tcp/localhost/5173) 2>/dev/null || { echo 'port 5173 is in use (a running just console-dev?): stop it, playwright serves its own' >&2; exit 1; }
-    pnpm --dir packages/dd_console e2e "$@"
+    pnpm --dir apps/dd-console e2e "$@"
 
 # wrangler's Pages emulation rather than `jupyter lite serve`, so a missing path gets 404.html and
 # /lab/index.html redirects to /lab/ as published. The kernel still needs the internet: Pyodide

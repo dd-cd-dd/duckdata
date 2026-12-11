@@ -1,4 +1,4 @@
-# dd_console: the lake console
+# dd-console: the lake console
 
 A SQL console over the published duckdata DuckLake that runs entirely in the browser. DuckDB
 (duckdb-wasm, blocking build) runs in a module Web Worker, results are stored in OPFS keyed by a
@@ -19,14 +19,14 @@ was run now (FRESH) or read back from this browser (CACHED, not re-run).
 
 From the repo root (the lake path is cwd-relative). Needs node >= 24 and pnpm 11.17.0.
 
-| Recipe              | What it does                                                                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just console-lake` | Publishes the local lake into `packages/dd_console/.lake` with `dd-flock build` (catalog copy + hardlinked parquet; `.lake` must be on the lake's filesystem) |
-| `just console-dev`  | Installs, publishes the lake, and serves the console and the lake on http://localhost:5173/                                                                   |
-| `just console-test` | vitest unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                                                      |
-| `just console-e2e`  | Publishes the lake, then runs Playwright in headless Chromium against it; refuses to start while port 5173 is taken (Playwright serves its own Vite)          |
-| `just check`        | Read-only: with the Python checks, svelte-check, `tsc` for the worker, node and e2e projects, eslint, prettier (`pnpm check`)                                 |
-| `just fix`          | `pnpm fix` (prettier, eslint fixes) and the Python and SQL fixers, then `just check`                                                                          |
+| Recipe              | What it does                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just console-lake` | Publishes the local lake into `apps/dd-console/.lake` with `dd-flock build` (catalog copy + hardlinked parquet; `.lake` must be on the lake's filesystem) |
+| `just console-dev`  | Installs, publishes the lake, and serves the console and the lake on http://localhost:5173/                                                               |
+| `just console-test` | vitest unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                                                  |
+| `just console-e2e`  | Publishes the lake, then runs Playwright in headless Chromium against it; refuses to start while port 5173 is taken (Playwright serves its own Vite)      |
+| `just check`        | Read-only: with the Python checks, svelte-check, `tsc` for the worker, node and e2e projects, eslint, prettier (`pnpm check`)                             |
+| `just fix`          | `pnpm fix` (prettier, eslint fixes) and the Python and SQL fixers, then `just check`                                                                      |
 
 `pnpm fix` formats and applies lint fixes. `pnpm build` writes `dist/`, the whole deployment:
 `index.html`, the hashed `assets/`, and Cloudflare Pages' own `_headers` and `404.html`, which the
@@ -370,7 +370,7 @@ with `just console-dev` and Chrome DevTools. Pausing the engine worker (Sources 
    `· no reply from engine for N s` and [Restart engine], which starts a new engine and fails the
    run with `engine restarted before the run finished`.
 5. **Republish check.** With the engine ready, rerun `just console-lake` (a new catalog file), or
-   `touch packages/dd_console/.lake/catalog.duckdb` (the same bytes under a new ETag). The next [Run] reads `Not run: the lake was republished —
+   `touch apps/dd-console/.lake/catalog.duckdb` (the same bytes under a new ETag). The next [Run] reads `Not run: the lake was republished —
 reattach first`, the ENGINE line says `Lake was republished since this engine attached`, and
    [Reattach] boots a new engine on the new catalog.
 6. **Two tabs.** Run a query in one tab, then the same SQL in a second: it is CACHED there too. Run

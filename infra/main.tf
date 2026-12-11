@@ -45,7 +45,7 @@ module "lake" {
   hostname     = "lake.${data.cloudflare_zone.mallard_fish.name}"
 }
 
-# The lake console, which reads the lake cross-origin: packages/dd_console/dist/, by
+# The lake console, which reads the lake cross-origin: apps/dd-console/dist/, by
 # scripts/publish-console.sh.
 module "console" {
   source       = "./modules/pages_site"

@@ -12,8 +12,8 @@ __pycache__/
 /lake-site/duckdata/
 .wrangler/
 node_modules/
-/packages/dd_console/.lake/
-/packages/dd_console/dist/
+/apps/dd-console/.lake/
+/apps/dd-console/dist/
 /notebook-site/
 /dist/
 /.jupyterlite.doit.db

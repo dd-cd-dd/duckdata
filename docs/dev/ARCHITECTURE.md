@@ -69,7 +69,7 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 The local lake is canonical. `scripts/publish-lake.sh` rebuilds `lake-site/` from it and deploys that to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
 a Pages project to itself, and three more sites each have their own: the landing page that explains the project
-(`site/`, `https://mallard.fish`, `scripts/publish-site.sh`), the lake console (`packages/dd_console`,
+(`site/`, `https://mallard.fish`, `scripts/publish-site.sh`), the lake console (`apps/dd-console`,
 `https://console.mallard.fish`, `scripts/publish-console.sh`) and a JupyterLite site
 (`https://notebook.mallard.fish`, `scripts/publish-notebooks.sh`,
 [notebook-patterns.md](notebook-patterns.md)). The console and the notebook kernel run DuckDB in the browser and

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publish the lake console to the duckdata-console Pages project (production,
-# https://console.mallard.fish). The console (packages/dd_console) is a static page; it reads the
+# https://console.mallard.fish). The console (apps/dd-console) is a static page; it reads the
 # lake cross-origin from https://lake.mallard.fish/, a URL baked in at build time from
 # VITE_LAKE_URL (unset, as in dev and the tests, the console reads the lake beside it; ?lake=
 # overrides either). So this needs neither the lake nor Postgres, and never touches the lake's
@@ -9,11 +9,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# -eq 0 ]] || { echo 'usage: publish-console.sh' >&2; exit 2; }
 lake=https://lake.mallard.fish/
-dist=packages/dd_console/dist
-pnpm --dir packages/dd_console install --frozen-lockfile
+dist=apps/dd-console/dist
+pnpm --dir apps/dd-console install --frozen-lockfile
 # vite empties dist/ first, so nothing of an earlier build is deployed.
-VITE_LAKE_URL=$lake pnpm --dir packages/dd_console build
-# The build itself emits 404.html and _headers, copied from packages/dd_console/pages/
+VITE_LAKE_URL=$lake pnpm --dir apps/dd-console build
+# The build itself emits 404.html and _headers, copied from apps/dd-console/pages/
 # (vite.config.ts). 404.html is load-bearing: without it Pages answers a missing path with
 # index.html and a 200. _headers makes the content-hashed /assets/* immutable and has the page that
 # names them revalidated on every visit, or a returning browser keeps an old console.
@@ -29,7 +29,7 @@ awk '$0 == "/assets/*" { rule = 1; next }
      END { exit !found }' "$dist/_headers" ||
   { echo "$dist/_headers does not make /assets/* immutable" >&2; exit 1; }
 grep -rqF "$lake" "$dist/assets" "$dist/index.html" ||
-  { echo "the build does not name $lake: packages/dd_console ignored VITE_LAKE_URL" >&2
+  { echo "the build does not name $lake: apps/dd-console ignored VITE_LAKE_URL" >&2
     exit 1; }
 [[ ! -e $dist/catalog.duckdb && ! -e $dist/duckdata ]] ||
   { echo "$dist holds a lake: the console is deployed without one" >&2; exit 1; }
