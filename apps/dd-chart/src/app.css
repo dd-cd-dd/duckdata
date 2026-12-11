@@ -1,6 +1,4 @@
-/* Tailwind is what LayerChart's examples size and style charts with (class="h-[300px]"). */
+/* LayerChart's examples size charts with Tailwind classes (class="h-[300px]"); its colours fall back to currentColor. */
 @import "tailwindcss";
-/* LayerChart's cascade layer order; its colours fall back to currentColor, so no theme is needed. */
 @import "layerchart/core.css";
-/* Dashboards are Svelte files: scan them for utility classes. */
 @source "./dashboards";
