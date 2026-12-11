@@ -1,10 +1,8 @@
-// Static colour palettes shared by every dashboard: plain hex arrays for LayerChart's cRange or d3 scales.
-// Add new palettes beside these, and reuse an existing one where it fits.
+// Static palettes shared by every dashboard. Add new ones beside these; reuse one where it fits.
 
-// Plotly's default "plotly" template, which its "presentation" template layers on without adding colours.
+// Plotly's default template (its "presentation" template adds no colours): colorway, Plasma, PiYG.
 // Source: github.com/plotly/plotly.py plotly/package_data/templates/plotly.json
 export const plotly = {
-  // layout.colorway (px.colors.qualitative.Plotly)
   categorical: [
     "#636efa",
     "#ef553b",
@@ -17,7 +15,6 @@ export const plotly = {
     "#ff97ff",
     "#fecb52",
   ],
-  // colorscale.sequential: Plasma, evenly spaced, low to high
   sequential: [
     "#0d0887",
     "#46039f",
@@ -30,7 +27,6 @@ export const plotly = {
     "#fdca26",
     "#f0f921",
   ],
-  // colorscale.diverging: PiYG, evenly spaced, neutral #f7f7f7 at the midpoint
   diverging: [
     "#8e0152",
     "#c51b7d",
