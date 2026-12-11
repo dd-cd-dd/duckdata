@@ -1,0 +1,47 @@
+# duckdata
+
+| Link | What it is |
+| --- | --- |
+| [mallard.fish](https://mallard.fish) | Landing page |
+| [docs.mallard.fish](https://docs.mallard.fish) | These docs |
+| [console.mallard.fish](https://console.mallard.fish) | Lake console: SQL over the lake in the browser |
+| [notebook.mallard.fish](https://notebook.mallard.fish) | JupyterLite notebooks over the lake |
+| [lake.mallard.fish/catalog.duckdb](https://lake.mallard.fish/catalog.duckdb) | The lake: `attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only)` |
+| [Architecture](dev/ARCHITECTURE.md) | Source -> cache -> raw -> data, and the `dd_*` lineage columns |
+| [Extraction patterns](dev/extraction-patterns.md) | Finding, downloading and landing source files: used and rejected |
+| [Lake patterns](dev/lake-patterns.md) | Talking to DuckLake: used and rejected, with measurements |
+| [Clean-table patterns](dev/clean-table-patterns.md) | Raw to analysis-ready tables: used and rejected |
+| [Notebook patterns](dev/notebook-patterns.md) | Building and serving the JupyterLite site |
+| [Concurrency](dev/concurrency.md) | How loads stay atomic without our own coordination |
+| [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
+| [Sourcing: FFIEC](sourcing/ffiec/README.md) | Extracting HMDA from the CFPB-run FFIEC platform |
+| [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
+| [Knowledge base: BLS](knowledge-base/bls/README.md) | What the BLS tables mean and how to query them |
+| [Knowledge base: FFIEC](knowledge-base/ffiec/README.md) | What the HMDA tables mean and how to query them |
+| [Knowledge base: FRED](knowledge-base/fred/README.md) | What the FRED tables mean and how to query them |
+| [DuckLake specification](https://ducklake.select/docs/stable/specification/introduction) | The lakehouse format the lake is written in |
+| [DuckLake docs](https://ducklake.select/docs/stable/) | Using DuckLake from DuckDB |
+| [DuckDB](https://duckdb.org/) | In-process SQL engine behind every load and query |
+| [DuckDB-Wasm](https://duckdb.org/docs/stable/clients/wasm/overview) | DuckDB in the browser, powering the console |
+| [PostgreSQL](https://www.postgresql.org/) | The DuckLake catalog database writes go through |
+| [Polars](https://pola.rs/) | DataFrame library for extraction and cleaning |
+| [Narwhals](https://narwhals-dev.github.io/narwhals/) | DataFrame-agnostic API for the clean tables |
+| [Cyclopts](https://cyclopts.readthedocs.io/en/stable/) | CLI framework for every command |
+| [uv](https://docs.astral.sh/uv/) | Python package manager and workspace |
+| [Pyrefly](https://pyrefly.org/) | Python type checker |
+| [Ruff](https://docs.astral.sh/ruff/) | Python linter and formatter |
+| [SQLFluff](https://www.sqlfluff.com/) | SQL linter |
+| [just](https://just.systems/) | Command runner driving the repo |
+| [JupyterLite](https://jupyterlite.readthedocs.io/en/stable/) | Jupyter running entirely in the browser |
+| [Pyodide](https://pyodide.org/en/stable/) | CPython in WebAssembly, the notebook kernel |
+| [OpenTofu](https://opentofu.org/) | Infrastructure as code for the sites |
+| [Cloudflare Pages](https://developers.cloudflare.com/pages/) | Static hosting for all five hosts |
+| [Wrangler](https://developers.cloudflare.com/workers/wrangler/) | Cloudflare CLI that deploys the sites |
+| [Vite+](https://viteplus.dev/) | Unified web toolchain for the JS apps |
+| [Astro](https://astro.build/) | Static site generator for these docs |
+| [Pagefind](https://pagefind.app/) | Static full-text search for these docs |
+| [Svelte](https://svelte.dev/) | UI framework for the console |
+| [FRED](https://fred.stlouisfed.org/) | Federal Reserve Economic Data, St. Louis Fed |
+| [BLS](https://www.bls.gov/) | U.S. Bureau of Labor Statistics |
+| [FFIEC](https://www.ffiec.gov/) | Federal Financial Institutions Examination Council |
+| [FFIEC HMDA platform](https://ffiec.cfpb.gov/) | HMDA data, published by the CFPB for the FFIEC |
