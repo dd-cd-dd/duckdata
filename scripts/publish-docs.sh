@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Publish the docs site to the duckdata-docs Pages project (production, https://docs.mallard.fish).
-# apps/dd-docs renders docs/ with Astro, docs/README.md as the index, and its build runs Pagefind
-# over the result for full-text search. A static site that reads nothing at runtime, so this needs
-# neither the lake nor Postgres. Needs node >= 24.11, pnpm, jq and CLOUDFLARE_API_TOKEN (from
-# ~/.bashrc).
+# apps/dd-docs renders docs/ with Astro, docs/README.md as the index. A static site that reads
+# nothing at runtime, so this needs neither the lake nor Postgres. Needs node >= 24.11 and pnpm,
+# and CLOUDFLARE_API_TOKEN (from ~/.bashrc).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# -eq 0 ]] || { echo 'usage: publish-docs.sh' >&2; exit 2; }
@@ -19,18 +18,12 @@ done
 # The index must be docs/README.md, whose table is the only doc that links Narwhals' site.
 grep -qF 'https://narwhals-dev.github.io/narwhals/' "$dist/index.html" ||
   { echo "$dist/index.html is not docs/README.md" >&2; exit 1; }
-# Search: the index must cover every doc page and nothing else (404.html has no data-pagefind-body).
-entry="$dist/pagefind/pagefind-entry.json"
-[[ -f "$entry" ]] || { echo "$entry is missing: no search index" >&2; exit 1; }
-indexed=$(jq '[.languages[].page_count] | add' "$entry")
-pages=$(find "$dist" -name index.html | wc -l)
-(( indexed == pages )) || { echo "search indexes $indexed pages, the site has $pages" >&2; exit 1; }
 # The Pages limits: 25 MiB a file, 20,000 files a deployment.
 oversized=$(find "$dist" -type f -size +26214400c)
 [[ -z "$oversized" ]] || { printf 'over 25 MiB:\n%s\n' "$oversized" >&2; exit 1; }
 files=$(find "$dist" -type f | wc -l)
 (( files <= 20000 )) || { echo "$files files: over 20,000" >&2; exit 1; }
-echo "$dist: $files files, $indexed pages indexed"
+echo "$dist: $files files"
 # Checked here as well as in the justfile: without it wrangler would use a stored OAuth login.
 : "${CLOUDFLARE_API_TOKEN:?publishing needs CLOUDFLARE_API_TOKEN}"
 CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 \

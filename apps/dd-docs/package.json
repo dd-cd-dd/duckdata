@@ -5,7 +5,6 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build && pagefind --site dist",
-    "preview": "astro preview",
     "check": "astro check && eslint . --max-warnings 0 && vp fmt --check",
     "fix": "vp fmt && eslint . --fix"
   },

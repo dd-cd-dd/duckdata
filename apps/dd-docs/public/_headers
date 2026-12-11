@@ -1,8 +1,6 @@
 # Cloudflare Pages response headers for the docs site. astro build copies this file into dist/, and
 # dist/ is what gets deployed. Rules apply in file order, and a header set by two matching rules is
 # joined with a comma, so /_astro/* detaches the page rule's Cache-Control before setting its own.
-# The search index under /pagefind/ needs no rule of its own: /* covers it, Pagefind cache-busts
-# pagefind-entry.json itself and names its index chunks after their content.
 
 # Every page, and 404.html: revalidated on every visit, so a publish shows at once.
 /*
