@@ -35,6 +35,11 @@ ffiec_app: Final = App(
 )
 app.command(ffiec_app)
 
+type BlsFile = bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile
+type BlsTable = (
+    bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable
+)
+
 
 def _each[T: str](
     mode: Literal["read", "write"],
@@ -59,7 +64,7 @@ def _each[T: str](
 
 
 @bls_app.command(name="describe")
-def describe(*names: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile) -> None:
+def describe(*names: BlsFile) -> None:
     """Print each raw BLS table's row count and schema, checking it is what dd-clean expects.
 
     Run from the repo root; the lake is only read. One line per table on stdout, under its lake
@@ -76,17 +81,14 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile) ->
         lake.raw.bls.qcew (qcew.qtrly_singlefile, qcew.annual_singlefile, qcew.area_titles, ...).
         Defaults to every OEWS, CES and SAE file: QCEW is opt-in, as its fetch is.
     """
-    files: Mapping[bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile, bls.Table] = {
+    files: Mapping[BlsFile, bls.Table] = {
         **bls.OEWS_FILES,
         **bls.CES_FILES,
         **bls.SAE_FILES,
         **bls.QCEW_FILES,
     }
 
-    def one(
-        con: duckdb.DuckDBPyConnection,
-        name: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile,
-    ) -> None:
+    def one(con: duckdb.DuckDBPyConnection, name: BlsFile) -> None:
         lf: bls.LakeFrame = bls.scan(con, files[name])
         print(
             f"{files[name].name:<36} {len(lf.to_native()):>12,} rows  "
@@ -94,7 +96,7 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile) ->
             flush=True,
         )
 
-    todo: Sequence[bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile] = names or [
+    todo: Sequence[BlsFile] = names or [
         *bls.OEWS_FILES,
         *bls.CES_FILES,
         *bls.SAE_FILES,
@@ -102,11 +104,12 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile) ->
     _each("read", todo, one)
 
 
+type Wrote = Callable[[str, int], None]
+type Yearly = Callable[[list[int], Callable[[int], None]], None]
+
+
 def _qcew(
-    con: duckdb.DuckDBPyConnection,
-    table: bls.QcewTable,
-    yearly: Callable[[list[int], Callable[[int], None]], None],
-    wrote: Callable[[str, int], None],
+    con: duckdb.DuckDBPyConnection, table: bls.QcewTable, yearly: Yearly, wrote: Wrote
 ) -> None:
     """``build`` of one QCEW table: each wanted year through ``yearly``, a period at a time.
 
@@ -138,7 +141,7 @@ def _qcew(
 
 @bls_app.command(name="build")
 def build(
-    *tables: bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable,
+    *tables: BlsTable,
     year: Annotated[tuple[int, ...], Parameter(metavar="YYYY", show_default=False)] = (),
 ) -> None:
     """Build the tables of lake.data.bls.oews, .ces, .sae and .qcew from their lake.raw.bls twins.
@@ -189,14 +192,7 @@ def build(
     """
     wanted: list[int] = sorted(set(year))
 
-    def one(
-        con: duckdb.DuckDBPyConnection,
-        table: bls.OewsYearTable
-        | bls.OewsSeriesTable
-        | bls.CesTable
-        | bls.SaeTable
-        | bls.QcewTable,
-    ) -> None:
+    def one(con: duckdb.DuckDBPyConnection, table: BlsTable) -> None:
         def wrote(name: str, rows: int) -> None:
             """Print the ``rows`` a polars write landed in ``name``: a table, or a year of it."""
             print(f"{name:<40} {rows:>12,} rows", flush=True)
@@ -275,9 +271,12 @@ def build(
             ):
                 _qcew(con, table, yearly, wrote)
 
-    todo: Sequence[
-        bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable
-    ] = tables or [*bls.OEWS_TABLES, "oews.series", *bls.CES_TABLES, *bls.SAE_TABLES]
+    todo: Sequence[BlsTable] = tables or [
+        *bls.OEWS_TABLES,
+        "oews.series",
+        *bls.CES_TABLES,
+        *bls.SAE_TABLES,
+    ]
     _each("write", todo, one)
 
 
