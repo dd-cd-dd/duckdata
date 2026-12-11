@@ -15,6 +15,9 @@ qcew_tables := "qcew.national_quarterly qcew.state_quarterly qcew.county_quarter
 fred_tables := "series.observations series.series series._releases series._categories series._sources series._fred_tags"
 hmda_tables := "hmda.filers hmda.loans hmda.applicants hmda.underwriting hmda.repayment_terms hmda.origination_fees hmda.subject_properties hmda.census_tracts"
 
+# One pinned wrangler for every Pages deploy and for notebooks-dev.
+wrangler := "npx --yes wrangler@4.173.1"
+
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
 
@@ -200,7 +203,7 @@ _notebooks-build:
 notebooks-dev port="8844": _notebooks-build
     #!/usr/bin/env bash
     set -euo pipefail
-    npx --yes wrangler@4.154.0 pages dev notebook-site --port "$1"
+    {{ wrangler }} pages dev notebook-site --port "$1"
 
 # Not part of a site build: the wheel changes only with the lake's DuckDB or the kernel's Pyodide,
 # and a site build fails without it.
@@ -252,9 +255,9 @@ publish-lake *args: postgres
       jwt=$(curl -fsS -H @<(printf 'Authorization: Bearer %s' "$CLOUDFLARE_API_TOKEN") \
         "https://api.cloudflare.com/client/v4/accounts/$account/pages/projects/duckdata-lake/upload-token" |
         jq -er .result.jwt)
-      CF_PAGES_UPLOAD_JWT=$jwt timeout 29m npx --yes wrangler@4.154.0 pages project upload "$stage"
+      CF_PAGES_UPLOAD_JWT=$jwt timeout 29m {{ wrangler }} pages project upload "$stage"
     done
-    CLOUDFLARE_ACCOUNT_ID=$account npx --yes wrangler@4.154.0 pages deploy apps/lake-site \
+    CLOUDFLARE_ACCOUNT_ID=$account {{ wrangler }} pages deploy apps/lake-site \
       --project-name=duckdata-lake --branch=main --commit-dirty=true
     if [[ "${1:-}" == --verify ]]; then
       uv run dd-flock verify ducklake:https://lake.mallard.fish/catalog.duckdb
@@ -265,7 +268,7 @@ publish-lake *args: postgres
 publish-site:
     #!/usr/bin/env bash
     set -euo pipefail
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy site \
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy site \
       --project-name=duckdata-site --branch=main --commit-dirty=true
 
 # The build bakes in the lake's URL (VITE_LAKE_URL), which the console then reads cross-origin.
@@ -275,7 +278,7 @@ publish-console: _js-deps
     #!/usr/bin/env bash
     set -euo pipefail
     VITE_LAKE_URL=https://lake.mallard.fish/ pnpm exec vp run dd-console#build
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy apps/dd-console/dist \
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy apps/dd-console/dist \
       --project-name=duckdata-console --branch=main --commit-dirty=true
 
 [doc('Build the JupyterLite site and deploy it to https://notebook.mallard.fish (Cloudflare Pages)')]
@@ -283,7 +286,7 @@ publish-console: _js-deps
 publish-notebooks: _notebooks-build
     #!/usr/bin/env bash
     set -euo pipefail
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy notebook-site \
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy notebook-site \
       --project-name=duckdata-notebook --branch=main --commit-dirty=true
 
 [doc('Build the chart dashboards and deploy them to https://chart.mallard.fish (Cloudflare Pages)')]
@@ -292,7 +295,7 @@ publish-chart: _js-deps
     #!/usr/bin/env bash
     set -euo pipefail
     pnpm exec vp run dd-chart#build
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy apps/dd-chart/dist \
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy apps/dd-chart/dist \
       --project-name=duckdata-chart --branch=main --commit-dirty=true
 
 [doc('Build docs/ into the docs site and deploy it to https://docs.mallard.fish (Cloudflare Pages)')]
@@ -301,5 +304,5 @@ publish-docs: _js-deps
     #!/usr/bin/env bash
     set -euo pipefail
     pnpm exec vp run dd-docs#build
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy apps/dd-docs/dist \
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy apps/dd-docs/dist \
       --project-name=duckdata-docs --branch=main --commit-dirty=true
