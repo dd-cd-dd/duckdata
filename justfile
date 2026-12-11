@@ -203,12 +203,12 @@ notebooks-duckdb-check: _js-deps
     scripts/publish-notebooks.sh --build-only
     node packages/duckdb_pyodide/check.mjs
 
-# Production: four Pages projects, one host each (infra/main.tf), so a deploy of one cannot touch
+# Production: five Pages projects, one host each (infra/main.tf), so a deploy of one cannot touch
 # another's deployment. The lake goes first, as the console and the notebooks read it, and with
-# --verify nothing else is deployed over a lake that failed its check. One question for all four;
+# --verify nothing else is deployed over a lake that failed its check. One question for all five;
 # after a failure, rerun the recipe of the site that failed (each is safe to repeat).
-[confirm('Deploy the lake, the landing page, the console and the notebooks to production (https://lake.mallard.fish, https://mallard.fish, https://console.mallard.fish, https://notebook.mallard.fish)? [y/N]')]
-[doc('Deploy all four sites: the lake, then the landing page, the console and the notebooks (Cloudflare Pages); --verify diffs the published lake against the local one before the other three')]
+[confirm('Deploy the lake, the landing page, the console, the notebooks and the docs to production (https://lake.mallard.fish, https://mallard.fish, https://console.mallard.fish, https://notebook.mallard.fish, https://docs.mallard.fish)? [y/N]')]
+[doc('Deploy all five sites: the lake, then the landing page, the console, the notebooks and the docs (Cloudflare Pages); --verify diffs the published lake against the local one before the other four')]
 [group('publish')]
 publish *args: postgres
     @[[ $# -eq 0 || ( $# -eq 1 && $1 == --verify ) ]] || { echo 'publish takes no argument but --verify' >&2; exit 2; }
@@ -217,6 +217,7 @@ publish *args: postgres
     scripts/publish-site.sh
     scripts/publish-console.sh
     scripts/publish-notebooks.sh
+    scripts/publish-docs.sh
 
 # Production (duckdata-lake). wrangler uploads only the files Cloudflare lacks: a publish with no
 # lake change sends just the rebuilt catalog, while the first upload to an empty project sends the
@@ -257,3 +258,12 @@ publish-console:
 publish-notebooks:
     @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
     scripts/publish-notebooks.sh
+
+# Production (duckdata-docs). docs/ rendered by apps/dd-docs, docs/README.md as the index: this
+# needs neither the lake nor Postgres.
+[confirm('Deploy the docs site to production, https://docs.mallard.fish? [y/N]')]
+[doc('Build docs/ into the docs site and deploy it to https://docs.mallard.fish (Cloudflare Pages)')]
+[group('publish')]
+publish-docs:
+    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
+    scripts/publish-docs.sh

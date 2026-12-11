@@ -68,12 +68,13 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 
 The local lake is canonical. `scripts/publish-lake.sh` rebuilds `lake-site/` from it and deploys that to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
-a Pages project to itself, and three more sites each have their own: the landing page that explains the project
+a Pages project to itself, and four more sites each have their own: the landing page that explains the project
 (`site/`, `https://mallard.fish`, `scripts/publish-site.sh`), the lake console (`apps/dd-console`,
-`https://console.mallard.fish`, `scripts/publish-console.sh`) and a JupyterLite site
+`https://console.mallard.fish`, `scripts/publish-console.sh`), a JupyterLite site
 (`https://notebook.mallard.fish`, `scripts/publish-notebooks.sh`,
-[notebook-patterns.md](notebook-patterns.md)). The console and the notebook kernel run DuckDB in the browser and
-read the lake cross-origin. `infra/` declares the four projects as instances of one OpenTofu module,
+[notebook-patterns.md](notebook-patterns.md)) and these docs (`apps/dd-docs`, `https://docs.mallard.fish`,
+`scripts/publish-docs.sh`). The console and the notebook kernel run DuckDB in the browser and
+read the lake cross-origin. `infra/` declares the five projects as instances of one OpenTofu module,
 `infra/modules/pages_site`, and the zone rules that only the lake needs. The patterns tried and their
 measurements are in [lake-patterns.md](lake-patterns.md#publishing).
 
