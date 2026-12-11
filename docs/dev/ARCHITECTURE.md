@@ -73,10 +73,11 @@ a Pages project to itself, and four more sites each have their own: the landing 
 `https://console.mallard.fish`, `scripts/publish-console.sh`), a JupyterLite site
 (`https://notebook.mallard.fish`, `scripts/publish-notebooks.sh`,
 [notebook-patterns.md](notebook-patterns.md)) and these docs (`apps/dd-docs`, `https://docs.mallard.fish`,
-`scripts/publish-docs.sh`). The console and the notebook kernel run DuckDB in the browser and
-read the lake cross-origin. `infra/` declares the five projects as instances of one OpenTofu module,
-`infra/modules/pages_site`, and the zone rules that only the lake needs. The patterns tried and their
-measurements are in [lake-patterns.md](lake-patterns.md#publishing).
+`scripts/publish-docs.sh`; full-text search by Pagefind, indexed at build time and run in the browser).
+The console and the notebook kernel run DuckDB in the browser and read the lake cross-origin. `infra/`
+declares the five projects as instances of one OpenTofu module, `infra/modules/pages_site`, and the zone
+rules that only the lake needs. The patterns tried and their measurements are in
+[lake-patterns.md](lake-patterns.md#publishing).
 
 ```mermaid
 flowchart LR

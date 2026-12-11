@@ -100,7 +100,7 @@ Five Cloudflare Pages projects, one per host, each deployed by its own script. `
 | `https://lake.mallard.fish` | `duckdata-lake` | `lake-site/`: `_headers` and `404.html` are committed, `catalog.duckdb` and `duckdata/` are staged by `dd-flock build` and git-ignored | `just publish-lake [--verify]` (`scripts/publish-lake.sh`) |
 | `https://console.mallard.fish` | `duckdata-console` | `apps/dd-console/dist/`: the lake console, built by the script | `just publish-console` (`scripts/publish-console.sh`) |
 | `https://notebook.mallard.fish` | `duckdata-notebook` | `notebook-site/`: the JupyterLite site, built by the script | `just publish-notebooks` (`scripts/publish-notebooks.sh`) |
-| `https://docs.mallard.fish` | `duckdata-docs` | `apps/dd-docs/dist/`: `docs/` rendered by Astro, `docs/README.md` as the index, built by the script | `just publish-docs` (`scripts/publish-docs.sh`) |
+| `https://docs.mallard.fish` | `duckdata-docs` | `apps/dd-docs/dist/`: `docs/` rendered by Astro and indexed by Pagefind, `docs/README.md` as the index, built by the script | `just publish-docs` (`scripts/publish-docs.sh`) |
 
 The lake is served read-only, and a DuckDB 2.0.1 or newer (the lake is written with 2.0.1; 1.5.1 refuses its catalog) attaches it with no credentials:
 
@@ -115,7 +115,7 @@ just publish --verify                 # the same, but dd-flock verify the publis
 just publish-lake                     # asks first; scripts/publish-lake.sh: dd-flock build into lake-site/, upload in batches, then wrangler pages deploy lake-site; takes --verify too
 just publish-site                     # asks first; scripts/publish-site.sh: wrangler pages deploy site, refused if site/ differs from HEAD
 just publish-console                  # asks first; scripts/publish-console.sh: vp build with VITE_LAKE_URL=https://lake.mallard.fish/, then wrangler pages deploy
-just publish-docs                     # asks first; scripts/publish-docs.sh: astro build of docs/, check the index is docs/README.md, then wrangler pages deploy
+just publish-docs                     # asks first; scripts/publish-docs.sh: astro build of docs/ + pagefind, check the index is docs/README.md and that search covers every page, then wrangler pages deploy
 ```
 
 - A deployment is one project's full manifest, so a publish of one site never restages or replaces another. Only `publish-lake` needs the lake and Postgres
