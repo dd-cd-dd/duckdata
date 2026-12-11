@@ -41,3 +41,5 @@ export const plotly = {
     "#276419",
   ],
 } as const;
+
+export const plotlyGeo = { land: "#e5ecf6", subunit: "#ffffff" } as const;
