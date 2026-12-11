@@ -15,7 +15,7 @@
     xDomain={[0, 100]}
     padding={{ left: 130, bottom: 24, right: 12 }}
     props={{ bars: { fill: plotly.categorical[0] } }}
-    onBarClick={(_, { data }: { data: TopSeries }) => onpick?.(data.id)}
+    onTooltipClick={(_, { data }: { data: TopSeries }) => onpick?.(data.id)}
   >
     {#snippet tooltip()}
       <Tooltip.Root>
