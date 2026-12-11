@@ -1,3 +1,56 @@
 <!doctype html>
-<title>Not found</title>
-<p>Not found.</p>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Not found: duckdata</title>
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #f7f5ef;
+        --ink: #17211d;
+        --muted: #56635d;
+        --green: #0f5a45;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #0e1512;
+          --ink: #e7ece8;
+          --muted: #9aa8a1;
+          --green: #6fcfa8;
+        }
+      }
+      body {
+        display: grid;
+        place-content: center;
+        gap: 0.75rem;
+        min-height: 100svh;
+        margin: 0;
+        padding: 1.5rem;
+        background: var(--paper);
+        color: var(--ink);
+        font: 1.0625rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        text-align: center;
+      }
+      h1 {
+        margin: 0;
+        font: 600 2.4rem/1.15 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+      }
+      a {
+        color: var(--green);
+        text-underline-offset: 0.18em;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Not found</h1>
+    <p>Nothing is published at this address.</p>
+    <p><a href="/">duckdata</a></p>
+  </body>
+</html>

@@ -1,8 +1,7 @@
-# Parquet file names are unique, so a file never changes; the catalog is replaced on every publish.
-/duckdata/*
-  Cache-Control: public, max-age=31536000, immutable
-/catalog.duckdb
-  Cache-Control: no-cache
-# The console's assets carry a content hash in their names.
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
+# The landing page, https://mallard.fish (Pages project duckdata-site). It is HTML only, with its
+# styles and icon inline: it loads nothing and runs no script, and the policy below holds it to
+# that, so a later edit that adds a script, a font or a remote image shows up as a blocked request
+# rather than slipping in. 'unsafe-inline' is for the <style> element; img-src is for the data: icon.
+/*
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Frame-Options: DENY

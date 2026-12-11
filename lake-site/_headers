@@ -1,0 +1,9 @@
+# The lake, https://lake.mallard.fish (Pages project duckdata-lake). These are the TTLs the zone
+# Cache Rule in infra/ respects, and that rule is what gets HTTP Range served.
+# Parquet file names are unique, so a file never changes: a year, immutable. The catalog is
+# replaced on every publish: no-cache has it revalidated on every request, so a publish is visible
+# at once with no purge.
+/duckdata/*
+  Cache-Control: public, max-age=31536000, immutable
+/catalog.duckdb
+  Cache-Control: no-cache

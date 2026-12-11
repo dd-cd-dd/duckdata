@@ -8,10 +8,8 @@ __pycache__/
 .claude/worktrees/
 /duckdata/
 .tmp/
-/site/catalog.duckdb
-/site/duckdata/
-/site/index.html
-/site/assets/
+/lake-site/catalog.duckdb
+/lake-site/duckdata/
 .wrangler/
 node_modules/
 /packages/dd_console/.lake/

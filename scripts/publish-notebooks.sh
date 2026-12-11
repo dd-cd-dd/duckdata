@@ -9,6 +9,8 @@
 # so a notebook imports it with no %pip. So is the kernel's duckdb, which this does not build:
 # packages/duckdb_pyodide/build.sh leaves it in dist/duckdb-pyodide (about 5 minutes), and the lock
 # then gives `import duckdb` that wheel instead of Pyodide's 1.5.1, which cannot read the lake.
+# The lake is not part of this site: a notebook reads it cross-origin from https://lake.mallard.fish
+# (the duckdata-lake project, scripts/publish-lake.sh), so this needs neither it nor Postgres.
 # A build is incremental and never deletes, so each one starts from nothing.
 # A visitor's saved copy of a notebook lives in their browser and shadows the published one from
 # then on. overrides.json turns autosave off, which made such a copy two minutes after a cell ran,
