@@ -38,7 +38,6 @@ from dd_clean.ffiec.hmda._tables import (
     rows,
     tract_rows,
 )
-from dd_scrape.ffiec.hmda import SCHEMAS
 from duckdata import LINEAGE, open_lake, transaction
 
 BAND: Final = 1_000_000
@@ -57,7 +56,7 @@ def years(con: duckdb.DuckDBPyConnection, name: HmdaTable) -> list[int]:
     source: Source = TABLES[name].source
     found: list[int] = []
     for (filename,) in con.sql(
-        f"select distinct filename from {LAR if source == 'lar' else TS} order by all"  # noqa: S608
+        f"select distinct filename from {LAR.name if source == 'lar' else TS.name} order by all"  # noqa: S608
     ).fetchall():
         if m := re.fullmatch(rf"hmda\.snapshot_([0-9]{{4}})_{source}", str(filename)):
             found.append(int(m.group(1)))
@@ -67,7 +66,7 @@ def years(con: duckdb.DuckDBPyConnection, name: HmdaTable) -> list[int]:
 def _range(con: duckdb.DuckDBPyConnection, year: int, version: int) -> tuple[int, int] | None:
     """The first and last ``rowid`` of ``year``'s snapshot LAR at ``version``; ``None`` if empty."""
     match con.sql(
-        f"select min(rowid), max(rowid) from {LAR} at (version => {version:d}) "  # noqa: S608
+        f"select min(rowid), max(rowid) from {LAR.name} at (version => {version:d}) "  # noqa: S608
         f"where filename = '{partition('lar', year)}'"
     ).fetchall():
         case [(int() as first, int() as last)]:
@@ -94,7 +93,6 @@ def _bands(
         yield read(
             con,
             LAR,
-            SCHEMAS["lar"],
             columns=["activity_year", *target.reads, *LINEAGE],
             where=f"filename = '{partition('lar', year)}' "
             f"and {LOAN_ID} between {start:d} and {min(start + BAND - 1, last):d}",
@@ -116,13 +114,12 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
     schema, a year raw holds no snapshot of, or a count the lake disagrees with.
     """
     target: Target = TABLES[name]
-    verified(con, target.name, target.schema)  # the migration is applied and agrees: before work
+    verified(con, target)  # the migration is applied and agrees: before work
     version: int = snapshot(con)
     if name == "hmda.filers":
         ts: pl.DataFrame = read(
             con,
             TS,
-            SCHEMAS["ts"],
             columns=["activity_year", *target.reads, *LINEAGE],
             where=f"filename = '{partition('ts', year)}'",
             version=version,
@@ -133,9 +130,7 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
         built: pl.DataFrame = rows(name, ts.lazy()).collect()
         band_checks(name, year, ts, built)
         written_checks(con, name, year, version, built.height)
-        return replace(
-            con, target.name, target.schema, built, where="activity_year = ?", parameters=[year]
-        )
+        return replace(con, target, built, where="activity_year = ?", parameters=[year])
     span: tuple[int, int] | None = _range(con, year, version)
     if span is None:
         raise ValueError(f"{target.name}: raw holds no {partition('lar', year)}")
@@ -152,9 +147,7 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
         ).collect()
         band_checks(name, year, None, merged)
         written_checks(con, name, year, version, merged.height)
-        return replace(
-            con, target.name, target.schema, merged, where="activity_year = ?", parameters=[year]
-        )
+        return replace(con, target, merged, where="activity_year = ?", parameters=[year])
     return _stream(con, name, year, version, span)
 
 
@@ -209,7 +202,7 @@ def _stream(
             _STREAM,
             register_io_source(
                 source,
-                schema=target.schema,
+                schema=target.schema.to_polars(),
                 validate_schema=True,
                 explain_name=f"{partition('lar', year)} in bands of {BAND:,} rowids",
             ).collect_batches(engine="streaming", lazy=True),

@@ -14,24 +14,14 @@ rows are materialised, not batched: every build joins or groups them whole anywa
 """
 
 from collections.abc import Sequence
-from typing import Literal, NamedTuple
+from typing import Literal
 
 import duckdb
+import narwhals as nw
 import polars as pl
 
+from dd_clean._lake import Declared
 from duckdata import transaction
-
-
-class DataTable(NamedTuple):
-    """A table of ``lake.data`` as the polars builds write it."""
-
-    name: str
-    """Qualified: ``lake.data.bls.oews.state``."""
-    schema: pl.Schema
-    """Exact, order included: what the migration declares and a build returns."""
-    key: tuple[str, ...]
-    """Its unique key: a build merges and sorts by it and, DuckLake having no UNIQUE, the checks
-    assert it."""
 
 
 def refuse(target: str, check: str, invariant: str, offending: pl.LazyFrame) -> None:
@@ -45,29 +35,30 @@ def refuse(target: str, check: str, invariant: str, offending: pl.LazyFrame) -> 
 
 def verified(
     con: duckdb.DuckDBPyConnection,
-    table: str,
-    schema: pl.Schema,
+    table: Declared,
     *,
     version: int | Literal["latest"] = "latest",
 ) -> duckdb.DuckDBPyRelation:
-    """``table`` as a relation; ``ValueError`` unless its schema, order included, is ``schema``.
+    """``table`` as a relation; ``ValueError`` unless its schema, order included, is the table's.
 
     Only the catalog is read. ``version`` is the lake snapshot (``snapshot``) the relation reads
     ``table`` at, its latest unless given. ``con`` must come from ``duckdata.open_lake``: its UTC
     session is what makes ``timestamptz`` columns (the lineage stamps) read as
     ``Datetime("us", "UTC")``. ``duckdb.CatalogException`` for a table that does not exist.
     """
+    name: str = table.name
+    schema: pl.Schema = nw.Schema(table.schema).to_polars()
     relation: duckdb.DuckDBPyRelation = (
-        con.table(table)
+        con.table(name)
         if version == "latest"
-        else con.sql(f"from {table} at (version => {version:d})")
+        else con.sql(f"from {name} at (version => {version:d})")
     )
     got: pl.Schema = pl.DataFrame(relation.limit(0)).schema
     if got != schema:
         unexpected: dict[str, pl.DataType] = {c: d for c, d in got.items() if schema.get(c) != d}
         missing: dict[str, pl.DataType] = {c: d for c, d in schema.items() if got.get(c) != d}
         raise ValueError(
-            f"{table} has drifted from its expected schema: it has {unexpected} "
+            f"{name} has drifted from its expected schema: it has {unexpected} "
             f"where it should have {missing}, columns in order {got.names()}"
         )
     return relation
@@ -75,8 +66,7 @@ def verified(
 
 def read(
     con: duckdb.DuckDBPyConnection,
-    table: str,
-    schema: pl.Schema,
+    table: Declared,
     *,
     columns: Sequence[str],
     where: str = "true",
@@ -85,23 +75,23 @@ def read(
 ) -> pl.LazyFrame:
     """The ``columns`` of the rows of ``table`` that pass ``where``, as a lazy polars frame.
 
-    ``table`` must have exactly ``schema`` (``verified``), and the frame has its dtypes, in the
-    order of ``columns``. ``where`` is a DuckDB SQL predicate over the table's columns: it and
-    the projection run inside DuckDB's scan of the lake (its plan shows both on the ``Ducklake
+    ``table`` must have exactly its declared schema (``verified``), and the frame has its dtypes,
+    in the order of ``columns``. ``where`` is a DuckDB SQL predicate over the table's columns: it
+    and the projection run inside DuckDB's scan of the lake (its plan shows both on the ``Ducklake
     Scan``), so the rows are read once, here, and what is returned is lazy over them in memory.
     Write ``where`` from literals only, never from input. ``version`` reads ``table`` at that lake
     snapshot (``snapshot``), so that several reads see one state of the lake whatever another
     process commits between them. ``rowid`` names a first ``Int64`` column holding each row's
     DuckLake ``rowid`` (the same for a stored row at every snapshot, new when the row is written
     again), which ``where`` may test under that name: a range on it is pushed into the scan too.
-    ``ValueError`` for a column ``schema`` does not hold.
+    ``ValueError`` for a column the table's schema does not hold.
     """
-    relation: duckdb.DuckDBPyRelation = verified(con, table, schema, version=version)
-    if unknown := [c for c in columns if c not in schema]:
-        raise ValueError(f"{table} has no column {unknown}")
+    relation: duckdb.DuckDBPyRelation = verified(con, table, version=version)
+    if unknown := [c for c in columns if c not in table.schema]:
+        raise ValueError(f"{table.name} has no column {unknown}")
     if rowid is not None:  # a virtual column: only a select names it, `from` does not carry it
         at: str = "" if version == "latest" else f" at (version => {version:d})"
-        relation = con.sql(f"select rowid as {rowid}, * from {table}{at}")  # noqa: S608
+        relation = con.sql(f"select rowid as {rowid}, * from {table.name}{at}")  # noqa: S608
     return pl.DataFrame(
         relation.filter(where).select(
             *(duckdb.ColumnExpression(c) for c in ([rowid] if rowid else []) + list(columns))
@@ -120,8 +110,7 @@ def snapshot(con: duckdb.DuckDBPyConnection) -> int:
 
 def replace(
     con: duckdb.DuckDBPyConnection,
-    table: str,
-    schema: pl.Schema,
+    table: Declared,
     rows: pl.DataFrame,
     *,
     where: str = "true",
@@ -130,44 +119,46 @@ def replace(
     """Delete the rows of ``table`` that pass ``where``, insert ``rows``; return their count.
 
     One transaction, so a failure keeps the previous rows: ``ValueError`` when ``table`` or
-    ``rows`` does not have exactly ``schema``, when ``rows`` is empty (an aborted fetch must not
-    empty a table), when DuckDB inserted another number of rows than ``rows`` holds (an Arrow
-    stream is read once, so a short one would otherwise commit) or when, after the insert,
-    ``table`` holds another number of rows passing ``where`` than ``rows`` holds (a row that
-    does not pass ``where``, such as another year's, would otherwise land beside rows it never
+    ``rows`` does not have exactly the table's schema, when ``rows`` is empty (an aborted fetch
+    must not empty a table), when DuckDB inserted another number of rows than ``rows`` holds (an
+    Arrow stream is read once, so a short one would otherwise commit) or when, after the insert,
+    ``table`` holds another number of rows passing ``where`` than ``rows`` holds (a row that does
+    not pass ``where``, such as another year's, would otherwise land beside rows it never
     deleted); ``duckdb.ConstraintException`` for a null in a ``not null`` column. ``where`` takes
     ``parameters`` for its ``?``; write it from literals only, never from input.
     """
-    verified(con, table, schema)
+    name: str = table.name
+    schema: pl.Schema = nw.Schema(table.schema).to_polars()
+    verified(con, table)
     if rows.schema != schema:
         unexpected: dict[str, pl.DataType] = {
             c: d for c, d in rows.schema.items() if schema.get(c) != d
         }
         raise ValueError(
-            f"{table}: the rows to write have drifted from its schema: they have {unexpected}, "
+            f"{name}: the rows to write have drifted from its schema: they have {unexpected}, "
             f"columns in order {rows.columns}"
         )
     if rows.is_empty():
-        raise ValueError(f"{table}: nothing to write")
+        raise ValueError(f"{name}: nothing to write")
     # registered as batches, not as the frame: DuckDB reads a polars frame through pyarrow
     con.register("dd_clean_rows", rows.lazy().collect_batches(lazy=True))
     try:
         with transaction(con):
-            con.execute(f"delete from {table} where {where}", list(parameters))  # noqa: S608
+            con.execute(f"delete from {name} where {where}", list(parameters))  # noqa: S608
             wrote: list[tuple[object, ...]] = con.execute(
-                f"insert into {table} by name from dd_clean_rows"
+                f"insert into {name} by name from dd_clean_rows"
             ).fetchall()
             if wrote != [(len(rows),)]:
                 raise ValueError(
-                    f"{table}: the lake wrote {wrote}, the build holds {len(rows)} rows"
+                    f"{name}: the lake wrote {wrote}, the build holds {len(rows)} rows"
                 )
             held: list[tuple[object, ...]] = con.execute(
-                f"select count(*) from {table} where {where}",  # noqa: S608
+                f"select count(*) from {name} where {where}",  # noqa: S608
                 list(parameters),
             ).fetchall()
             if held != [(len(rows),)]:
                 raise ValueError(
-                    f"{table}: after the write, {held} rows pass `{where}` with "
+                    f"{name}: after the write, {held} rows pass `{where}` with "
                     f"{list(parameters)}, the build holds {len(rows)}: it holds rows that do not"
                 )
     finally:

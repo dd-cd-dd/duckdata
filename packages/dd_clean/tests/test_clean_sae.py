@@ -123,8 +123,8 @@ def test_write_holds_one_row_per_published_cell_built_a_year_at_a_time(
     ]
     written: dict[SaeTable, pl.DataFrame] = {}
     with open_lake() as con:
-        for name, (target, schema, key) in SAE_TABLES.items():
-            written[name] = pl.DataFrame(verified(con, target, schema).order(", ".join(key)))
+        for name, (_, _, key) in SAE_TABLES.items():
+            written[name] = pl.DataFrame(verified(con, SAE_TABLES[name]).order(", ".join(key)))
     for name, rows in written.items():
         dimensions: list[str] = [
             c for c in rows.columns if c not in {*SAE_MEASURES, "diffusion_index", *LINEAGE}
@@ -394,9 +394,9 @@ def test_a_broken_invariant_fails_its_check_and_keeps_the_previous_rows(
     offending: str,
 ) -> None:
     """Checked a slice per year, as the checks of a large table are."""
-    target, schema, _ = SAE_TABLES[name]
+    target: str = SAE_TABLES[name].name
     with open_lake() as con:  # the table as built from the unbroken raw
-        before: pl.DataFrame = pl.DataFrame(verified(con, target, schema))
+        before: pl.DataFrame = pl.DataFrame(verified(con, SAE_TABLES[name]))
     for sql in mutations:
         built_lake(sql)
     monkeypatch.setattr("dd_clean.bls._sae._BAND", 1)
@@ -404,4 +404,4 @@ def test_a_broken_invariant_fails_its_check_and_keeps_the_previous_rows(
         with pytest.raises(AssertionError, match=rf"{target} failed check {check}: ") as e:
             write_sae(con, name)
         assert offending in str(e.value)
-        assert_frame_equal(pl.DataFrame(verified(con, target, schema)), before)
+        assert_frame_equal(pl.DataFrame(verified(con, SAE_TABLES[name])), before)

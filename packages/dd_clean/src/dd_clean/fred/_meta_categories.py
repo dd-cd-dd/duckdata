@@ -17,32 +17,62 @@ lake snapshot, collected once. The checks restate it in DuckDB SQL over the same
 """
 
 from itertools import pairwise
-from typing import Final
+from typing import Annotated, Final, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, scan
-from dd_clean._polars import DataTable, read, refuse, verified
-from dd_clean.fred._series import CATALOG, OBSERVATIONS, write_built
-from dd_scrape.fred import catalog, series
+from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
+from dd_clean._polars import read, refuse, verified
+from dd_clean.fred._raw import CATALOG
+from dd_clean.fred._series import OBSERVATIONS, write_built
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 _LEVELS: Final = ("major", "minor", *(f"detail_{n}" for n in range(1, 8)))
 """The level columns, root's child first: FRED's tree is nine levels deep at most (5,201
 categories); a deeper tree needs a migration adding a column."""
 
-CATEGORIES: Final = DataTable(
+
+class Categories(TypedDict, closed=True):
+    """The columns of ``lake.data.fred.series._categories``."""
+
+    series_id: nw.String
+    id: nw.Int64
+    major: nw.String
+    minor: nw.String
+    detail_1: nw.String
+    detail_2: nw.String
+    detail_3: nw.String
+    detail_4: nw.String
+    detail_5: nw.String
+    detail_6: nw.String
+    detail_7: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
+type CategoriesLake = Annotated[LakeFrame, Categories]
+type CategoriesLazy = Annotated[pl.LazyFrame, Categories]
+type CategoriesRows = Annotated[pl.DataFrame, Categories]
+
+CATEGORIES: Final = Table[Categories, CategoriesLake, CategoriesRows](
     table("data", "fred.series", "_categories"),
-    pl.Schema(
-        {
-            "series_id": pl.String(),
-            "id": pl.Int64(),
-            **dict.fromkeys(_LEVELS, pl.String()),
-            **{c: series.COLUMNS["observations"][c] for c in LINEAGE},
-        }
-    ),
+    {
+        "series_id": nw.String(),
+        "id": nw.Int64(),
+        "major": nw.String(),
+        "minor": nw.String(),
+        "detail_1": nw.String(),
+        "detail_2": nw.String(),
+        "detail_3": nw.String(),
+        "detail_4": nw.String(),
+        "detail_5": nw.String(),
+        "detail_6": nw.String(),
+        "detail_7": nw.String(),
+        **LINEAGE_COLUMNS,
+    },
     ("series_id", "id"),
 )
 CATEGORIES_NULLABLE: Final[frozenset[str]] = frozenset(_LEVELS[1:])
@@ -62,12 +92,9 @@ def build_categories(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     lacks, in a cycle) has null levels, which ``categories_checks`` refuses. Every read is pinned to
     ``version``; nothing runs until the frame is collected.
     """
-    nodes: LakeFrame = scan(
-        con,
-        CATALOG["category_children"],
-        nw.Schema.from_polars(catalog.SWEEPS["category_children"].columns),
-        version=version,
-    ).select("id", "parent_id", "name")
+    nodes = scan(con, CATALOG["category_children"], version=version).select(
+        "id", "parent_id", "name"
+    )
     level: LakeFrame = nodes.filter(nw.col("parent_id") == 0).select("id", major="name")
     levels: list[LakeFrame] = [level]
     for depth, name in enumerate(_LEVELS[1:], start=1):
@@ -91,29 +118,20 @@ def build_categories(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
         how="vertical",
     )
     return (
-        scan(
-            con,
-            CATALOG["category_series"],
-            nw.Schema.from_polars(catalog.SWEEPS["category_series"].columns),
-            version=version,
-        )
+        scan(con, CATALOG["category_series"], version=version)
         .select(*LINEAGE, series_id="id", id="category_id")
         .join(
-            scan(
-                con, OBSERVATIONS.name, nw.Schema.from_polars(OBSERVATIONS.schema), version=version
-            )
-            .select("series_id")
-            .unique(),
+            scan(con, OBSERVATIONS, version=version).select("series_id").unique(),
             on="series_id",
             how="semi",
         )
         .join(tree, on="id", how="left")
-        .select(*CATEGORIES.schema.names())
+        .select(*CATEGORIES.schema)
         .sort(*CATEGORIES.key)
     )
 
 
-def categories_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: int) -> None:
+def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, version: int) -> None:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a
@@ -125,14 +143,14 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, versi
     Being ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = CATEGORIES
-    lf: pl.LazyFrame = built.lazy()
+    lf: CategoriesLazy = built.lazy()
     refuse(
         target,
         "series_found",
         "each series of lake.data.fred.series.observations is filed in a category of "
         "lake.raw.fred.catalog.category_series. Crawl it: uv run --env-file .env dd-scrape fred "
         "catalog fetch.",
-        read(con, OBSERVATIONS.name, OBSERVATIONS.schema, columns=["series_id"], version=version)
+        read(con, OBSERVATIONS, columns=["series_id"], version=version)
         .unique()
         .join(lf.select("series_id").unique(), on="series_id", how="anti")
         .sort("series_id"),
@@ -180,21 +198,19 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, versi
         ),
     )
     at: str = f"at (version => {version:d})"
-    for name, columns in (
-        (CATALOG["category_children"], catalog.SWEEPS["category_children"].columns),
-        (CATALOG["category_series"], catalog.SWEEPS["category_series"].columns),
-    ):
-        verified(con, name, columns, version=version)
+    for raw in (CATALOG["category_children"], CATALOG["category_series"]):
+        verified(con, raw, version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
             "with recursive walk(id, path) as (select id, [name] from "  # noqa: S608
-            f"{CATALOG['category_children']} {at} where parent_id = 0 union all select c.id, "
-            f"list_append(w.path, c.name) from {CATALOG['category_children']} as c {at} join "
+            f"{CATALOG['category_children'].name} {at} where parent_id = 0 union all select c.id, "
+            f"list_append(w.path, c.name) from {CATALOG['category_children'].name} as c {at} join "
             f"walk as w on c.parent_id = w.id where len(w.path) < {len(_LEVELS)}) select f.id as "
             "series_id, f.category_id as id, "
             + ", ".join(f"w.path[{n}] as {c}" for n, c in enumerate(_LEVELS, start=1))
             + f", f.{EFFECTIVE_DATE}, f.{AS_AT_DATE}, f.{SOURCED_AT} from "  # noqa: S608
-            f"{CATALOG['category_series']} as f {at} left join walk as w on w.id = f.category_id "
+            f"{CATALOG['category_series'].name} as f {at} left join walk as w "
+            "on w.id = f.category_id "
             f"where f.id in (select series_id from {OBSERVATIONS.name} {at})"
         )
     ).lazy()

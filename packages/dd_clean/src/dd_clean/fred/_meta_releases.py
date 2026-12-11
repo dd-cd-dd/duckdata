@@ -18,33 +18,53 @@ lake snapshot, collected once. The checks restate it in DuckDB SQL over the same
 """
 
 from datetime import date
-from typing import Final
+from typing import Annotated, Final, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, scan
-from dd_clean._polars import DataTable, read, refuse, verified
-from dd_clean.fred._series import OBSERVATIONS, RAW, write_built
+from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
+from dd_clean._polars import read, refuse, verified
+from dd_clean.fred._raw import RAW
+from dd_clean.fred._series import OBSERVATIONS, write_built
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
-RELEASES: Final = DataTable(
+
+class Releases(TypedDict, closed=True):
+    """The columns of ``lake.data.fred.series._releases``."""
+
+    series_id: nw.String
+    realtime_start: nw.Date
+    realtime_end: nw.Date
+    current: nw.Boolean
+    release_id: nw.Int64
+    release_name: nw.String
+    release_link: nw.String
+    release_notes: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
+type ReleasesLake = Annotated[LakeFrame, Releases]
+type ReleasesLazy = Annotated[pl.LazyFrame, Releases]
+type ReleasesRows = Annotated[pl.DataFrame, Releases]
+
+RELEASES: Final = Table[Releases, ReleasesLake, ReleasesRows](
     table("data", "fred.series", "_releases"),
-    pl.Schema(
-        {
-            "series_id": pl.String(),
-            "realtime_start": pl.Date(),
-            "realtime_end": pl.Date(),
-            "current": pl.Boolean(),
-            "release_id": pl.Int64(),
-            "release_name": pl.String(),
-            "release_link": pl.String(),
-            "release_notes": pl.String(),
-            **{c: series.COLUMNS["observations"][c] for c in LINEAGE},
-        }
-    ),
+    {
+        "series_id": nw.String(),
+        "realtime_start": nw.Date(),
+        "realtime_end": nw.Date(),
+        "current": nw.Boolean(),
+        "release_id": nw.Int64(),
+        "release_name": nw.String(),
+        "release_link": nw.String(),
+        "release_notes": nw.String(),
+        **LINEAGE_COLUMNS,
+    },
     ("series_id", "realtime_start"),
 )
 RELEASES_NULLABLE: Final[frozenset[str]] = frozenset(
@@ -65,18 +85,9 @@ def build_releases(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     nothing runs until the frame is collected.
     """
     return (
-        scan(
-            con,
-            RAW["release"],
-            nw.Schema.from_polars(series.COLUMNS["release"]),
-            version=version,
-        )
+        scan(con, RAW["release"], version=version)
         .join(
-            scan(
-                con, OBSERVATIONS.name, nw.Schema.from_polars(OBSERVATIONS.schema), version=version
-            )
-            .select("series_id")
-            .unique(),
+            scan(con, OBSERVATIONS, version=version).select("series_id").unique(),
             on="series_id",
             how="semi",
         )
@@ -91,12 +102,12 @@ def build_releases(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
             release_link=nw.when(nw.col("link") != "").then(nw.col("link")),
             release_notes=nw.when(nw.col("notes") != "").then(nw.col("notes")),
         )
-        .select(*RELEASES.schema.names())
+        .select(*RELEASES.schema)
         .sort(*RELEASES.key)
     )
 
 
-def releases_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: int) -> None:
+def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version: int) -> None:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a
@@ -111,13 +122,9 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version
     Being ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = RELEASES
-    lf: pl.LazyFrame = built.lazy()
+    lf: ReleasesLazy = built.lazy()
     observed: pl.LazyFrame = read(
-        con,
-        OBSERVATIONS.name,
-        OBSERVATIONS.schema,
-        columns=["series_id", "as_at_basis"],
-        version=version,
+        con, OBSERVATIONS, columns=["series_id", "as_at_basis"], version=version
     )
     refuse(
         target,
@@ -198,14 +205,14 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version
         ),
     )
     at: str = f"at (version => {version:d})"
-    verified(con, RAW["release"], series.COLUMNS["release"], version=version)
+    verified(con, RAW["release"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
             "select r.series_id, r.realtime_start::date as realtime_start, r.realtime_end::date "  # noqa: S608
             f"as realtime_end, coalesce(r.realtime_end, '{series.LAST}') = '{series.LAST}' as "
             "current, r.id as release_id, r.name as release_name, nullif(r.link, '') as "
             "release_link, nullif(r.notes, '') as release_notes, "
-            f"{', '.join(f'r.{c}' for c in LINEAGE)} from {RAW['release']} as r {at} "
+            f"{', '.join(f'r.{c}' for c in LINEAGE)} from {RAW['release'].name} as r {at} "
             f"where r.series_id in (select series_id from {OBSERVATIONS.name} {at})"
         )
     ).lazy()

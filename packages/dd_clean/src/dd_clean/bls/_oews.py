@@ -6,7 +6,7 @@ geographies or ownerships. Seven are built from the yearly all-data workbooks
 ``national_industry`` and ``national_ownership`` split the nation's rows, ``state``, ``metro``,
 ``metro_division`` and ``nonmetro`` the rows of every other area. The eighth, ``series``, is the
 current ``time.series`` release (``dd_clean.bls._oews_series``), which reuses ``_METHODOLOGY_CODE``,
-the two ownership maps and ``_raw`` from here. The design:
+the two ownership maps and ``OEWS_FILES`` from here. The design:
 ``docs/knowledge-base/bls/oews/clean_tables.md``; the columns:
 ``incubator/V10__data_bls_oews_by_question.sql``.
 
@@ -23,19 +23,10 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import DataTable, read, refuse, replace, verified
-from dd_scrape.bls import LINEAGE_SCHEMA, OE, bls_table, file_schema, oews
+from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
+from dd_clean._polars import read, refuse, replace, verified
+from dd_scrape.bls import OE, bls_table, file_schema, oews
 from duckdata import EFFECTIVE_DATE, LINEAGE, table, tables
-
-
-class Table(NamedTuple):
-    """A lake table as ``scan`` takes it: ``scan(con, *table)`` opens it lazily, schema verified."""
-
-    name: str
-    """Qualified: ``lake.raw.bls.oews.series``, ``lake.data.bls.ces.monthly``."""
-    schema: nw.Schema
-    """Exact, order included."""
-
 
 type OewsFile = Literal[
     "oe.area",
@@ -91,7 +82,7 @@ OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
         nw.Schema(
             {  # the file's dd_scrape schema, then the lineage columns
                 **nw.Schema.from_polars(file_schema(OE, name)),
-                **nw.Schema.from_polars(LINEAGE_SCHEMA),
+                **LINEAGE_COLUMNS,
             }
         ),
     )
@@ -217,79 +208,79 @@ _AREA_TYPES: Final[Mapping[OewsYearTable, tuple[str, ...]]] = {
     "oews.nonmetro": ("6",),
 }
 """Table -> the workbook ``area_type`` values its rows have: the row filter DuckDB applies."""
-_WORKBOOK_COLUMNS: Final = (
+_WORKBOOK_COLUMNS: Final[tuple[str, ...]] = (
     *("area", "area_title", "area_type", "naics", "naics_title", "own_code"),
     *("occ_code", "occ_title", "o_group"),
     *OEWS_MEASURES.values(),
     *LINEAGE,
 )
 """The workbook columns a build reads, all of them in every year's workbook."""
-_OCCUPATION: Final[Mapping[str, pl.DataType]] = {
-    "occupation_code": pl.String(),
-    "occupation_name": pl.String(),
-    "occupation_group": pl.String(),
-    "employment": pl.Int64(),
-    "employment_rse_pct": pl.Float64(),
+_OCCUPATION: Final[Columns] = {
+    "occupation_code": nw.String(),
+    "occupation_name": nw.String(),
+    "occupation_group": nw.String(),
+    "employment": nw.Int64(),
+    "employment_rse_pct": nw.Float64(),
 }
 """The columns every workbook table holds after its own dimensions."""
-_WAGES: Final[Mapping[str, pl.DataType]] = {
-    **dict.fromkeys([*_HOURLY_WAGES, *_ANNUAL_WAGES, "mean_wage_rse_pct"], pl.Float64()),
-    **dict.fromkeys(_TOP_CODED, pl.Boolean()),
-    **LINEAGE_SCHEMA,
+_WAGES: Final[Columns] = {
+    **dict.fromkeys([*_HOURLY_WAGES, *_ANNUAL_WAGES, "mean_wage_rse_pct"], nw.Float64()),
+    **dict.fromkeys(_TOP_CODED, nw.Boolean()),
+    **LINEAGE_COLUMNS,
 }
 """The columns every workbook table ends with, after its own measures."""
-_AREA_MEASURES: Final[Mapping[str, pl.DataType]] = {
-    "employment_per_1000_jobs": pl.Float64(),
-    "location_quotient": pl.Float64(),
+_AREA_MEASURES: Final[Columns] = {
+    "employment_per_1000_jobs": nw.Float64(),
+    "location_quotient": nw.Float64(),
 }
 """The two measures that are relative to an area: the four area tables' own."""
-_YEAR: Final[Mapping[str, pl.DataType]] = {"year": pl.Int16(), "methodology_code": pl.String()}
+_YEAR: Final[Columns] = {"year": nw.Int16(), "methodology_code": nw.String()}
 """The columns every workbook table starts with."""
-OEWS_TABLES: Final[Mapping[OewsYearTable, DataTable]] = {
-    "oews.national_occupation": DataTable(
+OEWS_TABLES: Final[Mapping[OewsYearTable, Table]] = {
+    "oews.national_occupation": Table(
         table("data", "bls.oews", "national_occupation"),
-        pl.Schema({**_YEAR, **_OCCUPATION, **_WAGES}),
+        nw.Schema({**_YEAR, **_OCCUPATION, **_WAGES}),
         ("year", "occupation_code"),
     ),
-    "oews.national_industry": DataTable(
+    "oews.national_industry": Table(
         table("data", "bls.oews", "national_industry"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_YEAR,
-                "naics_code": pl.String(),
-                "industry_name": pl.String(),
-                "industry_level": pl.String(),
-                "sector_code": pl.String(),
-                "sector_name": pl.String(),
+                "naics_code": nw.String(),
+                "industry_name": nw.String(),
+                "industry_level": nw.String(),
+                "sector_code": nw.String(),
+                "sector_name": nw.String(),
                 **_OCCUPATION,
-                "pct_of_industry_employment": pl.Float64(),
+                "pct_of_industry_employment": nw.Float64(),
                 **_WAGES,
             }
         ),
         ("year", "naics_code", "occupation_code"),
     ),
-    "oews.national_ownership": DataTable(
+    "oews.national_ownership": Table(
         table("data", "bls.oews", "national_ownership"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_YEAR,
-                "naics_code": pl.String(),
-                "industry_name": pl.String(),
-                "ownership": pl.String(),
+                "naics_code": nw.String(),
+                "industry_name": nw.String(),
+                "ownership": nw.String(),
                 **_OCCUPATION,
-                "pct_of_industry_employment": pl.Float64(),
+                "pct_of_industry_employment": nw.Float64(),
                 **_WAGES,
             }
         ),
         ("year", "naics_code", "ownership", "occupation_code"),
     ),
-    "oews.state": DataTable(
+    "oews.state": Table(
         table("data", "bls.oews", "state"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_YEAR,
-                "state_fips": pl.String(),
-                "state_name": pl.String(),
+                "state_fips": nw.String(),
+                "state_name": nw.String(),
                 **_OCCUPATION,
                 **_AREA_MEASURES,
                 **_WAGES,
@@ -297,14 +288,14 @@ OEWS_TABLES: Final[Mapping[OewsYearTable, DataTable]] = {
         ),
         ("year", "state_fips", "occupation_code"),
     ),
-    "oews.metro": DataTable(
+    "oews.metro": Table(
         table("data", "bls.oews", "metro"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_YEAR,
-                "area_vintage": pl.Int16(),
-                "metro_code": pl.String(),
-                "metro_name": pl.String(),
+                "area_vintage": nw.Int16(),
+                "metro_code": nw.String(),
+                "metro_name": nw.String(),
                 **_OCCUPATION,
                 **_AREA_MEASURES,
                 **_WAGES,
@@ -312,14 +303,14 @@ OEWS_TABLES: Final[Mapping[OewsYearTable, DataTable]] = {
         ),
         ("year", "metro_code", "occupation_code"),
     ),
-    "oews.metro_division": DataTable(
+    "oews.metro_division": Table(
         table("data", "bls.oews", "metro_division"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_YEAR,
-                "area_vintage": pl.Int16(),
-                "division_code": pl.String(),
-                "division_name": pl.String(),
+                "area_vintage": nw.Int16(),
+                "division_code": nw.String(),
+                "division_name": nw.String(),
                 **_OCCUPATION,
                 **_AREA_MEASURES,
                 **_WAGES,
@@ -327,15 +318,15 @@ OEWS_TABLES: Final[Mapping[OewsYearTable, DataTable]] = {
         ),
         ("year", "division_code", "occupation_code"),
     ),
-    "oews.nonmetro": DataTable(
+    "oews.nonmetro": Table(
         table("data", "bls.oews", "nonmetro"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_YEAR,
-                "area_vintage": pl.Int16(),
-                "nonmetro_code": pl.String(),
-                "nonmetro_name": pl.String(),
-                "state_fips": pl.String(),
+                "area_vintage": nw.Int16(),
+                "nonmetro_code": nw.String(),
+                "nonmetro_name": nw.String(),
+                "state_fips": nw.String(),
                 **_OCCUPATION,
                 **_AREA_MEASURES,
                 **_WAGES,
@@ -361,9 +352,13 @@ _AREA_VINTAGE: Final = pl.col("year").replace_strict(
 """``area_vintage`` of a frame's ``year``; null for a year ``OEWS_VINTAGES`` does not hold."""
 
 
-def _raw(name: str) -> tuple[str, pl.Schema]:
-    """The lake table of the ``oe`` file ``name`` and its exact schema, as ``read`` takes them."""
-    return bls_table(name), pl.Schema({**oews.file_schema(name), **LINEAGE_SCHEMA})
+def _workbook(year: int) -> Table:
+    """The lake table of ``year``'s all-data workbook, as ``read`` takes it."""
+    name: str = f"oe.oesm{year % 100:02}all"
+    return Table(
+        bls_table(name),
+        nw.Schema({**nw.Schema.from_polars(oews.file_schema(name)), **LINEAGE_COLUMNS}),
+    )
 
 
 def oews_years(con: duckdb.DuckDBPyConnection, table: OewsYearTable) -> list[int]:
@@ -431,7 +426,7 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> pl
     )
     workbook: pl.LazyFrame = read(
         con,
-        *_raw(f"oe.oesm{year % 100:02}all"),
+        _workbook(year),
         columns=_WORKBOOK_COLUMNS,
         where=f"area_type in ({', '.join(f"'{t}'" for t in _AREA_TYPES[table])})",
     )
@@ -655,7 +650,7 @@ def oews_checks(
                 .select(*key, problem=pl.lit("built, not in raw.bls.oews")),
                 read(
                     con,
-                    *_raw(f"oe.oesm{year % 100:02}all"),
+                    _workbook(year),
                     columns=["area_type", "area", "occ_code"],
                     where="area_type is null or area_type not in "
                     f"({', '.join(f"'{t}'" for t in area_types)})",
@@ -686,11 +681,12 @@ def write_oews(
     an empty build, ``pl.exceptions.InvalidOperationError`` a cell that is not a number.
     """
     target, schema, _ = OEWS_TABLES[table]
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema()) != schema:
+    # the migration is applied and agrees with schema: before work
+    verified(con, OEWS_TABLES[table])
+    if (got := built.collect_schema()) != schema.to_polars():
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     staged: pl.DataFrame = built.collect()
     if staged.is_empty():
         raise ValueError(f"{target}: nothing to write, raw.bls.oews holds no row of {year} for it")
     oews_checks(con, table, year, staged)
-    return replace(con, target, schema, staged, where="year = ?", parameters=[year])
+    return replace(con, OEWS_TABLES[table], staged, where="year = ?", parameters=[year])

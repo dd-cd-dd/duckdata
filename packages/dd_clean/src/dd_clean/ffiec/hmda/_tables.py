@@ -18,8 +18,10 @@ nulls are only the tokens'.
 from collections.abc import Mapping
 from typing import Final, Literal, NamedTuple
 
+import narwhals as nw
 import polars as pl
 
+from dd_clean._lake import LINEAGE_COLUMNS, Table
 from dd_clean.ffiec.hmda._codes import (
     ACS_VINTAGES,
     ACTION_TAKEN,
@@ -94,8 +96,8 @@ type Role = Literal["applicant", "co_applicant"]
 type Source = Literal["lar", "ts"]
 """The raw table a clean table is built from."""
 
-LAR: Final = table("raw", "ffiec.hmda", "lar")
-TS: Final = table("raw", "ffiec.hmda", "ts")
+LAR: Final[Table] = Table(table("raw", "ffiec.hmda", "lar"), nw.Schema.from_polars(SCHEMAS["lar"]))
+TS: Final[Table] = Table(table("raw", "ffiec.hmda", "ts"), nw.Schema.from_polars(SCHEMAS["ts"]))
 LOAN_ID: Final = "loan_id"
 """The loan key: the raw row's DuckLake ``rowid``, named so in every read."""
 
@@ -105,7 +107,7 @@ class Target(NamedTuple):
 
     name: str
     """Qualified: ``lake.data.ffiec.hmda.loans``."""
-    schema: pl.Schema
+    schema: nw.Schema
     """Exact, order included: what V22 declares and a build returns."""
     key: tuple[str, ...]
     """Its unique key, in the order a build sorts by; the checks assert it."""
@@ -119,17 +121,16 @@ class Target(NamedTuple):
     """Raw column -> every value its rules decode: ``labels_found`` refuses any other."""
 
 
-def _keys(*, role: bool = False) -> dict[str, pl.DataType]:
+def _keys(*, role: bool = False) -> dict[str, nw.dtypes.DType]:
     return {
-        LOAN_ID: pl.Int64(),
-        "activity_year": pl.Int16(),
-        **({"applicant_role": pl.String()} if role else {}),
+        LOAN_ID: nw.Int64(),
+        "activity_year": nw.Int16(),
+        **({"applicant_role": nw.String()} if role else {}),
     }
 
 
-_LINEAGE: Final = {c: SCHEMAS["lar"][c] for c in LINEAGE}
-_S, _I, _F, _B = pl.String(), pl.Int64(), pl.Float64(), pl.Boolean()
-_L: Final = pl.List(pl.String())
+_S, _I, _F, _B = nw.String(), nw.Int64(), nw.Float64(), nw.Boolean()
+_L: Final = nw.List(nw.String())
 
 
 def _slots(prefix: str, n: int) -> tuple[str, ...]:
@@ -172,9 +173,9 @@ _PEOPLE: Final[Mapping[Role, _Person]] = {
 TABLES: Final[Mapping[HmdaTable, Target]] = {
     "hmda.filers": Target(
         table("data", "ffiec.hmda", "filers"),
-        pl.Schema(
+        nw.Schema(
             {
-                "activity_year": pl.Int16(),
+                "activity_year": nw.Int16(),
                 "lei": _S,
                 "respondent_name": _S,
                 "agency": _S,
@@ -183,7 +184,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "respondent_city": _S,
                 "respondent_zip_code": _S,
                 "lar_count": _I,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         ("activity_year", "lei"),
@@ -203,7 +204,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
     ),
     "hmda.loans": Target(
         table("data", "ffiec.hmda", "loans"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_keys(),
                 "lei": _S,
@@ -224,7 +225,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "derived_ethnicity": _S,
                 "derived_race": _S,
                 "derived_sex": _S,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         (LOAN_ID,),
@@ -283,7 +284,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
     ),
     "hmda.applicants": Target(
         table("data", "ffiec.hmda", "applicants"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_keys(role=True),
                 "ethnicities": _L,
@@ -297,7 +298,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "age_band": _S,
                 "age_62_or_older": _B,
                 "credit_score_model": _S,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         (LOAN_ID, "applicant_role"),
@@ -337,7 +338,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
     ),
     "hmda.underwriting": Target(
         table("data", "ffiec.hmda", "underwriting"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_keys(),
                 "income_dollars": _I,
@@ -349,7 +350,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "aus_status": _S,
                 "denial_reasons": _L,
                 "denial_reasons_status": _S,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         (LOAN_ID,),
@@ -370,7 +371,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
     ),
     "hmda.repayment_terms": Target(
         table("data", "ffiec.hmda", "repayment_terms"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_keys(),
                 "interest_rate": _F,
@@ -387,7 +388,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "interest_only_payment": _B,
                 "balloon_payment": _B,
                 "other_nonamortizing_features": _B,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         (LOAN_ID,),
@@ -428,7 +429,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
     ),
     "hmda.origination_fees": Target(
         table("data", "ffiec.hmda", "origination_fees"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_keys(),
                 "total_loan_costs": _F,
@@ -440,7 +441,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "discount_points_status": _S,
                 "lender_credits": _F,
                 "lender_credits_status": _S,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         (LOAN_ID,),
@@ -466,13 +467,13 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
     ),
     "hmda.subject_properties": Target(
         table("data", "ffiec.hmda", "subject_properties"),
-        pl.Schema(
+        nw.Schema(
             {
                 **_keys(),
                 "state_code": _S,
                 "county_code": _S,
                 "census_tract": _S,
-                "tract_vintage": pl.Int16(),
+                "tract_vintage": nw.Int16(),
                 "msa_md_code": _S,
                 "msa_md_median_family_income": _I,
                 "construction_method": _S,
@@ -485,7 +486,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "manufactured_home_land_property_interest": _S,
                 "multifamily_affordable_units_percent": _I,
                 "multifamily_affordable_units_status": _S,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         (LOAN_ID,),
@@ -526,11 +527,11 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
     ),
     "hmda.census_tracts": Target(
         table("data", "ffiec.hmda", "census_tracts"),
-        pl.Schema(
+        nw.Schema(
             {
-                "activity_year": pl.Int16(),
+                "activity_year": nw.Int16(),
                 "census_tract": _S,
-                "tract_vintage": pl.Int16(),
+                "tract_vintage": nw.Int16(),
                 "acs_vintage": _S,
                 "population": _I,
                 "minority_population_percent": _F,
@@ -539,7 +540,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "one_to_four_family_homes": _I,
                 "median_housing_age_years": _I,
                 "median_housing_age_status": _S,
-                **_LINEAGE,
+                **LINEAGE_COLUMNS,
             }
         ),
         ("activity_year", "census_tract"),

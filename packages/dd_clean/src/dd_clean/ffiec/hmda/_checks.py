@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import Final, NamedTuple
 
 import duckdb
+import narwhals as nw
 import polars as pl
 
 from dd_clean._polars import read, refuse
@@ -52,7 +53,6 @@ from dd_clean.ffiec.hmda._tables import (
     Target,
     number,
 )
-from dd_scrape.ffiec.hmda import SCHEMAS
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT
 
 _TOKENS: Final = ", ".join(f"'{t}'" for t in TOKENS)
@@ -135,7 +135,7 @@ class _Partition(NamedTuple):
     def at(self) -> str:
         """``<raw table> at (version => n) where filename = '<partition>'``, to extend in SQL."""
         return (
-            f"{LAR if self.source == 'lar' else TS} at (version => {self.version:d}) "
+            f"{(LAR if self.source == 'lar' else TS).name} at (version => {self.version:d}) "
             f"where filename = '{partition(self.source, self.year)}'"
         )
 
@@ -148,7 +148,6 @@ class _Partition(NamedTuple):
         return read(
             self.con,
             LAR if self.source == "lar" else TS,
-            SCHEMAS[self.source],
             columns=columns,
             where=f"filename = '{partition(self.source, self.year)}' and ({where})",
             version=self.version,
@@ -311,7 +310,8 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                 "names every record's filer.",
                 p.sql(
                     f"select distinct lei from {p.at} and lei not in (select upper(lei) from "  # noqa: S608
-                    f"{TS} at (version => {version:d}) where filename = '{partition('ts', year)}')",
+                    f"{TS.name} at (version => {version:d}) "
+                    f"where filename = '{partition('ts', year)}')",
                 ),
             )
             refuse(
@@ -596,7 +596,7 @@ def band_checks(name: HmdaTable, year: int, raw: pl.DataFrame | None, built: pl.
                 stray.lazy().filter(outside).select(*ids, column),
             )
     required: list[str] = [c for c in target.schema if c not in target.nullable]
-    lists: list[str] = [c for c, d in target.schema.items() if isinstance(d, pl.List)]
+    lists: list[str] = [c for c, d in target.schema.items() if isinstance(d, nw.List)]
     refuse(
         target.name,
         "labels_found",
@@ -667,7 +667,7 @@ def written_checks(
     """
     target: Target = TABLES[name]
     raw: str = (
-        f"{LAR if target.source == 'lar' else TS} at (version => {version:d}) "
+        f"{(LAR if target.source == 'lar' else TS).name} at (version => {version:d}) "
         f"where filename = '{partition(target.source, year)}'"
     )
     found: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = []

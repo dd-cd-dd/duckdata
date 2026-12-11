@@ -40,9 +40,9 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
+from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
 from dd_clean._polars import read, refuse, replace, verified
-from dd_clean.bls._oews import Table
-from dd_scrape.bls import LINEAGE_SCHEMA, bls_table, qcew
+from dd_scrape.bls import bls_table, qcew
 from duckdata import EFFECTIVE_DATE, LINEAGE, table, transaction
 
 type QcewFile = Literal[
@@ -116,7 +116,7 @@ class QcewDataTable(NamedTuple):
 
     name: str
     """Qualified: ``lake.data.bls.qcew.county_quarterly``."""
-    schema: pl.Schema
+    schema: nw.Schema
     """Exact, order included: what V14 declares and a build returns."""
     key: tuple[str, ...]
     """Its unique key, in the order a build sorts by; DuckLake having no UNIQUE, the checks assert
@@ -131,7 +131,7 @@ QCEW_FILES: Final[Mapping[QcewFile, Table]] = {
         nw.Schema(
             {  # the file's dd_scrape schema, then the lineage columns
                 **nw.Schema.from_polars(schema),
-                **nw.Schema.from_polars(LINEAGE_SCHEMA),
+                **LINEAGE_COLUMNS,
             }
         ),
     )
@@ -231,14 +231,14 @@ _OWNERSHIPS: Final[Mapping[str, QcewOwnership]] = {
     "5": "private",
 }
 """``own_code`` -> ``ownership``. The rollups ``8`` and ``9`` are only at the left-out levels."""
-_PERIOD: Final[Mapping[QcewGrain, Mapping[str, pl.DataType]]] = {
+_PERIOD: Final[Mapping[QcewGrain, Columns]] = {
     "quarterly": {
-        "year": pl.Int16(),
-        "quarter": pl.Int8(),
-        "date": pl.Date(),
-        "preliminary": pl.Boolean(),
+        "year": nw.Int16(),
+        "quarter": nw.Int8(),
+        "date": nw.Date(),
+        "preliminary": nw.Boolean(),
     },
-    "annual": {"year": pl.Int16(), "preliminary": pl.Boolean()},
+    "annual": {"year": nw.Int16(), "preliminary": nw.Boolean()},
 }
 """The columns every table of a grain starts with."""
 _TABLES: Final[Mapping[QcewTable, tuple[QcewGeography, QcewGrain]]] = {
@@ -259,34 +259,34 @@ _TABLES: Final[Mapping[QcewTable, tuple[QcewGeography, QcewGrain]]] = {
 QCEW_TABLES: Final[Mapping[QcewTable, QcewDataTable]] = {
     name: QcewDataTable(
         table("data", "bls.qcew", name.removeprefix("qcew.")),
-        pl.Schema(
+        nw.Schema(
             {
                 **_PERIOD[grain],
                 **(
                     {}
                     if geography == "national"
                     else {
-                        "area_code": pl.String(),
-                        **({"metro_code": pl.String()} if geography == "msa" else {}),
-                        "area_name": pl.String(),
-                        **({"state_fips": pl.String()} if geography in ("state", "county") else {}),
-                        "in_us_total": pl.Boolean(),
+                        "area_code": nw.String(),
+                        **({"metro_code": nw.String()} if geography == "msa" else {}),
+                        "area_name": nw.String(),
+                        **({"state_fips": nw.String()} if geography in ("state", "county") else {}),
+                        "in_us_total": nw.Boolean(),
                     }
                 ),
                 **(
                     {}
                     if geography in ("microsa", "csa")
                     else {
-                        "ownership_code": pl.String(),
-                        "ownership": pl.String(),
-                        "industry_code": pl.String(),
-                        "industry_name": pl.String(),
-                        "aggregation_level": pl.String(),
-                        "agglvl_code": pl.String(),
+                        "ownership_code": nw.String(),
+                        "ownership": nw.String(),
+                        "industry_code": nw.String(),
+                        "industry_name": nw.String(),
+                        "aggregation_level": nw.String(),
+                        "agglvl_code": nw.String(),
                     }
                 ),
-                **dict.fromkeys(QCEW_MEASURES[grain], pl.Int64()),
-                **LINEAGE_SCHEMA,
+                **dict.fromkeys(QCEW_MEASURES[grain], nw.Int64()),
+                **LINEAGE_COLUMNS,
             }
         ),
         (
@@ -315,7 +315,7 @@ def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewP
     periods: list[QcewPeriod] = []
     for year, qtr in (
         pl.DataFrame(
-            verified(con, source.name, source.schema.to_polars())
+            verified(con, source)
             .select(duckdb.ColumnExpression("year"), duckdb.ColumnExpression("qtr"))
             .distinct()
         )
@@ -364,8 +364,7 @@ def _cells(
     levels: str = ", ".join(f"'{c}'" for c, (g, _) in QCEW_LEVELS.items() if g == table.geography)
     return read(
         con,
-        source.name,
-        source.schema.to_polars(),
+        source,
         columns=columns,
         where=f"year = {period.year} and qtr = '{period.qtr}' and agglvl_code in ({levels}) "
         f"and {where}",
@@ -374,7 +373,7 @@ def _cells(
 
 def _titles(con: duckdb.DuckDBPyConnection, name: QcewFile, columns: list[str]) -> pl.LazyFrame:
     """The ``columns`` of every row of the title file ``name``."""
-    return read(con, QCEW_FILES[name].name, QCEW_FILES[name].schema.to_polars(), columns=columns)
+    return read(con, QCEW_FILES[name], columns=columns)
 
 
 def build_qcew(
@@ -647,8 +646,7 @@ def qcew_checks(
         "would otherwise be left out of every table).",
         read(
             con,
-            source.name,
-            source.schema.to_polars(),
+            source,
             columns=["agglvl_code"],
             where=f"year = {period.year} and qtr = '{period.qtr}' and agglvl_code not in ({every})",
         ).unique(),
@@ -697,8 +695,9 @@ def write_qcew(
     drifted schema or an empty build.
     """
     target, schema, _, _, grain = QCEW_TABLES[table]
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema()) != schema:
+    # the migration is applied and agrees with schema: before work
+    verified(con, QCEW_TABLES[table])
+    if (got := built.collect_schema()) != schema.to_polars():
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     staged: pl.DataFrame = built.collect()
     if staged.is_empty():
@@ -708,8 +707,7 @@ def write_qcew(
     qcew_checks(con, table, period, staged)
     return replace(
         con,
-        target,
-        schema,
+        QCEW_TABLES[table],
         staged,
         where="year = ? and quarter = ?" if grain == "quarterly" else "year = ?",
         parameters=[period.year, int(period.qtr)] if grain == "quarterly" else [period.year],

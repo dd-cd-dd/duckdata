@@ -17,16 +17,16 @@ DuckDB runs the build (``dd_clean._lake``): a lazy narwhals expression over rela
 lake snapshot, collected once. The checks restate it in DuckDB SQL over the same snapshot.
 """
 
-from typing import Final, Literal
+from typing import Annotated, Final, Literal, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, scan
-from dd_clean._polars import DataTable, read, refuse, verified
-from dd_clean.fred._series import OBSERVATIONS, RAW, write_built
-from dd_scrape.fred import series
+from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
+from dd_clean._polars import read, refuse, verified
+from dd_clean.fred._raw import RAW
+from dd_clean.fred._series import OBSERVATIONS, write_built
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
 type TagGroup = Literal["cc", "freq", "gen", "geo", "geot", "rls", "seas", "src"]
@@ -35,16 +35,30 @@ general, ``geo`` the place, ``geot`` the kind of place, ``rls`` the release, ``s
 adjustment, ``src`` the source."""
 TAG_GROUPS: Final[tuple[TagGroup, ...]] = ("cc", "freq", "gen", "geo", "geot", "rls", "seas", "src")
 
-FRED_TAGS: Final = DataTable(
+
+class FredTags(TypedDict, closed=True):
+    """The columns of ``lake.data.fred.series._fred_tags``."""
+
+    series_id: nw.String
+    group_id: nw.String
+    name: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
+type FredTagsLake = Annotated[LakeFrame, FredTags]
+type FredTagsLazy = Annotated[pl.LazyFrame, FredTags]
+type FredTagsRows = Annotated[pl.DataFrame, FredTags]
+
+FRED_TAGS: Final = Table[FredTags, FredTagsLake, FredTagsRows](
     table("data", "fred.series", "_fred_tags"),
-    pl.Schema(
-        {
-            "series_id": pl.String(),
-            "group_id": pl.String(),
-            "name": pl.String(),
-            **{c: series.COLUMNS["observations"][c] for c in LINEAGE},
-        }
-    ),
+    {
+        "series_id": nw.String(),
+        "group_id": nw.String(),
+        "name": nw.String(),
+        **LINEAGE_COLUMNS,
+    },
     ("series_id", "name"),
 )
 FRED_TAGS_NULLABLE: Final[frozenset[str]] = frozenset()
@@ -60,27 +74,18 @@ def build_fred_tags(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     is collected.
     """
     return (
-        scan(
-            con,
-            RAW["tags"],
-            nw.Schema.from_polars(series.COLUMNS["tags"]),
-            version=version,
-        )
+        scan(con, RAW["tags"], version=version)
         .join(
-            scan(
-                con, OBSERVATIONS.name, nw.Schema.from_polars(OBSERVATIONS.schema), version=version
-            )
-            .select("series_id")
-            .unique(),
+            scan(con, OBSERVATIONS, version=version).select("series_id").unique(),
             on="series_id",
             how="semi",
         )
-        .select(*FRED_TAGS.schema.names())
+        .select(*FRED_TAGS.schema)
         .sort(*FRED_TAGS.key)
     )
 
 
-def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: int) -> None:
+def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, version: int) -> None:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a tag
@@ -93,13 +98,13 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, versio
     ``rows_reconcile``. Being ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = FRED_TAGS
-    lf: pl.LazyFrame = built.lazy()
+    lf: FredTagsLazy = built.lazy()
     refuse(
         target,
         "series_found",
         "each series of lake.data.fred.series.observations has a row in "
         "lake.raw.fred.series.tags. Fetch it: uv run --env-file .env dd-scrape fred series fetch.",
-        read(con, OBSERVATIONS.name, OBSERVATIONS.schema, columns=["series_id"], version=version)
+        read(con, OBSERVATIONS, columns=["series_id"], version=version)
         .unique()
         .join(lf.select("series_id").unique(), on="series_id", how="anti")
         .sort("series_id"),
@@ -155,11 +160,11 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, versio
         ),
     )
     at: str = f"at (version => {version:d})"
-    verified(con, RAW["tags"], series.COLUMNS["tags"], version=version)
+    verified(con, RAW["tags"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
             "select t.series_id, t.group_id, t.name, "  # noqa: S608
-            f"{', '.join(f't.{c}' for c in LINEAGE)} from {RAW['tags']} as t {at} "
+            f"{', '.join(f't.{c}' for c in LINEAGE)} from {RAW['tags'].name} as t {at} "
             f"where t.series_id in (select series_id from {OBSERVATIONS.name} {at})"
         )
     ).lazy()

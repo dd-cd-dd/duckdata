@@ -13,11 +13,17 @@ from collections.abc import Mapping
 from typing import Final, Literal
 
 import duckdb
+import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import DataTable, read, refuse, replace, verified
-from dd_clean.bls._oews import _CROSS_INDUSTRY_OWNERS, _METHODOLOGY_CODE, _SPLIT_OWNERS, _raw
-from dd_scrape.bls import LINEAGE_SCHEMA
+from dd_clean._lake import LINEAGE_COLUMNS, Table
+from dd_clean._polars import read, refuse, replace, verified
+from dd_clean.bls._oews import (
+    _CROSS_INDUSTRY_OWNERS,
+    _METHODOLOGY_CODE,
+    _SPLIT_OWNERS,
+    OEWS_FILES,
+)
 from duckdata import EFFECTIVE_DATE, LINEAGE, table
 
 type OewsSeriesTable = Literal["oews.series"]
@@ -52,26 +58,26 @@ type SeriesMeasure = Literal[
 type ValueStatus = Literal["published", "not_released", "top_coded", "not_applicable"]
 """Why a series' ``value`` is, or is not, a number."""
 
-OEWS_SERIES: Final = DataTable(
+OEWS_SERIES: Final[Table] = Table(
     table("data", "bls.oews", "series"),
-    pl.Schema(
+    nw.Schema(
         {
-            "series_id": pl.String(),
-            "year": pl.Int16(),
-            "methodology_code": pl.String(),
-            "area_type": pl.String(),
-            "area_code": pl.String(),
-            "area_name": pl.String(),
-            "industry_code": pl.String(),
-            "industry_name": pl.String(),
-            "naics_code": pl.String(),
-            "ownership": pl.String(),
-            "occupation_code": pl.String(),
-            "occupation_name": pl.String(),
-            "measure": pl.String(),
-            "value": pl.Float64(),
-            "value_status": pl.String(),
-            **LINEAGE_SCHEMA,
+            "series_id": nw.String(),
+            "year": nw.Int16(),
+            "methodology_code": nw.String(),
+            "area_type": nw.String(),
+            "area_code": nw.String(),
+            "area_name": nw.String(),
+            "industry_code": nw.String(),
+            "industry_name": nw.String(),
+            "naics_code": nw.String(),
+            "ownership": nw.String(),
+            "occupation_code": nw.String(),
+            "occupation_name": nw.String(),
+            "measure": nw.String(),
+            "value": nw.Float64(),
+            "value_status": nw.String(),
+            **LINEAGE_COLUMNS,
         }
     ),
     ("series_id", "year"),
@@ -139,13 +145,13 @@ def build_oews_series(con: duckdb.DuckDBPyConnection) -> pl.LazyFrame:
     return (
         read(
             con,
-            *_raw("oe.data.1.AllData"),
+            OEWS_FILES["oe.data.1.AllData"],
             columns=["series_id", "year", "value", "footnote_codes", *LINEAGE],
         )
         .join(
             read(
                 con,
-                *_raw("oe.series"),
+                OEWS_FILES["oe.series"],
                 columns=[
                     *("series_id", "areatype_code", "area_code", "industry_code"),
                     *("occupation_code", "datatype_code"),
@@ -155,17 +161,17 @@ def build_oews_series(con: duckdb.DuckDBPyConnection) -> pl.LazyFrame:
             how="left",
         )
         .join(
-            read(con, *_raw("oe.area"), columns=["areatype_code", "area_code", "area_name"]),
+            read(con, OEWS_FILES["oe.area"], columns=["areatype_code", "area_code", "area_name"]),
             on=["areatype_code", "area_code"],
             how="left",
         )
         .join(
-            read(con, *_raw("oe.industry"), columns=["industry_code", "industry_name"]),
+            read(con, OEWS_FILES["oe.industry"], columns=["industry_code", "industry_name"]),
             on="industry_code",
             how="left",
         )
         .join(
-            read(con, *_raw("oe.occupation"), columns=["occupation_code", "occupation_name"]),
+            read(con, OEWS_FILES["oe.occupation"], columns=["occupation_code", "occupation_name"]),
             on="occupation_code",
             how="left",
         )
@@ -280,7 +286,7 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
         .select(*key, EFFECTIVE_DATE),
     )
     observed: pl.LazyFrame = read(
-        con, *_raw("oe.data.1.AllData"), columns=["series_id", "year", "period"]
+        con, OEWS_FILES["oe.data.1.AllData"], columns=["series_id", "year", "period"]
     )
     refuse(
         OEWS_SERIES.name,
@@ -292,7 +298,7 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame) -> N
         .filter((pl.len() > 1) | pl.col("period").ne_missing(pl.lit("A01")))
         .sort("year", "period"),
     )
-    listed: pl.LazyFrame = read(con, *_raw("oe.series"), columns=["series_id"])
+    listed: pl.LazyFrame = read(con, OEWS_FILES["oe.series"], columns=["series_id"])
     refuse(
         OEWS_SERIES.name,
         "rows_reconcile",
@@ -327,11 +333,11 @@ def write_oews_series(con: duckdb.DuckDBPyConnection, built: pl.LazyFrame) -> in
     drifted schema or an empty build.
     """
     target, schema, _ = OEWS_SERIES
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema()) != schema:
+    verified(con, OEWS_SERIES)  # the migration is applied and agrees with schema: before work
+    if (got := built.collect_schema()) != schema.to_polars():
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     staged: pl.DataFrame = built.collect()
     if staged.is_empty():
         raise ValueError(f"{target}: nothing to write, raw.bls.oews holds no observations for it")
     oews_series_checks(con, staged)
-    return replace(con, target, schema, staged)
+    return replace(con, OEWS_SERIES, staged)

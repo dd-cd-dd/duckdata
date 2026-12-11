@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Final, NamedTuple
 
+import narwhals as nw
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -13,7 +14,7 @@ from polars.testing import assert_frame_equal
 from dd_clean import fred
 from dd_clean._lake import collect
 from dd_clean._polars import snapshot
-from dd_clean.fred._series import CATALOG
+from dd_clean.fred._raw import CATALOG
 from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
 
 type Execute = Callable[[str], None]
@@ -60,7 +61,7 @@ def _expected() -> pl.DataFrame:
             )
             for r in EXPECTED
         ],
-        schema=fred.CATEGORIES.schema,
+        schema=nw.Schema(fred.CATEGORIES.schema).to_polars(),
         orient="row",
     )  # fmt: skip
 
@@ -68,8 +69,8 @@ def _expected() -> pl.DataFrame:
 def _deeper(levels: int) -> str:
     """SQL: ``levels`` categories one below the other under Policy Rates (level 3), ICSA filed in
     the deepest (id ``1000 + levels``, at level ``3 + levels``)."""
-    children: str = CATALOG["category_children"]
-    filings: str = CATALOG["category_series"]
+    children: str = CATALOG["category_children"].name
+    filings: str = CATALOG["category_series"].name
     return (
         f"insert into {children} select case when n = 1 then 118 else 1000 + n - 1 end, "  # noqa: S608
         "1000 + n, 'level ' || (n + 3), case when n = 1 then 118 else 1000 + n - 1 end, null, "
@@ -101,7 +102,7 @@ def test_a_path_nine_levels_deep_fills_every_level(built_lake: Execute) -> None:
     with open_lake("write") as con:
         fred.write_categories(con)
     deep: pl.DataFrame = _held().filter(series_id="ICSA", id=1006)
-    assert deep.select(*fred.CATEGORIES.schema.names()[2:11]).row(0) == (
+    assert deep.select(*list(fred.CATEGORIES.schema)[2:11]).row(0) == (
         _MONEY, "Interest Rates", "Policy Rates", *(f"level {n}" for n in range(4, 10))
     )  # fmt: skip
 
@@ -166,7 +167,7 @@ def test_a_broken_input_fails_its_category_check(  # {filings} is raw.fred.catal
 ) -> None:
     before: pl.DataFrame = _held()  # observations, series and _categories from the unbroken raw
     for statement in broken.format(
-        filings=CATALOG["category_series"], children=CATALOG["category_children"]
+        filings=CATALOG["category_series"].name, children=CATALOG["category_children"].name
     ).split("; "):
         built_lake(statement)
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
@@ -175,7 +176,7 @@ def test_a_broken_input_fails_its_category_check(  # {filings} is raw.fred.catal
 
 
 def test_the_series_check_names_the_crawl_that_fills_it(built_lake: Execute) -> None:
-    built_lake(f"delete from {CATALOG['category_series']} where id = 'ICSA'")  # noqa: S608
+    built_lake(f"delete from {CATALOG['category_series'].name} where id = 'ICSA'")  # noqa: S608
     with (
         open_lake("write") as con,
         pytest.raises(AssertionError, match=r"dd-scrape fred catalog fetch"),
@@ -195,6 +196,7 @@ def test_a_category_build_that_alters_a_value_fails_its_check() -> None:
     with open_lake() as con:
         version: int = snapshot(con)
         built: pl.DataFrame = collect(fred.build_categories(con, version))
+        assert fred.CATEGORIES.staged(built)
         fred.categories_checks(con, built, version)  # as built, it passes
         for check, doctored in (
             ("series_found", built.filter(pl.col("series_id") != "ICSA")),
@@ -251,5 +253,6 @@ def test_a_category_build_that_alters_a_value_fails_its_check() -> None:
                 ),
             ),
         ):
+            assert fred.CATEGORIES.staged(doctored)
             with pytest.raises(AssertionError, match=f"check {check}:"):
                 fred.categories_checks(con, doctored, version)

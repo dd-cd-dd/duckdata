@@ -13,18 +13,23 @@ one version per (``series_id``, ``date``) a query of today's values reads. The d
 DuckDB is only the lake's IO (``dd_clean._polars``): the build is a polars expression over a
 ``pl.LazyFrame``. The checks' reconciles restate the build in DuckDB SQL over the same snapshot,
 so a rule the build gets wrong is not checked against itself.
+
+``OBSERVATIONS`` is a typed ``Table``: pyrefly checks the columns of every frame of it against the
+closed ``Observations`` schema, and ``Table.staged`` is the gate that gives the checks their rows.
 """
 
 from collections.abc import Callable, Mapping
 from datetime import date, datetime
-from typing import Final, Literal
+from typing import Annotated, Final, Literal, TypedDict
 
 import duckdb
+import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, collect
-from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
-from dd_scrape.fred import catalog, series
+from dd_clean._lake import LINEAGE_COLUMNS, Columns, LakeFrame, Table, collect
+from dd_clean._polars import read, refuse, replace, snapshot, verified
+from dd_clean.fred._raw import RAW
+from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 type FredTable = Literal[
@@ -42,12 +47,6 @@ was published no later; ``last_modified``, FRED's ``Last-Modified`` of the pull,
 vintage."""
 AS_AT_BASES: Final[tuple[AsAtBasis, ...]] = ("vintage", "first_vintage", "last_modified")
 
-RAW: Final[Mapping[series.Table, str]] = {n: table("raw", "fred.series", n) for n in series.COLUMNS}
-"""Each ``lake.raw.fred.series`` table the builds read, by its ``dd_scrape`` name."""
-CATALOG: Final[Mapping[catalog.Table, str]] = {
-    n: table("raw", "fred.catalog", n) for n in catalog.SWEEPS
-}
-"""Each ``lake.raw.fred.catalog`` table the builds read, by its ``dd_scrape`` name."""
 VINTAGE_ZONE: Final = "America/Chicago"
 """ALFRED's vintages are US Central calendar dates: a vintage is dated from its midnight there."""
 _BEFORE_ANY: Final = date(1, 1, 1)
@@ -73,20 +72,38 @@ _FISCAL: Final = "Annual, Fiscal Year"
 its first: the last day of a month (US federal: June 30 to 1976, September 30 since; 8 catalog
 series, FYFSD and its siblings)."""
 
-OBSERVATIONS: Final = DataTable(
+
+class Observations(TypedDict, closed=True):
+    """The columns of ``lake.data.fred.series.observations``."""
+
+    series_id: nw.String
+    date: nw.Date
+    units: nw.String
+    seasonal_adjustment_short: nw.String
+    value: nw.Float64
+    latest: nw.Boolean
+    as_at_basis: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
+type ObservationsLake = Annotated[LakeFrame, Observations]
+type ObservationsLazy = Annotated[pl.LazyFrame, Observations]
+type ObservationsRows = Annotated[pl.DataFrame, Observations]
+
+OBSERVATIONS: Final = Table[Observations, ObservationsLake, ObservationsRows](
     table("data", "fred.series", "observations"),
-    pl.Schema(
-        {
-            "series_id": pl.String(),
-            "date": pl.Date(),
-            "units": pl.String(),
-            "seasonal_adjustment_short": pl.String(),
-            "value": pl.Float64(),
-            "latest": pl.Boolean(),
-            "as_at_basis": pl.String(),
-            **{c: series.COLUMNS["observations"][c] for c in LINEAGE},
-        }
-    ),
+    {
+        "series_id": nw.String(),
+        "date": nw.Date(),
+        "units": nw.String(),
+        "seasonal_adjustment_short": nw.String(),
+        "value": nw.Float64(),
+        "latest": nw.Boolean(),
+        "as_at_basis": nw.String(),
+        **LINEAGE_COLUMNS,
+    },
     ("series_id", "date", AS_AT_DATE),
 )
 OBSERVATIONS_NULLABLE: Final[frozenset[str]] = frozenset({"value"})
@@ -109,7 +126,6 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
         read(
             con,
             RAW["series"],
-            series.COLUMNS["series"],
             columns=["id", "realtime_start", "units", "seasonal_adjustment_short"],
             version=version,
         )
@@ -128,7 +144,6 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
         read(
             con,
             RAW["observations"],
-            series.COLUMNS["observations"],
             columns=["series_id", "realtime_start", "date", "value", *LINEAGE],
             version=version,
         )
@@ -158,12 +173,14 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
             .cast(pl.Float64, strict=False),
             latest=as_at == as_at.max().over("series_id", "date"),
         )
-        .select(OBSERVATIONS.schema.names())
+        .select(list(OBSERVATIONS.schema))
         .sort(OBSERVATIONS.key)
     )
 
 
-def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: int) -> None:
+def observations_checks(
+    con: duckdb.DuckDBPyConnection, built: ObservationsRows, version: int
+) -> None:
     """``AssertionError`` naming the first invariant raw at ``version`` or ``built`` breaks.
 
     First what the build relies on in raw: ``values_numeric`` (every value but ``.`` is a number
@@ -184,7 +201,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
     ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = OBSERVATIONS
-    lf: pl.LazyFrame = built.lazy()
+    lf: ObservationsLazy = built.lazy()
     refuse(
         target,
         "values_numeric",
@@ -193,7 +210,6 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
         read(
             con,
             RAW["observations"],
-            series.COLUMNS["observations"],
             columns=["series_id", "date", "realtime_start", "value"],
             where=r"value <> '.' and not regexp_full_match(value, '-?[0-9]+(\.[0-9]+)?')",
             version=version,
@@ -208,7 +224,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
             "vintages_or_none",
             f"in raw.fred.series.{name}, a series' rows all have a realtime_start or none do "
             "(as_at_basis and the labels' as-of join take a series whole).",
-            read(con, RAW[name], series.COLUMNS[name], columns=columns, version=version)
+            read(con, RAW[name], columns=columns, version=version)
             .group_by(series_id=columns[0])
             .agg(vintaged=pl.col("realtime_start").count(), rows=pl.len())
             .filter(pl.col("vintaged").is_between(1, pl.col("rows") - 1))
@@ -224,7 +240,6 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
         read(
             con,
             RAW["series"],
-            series.COLUMNS["series"],
             columns=["id", "realtime_start", "realtime_end"],
             where="realtime_start is not null",
             version=version,
@@ -256,7 +271,6 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
         read(
             con,
             RAW["series"],
-            series.COLUMNS["series"],
             columns=["id", "frequency_short", "frequency"],
             version=version,
         )
@@ -322,9 +336,7 @@ def observations_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, ver
         "--resume of it, keeps its start for responses fetched hours later.",
         lf.filter(pl.col(AS_AT_DATE) > pl.lit(committed)).select(*key, SOURCED_AT, "as_at_basis"),
     )
-    observations: duckdb.DuckDBPyRelation = verified(
-        con, RAW["observations"], series.COLUMNS["observations"], version=version
-    )
+    observations: duckdb.DuckDBPyRelation = verified(con, RAW["observations"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         observations.query(
             "o",
@@ -380,24 +392,26 @@ def write_observations(con: duckdb.DuckDBPyConnection) -> int:
     the build's. A failure keeps the previous rows. ``AssertionError`` is a failed
     ``observations_checks`` invariant, ``ValueError`` a drifted schema or an empty build.
     """
-    target, schema, _ = OBSERVATIONS
+    target: str = OBSERVATIONS.name
     version: int = snapshot(con)
     built: pl.LazyFrame = build_observations(con, version)
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema()) != schema:
+    verified(con, OBSERVATIONS)  # the migration is applied and agrees with schema: before work
+    if (got := built.collect_schema()) != nw.Schema(OBSERVATIONS.schema).to_polars():
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     staged: pl.DataFrame = built.collect()
+    if not OBSERVATIONS.staged(staged):
+        raise ValueError(f"{target}: the rows have drifted from its schema: {dict(staged.schema)}")
     if staged.is_empty():
         raise ValueError(f"{target}: nothing to write, raw.fred.series holds no observations")
     observations_checks(con, staged, version)
-    return replace(con, target, schema, staged)
+    return replace(con, OBSERVATIONS, staged)
 
 
-def write_built(
+def write_built[S: Columns, F: LakeFrame, D: pl.DataFrame](
     con: duckdb.DuckDBPyConnection,
-    target: DataTable,
+    target: Table[S, F, D],
     build: Callable[[duckdb.DuckDBPyConnection, int], LakeFrame],
-    checks: Callable[[duckdb.DuckDBPyConnection, pl.DataFrame, int], None],
+    checks: Callable[[duckdb.DuckDBPyConnection, D, int], None],
 ) -> int:
     """Build, check and replace every row of ``target``; return the rows written.
 
@@ -409,17 +423,19 @@ def write_built(
     invariant of ``checks``, ``ValueError`` a drifted schema or an empty build (build
     ``series.observations`` first).
     """
-    name, schema, _ = target
+    name: str = target.name
     version: int = snapshot(con)
     built: LakeFrame = build(con, version)
-    verified(con, name, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema().to_polars()) != schema:
+    verified(con, target)  # the migration is applied and agrees with schema: before work
+    if (got := built.collect_schema().to_polars()) != nw.Schema(target.schema).to_polars():
         raise ValueError(f"{name}: the build has drifted from its schema: {dict(got)}")
     staged: pl.DataFrame = collect(built)
+    if not target.staged(staged):
+        raise ValueError(f"{name}: the rows have drifted from its schema: {dict(staged.schema)}")
     checks(con, staged, version)
     if staged.is_empty():
         raise ValueError(
             f"{name}: nothing to write, {OBSERVATIONS.name} holds no rows: build "
             "series.observations first"
         )
-    return replace(con, name, schema, staged)
+    return replace(con, target, staged)

@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from typing import Final
 
+import narwhals as nw
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -99,7 +100,7 @@ def test_write_dates_each_value_by_its_vintage_and_its_period(
                 )
                 for s, d, labels, v, latest, basis, at, src in EXPECTED
             ],
-            schema=fred.OBSERVATIONS.schema,
+            schema=nw.Schema(fred.OBSERVATIONS.schema).to_polars(),
             orient="row",
         ),
     )
@@ -227,15 +228,14 @@ def test_a_build_that_drops_or_alters_a_row_fails_its_reconcile() -> None:
     with open_lake() as con:
         version: int = snapshot(con)
         built: pl.DataFrame = fred.build_observations(con, version).collect()
+        assert fred.OBSERVATIONS.staged(built)
         fred.observations_checks(con, built, version)  # as built, it passes
         with pytest.raises(AssertionError, match="check rows_reconcile:"):
             fred.observations_checks(con, built.slice(1), version)
         altered: pl.Expr = pl.col("latest") & (pl.col("series_id") == "GDP")
+        doctored: pl.DataFrame = built.with_columns(
+            value=pl.when(altered).then(pl.col("value") + 1).otherwise(pl.col("value"))
+        )
+        assert fred.OBSERVATIONS.staged(doctored)
         with pytest.raises(AssertionError, match="check values_reconcile:"):
-            fred.observations_checks(
-                con,
-                built.with_columns(
-                    value=pl.when(altered).then(pl.col("value") + 1).otherwise(pl.col("value"))
-                ),
-                version,
-            )
+            fred.observations_checks(con, doctored, version)

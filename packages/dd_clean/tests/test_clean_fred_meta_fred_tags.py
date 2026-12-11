@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Final, NamedTuple
 
+import narwhals as nw
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -13,7 +14,7 @@ from polars.testing import assert_frame_equal
 from dd_clean import fred
 from dd_clean._lake import collect
 from dd_clean._polars import snapshot
-from dd_clean.fred._series import RAW
+from dd_clean.fred._raw import RAW
 from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
 
 type Execute = Callable[[str], None]
@@ -61,7 +62,7 @@ frequency (``freq``) tag (``conftest.RAW_FRED``)."""
 def _expected() -> pl.DataFrame:
     return pl.DataFrame(
         [(*r, _LANDED.date(), _LANDED, _RUN) for r in EXPECTED],
-        schema=fred.FRED_TAGS.schema,
+        schema=nw.Schema(fred.FRED_TAGS.schema).to_polars(),
         orient="row",
     )
 
@@ -83,7 +84,7 @@ def test_write_holds_each_tag_of_each_series_with_the_lineage_of_its_raw_row(
 
 
 def test_only_the_tags_of_the_cleaned_series_are_held(built_lake: Execute) -> None:
-    tags: str = RAW["tags"]
+    tags: str = RAW["tags"].name
     built_lake(
         f"insert into {tags} select 'ELSEWHERE', name, group_id, notes, created, popularity, "  # noqa: S608
         f"dd_effective_date, dd_as_at_date, dd_sourced_at from {tags} where series_id = 'ICSA'"
@@ -96,7 +97,7 @@ def test_only_the_tags_of_the_cleaned_series_are_held(built_lake: Execute) -> No
 def test_a_tag_fred_adds_and_a_series_with_no_licence_are_held_as_sent(
     built_lake: Execute,
 ) -> None:
-    tags: str = RAW["tags"]
+    tags: str = RAW["tags"].name
     # a place tag with a space in it, and ICSA's licence gone: FRED states none (24 series today)
     built_lake(
         f"insert into {tags} select series_id, 'new york', 'geo', notes, created, popularity, "  # noqa: S608
@@ -186,14 +187,14 @@ def test_a_tag_fred_adds_and_a_series_with_no_licence_are_held_as_sent(
 )
 def test_a_broken_input_fails_its_tag_check(built_lake: Execute, check: str, broken: str) -> None:
     before: pl.DataFrame = _held()  # observations, series and _fred_tags from the unbroken raw
-    built_lake(broken.format(tags=RAW["tags"]))
+    built_lake(broken.format(tags=RAW["tags"].name))
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_fred_tags(con)
     assert_frame_equal(_held(), before)  # refused before any write
 
 
 def test_the_series_check_names_the_fetch_that_fills_it(built_lake: Execute) -> None:
-    built_lake(f"delete from {RAW['tags']} where series_id = 'GDP'")  # noqa: S608
+    built_lake(f"delete from {RAW['tags'].name} where series_id = 'GDP'")  # noqa: S608
     with (
         open_lake("write") as con,
         pytest.raises(AssertionError, match=r"dd-scrape fred series fetch"),
@@ -211,6 +212,7 @@ def test_a_tag_build_that_alters_a_value_fails_its_check() -> None:
     with open_lake() as con:
         version: int = snapshot(con)
         built: pl.DataFrame = collect(fred.build_fred_tags(con, version))
+        assert fred.FRED_TAGS.staged(built)
         fred.fred_tags_checks(con, built, version)  # as built, it passes
         for check, doctored in (
             ("series_found", built.filter(pl.col("series_id") != "ICSA")),
@@ -278,5 +280,6 @@ def test_a_tag_build_that_alters_a_value_fails_its_check() -> None:
                 ),
             ),
         ):
+            assert fred.FRED_TAGS.staged(doctored)
             with pytest.raises(AssertionError, match=f"check {check}:"):
                 fred.fred_tags_checks(con, doctored, version)

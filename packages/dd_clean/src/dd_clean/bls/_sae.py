@@ -27,8 +27,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import DataTable, read, refuse, replace, verified
-from dd_clean.bls._oews import Table
+from dd_clean._lake import LINEAGE_COLUMNS, Table
+from dd_clean._polars import read, refuse, replace, verified
 from dd_scrape.bls import LINEAGE_SCHEMA, SM, bls_table, file_schema
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
@@ -88,7 +88,7 @@ SAE_FILES: Final[Mapping[SaeFile, Table]] = {
         nw.Schema(
             {  # the file's dd_scrape schema, then the lineage columns
                 **nw.Schema.from_polars(file_schema(SM, name)),
-                **nw.Schema.from_polars(LINEAGE_SCHEMA),
+                **LINEAGE_COLUMNS,
             }
         ),
     )
@@ -172,27 +172,27 @@ _AREAS: Final[Mapping[SaeRoute, tuple[str, ...]]] = {
 }
 """Route -> its area code and name columns: none where the table holds one area (or none). A
 state is named by ``sm.state``, a metro or a division by ``sm.area``."""
-SAE_TABLES: Final[Mapping[SaeTable, DataTable]] = {
+SAE_TABLES: Final[Mapping[SaeTable, Table]] = {
     **{
-        name: DataTable(
+        name: Table(
             table("data", "bls.sae", name.removeprefix("sae.")),
-            pl.Schema(
+            nw.Schema(
                 {
-                    "year": pl.Int16(),
-                    **({"date": pl.Date()} if grain == "monthly" else {}),
-                    **{column: pl.String() for column in _AREAS[route]},
-                    "industry_code": pl.String(),
-                    "industry_name": pl.String(),
-                    "industry_level": pl.String(),
-                    "supersector_code": pl.String(),
-                    "supersector_name": pl.String(),
+                    "year": nw.Int16(),
+                    **({"date": nw.Date()} if grain == "monthly" else {}),
+                    **{column: nw.String() for column in _AREAS[route]},
+                    "industry_code": nw.String(),
+                    "industry_name": nw.String(),
+                    "industry_level": nw.String(),
+                    "supersector_code": nw.String(),
+                    "supersector_name": nw.String(),
                     **{
-                        measure: pl.Int64() if measure in SAE_COUNTS else pl.Float64()
+                        measure: nw.Int64() if measure in SAE_COUNTS else nw.Float64()
                         for measure, code in SAE_MEASURES.items()
                         if grain == "monthly" or code.startswith("U")
                     },
-                    **({"preliminary": pl.Boolean()} if grain == "monthly" else {}),
-                    **LINEAGE_SCHEMA,
+                    **({"preliminary": nw.Boolean()} if grain == "monthly" else {}),
+                    **LINEAGE_COLUMNS,
                 }
             ),
             ("date" if grain == "monthly" else "year", *_AREAS[route][:1], "industry_code"),
@@ -200,17 +200,17 @@ SAE_TABLES: Final[Mapping[SaeTable, DataTable]] = {
         for name, (route, grain) in _SHAPES.items()
         if route != "diffusion"
     },
-    "sae.diffusion_index": DataTable(
+    "sae.diffusion_index": Table(
         table("data", "bls.sae", "diffusion_index"),
-        pl.Schema(
+        nw.Schema(
             {
-                "year": pl.Int16(),
-                "date": pl.Date(),
-                "universe": pl.String(),
-                "span_months": pl.Int64(),
-                "diffusion_index": pl.Float64(),
-                "preliminary": pl.Boolean(),
-                **LINEAGE_SCHEMA,
+                "year": nw.Int16(),
+                "date": nw.Date(),
+                "universe": nw.String(),
+                "span_months": nw.Int64(),
+                "diffusion_index": nw.Float64(),
+                "preliminary": nw.Boolean(),
+                **LINEAGE_COLUMNS,
             }
         ),
         ("date", "universe", "span_months"),
@@ -275,11 +275,6 @@ _PRELIMINARY: Final = (
 preliminary when any of its observations is, which ``footnote_whole_row`` makes all of them."""
 
 
-def _raw(name: SaeFile) -> tuple[str, pl.Schema]:
-    """The lake table of the ``sm`` file ``name`` and its exact schema, as ``read`` takes them."""
-    return bls_table(name), pl.Schema({**file_schema(SM, name), **LINEAGE_SCHEMA})
-
-
 def industry_level(code: pl.Expr) -> pl.Expr:
     """The ``industry_level`` of an 8-digit SAE ``industry_code``, null for a code of no rule.
 
@@ -325,7 +320,7 @@ def sae_bands(con: duckdb.DuckDBPyConnection, name: SaeTable) -> list[tuple[int,
     starts: list[int] = (
         read(
             con,
-            *_raw("sm.data.1.AllData"),
+            SAE_FILES["sm.data.1.AllData"],
             columns=["year"],
             where=f"{_ROUTES[route]} and period {'<>' if grain == 'monthly' else '='} 'M13'",
         )
@@ -359,7 +354,7 @@ def _observations(con: duckdb.DuckDBPyConnection, name: SaeTable) -> pl.LazyFram
     series_id: pl.Expr = pl.col("series_id")
     observed: pl.LazyFrame = read(
         con,
-        *_raw("sm.data.1.AllData"),
+        SAE_FILES["sm.data.1.AllData"],
         columns=["series_id", "year", "period", "value", "footnote_codes", *LINEAGE],
         where=_ROUTES[route]
         + (
@@ -409,7 +404,7 @@ def build_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> pl.LazyFrame:
     at a time from the one read. A period that is not a month fails the date parse.
     """
     route, grain = _SHAPES[name]
-    target: DataTable = SAE_TABLES[name]
+    target: Table = SAE_TABLES[name]
     date: pl.Expr = pl.concat_str(pl.col("year").cast(pl.String), pl.col("period")).str.to_date(
         "%YM%m"
     )
@@ -436,11 +431,11 @@ def build_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> pl.LazyFrame:
     measures: list[str] = [m for m in SAE_MEASURES if m in target.schema]
     kind, source = ("state", "sm.state") if route == "state" else ("area", "sm.area")
     labels: list[pl.LazyFrame] = [  # each keyed by its first column, named as in the table
-        read(con, *_raw("sm.industry"), columns=["industry_code", "industry_name"]),
-        read(con, *_raw("sm.supersector"), columns=["supersector_code", "supersector_name"]),
+        read(con, SAE_FILES["sm.industry"], columns=["industry_code", "industry_name"]),
+        read(con, SAE_FILES["sm.supersector"], columns=["supersector_code", "supersector_name"]),
         *(
             [
-                read(con, *_raw(source), columns=[f"{kind}_code", f"{kind}_name"]).rename(
+                read(con, SAE_FILES[source], columns=[f"{kind}_code", f"{kind}_name"]).rename(
                     {f"{kind}_code": area[0], f"{kind}_name": area[1]}
                 )
             ]
@@ -509,7 +504,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
         "route (a new area-code kind or pseudo-state is on none, and its rows in no table).",
         pl.concat(
             [
-                read(con, *_raw(file), columns=["series_id"], where=f"{routes} <> 1")
+                read(con, SAE_FILES[file], columns=["series_id"], where=f"{routes} <> 1")
                 .unique()
                 .with_columns(file=pl.lit(file))
                 for file in ("sm.series", "sm.data.1.AllData")
@@ -523,7 +518,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
         "only: a monthly table drops M13 and an annual table has no adjusted column).",
         read(
             con,
-            *_raw("sm.data.1.AllData"),
+            SAE_FILES["sm.data.1.AllData"],
             columns=["series_id", "year", "period"],
             where=f"{_ROUTES[route]} and period = 'M13' and substr(series_id, 3, 1) <> 'U'",
         ).sort("series_id", "year"),
@@ -535,7 +530,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
     )
     if route != "diffusion":
         codes: pl.LazyFrame = (
-            read(con, *_raw("sm.industry"), columns=["industry_code"])
+            read(con, SAE_FILES["sm.industry"], columns=["industry_code"])
             .select(
                 "industry_code",
                 level=industry_level(pl.col("industry_code")),
@@ -600,7 +595,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
             else observed.join(  # M13 of series with all twelve months, apart from the build's rule
                 read(
                     con,
-                    *_raw("sm.data.1.AllData"),
+                    SAE_FILES["sm.data.1.AllData"],
                     columns=["series_id", "year", "period"],
                     where=f"{_ROUTES[route]} and value is not null and year between {first} "
                     f"and {last}",
@@ -724,9 +719,9 @@ def write_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> int:
     against 4.5 GB, 18.5 s).
     """
     target, schema, _ = SAE_TABLES[name]
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
+    verified(con, SAE_TABLES[name])  # the migration is applied and agrees with schema: before work
     built: pl.LazyFrame = build_sae(con, name)
-    if (got := built.collect_schema()) != schema:
+    if (got := built.collect_schema()) != schema.to_polars():
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     bands: list[pl.DataFrame] = [
         built.filter(pl.col("year").is_between(first, last)).collect()
@@ -738,4 +733,4 @@ def write_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> int:
     if rows.is_empty():
         raise ValueError(f"{target}: nothing to write, raw.bls.sae holds no observations for it")
     sae_checks(con, name, rows)
-    return replace(con, target, schema, rows)
+    return replace(con, SAE_TABLES[name], rows)

@@ -10,8 +10,7 @@ Every table of both ends with ``duckdata.LINEAGE``: a built row carries the ``dd
 merge); joined label tables contribute none.
 """
 
-from dd_clean._lake import LakeFrame, collect, scan
-from dd_clean._polars import DataTable
+from dd_clean._lake import LakeFrame, Table, collect, scan
 from dd_clean.bls._ces import (
     CES_COUNTS,
     CES_DIFFUSION,
@@ -40,7 +39,6 @@ from dd_clean.bls._oews import (
     OewsIndustryLevel,
     OewsYearTable,
     Ownership,
-    Table,
     Vintage,
     build_oews,
     oews_checks,
@@ -130,7 +128,6 @@ __all__ = [
     "AggregationLevel",
     "CesFile",
     "CesTable",
-    "DataTable",
     "LakeFrame",
     "MethodologyCode",
     "OccupationGroup",

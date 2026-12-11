@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Final, NamedTuple
 
+import narwhals as nw
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -13,8 +14,7 @@ from polars.testing import assert_frame_equal
 from dd_clean import fred
 from dd_clean._lake import collect
 from dd_clean._polars import snapshot
-from dd_clean.fred._series import CATALOG, RAW
-from dd_scrape.fred import catalog, series
+from dd_clean.fred._raw import CATALOG, RAW
 from duckdata import SOURCED_AT, open_lake, table
 
 type Execute = Callable[[str], None]
@@ -102,7 +102,7 @@ def _expected() -> pl.DataFrame:
             )
             for r in EXPECTED
         ],
-        schema=fred.SERIES.schema,
+        schema=nw.Schema(fred.SERIES.schema).to_polars(),
         orient="row",
     )  # fmt: skip
 
@@ -170,7 +170,7 @@ def test_publications_are_counted_and_the_periodicity_is_the_lower_median_of_the
     )
 
 
-_TABLES: Final[Mapping[series.Table | catalog.Table, str]] = {**RAW, **CATALOG}
+_TABLES: Final[Mapping[str, str]] = {n: t.name for n, t in {**RAW, **CATALOG}.items()}
 """The raw tables a break names: ``{release_series}`` in a break is ``_TABLES["release_series"]``;
 the data table ``{clean}`` is observations."""
 
@@ -230,13 +230,13 @@ def test_a_broken_input_fails_its_series_check(
 
 
 def test_the_catalog_check_names_the_fetch_that_fills_it(built_lake: Execute) -> None:
-    built_lake(f"delete from {CATALOG['release_series']} where id = 'ICSA'")  # noqa: S608
+    built_lake(f"delete from {CATALOG['release_series'].name} where id = 'ICSA'")  # noqa: S608
     with open_lake("write") as con, pytest.raises(AssertionError, match=r"dd-scrape fred catalog"):
         fred.write_series(con)
 
 
 def test_notes_that_fred_sends_empty_are_null(built_lake: Execute) -> None:
-    built_lake(f"update {RAW['series']} set notes = '' where id in ('PAYEMS', 'ICSA')")  # noqa: S608
+    built_lake(f"update {RAW['series'].name} set notes = '' where id in ('PAYEMS', 'ICSA')")  # noqa: S608
     with open_lake("write") as con:
         fred.write_series(con)  # the reconcile reads '' as null too
     held: pl.DataFrame = _held()
@@ -257,6 +257,7 @@ def test_a_series_build_that_alters_a_value_fails_its_check() -> None:
     with open_lake() as con:
         version: int = snapshot(con)
         built: pl.DataFrame = collect(fred.build_series(con, version))
+        assert fred.SERIES.staged(built)
         fred.series_checks(con, built, version)  # as built, it passes
         for check, doctored in (
             ("unique_key", pl.concat([built, built.head(1)])),
@@ -324,5 +325,6 @@ def test_a_series_build_that_alters_a_value_fails_its_check() -> None:
                 built.with_columns(only("last_updated", pl.col("last_updated").dt.offset_by("1h"))),
             ),
         ):
+            assert fred.SERIES.staged(doctored)
             with pytest.raises(AssertionError, match=f"check {check}:"):
                 fred.series_checks(con, doctored, version)

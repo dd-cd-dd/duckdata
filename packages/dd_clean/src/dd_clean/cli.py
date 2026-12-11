@@ -87,7 +87,7 @@ def describe(*names: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile) ->
         con: duckdb.DuckDBPyConnection,
         name: bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile,
     ) -> None:
-        lf: bls.LakeFrame = bls.scan(con, *files[name])
+        lf: bls.LakeFrame = bls.scan(con, files[name])
         print(
             f"{files[name].name:<36} {len(lf.to_native()):>12,} rows  "
             + ", ".join(f"{c} {d}" for c, d in lf.collect_schema().items()),

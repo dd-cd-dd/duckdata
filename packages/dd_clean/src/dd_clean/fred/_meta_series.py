@@ -19,16 +19,23 @@ DuckDB runs the build (``dd_clean._lake``): a lazy narwhals expression over rela
 lake snapshot, collected once. The checks restate it in DuckDB SQL over the same snapshot.
 """
 
-from typing import Final, Literal
+from typing import Annotated, Final, Literal, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, scan
-from dd_clean._polars import DataTable, read, refuse, verified
-from dd_clean.fred._series import AS_AT_BASES, CATALOG, OBSERVATIONS, RAW, VINTAGE_ZONE, write_built
-from dd_scrape.fred import catalog, series
+from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
+from dd_clean._polars import read, refuse, verified
+from dd_clean.fred._raw import CATALOG, RAW
+from dd_clean.fred._series import (
+    AS_AT_BASES,
+    OBSERVATIONS,
+    VINTAGE_ZONE,
+    ObservationsLake,
+    write_built,
+)
+from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 type PublicationPeriodicity = Literal[
@@ -65,35 +72,71 @@ _PERIODICITY_DAYS: Final[tuple[tuple[int, PublicationPeriodicity], ...]] = (
 """The first band whose bound, in days, the lower median gap is no more than; ``multiyear`` past
 the last. A business-day series (gaps of 1 and 3, median 1) and a 7-day one are both ``daily``."""
 
-SERIES: Final = DataTable(
+
+class Series(TypedDict, closed=True):
+    """The columns of ``lake.data.fred.series.series``."""
+
+    series_id: nw.String
+    title: nw.String
+    units: nw.String
+    units_short: nw.String
+    frequency: nw.String
+    frequency_short: nw.String
+    seasonal_adjustment: nw.String
+    seasonal_adjustment_short: nw.String
+    observation_start: nw.Date
+    observation_end: nw.Date
+    first_date: nw.Date
+    last_date: nw.Date
+    latest_values: nw.Int64
+    publications: nw.Int64
+    last_publication: nw.Date
+    publication_periodicity: nw.String
+    last_updated: nw.Datetime
+    popularity: nw.Int64
+    group_popularity: nw.Int64
+    notes: nw.String
+    dd_tags: nw.List
+    as_at_basis: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
+type SeriesLake = Annotated[LakeFrame, Series]
+type SeriesLazy = Annotated[pl.LazyFrame, Series]
+type SeriesRows = Annotated[pl.DataFrame, Series]
+"""Frames of ``Series``, which pyrefly 1.5.3 reads as bare frames: it follows no schema that holds
+a list column (``dd_tags``), so a column name on one of these three is not checked. ``Series``
+itself is: the ``SERIES`` literal below must match it key for key."""
+
+SERIES: Final = Table[Series, SeriesLake, SeriesRows](
     table("data", "fred.series", "series"),
-    pl.Schema(
-        {
-            "series_id": pl.String(),
-            "title": pl.String(),
-            "units": pl.String(),
-            "units_short": pl.String(),
-            "frequency": pl.String(),
-            "frequency_short": pl.String(),
-            "seasonal_adjustment": pl.String(),
-            "seasonal_adjustment_short": pl.String(),
-            "observation_start": pl.Date(),
-            "observation_end": pl.Date(),
-            "first_date": pl.Date(),
-            "last_date": pl.Date(),
-            "latest_values": pl.Int64(),
-            "publications": pl.Int64(),
-            "last_publication": pl.Date(),
-            "publication_periodicity": pl.String(),
-            "last_updated": pl.Datetime("us", "UTC"),
-            "popularity": pl.Int64(),
-            "group_popularity": pl.Int64(),
-            "notes": pl.String(),
-            "dd_tags": pl.List(pl.String()),
-            "as_at_basis": pl.String(),
-            **{c: series.COLUMNS["observations"][c] for c in LINEAGE},
-        }
-    ),
+    {
+        "series_id": nw.String(),
+        "title": nw.String(),
+        "units": nw.String(),
+        "units_short": nw.String(),
+        "frequency": nw.String(),
+        "frequency_short": nw.String(),
+        "seasonal_adjustment": nw.String(),
+        "seasonal_adjustment_short": nw.String(),
+        "observation_start": nw.Date(),
+        "observation_end": nw.Date(),
+        "first_date": nw.Date(),
+        "last_date": nw.Date(),
+        "latest_values": nw.Int64(),
+        "publications": nw.Int64(),
+        "last_publication": nw.Date(),
+        "publication_periodicity": nw.String(),
+        "last_updated": nw.Datetime("us", "UTC"),
+        "popularity": nw.Int64(),
+        "group_popularity": nw.Int64(),
+        "notes": nw.String(),
+        "dd_tags": nw.List(nw.String()),
+        "as_at_basis": nw.String(),
+        **LINEAGE_COLUMNS,
+    },
     ("series_id",),
 )
 SERIES_NULLABLE: Final[frozenset[str]] = frozenset({"last_publication", "notes"})
@@ -117,15 +160,13 @@ def build_series(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     """
     kept: nw.Expr = nw.col("latest") & ~nw.col("value").is_null()
     at: nw.Expr = nw.col("day").cast(nw.Datetime("us"))
-    observations: LakeFrame = scan(
-        con, OBSERVATIONS.name, nw.Schema.from_polars(OBSERVATIONS.schema), version=version
-    )
-    days: LakeFrame = (
+    observations: ObservationsLake = scan(con, OBSERVATIONS, version=version)
+    days = (
         observations.filter(nw.col("as_at_basis") == "vintage")
         .select("series_id", day=nw.col(AS_AT_DATE).dt.date())
         .unique()
     )
-    median: LakeFrame = (
+    median = (
         days.with_columns(k=nw.col("day").rank("ordinal", descending=True).over("series_id"))
         .filter(nw.col("k") <= _RECENT_PUBLICATIONS)
         .with_columns(gap=(at - at.shift(1)).over("series_id", order_by="day"))
@@ -158,12 +199,7 @@ def build_series(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
         )
         .join(median, on="series_id", how="left")
         .join(
-            scan(
-                con,
-                RAW["series"],
-                nw.Schema.from_polars(series.COLUMNS["series"]),
-                version=version,
-            )
+            scan(con, RAW["series"], version=version)
             .filter(nw.col("realtime_end").fill_null(nw.lit(series.LAST)) == series.LAST)
             .select(
                 "title",
@@ -184,12 +220,9 @@ def build_series(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
             how="left",
         )
         .join(
-            scan(
-                con,
-                CATALOG["release_series"],
-                nw.Schema.from_polars(catalog.SWEEPS["release_series"].columns),
-                version=version,
-            ).select("group_popularity", series_id="id"),
+            scan(con, CATALOG["release_series"], version=version).select(
+                "group_popularity", series_id="id"
+            ),
             on="series_id",
             how="left",
         )
@@ -207,12 +240,12 @@ def build_series(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
             .then(nw.lit("first_vintage"))
             .otherwise(nw.lit("last_modified"))
         )
-        .select(*SERIES.schema.names())
+        .select(*SERIES.schema)
         .sort(*SERIES.key)
     )
 
 
-def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: int) -> None:
+def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: int) -> None:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``catalog_found`` (each series has exactly one
@@ -227,7 +260,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
     ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = SERIES
-    lf: pl.LazyFrame = built.lazy()
+    lf: SeriesLazy = built.lazy()
     refuse(
         target,
         "catalog_found",
@@ -235,13 +268,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
         "group_popularity. Fetch it: uv run --env-file .env dd-scrape fred catalog fetch.",
         lf.select(key)
         .join(
-            read(
-                con,
-                CATALOG["release_series"],
-                catalog.SWEEPS["release_series"].columns,
-                columns=["id"],
-                version=version,
-            )
+            read(con, CATALOG["release_series"], columns=["id"], version=version)
             .group_by(series_id="id")
             .agg(release_series=pl.len()),
             on="series_id",
@@ -293,9 +320,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
         lf.select(*key, *lineage)
         .join(
             pl.DataFrame(
-                verified(
-                    con, RAW["observations"], series.COLUMNS["observations"], version=version
-                ).query(
+                verified(con, RAW["observations"], version=version).query(
                     "o",
                     "select series_id, case when count(realtime_start) = 0 then "  # noqa: S608
                     "'last_modified' when max(realtime_start) = min(realtime_start) then "
@@ -321,9 +346,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
         )
         .sort("series_id", "series_id_raw"),
     )
-    clean: duckdb.DuckDBPyRelation = verified(
-        con, OBSERVATIONS.name, OBSERVATIONS.schema, version=version
-    )
+    clean: duckdb.DuckDBPyRelation = verified(con, OBSERVATIONS, version=version)
     for check, invariant, sql in (
         (
             "coverage_reconcile",
@@ -375,11 +398,8 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
             )
             .sort("series_id", "series_id_restated"),
         )
-    for name, columns in (
-        (RAW["series"], series.COLUMNS["series"]),
-        (CATALOG["release_series"], catalog.SWEEPS["release_series"].columns),
-    ):
-        verified(con, name, columns, version=version)
+    for raw in (RAW["series"], CATALOG["release_series"]):
+        verified(con, raw, version=version)
     at: str = f"at (version => {version:d})"
     restated = pl.DataFrame(
         con.sql(
@@ -388,7 +408,8 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: 
             "s.observation_start::date as observation_start, s.observation_end::date as "
             "observation_end, strptime(s.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, "
             "s.popularity, c.group_popularity, nullif(s.notes, '') as notes "
-            f"from {RAW['series']} as s {at} left join {CATALOG['release_series']} as c {at} on "
+            f"from {RAW['series'].name} as s {at} "
+            f"left join {CATALOG['release_series'].name} as c {at} on "
             f"c.id = s.id where coalesce(s.realtime_end, '{series.LAST}') = '{series.LAST}'"
         )
     ).lazy()

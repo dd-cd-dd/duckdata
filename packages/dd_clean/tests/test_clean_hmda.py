@@ -427,7 +427,9 @@ def test_build_pins_every_column_to_its_raw_column(
             ]
             assert_frame_equal(
                 pl.DataFrame(con.sql(f"from {target.name}")).sort(target.key),
-                pl.DataFrame(expected, schema=target.schema, orient="row").sort(target.key),
+                pl.DataFrame(expected, schema=target.schema.to_polars(), orient="row").sort(
+                    target.key
+                ),
                 check_exact=True,
             )
         tracts: hmda.Target = hmda.TABLES["hmda.census_tracts"]
@@ -438,7 +440,7 @@ def test_build_pins_every_column_to_its_raw_column(
                     (*row, *_lineage(raw_hmda, f"hmda.snapshot_{row[0]}_lar"))
                     for row in CENSUS_TRACTS
                 ],
-                schema=tracts.schema,
+                schema=tracts.schema.to_polars(),
                 orient="row",
             ),
         )
@@ -447,7 +449,7 @@ def test_build_pins_every_column_to_its_raw_column(
             pl.DataFrame(con.sql(f"from {filers.name} order by all")),
             pl.DataFrame(
                 [(*row, *_lineage(raw_hmda, f"hmda.snapshot_{row[0]}_ts")) for row in FILERS],
-                schema=filers.schema,
+                schema=filers.schema.to_polars(),
                 orient="row",
             ),
         )

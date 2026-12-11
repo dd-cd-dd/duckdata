@@ -14,6 +14,7 @@ import polars as pl
 import pytest
 
 from dd_clean import fred
+from dd_clean._lake import Declared
 from dd_clean._polars import verified
 from dd_clean.bls import (
     CES_NULLABLE,
@@ -154,22 +155,22 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
     """Each table with its build's schema, order included, NOT NULL on all but the columns where
     null means "the source published no number"; no table a build does not write (V7's are
     gone)."""
-    built: list[tuple[str, pl.Schema, frozenset[str]]] = [
-        *((t.name, t.schema, frozenset(OEWS_MEASURES)) for t in OEWS_TABLES.values()),
-        (OEWS_SERIES.name, OEWS_SERIES.schema, frozenset({"value"})),
-        *((t.name, t.schema, CES_NULLABLE[name]) for name, t in CES_TABLES.items()),
-        *((t.name, t.schema, SAE_NULLABLE) for t in SAE_TABLES.values()),
+    built: list[tuple[Declared, frozenset[str]]] = [
+        *((t, frozenset(OEWS_MEASURES)) for t in OEWS_TABLES.values()),
+        (OEWS_SERIES, frozenset({"value"})),
+        *((t, CES_NULLABLE[name]) for name, t in CES_TABLES.items()),
+        *((t, SAE_NULLABLE) for t in SAE_TABLES.values()),
         *(
-            (t.name, t.schema, frozenset(() if t.geography == "csa" else QCEW_MEASURES[t.grain]))
+            (t, frozenset(() if t.geography == "csa" else QCEW_MEASURES[t.grain]))
             for t in QCEW_TABLES.values()
         ),
-        (fred.OBSERVATIONS.name, fred.OBSERVATIONS.schema, fred.OBSERVATIONS_NULLABLE),
-        (fred.SERIES.name, fred.SERIES.schema, fred.SERIES_NULLABLE),
-        (fred.RELEASES.name, fred.RELEASES.schema, fred.RELEASES_NULLABLE),
-        (fred.CATEGORIES.name, fred.CATEGORIES.schema, fred.CATEGORIES_NULLABLE),
-        (fred.SOURCES.name, fred.SOURCES.schema, fred.SOURCES_NULLABLE),
-        (fred.FRED_TAGS.name, fred.FRED_TAGS.schema, fred.FRED_TAGS_NULLABLE),
-        *((t.name, t.schema, t.nullable) for t in clean_hmda.TABLES.values()),
+        (fred.OBSERVATIONS, fred.OBSERVATIONS_NULLABLE),
+        (fred.SERIES, fred.SERIES_NULLABLE),
+        (fred.RELEASES, fred.RELEASES_NULLABLE),
+        (fred.CATEGORIES, fred.CATEGORIES_NULLABLE),
+        (fred.SOURCES, fred.SOURCES_NULLABLE),
+        (fred.FRED_TAGS, fred.FRED_TAGS_NULLABLE),
+        *((t, t.nullable) for t in clean_hmda.TABLES.values()),
     ]
     with open_lake() as con:
         for dataset in (
@@ -182,16 +183,16 @@ def test_the_migrations_declare_every_data_table_as_its_build_writes_it() -> Non
         ):
             assert tables(con, "data", dataset) == sorted(
                 leaf
-                for name, _, _ in built
-                for parent, _, leaf in [name.rpartition(".")]
+                for t, _ in built
+                for parent, _, leaf in [t.name.rpartition(".")]
                 if parent == f"lake.data.{dataset}"
             )
-        for name, schema, nullable in built:
-            verified(con, name, schema)
+        for t, nullable in built:
+            verified(con, t)
             # describe of the full path: raw.bls.oews has a `series` too
             assert con.sql(
-                f"select column_name, \"null\" = 'YES' from (describe {name})"  # noqa: S608
-            ).fetchall() == [(c, c in nullable) for c in schema], name
+                f"select column_name, \"null\" = 'YES' from (describe {t.name})"  # noqa: S608
+            ).fetchall() == [(c, c in nullable) for c in t.schema], t.name
         # V19 and V22 turned inlining off for their schema before the creates: no inlined table
         # behind a FRED metadata table or any HMDA table, whose list columns dd_flock could not
         # publish from one; observations, older than V19, keeps its own

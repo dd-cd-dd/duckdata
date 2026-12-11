@@ -9,6 +9,7 @@ import duckdb
 import polars as pl
 import pytest
 
+from dd_clean._lake import Declared
 from dd_clean._polars import read, verified
 from dd_clean.bls import (
     CES_MEASURES,
@@ -162,8 +163,7 @@ EXPECTED: Mapping[CesTable, list[tuple[object, ...]]] = {
 
 def _held(con: duckdb.DuckDBPyConnection, table: CesTable) -> pl.DataFrame:
     """Every row ``table`` holds in the lake, in key order."""
-    name, schema, key = CES_TABLES[table]
-    return pl.DataFrame(verified(con, name, schema)).sort(key)
+    return pl.DataFrame(verified(con, CES_TABLES[table])).sort(CES_TABLES[table].key)
 
 
 def test_write_ces_writes_every_seeded_value_and_replaces_the_whole_table(lake: Execute) -> None:
@@ -209,15 +209,14 @@ def test_ces_monthly_bands_hold_each_year_once_and_values_reconcile_sees_a_year_
 
     def read_without_1990(
         con: duckdb.DuckDBPyConnection,
-        table: str,
-        schema: pl.Schema,
+        table: Declared,
         *,
         columns: Sequence[str],
         where: str = "true",
         version: int | Literal["latest"] = "latest",
     ) -> pl.LazyFrame:  # a band edit that leaves 1990 out
         band: str = where.replace("year between 1990 and", "year between 1991 and")
-        return read(con, table, schema, columns=columns, where=band, version=version)
+        return read(con, table, columns=columns, where=band, version=version)
 
     monkeypatch.setattr(_ces, "read", read_without_1990)
     with open_lake("write") as con:
@@ -240,16 +239,13 @@ def test_a_fetch_committed_mid_build_does_not_reach_it(
 
     def fetch_after_the_first_band(
         con: duckdb.DuckDBPyConnection,
-        table: str,
-        schema: pl.Schema,
+        table: Declared,
         *,
         columns: Sequence[str],
         where: str = "true",
         version: int | Literal["latest"] = "latest",
     ) -> pl.LazyFrame:
-        observations: pl.LazyFrame = read(
-            con, table, schema, columns=columns, where=where, version=version
-        )
+        observations: pl.LazyFrame = read(con, table, columns=columns, where=where, version=version)
         reads.append(where)
         if len(reads) == 1:  # dd-scrape bls fetch, in another process, commits a new upload
             lake(

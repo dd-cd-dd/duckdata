@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from typing import Final, NamedTuple
 
+import narwhals as nw
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -13,7 +14,7 @@ from polars.testing import assert_frame_equal
 from dd_clean import fred
 from dd_clean._lake import collect
 from dd_clean._polars import snapshot
-from dd_clean.fred._series import RAW
+from dd_clean.fred._raw import RAW
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
 
@@ -77,7 +78,7 @@ def _expected() -> pl.DataFrame:
             )
             for r in EXPECTED
         ],
-        schema=fred.RELEASES.schema,
+        schema=nw.Schema(fred.RELEASES.schema).to_polars(),
         orient="row",
     )  # fmt: skip
 
@@ -105,7 +106,7 @@ def test_write_holds_each_release_row_of_each_cleaned_series(
 
 
 def test_text_that_fred_sends_empty_is_null(built_lake: Execute) -> None:
-    release: str = RAW["release"]
+    release: str = RAW["release"].name
     built_lake(f"update {release} set link = '' where series_id = 'ICSA'")  # noqa: S608
     built_lake(f"update {release} set notes = '' where series_id = 'GDP'")  # noqa: S608
     with open_lake("write") as con:
@@ -118,7 +119,7 @@ def test_text_that_fred_sends_empty_is_null(built_lake: Execute) -> None:
 def test_a_new_interval_is_a_new_row_and_the_one_before_stops_being_current(
     built_lake: Execute,
 ) -> None:
-    release: str = RAW["release"]
+    release: str = RAW["release"].name
     built_lake(
         f"insert into {release} select series_id, id, '2027-01-01', realtime_end, name, "  # noqa: S608
         f"press_release, link, notes, dd_effective_date, dd_as_at_date, dd_sourced_at "
@@ -217,14 +218,14 @@ def test_a_broken_input_fails_its_release_check(  # {release} is raw.fred.series
     built_lake: Execute, check: str, broken: str
 ) -> None:
     before: pl.DataFrame = _held()  # observations, series and _releases from the unbroken raw
-    built_lake(broken.format(**RAW))
+    built_lake(broken.format(**{n: t.name for n, t in RAW.items()}))
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_releases(con)
     assert_frame_equal(_held(), before)  # refused before any write
 
 
 def test_the_series_check_names_the_fetch_that_fills_it(built_lake: Execute) -> None:
-    built_lake(f"delete from {RAW['release']} where series_id = 'ICSA'")  # noqa: S608
+    built_lake(f"delete from {RAW['release'].name} where series_id = 'ICSA'")  # noqa: S608
     with open_lake("write") as con, pytest.raises(AssertionError, match=r"dd-scrape fred series"):
         fred.write_releases(con)
 
@@ -241,8 +242,11 @@ def test_a_release_build_that_alters_a_value_fails_its_check() -> None:
     with open_lake() as con:
         version: int = snapshot(con)
         built: pl.DataFrame = collect(fred.build_releases(con, version))
+        assert fred.RELEASES.staged(built)
         fred.releases_checks(con, built, version)  # as built, it passes
-        fred.releases_checks(con, built.reverse(), version)  # in any row order
+        reordered: pl.DataFrame = built.reverse()
+        assert fred.RELEASES.staged(reordered)
+        fred.releases_checks(con, reordered, version)  # in any row order
         gdp: date = date(2026, 1, 1)
         for check, doctored in (
             ("series_found", built.filter(pl.col("series_id") != "ICSA")),
@@ -331,5 +335,6 @@ def test_a_release_build_that_alters_a_value_fails_its_check() -> None:
                 ),
             ),
         ):
+            assert fred.RELEASES.staged(doctored)
             with pytest.raises(AssertionError, match=f"check {check}:"):
                 fred.releases_checks(con, doctored, version)

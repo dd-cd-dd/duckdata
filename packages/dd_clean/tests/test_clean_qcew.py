@@ -442,11 +442,7 @@ def _written(table: QcewTable) -> pl.DataFrame:
     """Every row ``table`` holds in the lake, in key order."""
     target = QCEW_TABLES[table]
     with open_lake() as con:
-        return (
-            read(con, target.name, target.schema, columns=target.schema.names())
-            .sort(target.key)
-            .collect()
-        )
+        return read(con, target, columns=target.schema.names()).sort(target.key).collect()
 
 
 def test_write_qcew_writes_every_seeded_row_of_the_twelve_tables(seeded: Execute) -> None:

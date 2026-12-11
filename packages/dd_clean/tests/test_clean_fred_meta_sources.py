@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Final, NamedTuple
 
+import narwhals as nw
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -13,7 +14,7 @@ from polars.testing import assert_frame_equal
 from dd_clean import fred
 from dd_clean._lake import collect
 from dd_clean._polars import snapshot
-from dd_clean.fred._series import CATALOG, RAW
+from dd_clean.fred._raw import CATALOG, RAW
 from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
 
 type Execute = Callable[[str], None]
@@ -64,7 +65,7 @@ EXPECTED: Final[tuple[Row, ...]] = (
 def _expected() -> pl.DataFrame:
     return pl.DataFrame(
         [(*r, _LANDED.date(), _LANDED, _RUN) for r in EXPECTED],
-        schema=fred.SOURCES.schema,
+        schema=nw.Schema(fred.SOURCES.schema).to_polars(),
         orient="row",
     )
 
@@ -90,7 +91,8 @@ def test_a_catalog_row_stamped_later_than_the_release_row_sets_the_lineage(
 ) -> None:
     later: datetime = datetime(2026, 12, 8, 9, 30, 15, tzinfo=UTC)
     built_lake(
-        f"update {CATALOG['source_releases']} set dd_as_at_date = '{later:%Y-%m-%d %H:%M:%S%z}', "  # noqa: S608
+        f"update {CATALOG['source_releases'].name} "  # noqa: S608
+        f"set dd_as_at_date = '{later:%Y-%m-%d %H:%M:%S%z}', "
         f"dd_effective_date = '{later:%Y-%m-%d}', dd_sourced_at = '{later:%Y-%m-%d %H:%M:%S%z}' "
         "where source_id = 22 and id = 50"
     )
@@ -106,7 +108,7 @@ def test_a_catalog_row_stamped_later_than_the_release_row_sets_the_lineage(
 
 def test_only_the_current_release_gives_sources(built_lake: Execute) -> None:
     # GDP's earlier release row (to 2026-06-30) is another release in a source of its own
-    release: str = RAW["release"]
+    release: str = RAW["release"].name
     built_lake(
         f"update {release} set id = 18 where series_id = 'GDP' and realtime_end = '2026-06-30'"  # noqa: S608
     )
@@ -116,7 +118,7 @@ def test_only_the_current_release_gives_sources(built_lake: Execute) -> None:
 
 
 def test_a_link_that_fred_sends_empty_is_null(built_lake: Execute) -> None:
-    built_lake(f"update {CATALOG['sources']} set link = '' where id = 19")  # noqa: S608
+    built_lake(f"update {CATALOG['sources'].name} set link = '' where id = 19")  # noqa: S608
     with open_lake("write") as con:
         fred.write_sources(con)  # the reconcile reads '' as null too
     assert _held().filter(series_id="FYFSD")["source_link"].to_list() == [None]
@@ -183,14 +185,16 @@ def test_a_broken_input_fails_its_source_check(  # {source_releases}: raw.fred.c
     built_lake: Execute, check: str, broken: str
 ) -> None:
     before: pl.DataFrame = _held()  # observations, series and _sources from the unbroken raw
-    built_lake(broken.format(release=RAW["release"], **CATALOG))
+    built_lake(
+        broken.format(release=RAW["release"].name, **{n: t.name for n, t in CATALOG.items()})
+    )
     with open_lake("write") as con, pytest.raises(AssertionError, match=f"check {check}:"):
         fred.write_sources(con)
     assert_frame_equal(_held(), before)  # refused before any write
 
 
 def test_the_series_check_names_the_crawl_that_fills_it(built_lake: Execute) -> None:
-    built_lake(f"delete from {CATALOG['source_releases']} where id = 180")  # noqa: S608
+    built_lake(f"delete from {CATALOG['source_releases'].name} where id = 180")  # noqa: S608
     with (
         open_lake("write") as con,
         pytest.raises(AssertionError, match=r"dd-scrape fred catalog fetch"),
@@ -210,6 +214,7 @@ def test_a_source_build_that_alters_a_value_fails_its_check() -> None:
     with open_lake() as con:
         version: int = snapshot(con)
         built: pl.DataFrame = collect(fred.build_sources(con, version))
+        assert fred.SOURCES.staged(built)
         fred.sources_checks(con, built, version)  # as built, it passes
         for check, doctored in (
             ("series_found", built.filter(pl.col("series_id") != "ICSA")),
@@ -276,5 +281,6 @@ def test_a_source_build_that_alters_a_value_fails_its_check() -> None:
                 ),
             ),
         ):
+            assert fred.SOURCES.staged(doctored)
             with pytest.raises(AssertionError, match=f"check {check}:"):
                 fred.sources_checks(con, doctored, version)

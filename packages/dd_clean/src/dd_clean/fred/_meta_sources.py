@@ -19,29 +19,45 @@ DuckDB runs the build (``dd_clean._lake``): a lazy narwhals expression over rela
 lake snapshot, collected once. The checks restate it in DuckDB SQL over the same snapshot.
 """
 
-from typing import Final
+from typing import Annotated, Final, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LakeFrame, scan
-from dd_clean._polars import DataTable, read, refuse, verified
-from dd_clean.fred._series import CATALOG, OBSERVATIONS, RAW, write_built
-from dd_scrape.fred import catalog, series
+from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
+from dd_clean._polars import read, refuse, verified
+from dd_clean.fred._raw import CATALOG, RAW
+from dd_clean.fred._series import OBSERVATIONS, write_built
+from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
-SOURCES: Final = DataTable(
+
+class Sources(TypedDict, closed=True):
+    """The columns of ``lake.data.fred.series._sources``."""
+
+    series_id: nw.String
+    source_id: nw.Int64
+    source_name: nw.String
+    source_link: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
+type SourcesLake = Annotated[LakeFrame, Sources]
+type SourcesLazy = Annotated[pl.LazyFrame, Sources]
+type SourcesRows = Annotated[pl.DataFrame, Sources]
+
+SOURCES: Final = Table[Sources, SourcesLake, SourcesRows](
     table("data", "fred.series", "_sources"),
-    pl.Schema(
-        {
-            "series_id": pl.String(),
-            "source_id": pl.Int64(),
-            "source_name": pl.String(),
-            "source_link": pl.String(),
-            **{c: series.COLUMNS["observations"][c] for c in LINEAGE},
-        }
-    ),
+    {
+        "series_id": nw.String(),
+        "source_id": nw.Int64(),
+        "source_name": nw.String(),
+        "source_link": nw.String(),
+        **LINEAGE_COLUMNS,
+    },
     ("series_id", "source_id"),
 )
 SOURCES_NULLABLE: Final[frozenset[str]] = frozenset({"source_link"})
@@ -61,40 +77,23 @@ def build_sources(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     Every read is pinned to ``version``; nothing runs until the frame is collected.
     """
     return (
-        scan(
-            con,
-            RAW["release"],
-            nw.Schema.from_polars(series.COLUMNS["release"]),
-            version=version,
-        )
+        scan(con, RAW["release"], version=version)
         .filter(nw.col("realtime_end").fill_null(nw.lit(series.LAST)) == series.LAST)
         .join(
-            scan(
-                con, OBSERVATIONS.name, nw.Schema.from_polars(OBSERVATIONS.schema), version=version
-            )
-            .select("series_id")
-            .unique(),
+            scan(con, OBSERVATIONS, version=version).select("series_id").unique(),
             on="series_id",
             how="semi",
         )
         .select("series_id", "id", *LINEAGE)
         .join(
-            scan(
-                con,
-                CATALOG["source_releases"],
-                nw.Schema.from_polars(catalog.SWEEPS["source_releases"].columns),
-                version=version,
-            ).select("source_id", "id", *LINEAGE),
+            scan(con, CATALOG["source_releases"], version=version).select(
+                "source_id", "id", *LINEAGE
+            ),
             on="id",
             suffix="_listed",
         )
         .join(
-            scan(
-                con,
-                CATALOG["sources"],
-                nw.Schema.from_polars(catalog.SWEEPS["sources"].columns),
-                version=version,
-            ).select(
+            scan(con, CATALOG["sources"], version=version).select(
                 "link",
                 source_id="id",
                 source_name="name",
@@ -109,12 +108,12 @@ def build_sources(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
             source_link=nw.when(nw.col("link") != "").then(nw.col("link")),
             **{c: nw.max_horizontal(c, f"{c}_listed") for c in LINEAGE},
         )
-        .select(*SOURCES.schema.names())
+        .select(*SOURCES.schema)
         .sort(*SOURCES.key)
     )
 
 
-def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version: int) -> None:
+def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: int) -> None:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a row:
@@ -127,9 +126,9 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version:
     ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = SOURCES
-    lf: pl.LazyFrame = built.lazy()
+    lf: SourcesLazy = built.lazy()
     observed: pl.LazyFrame = read(
-        con, OBSERVATIONS.name, OBSERVATIONS.schema, columns=["series_id"], version=version
+        con, OBSERVATIONS, columns=["series_id"], version=version
     ).unique()
     refuse(
         target,
@@ -147,13 +146,7 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version:
         "each series of observations has one current row in lake.raw.fred.series.release "
         f"(realtime_end {series.LAST} or null): with two, the sources of both releases would pass "
         "for co-sources (series._releases fails it too).",
-        read(
-            con,
-            RAW["release"],
-            series.COLUMNS["release"],
-            columns=["series_id", "id", "realtime_end"],
-            version=version,
-        )
+        read(con, RAW["release"], columns=["series_id", "id", "realtime_end"], version=version)
         .filter(pl.col("realtime_end").fill_null(pl.lit(series.LAST)) == series.LAST)
         .join(observed, on="series_id", how="semi")
         .group_by("series_id")
@@ -186,19 +179,16 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: pl.DataFrame, version:
         ),
     )
     at: str = f"at (version => {version:d})"
-    verified(con, RAW["release"], series.COLUMNS["release"], version=version)
-    for name, columns in (
-        (CATALOG["source_releases"], catalog.SWEEPS["source_releases"].columns),
-        (CATALOG["sources"], catalog.SWEEPS["sources"].columns),
-    ):
-        verified(con, name, columns, version=version)
+    verified(con, RAW["release"], version=version)
+    for raw in (CATALOG["source_releases"], CATALOG["sources"]):
+        verified(con, raw, version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
             "select r.series_id, l.source_id, s.name as source_name, nullif(s.link, '') as "  # noqa: S608
             f"source_link, {', '.join(f'greatest(r.{c}, l.{c}) as {c}' for c in LINEAGE)} "
-            f"from {RAW['release']} as r {at} "
-            f"join {CATALOG['source_releases']} as l {at} on l.id = r.id "
-            f"left join {CATALOG['sources']} as s {at} on s.id = l.source_id "
+            f"from {RAW['release'].name} as r {at} "
+            f"join {CATALOG['source_releases'].name} as l {at} on l.id = r.id "
+            f"left join {CATALOG['sources'].name} as s {at} on s.id = l.source_id "
             f"where coalesce(r.realtime_end, '{series.LAST}') = '{series.LAST}' "
             f"and r.series_id in (select series_id from {OBSERVATIONS.name} {at})"
         )

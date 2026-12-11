@@ -25,9 +25,9 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._polars import DataTable, read, refuse, replace, snapshot, verified
-from dd_clean.bls._oews import Table
-from dd_scrape.bls import CE, LINEAGE_SCHEMA, bls_table, file_schema
+from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
+from dd_clean._polars import read, refuse, replace, snapshot, verified
+from dd_scrape.bls import CE, bls_table, file_schema
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 type CesFile = Literal[
@@ -60,7 +60,7 @@ CES_FILES: Final[Mapping[CesFile, Table]] = {
         nw.Schema(
             {  # the file's dd_scrape schema, then the lineage columns
                 **nw.Schema.from_polars(file_schema(CE, name)),
-                **nw.Schema.from_polars(LINEAGE_SCHEMA),
+                **LINEAGE_COLUMNS,
             }
         ),
     )
@@ -169,73 +169,73 @@ _NAICS_SECTORS: Final[Mapping[str, str]] = {
 }
 """``industry_code`` -> ``naics_code`` of the three CES industries that are a NAICS sector spanning
 several 2-digit codes, for which BLS prints ``-``."""
-_INDUSTRY: Final[Mapping[str, pl.DataType]] = {
-    "industry_code": pl.String(),
-    "industry_name": pl.String(),
-    "display_level": pl.Int8(),
-    "supersector_industry_code": pl.String(),
-    "supersector_industry_name": pl.String(),
-    "naics_code": pl.String(),
-    "naics_text": pl.String(),
+_INDUSTRY: Final[Columns] = {
+    "industry_code": nw.String(),
+    "industry_name": nw.String(),
+    "display_level": nw.Int8(),
+    "supersector_industry_code": nw.String(),
+    "supersector_industry_name": nw.String(),
+    "naics_code": nw.String(),
+    "naics_text": nw.String(),
 }
 """The industry columns of ``ces.monthly`` and ``ces.annual``, after their period."""
-_MEASURES: Final[Mapping[str, pl.DataType]] = {
-    measure: pl.Int64() if measure in CES_COUNTS else pl.Float64() for measure in CES_MEASURES
+_MEASURES: Final[Columns] = {
+    measure: nw.Int64() if measure in CES_COUNTS else nw.Float64() for measure in CES_MEASURES
 }
 """Every ``CES_MEASURES`` column with its dtype, in column order."""
-CES_TABLES: Final[Mapping[CesTable, DataTable]] = {
-    "ces.monthly": DataTable(
+CES_TABLES: Final[Mapping[CesTable, Table]] = {
+    "ces.monthly": Table(
         table("data", "bls.ces", "monthly"),
-        pl.Schema(
+        nw.Schema(
             {
-                "year": pl.Int16(),
-                "date": pl.Date(),
+                "year": nw.Int16(),
+                "date": nw.Date(),
                 **_INDUSTRY,
-                "seasonally_adjusted": pl.Boolean(),
+                "seasonally_adjusted": nw.Boolean(),
                 **_MEASURES,
-                "preliminary": pl.Boolean(),
-                **LINEAGE_SCHEMA,
+                "preliminary": nw.Boolean(),
+                **LINEAGE_COLUMNS,
             }
         ),
         ("date", "industry_code", "seasonally_adjusted"),
     ),
-    "ces.annual": DataTable(
+    "ces.annual": Table(
         table("data", "bls.ces", "annual"),
-        pl.Schema(
+        nw.Schema(
             {
-                "year": pl.Int16(),
+                "year": nw.Int16(),
                 **_INDUSTRY,
-                "seasonally_adjusted": pl.Boolean(),
+                "seasonally_adjusted": nw.Boolean(),
                 **_MEASURES,
-                "real_earnings_omit_october": pl.Boolean(),
-                **LINEAGE_SCHEMA,
+                "real_earnings_omit_october": nw.Boolean(),
+                **LINEAGE_COLUMNS,
             }
         ),
         ("year", "industry_code"),
     ),
-    "ces.diffusion": DataTable(
+    "ces.diffusion": Table(
         table("data", "bls.ces", "diffusion"),
-        pl.Schema(
+        nw.Schema(
             {
-                "year": pl.Int16(),
-                "date": pl.Date(),
-                "industry_code": pl.String(),
-                "industry_name": pl.String(),
-                **dict.fromkeys(CES_DIFFUSION, pl.Float64()),
-                "preliminary": pl.Boolean(),
-                **LINEAGE_SCHEMA,
+                "year": nw.Int16(),
+                "date": nw.Date(),
+                "industry_code": nw.String(),
+                "industry_name": nw.String(),
+                **dict.fromkeys(CES_DIFFUSION, nw.Float64()),
+                "preliminary": nw.Boolean(),
+                **LINEAGE_COLUMNS,
             }
         ),
         ("date", "industry_code"),
     ),
-    "ces.collection_rates": DataTable(
+    "ces.collection_rates": Table(
         table("data", "bls.ces", "collection_rates"),
-        pl.Schema(
+        nw.Schema(
             {
-                "year": pl.Int16(),
-                "date": pl.Date(),
-                **dict.fromkeys(CES_RATES, pl.Float64()),
-                **LINEAGE_SCHEMA,
+                "year": nw.Int16(),
+                "date": nw.Date(),
+                **dict.fromkeys(CES_RATES, nw.Float64()),
+                **LINEAGE_COLUMNS,
             }
         ),
         ("date",),
@@ -360,11 +360,6 @@ four bands at 2.2 GB. The other tables read at most 323,713 rows and are read wh
 of them cost 45 MB more than one."""
 
 
-def _raw(name: CesFile) -> tuple[str, pl.Schema]:
-    """The lake table of the ``ce`` file ``name`` and its exact schema, as ``read`` takes them."""
-    return bls_table(name), pl.Schema({**file_schema(CE, name), **LINEAGE_SCHEMA})
-
-
 def _observations(
     con: duckdb.DuckDBPyConnection, table: CesTable, band: str, version: int
 ) -> pl.LazyFrame:
@@ -379,7 +374,7 @@ def _observations(
     seasonal: pl.Expr = series_id.str.slice(2, 1)
     return read(
         con,
-        *_raw("ce.data.0.AllCESSeries"),
+        CES_FILES["ce.data.0.AllCESSeries"],
         columns=["series_id", "year", "period", "value", "footnote_codes", *LINEAGE],
         where=f"{_SOURCES[table].where} and {band}",
         version=version,
@@ -411,7 +406,7 @@ def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     return (
         read(
             con,
-            *_raw("ce.industry"),
+            CES_FILES["ce.industry"],
             columns=[
                 "industry_code",
                 "industry_name",
@@ -628,7 +623,7 @@ def ces_checks(
         f"raw.bls.ces holds only the data types {known}: a new one would reach no table.",
         read(  # every observation of an unknown type, of any table's or none
             con,
-            *_raw("ce.data.0.AllCESSeries"),
+            CES_FILES["ce.data.0.AllCESSeries"],
             columns=["series_id"],
             where=f"substr(series_id, 12, 2) not in ({str(known)[1:-1]})",
             version=version,
@@ -712,7 +707,7 @@ def ces_checks(
         .join(
             read(  # unbanded: a year no band reads is still counted here
                 con,
-                *_raw("ce.data.0.AllCESSeries"),
+                CES_FILES["ce.data.0.AllCESSeries"],
                 columns=["year", "value"],
                 where=source.where,
                 version=version,
@@ -763,7 +758,7 @@ def ces_checks(
                 [
                     read(  # every period and data type: B where the table does not look
                         con,
-                        *_raw("ce.data.0.AllCESSeries"),
+                        CES_FILES["ce.data.0.AllCESSeries"],
                         columns=["series_id", "year", "period", "footnote_codes"],
                         where="footnote_codes like '%B%'",
                         version=version,
@@ -803,11 +798,11 @@ def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: CesBuild) 
     a month.
     """
     target, schema, _ = CES_TABLES[table]
-    verified(con, target, schema)  # the migration is applied and agrees with schema: before work
-    if (got := built.rows.collect_schema()) != schema:
+    verified(con, CES_TABLES[table])  # the migration is applied and agrees with schema: before work
+    if (got := built.rows.collect_schema()) != schema.to_polars():
         raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     staged: pl.DataFrame = built.rows.collect()
     if staged.is_empty():
         raise ValueError(f"{target}: nothing to write, raw.bls.ces holds no observations for it")
     ces_checks(con, table, staged, built.version)
-    return replace(con, target, schema, staged)
+    return replace(con, CES_TABLES[table], staged)
