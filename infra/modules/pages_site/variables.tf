@@ -2,22 +2,12 @@ variable "account_id" {
   description = "The Cloudflare account that owns the Pages project."
   type        = string
   nullable    = false
-
-  validation {
-    condition     = can(regex("^[0-9a-f]{32}$", var.account_id))
-    error_message = "account_id must be a Cloudflare id: 32 lowercase hex characters."
-  }
 }
 
 variable "zone_id" {
   description = "The Cloudflare zone that holds hostname: the CNAME is created in it."
   type        = string
   nullable    = false
-
-  validation {
-    condition     = can(regex("^[0-9a-f]{32}$", var.zone_id))
-    error_message = "zone_id must be a Cloudflare id: 32 lowercase hex characters."
-  }
 }
 
 variable "project_name" {
