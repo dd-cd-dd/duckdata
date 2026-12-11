@@ -1,0 +1,17 @@
+{
+  "name": "dd-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "check": "astro check && eslint . --max-warnings 0 && vp fmt --check",
+    "fix": "vp fmt && eslint . --fix"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@astrojs/markdown-satteri": "0.5.0",
+    "astro": "7.5.0",
+    "satteri": "0.11.7"
+  }
+}

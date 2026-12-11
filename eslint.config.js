@@ -9,7 +9,14 @@ import { defineConfig } from "eslint/config";
 // <script> of a .svelte file and runs neither eslint-plugin-svelte nor type-aware rules there.
 export default defineConfig(
   {
-    ignores: ["**/dist", "**/.lake", "**/test-results", "**/playwright-report", "**/*.config.js"],
+    ignores: [
+      "**/dist",
+      "**/.astro",
+      "**/.lake",
+      "**/test-results",
+      "**/playwright-report",
+      "**/*.config.js",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,

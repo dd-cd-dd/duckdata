@@ -1,0 +1,89 @@
+---
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <header><a href="/">duckdata docs</a></header>
+    <main>
+      <slot />
+    </main>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    color-scheme: light dark;
+    --link: light-dark(#0b5cad, #7db7f0);
+    --rule: light-dark(#d4d4d8, #3f3f46);
+    --tint: light-dark(#f4f4f5, #232326);
+  }
+  body {
+    max-width: 52rem;
+    margin: 0 auto;
+    padding: 0 1rem 4rem;
+    font: 1rem/1.6 system-ui, sans-serif;
+  }
+  header {
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--rule);
+    font-weight: 600;
+  }
+  header a {
+    color: inherit;
+    text-decoration: none;
+  }
+  a {
+    color: var(--link);
+  }
+  h1,
+  h2,
+  h3 {
+    line-height: 1.25;
+  }
+  code,
+  pre {
+    font: 0.9em ui-monospace, monospace;
+    background: var(--tint);
+    border-radius: 3px;
+  }
+  code {
+    padding: 0.1em 0.3em;
+  }
+  pre {
+    padding: 0.8rem 1rem;
+    overflow-x: auto;
+  }
+  pre code {
+    padding: 0;
+  }
+  table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: var(--tint);
+  }
+  blockquote {
+    margin-left: 0;
+    padding-left: 1rem;
+    border-left: 3px solid var(--rule);
+  }
+</style>
