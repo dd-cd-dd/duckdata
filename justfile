@@ -166,6 +166,11 @@ console-dev: _js-deps console-lake
 console-test *args: _js-deps
     pnpm exec vp run dd-console#test "$@"
 
+[doc('Serve the chart dashboards on http://localhost:5173/ (vite; a new src/dashboards/<name>/Dashboard.svelte shows on reload)')]
+[group('chart')]
+chart-dev: _js-deps
+    pnpm exec vp run dd-chart#dev
+
 [doc('Serve docs/ as the docs site on http://localhost:4321/ (astro dev; a new or edited doc shows on reload)')]
 [group('docs')]
 docs-dev: _js-deps

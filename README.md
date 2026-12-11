@@ -27,6 +27,9 @@ This is a uv monorepo for *duckdata*, a full scale prod-ready ducklake designed 
 - Publishes the lake over HTTPS, one file and two commands. `uv run dd-flock build <url> --out lake-site` writes `lake-site/catalog.duckdb`, a DuckDB-file copy of the catalog whose data path is `<url>`, expired to its latest snapshot, and hardlinks the live data and delete files into `lake-site/duckdata/` (it refuses a file over the Pages limit of 25 MiB). `uv run dd-flock verify <remote>` compares every table of a remote lake with the local one (columns, row count, a hash of every row) and exits 1 on any difference
 - `scripts/publish-lake.sh` runs both around a `wrangler pages deploy` of `lake-site/`; see "Publishing" below and `docs/dev/lake-patterns.md` ("Publishing")
 
+### `apps/dd-chart`
+- The chart dashboards: a Svelte 5 + LayerChart app on Vite+, one self-contained dashboard per `src/dashboards/<name>/Dashboard.svelte` (the index page globs them, so adding one edits nothing else), `src/access/` (duckdb-wasm helpers for reading the lake, nothing presentational) and `src/palette/` (the only code dashboards share); `just chart-dev` serves it on http://localhost:5173/. A Vite+ workspace app, not a uv member
+
 ### `apps/dd-console`
 - The lake console: a browser-only SQL console (Svelte 5, TypeScript) over a lake `dd-flock` published, with duckdb-wasm in a Web Worker and results cached in OPFS; `just console-dev` serves it with the local lake on http://localhost:5173/, and `https://console.mallard.fish` is the published one, which reads the lake cross-origin from `https://lake.mallard.fish/`. A Vite+ workspace app, not a uv member; see `apps/dd-console/README.md`
 
