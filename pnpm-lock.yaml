@@ -62,9 +62,6 @@ importers:
       '@sveltejs/vite-plugin-svelte':
         specifier: 7.3.1
         version: 7.3.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.10.1)(@volar/typescript@2.4.33(typescript@6.0.3))(typescript@6.0.3)(yaml@2.9.1))(svelte@5.57.3(@typescript-eslint/types@8.72.2))
-      '@tsconfig/svelte':
-        specifier: 5.0.9
-        version: 5.0.9
       apache-arrow:
         specifier: 17.0.0
         version: 17.0.0
@@ -1141,9 +1138,6 @@ packages:
     engines: {node: '>=12', npm: '>=6'}
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
-
-  '@tsconfig/svelte@5.0.9':
-    resolution: {integrity: sha512-gbtbqsEFq9gFzGmgJMIB3+leXVmkUttoFjzeHsbqN6qFKst40fvxnN9+3Ajdl8VlIGwPevs9LNJ8YUhQgchqaw==}
 
   '@tsrs/darwin-arm64@7.1.0-rc.1':
     resolution: {integrity: sha512-gJ/897Ua83wKmqt0Lw/z4H5rPG7UaxPUG5W8aeKj5cMjHZooBhCjF+16OxU8D+AdAsOOjeOpMZVTQF9PRfAMFA==}
@@ -4059,8 +4053,6 @@ snapshots:
   '@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2)':
     dependencies:
       '@testing-library/dom': 10.4.2
-
-  '@tsconfig/svelte@5.0.9': {}
 
   '@tsrs/darwin-arm64@7.1.0-rc.1':
     optional: true

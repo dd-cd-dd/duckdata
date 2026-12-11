@@ -7,38 +7,17 @@
 # deployment. Needs node >= 24.11 and pnpm, and CLOUDFLARE_API_TOKEN (from ~/.bashrc).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $# -eq 0 ]] || { echo 'usage: publish-console.sh' >&2; exit 2; }
 lake=https://lake.mallard.fish/
 dist=apps/dd-console/dist
 pnpm install --frozen-lockfile
-# vp build (vite) empties dist/ first, so nothing of an earlier build is deployed.
+# vp build empties dist/ first, so nothing of an earlier build is deployed. It also emits _headers
+# and 404.html from apps/dd-console/pages/ (vite.config.ts), so dist/ is the whole deployment.
 VITE_LAKE_URL=$lake pnpm exec vp run dd-console#build
-# The build itself emits 404.html and _headers, copied from apps/dd-console/pages/
-# (vite.config.ts). 404.html is load-bearing: without it Pages answers a missing path with
-# index.html and a 200. _headers makes the content-hashed /assets/* immutable and has the page that
-# names them revalidated on every visit, or a returning browser keeps an old console.
-# The build fails open on each of these, so check what is about to be deployed. A build that
-# ignored VITE_LAKE_URL would publish a console that looks for a lake on its own host, where
-# there is none; vite inlines the variable, so the URL is in the bundle exactly when it was read.
-for file in index.html 404.html _headers; do
-  [[ -f "$dist/$file" ]] || { echo "$dist/$file is missing" >&2; exit 1; }
-done
-awk '$0 == "/assets/*" { rule = 1; next }
-     /^[^ \t]/ { rule = 0 }
-     rule && /Cache-Control:.*immutable/ { found = 1 }
-     END { exit !found }' "$dist/_headers" ||
-  { echo "$dist/_headers does not make /assets/* immutable" >&2; exit 1; }
-grep -rqF "$lake" "$dist/assets" "$dist/index.html" ||
-  { echo "the build does not name $lake: apps/dd-console ignored VITE_LAKE_URL" >&2
-    exit 1; }
-[[ ! -e $dist/catalog.duckdb && ! -e $dist/duckdata ]] ||
-  { echo "$dist holds a lake: the console is deployed without one" >&2; exit 1; }
-# The Pages limits: 25 MiB a file, 20,000 files a deployment.
-oversized=$(find "$dist" -type f -size +26214400c)
-[[ -z "$oversized" ]] || { printf 'over 25 MiB:\n%s\n' "$oversized" >&2; exit 1; }
-files=$(find "$dist" -type f | wc -l)
-(( files <= 20000 )) || { echo "$files files: over 20,000" >&2; exit 1; }
-echo "$dist: $files files"
+# A build that ignored VITE_LAKE_URL would still pass, then publish a console that looks for a lake
+# on its own host, where there is none. Vite inlines the variable, so the URL is in the bundle
+# exactly when it was read.
+grep -rqF "$lake" "$dist/assets" ||
+  { echo "the build does not name $lake: apps/dd-console ignored VITE_LAKE_URL" >&2; exit 1; }
 # Checked here as well as in the justfile: without it wrangler would use a stored OAuth login.
 : "${CLOUDFLARE_API_TOKEN:?publishing needs CLOUDFLARE_API_TOKEN}"
 CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 \

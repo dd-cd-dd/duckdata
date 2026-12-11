@@ -1,9 +1,5 @@
 {
-  "extends": ["@tsconfig/svelte/tsconfig.json", "../../tsconfig.base.json"],
-  "compilerOptions": {
-    "lib": ["es2023", "dom", "dom.iterable"],
-    "types": ["vite-plus/client"]
-  },
+  "extends": "../../tsconfig.base.json",
   "include": ["src/**/*.ts", "src/**/*.svelte"],
   "exclude": ["src/worker/**/*"]
 }

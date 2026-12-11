@@ -1,8 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["es2023", "dom"],
-    "types": ["node"]
-  },
-  "include": ["vite.config.ts", "tests/unit/**/*.ts"]
+  "compilerOptions": { "types": ["node"] },
+  "include": ["vite.config.ts", "playwright.config.ts", "tests/**/*.ts"]
 }

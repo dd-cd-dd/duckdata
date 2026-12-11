@@ -24,7 +24,8 @@ const pagesFiles: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [svelte(), pagesFiles],
+  // No svelte.config.js: Svelte 5 strips <script lang="ts"> types itself, so nothing is preprocessed.
+  plugins: [svelte({ configFile: false }), pagesFiles],
   resolve: {
     alias: {
       // The browser blocking build is not in @duckdb/duckdb-wasm's `exports` map.
@@ -41,8 +42,8 @@ export default defineConfig({
   publicDir: ".lake",
   // Never copy the lake into dist.
   build: { copyPublicDir: false, target: "es2023" },
-  server: { port: 5173, strictPort: true },
-  preview: { port: 5173, strictPort: true },
+  // Fail rather than move off 5173, where Playwright (and just console-dev's lake URL) expect it.
+  server: { strictPort: true },
   worker: { format: "es" },
-  test: { include: ["tests/unit/**/*.test.ts"], environment: "node", testTimeout: 60_000 },
+  test: { include: ["tests/unit/**/*.test.ts"], testTimeout: 60_000 },
 });

@@ -175,7 +175,6 @@ docs-dev: _js-deps
 [doc('Run the console end-to-end tests (Playwright, headless Chromium) on the published local lake; args go to playwright')]
 [group('console')]
 console-e2e *args: _js-deps console-lake
-    @! (exec 3<>/dev/tcp/localhost/5173) 2>/dev/null || { echo 'port 5173 is in use (a running just console-dev?): stop it, playwright serves its own' >&2; exit 1; }
     pnpm exec vp run dd-console#e2e "$@"
 
 # wrangler's Pages emulation rather than `jupyter lite serve`, so a missing path gets 404.html and

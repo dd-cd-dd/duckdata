@@ -28,7 +28,7 @@ extend the root `tsconfig.base.json`.
 | `just console-dev`  | Installs, publishes the lake, and serves the console and the lake on http://localhost:5173/                                                               |
 | `just console-test` | `vp test` (Vite+'s Vitest) unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                              |
 | `just console-e2e`  | Publishes the lake, then runs Playwright in headless Chromium against it; refuses to start while port 5173 is taken (Playwright serves its own Vite)      |
-| `just check`        | Read-only: with the Python checks, the `check` script: svelte-check, `tsc` for the worker, node and e2e projects, eslint, `vp fmt --check` (oxfmt)        |
+| `just check`        | Read-only: with the Python checks, the `check` script: svelte-check, `tsc` for the worker and node projects, eslint, `vp fmt --check` (oxfmt)             |
 | `just fix`          | The `fix` script (`vp fmt`, eslint fixes) and the Python and SQL fixers, then `just check`                                                                |
 
 Each recipe runs a script of `package.json`; from the root, any of them is
