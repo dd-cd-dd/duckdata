@@ -18,14 +18,9 @@ export function connect(): Promise<AsyncDuckDBConnection> {
       `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${PACKAGE_VERSION}/dist/duckdb-base.wasm`,
     );
     const conn = await db.connect();
-    for (const extension of ["httpfs", "ducklake", "json", "icu"]) {
-      await conn.query(`LOAD ${extension}`);
-    }
-    await conn.query("SET TimeZone = 'UTC'");
-    await conn.query(
-      `ATTACH 'ducklake:${LAKE_URL}catalog.duckdb' AS lake ` +
-        `(READ_ONLY, DATA_PATH '${LAKE_URL}duckdata/', OVERRIDE_DATA_PATH true)`,
-    );
+    await conn.query(`LOAD httpfs; LOAD ducklake; LOAD json; LOAD icu; SET TimeZone = 'UTC';
+      ATTACH 'ducklake:${LAKE_URL}catalog.duckdb' AS lake
+        (READ_ONLY, DATA_PATH '${LAKE_URL}duckdata/', OVERRIDE_DATA_PATH true)`);
     return conn;
   })();
   return connection;
