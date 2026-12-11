@@ -12,7 +12,8 @@ from polars.testing import assert_frame_equal
 
 from dd_clean import fred
 from dd_clean._polars import snapshot
-from dd_scrape.fred import series
+from dd_clean.fred._raw import CATALOG, RAW
+from dd_scrape.fred import catalog, series
 from duckdata import SOURCED_AT, open_lake, table
 
 type Execute = Callable[[str], None]
@@ -221,6 +222,16 @@ def test_a_value_published_after_its_run_began_builds(lake: Execute) -> None:
             )
         )
     assert late.rows() == [("IORB", "first_vintage"), ("SP500", "last_modified")]
+
+
+def test_the_raw_tables_are_declared_as_dd_scrape_lands_them() -> None:
+    # dd_clean.fred._raw spells each raw schema out for pyrefly to follow: held to dd_scrape's here
+    assert {n: (t.name, nw.Schema(t.schema).to_polars()) for n, t in RAW.items()} == {
+        n: (table("raw", "fred.series", n), columns) for n, columns in series.COLUMNS.items()
+    }
+    assert {n: (t.name, nw.Schema(t.schema).to_polars()) for n, t in CATALOG.items()} == {
+        n: (table("raw", "fred.catalog", n), sweep.columns) for n, sweep in catalog.SWEEPS.items()
+    }
 
 
 @pytest.mark.usefixtures("read_lake")

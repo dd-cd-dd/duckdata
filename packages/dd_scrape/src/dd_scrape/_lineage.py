@@ -2,7 +2,9 @@
 
 ``duckdata`` names the columns (``LINEAGE``); it has no polars dependency, so the frame dtypes and
 ``stamp`` live here. Every sink calls ``stamp`` and every schema that ends with the lineage
-columns ends with ``LINEAGE_SCHEMA``, so nothing else spells the names or the dtypes.
+columns ends with ``LINEAGE_SCHEMA``, so nothing else here spells the names or the dtypes.
+``dd_clean._lake.LINEAGE_COLUMNS`` restates them in narwhals dtypes, which its closed schemas need,
+and ``test_the_lineage_columns_are_the_ones_dd_scrape_stamps`` holds the two equal.
 """
 
 from datetime import UTC, datetime

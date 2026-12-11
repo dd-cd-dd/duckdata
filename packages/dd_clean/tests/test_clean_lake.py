@@ -14,6 +14,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+from dd_clean._lake import LINEAGE_COLUMNS
 from dd_clean._polars import read, replace, snapshot
 from dd_clean.bls import (
     OEWS_FILES,
@@ -21,7 +22,8 @@ from dd_clean.bls import (
     collect,
     scan,
 )
-from duckdata import AS_AT_DATE, open_lake
+from dd_scrape.bls import LINEAGE_SCHEMA
+from duckdata import AS_AT_DATE, LINEAGE, open_lake
 
 type Execute = Callable[[str], None]
 
@@ -41,6 +43,13 @@ SCRATCH: Final[Table] = Table(
 """A table ``replace`` is tested on, made by ``scratch``."""
 DRIFTED: Final[Table] = INDUSTRY._replace(name="lake.raw.bls.oews.dd_drifted")
 """A drifted copy of ``INDUSTRY``'s table, made by each drift test."""
+
+
+def test_the_lineage_columns_are_the_ones_dd_scrape_stamps() -> None:
+    # spelled out in dd_clean for pyrefly to follow, so held to duckdata's names and dd_scrape's
+    # dtypes here
+    assert tuple(LINEAGE_COLUMNS) == LINEAGE
+    assert nw.Schema(LINEAGE_COLUMNS).to_polars() == LINEAGE_SCHEMA
 
 
 @pytest.mark.usefixtures("read_lake")
