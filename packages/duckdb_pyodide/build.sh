@@ -3,7 +3,7 @@
 # ducklake linked in, so `import duckdb` in a notebook attaches the lake itself. Nobody publishes
 # one: Pyodide ships duckdb 1.5.1, extensions.duckdb.org has no httpfs or ducklake for its platform
 # (wasm_eh_pyodide), and 1.5.1 refuses the catalog 2.0.1 writes. The wheel lands in
-# dist/duckdb-pyodide/, where jupyterlite/jupyter_lite_config.json's PyodideLockAddon finds it.
+# dist/duckdb-pyodide/, where apps/jupyterlite/jupyter_lite_config.json's PyodideLockAddon finds it.
 # Everything else (toolchain, clones, build tree: about 3 GB) goes under DUCKDB_PYODIDE_WORK,
 # default .cache/duckdb-pyodide. A cold run takes about 5 minutes on 16 cores; a rerun reuses the
 # toolchain and the build tree. The DuckDB version must be the one the lake is written with.

@@ -66,7 +66,7 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 
 ## Publishing
 
-The local lake is canonical. `scripts/publish-lake.sh` rebuilds `lake-site/` from it and deploys that to
+The local lake is canonical. `scripts/publish-lake.sh` rebuilds `apps/lake-site/` from it and deploys that to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
 a Pages project to itself, and five more sites each have their own: the landing page that explains the project
 (`site/`, `https://mallard.fish`, `scripts/publish-site.sh`), the lake console (`apps/dd-console`,
@@ -87,7 +87,7 @@ flowchart LR
         parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>live and ended files"/]
     end
 
-    subgraph site["lake-site/ · the lake's Pages deploy directory"]
+    subgraph site["apps/lake-site/ · the lake's Pages deploy directory"]
         catalog[("catalog.duckdb<br/>DuckDB-file copy, latest snapshot only<br/>data_path https://lake.mallard.fish/duckdata/")]
         site_parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>hardlinks to the live files only"/]
         static["_headers · 404.html<br/>checked in"]
@@ -120,8 +120,8 @@ flowchart LR
 - **Build** (`dd-flock build`): the Postgres catalog is copied into a DuckDB file, because a browser reads
   only a file over HTTPS. The copy's data path is the lake's URL and it is expired to the
   latest snapshot, so it names exactly the live data and delete files; those are hardlinked into
-  `lake-site/duckdata/` at the same relative paths. The published lake has no time travel.
-- **Deploy** (`wrangler pages deploy lake-site`): every deployment lists the whole lake, but only files
+  `apps/lake-site/duckdata/` at the same relative paths. The published lake has no time travel.
+- **Deploy** (`wrangler pages deploy apps/lake-site`): every deployment lists the whole lake, but only files
   Cloudflare does not hold yet are uploaded. A publish with no lake change sends just the catalog.
   The other five sites are deployed the same way, each to its own project, so none restages the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not

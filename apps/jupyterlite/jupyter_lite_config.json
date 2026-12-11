@@ -1,10 +1,10 @@
 {
   "LiteBuildConfig": {
-    "contents": ["../notebooks"],
+    "contents": ["../../notebooks"],
     "no_sourcemaps": true
   },
   "PyodideLockAddon": {
     "enabled": true,
-    "wheels": ["../dist/duckdb-pyodide"]
+    "wheels": ["../../dist/duckdb-pyodide"]
   }
 }

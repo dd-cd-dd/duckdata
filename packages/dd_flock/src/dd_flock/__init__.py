@@ -41,7 +41,7 @@ it). A type missing here is a ``KeyError``, never a silent mis-cast."""
 
 
 @app.command
-def build(url: str, out: Path = Path("lake-site"), local: str = duckdata.LAKE) -> None:
+def build(url: str, out: Path = Path("apps/lake-site"), local: str = duckdata.LAKE) -> None:
     """Write ``out/catalog.duckdb`` with data path ``url`` and link the live files beside it.
 
     The published catalog is a DuckDB file, not the Postgres one: a browser reads only a file
@@ -56,7 +56,7 @@ def build(url: str, out: Path = Path("lake-site"), local: str = duckdata.LAKE) -
     url
         Where the data files are served from, e.g. ``https://lake.mallard.fish/duckdata/``.
     out
-        The directory to deploy: by default ``lake-site``, the lake's Pages deploy directory.
+        The directory to deploy: by default ``apps/lake-site``, the lake's Pages deploy directory.
     local
         The lake to publish.
 

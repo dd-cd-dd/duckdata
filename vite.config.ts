@@ -5,8 +5,8 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   fmt: {
     svelte: true,
-    // Only the apps: from the root, `vp fmt` would otherwise rewrite the Python side's Markdown,
-    // TOML and YAML.
-    ignorePatterns: ["/*", "!/apps/"],
+    // Only the JS apps: from the root, `vp fmt` would otherwise rewrite the Python side's Markdown,
+    // TOML and YAML, and the two static apps' files, which are deployed as they are written.
+    ignorePatterns: ["/*", "!/apps/", "/apps/jupyterlite/", "/apps/lake-site/"],
   },
 });

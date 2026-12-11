@@ -227,7 +227,7 @@ publish *args: postgres
 # whole lake (45.7 GB in 3,741 files, 3 hours on 2026-12-11). The script uploads in batches before
 # it deploys, so after a failure a rerun resumes. --verify reads every published table back.
 [confirm('Deploy the local lake to production, https://lake.mallard.fish? [y/N]')]
-[doc('Stage the local lake into lake-site/ and deploy it to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
+[doc('Stage the local lake into apps/lake-site/ and deploy it to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
 publish-lake *args: postgres
     @[[ $# -eq 0 || ( $# -eq 1 && $1 == --verify ) ]] || { echo 'publish-lake takes no argument but --verify' >&2; exit 2; }
