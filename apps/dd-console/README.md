@@ -42,7 +42,7 @@ Which lake the console reads, first match wins (`chooseLakeUrl` in `src/shared/p
 
 1. `?lake=<http(s) URL ending in />` in the page's URL: any published lake.
 2. `VITE_LAKE_URL` in the environment of the build, when set and not empty.
-   `scripts/publish-console.sh` builds with `VITE_LAKE_URL=https://lake.mallard.fish/`.
+   `just publish-console` builds with `VITE_LAKE_URL=https://lake.mallard.fish/`.
 3. The directory the page is served from. Vite's dev server serves `.lake` as its `publicDir`, so
    `/catalog.duckdb` and `/duckdata/**` sit beside the page: `just console-dev`, the unit tests and
    the e2e suite all run this way, with the variable unset.
@@ -205,7 +205,7 @@ A result is reused only when it is safe to:
   and show as negative; TIMETZ arrives as a plain TIME, so its offset is dropped (`12:34:56` for
   `12:34:56+02`); BIT arrives as BLOB bytes (`\x05\xFD` for `101`); BIGNUM is not decoded and says
   `(BIGNUM: cast to varchar to view)`. Cast to varchar to see any of these exactly.
-- **Production.** `scripts/publish-console.sh` builds `dist/` with
+- **Production.** `just publish-console` builds `dist/` with
   `VITE_LAKE_URL=https://lake.mallard.fish/` and deploys it to the Pages project
   `duckdata-console`, https://console.mallard.fish/. `dist/_headers` caches the hashed `/assets/*`
   for a year as immutable and has `/` revalidated on every visit, and `dist/404.html` makes a wrong

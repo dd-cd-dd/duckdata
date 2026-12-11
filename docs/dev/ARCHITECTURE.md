@@ -66,15 +66,15 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 
 ## Publishing
 
-The local lake is canonical. `scripts/publish-lake.sh` rebuilds `apps/lake-site/` from it and deploys that to
+The local lake is canonical. `just publish-lake` rebuilds `apps/lake-site/` from it and deploys that to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
 a Pages project to itself, and five more sites each have their own: the landing page that explains the project
-(`site/`, `https://mallard.fish`, `scripts/publish-site.sh`), the lake console (`apps/dd-console`,
-`https://console.mallard.fish`, `scripts/publish-console.sh`), the chart dashboards (`apps/dd-chart`,
-`https://chart.mallard.fish`, `scripts/publish-chart.sh`), a JupyterLite site
-(`https://notebook.mallard.fish`, `scripts/publish-notebooks.sh`,
+(`site/`, `https://mallard.fish`, `just publish-site`), the lake console (`apps/dd-console`,
+`https://console.mallard.fish`, `just publish-console`), the chart dashboards (`apps/dd-chart`,
+`https://chart.mallard.fish`, `just publish-chart`), a JupyterLite site
+(`https://notebook.mallard.fish`, `just publish-notebooks`,
 [notebook-patterns.md](notebook-patterns.md)) and these docs (`apps/dd-docs`, `https://docs.mallard.fish`,
-`scripts/publish-docs.sh`; full-text search by Pagefind, indexed at build time and run in the browser).
+`just publish-docs`; full-text search by Pagefind, indexed at build time and run in the browser).
 The console, the chart dashboards and the notebook kernel run DuckDB in the browser and read the lake cross-origin. `infra/`
 declares the six projects as instances of one OpenTofu module, `infra/modules/pages_site`, and the zone
 rules that only the lake needs. The patterns tried and their measurements are in
@@ -131,7 +131,7 @@ flowchart LR
   never reused), and the catalog is `no-cache`, revalidated against Pages on every request, so a
   publish is visible at once with no purge. Zone rules are keyed to the host, so the lake is read at
   `lake.mallard.fish` and never at the project's `pages.dev` name.
-- **Check** (`scripts/publish-lake.sh --verify`): `dd-flock verify` compares every table of the
+- **Check** (`just publish-lake --verify`): `dd-flock verify` compares every table of the
   published lake with the local one.
 
 ## Schema hierarchy

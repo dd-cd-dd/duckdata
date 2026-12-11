@@ -22,7 +22,7 @@ dev = [
     "cyclopts>=5.7.5",
     "harlequin>=2.18.0",
     "hypothesis>=6.173.0",
-    # The JupyterLite site (scripts/publish-notebooks.sh). Exact: a kernel release hard-codes its
+    # The JupyterLite site (just publish-notebooks). Exact: a kernel release hard-codes its
     # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2 and polars 1.33.1 in the browser; the site ships
     # its own duckdb), so an upgrade is a decision, not a side effect of `uv lock --upgrade`.
     # [contents] is jupyter-server, which the build needs to publish notebooks/; [lock] is what

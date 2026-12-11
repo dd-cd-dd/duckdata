@@ -89,7 +89,7 @@ refresh +datasets: postgres
 seed: migrate (refresh "oews" "ces" "sae")
 
 # Wipes ~30 GB of downloads and the whole lake. Afterwards the lake is empty but migrated: refresh
-# the datasets you need (README.md, "Rebuilding the lake from nothing").
+# the datasets you need.
 [confirm('Delete .cache/ (every download), duckdata/ (the lake, its catalog and migration state) and restart Postgres? [y/N]')]
 [doc('Wipe the download cache and the lake, then restart Postgres and hatch an empty migrated lake')]
 [group('lake')]
@@ -182,14 +182,25 @@ docs-dev: _js-deps
 console-e2e *args: _js-deps console-lake
     pnpm exec vp run dd-console#e2e "$@"
 
+# Builds notebook-site/ from apps/jupyterlite/ and notebooks/; needs the wheel (just notebooks-duckdb).
+[private]
+_notebooks-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf notebook-site apps/jupyterlite/.cache .jupyterlite.doit.db
+    uv run jupyter lite build --lite-dir apps/jupyterlite --output-dir notebook-site \
+      --LiteBuildApp.config_file_paths=apps/jupyterlite
+    cp apps/jupyterlite/404.html apps/jupyterlite/index.html notebook-site/
+
 # wrangler's Pages emulation rather than `jupyter lite serve`, so a missing path gets 404.html and
 # /lab/index.html redirects to /lab/ as published. The kernel still needs the internet: Pyodide
 # comes from jsDelivr.
 [doc('Build the JupyterLite site (no deploy) and serve it as Pages would on http://localhost:8844/ (or the port given)')]
 [group('notebooks')]
-notebooks-dev port="8844":
-    scripts/publish-notebooks.sh --build-only
-    npx --yes wrangler@4.154.0 pages dev notebook-site --port {{ port }}
+notebooks-dev port="8844": _notebooks-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    npx --yes wrangler@4.154.0 pages dev notebook-site --port "$1"
 
 # Not part of a site build: the wheel changes only with the lake's DuckDB or the kernel's Pyodide,
 # and a site build fails without it.
@@ -202,74 +213,93 @@ notebooks-duckdb:
 # and both sides read https://lake.mallard.fish.
 [doc("Build the JupyterLite site and check in headless Chromium that its kernel's duckdb reads the published lake as native DuckDB does")]
 [group('notebooks')]
-notebooks-duckdb-check: _js-deps
-    scripts/publish-notebooks.sh --build-only
+notebooks-duckdb-check: _js-deps _notebooks-build
     node packages/duckdb_pyodide/check.mjs
 
-# Production: five Pages projects, one host each (infra/main.tf), so a deploy of one cannot touch
-# another's deployment. The lake goes first, as the console and the notebooks read it, and with
-# --verify nothing else is deployed over a lake that failed its check. One question for all five;
-# after a failure, rerun the recipe of the site that failed (each is safe to repeat).
-[confirm('Deploy the lake, the landing page, the console, the notebooks and the docs to production (https://lake.mallard.fish, https://mallard.fish, https://console.mallard.fish, https://notebook.mallard.fish, https://docs.mallard.fish)? [y/N]')]
-[doc('Deploy all five sites: the lake, then the landing page, the console, the notebooks and the docs (Cloudflare Pages); --verify diffs the published lake against the local one before the other four')]
+# Production: six Pages projects, one host each (infra/main.tf). Each publish-* recipe builds one
+# site and deploys it with wrangler, which needs CLOUDFLARE_API_TOKEN. This deploys five of them,
+# not the charts (just publish-chart). The lake goes first, as the console and the notebooks read
+# it. Rerun the recipe of whichever site failed.
+[doc('Deploy all five sites: the lake, the landing page, the console, the notebooks and the docs (Cloudflare Pages); --verify diffs the published lake against the local one')]
 [group('publish')]
-publish *args: postgres
-    @[[ $# -eq 0 || ( $# -eq 1 && $1 == --verify ) ]] || { echo 'publish takes no argument but --verify' >&2; exit 2; }
-    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
-    scripts/publish-lake.sh "$@"
-    scripts/publish-site.sh
-    scripts/publish-console.sh
-    scripts/publish-notebooks.sh
-    scripts/publish-docs.sh
+publish *args: (publish-lake args) publish-site publish-console publish-notebooks publish-docs
 
-# Production (duckdata-lake). wrangler uploads only the files Cloudflare lacks: a publish with no
-# lake change sends just the rebuilt catalog, while the first upload to an empty project sends the
-# whole lake (45.7 GB in 3,741 files, 3 hours on 2026-12-11). The script uploads in batches before
-# it deploys, so after a failure a rerun resumes. --verify reads every published table back.
-[confirm('Deploy the local lake to production, https://lake.mallard.fish? [y/N]')]
+# wrangler uploads only the files Cloudflare lacks, but one `pages deploy` cannot upload a whole
+# lake (docs/dev/lake-patterns.md), so upload in batches of at most 2 GiB first: each batch is a
+# directory of hardlinks with an upload token of its own, and a rerun resumes at the first batch
+# that is not up. The deploy then finds every file present.
 [doc('Stage the local lake into apps/lake-site/ and deploy it to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
 publish-lake *args: postgres
-    @[[ $# -eq 0 || ( $# -eq 1 && $1 == --verify ) ]] || { echo 'publish-lake takes no argument but --verify' >&2; exit 2; }
-    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
-    scripts/publish-lake.sh "$@"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    account=10268f9d5bc93c824a03ccf8f7be6595
+    uv run dd-flock build https://lake.mallard.fish/duckdata/ --out apps/lake-site
+    stage=$PWD/.tmp/lake-upload
+    trap 'rm -rf "$stage" "$stage.batches"' EXIT
+    mkdir -p .tmp
+    find apps/lake-site -type f ! -name _headers -printf '%s\t%P\n' | sort -t $'\t' -k 2 |
+      awk -F '\t' -v OFS='\t' 'BEGIN {batch = 1}
+        size > 0 && size + $1 > 2147483648 {batch++; size = 0}
+        {size += $1; print batch, $2}' > "$stage.batches"
+    batches=$(tail -n 1 "$stage.batches" | cut -f 1)
+    for ((batch = 1; batch <= batches; batch++)); do
+      rm -rf "$stage"
+      mkdir -p "$stage"
+      awk -F '\t' -v batch="$batch" '$1 == batch {print $2}' "$stage.batches" |
+        (cd apps/lake-site && xargs -d '\n' cp -l --parents -t "$stage")
+      echo "batch $batch of $batches"
+      jwt=$(curl -fsS -H @<(printf 'Authorization: Bearer %s' "$CLOUDFLARE_API_TOKEN") \
+        "https://api.cloudflare.com/client/v4/accounts/$account/pages/projects/duckdata-lake/upload-token" |
+        jq -er .result.jwt)
+      CF_PAGES_UPLOAD_JWT=$jwt timeout 29m npx --yes wrangler@4.154.0 pages project upload "$stage"
+    done
+    CLOUDFLARE_ACCOUNT_ID=$account npx --yes wrangler@4.154.0 pages deploy apps/lake-site \
+      --project-name=duckdata-lake --branch=main --commit-dirty=true
+    if [[ "${1:-}" == --verify ]]; then
+      uv run dd-flock verify ducklake:https://lake.mallard.fish/catalog.duckdb
+    fi
 
-# Production (duckdata-site). No build: site/ is deployed as committed, and the script refuses one
-# that differs from HEAD.
-[confirm('Deploy the landing page to production, https://mallard.fish? [y/N]')]
-[doc('Deploy the landing page (site/, as committed) to https://mallard.fish (Cloudflare Pages)')]
+[doc('Deploy the landing page (site/) to https://mallard.fish (Cloudflare Pages)')]
 [group('publish')]
 publish-site:
-    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
-    scripts/publish-site.sh
+    #!/usr/bin/env bash
+    set -euo pipefail
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy site \
+      --project-name=duckdata-site --branch=main --commit-dirty=true
 
-# Production (duckdata-console). The build bakes in the lake's URL (VITE_LAKE_URL), which the
-# console then reads cross-origin: this needs neither the lake nor Postgres.
-[confirm('Deploy the lake console to production, https://console.mallard.fish? [y/N]')]
+# The build bakes in the lake's URL (VITE_LAKE_URL), which the console then reads cross-origin.
 [doc('Build the lake console against https://lake.mallard.fish/ and deploy it to https://console.mallard.fish (Cloudflare Pages)')]
 [group('publish')]
-publish-console:
-    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
-    scripts/publish-console.sh
+publish-console: _js-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
+    VITE_LAKE_URL=https://lake.mallard.fish/ pnpm exec vp run dd-console#build
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy apps/dd-console/dist \
+      --project-name=duckdata-console --branch=main --commit-dirty=true
 
-# Production (duckdata-notebook). Its kernel reads the lake cross-origin too: this needs neither
-# the lake nor Postgres, but it does need the wheel (just notebooks-duckdb) and a committed
-# notebooks/.
-[confirm('Deploy the JupyterLite site to production, https://notebook.mallard.fish? [y/N]')]
 [doc('Build the JupyterLite site and deploy it to https://notebook.mallard.fish (Cloudflare Pages)')]
 [group('publish')]
-publish-notebooks:
-    @test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'publishing needs CLOUDFLARE_API_TOKEN' >&2; exit 1; }
-    scripts/publish-notebooks.sh
+publish-notebooks: _notebooks-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy notebook-site \
+      --project-name=duckdata-notebook --branch=main --commit-dirty=true
 
-[confirm('Deploy the chart dashboards to production, https://chart.mallard.fish? [y/N]')]
 [doc('Build the chart dashboards and deploy them to https://chart.mallard.fish (Cloudflare Pages)')]
 [group('publish')]
-publish-chart:
-    scripts/publish-chart.sh
+publish-chart: _js-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pnpm exec vp run dd-chart#build
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy apps/dd-chart/dist \
+      --project-name=duckdata-chart --branch=main --commit-dirty=true
 
-[confirm('Deploy the docs site to production, https://docs.mallard.fish? [y/N]')]
 [doc('Build docs/ into the docs site and deploy it to https://docs.mallard.fish (Cloudflare Pages)')]
 [group('publish')]
-publish-docs:
-    scripts/publish-docs.sh
+publish-docs: _js-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pnpm exec vp run dd-docs#build
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 npx --yes wrangler@4.154.0 pages deploy apps/dd-docs/dist \
+      --project-name=duckdata-docs --branch=main --commit-dirty=true
