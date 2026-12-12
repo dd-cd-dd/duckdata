@@ -16,6 +16,7 @@
 | [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
 | [Sourcing: CFPB](sourcing/cfpb/README.md) | Researched, not collected: the Consumer Complaint Database |
 | [Sourcing: FFIEC](sourcing/ffiec/README.md) | Extracting HMDA from the CFPB-run FFIEC platform |
+| [Sourcing: FHFA](sourcing/fhfa/README.md) | Researched, not collected: the House Price Index files FRED lacks |
 | [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
 | [Knowledge base: BLS](knowledge-base/bls/README.md) | What the BLS tables mean and how to query them |
 | [Knowledge base: FFIEC](knowledge-base/ffiec/README.md) | What the HMDA tables mean and how to query them |
