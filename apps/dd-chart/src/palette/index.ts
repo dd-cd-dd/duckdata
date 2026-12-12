@@ -43,3 +43,16 @@ export const plotly = {
 } as const;
 
 export const plotlyGeo = { land: "#e5ecf6", subunit: "#ffffff" } as const;
+
+// Neutral text and structure inks: the lake dashboard's text, axes, rules and surfaces.
+export const ink = {
+  primary: "#191919",
+  secondary: "#666666",
+  tinted: "#4d4d4d",
+  axis: "#c2c2c2",
+  hairline: "#e7e7e7",
+  track: "#efefef",
+  wash: "#f5f5f5",
+  surface: "#ffffff",
+  mixed: "#8c8c8c",
+} as const;

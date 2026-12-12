@@ -1,0 +1,1 @@
+To see and drive a page in headless Chromium, use `node scripts/browser.ts` (path from the repo root, runs from any cwd): screenshots, click/hover sequences, eval, console errors, raw Playwright via --js/--script and a kept-alive page via serve/--session, e.g. `node scripts/browser.ts 127.0.0.1:5180/#/lake --wait-idle --idle-ms 1500 --shot /tmp/lake.png`; read its `--help` first.

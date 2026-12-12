@@ -6,7 +6,7 @@
   const names = Object.keys(dashboards).map((path) => path.split("/")[2] ?? path);
 
   let hash = $state(location.hash);
-  const name = $derived(hash.slice(2));
+  const name = $derived(hash.slice(2).split("/")[0] ?? "");
   const load = $derived(dashboards[`./dashboards/${name}/Dashboard.svelte`]);
 </script>
 
