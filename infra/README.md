@@ -7,8 +7,8 @@ the lake cacheable and readable cross-origin, and `us-proxy`, a Worker placed in
 created by hand and is not managed here.
 
 ```sh
-just us-proxy
 tofu -chdir=infra init
+just us-proxy        # compile us-proxy.ts and plan the proxy alone; `just us-proxy apply` deploys it
 tofu -chdir=infra plan
 ```
 
@@ -25,5 +25,6 @@ secret is the SHA-256 of the token's value. One token therefore needs R2 access 
 as the Pages, DNS, ruleset and Workers permissions.
 
 Nothing else is needed. The root module takes no input variables (the account and zone ids are
-locals in `main.tf`), the backend's region and endpoint are set in `backend.tf`, and no just recipe
-or CI job runs `tofu`. A plan reads `us-proxy.js`, which `just us-proxy` compiles from `us-proxy.ts`.
+locals in `main.tf`), the backend's region and endpoint are set in `backend.tf`, and no CI job runs
+`tofu`. Any plan reads `us-proxy.js`, which `just us-proxy` compiles from `us-proxy.ts` before its own
+plan, targeted at the proxy's three resources.
