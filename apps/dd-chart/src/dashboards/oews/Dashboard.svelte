@@ -1,0 +1,32 @@
+<script lang="ts">
+  import GroupsOverTime from "./groups-over-time/Section.svelte";
+  import IndustryPremium from "./industry-premium/Section.svelte";
+  import JobsByPay from "./jobs-by-pay/Section.svelte";
+  import MetroSize from "./metro-size/Section.svelte";
+  import PayGrowthByLevel from "./pay-growth-by-level/Section.svelte";
+  import PayRanges from "./pay-ranges/Section.svelte";
+  import PublicPrivate from "./public-private/Section.svelte";
+  import StaffingMatrix from "./staffing-matrix/Section.svelte";
+  import StateSpecialisation from "./state-specialisation/Section.svelte";
+  import StateWageFloor from "./state-wage-floor/Section.svelte";
+</script>
+
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-[#191919]">
+  <header class="space-y-1.5">
+    <h1 class="text-2xl font-semibold">Occupational Employment and Wage Statistics</h1>
+    <p class="max-w-4xl text-sm text-[#666]">
+      BLS's survey of employers: jobs and wages by occupation, industry and area, every May from
+      2011.
+    </p>
+  </header>
+  <JobsByPay />
+  <PayRanges />
+  <GroupsOverTime />
+  <PayGrowthByLevel />
+  <StaffingMatrix />
+  <IndustryPremium />
+  <PublicPrivate />
+  <StateSpecialisation />
+  <StateWageFloor />
+  <MetroSize />
+</main>
