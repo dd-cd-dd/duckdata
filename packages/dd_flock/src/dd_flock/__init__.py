@@ -23,6 +23,11 @@ app = cyclopts.App(
 PAGES_ASSET_LIMIT: Final = 25 * 1024 * 1024
 """Cloudflare Pages refuses a deployment holding any file over 25 MiB."""
 
+UNPUBLISHED: Final = ("raw.fanniemae", "data.fanniemae")
+"""Fannie Mae's dataset terms forbid distribution to third parties without its written consent:
+these schemas stay in the local lake. ``build`` drops them from the published catalog before it
+expires snapshots, so none of their files is staged, and ``verify`` skips them on both sides."""
+
 INLINED_TYPES: Final = {
     "varchar": "VARCHAR",
     "boolean": "BOOLEAN",
@@ -119,6 +124,8 @@ def build(url: str, out: Path = Path("apps/lake-site"), local: str = duckdata.LA
         ).fetchall()
         con.execute("detach cat")
         con.execute("attach ? as pub", [f"ducklake:{catalog}"])
+        for schema in UNPUBLISHED:
+            con.execute(f"drop schema if exists pub.{schema} cascade")
         con.execute("call ducklake_expire_snapshots('pub', older_than => now())")
         live: list[tuple[str, int, bool]] = con.execute(
             """
@@ -157,7 +164,8 @@ def verify(remote: str, local: str = duckdata.LAKE) -> bool:
     """Check that the remote lake holds the same data as the local one.
 
     Every table must exist on both sides with the same columns, row count and order-independent
-    hash of its rows. Snapshots are not compared: the published lake keeps only the latest.
+    hash of its rows, but those under ``UNPUBLISHED``, which are never published. Snapshots are not
+    compared: the published lake keeps only the latest.
     Prints one line per table, and the process exits non-zero unless every table matches.
 
     Parameters
@@ -194,7 +202,10 @@ def verify(remote: str, local: str = duckdata.LAKE) -> bool:
         tables: dict[str, list[tuple[str, str]]] = {
             db: con.execute(listing, {"db": db}).fetchall() for db in ("lake", "remote")
         }
-        for name in sorted({n for rows in tables.values() for n, _ in rows}):
+        local_only = tuple(f"{schema}." for schema in UNPUBLISHED)
+        for name in sorted(
+            {n for rows in tables.values() for n, _ in rows if not n.startswith(local_only)}
+        ):
             columns = {db: [c for n, c in rows if n == name] for db, rows in tables.items()}
             if columns["lake"] != columns["remote"]:  # a table missing on one side is an empty list
                 print(f"DIFF {name}: columns local {columns['lake']} remote {columns['remote']}")

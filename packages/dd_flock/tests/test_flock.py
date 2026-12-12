@@ -89,3 +89,31 @@ def test_build_refuses_an_oversized_file(published: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(dd_flock, "PAGES_ASSET_LIMIT", 1)
     with pytest.raises(ValueError, match="exceed the Pages limit"):
         dd_flock.build(str(published / "duckdata"), published)
+
+
+def test_build_leaves_unpublished_schemas_local(
+    published: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A schema in ``UNPUBLISHED`` (a licence keeps it local) is dropped from the published
+    catalog before its snapshots expire, so none of its files is staged; ``verify`` skips it on
+    both sides and the local lake keeps its rows."""
+    monkeypatch.setattr(dd_flock, "UNPUBLISHED", ("other",))
+    dd_flock.build(str(published / "duckdata"), published)
+    with duckdb.connect() as con:
+        con.execute("attach ? as remote (read_only)", [f"ducklake:{published / 'catalog.duckdb'}"])
+        assert not con.execute(
+            "select schema_name from duckdb_schemas() where database_name = 'remote' "
+            "and schema_name = 'other'"
+        ).fetchall()
+        assert con.execute(
+            "select count(*) from __ducklake_metadata_remote.ducklake_data_file f "
+            "join __ducklake_metadata_remote.ducklake_table t using (table_id) "
+            "where t.table_name = 't'"
+        ).fetchall() == [(0,)]
+    assert not [f for f in (published / "duckdata").rglob("*") if "other" in f.parts]
+    assert dd_flock.verify(f"ducklake:{published / 'catalog.duckdb'}") is True
+    out = capsys.readouterr().out
+    assert "other.t" not in out
+    assert "ok   main.parts local 3 remote 3" in out
+    with open_lake() as con:
+        assert con.execute("select z from lake.other.t").fetchall() == [(0.5,)]
