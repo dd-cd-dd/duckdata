@@ -42,8 +42,8 @@ flowchart LR
 
 The same shape for every dataset; OEWS is the example. The datasets that exist are the members of
 `duckdata.DataSet`, and each producer's sourcing README
-([bls](../sourcing/bls/README.md), [ffiec](../sourcing/ffiec/README.md),
-[fred](../sourcing/fred/README.md)) lists their tables.
+([bls](../sourcing/bls/README.md), [fanniemae](../sourcing/fanniemae/README.md),
+[ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md)) lists their tables.
 
 ```mermaid
 flowchart LR
@@ -328,6 +328,8 @@ date") are not used.
 Only `dd_as_at_date` takes part. Before downloading a file, `fetch` reads the `dd_as_at_date` the
 lake holds for it and issues one HEAD. If the two are the same instant the file is `unchanged`: no
 download, no sink. It is an equality test, not "newer", so a rolled-back upload is sunk again.
+Where the file's URL is presigned for GET only (a HEAD would be refused), a ranged GET of the
+file's last bytes plays the HEAD's part: one request, the same `Last-Modified`.
 Because the no-period effective date is a pure function of `dd_as_at_date`, a file skipped as
 unchanged can never hold a stale effective date. The cache directory is never consulted.
 
@@ -335,7 +337,7 @@ What "the lake holds for it" means depends on how the file is stored:
 
 - **One table per file** (the BLS `time.series` files, the OEWS workbooks): the table's
   `max(dd_as_at_date)`. A sink replaces the table whole, so it holds one value.
-- **One `filename` partition per file** (QCEW, HMDA): the partition's `dd_as_at_date` if it holds
+- **One `filename` partition per file** (QCEW, HMDA, Fannie Mae SFLP): the partition's `dd_as_at_date` if it holds
   exactly one, otherwise nothing, and the file is fetched. A sink replaces the partition whole, so
   one value means that upload, whole.
 - **Part of a partition** (`dd-scrape bls fetch --quarter`, QCEW only): the sink replaces its

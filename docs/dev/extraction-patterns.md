@@ -10,6 +10,7 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
 | One HEAD per file; fetch unless its `Last-Modified` equals the `dd_as_at_date` the lake holds | Used | Equality, not "newer", so a rolled-back upload is sunk again. The lake is the only baseline ([ARCHITECTURE.md](ARCHITECTURE.md#change-detection)) |
+| Where a presigned URL signs the method, the HEAD replaced by a ranged GET of the zip's last 128 KiB | Used | SigV4 signs the method, so a HEAD on a presigned GET URL is a 403. The tail costs one request like a HEAD, answers `Last-Modified` and total size, and holds the central directory the download needs anyway (Fannie Mae SFLP) |
 | Conditional GET (`If-Modified-Since`) | Rejected | `download.bls.gov` answers 304 to any date at or after the file's `Last-Modified`: a 304 means "not newer", so a rollback keeps the lake's newer rows. A HEAD costs the same one request |
 | `ETag` / `If-None-Match` | Rejected | Useless on `download.bls.gov`; `files.ffiec.cfpb.gov` ignores it and returns the whole body |
 | Re-sinking an earlier run's cached copy (`--from-existing`) | Rejected | A sink is one transaction, so after a dead run each table holds its old upload or its new one and a plain rerun fetches exactly what the lake lacks. The cache is lineage only: nothing reads it back |
@@ -25,17 +26,21 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 |---|---|---|
 | One keep-alive session per host: a contact in the User-Agent (`DD_SCRAPE_CONTACT`), 1 s before every request, urllib3 `Retry` on 408/429/5xx with back-off | Used | Akamai answers generic agents with 403. A final 403 or 429 is not retried: stop and report |
 | tenacity around the whole request for a body that breaks mid-download | Used | Up to 4 attempts with jittered back-off |
-| `Range` resume | Rejected | `download.bls.gov` ignores `Range`; elsewhere a file is about a minute and resume needs `If-Range` logic |
+| A short-lived bearer token renewed 300 s before it expires; a fresh presigned link for every attempt, retries included | Used | No request carries a token about to lapse, and an expired link can never be retried. The API session has no urllib3 retries, whose first retry is immediate and would skip the API spacing |
+| At most one API request started per 36 s, retries included, where the only published limit is per hour | Used | 100 an hour, the documented download cap (Fannie Mae SFLP, "100 files per hour"); a file takes longer than that to download and sink, so the spacing rarely waits |
+| `Range` resume | Rejected | `download.bls.gov` ignores `Range`; elsewhere a file is about a minute and resume needs `If-Range` logic. Where files are larger (Fannie Mae SFLP, an estimated 1-2 GB zipped at most) a broken body is still re-fetched whole, with a fresh link, up to 4 attempts |
 | `Accept-Encoding: identity`, and the bytes received must equal `Content-Length` | Used | A truncated body is otherwise found only later, as an obscure `BadZipFile` |
 | Bodies handled as chunk iterators end to end, never as one `bytes` | Used | A per-line rewrite of one whole chunk allocated about 4.4x its input; streamed it stays at a few MiB. It is also the None-free way to read a niquests body |
 | A zip read into memory, its one member streamed out CRC-checked | Used | `zipfile` must seek. Fine up to a few hundred MB, below the sink's own peak |
 | A large zip spooled to an anonymous temporary file in the run directory | Used | 1.5 GB of transient disk, no RAM, and `zipfile` reads the central directory (ZIP64, data descriptors) |
+| The central directory read from a ranged GET of the zip's tail (`zipfile` over an offset view), the member copied from one ranged GET into the gzip rewrap, nothing spooled | Used | Half the transient disk of the spool and one write of every byte instead of two; checked on plain, ZIP64 and data-descriptor zips. Needs a host that honours `Range` (206 and `Content-Range` are checked; a 200 is refused unread) |
 | Inflating a zip on the wire | Rejected | It works (`zlib.decompressobj(-15)` after the local header), but the CRC and sizes must then be found by hand, and choosing the member needs the central directory anyway |
 | Rewrapping a deflated zip member as gzip without inflating it | Used | A gzip file is a header, a raw deflate stream, a CRC-32 and a size, all of which the zip already holds: 0.3 s per uncompressed GB against about 14 s to inflate and re-gzip |
 | Inflating to disk uncompressed | Rejected | 4 to 10 GB per file |
 | Exactly one data member per zip, never a derived member name | Used | Member names drift between years; 0 or 2+ candidates is an error naming them |
 | Every download kept gzipped under `.cache/raw/<source>/<dataset>/<run>/<file>_<as-at>.gz`, the gzip header stamped with `Last-Modified` | Used | The path states two lineage values, and the same body always gives the same bytes. Level 1; level 0 for a body already compressed (level 1 took 2.3 s of 11 s to save 3% of an `.xlsx`) |
 | A failed file is logged and skipped, the command exits 1, and a rerun is the retry | Used | Files already sunk answer `unchanged` after one HEAD |
+| The first failure stops the run, nothing skipped, for a source whose limits are unknown | Used | A 4xx (429, 403, 401, an edge's 400) is never retried and no further request is sent; a rerun resumes at once, as landed files answer `unchanged` (Fannie Mae SFLP, as FRED's crawls) |
 
 ## Crawling an API
 
