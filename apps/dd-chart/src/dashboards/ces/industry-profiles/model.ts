@@ -1,5 +1,4 @@
-import { ink, plotly } from "../../../palette";
-import { GOVERNMENT, PRIVATE, loadAnnual, pearson, type AnnualRow } from "../data";
+import { GOVERNMENT, PRIVATE, loadAnnual, pearson, sectorColour, type AnnualRow } from "../data";
 import { formatDollars, formatHours, formatJobs, formatPercent, formatChange } from "../format";
 
 /** The pre-pandemic year every growth figure is measured from. */
@@ -231,7 +230,7 @@ export function correlate(industries: readonly Industry[]): Pair[] {
   ).toSorted((p, q) => Math.abs(q.r) - Math.abs(p.r));
 }
 
-/** Supersectors in code order, each with its fixed categorical colour. */
+/** Supersectors in code order, each with its page-wide colour. */
 export interface Sector {
   readonly code: string;
   readonly name: string;
@@ -240,10 +239,10 @@ export interface Sector {
 
 export function sectorsOf(industries: readonly Industry[]): Sector[] {
   const names = new Map(industries.map((i) => [i.sectorCode, i.sector]));
-  return [...names.keys()].toSorted().map((code, k) => ({
+  return [...names.keys()].toSorted().map((code) => ({
     code,
     name: names.get(code) ?? code,
-    colour: plotly.categorical[k % plotly.categorical.length] ?? ink.mixed,
+    colour: sectorColour(code),
   }));
 }
 

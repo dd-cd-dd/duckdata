@@ -8,6 +8,12 @@
   import Sectors from "./Sectors.svelte";
 
   const load = loadRealPay();
+  // The title and deck name the first and the peak year once the data has said which they are.
+  let span = $state.raw<{ readonly first: number; readonly base: number }>();
+  load.then(
+    (pay) => (span = { first: pay.first.year, base: pay.base.year }),
+    () => (span = undefined),
+  );
 
   function takeaway(pay: RealPay): string {
     const { base, last } = pay;
@@ -39,7 +45,7 @@
     const share = (m: { shareFrom: number; shareTo: number }) =>
       `${formatShare(m.shareFrom)} to ${formatShare(m.shareTo)}`;
     return {
-      lead: `${String(above)} of ${String(all.length)} sectors pay a fuller real week than in ${String(base.year)}, yet the total does not. Had each sector kept its ${String(base.year)} share of jobs, the ${String(last.year)} week would pay ${formatMoreLess(fixedMix, base.weekly)} than in ${String(base.year)}, not ${formatMoreLess(last.weekly, base.weekly)}.`,
+      lead: `${String(above)} of ${String(all.length)} supersectors pay a fuller real week than in ${String(base.year)}, yet the total does not. Had each kept its ${String(base.year)} share of jobs, the ${String(last.year)} week would pay ${formatMoreLess(fixedMix, base.weekly)} than in ${String(base.year)}, not ${formatMoreLess(last.weekly, base.weekly)}.`,
       shift:
         fell === undefined || rose === undefined
           ? ""
@@ -49,8 +55,11 @@
 </script>
 
 <Frame
-  title="Sixty years of real pay: the 1972 peak and the shrinking week"
-  deck="Production and nonsupervisory employees in private industry (about four in five private jobs), yearly averages after inflation, as indexes with 1972 = 100."
+  title={span === undefined
+    ? "Real pay: the peak and the shrinking week"
+    : `Real pay since ${String(span.first)}: the ${String(span.base)} peak and the shrinking week`}
+  deck="Production and nonsupervisory employees in private industry (about four in five private jobs), yearly averages after inflation, as indexes with {span?.base ??
+    'the peak year'} = 100, the year their real weekly pay peaked."
   {load}
   what="yearly hours and earnings"
   height="380px"
@@ -60,7 +69,7 @@
     {@const lines = sectorLines(pay)}
     <Main {pay} />
     <h3 class="pt-4 text-sm font-semibold">
-      By sector: real weekly pay, {pay.base.year} to {pay.last.year}
+      By supersector: real weekly pay, {pay.base.year} to {pay.last.year}
     </h3>
     <p class="text-sm">{lines.lead}</p>
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" role="group" aria-label="Key">
@@ -77,19 +86,19 @@
     </div>
     <Sectors {pay} />
     <p class="text-sm text-[#666]">
-      Sectors run from the largest gain to the largest loss.{lines.shift}
+      Supersectors run from the largest gain to the largest loss.{lines.shift}
     </p>
     <p class="text-xs text-[#666]">
-      BLS Current Employment Statistics, annual averages, deflated by CPI-W into 1982–84 dollars.
-      Average earnings are payroll divided by hours, not a wage rate, so they move with the mix of
-      workers: 2020 jumps because low-paid jobs vanished.
+      Annual averages, deflated by the CPI-W into 1982–84 dollars. Average earnings are payroll
+      divided by hours, not a wage rate, so they move with the mix of workers: 2020 jumps because
+      low-paid jobs vanished.
       {#if pay.last.omitOctober}{pay.last.year} averages eleven months: October {pay.last.year} was not
         collected.{/if}
     </p>
     <TableView
-      summary="{pay.sectors.length} sectors"
+      summary="{pay.sectors.length} supersectors"
       columns={[
-        "Sector",
+        "Supersector",
         `Weekly ${String(pay.base.year)}, 1982–84 $`,
         `Weekly ${String(pay.last.year)}, 1982–84 $`,
         "Change",

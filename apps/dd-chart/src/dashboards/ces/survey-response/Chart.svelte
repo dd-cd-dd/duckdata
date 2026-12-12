@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
   import { ink, plotly } from "../../../palette";
-  import { formatMonth } from "../format";
+  import { formatMonth, formatPoints } from "../format";
   import Tip from "../Tip.svelte";
   import { pct, yearOf, type Measure, type Month, type Rate, type Survey } from "./model";
 
@@ -158,7 +158,7 @@
       ? [
           {
             label: "Arrived after the print",
-            value: `+${f(m.rates.c3 - m.rates.c1)} pts`,
+            value: formatPoints((m.rates.c3 - m.rates.c1) / 100, true),
             strong: false,
           },
         ]

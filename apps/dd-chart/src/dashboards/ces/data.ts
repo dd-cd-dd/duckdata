@@ -1,5 +1,6 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../access";
+import { ink, plotly } from "../../palette";
 
 // The reads several sections share, each made once per page, and the codes and names they key on.
 
@@ -16,6 +17,25 @@ const SHORT: Readonly<Record<string, string>> = {
   "65000000": "Education and health",
 };
 export const shortName = (code: string, name: string): string => SHORT[code] ?? name;
+
+/**
+ * The private supersectors' colours, the same wherever a chart tells sectors apart by colour: the
+ * factory red and the clinic blue, the pair the mix chart draws alone, and the rest of plotly's
+ * colorway in code order. Government publishes no pay, so no chart that colours sectors holds it.
+ */
+const SECTOR_COLOURS: Readonly<Record<string, string>> = {
+  "10000000": plotly.categorical[2],
+  "20000000": plotly.categorical[7],
+  [MANUFACTURING]: plotly.categorical[1],
+  "40000000": plotly.categorical[3],
+  "50000000": plotly.categorical[4],
+  "55000000": plotly.categorical[5],
+  "60000000": plotly.categorical[6],
+  [EDUCATION_HEALTH]: plotly.categorical[0],
+  "70000000": plotly.categorical[8],
+  "80000000": plotly.categorical[9],
+};
+export const sectorColour = (code: string): string => SECTOR_COLOURS[code] ?? ink.mixed;
 
 /**
  * The 82 industries that partition nonfarm jobs: the 79 detailed private industries that sum to

@@ -1,5 +1,5 @@
-import { ink, plotly } from "../../../palette";
-import { EDUCATION_HEALTH, MANUFACTURING, loadAnnual, shortName } from "../data";
+import { ink } from "../../../palette";
+import { EDUCATION_HEALTH, MANUFACTURING, loadAnnual, sectorColour, shortName } from "../data";
 import { formatJobs, formatPercent } from "../format";
 
 /** Share of all nonfarm jobs, or the number of jobs. */
@@ -37,11 +37,8 @@ export interface Mix {
   readonly overtakes: readonly Overtake[];
 }
 
-/** The factory and the clinic; plotly's red and blue pass the CVD checks as a pair on white. */
-const HIGHLIGHT: ReadonlyMap<string, string> = new Map([
-  [MANUFACTURING, plotly.categorical[1]],
-  [EDUCATION_HEALTH, plotly.categorical[0]],
-]);
+/** The factory and the clinic, in their page-wide colours; red and blue pass the CVD checks as a pair on white. */
+const HIGHLIGHT: readonly string[] = [MANUFACTURING, EDUCATION_HEALTH];
 
 /**
  * The 11 supersectors' annual jobs, 1939 on: the one level whose jobs sum to total nonfarm. Shares
@@ -71,8 +68,8 @@ export async function loadMix(): Promise<Mix> {
   const sectors: Sector[] = raw.map((s, k) => ({
     ...s,
     short: shortName(s.code, s.name),
-    color: HIGHLIGHT.get(s.code) ?? ink.axis,
-    highlight: HIGHLIGHT.has(s.code),
+    color: HIGHLIGHT.includes(s.code) ? sectorColour(s.code) : ink.axis,
+    highlight: HIGHLIGHT.includes(s.code),
     share: s.jobs.map((v, i) => v / (totals[i] ?? 1)),
     rank: ranks.map((r) => r[k] ?? 0),
   }));

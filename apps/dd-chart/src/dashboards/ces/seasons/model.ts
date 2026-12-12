@@ -1,6 +1,7 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { NONFARM } from "../data";
+import { formatYears } from "../format";
 
 /** The windows a reader can pick: whole decades, then the full years since 2020-2021's distortion. */
 export type Era = "1950s" | "1960s" | "1970s" | "1980s" | "1990s" | "2000s" | "2010s" | "recent";
@@ -195,8 +196,8 @@ async function build(from: number, to: number | undefined): Promise<Seasons> {
   };
 }
 
-/** The window in words: "2022–2025". */
-export const formatWindow = (s: Seasons): string => `${String(s.first)}–${String(s.last)}`;
+/** The window in words: "2022–25". */
+export const formatWindow = (s: Seasons): string => formatYears(s.first, s.last);
 
 /** A row's label: "Rest of government" for what a supersector's shown sectors leave out. */
 export const label = (s: Sector): string =>

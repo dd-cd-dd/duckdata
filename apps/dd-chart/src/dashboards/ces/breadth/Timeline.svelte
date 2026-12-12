@@ -161,7 +161,7 @@
           strong: s === span,
         })),
         {
-          label: `Jobs a month${span === 1 ? "" : `, ${String(span)}-mo avg`}`,
+          label: `Jobs a month${span === 1 ? "" : `, ${String(span)}-month average`}`,
           value: formatJobsChange(at.change[span]),
         },
       ]}

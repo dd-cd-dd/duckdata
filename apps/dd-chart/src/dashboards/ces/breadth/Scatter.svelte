@@ -134,7 +134,7 @@
       facts={[
         { label: `${spanLabel(span)} index`, value: at.index[span].toFixed(1), strong: true },
         {
-          label: `${noun} a month${span === 1 ? "" : `, ${String(span)}-mo avg`}`,
+          label: `${noun} a month${span === 1 ? "" : `, ${String(span)}-month average`}`,
           value: formatJobsChange(at.change[span]),
           strong: true,
         },

@@ -7,6 +7,35 @@
   import Paths from "./Paths.svelte";
 
   const load = loadWomen();
+  const change = (v: readonly number[], from: number, to: number) => (v[to] ?? 0) - (v[from] ?? 0);
+
+  /** The three shares that tell the rise, and what the latest would be had the industry mix stood still. */
+  function takeaway({ lines }: Women): string {
+    const end = lines.years.length - 1;
+    const [first, latest] = [lines.years[0] ?? 0, lines.years[end] ?? 0];
+    const pct = (v: readonly number[], i: number) => formatPercent(v[i] ?? 0);
+    const held = change(lines.fixed, lines.base, end) < 0;
+    return `Women held ${pct(lines.total, 0)} of payroll jobs in ${String(first)}, ${pct(lines.total, lines.base)} in ${String(BASE)} and ${pct(lines.total, end)} in ${String(latest)}. Held at the ${String(BASE)} mix of industries, the ${String(latest)} share would be ${pct(lines.fixed, end)}${held ? `, below ${String(BASE)}'s: the red gap, the move of jobs between industries, is the whole of the rise since` : ": the red gap is what the move of jobs between industries added"}.`;
+  }
+
+  /** How the paths run before and after BASE: inside how many sectors the share rose, and the two whose weight moved most. */
+  function paths({ lines }: Women): string {
+    const end = lines.years.length - 1;
+    const n = lines.sectors.length;
+    const rose = lines.sectors.filter((s) => change(s.shares, 0, lines.base) > 0).length;
+    const since = lines.sectors.filter((s) => change(s.shares, lines.base, end) > 0).length;
+    const byMix = lines.sectors.toSorted(
+      (a, b) => change(b.weights, lines.base, end) - change(a.weights, lines.base, end),
+    );
+    const [grew, shrank] = [byMix[0], byMix.at(-1)];
+    const weight = (s: Women["lines"]["sectors"][number]) =>
+      `${formatPercent(s.weights[lines.base] ?? 0)} to ${formatPercent(s.weights[end] ?? 0)}`;
+    const moved =
+      grew === undefined || shrank === undefined
+        ? ""
+        : `: ${grew.short.toLowerCase()} went from ${weight(grew)} of all jobs and ${shrank.short.toLowerCase()} from ${weight(shrank)}`;
+    return `Until ${String(BASE)} the paths run right: women's share rose inside ${rose === n ? "all" : `${String(rose)} of the`} ${String(n)} supersectors. Since then they run up or down${moved}, while women's share rose inside only ${String(since)} and fell inside ${String(n - since)}.`;
+  }
 </script>
 
 <Frame
@@ -15,8 +44,10 @@
   {load}
   what="women's employment by industry"
   height="420px"
+  {takeaway}
 >
-  {#snippet children({ lines, check }: Women)}
+  {#snippet children(women: Women)}
+    {@const { lines, check } = women}
     {@const first = lines.years[0] ?? 0}
     {@const end = lines.years.length - 1}
     {@const latest = lines.years[end] ?? 0}
@@ -24,36 +55,9 @@
       <Lines {lines} />
       <Paths {lines} />
     </div>
-    {@const change = (v: readonly number[], from: number, to: number) =>
-      (v[to] ?? 0) - (v[from] ?? 0)}
-    {@const rose = lines.sectors.filter((s) => change(s.shares, 0, lines.base) > 0).length}
-    {@const since = lines.sectors.filter((s) => change(s.shares, lines.base, end) > 0).length}
-    {@const byMix = [...lines.sectors].sort(
-      (a, b) => change(b.weights, lines.base, end) - change(a.weights, lines.base, end),
-    )}
-    {@const [grew, shrank] = [byMix[0], byMix.at(-1)]}
-    <p class="text-sm text-[#666]">
-      Women held {formatPercent(lines.total[0] ?? 0)} of payroll jobs in {first},
-      {formatPercent(lines.total[lines.base] ?? 0)} in {BASE} and {formatPercent(
-        lines.total[end] ?? 0,
-      )} in
-      {latest}. Until {BASE} the paths run right: women's share rose inside {rose ===
-      lines.sectors.length
-        ? "all"
-        : `${String(rose)} of the`}
-      {lines.sectors.length} supersectors. Since then they run up or down{#if grew !== undefined && shrank !== undefined}:
-        {grew.short} went from {formatPercent(grew.weights[lines.base] ?? 0)} to {formatPercent(
-          grew.weights[end] ?? 0,
-        )} of all jobs and {shrank.short} from {formatPercent(shrank.weights[lines.base] ?? 0)} to {formatPercent(
-          shrank.weights[end] ?? 0,
-        )}{/if}, while women's share rose inside only {since} and fell inside {lines.sectors
-        .length - since}. Held at the {BASE} mix, the {latest} share would be {formatPercent(
-        lines.fixed[end] ?? 0,
-      )}, below
-      {BASE}'s: the red gap is the whole of the rise.
-    </p>
+    <p class="text-sm text-[#666]">{paths(women)}</p>
     <p class="text-xs text-[#666]">
-      BLS Current Employment Statistics, not seasonally adjusted. The same split over
+      Not seasonally adjusted. The same split over
       {check.industries} detailed industries covering all of nonfarm ({check.missing} small ones publish
       no count of women): with {BASE} shares of women and {check.year} jobs the share would be
       {formatPercent(check.mixOnly)} against the actual {formatPercent(check.actual)}; with {check.year}
