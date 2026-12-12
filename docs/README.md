@@ -14,6 +14,7 @@
 | [Notebook patterns](dev/notebook-patterns.md) | Building and serving the JupyterLite site |
 | [Concurrency](dev/concurrency.md) | How loads stay atomic without our own coordination |
 | [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
+| [Sourcing: CFPB](sourcing/cfpb/README.md) | Researched, not collected: the Consumer Complaint Database |
 | [Sourcing: FFIEC](sourcing/ffiec/README.md) | Extracting HMDA from the CFPB-run FFIEC platform |
 | [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
 | [Knowledge base: BLS](knowledge-base/bls/README.md) | What the BLS tables mean and how to query them |

@@ -53,5 +53,5 @@ Notable datasets we do not collect:
 - FFIEC CRA aggregate and disclosure flat files: small business, small farm and community development lending by institution and geography.
 - FFIEC Call Reports (forms 031/041/051) and UBPR via the CDR: quarterly bank financials. Delinquency schedules, bulk files and API notes: [CALL_call_report_delinquencies.md](CALL_call_report_delinquencies.md).
 - FFIEC National Information Center (`https://www.ffiec.gov/npw/`, unverified, 403): institution attributes, ownership relationships and history, keyed by RSSD.
-- [CFPB Consumer Complaint Database](https://www.consumerfinance.gov/data-research/consumer-complaints/) ([API](https://cfpb.github.io/api/ccdb/)): complaint-level records.
+- [CFPB Consumer Complaint Database](https://www.consumerfinance.gov/data-research/consumer-complaints/) ([API](https://cfpb.github.io/api/ccdb/)): complaint-level records. Not an FFIEC product; bulk files and API notes: [CCDB_consumer_complaint_database.md](../cfpb/CCDB_consumer_complaint_database.md).
 - [CFPB credit card agreements and Terms of Credit Card Plans survey](https://www.consumerfinance.gov/data-research/credit-card-data/), [Consumer Credit Trends](https://www.consumerfinance.gov/data-research/consumer-credit-trends/), [Mortgage Performance Trends](https://www.consumerfinance.gov/data-research/mortgage-performance-trends/).
