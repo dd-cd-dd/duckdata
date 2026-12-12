@@ -116,7 +116,7 @@ A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qce
 Notable BLS datasets we do not collect (prefix is the `time.series` directory, all present in the listing on 2026-11-09):
 
 - [CPS, Current Population Survey](https://www.bls.gov/cps/) labor force statistics (`ln`; also `le` earnings, `lu` union affiliation): the household-survey unemployment rate.
-- [LAUS, Local Area Unemployment Statistics](https://www.bls.gov/lau/) (`la`): state, county and city labor force and unemployment.
+- [LAUS, Local Area Unemployment Statistics](https://www.bls.gov/lau/) (`la`): state, county and city labor force and unemployment. Files, series IDs and revisions: [LAUS_local_area_unemployment_statistics.md](LAUS_local_area_unemployment_statistics.md).
 - [CPI, Consumer Price Index](https://www.bls.gov/cpi/) (`cu`, `cw`, `su`; average prices in `ap`).
 - [PPI, Producer Price Index](https://www.bls.gov/ppi/) (`pc`, `wp`).
 - [Import/Export Price Indexes](https://www.bls.gov/mxp/) (`ei`).
