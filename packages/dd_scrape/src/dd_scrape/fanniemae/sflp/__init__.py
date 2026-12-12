@@ -90,24 +90,26 @@ the edge's ``PermissionError`` are ``OSError``s), disk, an answer or zip of anot
 or the lake refusing the write. Each stops the run."""
 
 
-def _redact(e: BaseException) -> str:
-    """``repr(e)`` with every URL query, a presigned URL's signature, as ``?<signature>``."""
-    return re.sub(r"\?[^\s'\"<>]*", "?<signature>", repr(e))
-
-
 def _stopped(quarter: Quarter, left: int, e: BaseException) -> str:
-    """The message that ends a run at ``quarter``, with what to do about a 4xx."""
+    """The message that ends a run at ``quarter``, with what to do about a 4xx.
+
+    It quotes ``repr(e)`` with every URL query, a presigned URL's signature, as ``?<signature>``.
+    """
     status: int | None = (
         e.response.status_code
         if isinstance(e, niquests.exceptions.HTTPError) and e.response is not None
         else None
     )
     refused: bool = isinstance(e, PermissionError) or (status is not None and 400 <= status < 500)
-    return f"stopped at {quarter.name} ({left} quarters not attempted): {_redact(e)}" + (
-        "; refused: do not rerun until the cause is fixed (a 429: wait, and ask Fannie Mae API "
-        "support for the quota; a 401/403: the app's credentials or subscription)"
-        if refused
-        else ""
+    return (
+        f"stopped at {quarter.name} ({left} quarters not attempted): "
+        + re.sub(r"\?[^\s'\"<>]*", "?<signature>", repr(e))
+        + (
+            "; refused: do not rerun until the cause is fixed (a 429: wait, and ask Fannie Mae API "
+            "support for the quota; a 401/403: the app's credentials or subscription)"
+            if refused
+            else ""
+        )
     )
 
 
