@@ -13,7 +13,14 @@
   import Tip from "../Tip.svelte";
   import { COLOURS, NOTES, histogram, type Bin, type County, type Places } from "./load";
 
-  let { places }: { places: Places } = $props();
+  let {
+    places,
+    mark = "",
+  }: {
+    places: Places;
+    /** The two-digit FIPS code of a state whose counties to ring, "" for none. */
+    mark?: string;
+  } = $props();
 
   let width = $state(0);
   const height = $derived(width < 640 ? 460 : 540);
@@ -346,6 +353,11 @@
           />
         {/each}
       </g>
+      <g fill="none" stroke={ink.primary} stroke-width="1.25" pointer-events="none">
+        {#each mark === "" ? [] : dots.filter((d) => d.c.code.startsWith(mark)) as d (d.c.code)}
+          <circle cx={d.cx} cy={d.cy} r={d.big ? 5 : 4} />
+        {/each}
+      </g>
       <line
         x1={x(lo)}
         x2={x(hi)}
@@ -402,7 +414,7 @@
         title={at.c.name}
         sub={NOTES.get(at.c.code)}
         facts={[
-          { label: "Average pay", value: formatDollars(at.c.pay), strong: true },
+          { label: "Pay per job", value: formatDollars(at.c.pay), strong: true },
           { label: "Jobs", value: formatCount(at.c.jobs) },
           {
             label: "Size rank",

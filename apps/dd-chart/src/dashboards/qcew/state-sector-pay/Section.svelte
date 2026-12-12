@@ -1,12 +1,12 @@
 <script lang="ts">
   import { formatChange, formatCount, formatRatio } from "../format";
+  import { marked } from "../marked.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { MIN_JOBS, loadSpread, type Row, type Spread } from "./load";
 
   const load = loadSpread();
-  let pinned = $state("");
 
   const fold = (r: Row): number => (r.cells.at(-1)?.ratio ?? 1) / (r.cells[0]?.ratio ?? 1);
   const ends = (r: Row): string =>
@@ -23,10 +23,10 @@
   }
 
   function rows(s: Spread) {
-    const mark = s.states.find((st) => st.fips === pinned);
+    const mark = s.states.find((st) => st.fips === marked.state);
     return [...s.sectors, ...s.summary].map((r) => {
       const [lo, hi] = [r.cells[0], r.cells.at(-1)];
-      const mine = r.cells.find((c) => c.state.fips === pinned);
+      const mine = r.cells.find((c) => c.state.fips === marked.state);
       return {
         key: r.code,
         cells: [
@@ -54,20 +54,21 @@
     <p class="text-sm">{takeaway(spread)}</p>
     <label class="flex items-center gap-2 text-[13px]">
       Mark a state
-      <select bind:value={pinned} class="rounded border border-[#c2c2c2] px-1.5 py-0.5">
+      <select bind:value={marked.state} class="rounded border border-[#c2c2c2] px-1.5 py-0.5">
         <option value="">None</option>
         {#each spread.states as s (s.fips)}
           <option value={s.fips}>{s.name}</option>
         {/each}
       </select>
     </label>
-    <Chart {spread} bind:pinned />
+    <Chart {spread} bind:pinned={marked.state} />
     <p class="text-sm text-[#666]">
       The bands narrow down the chart: information, finance and the arts pay several times more in
       one state than another, while retail, construction and health care pay much the same
       everywhere. At the bottom, the mix row is the tight one: a state's gap is what it pays within
       sectors. Most states sit left of 1× in the top rows because a few large states pay far above
-      the rest.
+      the rest. Mark a state, here or by clicking its tick, and it stays marked in the county and
+      state charts below.
     </p>
     <p class="text-xs text-[#666]">
       {spread.year}{spread.preliminary ? " (preliminary)" : ""} annual averages, private employers, nominal
@@ -90,7 +91,9 @@
         "90th pct",
         "Highest",
         "Highest / lowest",
-        ...(pinned === "" ? [] : [spread.states.find((s) => s.fips === pinned)?.name ?? ""]),
+        ...(marked.state === ""
+          ? []
+          : [spread.states.find((s) => s.fips === marked.state)?.name ?? ""]),
       ]}
       rows={rows(spread)}
     />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatChange, formatCount, formatShare } from "../format";
+  import { marked } from "../marked.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -19,12 +20,20 @@
 
   function takeaway({ comparison: c, model: m }: Shown): string {
     const nation = c.nation.to / c.nation.from - 1;
+    return `Jobs nationally ${nation >= 0 ? "rose" : "fell"} ${formatChange(Math.abs(nation)).replace("+", "")} from ${String(c.from)} to ${String(c.to)}, yet ${formatShare(m.fewer, m.counted.length)} of counties (${formatCount(m.fewer)} of ${formatCount(m.counted.length)}) have fewer jobs than in ${String(c.from)}.`;
+  }
+
+  function caption({ comparison: c, model: m }: Shown): string {
+    const jobs = (list: Shown["model"]["counted"]) =>
+      list.reduce((sum, { county }) => sum + (county.to.kind === "jobs" ? county.to.jobs : 0), 0);
+    const held = formatShare(jobs(m.counted.filter((k) => k.change < 0)), jobs(m.counted));
     const [most, next, , least] = m.regions;
     const regions =
       most && next && least
-        ? ` The losses cluster: ${formatShare(most.fewer, most.counties)} of counties in the ${most.name} and ${formatShare(next.fewer, next.counties)} in the ${next.name} have fewer jobs, against ${formatShare(least.fewer, least.counties)} in the ${least.name}.`
+        ? `The losses cluster: ${formatShare(most.fewer, most.counties)} of counties in the ${most.name} and ${formatShare(next.fewer, next.counties)} in the ${next.name} have fewer jobs, against ${formatShare(least.fewer, least.counties)} in the ${least.name}. `
         : "";
-    return `Jobs nationally ${nation >= 0 ? "rose" : "fell"} ${formatChange(Math.abs(nation)).replace("+", "")} from ${String(c.from)} to ${String(c.to)}, yet ${formatShare(m.fewer, m.counted.length)} of counties (${formatCount(m.fewer)} of ${formatCount(m.counted.length)}) have fewer jobs than in ${String(c.from)}.${regions}`;
+    const mine = m.states.find((s) => s.fips === marked.state);
+    return `${regions}Together the counties with fewer jobs hold ${held} of the jobs of ${String(c.to)}.${mine === undefined ? "" : ` Outlined: ${mine.name}, the state marked above, where ${formatCount(mine.fewer)} of ${formatCount(mine.counties)} counties have fewer jobs.`}`;
   }
 </script>
 
@@ -53,8 +62,9 @@
     </fieldset>
   {/snippet}
   {#snippet children(shown: Shown)}
-    <Chart {...shown} />
-    <p class="text-sm text-[#666]">{takeaway(shown)}</p>
+    <p class="text-sm">{takeaway(shown)}</p>
+    <Chart {...shown} mark={marked.state} />
+    <p class="text-sm text-[#666]">{caption(shown)}</p>
     <p class="text-xs text-[#666]">
       County annual averages of jobs covered by unemployment insurance, all employers. Hatched: no
       comparable county ({shown.model.without.length}), among them Connecticut, which reports
@@ -66,6 +76,7 @@
       columns={["State", "Counties", "With fewer jobs", "Median county change"]}
       rows={shown.model.states.map((s) => ({
         key: s.fips,
+        strong: s.fips === marked.state,
         cells: [
           s.name,
           formatCount(s.counties),

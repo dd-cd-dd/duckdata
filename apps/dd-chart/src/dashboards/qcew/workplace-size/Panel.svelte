@@ -2,7 +2,7 @@
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatChange, formatCompact } from "../format";
-  import { EST, formatSize, type Pair } from "./load";
+  import { JOBS, formatSize, type Pair } from "./load";
 
   // One pair of lines: establishments and jobs, each indexed to its first year, on a log scale, with
   // the band between them shaded by which one grew more. The gap is the change in average size.
@@ -145,27 +145,27 @@
       {#each runs as r (r.from)}
         <path
           d={band(r.from, r.to)}
-          fill={EST}
-          fill-opacity={0.16}
+          fill={ink.mixed}
+          fill-opacity={0.22}
           clip-path="url(#{uid}-above-{r.from})"
         />
         <path
           d={band(r.from, r.to)}
-          fill={ink.mixed}
-          fill-opacity={0.22}
+          fill={JOBS}
+          fill-opacity={0.16}
           clip-path="url(#{uid}-below-{r.from})"
         />
         <path
           d={line(jobs, r.from, r.to)}
           fill="none"
-          stroke={ink.primary}
+          stroke={JOBS}
           stroke-width={big ? 2 : 1.5}
           stroke-linejoin="round"
         />
         <path
           d={line(est, r.from, r.to)}
           fill="none"
-          stroke={EST}
+          stroke={ink.primary}
           stroke-width={big ? 2 : 1.5}
           stroke-linejoin="round"
         />
@@ -181,8 +181,8 @@
       {/each}
       {#if at !== undefined}
         <line x1={x(at)} x2={x(at)} y1={top} y2={height - bottom} stroke={ink.axis} />
-        <circle cx={x(at)} cy={y(jobs[at] ?? 100)} r={3} fill={ink.primary} stroke={ink.surface} />
-        <circle cx={x(at)} cy={y(est[at] ?? 100)} r={3} fill={EST} stroke={ink.surface} />
+        <circle cx={x(at)} cy={y(jobs[at] ?? 100)} r={3} fill={JOBS} stroke={ink.surface} />
+        <circle cx={x(at)} cy={y(est[at] ?? 100)} r={3} fill={ink.primary} stroke={ink.surface} />
       {/if}
       {#if big}
         {@const e = est[shown] ?? 100}

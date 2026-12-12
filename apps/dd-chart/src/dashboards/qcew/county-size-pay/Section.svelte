@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { STATES } from "../data";
   import { formatChange, formatCount, formatDollars, formatPercent } from "../format";
+  import { marked } from "../marked.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -11,6 +13,7 @@
     (p) => (half = formatCount(p.half)),
     () => undefined,
   );
+  const mine = $derived(STATES.get(marked.state));
 </script>
 
 <Section
@@ -21,6 +24,15 @@
   height="572px"
 >
   {#snippet children(p: Places)}
+    <p class="text-sm">
+      In {p.year} the median county had {formatCount(p.median.jobs)} jobs paying {formatDollars(
+        p.median.pay,
+      )} each, but the median job was in a county of {formatCount(p.jobMedian.jobs)} paying {formatDollars(
+        p.jobMedian.pay,
+      )}. Only {formatCount(p.above.count)} counties pay more than the US average of {formatDollars(
+        p.us.pay,
+      )}, and they hold {formatPercent(p.above.share)} of the jobs.
+    </p>
     <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
       <span class="inline-flex items-center gap-1.5">
         <span class="size-2 rounded-full" style:background-color={COLOURS.big}></span>
@@ -31,17 +43,14 @@
         The other {formatCount(p.counties.length - p.half)} counties, which hold the other half
       </span>
     </div>
-    <Chart places={p} />
+    <Chart places={p} mark={marked.state} />
     <p class="text-sm text-[#666]">
-      In {p.year} the median county had {formatCount(p.median.jobs)} jobs paying {formatDollars(
-        p.median.pay,
-      )} on average, but the median job was in a county of {formatCount(p.jobMedian.jobs)} paying {formatDollars(
-        p.jobMedian.pay,
-      )}. Only {formatCount(p.above.count)} counties pay more than the US average of {formatDollars(
-        p.us.pay,
-      )}, and they hold {formatPercent(p.above.share)} of the jobs. Along the line each doubling of a
-      county's jobs comes with {formatChange(2 ** p.fit.slope - 1)} pay (r = {p.fit.r.toFixed(2)});
-      the small places far above it are oil fields, mines and national laboratories.
+      Along the line each doubling of a county's jobs comes with {formatChange(
+        2 ** p.fit.slope - 1,
+      )} pay (r = {p.fit.r.toFixed(2)}); the small places far above it are oil fields, mines and
+      national laboratories.{mine === undefined
+        ? ""
+        : ` Ringed: the ${formatCount(p.counties.filter((c) => c.code.startsWith(mine.fips)).length)} counties of ${mine.name}, the state marked above.`}
     </p>
     <p class="text-xs text-[#666]">
       County totals of annual averages for {p.year}, all employers, {formatCount(p.counties.length)} counties
@@ -54,7 +63,7 @@
     </p>
     <TableView
       summary="{formatCount(p.counties.length)} counties"
-      columns={["County", "Rank", "Jobs", "Average pay", "vs the line"]}
+      columns={["County", "Rank", "Jobs", "Pay per job", "vs the line"]}
       rows={p.counties.map((c) => ({
         key: c.code,
         cells: [

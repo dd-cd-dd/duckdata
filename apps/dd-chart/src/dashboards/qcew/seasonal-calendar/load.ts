@@ -1,5 +1,5 @@
 import { plotly } from "../../../palette";
-import { NAICS_2022, loadQuarterly, quantile, type QuarterRow } from "../data";
+import { NAICS_2022, SECTORS, loadQuarterly, quantile, type QuarterRow } from "../data";
 import { MONTHS, formatChange } from "../format";
 
 export const QUARTERS = ["Q1", "Q2", "Q3", "Q4"] as const;
@@ -191,7 +191,7 @@ export async function loadCalendar(): Promise<Calendar> {
     const within = industries.filter((i) => i.sector === code);
     return {
       code,
-      name: qs[0]?.name ?? "",
+      name: SECTORS[code] ?? qs[0]?.name ?? "",
       quarters: pay(qs),
       // A sector that is one industry has nothing inside it to point to.
       widest:

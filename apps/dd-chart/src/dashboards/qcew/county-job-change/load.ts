@@ -43,6 +43,8 @@ export interface Atlas {
   /** Borders between states, and the nation's outline. */
   readonly borders: string;
   readonly outline: string;
+  /** Each state's own outline, by two-digit FIPS code. */
+  readonly states: ReadonlyMap<string, string>;
 }
 
 export const WIDTH = 975;
@@ -90,6 +92,9 @@ export function loadAtlas(): Promise<Atlas> {
       }),
       borders: line(mesh(shapes, shapes.objects.states, (a, b) => a !== b)),
       outline: line(mesh(shapes, shapes.objects.nation)),
+      states: new Map(
+        feature(shapes, shapes.objects.states).features.map((f) => [String(f.id), path(f) ?? ""]),
+      ),
     };
   })();
   return atlas;

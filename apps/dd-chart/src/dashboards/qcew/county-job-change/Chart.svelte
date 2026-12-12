@@ -7,8 +7,18 @@
 
   // The map and its legend, a histogram of the same counties by the same colour classes. Hovering
   // a county names it and marks its bar; hovering a bar picks out its counties on the map.
-  let { atlas, comparison, model }: { atlas: Atlas; comparison: Comparison; model: Model } =
-    $props();
+  let {
+    atlas,
+    comparison,
+    model,
+    mark = "",
+  }: {
+    atlas: Atlas;
+    comparison: Comparison;
+    model: Model;
+    /** The two-digit FIPS code of a state to outline, "" for none. */
+    mark?: string;
+  } = $props();
 
   const fill = (county: County) =>
     county.outcome.kind === "change"
@@ -93,6 +103,14 @@
       stroke-linejoin="round"
     />
     <path d={atlas.outline} fill="none" stroke={ink.axis} stroke-width="0.6" />
+    <path
+      d={atlas.states.get(mark) ?? ""}
+      fill="none"
+      stroke={ink.primary}
+      stroke-width="1.5"
+      stroke-linejoin="round"
+      pointer-events="none"
+    />
     {#if pointed}
       <path
         d={pointed.county.d}

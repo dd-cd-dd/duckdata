@@ -8,7 +8,15 @@
   // Left: each state's taxable share of private wages in the first and the latest year, one line
   // per state, coloured by how much of its share it kept. Right: what employers paid per $100 of
   // wages, nationally, every year, with the years private jobs fell shaded.
-  let { data }: { data: Insurance } = $props();
+  let {
+    data,
+    mark = "",
+  }: {
+    data: Insurance;
+    /** The two-digit FIPS code of a state to keep marked on the slope, "" for none. */
+    mark?: string;
+  } = $props();
+  const MARK = plotly.categorical[0];
 
   const first = $derived(data.nation[0]);
   const last = $derived(data.nation.at(-1));
@@ -34,6 +42,13 @@
       ])
       .range([SLOPE_H - bottom, top]),
   );
+  /** The marked state and where its label sits: clear of the US label, which stays put. */
+  const markedState = $derived.by(() => {
+    const s = mark === "" ? undefined : data.states.find((t) => t.code.startsWith(mark));
+    if (s === undefined || last === undefined) return undefined;
+    const [own, us] = [sy(share(s.last)), sy(share(last))];
+    return { s, y: Math.abs(own - us) < 12 ? us + (own >= us ? 12 : -12) : own };
+  });
   let picked = $state<string | undefined>(undefined);
   const pickedState = $derived(data.states.find((s) => s.code === picked));
   function pointSlope(e: PointerEvent) {
@@ -69,7 +84,7 @@
     return new Set([data.states[0]?.code, data.states.at(-1)?.code, steepest?.code]);
   });
 
-  // Rate: contributions per $100 of private wages, U.S., every year.
+  // Rate: contributions per $100 of private wages, US, every year.
   let rateWidth = $state(0);
   const RATE_H = 360;
   const rateLeft = 40;
@@ -187,13 +202,34 @@
           />
           <g font-size={11} fill={ink.primary}>
             <text x={slopeRight + 8} y={sy(share(last)) + 4} font-weight={600}
-              >U.S. {pct(share(last))}</text
+              >US {pct(share(last))}</text
             >
-            {#each data.states.filter((s) => named.has(s.code)) as s (s.code)}
+            {#each data.states.filter((s) => named.has(s.code) && (markedState === undefined || Math.abs(sy(share(s.last)) - markedState.y) >= 12)) as s (s.code)}
               <text x={slopeRight + 8} y={sy(share(s.last)) + 4}>{s.name} {pct(share(s.last))}</text
               >
             {/each}
           </g>
+          {#if markedState !== undefined}
+            {@const { s, y } = markedState}
+            <line
+              x1={slopeLeft}
+              x2={slopeRight}
+              y1={sy(share(s.first))}
+              y2={sy(share(s.last))}
+              stroke={MARK}
+              stroke-width={2.5}
+            />
+            <text
+              x={slopeRight + 8}
+              y={y + 4}
+              font-size={11}
+              font-weight={600}
+              fill={MARK}
+              stroke={ink.surface}
+              stroke-width={3}
+              paint-order="stroke">{s.name} {pct(share(s.last))}</text
+            >
+          {/if}
           {#if pickedState !== undefined}
             {@const s = pickedState}
             <line
@@ -246,7 +282,7 @@
 
   <figure class="min-w-0">
     <figcaption class="text-sm font-semibold">
-      U.S. employers' UI contributions per $100 of private wages
+      US employers' UI contributions per $100 of private wages
     </figcaption>
     <div bind:clientWidth={rateWidth} class="relative">
       {#if rateWidth > 0 && first !== undefined && last !== undefined}
@@ -295,7 +331,7 @@
           <path
             d={ratePath}
             fill="none"
-            stroke={plotly.categorical[0]}
+            stroke={ink.primary}
             stroke-width={2}
             stroke-linejoin="round"
           />
@@ -305,7 +341,7 @@
                 cx={rx(p.year)}
                 cy={ry(rate(p))}
                 r={4}
-                fill={plotly.categorical[0]}
+                fill={ink.primary}
                 stroke={ink.surface}
                 stroke-width={2}
               />
@@ -317,7 +353,7 @@
               cx={rx(last.year)}
               cy={ry(rate(last))}
               r={4}
-              fill={plotly.categorical[0]}
+              fill={ink.primary}
               stroke={ink.surface}
               stroke-width={2}
             />
@@ -338,7 +374,7 @@
               cx={rx(yearTax.year)}
               cy={ry(rate(yearTax))}
               r={4}
-              fill={plotly.categorical[0]}
+              fill={ink.primary}
               stroke={ink.surface}
               stroke-width={2}
             />

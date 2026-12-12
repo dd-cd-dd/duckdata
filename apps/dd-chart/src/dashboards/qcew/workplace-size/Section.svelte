@@ -3,10 +3,20 @@
   import { formatChange, formatCompact, formatList, formatPercent } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
-  import { EST, formatSize, loadSizes, type Pair, type Sizes } from "./load";
+  import { JOBS, formatSize, loadSizes, type Pair, type Sizes } from "./load";
   import Panel from "./Panel.svelte";
 
   const load = loadSizes();
+  /** The heading's two figures, from the read: "+100%" and "+43%" over 1990-2025. */
+  let rose = $state({ workplaces: "…", jobs: "…" });
+  load.then(
+    ({ total }) =>
+      (rose = {
+        workplaces: formatPercent(ratio(total.establishments) - 1),
+        jobs: formatPercent(ratio(total.jobs) - 1),
+      }),
+    () => undefined,
+  );
 
   /** The year under the pointer in any panel; every panel shows it. */
   let at = $state<number | undefined>(undefined);
@@ -22,34 +32,37 @@
     return [Math.min(...all) / 1.08, Math.max(...all) * 1.08];
   }
 
-  function caption({ years, total, sectors, mixOnly, privateLast }: Sizes): string {
-    const [first, n] = [years[0] ?? 0, years.length];
-    const grow = (v: readonly number[], from = 0) =>
-      formatPercent((v[n - 1] ?? 0) / (v[from] ?? 1) - 1);
+  const grow = (v: readonly number[], from = 0) =>
+    formatPercent((v.at(-1) ?? 0) / (v[from] ?? 1) - 1);
+
+  function takeaway({ years, total, mixOnly, privateLast }: Sizes): string {
+    const first = String(years[0] ?? 0);
+    return `From ${first} to ${String(years.at(-1) ?? 0)} the count of workplaces rose ${grow(total.establishments)} and jobs ${grow(total.jobs)}. The shrinking happened inside sectors, not by jobs moving to sectors of small workplaces: had every private sector kept its ${first} size, today's mix of jobs would average ${formatSize(mixOnly)} per private workplace, not ${formatSize(privateLast)}.`;
+  }
+
+  function caption({ years, total, sectors }: Sizes): string {
     const signed = (v: readonly number[]) => formatChange(ratio(v) - 1, 0);
     const info = sectors.find((p) => p.code === "51");
     const factories = sectors.find((p) => p.code === "31-33");
     const grew = sectors.filter((p) => p.change >= 1).map((p) => p.name.toLowerCase());
     const since = years.indexOf(2019);
     return [
-      `From ${String(first)} to ${String(years[n - 1] ?? 0)} the count of workplaces rose ${grow(total.establishments)} and jobs ${grow(total.jobs)}.`,
-      `The shrinking happened inside sectors, not by jobs moving to sectors of small firms: had every private sector kept its ${String(first)} size, today's mix of jobs would average ${formatSize(mixOnly)} per private workplace, not ${formatSize(privateLast)}.`,
       info && factories
         ? `Information shrank by multiplying its workplaces (${signed(info.establishments)}) on flat jobs (${signed(info.jobs)}); manufacturing by losing jobs (${signed(factories.jobs)}) from the same number of plants (${signed(factories.establishments)}).`
         : "",
       grew.length > 0
-        ? `Only in ${formatList(grew)} is the average workplace as big as in ${String(first)} or bigger.`
+        ? `Only in ${formatList(grew)} is the average workplace as big as in ${String(years[0] ?? 0)} or bigger.`
         : "",
       since > 0
-        ? `Since 2019 the gap has widened faster: establishments up ${grow(total.establishments, since)}, jobs ${grow(total.jobs, since)}.`
+        ? `Since 2019 the gap has widened faster: workplaces up ${grow(total.establishments, since)}, jobs ${grow(total.jobs, since)}.`
         : "",
     ].join(" ");
   }
 </script>
 
 <Section
-  title="Twice the workplaces, 43% more jobs"
-  deck="Establishments (single workplaces: a shop, an office, a plant) and the jobs in them, each indexed to its first year on a log scale; the sector panels share one scale. Where blue rises above black, workplaces multiplied faster than jobs and the average one shrank; the shaded gap is by how much."
+  title="Workplaces up {rose.workplaces} since 1990, jobs up {rose.jobs}"
+  deck="Establishments (single workplaces: a shop, an office, a plant) in black and the jobs in them in blue, each indexed to its first year on a log scale; the sector panels share one scale. Where black rises above blue, workplaces multiplied faster than jobs and the average one shrank; the shaded gap is by how much."
   {load}
   what="36 years of national establishment counts"
   height="1000px"
@@ -60,6 +73,7 @@
     {@const first = String(years[0] ?? "")}
     {@const latest = String(years[n - 1] ?? "")}
     {@const shown = at ?? n - 1}
+    <p class="text-sm">{takeaway(sizes)}</p>
     <div>
       <p class="text-sm font-semibold">
         All employers, private and public: {formatSize(size(total, shown))} jobs per workplace in {years[
@@ -75,20 +89,20 @@
       >
       <span class="flex items-center gap-1.5"
         ><svg width="18" height="8"
-          ><line x1="0" x2="18" y1="4" y2="4" stroke={EST} stroke-width="2" /></svg
+          ><line x1="0" x2="18" y1="4" y2="4" stroke={ink.primary} stroke-width="2" /></svg
         >Establishments</span
       >
       <span class="flex items-center gap-1.5"
         ><svg width="18" height="8"
-          ><line x1="0" x2="18" y1="4" y2="4" stroke={ink.primary} stroke-width="2" /></svg
+          ><line x1="0" x2="18" y1="4" y2="4" stroke={JOBS} stroke-width="2" /></svg
         >Jobs</span
       >
       <span class="flex items-center gap-1.5"
-        ><span class="inline-block h-2.5 w-4 rounded-sm bg-[#636efa]/20"></span>Workplaces got
+        ><span class="inline-block h-2.5 w-4 rounded-sm bg-[#8c8c8c]/25"></span>Workplaces got
         smaller</span
       >
       <span class="flex items-center gap-1.5"
-        ><span class="inline-block h-2.5 w-4 rounded-sm bg-[#8c8c8c]/25"></span>Got bigger</span
+        ><span class="inline-block h-2.5 w-4 rounded-sm bg-[#636efa]/20"></span>Got bigger</span
       >
     </div>
     {@const domain = span(sectors)}

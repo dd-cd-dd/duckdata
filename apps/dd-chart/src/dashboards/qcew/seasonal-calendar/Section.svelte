@@ -2,6 +2,7 @@
   import { plotly } from "../../../palette";
   import { MONTHS, formatCompact, formatCount, formatMonth } from "../format";
   import Section from "../Section.svelte";
+  import TableView from "../TableView.svelte";
   import Heatmap from "./Heatmap.svelte";
   import {
     EDGES,
@@ -129,5 +130,18 @@
         ? `, and so are ${formatCount(calendar.incomplete)} industries with a suppressed quarter`
         : ""}.
     </p>
+    <TableView
+      summary="{formatCount(
+        calendar.seasonal.reduce((n, g) => n + g.rows.length, 0),
+      )} seasonal industries, jobs by month against trend"
+      columns={["Industry", "Season", ...MONTHS.map((m) => m.slice(0, 3))]}
+      text={2}
+      rows={calendar.seasonal.flatMap((g) =>
+        g.rows.map((i) => ({
+          key: i.code,
+          cells: [`${i.code} ${i.name}`, g.label, ...i.months.map(formatOff)],
+        })),
+      )}
+    />
   {/snippet}
 </Section>

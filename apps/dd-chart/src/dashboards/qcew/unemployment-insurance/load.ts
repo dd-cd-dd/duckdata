@@ -2,7 +2,7 @@ import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { loadNational, type YearRow } from "../data";
 
-/** One year of private wages and the unemployment-insurance tax on them, for a state or the U.S. */
+/** One year of private wages and the unemployment-insurance tax on them, for a state or the US */
 export type Tax = Pick<YearRow, "year" | "wages" | "taxable" | "contributions" | "jobs">;
 
 export interface State {
@@ -13,7 +13,7 @@ export interface State {
 }
 
 export interface Insurance {
-  /** The U.S. private total in every year with UI figures, first to last. */
+  /** The US private total in every year with UI figures, first to last. */
   readonly nation: readonly Tax[];
   /** Years in `nation` whose average private jobs were fewer than the year before. */
   readonly fell: readonly number[];

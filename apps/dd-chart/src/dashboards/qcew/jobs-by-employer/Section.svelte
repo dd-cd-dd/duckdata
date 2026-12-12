@@ -11,14 +11,14 @@
   const change = (jobs: Jobs, e: Employer, a: number, b: number) =>
     formatPercent(Math.abs((jobs.series[e].jobs[b] ?? 0) / (jobs.series[e].jobs[a] ?? 1) - 1));
 
-  function caption(jobs: Jobs): string {
+  function takeaway(jobs: Jobs): string {
     const month = (i: number) => formatMonth(jobs.first + i);
     const end = jobs.length - 1;
     const [mild, deep] = [
       jobs.summers.reduce((a, b) => (b.change > a.change ? b : a)),
       jobs.summers.reduce((a, b) => (b.change < a.change ? b : a)),
     ];
-    return `Shaded: months when private employers had fewer jobs than a year before. Private payrolls carry the business cycle; from ${month(jobs.cliff.from)} to ${month(jobs.cliff.to)} they lost ${change(jobs, "private", jobs.cliff.from, jobs.cliff.to)} of their jobs. Local government, mostly schools, sheds ${change(jobs, "local", mild.may, mild.jul)} to ${change(jobs, "local", deep.may, deep.jul)} of its jobs from May to July every year and takes them back by autumn. Federal jobs jump each census spring; down ${change(jobs, "federal", jobs.recent, end)} since ${month(jobs.recent)}, they are ${change(jobs, "federal", 0, end)} below ${month(0)}. State government grew ${change(jobs, "state", 0, end)} with barely a season.`;
+    return `Private payrolls carry the business cycle; from ${month(jobs.cliff.from)} to ${month(jobs.cliff.to)} they lost ${change(jobs, "private", jobs.cliff.from, jobs.cliff.to)} of their jobs. Local government, mostly schools, sheds ${change(jobs, "local", mild.may, mild.jul)} to ${change(jobs, "local", deep.may, deep.jul)} of its jobs from May to July every year and takes them back by autumn. Federal jobs jump each census spring; down ${change(jobs, "federal", jobs.recent, end)} since ${month(jobs.recent)}, they are ${change(jobs, "federal", 0, end)} below ${month(0)}. State government grew ${change(jobs, "state", 0, end)} with barely a season.`;
   }
 
   /** One row per year: each employer's average month, and its lowest and highest. */
@@ -49,8 +49,12 @@
   height="668px"
 >
   {#snippet children(jobs: Jobs)}
+    <p class="text-sm">{takeaway(jobs)}</p>
     <Chart {jobs} />
-    <p class="text-sm text-[#666]">{caption(jobs)}</p>
+    <p class="text-sm text-[#666]">
+      Shaded: the stretches when private employers had fewer jobs than a year before. The next chart
+      takes each of them apart by private sector, and the one after it the wiggle within every year.
+    </p>
     <p class="text-xs text-[#666]">
       Filled jobs in the pay period including the 12th, full- and part-time alike. Months from {formatMonth(
         jobs.first + jobs.preliminary,

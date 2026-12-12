@@ -95,8 +95,8 @@ export async function loadSizes(): Promise<Sizes> {
   };
 }
 
-/** The establishments line's colour; jobs are drawn in the primary ink. */
-export const EST = plotly.categorical[0];
+/** The jobs line's colour, as jobs are drawn all down the page; establishments take the primary ink. */
+export const JOBS = plotly.categorical[0];
 
 /** Jobs per establishment: 12.9, 5.3. */
 export const formatSize = (v: number): string => v.toFixed(1);

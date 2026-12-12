@@ -1,6 +1,7 @@
 <script lang="ts">
   import { quantile } from "../data";
   import { formatDollars, formatPercent, formatRatio } from "../format";
+  import { marked } from "../marked.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -19,10 +20,10 @@
 
   const load = loadInsurance();
 
-  /** The two camps, the per-job mechanism, and the contribution waves, from the data. */
-  function caption(data: Insurance): string {
+  /** The two camps and the per-job mechanism, then the contribution waves, from the data. */
+  function findings(data: Insurance): { takeaway: string; caption: string } {
     const [first, last] = [data.nation[0], data.nation.at(-1)];
-    if (first === undefined || last === undefined) return "";
+    if (first === undefined || last === undefined) return { takeaway: "", caption: "" };
     const median = (v: readonly number[]) => quantile(v, 0.5);
     const growth = (group: readonly State[], per: (t: Tax) => number) =>
       formatRatio(median(group.map((s) => per(s.last) / per(s.first))), 1);
@@ -37,11 +38,18 @@
     }));
     const lags = [...new Set(waves.map((w) => w.lag))].join(" and ");
     const lowest = data.nation.every((t) => rate(t) >= rate(last));
-    return [
+    const takeaway = [
       `Two camps. ${String(held.length)} states kept at least nine tenths of their taxable share (a median ${latestShare(held)} in ${String(last.year)}): taxable wages per job grew ${growth(held, taxablePerJob)}, as pay did.`,
       `In ${String(lost.length)} it fell by a third or more, to a median ${latestShare(lost)}: pay grew ${growth(lost, payPerJob)} but taxable wages per job only ${growth(lost, taxablePerJob)}${example === undefined ? "" : ` (${example.name}: ${formatDollars(taxablePerJob(example.first))} to ${formatDollars(taxablePerJob(example.last))})`}, as if the wage base had stood still.`,
-      `Contributions climb after private jobs are lost, peaking ${lags} years after the losses end (${waves.map((w) => `${formatDollars(rate(w.peak), 2)} in ${String(w.peak.year)}`).join(", ")}); after ${String(Math.max(...data.fell))} no wave came, and ${formatDollars(rate(last), 2)} in ${String(last.year)} is ${lowest ? `the lowest since ${String(first.year)}` : "below both peaks"}.`,
     ].join(" ");
+    const mine = data.states.find((s) => marked.state !== "" && s.code.startsWith(marked.state));
+    const caption = [
+      `Contributions climb after private jobs are lost, peaking ${lags} years after the losses end (${waves.map((w) => `${formatDollars(rate(w.peak), 2)} in ${String(w.peak.year)}`).join(", ")}); after ${String(Math.max(...data.fell))} no wave came, and ${formatDollars(rate(last), 2)} in ${String(last.year)} is ${lowest ? `the lowest since ${String(first.year)}` : "below both peaks"}.`,
+      mine === undefined
+        ? ""
+        : `In blue: ${mine.name}, the state marked above, which kept ${formatPercent(kept(mine))} of its taxable share.`,
+    ].join(" ");
+    return { takeaway, caption };
   }
 
   function rows(data: Insurance) {
@@ -72,12 +80,14 @@
 >
   {#snippet children(data: Insurance)}
     {@const [first, last] = [data.nation[0]?.year ?? 0, data.nation.at(-1)?.year ?? 0]}
-    <Chart {data} />
-    <p class="text-sm text-[#666]">{caption(data)}</p>
+    {@const { takeaway, caption } = findings(data)}
+    <p class="text-sm">{takeaway}</p>
+    <Chart {data} mark={marked.state} />
+    <p class="text-sm text-[#666]">{caption}</p>
     <p class="text-xs text-[#666]">
       Private ownership totals, {first}–{last} (the UI columns are 0 before {first}). The 50 states
-      and DC; Puerto Rico and the Virgin Islands are outside the U.S. total. Shaded: years with
-      fewer private jobs than the year before.
+      and DC; Puerto Rico and the Virgin Islands are outside the US total. Shaded: years with fewer
+      private jobs than the year before.
     </p>
     <TableView
       summary="{data.states.length} states"
