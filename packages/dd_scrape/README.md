@@ -4,7 +4,8 @@
 
 What each source publishes, how its files and endpoints are fetched, and what was measured along the way is
 documented in [docs/sourcing](../../docs/sourcing/): [BLS](../../docs/sourcing/bls/),
-[FFIEC](../../docs/sourcing/ffiec/) and [FRED](../../docs/sourcing/fred/). This README covers only how the package
+[Fannie Mae](../../docs/sourcing/fanniemae/), [FFIEC](../../docs/sourcing/ffiec/) and
+[FRED](../../docs/sourcing/fred/). This README covers only how the package
 behaves towards the hosts it fetches from.
 
 ## Polite scraping
@@ -51,3 +52,24 @@ numbers below come from [docs/sourcing/fred/requests.md](../../docs/sourcing/fre
   another request starts.
 - **Nothing is requested twice.** Every response is saved as a file in the run directory. `--resume` crawls the same
   directory again and sends only the requests that have no saved response.
+
+**Fannie Mae** (`auth.pingone.com`, `api.fanniemae.com`, and the presigned S3 URLs it answers), in
+`src/dd_scrape/fanniemae/sflp/_source.py`. Its limits are unknown, so it is the most cautious of the sources
+([docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md](../../docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md)).
+
+- **Keyed, and the key kept to its host.** The `API` session's `Gate` mints a PingOne client-credentials token
+  (`FANNIE_MAE_CLIENT_ID`, `FANNIE_MAE_CLIENT_SECRET`) and renews it `RENEW_BEFORE_S` (300 s) before it expires; it
+  goes only to `api.fanniemae.com`, in `x-public-access-token`. The `BYTES` session that reads S3 carries no
+  credential. No log or message holds the token or a presigned URL's query (written `?<signature>`).
+- **Under the only published limit.** At most one API request starts per `API_INTERVAL_S` (36 s), retries included:
+  100 an hour, the "100 files per hour" of the data's FAQ. S3 requests wait `BYTES_DELAY_S` (1 s) and go one at a
+  time; never a HEAD, which a presigned GET URL refuses.
+- **The first failure stops the run.** A 4xx from any host (a 429, 403, 401, or the edge's empty 400) is never
+  retried and ends the run before another request, saying not to rerun until the cause is fixed. A broken
+  connection or body, a timeout or a 5xx repeats the whole quarter's attempt (a fresh link) up to 4 times with
+  jittered back-off.
+- **Nothing is downloaded twice.** A ranged GET of the zip's last 128 KiB plays the HEAD's part: when its
+  `Last-Modified` equals the partition's `dd_as_at_date`, no body is fetched. A body is one ranged GET of exactly the
+  member's bytes.
+- **Identified.** `User-Agent: dd-scrape/<version>`, plus `(<DD_SCRAPE_CONTACT>)` only when that is set: the client
+  id already identifies us.

@@ -1,7 +1,7 @@
 [project]
 name = "dd-scrape"
 version = "0.1.0"
-description = "Discover and download BLS flat files (time.series OEWS, CES national, CES state and metro; OEWS history workbooks; QCEW zipped CSVs) into the duckdata lake (lake.raw.bls.*), FFIEC's HMDA national loan-level files (LAR and TS, snapshot and dynamic) into lake.raw.ffiec.hmda, and from the FRED API its catalog into lake.raw.fred.catalog and the observations, revisions and metadata of the series asked for into lake.raw.fred.series"
+description = "Discover and download BLS flat files (time.series OEWS, CES national, CES state and metro; OEWS history workbooks; QCEW zipped CSVs) into the duckdata lake (lake.raw.bls.*), FFIEC's HMDA national loan-level files (LAR and TS, snapshot and dynamic) into lake.raw.ffiec.hmda, Fannie Mae's Single-Family Loan Performance quarterly files into lake.raw.fanniemae.sflp, and from the FRED API its catalog into lake.raw.fred.catalog and the observations, revisions and metadata of the series asked for into lake.raw.fred.series"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }

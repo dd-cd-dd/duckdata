@@ -1,15 +1,22 @@
-"""Fannie Mae SFLP into ``lake.raw.fanniemae.sflp``: the table's columns and schema.
+"""Fannie Mae SFLP into ``lake.raw.fanniemae.sflp``: the table, its streaming sink, and ``fetch``.
 
 ``performance`` (``incubator/V25__raw_fanniemae_sflp.sql``) holds every acquisition-quarter file,
-one ``filename`` partition each, all 114 source fields as ``varchar`` verbatim.
+one ``filename`` partition each, all 114 source fields as ``varchar`` verbatim; a sink replaces
+exactly one partition in one DuckLake transaction. The lake is the baseline: ``fetch`` compares the
+``Last-Modified`` a partition's rows carry with the one served now, never an earlier run directory.
+The SQL names the table literally (``TABLE``), so no statement is built from a string.
 """
 
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Final
 
 import polars as pl
 
-from dd_scrape._lineage import LINEAGE_SCHEMA
-from duckdata import table
+from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
+from dd_scrape._run import FetchResult, RawFile, Run
+from dd_scrape.fanniemae.sflp._source import Served, download
+from duckdata import open_lake, table, transaction
 
 COLUMNS: Final[tuple[str, ...]] = (
     "reference_pool_id",
@@ -137,3 +144,122 @@ SCHEMA: Final = pl.Schema(
 )
 """What the sink writes: every source field verbatim as text, the partition, the lineage."""
 TABLE: Final = table("raw", "fanniemae.sflp", "performance")
+
+
+def partitions() -> dict[str, datetime]:
+    """Each partition's one ``dd_as_at_date``, on a read-only attach, in one query.
+
+    A partition whose rows carry more than one stamp is left out, so ``fetch`` treats it as
+    changed (one sink writes one upload, so that should not happen). Read as ``epoch_us``, which
+    skips DuckDB's pytz round trip. A lake not migrated through V25 raises
+    ``duckdb.CatalogException``.
+    """
+    with open_lake("read") as con:
+        found: list[tuple[object, ...]] = con.execute(
+            "select filename, epoch_us(min(dd_as_at_date)), epoch_us(max(dd_as_at_date)) "
+            "from lake.raw.fanniemae.sflp.performance group by filename"
+        ).fetchall()
+    held: dict[str, datetime] = {}
+    for row in found:
+        match row:
+            case (str(name), int(first), int(last)) if first == last:
+                held[name] = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=last)
+            case (str(), int(), int()):
+                pass
+            case _:
+                raise ValueError(f"the lake answered {row!r} for a partition's dd_as_at_date")
+    return held
+
+
+def replace_file_partition(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
+    """Replace the ``filename = name`` partition of ``TABLE`` with ``src``; count it.
+
+    ``src`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its physical
+    lines (polars streams the gzip, never inflating it to disk) counts the rows and refuses, as a
+    ``ValueError``, any file with a row of other than 113 pipes: polars would pad a short row with
+    invented ``""``. A corrupt deflate stream or CRC fails that pass too. ``stamp`` refuses a naive
+    stamp.
+
+    polars then streams the ``.gz`` (``|``, no header, no quoting, everything ``String``, empty
+    kept as ``""``, strict UTF-8, CR of a CRLF stripped) into one transaction: register the batch
+    stream, delete the partition, insert by name, and commit only if the insert's count equals the
+    line count. Every row gets ``dd_effective_date`` = the first day of the fourth month after its
+    reporting period's quarter (``012000`` -> 2000-07-01), the four-month-lag release (FAQ Q10);
+    ``dd_as_at_date`` = ``as_at``; ``dd_sourced_at`` = ``sourced_at``. A reporting period that is
+    not ``MMYYYY`` fails in the stream as a ``duckdb.Error`` and rolls back the delete too.
+    The connection runs with 2 threads and a 65,536-row partitioned-write flush, which bound the
+    insert's memory (``docs/dev/lake-patterns.md``). The table is never created here.
+    """
+    line: pl.Expr = pl.col("line")
+    match (
+        pl.scan_csv(
+            src,
+            separator="\x1f",
+            quote_char=None,
+            has_header=False,
+            infer_schema=False,
+            encoding="utf8",
+            new_columns=["line"],
+        )
+        .select(pl.len(), (line.str.count_matches("|", literal=True) != len(COLUMNS) - 1).sum())
+        .collect(engine="streaming")
+        .rows()
+    ):
+        case [(int(rows), 0)] if rows > 0:
+            pass
+        case [(int(rows), int(ragged))]:
+            raise ValueError(f"{name}: of {rows:,} rows, {ragged:,} have not {len(COLUMNS)} fields")
+        case counted:
+            raise ValueError(f"{name}: counting the file's lines gave {counted!r}")
+    frame: pl.LazyFrame = stamp(
+        pl.scan_csv(
+            src,
+            separator="|",
+            has_header=False,
+            new_columns=list(COLUMNS),
+            quote_char=None,
+            infer_schema=False,
+            encoding="utf8",
+            empty_string_is_null=False,
+            raise_if_empty=True,
+        ).select(*COLUMNS, pl.lit(name, pl.String).alias(FILENAME)),
+        effective_date=pl.col("monthly_reporting_period")
+        .str.to_date("%m%Y", strict=True)
+        .dt.truncate("1q")
+        .dt.offset_by("6mo"),
+        as_at=as_at,
+        sourced_at=sourced_at,
+    )
+    with open_lake("write") as con:
+        con.execute("set threads = 2")
+        con.execute("set partitioned_write_flush_threshold = 65536")
+        with transaction(con):
+            con.register("sflp_src", frame.collect_batches(engine="streaming", lazy=True))
+            con.execute(
+                "delete from lake.raw.fanniemae.sflp.performance where filename = ?", [name]
+            )
+            wrote: list[tuple[object, ...]] = con.execute(
+                "insert into lake.raw.fanniemae.sflp.performance by name from sflp_src"
+            ).fetchall()
+            # raising inside the transaction rolls back the delete too
+            if wrote != [(rows,)]:
+                raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
+    return rows
+
+
+def fetch(run: Run, name: str, *, held: datetime | None, force: bool = False) -> FetchResult | None:
+    """Download quarter ``name`` and replace its partition, unless the lake holds the upload served.
+
+    ``held`` is the partition's one ``dd_as_at_date`` (``partitions()``), ``None`` if absent. The
+    tail GET reads the ``Last-Modified`` served now: equal to ``held`` (equality, not "newer") is
+    ``unchanged``, nothing downloaded or written; else, or under ``force``, the member is
+    downloaded and sunk. ``None`` when the API lists no file for the quarter.
+    """
+    match download(name, run.dir("fanniemae.sflp"), held=None if force else held):
+        case None:
+            return None
+        case Served(modified=modified):
+            return FetchResult(name, "unchanged", modified, 0, 0, TABLE)
+        case RawFile(path=path, as_at=as_at):
+            rows: int = replace_file_partition(name, path, as_at=as_at, sourced_at=run.sourced_at)
+            return FetchResult(name, "downloaded", as_at, path.stat().st_size, rows, TABLE)
