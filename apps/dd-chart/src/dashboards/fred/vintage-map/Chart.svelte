@@ -218,14 +218,8 @@
         >
         <text x={plotW + 6} y={plotH + 16}>{formatCompact(peakQuarter)}</text>
         <text x={plotW + 6} y={plotH + 30}>rows</text>
-        <text
-          x="6"
-          y="6"
-          dy="0.71em"
-          fill={ink.primary}
-          paint-order="stroke"
-          stroke={ink.surface}
-          stroke-width="3">↑ quarter the row describes</text
+        <text x="6" y="6" dy="0.71em" paint-order="stroke" stroke={ink.surface} stroke-width="3"
+          >↑ quarter the row describes</text
         >
         {#if brokenMonth !== undefined}
           {@const bx = x(brokenMonth + 1) + 4}

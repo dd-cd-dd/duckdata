@@ -103,7 +103,7 @@
   );
 </script>
 
-<ul class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px]" aria-label="Releases">
+<ul class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Releases">
   {#each inside.bands as b, k (b.key)}
     <li
       class="inline-flex cursor-default items-center gap-1.5 transition-opacity"

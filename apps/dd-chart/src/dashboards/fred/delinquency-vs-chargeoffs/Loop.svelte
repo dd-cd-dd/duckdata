@@ -14,7 +14,7 @@
   let width = $state(0);
   let here = $state(false);
   const height = 440;
-  const [top, bottom, left, right] = [12, 40, 48, 16];
+  const [top, bottom, left, right] = [12, 40, 40, 16];
   const xEnd = $derived(Math.max(left + 1, width - right));
   const all = $derived(years.flatMap((y) => GROUPS.map((g) => y[g])));
   const x = $derived(
@@ -173,12 +173,10 @@
       {#each x.ticks(width < 500 ? 5 : 10) as t (t)}
         <text x={x(t)} y={height - bottom + 16} text-anchor="middle">{t}%</text>
       {/each}
-      <text x={(left + xEnd) / 2} y={height - 4} text-anchor="middle"
-        >Delinquent: share of loans 30+ days past due or not accruing</text
+      <text x={xEnd} y={height - 4} text-anchor="end"
+        >delinquent: share of loans 30+ days past due or not accruing →</text
       >
-      <text transform="translate(11 {(top + height - bottom) / 2}) rotate(-90)" text-anchor="middle"
-        >Charged off: net losses, annual rate</text
-      >
+      <text x={left + 6} y={top + 14}>↑ charged off: net losses, annual rate</text>
     </g>
     {#each GROUPS as g (g)}
       <path

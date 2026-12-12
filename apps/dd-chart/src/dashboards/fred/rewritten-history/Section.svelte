@@ -30,7 +30,7 @@
 
 <Frame
   title="History is not fixed: one series as each vintage saw it"
-  deck="Each line is the whole series as it was published at the end of one year. Above, the values; below, how far each line sat from today's value for the same date. Where the lines part, a later publication rewrote the past."
+  deck="Each line is the whole series as it was published at the end of one year. Above, the values; below, how far each line sat from today's value for the same date. Where the lines part, a later publication rewrote the past. Hover or use the arrow keys for any date."
 >
   <RadioGroup label="Series" options={OPTIONS} bind:value={id} />
   <Loaded {load} what="every published version of the series" height="600px">
@@ -41,8 +41,7 @@
       </p>
       <Chart {history} {moves} />
       <p class="text-sm text-[#666]">
-        {EXEMPLARS.find((e) => e.id === history.id)?.note ?? ""} Hover, or focus the chart and use the
-        arrow keys, to read one date as each year-end publication stated it.
+        {EXEMPLARS.find((e) => e.id === history.id)?.note ?? ""}
       </p>
       <p class="text-xs text-[#666]">
         Each line is the latest publication of its calendar year, and holds every date as that

@@ -18,7 +18,7 @@
   let width = $state(0);
   const narrow = $derived(width < 640);
   const height = $derived(narrow ? 380 : 460);
-  const M = { top: 22, right: 18, bottom: 40, left: 64 } as const;
+  const M = { top: 22, right: 18, bottom: 40, left: 52 } as const;
 
   const lags = $derived(timing.groups.map((g) => g.lag));
   const rates = $derived(timing.groups.map((g) => g.perPeriod));
@@ -235,7 +235,7 @@
   );
 </script>
 
-<ul class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]" aria-label="Frequencies">
+<ul class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" aria-label="Frequencies">
   <li class="text-[#666]">Stated frequency</li>
   {#each FREQUENCIES as f (f.id)}
     <li class="inline-flex items-center gap-1.5">
@@ -312,17 +312,14 @@
       >
       <text x={x(0) + 6} y={M.top - 8} class="text-[11px]" fill={ink.secondary}>after</text>
       <text
-        x={(M.left + width - M.right) / 2}
+        x={width - M.right}
         y={height - 6}
-        text-anchor="middle"
+        text-anchor="end"
         class="text-[11px]"
-        fill={ink.secondary}>First figure for a period, measured from the period's last day</text
+        fill={ink.secondary}>a period's first figure, from the period's last day →</text
       >
-      <text
-        transform="translate(12,{(M.top + height - M.bottom) / 2}) rotate(-90)"
-        text-anchor="middle"
-        class="text-[11px]"
-        fill={ink.secondary}>Publications per period</text
+      <text x={M.left + 6} y={M.top + 14} class="text-[11px]" fill={ink.secondary}
+        >↑ publications per period</text
       >
 
       {#each dots as d (d.g.key)}

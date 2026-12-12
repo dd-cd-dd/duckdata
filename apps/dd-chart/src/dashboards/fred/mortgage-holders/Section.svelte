@@ -29,7 +29,7 @@
       (best, q) => (best && pick(best) >= pick(q) ? best : q),
       undefined,
     );
-  const year = (q: Quarter | undefined): string => q?.label.slice(0, 4) ?? "";
+  const year = (q: Quarter | undefined): string => q?.label.slice(-4) ?? "";
 
   function takeaway(h: Holdings): string {
     const now = h.quarters.at(-1);
@@ -71,14 +71,15 @@
 
 <Frame
   title="Who holds America's home mortgages, 1945 to today"
-  deck="All one-to-four-family mortgage debt at each quarter's end, split by who holds it, from the Federal Reserve's Financial Accounts (Z.1)."
+  deck="All one-to-four-family mortgage debt at each quarter's end, split by who holds it, from the Federal Reserve's Financial Accounts (Z.1). Hover or use the arrow keys for every holder in any quarter."
 >
   <RadioGroup label="Show" options={MEASURES} bind:value={measure} />
   <Loaded {load} what="twelve holders' mortgages, 1945 to today" height="460px">
     {#snippet children(holdings: Holdings)}
       {@const rows = holdings.quarters.filter(
-        (q, i) => q.label.endsWith("Q4") || i === holdings.quarters.length - 1,
+        (q, i) => q.label.startsWith("Q4") || i === holdings.quarters.length - 1,
       )}
+      {@const note = caption(holdings)}
       <p class="text-sm">{takeaway(holdings)}</p>
       <ul
         class="flex flex-wrap gap-x-4 gap-y-1 text-xs"
@@ -93,10 +94,9 @@
         {/each}
       </ul>
       <Chart {holdings} {measure} />
-      <p class="text-sm text-[#666]">
-        {caption(holdings)} Hover, or focus the chart and use the arrow keys, for every holder in any
-        quarter.
-      </p>
+      {#if note !== ""}
+        <p class="text-sm text-[#666]">{note}</p>
+      {/if}
       <p class="text-xs text-[#666]">
         Twelve Z.1 sectors that sum exactly to the All Sectors total every quarter; "Others" folds
         seven that never held more than about 5%. Year-ends only before 1952. GSEs and pools are

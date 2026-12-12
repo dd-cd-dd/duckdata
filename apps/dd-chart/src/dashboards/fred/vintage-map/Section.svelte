@@ -48,7 +48,7 @@
 
 <Frame
   title="When each number was known: observation period against publication date"
-  deck="Every row of the table, placed by the month it was published (across) and the quarter it describes (up); colour is the number of rows in each square, on a log scale. The bars along the top count rows by month published, those at the side by quarter described."
+  deck="Every stored version of every value, one row each, placed by the month it was published (across) and the quarter it describes (up); colour is the number of rows in each square, on a log scale. The bars along the top count rows by month published, those at the side by quarter described. Hover or use the arrow keys for any square."
 >
   <RadioGroup label="Show" options={OPTIONS} bind:value={show} />
   <Loaded {load} what="when every row of the table was published" height="760px">

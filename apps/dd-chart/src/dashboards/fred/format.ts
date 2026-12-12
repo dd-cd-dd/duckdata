@@ -22,9 +22,12 @@ const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignif
 export const formatCount = (n: number): string => whole.format(n);
 /** "9.7M", "741K", "96". */
 export const formatCompact = (n: number): string => compact.format(n);
-/** A value already in percent: "7.20%", or "36%" with no digits; never "-0.00%". */
+/** A value already in percent: "7.20%", "−0.01%" with a true minus sign, or "36%" with no digits; never "−0.00%". */
 export const formatPercent = (v: number, digits = 2): string =>
-  `${v.toFixed(digits).replace(/^-(0\.?0*)$/, "$1")}%`;
+  `${v
+    .toFixed(digits)
+    .replace(/^-(0\.?0*)$/, "$1")
+    .replace(/^-/, "−")}%`;
 /** "+3.15", "−4.18" with a true minus sign, "0" for what rounds to zero. */
 export function formatSigned(v: number, digits = 0): string {
   const text = Math.abs(v).toFixed(digits);

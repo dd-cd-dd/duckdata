@@ -8,7 +8,7 @@
 
   const load = loadTiming();
 
-  function caption(t: Timing): string {
+  function takeaway(t: Timing): string {
     const often = t.groups.filter((g) => g.perPeriod >= 1.5);
     const oftenSeries = often.reduce((n, g) => n + g.series, 0);
     // The biggest such group of each frequency, the two biggest of those.
@@ -31,12 +31,12 @@
 
 <Frame
   title="How late and how often: publication lag against publication rhythm"
-  deck="Each bubble is the series of one release at one stated frequency and one rhythm. Further right, a period's first figure arrives later after the period ends; higher, the series is republished more often than its frequency. Hover or use the arrow keys for each group."
+  deck="Each bubble is the series of one release at one stated frequency and one rhythm. Further right, a period's first figure arrives later after the period ends; higher, the series is republished more often than its frequency. Hover or use the arrow keys for any group."
 >
   <Loaded {load} what="the timing of every publication of every series" height="530px">
     {#snippet children(timing: Timing)}
+      <p class="text-sm">{takeaway(timing)}</p>
       <Chart {timing} />
-      <p class="text-sm text-[#666]">{caption(timing)}</p>
       <p class="text-xs text-[#666]">
         A publication is an ALFRED vintage that changed or added a value; the first vintage, when
         ALFRED began tracking a series, is not one. A period's first figure is the first publication

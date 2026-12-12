@@ -26,7 +26,7 @@ export interface Band {
 
 /** One quarter-end: every band's and every holder's millions of dollars, and their sum. */
 export interface Quarter {
-  /** Fractional year of the quarter's end: 1952 Q1 is 1952.25, so a year's Q4 sits on the next tick. */
+  /** Fractional year of the quarter's end: Q1 1952 is 1952.25, so a year's Q4 sits on the next tick. */
   readonly t: number;
   readonly label: string;
   /** Millions of dollars, one per band in BANDS order. */
@@ -158,7 +158,7 @@ where latest and value is not null and series_id in (${ids.map((id) => `'${id}'`
     .toSorted(([a], [b]) => a - b)
     .map(([key, values]): Quarter => {
       const year = Math.floor(key / 4);
-      const label = `${String(year)} Q${String((key % 4) + 1)}`;
+      const label = `Q${String((key % 4) + 1)} ${String(year)}`;
       const total = values.get(ALL_SECTORS);
       const missing = ids.filter((id) => !values.has(id));
       if (total === undefined || missing.length > 0)

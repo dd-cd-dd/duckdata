@@ -14,7 +14,7 @@
 
   let width = $state(0);
   const height = $derived(width < 640 ? 440 : 520);
-  const M = { top: 14, right: 18, bottom: 40, left: 44 } as const;
+  const M = { top: 24, right: 18, bottom: 40, left: 34 } as const;
   const first = $derived(households.first);
 
   // Both axes run to the largest share any group reaches in any year, so scrubbing never rescales.
@@ -215,13 +215,11 @@
           >{t}%</text
         >
       {/each}
-      <text x={width - M.right} y={height - 6} text-anchor="end" class="fill-[#191919] text-[12px]"
-        >Homeowners with a mortgage →</text
+      <text x={width - M.right} y={height - 6} text-anchor="end" class="fill-[#666] text-[11px]"
+        >own with a mortgage →</text
       >
-      <text
-        transform="translate(12,{M.top}) rotate(-90)"
-        text-anchor="end"
-        class="fill-[#191919] text-[12px]">Own outright, no mortgage →</text
+      <text x={M.left + 6} y={M.top - 8} class="fill-[#666] text-[11px]"
+        >↑ own outright, no mortgage</text
       >
       {#each diagonals as d (d.renting)}
         <line x1={d.x1} y1={d.y1} x2={d.x2} y2={d.y2} stroke={ink.axis} stroke-dasharray="2 4" />

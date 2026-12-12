@@ -43,7 +43,7 @@
 
 <Frame
   title="The 30-year mortgage rate against the Fed's rate"
-  deck="Each month's average 30-year fixed mortgage rate against the effective federal funds rate, its dots joined in date order and coloured by date; then the same two rates over time on the same scale, with the gap between them shaded."
+  deck="Each month's average 30-year fixed mortgage rate, from Freddie Mac's weekly survey, against the effective federal funds rate, its dots joined in date order and coloured by date; then the same two rates over time on the same scale, with the gap between them shaded. Hover or use the arrow keys for any month."
 >
   <Loaded {load} what="the mortgage and federal funds rates" height="632px">
     {#snippet children({ months, summary }: { months: readonly Month[]; summary: Summary })}
@@ -52,8 +52,7 @@
       <Chart {months} {summary} />
       <p class="text-sm text-[#666]">
         Points above the diagonal are months a mortgage cost more than the Fed's overnight rate; in
-        the pink corner, and at the pink ticks along the time axis, it cost less. Hover either
-        panel, or focus it and use the arrow keys, to read a month.
+        the pink corner, and at the pink ticks along the time axis, it cost less.
       </p>
       <TableView summary="{rows.length} years">
         <thead>

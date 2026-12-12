@@ -14,7 +14,7 @@
 
 <Frame
   title="The price of risk: mortgage rate spreads by borrower and programme"
-  deck="How much more a 30-year fixed mortgage costs on the same day than for the best-priced borrower (a conforming loan, credit score 740 or more, at least 20% down), in basis points: quarterly means of Optimal Blue's daily rate-lock indices."
+  deck="How much more a 30-year fixed mortgage costs on the same day than for the best-priced borrower (a conforming loan, credit score 740 or more, at least 20% down), in basis points: quarterly means of Optimal Blue's daily rate-lock indices. Hover or use the arrow keys for any quarter."
 >
   <Loaded {load} what="Optimal Blue's daily mortgage rates" height="620px">
     {#snippet children(spreads: Spreads)}
@@ -24,7 +24,7 @@
       <!-- The two credit panels side by side, the busier loan types across the full width below. -->
       <div class="grid gap-x-8 gap-y-4 md:grid-cols-2">
         {#each spreads.panels as panel, i (panel.title)}
-          <div class={i === 2 ? "md:col-span-2" : ""}>
+          <div class={["min-w-0", i === 2 && "md:col-span-2"]}>
             <Panel
               {panel}
               quarters={spreads.quarters}

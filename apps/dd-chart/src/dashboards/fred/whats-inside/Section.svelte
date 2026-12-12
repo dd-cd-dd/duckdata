@@ -14,7 +14,7 @@
       undefined,
     );
 
-  function caption(inside: Inside): string {
+  function takeaway(inside: Inside): string {
     const t = inside.totals;
     const bySeries = leader(inside, "series");
     const byVersions = leader(inside, "versions");
@@ -39,12 +39,12 @@
 
 <Frame
   title="Four ways to count the dataset"
-  deck="Each bar splits the whole dataset by FRED release, counted a different way; a ribbon follows one release from bar to bar. Hover or use the arrow keys for the numbers."
+  deck="Each bar splits the whole dataset by FRED release, counted a different way; a ribbon follows one release from bar to bar. Hover or use the arrow keys for any release."
 >
   <Loaded {load} what="series, values and versions by release" height="532px">
     {#snippet children(inside: Inside)}
+      <p class="text-sm">{takeaway(inside)}</p>
       <Chart {inside} />
-      <p class="text-sm text-[#666]">{caption(inside)}</p>
       <p class="text-xs text-[#666]">
         Values today are each series' current non-missing values; stored versions are every row of
         the revision history, one per value per publication. Most-viewed series score {POPULAR} or more
