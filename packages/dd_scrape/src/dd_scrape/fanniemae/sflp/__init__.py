@@ -28,7 +28,6 @@ from loguru import logger
 from dd_scrape._run import CACHE_ROOT, FetchResult, RawFile, Run
 from dd_scrape.fanniemae.sflp._lake import (
     COLUMNS,
-    FILENAME,
     SCHEMA,
     TABLE,
     fetch,
@@ -56,7 +55,6 @@ __all__ = [
     "AUTH_URL",
     "BYTES",
     "COLUMNS",
-    "FILENAME",
     "FIRST",
     "SCHEMA",
     "TABLE",
