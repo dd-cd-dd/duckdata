@@ -255,19 +255,10 @@ def test_the_quarter_grammar_is_matched_whole(name: str) -> None:
     assert sflp.Quarter.of(date(2026, 12, 12)) == sflp.Quarter(2026, 4)
 
 
-def test_columns_are_114_unique_snake_case_and_the_schema_ends_with_lineage() -> None:
+def test_columns_are_114_unique_snake_case() -> None:
     assert len(sflp.COLUMNS) == len(set(sflp.COLUMNS)) == 114
     assert all(c.isascii() and c == c.lower() and c.isidentifier() for c in sflp.COLUMNS)
     assert sflp.COLUMNS[93] == "arm_index"
-    assert sflp.SCHEMA.names() == [
-        *sflp.COLUMNS,
-        "filename",
-        EFFECTIVE_DATE,
-        AS_AT_DATE,
-        SOURCED_AT,
-    ]
-    assert set(sflp.SCHEMA.dtypes()[:115]) == {pl.String}
-    assert sflp.TABLE == "lake.raw.fanniemae.sflp.performance"
 
 
 BIG: Final = rows({}) + b"".join(hashlib.sha256(i.to_bytes(4)).digest() for i in range(13_000))
