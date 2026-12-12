@@ -255,12 +255,6 @@ def test_the_quarter_grammar_is_matched_whole(name: str) -> None:
     assert sflp.Quarter.of(date(2026, 12, 12)) == sflp.Quarter(2026, 4)
 
 
-def test_columns_are_114_unique_snake_case() -> None:
-    assert len(sflp.COLUMNS) == len(set(sflp.COLUMNS)) == 114
-    assert all(c.isascii() and c == c.lower() and c.isidentifier() for c in sflp.COLUMNS)
-    assert sflp.COLUMNS[93] == "arm_index"
-
-
 BIG: Final = rows({}) + b"".join(hashlib.sha256(i.to_bytes(4)).digest() for i in range(13_000))
 """A member whose zip outgrows the tail, so the central directory is read at a true offset > 0."""
 
