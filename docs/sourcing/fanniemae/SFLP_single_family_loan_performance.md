@@ -6,15 +6,15 @@ Raw lake table: `duckdata.raw.fanniemae.sflp.performance`: the 114 pipe fields o
 
 The primary Single-Family Loan Performance dataset is the monthly history of the fixed-rate, fully amortizing, full-documentation single-family loans Fannie Mae acquired from 2000-01-01 (terms of 5 to under 35 years; ARMs, balloons, interest-only, government-insured, HARP, Refi Plus, Alt-A and some others excluded, FAQ Q2). One file per acquisition quarter holds one row per loan per monthly reporting period, origination fields repeated on every row. Every quarterly release restates every file. Estimated scale: about 106 files, 60-100 GB zipped, 650-800 GB uncompressed, about 3 billion rows (inferred from one third-party count, unverified). Meaning of the fields: [knowledge base](../../knowledge-base/fanniemae/sflp/README.md). Producer overview: [Fannie Mae](README.md).
 
-**Status of these facts.** Our host could not reach the API (an empty CloudFront `400`, [README](README.md)). The request and response contract below is therefore documented by a third party only ([loansight](https://github.com/codeofduty3/loansight), `research/data-prototyping/scripts/sample_quarters.sh`), and marked unverified. The scraper is fail-closed: any answer it does not recognise stops the run with a message. The first run from an accepted network settles each "unverified" here; record what it shows with "observed <date>".
+**Status of these facts.** The request and response contract below was first described by a third party ([loansight](https://github.com/codeofduty3/loansight), `research/data-prototyping/scripts/sample_quarters.sh`). We observed it on 2026-12-12, when `2000Q1` was fetched with the link request sent through the proxy ([README](README.md)) and landed: 9,240,270 rows of 246,862 loans, reporting periods `012000` to `062026`. What is still marked unverified has not been seen yet. The scraper is fail-closed: any answer it does not recognise stops the run with a message.
 
 ## Hosts and authentication
 
 | Host | Role | What we send |
 |---|---|---|
 | `auth.pingone.com` | Token: `POST /4c2b23f9-52b1-4f8f-aa1f-1d477590770c/as/token`, `grant_type=client_credentials`, HTTP basic auth with the client id and secret | Observed 2026-12-12: `200`, `{"access_token", "token_type": "Bearer", "expires_in": 3600, "scope": "clientcredential"}`. Renewed 300 s before it expires; no refresh token |
-| `api.fanniemae.com` (CloudFront) | The link for one quarter: `GET /v1/sf-loan-performance-data/years/<YYYY>/quarters/Q<n>`, the raw token in `x-public-access-token` (not `Authorization`), `Accept: application/json` | Unverified (third party). From our host: `400`, empty, `x-cache: Error from cloudfront`, `x-amz-cf-pop: LHR86-P2`, on every path |
-| S3 (the presigned `s3Uri`) | The zip | Two ranged GETs per quarter, no credential of ours (S3 refuses a second auth mechanism, and the token stays off another host). Never a HEAD: SigV4 signs the method |
+| `api.fanniemae.com` (CloudFront) | The link for one quarter: `GET /v1/sf-loan-performance-data/years/<YYYY>/quarters/Q<n>`, the raw token in `x-public-access-token` (not `Authorization`), `Accept: application/json` | Observed 2026-12-12 through the proxy: `200`, `x-cache: Miss from cloudfront`, `{"effectiveDate": <the time of the request>, "lphResponse": [{"s3Uri", "year": 2000, "quarter": "Q1"}]}`. Direct from our host: `400`, empty, `x-cache: Error from cloudfront`, `x-amz-cf-pop: LHR86-P2`, on every path, so the request goes through `FANNIE_MAE_PROXY` when that is set ([README](README.md)) |
+| S3 (the presigned `s3Uri`) | The zip | Two ranged GETs per quarter, always direct, no credential of ours (S3 refuses a second auth mechanism, and the token stays off another host). Never a HEAD: SigV4 signs the method. Observed: `cets2ext-prod-cmbu-us-east-1.s3.amazonaws.com`, a key ending `cetsdownload/2026Q3/LPPUB/2000Q1.zip` |
 
 ## Discovery and the listing checks
 
@@ -22,10 +22,10 @@ No listing endpoint is documented. The listing is the API's answer for every qua
 
 | Link answer | Meaning |
 |---|---|
-| `200` and `{"lphResponse": [{"s3Uri": "https://..."}]}` | Published (unverified shape) |
+| `200` and `{"lphResponse": [{"s3Uri": "https://..."}]}` | Published (observed; the other keys are ignored) |
 | `404` | Not published (unverified: what a not-yet-released quarter answers is unknown) |
 | `200` with no entries or with several | Stop: a quarter with two files must not be half-loaded |
-| The edge's empty `400` | Stop: `PermissionError`, run from a network Fannie Mae accepts |
+| The edge's empty `400` | Stop: `PermissionError`, set `FANNIE_MAE_PROXY` or run from a US network |
 | Anything else | Stop |
 
 `dd-scrape fanniemae sflp discover` and a bare `fetch` then require that `2000Q1` is published, that no unpublished quarter precedes a published one, and that the latest published quarter is at most 3 before the current one (normally 2: the data lags four months). A bare `fetch` also checks that afterwards the lake holds exactly the quarters listed, each from the upload just seen; a partition the source no longer lists is named, not deleted.
@@ -34,8 +34,8 @@ If the first live walk stops at the first unpublished quarter on something other
 
 ## Change detection and download
 
-- **The tail GET is the HEAD.** `Range: bytes=-131072` must answer `206` with `Content-Range: bytes a-b/total` ending at the object's end and a `Last-Modified`. If that equals the partition's `dd_as_at_date` the quarter is `unchanged` and no body is requested. `--force` skips the comparison. Unverified: that `Last-Modified` is stable across two links to one quarter (if each link were a fresh object, every run would download everything).
-- **The central directory comes from the tail alone.** `zipfile` reads it through an offset view of those bytes. The member must be the one entry that is not a directory or `__MACOSX/`, deflated (method 8: Deflate64, method 9, is refused), unencrypted, and named after the quarter (the third party picks `<YYYYQn>*.csv`). Unverified: method, ZIP64, data descriptors and the member name.
+- **The tail GET is the HEAD.** `Range: bytes=-131072` must answer `206` with `Content-Range: bytes a-b/total` ending at the object's end and a `Last-Modified`. If that equals the partition's `dd_as_at_date` the quarter is `unchanged` and no body is requested. `--force` skips the comparison. Observed: three links to `2000Q1` over 15 minutes served one object (`Last-Modified` 2026-08-06T08:57:28Z), so a rerun reports it `unchanged`.
+- **The central directory comes from the tail alone.** `zipfile` reads it through an offset view of those bytes. The member must be the one entry that is not a directory or `__MACOSX/`, deflated (method 8: Deflate64, method 9, is refused), unencrypted, and named after the quarter. Observed for `2000Q1`: one member `2000Q1.csv`, method 8, 150,795,825 B deflated of 2,377,696,573 B in a zip of 150,795,995 B. Unverified: ZIP64, which a member over 4 GiB needs.
 - **One ranged GET of the body.** `Range: bytes=<local header offset>-` must start there with the tail's total and `Last-Modified` (else the object changed between requests, a release mid-upload: stop and rerun later). The 30-byte local header is checked, its own name and extra fields skipped, and exactly `compress_size` bytes are copied into `.cache/raw/fanniemae/sflp/<run start>/<YYYYQn>_<Last-Modified>.gz`: a gzip header (mtime = `Last-Modified`), the member's own deflate stream, and the central directory's CRC-32 and size. The rest of the body is never read. Nothing uncompressed and no zip ever reaches the disk, and the gzip CRC is the zip's, checked on the sink's first inflate.
 - **The cache is lineage only.** Nothing reads an old run directory; delete them freely. A partial `.gz` is removed on any error (a killed process can leave one, still compressed, which nothing reads).
 - **Retries.** A broken connection or body, a timeout or a 5xx repeats the quarter's whole attempt with a fresh link, up to 4 times with jittered back-off; the link is asked for seconds before both S3 GETs, so it never expires mid-attempt (the third party says links last "about an hour"). No Range resume.
@@ -44,11 +44,11 @@ If the first live walk stops at the first unpublished quarter on something other
 
 | Property | Value |
 |---|---|
-| Container | One zip per acquisition quarter holding one CSV member ("Files are downloaded as zip files", FAQ); member name `<YYYYQn>*.csv` (third party) |
+| Container | One zip per acquisition quarter holding one CSV member ("Files are downloaded as zip files", FAQ); member name `<YYYYQn>.csv` (observed for `2000Q1`) |
 | Delimiter | `\|`, no quoting, no trailing delimiter |
 | Header row | None (FAQ Q15) |
-| Fields | 114 on every row of the current files: 113 pipes (third party, all 28.3 million rows of 2020Q1 in the October 2026 release). The sink refuses a file with any row of another count before the lake is opened |
-| Line endings | CRLF in the public sample (observed via the Wayback Machine); the current files are unverified. Both are read, the CR stripped |
+| Fields | 114 on every row of the current files: 113 pipes (observed on all 9,240,270 rows of 2000Q1; third party, all 28.3 million rows of 2020Q1 in the October 2026 release). The sink refuses a file with any row of another count before the lake is opened |
+| Line endings | LF in the current files (observed in 2000Q1); CRLF in the public sample (observed via the Wayback Machine). Both are read, the CR stripped |
 | Encoding | ASCII in the sample; read as strict UTF-8, so a Latin-1 byte fails the file |
 | Missing values | No null token: an empty field is the empty string, landed as `''`. Every column is `NOT NULL` |
 
@@ -74,7 +74,7 @@ Credentials, the network edge, the licence and the published limits are the prod
 |---|---|
 | Our pacing | One request at a time. At least 36 s between the starts of two API requests, retries included (100 an hour); 1 s before each S3 GET. A full first pull is about 330 requests over about 5 hours (download and sink time dominate); an unchanged rerun is 1 token, 108 links and 106 tails, at least 65 minutes |
 | Stop rules | The first failure stops the run, nothing skipped. A `429`, `403`, `401` or the edge's `400` is never retried and the message says not to rerun until the cause is fixed. A rerun resumes at once: landed quarters cost a link and a tail |
-| Secrets | No message or log carries the token or a presigned URL's query (written `?<signature>`) |
+| Secrets | No message or log carries the token, a presigned URL's query (written `?<signature>`) or the proxy's token (written `<proxy token>`) |
 
 ## Quirks
 
@@ -88,4 +88,4 @@ Credentials, the network edge, the licence and the published limits are the prod
 | Cadence | Quarterly, "on or after the 20th of the month following the end of the quarter" (FAQ Q10), with a four-month data lag since October 2020. Recent releases: 2026-04-30 (data through Q4 2025), 2026-07-31 (Q1 2026), October 2026 (through June 2026, from the third party's maximum period `202606`). Next expected late January 2027 (inference) |
 | New files | One acquisition quarter a release |
 | Are entries revised? | Yes: every file is restated at every release, and loans can be added or removed |
-| Dating a release | No release field is known in the API answer (unverified); the zip's `Last-Modified` is `dd_as_at_date` |
+| Dating a release | The API answer carries no release field (`effectiveDate` is the time of the request); the zip's `Last-Modified` is `dd_as_at_date`. Observed 2026-12-12: `2000Q1` uploaded 2026-08-06 under an S3 folder named `2026Q3`, with reporting periods through `062026` |
