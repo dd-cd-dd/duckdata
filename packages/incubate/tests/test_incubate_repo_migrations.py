@@ -30,6 +30,7 @@ from dd_clean.bls import (
 from dd_clean.ffiec import hmda as clean_hmda
 from dd_scrape._lineage import LINEAGE_SCHEMA
 from dd_scrape.bls import qcew
+from dd_scrape.fanniemae import sflp
 from dd_scrape.ffiec import hmda
 from dd_scrape.fred import catalog, series
 from duckdata import LAKE, open_lake, table, tables
@@ -40,8 +41,8 @@ from incubate import load_incubator
 def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
     """Names, order and dtypes; ``not null`` everywhere but the columns a source leaves empty; and
     the lake's only partitioning is each QCEW and HMDA table's by ``filename`` (identity), as a
-    file's sink replaces its own partition, and the four state and MSA tables of
-    ``lake.data.bls.qcew`` by ``aggregation_level`` (V24)."""
+    file's sink replaces its own partition (Fannie Mae's ``performance`` too, V25, zstd), and the
+    four state and MSA tables of ``lake.data.bls.qcew`` by ``aggregation_level`` (V24)."""
     declared: list[tuple[str, pl.Schema, set[str]]] = [
         *(
             (
@@ -56,6 +57,7 @@ def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
             )
         ),
         *((table("raw", "ffiec.hmda", k), s, set[str]()) for k, s in hmda.SCHEMAS.items()),
+        (sflp.TABLE, sflp.SCHEMA, set[str]()),
         *(
             (table("raw", "fred.catalog", t), s.columns, {"link", "notes"})
             for t, s in catalog.SWEEPS.items()
@@ -67,7 +69,7 @@ def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
     ]
     leaves: list[str] = [
         *(n.removeprefix("qcew.") for n in qcew.QCEW_SCHEMAS),
-        *("qtrly_singlefile", "annual_singlefile", "lar", "ts"),
+        *("qtrly_singlefile", "annual_singlefile", "lar", "ts", "performance"),
     ]
     with open_lake() as con:
         for name, schema, nullable in declared:
@@ -79,6 +81,10 @@ def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
                 ).fetchall()
                 if null == "YES"
             } == nullable & set(schema), name
+        # V25: zstd for the Fannie Mae raw rows, which are never published
+        assert ("parquet_compression", "zstd", "raw.fanniemae.sflp") in con.sql(
+            "select option_name, value, scope_entry from ducklake_options('lake')"
+        ).fetchall()
         partitions: list[tuple[object, ...]] = con.sql(
             "select t.table_name, c.column_name, pc.transform "
             "from __ducklake_metadata_lake.ducklake_partition_column pc "

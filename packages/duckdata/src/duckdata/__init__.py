@@ -60,6 +60,7 @@ type DataSet = Literal[
     "bls.ces",
     "bls.sae",
     "bls.qcew",
+    "fanniemae.sflp",
     "ffiec.hmda",
     "fred.catalog",
     "fred.series",
