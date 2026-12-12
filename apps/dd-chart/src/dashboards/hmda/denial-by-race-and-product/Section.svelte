@@ -52,7 +52,7 @@
 </script>
 
 <Section
-  title="Who is turned down, by race, ethnicity and product"
+  title="Who is turned down: gaps by race and ethnicity within every product"
   deck="The share of decided applications that were denied{denials
     ? ` in ${String(denials.year)}`
     : ''}: one dot per applicant group, one row per product, the products ordered from the least often refused to the most."

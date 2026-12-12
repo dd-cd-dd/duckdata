@@ -74,7 +74,7 @@
 </script>
 
 <Section
-  title="Who files: the lenders and their ranks"
+  title="Who files: non-bank lenders overtake the banks"
   deck="Each line is a lender that was ever in a year's top {TOP} by records filed, at its rank each year on a log scale, named as it last filed. The five biggest of the first year and of the latest are in colour."
   start={() => {
     loadRanks().then(
@@ -95,7 +95,7 @@
   {#if ranks === undefined}
     <Pending
       height="h-[400px] sm:h-[470px]"
-      label="Reading the filers table (39k rows, 2 MB)…"
+      label="Reading the filers table (39K rows, 2 MB)…"
       error={failed}
     />
   {:else}

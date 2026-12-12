@@ -19,7 +19,7 @@
   let failed = $state("");
 
   const denial = (b: { applications: number; denied: number } | undefined): string =>
-    b === undefined ? "" : formatPercent(b.denied / b.applications);
+    b === undefined ? "" : formatPercent(b.denied / b.applications, 1);
 
   function takeaway(u: Underwriting): string {
     const d = u.dti;
@@ -33,7 +33,7 @@
     const bin = (hi: number) => c.bins.find((b) => b.hi === hi);
     return [
       top && over
-        ? `${formatPercent(top.applications / d.total, 1)} of decided applications have a debt-to-income ratio of 49%, just under the line at 50, more than any other point; ${denial(top)} of them are denied. Over the line, in the 50%-60% band, ${denial(over)} are, and ${denial(d.open)} over 60%.`
+        ? `${formatPercent(top.applications / d.total, 1)} of decided applications have a debt-to-income ratio of 49%, just under the line at 50, more than any other point; ${denial(top)} of them are denied. Over the line, from 50% to 60%, ${denial(over)} are, and ${denial(d.open)} over 60%.`
         : "",
       `${formatPercent(on / c.total)} of applications land exactly on one of the ${String(CLTV_LIMITS.length)} loan-to-value lines marked. ${denial(bin(80))} of those at 79.5 to 80 are denied; just over 80, ${denial(bin(80.5))}.`,
     ].join(" ");
@@ -69,10 +69,10 @@
 </script>
 
 <Section
-  title="The lines lenders underwrite to"
+  title="The lines lenders underwrite to: a pile-up just under, denials just over"
   deck="Applications in {data
     ? String(data.year)
-    : 'the latest year'} by debt-to-income and by combined loan-to-value ratio. Blue columns count applications per percentage point, since the public bands are unequal; the red line beneath is the share denied; the rules mark loan programs' limits."
+    : 'the latest year'} by debt-to-income and by combined loan-to-value ratio. The columns count applications per percentage point, since the public bands are unequal; the black line beneath is the share denied; the rules mark loan programs' limits."
   start={() => {
     loadUnderwriting().then(
       (u) => (data = u),
@@ -105,18 +105,18 @@
     </div>
     <p class="text-sm text-[#666]">
       Look just left of each rule for the pile-up: applications are built to fit under a program's
-      limit. Then look just right of it on the red line: past a debt-to-income of 50, and past each
-      mortgage-insurance step on loan-to-value from 80 to 95, the share denied jumps two- to
+      limit. Then look just right of it on the black line: past a debt-to-income of 50, and past
+      each mortgage-insurance step on loan-to-value from 80 to 95, the share denied jumps two- to
       threefold.
     </p>
     <p class="text-xs text-[#666]">
       A decided application has a debt-to-income band: withdrawn, incomplete and purchased records
       have none, and neither do exempt small filers'. Denied means the lender gave denial reasons,
       which leaves out exempt filers' denials. DTI 36 to 49 are whole points, truncated (49 is 49.0
-      to 49.9); 50%-60% includes 60, and over 60% has no upper edge, so its count is printed rather
-      than drawn. Loan-to-value bins are half a point, each up to and including its top, kept to
-      1.5-150 as the filing rules advise; under 60 they are mostly home-equity loans, denied more
-      for reasons of their own.
+      to 49.9); 50% to 60% includes 60, and over 60% has no upper edge, so its count is printed
+      rather than drawn. Loan-to-value bins are half a point, each up to and including its top, kept
+      between 1.5 and 150 as the filing rules advise; under 60 they are mostly home-equity loans,
+      denied more for reasons of their own.
     </p>
     <TableView summary="either side of each line">
       <thead>

@@ -43,13 +43,13 @@
     const [hud, cu] = [rows.find((r) => r.g.key === "hud"), rows.find((r) => r.g.key === "ncua")];
     if (hud === undefined || cu === undefined) return "";
     const none = d.lenders.filter((l) => l.sold === 0).length;
-    return `${formatCount(keep)} of ${formatCount(d.lenders.length)} lenders sold less than a tenth of the loans they made in ${String(d.year)} (${formatCount(none)} sold none) and ${formatCount(sell)} sold nine-tenths or more. The typical mortgage company sold ${formatPercent(hud.sold)} and turned down ${formatPercent(hud.denied)} of applications; the typical credit union sold ${formatPercent(cu.sold)} and turned down ${formatPercent(cu.denied)}.`;
+    return `${formatCount(keep)} of ${formatCount(d.lenders.length)} lenders sold less than a tenth of the loans they made in ${String(d.year)} (${formatCount(none)} sold none) and ${formatCount(sell)} sold nine-tenths or more. The typical mortgage company sold ${formatPercent(hud.sold)} and turned down ${formatPercent(hud.denied, 1)} of applications; the typical credit union sold ${formatPercent(cu.sold)} and turned down ${formatPercent(cu.denied, 1)}.`;
   }
 
   function caption(d: Lenders): string {
     const keep = side(d.lenders.filter((l) => l.soldShare < 0.1));
     const sell = side(d.lenders.filter((l) => l.soldShare >= 0.9));
-    return `Mortgage companies pile up on the right, credit unions on the left, banks in between. The keepers deny more mostly because they lend differently: a median ${formatPercent(keep.secondLiens)} of what they originate is second liens (home-equity loans, turned down far more often), against ${formatPercent(sell.secondLiens)} for the sellers. On first-lien home-purchase applications alone, the gap in median denial rate narrows from ${formatPercent(keep.denial)} against ${formatPercent(sell.denial)} to ${formatPercent(keep.purchaseDenial)} against ${formatPercent(sell.purchaseDenial)}: this is a map of business models, not of strictness.`;
+    return `Mortgage companies pile up on the right, credit unions on the left, banks in between. The keepers deny more mostly because they lend differently: a median ${formatPercent(keep.secondLiens)} of what they originate is second liens (home-equity loans, turned down far more often), against ${formatPercent(sell.secondLiens)} for the sellers. On first-lien home-purchase applications alone, the gap in median denial rate narrows from ${formatPercent(keep.denial, 1)} against ${formatPercent(sell.denial, 1)} to ${formatPercent(keep.purchaseDenial, 1)} against ${formatPercent(sell.purchaseDenial, 1)}: this is a map of business models, not of strictness.`;
   }
 </script>
 
@@ -79,6 +79,8 @@
     <Chart lenders={data.lenders} />
     <p class="text-sm text-[#666]">{caption(data)}</p>
     <p class="text-xs text-[#666]">
+      Colour is the lender's federal supervisor, the nearest the filing comes to its type; the
+      largest lenders of every type file through the CFPB.
       {formatCount(data.lenders.length)} of the {formatCount(data.filed)} lenders that filed for {data.year},
       those that originated at least {MIN_ORIGINATIONS}: smaller lenders' shares are too noisy to
       place. 'Sold within the year' is not the same as kept: a loan closed in December and sold in
@@ -103,7 +105,7 @@
             <td class={TABLE.num}>{formatCount(r.lenders)}</td>
             <td class={TABLE.num}>{formatCount(r.originated)}</td>
             <td class={TABLE.num}>{formatPercent(r.sold)}</td>
-            <td class={TABLE.num}>{formatPercent(r.denied)}</td>
+            <td class={TABLE.num}>{formatPercent(r.denied, 1)}</td>
           </tr>
         {/each}
       </tbody>

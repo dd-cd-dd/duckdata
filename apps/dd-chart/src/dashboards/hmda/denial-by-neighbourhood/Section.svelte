@@ -45,7 +45,7 @@
 </script>
 
 <Section
-  title="Denial by neighbourhood: minority share and income"
+  title="Denial by neighbourhood: rising with minority share at every income level"
   deck="The share of decided mortgage applications that were denied{data
     ? ` in ${String(data.year)}`
     : ''}, by the census tract the property is in. Across, the share of the tract's residents who are minorities; one line per tract income level, from low (median family income under half the area's) to upper (120% of it or more)."

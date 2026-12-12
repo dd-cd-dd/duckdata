@@ -47,7 +47,7 @@
 </script>
 
 <Section
-  title="Interest rates, year by year"
+  title="Interest rates: the slide to 3% and the climb back"
   deck="Each row is a year of 30-year mortgages; each spike is one exact interest rate, as tall as its share of that year's loans. The bar under each row spans the middle half of the year's rates, the dot is the median."
   start={() => void start()}
 >

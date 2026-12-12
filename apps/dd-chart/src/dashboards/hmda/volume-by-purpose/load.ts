@@ -45,7 +45,7 @@ export const PURPOSES: readonly Purpose[] = [
   },
   {
     key: "other",
-    label: "Improvement and other",
+    label: "Home improvement, other",
     gloss: "Home improvement, other purposes, and the few loans with no purpose given",
     fill: ink.mixed,
     codes: ["home_improvement", "other_purpose", "not_applicable"],

@@ -39,7 +39,7 @@
 </script>
 
 <Section
-  title="What people borrow for, by age"
+  title="What people borrow for, by age: from buying a home to borrowing against it"
   deck="Each column is one age band of the first applicant: its {data
     ? `${String(data.year)} `
     : ''}originations by what the loan is for, with the loan count beneath. The figure at the foot is the share to buy a home; the one on top, the share borrowed against a home already owned (cash-out, home-equity line or reverse mortgage)."

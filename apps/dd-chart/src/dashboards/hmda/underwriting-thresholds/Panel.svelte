@@ -24,8 +24,9 @@
     label: string;
   } = $props();
 
+  // The share denied is the page's black step line, as in the lenders' scatter.
   const BLUE = plotly.categorical[0];
-  const RED = plotly.categorical[1];
+  const DENIED = ink.primary;
   const OPEN = 44;
 
   let width = $state(0);
@@ -226,7 +227,7 @@
       <path
         d={steps}
         fill="none"
-        stroke={RED}
+        stroke={DENIED}
         stroke-width="2"
         stroke-linejoin="round"
         stroke-linecap="round"
@@ -249,7 +250,7 @@
           x2={x0 + OPEN - 4}
           y1={yRate(rate(open))}
           y2={yRate(rate(open))}
-          stroke={RED}
+          stroke={DENIED}
           stroke-width="2"
           stroke-linecap="round"
         />
@@ -289,7 +290,7 @@
           cx={b ? x((b.lo + b.hi) / 2) : width - pad.right + 10 + OPEN / 2}
           cy={yRate(rate(pointed))}
           r="4"
-          fill={RED}
+          fill={DENIED}
           stroke={ink.surface}
           stroke-width="2"
         />

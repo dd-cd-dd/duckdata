@@ -39,8 +39,8 @@ export function formatChange(c: number): string {
 /** "$5,303". */
 export const formatDollars = (n: number): string => `$${exact.format(n)}`;
 
-/** A loan or home value, to three figures: "$380k", "$1.2M". */
-export const formatAmount = (n: number): string => `$${short.format(n).replace("K", "k")}`;
+/** A loan or home value, to three figures: "$380K", "$1.2M". */
+export const formatAmount = (n: number): string => `$${short.format(n)}`;
 
 /** A ratio of two rates: "2.8×". */
 export const formatTimes = (r: number): string => `${r.toFixed(1)}×`;

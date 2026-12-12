@@ -63,7 +63,7 @@
     <p class="text-xs text-[#666]">
       Records are every filing for a property in the state: originations, denials, withdrawals and
       purchased loans alike, so this is HMDA activity, not sales. The value is the one the lender
-      relied on, filed as a $10k band, so medians move in $10k steps and some states share a spot.
+      relied on, filed as a $10K band, so medians move in $10K steps and some states share a spot.
       Counted on home-purchase loans originated alone, which needs a far costlier join with the
       loans table, the picture is the same (r = −0.80, 2018 to 2025). {formatCount(
         c.from.unlocated,

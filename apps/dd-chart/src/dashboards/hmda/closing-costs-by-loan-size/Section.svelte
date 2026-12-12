@@ -52,7 +52,7 @@
     <Chart costs={c} />
     <p class="text-sm text-[#666]">
       In dollars, conventional and VA costs climb far slower than the loan (the dashed curve keeps
-      the share a $100k loan pays), so as a share of the loan they fall away. FHA is the exception:
+      the share a $100K loan pays), so as a share of the loan they fall away. FHA is the exception:
       its upfront insurance premium, 1.75% of the loan, is a closing cost, so its share levels off
       near 3%. Hover a panel for each type's middle half.
     </p>

@@ -63,7 +63,7 @@
 </script>
 
 <Section
-  title="Eight years of mortgages: the refinance wave"
+  title="Loans made each year: the refinance wave"
   deck="Home loans made each year in HMDA, by what they were for. The figures under the years count plain refinances alone."
   start={() => void start()}
 >

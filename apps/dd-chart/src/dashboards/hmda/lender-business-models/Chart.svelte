@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLinear, scaleSqrt } from "d3-scale";
   import { ink } from "../../../palette";
-  import { AGENCIES } from "../data";
+  import { AGENCIES, formatDenialRate } from "../data";
   import { formatCount, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
@@ -194,7 +194,7 @@
     value={at === undefined ? 0 : lenders.indexOf(at)}
     aria-label="Lenders, largest first: arrow keys step through them"
     aria-valuetext={at
-      ? `${at.name}, ${formatCount(at.originated)} originated, ${formatPercent(at.soldShare)} sold, ${formatPercent(at.denialRate)} denied`
+      ? `${at.name}, ${formatCount(at.originated)} originated, ${formatPercent(at.soldShare)} sold, ${formatDenialRate(at)} denied`
       : "no lender"}
     oninput={(e) => (at = lenders[e.currentTarget.valueAsNumber])}
     onfocus={() => (at ??= lenders[0])}
@@ -338,18 +338,18 @@
         {...beside(pointed.cx, width, pointed.r + 8)}
         top={pointed.cy > plotTop + 170 ? pointed.cy - 160 : pointed.cy + 14}
         title={l.name}
-        sub="Supervised by the {AGENCIES[l.agency]}"
+        sub="Supervised by {AGENCIES[l.agency]}"
         facts={[
           { label: "Originated", value: formatCount(l.originated) },
           { label: "Sold within the year", value: formatPercent(l.soldShare), strong: true },
-          { label: "Denial rate", value: formatPercent(l.denialRate), strong: true },
+          { label: "Denial rate", value: formatDenialRate(l), strong: true },
           { label: "Denied", value: `${formatCount(l.denied)} of ${formatCount(l.decided)}` },
           { label: "Second-lien share", value: formatPercent(l.secondLiens / l.originated) },
           ...(l.purchase.decided >= 20
             ? [
                 {
                   label: "First-lien purchase denial rate",
-                  value: formatPercent(l.purchase.denied / l.purchase.decided),
+                  value: formatDenialRate(l.purchase),
                 },
               ]
             : []),
