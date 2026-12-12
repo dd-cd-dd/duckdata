@@ -153,7 +153,6 @@
         >
           <g font-size={11} fill={ink.secondary} class="tabular-nums">
             {#each sy.ticks(4) as t (t)}
-              <line x1={slopeLeft} x2={slopeRight} y1={sy(t)} y2={sy(t)} stroke={ink.hairline} />
               <text x={slopeLeft - 8} y={sy(t) + 4} text-anchor="end">{formatPercent(t)}</text>
             {/each}
             <text x={slopeLeft} y={14} text-anchor="middle" font-weight={600} fill={ink.primary}
@@ -287,7 +286,6 @@
           {/if}
           <g font-size={11} fill={ink.secondary} class="tabular-nums">
             {#each ry.ticks(4) as t (t)}
-              <line x1={rateLeft} x2={rateRight} y1={ry(t)} y2={ry(t)} stroke={ink.hairline} />
               <text x={rateLeft - 8} y={ry(t) + 4} text-anchor="end">{cents(t)}</text>
             {/each}
             {#each rx.ticks(rateWidth > 420 ? 6 : 3) as t (t)}

@@ -118,7 +118,6 @@
       </text>
       <g font-size={11} fill={ink.secondary} class="tabular-nums">
         {#each ticks as t (t)}
-          <line x1={left} x2={x(last)} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
           <text x={left - 6} y={y(t) + 4} text-anchor="end">{Math.round(t * 100)}%</text>
         {/each}
         {#each rows.filter((r) => r.year % decade === 0 || r.year === last) as r (r.year)}

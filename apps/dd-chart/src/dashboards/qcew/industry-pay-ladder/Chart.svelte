@@ -317,14 +317,8 @@
           class="fill-[#666] text-[11px] tabular-nums">{formatDollarsShort(t)}</text
         >
       {/each}
+      <line x1={pad.left + GUTTER} x2={width - pad.right} y1={y(0)} y2={y(0)} stroke={ink.axis} />
       {#each y.ticks(3) as t (t)}
-        <line
-          x1={pad.left + GUTTER}
-          x2={width - pad.right}
-          y1={y(t)}
-          y2={y(t)}
-          stroke={t === 0 ? ink.axis : ink.hairline}
-        />
         <text
           x={pad.left + GUTTER - 4}
           y={y(t)}
