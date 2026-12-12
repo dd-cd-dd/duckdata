@@ -1,3 +1,5 @@
+import { ink, plotly } from "../../palette";
+
 // What the charts need to know about the places in the data that the data does not say itself.
 
 /** USPS codes by state FIPS code, for the 50 states, DC, Puerto Rico and the Virgin Islands. */
@@ -30,6 +32,27 @@ const REGION = new Map(
     codes.map((code): [string, string] => [code, region]),
   ),
 );
+/**
+ * The regions' colours wherever colour means the region: cool hues for the old industrial regions,
+ * warm for the Sun Belt, grey for the territories. Validated together on white (dataviz
+ * validate_palette.js, all pairs): worst CVD ΔE 10.6, normal 16.3; the green and orange sit under
+ * 3:1 against white, so every chart that uses them also has a table view.
+ */
+export const REGIONS: readonly {
+  readonly id: Region;
+  readonly label: string;
+  readonly colour: string;
+}[] = [
+  { id: "Northeast", label: "Northeast", colour: plotly.categorical[0] },
+  { id: "Midwest", label: "Midwest", colour: plotly.categorical[2] },
+  { id: "South", label: "South", colour: plotly.categorical[1] },
+  { id: "West", label: "West", colour: plotly.sequential[7] },
+  { id: "Territory", label: "Puerto Rico and Virgin Islands", colour: ink.mixed },
+];
+/** A region's colour in REGIONS. */
+export const regionColour = (region: Region): string =>
+  REGIONS.find((r) => r.id === region)?.colour ?? ink.mixed;
+
 const isRegion = (r: string | undefined): r is Region => r !== undefined && r in MEMBERS;
 
 /** The Census region of a USPS code. */

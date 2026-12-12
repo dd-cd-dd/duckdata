@@ -1,6 +1,5 @@
-import { ink, plotly } from "../../../palette";
 import { POSTAL } from "../areas";
-import { CONSTRUCTION, SECTORS, isSector, loadStates, type Pay } from "../data";
+import { CONSTRUCTION, SECTORS, SECTOR_COLOUR, isSector, loadStates, type Pay } from "../data";
 import { fit, groupBy, median } from "../stats";
 
 /** A state's industry in the latest year with pay, its industry's look, and its pay rank there. */
@@ -53,22 +52,6 @@ export interface Scatter {
   };
 }
 
-// Industries keep their colour wherever they sit; the clouds that overlap (trade, education and
-// health, other services; manufacturing and construction; finance, professional services and
-// information) hold hues that stay apart under colour-vision deficiency. The palette's pale green
-// is left unused: it nearly vanishes on white.
-const COLOUR: Readonly<Record<string, string>> = {
-  [CONSTRUCTION]: plotly.categorical[5],
-  "30000000": plotly.categorical[1],
-  "40000000": plotly.categorical[0],
-  "50000000": plotly.categorical[9],
-  "55000000": plotly.categorical[6],
-  "60000000": plotly.categorical[3],
-  "65000000": plotly.categorical[4],
-  "70000000": plotly.categorical[8],
-  "80000000": plotly.categorical[2],
-};
-
 const mean = (values: readonly number[]): number =>
   values.reduce((sum, v) => sum + v, 0) / values.length;
 
@@ -103,10 +86,10 @@ export async function loadScatter(): Promise<Scatter> {
   if (cells.length === 0) throw new Error("state_annual has no state industry with published pay");
   const industries = [...groupBy(cells, (c) => c.code)]
     .map(([code, members]): Industry => {
-      const look = {
-        label: isSector(code) ? SECTORS[code] : "Construction",
-        colour: COLOUR[code] ?? ink.mixed,
-      };
+      // Construction stands in for mining, logging and construction, and takes its colour.
+      const look = isSector(code)
+        ? { label: SECTORS[code], colour: SECTOR_COLOUR[code] }
+        : { label: "Construction", colour: SECTOR_COLOUR["15000000"] };
       const ranked = members.toSorted((a, b) => b.hourly - a.hourly);
       return {
         code,

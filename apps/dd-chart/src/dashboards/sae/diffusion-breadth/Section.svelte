@@ -36,10 +36,10 @@
           : "."
       }`,
       lead
-        ? `Shorter spans, in the strips, turn first: the 1-month index was over 50 for good from ${formatMonth(lead.one)}, the 3-month from ${formatMonth(lead.three)}, the 6-month from ${formatMonth(lead.six)}, the 12-month only from ${formatMonth(lead.twelve)}.`
+        ? `Shorter spans, in the strips, turn first: the 1-month index was over 50 for good from ${formatMonth(lead.one, true)}, the 3-month from ${formatMonth(lead.three, true)}, the 6-month from ${formatMonth(lead.six, true)}, the 12-month only from ${formatMonth(lead.twelve, true)}.`
         : "",
       dip
-        ? `The dip of ${formatMonth(dip.from)} to ${formatMonth(dip.to)} (low ${formatIndex(dip.low.index.states[12])} in ${formatMonth(dip.low)}) came without a collapse; metros went no lower than ${formatIndex(dip.metroLow.index.msas[12])}.`
+        ? `The dip of ${formatMonth(dip.from, true)} to ${formatMonth(dip.to, true)} (low ${formatIndex(dip.low.index.states[12])} in ${formatMonth(dip.low, true)}) came without a collapse; metros went no lower than ${formatIndex(dip.metroLow.index.msas[12])}.`
         : "",
       "Every place counts the same, Wyoming as much as California, and so does every gain, one job or thousands.",
     ]

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { follow } from "../follow.svelte";
   import { formatPercent, listing } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
@@ -13,10 +14,9 @@
   } from "./model";
   import PanelView from "./Panel.svelte";
 
-  // The unit picked by click or the menu ("" is none); the pointer's line traces over it.
-  let pinned = $state("");
+  // The unit followed, picked by click or the menu; the pointer's line traces over it.
   let pointer = $state<Pointer>();
-  const chosen = $derived(pointer?.fips ?? (pinned === "" ? undefined : pinned));
+  const chosen = $derived(pointer?.fips ?? (follow.fips === "" ? undefined : follow.fips));
   let width = $state(0);
   const columns = $derived(width >= 960 ? 5 : 2);
   const change = (l: Line): number => l.last - l.first;
@@ -49,7 +49,7 @@
 </script>
 
 <Section
-  title="How every state's job mix changed, 1990 to 2025"
+  title="How every state's job mix has changed since 1990"
   deck="Each panel is a supersector. Each grey line is how much that sector's share of a state's jobs has risen or fallen since 1990, in percentage points, on one scale in every panel; the black line pools the 50 states and DC. Panels run from the largest national gain to the largest loss."
   load={loadShift()}
   reading="state jobs by sector"
@@ -58,8 +58,11 @@
   {#snippet children(shift: Shift)}
     <p class="text-sm">{takeaway(shift)}</p>
     <label class="flex items-center gap-2 text-sm">
-      <span class="text-[#666]">Trace a state</span>
-      <select class="rounded border border-[#c2c2c2] bg-white px-1.5 py-0.5" bind:value={pinned}>
+      <span class="text-[#666]">Follow a state</span>
+      <select
+        class="rounded border border-[#c2c2c2] bg-white px-1.5 py-0.5"
+        bind:value={follow.fips}
+      >
         <option value="">none</option>
         {#each shift.units as u (u.fips)}
           <option value={u.fips}>{u.name}</option>
@@ -84,7 +87,7 @@
             pointer = at;
           }}
           onpick={(fips: string) => {
-            pinned = pinned === fips ? "" : fips;
+            follow.fips = follow.fips === fips ? "" : fips;
           }}
         />
       {/each}
@@ -92,8 +95,8 @@
     <p class="text-sm text-[#666]">
       Nearly every state moved the same way at once: manufacturing fell hardest from 2000 to 2010,
       education and health climbed throughout, and leisure dropped everywhere in 2020 and came back.
-      The labelled lines went furthest each way; hover a line, click it or pick a state to trace it
-      through every panel.
+      The labelled lines went furthest each way; hover a line, click it or pick a state to follow it
+      through every panel, and into the hours and pay chart further down.
     </p>
     <p class="text-xs text-[#666]">
       Share is a sector's annual average jobs over the state's total nonfarm jobs. The pooled line

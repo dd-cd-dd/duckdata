@@ -1,5 +1,5 @@
-import { ink, plotly } from "../../../palette";
-import { firstState, regionOf, shortName, type Region } from "../areas";
+import { ink } from "../../../palette";
+import { firstState, regionColour, regionOf, shortName, type Region } from "../areas";
 import { TOTAL, TOTAL_PRIVATE, loadMetros } from "../data";
 import { fit, groupBy, median, type Fit } from "../stats";
 
@@ -12,8 +12,9 @@ export const regionName = (region: Region): string =>
   region === "Territory" ? "Puerto Rico" : region;
 
 /**
- * West and South, mostly above and mostly below the trend, in the first two categorical hues;
- * Northeast and Midwest, which sit either side of it, in light grey; Puerto Rico in a darker one.
+ * West and South, mostly above and mostly below the trend, in their colours from the page's region
+ * key; Northeast and Midwest, which sit either side of it, in light grey; Puerto Rico in a darker
+ * one.
  */
 export const KEY: readonly {
   readonly label: string;
@@ -22,10 +23,10 @@ export const KEY: readonly {
   /** Draw order: the greys under the two hues. */
   readonly order: number;
 }[] = [
-  { label: "West", regions: ["West"], fill: plotly.categorical[0], order: 1 },
-  { label: "South", regions: ["South"], fill: plotly.categorical[1], order: 1 },
+  { label: "West", regions: ["West"], fill: regionColour("West"), order: 1 },
+  { label: "South", regions: ["South"], fill: regionColour("South"), order: 1 },
   { label: "Northeast and Midwest", regions: ["Northeast", "Midwest"], fill: ink.axis, order: 0 },
-  { label: "Puerto Rico", regions: ["Territory"], fill: ink.mixed, order: 0 },
+  { label: "Puerto Rico", regions: ["Territory"], fill: regionColour("Territory"), order: 0 },
 ];
 export const paint = (region: Region): { readonly fill: string; readonly order: number } =>
   KEY.find((k) => k.regions.includes(region)) ?? { fill: ink.mixed, order: 0 };

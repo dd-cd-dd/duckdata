@@ -43,7 +43,7 @@
 </script>
 
 <Section
-  title="One city in detail: New York City's industries, 1990 and 2025"
+  title="One city in detail: New York City's industries, 1990 and now"
   deck="Each dot is an industry: its annual average jobs in the first year with industry detail (across) and the latest (up), both on log scales. On the solid diagonal nothing changed; the grey dashed lines mark multiples, the black one the growth of the city as a whole. Colour is the supersector."
   load={loadNycIndustries()}
   reading="New York City's industries"

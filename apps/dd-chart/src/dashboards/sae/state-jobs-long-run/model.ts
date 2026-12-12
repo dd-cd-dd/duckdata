@@ -1,24 +1,6 @@
-import { ink, plotly } from "../../../palette";
-import { POSTAL, regionOf, type Region } from "../areas";
+import { POSTAL, REGIONS, regionColour, regionOf, type Region } from "../areas";
 import { TOTAL, loadStates } from "../data";
 import { groupBy } from "../stats";
-
-/**
- * Cool hues for the old industrial regions, warm for the Sun Belt, grey for the territories.
- * Validated together on white (dataviz validate_palette.js, all pairs): worst CVD ΔE 10.6, normal
- * 16.3; the green and orange sit under 3:1 against white, so every line is also in the table view.
- */
-export const REGIONS: readonly {
-  readonly id: Region;
-  readonly label: string;
-  readonly colour: string;
-}[] = [
-  { id: "Northeast", label: "Northeast", colour: plotly.categorical[0] },
-  { id: "Midwest", label: "Midwest", colour: plotly.categorical[2] },
-  { id: "South", label: "South", colour: plotly.categorical[1] },
-  { id: "West", label: "West", colour: plotly.sequential[7] },
-  { id: "Territory", label: "Puerto Rico and Virgin Islands", colour: ink.mixed },
-];
 
 export interface Point {
   readonly year: number;
@@ -90,8 +72,9 @@ export async function loadStateJobs(): Promise<StateJobs> {
   const states = [...byFips].flatMap(([fips, { name, points }]): StateSeries[] => {
     const [first, last] = [points.at(0), points.at(-1)];
     const region = regionOf(POSTAL[fips] ?? fips);
-    const colour = REGIONS.find((r) => r.id === region)?.colour ?? ink.mixed;
-    return first && last ? [{ fips, name, region, colour, points, first, last }] : [];
+    return first && last
+      ? [{ fips, name, region, colour: regionColour(region), points, first, last }]
+      : [];
   });
   states.sort((a, b) => b.last.jobs - a.last.jobs);
 

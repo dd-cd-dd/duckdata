@@ -27,7 +27,7 @@
 
 <Section
   title="What each metro does for a living"
-  deck="One strip per supersector, one dot per metro, placed by that supersector's share of the metro's jobs (log scale). The black line is the median metro; the grey band spans the 50 states."
+  deck="One strip for each of BLS's ten supersectors, the broad industry groups that add up to all jobs, and one dot per metro, placed by the supersector's share of the metro's jobs (log scale). The black line is the median metro; the grey band spans the 50 states."
   load={loadSpecialisation()}
   reading="metro and state employment"
   height="h-[1100px]"

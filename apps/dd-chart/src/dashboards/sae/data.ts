@@ -1,5 +1,6 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../access";
+import { ink, plotly } from "../../palette";
 
 // The reads more than one chart shares. Each runs once per page; DuckDB caches the files they read.
 
@@ -28,6 +29,25 @@ export const SHORT_SECTORS: Readonly<Partial<Record<Sector, string>>> = {
   "60000000": "Professional and business",
 };
 export const isSector = (code: string): code is Sector => code in SECTORS;
+/**
+ * One colour per supersector wherever colour means the industry. The ones whose states overlap in
+ * hours and pay (trade, education and health, other services; manufacturing and construction;
+ * finance, professional services and information) hold hues that stay apart under colour-vision
+ * deficiency. The palette's pale green nearly vanishes on white, so government, the one sector that
+ * is not private industry and has no pay, takes a dark neutral instead.
+ */
+export const SECTOR_COLOUR: Readonly<Record<Sector, string>> = {
+  "15000000": plotly.categorical[5],
+  "30000000": plotly.categorical[1],
+  "40000000": plotly.categorical[0],
+  "50000000": plotly.categorical[9],
+  "55000000": plotly.categorical[6],
+  "60000000": plotly.categorical[3],
+  "65000000": plotly.categorical[4],
+  "70000000": plotly.categorical[8],
+  "80000000": plotly.categorical[2],
+  "90000000": ink.tinted,
+};
 
 /** BLS's annual averages for all employees on private payrolls, where all three are published. */
 export interface Pay {

@@ -1,14 +1,20 @@
 <script lang="ts">
   import { formatChange, formatCount, formatMonth, formatPercent, formatR } from "../format";
   import Section from "../Section.svelte";
+  import { median } from "../stats";
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
   import { loadShock, type Shock } from "./model";
 
+  /** Where the metros stand now: how many are still short of February 2020, and the median. */
+  function takeaway(d: Shock): string {
+    const behind = d.metros.filter((m) => m.since < 0).length;
+    return `In ${formatMonth(d.latest, true)}${d.latest.preliminary ? " (preliminary)" : ""}, ${String(behind)} of ${String(d.metros.length)} U.S. metros still had fewer jobs than in February 2020; the median metro's change since then was ${formatChange(median(d.metros.map((m) => m.since)))}.`;
+  }
+
   function caption(d: Shock): string {
     const { deepest, rebounded, offTrend } = d.named;
-    const behind = d.metros.filter((m) => m.since < 0).length;
     const lost = (v: number): string => formatPercent(Math.abs(v), 0);
     return [
       `${deepest.label} fell furthest, losing ${lost(deepest.fall)} of its jobs in two months${
@@ -20,7 +26,6 @@
       offTrend.since < 0
         ? `${offTrend.label} is the big exception, up ${lost(offTrend.before)} before and down ${lost(offTrend.since)} since.`
         : "",
-      `${String(behind)} of ${String(d.metros.length)} metros still have fewer jobs than in February 2020.`,
     ]
       .filter((t) => t !== "")
       .join(" ");
@@ -35,6 +40,7 @@
   height="h-[490px]"
 >
   {#snippet children(data: Shock)}
+    <p class="text-sm">{takeaway(data)}</p>
     <Chart {data} />
     <p class="text-sm text-[#666]">{caption(data)}</p>
     <TableView summary="{data.metros.length} metros">

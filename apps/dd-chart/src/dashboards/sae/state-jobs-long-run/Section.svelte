@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { REGIONS } from "../areas";
   import { formatCompact, formatCount, formatMultiple, listing } from "../format";
   import Key from "../Key.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { REGIONS, growth, loadStateJobs, type StateJobs } from "./model";
+  import { growth, loadStateJobs, type StateJobs } from "./model";
 
   // The state under the pointer, on the chart or in the table view, and the region picked in the key.
   let pointed = $state("");
@@ -26,7 +27,7 @@
 </script>
 
 <Section
-  title="Where the jobs are, 1939 to 2025"
+  title="Where the jobs are, since 1939"
   deck="Annual average nonfarm jobs in each state, DC, Puerto Rico and the Virgin Islands, on a log scale: equal slopes are equal rates of growth. Colour is the Census region."
   load={loadStateJobs()}
   reading="state jobs"

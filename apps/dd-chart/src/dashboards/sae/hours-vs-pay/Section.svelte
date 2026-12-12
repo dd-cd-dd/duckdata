@@ -1,12 +1,11 @@
 <script lang="ts">
+  import { follow } from "../follow.svelte";
   import { formatDollars, formatHours, formatPercent, formatR } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
   import { loadScatter, type Scatter } from "./model";
-
-  let followed = $state("");
 
   function takeaway(s: Scatter): string {
     const e = s.explained;
@@ -26,14 +25,21 @@
     <p class="text-sm">{takeaway(scatter)}</p>
     <label class="flex items-center gap-2 text-sm">
       <span class="text-[#666]">Follow a state</span>
-      <select bind:value={followed} class="rounded border border-[#c2c2c2] px-1.5 py-0.5 text-sm">
+      <!-- A followed unit with no published pay (the territories) shows as none. -->
+      <select
+        class="rounded border border-[#c2c2c2] bg-white px-1.5 py-0.5"
+        bind:value={
+          () => (scatter.states.some((s) => s.fips === follow.fips) ? follow.fips : ""),
+          (fips) => (follow.fips = fips)
+        }
+      >
         <option value="">none</option>
         {#each scatter.states as s (s.fips)}
           <option value={s.fips}>{s.name}</option>
         {/each}
       </select>
     </label>
-    <Chart {scatter} {followed} />
+    <Chart {scatter} followed={follow.fips} />
     <p class="text-sm text-[#666]">
       Each industry keeps to its own patch: leisure and hospitality short and low paid,
       manufacturing and construction long, information well paid. Across all the dots, longer weeks
@@ -42,7 +48,7 @@
       )} once each industry's averages are taken out; in construction the longest weeks are among the
       worst paid): the slope runs between industries, not within them. The state mostly moves a dot up
       or down: {scatter.steady.high} sits near the top of nearly every panel and {scatter.steady
-        .low} near the bottom.
+        .low} near the bottom. Follow a state to ring its dot in every panel.
     </p>
     <p class="text-xs text-[#666]">
       {scatter.year} annual averages for all employees on private payrolls; hours are hours paid, not

@@ -154,8 +154,8 @@
 </script>
 
 <p class="text-xs text-[#666]">
-  ↑ Jobs in {month}{data.latest.preliminary ? " (preliminary)" : ""} against February 2020; shaded, still
-  fewer
+  ↑ Jobs in {formatMonth(data.latest, true)}{data.latest.preliminary ? " (preliminary)" : ""} against
+  February 2020; shaded, still fewer
 </p>
 <div class="relative" bind:clientWidth={width}>
   {#if width > 0}

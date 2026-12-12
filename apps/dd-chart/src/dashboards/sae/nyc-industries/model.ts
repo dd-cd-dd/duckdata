@@ -1,7 +1,6 @@
 import type { Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { plotly } from "../../../palette";
-import { TOTAL } from "../data";
+import { SECTORS, SECTOR_COLOUR, TOTAL, isSector } from "../data";
 import { formatChange, formatMultiple } from "../format";
 
 /** BLS's levels of industry detail, coarsest first; a row nests only inside coarser ones. */
@@ -50,7 +49,7 @@ export interface NycIndustries {
   readonly last: number;
   /** Largest now first. */
   readonly parts: readonly Part[];
-  /** In BLS's code order, which fixes each one's colour. */
+  /** In BLS's code order, named and coloured as on the rest of the page. */
   readonly supersectors: readonly Supersector[];
   /** Total nonfarm for every year from the first published, 1950. */
   readonly totals: readonly { readonly year: number; readonly jobs: number }[];
@@ -97,11 +96,10 @@ export async function loadNycIndustries(): Promise<NycIndustries> {
     name: Utf8;
     level: Utf8;
     ss: Utf8;
-    ssName: Utf8;
     jobs: Int32;
   }>(`with t as (from lake.data.bls.sae.new_york_city_annual)
 select year::int as year, industry_code as code, industry_name as name, industry_level as level,
-  supersector_code as ss, supersector_name as ssName, employment_not_seasonally_adjusted::int as jobs
+  supersector_code as ss, employment_not_seasonally_adjusted::int as jobs
 from t
 where industry_code = '${TOTAL}'
   or year = (select min(year) from t where industry_level <> 'total')
@@ -133,11 +131,10 @@ order by year, industry_code`);
 
   const supersectors = industries
     .filter((r) => r.level === "supersector")
-    .map((r, i): Supersector => ({
-      code: r.ss,
-      name: r.ssName,
-      colour: plotly.categorical[i % plotly.categorical.length] ?? "#636efa",
-    }));
+    .map((r): Supersector => {
+      if (!isSector(r.code)) throw new Error(`${r.name} is not one of the ten supersectors`);
+      return { code: r.ss, name: SECTORS[r.code], colour: SECTOR_COLOUR[r.code] };
+    });
   const supersectorOf = (ss: string): Supersector => {
     const found = supersectors.find((s) => s.code === ss);
     if (found === undefined) throw new Error(`supersector ${ss} has no row of its own`);
