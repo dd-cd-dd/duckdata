@@ -25,8 +25,7 @@ Loans acquired in 2020Q1 and how many have ever been 90 or more days delinquent:
 ```sql
 select count(distinct loan_identifier) as loans,
        count(distinct loan_identifier) filter (
-           where current_loan_delinquency_status not in ('', 'XX')
-             and try_cast(current_loan_delinquency_status as integer) >= 3
+           where try_cast(current_loan_delinquency_status as integer) >= 3
        ) as ever_90_days
 from lake.raw.fanniemae.sflp.performance
 where filename = '2020Q1';
