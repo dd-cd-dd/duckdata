@@ -136,7 +136,7 @@ COLUMNS: Final[tuple[str, ...]] = (
 )
 """The 114 pipe-separated fields, in position order: 1-110 the 5/15/2025 glossary's names in
 snake_case (94, "Index", is ``arm_index``: ``index`` is a DuckDB keyword), 111-113 from Fannie Mae's
-credit score notice (unverified), 114 unnamed and observed empty."""
+credit score notice (unverified), 114 unnamed and empty but on 723 rows of 2026Q2."""
 FILENAME: Final = "filename"
 """The partition column the sink adds to every row: the quarter file's name (``2020Q1``)."""
 SCHEMA: Final = pl.Schema(

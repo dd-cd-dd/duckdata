@@ -170,7 +170,7 @@ def sflp_fetch(*names: str, cache: Path = CACHE_ROOT, force: bool = False) -> No
     """Download Fannie Mae SFLP quarter files and sink each into lake.raw.fanniemae.sflp.
 
     With no names this fetches EVERYTHING published: every acquisition quarter from 2000Q1 to the
-    current one (about 106 files, an estimated 60-100 GB of zips and 3 billion rows), then checks
+    current one (106 files, 65 GB of zips and 3.4 billion rows in December 2026), then checks
     the listing (no gap, 2000Q1 there, the latest at most 3 quarters old) and that the lake holds
     exactly the quarters listed, each from the upload seen. Every release restates every file, so
     after one every quarter downloads again.

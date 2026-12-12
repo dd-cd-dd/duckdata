@@ -117,7 +117,7 @@ Positions 1-110 from the [Glossary and File Layout](https://capitalmarkets.fanni
 | 111 | `origination_classic_fico` | Origination Classic FICO (name unverified) | 9(3) | ✓ from December 2025 activity (April 2026 release) |
 | 112 | `issuance_classic_fico` | Issuance Classic FICO (name unverified) |  | NA |
 | 113 | `current_classic_fico` | Current Classic FICO (name unverified) |  | NA |
-| 114 | `position_114` | Unknown: added by late 2026, name not yet read |  | Observed empty |
+| 114 | `position_114` | Unknown: added by late 2026, name not yet read |  | Empty but on 723 rows of `2026Q2` (periods `052026`, `062026`): a three-digit number, 560 to 850 |
 
 Columns the sink adds:
 

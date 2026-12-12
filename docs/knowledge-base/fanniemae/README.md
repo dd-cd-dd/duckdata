@@ -9,7 +9,7 @@ Fannie Mae is a US government-sponsored enterprise, in federal conservatorship s
 Overview and quirks: [sflp/README.md](sflp/README.md); every field: [sflp_data_dictionary.md](sflp/sflp_data_dictionary.md). No clean table yet. On a local `duckdata.open_lake()` connection the table is `lake.raw.fanniemae.sflp.performance`; it is never in the published lake.
 
 ### Raw Data: `duckdata.raw.fanniemae.sflp.performance`
-One row per loan per monthly reporting period, the 114 pipe fields as text, partitioned by `filename`, the acquisition quarter (`2000Q1` on). An estimated 3 billion rows (unverified until the first full pull).
+One row per loan per monthly reporting period, the 114 pipe fields as text, partitioned by `filename`, the acquisition quarter (`2000Q1` on). 3,407,451,404 rows in 106 quarters as uploaded 2026-08-06 (28.3 GB of parquet).
 
 [Knowledge Base](sflp/sflp_data_dictionary.md)
 
