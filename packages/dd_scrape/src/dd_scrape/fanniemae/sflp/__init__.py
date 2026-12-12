@@ -55,7 +55,6 @@ __all__ = [
     "AUTH_URL",
     "BYTES",
     "COLUMNS",
-    "FIRST",
     "SCHEMA",
     "TABLE",
     "TAIL_BYTES",
