@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
-  import type { Occupation } from "../data";
+  import { ink } from "../../../palette";
+  import { familyOf, type Occupation } from "../data";
   import { formatDollars, formatJobs, formatK } from "../format";
   import Tip from "../Tip.svelte";
   import { shorten, spread } from "./model";
@@ -17,7 +17,6 @@
     groups: ReadonlyMap<string, string>;
   } = $props();
 
-  const BLUE = plotly.categorical[0];
   const ROW = 20;
   const AXIS = 30;
   /** Highest median first. */
@@ -97,8 +96,8 @@
 <div class="space-y-2">
   <p class="inline-flex items-center gap-2 text-xs text-[#666]">
     <svg width="44" height="14" aria-hidden="true">
-      <rect x="0" y="5" width="44" height="4" rx="2" fill={BLUE} fill-opacity="0.35" />
-      <rect x="11" y="2" width="22" height="10" rx="2" fill={BLUE} />
+      <rect x="0" y="5" width="44" height="4" rx="2" fill={ink.secondary} fill-opacity="0.35" />
+      <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.secondary} />
       <rect x="19" y="0" width="2" height="14" fill={ink.primary} />
     </svg>
     10th to 90th percentile, 25th to 75th, median. Right: the 90th percentile as a multiple of the 10th.
@@ -137,6 +136,7 @@
     {@render axis(false)}
     {#each listed as o (o.code)}
       {@const total = o === all}
+      {@const color = familyOf(o.code).color}
       {@const dim = active !== undefined && active !== o && !overlaps(o, active)}
       {@const y = ROW / 2}
       <div
@@ -186,7 +186,7 @@
               width={x(o.p90) - x(o.p10)}
               height="4"
               rx="2"
-              fill={total ? ink.axis : BLUE}
+              fill={total ? ink.axis : color}
               fill-opacity={total ? 1 : 0.35}
             />
             <rect
@@ -195,7 +195,7 @@
               width={x(o.p75) - x(o.p25)}
               height="10"
               rx="2"
-              fill={total ? ink.mixed : BLUE}
+              fill={total ? ink.mixed : color}
             />
             <rect x={x(o.median) - 1} y={y - 7} width="2" height="14" fill={ink.primary} />
           </g>
@@ -223,7 +223,7 @@
         <p class="font-semibold">{a.name}</p>
         <p class="text-[#666]">
           {a === all
-            ? "Every wage and salary job in the US"
+            ? "Every wage-and-salary job in the US"
             : `${groups.get(a.code.slice(0, 2)) ?? ""} · ${formatJobs(a.jobs)} jobs`}
         </p>
         <dl class="mt-1.5 grid grid-cols-[1fr_auto] gap-x-3 tabular-nums">

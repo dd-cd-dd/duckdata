@@ -46,7 +46,7 @@
 </script>
 
 <Frame
-  title="Public against private pay for the same occupation"
+  title="Same job, public or private employer"
   deck="One dot per detailed occupation, May {YEAR}. Across is what private employers pay its median worker; up or down is how much more or less government pays its own (both log scales). Dot area is public jobs; the black line is the typical occupation at each level of private pay."
   {load}
   reading="public and private pay for every occupation"
@@ -58,8 +58,8 @@
     <Choice label="Public side" options={SIDES} bind:value={side} />
     <Chart {sectors} {side} who={WHO[side]} />
     <p class="text-sm text-[#666]">
-      Left of about $75k nearly every dot is green: government pays more than private employers for
-      the same work, firefighters by more than half. The premium fades through the $80ks and
+      Left of about $75K nearly every dot is green: government pays more than private employers for
+      the same work, firefighters by more than half. The premium fades as private pay rises and
       reverses at the top, where private employers pay lawyers, executives and physicians far more.
       The grey lines are the levels of government: federal pays more almost everywhere, state falls
       steepest, and local, with two thirds of public jobs, is close to the whole.

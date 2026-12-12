@@ -1,10 +1,11 @@
 <script lang="ts">
   import { YEAR } from "../data";
   import { formatCount, formatDollars, formatJobs, formatK, formatPercent } from "../format";
+  import FamilyKey from "../FamilyKey.svelte";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { FAMILIES, bandLabel, loadPay, type Pay } from "./load";
+  import { bandLabel, loadPay, type Pay } from "./load";
 
   const load = loadPay();
   /** The second cluster of May 2025, from registered nurses up to general managers. */
@@ -33,26 +34,19 @@
 
 <Frame
   title="Where the jobs are on the pay scale"
-  deck="Every detailed occupation in May {YEAR}, placed in a $5k band by its median annual pay (highest at the top). Each block is one occupation; its length is its number of jobs."
+  deck="Every detailed occupation in May {YEAR}, placed in a $5K band by its median annual pay (highest at the top). Each block is one occupation; its length is its number of jobs."
   {load}
   reading="jobs and pay for every occupation"
   height="h-[920px] md:h-[820px]"
 >
   {#snippet children(pay: Pay)}
     <p class="text-sm">{takeaway(pay)}</p>
-    <ul class="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-      {#each FAMILIES as f (f.label)}
-        <li class="inline-flex items-center gap-1.5">
-          <span class="inline-block size-2.5 rounded-sm" style:background-color={f.color}></span>
-          {f.label}
-        </li>
-      {/each}
-    </ul>
+    <FamilyKey />
     <Chart {pay} />
     <p class="text-sm text-[#666]">{caption(pay)}</p>
     <p class="text-xs text-[#666]">
-      Wage-and-salary jobs (no self-employed), nominal pay; a median is the middle of an
-      occupation's own pay. Colours are Census's summary groups of the 22 SOC major groups. Left
+      A median is the middle of an occupation's own pay. The colours are Census's four summary
+      groups of the 22 major occupation groups, the same in every chart of occupations below. Left
       out: {pay.hourly.length} occupations paid by the hour with no annual figure ({pay.hourly
         .map((d) => (d.name.split(",")[0] ?? d.name).toLowerCase())
         .join(", ")}; {formatJobs(pay.hourly.reduce((sum, d) => sum + d.jobs, 0))} jobs).

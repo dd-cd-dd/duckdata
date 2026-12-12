@@ -43,11 +43,11 @@
       the right: office, sales and food work take about the same share of jobs everywhere.
     </p>
     <p class="text-xs text-[#666]">
-      Wage and salary jobs; no self-employed, and no crop or livestock farms, so farming is mostly
-      farm labour hired through other employers. The District of Columbia, a city, is shown apart
-      and coloured at the clamp (½× to 2×); the tooltip has its true values. Guam, Puerto Rico and
-      the Virgin Islands are left out. A signature occupation needs {formatCount(FLOOR)} jobs in the state;
-      residual "all other" occupations are left out.
+      No self-employed and no crop or livestock farms are counted, so farming is mostly farm labour
+      hired through other employers. The District of Columbia, a city, is shown apart and coloured
+      at the clamp (½× to 2×); the tooltip has its true values. Guam, Puerto Rico and the Virgin
+      Islands are left out. A signature occupation needs {formatCount(FLOOR)} jobs in the state; residual
+      "all other" occupations are left out.
     </p>
     <TableView count={grid.states.length} noun="states">
       <thead>

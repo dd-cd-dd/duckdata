@@ -1,6 +1,7 @@
 <script lang="ts">
   import Choice from "../Choice.svelte";
   import { YEAR, loadOccupations, median, type Occupation, type Occupations } from "../data";
+  import FamilyKey from "../FamilyKey.svelte";
   import { formatK } from "../format";
   import Frame from "../Frame.svelte";
   import Chart from "./Chart.svelte";
@@ -51,12 +52,12 @@
     {@const rows = select(ranges, selection)}
     <p class="text-sm">{takeaway(ranges)}</p>
     <Choice label="Show" options={SELECTIONS} bind:value={selection} />
+    <FamilyKey />
     <Chart {rows} all={ranges.all} groups={ranges.majors} />
     <p class="text-sm text-[#666]">{caption(ranges, rows)}</p>
     <p class="text-xs text-[#666]">
       Percentiles are of jobs, not people, and annual pay is the hourly rate times 2,080 hours, so
-      part-time work looks better paid per year than it is. Wage and salary jobs only; nominal
-      dollars.
+      part-time work looks better paid per year than it is.
     </p>
   {/snippet}
 </Frame>

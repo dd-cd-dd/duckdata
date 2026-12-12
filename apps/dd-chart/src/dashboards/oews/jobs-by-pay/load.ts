@@ -1,47 +1,22 @@
-import { ink, plotly } from "../../../palette";
-import { loadOccupations, type Occupation, type Occupations } from "../data";
+import {
+  FAMILIES,
+  familyOf,
+  loadOccupations,
+  type Family,
+  type Occupation,
+  type Occupations,
+} from "../data";
 import { formatK, sentenceCase } from "../format";
 
-/** Bands are $5k wide; every median at or above this falls in one last band. */
+/** Bands are $5K wide; every median at or above this falls in one last band. */
 export const BAND = 5_000;
 export const TAIL = 200_000;
-
-/**
- * Census's four summary groups of the 22 SOC major groups (natural resources, construction and
- * maintenance merged with production and transport), in the order the bars stack them.
- */
-export const FAMILIES: readonly {
-  readonly label: string;
-  /** SOC major groups 11 to 53 by their first two digits. */
-  readonly from: number;
-  readonly to: number;
-  readonly color: string;
-  /** In-block label ink, by the fill's luminance. */
-  readonly text: string;
-}[] = [
-  { label: "Service", from: 31, to: 39, color: plotly.categorical[3], text: ink.surface },
-  { label: "Sales and office", from: 41, to: 43, color: plotly.categorical[2], text: ink.primary },
-  {
-    label: "Construction, production and transport",
-    from: 45,
-    to: 53,
-    color: plotly.categorical[1],
-    text: ink.surface,
-  },
-  {
-    label: "Management and professional",
-    from: 11,
-    to: 29,
-    color: plotly.categorical[0],
-    text: ink.surface,
-  },
-];
 
 /** A detailed occupation as a block: its label and its family. */
 export interface Block extends Occupation {
   /** A short form for the big ones, else the title up to its first comma, in sentence case. */
   readonly short: string;
-  readonly family: (typeof FAMILIES)[number];
+  readonly family: Family;
 }
 
 /** One pay band: the occupations whose median falls in [lo, hi), by family then by size. */
@@ -105,13 +80,11 @@ const SHORT: ReadonlyMap<string, string> = new Map([
 export async function loadPay(): Promise<Pay> {
   const { all, detailed, hourly } = await loadOccupations();
   const occupations = detailed
-    .flatMap((o): Block[] => {
-      const major = Number(o.code.slice(0, 2));
-      const family = FAMILIES.find((f) => major >= f.from && major <= f.to);
-      if (family === undefined) return [];
-      const short = SHORT.get(o.code) ?? sentenceCase(o.name.split(",")[0] ?? o.name);
-      return [{ ...o, short, family }];
-    })
+    .map((o): Block => ({
+      ...o,
+      short: SHORT.get(o.code) ?? sentenceCase(o.name.split(",")[0] ?? o.name),
+      family: familyOf(o.code),
+    }))
     .toSorted((a, b) => b.median - a.median);
 
   const floor = Math.floor(Math.min(...occupations.map((o) => o.median)) / BAND) * BAND;

@@ -5,7 +5,8 @@
   // is all occupations together. Both axes and the dot scale hold across periods, so switching
   // period moves the dots and nothing else.
   import { scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink } from "../../../palette";
+  import { familyOf } from "../data";
   import { formatChange, formatDollars, formatJobs, formatK, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import {
@@ -282,7 +283,7 @@
               cx={d.x}
               cy={d.y}
               r={d.r}
-              fill={plotly.categorical[0]}
+              fill={familyOf(d.o.code).color}
               fill-opacity={NAMED[d.o.code] === undefined ? 0.45 : 0.85}
               stroke={ink.surface}
               stroke-width="1"

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ink, plotly } from "../../../palette";
+  import { ink } from "../../../palette";
+  import FamilyKey from "../FamilyKey.svelte";
   import { formatChange, formatJobs } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
@@ -75,14 +76,8 @@
 >
   {#snippet children(data: Groups)}
     <p class="text-sm">{takeaway(data)}</p>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#191919]">
-      <span class="inline-flex items-center gap-1.5">
-        <span
-          class="inline-block h-0.5 w-4 rounded-full"
-          style:background-color={plotly.categorical[0]}
-        ></span>
-        Group, in today's classification
-      </span>
+    <FamilyKey />
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
       <span class="inline-flex items-center gap-1.5">
         <svg width="16" height="4" aria-hidden="true"
           ><line
@@ -90,7 +85,7 @@
             x2="15"
             y1="2"
             y2="2"
-            stroke={plotly.categorical[0]}
+            stroke={ink.tinted}
             stroke-width="1.5"
             stroke-dasharray="0.1 3.5"
             stroke-linecap="round"
@@ -121,7 +116,7 @@
       stock clerks as transportation: read naively they show a boom and a collapse that never happened,
       so the solid lines count those jobs in their new group in every year. The rule at May
       {NEW_ESTIMATOR} is a new estimator: part of management's jump that year is general and operations
-      managers coded differently, not new managers. Point at a panel to read every group in that May.
+      managers coded differently, not new managers. Hover a panel to read every group in that May.
     </p>
     <TableView count={data.groups.length} noun="groups">
       <thead>

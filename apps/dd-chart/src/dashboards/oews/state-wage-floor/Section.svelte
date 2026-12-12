@@ -19,8 +19,9 @@
 
   /** How many states at each end of the last May's floor are drawn in colour and named. */
   const EDGE = 3;
-  const HIGH = plotly.categorical[0];
-  const LOW = plotly.categorical[1];
+  // The page's green for more and pink for less, as in the industry, public and state charts.
+  const HIGH = plotly.diverging[9];
+  const LOW = plotly.diverging[1];
 
   const edgesOf = (f: Floor): ReadonlyMap<string, string> =>
     new Map([

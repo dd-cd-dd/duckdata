@@ -71,9 +71,9 @@
       it into its industries: most turn out to be several single-minded industries side by side.
     </p>
     <p class="text-xs text-[#666]">
-      Wage and salary jobs. Public schools and hospitals are in education and health care; the
-      Postal Service is in transportation. A dash is a pair BLS published no share for, so a row can
-      add up to a little less than 100%.
+      Public schools and hospitals are in education and health care; the Postal Service is in
+      transportation. A dash is a pair BLS published no share for, so a row can add up to a little
+      less than 100%.
     </p>
   {/snippet}
 </Frame>

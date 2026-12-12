@@ -1,12 +1,56 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../access";
+import { ink, plotly } from "../../palette";
 
 /**
  * May 2025, the dashboard's cross-section: the first May in which BLS publishes the top of every
- * wage distribution. Through May 2024 a wage above a ceiling (about $236k in 2022-24) is a null
+ * wage distribution. Through May 2024 a wage above a ceiling (CEILING in 2022-24) is a null
  * flagged as top-coded, which hides the best-paid occupations' medians and percentiles.
  */
 export const YEAR = 2025;
+/** The annual wage BLS published nothing above in May 2022 to 2024: $115 an hour for 2,080 hours. */
+export const CEILING = 239_200;
+
+/** One of Census's four summary groups of the 22 SOC major groups. */
+export interface Family {
+  readonly label: string;
+  /** SOC major groups 11 to 53 by their first two digits. */
+  readonly from: number;
+  readonly to: number;
+  /** The family's colour in every chart whose marks are occupations or major groups. */
+  readonly color: string;
+  /** Label ink on that colour, by its luminance. */
+  readonly text: string;
+}
+
+/**
+ * Census's four summary groups (natural resources, construction and maintenance merged with
+ * production and transport), in the order the pay ladder stacks them.
+ */
+export const FAMILIES: readonly [Family, Family, Family, Family] = [
+  { label: "Service", from: 31, to: 39, color: plotly.categorical[3], text: ink.surface },
+  { label: "Sales and office", from: 41, to: 43, color: plotly.categorical[2], text: ink.primary },
+  {
+    label: "Construction, production and transport",
+    from: 45,
+    to: 53,
+    color: plotly.categorical[1],
+    text: ink.surface,
+  },
+  {
+    label: "Management and professional",
+    from: 11,
+    to: 29,
+    color: plotly.categorical[0],
+    text: ink.surface,
+  },
+];
+
+/** The family of an occupation or major group by its SOC code; every published code is in one. */
+export function familyOf(code: string): Family {
+  const major = Number(code.slice(0, 2));
+  return FAMILIES.find((f) => major >= f.from && major <= f.to) ?? FAMILIES[3];
+}
 
 /** Short names of the 22 SOC major groups, by their first two digits. */
 export const GROUPS: ReadonlyMap<string, string> = new Map([

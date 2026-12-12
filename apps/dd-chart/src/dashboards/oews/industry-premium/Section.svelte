@@ -57,7 +57,7 @@
       premium is the job-weighted average ratio of a sector's median to the national median for the
       same occupation. A premium for the same occupation, not the same worker: seniority, region and
       the exact work still differ. Government excludes public schools and hospitals, which are in
-      education and health care. Wage-and-salary jobs, nominal pay.
+      education and health care.
     </p>
     <TableView count={premium.sectors.length} noun="sectors">
       <thead>

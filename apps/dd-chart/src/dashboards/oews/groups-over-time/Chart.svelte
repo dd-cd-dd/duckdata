@@ -1,6 +1,7 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink } from "../../../palette";
+  import { familyOf } from "../data";
   import { formatChange, formatJobs } from "../format";
   import Tip from "../Tip.svelte";
   import { MOVED_IN, NEW_ESTIMATOR, PANDEMIC, at, type Group, type Groups } from "./model";
@@ -9,7 +10,6 @@
   // jobs in the first May). The pointer picks a year for every panel and a group for the tooltip.
   let { data, year = $bindable() }: { data: Groups; year: number } = $props();
 
-  const LINE = plotly.categorical[0];
   const GUTTER = 34;
   const GAP = { x: 14, y: 8 } as const;
   const HEAD = 18;
@@ -127,6 +127,7 @@
         {@const o = origin(i)}
         {@const p = at(g, year)}
         {@const below = i + cols >= data.groups.length}
+        {@const color = familyOf(g.code).color}
         <g transform="translate({o.x},{o.y})">
           <text x={0} y={12} class="text-[12px] font-medium" fill={ink.primary}>{g.short}</text>
           <text
@@ -168,7 +169,7 @@
               <path
                 d={published(g)}
                 fill="none"
-                stroke={LINE}
+                stroke={color}
                 stroke-width={1.5}
                 stroke-dasharray="0.1 3.5"
                 stroke-linecap="round"
@@ -178,7 +179,7 @@
             <path
               d={comparable(g)}
               fill="none"
-              stroke={LINE}
+              stroke={color}
               stroke-width={2}
               stroke-linejoin="round"
               stroke-linecap="round"
@@ -188,7 +189,7 @@
                 cx={xs(p.year)}
                 cy={ys(p.index)}
                 r={pointed === g ? 4.5 : 3}
-                fill={LINE}
+                fill={color}
                 stroke={ink.surface}
                 stroke-width={1.5}
               />

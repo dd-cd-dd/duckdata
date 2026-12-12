@@ -13,8 +13,8 @@ export const formatJobs = (n: number): string => compact.format(n);
 /** Whole dollars: "$50,980". */
 export const formatDollars = (n: number): string => `$${exact.format(Math.round(n))}`;
 
-/** Whole thousands of dollars, for axes and prose: "$35k", "$742k". */
-export const formatK = (n: number): string => `$${String(Math.round(n / 1000))}k`;
+/** Whole thousands of dollars, for axes and prose, with the K of the compact counts: "$35K". */
+export const formatK = (n: number): string => `$${String(Math.round(n / 1000))}K`;
 
 /** A ratio as a signed change: 1.8 is "+80%", 0.91 is "−9%", 1 is "0%". */
 export function formatChange(ratio: number): string {

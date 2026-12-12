@@ -1,6 +1,7 @@
 <script lang="ts">
   import Choice from "../Choice.svelte";
-  import { formatChange, formatCount, formatDollars, formatJobs, formatPercent } from "../format";
+  import FamilyKey from "../FamilyKey.svelte";
+  import { formatChange, formatCount, formatDollars, formatJobs } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Panel from "./Panel.svelte";
@@ -14,7 +15,8 @@
   function takeaway(p: Period): string {
     const [lo, hi] = [p.tenths[0], p.tenths.at(-1)];
     if (lo === undefined || hi === undefined) return "";
-    const rise = (ratio: number) => formatPercent(Math.abs(ratio - 1));
+    // Whole percentages, as the steps' own labels on the chart read.
+    const rise = (ratio: number) => `${String(Math.round(Math.abs(ratio - 1) * 100))}%`;
     const up = (ratio: number) => `${ratio >= 1 ? "up" : "down"} ${rise(ratio)}`;
     return `From ${String(p.from)} to ${String(p.to)}, median pay rose ${rise(lo.payRatio)} in the lowest-paid tenth of occupations and ${rise(hi.payRatio)} in the highest-paid, against ${rise(p.all.payRatio)} for the median job. Jobs ${hi.jobsRatio > lo.jobsRatio ? "did the opposite" : "followed"}: ${up(lo.jobsRatio)} in the lowest tenth, ${up(hi.jobsRatio)} in the highest.`;
   }
@@ -58,6 +60,7 @@
         options={periods.map((p, i) => ({ value: i, label: `${String(p.from)}–${String(p.to)}` }))}
         bind:value={chosen}
       />
+      <FamilyKey />
       <input
         class="sr-only"
         type="range"
@@ -108,9 +111,10 @@
         {formatChange(period.all.payRatio)}, not against zero. {formatCount(
           period.occupations.length,
         )}
-        detailed occupations keep the same code and name from {period.from} to {period.to}; a code
-        that kept its name through the 2018 reclassification may still have changed what it covers,
-        so single dots are less sure than the cloud.{topCoded.length > 0
+        detailed occupations keep the same code and name from {period.from} to {period.to} (May 2011 is
+        left out: it was published in an older, hybrid classification); a code that kept its name through
+        the 2018 reclassification may still have changed what it covers, so single dots are less sure
+        than the cloud.{topCoded.length > 0
           ? ` Left out: ${list(topCoded)}, whose median was top-coded in ${String(period.from)} or ${String(period.to)}`
           : ""}{hourly.length > 0
           ? `${topCoded.length > 0 ? "; " : " Left out: "}${list(hourly)}, paid by the hour with no annual figure`
