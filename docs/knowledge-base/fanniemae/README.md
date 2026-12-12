@@ -1,12 +1,12 @@
 # Fannie Mae: Federal National Mortgage Association
 
-Fannie Mae is a US government-sponsored enterprise, in federal conservatorship since 2008, that buys single-family and multifamily mortgages from lenders, pools them into mortgage-backed securities it guarantees, and since 2013 transfers part of their credit risk to private investors. To price that risk it publishes the loan-level history of the loans it acquired: what each loan looked like at origination and how it performed month by month until it paid off, was repurchased or ended in a credit event. The data is administrative, Fannie Mae's own servicing records for the loans in a defined population, not a sample or a market-wide count. This lake holds one Fannie Mae dataset, the primary Single-Family Loan Performance files, in the raw layer only and in the local lake only: its licence forbids redistribution, so the published lake at `lake.mallard.fish` does not carry it.
+Fannie Mae is a US government-sponsored enterprise, in federal conservatorship since 2008, that buys single-family and multifamily mortgages from lenders, pools them into mortgage-backed securities it guarantees, and since 2013 transfers part of their credit risk to private investors. To price that risk it publishes the loan-level history of the loans it acquired: what each loan looked like at origination and how it performed month by month until it paid off, was repurchased or ended in a credit event. The data is administrative, Fannie Mae's own servicing records for the loans in a defined population, not a sample or a market-wide count. This lake holds one Fannie Mae dataset, the primary Single-Family Loan Performance files, in the raw layer only.
 
 - [SFLP: Single-Family Loan Performance](#sflp-single-family-loan-performance): monthly history of fixed-rate loans acquired from 2000, quarterly
 
 ## SFLP: Single-Family Loan Performance
 
-Overview and quirks: [sflp/README.md](sflp/README.md); every field: [sflp_data_dictionary.md](sflp/sflp_data_dictionary.md). No clean table yet. On a local `duckdata.open_lake()` connection the table is `lake.raw.fanniemae.sflp.performance`; it is never in the published lake.
+Overview and quirks: [sflp/README.md](sflp/README.md); every field: [sflp_data_dictionary.md](sflp/sflp_data_dictionary.md). No clean table yet. On a local `duckdata.open_lake()` connection the table is `lake.raw.fanniemae.sflp.performance`.
 
 ### Raw Data: `duckdata.raw.fanniemae.sflp.performance`
 One row per loan per monthly reporting period, the 114 pipe fields as text, partitioned by `filename`, the acquisition quarter (`2000Q1` on). 3,407,451,404 rows in 106 quarters as uploaded 2026-08-06 (28.3 GB of parquet).

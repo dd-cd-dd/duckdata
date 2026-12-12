@@ -24,8 +24,7 @@ PAGES_ASSET_LIMIT: Final = 25 * 1024 * 1024
 """Cloudflare Pages refuses a deployment holding any file over 25 MiB."""
 
 UNPUBLISHED: Final = ("raw.fanniemae", "data.fanniemae")
-"""Fannie Mae's dataset terms forbid distribution to third parties without its written consent:
-these schemas stay in the local lake. ``build`` drops them from the published catalog before it
+"""Schemas that stay in the local lake. ``build`` drops them from the published catalog before it
 expires snapshots, so none of their files is staged, and ``verify`` skips them on both sides."""
 
 INLINED_TYPES: Final = {

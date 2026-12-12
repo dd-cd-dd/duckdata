@@ -15,6 +15,6 @@ __all__ = ["app", "sflp"]
 app: Final = App(
     name="fanniemae",
     help="Fannie Mae files into lake.raw.fanniemae: the Single-Family Loan Performance quarter "
-    "files (sflp) into lake.raw.fanniemae.sflp, local only (the licence forbids redistribution).",
+    "files (sflp) into lake.raw.fanniemae.sflp.",
 )
 app.command(sflp.app)

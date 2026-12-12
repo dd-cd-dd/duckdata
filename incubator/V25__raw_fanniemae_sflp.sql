@@ -134,7 +134,7 @@ comment on table lake.raw.fanniemae.sflp.performance is
 
 One row per loan per monthly reporting period, 114 pipe fields,
 one filename partition per acquisition-quarter file (2000Q1 on).
-Every release restates every file. Local only: not published.';
+Every release restates every file.';
 
 -- By filename: the sink replaces one quarter file's partition. Last, as the linter's duckdb
 -- dialect stops at the first set partitioned by.

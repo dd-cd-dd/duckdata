@@ -94,7 +94,7 @@ def test_build_refuses_an_oversized_file(published: Path, monkeypatch: pytest.Mo
 def test_build_leaves_unpublished_schemas_local(
     published: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A schema in ``UNPUBLISHED`` (a licence keeps it local) is dropped from the published
+    """A schema in ``UNPUBLISHED`` is dropped from the published
     catalog before its snapshots expire, so none of its files is staged; ``verify`` skips it on
     both sides and the local lake keeps its rows."""
     monkeypatch.setattr(dd_flock, "UNPUBLISHED", ("other",))

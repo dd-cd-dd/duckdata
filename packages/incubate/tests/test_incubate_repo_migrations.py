@@ -81,7 +81,7 @@ def test_each_declared_raw_table_is_what_its_sink_writes() -> None:
                 ).fetchall()
                 if null == "YES"
             } == nullable & set(schema), name
-        # V25: zstd for the Fannie Mae raw rows, which are never published
+        # V25: zstd for the Fannie Mae raw rows
         assert ("parquet_compression", "zstd", "raw.fanniemae.sflp") in con.sql(
             "select option_name, value, scope_entry from ducklake_options('lake')"
         ).fetchall()

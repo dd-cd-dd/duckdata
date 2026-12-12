@@ -2,7 +2,7 @@
 
 Index: <https://capitalmarkets.fanniemae.com/credit-risk-transfer/single-family-credit-risk-transfer/fannie-mae-single-family-loan-performance-data> (landing page, FAQs and file layout). Programs fetch the files from the Developer Portal's public API; people use [Data Dynamics](https://loanperformancedata.fanniemae.com/lppub/downloadMonthly.html) behind a login.
 
-Raw lake table: `duckdata.raw.fanniemae.sflp.performance`: the 114 pipe fields of the file as text (`incubator/V25__raw_fanniemae_sflp.sql`, `dd_scrape.fanniemae.sflp.COLUMNS`), plus `filename` and the three [lineage columns](#lineage-columns). One `filename` partition per acquisition-quarter file (`2000Q1` ... `2026Q2`). **Local only**: the licence forbids redistribution, so `dd_flock` leaves the schema out of the published lake ([licence](README.md)).
+Raw lake table: `duckdata.raw.fanniemae.sflp.performance`: the 114 pipe fields of the file as text (`incubator/V25__raw_fanniemae_sflp.sql`, `dd_scrape.fanniemae.sflp.COLUMNS`), plus `filename` and the three [lineage columns](#lineage-columns). One `filename` partition per acquisition-quarter file (`2000Q1` ... `2026Q2`).
 
 The primary Single-Family Loan Performance dataset is the monthly history of the fixed-rate, fully amortizing, full-documentation single-family loans Fannie Mae acquired from 2000-01-01 (terms of 5 to under 35 years; ARMs, balloons, interest-only, government-insured, HARP, Refi Plus, Alt-A and some others excluded, FAQ Q2). One file per acquisition quarter holds one row per loan per monthly reporting period, origination fields repeated on every row. Every quarterly release restates every file. Scale, observed 2026-12-12: 106 files, 65.1 GB zipped, 968 GB uncompressed, 3,407,451,404 rows, 28.3 GB of parquet in the lake. The largest file is `2003Q3` (a 2.52 GB zip of a 40.7 GB member, 150,565,911 rows), the smallest `2026Q2` (606,382 rows). Meaning of the fields: [knowledge base](../../knowledge-base/fanniemae/sflp/README.md). Producer overview: [Fannie Mae](README.md).
 
@@ -66,7 +66,7 @@ Every source field is `varchar`, verbatim: dates are `MMYYYY`, numbers fixed-poi
 
 ## Access
 
-Credentials, the network edge, the licence and the published limits are the producer's: [README](README.md).
+Credentials, the network edge and the published limits are the producer's: [README](README.md).
 
 | Item | Value |
 |---|---|
