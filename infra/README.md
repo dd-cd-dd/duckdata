@@ -3,7 +3,8 @@
 OpenTofu configuration for the `mallard.fish` zone: six Cloudflare Pages sites, each an instance of
 [`modules/pages_site`](modules/pages_site/README.md), plus the zone rules and the Worker that make
 the lake cacheable and readable cross-origin, and `us-proxy`, a Worker placed in the US that fetches
-`https://<host>/<path>` for a request of `<us_proxy output><host>/<path>`. State is kept in the `tfstate` R2 bucket, which was
+`https://<host>/<path>` for a request of `<us_proxy output><host>/<path>` (the Fannie Mae scraper's link
+requests, when `FANNIE_MAE_PROXY` in `.env` holds that output). State is kept in the `tfstate` R2 bucket, which was
 created by hand and is not managed here.
 
 ```sh

@@ -43,6 +43,7 @@ LAST_MODIFIED: Final = "Wed, 28 Oct 2026 12:00:00 GMT"
 MODIFIED: Final = datetime(2026, 10, 28, 12, 0, 0, tzinfo=UTC)
 MINTED: Final = "TOKENVALUE"
 SIGNATURE: Final = "SECRETSIG"
+PROXY: Final = "https://us-proxy.test/PROXYTOKEN/"
 NOW: Final = datetime(2001, 2, 15, 9, 0, 0, tzinfo=UTC)
 """The frozen clock of the CLI tests: the walk is 2000Q1..2001Q1."""
 
@@ -64,7 +65,8 @@ def s3(name: str) -> str:
 
 class Source(HTTPAdapter):
     """PingOne, the API and S3 in memory: ``zips[quarter]`` is published, served with
-    ``modified[quarter]`` (default ``LAST_MODIFIED``); any other quarter's link is a 404."""
+    ``modified[quarter]`` (default ``LAST_MODIFIED``); any other quarter's link is a 404. A request
+    of ``PROXY`` is answered as the URL after it, and recorded in ``sent`` as it was sent."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -111,17 +113,18 @@ class Source(HTTPAdapter):
         headers: dict[str, str] = {
             k: v for k, v in request.headers.items() if isinstance(k, str) and isinstance(v, str)
         }
+        url: str = request.url.replace(PROXY, "https://")
         kind: Kind = (
             "token"
-            if request.url == sflp.AUTH_URL
+            if url == sflp.AUTH_URL
             else "link"
-            if request.url.startswith(sflp.API_BASE)
+            if url.startswith(sflp.API_BASE)
             else "tail"
             if headers.get("Range", "").startswith("bytes=-")
             else "body"
         )
         self.sent.append((kind, request.url, headers))
-        reply: Reply = self.reply(kind, request.url, headers)
+        reply: Reply = self.reply(kind, url, headers)
         if self.faults.get(kind):
             reply = self.faults[kind].pop(0)(reply)
         raw = HTTPResponse(
@@ -579,6 +582,32 @@ def test_a_4xx_from_any_host_stops_the_run_before_another_request(
         assert SIGNATURE not in text
         assert MINTED not in text
     assert re.search(match, message)
+
+
+def test_only_the_link_goes_through_the_proxy_and_its_token_stays_out_of_every_message(
+    source: Source, lake: Lake, logs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FANNIE_MAE_PROXY", PROXY)
+    publish(source, "2000Q1")
+    source.faults["link"] = [lambda r: r, lambda _: Reply(403, {}, b"")]
+    cli.app(["fanniemae", "sflp", "fetch", "2000Q1"], result_action="return_value")
+    assert set(sflp.partitions()) == {"2000Q1"}
+    with pytest.raises(SystemExit) as stopped:
+        cli.app(["fanniemae", "sflp", "fetch", "2000Q1"])
+    proxied: str = f"{PROXY}{sflp.Quarter(2000, 1).url.removeprefix('https://')}"
+    assert [(kind, url.startswith(PROXY)) for kind, url, _ in source.sent] == [
+        ("token", False),
+        ("link", True),
+        ("tail", False),
+        ("body", False),
+        ("link", True),
+    ]
+    assert {url for kind, url, _ in source.sent if kind == "link"} == {proxied}
+    assert all(h["x-public-access-token"] == MINTED for k, _, h in source.sent if k == "link")
+    assert "403 Client Error" in str(stopped.value)
+    assert "us-proxy.test/<proxy token>/api.fanniemae.com" in str(stopped.value)
+    assert f"GET {proxied.replace('PROXYTOKEN', '<proxy token>')}" in logs
+    assert not any("PROXYTOKEN" in text for text in (str(stopped.value), *logs))
 
 
 def test_a_broken_body_is_retried_whole_with_a_fresh_link(

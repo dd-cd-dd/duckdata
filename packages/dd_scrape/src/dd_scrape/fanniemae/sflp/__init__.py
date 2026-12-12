@@ -9,7 +9,7 @@ Self-contained: its own sessions, retry and sink; the run model is ``dd_scrape._
 prints one record per line on stdout; progress and requests are loguru's, on stderr. The source's
 limits are unknown, so the first failure stops the run: nothing is skipped, and a rerun resumes
 at once (a landed quarter costs one link and one tail). No message carries a presigned URL's
-signature or the token.
+signature, the token or the proxy's token.
 """
 
 import re
@@ -46,6 +46,7 @@ from dd_scrape.fanniemae.sflp._source import (
     Served,
     credentials,
     download,
+    scrub,
     walk,
 )
 
@@ -73,7 +74,8 @@ app: Final = App(
     name="sflp",
     help="Fannie Mae's Single-Family Loan Performance files (one per acquisition quarter, 2000Q1 "
     "on) from its Developer Portal API into lake.raw.fanniemae.sflp.performance, one filename "
-    "partition per quarter. Needs FANNIE_MAE_CLIENT_ID and FANNIE_MAE_CLIENT_SECRET (.env).",
+    "partition per quarter. Needs FANNIE_MAE_CLIENT_ID and FANNIE_MAE_CLIENT_SECRET (.env), and "
+    "outside the US FANNIE_MAE_PROXY, the proxy the link requests go through.",
 )
 _FAILURES: Final = (
     OSError,
@@ -90,7 +92,8 @@ or the lake refusing the write. Each stops the run."""
 def _stopped(quarter: Quarter, left: int, e: BaseException) -> str:
     """The message that ends a run at ``quarter``, with what to do about a 4xx.
 
-    It quotes ``repr(e)`` with every URL query, a presigned URL's signature, as ``?<signature>``.
+    It quotes ``repr(e)`` with every URL query, a presigned URL's signature, as ``?<signature>``,
+    and without the proxy's token.
     """
     status: int | None = (
         e.response.status_code
@@ -100,7 +103,7 @@ def _stopped(quarter: Quarter, left: int, e: BaseException) -> str:
     refused: bool = isinstance(e, PermissionError) or (status is not None and 400 <= status < 500)
     return (
         f"stopped at {quarter.name} ({left} quarters not attempted): "
-        + re.sub(r"\?[^\s'\"<>]*", "?<signature>", repr(e))
+        + scrub(re.sub(r"\?[^\s'\"<>]*", "?<signature>", repr(e)))
         + (
             "; refused: do not rerun until the cause is fixed (a 429: wait, and ask Fannie Mae API "
             "support for the quota; a 401/403: the app's credentials or subscription)"
@@ -180,8 +183,9 @@ def sflp_fetch(*names: str, cache: Path = CACHE_ROOT, force: bool = False) -> No
     written. At most one API request per 36 s.
 
     The first failure stops the run with exit status 1 and names the quarter; nothing after it is
-    attempted. Rerun once its cause is fixed, but after a 429, 403, 401 or the edge's 400 only once
-    Fannie Mae's side is sorted out. Run from the repo root on a lake migrated through V25.
+    attempted. Rerun once its cause is fixed, but after a 429, 403 or 401 only once Fannie Mae's
+    side is sorted out, and after the edge's 400 only with FANNIE_MAE_PROXY set. Run from the repo
+    root on a lake migrated through V25.
 
     Parameters
     ----------

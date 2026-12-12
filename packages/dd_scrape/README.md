@@ -59,8 +59,10 @@ numbers below come from [docs/sourcing/fred/requests.md](../../docs/sourcing/fre
 
 - **Keyed, and the key kept to its host.** The `API` session's `Gate` mints a PingOne client-credentials token
   (`FANNIE_MAE_CLIENT_ID`, `FANNIE_MAE_CLIENT_SECRET`) and renews it `RENEW_BEFORE_S` (300 s) before it expires; it
-  goes only to `api.fanniemae.com`, in `x-public-access-token`. The `BYTES` session that reads S3 carries no
-  credential. No log or message holds the token or a presigned URL's query (written `?<signature>`).
+  goes only to `api.fanniemae.com`, in `x-public-access-token`: directly, or through our own `us-proxy` Worker
+  ([infra](../../infra/README.md)) when `FANNIE_MAE_PROXY` is set, as that host's edge refuses our network. The
+  `BYTES` session that reads S3 carries no credential and is never proxied. No log or message holds the token, the
+  proxy's token or a presigned URL's query (written `?<signature>`).
 - **Under the only published limit.** At most one API request starts per `API_INTERVAL_S` (36 s), retries included:
   100 an hour, the "100 files per hour" of the data's FAQ. S3 requests wait `BYTES_DELAY_S` (1 s) and go one at a
   time; never a HEAD, which a presigned GET URL refuses.

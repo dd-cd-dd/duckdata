@@ -2,9 +2,10 @@
 
 One request per acquisition quarter, ``GET {API_BASE}/years/{Y}/quarters/Q{n}`` with the raw token
 in ``x-public-access-token``, answers ``{"lphResponse": [{"s3Uri": <presigned S3 URL>}]}``; the URL
-is a zip holding one pipe-separated member. That contract is a third party's (loansight's
-``sample_quarters.sh``), unverified from here: every answer this module does not recognise stops
-the run. See ``docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md``.
+is a zip holding one pipe-separated member (observed 2026-12-12 for 2000Q1). Every answer this
+module does not recognise stops the run. The API's edge refuses networks outside the US, so the
+link request can go through a proxy (``_link_response``); the token and S3 requests never do. See
+``docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md``.
 
 Self-contained: its own sessions and retry, nothing from another source. Imports nothing from
 ``_lake``, which imports this.
@@ -189,6 +190,12 @@ class Gate(AuthBase):
         return r
 
 
+def scrub(text: str) -> str:
+    """``text`` without the proxy's token (the path of ``FANNIE_MAE_PROXY``): for logs, messages."""
+    token: str = urlsplit(os.environ.get("FANNIE_MAE_PROXY", "")).path.strip("/")
+    return text.replace(token, "<proxy token>") if token else text
+
+
 def _log_bytes(req: PreparedRequest | niquests.Response) -> None:
     """``BYTES``'s ``pre_request`` hook: the polite delay, then the request minus its signature.
 
@@ -209,11 +216,12 @@ API: Final = niquests.Session(
     auth=Gate(),
     timeout=60.0,
     retries=0,
-    hooks={"pre_request": [lambda req: logger.info(f"{req.method} {req.url}")]},
+    hooks={"pre_request": [lambda req: logger.info(scrub(f"{req.method} {req.url}"))]},
 )
 """The token and link requests. No retries of its own: a retry inside urllib3 would skip
-``Gate``'s spacing (its first is immediate), so ``RETRY`` repeats the whole attempt instead. API
-URLs carry no secret; the token travels in a header, never logged."""
+``Gate``'s spacing (its first is immediate), so ``RETRY`` repeats the whole attempt instead. The
+token travels in a header, never logged; the one secret an API URL can carry is the proxy's token,
+which ``scrub`` takes out of the log line."""
 BYTES: Final = niquests.Session(
     headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
     timeout=120.0,
@@ -291,6 +299,17 @@ def _ranged(resp: niquests.Response, name: str) -> tuple[int, int, int, datetime
     )
 
 
+def _link_response(url: str) -> niquests.Response:
+    """``API``'s answer to a GET of ``url``, asked through ``FANNIE_MAE_PROXY`` when that is set.
+
+    The variable holds ``infra``'s ``us_proxy`` output, ``https://<worker>/<token>/``: the Worker
+    fetches ``<host>/<path>`` from the US with the same headers, the access token among them. Unset
+    or empty, the request goes straight to ``url``.
+    """
+    proxy: str = os.environ.get("FANNIE_MAE_PROXY", "")
+    return API.get(f"{proxy.rstrip('/')}/{url.removeprefix('https://')}" if proxy else url)
+
+
 def _link(quarter: Quarter) -> str | None:
     """The presigned URL of ``quarter``'s zip, or ``None`` on a 404 (not published).
 
@@ -299,7 +318,7 @@ def _link(quarter: Quarter) -> str | None:
     shape, is a ``ValueError`` naming the count or the keys, never the body (a quarter with two
     files must not be half-loaded).
     """
-    link: niquests.Response = API.get(quarter.url)
+    link: niquests.Response = _link_response(quarter.url)
     if link.status_code == 404:
         return None
     if (
@@ -309,7 +328,7 @@ def _link(quarter: Quarter) -> str | None:
     ):
         raise PermissionError(
             "api.fanniemae.com's edge refused this network (HTTP 400, empty, x-cache: Error from "
-            "cloudfront): run from a network Fannie Mae accepts; "
+            "cloudfront): set FANNIE_MAE_PROXY (.env) or run from a US network; "
             "docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md"
         )
     link.raise_for_status()
