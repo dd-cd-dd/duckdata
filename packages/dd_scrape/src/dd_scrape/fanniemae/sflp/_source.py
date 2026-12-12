@@ -63,11 +63,6 @@ USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')}" + (
 )
 _QUARTERS: Final[dict[str, QuarterNumber]] = {"1": 1, "2": 2, "3": 3, "4": 4}
 _OF_MONTH: Final[tuple[QuarterNumber, ...]] = (1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4)
-EDGE_REFUSED: Final = (
-    "api.fanniemae.com's edge refused this network (HTTP 400, empty, x-cache: Error from "
-    "cloudfront): run from a network Fannie Mae accepts; "
-    "docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md"
-)
 
 
 class Quarter(NamedTuple):
@@ -312,7 +307,11 @@ def _link(quarter: Quarter) -> str | None:
         and not link.content
         and (link.headers.get("x-cache") or "").startswith("Error from cloudfront")
     ):
-        raise PermissionError(EDGE_REFUSED)
+        raise PermissionError(
+            "api.fanniemae.com's edge refused this network (HTTP 400, empty, x-cache: Error from "
+            "cloudfront): run from a network Fannie Mae accepts; "
+            "docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md"
+        )
     link.raise_for_status()
     match json.loads(link.content or b"null"):
         case {"lphResponse": [{"s3Uri": str(uri)}]} if uri.startswith("https://"):
