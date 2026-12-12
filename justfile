@@ -153,6 +153,11 @@ test *args:
     uv run pytest "$@"
     if (( $# == 0 )); then "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test; fi
 
+[doc('Typecheck infra/us-proxy.ts and compile it to infra/us-proxy.js, which a tofu plan reads')]
+[group('dev')]
+us-proxy: _js-deps
+    pnpm exec tsc -p infra
+
 # Every app under apps/, from the one root lockfile, which this never rewrites.
 [private]
 _js-deps:

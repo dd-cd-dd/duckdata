@@ -5,3 +5,9 @@ output "sites" {
     key => { url = site.url, project_name = site.project_name, subdomain = site.subdomain }
   }
 }
+
+output "us_proxy" {
+  description = "The US proxy's base URL, token included: append <host>/<path> (`tofu output -raw us_proxy`)."
+  value       = "https://${cloudflare_workers_custom_domain.us_proxy.hostname}/${random_password.us_proxy_token.result}/"
+  sensitive   = true
+}

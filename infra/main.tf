@@ -130,3 +130,27 @@ resource "cloudflare_workers_route" "lake_cors_preflight" {
   pattern = "${module.lake.hostname}/cors-preflight*"
   script  = cloudflare_workers_script.lake_cors_preflight.script_name
 }
+
+# us-proxy.ts, run in Cloudflare's US East whatever the caller's region. `just us-proxy` compiles
+# it to us-proxy.js, which a plan reads.
+resource "random_password" "us_proxy_token" {
+  length  = 32
+  special = false
+}
+
+resource "cloudflare_workers_script" "us_proxy" {
+  account_id         = local.account_id
+  script_name        = "us-proxy"
+  main_module        = "us-proxy.js"
+  compatibility_date = "2026-10-01"
+  content            = file("${path.module}/us-proxy.js")
+  bindings           = [{ type = "secret_text", name = "TOKEN", text = random_password.us_proxy_token.result }]
+  placement          = { mode = "targeted", target = [{ region = "aws:us-east-1" }] }
+}
+
+resource "cloudflare_workers_custom_domain" "us_proxy" {
+  account_id = local.account_id
+  zone_id    = local.zone_id
+  hostname   = "us-proxy.${data.cloudflare_zone.mallard_fish.name}"
+  service    = cloudflare_workers_script.us_proxy.script_name
+}
