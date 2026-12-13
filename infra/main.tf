@@ -102,35 +102,6 @@ resource "cloudflare_ruleset" "mallard_fish_response_headers" {
   }]
 }
 
-resource "cloudflare_ruleset" "mallard_fish_preflight" {
-  zone_id = local.zone_id
-  name    = "default"
-  kind    = "zone"
-  phase   = "http_request_transform"
-  rules = [{
-    description = "Send the lake's CORS preflights to the Worker that answers them"
-    expression  = "(http.request.method eq \"OPTIONS\" and ${local.lake_requests})"
-    action      = "rewrite"
-    action_parameters = {
-      uri = { path = { value = "/cors-preflight" } }
-    }
-  }]
-}
-
-resource "cloudflare_workers_script" "lake_cors_preflight" {
-  account_id         = local.account_id
-  script_name        = "lake-cors-preflight"
-  main_module        = "cors-preflight.js"
-  compatibility_date = "2026-10-01"
-  content            = file("${path.module}/cors-preflight.js")
-}
-
-resource "cloudflare_workers_route" "lake_cors_preflight" {
-  zone_id = local.zone_id
-  pattern = "${module.lake.hostname}/cors-preflight*"
-  script  = cloudflare_workers_script.lake_cors_preflight.script_name
-}
-
 # us-proxy.ts, run in Cloudflare's US East whatever the caller's region. `just us-proxy` compiles
 # it to us-proxy.js, which a plan reads.
 resource "random_password" "us_proxy_token" {

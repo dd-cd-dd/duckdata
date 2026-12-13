@@ -10,7 +10,7 @@
 // does send it. "production" answers as https://lake.mallard.fish/ does (infra/main.tf, measured
 // on the live lake): Access-Control-Allow-Origin: * with only Content-Range and Accept-Ranges
 // exposed, an ETag the page therefore cannot read, no Last-Modified at all (Cloudflare Pages sends
-// none), and the preflight Worker's answer to OPTIONS (infra/cors-preflight.js).
+// none), and 405 to OPTIONS, as Cloudflare Pages does.
 
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
@@ -39,7 +39,10 @@ interface Served {
 const served: Served[] = [];
 
 /** On every response but a preflight's, and what a preflight is answered with. */
-const cors: { response: Record<string, string>; preflight: Record<string, string> } =
+const cors: {
+  response: Record<string, string>;
+  preflight: { status: 204 | 405; headers: Record<string, string> };
+} =
   corsArg === "exposing"
     ? {
         response: {
@@ -49,10 +52,13 @@ const cors: { response: Record<string, string>; preflight: Record<string, string
           "Cache-Control": "no-store",
         },
         preflight: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-          "Access-Control-Allow-Headers": "Range, If-Match, If-None-Match",
-          "Cache-Control": "no-store",
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+            "Access-Control-Allow-Headers": "Range, If-Match, If-None-Match",
+            "Cache-Control": "no-store",
+          },
         },
       }
     : {
@@ -63,12 +69,7 @@ const cors: { response: Record<string, string>; preflight: Record<string, string
           "Timing-Allow-Origin": "*",
           "Cache-Control": "no-cache",
         },
-        preflight: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, HEAD",
-          "Access-Control-Allow-Headers": "*",
-          "Access-Control-Max-Age": "86400",
-        },
+        preflight: { status: 405, headers: { "Access-Control-Allow-Origin": "*" } },
       };
 
 createServer((req, res) => {
@@ -78,7 +79,7 @@ createServer((req, res) => {
   const reply = (status: number, headers: Record<string, string>): void => {
     served.push({ method, path, ifMatch, status });
     res.writeHead(status, {
-      ...(method === "OPTIONS" ? cors.preflight : cors.response),
+      ...(method === "OPTIONS" ? cors.preflight.headers : cors.response),
       ...headers,
     });
   };
@@ -88,7 +89,7 @@ createServer((req, res) => {
     return;
   }
   if (method === "OPTIONS") {
-    reply(204, {});
+    reply(cors.preflight.status, {});
     res.end();
     return;
   }

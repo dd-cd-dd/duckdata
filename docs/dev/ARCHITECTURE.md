@@ -112,7 +112,7 @@ flowchart LR
     rule -. "makes cacheable" .-> cache
     cache <-- "HEAD: Content-Length<br/>GET Range: bytes=a-b → 206" --> client
     cache <-- "cross-origin: CORS headers" --> console
-    cache <-- "cross-origin: CORS headers<br/>OPTIONS → preflight Worker, 204" --> notebook
+    cache <-- "cross-origin: CORS headers" --> notebook
     landing -. "links" .-> console
     landing -. "links" .-> notebook
 ```
