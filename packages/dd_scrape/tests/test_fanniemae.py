@@ -145,14 +145,15 @@ class Source(HTTPAdapter):
 
 @pytest.fixture
 def source(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Source:
-    """A fresh fake on both real sessions (sleeps recorded, not slept), a fresh token gate and the
-    credentials set."""
+    """A fresh fake on both real sessions (sleeps recorded, not slept), a fresh token gate, the
+    credentials set and no proxy, whatever ``.env`` holds."""
     fake: Source = Source()
     for session in (sflp.API, sflp.BYTES):
         monkeypatch.setitem(session.adapters, "https://", fake)
     monkeypatch.setattr(sflp.API, "auth", sflp.Gate())
     monkeypatch.setenv("FANNIE_MAE_CLIENT_ID", "client")
     monkeypatch.setenv("FANNIE_MAE_CLIENT_SECRET", "secret")
+    monkeypatch.delenv("FANNIE_MAE_PROXY", raising=False)
     return fake
 
 
