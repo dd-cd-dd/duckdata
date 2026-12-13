@@ -64,7 +64,9 @@ export interface Neighbourhoods {
  * denominator for a denial rate) by the income level and minority-share bin of the property's
  * census tract. Reads loans (loan_id, action_taken, derived_race), subject_properties (loan_id,
  * census_tract) and census_tracts for that year: about 190 MB, the two loan_id columns most of it.
- * Records with no tract, or whose tract lacks either figure, come back as their own rows.
+ * Counted per tract before the tracts' figures are joined on, so that join is of one row a tract,
+ * not one an application. Records with no tract, or whose tract lacks either figure, come back as
+ * their own rows.
  */
 export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   const year = await loadLatestYear();
@@ -77,21 +79,28 @@ export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
     white_decided: Float64;
     white_denied: Float64;
   }>(
-    `select case when p.census_tract is null then 'no_tract'
+    `with by_tract as (
+  select p.census_tract,
+         count(*)::double as decided,
+         count(*) filter (where l.action_taken = 'denied')::double as denied,
+         count(*) filter (where l.derived_race = 'White')::double as white_decided,
+         count(*) filter (where l.derived_race = 'White' and l.action_taken = 'denied')::double as white_denied
+  from lake.data.ffiec.hmda.loans l
+  join lake.data.ffiec.hmda.subject_properties p on p.activity_year = ${y} and p.loan_id = l.loan_id
+  where l.activity_year = ${y} and ${DECIDED}
+  group by all
+)
+select case when b.census_tract is null then 'no_tract'
             when t.tract_to_msa_income_percent is null or t.minority_population_percent is null then 'no_figure'
             when t.tract_to_msa_income_percent < 50 then 'low'
             when t.tract_to_msa_income_percent < 80 then 'moderate'
             when t.tract_to_msa_income_percent < 120 then 'middle'
             else 'upper' end as level,
        coalesce(least(floor(t.minority_population_percent / 10), 9), 0)::tinyint as bin,
-       count(*)::double as decided,
-       count(*) filter (where l.action_taken = 'denied')::double as denied,
-       count(*) filter (where l.derived_race = 'White')::double as white_decided,
-       count(*) filter (where l.derived_race = 'White' and l.action_taken = 'denied')::double as white_denied
-from lake.data.ffiec.hmda.loans l
-join lake.data.ffiec.hmda.subject_properties p on p.activity_year = ${y} and p.loan_id = l.loan_id
-left join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = p.census_tract
-where l.activity_year = ${y} and ${DECIDED}
+       sum(b.decided) as decided, sum(b.denied) as denied,
+       sum(b.white_decided) as white_decided, sum(b.white_denied) as white_denied
+from by_tract b
+left join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = b.census_tract
 group by all`,
     { by: "activity_year", values: [year] },
   );

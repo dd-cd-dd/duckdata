@@ -87,7 +87,8 @@ export interface Lenders {
  * The latest year's records counted per lender, with its name and supervisor from the filers:
  * originations, those sold within the year, decisions and denials, and the same for first-lien
  * home purchases alone, to separate product mix from strictness. Reads that year's lei,
- * action_taken, purchaser_type, lien_status and loan_purpose (about 15 MiB).
+ * action_taken, purchaser_type, lien_status and loan_purpose (about 15 MiB), counted per lender
+ * before the filers are joined on.
  */
 export async function loadLenders(): Promise<Lenders> {
   const latest = (await loadYears()).at(-1);
@@ -106,19 +107,22 @@ export async function loadLenders(): Promise<Lenders> {
     purchase_denied: Float64;
     purchase_decided: Float64;
   }>(
-    `select l.lei, f.respondent_name as name, f.agency,
-  count(*) filter (where action_taken = 'originated')::double as originated,
-  count(*) filter (where action_taken = 'originated' and purchaser_type <> 'not_sold_in_year')::double as sold,
-  count(*) filter (where action_taken = 'denied')::double as denied,
-  count(*) filter (where ${DECIDED})::double as decided,
-  count(*) filter (where action_taken = 'originated' and lien_status = 'subordinate_lien')::double as second_liens,
-  count(*) filter (where action_taken = 'denied' and ${purchase})::double as purchase_denied,
-  count(*) filter (where ${DECIDED} and ${purchase})::double as purchase_decided
-from lake.data.ffiec.hmda.loans l
-join lake.data.ffiec.hmda.filers f on f.activity_year = ${y} and f.lei = l.lei
-where l.activity_year = ${y}
-group by all
-having originated >= ${String(MIN_ORIGINATIONS)}
+    `with l as (
+  select lei,
+    count(*) filter (where action_taken = 'originated')::double as originated,
+    count(*) filter (where action_taken = 'originated' and purchaser_type <> 'not_sold_in_year')::double as sold,
+    count(*) filter (where action_taken = 'denied')::double as denied,
+    count(*) filter (where ${DECIDED})::double as decided,
+    count(*) filter (where action_taken = 'originated' and lien_status = 'subordinate_lien')::double as second_liens,
+    count(*) filter (where action_taken = 'denied' and ${purchase})::double as purchase_denied,
+    count(*) filter (where ${DECIDED} and ${purchase})::double as purchase_decided
+  from lake.data.ffiec.hmda.loans
+  where activity_year = ${y}
+  group by lei
+  having originated >= ${String(MIN_ORIGINATIONS)}
+)
+select l.lei, f.respondent_name as name, f.agency, l.* exclude (lei)
+from l join lake.data.ffiec.hmda.filers f on f.activity_year = ${y} and f.lei = l.lei
 order by originated desc`,
     { by: "activity_year", values: [latest.year] },
   );
