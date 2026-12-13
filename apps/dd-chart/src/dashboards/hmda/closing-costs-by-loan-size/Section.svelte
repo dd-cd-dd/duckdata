@@ -41,7 +41,7 @@
   {#if costs === undefined}
     <Pending
       height="h-[576px] min-[720px]:h-[340px]"
-      label="Reading the latest year's originated loans and their closing costs (a join of two loan-level tables, about 130 MB; up to a minute)…"
+      label="Reading the latest year's originated loans and their closing costs (a join of two loan-level tables, about 130 MB)…"
       error={failed}
     />
   {:else}

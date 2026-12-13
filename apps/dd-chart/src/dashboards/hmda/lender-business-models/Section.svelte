@@ -72,7 +72,7 @@
   {#if data === undefined}
     <Pending
       height="h-[490px] sm:h-[570px]"
-      label="Counting the latest year's originations, sales and denials for every lender (about 15 MB, 20 s)…"
+      label="Counting the latest year's originations, sales and denials for every lender (about 15 MB)…"
       error={failed}
     />
   {:else}

@@ -70,7 +70,7 @@
   {#if data === undefined}
     <Pending
       height="h-[300px] sm:h-[340px]"
-      label="Reading the latest year's applications, the census tract of each property and the tracts' census figures: about 190 MB, so 40 seconds or more…"
+      label="Reading the latest year's applications, the census tract of each property and the tracts' census figures (about 190 MB)…"
       error={failed}
     />
   {:else}

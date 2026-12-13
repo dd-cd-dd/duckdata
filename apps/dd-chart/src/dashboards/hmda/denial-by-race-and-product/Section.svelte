@@ -67,7 +67,7 @@
   {#if denials === undefined}
     <Pending
       height="h-[452px] sm:h-[356px]"
-      label="Reading the latest year's loans: purpose, type, race and ethnicity of every application (about 25 MB, half a minute)…"
+      label="Reading the latest year's loans: purpose, type, race and ethnicity of every application (about 25 MB)…"
       error={failed}
     />
   {:else}

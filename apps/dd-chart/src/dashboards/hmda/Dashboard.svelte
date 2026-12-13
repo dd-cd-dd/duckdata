@@ -43,7 +43,8 @@
       ended it, where activity fell and which lenders rose; then the latest year alone, following a
       loan from its lender and borrower through underwriting and denial to the closing table. Hover
       a mark for its figures; every chart has a table view beneath it. Each section reads its data
-      when it scrolls into view, and those that read every loan take a minute or more.
+      when it scrolls into view, the largest well over 100 MB: seconds on a fast connection, longer
+      on a slow one.
     </p>
   </header>
   <VolumeByPurpose />

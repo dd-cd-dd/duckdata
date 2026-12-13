@@ -59,7 +59,7 @@
   {#if data === undefined}
     <Pending
       height="h-[340px] sm:h-[400px]"
-      label="Reading the latest year's originated loans and their applicants' ages (a join of two loan-level tables, about 120 MB; up to a minute)…"
+      label="Reading the latest year's originated loans and their applicants' ages (a join of two loan-level tables, about 120 MB)…"
       error={failed}
     />
   {:else}
