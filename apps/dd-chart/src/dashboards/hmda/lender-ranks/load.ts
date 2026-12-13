@@ -1,5 +1,5 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { plotly } from "../../../palette";
 import { isAgency, loadYears, tidyName, type Agency, type Year } from "../data";
 import { formatPercent } from "../format";
@@ -60,7 +60,7 @@ export interface Ranks {
  */
 export async function loadRanks(): Promise<Ranks> {
   const years = await loadYears();
-  const rows = await query<{
+  const rows = await fetched<{
     year: Int32;
     lei: Utf8;
     name: Utf8;

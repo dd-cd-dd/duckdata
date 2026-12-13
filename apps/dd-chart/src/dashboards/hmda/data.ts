@@ -1,9 +1,10 @@
 import type { Float64, Int32 } from "apache-arrow";
-import { query } from "../../access";
+import { fetched } from "../../access";
 import { formatPercent } from "./format";
 
 // What more than one chart shares: the years the lake holds, read once per page from the filers
-// table (2 MB), and the words every chart uses for lenders and decisions.
+// table (2 MB), and the words every chart uses for lenders and decisions. Every chart reads with
+// `fetched`, which downloads the columns a query names in parallel: a query must spell them out.
 
 /** One activity year of the filers table, one row per lender. */
 export interface Year {
@@ -24,7 +25,7 @@ let years: Promise<readonly Year[]> | undefined;
 /** Every year HMDA holds, oldest first: a few seconds, most of it starting the engine. */
 export const loadYears = (): Promise<readonly Year[]> =>
   (years ??= (async () => {
-    const rows = await query<{
+    const rows = await fetched<{
       year: Int32;
       filers: Int32;
       records: Float64;

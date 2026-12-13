@@ -1,5 +1,5 @@
 import type { Int64, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { ink, plotly } from "../../../palette";
 import type { Year } from "../data";
 
@@ -82,11 +82,12 @@ export function readingOrder(years: readonly Year[]): number[] {
  * Originated only: a purchased record can be the same loan as another lender's origination.
  */
 export async function loadOriginations(year: number): Promise<Originations> {
-  const rows = await query<{ purpose: Utf8; n: Int64 }>(
+  const rows = await fetched<{ purpose: Utf8; n: Int64 }>(
     `select loan_purpose as purpose, count(*) as n
 from lake.data.ffiec.hmda.loans
 where activity_year = ${String(year)} and action_taken = 'originated'
 group by all`,
+    { by: "activity_year", values: [year] },
   );
   const bands = PURPOSES.map(() => 0);
   let unstated = 0;

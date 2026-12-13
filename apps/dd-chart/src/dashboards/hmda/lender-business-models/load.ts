@@ -1,5 +1,5 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { ink, plotly } from "../../../palette";
 import { DECIDED, isAgency, loadYears, tidyName, type Agency, type Decisions } from "../data";
 
@@ -94,7 +94,7 @@ export async function loadLenders(): Promise<Lenders> {
   if (latest === undefined) throw new Error("lake.data.ffiec.hmda.filers holds no years");
   const y = String(latest.year);
   const purchase = "loan_purpose = 'home_purchase' and lien_status = 'first_lien'";
-  const rows = await query<{
+  const rows = await fetched<{
     lei: Utf8;
     name: Utf8;
     agency: Utf8;
@@ -120,6 +120,7 @@ where l.activity_year = ${y}
 group by all
 having originated >= ${String(MIN_ORIGINATIONS)}
 order by originated desc`,
+    { by: "activity_year", values: [latest.year] },
   );
   const lenders = rows.map((r): Lender => {
     const agency = r.agency;

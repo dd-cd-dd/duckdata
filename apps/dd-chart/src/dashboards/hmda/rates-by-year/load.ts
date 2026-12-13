@@ -1,5 +1,5 @@
 import type { Float64, Int32 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { formatPercent } from "../format";
 
 /**
@@ -52,13 +52,14 @@ export interface Spread {
  * columns of one year, about 20 MiB, return some 4,000 to 7,000 rows.
  */
 export async function loadSpread(year: number): Promise<Spread> {
-  const counts = await query<{ milli: Int32; loans: Float64 }>(
+  const counts = await fetched<{ milli: Int32; loans: Float64 }>(
     `select round(interest_rate * 1000)::int as milli, count(*)::double as loans
 from lake.data.ffiec.hmda.repayment_terms
 where activity_year = ${String(year)} and loan_term_months = 360 and rate_spread_status = 'reported'
   and interest_rate between 0.5 and 20
 group by 1
 order by 1`,
+    { by: "activity_year", values: [year] },
   );
   const loans = counts.reduce((sum, c) => sum + c.loans, 0);
   const [head] = counts;

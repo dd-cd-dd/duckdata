@@ -1,5 +1,5 @@
 import type { Float64, Int8, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { plotly } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
@@ -69,7 +69,7 @@ export interface Neighbourhoods {
 export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   const year = await loadLatestYear();
   const y = String(year);
-  const rows = await query<{
+  const rows = await fetched<{
     level: Utf8;
     bin: Int8;
     decided: Float64;
@@ -93,6 +93,7 @@ join lake.data.ffiec.hmda.subject_properties p on p.activity_year = ${y} and p.l
 left join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = p.census_tract
 where l.activity_year = ${y} and ${DECIDED}
 group by all`,
+    { by: "activity_year", values: [year] },
   );
   const empty: Decisions = { decided: 0, denied: 0 };
   const add = (a: Decisions, b: Decisions): Decisions => ({

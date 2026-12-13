@@ -1,5 +1,5 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { loadLatestYear } from "../data";
 
 /**
@@ -103,7 +103,7 @@ export interface Underwriting {
  */
 export async function loadUnderwriting(): Promise<Underwriting> {
   const year = await loadLatestYear();
-  const rows = await query<{
+  const rows = await fetched<{
     band: Utf8;
     top: Float64;
     applications: Float64;
@@ -123,6 +123,7 @@ group by grouping sets ((band), (top))
 having (grouping(band) = 0 and band not in ('not_applicable', 'exempt'))
   or (grouping(top) = 0 and top between 1.5 and 150)
 order by top`,
+    { by: "activity_year", values: [year] },
   );
   const [dtiRows, cltvRows] = [
     rows.filter((r) => r.band !== ""),

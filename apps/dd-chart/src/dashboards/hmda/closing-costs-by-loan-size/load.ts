@@ -1,5 +1,5 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { plotly } from "../../../palette";
 import { loadLatestYear } from "../data";
 
@@ -84,15 +84,15 @@ export interface Costs {
 
 /**
  * The latest year's first-lien originations with a Closing Disclosure total: loans joined to
- * origination_fees on (activity_year, loan_id), the year on both sides since only it prunes files
- * (≈ 130 MiB, the two loan_id columns most of it). Quartiles per band of loan amount, per type and
+ * origination_fees on (activity_year, loan_id), the year on both sides, as only that year's files
+ * of each table are read (≈ 130 MiB, the two loan_id columns most of it). Quartiles per band of loan amount, per type and
  * over all types in one pass. A total of the loan amount or more is a filing error (one 2025 total
  * is $110 billion), and loans under FLOOR are too coarse; both are only counted.
  */
 export async function loadCosts(): Promise<Costs> {
   const year = await loadLatestYear();
   const y = String(year);
-  const rows = await query<{
+  const rows = await fetched<{
     type: Utf8;
     bin: Int32;
     loans: Float64;
@@ -122,6 +122,7 @@ select if(grouping(type) = 1, 'all', type) as type, bin, count(*)::double as loa
   quantile_cont(cost / amount, 0.25) as p25, quantile_cont(cost / amount, 0.5) as p50,
   quantile_cont(cost / amount, 0.75) as p75
 from d group by grouping sets ((type, bin), (bin))`,
+    { by: "activity_year", values: [year] },
   );
   const lines = new Map<LoanType, Band[]>(KINDS.map((k) => [k.key, []]));
   const all: Band[] = [];

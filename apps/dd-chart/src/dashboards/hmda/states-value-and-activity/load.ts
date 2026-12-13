@@ -1,5 +1,5 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { loadYears } from "../data";
 
 /** An area needs this many records in each year to be drawn: it leaves out only the territories. */
@@ -101,16 +101,15 @@ export interface Comparison {
 
 /**
  * The first and the latest year of subject_properties, grouped by state: two columns, about 20 MiB
- * a year, each year its own scan so it prunes to that year's files. A null state_code comes back
- * as '' and is kept apart; a state where no record gave a value (none does today) comes back with
- * value 0 and is not drawn.
+ * a year, of those two years' files alone. A null state_code comes back as '' and is kept apart; a
+ * state where no record gave a value (none does today) comes back with value 0 and is not drawn.
  */
 export async function loadComparison(): Promise<Comparison> {
   const years = (await loadYears()).map((y) => y.year);
   const [first, last] = [years[0], years.at(-1)];
   if (first === undefined || last === undefined || first === last)
     throw new Error("subject_properties needs two years to compare");
-  const rows = await query<{ year: Int32; state: Utf8; records: Float64; value: Float64 }>(
+  const rows = await fetched<{ year: Int32; state: Utf8; records: Float64; value: Float64 }>(
     [last, first]
       .map(
         (
@@ -122,6 +121,7 @@ where activity_year = ${String(y)}
 group by all`,
       )
       .join("\nunion all\n"),
+    { by: "activity_year", values: [first, last] },
   );
   const total = (year: number): Total => {
     const of = rows.filter((r) => r.year === year);

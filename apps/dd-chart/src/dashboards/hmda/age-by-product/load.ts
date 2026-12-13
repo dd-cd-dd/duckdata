@@ -1,5 +1,5 @@
 import type { Int64, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { ink, plotly } from "../../../palette";
 import { loadLatestYear } from "../data";
 
@@ -110,14 +110,14 @@ export interface AgeProduct {
 
 /**
  * The latest year's originations by the first applicant's age band and product: a join of loans to
- * applicants on (activity_year, loan_id), with the year on both sides since only activity_year
- * prunes files. It reads both loan_id columns, which are most of its ≈ 120 MiB. A product flag is
+ * applicants on (activity_year, loan_id), with the year on both sides, as only that year's files
+ * of each table are read. Both loan_id columns are most of its ≈ 120 MiB. A product flag is
  * null where the filer was exempt: unknown, not closed-end, so such loans are counted apart.
  */
 export async function loadAgeProduct(): Promise<AgeProduct> {
   const year = await loadLatestYear();
   const y = String(year);
-  const rows = await query<{ age: Utf8; product: Utf8; n: Int64 }>(
+  const rows = await fetched<{ age: Utf8; product: Utf8; n: Int64 }>(
     `select a.age_band as age,
   case
     when l.reverse_mortgage then 'reverse'
@@ -134,6 +134,7 @@ join lake.data.ffiec.hmda.applicants a on a.activity_year = l.activity_year and 
 where l.activity_year = ${y} and a.activity_year = ${y}
   and l.action_taken = 'originated' and a.applicant_role = 'applicant'
 group by all`,
+    { by: "activity_year", values: [year] },
   );
   const counts = new Map<Age, number[]>(AGES.map((age) => [age, PRODUCTS.map(() => 0)]));
   let noAge = 0;

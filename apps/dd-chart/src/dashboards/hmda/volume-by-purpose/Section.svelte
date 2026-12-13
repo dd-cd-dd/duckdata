@@ -9,7 +9,7 @@
   import Chart from "./Chart.svelte";
   import { PURPOSES, loadOriginations, readingOrder, type Column, type Originations } from "./load";
 
-  // The filers' yearly totals draw the frame; then each year's loans fill in as they are read.
+  // The filers' yearly totals draw the frame; then each year's loans fill in, in reading order.
   let columns = $state.raw<readonly Column[]>([]);
   let reading = $state<number>();
   let failed = $state("");
@@ -19,10 +19,16 @@
     try {
       const years = await loadYears();
       columns = years.map((y) => ({ ...y, originations: undefined }));
-      for (const year of readingOrder(years)) {
+      // Every year's read starts now (its bytes are fetched in parallel); they are drawn in order.
+      const loads = readingOrder(years).map((year) => {
+        const load = loadOriginations(year);
+        load.catch(() => undefined);
+        return { year, load };
+      });
+      for (const { year, load } of loads) {
         reading = year;
         what = `${String(year)}'s loans`;
-        const originations = await loadOriginations(year);
+        const originations = await load;
         columns = columns.map((c) => (c.year === year ? { ...c, originations } : c));
       }
     } catch (error: unknown) {
@@ -78,7 +84,7 @@
       height="h-[340px] sm:h-[400px]"
       label={reading === undefined
         ? "Reading which years HMDA holds…"
-        : `Reading ${String(reading)}'s originations (about 20 s a year; the other years follow)…`}
+        : `Reading ${String(reading)}'s originations (about 10 MB a year; the other years follow)…`}
       error={failed}
     />
   {:else}
@@ -89,7 +95,7 @@
   {/if}
   <p class="min-h-5 text-sm text-[#666]">
     {#if reading !== undefined && loaded.length > 0}
-      Reading {reading}'s loans ({loaded.length + 1} of {columns.length} years, about 20 s each)…
+      Reading {reading}'s loans ({loaded.length + 1} of {columns.length} years)…
     {:else if done}
       {caption()} Hover a year, or focus the chart and use the arrow keys, for its numbers.
     {/if}

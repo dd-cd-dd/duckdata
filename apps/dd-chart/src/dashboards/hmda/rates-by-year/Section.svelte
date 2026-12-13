@@ -9,7 +9,7 @@
   import Chart from "./Chart.svelte";
   import { formatPoints, formatRate, loadSpread, type Spread } from "./load";
 
-  // One query per year, newest first, each year drawn as it arrives.
+  // One query per year, all read at once, each year drawn newest first.
   let years = $state.raw<readonly number[]>([]);
   let spreads = $state.raw<ReadonlyMap<number, Spread>>(new Map());
   let reading = $state<number>();
@@ -18,9 +18,15 @@
   async function start() {
     try {
       years = (await loadYears()).map((y) => y.year);
-      for (const year of years.toReversed()) {
+      // Every year's read starts now (its bytes are fetched in parallel); they are drawn in order.
+      const loads = years.toReversed().map((year) => {
+        const load = loadSpread(year);
+        load.catch(() => undefined);
+        return { year, load };
+      });
+      for (const { year, load } of loads) {
         reading = year;
-        spreads = new Map([...spreads, [year, await loadSpread(year)]]);
+        spreads = new Map([...spreads, [year, await load]]);
       }
     } catch (error: unknown) {
       failed = `Could not read the ${reading === undefined ? "years" : `${String(reading)} rates`}: ${String(error)}`;
@@ -55,7 +61,7 @@
     <p class="min-h-10 text-sm break-words text-red-700">{failed}</p>
   {:else if reading !== undefined}
     <p class="min-h-10 text-sm text-[#666]">
-      Reading the 30-year rates one year at a time, newest first: {reading} ({all.length + 1} of {years.length}),
+      Reading the 30-year rates, newest year first: {reading} ({all.length + 1} of {years.length}),
       each about 20 MB of one table.
     </p>
   {:else}

@@ -1,5 +1,5 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { fetched } from "../../../access";
 import { ink, plotly } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
@@ -152,7 +152,7 @@ export interface Denials {
  */
 export async function loadDenials(): Promise<Denials> {
   const year = await loadLatestYear();
-  const rows = await query<{ product: Utf8; grp: Utf8; denied: Float64; decided: Float64 }>(
+  const rows = await fetched<{ product: Utf8; grp: Utf8; denied: Float64; decided: Float64 }>(
     `select
   case when open_end_line_of_credit then 'heloc'
     when loan_purpose = 'home_purchase' then 'purchase_' || loan_type
@@ -169,6 +169,7 @@ where activity_year = ${String(year)} and ${DECIDED}
   and not business_or_commercial_purpose and not reverse_mortgage
   and open_end_line_of_credit is not null
 group by all`,
+    { by: "activity_year", values: [year] },
   );
   const add = (a: Decisions | undefined, b: Decisions): Decisions => ({
     denied: (a?.denied ?? 0) + b.denied,
