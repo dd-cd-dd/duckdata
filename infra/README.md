@@ -1,12 +1,15 @@
 # infra
 
 OpenTofu configuration for the `mallard.fish` zone: six Cloudflare Pages sites, each an instance of
-[`modules/pages_site`](modules/pages_site/README.md), plus the zone rules and the Worker that make
-the lake cacheable and readable cross-origin. State is kept in the `tfstate` R2 bucket, which was
+[`modules/pages_site`](modules/pages_site/README.md), plus the zone rules that make
+the lake cacheable and readable cross-origin, and `us-proxy`, a Worker placed in the US that fetches
+`https://<host>/<path>` for a request of `<us_proxy output><host>/<path>` (the Fannie Mae scraper's link
+requests, when `FANNIE_MAE_PROXY` in `.env` holds that output). State is kept in the `tfstate` R2 bucket, which was
 created by hand and is not managed here.
 
 ```sh
 tofu -chdir=infra init
+just us-proxy        # compile us-proxy.ts and plan the proxy alone; `just us-proxy apply` deploys it
 tofu -chdir=infra plan
 ```
 
@@ -23,5 +26,6 @@ secret is the SHA-256 of the token's value. One token therefore needs R2 access 
 as the Pages, DNS, ruleset and Workers permissions.
 
 Nothing else is needed. The root module takes no input variables (the account and zone ids are
-locals in `main.tf`), the backend's region and endpoint are set in `backend.tf`, and no just recipe
-or CI job runs `tofu`.
+locals in `main.tf`), the backend's region and endpoint are set in `backend.tf`, and no CI job runs
+`tofu`. Any plan reads `us-proxy.js`, which `just us-proxy` compiles from `us-proxy.ts` before its own
+plan, targeted at the proxy's three resources.

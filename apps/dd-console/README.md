@@ -273,10 +273,7 @@ sends the same):
 - **Preflights.** The console sends none. Measured in the e2e suite against the production header
   set: the engine's `HEAD`s and ranged `GET`s (`Range: bytes=a-b`, a CORS-safelisted form) and the
   republish check's ranged `GET` with `cache: "no-store"` (which adds only headers the browser sets
-  itself) reach the lake with no `OPTIONS` before them. The lake's preflight Worker (it answers
-  `Access-Control-Allow-Headers: *` and `Access-Control-Allow-Methods: GET, HEAD`) is there for
-  other readers: suffix ranges (`bytes=-N`), `If-None-Match`, and Firefox's preflight of a
-  script-set `User-Agent`.
+  itself) reach the lake with no `OPTIONS` before them.
 - **The write-ahead log.** DuckDB asks for `catalog.duckdb.wal` at attach and gets a 404, the
   only request the lake refuses in the e2e run. The lake's deployment keeps a `404.html` so that
   Cloudflare Pages answers a missing path with a 404 and never with a page and status 200.

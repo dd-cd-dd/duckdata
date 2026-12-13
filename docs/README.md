@@ -15,10 +15,12 @@
 | [Concurrency](dev/concurrency.md) | How loads stay atomic without our own coordination |
 | [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
 | [Sourcing: CFPB](sourcing/cfpb/README.md) | Researched, not collected: the Consumer Complaint Database |
+| [Sourcing: Fannie Mae](sourcing/fanniemae/README.md) | Extracting the Single-Family Loan Performance files |
 | [Sourcing: FFIEC](sourcing/ffiec/README.md) | Extracting HMDA from the CFPB-run FFIEC platform |
 | [Sourcing: FHFA](sourcing/fhfa/README.md) | Researched, not collected: the House Price Index files FRED lacks |
 | [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
 | [Knowledge base: BLS](knowledge-base/bls/README.md) | What the BLS tables mean and how to query them |
+| [Knowledge base: Fannie Mae](knowledge-base/fanniemae/README.md) | What the loan performance rows mean and how to query them |
 | [Knowledge base: FFIEC](knowledge-base/ffiec/README.md) | What the HMDA tables mean and how to query them |
 | [Knowledge base: FRED](knowledge-base/fred/README.md) | What the FRED tables mean and how to query them |
 | [DuckLake specification](https://ducklake.select/docs/stable/specification/introduction) | The lakehouse format the lake is written in |
@@ -45,5 +47,6 @@
 | [Svelte](https://svelte.dev/) | UI framework for the console and the chart dashboards |
 | [FRED](https://fred.stlouisfed.org/) | Federal Reserve Economic Data, St. Louis Fed |
 | [BLS](https://www.bls.gov/) | U.S. Bureau of Labor Statistics |
+| [Fannie Mae](https://capitalmarkets.fanniemae.com/credit-risk-transfer/single-family-credit-risk-transfer/fannie-mae-single-family-loan-performance-data) | Fannie Mae Single-Family Loan Performance Data |
 | [FFIEC](https://www.ffiec.gov/) | Federal Financial Institutions Examination Council |
 | [FFIEC HMDA platform](https://ffiec.cfpb.gov/) | HMDA data, published by the CFPB for the FFIEC |

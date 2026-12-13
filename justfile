@@ -47,8 +47,10 @@ migrate: postgres
 # rerun alone (the fetch landed). Stop on a 403. Never --force. fred-series builds
 # series.observations and the five metadata tables beside it; series, _categories and _sources
 # need fred-catalog landed once (and again for a series added since): run
-# `just refresh fred-catalog fred-series` the first time.
-[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once), in order')]
+# `just refresh fred-catalog fred-series` the first time. fanniemae (Fannie Mae's loan performance
+# files, raw only, opt-in: hours and ~100 GB) stops at its first failure, and after a 4xx must not
+# be rerun until the cause is fixed.
+[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae is raw only), in order')]
 [group('lake')]
 refresh +datasets: postgres
     #!/usr/bin/env bash
@@ -57,7 +59,8 @@ refresh +datasets: postgres
       case "$dataset" in
         oews|ces|sae|qcew|hmda) ;;
         fred-series|fred-catalog) [[ -n "${FRED_API_KEY:-}" ]] || { echo "$dataset needs FRED_API_KEY in .env" >&2; exit 2; } ;;
-        *) echo "unknown dataset '$dataset': one of oews ces sae qcew hmda fred-series fred-catalog" >&2; exit 2 ;;
+        fanniemae) [[ -n "${FANNIE_MAE_CLIENT_ID:-}" && -n "${FANNIE_MAE_CLIENT_SECRET:-}" ]] || { echo "fanniemae needs FANNIE_MAE_CLIENT_ID and FANNIE_MAE_CLIENT_SECRET in .env" >&2; exit 2; } ;;
+        *) echo "unknown dataset '$dataset': one of oews ces sae qcew hmda fred-series fred-catalog fanniemae" >&2; exit 2 ;;
       esac
     done
     for dataset in "$@"; do
@@ -70,12 +73,15 @@ refresh +datasets: postgres
         hmda) uv run dd-scrape ffiec hmda fetch && uv run dd-clean ffiec build {{ hmda_tables }} ;;
         fred-series) uv run dd-scrape fred series fetch && step=build && uv run dd-clean fred build {{ fred_tables }} ;;
         fred-catalog) uv run dd-scrape fred catalog fetch ;;
+        fanniemae) uv run dd-scrape fanniemae sflp fetch ;;
       esac || {
         status=$?
         case "$dataset:$step" in
           fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
                     "uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
                     "(after just refresh fred-catalog if a check named dd-scrape fred catalog fetch)" >&2 ;;
+          fanniemae:*) echo "$dataset failed (exit $status): if it stopped on a 4xx (429/403/401, or the edge's 400)" \
+                    "do not rerun until the cause is fixed; otherwise rerun just refresh fanniemae" >&2 ;;
           fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
                     "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
@@ -146,6 +152,14 @@ test *args:
     set -euo pipefail
     uv run pytest "$@"
     if (( $# == 0 )); then "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test; fi
+
+# Targeted (the domain, and so the script and token it depends on): the state also holds resources
+# that only other branches declare, which a full plan from this one would destroy.
+[doc('Compile infra/us-proxy.ts to infra/us-proxy.js and plan only the US proxy (tofu); `just us-proxy apply` deploys it')]
+[group('dev')]
+us-proxy command="plan": _js-deps
+    pnpm exec tsc -p infra
+    tofu -chdir=infra "$1" -target=cloudflare_workers_custom_domain.us_proxy
 
 # Every app under apps/, from the one root lockfile, which this never rewrites.
 [private]

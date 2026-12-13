@@ -38,7 +38,7 @@ def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
     ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three ``time.series`` raw schemas
     empty (their sinks create the tables), ``raw.bls.qcew`` holding V5's seven tables,
     ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
-    and the ``data`` datasets whose tables
+    ``raw.fanniemae.sflp`` V25's one, and the ``data`` datasets whose tables
     ``test_the_migrations_declare_every_data_table_as_its_build_writes_it`` lists from the builds.
 
     The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``.
@@ -98,6 +98,8 @@ def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
             ("raw.bls.qcew", "qtrly_singlefile"),
             ("raw.bls.qcew", "size_titles"),
             ("raw.bls.sae", None),
+            ("raw.fanniemae", None),
+            ("raw.fanniemae.sflp", "performance"),
             ("raw.ffiec", None),
             ("raw.ffiec.hmda", "lar"),
             ("raw.ffiec.hmda", "ts"),
