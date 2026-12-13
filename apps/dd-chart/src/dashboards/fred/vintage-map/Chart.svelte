@@ -1,0 +1,324 @@
+<script lang="ts">
+  // The whole observations table as one map: publication month across, the quarter each row is
+  // about up the side, colour the number of rows (log). First-vintage rows, whose date is only
+  // when the archive began tracking a series, are grey underneath. Margins count rows by month
+  // (top) and by quarter (right). Hover or arrow keys read one square.
+  import { scaleLinear, scaleLog } from "d3-scale";
+  import { ink, plotly } from "../../../palette";
+  import { formatCompact, formatCount, formatMonth } from "../format";
+  import Tip from "../Tip.svelte";
+  import { FIRST_MONTH, FIRST_QUARTER, type Release } from "./load";
+  import { RELEASES, formatQuarter, sum, type Counts, type Grid, type Show } from "./model";
+
+  let { grid, show }: { grid: Grid; show: Show } = $props();
+
+  // Few rows light orange, many deep blue-purple: plasma from its eighth step down to its first.
+  const RAMP = plotly.sequential.slice(0, 8).toReversed();
+  const WALL = ink.axis;
+  // The margins are counts, not the colour scale: dark grey for dated rows, the wall grey on top.
+  const BAR = ink.mixed;
+
+  let width = $state(0);
+  const narrow = $derived(width < 720);
+  const pad = $derived({ left: 36, right: narrow ? 44 : 76, top: 56, bottom: 34 });
+  const plotW = $derived(Math.max(0, width - pad.left - pad.right));
+  const plotH = $derived(Math.round(Math.min(540, Math.max(360, plotW * 0.48))));
+  const height = $derived(pad.top + plotH + pad.bottom);
+  /** Height of the top margin's bars and width of the side margin's. */
+  const TOP = $derived(pad.top - 14);
+  const SIDE = $derived(pad.right - 8);
+
+  // Square edges: month m spans x(m) to x(m + 1); quarter q spans y(q + 1) to y(q).
+  const x = $derived(
+    scaleLinear()
+      .domain([FIRST_MONTH, grid.lastMonth + 1])
+      .range([0, plotW]),
+  );
+  const y = $derived(
+    scaleLinear()
+      .domain([FIRST_QUARTER, grid.lastQuarter + 1])
+      .range([plotH, 0]),
+  );
+
+  // One colour scale for every view, so picking a release only takes squares away.
+  const most = $derived(Math.max(1, ...grid.spots.map((s) => sum(s.dated, "all"))));
+  const tint = $derived(
+    scaleLog<string>()
+      .domain(RAMP.map((_, i) => most ** (i / (RAMP.length - 1))))
+      .range(RAMP)
+      .clamp(true),
+  );
+  const legendTicks = $derived([1, 10, 100, 1000, 10_000, 100_000].filter((t) => t <= most));
+
+  // The margins rescale to the view. A month more than twice the next biggest (the day thousands
+  // of Z.1 series entered the archive) would flatten every other bar, so the scale stops at the
+  // runner-up and that one bar is drawn broken, its count printed on it.
+  const total = (c: Counts) => sum(c.dated, show) + sum(c.walls, show);
+  const monthScale = $derived.by(() => {
+    const [first = 1, second = 1] = [...grid.months.values()].map(total).toSorted((a, b) => b - a);
+    return first > 2 * second
+      ? { peak: second, broken: first }
+      : { peak: Math.max(1, first), broken: 0 };
+  });
+  const brokenMonth = $derived(
+    monthScale.broken === 0
+      ? undefined
+      : [...grid.months].find(([, c]) => total(c) === monthScale.broken)?.[0],
+  );
+  const peakQuarter = $derived(Math.max(1, ...[...grid.quarters.values()].map(total)));
+
+  let canvas = $state.raw<HTMLCanvasElement>();
+  $effect(() => {
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx || plotW <= 0) return;
+    const dpr = devicePixelRatio;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.translate(pad.left, pad.top);
+    // Snapped to whole pixels so neighbouring squares neither overlap nor leave hairline seams.
+    const rect = (x0: number, y0: number, x1: number, y1: number) => {
+      const [a, b] = [Math.round(x0), Math.round(y0)];
+      ctx.fillRect(a, b, Math.max(1, Math.round(x1) - a), Math.max(1, Math.round(y1) - b));
+    };
+    ctx.fillStyle = WALL;
+    for (const s of grid.spots)
+      if (sum(s.walls, show) > 0) rect(x(s.month), y(s.quarter + 1), x(s.month + 1), y(s.quarter));
+    for (const s of grid.spots) {
+      const n = sum(s.dated, show);
+      if (n === 0) continue;
+      ctx.fillStyle = tint(n);
+      rect(x(s.month), y(s.quarter + 1), x(s.month + 1), y(s.quarter));
+    }
+    // Margins: dated rows, with first-vintage walls stacked on in grey; a 1px gap between bars.
+    for (const [month, c] of grid.months) {
+      const [d, w] = [sum(c.dated, show), sum(c.walls, show)];
+      const scale = TOP / monthScale.peak;
+      const hd = Math.min(TOP, d * scale);
+      const hw = Math.min(TOP - hd, w * scale);
+      const x1 = Math.max(x(month) + 1, x(month + 1) - 1);
+      ctx.fillStyle = BAR;
+      rect(x(month), -4 - hd, x1, -4);
+      ctx.fillStyle = WALL;
+      rect(x(month), -4 - hd - hw, x1, -4 - hd);
+    }
+    for (const [quarter, c] of grid.quarters) {
+      const [d, w] = [sum(c.dated, show), sum(c.walls, show)];
+      const wd = (d / peakQuarter) * SIDE;
+      const ww = (w / peakQuarter) * SIDE;
+      ctx.fillStyle = BAR;
+      rect(plotW + 4, y(quarter + 1), plotW + 4 + wd, y(quarter));
+      ctx.fillStyle = WALL;
+      rect(plotW + 4 + wd, y(quarter + 1), plotW + 4 + wd + ww, y(quarter));
+    }
+    // The broken bar: a white notch two thirds of the way up.
+    if (brokenMonth !== undefined) {
+      ctx.fillStyle = ink.surface;
+      ctx.fillRect(x(brokenMonth) - 1, -4 - TOP * 0.66, x(brokenMonth + 1) - x(brokenMonth) + 2, 3);
+    }
+  });
+
+  const yearTicks = $derived.by(() => {
+    const [first, last] = [FIRST_MONTH / 12, Math.floor(grid.lastMonth / 12)];
+    const step = plotW < 560 ? 4 : 2;
+    return Array.from(
+      { length: Math.floor((last - first) / step) + 1 },
+      (_, i) => first + i * step,
+    );
+  });
+  const periodTicks = $derived.by(() => {
+    const [first, last] = [Math.ceil(FIRST_QUARTER / 40) * 10, Math.floor(grid.lastQuarter / 4)];
+    return Array.from({ length: Math.floor((last - first) / 10) + 1 }, (_, i) => first + i * 10);
+  });
+
+  const index = $derived(new Map(grid.spots.map((s) => [s.month * 100_000 + s.quarter, s])));
+  let cursor = $state<{ month: number; quarter: number }>();
+  const spot = $derived(cursor && index.get(cursor.month * 100_000 + cursor.quarter));
+
+  function locate(px: number, py: number): { month: number; quarter: number } | undefined {
+    if (px < 0 || px >= plotW || py < 0 || py >= plotH) return undefined;
+    return { month: Math.floor(x.invert(px)), quarter: Math.floor(y.invert(py)) };
+  }
+
+  const STEPS: Partial<Record<string, readonly [number, number]>> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, 1],
+    ArrowDown: [0, -1],
+  };
+  function onkeydown(e: KeyboardEvent) {
+    const step = STEPS[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    // Shift moves a year at a time.
+    const [dm, dq] = e.shiftKey ? [step[0] * 12, step[1] * 4] : step;
+    const at = cursor ?? { month: grid.lastMonth, quarter: grid.lastQuarter - 4 };
+    cursor = {
+      month: Math.max(FIRST_MONTH, Math.min(grid.lastMonth, at.month + dm)),
+      quarter: Math.max(FIRST_QUARTER, Math.min(grid.lastQuarter, at.quarter + dq)),
+    };
+  }
+
+  /** Whole years from the start of the quarter to the month it was published, for the tooltip. */
+  function lag(month: number, quarter: number): string {
+    const months = month - quarter * 3;
+    if (months < 0) return "published before the quarter began";
+    if (months < 12) return "published within a year of the quarter's start";
+    const years = Math.floor(months / 12);
+    return `published ${String(years)} ${years === 1 ? "year" : "years"} after the quarter began`;
+  }
+  const listed = (by: Readonly<Record<Release, number>>) =>
+    RELEASES.filter((r) => (show === "all" || show === r) && by[r] > 0).map((r) => ({
+      release: r,
+      n: by[r],
+    }));
+</script>
+
+<div
+  bind:clientWidth={width}
+  class="relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+  role="grid"
+  aria-roledescription="heatmap"
+  aria-label="Rows of FRED observations by publication month and the quarter they describe. Arrow keys move between squares, with Shift a year at a time."
+  tabindex="0"
+  {onkeydown}
+  onblur={() => (cursor = undefined)}
+>
+  {#if width > 0}
+    <canvas bind:this={canvas} style:width="{width}px" style:height="{height}px" class="block"
+    ></canvas>
+    <svg
+      class="absolute inset-0"
+      {width}
+      {height}
+      aria-hidden="true"
+      onpointermove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        cursor = locate(e.clientX - r.left - pad.left, e.clientY - r.top - pad.top);
+      }}
+      onpointerleave={() => (cursor = undefined)}
+    >
+      <g transform="translate({pad.left},{pad.top})" font-size="11" fill={ink.secondary}>
+        <line x1="0" x2={plotW} y1={plotH + 0.5} y2={plotH + 0.5} stroke={ink.axis} />
+        <line x1="0" x2={plotW} y1="-3.5" y2="-3.5" stroke={ink.axis} />
+        <line x1={plotW + 3.5} x2={plotW + 3.5} y1="0" y2={plotH} stroke={ink.axis} />
+        {#each yearTicks as t (t)}
+          <line x1={x(t * 12)} x2={x(t * 12)} y1={plotH} y2={plotH + 4} stroke={ink.axis} />
+          <text x={x(t * 12)} y={plotH + 16} text-anchor="middle">{t}</text>
+        {/each}
+        {#each periodTicks as t (t)}
+          <line x1="-4" x2="0" y1={y(t * 4)} y2={y(t * 4)} stroke={ink.axis} />
+          <text x="-7" y={y(t * 4)} dy="0.32em" text-anchor="end">{t}</text>
+        {/each}
+        <text x={plotW} y={plotH + 30} text-anchor="end">month published →</text>
+        <text x="-7" y={-TOP - 6} dy="0.71em" text-anchor="end">rows</text>
+        <text x="-7" y={-TOP - 6} dy="1.81em" text-anchor="end"
+          >{formatCompact(monthScale.peak)}</text
+        >
+        <text x={plotW + 6} y={plotH + 16}>{formatCompact(peakQuarter)}</text>
+        <text x={plotW + 6} y={plotH + 30}>rows</text>
+        <text x="6" y="6" dy="0.71em" paint-order="stroke" stroke={ink.surface} stroke-width="3"
+          >↑ quarter the row describes</text
+        >
+        {#if brokenMonth !== undefined}
+          {@const bx = x(brokenMonth + 1) + 4}
+          <text
+            x={bx > plotW - 120 ? x(brokenMonth) - 4 : bx}
+            y={-TOP - 4}
+            dy="0.71em"
+            text-anchor={bx > plotW - 120 ? "end" : "start"}
+            font-size="10"
+            paint-order="stroke"
+            stroke={ink.surface}
+            stroke-width="3">{formatMonth(brokenMonth)}: {formatCompact(monthScale.broken)}</text
+          >
+        {/if}
+        {#if cursor}
+          <rect
+            x={x(cursor.month) - 1}
+            y={y(cursor.quarter + 1) - 1}
+            width={x(cursor.month + 1) - x(cursor.month) + 2}
+            height={y(cursor.quarter) - y(cursor.quarter + 1) + 2}
+            fill="none"
+            stroke={ink.primary}
+            stroke-width="1.5"
+          />
+          <line
+            x1={x(cursor.month)}
+            x2={x(cursor.month + 1)}
+            y1="-2"
+            y2="-2"
+            stroke={ink.primary}
+            stroke-width="3"
+          />
+          <line
+            x1={plotW + 2}
+            x2={plotW + 2}
+            y1={y(cursor.quarter + 1)}
+            y2={y(cursor.quarter)}
+            stroke={ink.primary}
+            stroke-width="3"
+          />
+        {/if}
+      </g>
+    </svg>
+    {#if cursor}
+      <Tip
+        x={pad.left + x(cursor.month + 1)}
+        y={pad.top + (y(cursor.quarter) + y(cursor.quarter + 1)) / 2}
+        {width}
+        {height}
+      >
+        <p class="font-semibold">
+          {formatQuarter(cursor.quarter)}, as published in {formatMonth(cursor.month)}
+        </p>
+        <p class="text-[#666]">{lag(cursor.month, cursor.quarter)}</p>
+        {#if spot && (sum(spot.dated, show) > 0 || sum(spot.walls, show) > 0)}
+          <table class="mt-1 w-full tabular-nums">
+            <tbody>
+              {#each listed(spot.dated) as r (r.release)}
+                <tr><td>{r.release} rows</td><td class="text-right">{formatCount(r.n)}</td></tr>
+              {/each}
+              {#each listed(spot.walls) as r (r.release)}
+                <tr class="text-[#666]">
+                  <td>{r.release}, first vintage</td><td class="text-right">{formatCount(r.n)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {:else}
+          <p class="mt-1 text-[#666]">No rows.</p>
+        {/if}
+      </Tip>
+    {/if}
+    <div class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 pl-9 text-xs text-[#666]">
+      <span class="inline-flex items-center gap-1.5">
+        rows per square
+        <svg width="132" height="22" aria-hidden="true">
+          <defs>
+            <linearGradient id="fred-vintage-map-ramp">
+              {#each RAMP as c, i (c)}
+                <stop offset={i / (RAMP.length - 1)} stop-color={c} />
+              {/each}
+            </linearGradient>
+          </defs>
+          <rect x="4" width="124" height="8" rx="2" fill="url(#fred-vintage-map-ramp)" />
+          {#each legendTicks as t (t)}
+            <text
+              x={4 + (124 * Math.log(t)) / Math.log(most)}
+              y="20"
+              font-size="10"
+              text-anchor="middle"
+              fill={ink.secondary}>{formatCompact(t)}</text
+            >
+          {/each}
+        </svg>
+      </span>
+      <span class="inline-flex items-center gap-1.5">
+        <span class="inline-block size-2.5 rounded-sm" style:background={WALL}></span>
+        first vintage: dated only by when the archive began tracking the series
+      </span>
+    </div>
+  {/if}
+</div>
