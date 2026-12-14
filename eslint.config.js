@@ -9,7 +9,7 @@ import { defineConfig } from "eslint/config";
 // <script> of a .svelte file and runs neither eslint-plugin-svelte nor type-aware rules there.
 export default defineConfig(
   {
-    ignores: ["**/dist", "**/.astro", "**/.lake", "**/*.config.js"],
+    ignores: ["**/dist", "**/.astro", "**/.lake", "**/.wrangler", "**/*.config.js"],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
@@ -27,6 +27,12 @@ export default defineConfig(
       "no-restricted-syntax": ["error", "TSEnumDeclaration"],
       "@typescript-eslint/switch-exhaustiveness-check": "error",
     },
+  },
+  {
+    // build_chart links a chart's compiled code to the view's own Svelte runtime, and that code
+    // imports svelte/internal/* itself (the compiler's output contract), so this file names them.
+    files: ["apps/dd-mcp/src/tools/build-chart/modules.ts"],
+    rules: { "svelte/no-svelte-internal": "off" },
   },
   {
     files: ["**/*.svelte", "**/*.svelte.ts"],

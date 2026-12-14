@@ -15,3 +15,6 @@ minimumReleaseAgeExclude:
 
 overrides:
   vite@*: "catalog:"
+  # @netgrep/netgrep 0.6.0 was published with its sibling as "workspace:*", which only resolves in
+  # netgrep's own repository; 0.6.0 of both were released together.
+  "@netgrep/netgrep>@netgrep/search": 0.6.0

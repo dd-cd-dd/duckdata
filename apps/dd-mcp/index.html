@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>duckdata lake</title>
+    <script>
+      // The one script that is inline. The view's own module comes from the site, so a host that
+      // will not let the page load it would otherwise show nothing at all: this names what the
+      // host's Content-Security-Policy refused instead. A refusal can come before the body is
+      // parsed (the build puts the module in <head>), so the note waits for the body if need be.
+      addEventListener("securitypolicyviolation", function (event) {
+        var line =
+          "\nThis host's sandbox refused " +
+          event.blockedURI +
+          " (" +
+          event.effectiveDirective +
+          ").";
+        function show() {
+          var note = document.getElementById("refused");
+          note.hidden = false;
+          note.textContent += line;
+        }
+        if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);
+        else show();
+      });
+    </script>
+  </head>
+  <body>
+    <pre id="refused" hidden style="white-space: pre-wrap; margin: 12px 16px">
+The duckdata view could not start.</pre>
+    <script type="module" src="/src/view/main.ts"></script>
+  </body>
+</html>

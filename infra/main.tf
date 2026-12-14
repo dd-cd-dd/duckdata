@@ -40,6 +40,14 @@ module "chart" {
   hostname     = "chart.${data.cloudflare_zone.mallard_fish.name}"
 }
 
+module "mcp" {
+  source       = "./modules/pages_site"
+  account_id   = local.account_id
+  zone_id      = local.zone_id
+  project_name = "duckdata-mcp"
+  hostname     = "mcp.${data.cloudflare_zone.mallard_fish.name}"
+}
+
 module "notebook" {
   source       = "./modules/pages_site"
   account_id   = local.account_id

@@ -145,13 +145,16 @@ fix: _js-deps && check
 # A test that needs a lake gets a database of its own on a throwaway Postgres container that the
 # tests start themselves (conftest.py, testcontainers): Docker must be up, but not the compose
 # Postgres, and no test reaches it or the developer's lake whatever PG* .env loads.
-[doc('Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the console unit tests too')]
+[doc('Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the console and MCP app unit tests too')]
 [group('dev')]
 test *args:
     #!/usr/bin/env bash
     set -euo pipefail
     uv run pytest "$@"
-    if (( $# == 0 )); then "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test; fi
+    if (( $# == 0 )); then
+      "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test
+      "{{ just_executable() }}" --justfile "{{ justfile() }}" mcp-test
+    fi
 
 # Targeted (the domain, and so the script and token it depends on): the state also holds resources
 # that only other branches declare, which a full plan from this one would destroy.
@@ -187,6 +190,50 @@ console-test *args: _js-deps
 [group('chart')]
 chart-dev: _js-deps
     pnpm exec vp run dd-chart#dev
+
+# The build is told its address, because every asset of the view is loaded by absolute URL from its
+# own site. wrangler runs dist/_worker.js as Pages does (apps/dd-mcp/wrangler.jsonc), so <port>/mcp is the MCP endpoint and
+# <port>/lake/ the relayed lake. `pnpm exec vp run dd-mcp#dev` serves the page alone, with reload.
+[doc('Build the lake MCP app and serve it as Pages would on http://localhost:<port>/ (the MCP endpoint is /mcp)')]
+[group('mcp')]
+mcp-dev port="8788": _js-deps
+    VITE_SITE_URL=http://localhost:{{ port }}/ pnpm exec vp run dd-mcp#build
+    cd apps/dd-mcp && {{ wrangler }} pages dev --port {{ port }} --inspector-port $(({{ port }} + 1))
+
+[doc('Run the lake MCP app unit tests (vitest in Node: the function, the tool directories, netgrep); args filter them')]
+[group('mcp')]
+mcp-test *args: _js-deps
+    pnpm exec vp run dd-mcp#test "$@"
+
+# With no URL it builds for, and serves, http://localhost:$DD_MCP_PORT/ (8790 unless set) under
+# wrangler for the length of the run. Every check reads the published lake through the site.
+[doc("Check a served lake MCP app with the official MCP client and plain HTTP (no browser): a URL ending in /, or a local build")]
+[group('mcp')]
+mcp-site url="": _js-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="{{ url }}"
+    cd apps/dd-mcp
+    if [[ -z "$url" ]]; then
+      port=${DD_MCP_PORT:-8790}
+      url=http://localhost:$port/
+      VITE_SITE_URL=$url pnpm build
+      # In a process group of its own, so the trap stops workerd too, not only npx.
+      WRANGLER_SEND_METRICS=false setsid {{ wrangler }} pages dev --ip localhost --port "$port" \
+        --inspector-port $((port + 1)) --show-interactive-dev-session=false > /dev/null 2>&1 &
+      server=$!
+      trap 'kill -- -$server' EXIT
+      for _ in $(seq 60); do curl -sf "${url}kb/index.json" > /dev/null && break; sleep 1; done
+    fi
+    DD_MCP_SITE=$url pnpm exec vp test tests/site
+
+# Only the build-chart stream runs these: the view in Claude's sandboxed frame, driven by the
+# official MCP client and AppBridge. Playwright builds the app and serves it on $DD_MCP_E2E_PORT
+# (8845 unless set) and the inspector on the next port.
+[doc('Run the lake MCP app view tests (Playwright, headless Chromium; reads https://lake.mallard.fish); args go to playwright')]
+[group('mcp')]
+mcp-e2e *args: _js-deps
+    pnpm exec vp run dd-mcp#e2e "$@"
 
 [doc('Serve docs/ as the docs site on http://localhost:4321/ (astro dev; a new or edited doc shows on reload)')]
 [group('docs')]
@@ -233,9 +280,9 @@ notebooks-duckdb:
 notebooks-duckdb-check: _js-deps _notebooks-build
     node packages/duckdb_pyodide/check.mjs
 
-# Production: six Pages projects, one host each (infra/main.tf). Each publish-* recipe builds one
+# Production: seven Pages projects, one host each (infra/main.tf). Each publish-* recipe builds one
 # site and deploys it with wrangler, which needs CLOUDFLARE_API_TOKEN. This deploys five of them,
-# not the charts (just publish-chart). The lake goes first, as the console and the notebooks read
+# not the charts (just publish-chart) or the MCP app (just publish-mcp). The lake goes first, as the console and the notebooks read
 # it. Rerun the recipe of whichever site failed.
 [doc('Deploy all five sites: the lake, the landing page, the console, the notebooks and the docs (Cloudflare Pages); --verify diffs the published lake against the local one')]
 [group('publish')]
@@ -311,6 +358,44 @@ publish-chart: _js-deps
     pnpm exec vp run dd-chart#build
     CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy apps/dd-chart/dist \
       --project-name=duckdata-chart --branch=main --commit-dirty=true
+
+# A branch other than main is a preview, https://<alias>.duckdata-mcp.pages.dev/, where Pages makes
+# the alias from the branch name (lowercased, other characters as -, at most 28). main is
+# production, https://mcp.mallard.fish/: a connector added in Claude points at one of these, and the
+# build bakes that address into the view and the resource's declared origin. On main the docs go
+# first: the knowledge base cites each file's docs.mallard.fish page, which must then exist.
+# What is built is the checked-out tree, so the branch must be the checked-out one; production also
+# needs a clean tree, and records the commit it was built from.
+[doc('Build the lake MCP app for a branch (default: the checked-out one) and deploy it there (Cloudflare Pages); main is https://mcp.mallard.fish, after the docs')]
+[group('mcp')]
+[group('publish')]
+publish-mcp branch=`git branch --show-current`: _js-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
+    branch="{{ branch }}"
+    current=$(git branch --show-current)
+    if [[ "$branch" != "$current" ]]; then
+      echo "publish-mcp builds the checked-out tree, which is $current, not $branch" >&2
+      exit 1
+    fi
+    commit=(--commit-hash="$(git rev-parse HEAD)")
+    if [[ "$branch" == main ]]; then
+      if ! git diff --quiet HEAD || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
+        echo "publish-mcp main deploys production from a clean tree; commit or stash first" >&2
+        exit 1
+      fi
+      url=https://mcp.mallard.fish/
+      {{ just_executable() }} publish-docs
+    else
+      commit+=(--commit-dirty=true)
+      alias=$(tr '[:upper:]' '[:lower:]' <<< "$branch" | sed -E 's/[^a-z0-9]+/-/g' | cut -c1-28 | sed -E 's/^-+|-+$//g')
+      url=https://$alias.duckdata-mcp.pages.dev/
+    fi
+    cd apps/dd-mcp
+    VITE_SITE_URL=$url pnpm build
+    # The project, dist/ and the compatibility date come from apps/dd-mcp/wrangler.jsonc.
+    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy --branch="$branch" "${commit[@]}"
+    echo "Deployed for ${url} (the connector URL is ${url}mcp)"
 
 [doc('Build docs/ into the docs site and deploy it to https://docs.mallard.fish (Cloudflare Pages)')]
 [group('publish')]

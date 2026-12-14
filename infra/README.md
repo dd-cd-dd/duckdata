@@ -1,6 +1,6 @@
 # infra
 
-OpenTofu configuration for the `mallard.fish` zone: six Cloudflare Pages sites, each an instance of
+OpenTofu configuration for the `mallard.fish` zone: seven Cloudflare Pages sites, each an instance of
 [`modules/pages_site`](modules/pages_site/README.md), plus the zone rules that make
 the lake cacheable and readable cross-origin, and `us-proxy`, a Worker placed in the US that fetches
 `https://<host>/<path>` for a request of `<us_proxy output><host>/<path>` (the Fannie Mae scraper's link
