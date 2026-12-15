@@ -34,4 +34,29 @@ terraform {
 
 provider "cloudflare" {}
 
-provider "neon" {}
+# Neon has two kinds of API key, and each is a provider here. The org key manages the duckdata
+# organization's projects and what is in them; the personal key does what an org key cannot (API keys,
+# regions, member roles). There is no default `neon` provider: every Neon resource names its key.
+provider "neon" {
+  alias   = "org"
+  api_key = var.neon_org_api_key
+}
+
+provider "neon" {
+  alias   = "personal"
+  api_key = var.neon_personal_api_key
+}
+
+variable "neon_org_api_key" {
+  description = "The duckdata organization's Neon API key: NEON_ORG_API_KEY in .env, passed by `just tofu`."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "neon_personal_api_key" {
+  description = "A Neon personal API key of a duckdata organization admin: NEON_PERSONAL_API_KEY in .env, passed by `just tofu`."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}

@@ -1,5 +1,7 @@
 # Made in the Neon console, then imported.
 resource "neon_project" "duckdata" {
+  provider = neon.org
+
   name                      = "duckdata"
   org_id                    = "org-flat-water-01106698"
   region_id                 = "aws-eu-west-2"
