@@ -1,5 +1,3 @@
-# The neon backend: duckdata's one Neon project, made in the Neon console and imported, with each
-# role and its database on the production branch.
 resource "neon_project" "this" {
   count = var.backend == "neon" ? 1 : 0
 
@@ -30,8 +28,6 @@ resource "neon_database" "this" {
   owner_name = each.value.name
 }
 
-# The role's direct (unpooled) URI, password included, which is never written to the state: the
-# catalog needs a session of its own, which the pooler's transaction mode does not give.
 ephemeral "neon_connection_uri" "this" {
   for_each = neon_database.this
 

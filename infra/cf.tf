@@ -1,67 +1,21 @@
 locals {
   account_id    = "10268f9d5bc93c824a03ccf8f7be6595"
   zone_id       = "b5d7abdb381edb723b0e0cb42fdd9145"
-  lake_requests = "(http.host eq \"${module.lake.hostname}\")"
+  sites         = toset(["site", "lake", "console", "chart", "mcp", "notebook", "docs"])
+  lake_requests = "(http.host eq \"${module.sites["lake"].hostname}\")"
 }
 
 data "cloudflare_zone" "mallard_fish" {
   zone_id = local.zone_id
 }
 
-module "site" {
+module "sites" {
   source       = "./modules/pages_site"
+  for_each     = local.sites
   account_id   = local.account_id
   zone_id      = local.zone_id
-  project_name = "duckdata-site"
-  hostname     = data.cloudflare_zone.mallard_fish.name
-}
-
-module "lake" {
-  source       = "./modules/pages_site"
-  account_id   = local.account_id
-  zone_id      = local.zone_id
-  project_name = "duckdata-lake"
-  hostname     = "lake.${data.cloudflare_zone.mallard_fish.name}"
-}
-
-module "console" {
-  source       = "./modules/pages_site"
-  account_id   = local.account_id
-  zone_id      = local.zone_id
-  project_name = "duckdata-console"
-  hostname     = "console.${data.cloudflare_zone.mallard_fish.name}"
-}
-
-module "chart" {
-  source       = "./modules/pages_site"
-  account_id   = local.account_id
-  zone_id      = local.zone_id
-  project_name = "duckdata-chart"
-  hostname     = "chart.${data.cloudflare_zone.mallard_fish.name}"
-}
-
-module "mcp" {
-  source       = "./modules/pages_site"
-  account_id   = local.account_id
-  zone_id      = local.zone_id
-  project_name = "duckdata-mcp"
-  hostname     = "mcp.${data.cloudflare_zone.mallard_fish.name}"
-}
-
-module "notebook" {
-  source       = "./modules/pages_site"
-  account_id   = local.account_id
-  zone_id      = local.zone_id
-  project_name = "duckdata-notebook"
-  hostname     = "notebook.${data.cloudflare_zone.mallard_fish.name}"
-}
-
-module "docs" {
-  source       = "./modules/pages_site"
-  account_id   = local.account_id
-  zone_id      = local.zone_id
-  project_name = "duckdata-docs"
-  hostname     = "docs.${data.cloudflare_zone.mallard_fish.name}"
+  project_name = "duckdata-${each.key}"
+  hostname     = each.key == "site" ? data.cloudflare_zone.mallard_fish.name : "${each.key}.${data.cloudflare_zone.mallard_fish.name}"
 }
 
 resource "cloudflare_ruleset" "mallard_fish_cache" {
@@ -80,7 +34,7 @@ resource "cloudflare_ruleset" "mallard_fish_cache" {
     }
     }, {
     description = "Keep Pages' Cache-Control on the console, the charts, the notebook and the docs"
-    expression  = "(http.host in {\"${module.console.hostname}\" \"${module.chart.hostname}\" \"${module.notebook.hostname}\" \"${module.docs.hostname}\"})"
+    expression  = "(http.host in {${join(" ", [for key in ["console", "chart", "notebook", "docs"] : "\"${module.sites[key].hostname}\""])}})"
     action      = "set_cache_settings"
     action_parameters = {
       cache       = true
@@ -110,8 +64,6 @@ resource "cloudflare_ruleset" "mallard_fish_response_headers" {
   }]
 }
 
-# us-proxy.ts, run in Cloudflare's US East whatever the caller's region. `pnpm exec tsc -p infra`
-# compiles it to us-proxy.js, which a plan reads.
 resource "random_password" "us_proxy_token" {
   length  = 32
   special = false
@@ -136,10 +88,7 @@ resource "cloudflare_workers_custom_domain" "us_proxy" {
 
 output "sites" {
   description = "Each site's URL, its Pages project (for `wrangler pages deploy --project-name`) and the project's pages.dev name."
-  value = {
-    for key, site in { site = module.site, lake = module.lake, console = module.console, chart = module.chart, mcp = module.mcp, notebook = module.notebook, docs = module.docs } :
-    key => { url = site.url, project_name = site.project_name, subdomain = site.subdomain }
-  }
+  value       = { for key, site in module.sites : key => { url = site.url, project_name = site.project_name, subdomain = site.subdomain } }
 }
 
 output "us_proxy" {

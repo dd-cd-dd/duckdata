@@ -8,7 +8,6 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.7"
     }
-    # Only in beta: tofu installs a pre-release only when the version is pinned exactly.
     neon = {
       source  = "neondatabase/neon"
       version = "0.19.0-beta.5"
@@ -38,12 +37,8 @@ terraform {
 
 provider "cloudflare" {}
 
-# The local Docker daemon: DOCKER_HOST if set, else the default socket.
 provider "docker" {}
 
-# Neon has two kinds of API key, and each is a provider here. The org key manages the duckdata
-# organization's projects and what is in them; the personal key does what an org key cannot (API keys,
-# regions, member roles). There is no default `neon` provider: every Neon resource names its key.
 provider "neon" {
   alias   = "org"
   api_key = var.neon_org_api_key

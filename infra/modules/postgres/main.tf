@@ -1,17 +1,9 @@
-# Each Postgres role the backend makes, with a database of the same name that it owns: `catalog` for
-# the lake's DuckLake catalog. Bump a role's version to rewrite its <role>.env.
 locals {
   roles = {
     catalog = { version = 1 }
   }
 }
 
-# Writes <pgconn_file_location>/<role>.env (mode 0600): the backend's URI for the role, parsed into
-# libpq's PG* variables, for `uv run --env-file` or `set -a; . <role>.env`. Its triggers are all the
-# state knows of it, so it is rewritten only on replacement: a version bump, a new role or password
-# (the backend's id for it changes), or a missing file. A missing file's trigger is unknown until
-# apply (timestamp() is), which plans the replacement, and resolves to "present", so the plan after
-# it is clean.
 resource "terraform_data" "pgconn" {
   for_each = local.roles
 

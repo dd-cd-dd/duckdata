@@ -1,7 +1,3 @@
-# The docker backend: `docker compose up --wait` of the repo's compose.yaml (service postgres, on
-# localhost), and `down` on destroy, which leaves duckdata/postgres. The project name is compose's
-# default, the repo directory's, so this is the server `just postgres` starts; .env is named so that
-# editing it (a new PGPORT, say) updates the server.
 resource "docker_compose" "this" {
   count = var.backend == "docker" ? 1 : 0
 
@@ -10,9 +6,6 @@ resource "docker_compose" "this" {
   wait         = true
 }
 
-# Each role and its database, made by psql in the container: over its socket as its PGUSER, the
-# superuser, so no credentials pass through here. Destroying one drops both. The input is the compose
-# project, kept for the destroy provisioner, which can read only `self`.
 resource "terraform_data" "docker_database" {
   for_each = var.backend == "docker" ? local.roles : {}
 
@@ -38,8 +31,6 @@ resource "terraform_data" "docker_database" {
   }
 }
 
-# The state holds these, unlike Neon's, which the server keeps: a role's password cannot be read back
-# from Postgres. Alphanumeric, so it goes into a URI and into SQL as it is.
 resource "random_password" "docker" {
   for_each = terraform_data.docker_database
 
@@ -47,10 +38,6 @@ resource "random_password" "docker" {
   special = false
 }
 
-# Sets the role's password. Its triggers are all that the role's file is written from, so a new
-# database, password or port (PGPORT in compose's .env) sets the password again and, by this
-# resource's new id, rewrites the file. The shell puts the password in psql's input, so it is in no
-# command line.
 resource "terraform_data" "docker_password" {
   for_each = terraform_data.docker_database
 
