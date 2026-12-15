@@ -8,6 +8,11 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.7"
     }
+    # Only in beta: tofu installs a pre-release only when the version is pinned exactly.
+    neon = {
+      source  = "neondatabase/neon"
+      version = "0.19.0-beta.5"
+    }
   }
 
   backend "s3" {
@@ -28,3 +33,5 @@ terraform {
 }
 
 provider "cloudflare" {}
+
+provider "neon" {}
