@@ -48,14 +48,14 @@ provider "neon" {
 }
 
 variable "neon_org_api_key" {
-  description = "The duckdata organization's Neon API key: NEON_ORG_API_KEY in .env, passed by `just tofu`."
+  description = "The duckdata organization's Neon API key: TF_VAR_neon_org_api_key in .env."
   type        = string
   sensitive   = true
   ephemeral   = true
 }
 
 variable "neon_personal_api_key" {
-  description = "A Neon personal API key of a duckdata organization admin: NEON_PERSONAL_API_KEY in .env, passed by `just tofu`."
+  description = "A Neon personal API key of a duckdata organization admin: TF_VAR_neon_personal_api_key in .env."
   type        = string
   sensitive   = true
   ephemeral   = true

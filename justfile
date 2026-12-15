@@ -156,20 +156,13 @@ test *args:
       "{{ just_executable() }}" --justfile "{{ justfile() }}" mcp-test
     fi
 
-# The Neon providers take their keys as ephemeral input variables, never from the state or a plan file.
-[doc('Run tofu in infra with the two Neon keys from .env as its input variables, e.g. `just tofu plan`')]
-[group('dev')]
-tofu *args:
-    TF_VAR_neon_org_api_key="$NEON_ORG_API_KEY" TF_VAR_neon_personal_api_key="$NEON_PERSONAL_API_KEY" \
-        tofu -chdir=infra "$@"
-
 # Targeted (the domain, and so the script and token it depends on): the state also holds resources
 # that only other branches declare, which a full plan from this one would destroy.
 [doc('Compile infra/us-proxy.ts to infra/us-proxy.js and plan only the US proxy (tofu); `just us-proxy apply` deploys it')]
 [group('dev')]
 us-proxy command="plan": _js-deps
     pnpm exec tsc -p infra
-    "{{ just_executable() }}" --justfile "{{ justfile() }}" tofu "$1" -target=cloudflare_workers_custom_domain.us_proxy
+    tofu -chdir=infra "$1" -target=cloudflare_workers_custom_domain.us_proxy
 
 # Every app under apps/, from the one root lockfile, which this never rewrites.
 [private]

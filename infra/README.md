@@ -12,9 +12,10 @@ which was made in the Neon console and imported. `providers.tf` pins both provid
 configures Neon twice, once per kind of Neon API key: `neon.org` and `neon.personal`.
 
 ```sh
-just tofu init
+set -a; . ./.env; set +a    # the Neon keys (just recipes load .env themselves)
+tofu -chdir=infra init
 just us-proxy        # compile us-proxy.ts and plan the proxy alone; `just us-proxy apply` deploys it
-just tofu plan       # tofu -chdir=infra plan, with the Neon keys from .env
+tofu -chdir=infra plan
 ```
 
 ## Required environment variables
@@ -24,8 +25,8 @@ just tofu plan       # tofu -chdir=infra plan, with the Neon keys from .env
 | `CLOUDFLARE_API_TOKEN` | The Cloudflare API token that reads and changes every resource declared here. | `provider "cloudflare" {}` in `providers.tf` |
 | `AWS_ACCESS_KEY_ID` | Access key id of the R2 S3 key pair that reads, writes and locks the state in `tfstate`. | `backend "s3"` in `providers.tf` |
 | `AWS_SECRET_ACCESS_KEY` | Secret of that key pair. | `backend "s3"` in `providers.tf` |
-| `NEON_ORG_API_KEY` | The duckdata organization's Neon API key, in `.env`. `just tofu` passes it as `TF_VAR_neon_org_api_key`. | `provider "neon"` `org` in `providers.tf` |
-| `NEON_PERSONAL_API_KEY` | A personal Neon API key of an organization admin, in `.env`. `just tofu` passes it as `TF_VAR_neon_personal_api_key`. | `provider "neon"` `personal` in `providers.tf` |
+| `TF_VAR_neon_org_api_key` | The duckdata organization's Neon API key, in `.env`. | `provider "neon"` `org` in `providers.tf` |
+| `TF_VAR_neon_personal_api_key` | A personal Neon API key of an organization admin, in `.env`. | `provider "neon"` `personal` in `providers.tf` |
 
 The key pair is the S3 form of the same API token: the access key id is the token's id and the
 secret is the SHA-256 of the token's value. One token therefore needs R2 access to `tfstate` as well
@@ -36,8 +37,8 @@ There is no default `neon` provider, so every Neon resource names the key it use
 projects and everything in them. `neon_api_key`, `neon_org_api_key`, `neon_project_permission`, the
 member roles and `neon_active_regions` need the personal key (an organization key reading regions
 gets "Neon API key not allowed"). Both keys are ephemeral input variables, so
-neither is written to the state or to a saved plan, and `tofu apply` of a saved plan needs them set
-again (`just tofu apply <plan>` does that).
+neither is written to the state or to a saved plan: `tofu apply` of a saved plan reads them from the
+environment again.
 
 Nothing else is needed. The root module's only input variables are the two Neon keys (the account
 and zone ids are locals in `cf.tf`), the backend's region and endpoint are set in `providers.tf`, and no CI job runs
