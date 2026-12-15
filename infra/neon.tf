@@ -13,12 +13,11 @@ resource "neon_project" "duckdata" {
 }
 
 # Each Postgres role tofu makes on the production branch, with a database of the same name that it
-# owns: `catalog` for the lake's DuckLake catalog, `dbos` for the DBOS workers' system database.
-# Bump a role's version to rewrite its .pgconn/<role>.env.
+# owns: `catalog` for the lake's DuckLake catalog. Bump a role's version to rewrite its
+# .pgconn/<role>.env.
 locals {
   pgconn = {
     catalog = { version = 1 }
-    dbos    = { version = 1 }
   }
 }
 
@@ -42,7 +41,7 @@ resource "neon_database" "pgconn" {
 }
 
 # The role's direct (unpooled) URI, password included, which is never written to the state: the
-# catalog and DBOS both need a session of their own, which the pooler's transaction mode does not give.
+# catalog needs a session of its own, which the pooler's transaction mode does not give.
 ephemeral "neon_connection_uri" "pgconn" {
   provider = neon.org
   for_each = local.pgconn

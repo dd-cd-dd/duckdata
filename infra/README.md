@@ -48,11 +48,11 @@ apply that writes a connection file runs `python3`.
 ## Postgres roles and their connection files
 
 `local.pgconn` in `neon.tf` lists the Postgres roles tofu makes on the `production` branch, each with
-a database of the same name that it owns: `catalog`, for the lake's DuckLake catalog, and `dbos`, for
-the DBOS workers. For each role, `tofu apply` writes `.pgconn/<role>.env` at the repo root (gitignored,
-mode 0600): libpq's `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE` and
-`PGCHANNELBINDING`, parsed by a `local-exec` from the role's direct connection URI. The URI comes
-from the ephemeral `neon_connection_uri`, so the password is in that file and nowhere in the state.
+a database of the same name that it owns: `catalog`, for the lake's DuckLake catalog. For each
+role, `tofu apply` writes `.pgconn/<role>.env` at the repo root (gitignored, mode 0600): libpq's
+`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE` and `PGCHANNELBINDING`, parsed
+by a `local-exec` from the role's direct connection URI. The URI comes from the ephemeral
+`neon_connection_uri`, so the password is in that file and nowhere in the state.
 
 ```sh
 (set -a; . .pgconn/catalog.env; set +a; psql -c 'select current_user')    # or uv run --env-file .pgconn/catalog.env
