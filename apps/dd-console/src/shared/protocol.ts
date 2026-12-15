@@ -436,7 +436,7 @@ export const CATALOG_HEAD_BYTES = 3 * 4096;
  * same steps differ there and nowhere else in the head), and every checkpoint writes a database
  * header with the next iteration count, so the head differs for every build of a catalog and
  * after every write to one. Response headers cannot do this from another origin: a script reads
- * only the headers CORS lets it, production's lake exposes no ETag (and must not: infra/main.tf),
+ * only the headers CORS lets it, production's lake exposes no ETag (and must not: infra/cf.tf),
  * Cloudflare Pages sends no Last-Modified, and Content-Length is a whole number of DuckDB blocks,
  * which a republish usually leaves the same. The validators stay in for a server that replaces
  * the file without changing its bytes: httpfs sends the ETag it read as If-Match, so its reads

@@ -95,7 +95,7 @@ flowchart LR
 
     pages["Cloudflare Pages<br/>project duckdata-lake<br/>ignores Range"]
 
-    rule{{"zone Cache Rule · infra/main.tf<br/>host lake.mallard.fish<br/>cacheable, TTLs from _headers"}}
+    rule{{"zone Cache Rule · infra/cf.tf<br/>host lake.mallard.fish<br/>cacheable, TTLs from _headers"}}
     cache[("Cloudflare zone cache<br/>lake.mallard.fish<br/>serves Range")]
 
     client(["DuckDB<br/>attach 'ducklake:https://lake.mallard.fish/catalog.duckdb'"])

@@ -280,7 +280,7 @@ notebooks-duckdb:
 notebooks-duckdb-check: _js-deps _notebooks-build
     node packages/duckdb_pyodide/check.mjs
 
-# Production: seven Pages projects, one host each (infra/main.tf). Each publish-* recipe builds one
+# Production: seven Pages projects, one host each (infra/cf.tf). Each publish-* recipe builds one
 # site and deploys it with wrangler, which needs CLOUDFLARE_API_TOKEN. This deploys five of them,
 # not the charts (just publish-chart) or the MCP app (just publish-mcp). The lake goes first, as the console and the notebooks read
 # it. Rerun the recipe of whichever site failed.

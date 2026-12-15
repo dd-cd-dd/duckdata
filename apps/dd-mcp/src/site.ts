@@ -18,7 +18,7 @@ export const PATHS = {
   duckdb: "duckdb/",
 } as const;
 
-/** What the function relays `/lake/*` to. Its zone caches it and answers Range with 206 (infra/main.tf). */
+/** What the function relays `/lake/*` to. Its zone caches it and answers Range with 206 (infra/cf.tf). */
 export const LAKE_ORIGIN = "https://lake.mallard.fish";
 
 /** The docs site the knowledge base is: each of its files is a page under it (apps/dd-docs). */

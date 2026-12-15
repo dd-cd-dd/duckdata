@@ -7,7 +7,7 @@
 //   node tests/e2e/strict-server.ts <dir> <port> <exposing|production>
 //
 // "exposing" lets a page on another origin read ETag and Last-Modified and send If-Match, so httpfs
-// does send it. "production" answers as https://lake.mallard.fish/ does (infra/main.tf, measured
+// does send it. "production" answers as https://lake.mallard.fish/ does (infra/cf.tf, measured
 // on the live lake): Access-Control-Allow-Origin: * with only Content-Range and Accept-Ranges
 // exposed, an ETag the page therefore cannot read, no Last-Modified at all (Cloudflare Pages sends
 // none), and 405 to OPTIONS, as Cloudflare Pages does.

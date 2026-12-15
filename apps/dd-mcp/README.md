@@ -943,7 +943,7 @@ framed as Claude frames it:
 ## Deploying
 
 The Pages project is `duckdata-mcp` with `mcp.mallard.fish` as its hostname (`module "mcp"` in
-`infra/main.tf`, ported from `dd-mcp-poc`). `just publish-mcp` deploys the checked-out branch: a
+`infra/cf.tf`, ported from `dd-mcp-poc`). `just publish-mcp` deploys the checked-out branch: a
 branch other than `main` is a preview at `https://<branch>.duckdata-mcp.pages.dev/`, and the
 connector URL is that plus `mcp` (the recipe prints it). Each build is for one URL, because `base`
 and the declared origin come from it.

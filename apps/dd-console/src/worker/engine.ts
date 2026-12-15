@@ -111,7 +111,7 @@ import {
 // origin it can only when the lake lists ETag in Access-Control-Expose-Headers, and If-Match is
 // then a header the browser preflights, so that lake must also answer OPTIONS and allow it.
 // Production's lake (https://lake.mallard.fish/, read from https://console.mallard.fish/) exposes
-// no ETag on purpose (infra/main.tf): httpfs sends no If-Match there, this fix does nothing, no
+// no ETag on purpose (infra/cf.tf): httpfs sends no If-Match there, this fix does nothing, no
 // request is preflighted, and nothing in httpfs notices a catalog replaced under it. That is the
 // republish check's job (readCatalogFingerprint below).
 // tests/unit/engine.test.ts fails when the bundled runtime stops encoding header values, and

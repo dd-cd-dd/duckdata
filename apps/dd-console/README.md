@@ -249,7 +249,7 @@ at ATTACH.
 
 Production's console reads its lake from another origin, so the browser applies CORS to every
 request the page and the engine make. What that changes, and what the lake has to send
-(`infra/main.tf` sets it for https://lake.mallard.fish/; `tests/e2e/strict-server.ts production`
+(`infra/cf.tf` sets it for https://lake.mallard.fish/; `tests/e2e/strict-server.ts production`
 sends the same):
 
 - **Reading at all** needs `Access-Control-Allow-Origin` on `catalog.duckdb` and every file under
