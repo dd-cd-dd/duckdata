@@ -20,3 +20,4 @@ node_modules/
 /.jupyterlite.doit.db
 test-results/
 .env
+/.pgconn/

@@ -8,7 +8,7 @@ requests, when `FANNIE_MAE_PROXY` in `.env` holds that output). State is kept in
 created by hand and is not managed here.
 
 `neon.tf` holds the `duckdata` organization's one Neon project, `duckdata` (Postgres 18, `aws-eu-west-2`),
-which was made in the Neon console and imported. `providers.tf` pins both providers, sets the backend and
+which was made in the Neon console and imported, and the Postgres roles below. `providers.tf` pins both providers, sets the backend and
 configures Neon twice, once per kind of Neon API key: `neon.org` and `neon.personal`.
 
 ```sh
@@ -42,4 +42,24 @@ environment again.
 
 Nothing else is needed. The root module's only input variables are the two Neon keys (the account
 and zone ids are locals in `cf.tf`), the backend's region and endpoint are set in `providers.tf`, and no CI job runs
-`tofu`. Any plan reads `us-proxy.js`, compiled from `us-proxy.ts` by `pnpm exec tsc -p infra`.
+`tofu`. Any plan reads `us-proxy.js`, compiled from `us-proxy.ts` by `pnpm exec tsc -p infra`, and an
+apply that writes a connection file runs `python3`.
+
+## Postgres roles and their connection files
+
+`local.pgconn` in `neon.tf` lists the Postgres roles tofu makes on the `production` branch, each with
+a database of the same name that it owns: `catalog`, for the lake's DuckLake catalog, and `dbos`, for
+the DBOS workers. For each role, `tofu apply` writes `.pgconn/<role>.env` at the repo root (gitignored,
+mode 0600): libpq's `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE` and
+`PGCHANNELBINDING`, parsed by a `local-exec` from the role's direct connection URI. The URI comes
+from the ephemeral `neon_connection_uri`, so the password is in that file and nowhere in the state.
+
+```sh
+(set -a; . .pgconn/catalog.env; set +a; psql -c 'select current_user')    # or uv run --env-file .pgconn/catalog.env
+```
+
+The state holds only the `terraform_data.pgconn` resource that writes a file, so a file is rewritten
+only when that resource is replaced: when its role's `version` in `local.pgconn` is bumped, when its
+role is replaced (a new role has a new password), or when the file is missing, so the next `tofu apply`
+on a fresh checkout or after `rm .pgconn/catalog.env` writes it. A bump rewrites the file from Neon's
+current password; it does not rotate the password. Add a role by adding a key to `local.pgconn`.
