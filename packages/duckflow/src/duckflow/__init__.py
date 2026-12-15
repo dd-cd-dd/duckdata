@@ -4,7 +4,7 @@ One process and one workflow, ``check``. Configuration is two sets of environmen
 by ``environment``: ``DBOS_*`` for raw DBOS details and ``DD_*`` for duckdata details.
 
 DBOS keeps its state in schema ``dbos`` of the Postgres database that holds the lake's catalog. The
-incubator creates it (``incubator/V22__dbos_system_tables.sql``): the worker verifies it at launch
+incubator creates it (``incubator/V26__dbos_system_tables.sql``): the worker verifies it at launch
 and never migrates it, so run ``incubate migrate`` first.
 
 A workflow is started by enqueueing it on the worker's queue, from anything that reaches that

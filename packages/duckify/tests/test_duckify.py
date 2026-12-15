@@ -7,7 +7,6 @@ when the decorator runs, before any app is mounted under another.
 import subprocess
 import sys
 from collections.abc import Callable
-from contextlib import AbstractContextManager
 from importlib import metadata
 from typing import Annotated, Final, Literal, assert_type
 
@@ -83,27 +82,27 @@ def test_the_cli_sees_each_command_as_cyclopts_does(capsys: pytest.CaptureFixtur
 
 
 def test_each_command_is_recorded_as_a_step_named_by_its_module_and_qualname(
-    database: Callable[[str], AbstractContextManager[str]],
+    database: Callable[[str], str],
 ) -> None:
     """On a system database of the test's own, which DBOS migrates itself."""
-    with database("template1") as name:
-        DBOS(config={"name": "duckify", "system_database_url": f"postgresql:///{name}"})
-        DBOS.launch()
-        try:
-            handle = DBOS.start_workflow(pipeline)
-            assert handle.get_result() is True
-            assert [
-                (step["function_name"], step["output"])
-                for step in DBOS.list_workflow_steps(handle.workflow_id)
-            ] == [
-                ("test_duckify.fetch", ["oe.series", "ce", "2024", "force=True"]),
-                ("duckify_elsewhere.fetch", 2),
-                ("test_duckify.work", "worked"),
-                ("test_duckify.hmda_fetch", 2),
-                ("test_duckify.verify", True),
-            ]
-        finally:
-            DBOS.destroy()
+    name: str = database("template1")
+    DBOS(config={"name": "duckify", "system_database_url": f"postgresql:///{name}"})
+    DBOS.launch()
+    try:
+        handle = DBOS.start_workflow(pipeline)
+        assert handle.get_result() is True
+        assert [
+            (step["function_name"], step["output"])
+            for step in DBOS.list_workflow_steps(handle.workflow_id)
+        ] == [
+            ("test_duckify.fetch", ["oe.series", "ce", "2024", "force=True"]),
+            ("duckify_elsewhere.fetch", 2),
+            ("test_duckify.work", "worked"),
+            ("test_duckify.hmda_fetch", 2),
+            ("test_duckify.verify", True),
+        ]
+    finally:
+        DBOS.destroy()
 
 
 @pytest.mark.parametrize("dbos", ["installed", "missing"])

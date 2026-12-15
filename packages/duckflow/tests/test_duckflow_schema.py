@@ -1,11 +1,10 @@
-"""The DBOS system schema the incubator makes (V22): it is exactly the one the installed dbos would
+"""The DBOS system schema the incubator makes (V26): it is exactly the one the installed dbos would
 make for itself, and the worker runs ``check`` on it."""
 
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -49,34 +48,38 @@ OBJECTS: Final = """
 
 
 @pytest.fixture(scope="session")
-def template(
-    database: Callable[[str], AbstractContextManager[str]],
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[str]:
-    """A catalog database holding a hatched lake and V22's schema, which ``catalog`` copies.
+def template(database: Callable[[str], str], tmp_path_factory: pytest.TempPathFactory) -> str:
+    """A catalog database holding a hatched lake and V26's schema, which ``catalog`` copies.
 
-    Applied as the other packages' ``hatched`` applies every migration (one ``execute`` of the
-    whole file on the connection ``egg.sql`` attached the lake on), but V22 alone: it needs
-    nothing of V1 to V21, which take most of a minute.
+    Applied as ``incubate`` applies every migration (one ``execute`` of the whole file on the
+    connection ``egg.sql`` attached the lake on), but V26 alone: it needs nothing of V1 to V25,
+    which ``hatched`` takes most of a minute over.
     """
-    with database("template1") as name:
-        root: Path = tmp_path_factory.mktemp("hatched")
-        (root / "duckdata").mkdir()
-        with pytest.MonkeyPatch.context() as mp, duckdb.connect() as con:
-            mp.chdir(root)
-            mp.setenv("PGDATABASE", name)
-            for migration in ("egg.sql", "V22__dbos_system_tables.sql"):
-                con.execute((INCUBATOR / migration).read_text(encoding="utf-8"))
-        yield name
+    name: str = database("template1")
+    root: Path = tmp_path_factory.mktemp("hatched")
+    (root / "duckdata").mkdir()
+    with pytest.MonkeyPatch.context() as mp, duckdb.connect() as con:
+        mp.chdir(root)
+        mp.setenv("PGDATABASE", name)
+        for migration in ("egg.sql", "V26__dbos_system_tables.sql"):
+            con.execute((INCUBATOR / migration).read_text(encoding="utf-8"))
+    return name
 
 
-def test_v22_makes_the_schema_dbos_makes(
-    catalog: str, database: Callable[[str], AbstractContextManager[str]]
-) -> None:
+@pytest.fixture
+def catalog(monkeypatch: pytest.MonkeyPatch, database: Callable[[str], str], template: str) -> str:
+    """A copy of ``template`` of the test's own, with ``PGDATABASE`` naming it."""
+    name: str = database(template)
+    monkeypatch.setenv("PGDATABASE", name)
+    return name
+
+
+def test_v26_makes_the_schema_dbos_makes(catalog: str, database: Callable[[str], str]) -> None:
     """A dbos release that changes its schema fails here until a new migration catches up."""
-    with database("template1") as reference, duckdb.connect() as con:
-        DBOS.migrate(f"postgresql:///{reference}")
-        made: dict[str, list[tuple[str, str, str]]] = {}
+    reference: str = database("template1")
+    DBOS.migrate(f"postgresql:///{reference}")
+    made: dict[str, list[tuple[str, str, str]]] = {}
+    with duckdb.connect() as con:
         for name in (catalog, reference):
             con.execute(f"attach 'dbname={name}' as pg (type postgres)")
             made[name] = con.execute("select * from postgres_query('pg', ?)", [OBJECTS]).fetchall()
@@ -86,8 +89,8 @@ def test_v22_makes_the_schema_dbos_makes(
 
 
 def test_the_worker_runs_an_enqueued_check(catalog: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The console script launches on V22's schema without migrating, takes ``check`` off its queue
-    (enqueued in plain SQL through V22's ``enqueue_workflow``), records ``1`` and exits 0 on
+    """The console script launches on V26's schema without migrating, takes ``check`` off its queue
+    (enqueued in plain SQL through V26's ``enqueue_workflow``), records ``1`` and exits 0 on
     SIGTERM."""
     monkeypatch.setenv("DBOS_SYSTEM_DATABASE_URL", f"postgresql:///{catalog}")
     monkeypatch.setenv("DD_DUCKDB_THREADS", "1")
