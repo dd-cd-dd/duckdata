@@ -7,8 +7,9 @@ the lake cacheable and readable cross-origin, and `us-proxy`, a Worker placed in
 requests, when `FANNIE_MAE_PROXY` in `.env` holds that output). State is kept in the `tfstate` R2 bucket, which was
 created by hand and is not managed here.
 
-`neon.tf` holds the `duckdata` organization's one Neon project, `duckdata` (Postgres 18, `aws-eu-west-2`),
-which was made in the Neon console and imported, and the Postgres roles below. `providers.tf` pins both providers, sets the backend and
+`postgres.tf` calls [`modules/postgres`](modules/postgres/README.md), the lake's Postgres server and the
+roles below. With `backend = "neon"` the server is the `duckdata` organization's one Neon project,
+`duckdata` (Postgres 18, `aws-eu-west-2`), which was made in the Neon console and imported. `providers.tf` pins the providers, sets the backend and
 configures Neon twice, once per kind of Neon API key: `neon.org` and `neon.personal`.
 
 ```sh
@@ -47,19 +48,21 @@ apply that writes a connection file runs `python3`.
 
 ## Postgres roles and their connection files
 
-`local.pgconn` in `neon.tf` lists the Postgres roles tofu makes on the `production` branch, each with
-a database of the same name that it owns: `catalog`, for the lake's DuckLake catalog. For each
-role, `tofu apply` writes `.pgconn/<role>.env` at the repo root (gitignored, mode 0600): libpq's
-`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE` and `PGCHANNELBINDING`, parsed
-by a `local-exec` from the role's direct connection URI. The URI comes from the ephemeral
-`neon_connection_uri`, so the password is in that file and nowhere in the state.
+`module "postgres"` in `postgres.tf` takes two inputs: `backend`, where the server runs (`neon`), and
+`pgconn_file_location`, the directory the connection files go in (`../.pgconn`, relative to `infra/`, so the
+repo root's `.pgconn/`). `local.roles` in the module lists the Postgres roles the backend makes, each
+with a database of the same name that it owns: `catalog`, for the lake's DuckLake catalog. For each
+role, `tofu apply` writes `.pgconn/<role>.env` (gitignored, mode 0600): libpq's `PGHOST`, `PGPORT`,
+`PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE` and `PGCHANNELBINDING`, parsed by a `local-exec`
+from the role's direct connection URI. On Neon the URI comes from the ephemeral `neon_connection_uri`,
+so the password is in that file and nowhere in the state.
 
 ```sh
 (set -a; . .pgconn/catalog.env; set +a; psql -c 'select current_user')    # or uv run --env-file .pgconn/catalog.env
 ```
 
 The state holds only the `terraform_data.pgconn` resource that writes a file, so a file is rewritten
-only when that resource is replaced: when its role's `version` in `local.pgconn` is bumped, when its
+only when that resource is replaced: when its role's `version` in `local.roles` is bumped, when its
 role is replaced (a new role has a new password), or when the file is missing, so the next `tofu apply`
-on a fresh checkout or after `rm .pgconn/catalog.env` writes it. A bump rewrites the file from Neon's
-current password; it does not rotate the password. Add a role by adding a key to `local.pgconn`.
+on a fresh checkout or after `rm .pgconn/catalog.env` writes it. A bump rewrites the file from the
+server's current password; it does not rotate the password. Add a role by adding a key to `local.roles`.
