@@ -7,9 +7,11 @@ authors = [
 ]
 requires-python = ">=3.15"
 dependencies = [
+    "blake3>=1.0.12",
     "cyclopts>=5.7.5",
     "duckdata",
     "duckdb>=2.0.1",
+    "niquests>=3.21.5",
 ]
 
 [project.scripts]

@@ -2,8 +2,10 @@
 # Cache Rule in infra/ respects, and that rule is what gets HTTP Range served.
 # Parquet file names are unique, so a file never changes: a year, immutable. The catalog is
 # replaced on every publish: no-cache has it revalidated on every request, so a publish is visible
-# at once with no purge.
+# at once with no purge. So is manifest.json, the data files' hashes that dd-flock reads back.
 /duckdata/*
   Cache-Control: public, max-age=31536000, immutable
 /catalog.duckdb
+  Cache-Control: no-cache
+/manifest.json
   Cache-Control: no-cache

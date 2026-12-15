@@ -9,6 +9,7 @@ __pycache__/
 /duckdata/
 .tmp/
 /apps/lake-site/catalog.duckdb
+/apps/lake-site/manifest.json
 /apps/lake-site/duckdata/
 .wrangler/
 node_modules/
