@@ -156,14 +156,6 @@ test *args:
       "{{ just_executable() }}" --justfile "{{ justfile() }}" mcp-test
     fi
 
-# Targeted (the domain, and so the script and token it depends on): the state also holds resources
-# that only other branches declare, which a full plan from this one would destroy.
-[doc('Compile infra/us-proxy.ts to infra/us-proxy.js and plan only the US proxy (tofu); `just us-proxy apply` deploys it')]
-[group('dev')]
-us-proxy command="plan": _js-deps
-    pnpm exec tsc -p infra
-    tofu -chdir=infra "$1" -target=cloudflare_workers_custom_domain.us_proxy
-
 # Every app under apps/, from the one root lockfile, which this never rewrites.
 [private]
 _js-deps:

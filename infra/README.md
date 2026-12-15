@@ -12,9 +12,9 @@ which was made in the Neon console and imported. `providers.tf` pins both provid
 configures Neon twice, once per kind of Neon API key: `neon.org` and `neon.personal`.
 
 ```sh
-set -a; . ./.env; set +a    # the Neon keys (just recipes load .env themselves)
+set -a; . ./.env; set +a    # the Neon keys
+pnpm exec tsc -p infra      # compile us-proxy.ts to us-proxy.js, which every plan reads
 tofu -chdir=infra init
-just us-proxy        # compile us-proxy.ts and plan the proxy alone; `just us-proxy apply` deploys it
 tofu -chdir=infra plan
 ```
 
@@ -42,5 +42,4 @@ environment again.
 
 Nothing else is needed. The root module's only input variables are the two Neon keys (the account
 and zone ids are locals in `cf.tf`), the backend's region and endpoint are set in `providers.tf`, and no CI job runs
-`tofu`. Any plan reads `us-proxy.js`, which `just us-proxy` compiles from `us-proxy.ts` before its own
-plan, targeted at the proxy's three resources.
+`tofu`. Any plan reads `us-proxy.js`, compiled from `us-proxy.ts` by `pnpm exec tsc -p infra`.

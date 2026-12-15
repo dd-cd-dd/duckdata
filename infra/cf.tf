@@ -110,8 +110,8 @@ resource "cloudflare_ruleset" "mallard_fish_response_headers" {
   }]
 }
 
-# us-proxy.ts, run in Cloudflare's US East whatever the caller's region. `just us-proxy` compiles
-# it to us-proxy.js, which a plan reads.
+# us-proxy.ts, run in Cloudflare's US East whatever the caller's region. `pnpm exec tsc -p infra`
+# compiles it to us-proxy.js, which a plan reads.
 resource "random_password" "us_proxy_token" {
   length  = 32
   special = false
