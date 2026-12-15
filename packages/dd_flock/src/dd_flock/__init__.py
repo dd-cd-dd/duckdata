@@ -257,10 +257,15 @@ def plan(url: str, out: Path, local: str, previous: str) -> Plan:
 
 
 def cloudflare(resp: niquests.Response) -> Json:
-    """The ``result`` of a Cloudflare API answer; a ``RuntimeError`` naming its errors otherwise."""
+    """The ``result`` of a Cloudflare API answer; a ``RuntimeError`` naming its errors otherwise.
+
+    ``upsert-hashes`` answers ``{"success": true}`` alone: its result is ``None``.
+    """
     match json.loads(resp.content or b"null"):
         case {"success": True, "result": result}:
             return result
+        case {"success": True}:
+            return None
         case {"errors": list(errors)}:
             raise RuntimeError(f"{resp.url}: HTTP {resp.status_code}, errors {errors}")
         case _:
@@ -425,7 +430,7 @@ def append(
     local: str = duckdata.LAKE,
     previous: str = PUBLISHED,
     project: str = PROJECT,
-) -> int:
+) -> None:
     """Upload the lake's live files that the asset store lacks, from this machine. Deploys nothing.
 
     Only files missing from ``previous`` are read and hashed: the rest, local or not, keep the
@@ -445,11 +450,6 @@ def append(
         The manifest of the lake as published (``plan``).
     project
         The Pages project.
-
-    Returns
-    -------
-    int
-        How many files were uploaded.
     """
     found = plan(url, out, local, previous)
     sent = send(
@@ -461,7 +461,6 @@ def append(
         f"{sent} files uploaded; {len(found.manifest) - len(found.files)} hashes taken "
         f"from {previous}"
     )
-    return sent
 
 
 @app.command
@@ -473,7 +472,7 @@ def catalog(
     previous: str = PUBLISHED,
     project: str = PROJECT,
     branch: str = "main",
-) -> str:
+) -> None:
     """Deploy a new catalog (and ``manifest.json``) over the files already in the asset store.
 
     Uploads only the files directly in ``out`` (``catalog.duckdb``, ``manifest.json``,
@@ -497,11 +496,6 @@ def catalog(
     branch
         ``main`` deploys production; any other branch a preview at
         ``https://<branch>.<project>.pages.dev``, whose ``url`` is then that site's.
-
-    Returns
-    -------
-    str
-        The deployment's own URL.
     """
     found = plan(url, out, local, previous)
     send(
@@ -521,7 +515,6 @@ def catalog(
     ):
         case {"url": str(deployed)}:
             print(f"{deployed}: {len(found.manifest)} files, branch {branch}, data path {url}")
-            return deployed
         case _:
             raise RuntimeError(f"{project}: a deployment answer with no url")
 
