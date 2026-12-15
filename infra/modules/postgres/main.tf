@@ -7,9 +7,16 @@ locals {
   }
 
   # What the file writer takes from the backend, by role: an id that changes when the role (and so
-  # its password) is replaced, and the role's connection URI. A second backend merges its own in.
-  role_ids = { for key, role in neon_role.this : key => role.id }
-  uris     = { for key, conn in ephemeral.neon_connection_uri.this : key => conn.uri }
+  # its password) is replaced, and the role's connection URI. Only one backend's maps are non-empty;
+  # docker's port comes from .env, so a new one rewrites the files.
+  role_ids = merge(
+    { for key, role in neon_role.this : key => role.id },
+    { for key, role in terraform_data.docker_role : key => "${role.id}@${local.compose_port}" },
+  )
+  uris = merge(
+    { for key, conn in ephemeral.neon_connection_uri.this : key => conn.uri },
+    { for key, db in terraform_data.docker_database : key => "postgresql://${key}:${random_password.docker[key].result}@localhost:${local.compose_port}/${db.triggers_replace.role}?sslmode=disable" },
+  )
 
   dir = startswith(var.pgconn_file_location, "/") ? var.pgconn_file_location : "${path.root}/${var.pgconn_file_location}"
 }

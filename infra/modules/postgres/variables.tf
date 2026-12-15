@@ -1,11 +1,11 @@
 variable "backend" {
-  description = "Where the Postgres server runs: neon, duckdata's Neon project."
+  description = "Where the Postgres server runs: neon, duckdata's Neon project, or docker, the repo's compose.yaml."
   type        = string
   nullable    = false
 
   validation {
-    condition     = contains(["neon"], var.backend)
-    error_message = "backend must be neon."
+    condition     = contains(["neon", "docker"], var.backend)
+    error_message = "backend must be neon or docker."
   }
 }
 
