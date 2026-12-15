@@ -20,7 +20,7 @@ export default defineConfig({
   },
   webServer: {
     // The same wrangler the justfile pins for every Pages deploy, reading wrangler.jsonc here.
-    command: `VITE_SITE_URL=${SITE} pnpm build && WRANGLER_SEND_METRICS=false npx --yes wrangler@4.173.1 pages dev --ip localhost --port ${String(PORT)} --inspector-port ${String(PORT + 1)} --show-interactive-dev-session=false`,
+    command: `VITE_SITE_URL=${SITE} pnpm build && WRANGLER_SEND_METRICS=false pnpm exec wrangler pages dev --ip localhost --port ${String(PORT)} --inspector-port ${String(PORT + 1)} --show-interactive-dev-session=false`,
     url: `${SITE}kb/index.json`,
     timeout: 180_000,
     stdout: "pipe",

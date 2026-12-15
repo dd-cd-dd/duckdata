@@ -10,7 +10,8 @@
     "globals": "17.15.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
-    "vite-plus": "1.10.0"
+    "vite-plus": "1.10.0",
+    "wrangler": "4.173.1"
   },
   "packageManager": "pnpm@12.29.0"
 }

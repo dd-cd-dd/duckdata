@@ -119,6 +119,8 @@ export default defineConfig(({ command }) => ({
   base: command === "build" ? site : "/",
   // No svelte.config.js: Svelte 5 strips <script lang="ts"> types itself, so nothing is preprocessed.
   plugins: [svelte({ configFile: false }), mcpSite()],
+  // VITE_* variables come from the repo root's .env, as every other tool's settings do.
+  envDir: "../..",
   resolve: {
     alias: {
       // The data worker's DuckDB: the browser blocking build, which @duckdb/duckdb-wasm's
@@ -146,7 +148,7 @@ export default defineConfig(({ command }) => ({
   // worker from a blob: in a frame on an opaque origin (README.md, "The data layer").
   worker: { format: "iife" },
   test: {
-    // tests/site/ checks a served site, so it runs only when told which: `just mcp-site [url]`.
+    // tests/site/ checks a served site, so it runs only when told which: `DD_MCP_SITE=<url> vp test tests/site`.
     include: ["src/**/*.test.ts", ...(process.env["DD_MCP_SITE"] ? ["tests/site/*.test.ts"] : [])],
     testTimeout: 60_000,
   },
