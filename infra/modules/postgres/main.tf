@@ -1,44 +1,30 @@
 # Each Postgres role the backend makes, with a database of the same name that it owns: `catalog` for
-# the lake's DuckLake catalog. Bump a role's version to rewrite its <role>.env. Both backends make
-# the same roles, so the list lives here rather than with the caller.
+# the lake's DuckLake catalog. Bump a role's version to rewrite its <role>.env.
 locals {
   roles = {
     catalog = { version = 1 }
   }
-
-  # What the file writer takes from the backend, by role: an id that changes when the role (and so
-  # its password) is replaced, and the role's connection URI. Only one backend's maps are non-empty;
-  # docker's port comes from .env, so a new one rewrites the files.
-  role_ids = merge(
-    { for key, role in neon_role.this : key => role.id },
-    { for key, role in terraform_data.docker_role : key => "${role.id}@${local.compose_port}" },
-  )
-  uris = merge(
-    { for key, conn in ephemeral.neon_connection_uri.this : key => conn.uri },
-    { for key, db in terraform_data.docker_database : key => "postgresql://${key}:${random_password.docker[key].result}@localhost:${local.compose_port}/${db.triggers_replace.role}?sslmode=disable" },
-  )
-
-  dir = startswith(var.pgconn_file_location, "/") ? var.pgconn_file_location : "${path.root}/${var.pgconn_file_location}"
 }
 
-# Writes <dir>/<role>.env (mode 0600): the URI parsed into libpq's PG* variables, for
-# `uv run --env-file` or `set -a; . <role>.env`. Its triggers are all the state knows of it, so it
-# is rewritten only on replacement: a version bump, a new role (a new password), or a missing file.
-# A missing file's trigger is unknown until apply (timestamp() is), which plans the replacement, and
-# resolves to "present", so the plan after it is clean.
+# Writes <pgconn_file_location>/<role>.env (mode 0600): the backend's URI for the role, parsed into
+# libpq's PG* variables, for `uv run --env-file` or `set -a; . <role>.env`. Its triggers are all the
+# state knows of it, so it is rewritten only on replacement: a version bump, a new role or password
+# (the backend's id for it changes), or a missing file. A missing file's trigger is unknown until
+# apply (timestamp() is), which plans the replacement, and resolves to "present", so the plan after
+# it is clean.
 resource "terraform_data" "pgconn" {
   for_each = local.roles
 
   triggers_replace = {
     version = each.value.version
-    role    = local.role_ids[each.key]
-    file    = fileexists("${local.dir}/${each.key}.env") ? "present" : (timestamp() == "" ? "missing" : "present")
+    role    = var.backend == "neon" ? neon_role.this[each.key].id : terraform_data.docker_password[each.key].id
+    file    = fileexists("${var.pgconn_file_location}/${each.key}.env") ? "present" : (timestamp() == "" ? "missing" : "present")
   }
 
   provisioner "local-exec" {
     environment = {
-      PGCONN_URI  = local.uris[each.key]
-      PGCONN_FILE = "${local.dir}/${each.key}.env"
+      PGCONN_URI  = var.backend == "neon" ? ephemeral.neon_connection_uri.this[each.key].uri : terraform_data.docker_password[each.key].triggers_replace.uri
+      PGCONN_FILE = "${var.pgconn_file_location}/${each.key}.env"
     }
     interpreter = ["python3", "-I", "-c"]
     command     = <<-PY

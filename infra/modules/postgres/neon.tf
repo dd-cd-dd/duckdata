@@ -22,21 +22,21 @@ resource "neon_role" "this" {
 }
 
 resource "neon_database" "this" {
-  for_each = var.backend == "neon" ? local.roles : {}
+  for_each = neon_role.this
 
-  project_id = neon_project.this[0].id
-  branch_id  = neon_project.this[0].branch.id
+  project_id = each.value.project_id
+  branch_id  = each.value.branch_id
   name       = each.key
-  owner_name = neon_role.this[each.key].name
+  owner_name = each.value.name
 }
 
 # The role's direct (unpooled) URI, password included, which is never written to the state: the
 # catalog needs a session of its own, which the pooler's transaction mode does not give.
 ephemeral "neon_connection_uri" "this" {
-  for_each = var.backend == "neon" ? local.roles : {}
+  for_each = neon_database.this
 
-  project_id = neon_project.this[0].id
-  branch_id  = neon_project.this[0].branch.id
-  role       = neon_role.this[each.key].name
-  database   = neon_database.this[each.key].name
+  project_id = each.value.project_id
+  branch_id  = each.value.branch_id
+  role       = each.value.owner_name
+  database   = each.value.name
 }
