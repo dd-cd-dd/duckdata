@@ -13,6 +13,10 @@ terraform {
       source  = "neondatabase/neon"
       version = "0.19.0-beta.5"
     }
+    docker = {
+      source  = "kreuzwerker/docker"
+      version = "~> 4.7"
+    }
   }
 
   backend "s3" {
@@ -33,6 +37,9 @@ terraform {
 }
 
 provider "cloudflare" {}
+
+# The local Docker daemon: DOCKER_HOST if set, else the default socket.
+provider "docker" {}
 
 # Neon has two kinds of API key, and each is a provider here. The org key manages the duckdata
 # organization's projects and what is in them; the personal key does what an org key cannot (API keys,
