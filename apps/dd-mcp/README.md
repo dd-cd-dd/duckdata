@@ -90,7 +90,7 @@ What every tool keeps to:
 | `vite.config.ts`             | The build: the view, the files served beside it (docs, DuckDB), the function, and a refusal of any `dist/` Pages would refuse                                                                                      |
 | `pages/`                     | Pages' own `_headers`, `_routes.json` and `404.html`, copied into `dist/`                                                                                                                                          |
 | `wrangler.jsonc`             | The Pages project for every wrangler run, local or deploy: its name, `dist/`, and the Workers compatibility date the function runs on                                                                              |
-| `tests/site/`                | A served site checked with the official MCP client and plain HTTP, no browser (`just mcp-site`)                                                                                                                    |
+| `tests/site/`                | A served site checked with the official MCP client and plain HTTP, no browser (`DD_MCP_SITE=<url> vp test tests/site`)                                                                                             |
 | `tests/e2e/`, `playwright.*` | The view framed as Claude frames it, driven by the official client and `AppBridge`. Run only by the build-chart stream (see "Testing")                                                                             |
 
 ## The server: static files and one function
@@ -676,8 +676,8 @@ or a new exclusion is left out of both, and a page's `url` cannot drift from whe
 it. Checked against the live site (2026-12-13): 77 of the 88 URLs answer 200; the other 11 (the
 Fannie Mae, CFPB, FHFA, LAUS and Call Report docs) answer 404 because docs.mallard.fish was last
 deployed before they were merged, not because the route is wrong. The two sites deploy
-separately, so `just publish-mcp main` runs `publish-docs` first: production never cites a page
-the docs site does not have yet.
+separately, so production must be deployed after the docs: it never cites a page the docs site
+does not have yet.
 
 Considered and rejected: having the Astro site publish `.md` beside its HTML and serving that
 through the MCP site. Astro would publish the same bytes it reads, while dd-mcp's build would come
@@ -862,20 +862,20 @@ The tools by directory; each one's details are in its own `README.md`:
 
 ## Running and testing
 
-From the repo root:
+From anywhere in the repo:
 
 ```sh
-just mcp-dev [port]           # build for http://localhost:<port>/ (8788) and serve it under wrangler; /mcp is the endpoint
-just mcp-test                 # unit tests in Node: the function's protocol over every tool, the tool directories, the knowledge base, netgrep, the data layer
-just mcp-site [url]           # a served site, with the official MCP client (both eras) and plain HTTP; no URL builds and serves one
-just mcp-e2e                  # Playwright: the view in Claude's frame (build-chart's stream only)
-just publish-mcp [branch]     # build for the branch's Pages URL and deploy it there; main is production
 pnpm exec vp run dd-mcp#dev   # the view alone, with reload and the lake relayed: ?tool=<name>&args=<JSON> runs a tool with no host
+pnpm exec vp run dd-mcp#test  # unit tests in Node: the function's protocol over every tool, the tool directories, the knowledge base, netgrep, the data layer
+pnpm exec vp run dd-mcp#e2e   # Playwright: the view in Claude's frame (build-chart's stream only)
 pnpm exec vp run dd-mcp#check # svelte-check, eslint, oxfmt
 ```
 
-`just mcp-site` takes its port from `DD_MCP_PORT` (8790), and Playwright from `DD_MCP_E2E_PORT`
-(8845), each with wrangler's inspector on the next port, so worktrees side by side do not collide.
+The app does not work yet, so the justfile no longer has recipes to serve a build under
+`wrangler pages dev`, to check a served site (`tests/site/`, which needs `DD_MCP_SITE` set to the
+site's URL) or to deploy; git history has them (`mcp-dev`, `mcp-site`, `publish-mcp`, removed
+2026-12-15). Playwright takes its port from `DD_MCP_E2E_PORT` (8845), with wrangler's inspector on
+the next port, so worktrees side by side do not collide.
 Every wrangler run starts in `apps/dd-mcp`, so it reads `wrangler.jsonc` and the function runs on
 the same compatibility date (2026-12-01) in dev, in the tests and deployed. `grep_docs`'s tests
 compare with the rg that `RG` names (default `rg` on the PATH); netgrep reads patterns as rg 14
@@ -943,9 +943,9 @@ framed as Claude frames it:
 ## Deploying
 
 The Pages project is `duckdata-mcp` with `mcp.mallard.fish` as its hostname (`module "mcp"` in
-`infra/cf.tf`, ported from `dd-mcp-poc`). `just publish-mcp` deploys the checked-out branch: a
+`infra/cf.tf`, ported from `dd-mcp-poc`). A deploy (`publish-mcp`, since removed) took the checked-out branch: a
 branch other than `main` is a preview at `https://<branch>.duckdata-mcp.pages.dev/`, and the
-connector URL is that plus `mcp` (the recipe prints it). Each build is for one URL, because `base`
+connector URL is that plus `mcp`. Each build is for one URL, because `base`
 and the declared origin come from it.
 
 **The preview is deployed; production is not (2026-12-13).** The project was created on its own,
@@ -954,8 +954,9 @@ without the custom domain or its DNS record, so nothing answers at `mcp.mallard.
 
 ```sh
 pnpm exec tsc -p infra && tofu -chdir=infra apply -target=module.mcp.cloudflare_pages_project.this
-just publish-mcp mcp-app                         # https://mcp-app.duckdata-mcp.pages.dev/
-just mcp-site https://mcp-app.duckdata-mcp.pages.dev/
+cd apps/dd-mcp && VITE_SITE_URL=https://mcp-app.duckdata-mcp.pages.dev/ pnpm exec vp build
+pnpm exec wrangler pages deploy --branch=mcp-app --env-file ../../.env
+DD_MCP_SITE=https://mcp-app.duckdata-mcp.pages.dev/ pnpm exec vp test tests/site
 ```
 
 The connector URL to add in Claude is https://mcp-app.duckdata-mcp.pages.dev/mcp. Against the
@@ -965,12 +966,8 @@ declares the preview's origin alone), gets each tool's "running in the view" ans
 for an argument a tool does not take. The page names only files of the site; the built files'
 other URLs are error-message links (svelte.dev, tailwindcss.com) and duckdb-wasm's
 `getJsDelivrBundles`, which is bundled but never called. Production is `tofu -chdir=infra apply
--target=module.mcp` (the domain and DNS record) and then `just publish-mcp main`, for the user to
+-target=module.mcp` (the domain and DNS record) and then a deploy of `main`, for the user to
 decide.
-
-`just publish-mcp <branch>` refuses a branch other than the checked-out one, as it builds the
-checked-out tree; production (`main`) also refuses a tree with uncommitted or untracked files.
-Every deployment records the commit it was built from (`--commit-hash`); a preview may be dirty.
 
 What could stop Claude reaching it: a `*.pages.dev` preview is outside the `mallard.fish` zone, so
 the zone's WAF and bot rules do not apply to it, but Cloudflare Access on preview deployments is a

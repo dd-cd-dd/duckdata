@@ -1,6 +1,6 @@
-// The Pages project, for every wrangler run: `wrangler pages dev` (just mcp-dev, mcp-site and
-// Playwright) and `wrangler pages deploy` (just publish-mcp) all read this, so the function runs
-// on the same Workers compatibility date locally and deployed. Run wrangler from this directory.
+// The Pages project, for every wrangler run: `wrangler pages dev` (Playwright) and `wrangler pages
+// deploy` both read this, so the function runs on the same Workers compatibility date locally and
+// deployed. Run wrangler from this directory.
 {
   "name": "duckdata-mcp",
   "pages_build_output_dir": "dist",

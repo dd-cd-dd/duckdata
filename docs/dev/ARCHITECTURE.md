@@ -69,12 +69,11 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 The local lake is canonical. `just publish-lake` rebuilds `apps/lake-site/` from it and deploys that to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
 a Pages project to itself, and five more sites each have their own: the landing page that explains the project
-(`site/`, `https://mallard.fish`, `just publish-site`), the lake console (`apps/dd-console`,
-`https://console.mallard.fish`, `just publish-console`), the chart dashboards (`apps/dd-chart`,
-`https://chart.mallard.fish`, `just publish-chart`), a JupyterLite site
-(`https://notebook.mallard.fish`, `just publish-notebooks`,
-[notebook-patterns.md](notebook-patterns.md)) and these docs (`apps/dd-docs`, `https://docs.mallard.fish`,
-`just publish-docs`; full-text search by Pagefind, indexed at build time and run in the browser).
+(`site/`, `https://mallard.fish`), the lake console (`apps/dd-console`, `https://console.mallard.fish`), the chart
+dashboards (`apps/dd-chart`, `https://chart.mallard.fish`), a JupyterLite site (`https://notebook.mallard.fish`,
+[notebook-patterns.md](notebook-patterns.md)) and these docs (`apps/dd-docs`, `https://docs.mallard.fish`; full-text
+search by Pagefind, indexed at build time and run in the browser). `just publish` deploys the lake, the landing page,
+the console and the docs; each app also deploys alone with its `deploy` script (`pnpm exec vp run dd-chart#deploy`).
 The console, the chart dashboards and the notebook kernel run DuckDB in the browser and read the lake cross-origin. `infra/`
 declares the six projects as instances of one OpenTofu module, `infra/modules/pages_site`, and the zone
 rules that only the lake needs. The patterns tried and their measurements are in

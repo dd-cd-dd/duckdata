@@ -1,8 +1,8 @@
 // A served site as Claude's servers and a browser meet it, with no browser: the MCP endpoint
 // through the official client in both eras of the protocol, the lake relayed under the site, and
 // the files with their headers. It reads DD_MCP_SITE (a site URL ending in /), which vite.config.ts
-// asks for before it includes this file: `just mcp-site` runs it against `wrangler pages dev`, and
-// `just mcp-site https://mcp-app.duckdata-mcp.pages.dev/` against a deployment.
+// asks for before it includes this file: `DD_MCP_SITE=<url> vp test tests/site`, against
+// `wrangler pages dev` or a deployment.
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

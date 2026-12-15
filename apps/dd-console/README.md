@@ -17,24 +17,27 @@ was run now (FRESH) or read back from this browser (CACHED, not re-run).
 
 ## Running it
 
-From the repo root (the lake path is cwd-relative). Needs node >= 24.11 and pnpm 12.29.0. The
+Needs node >= 24.11 and pnpm 12.29.0. The
 console is an app of the repo's Vite+ workspace: one `pnpm install` at the root installs it, its
 format and lint config are the root's (`vite.config.ts`, `eslint.config.js`), and its tsconfigs
 (`tsconfig.json`, and `src/worker/tsconfig.json` for the web worker) extend the root
 `tsconfig.base.json`.
 
-| Recipe              | What it does                                                                                                                                              |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just console-lake` | Publishes the local lake into `apps/dd-console/.lake` with `dd-flock build` (catalog copy + hardlinked parquet; `.lake` must be on the lake's filesystem) |
-| `just console-dev`  | Installs, publishes the lake, and serves the console and the lake on http://localhost:5173/                                                               |
-| `just console-test` | `vp test` (Vite+'s Vitest) unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                              |
-| `just console-e2e`  | Publishes the lake, then runs Playwright in headless Chromium against it; refuses to start while port 5173 is taken (Playwright serves its own Vite)      |
-| `just check`        | Read-only: with the Python checks, the `check` script: svelte-check, `tsc` for the worker project, eslint, `vp fmt --check` (oxfmt)                       |
-| `just fix`          | The `fix` script (`vp fmt`, eslint fixes) and the Python and SQL fixers, then `just check`                                                                |
+Each task is a script of `package.json`, run from anywhere in the repo as
+`pnpm exec vp run dd-console#<script>`:
 
-Each recipe runs a script of `package.json`; from the root, any of them is
-`pnpm exec vp run dd-console#<script>` (`dev`, `build`, `check`, `fix`, `test`, `e2e`). The
-`build` script (`vp build`) writes `dist/`, the whole deployment: `index.html`, the hashed
+| Script   | What it does                                                                                                                                                                     |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lake`   | Publishes the local lake into `apps/dd-console/.lake` with `dd-flock build` (catalog copy + hardlinked parquet; `.lake` must be on the lake's filesystem); needs `just postgres` |
+| `dev`    | Serves the console and the published `.lake` on http://localhost:5173/                                                                                                           |
+| `test`   | `vp test` (Vite+'s Vitest) unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                                                     |
+| `e2e`    | Playwright in headless Chromium against the published `.lake`; refuses to start while port 5173 is taken (Playwright serves its own Vite)                                        |
+| `deploy` | Builds against https://lake.mallard.fish/ and deploys `dist/` to https://console.mallard.fish (wrangler, with the root `.env`)                                                   |
+
+Rerun `lake` after the lake changes: the console then reports the lake was republished.
+`just check` and `just fix` run the `check` script (svelte-check, `tsc` for the worker project,
+eslint, `vp fmt --check`) and the `fix` script (`vp fmt`, eslint fixes) beside the Python and SQL
+checkers. The `build` script (`vp build`) writes `dist/`, the whole deployment: `index.html`, the hashed
 `assets/`, and Cloudflare Pages' own `_headers` and `404.html`, which the build copies from
 `pages/` (`vite.config.ts`). It never copies the lake.
 
@@ -42,9 +45,9 @@ Which lake the console reads, first match wins (`chooseLakeUrl` in `src/shared/p
 
 1. `?lake=<http(s) URL ending in />` in the page's URL: any published lake.
 2. `VITE_LAKE_URL` in the environment of the build, when set and not empty.
-   `just publish-console` builds with `VITE_LAKE_URL=https://lake.mallard.fish/`.
+   The `deploy` script builds with `VITE_LAKE_URL=https://lake.mallard.fish/`.
 3. The directory the page is served from. Vite's dev server serves `.lake` as its `publicDir`, so
-   `/catalog.duckdb` and `/duckdata/**` sit beside the page: `just console-dev`, the unit tests and
+   `/catalog.duckdb` and `/duckdata/**` sit beside the page: the `dev` script, the unit tests and
    the e2e suite all run this way, with the variable unset.
 
 The URL in use is always on the ENGINE line.
@@ -205,7 +208,7 @@ A result is reused only when it is safe to:
   and show as negative; TIMETZ arrives as a plain TIME, so its offset is dropped (`12:34:56` for
   `12:34:56+02`); BIT arrives as BLOB bytes (`\x05\xFD` for `101`); BIGNUM is not decoded and says
   `(BIGNUM: cast to varchar to view)`. Cast to varchar to see any of these exactly.
-- **Production.** `just publish-console` builds `dist/` with
+- **Production.** The `deploy` script builds `dist/` with
   `VITE_LAKE_URL=https://lake.mallard.fish/` and deploys it to the Pages project
   `duckdata-console`, https://console.mallard.fish/. `dist/_headers` caches the hashed `/assets/*`
   for a year as immutable and has `/` revalidated on every visit, and `dist/404.html` makes a wrong
@@ -353,7 +356,7 @@ The worker fingerprints `catalog.duckdb` when it attaches and again before every
 
 The e2e suite cannot reach these reliably, because no single step of a real query blocks long
 enough on its own. Check them by hand after changes to the worker, the polling loop or `status.ts`,
-with `just console-dev` and Chrome DevTools. Pausing the engine worker (Sources → Threads → the
+with the `dev` script and Chrome DevTools. Pausing the engine worker (Sources → Threads → the
 `engine.ts` worker → pause) stands in for a step that never returns.
 
 1. **Boot stall.** Reload and pause the worker while the ENGINE line says `Loading…`. After 20 s in
@@ -372,7 +375,7 @@ with `just console-dev` and Chrome DevTools. Pausing the engine worker (Sources 
 4. **No reply.** Pause the worker while it is ready, then [Run]. After 5 s `Submitting…` adds
    `· no reply from engine for N s` and [Restart engine], which starts a new engine and fails the
    run with `engine restarted before the run finished`.
-5. **Republish check.** With the engine ready, rerun `just console-lake` (a new catalog file), or
+5. **Republish check.** With the engine ready, rerun the `lake` script (a new catalog file), or
    `touch apps/dd-console/.lake/catalog.duckdb` (the same bytes under a new ETag). The next [Run]
    reads `Not run: the lake was republished — reattach first`, the ENGINE line says `Lake was republished since this engine attached`, and
    [Reattach] boots a new engine on the new catalog.

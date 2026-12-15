@@ -1,7 +1,9 @@
 # Every recipe runs from the repo root whatever the cwd, which the lake needs: duckdata/, .cache/
 # and incubator/ are all cwd-relative. `.env` (cp .env.example .env) holds the catalog Postgres's
-# PG* connection and FRED_API_KEY; just exports it to every recipe, which a bare `uv run` does not
-# (that needs `--env-file .env` or `export UV_ENV_FILE=.env`).
+# PG* connection, FRED_API_KEY and CLOUDFLARE_ACCOUNT_ID; just exports it to every recipe, which a
+# bare `uv run` does not (that needs `--env-file .env` or `export UV_ENV_FILE=.env`). Each JS app's
+# own tasks (dev, build, test, e2e, deploy) are scripts of its package.json:
+# `pnpm exec vp run <app>#<script>`.
 set dotenv-load
 set positional-arguments
 set shell := ["bash", "-euo", "pipefail", "-c"]
@@ -14,9 +16,6 @@ sae_tables := "sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_an
 qcew_tables := "qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual"
 fred_tables := "series.observations series.series series._releases series._categories series._sources series._fred_tags"
 hmda_tables := "hmda.filers hmda.loans hmda.applicants hmda.underwriting hmda.repayment_terms hmda.origination_fees hmda.subject_properties hmda.census_tracts"
-
-# One pinned wrangler for every Pages deploy and for notebooks-dev.
-wrangler := "npx --yes wrangler@4.173.1"
 
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
@@ -113,11 +112,10 @@ clean-slate: && migrate
 harlequin *args: postgres
     uv run harlequin -a duckdb ducklake:postgres: "$@"
 
-# Read-only (bar installing the JS workspace's node_modules) and needs no Postgres. Runs every
-# checker and reports all failures, not just the first.
+# Read-only and needs no Postgres. Runs every checker and reports all failures, not just the first.
 [doc('Typecheck, format-check and lint Python, SQL and the JS apps without changing a tracked file')]
 [group('dev')]
-check: _js-deps
+check:
     #!/usr/bin/env bash
     set -uo pipefail
     failed=()
@@ -136,7 +134,7 @@ check: _js-deps
 # can leave code unformatted. Fixers only report what they cannot fix: `check` then lists it.
 [doc('Apply every automatic fix (ruff, sqlfluff, eslint, oxfmt), then check what is left')]
 [group('dev')]
-fix: _js-deps && check
+fix: && check
     -uv run ruff check --fix --quiet
     uv run ruff format
     -uv run sqlfluff fix . --quiet
@@ -145,140 +143,26 @@ fix: _js-deps && check
 # A test that needs a lake gets a database of its own on a throwaway Postgres container that the
 # tests start themselves (conftest.py, testcontainers): Docker must be up, but not the compose
 # Postgres, and no test reaches it or the developer's lake whatever PG* .env loads.
-[doc('Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the console and MCP app unit tests too')]
+[doc("Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the JS apps' unit tests too")]
 [group('dev')]
 test *args:
     #!/usr/bin/env bash
     set -euo pipefail
     uv run pytest "$@"
     if (( $# == 0 )); then
-      "{{ just_executable() }}" --justfile "{{ justfile() }}" console-test
-      "{{ just_executable() }}" --justfile "{{ justfile() }}" mcp-test
+      pnpm exec vp run -r test
     fi
 
-# Every app under apps/, from the one root lockfile, which this never rewrites.
-[private]
-_js-deps:
-    pnpm install --frozen-lockfile
-
-# The hardlinks need .lake on the same filesystem as duckdata/. Rerun after the lake changes: the
-# console then reports the lake was republished.
-[doc('Publish the local lake into apps/dd-console/.lake, served by vite at http://localhost:5173/')]
-[group('console')]
-console-lake: postgres
-    uv run dd-flock build http://localhost:5173/duckdata/ --out apps/dd-console/.lake
-
-[doc('Serve the lake console over the freshly published local lake on http://localhost:5173/')]
-[group('console')]
-console-dev: _js-deps console-lake
-    pnpm exec vp run dd-console#dev
-
-[doc('Run the console unit tests (vitest, real duckdb-wasm in Node); args filter them')]
-[group('console')]
-console-test *args: _js-deps
-    pnpm exec vp run dd-console#test "$@"
-
-[doc('Serve the chart dashboards on http://localhost:5173/ (vite; a new src/dashboards/<name>/Dashboard.svelte shows on reload)')]
-[group('chart')]
-chart-dev: _js-deps
-    pnpm exec vp run dd-chart#dev
-
-# The build is told its address, because every asset of the view is loaded by absolute URL from its
-# own site. wrangler runs dist/_worker.js as Pages does (apps/dd-mcp/wrangler.jsonc), so <port>/mcp is the MCP endpoint and
-# <port>/lake/ the relayed lake. `pnpm exec vp run dd-mcp#dev` serves the page alone, with reload.
-[doc('Build the lake MCP app and serve it as Pages would on http://localhost:<port>/ (the MCP endpoint is /mcp)')]
-[group('mcp')]
-mcp-dev port="8788": _js-deps
-    VITE_SITE_URL=http://localhost:{{ port }}/ pnpm exec vp run dd-mcp#build
-    cd apps/dd-mcp && {{ wrangler }} pages dev --port {{ port }} --inspector-port $(({{ port }} + 1))
-
-[doc('Run the lake MCP app unit tests (vitest in Node: the function, the tool directories, netgrep); args filter them')]
-[group('mcp')]
-mcp-test *args: _js-deps
-    pnpm exec vp run dd-mcp#test "$@"
-
-# With no URL it builds for, and serves, http://localhost:$DD_MCP_PORT/ (8790 unless set) under
-# wrangler for the length of the run. Every check reads the published lake through the site.
-[doc("Check a served lake MCP app with the official MCP client and plain HTTP (no browser): a URL ending in /, or a local build")]
-[group('mcp')]
-mcp-site url="": _js-deps
-    #!/usr/bin/env bash
-    set -euo pipefail
-    url="{{ url }}"
-    cd apps/dd-mcp
-    if [[ -z "$url" ]]; then
-      port=${DD_MCP_PORT:-8790}
-      url=http://localhost:$port/
-      VITE_SITE_URL=$url pnpm build
-      # In a process group of its own, so the trap stops workerd too, not only npx.
-      WRANGLER_SEND_METRICS=false setsid {{ wrangler }} pages dev --ip localhost --port "$port" \
-        --inspector-port $((port + 1)) --show-interactive-dev-session=false > /dev/null 2>&1 &
-      server=$!
-      trap 'kill -- -$server' EXIT
-      for _ in $(seq 60); do curl -sf "${url}kb/index.json" > /dev/null && break; sleep 1; done
-    fi
-    DD_MCP_SITE=$url pnpm exec vp test tests/site
-
-# Only the build-chart stream runs these: the view in Claude's sandboxed frame, driven by the
-# official MCP client and AppBridge. Playwright builds the app and serves it on $DD_MCP_E2E_PORT
-# (8845 unless set) and the inspector on the next port.
-[doc('Run the lake MCP app view tests (Playwright, headless Chromium; reads https://lake.mallard.fish); args go to playwright')]
-[group('mcp')]
-mcp-e2e *args: _js-deps
-    pnpm exec vp run dd-mcp#e2e "$@"
-
-[doc('Serve docs/ as the docs site on http://localhost:4321/ (astro dev; a new or edited doc shows on reload)')]
-[group('docs')]
-docs-dev: _js-deps
-    pnpm exec vp run dd-docs#dev
-
-# Playwright starts its own vite on 5173 (strictPort, never reusing one) and servers on 8841-8843.
-[doc('Run the console end-to-end tests (Playwright, headless Chromium) on the published local lake; args go to playwright')]
-[group('console')]
-console-e2e *args: _js-deps console-lake
-    pnpm exec vp run dd-console#e2e "$@"
-
-# Builds notebook-site/ from apps/jupyterlite/ and notebooks/; needs the wheel (just notebooks-duckdb).
-[private]
-_notebooks-build:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    rm -rf notebook-site apps/jupyterlite/.cache .jupyterlite.doit.db
-    uv run jupyter lite build --lite-dir apps/jupyterlite --output-dir notebook-site \
-      --LiteBuildApp.config_file_paths=apps/jupyterlite
-    cp apps/jupyterlite/404.html apps/jupyterlite/index.html notebook-site/
-
-# wrangler's Pages emulation rather than `jupyter lite serve`, so a missing path gets 404.html and
-# /lab/index.html redirects to /lab/ as published. The kernel still needs the internet: Pyodide
-# comes from jsDelivr.
-[doc('Build the JupyterLite site (no deploy) and serve it as Pages would on http://localhost:8844/ (or the port given)')]
-[group('notebooks')]
-notebooks-dev port="8844": _notebooks-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    {{ wrangler }} pages dev notebook-site --port "$1"
-
-# Not part of a site build: the wheel changes only with the lake's DuckDB or the kernel's Pyodide,
-# and a site build fails without it.
-[doc("Build the kernel's own duckdb (2.0.1 for Pyodide, httpfs and ducklake linked in) into dist/duckdb-pyodide: about 5 minutes cold")]
-[group('notebooks')]
-notebooks-duckdb:
-    packages/duckdb_pyodide/build.sh
-
-# Needs the internet and the wheel (just notebooks-duckdb): the kernel loads Pyodide from jsDelivr
-# and both sides read https://lake.mallard.fish.
-[doc("Build the JupyterLite site and check in headless Chromium that its kernel's duckdb reads the published lake as native DuckDB does")]
-[group('notebooks')]
-notebooks-duckdb-check: _js-deps _notebooks-build
-    node packages/duckdb_pyodide/check.mjs
-
-# Production: seven Pages projects, one host each (infra/cf.tf). Each publish-* recipe builds one
-# site and deploys it with wrangler, which needs CLOUDFLARE_API_TOKEN. This deploys five of them,
-# not the charts (just publish-chart) or the MCP app (just publish-mcp). The lake goes first, as the console and the notebooks read
-# it. Rerun the recipe of whichever site failed.
-[doc('Deploy all five sites: the lake, the landing page, the console, the notebooks and the docs (Cloudflare Pages); --verify diffs the published lake against the local one')]
+# Production: one Pages project and host per site (infra/cf.tf), deployed by wrangler with the
+# CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake goes first, as the console
+# reads it; the charts deploy alone (`pnpm exec vp run dd-chart#deploy`). After a failure, rerun
+# the failed site's own step.
+[doc('Deploy the lake, the landing page, the console and the docs (Cloudflare Pages); --verify diffs the published lake against the local one')]
 [group('publish')]
-publish *args: (publish-lake args) publish-site publish-console publish-notebooks publish-docs
+publish *args: (publish-lake args)
+    pnpm exec wrangler pages deploy site --project-name=duckdata-site --branch=main --commit-dirty=true
+    pnpm exec vp run dd-console#deploy
+    pnpm exec vp run dd-docs#deploy
 
 # wrangler uploads only the files Cloudflare lacks, but one `pages deploy` cannot upload a whole
 # lake (docs/dev/lake-patterns.md), so upload in batches of at most 2 GiB first: each batch is a
@@ -289,7 +173,6 @@ publish *args: (publish-lake args) publish-site publish-console publish-notebook
 publish-lake *args: postgres
     #!/usr/bin/env bash
     set -euo pipefail
-    account=10268f9d5bc93c824a03ccf8f7be6595
     uv run dd-flock build https://lake.mallard.fish/duckdata/ --out apps/lake-site
     stage=$PWD/.tmp/lake-upload
     trap 'rm -rf "$stage" "$stage.batches"' EXIT
@@ -306,94 +189,12 @@ publish-lake *args: postgres
         (cd apps/lake-site && xargs -d '\n' cp -l --parents -t "$stage")
       echo "batch $batch of $batches"
       jwt=$(curl -fsS -H @<(printf 'Authorization: Bearer %s' "$CLOUDFLARE_API_TOKEN") \
-        "https://api.cloudflare.com/client/v4/accounts/$account/pages/projects/duckdata-lake/upload-token" |
+        "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/duckdata-lake/upload-token" |
         jq -er .result.jwt)
-      CF_PAGES_UPLOAD_JWT=$jwt timeout 29m {{ wrangler }} pages project upload "$stage"
+      CF_PAGES_UPLOAD_JWT=$jwt timeout 29m pnpm exec wrangler pages project upload "$stage"
     done
-    CLOUDFLARE_ACCOUNT_ID=$account {{ wrangler }} pages deploy apps/lake-site \
+    pnpm exec wrangler pages deploy apps/lake-site \
       --project-name=duckdata-lake --branch=main --commit-dirty=true
     if [[ "${1:-}" == --verify ]]; then
       uv run dd-flock verify ducklake:https://lake.mallard.fish/catalog.duckdb
     fi
-
-[doc('Deploy the landing page (site/) to https://mallard.fish (Cloudflare Pages)')]
-[group('publish')]
-publish-site:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy site \
-      --project-name=duckdata-site --branch=main --commit-dirty=true
-
-# The build bakes in the lake's URL (VITE_LAKE_URL), which the console then reads cross-origin.
-[doc('Build the lake console against https://lake.mallard.fish/ and deploy it to https://console.mallard.fish (Cloudflare Pages)')]
-[group('publish')]
-publish-console: _js-deps
-    #!/usr/bin/env bash
-    set -euo pipefail
-    VITE_LAKE_URL=https://lake.mallard.fish/ pnpm exec vp run dd-console#build
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy apps/dd-console/dist \
-      --project-name=duckdata-console --branch=main --commit-dirty=true
-
-[doc('Build the JupyterLite site and deploy it to https://notebook.mallard.fish (Cloudflare Pages)')]
-[group('publish')]
-publish-notebooks: _notebooks-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy notebook-site \
-      --project-name=duckdata-notebook --branch=main --commit-dirty=true
-
-[doc('Build the chart dashboards and deploy them to https://chart.mallard.fish (Cloudflare Pages)')]
-[group('publish')]
-publish-chart: _js-deps
-    #!/usr/bin/env bash
-    set -euo pipefail
-    pnpm exec vp run dd-chart#build
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy apps/dd-chart/dist \
-      --project-name=duckdata-chart --branch=main --commit-dirty=true
-
-# A branch other than main is a preview, https://<alias>.duckdata-mcp.pages.dev/, where Pages makes
-# the alias from the branch name (lowercased, other characters as -, at most 28). main is
-# production, https://mcp.mallard.fish/: a connector added in Claude points at one of these, and the
-# build bakes that address into the view and the resource's declared origin. On main the docs go
-# first: the knowledge base cites each file's docs.mallard.fish page, which must then exist.
-# What is built is the checked-out tree, so the branch must be the checked-out one; production also
-# needs a clean tree, and records the commit it was built from.
-[doc('Build the lake MCP app for a branch (default: the checked-out one) and deploy it there (Cloudflare Pages); main is https://mcp.mallard.fish, after the docs')]
-[group('mcp')]
-[group('publish')]
-publish-mcp branch=`git branch --show-current`: _js-deps
-    #!/usr/bin/env bash
-    set -euo pipefail
-    branch="{{ branch }}"
-    current=$(git branch --show-current)
-    if [[ "$branch" != "$current" ]]; then
-      echo "publish-mcp builds the checked-out tree, which is $current, not $branch" >&2
-      exit 1
-    fi
-    commit=(--commit-hash="$(git rev-parse HEAD)")
-    if [[ "$branch" == main ]]; then
-      if ! git diff --quiet HEAD || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
-        echo "publish-mcp main deploys production from a clean tree; commit or stash first" >&2
-        exit 1
-      fi
-      url=https://mcp.mallard.fish/
-      {{ just_executable() }} publish-docs
-    else
-      commit+=(--commit-dirty=true)
-      alias=$(tr '[:upper:]' '[:lower:]' <<< "$branch" | sed -E 's/[^a-z0-9]+/-/g' | cut -c1-28 | sed -E 's/^-+|-+$//g')
-      url=https://$alias.duckdata-mcp.pages.dev/
-    fi
-    cd apps/dd-mcp
-    VITE_SITE_URL=$url pnpm build
-    # The project, dist/ and the compatibility date come from apps/dd-mcp/wrangler.jsonc.
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy --branch="$branch" "${commit[@]}"
-    echo "Deployed for ${url} (the connector URL is ${url}mcp)"
-
-[doc('Build docs/ into the docs site and deploy it to https://docs.mallard.fish (Cloudflare Pages)')]
-[group('publish')]
-publish-docs: _js-deps
-    #!/usr/bin/env bash
-    set -euo pipefail
-    pnpm exec vp run dd-docs#build
-    CLOUDFLARE_ACCOUNT_ID=10268f9d5bc93c824a03ccf8f7be6595 {{ wrangler }} pages deploy apps/dd-docs/dist \
-      --project-name=duckdata-docs --branch=main --commit-dirty=true

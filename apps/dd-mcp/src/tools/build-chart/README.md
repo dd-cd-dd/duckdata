@@ -217,7 +217,7 @@ asks for aggregation in SQL.
   past one page on the Node engine, the module list against the description, the sRGB conversion,
   and `answer()`: long parts counted so every answer fits, an SVG too long to inline, and a hidden
   view told from a chart with no height.
-- `chart.e2e.ts` (Playwright, `just mcp-e2e`): the view framed as Claude frames it
+- `chart.e2e.ts` (Playwright, `vp run dd-mcp#e2e`): the view framed as Claude frames it
   (`tests/e2e/claude.ts`): a server call charting `ces.annual` from the lake through the relay,
   answered as model context and drawn in the view; `svg` output rendered alone on a page with none
   of the view's CSS; the Download SVG button; a dark view's light SVG; an SVG saved and read back
