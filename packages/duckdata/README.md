@@ -3,8 +3,8 @@
 The library of code every duckdata package wants that is not itself extraction, cleaning or
 analysis. For now that is the lake, the paths of its tables and the names of its lineage columns:
 
-- `LAKE`: the DuckDB `ATTACH` target, `ducklake:postgres:` (the compose Postgres, from the `PG*`
-  variables of `.env`; its data path is cwd-relative: run from the repo root). `incubator.lake_database()` must return the same string.
+- `LAKE`: the DuckDB `ATTACH` target, `ducklake:postgres:` (the catalog Postgres, from the `PG*`
+  variables of `.pgconn/catalog.env`, which `infra` writes; its data path is cwd-relative: run from the repo root). `incubator.lake_database()` must return the same string.
 - `open_lake(mode="read" | "write", *, target=LAKE)`: a context manager yielding a fresh in-memory
   DuckDB connection, session `TimeZone` `UTC`, with the lake attached as `lake` (read-only unless
   `"write"`). It sets `ducklake_max_retry_count = 100` on every connection: concurrent writers of

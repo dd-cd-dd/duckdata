@@ -25,8 +25,8 @@ from typing import Final, Literal
 import duckdb
 
 LAKE: Final = "ducklake:postgres:"
-"""The DuckDB ``ATTACH`` target of the lake: a DuckLake over the compose Postgres catalog, its
-connection details read by libpq from the ``PG*`` variables of ``.env``.
+"""The DuckDB ``ATTACH`` target of the lake: a DuckLake over the Postgres catalog, its connection
+details read by libpq from the ``PG*`` variables of ``.pgconn/catalog.env`` (``infra`` writes it).
 ``incubator.lake_database()`` must return the same string."""
 
 EFFECTIVE_DATE: Final = "dd_effective_date"

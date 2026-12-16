@@ -11,7 +11,7 @@ def lake_database() -> str:
     Returns
     -------
     str
-        A DuckLake over the compose Postgres catalog (``PG*`` in ``.env``).
+        A DuckLake over the Postgres catalog (``PG*`` in ``.pgconn/catalog.env``).
     """
     return "ducklake:postgres:"
 

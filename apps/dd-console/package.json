@@ -9,7 +9,7 @@
     "fix": "vp fmt && eslint . --fix",
     "test": "vp test",
     "e2e": "playwright test",
-    "lake": "uv run --directory ../.. --env-file .env dd-flock build http://localhost:5173/duckdata/ --out apps/dd-console/.lake",
+    "lake": "uv run --directory ../.. --env-file .pgconn/catalog.env dd-flock build http://localhost:5173/duckdata/ --out apps/dd-console/.lake",
     "deploy": "VITE_LAKE_URL=https://lake.mallard.fish/ vp build && wrangler pages deploy dist --env-file ../../.env --project-name=duckdata-console --branch=main --commit-dirty=true"
   },
   "devDependencies": {

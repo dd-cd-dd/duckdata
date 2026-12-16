@@ -1,8 +1,8 @@
 -- Hatches the duckdata lake. `incubate init` runs this on the storage connection before the lake
 -- exists and never records it; everything is IF NOT EXISTS so it is safe to re-run. duckdata/
 -- exists by now because incubate creates it for duckdata/incubator.duckdb. Never change the
--- DATA_PATH string: DuckLake refuses to re-attach with a different one. The catalog is the compose
--- Postgres: libpq reads its connection details from the PG* variables of .env.
+-- DATA_PATH string: DuckLake refuses to re-attach with a different one. The catalog is Postgres:
+-- libpq reads its connection details from the PG* variables of .pgconn/catalog.env.
 install ducklake;
 install postgres;
 load ducklake;

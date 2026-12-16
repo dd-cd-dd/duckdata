@@ -1,12 +1,15 @@
 # Every recipe runs from the repo root whatever the cwd, which the lake needs: duckdata/, .cache/
-# and incubator/ are all cwd-relative. `.env` (cp .env.example .env) holds the catalog Postgres's
-# PG* connection, FRED_API_KEY and CLOUDFLARE_ACCOUNT_ID; just exports it to every recipe, which a
-# bare `uv run` does not (that needs `--env-file .env` or `export UV_ENV_FILE=.env`). Each JS app's
-# own tasks (dev, build, test, e2e, deploy) are scripts of its package.json:
-# `pnpm exec vp run <app>#<script>`.
+# and incubator/ are all cwd-relative. `.env` (cp .env.example .env) holds FRED_API_KEY,
+# CLOUDFLARE_ACCOUNT_ID and the rest; just exports it to every recipe. The catalog's libpq PG*
+# connection is `.pgconn/catalog.env`, written by `tofu -chdir=infra apply`; every `uv run` of a
+# recipe reads it (UV_ENV_FILE). A bare `uv run` reads neither: pass
+# `--env-file .env --env-file .pgconn/catalog.env`. Each JS app's own tasks (dev, build, test, e2e,
+# deploy) are scripts of its package.json: `pnpm exec vp run <app>#<script>`.
 set dotenv-load
 set positional-arguments
 set shell := ["bash", "-euo", "pipefail", "-c"]
+
+export UV_ENV_FILE := ".pgconn/catalog.env"
 
 # The lake.data tables each dataset's clean build writes (`dd-clean bls build --help` lists them),
 # all of a dataset in one dd-clean process: two writers of one table conflict.
@@ -22,7 +25,7 @@ _default:
 
 # compose bind-mounts duckdata/postgres without creating it, and runs Postgres as UID:GID (default
 # 1000:1000), so pass ours: the data directory stays ours to delete. Idempotent; a no-op when up.
-[doc('Start the catalog Postgres (compose.yaml, on the PGPORT of .env) and wait until it is healthy')]
+[doc('Start the catalog Postgres (compose.yaml, on the POSTGRES_PORT of .env) and wait until it is healthy')]
 [group('lake')]
 postgres:
     @test -f .env || { echo 'no .env: cp .env.example .env (then set FRED_API_KEY for FRED fetches)' >&2; exit 1; }
@@ -77,12 +80,12 @@ refresh +datasets: postgres
         status=$?
         case "$dataset:$step" in
           fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
-                    "uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
+                    "uv run --env-file .pgconn/catalog.env dd-clean fred build {{ fred_tables }}" \
                     "(after just refresh fred-catalog if a check named dd-scrape fred catalog fetch)" >&2 ;;
           fanniemae:*) echo "$dataset failed (exit $status): if it stopped on a 4xx (429/403/401, or the edge's 400)" \
                     "do not rerun until the cause is fixed; otherwise rerun just refresh fanniemae" >&2 ;;
           fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
-                    "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
+                    "uv run --env-file .env --env-file .pgconn/catalog.env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
                "after 30 s, then 60 s, then 120 s" >&2 ;;
         esac
@@ -142,7 +145,7 @@ fix: && check
 
 # A test that needs a lake gets a database of its own on a throwaway Postgres container that the
 # tests start themselves (conftest.py, testcontainers): Docker must be up, but not the compose
-# Postgres, and no test reaches it or the developer's lake whatever PG* .env loads.
+# Postgres, and no test reaches it or the developer's lake whatever PG* .pgconn/catalog.env loads.
 [doc("Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the JS apps' unit tests too")]
 [group('dev')]
 test *args:

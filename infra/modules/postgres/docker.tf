@@ -43,7 +43,7 @@ resource "terraform_data" "docker_password" {
 
   triggers_replace = {
     database = each.value.id
-    uri      = "postgresql://${each.key}:${random_password.docker[each.key].result}@localhost:${regex("(?m)^PGPORT=([0-9]+)$", file(docker_compose.this[0].env_files[0]))[0]}/${each.key}?sslmode=disable"
+    uri      = "postgresql://${each.key}:${random_password.docker[each.key].result}@localhost:${regex("(?m)^POSTGRES_PORT=([0-9]+)$", file(docker_compose.this[0].env_files[0]))[0]}/${each.key}?sslmode=disable"
   }
 
   provisioner "local-exec" {

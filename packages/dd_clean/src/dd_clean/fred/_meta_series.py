@@ -265,7 +265,8 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
         target,
         "catalog_found",
         "each series has exactly one row in lake.raw.fred.catalog.release_series, the source of "
-        "group_popularity. Fetch it: uv run --env-file .env dd-scrape fred catalog fetch.",
+        "group_popularity. Fetch it: uv run --env-file .env --env-file .pgconn/catalog.env "
+        "dd-scrape fred catalog fetch.",
         lf.select(key)
         .join(
             read(con, CATALOG["release_series"], columns=["id"], version=version)
