@@ -103,8 +103,7 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
         target,
         "series_found",
         "each series of lake.data.fred.series.observations has a row in "
-        "lake.raw.fred.series.tags. Fetch it: uv run --env-file .env "
-        "--env-file .pgconn/catalog.env dd-scrape fred series fetch.",
+        "lake.raw.fred.series.tags. Fetch it: uv run --env-file .env dd-scrape fred series fetch.",
         read(con, OBSERVATIONS, columns=["series_id"], version=version)
         .unique()
         .join(lf.select("series_id").unique(), on="series_id", how="anti")

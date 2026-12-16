@@ -82,7 +82,7 @@ rules that only the lake needs. The patterns tried and their measurements are in
 ```mermaid
 flowchart LR
     subgraph local["the lake · canonical, full history"]
-        sqlite[("Postgres catalog<br/>Neon · .pgconn/catalog.env")]
+        sqlite[("Postgres catalog<br/>Neon · .pgconn/catalog.conf")]
         parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>live and ended files"/]
     end
 

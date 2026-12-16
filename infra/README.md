@@ -27,8 +27,10 @@ Seven Pages sites on `mallard.fish`, one [`modules/pages_site`](modules/pages_si
 ## Postgres
 
 [`modules/postgres`](modules/postgres/README.md) makes the `catalog` role and database, on Neon or on
-the repo's `compose.yaml`, and writes its connection to `.pgconn/catalog.env`:
+the repo's `compose.yaml`, and writes its connection to `.pgconn/catalog.conf`, a libpq service file
+that `.env` names:
 
 ```sh
-uv run --env-file .pgconn/catalog.env ...
+PGSERVICEFILE=.pgconn/catalog.conf
+PGSERVICE=catalog
 ```

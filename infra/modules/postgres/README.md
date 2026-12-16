@@ -1,7 +1,8 @@
 # postgres
 
 A Postgres role and a database of the same name for each key of `local.roles`, and
-`<pgconn_file_location>/<role>.env`: libpq's `PG*` variables for that role.
+`<pgconn_file_location>/<role>.conf`: a libpq service file whose one service, `<role>`, connects as
+that role (`PGSERVICEFILE=<file> PGSERVICE=<role>`).
 
 | Variable | Purpose |
 | --- | --- |

@@ -148,8 +148,8 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, ver
         target,
         "series_found",
         "each series of lake.data.fred.series.observations is filed in a category of "
-        "lake.raw.fred.catalog.category_series. Crawl it: uv run --env-file .env "
-        "--env-file .pgconn/catalog.env dd-scrape fred catalog fetch.",
+        "lake.raw.fred.catalog.category_series. Crawl it: uv run --env-file .env dd-scrape fred "
+        "catalog fetch.",
         read(con, OBSERVATIONS, columns=["series_id"], version=version)
         .unique()
         .join(lf.select("series_id").unique(), on="series_id", how="anti")

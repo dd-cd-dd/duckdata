@@ -134,8 +134,8 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
         target,
         "series_found",
         "the current release of each series of lake.data.fred.series.observations has a source in "
-        "lake.raw.fred.catalog.source_releases. Crawl it: uv run --env-file .env "
-        "--env-file .pgconn/catalog.env dd-scrape fred catalog fetch.",
+        "lake.raw.fred.catalog.source_releases. Crawl it: uv run --env-file .env dd-scrape fred "
+        "catalog fetch.",
         observed.join(lf.select("series_id").unique(), on="series_id", how="anti").sort(
             "series_id"
         ),

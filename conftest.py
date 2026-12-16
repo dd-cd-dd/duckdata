@@ -3,8 +3,8 @@
 ``duckdata.LAKE`` takes its database from ``PGDATABASE``, so each test lake gets a database of its
 own. Every one lives on a ``postgres:19`` container started once a session (Docker must be up), with
 every ``PG*`` variable pointed at it for the session: the catalog Postgres and its lake, which
-``.pgconn/catalog.env`` points libpq at, are never reached. Nothing is dropped: the databases go
-with the container at session end.
+``.env`` points libpq at (``PGSERVICEFILE``, ``PGSERVICE``), are never reached. Nothing is
+dropped: the databases go with the container at session end.
 
 The repo's own lake (``hatched``) is hatched and migrated once a session for every package to read
 or clone. A lake is a pair: a directory holding ``duckdata/`` (the egg's data path is the relative

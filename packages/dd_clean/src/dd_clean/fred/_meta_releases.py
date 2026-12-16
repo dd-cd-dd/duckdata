@@ -130,8 +130,8 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
         target,
         "series_found",
         "each series of lake.data.fred.series.observations has a row in "
-        "lake.raw.fred.series.release. Fetch it: uv run --env-file .env "
-        "--env-file .pgconn/catalog.env dd-scrape fred series fetch.",
+        "lake.raw.fred.series.release. Fetch it: uv run --env-file .env dd-scrape fred series "
+        "fetch.",
         observed.select("series_id")
         .unique()
         .join(lf.select("series_id").unique(), on="series_id", how="anti")

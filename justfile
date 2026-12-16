@@ -1,15 +1,12 @@
 # Every recipe runs from the repo root whatever the cwd, which the lake needs: duckdata/, .cache/
-# and incubator/ are all cwd-relative. `.env` (cp .env.example .env) holds FRED_API_KEY,
-# CLOUDFLARE_ACCOUNT_ID and the rest; just exports it to every recipe. The catalog's libpq PG*
-# connection is `.pgconn/catalog.env`, written by `tofu -chdir=infra apply`; every `uv run` of a
-# recipe reads it (UV_ENV_FILE). A bare `uv run` reads neither: pass
-# `--env-file .env --env-file .pgconn/catalog.env`. Each JS app's own tasks (dev, build, test, e2e,
-# deploy) are scripts of its package.json: `pnpm exec vp run <app>#<script>`.
+# and incubator/ are all cwd-relative. `.env` (cp .env.example .env) holds the catalog's
+# PGSERVICEFILE and PGSERVICE, FRED_API_KEY and CLOUDFLARE_ACCOUNT_ID; just exports it to every
+# recipe, which a bare `uv run` does not (that needs `--env-file .env` or
+# `export UV_ENV_FILE=.env`). Each JS app's own tasks (dev, build, test, e2e, deploy) are scripts
+# of its package.json: `pnpm exec vp run <app>#<script>`.
 set dotenv-load
 set positional-arguments
 set shell := ["bash", "-euo", "pipefail", "-c"]
-
-export UV_ENV_FILE := ".pgconn/catalog.env"
 
 # The lake.data tables each dataset's clean build writes (`dd-clean bls build --help` lists them),
 # all of a dataset in one dd-clean process: two writers of one table conflict.
@@ -23,15 +20,10 @@ hmda_tables := "hmda.filers hmda.loans hmda.applicants hmda.underwriting hmda.re
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
 
-# The catalog is the `catalog` database of duckdata's Neon project (infra/modules/postgres), and
-# `tofu -chdir=infra apply` writes its connection. Every lake recipe needs it.
-_catalog:
-    @test -f .pgconn/catalog.env || { echo 'no .pgconn/catalog.env: tofu -chdir=infra apply writes it (infra/README.md)' >&2; exit 1; }
-
 # `incubate init` is idempotent (egg.sql is all IF NOT EXISTS), so it is safe on an existing lake.
 [doc('Hatch the lake if new, then apply pending incubator/V*.sql; run alone: it locks duckdata/incubator.duckdb')]
 [group('lake')]
-migrate: _catalog
+migrate:
     uv run incubate init
     uv run incubate migrate
 
@@ -50,7 +42,7 @@ migrate: _catalog
 # be rerun until the cause is fixed.
 [doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae is raw only), in order')]
 [group('lake')]
-refresh +datasets: _catalog
+refresh +datasets:
     #!/usr/bin/env bash
     set -euo pipefail
     for dataset in "$@"; do
@@ -76,12 +68,12 @@ refresh +datasets: _catalog
         status=$?
         case "$dataset:$step" in
           fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
-                    "uv run --env-file .pgconn/catalog.env dd-clean fred build {{ fred_tables }}" \
+                    "uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
                     "(after just refresh fred-catalog if a check named dd-scrape fred catalog fetch)" >&2 ;;
           fanniemae:*) echo "$dataset failed (exit $status): if it stopped on a 4xx (429/403/401, or the edge's 400)" \
                     "do not rerun until the cause is fixed; otherwise rerun just refresh fanniemae" >&2 ;;
           fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
-                    "uv run --env-file .env --env-file .pgconn/catalog.env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
+                    "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
                "after 30 s, then 60 s, then 120 s" >&2 ;;
         esac
@@ -101,7 +93,7 @@ seed: migrate (refresh "oews" "ces" "sae")
 [confirm("Drop every table of the Neon catalog and delete .cache/ (every download) and duckdata/ (the lake's files and migration state)? [y/N]")]
 [doc('Wipe the catalog, the download cache and the lake, then hatch an empty migrated lake')]
 [group('lake')]
-clean-slate: _catalog && migrate
+clean-slate: && migrate
     uv run python -c "import duckdb; con = duckdb.connect(); con.execute(\"attach '' as catalog (type postgres)\"); [con.execute('call postgres_execute(?, ?)', ['catalog', sql]) for sql in ['drop schema public cascade', 'create schema public']]"
     rm -rf .cache/ duckdata/
 
@@ -109,7 +101,7 @@ clean-slate: _catalog && migrate
 # repo root. Writing here while a refresh runs conflicts with it; extra args go to harlequin.
 [doc('Browse and query the lake in harlequin')]
 [group('lake')]
-harlequin *args: _catalog
+harlequin *args:
     uv run harlequin -a duckdb ducklake:postgres: "$@"
 
 # Read-only and needs no Postgres. Runs every checker and reports all failures, not just the first.
@@ -142,7 +134,7 @@ fix: && check
 
 # A test that needs a lake gets a database of its own on a throwaway Postgres container that the
 # tests start themselves (conftest.py, testcontainers): Docker must be up, and no test reaches the
-# Neon catalog or the developer's lake whatever PG* .pgconn/catalog.env loads.
+# Neon catalog or the developer's lake whatever PG* .env loads.
 [doc("Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the JS apps' unit tests too")]
 [group('dev')]
 test *args:
@@ -170,7 +162,7 @@ publish *args: (publish-lake args)
 # that is not up. The deploy then finds every file present.
 [doc('Stage the local lake into apps/lake-site/ and deploy it to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
-publish-lake *args: _catalog
+publish-lake *args:
     #!/usr/bin/env bash
     set -euo pipefail
     uv run dd-flock build https://lake.mallard.fish/duckdata/ --out apps/lake-site
