@@ -23,19 +23,15 @@ hmda_tables := "hmda.filers hmda.loans hmda.applicants hmda.underwriting hmda.re
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
 
-# compose bind-mounts duckdata/postgres without creating it, and runs Postgres as UID:GID (default
-# 1000:1000), so pass ours: the data directory stays ours to delete. Idempotent; a no-op when up.
-[doc('Start the catalog Postgres (compose.yaml, on the POSTGRES_PORT of .env) and wait until it is healthy')]
-[group('lake')]
-postgres:
-    @test -f .env || { echo 'no .env: cp .env.example .env (then set FRED_API_KEY for FRED fetches)' >&2; exit 1; }
-    @mkdir -p duckdata/postgres
-    env UID="$(id -u)" GID="$(id -g)" docker compose up -d --wait
+# The catalog is the `catalog` database of duckdata's Neon project (infra/modules/postgres), and
+# `tofu -chdir=infra apply` writes its connection. Every lake recipe needs it.
+_catalog:
+    @test -f .pgconn/catalog.env || { echo 'no .pgconn/catalog.env: tofu -chdir=infra apply writes it (infra/README.md)' >&2; exit 1; }
 
 # `incubate init` is idempotent (egg.sql is all IF NOT EXISTS), so it is safe on an existing lake.
 [doc('Hatch the lake if new, then apply pending incubator/V*.sql; run alone: it locks duckdata/incubator.duckdb')]
 [group('lake')]
-migrate: postgres
+migrate: _catalog
     uv run incubate init
     uv run incubate migrate
 
@@ -54,7 +50,7 @@ migrate: postgres
 # be rerun until the cause is fixed.
 [doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae is raw only), in order')]
 [group('lake')]
-refresh +datasets: postgres
+refresh +datasets: _catalog
     #!/usr/bin/env bash
     set -euo pipefail
     for dataset in "$@"; do
@@ -99,20 +95,21 @@ refresh +datasets: postgres
 [group('lake')]
 seed: migrate (refresh "oews" "ces" "sae")
 
-# Wipes ~30 GB of downloads and the whole lake. Afterwards the lake is empty but migrated: refresh
-# the datasets you need.
-[confirm('Delete .cache/ (every download), duckdata/ (the lake, its catalog and migration state) and restart Postgres? [y/N]')]
-[doc('Wipe the download cache and the lake, then restart Postgres and hatch an empty migrated lake')]
+# Wipes ~30 GB of downloads and the whole lake: the catalog first (every table of the Neon catalog
+# database, its public schema dropped and made again), so a failure leaves the files it names.
+# Afterwards the lake is empty but migrated: refresh the datasets you need.
+[confirm("Drop every table of the Neon catalog and delete .cache/ (every download) and duckdata/ (the lake's files and migration state)? [y/N]")]
+[doc('Wipe the catalog, the download cache and the lake, then hatch an empty migrated lake')]
 [group('lake')]
-clean-slate: && migrate
-    docker compose down
+clean-slate: _catalog && migrate
+    uv run python -c "import duckdb; con = duckdb.connect(); con.execute(\"attach '' as catalog (type postgres)\"); [con.execute('call postgres_execute(?, ?)', ['catalog', sql]) for sql in ['drop schema public cascade', 'create schema public']]"
     rm -rf .cache/ duckdata/
 
 # The catalog stores the data path as duckdata/, relative, so this only finds the parquet from the
 # repo root. Writing here while a refresh runs conflicts with it; extra args go to harlequin.
 [doc('Browse and query the lake in harlequin')]
 [group('lake')]
-harlequin *args: postgres
+harlequin *args: _catalog
     uv run harlequin -a duckdb ducklake:postgres: "$@"
 
 # Read-only and needs no Postgres. Runs every checker and reports all failures, not just the first.
@@ -144,8 +141,8 @@ fix: && check
     -pnpm exec vp run -r fix
 
 # A test that needs a lake gets a database of its own on a throwaway Postgres container that the
-# tests start themselves (conftest.py, testcontainers): Docker must be up, but not the compose
-# Postgres, and no test reaches it or the developer's lake whatever PG* .pgconn/catalog.env loads.
+# tests start themselves (conftest.py, testcontainers): Docker must be up, and no test reaches the
+# Neon catalog or the developer's lake whatever PG* .pgconn/catalog.env loads.
 [doc("Run pytest with any pytest args (just test -q packages/dd_clean -k ces); with none, the JS apps' unit tests too")]
 [group('dev')]
 test *args:
@@ -173,7 +170,7 @@ publish *args: (publish-lake args)
 # that is not up. The deploy then finds every file present.
 [doc('Stage the local lake into apps/lake-site/ and deploy it to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
-publish-lake *args: postgres
+publish-lake *args: _catalog
     #!/usr/bin/env bash
     set -euo pipefail
     uv run dd-flock build https://lake.mallard.fish/duckdata/ --out apps/lake-site

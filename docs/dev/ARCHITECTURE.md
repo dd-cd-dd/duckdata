@@ -66,7 +66,7 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 
 ## Publishing
 
-The local lake is canonical. `just publish-lake` rebuilds `apps/lake-site/` from it and deploys that to
+The lake (its catalog on Neon, its parquet under `duckdata/`) is canonical. `just publish-lake` rebuilds `apps/lake-site/` from it and deploys that to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
 a Pages project to itself, and five more sites each have their own: the landing page that explains the project
 (`site/`, `https://mallard.fish`), the lake console (`apps/dd-console`, `https://console.mallard.fish`), the chart
@@ -81,8 +81,8 @@ rules that only the lake needs. The patterns tried and their measurements are in
 
 ```mermaid
 flowchart LR
-    subgraph local["local lake · canonical, full history"]
-        sqlite[("Postgres catalog<br/>localhost:6543")]
+    subgraph local["the lake · canonical, full history"]
+        sqlite[("Postgres catalog<br/>Neon · .pgconn/catalog.env")]
         parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>live and ended files"/]
     end
 
