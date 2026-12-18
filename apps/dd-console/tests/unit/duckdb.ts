@@ -8,7 +8,7 @@ import {
   VoidLogger,
 } from "@duckdb/duckdb-wasm/blocking";
 
-export const DIST = new URL("../../node_modules/@duckdb/duckdb-wasm/dist/", import.meta.url);
+const DIST = new URL("../../node_modules/@duckdb/duckdb-wasm/dist/", import.meta.url);
 
 export async function connect(): Promise<DuckDBConnection> {
   const db = await createDuckDB(

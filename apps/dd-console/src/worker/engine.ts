@@ -114,8 +114,6 @@ import {
 // no ETag on purpose (infra/cf.tf): httpfs sends no If-Match there, this fix does nothing, no
 // request is preflighted, and nothing in httpfs notices a catalog replaced under it. That is the
 // republish check's job (readCatalogFingerprint below).
-// tests/unit/engine.test.ts fails when the bundled runtime stops encoding header values, and
-// tests/e2e/engine.spec.ts attaches through a server that answers 412 to a wrong If-Match.
 
 class IfMatchDecodingXMLHttpRequest extends XMLHttpRequest {
   override setRequestHeader(name: string, value: string): void {
