@@ -1,0 +1,25 @@
+{
+  "name": "mcp-sidebar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vp build && vp build --mode chart",
+    "check": "svelte-check --fail-on-warnings && eslint . --max-warnings 0 && vp fmt --check",
+    "fix": "vp fmt && eslint . --fix",
+    "loop": "node tests/host.ts"
+  },
+  "devDependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev115.0",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@playwright/test": "1.65.2",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "apache-arrow": "17.0.0",
+    "svelte": "5.60.2",
+    "svelte-check": "4.7.9",
+    "vega": "6.4.0",
+    "vega-lite": "6.5.0",
+    "vite": "catalog:",
+    "zod": "4.6.7"
+  }
+}
