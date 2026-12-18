@@ -1,5 +1,5 @@
-// The files the site serves beside the view, made in Node: by the build (vite.config.ts), by
-// `vp dev`, and by the test fixtures (src/test/), so a test reads the same bytes a browser would.
+// The files the site serves beside the view, made in Node: by the build (vite.config.ts) and by
+// `vp dev`.
 
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -42,7 +42,7 @@ const EXTENSION_SHA256: Readonly<Record<(typeof DUCKDB_EXTENSIONS)[number], stri
  * version must be the one DUCKDB_EXTENSION_PATH names, or every view would fail at start-up
  * loading extensions built for another DuckDB: so that is checked too, by starting the engine.
  */
-export async function extensionRepository(): Promise<string> {
+async function extensionRepository(): Promise<string> {
   const db = await createDuckDB(
     { base: { mainModule: ENGINE_WASM, mainWorker: "" } },
     new VoidLogger(),

@@ -3,13 +3,12 @@
 What the agent sees is `tool.ts`; this file is the tool's contract and what is known about building
 it. The tool's stream owns this directory and keeps this file current.
 
-| File                  | What it is                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------ |
-| `tool.ts`             | The name, description and input                                                            |
-| `tree.ts`             | The catalog queries, the tree they become, picking schemas by name, and the tree as text   |
-| `view.ts`             | The run: the catalog, the schemas asked for, then their tables' counts                     |
-| `View.svelte`         | The same tree for the user, as nested lists whose schemas and comments open and close      |
-| `show-tables.test.ts` | Drawing, picking and refusals on a made-up catalog, and the tool run on the published lake |
+| File          | What it is                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| `tool.ts`     | The name, description and input                                                          |
+| `tree.ts`     | The catalog queries, the tree they become, picking schemas by name, and the tree as text |
+| `view.ts`     | The run: the catalog, the schemas asked for, then their tables' counts                   |
+| `View.svelte` | The same tree for the user, as nested lists whose schemas and comments open and close    |
 
 ## Contract
 
@@ -109,20 +108,14 @@ What the lake gives it (measured 2026-12-13 against the live catalog):
 - **Comments** are in `duckdb_tables().comment`; 67 of 111 tables have one, each a title line,
   a blank line, then three to five lines of use, at most 454 characters.
 - **Views.** The tree lists tables only. The lake publishes no views today (`ducklake_view` is
-  empty); the published-lake test fails if one appears, so the tree can learn to list it.
+  empty).
 - **Signal and progress.** The run passes its signal to both queries and its progress to the
   counting.
 
 ## Testing
 
-`show-tables.test.ts` draws a made-up catalog (nested and empty schemas, a multi-line CRLF
-comment, a table with none, one row) and checks the exact text, the picking of names (prefix,
-case, quotes, overlap, the whole lake) and the errors, the arguments refused (a misspelt key,
-malformed paths) and the JSON Schema, and each step of the answer that will not fit, down to a
-schema with 5,000 children. It then runs the tool on the published lake through `toolContext()`,
-checking against what DuckDB itself says rather than against today's numbers: the whole lake's
-table count against `duckdb_tables()`, `data` by default, two tables' lines against their own
-`count(*)` and comment, `countedSql`'s quoting, no views, several schemas, and an unknown name.
+None in the repository since 2026-12-18, when the repo's tests were cut to a handful; git
+history has them.
 
 Checked by hand (2026-12-13): the official MCP client against the built site under
 `wrangler pages dev`, in both protocol eras, lists `show_tables` with its schema

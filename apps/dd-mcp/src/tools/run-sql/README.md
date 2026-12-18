@@ -130,8 +130,7 @@ longer passed to that call's `progress`, so it cannot overwrite a later call's.
 
 The query's result, when it arrives after the call has ended, is not released by the call's scope
 (`scoped` in `client.ts` releases only what it held when the call ended), and the save takes it
-over. The test "a query still running when time is up goes on and lands in a file a later call
-waits for" holds this: if `scoped` ever releases a late result, it fails.
+over.
 
 ### Shared-layer change
 
@@ -148,68 +147,10 @@ exactly what the agent saw, so the user can check the agent's reading of it.
 
 ## Tested
 
-`View.test.ts` renders the View on the server (names over types, numbers right, NULL apart from
-the string `'NULL'`). `run-sql.test.ts`, 30 tests in Node through `toolContext()` (`src/test/fixtures.ts`), about 25 s:
-
-- a small table exactly; NULL, line breaks, pipes, lists, structs and an empty string; no rows; a
-  `create`/`insert` answering with DuckDB's `Count`
-- DuckDB's Binder and Parser errors verbatim; an empty SQL, a bad `save_as`, an unknown argument
-- 200,000 rows: the answer within 100,000 characters, the table holding exactly the rows the note
-  says, the next page read from the file starting where the answer stopped, and every row in it;
-  the same SQL to the same file and other SQL to another; 4,000 columns, too wide for even the
-  header, saved with none shown
-- `save_as` to CSV: the summary and its first 10 rows, and the file read back by name; several
-  statements saved from the last one's rows, and a real parse error in the SQL's own lines; a file
-  too wide for its header summarised by its column count
-- a row of 210,000 characters of pipes and line breaks read back in 4 parts that each fit and join
-  to the value, and its other column; a TIMESTAMPTZ list, a FLOAT list and a string starting with
-  a quote, whose parts join to DuckDB's own text with none empty; a long row after five short
-  ones: the hint pages to it, and that page names it
-- a saved file's bare name read whole, and one too long for an answer paged in place with no copy;
-  nested decimals, dates, times and strings quoted as DuckDB quotes them
-- time up before the columns, while rows were still coming, and during a `save_as`, each followed
-  by a call that waits for the file and reads every row; a query left running that fails later,
-  reported to the call that reads its file; a cancel, after which the next query runs at once
-- left work: the bounded hint of a query left before it answered, read with no second copy, and the
-  bounded hint of rows still coming; a later query that waits, says it has not run and names the
-  work, then `stop` giving it up (its file never written) and the next answer; another view's
-  left-work lock waited for; progress after the leaving call answered not reaching it
-- a 4 MB memory limit, where saving the kept rows fails and the SQL run into the file fails too:
-  the message is the second one's, so the fallback was taken
-- the lake: `count(*)` of `lake.data.bls.ces.annual` through the published catalog
-
-By hand in headless Chromium over the DevTools protocol (not Playwright), against `vp dev` with the
-lake through the dev relay, 2026-12-13:
-
-- `select * from lake.data.bls.ces.annual` (40 columns): 271 of 33,152 rows shown in 98,936
-  characters, every row saved in OPFS (1,311,540 bytes) in 377 ms, `count(*)` of the file 33,152
-- `save_as: "ces.csv"`: 33,152 rows, 464,147 bytes, in 67 ms; `files()` listed it
-- the QCEW county scan for California with time up at 5 s: answered at 5,000 ms; a later call
-  reading its file waited for it (188 s this run, against 63 s measured before: the dev relay on a
-  cold cache) and then ran
-- a `save_as` with time up at 0.5 s showed under `files().changing`, and a later call waited 34.5 s
-  for it and read it
-- a cancel at 500 ms answered `run_sql was stopped`, and the next query took 7 ms
-- the View under `?tool=run_sql&args=…`: names and types in the header, numbers right-aligned,
-  NULL cells marked
-
-Again by hand over CDP after the review's fixes, 2026-12-13, with a second view of the same origin
-in an iframe (its own module, worker and connection):
-
-- `select * from lake.data.bls.qcew.county_quarterly` with time up at 4 s: left going, holding
-  `run_sql/left/<file>`; `select 42 x` with 2 s answered that it had not run, naming the work
-  (`2 s so far, 0% done`) and `stop`; the other view reading the file waited on the lock and said
-  `(by another view)`; `stop` gave it up in 278 ms, released the lock, and the file was never
-  written
-- a 150,000-character value: named, no page hint; `save_as` of `create …; from m`: saved its row
-- a `save_as` of a ces.annual aggregate with time up at 0.3 s: the other view's read waited about
-  4 s for it and read its 87 rows
-
-With the official MCP client against `wrangler pages dev` in both protocol eras: the listing (the
-description, a strict schema with one `save_as` pattern, `readOnlyHint`), a call accepted, and an
-empty `sql` and a `.xlsx` name refused with `isError` and zod's message. Rerun after the review:
-`stop` listed with the same one pattern, a call with `stop` accepted, and a `stop` of `../x` and a
-stray `format` refused.
+`run-sql.test.ts`, in Node through `toolContext()` (`src/test/fixtures.ts`): a small table
+exactly, and 200,000 rows: the answer within 100,000 characters, the table holding exactly the
+rows the note says, the next page read from the file starting where the answer stopped, and every
+row in it.
 
 ## Not done
 

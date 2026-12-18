@@ -3,18 +3,16 @@
 What the agent sees is `tool.ts`; this file is the tool's contract and what is known about building
 it. The tool's stream owns this directory and keeps this file current.
 
-| File              | What it is                                                                                                                                                             |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tool.ts`         | The definition: `tables` and `columns`                                                                                                                                 |
-| `columns.ts`      | The work, with no DOM: the catalog read, selection, type trees, the answer's text                                                                                      |
-| `view.ts`         | `run`: `readListing`, then `listingText`                                                                                                                               |
-| `View.svelte`     | Every table selected, folded to a line when there are more than three, its columns a table                                                                             |
-| `columns.test.ts` | The published lake (Node fixtures), odd names in a lake of its own, DuckDB's own type names, made-up listings past the limit, and the View rendered by `svelte/server` |
+| File          | What it is                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `tool.ts`     | The definition: `tables` and `columns`                                                     |
+| `columns.ts`  | The work, with no DOM: the catalog read, selection, type trees, the answer's text          |
+| `view.ts`     | `run`: `readListing`, then `listingText`                                                   |
+| `View.svelte` | Every table selected, folded to a line when there are more than three, its columns a table |
 
 State: implemented and reviewed (2026-12-13). Checked in Node against the published lake, with the
 official MCP client against `wrangler pages dev`, and drawn in headless Chromium under `vp dev`
-(driven over the DevTools protocol, not Playwright) before the review; the View is now also
-rendered in a unit test. Not yet seen in Claude.
+(driven over the DevTools protocol, not Playwright) before the review. Not yet seen in Claude.
 
 ## Contract
 

@@ -387,9 +387,6 @@ importers:
       '@netgrep/netgrep':
         specifier: 0.6.0
         version: 0.6.0
-      '@playwright/test':
-        specifier: 1.65.2
-        version: 1.65.2
       '@sveltejs/vite-plugin-svelte':
         specifier: 7.3.3
         version: 7.3.3(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(svelte@5.60.2(@typescript-eslint/types@8.75.0))
