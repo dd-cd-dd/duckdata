@@ -1,4 +1,4 @@
-// The duckdata sidebar's MCP server: a POST to https://mcp.mallard.fish/sidebar is one JSON-RPC
+// The duckdata sidebar's MCP server: a POST to https://mcp.mallard.fish/ is one JSON-RPC
 // message, answered with JSON and no session (Streamable HTTP, the `initialize` revisions). A
 // client that speaks 2026-07-28 too probes with server/discover, gets "Method not found" and falls
 // back to `initialize` (specification/2026-07-28/basic/lifecycle, Backward Compatibility).

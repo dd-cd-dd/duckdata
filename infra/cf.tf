@@ -86,8 +86,9 @@ resource "cloudflare_workers_custom_domain" "us_proxy" {
   service    = cloudflare_workers_script.us_proxy.script_name
 }
 
-# The duckdata sidebar's MCP server (mcp-sidebar.ts), at https://mcp.mallard.fish/sidebar: a zone
-# route in front of the duckdata-mcp Pages site, whose other paths it leaves alone. Its view,
+# The duckdata sidebar's MCP server (mcp-sidebar.ts), at https://mcp.mallard.fish/: a zone route
+# on the root path alone (a pattern with no * matches only its own path), in front of the
+# duckdata-mcp Pages site, whose other paths (/duckdb/, /kb/) it leaves alone. Its view,
 # apps/mcp-sidebar's one-file page (`pnpm exec vp run mcp-sidebar#build`), is uploaded beside it
 # as a text module, which the script imports as ./sidebar.html.
 resource "cloudflare_workers_script" "mcp_sidebar" {
@@ -103,7 +104,7 @@ resource "cloudflare_workers_script" "mcp_sidebar" {
 
 resource "cloudflare_workers_route" "mcp_sidebar" {
   zone_id = local.zone_id
-  pattern = "${module.sites["mcp"].hostname}/sidebar*"
+  pattern = "${module.sites["mcp"].hostname}/"
   script  = cloudflare_workers_script.mcp_sidebar.script_name
 }
 
@@ -114,7 +115,7 @@ output "sites" {
 
 output "mcp_sidebar" {
   description = "The duckdata sidebar's MCP connector URL."
-  value       = "https://${module.sites["mcp"].hostname}/sidebar"
+  value       = "https://${module.sites["mcp"].hostname}/"
 }
 
 output "us_proxy" {

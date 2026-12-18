@@ -25,8 +25,8 @@ Seven Pages sites on `mallard.fish`, one [`modules/pages_site`](modules/pages_si
 `<tofu output -raw us_proxy><host>/<path>`.
 
 `mcp-sidebar`, the duckdata sidebar's MCP server, is a Worker on the zone route
-`mcp.mallard.fish/sidebar*`, in front of the `mcp` Pages site (`tofu output mcp_sidebar` is the
-connector URL). It lists `open-duckdata`, which opens the sidebar, and serves its `ui://` page,
+`mcp.mallard.fish/`, the root path alone, in front of the `mcp` Pages site, which serves every
+other path (`tofu output mcp_sidebar` is the connector URL). It lists `open-duckdata`, which opens the sidebar, and serves its `ui://` page,
 which it imports as `./sidebar.html`: apps/mcp-sidebar's one-file build, uploaded beside it as a
 text module. The sidebar offers the lake's tools itself and draws their answers, charts included.
 To deploy it alone and try it locally (wrangler reads the page from a copy beside the script,
@@ -34,7 +34,7 @@ which git ignores):
 
 ```sh
 pnpm exec vp run mcp-sidebar#build && pnpm exec tsc -p infra
-tofu -chdir=infra apply -target=cloudflare_workers_script.mcp_sidebar
+tofu -chdir=infra apply -target=cloudflare_workers_script.mcp_sidebar -target=cloudflare_workers_route.mcp_sidebar
 cp apps/mcp-sidebar/dist/sidebar.html infra/ && cd infra && pnpm exec wrangler dev mcp-sidebar.js --compatibility-date 2026-10-01
 ```
 

@@ -13,7 +13,7 @@
 //   an endless execute the host cancels is stopped, the sidebar answering the next call.
 //
 // Run from apps/mcp-sidebar (Node strips the types; `pnpm loop` is the same):
-//   node tests/host.ts [--url https://mcp.mallard.fish/sidebar] [--entry model|user|both]
+//   node tests/host.ts [--url https://mcp.mallard.fish/] [--entry model|user|both]
 //        [--html path/to/sidebar.html] [--call 'run_sql={"sql":"select 1"}' ...] [--out dir]
 //        [--headed]
 // --html dist/sidebar.html (after `pnpm build`) frames a local build instead of what the server
@@ -113,7 +113,7 @@ const VIEWS = "http://conversation.localhost";
 
 const { values: flags } = parseArgs({
   options: {
-    url: { type: "string", default: "https://mcp.mallard.fish/sidebar" },
+    url: { type: "string", default: "https://mcp.mallard.fish/" },
     entry: { type: "string", default: "both" },
     html: { type: "string" },
     call: { type: "string", multiple: true },
