@@ -5,7 +5,7 @@ OpenTofu for duckdata's Cloudflare zone (`cf.tf`) and its Postgres (`postgres.tf
 
 ```sh
 set -a; . ./.env; set +a
-pnpm exec tsc -p infra      # us-proxy.ts to us-proxy.js, which every plan reads
+pnpm exec tsc -p infra      # us-proxy.ts and mcp-sidebar.ts to .js, which every plan reads
 tofu -chdir=infra init
 tofu -chdir=infra plan
 ```
@@ -23,6 +23,20 @@ Seven Pages sites on `mallard.fish`, one [`modules/pages_site`](modules/pages_si
 (`tofu output sites`), the zone rules that make the lake cacheable and readable cross-origin, and
 `us-proxy`, a Worker placed in the US that fetches `https://<host>/<path>` for a request of
 `<tofu output -raw us_proxy><host>/<path>`.
+
+`mcp-sidebar`, the duckdata sidebar's MCP server, is a Worker on the zone route
+`mcp.mallard.fish/sidebar*`, in front of the `mcp` Pages site (`tofu output mcp_sidebar` is the
+connector URL). It lists `open-duckdata`, which opens the sidebar, and `draw_chart`, which opens a
+chart inline, and serves their `ui://` pages, which it imports as `./sidebar.html` and
+`./chart.html`: apps/mcp-sidebar's one-file builds, uploaded beside it as text modules. To deploy
+it alone and try it locally (wrangler reads the pages from copies beside the script, which git
+ignores):
+
+```sh
+pnpm exec vp run mcp-sidebar#build && pnpm exec tsc -p infra
+tofu -chdir=infra apply -target=cloudflare_workers_script.mcp_sidebar
+cp apps/mcp-sidebar/dist/*.html infra/ && cd infra && pnpm exec wrangler dev mcp-sidebar.js --compatibility-date 2026-10-01
+```
 
 ## Postgres
 

@@ -86,9 +86,36 @@ resource "cloudflare_workers_custom_domain" "us_proxy" {
   service    = cloudflare_workers_script.us_proxy.script_name
 }
 
+# The duckdata sidebar's MCP server (mcp-sidebar.ts), at https://mcp.mallard.fish/sidebar: a zone
+# route in front of the duckdata-mcp Pages site, whose other paths it leaves alone. Its two views,
+# apps/mcp-sidebar's one-file pages (`pnpm exec vp run mcp-sidebar#build`), are uploaded beside it
+# as text modules, which the script imports as ./sidebar.html and ./chart.html.
+resource "cloudflare_workers_script" "mcp_sidebar" {
+  account_id         = local.account_id
+  script_name        = "mcp-sidebar"
+  main_module        = "mcp-sidebar.js"
+  compatibility_date = "2026-10-01"
+  content            = file("${path.module}/mcp-sidebar.js")
+  files = {
+    "sidebar.html" = { content_file = "${path.module}/../apps/mcp-sidebar/dist/sidebar.html", content_type = "text/plain" }
+    "chart.html"   = { content_file = "${path.module}/../apps/mcp-sidebar/dist/chart.html", content_type = "text/plain" }
+  }
+}
+
+resource "cloudflare_workers_route" "mcp_sidebar" {
+  zone_id = local.zone_id
+  pattern = "${module.sites["mcp"].hostname}/sidebar*"
+  script  = cloudflare_workers_script.mcp_sidebar.script_name
+}
+
 output "sites" {
   description = "Each site's URL, its Pages project (for `wrangler pages deploy --project-name`) and the project's pages.dev name."
   value       = { for key, site in module.sites : key => { url = site.url, project_name = site.project_name, subdomain = site.subdomain } }
+}
+
+output "mcp_sidebar" {
+  description = "The duckdata sidebar's MCP connector URL."
+  value       = "https://${module.sites["mcp"].hostname}/sidebar"
 }
 
 output "us_proxy" {
