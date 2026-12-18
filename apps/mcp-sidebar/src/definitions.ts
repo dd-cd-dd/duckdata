@@ -62,6 +62,22 @@ const Comment = z
   .array(z.string())
   .describe("Its comment's lines, blank ones dropped; [] for none");
 const Notes = z.array(z.string());
+const Code = z.string().regex(/\S/, "code is empty: give the body of an async function");
+/** The console methods execute and build_chart capture, each entry's level. */
+export const LEVELS = ["log", "info", "warn", "error", "debug"] as const;
+export type Level = (typeof LEVELS)[number];
+const Logs = z
+  .array(
+    z.object({
+      level: z.enum(LEVELS),
+      text: z
+        .string()
+        .describe(
+          "Its arguments, space-separated: strings as they are, other values as JSON; past 2,000 characters cut, ending …(+N chars)",
+        ),
+    }),
+  )
+  .describe("What the code wrote to the console, in order");
 
 const LakeTable = z.object({
   name: z.string().describe("As SQL writes it, quoted only where it must be"),
@@ -239,29 +255,22 @@ const API = {
   },
   build_chart: {
     title: "Build a chart",
-    description: `Chart the rows of DuckDB SQL with a Vega-Lite spec, drawn in the duckdata sidebar for the user: the answer says what to fix, or the rows' shape and any warnings.
-
-build_chart runs sql and draws spec over its rows out of sight first, so an error comes back to you and the user sees only a chart that drew. The sidebar shows the latest call's answer: to change a chart, fix its arguments and call again.
-- sql: as run_sql takes it; the last statement's rows are the data, at most 5,000, so aggregate or filter in SQL. Alias columns to plain names: Vega-Lite reads a dot or bracket in a field as a path.
-- spec: Vega-Lite 6 with no data: the rows are its data and their columns its fields. Give every field a type. Long rows, one per point with the series in a column on color, chart most easily: {"mark":"line","encoding":{"x":{"field":"month","type":"temporal"},"y":{"field":"jobs","type":"quantitative"},"color":{"field":"state","type":"nominal"}}}
-- Integers and DECIMALs are numbers, a year column too: make_date(year, 1, 1) AS year puts it on a temporal axis. DATE and TIMESTAMP are the times as stored, read as the user's local time: use timeUnits such as yearmonth, never utc ones.
-- A chart of one view (or its layers) is as wide as the sidebar and Vega-Lite's height, in the user's theme: leave out width, config and background unless asked. A facet, row or column, repeat or concat keeps Vega-Lite's sizes: give each view a width that fits the sidebar, about 400 pixels in all.`,
+    description:
+      "Run TypeScript in the duckdata sidebar that returns an HTMLElement, such as a LayerChart chart, which the sidebar shows the user.\n\n" +
+      "code is taken as execute takes it, with tools in scope, and runs in the sidebar's page: it may import svelte, layerchart and d3.",
     input: z.strictObject({
-      sql: Sql.describe("DuckDB SQL on the lake; its rows, at most 5,000, are the chart's data"),
-      spec: z
-        .record(z.string(), z.unknown())
-        .refine((spec) => !Object.hasOwn(spec, "data"), {
-          error: "leave data out: the rows of sql are the chart's data",
-        })
-        .describe("A Vega-Lite 6 spec without data, whose fields are the query's column names"),
+      code: Code.describe(
+        "TypeScript: the body of an async function, which may import svelte, layerchart and d3, may await tools.<tool>(args), and returns the HTMLElement to draw",
+      ),
     }),
     output: z
       .object({
-        rows: z.int().positive().describe("How many rows the chart drew"),
-        columns: z.array(Column),
-        warnings: z.array(z.string()).describe("What Vega-Lite and Vega warned of as it drew"),
+        logs: Logs,
+        dropped: Count.describe("Console entries left out past about 20,000 characters"),
       })
-      .describe("The shape of the rows of the chart drawn in the sidebar for the user"),
+      .describe(
+        "What the code wrote to the console; the element it returned is drawn in the sidebar",
+      ),
   },
   ls_docs: {
     title: "List the docs",
@@ -345,10 +354,6 @@ export const API_NAMES: readonly ApiName[] = Object.keys(API).filter((name) => i
 /** API as TypeScript: `declare const tools`, which execute's code calls. */
 export const API_DECLARATIONS: string = declarations(API);
 
-/** The console methods execute captures, each entry's level. */
-export const LEVELS = ["log", "info", "warn", "error", "debug"] as const;
-export type Level = (typeof LEVELS)[number];
-
 /** Each tool by name; `DEFINITIONS[name].input.safeParse(args)` checks a call. */
 export const DEFINITIONS = {
   ...API,
@@ -366,12 +371,9 @@ The answer is what was left out (if anything), the console's entries (about 20,0
 \`\`\`ts
 ${API_DECLARATIONS}\`\`\``,
     input: z.strictObject({
-      code: z
-        .string()
-        .regex(/\S/, "code is empty: give the body of an async function")
-        .describe(
-          "TypeScript: the body of an async function, which may await tools.<tool>(args) and returns the answer",
-        ),
+      code: Code.describe(
+        "TypeScript: the body of an async function, which may await tools.<tool>(args) and returns the answer",
+      ),
     }),
     output: z
       .object({
@@ -379,18 +381,7 @@ ${API_DECLARATIONS}\`\`\``,
           "What was left out: console entries past their room, calls still running when the code ended, the part of the value returned past its room",
         ),
         complete: z.boolean().describe("false when anything was left out; the notes say what"),
-        logs: z
-          .array(
-            z.object({
-              level: z.enum(LEVELS),
-              text: z
-                .string()
-                .describe(
-                  "Its arguments, space-separated: strings as they are, other values as JSON; past 2,000 characters cut, ending …(+N chars)",
-                ),
-            }),
-          )
-          .describe("What the code wrote to the console, in order"),
+        logs: Logs,
         calls: z
           .array(
             z.object({

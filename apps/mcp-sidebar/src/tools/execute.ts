@@ -7,7 +7,7 @@
 // the console's entries, the tools called and the value returned, all bounded to one answer of
 // about MAX_CHARS and saying first what was left out.
 
-import { transform } from "sucrase";
+import { type Transform, transform } from "sucrase";
 import { z } from "zod";
 import { type ApiName, API_NAMES, DEFINITIONS, isApiName } from "../definitions";
 import CodeWorker from "../execute.worker.ts?worker&inline";
@@ -40,13 +40,18 @@ export interface Ran {
 const count = (n: number, one: string, many = `${one}s`): string =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-/** The code as JavaScript (PREFIX, the code, SUFFIX), its types stripped: or where it fails to parse. */
-export function transpile(code: string): string {
+/**
+ * The code as JavaScript (`prefix`, the code, `suffix`), its types stripped (and with "imports",
+ * each import a `require` of its specifier): or where it fails to parse.
+ */
+export function transpile(
+  code: string,
+  prefix = PREFIX,
+  suffix = SUFFIX,
+  transforms: Transform[] = ["typescript"],
+): string {
   try {
-    return transform(`${PREFIX}${code}${SUFFIX}`, {
-      transforms: ["typescript"],
-      disableESTransforms: true,
-    }).code;
+    return transform(`${prefix}${code}${suffix}`, { transforms, disableESTransforms: true }).code;
   } catch (error) {
     // sucrase says where as an offset into what it parsed, `pos`, and ends its message with it.
     const why = (error instanceof Error ? error.message : String(error)).replace(
@@ -54,7 +59,7 @@ export function transpile(code: string): string {
       "",
     );
     const pos = z.object({ pos: z.int() }).safeParse(error).data?.pos;
-    const at = pos === undefined ? undefined : pos - PREFIX.length;
+    const at = pos === undefined ? undefined : pos - prefix.length;
     if (at === undefined) throw new Error(`the code does not parse: ${why}`, { cause: error });
     if (at >= code.length)
       throw new Error(`the code does not parse: ${why} at its end`, { cause: error });

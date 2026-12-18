@@ -2,8 +2,9 @@
 // it and the page share. `run` evaluates the code's JavaScript (tools/execute.ts strips its types)
 // as an async arrow of (tools, console), so it changes no global; `toJson` turns what the code
 // returns or logs into JSON by Cell's rules; `fit` and `pretty` bound and print that JSON for the
-// model (run_sql fits a long LIST, STRUCT or MAP with `fit` too). No DOM or worker globals here:
-// the tests run it in Node, `serve` over a stand-in worker.
+// model (run_sql fits a long LIST, STRUCT or MAP with `fit` too). build_chart, which runs its code
+// in the page, captures its console with `capture` and words a thrown error with `thrown`. No DOM
+// or worker globals here: the tests run it in Node, `serve` over a stand-in worker.
 
 import type { Json, Level } from "./definitions";
 import type { Done, FromCode, ToCode } from "./protocol";
@@ -201,27 +202,28 @@ function printed(value: unknown): string {
   return json === undefined ? "undefined" : JSON.stringify(json);
 }
 
-/** A thrown value as the model reads it: as console prints it, cut, and an Error's line in the code. */
-function thrown(error: unknown): string {
+/**
+ * A thrown value as the model reads it: as console prints it, cut, and an Error's line in the
+ * code, which `file` (its sourceURL) names in the stack.
+ */
+export function thrown(error: unknown, file = "execute.ts"): string {
   // The innermost frame in the code; its column is the stripped JavaScript's, so only the line.
-  const line =
-    error instanceof Error ? /\bexecute\.ts:(\d+):\d+/.exec(error.stack ?? "")?.[1] : undefined;
+  const frame = new RegExp(`\\b${file.replaceAll(".", "\\.")}:(\\d+):\\d+`);
+  const line = error instanceof Error ? frame.exec(error.stack ?? "")?.[1] : undefined;
   return `${cut(printed(error), LOG_ENTRY)}${line === undefined ? "" : ` (line ${line})`}`;
 }
 
 /**
- * Runs the code's JavaScript (PREFIX, the code with its types stripped, SUFFIX) with `tools`, one
- * function per name, each `call` (MAX_CALLS in all), and a console whose entries go to `log` until
- * LOG_CHARS are spent, `full` said once when they are. Resolves with what it returned as JSON, or
- * why it failed; never rejects.
+ * A console whose entries go to `log` until LOG_CHARS are spent, `full` said once when they are;
+ * `dropped` counts the entries past that room.
  */
-export async function run(
-  js: string,
-  names: readonly string[],
-  call: (name: string, args: unknown) => Promise<unknown>,
+export function capture(
   log: (level: Level, text: string) => void,
   full: () => void,
-): Promise<Done> {
+): {
+  readonly console: Record<Level, (...values: unknown[]) => void>;
+  readonly dropped: () => number;
+} {
   let room = LOG_CHARS;
   let dropped = 0;
   const write =
@@ -237,13 +239,32 @@ export async function run(
       room -= JSON.stringify({ level, text }).length + 1;
       log(level, text);
     };
-  const console = {
-    log: write("log"),
-    info: write("info"),
-    warn: write("warn"),
-    error: write("error"),
-    debug: write("debug"),
+  return {
+    console: {
+      log: write("log"),
+      info: write("info"),
+      warn: write("warn"),
+      error: write("error"),
+      debug: write("debug"),
+    },
+    dropped: () => dropped,
   };
+}
+
+/**
+ * Runs the code's JavaScript (PREFIX, the code with its types stripped, SUFFIX) with `tools`, one
+ * function per name, each `call` (MAX_CALLS in all), and a console whose entries go to `log` until
+ * LOG_CHARS are spent, `full` said once when they are. Resolves with what it returned as JSON, or
+ * why it failed; never rejects.
+ */
+export async function run(
+  js: string,
+  names: readonly string[],
+  call: (name: string, args: unknown) => Promise<unknown>,
+  log: (level: Level, text: string) => void,
+  full: () => void,
+): Promise<Done> {
+  const { console, dropped: counted } = capture(log, full);
   let calls = 0;
   const tools = Object.fromEntries(
     names.map((name) => [
@@ -265,7 +286,7 @@ export async function run(
   } catch (error) {
     return {
       ok: false,
-      dropped,
+      dropped: counted(),
       error: `the code does not parse: ${cut(printed(error), LOG_ENTRY)}`,
     };
   }
@@ -274,16 +295,18 @@ export async function run(
     if (typeof code !== "function") throw new TypeError("the code did not compile to a function");
     value = await Reflect.apply(code, undefined, [tools, console]);
   } catch (error) {
-    return { ok: false, dropped, error: `the code threw ${thrown(error)}` };
+    return { ok: false, dropped: counted(), error: `the code threw ${thrown(error)}` };
   }
   try {
     const result = toJson(value, true, "result");
-    return result === undefined ? { ok: true, dropped } : { ok: true, dropped, result };
+    return result === undefined
+      ? { ok: true, dropped: counted() }
+      : { ok: true, dropped: counted(), result };
   } catch (error) {
     const why = cut(error instanceof Error ? error.message : String(error), LOG_ENTRY);
     return {
       ok: false,
-      dropped,
+      dropped: counted(),
       error: `what the code returned is not JSON: ${why}; return plain data`,
     };
   }

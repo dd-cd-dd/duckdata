@@ -1,108 +1,160 @@
-// build_chart: draws the chart out of sight first, so the model hears what is wrong with it this
-// turn, then its View draws the same chart in the sidebar for the user. The answer
-// (DEFINITIONS.build_chart.output) is the rows' shape and the warnings, never the rows.
+// build_chart: the model's TypeScript, taken as execute takes it, but run in the page itself (the
+// sidebar's iframe is the sandbox and its input is trusted), so it has the DOM: it returns the
+// element to show, which its View puts in the sidebar. Its types are stripped and each import made
+// a `require` (sucrase); `require` hands over the page's own module of that specifier (MODULES),
+// so a LayerChart chart mounts on the page's one Svelte runtime. `tools` are the six of API, each
+// run as the host's call of it runs, within this call; the console is captured as execute's is.
+// The answer (DEFINITIONS.build_chart.output) is the console's entries.
 
-import type { TopLevelSpec } from "vega-lite";
+// The order of the cascade layers LayerChart's component styles use, declared before them.
+import "layerchart/core.css";
 import type { z } from "zod";
-import type { Result } from "../protocol";
-import { DEFINITIONS } from "../definitions";
+import { API_NAMES, DEFINITIONS } from "../definitions";
+import { capture, thrown } from "../sandbox";
 import { defineTool } from "../tool";
-import { CHART_ROWS, draw, isSpec } from "../vega";
 import View from "./BuildChart.svelte";
+import { transpile } from "./execute";
 
-/** A chart that drew out of sight: what the View draws again, and what the model was warned of. */
-export interface Chart {
-  readonly sql: string;
-  readonly spec: TopLevelSpec;
-  readonly result: Result;
-  readonly warnings: readonly string[];
-}
+/** A module as the code sees it: its exports by name, `default` included. */
+type Namespace = Readonly<Record<string, unknown>>;
 
-/** The answer as the model reads it: where the chart is, the rows' shape, then each warning. */
-const text = ({
-  rows,
-  columns,
-  warnings,
-}: z.output<typeof DEFINITIONS.build_chart.output>): string =>
-  [
-    `Drawn in the duckdata sidebar for the user: ${String(rows)} row${rows === 1 ? "" : "s"} of ${columns.map(({ name, type }) => `${name} ${type}`).join(", ")}.`,
-    ...warnings.map((warning) => `Warning: ${warning}`),
-  ].join("\n");
+/**
+ * What the code can import, by the specifier it writes: each a dynamic import of the page's own
+ * bundle (one module in it, loaded only when code imports it), so a chart shares the page's
+ * Svelte runtime, LayerChart and d3.
+ */
+const MODULES = {
+  svelte: () => import("svelte"),
+  "svelte/animate": () => import("svelte/animate"),
+  "svelte/attachments": () => import("svelte/attachments"),
+  "svelte/easing": () => import("svelte/easing"),
+  "svelte/events": () => import("svelte/events"),
+  "svelte/motion": () => import("svelte/motion"),
+  "svelte/reactivity": () => import("svelte/reactivity"),
+  "svelte/store": () => import("svelte/store"),
+  "svelte/transition": () => import("svelte/transition"),
+  layerchart: () => import("layerchart"),
+  "layerchart/svg": () => import("layerchart/svg"),
+  "layerchart/canvas": () => import("layerchart/canvas"),
+  "layerchart/html": () => import("layerchart/html"),
+  "layerchart/geo": () => import("layerchart/geo"),
+  "layerchart/hierarchy": () => import("layerchart/hierarchy"),
+  "layerchart/force": () => import("layerchart/force"),
+  "layerchart/graph": () => import("layerchart/graph"),
+  "d3-array": () => import("d3-array"),
+  "d3-color": () => import("d3-color"),
+  "d3-format": () => import("d3-format"),
+  "d3-geo": () => import("d3-geo"),
+  "d3-hierarchy": () => import("d3-hierarchy"),
+  "d3-interpolate": () => import("d3-interpolate"),
+  "d3-scale": () => import("d3-scale"),
+  "d3-scale-chromatic": () => import("d3-scale-chromatic"),
+  "d3-shape": () => import("d3-shape"),
+  "d3-time": () => import("d3-time"),
+  "d3-time-format": () => import("d3-time-format"),
+  // The d3 umbrella is these modules re-exported together.
+  d3: async (): Promise<Namespace> =>
+    Object.fromEntries(
+      (
+        await Promise.all([
+          import("d3-array"),
+          import("d3-color"),
+          import("d3-format"),
+          import("d3-geo"),
+          import("d3-hierarchy"),
+          import("d3-interpolate"),
+          import("d3-scale"),
+          import("d3-scale-chromatic"),
+          import("d3-shape"),
+          import("d3-time"),
+          import("d3-time-format"),
+        ])
+      ).flatMap((part) => Object.entries(part)),
+    ),
+} satisfies Record<string, () => Promise<Namespace>>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+/** The code's parameters, on its own first line so its lines keep their numbers. */
+const PREFIX = "(async (tools, console, require) => {";
+/** It names the code build_chart.ts, which its stack frames carry and a thrown error's line is read from. */
+const SUFFIX = "\n})\n//# sourceURL=build_chart.ts";
+
+type Output = z.output<typeof DEFINITIONS.build_chart.output>;
+
+/** The console's entries, one a line, as execute prints them. */
+const logged = ({ logs, dropped }: Output): string[] => [
+  ...logs.map(({ level, text }) => `console.${level}: ${text}`),
+  ...(dropped === 0
+    ? []
+    : [`${dropped.toLocaleString("en-US")} more console entries were left out.`]),
+];
 
 export default defineTool({
   name: "build_chart",
   input: DEFINITIONS.build_chart.input,
   output: DEFINITIONS.build_chart.output,
-  run: async ({ sql, spec }, { query, signal }) => {
-    if (!isSpec(spec))
-      throw new Error(
-        'spec has no mark: give it one ("mark": "line"), or a layer, facet, repeat or concat',
-      );
-    const result = await query(sql, { limit: CHART_ROWS, signal });
-    const columns = result.columns.map(({ name }) => name);
-    if (result.truncated)
-      throw new Error(
-        `sql has more than ${String(CHART_ROWS)} rows, more than a chart draws: aggregate or filter in SQL`,
-      );
-    if (result.rows.length === 0) throw new Error("sql has no rows, so there is nothing to draw");
-
-    // A field no column or transform (`as`) makes is drawn as nothing, silently: say so. Some
-    // transforms name fields without `as` (fold's key and value), so with any transform it warns.
-    // A number read as temporal is milliseconds since 1970, so a year column would chart as 1970.
-    const named = new Set<string>();
-    const temporal = new Set<string>();
-    const made = new Set<string>(columns);
-    const transforms: unknown[] = [];
-    const walk = (node: unknown): void => {
-      if (Array.isArray(node)) node.forEach(walk);
-      if (!isRecord(node)) return;
-      for (const [key, value] of Object.entries(node)) {
-        if (key === "transform") transforms.push(value);
-        if (key === "as")
-          for (const name of [value].flat()) if (typeof name === "string") made.add(name);
-        if (key === "encoding" && isRecord(value))
-          for (const channel of Object.values(value).flat())
-            if (isRecord(channel) && typeof channel["field"] === "string") {
-              const field = channel["field"].split(/(?<!\\)[.[]/)[0]?.replaceAll("\\", "") ?? "";
-              named.add(field);
-              if (channel["type"] === "temporal") temporal.add(field);
-            }
-        walk(value);
-      }
-    };
-    walk(spec);
-    const unknown = [...named].filter((field) => !made.has(field));
-    const missing =
-      unknown.length === 0
-        ? undefined
-        : `No column is named ${unknown.join(", ")}; the columns are ${columns.join(", ")}.`;
-    if (missing !== undefined && transforms.length === 0) throw new Error(missing);
-    for (const { name, type } of result.columns)
-      if (temporal.has(name) && /INT|DECIMAL|DOUBLE|FLOAT|REAL/.test(type))
+  run: async ({ code }, { call, signal }) => {
+    const js = transpile(code, PREFIX, SUFFIX, ["typescript", "imports"]);
+    // `require` is synchronous, so every module the code names is loaded first.
+    const loaders = new Map<string, () => Promise<Namespace>>(Object.entries(MODULES));
+    const loaded = new Map(
+      await Promise.all(
+        [...new Set([...js.matchAll(/\brequire\((["'])(.+?)\1\)/g)].map(([, , name = ""]) => name))]
+          .flatMap((name) => {
+            const load = loaders.get(name);
+            return load === undefined ? [] : [{ name, load }];
+          })
+          // __esModule: sucrase then reads a default import as the module's default export.
+          .map(async ({ name, load }) => [name, { ...(await load()), __esModule: true }] as const),
+      ),
+    );
+    const require = (name: string): Namespace => {
+      const module = loaded.get(name);
+      if (module === undefined)
         throw new Error(
-          `${name} is ${type}, which a temporal field reads as milliseconds since 1970: make it a date in SQL (make_date(${name}, 1, 1) AS ${name} for a year), or give it type ordinal`,
+          `build_chart's code cannot import "${name}": it can import ${[...loaders.keys()].join(", ")}`,
         );
-
-    // Vega-Lite checks a spec as it compiles it, so a misnamed mark can surface as its TypeError.
-    const { warnings: drawn } = await draw(spec, result).catch((error: unknown) => {
-      const why = error instanceof Error ? error.message : String(error);
-      const hint =
-        error instanceof TypeError ? " (check spec's mark, channel and property names)" : "";
-      throw new Error(`Vega-Lite: ${why}${hint}`);
-    });
-    const warnings = [...(missing === undefined ? [] : [missing]), ...drawn];
-    return {
-      output: {
-        rows: result.rows.length,
-        columns: result.columns.map(({ name, type }) => ({ name, type })),
-        warnings,
-      },
-      shown: { sql, spec, result, warnings },
+      return module;
     };
+    const tools = Object.fromEntries(
+      API_NAMES.map((name) => [
+        name,
+        async (args: unknown = {}): Promise<unknown> => {
+          const answer = await call(name, args, signal);
+          if (answer.isError) throw new Error(answer.text);
+          return answer.output;
+        },
+      ]),
+    );
+    const logs: Output["logs"] = [];
+    const { console, dropped } = capture(
+      (level, text) => {
+        logs.push({ level, text });
+      },
+      () => undefined,
+    );
+    let element: unknown;
+    try {
+      // Indirect, so the code sees only globals and its three arguments.
+      const ran: unknown = globalThis.eval(js);
+      if (typeof ran !== "function") throw new TypeError("the code did not compile to a function");
+      element = await Reflect.apply(ran, undefined, [tools, console, require]);
+    } catch (error) {
+      const output = { logs, dropped: dropped() };
+      throw new Error(
+        [`the code threw ${thrown(error, "build_chart.ts")}`, ...logged(output)].join("\n"),
+        { cause: error },
+      );
+    }
+    const output = { logs, dropped: dropped() };
+    if (!(element instanceof Element))
+      throw new Error(
+        [
+          `the code returned ${element === undefined ? "nothing" : typeof element}, not an element: return the HTMLElement to draw`,
+          ...logged(output),
+        ].join("\n"),
+      );
+    return { output, shown: element };
   },
-  text,
+  text: (output) => ["Drawn in the duckdata sidebar for the user.", ...logged(output)].join("\n"),
   View,
 });

@@ -64,20 +64,24 @@ const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
   ["run_sql", { sql: "select 42 as answer, 'duck' as bird" }],
   ["ls_docs", {}],
   ["grep_docs", { pattern: "inflation" }],
+  // A LayerChart line chart of a query, mounted on the page's Svelte and returned to be drawn.
   [
     "build_chart",
     {
-      sql: "select make_date(2000 + range::int, 1, 1) as year, range * range as y from range(10)",
-      spec: {
-        mark: "line",
-        encoding: {
-          x: { field: "year", type: "temporal" },
-          y: { field: "y", type: "quantitative" },
-        },
-      },
+      code: `import { mount } from "svelte";
+import { LineChart } from "layerchart";
+const { rows } = await tools.run_sql({
+  sql: "select make_date(2000 + range::int, 1, 1) as year, range * range as y from range(10)",
+});
+const data = rows.map(([year, y]) => ({ year: new Date(String(year)), y: Number(y) }));
+const target: HTMLElement = document.createElement("div");
+target.style.height = "300px";
+mount(LineChart, { target, props: { data, x: "year", y: "y" } });
+console.log("points", data.length);
+return target;`,
     },
   ],
-  // Two tools from code, the value returned checked below (EXECUTED).
+  // Two tools from code, build_chart's a bar chart, the value returned checked below (EXECUTED).
   [
     "execute",
     {
@@ -85,15 +89,22 @@ const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
 const { rows, columns } = await tools.run_sql({ sql });
 const total: number = rows.reduce((sum, [, y]) => sum + Number(y), 0);
 console.log("columns", columns.map(({ name }) => name));
-const chart = await tools.build_chart({ sql, spec: { mark: "bar", encoding: { x: { field: "x", type: "ordinal" }, y: { field: "y", type: "quantitative" } } } });
-return { total, charted: chart.rows };`,
+const chart = await tools.build_chart({ code: ${JSON.stringify(`const { mount } = await import("svelte");
+const { BarChart } = await import("layerchart");
+const { rows } = await tools.run_sql({ sql: "select range::varchar as x, (range + 1) * 2 as y from range(5)" });
+const target = document.createElement("div");
+target.style.height = "240px";
+mount(BarChart, { target, props: { data: rows.map(([x, y]) => ({ x, y: Number(y) })), x: "x", y: "y" } });
+console.log("bars", rows.length);
+return target;`)} });
+return { total, charted: chart.logs.map(({ text }) => text) };`,
     },
   ],
 ];
 
 /** What the default execute call must answer. */
 const EXECUTED = z.object({
-  result: z.object({ total: z.literal(20), charted: z.literal(5) }),
+  result: z.object({ total: z.literal(20), charted: z.tuple([z.literal("bars 5")]) }),
   logs: z.tuple([z.object({ level: z.literal("log"), text: z.literal('columns ["x","y"]') })]),
   calls: z.tuple([
     z.object({ tool: z.literal("run_sql"), made: z.literal(1), failed: z.literal(0) }),
@@ -427,13 +438,17 @@ async function run(client: Client, opener: "model" | "user"): Promise<void> {
         console.log(clip(text));
         if (text.length > 100_000)
           fail(`${name}: ${String(text.length)} chars, over Claude's 100,000`);
-        // build_chart's View draws the chart it checked into the sidebar, as an SVG; so does
-        // execute's, for the build_chart the default call's code makes.
+        // build_chart's View puts the element its code returned in the sidebar, where the
+        // LayerChart chart mounted in it draws an SVG with marks; so does execute's, for the
+        // build_chart the default call's code makes.
         const charts = name === "build_chart" || (name === "execute" && calls === CALLS);
         if (charts && result.isError !== true) {
-          const svg = page.frameLocator("#sidebar").locator(".chart svg");
-          await svg.first().waitFor({ timeout: 10_000 });
-          ok(`${name}'s View drew its chart (${String(await svg.count())} svg)`);
+          const chart = page.frameLocator("#sidebar").locator(".chart svg");
+          const marks = chart.locator("path.lc-path[d], .lc-bars-bar, rect.lc-rect");
+          await marks.first().waitFor({ timeout: 10_000 });
+          ok(
+            `${name}'s View drew its chart (${String(await chart.count())} svg, ${String(await marks.count())} marks)`,
+          );
         }
         if (name === "execute" && calls === CALLS) {
           const checked = EXECUTED.safeParse(result.structuredContent);

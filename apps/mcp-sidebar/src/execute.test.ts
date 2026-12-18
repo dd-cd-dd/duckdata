@@ -144,8 +144,8 @@ catch (error) { return error instanceof Error ? error.message : "?"; }`,
 });
 
 test("a chart is said to be in the sidebar only when it drew and execute answers", async () => {
-  const chart = `await tools.build_chart({ sql: "select 1 as x", spec: { mark: "point" } })`;
-  const { call } = tools({ build_chart: { rows: 1, columns: [], warnings: [] } });
+  const chart = `await tools.build_chart({ code: "return document.createElement('div');" })`;
+  const { call } = tools({ build_chart: { logs: [], dropped: 0 } });
   expect((await run(`${chart}; ${chart};`, { call })).text).toBe(
     "Called build_chart 2 times; its 2 charts are drawn in the duckdata sidebar for the user.\nReturned nothing.",
   );

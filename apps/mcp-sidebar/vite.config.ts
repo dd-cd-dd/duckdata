@@ -13,25 +13,29 @@ function singleFile(): Plugin {
   return {
     name: "mcp-sidebar:single-file",
     enforce: "post",
-    generateBundle(_, bundle) {
-      for (const page of Object.values(bundle)) {
-        if (page.type !== "asset" || !page.fileName.endsWith(".html")) continue;
-        let html = String(page.source);
-        for (const [fileName, file] of Object.entries(bundle)) {
-          const tag = new RegExp(
-            `<(script|link)[^>]*(src|href)="[^"]*/${fileName}"[^>]*>(</script>)?`,
-          );
-          if (!tag.test(html)) continue;
-          const code = file.type === "chunk" ? file.code : String(file.source);
-          const inline =
-            file.type === "chunk"
-              ? `<script type="module">${code.replaceAll("</script", "<\\/script")}</script>`
-              : `<style>${code}</style>`;
-          html = html.replace(tag, () => inline);
-          Reflect.deleteProperty(bundle, fileName);
+    // After Vite's own generateBundle, which fills in each dynamic import's preload marker.
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        for (const page of Object.values(bundle)) {
+          if (page.type !== "asset" || !page.fileName.endsWith(".html")) continue;
+          let html = String(page.source);
+          for (const [fileName, file] of Object.entries(bundle)) {
+            const tag = new RegExp(
+              `<(script|link)[^>]*(src|href)="[^"]*/${fileName}"[^>]*>(</script>)?`,
+            );
+            if (!tag.test(html)) continue;
+            const code = file.type === "chunk" ? file.code : String(file.source);
+            const inline =
+              file.type === "chunk"
+                ? `<script type="module">${code.replaceAll("</script", "<\\/script")}</script>`
+                : `<style>${code}</style>`;
+            html = html.replace(tag, () => inline);
+            Reflect.deleteProperty(bundle, fileName);
+          }
+          page.source = html;
         }
-        page.source = html;
-      }
+      },
     },
   };
 }
@@ -56,6 +60,9 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       input: fileURLToPath(new URL("./sidebar.html", import.meta.url)),
+      // One chunk, which singleFile() puts in the page: build_chart's modules (LayerChart, d3)
+      // are dynamic imports within it, run only when code imports them.
+      output: { inlineDynamicImports: true },
     },
   },
   // A classic worker: Chromium will not start a module worker from a blob: in a sandboxed frame.

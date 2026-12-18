@@ -54,12 +54,12 @@ async function use(): Promise<string[]> {
   const notNull: boolean[] = tables.flatMap(({ columns }) => columns.map(({ not_null }) => not_null));
   const { columns, rows, cut, complete } = await tools.run_sql({ sql: "select 1 as one" });
   const first: Cell | undefined = rows[0]?.[0];
-  const chart = await tools.build_chart({ sql: "select 1 as x", spec: { mark: "point" } });
+  const chart = await tools.build_chart({ code: "return document.createElement('div');" });
   const { blocks } = await tools.ls_docs({ paths: ["docs/dev"] });
   const files = blocks.flatMap(({ entries }) => entries.flatMap((entry) => entry.kind === "file" ? [entry.url] : []));
   const { lines, end, total } = await tools.grep_docs({ pattern: "DuckLake", case: "sensitive", context: 1 });
   const hits = lines.flatMap((line) => line.kind === "match" ? line.hits.map(([start, stop]) => stop - start) : []);
-  return [...schemas, String(notNull.length), String(columns.length), String(cut.length), String(complete), JSON.stringify(first), String(chart.rows), ...files, String(end < total), String(hits.length)];
+  return [...schemas, String(notNull.length), String(columns.length), String(cut.length), String(complete), JSON.stringify(first), String(chart.logs.length + chart.dropped), ...files, String(end < total), String(hits.length)];
 }
 void use;
 `;
