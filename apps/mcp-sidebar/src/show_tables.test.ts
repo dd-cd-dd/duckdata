@@ -10,6 +10,7 @@ import showTables from "./tools/show_tables";
 /** A context whose engine answers lake.ts's two queries from `tables` (names, comment). */
 const lake = (tables: readonly (readonly [string, string | null])[]) => ({
   signal: new AbortController().signal,
+  call: () => Promise.reject(new Error("show_tables calls no tool")),
   query: (sql: string) => {
     const counts = [...sql.matchAll(/count\(\*\)/g)].map((_, i) => BigInt(i + 1));
     const rows: Cell[][] = sql.includes("with recursive")

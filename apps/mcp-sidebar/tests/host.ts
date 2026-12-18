@@ -8,7 +8,8 @@
 //                     tool-result -> the sidebar's app tools, listed and called
 //   user opened it:   frame the sidebar and send nothing -> the same app tools
 //   and each answers its text and its structuredContent, and build_chart's View draws its chart
-//   in the sidebar.
+//   in the sidebar; execute runs code that calls two tools, its View drawing the inner chart, and
+//   an endless execute the host cancels is stopped, the sidebar answering the next call.
 //
 // Run from apps/mcp-sidebar (Node strips the types; `pnpm loop` is the same):
 //   node tests/host.ts [--url https://mcp.mallard.fish/sidebar] [--entry model|user|both]
@@ -41,7 +42,7 @@ declare global {
   }
 }
 
-/** The six tools the sidebar must offer once it is open. */
+/** The seven tools the sidebar must offer once it is open. */
 const SIDEBAR_TOOLS = [
   "show_tables",
   "show_columns",
@@ -49,6 +50,7 @@ const SIDEBAR_TOOLS = [
   "ls_docs",
   "grep_docs",
   "build_chart",
+  "execute",
 ] as const;
 
 /**
@@ -74,7 +76,31 @@ const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
       },
     },
   ],
+  // Two tools from code, the value returned checked below (EXECUTED).
+  [
+    "execute",
+    {
+      code: `const sql = "select range as x, range * 2 as y from range(5)";
+const { rows, columns } = await tools.run_sql({ sql });
+const total: number = rows.reduce((sum, [, y]) => sum + Number(y), 0);
+console.log("columns", columns.map(({ name }) => name));
+const chart = await tools.build_chart({ sql, spec: { mark: "bar", encoding: { x: { field: "x", type: "ordinal" }, y: { field: "y", type: "quantitative" } } } });
+return { total, charted: chart.rows };`,
+    },
+  ],
 ];
+
+/** What the default execute call must answer. */
+const EXECUTED = z.object({
+  result: z.object({ total: z.literal(20), charted: z.literal(5) }),
+  logs: z.tuple([z.object({ level: z.literal("log"), text: z.literal('columns ["x","y"]') })]),
+  calls: z.tuple([
+    z.object({ tool: z.literal("run_sql"), ok: z.literal(true) }),
+    z.object({ tool: z.literal("build_chart"), ok: z.literal(true) }),
+  ]),
+});
+/** How long the host lets an endless execute run before cancelling it. */
+const CANCEL_MS = 3_000;
 
 /** Claude gives an app tool 45 s (app-tools.md). */
 const APP_TOOL_MS = 45_000;
@@ -399,16 +425,63 @@ async function run(client: Client, opener: "model" | "user"): Promise<void> {
         console.log(clip(text));
         if (text.length > 100_000)
           fail(`${name}: ${String(text.length)} chars, over Claude's 100,000`);
-        // build_chart's View draws the chart it checked into the sidebar, as an SVG.
-        if (name === "build_chart" && result.isError !== true) {
+        // build_chart's View draws the chart it checked into the sidebar, as an SVG; so does
+        // execute's, for the build_chart the default call's code makes.
+        const charts = name === "build_chart" || (name === "execute" && calls === CALLS);
+        if (charts && result.isError !== true) {
           const svg = page.frameLocator("#sidebar").locator(".chart svg");
           await svg.first().waitFor({ timeout: 10_000 });
-          ok(`build_chart's View drew its chart (${String(await svg.count())} svg)`);
+          ok(`${name}'s View drew its chart (${String(await svg.count())} svg)`);
+        }
+        if (name === "execute" && calls === CALLS) {
+          const checked = EXECUTED.safeParse(result.structuredContent);
+          if (checked.success) ok("execute's code called run_sql and build_chart and returned");
+          else fail(`execute answered ${json.slice(0, 300)}: ${checked.error.message}`);
         }
       } catch (error) {
         fail(`${name}: ${String(error)}`);
       }
       await page.screenshot({ path: join(out, `${opener}-${name}.png`) });
+    }
+
+    // An endless loop: the host cancels it, its worker is terminated, and the sidebar still answers.
+    if (calls === CALLS) {
+      const t0 = Date.now();
+      const endless = await sidebar.bridge
+        .callTool(
+          { name: "execute", arguments: { code: "while (true) {}" } },
+          { signal: AbortSignal.timeout(CANCEL_MS) },
+        )
+        .then(
+          () => "answered",
+          (error: unknown) => String(error),
+        );
+      if (endless === "answered") fail("an endless execute answered");
+      else ok(`an endless execute was cancelled after ${String(Date.now() - t0)} ms: ${endless}`);
+      const stopped = page.frameLocator("#sidebar").locator(".failed");
+      await stopped
+        .first()
+        .waitFor({ timeout: 5_000 })
+        .then(
+          async () => {
+            ok(
+              `the sidebar shows it stopped: ${(await stopped.first().innerText()).slice(0, 120)}`,
+            );
+          },
+          () => {
+            fail("the sidebar never showed the endless execute stopped");
+          },
+        );
+      const t1 = Date.now();
+      const next = await within(
+        10_000,
+        "execute after a cancel",
+        sidebar.bridge.callTool({ name: "execute", arguments: { code: "return 6 * 7;" } }),
+      ).catch((error: unknown) => String(error));
+      if (typeof next !== "string" && next.isError !== true && textOf(next.content).endsWith("42"))
+        ok(`the next execute answered in ${String(Date.now() - t1)} ms: ${textOf(next.content)}`);
+      else fail(`the next execute answered ${JSON.stringify(next).slice(0, 300)}`);
+      await page.screenshot({ path: join(out, `${opener}-execute-stopped.png`) });
     }
 
     for (const error of errors) fail(`console: ${error.slice(0, 300)}`);

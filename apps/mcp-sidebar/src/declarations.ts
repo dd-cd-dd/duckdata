@@ -1,13 +1,27 @@
-// API_DECLARATIONS: api.ts's tools as TypeScript, for code that calls them to be written against
-// (an execute tool puts it in its description). One `declare const tools`, a method per tool with
-// its arguments and answer typed and each doc comment its schema's description, and the named
-// recursive types (Cell, LakeSchema) once beside it. Printed from the tools' JSON Schemas, which
-// are printed from the same zod schemas that check every call and answer, so it cannot drift from
-// them. It prints only what those schemas use and throws on anything else, so a new kind of
-// schema fails the tests rather than printing wrong. No DOM: the tests read it in Node.
+// declarations(): tools as TypeScript, for code that calls them to be written against
+// (definitions.ts prints API_DECLARATIONS with it, which execute's description holds). One
+// `declare const tools`, a method per tool with its arguments and answer typed and each doc comment
+// its schema's description, and the named recursive types (Cell, LakeSchema) once beside it.
+// Printed from the tools' JSON Schemas, which are printed from the same zod schemas that check
+// every call and answer, so it cannot drift from them. It prints only what those schemas use and
+// throws on anything else, so a new kind of schema fails the tests rather than printing wrong.
+// Imports no definitions, so definitions.ts can import it; no DOM: the tests read it in Node.
 
-import type { z } from "zod";
-import { DEFINITIONS, jsonSchema } from "./definitions";
+import { z } from "zod";
+
+/** A schema's JSON Schema as a call's arguments (`input`) or its answer (`output`) reads. */
+export const jsonSchema = (
+  schema: z.ZodType,
+  io: "input" | "output",
+): z.core.JSONSchema.JSONSchema =>
+  z.toJSONSchema(schema, {
+    io,
+    // zod writes z.int()'s safe-integer bounds into the schema, which no value reaches.
+    override: ({ jsonSchema: written }) => {
+      if (written.maximum === Number.MAX_SAFE_INTEGER) delete written.maximum;
+      if (written.minimum === Number.MIN_SAFE_INTEGER) delete written.minimum;
+    },
+  });
 
 type Schema = z.core.JSONSchema.JSONSchema;
 /** A schema, or true (anything) or false (nothing). */
@@ -112,10 +126,17 @@ function printer(root: Schema, named: Map<string, string>): (node: Part, indent:
   return print;
 }
 
-/** Every tool as a method of `tools`, with the named types they use printed before it. */
-export const API_DECLARATIONS: string = (() => {
+/** Each tool as a method of `tools`, with the named types they use printed before it. */
+export function declarations(
+  definitions: Readonly<
+    Record<
+      string,
+      { readonly title: string; readonly input: z.ZodType; readonly output: z.ZodType }
+    >
+  >,
+): string {
   const named = new Map<string, string>();
-  const methods = Object.entries(DEFINITIONS).flatMap(([name, { title, input, output }]) => {
+  const methods = Object.entries(definitions).flatMap(([name, { title, input, output }]) => {
     const [args, answer] = [jsonSchema(input, "input"), jsonSchema(output, "output")];
     // One object of arguments, which may be left out when every key may.
     const optional = (args.required ?? []).length === 0 ? "?" : "";
@@ -133,4 +154,4 @@ export const API_DECLARATIONS: string = (() => {
     "};",
     "",
   ].join("\n");
-})();
+}

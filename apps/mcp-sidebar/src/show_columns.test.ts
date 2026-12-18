@@ -11,6 +11,7 @@ type Column = readonly [name: string, type: string, nullable: boolean, comment: 
 /** A context whose engine answers lake.ts's two queries from `tables` (path, comment, columns). */
 const lake = (tables: readonly (readonly [string, string | null, readonly Column[]])[]) => ({
   signal: new AbortController().signal,
+  call: () => Promise.reject(new Error("show_columns calls no tool")),
   query: (sql: string) => {
     const counts = [...sql.matchAll(/count\(\*\)/g)].map((_, i) => BigInt(i + 1));
     const rows: Cell[][] = sql.includes("with recursive")

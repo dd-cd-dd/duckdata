@@ -39,11 +39,12 @@ const VIEWS = [
 ] as const;
 
 /** The sidebar's app tools (apps/mcp-sidebar/src/definitions.ts, whose test checks this list). */
-const SIDEBAR_TOOLS = "show_tables, show_columns, run_sql, build_chart, ls_docs and grep_docs";
+const SIDEBAR_TOOLS =
+  "show_tables, show_columns, run_sql, build_chart, ls_docs, grep_docs and execute";
 
 const INSTRUCTIONS = `duckdata explores the public duckdata lake (https://lake.mallard.fish) and its docs (https://docs.mallard.fish) with DuckDB, which runs in the duckdata sidebar in the user's browser: no server sees a query or a row. A client that shows no MCP App views cannot use it.
 
-While the sidebar is open it gives you its tools, each answering in its own result: show_tables and show_columns find tables and their columns, run_sql queries, build_chart draws a Vega-Lite chart of a query in the sidebar for the user, and ls_docs and grep_docs read the docs, which describe each dataset. Once you have them, use them rather than calling open-duckdata again.
+While the sidebar is open it gives you its tools, each answering in its own result: show_tables and show_columns find tables and their columns, run_sql queries, build_chart draws a Vega-Lite chart of a query in the sidebar for the user, and ls_docs and grep_docs read the docs, which describe each dataset. execute runs TypeScript in the sidebar that calls those six as typed async functions: use it for work of many steps, such as a loop over queries, joining or computing on their results, or several charts, so that only what the code returns or logs reaches you. Once you have them, use them rather than calling open-duckdata again.
 
 The lake is attached read-only as \`lake\`: lake.data is the cleaned layer to query, lake.raw the files as sourced, and a table is lake.<layer>.<source>.<dataset>.<table>. The docs describe lake.data.<source>.<dataset> in docs/knowledge-base/<source>/<dataset>/ and lake.raw.<source> in docs/sourcing/<source>/. A doc docs/<p>.md is the page https://docs.mallard.fish/<p>/, and a README.md is its directory's page.
 
@@ -56,7 +57,7 @@ An answer that leaves something out says so first and ends with the call to make
 const OPEN_DUCKDATA = {
   name: "open-duckdata",
   title: "duckdata",
-  description: `Open the duckdata sidebar, which gives you tools to explore, query and chart the duckdata lake and read its docs, with DuckDB in the user's browser.
+  description: `Open the duckdata sidebar, which gives you tools to explore, query and chart the duckdata lake and read its docs, with DuckDB in the user's browser, and to run TypeScript that calls them.
 
 It only opens the sidebar. Once it is open you have ${SIDEBAR_TOOLS}, from the user's next message.`,
   inputSchema: { type: "object", properties: {}, additionalProperties: false },

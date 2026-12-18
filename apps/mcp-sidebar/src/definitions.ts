@@ -1,15 +1,17 @@
-// The six tools the duckdata sidebar offers as app tools, so the agent has them only while a
-// sidebar is open (infra/mcp-sidebar.ts says why; its INSTRUCTIONS and open-duckdata name them).
-// TOOLS is what onlisttools answers, one constant list: Claude asks again for approval when a
-// definition changes. Each `input` checks a call's arguments; a z.strictObject, so a key a tool does
-// not take is refused by name rather than dropped. Each `output` is the tool's answer as plain JSON
-// (structuredContent), which its text is printed from and api.ts resolves with: bounded as the text
-// is, and saying what it left out. No DOM here: the tests read it in Node.
+// The seven tools the duckdata sidebar offers as app tools, so the agent has them only while a
+// sidebar is open (infra/mcp-sidebar.ts says why; its INSTRUCTIONS and open-duckdata name them):
+// the six of API, which code can call too, and execute, which runs that code with API_DECLARATIONS
+// in its description. TOOLS is what onlisttools answers, one constant list: Claude asks again for
+// approval when a definition changes. Each `input` checks a call's arguments; a z.strictObject, so
+// a key a tool does not take is refused by name rather than dropped. Each `output` is the tool's
+// answer as plain JSON (structuredContent), which its text is printed from and api.ts resolves
+// with: bounded as the text is, and saying what it left out. No DOM here: the tests read it in Node.
 //
 // Claude lists an app tool by its name and the first line of its description (200 characters at
 // most), and reads the rest only when it looks the tool up, so each first line stands alone.
 
 import { z } from "zod";
+import { declarations, jsonSchema } from "./declarations";
 
 /**
  * One name of a lake path or a column glob: SQL-quoted ("odd.name", "" for a quote inside) and
@@ -131,8 +133,8 @@ const GrepLine = z
   ])
   .meta({ id: "GrepLine", description: "An output line, as rg prints it" });
 
-/** Each tool by name; `DEFINITIONS[name].input.safeParse(args)` checks a call. */
-export const DEFINITIONS = {
+/** The tools code can call as well as the model (api.ts, and execute's `tools`), by name. */
+const API = {
   show_tables: {
     title: "Show the lake's tables",
     description:
@@ -334,23 +336,79 @@ build_chart runs sql and draws spec over its rows out of sight first, so an erro
   },
 } as const;
 
+export type ApiName = keyof typeof API;
+export const isApiName = (name: string): name is ApiName => Object.hasOwn(API, name);
+export const API_NAMES: readonly ApiName[] = Object.keys(API).filter((name) => isApiName(name));
+
+/** API as TypeScript: `declare const tools`, which execute's code calls. */
+export const API_DECLARATIONS: string = declarations(API);
+
+/** The console methods execute captures, each entry's level. */
+export const LEVELS = ["log", "info", "warn", "error", "debug"] as const;
+export type Level = (typeof LEVELS)[number];
+
+/** Each tool by name; `DEFINITIONS[name].input.safeParse(args)` checks a call. */
+export const DEFINITIONS = {
+  ...API,
+  execute: {
+    title: "Run TypeScript with the tools",
+    description: `Run TypeScript in the user's browser that calls the other duckdata tools as typed async functions: for work of many steps, such as looping over queries, joining results or several charts.
+
+code is the body of an async function: it may await, and the value it returns is the answer. Its types are stripped, not checked. It runs in a Web Worker of its own, with no DOM and no imports, and has in scope:
+- tools, declared below: one method per tool, which runs it as a call of it runs and resolves with its answer as data (a call that fails rejects with an Error whose message is the text the tool would answer). Each build_chart call draws its chart in the sidebar for the user; the rows code reads reach you only as it returns or logs them, so return just what you need.
+- console: log, info, warn, error and debug are captured, strings as they are and other values as JSON.
+The whole call, its tool calls included, has 40 s: past that, or when the call is cancelled, the worker is stopped, an endless loop too.
+
+The answer is what was left out (if anything), the console's entries (20,000 characters in all, an entry cut at 2,000), the tool calls made, then the value returned as JSON: by the rules of Cell, bigint, NaN and ±Infinity as run_sql gives them, and a Date as its ISO string, an Error as its name and message, a Map as an object (an array of [key, value] pairs if a key is not a string), a Set as an array; undefined is left out, and a function, a symbol or a cycle fails the call. A value past about 90,000 characters of answer is cut, and the answer says where. A transpile error names its line:column; a thrown error, its line.
+
+\`\`\`ts
+${API_DECLARATIONS}\`\`\``,
+    input: z.strictObject({
+      code: z
+        .string()
+        .regex(/\S/, "code is empty: give the body of an async function")
+        .describe(
+          "TypeScript: the body of an async function, which may await tools.<tool>(args) and returns the answer",
+        ),
+    }),
+    output: z
+      .object({
+        notes: Notes.describe(
+          "What was left out: console entries past their room, calls past the first 200, the part of the value returned past its room",
+        ),
+        complete: z.boolean().describe("false when anything was left out; the notes say what"),
+        logs: z
+          .array(
+            z.object({
+              level: z.enum(LEVELS),
+              text: z
+                .string()
+                .describe(
+                  "Its arguments, space-separated: strings as they are, other values as JSON; past 2,000 characters cut, ending …(+N chars)",
+                ),
+            }),
+          )
+          .describe("What the code wrote to the console, in order"),
+        calls: z
+          .array(
+            z.object({
+              tool: z.enum(API_NAMES),
+              ok: z.boolean().describe("false when it rejected"),
+              ms: Count.describe("How long it took"),
+            }),
+          )
+          .describe("The tool calls the code made, in the order made, at most 200"),
+        result: Cell.optional().describe(
+          "The value returned, as JSON (Cell's rules); absent when the code returned undefined",
+        ),
+      })
+      .describe("What the code wrote to the console, the tools it called, and what it returned"),
+  },
+} as const;
+
 export type ToolName = keyof typeof DEFINITIONS;
 
 export const isToolName = (name: string): name is ToolName => Object.hasOwn(DEFINITIONS, name);
-
-/** A schema's JSON Schema as a call's arguments (`input`) or its answer (`output`) reads. */
-export const jsonSchema = (
-  schema: z.ZodType,
-  io: "input" | "output",
-): z.core.JSONSchema.JSONSchema =>
-  z.toJSONSchema(schema, {
-    io,
-    // zod writes z.int()'s safe-integer bounds into the schema, which no value reaches.
-    override: ({ jsonSchema: written }) => {
-      if (written.maximum === Number.MAX_SAFE_INTEGER) delete written.maximum;
-      if (written.minimum === Number.MIN_SAFE_INTEGER) delete written.minimum;
-    },
-  });
 
 /** An object's JSON Schema as plain JSON, which is what an app tool's listing takes. */
 const ObjectSchema = z.looseObject({
@@ -359,7 +417,7 @@ const ObjectSchema = z.looseObject({
   required: z.array(z.string()).optional(),
 });
 
-/** What onlisttools answers: the six, never changing while the sidebar is open. */
+/** What onlisttools answers: the seven, never changing while the sidebar is open. */
 export const TOOLS = Object.entries(DEFINITIONS).map(
   ([name, { title, description, input, output }]) => ({
     name,

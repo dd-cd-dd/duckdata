@@ -11,6 +11,7 @@ const search = async (args: unknown): Promise<{ text: string; isError: boolean }
   const context = {
     query: () => Promise.reject(new Error("grep_docs runs no SQL")),
     signal: new AbortController().signal,
+    call: () => Promise.reject(new Error("grep_docs calls no tool")),
   };
   return grep.call(args, context).then(
     ({ text, isError }) => ({ text, isError }),
@@ -91,6 +92,7 @@ test("the answer is the page as data: its lines, and where it sits in the output
   const context = {
     query: () => Promise.reject(new Error("grep_docs runs no SQL")),
     signal: new AbortController().signal,
+    call: () => Promise.reject(new Error("grep_docs calls no tool")),
   };
   const outcome = await grep.call(
     { pattern: "DuckLake", context: 1, paths: ["docs/dev"] },

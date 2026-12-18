@@ -13,8 +13,14 @@ import type { query } from "./engine";
 export interface Context {
   /** Run SQL in the engine worker, the lake attached as `lake` (engine.ts). */
   readonly query: typeof query;
-  /** Fires when the call must stop: the host cancelled it or its time is nearly up. Pass it on. */
+  /**
+   * Fires when the call must stop: the host cancelled it or its time is nearly up. Pass it on. A
+   * run it stops part way may throw an Error whose cause is this signal: its message, what the
+   * run had done by then, follows why it stopped.
+   */
   readonly signal: AbortSignal;
+  /** Runs another tool within this call, under its signal, not shown as the sidebar's latest. */
+  readonly call: (name: string, args: unknown) => Promise<Answer>;
 }
 
 export interface ToolSpec<Input extends z.ZodType, Output extends z.ZodType, Shown> {

@@ -10,6 +10,7 @@ const listing = async (args: unknown): Promise<{ text: string; isError: boolean 
   const context = {
     query: () => Promise.reject(new Error("ls_docs runs no SQL")),
     signal: new AbortController().signal,
+    call: () => Promise.reject(new Error("ls_docs calls no tool")),
   };
   return ls.call(args, context).then(
     ({ text, isError }) => ({ text, isError }),
@@ -59,6 +60,7 @@ test("the answer is the listing as data, each file with its page", async () => {
     {
       query: () => Promise.reject(new Error("ls_docs runs no SQL")),
       signal: new AbortController().signal,
+      call: () => Promise.reject(new Error("ls_docs calls no tool")),
     },
   );
   if (outcome.isError) throw new Error(outcome.text);

@@ -4,8 +4,7 @@
 
 import ts from "typescript";
 import { expect, test } from "vite-plus/test";
-import { API_DECLARATIONS } from "./declarations";
-import { TOOLS } from "./definitions";
+import { API_DECLARATIONS, API_NAMES, DEFINITIONS } from "./definitions";
 
 /** TypeScript's complaints about `code` after the declarations, as one script, strictly checked. */
 function diagnostics(code: string): string[] {
@@ -36,9 +35,12 @@ function diagnostics(code: string): string[] {
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
 }
 
-test("the declarations name every tool, and type-check", () => {
-  for (const { name } of TOOLS)
+test("the declarations name every tool code can call, and type-check", () => {
+  for (const name of API_NAMES)
     expect(API_DECLARATIONS).toMatch(new RegExp(`^  ${name}\\(args`, "m"));
+  // execute is not one of them, and its description holds them whole.
+  expect(API_DECLARATIONS).not.toMatch(/^ {2}execute\(/m);
+  expect(DEFINITIONS.execute.description).toContain(API_DECLARATIONS);
   expect(API_DECLARATIONS).toMatch(/^declare const tools: \{$/m);
   expect(diagnostics("")).toEqual([]);
 });

@@ -1,4 +1,5 @@
-// The sidebar's tools as typed functions, for code that runs in this page (an execute tool's):
+// The sidebar's tools as typed functions, for code that runs in this page (execute's code runs in
+// a worker of its own, so tools/execute.ts relays its calls untyped, each checked by its tool):
 // each checks its arguments with the tool's own input schema, runs as a host's call of it runs
 // (calls.svelte.ts: the same 40 s, and shown as the sidebar's latest call, so a chart is drawn for
 // the user), and resolves with the tool's answer as DEFINITIONS[name].output types it, or rejects
@@ -7,7 +8,7 @@
 
 import type { z } from "zod";
 import { call } from "./calls.svelte";
-import { DEFINITIONS, type ToolName } from "./definitions";
+import { type ApiName, DEFINITIONS } from "./definitions";
 
 type Definitions = typeof DEFINITIONS;
 
@@ -17,7 +18,7 @@ type Params<Input extends z.ZodType> =
 
 /** Each tool as a function: its arguments as the model writes them, its answer as data. */
 export type Tools = {
-  readonly [Name in ToolName]: (
+  readonly [Name in ApiName]: (
     ...args: Params<Definitions[Name]["input"]>
   ) => Promise<z.output<Definitions[Name]["output"]>>;
 };
@@ -26,7 +27,7 @@ export type Tools = {
 export function bindTools(signal: AbortSignal): Tools {
   const bind =
     <Input extends z.ZodType, Output extends z.ZodType>(
-      name: ToolName,
+      name: ApiName,
       { output }: { readonly input: Input; readonly output: Output },
     ) =>
     async (...params: Params<Input>): Promise<z.output<Output>> => {

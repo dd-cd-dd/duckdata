@@ -15,6 +15,7 @@
     "@playwright/test": "1.65.2",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "apache-arrow": "17.0.0",
+    "sucrase": "3.35.1",
     "svelte": "5.60.2",
     "svelte-check": "4.7.9",
     "vega": "6.4.0",
