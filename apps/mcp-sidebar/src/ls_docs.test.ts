@@ -2,6 +2,7 @@
 // for the listings it is told to make, and that a miss says what is there instead.
 
 import { expect, test } from "vite-plus/test";
+import { DEFINITIONS } from "./definitions";
 import ls from "./tools/ls_docs";
 
 /** What the model reads, as calls.svelte.ts answers it (a thrown error is an error result). */
@@ -50,4 +51,26 @@ test("a miss says what is there, and nothing named fails", async () => {
   expect(none.isError).toBe(true);
   expect(none.text).toMatch(/under docs\/dev\/ are .*concurrency\.md/);
   expect((await listing({ long: true })).text).toMatch(/not run; fix its arguments/);
+});
+
+test("the answer is the listing as data, each file with its page", async () => {
+  const outcome = await ls.call(
+    { paths: ["docs/dev/"] },
+    {
+      query: () => Promise.reject(new Error("ls_docs runs no SQL")),
+      signal: new AbortController().signal,
+    },
+  );
+  if (outcome.isError) throw new Error(outcome.text);
+  const { missing, blocks } = DEFINITIONS.ls_docs.output.parse(outcome.output);
+  expect(missing).toEqual([]);
+  const [dev] = blocks;
+  expect(dev?.kind === "dir" && dev.dir).toBe("docs/dev");
+  const file = dev?.entries.find((entry) => entry.name === "ARCHITECTURE.md");
+  expect(file).toMatchObject({
+    kind: "file",
+    path: "docs/dev/ARCHITECTURE.md",
+    title: "Architecture",
+  });
+  expect(file?.kind === "file" && file.url).toMatch(/^https:\/\/docs\.mallard\.fish\/dev\//);
 });

@@ -2,7 +2,9 @@
 // sidebar is open (infra/mcp-sidebar.ts says why; its INSTRUCTIONS and open-duckdata name them).
 // TOOLS is what onlisttools answers, one constant list: Claude asks again for approval when a
 // definition changes. Each `input` checks a call's arguments; a z.strictObject, so a key a tool does
-// not take is refused by name rather than dropped. No DOM here: the tests read it in Node.
+// not take is refused by name rather than dropped. Each `output` is the tool's answer as plain JSON
+// (structuredContent), which its text is printed from and api.ts resolves with: bounded as the text
+// is, and saying what it left out. No DOM here: the tests read it in Node.
 //
 // Claude lists an app tool by its name and the first line of its description (200 characters at
 // most), and reads the rest only when it looks the tool up, so each first line stands alone.
@@ -28,6 +30,107 @@ const ColumnGlob = z
 const Sql = z.string().trim().min(1);
 const DocPaths = z.array(z.string().trim().min(1)).min(1);
 
+/** A cell of a result as JSON carries it (run_sql's Cell). */
+export type Json = null | boolean | number | string | Json[] | { [field: string]: Json };
+const Cell: z.ZodType<Json> = z
+  .union([
+    z.null(),
+    z.boolean(),
+    z.number(),
+    z.string(),
+    z.array(z.lazy(() => Cell)),
+    z.record(
+      z.string(),
+      z.lazy(() => Cell),
+    ),
+  ])
+  .meta({
+    id: "Cell",
+    description:
+      'A value as JSON: NULL is null; integers are numbers, but one past ±9007199254740991 (Number.MAX_SAFE_INTEGER) is its digits as a string; DECIMAL, FLOAT and DOUBLE are numbers, but NaN and ±infinity are "nan", "inf", "-inf"; DATE, TIME, TIMESTAMP, INTERVAL and BLOB are text as DuckDB prints them (2024-01-31, 2024-01-31 12:30:00); a LIST is an array, a STRUCT or MAP an object',
+  });
+const Count = z.int().nonnegative();
+const Column = z.object({
+  name: z.string(),
+  type: z.string().describe("DuckDB's name for it: BIGINT, VARCHAR[], STRUCT(a INTEGER)"),
+});
+const Comment = z
+  .array(z.string())
+  .describe("Its comment's lines, blank ones dropped; [] for none");
+const Notes = z.array(z.string());
+
+const LakeTable = z.object({
+  name: z.string().describe("As SQL writes it, quoted only where it must be"),
+  path: z.string().describe("As SQL names it: lake.data.bls.ces.annual"),
+  rows: Count.describe("Its exact row count"),
+  comment: Comment,
+});
+/** A schema of the lake and everything under it; the lake itself is the schema named lake. */
+export interface LakeSchema {
+  name: string;
+  path: string;
+  table_count: number;
+  schemas: LakeSchema[];
+  tables: z.output<typeof LakeTable>[];
+}
+const LakeSchema: z.ZodType<LakeSchema> = z
+  .object({
+    name: z.string().describe("Its own name as SQL writes it; lake for the lake"),
+    path: z.string().describe("As SQL names it: lake.data.bls, or lake"),
+    table_count: Count.describe("How many tables it holds, at any depth"),
+    schemas: z.array(z.lazy(() => LakeSchema)),
+    tables: z.array(LakeTable).describe("Its own tables; [] in a tree of schemas alone"),
+  })
+  .meta({ id: "LakeSchema", description: "A schema of the lake and everything under it" });
+
+const DocEntry = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("dir"), name: z.string() }),
+    z.object({
+      kind: z.literal("file"),
+      name: z.string().describe("As ls prints it: its path in a files block, else its name"),
+      path: z.string().describe("docs/knowledge-base/bls/README.md"),
+      bytes: Count,
+      title: z.string().describe("Its first # heading"),
+      url: z.string().describe("The docs.mallard.fish page it renders to"),
+    }),
+  ])
+  .meta({ id: "DocEntry", description: "A directory or a markdown file of the docs" });
+
+const Line = z.int().positive().describe("1-based");
+const Cut = Count.describe("Characters left out past the first 1,000; 0 when whole");
+const GrepLine = z
+  .discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("match"),
+      path: z.string(),
+      line: Line,
+      text: z.string(),
+      cut: Cut,
+      hits: z
+        .array(z.tuple([Count, Count]))
+        .describe("[start, end) of each match in text, in UTF-16 units"),
+    }),
+    z.object({
+      kind: z.literal("context"),
+      path: z.string(),
+      line: Line,
+      text: z.string(),
+      cut: Cut,
+    }),
+    z.object({ kind: z.literal("break").describe("rg's -- between groups of context lines") }),
+    z.object({
+      kind: z.literal("file").describe("output files_with_matches: a file with a match"),
+      path: z.string(),
+    }),
+    z.object({
+      kind: z.literal("count").describe("output count: a file's matching lines"),
+      path: z.string(),
+      count: z.int().positive(),
+    }),
+  ])
+  .meta({ id: "GrepLine", description: "An output line, as rg prints it" });
+
 /** Each tool by name; `DEFINITIONS[name].input.safeParse(args)` checks a call. */
 export const DEFINITIONS = {
   show_tables: {
@@ -44,6 +147,17 @@ export const DEFINITIONS = {
           "Schema paths: lake.data, lake.raw.bls, lake.data.fred.series, lake.raw.* (each raw source), or lake for every table; the leading lake. may be left out",
         ),
     }),
+    output: z
+      .object({
+        notes: Notes.describe(
+          "Paths that picked no schema, and, when the tables did not fit, that the trees are schemas alone, with the call for the first",
+        ),
+        complete: z
+          .boolean()
+          .describe("false when the trees are schemas alone, their tables left out"),
+        trees: z.array(LakeSchema).describe("One per schema picked, in path order"),
+      })
+      .describe("The schemas picked, each as a tree of its schemas and tables"),
   },
   show_columns: {
     title: "Show the lake's columns",
@@ -62,6 +176,34 @@ export const DEFINITIONS = {
         .default(["*"])
         .describe("Column-name globs, such as *_fips; a table with no matching column is left out"),
     }),
+    output: z
+      .object({
+        notes: Notes.describe(
+          "Paths that named no table, how many tables the globs kept, and the call for what did not fit",
+        ),
+        complete: z
+          .boolean()
+          .describe("false when tables or columns did not fit; the notes give the call for them"),
+        tables: z.array(
+          z.object({
+            path: z.string().describe("As SQL names it: lake.data.bls.ces.annual"),
+            rows: Count.describe("Its exact row count"),
+            comment: Comment,
+            column_count: Count.describe("How many columns it has in all"),
+            columns: z
+              .array(
+                z.object({
+                  name: z.string().describe("As SQL writes it, quoted only where it must be"),
+                  type: z.string(),
+                  not_null: z.boolean(),
+                  comment: Comment,
+                }),
+              )
+              .describe("The columns the globs pick, in the table's order"),
+          }),
+        ),
+      })
+      .describe("The tables picked, in path order, each with the columns picked"),
   },
   run_sql: {
     title: "Run SQL on the lake",
@@ -73,6 +215,23 @@ export const DEFINITIONS = {
         "DuckDB SQL; statements run in order, and the last one's rows are the answer",
       ),
     }),
+    output: z
+      .object({
+        note: z.string().describe("How many rows, or which were left out and how to read them"),
+        complete: z.boolean().describe("Whether rows holds every row the SQL returned"),
+        columns: z.array(Column).describe("The result's columns and their own types"),
+        rows: z
+          .array(z.array(Cell))
+          .describe(
+            "Each row's cells in column order: at most 1,000 rows, and no more than fit in about 90,000 characters",
+          ),
+        cut: z
+          .array(z.object({ row: Count, column: Count, chars: z.int().positive() }))
+          .describe(
+            "Each string cut to its first 1,000 characters: its row and column (indexes into rows and columns) and how many characters were left out; read the rest with substr",
+          ),
+      })
+      .describe("The rows of the last statement, as typed values"),
   },
   build_chart: {
     title: "Build a chart",
@@ -92,6 +251,13 @@ build_chart runs sql and draws spec over its rows out of sight first, so an erro
         })
         .describe("A Vega-Lite 6 spec without data, whose fields are the query's column names"),
     }),
+    output: z
+      .object({
+        rows: z.int().positive().describe("How many rows the chart drew"),
+        columns: z.array(Column),
+        warnings: z.array(z.string()).describe("What Vega-Lite and Vega warned of as it drew"),
+      })
+      .describe("The shape of the rows of the chart drawn in the sidebar for the user"),
   },
   ls_docs: {
     title: "List the docs",
@@ -103,6 +269,19 @@ build_chart runs sql and draws spec over its rows out of sight first, so an erro
         "Paths or globs under docs/, or docs.mallard.fish page URLs: docs (or .), docs/dev, docs/*/README.md, docs/**/*.md (every file). * and ? match within a name, ** across directories, [a-z] and {a,b} as in bash, and a trailing / only directories. A glob with no / matches at any depth: README.md is every README",
       ),
     }),
+    output: z
+      .object({
+        missing: Notes.describe("What ls says of each path that names nothing, and what is there"),
+        blocks: z
+          .array(
+            z.discriminatedUnion("kind", [
+              z.object({ kind: z.literal("files"), entries: z.array(DocEntry) }),
+              z.object({ kind: z.literal("dir"), dir: z.string(), entries: z.array(DocEntry) }),
+            ]),
+          )
+          .describe("The files named by path, then each directory's contents, sorted by name"),
+      })
+      .describe("The listing, as ls -p lists it"),
   },
   grep_docs: {
     title: "Search the docs",
@@ -139,6 +318,19 @@ build_chart runs sql and draws spec over its rows out of sight first, so an erro
         .default(0)
         .describe("The output line to start at; a long answer ends with the next page's call"),
     }),
+    output: z
+      .object({
+        note: z
+          .string()
+          .describe(
+            "Paths that named nothing, the page's place and the next page's call, or that nothing matched",
+          ),
+        offset: Count.describe("The page's first line's place in the output, from 0"),
+        end: Count.describe("The place after the page's last line: the next page's offset"),
+        total: Count.describe("How many lines the whole output has"),
+        lines: z.array(GrepLine),
+      })
+      .describe("A page of the output, at most 400 lines of at most 1,000 characters"),
   },
 } as const;
 
@@ -146,27 +338,36 @@ export type ToolName = keyof typeof DEFINITIONS;
 
 export const isToolName = (name: string): name is ToolName => Object.hasOwn(DEFINITIONS, name);
 
+/** A schema's JSON Schema as a call's arguments (`input`) or its answer (`output`) reads. */
+export const jsonSchema = (
+  schema: z.ZodType,
+  io: "input" | "output",
+): z.core.JSONSchema.JSONSchema =>
+  z.toJSONSchema(schema, {
+    io,
+    // zod writes z.int()'s safe-integer bounds into the schema, which no value reaches.
+    override: ({ jsonSchema: written }) => {
+      if (written.maximum === Number.MAX_SAFE_INTEGER) delete written.maximum;
+      if (written.minimum === Number.MIN_SAFE_INTEGER) delete written.minimum;
+    },
+  });
+
 /** An object's JSON Schema as plain JSON, which is what an app tool's listing takes. */
-const InputSchema = z.looseObject({
+const ObjectSchema = z.looseObject({
   type: z.literal("object"),
   properties: z.record(z.string(), z.json()).optional(),
   required: z.array(z.string()).optional(),
 });
 
 /** What onlisttools answers: the six, never changing while the sidebar is open. */
-export const TOOLS = Object.entries(DEFINITIONS).map(([name, { title, description, input }]) => ({
-  name,
-  title,
-  description,
-  // zod writes z.int()'s safe-integer bound into the schema, which no argument reaches.
-  inputSchema: InputSchema.parse(
-    z.toJSONSchema(input, {
-      io: "input",
-      override: ({ jsonSchema }) => {
-        if (jsonSchema.maximum === Number.MAX_SAFE_INTEGER) delete jsonSchema.maximum;
-      },
-    }),
-  ),
-  // Every tool reads the lake or its docs in the user's browser and changes nothing.
-  annotations: { readOnlyHint: true },
-}));
+export const TOOLS = Object.entries(DEFINITIONS).map(
+  ([name, { title, description, input, output }]) => ({
+    name,
+    title,
+    description,
+    inputSchema: ObjectSchema.parse(jsonSchema(input, "input")),
+    outputSchema: ObjectSchema.parse(jsonSchema(output, "output")),
+    // Every tool reads the lake or its docs in the user's browser and changes nothing.
+    annotations: { readOnlyHint: true },
+  }),
+);

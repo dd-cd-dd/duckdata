@@ -3,12 +3,13 @@
   // note (paths that named nothing, the page's place), then the page's lines with each match
   // marked. A page is at most 400 lines of at most 1,000 characters (grep_docs.ts), so it is
   // drawn whole.
-  import type { Line, Shown } from "./grep_docs";
+  import { type Args, command, printed, type Shown } from "./grep_docs";
 
-  let { shown }: { shown: Shown } = $props();
+  let { args, shown }: { args: Args; shown: Shown } = $props();
+  const lines = $derived(shown.lines.map(printed));
 
   /** A line's text cut at its hits: [text, marked] pieces. */
-  const pieces = ({ text, hits }: Line): (readonly [string, boolean])[] => {
+  const pieces = ({ text, hits }: ReturnType<typeof printed>): (readonly [string, boolean])[] => {
     const out: (readonly [string, boolean])[] = [];
     let at = 0;
     for (const [start, end] of hits) {
@@ -23,9 +24,9 @@
 </script>
 
 <div class="mono">
-  <p class="prompt">$ {shown.command}</p>
+  <p class="prompt">$ {command(args, shown)}</p>
   {#if shown.note !== ""}<p class="note">{shown.note}</p>{/if}
-  {#each shown.lines as line, i (i)}
+  {#each lines as line, i (i)}
     <div class="line">
       <span class="muted">{line.prefix}</span
       >{#each pieces(line) as [text, marked], j (j)}{#if marked}<mark>{text}</mark

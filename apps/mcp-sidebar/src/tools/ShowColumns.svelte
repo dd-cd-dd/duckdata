@@ -6,7 +6,7 @@
   import type { Shown } from "./show_columns";
 
   let { args, shown }: { args: { tables: string[]; columns: string[] }; shown: Shown } = $props();
-  const en = (n: number | bigint): string => n.toLocaleString("en-US");
+  const en = (n: number): string => n.toLocaleString("en-US");
   const globs = $derived(args.columns.join(" "));
 </script>
 
@@ -22,9 +22,9 @@
         <summary title={table.path}>
           <code>{table.path}</code>
           <span class="muted"
-            >{en(table.rows)} rows · {table.columns.length === table.width
+            >{en(table.rows)} rows · {table.columns.length === table.column_count
               ? ""
-              : `${en(table.columns.length)} of `}{en(table.width)} columns</span
+              : `${en(table.columns.length)} of `}{en(table.column_count)} columns</span
           >
           {#if first !== undefined}{first}{/if}
         </summary>
@@ -33,7 +33,7 @@
           {#each table.columns as column (column.name)}
             <li>
               <code>{column.name}</code>
-              <code class="muted">{column.type}{column.notNull ? " NOT NULL" : ""}</code>
+              <code class="muted">{column.type}{column.not_null ? " NOT NULL" : ""}</code>
               {#each column.comment as line, j (j)}<p>{line}</p>{/each}
             </li>
           {/each}

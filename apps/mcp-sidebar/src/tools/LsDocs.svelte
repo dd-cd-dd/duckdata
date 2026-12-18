@@ -23,11 +23,9 @@
           {#if entry.kind === "dir"}
             <span></span><span class="dir">{entry.name}/</span><span></span>
           {:else}
-            <span class="size muted">{entry.file.bytes}</span>
-            <a href={entry.file.url} target="_blank" rel="noreferrer" title={entry.file.url}
-              >{entry.name}</a
-            >
-            <span class="title muted" title={entry.file.title}>{entry.file.title}</span>
+            <span class="size muted">{entry.bytes}</span>
+            <a href={entry.url} target="_blank" rel="noreferrer" title={entry.url}>{entry.name}</a>
+            <span class="title muted" title={entry.title}>{entry.title}</span>
           {/if}
         {/each}
       </div>

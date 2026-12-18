@@ -3,6 +3,7 @@
 // is given the same lines the model reads.
 
 import { expect, test } from "vite-plus/test";
+import { DEFINITIONS } from "./definitions";
 import grep from "./tools/grep_docs";
 
 /** What the model reads, as calls.svelte.ts answers it (a thrown error is an error result). */
@@ -84,4 +85,42 @@ test("misses, bad patterns and page URLs are answers", async () => {
   expect((await search({ pattern: "^# ", paths: ["https://docs.mallard.fish/"] })).text).toBe(
     (await search({ pattern: "^# ", paths: ["docs/README.md"] })).text,
   );
+});
+
+test("the answer is the page as data: its lines, and where it sits in the output", async () => {
+  const context = {
+    query: () => Promise.reject(new Error("grep_docs runs no SQL")),
+    signal: new AbortController().signal,
+  };
+  const outcome = await grep.call(
+    { pattern: "DuckLake", context: 1, paths: ["docs/dev"] },
+    context,
+  );
+  if (outcome.isError) throw new Error(outcome.text);
+  const page = DEFINITIONS.grep_docs.output.parse(outcome.output);
+  expect(page.lines.length).toBe(page.end - page.offset);
+  // A line past 1,000 characters is its first 1,000, and says how many more it had.
+  expect(page.lines.some((line) => line.kind === "context" && line.cut > 0)).toBe(true);
+  expect(outcome.text.split("\n").slice(-page.lines.length)).toEqual(
+    page.lines.map((line) =>
+      line.kind === "break"
+        ? "--"
+        : line.kind === "match" || line.kind === "context"
+          ? `${line.path}${line.kind === "match" ? ":" : "-"}${String(line.line)}${line.kind === "match" ? ":" : "-"}${line.text}${line.cut === 0 ? "" : ` …(${line.cut.toLocaleString("en-US")} more characters)`}`
+          : line.path,
+    ),
+  );
+  const match = page.lines.find((line) => line.kind === "match");
+  expect(
+    match?.kind === "match" &&
+      match.hits.map(([start, end]) => match.text.slice(start, end).toLowerCase()),
+  ).toContain("ducklake");
+  const counted = await grep.call(
+    { pattern: "DuckLake", output: "count", paths: ["docs/dev"] },
+    context,
+  );
+  if (counted.isError) throw new Error(counted.text);
+  expect(
+    DEFINITIONS.grep_docs.output.parse(counted.output).lines.every((line) => line.kind === "count"),
+  ).toBe(true);
 });

@@ -1,7 +1,8 @@
-// What a sidebar tool is: how it runs and the View that draws its answer. Its name, description and
-// schema are in definitions.ts, which is what the model lists. Each tool is one module,
-// src/tools/<name>.ts, that default-exports defineTool({ name, input: DEFINITIONS[name].input,
-// run, View }); calls.svelte.ts finds them there.
+// What a sidebar tool is: how it runs, how its answer reads to the model, and the View that draws
+// it. Its name, description and schemas are in definitions.ts, which is what the model lists. Each
+// tool is one module, src/tools/<name>.ts, that default-exports defineTool({ name, input:
+// DEFINITIONS[name].input, output: DEFINITIONS[name].output, run, text, View });
+// calls.svelte.ts finds them there.
 
 import { type Component, mount, unmount } from "svelte";
 import { z } from "zod";
@@ -16,15 +17,19 @@ export interface Context {
   readonly signal: AbortSignal;
 }
 
-export interface ToolSpec<Input extends z.ZodType, Shown> {
+export interface ToolSpec<Input extends z.ZodType, Output extends z.ZodType, Shown> {
   readonly name: ToolName;
   /** DEFINITIONS[name].input: it checks a call's arguments and fills in their defaults. */
   readonly input: Input;
-  /** `text` is what the model reads, `shown` what the View draws. Throw to fail. */
+  /** DEFINITIONS[name].output: the answer as JSON, checked against it before anyone reads it. */
+  readonly output: Output;
+  /** The answer, and what the View draws (most often the answer itself). Throw to fail. */
   readonly run: (
     args: z.output<Input>,
     context: Context,
-  ) => Promise<{ readonly text: string; readonly shown: Shown }>;
+  ) => Promise<{ readonly output: z.output<Output>; readonly shown: Shown }>;
+  /** What the model reads, printed from the answer alone, so the two cannot disagree. */
+  readonly text: (output: z.output<Output>) => string;
   /** Draws the answer in the sidebar. */
   readonly View: Component<{ args: z.output<Input>; shown: Shown }>;
 }
@@ -32,26 +37,37 @@ export interface ToolSpec<Input extends z.ZodType, Shown> {
 /** Draws a View into a target, and returns what undraws it. */
 export type Draw = (target: HTMLElement) => () => void;
 
+/** What a call answers: refused, or the text, the answer as JSON (its `output`) and its View. */
+export type Answer =
+  | { readonly isError: true; readonly text: string }
+  | {
+      readonly isError: false;
+      readonly text: string;
+      readonly output: unknown;
+      readonly draw: Draw;
+    };
+
 /** A tool with its own types closed over, so tools of every kind sit in one list. */
 export interface SidebarTool {
   readonly name: ToolName;
   readonly input: z.ZodType;
-  /** Checks the arguments as the host passed them, then runs: refused, or the text and its View. */
-  readonly call: (
-    args: unknown,
-    context: Context,
-  ) => Promise<{ text: string; isError: true } | { text: string; isError: false; draw: Draw }>;
+  readonly output: z.ZodType;
+  /** Checks the arguments as the host passed them, then runs. Throws as its run throws. */
+  readonly call: (args: unknown, context: Context) => Promise<Answer>;
 }
 
-export function defineTool<Input extends z.ZodType, Shown>({
+export function defineTool<Input extends z.ZodType, Output extends z.ZodType, Shown>({
   name,
   input,
+  output,
   run,
+  text,
   View,
-}: ToolSpec<Input, Shown>): SidebarTool {
+}: ToolSpec<Input, Output, Shown>): SidebarTool {
   return {
     name,
     input,
+    output,
     call: async (raw, context) => {
       const checked = input.safeParse(raw);
       if (!checked.success) {
@@ -59,12 +75,14 @@ export function defineTool<Input extends z.ZodType, Shown>({
         return { text: `${name} was not run; fix its arguments:\n${why}`, isError: true };
       }
       const args = checked.data;
-      const { text, shown } = await run(args, context);
+      const ran = await run(args, context);
+      // An answer its schema refuses is this code's mistake: it fails the call, never the host.
+      const answer = output.parse(ran.output);
       const draw: Draw = (target) => {
-        const drawn = mount(View, { target, props: { args, shown } });
+        const drawn = mount(View, { target, props: { args, shown: ran.shown } });
         return () => void unmount(drawn);
       };
-      return { text, isError: false, draw };
+      return { text: text(answer), isError: false, output: answer, draw };
     },
   };
 }

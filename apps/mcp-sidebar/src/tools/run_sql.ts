@@ -1,43 +1,48 @@
-// run_sql: the rows of DuckDB SQL as one markdown table, which the View draws as it is. The model
-// and the user see the same rows, the same cell text and the same note saying what was left out.
-// Bounded at every step: the engine reads at most MAX_ROWS rows, the table stops at the row that
-// would pass MAX_CHARS, and a cell stops at MAX_CELL characters.
+// run_sql: the rows of DuckDB SQL as typed values (DEFINITIONS.run_sql.output), and one markdown
+// table printed from them, which the View draws as it is. The model and the user see the same
+// rows, the same cell text and the same note saying what was left out. Bounded at every step: the
+// engine reads at most MAX_ROWS rows, the rows stop at the one whose markdown or JSON would pass
+// MAX_CHARS, and a string stops at MAX_CELL characters (any cell's text too).
 
+import type { z } from "zod";
 import type { Cell, Result } from "../protocol";
-import { DEFINITIONS } from "../definitions";
+import { DEFINITIONS, type Json } from "../definitions";
 import { defineTool } from "../tool";
 import View from "./RunSql.svelte";
 
 /** Rows the engine reads; past these the query is not read on. */
 const MAX_ROWS = 1000;
-/** The table's room in an answer: Claude takes 100,000 characters of an app tool's text. */
+/** The rows' room in an answer: Claude takes 100,000 characters of an app tool's text. */
 const MAX_CHARS = 90_000;
-/** A cell's text is cut here, so one huge value cannot take the whole answer. */
+/** A string, and a cell's text, is cut here, so one huge value cannot take the whole answer. */
 const MAX_CELL = 1000;
 
-/** The answer: the note, then the table, both as the model reads them and the View draws them. */
-export interface Table {
-  readonly sql: string;
-  /** What the answer leaves out, or how many rows it holds. */
-  readonly note: string;
-  readonly columns: readonly { readonly name: string; readonly type: string }[];
-  /** Each kept row's cells as text: NULL is the text NULL, a string that reads as one is 'NULL'. */
-  readonly rows: readonly (readonly string[])[];
-}
+export type Table = z.output<typeof DEFINITIONS.run_sql.output>;
+
+/** A cell as JSON carries it: an integer while exact, else its digits; DuckDB's nan and inf. */
+const json = (value: Cell): Json => {
+  if (typeof value === "bigint") {
+    const near = Number(value);
+    return Number.isSafeInteger(near) ? near : String(value);
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
+  }
+  if (Array.isArray(value)) return value.map(json);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, json(item)]));
+  }
+  return value;
+};
 
 /** A value inside a list or struct, as DuckDB casts one to VARCHAR: strings quoted. */
-const inner = (value: Cell): string =>
+const inner = (value: Json): string =>
   typeof value === "string" ? `'${value.replaceAll("'", String.raw`\'`)}'` : text(value);
 
-/** A cell's text: DuckDB's spellings (NULL, nan, inf), one line, at most MAX_CELL characters. */
-function text(value: Cell): string {
+/** A cell's text as DuckDB spells it: NULL, and nan or inf as json() wrote them. */
+function text(value: Json): string {
   if (value === null) return "NULL";
-  if (typeof value === "number") {
-    if (Number.isNaN(value)) return "nan";
-    if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf";
-    return String(value);
-  }
-  if (typeof value === "boolean" || typeof value === "bigint") return String(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return `[${value.map(inner).join(", ")}]`;
   return `{${Object.entries(value)
@@ -45,7 +50,8 @@ function text(value: Cell): string {
     .join(", ")}}`;
 }
 
-function cellText(value: Cell): string {
+/** A cell's text: one line, at most MAX_CELL characters, then how many more it had (`more`). */
+function cellText(value: Json, more: number): string {
   const whole = text(value)
     .replaceAll("\n", String.raw`\n`)
     .replaceAll("\r", String.raw`\r`);
@@ -53,67 +59,92 @@ function cellText(value: Cell): string {
   const literal =
     typeof value === "string" && (whole === "NULL" || whole === "" || whole.trim() !== whole);
   const shown = literal ? `'${whole}'` : whole;
-  if (shown.length <= MAX_CELL) return shown;
-  return `${shown.slice(0, MAX_CELL)}…(+${String(shown.length - MAX_CELL)} chars)`;
+  const over = Math.max(shown.length - MAX_CELL, 0) + more;
+  return over === 0 ? shown : `${shown.slice(0, MAX_CELL)}…(+${String(over)} chars)`;
 }
 
 const line = (cells: readonly string[]): string =>
   `| ${cells.map((cell) => cell.replaceAll("|", String.raw`\|`)).join(" | ")} |`;
 const count = (n: number, one: string): string =>
   `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+const header = (columns: Table["columns"]): string[] => [
+  line(columns.map(({ name, type }) => `${name} (${type})`)),
+  line(columns.map(() => "---")),
+];
 
-/** The answer to `sql` from what the engine read, and its markdown. */
-export function answer(
-  sql: string,
-  { columns, rows, truncated }: Result,
-): Table & { markdown: string } {
-  const header = [
-    line(columns.map(({ name, type }) => `${name} (${type})`)),
-    line(columns.map(() => "---")),
-  ];
-  let room = MAX_CHARS - header.join("\n").length;
-  const kept: string[][] = [];
-  const lines: string[] = [];
-  let cut = false;
+/** Each kept row's cells as text: what the markdown holds and the View draws. */
+export const cells = ({ rows, cut }: Table): string[][] => {
+  const more = new Map(
+    cut.map(({ row, column, chars }) => [`${String(row)},${String(column)}`, chars]),
+  );
+  return rows.map((row, r) =>
+    row.map((value, c) => cellText(value, more.get(`${String(r)},${String(c)}`) ?? 0)),
+  );
+};
+
+/** The answer as the model reads it: the note, then the table. */
+export const markdown = (table: Table): string =>
+  [
+    table.note,
+    ...(table.columns.length === 0 ? [] : header(table.columns)),
+    ...cells(table).map(line),
+  ].join("\n");
+
+/** The answer from what the engine read: each row kept while its markdown and JSON fit. */
+export function answer({ columns, rows, truncated }: Result): Table {
+  let room = MAX_CHARS - header(columns).join("\n").length;
+  let jsonRoom = MAX_CHARS;
+  const kept: Json[][] = [];
+  const cut: Table["cut"] = [];
+  let long = false;
   for (const row of rows) {
-    const cells = row.map(cellText);
-    const written = line(cells);
-    room -= written.length + 1;
-    if (room < 0) break;
-    cut ||= cells.some((cell) => cell.length > MAX_CELL);
-    kept.push(cells);
-    lines.push(written);
+    const cuts: Table["cut"] = [];
+    const values = row.map((value, column) => {
+      const typed = json(value);
+      if (typeof typed !== "string" || typed.length <= MAX_CELL) return typed;
+      cuts.push({ row: kept.length, column, chars: typed.length - MAX_CELL });
+      return typed.slice(0, MAX_CELL);
+    });
+    const more = new Map(cuts.map(({ column, chars }) => [column, chars]));
+    const texts = values.map((value, column) => cellText(value, more.get(column) ?? 0));
+    room -= line(texts).length + 1;
+    jsonRoom -= JSON.stringify(values).length + 1;
+    if (room < 0 || jsonRoom < 0) break;
+    long ||= texts.some((cell) => cell.length > MAX_CELL);
+    kept.push(values);
+    cut.push(...cuts);
   }
-  const all = kept.length === rows.length && !truncated;
+  const complete = kept.length === rows.length && !truncated;
   const note =
     columns.length === 0
       ? "The SQL ran; its last statement returns no columns."
       : rows.length === 0
         ? `No rows; ${count(columns.length, "column")}.`
-        : all
+        : complete
           ? `${count(kept.length, "row")}.`
           : `The first ${count(kept.length, "row")} of ${truncated ? "more than " : ""}${rows.length.toLocaleString("en-US")}: ` +
             `the rest ${kept.length < rows.length ? "would not fit in one answer" : "were not read"}. ` +
             "Aggregate, or page with LIMIT and OFFSET.";
-  const cells = cut
+  const values = long
     ? ` Values over ${count(MAX_CELL, "character")} end in …(+N chars): read the rest with substr.`
     : "";
-  const markdown = [note + cells, ...(columns.length === 0 ? [] : header), ...lines].join("\n");
   return {
-    sql,
-    note: note + cells,
+    note: note + values,
+    complete,
     columns: columns.map(({ name, type }) => ({ name, type })),
     rows: kept,
-    markdown,
+    cut,
   };
 }
 
 export default defineTool({
   name: "run_sql",
   input: DEFINITIONS.run_sql.input,
+  output: DEFINITIONS.run_sql.output,
   run: async ({ sql }, { query, signal }) => {
-    const { markdown, ...shown } = answer(sql, await query(sql, { limit: MAX_ROWS, signal }));
-    return { text: markdown, shown };
+    const output = answer(await query(sql, { limit: MAX_ROWS, signal }));
+    return { output, shown: output };
   },
+  text: markdown,
   View,
 });

@@ -1,5 +1,6 @@
-// show_tables on a made-up catalog, answered as lake.ts reads the real one: the tree's text, the
-// picking of paths, the notes for paths that pick nothing, and the answer too long for one reply.
+// show_tables on a made-up catalog, answered as lake.ts reads the real one: the tree's text and
+// data, the picking of paths, the notes for paths that pick nothing, and the answer too long for
+// one reply.
 // `pnpm loop --call show_tables=…` runs it against the published lake.
 
 import { expect, test } from "vite-plus/test";
@@ -72,4 +73,32 @@ test("a tree longer than one answer is its schemas alone, with the next call", a
   expect(await answer({}, lake(wide))).toMatch(
     /^Its tables would take [\d,]+ characters, more than one answer holds, so here are the schemas alone, each with how many tables it holds\.\nNext: show_tables \{"schemas":\["lake\.data\.s0"\]\}\n\nlake\.data \(3,000 tables\)\n├── s0 \(1,000 tables\)\n├── s1 \(1,000 tables\)\n└── s2 \(1,000 tables\)$/,
   );
+});
+
+test("the answer is the trees as data, which the text is printed from", async () => {
+  const outcome = await showTables.call({ schemas: ["data.fred"] }, lake(LAKE));
+  if (outcome.isError) throw new Error(outcome.text);
+  expect(outcome.output).toEqual({
+    notes: [],
+    complete: true,
+    trees: [
+      {
+        name: "fred",
+        path: "lake.data.fred",
+        table_count: 1,
+        schemas: [],
+        tables: [{ name: "series", path: "lake.data.fred.series", rows: 1, comment: ["FRED"] }],
+      },
+    ],
+  });
+  expect(outcome.text).toBe("lake.data.fred (1 table)\n└── series (1 row) -- FRED");
+  const wide = Array.from(
+    { length: 3000 },
+    (_, i) => [`data.s${String(i % 3)}.t${String(i)}`, null] as const,
+  );
+  // Its text would fit, but not its JSON, which has each table's path besides.
+  const cut = await showTables.call({}, lake(wide));
+  if (cut.isError) throw new Error(cut.text);
+  expect(cut.output).toMatchObject({ complete: false });
+  expect(JSON.stringify(cut.output).length).toBeLessThan(180_000);
 });

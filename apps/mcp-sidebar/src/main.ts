@@ -36,9 +36,14 @@ const style = ({ theme, styles, safeAreaInsets }: McpUiHostContext): void => {
 app.addEventListener("hostcontextchanged", style);
 // Set before connect(), as the host may list tools as soon as the view is initialized.
 app.onlisttools = () => Promise.resolve({ tools: TOOLS });
+// The text is what the model reads; structuredContent is the same answer as JSON, which each
+// tool's outputSchema describes (an error has only its text).
 app.oncalltool = async ({ name, arguments: args = {} }, extra) => {
-  const { text, isError } = await call(name, args, extra.mcpReq.signal);
-  return { content: [{ type: "text", text }], ...(isError && { isError }) };
+  const called = await call(name, args, extra.mcpReq.signal);
+  const content = [{ type: "text" as const, text: called.text }];
+  return called.isError
+    ? { content, isError: true }
+    : { content, structuredContent: called.output };
 };
 await app.connect();
 const context = app.getHostContext();

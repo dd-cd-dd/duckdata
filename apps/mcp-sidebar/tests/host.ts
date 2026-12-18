@@ -7,7 +7,8 @@
 //   model opens it:   tools/list -> tools/call open-duckdata -> frame the sidebar -> tool-input,
 //                     tool-result -> the sidebar's app tools, listed and called
 //   user opened it:   frame the sidebar and send nothing -> the same app tools
-//   and build_chart's View draws its chart in the sidebar.
+//   and each answers its text and its structuredContent, and build_chart's View draws its chart
+//   in the sidebar.
 //
 // Run from apps/mcp-sidebar (Node strips the types; `pnpm loop` is the same):
 //   node tests/host.ts [--url https://mcp.mallard.fish/sidebar] [--entry model|user|both]
@@ -370,6 +371,7 @@ async function run(client: Client, opener: "model" | "user"): Promise<void> {
         fail(
           `${tool.name}: description's first line is ${String(first.length)} chars (Claude shows <=200)`,
         );
+      if (tool.outputSchema?.["type"] !== "object") fail(`${tool.name}: no object outputSchema`);
     }
 
     for (const [name, args] of calls) {
@@ -382,11 +384,18 @@ async function run(client: Client, opener: "model" | "user"): Promise<void> {
         );
         const text = textOf(result.content);
         const ms = String(Date.now() - t0);
+        // The same answer as JSON beside the text, as the tool's outputSchema describes it.
+        const json = JSON.stringify(result.structuredContent ?? null);
         if (result.isError === true || text.length === 0)
           fail(
             `${name} ${JSON.stringify(args)} -> ${result.isError === true ? "isError" : "empty"} in ${ms} ms`,
           );
-        else ok(`${name} ${JSON.stringify(args)} -> ${String(text.length)} chars in ${ms} ms`);
+        else if (!json.startsWith("{"))
+          fail(`${name} ${JSON.stringify(args)} -> no structuredContent object`);
+        else
+          ok(
+            `${name} ${JSON.stringify(args)} -> ${String(text.length)} chars, ${String(json.length)} of JSON, in ${ms} ms`,
+          );
         console.log(clip(text));
         if (text.length > 100_000)
           fail(`${name}: ${String(text.length)} chars, over Claude's 100,000`);

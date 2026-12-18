@@ -1,10 +1,15 @@
 // Every built tool (src/tools/<name>.ts), and the sidebar's one piece of state: the latest call,
-// whose View is all the sidebar shows. `call` runs a tool for the host and says
-// what the model reads.
+// whose View is all the sidebar shows. `call` runs a tool, for the host or for api.ts, and says
+// what the model reads and the answer as JSON.
 
 import { DEFINITIONS, isToolName, TOOLS } from "./definitions";
 import { query } from "./engine";
 import type { Draw, SidebarTool } from "./tool";
+
+/** What a call answers: the text the model reads, and with a success the answer as JSON. */
+export type Called =
+  | { readonly isError: true; readonly text: string }
+  | { readonly isError: false; readonly text: string; readonly output: unknown };
 
 /** Claude stops an app tool at 45 s (app-tools.md); stopping at 40 leaves time to answer. */
 const BUDGET_MS = 40_000;
@@ -13,8 +18,11 @@ const BUILT = new Map(
   Object.entries(
     import.meta.glob<SidebarTool>("./tools/*.ts", { eager: true, import: "default" }),
   ).map(([path, tool]) => {
-    if (path !== `./tools/${tool.name}.ts` || tool.input !== DEFINITIONS[tool.name].input) {
-      throw new Error(`${path} must define ${tool.name} with DEFINITIONS.${tool.name}.input`);
+    const { input, output } = DEFINITIONS[tool.name];
+    if (path !== `./tools/${tool.name}.ts` || tool.input !== input || tool.output !== output) {
+      throw new Error(
+        `${path} must define ${tool.name} with DEFINITIONS.${tool.name}.input and .output`,
+      );
     }
     return [tool.name, tool];
   }),
@@ -36,12 +44,8 @@ export const sidebar = $state<{ latest: Call | undefined }>({ latest: undefined 
 
 let ids = 0;
 
-/** Run tool `name`: what the model reads, and whether that is an error. Never throws. */
-export async function call(
-  name: string,
-  args: unknown,
-  cancelled: AbortSignal,
-): Promise<{ text: string; isError: boolean }> {
+/** Run tool `name` and show it as the latest call: what it answers. Never throws. */
+export async function call(name: string, args: unknown, cancelled: AbortSignal): Promise<Called> {
   const tool = isToolName(name) ? BUILT.get(name) : undefined;
   if (tool === undefined) {
     const offered = TOOLS.map((listed) => listed.name).join(", ");
@@ -58,10 +62,12 @@ export async function call(
   const signal = AbortSignal.any([cancelled, budget]);
   try {
     const result = await tool.call(args, { query, signal });
-    show(
-      result.isError ? { kind: "failed", text: result.text } : { kind: "done", draw: result.draw },
-    );
-    return result;
+    if (result.isError) {
+      show({ kind: "failed", text: result.text });
+      return result;
+    }
+    show({ kind: "done", draw: result.draw });
+    return { isError: false, text: result.text, output: result.output };
   } catch (error) {
     const reason: unknown = signal.aborted ? signal.reason : error;
     const why = budget.aborted

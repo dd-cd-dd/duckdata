@@ -3,18 +3,19 @@
   // holds; each table with its rows and its comment's first line, which opens onto the rest. The
   // notes are the answer's own, word for word, a Next call kept to one line. As large as the
   // answer, which is capped.
-  import type { Schema, Shown } from "./show_tables";
+  import type { LakeSchema } from "../definitions";
+  import type { Shown } from "./show_tables";
 
   let { args, shown }: { args: { schemas: string[] }; shown: Shown } = $props();
-  const counted = (n: number | bigint, noun: string): string =>
-    `${n.toLocaleString("en-US")} ${noun}${n === 1 || n === 1n ? "" : "s"}`;
+  const counted = (n: number, noun: string): string =>
+    `${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
 </script>
 
-{#snippet schema(node: Schema, top: boolean)}
+{#snippet schema(node: LakeSchema, top: boolean)}
   <details open>
     <summary
       ><code title={node.path}>{top ? node.path : node.name}</code>
-      <span class="muted">{counted(node.count, "table")}</span></summary
+      <span class="muted">{counted(node.table_count, "table")}</span></summary
     >
     <ul>
       {#each node.schemas as child (child.path)}
@@ -24,7 +25,7 @@
         {@const [first, ...rest] = table.comment}
         <li>
           <details>
-            <summary title={`${node.path}.${table.name}`}>
+            <summary title={table.path}>
               <code>{table.name}</code>
               <span class="muted">{counted(table.rows, "row")}</span>
               {#if first !== undefined}{first}{/if}

@@ -1,16 +1,25 @@
 // The sidebar's tool surface as Claude takes it (app-tools.md): a name and a first line it can
-// list, a strict object schema, 64 KiB in all; and the six names the server's instructions and
+// list, a strict object schema, an object answer, 64 KiB in all; and the six names the server's instructions and
 // open-duckdata promise (infra/mcp-sidebar.ts), so the two cannot drift apart.
 
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vite-plus/test";
+import { z } from "zod";
 import { DEFINITIONS, TOOLS } from "./definitions";
 
 test("every tool is one Claude can list", () => {
-  for (const { name, description, inputSchema } of TOOLS) {
+  for (const { name, description, inputSchema, outputSchema } of TOOLS) {
     expect(name).toMatch(/^[a-z][a-z0-9_]{0,63}$/);
     expect(description.split("\n")[0]?.length).toBeLessThanOrEqual(200);
     expect(inputSchema["additionalProperties"]).toBe(false);
+    // MCP's structuredContent is an object; each named type is printed once (declarations.ts).
+    expect(outputSchema.type).toBe("object");
+    expect(
+      Object.keys(
+        z.object({ $defs: z.record(z.string(), z.unknown()).default({}) }).parse(outputSchema)
+          .$defs,
+      ),
+    ).not.toContainEqual(expect.stringMatching(/^__/));
   }
   expect(new TextEncoder().encode(JSON.stringify(TOOLS)).length).toBeLessThan(64 * 1024);
 });

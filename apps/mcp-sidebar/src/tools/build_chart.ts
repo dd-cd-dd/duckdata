@@ -1,8 +1,9 @@
 // build_chart: draws the chart out of sight first, so the model hears what is wrong with it this
-// turn, then its View draws the same chart in the sidebar for the user. The model reads the rows'
-// shape and the warnings, never the rows.
+// turn, then its View draws the same chart in the sidebar for the user. The answer
+// (DEFINITIONS.build_chart.output) is the rows' shape and the warnings, never the rows.
 
 import type { TopLevelSpec } from "vega-lite";
+import type { z } from "zod";
 import type { Result } from "../protocol";
 import { DEFINITIONS } from "../definitions";
 import { defineTool } from "../tool";
@@ -17,12 +18,24 @@ export interface Chart {
   readonly warnings: readonly string[];
 }
 
+/** The answer as the model reads it: where the chart is, the rows' shape, then each warning. */
+const text = ({
+  rows,
+  columns,
+  warnings,
+}: z.output<typeof DEFINITIONS.build_chart.output>): string =>
+  [
+    `Drawn in the duckdata sidebar for the user: ${String(rows)} row${rows === 1 ? "" : "s"} of ${columns.map(({ name, type }) => `${name} ${type}`).join(", ")}.`,
+    ...warnings.map((warning) => `Warning: ${warning}`),
+  ].join("\n");
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export default defineTool({
   name: "build_chart",
   input: DEFINITIONS.build_chart.input,
+  output: DEFINITIONS.build_chart.output,
   run: async ({ sql, spec }, { query, signal }) => {
     if (!isSpec(spec))
       throw new Error(
@@ -81,12 +94,15 @@ export default defineTool({
       throw new Error(`Vega-Lite: ${why}${hint}`);
     });
     const warnings = [...(missing === undefined ? [] : [missing]), ...drawn];
-    const shape = result.columns.map(({ name, type }) => `${name} ${type}`).join(", ");
-    const text = [
-      `Drawn in the duckdata sidebar for the user: ${String(result.rows.length)} row${result.rows.length === 1 ? "" : "s"} of ${shape}.`,
-      ...warnings.map((warning) => `Warning: ${warning}`),
-    ].join("\n");
-    return { text, shown: { sql, spec, result, warnings } };
+    return {
+      output: {
+        rows: result.rows.length,
+        columns: result.columns.map(({ name, type }) => ({ name, type })),
+        warnings,
+      },
+      shown: { sql, spec, result, warnings },
+    };
   },
+  text,
   View,
 });

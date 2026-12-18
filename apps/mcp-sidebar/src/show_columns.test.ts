@@ -113,3 +113,26 @@ test("an answer too long for one reply gives whole tables, then the call for the
     '1 more column of lake.data.wide.t did not fit in one answer.\nNext: show_columns {"tables":["lake.data.wide.t"],"columns":["c2"]}',
   );
 });
+
+test("the answer is the tables as data, and says when some did not fit", async () => {
+  const outcome = await showColumns.call({ tables: ["raw"] }, lake(LAKE));
+  if (outcome.isError) throw new Error(outcome.text);
+  expect(outcome.output).toEqual({
+    notes: [],
+    complete: true,
+    tables: [
+      {
+        path: "lake.raw.bls.file",
+        rows: 1,
+        comment: [],
+        column_count: 1,
+        columns: [{ name: '"Odd Name"', type: "VARCHAR[]", not_null: false, comment: [] }],
+      },
+    ],
+  });
+  const wide = (i: number) =>
+    [`data.wide.t${String(i)}`, null, [["c", "VARCHAR", true, "x".repeat(40_000)]]] as const;
+  const cut = await showColumns.call({ tables: ["data.wide"] }, lake([wide(1), wide(2), wide(3)]));
+  if (cut.isError) throw new Error(cut.text);
+  expect(cut.output).toMatchObject({ complete: false, tables: [{}, {}] });
+});
