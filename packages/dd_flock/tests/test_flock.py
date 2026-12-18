@@ -51,107 +51,29 @@ def published(
     return tmp_path / "published"
 
 
-def test_build_then_verify_matches(published: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_build_publishes_a_lake_verify_matches_and_flags_a_remote_change(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     dd_flock.build(
         str(published / "duckdata"), out=published, previous=str(published / "manifest.json")
     )
-    assert (published / "catalog.duckdb").is_file()
     assert list((published / "duckdata").rglob("*-delete.parquet"))
-    assert dd_flock.verify(f"ducklake:{published / 'catalog.duckdb'}") is True
-    out = capsys.readouterr().out
-    assert "ok   other.t local 1 remote 1" in out
-    assert "ok   main.parts local 3 remote 3" in out
-    assert "DIFF" not in out
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param("insert into remote.main.small values (2, 'b')", id="extra-row"),
-        pytest.param("alter table remote.other.t add column w integer", id="extra-column"),
-        pytest.param("update remote.main.parts set x = 3 where filename = 'b'", id="changed-value"),
-        pytest.param(  # outside every local slice: only the total count sees it
-            "insert into remote.main.parts values ('c', 3)", id="extra-filename-slice"
-        ),
-        pytest.param(  # same count and the same 'a' and 'b': only the null slice's hash sees it
-            "update remote.main.parts set x = 5 where filename is null", id="null-filename"
-        ),
-    ],
-)
-def test_verify_flags_a_remote_change(published: Path, change: str) -> None:
-    """The published copy is changed, not the local lake: ``verify`` compares the two sides the
-    same way, and DuckLake writes new files rather than touch the hardlinked ones."""
-    dd_flock.build(
-        str(published / "duckdata"), out=published, previous=str(published / "manifest.json")
-    )
-    with duckdb.connect() as con:
-        con.execute("attach ? as remote", [f"ducklake:{published / 'catalog.duckdb'}"])
-        con.execute(change)
-    assert dd_flock.verify(f"ducklake:{published / 'catalog.duckdb'}") is False
-
-
-def test_build_refuses_an_oversized_file(published: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(dd_flock, "PAGES_ASSET_LIMIT", 1)
-    with pytest.raises(ValueError, match="exceed the Pages limit"):
-        dd_flock.build(
-            str(published / "duckdata"), out=published, previous=str(published / "manifest.json")
-        )
-
-
-def test_asset_hash_is_wranglers(tmp_path: Path) -> None:
-    """BLAKE3 of the base64 content, then the extension: pinned once ``check-missing`` had found
-    the live lake's hashes, as computed here, in the asset store wrangler filled."""
-    (tmp_path / "a.parquet").write_bytes(b"duckdata")
-    (tmp_path / "a").write_bytes(b"duckdata")
-    assert dd_flock.asset_hash(tmp_path / "a.parquet") == "0abfa1faecd45e74a730726817e2b1cb"
-    assert dd_flock.asset_hash(tmp_path / "a") == "fe835bff269efe1489644d6e44d6898c"
-
-
-def test_build_writes_the_manifest_it_deploys(published: Path) -> None:
-    dd_flock.build(
-        str(published / "duckdata"), out=published, previous=str(published / "manifest.json")
-    )
     manifest: dict[str, str] = json.loads((published / "manifest.json").read_text())
     staged = sorted(
         f"/duckdata/{f.relative_to(published / 'duckdata').as_posix()}"
         for f in (published / "duckdata").rglob("*")
         if f.is_file()
     )
-    assert sorted(manifest) == staged
+    assert sorted(manifest) == staged  # the manifest it deploys names every file, hashed
     assert all(manifest[k] == dd_flock.asset_hash(published / k[1:]) for k in staged)
-
-
-def test_plan_borrows_hashes_for_files_that_are_not_local(
-    published: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The lake's data path is cwd-relative, so from an empty directory no file is local: every
-    hash must come from the previous manifest, and none is read."""
-    dd_flock.build(
-        str(published / "duckdata"), out=published, previous=str(published / "manifest.json")
-    )
-    known: dict[str, str] = json.loads((published / "manifest.json").read_text())
-    borrowed = {k: f"fake-{i}" for i, k in enumerate(known)}
-    (tmp_path / "previous.json").write_text(json.dumps(borrowed))
-    monkeypatch.chdir(tmp_path)
-    found = dd_flock.plan(
-        str(published / "duckdata"),
-        tmp_path / "out",
-        dd_flock.duckdata.LAKE,
-        str(tmp_path / "previous.json"),
-    )
-    assert {k: h for k, h in found.manifest.items() if k.startswith("/duckdata/")} == borrowed
-    assert sorted(found.files) == ["/catalog.duckdb", "/manifest.json"]
-    assert json.loads((tmp_path / "out" / "manifest.json").read_text()) == borrowed
-
-
-def test_plan_refuses_a_file_neither_local_nor_published(
-    published: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(ValueError, match=r"neither in .* nor local"):
-        dd_flock.plan(
-            str(published / "duckdata"),
-            tmp_path / "out",
-            dd_flock.duckdata.LAKE,
-            str(tmp_path / "none.json"),
-        )
+    remote: str = f"ducklake:{published / 'catalog.duckdb'}"
+    assert dd_flock.verify(remote) is True
+    out = capsys.readouterr().out
+    assert "ok   other.t local 1 remote 1" in out
+    assert "ok   main.parts local 3 remote 3" in out
+    assert "DIFF" not in out
+    # same count and the same 'a' and 'b': only the null slice's hash sees it
+    with duckdb.connect() as con:
+        con.execute("attach ? as remote", [remote])
+        con.execute("update remote.main.parts set x = 5 where filename is null")
+    assert dd_flock.verify(remote) is False

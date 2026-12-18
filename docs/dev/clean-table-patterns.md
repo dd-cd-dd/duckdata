@@ -163,4 +163,4 @@ with the check's name. Never run Python with `-O`.
 |---|---|---|
 | A real lake hatched from the repo's migrations, seeded once per session and copied per test | Used | The migrations and the constraints are under test with the code |
 | Small seed files that each carry their own period's quirks | Used | Every rule has a row that exercises it, and every check a row that fails it |
-| The band size patched small in a test, so a seeded partition streams as several bands | Used for HMDA | The 14 seeded records of 2024 build in four bands, so a rule that depended on a whole partition would fail the pin test |
+| The band size patched small in a test, so a seeded partition streams as several bands | Dropped (2026-12-18) | The 14 seeded records of 2024 build in four bands, so a rule that depended on a whole partition would fail the pin test |

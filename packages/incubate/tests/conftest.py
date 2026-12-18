@@ -1,14 +1,12 @@
-"""A throwaway incubator package on disk (plain DuckDB lake, tiny git repo), a log sink, and the
-repo's own migrated lake (the root conftest's ``hatched``) to read."""
+"""A throwaway incubator package on disk (plain DuckDB lake, tiny git repo) and the repo's own
+migrated lake (the root conftest's ``hatched``) to read."""
 
 import secrets
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from loguru import logger
 
 LAKE_INIT: str = '''"""Test incubator: a plain DuckDB file as the lake."""
 
@@ -62,12 +60,3 @@ def migrated(monkeypatch: pytest.MonkeyPatch, hatched: tuple[Path, str]) -> None
     writable use, ``run`` with nothing pending, is checked to write no snapshot."""
     monkeypatch.chdir(hatched[0])
     monkeypatch.setenv("PGDATABASE", hatched[1])
-
-
-@pytest.fixture
-def logs() -> Iterator[list[str]]:
-    """Every loguru message emitted during the test (the default sink is invisible to capsys)."""
-    lines: list[str] = []
-    sink: int = logger.add(lambda m: lines.append(str(m).rstrip("\n")), format="{message}")
-    yield lines
-    logger.remove(sink)
