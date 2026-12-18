@@ -2,7 +2,8 @@
 // it and the page share. `run` evaluates the code's JavaScript (tools/execute.ts strips its types)
 // as an async arrow of (tools, console), so it changes no global; `toJson` turns what the code
 // returns or logs into JSON by Cell's rules; `fit` and `pretty` bound and print that JSON for the
-// model. No DOM or worker globals here: the tests run it in Node, `serve` over a stand-in worker.
+// model (run_sql fits a long LIST, STRUCT or MAP with `fit` too). No DOM or worker globals here:
+// the tests run it in Node, `serve` over a stand-in worker.
 
 import type { Json, Level } from "./definitions";
 import type { Done, FromCode, ToCode } from "./protocol";
@@ -12,11 +13,24 @@ export const PREFIX = "(async (tools, console) => {";
 /** It names the code execute.ts, which its stack frames carry and a thrown error's line is read from. */
 export const SUFFIX = "\n})\n//# sourceURL=execute.ts";
 
-/** The console's room in all, and an entry's: an endless logger cannot flood the page. */
+/**
+ * The console's room in all, each entry costing its JSON in the answer (so an empty one costs
+ * too), and an entry's own text: an endless logger posts nothing past it, so it cannot flood the
+ * page or the answer. An error the code throws is cut as an entry is.
+ */
 export const LOG_CHARS = 20_000;
-const LOG_ENTRY = 2000;
+export const LOG_ENTRY = 2000;
+/**
+ * The tool calls the code may make; past them a call throws, so a loop that never awaits ends
+ * rather than piling calls on the page.
+ */
+export const MAX_CALLS = 1000;
 
 const count = (n: number): string => n.toLocaleString("en-US");
+
+/** `text` cut to its first `chars` characters, ending with how many more it had. */
+export const cut = (text: string, chars: number): string =>
+  text.length <= chars ? text : `${text.slice(0, chars)}…(+${String(text.length - chars)} chars)`;
 
 /**
  * `value` as JSON by Cell's rules: a bigint is a number while exact, else its digits; NaN and
@@ -187,41 +201,41 @@ function printed(value: unknown): string {
   return json === undefined ? "undefined" : JSON.stringify(json);
 }
 
-/** A thrown value as the model reads it: as console prints it, and an Error's line in the code. */
+/** A thrown value as the model reads it: as console prints it, cut, and an Error's line in the code. */
 function thrown(error: unknown): string {
   // The innermost frame in the code; its column is the stripped JavaScript's, so only the line.
   const line =
     error instanceof Error ? /\bexecute\.ts:(\d+):\d+/.exec(error.stack ?? "")?.[1] : undefined;
-  return `${printed(error)}${line === undefined ? "" : ` (line ${line})`}`;
+  return `${cut(printed(error), LOG_ENTRY)}${line === undefined ? "" : ` (line ${line})`}`;
 }
 
 /**
  * Runs the code's JavaScript (PREFIX, the code with its types stripped, SUFFIX) with `tools`, one
- * function per name, each `call`, and a console whose entries go to `log` until LOG_CHARS are
- * spent. Resolves with what it returned as JSON, or why it failed; never rejects.
+ * function per name, each `call` (MAX_CALLS in all), and a console whose entries go to `log` until
+ * LOG_CHARS are spent, `full` said once when they are. Resolves with what it returned as JSON, or
+ * why it failed; never rejects.
  */
 export async function run(
   js: string,
   names: readonly string[],
   call: (name: string, args: unknown) => Promise<unknown>,
   log: (level: Level, text: string) => void,
+  full: () => void,
 ): Promise<Done> {
   let room = LOG_CHARS;
   let dropped = 0;
   const write =
     (level: Level) =>
     (...values: unknown[]): void => {
-      const text = values.map(printed).join(" ");
       if (room <= 0) {
+        if (dropped === 0) full();
         dropped += 1;
         return;
       }
-      const kept = text.slice(0, Math.min(LOG_ENTRY, room));
-      room -= kept.length;
-      log(
-        level,
-        kept.length < text.length ? `${kept}…(+${String(text.length - kept.length)} chars)` : kept,
-      );
+      const text = cut(values.map(printed).join(" "), Math.min(LOG_ENTRY, room));
+      // As the answer carries it, {"level":…,"text":…} and a comma: more than its line of text.
+      room -= JSON.stringify({ level, text }).length + 1;
+      log(level, text);
     };
   const console = {
     log: write("log"),
@@ -230,13 +244,33 @@ export async function run(
     error: write("error"),
     debug: write("debug"),
   };
+  let calls = 0;
   const tools = Object.fromEntries(
-    names.map((name) => [name, (args: unknown = {}) => call(name, args)]),
+    names.map((name) => [
+      name,
+      // Not async: past MAX_CALLS it throws where it is called, which ends a loop that never awaits.
+      (args: unknown = {}): Promise<unknown> => {
+        calls += 1;
+        if (calls > MAX_CALLS)
+          throw new RangeError(`the code may make ${count(MAX_CALLS)} tool calls, and made more`);
+        return call(name, args);
+      },
+    ]),
   );
-  let value: unknown;
+  let code: unknown;
   try {
     // Indirect, so the code sees only globals and its two arguments, not this function's names.
-    const code: unknown = globalThis.eval(js);
+    // What sucrase passed but JavaScript will not (an import) fails here, with no place.
+    code = globalThis.eval(js);
+  } catch (error) {
+    return {
+      ok: false,
+      dropped,
+      error: `the code does not parse: ${cut(printed(error), LOG_ENTRY)}`,
+    };
+  }
+  let value: unknown;
+  try {
     if (typeof code !== "function") throw new TypeError("the code did not compile to a function");
     value = await Reflect.apply(code, undefined, [tools, console]);
   } catch (error) {
@@ -246,7 +280,7 @@ export async function run(
     const result = toJson(value, true, "result");
     return result === undefined ? { ok: true, dropped } : { ok: true, dropped, result };
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
+    const why = cut(error instanceof Error ? error.message : String(error), LOG_ENTRY);
     return {
       ok: false,
       dropped,
@@ -258,7 +292,7 @@ export async function run(
 /**
  * The worker's side of protocol.ts over `scope`, its global: runs one `run` message's code, sends
  * each tool call the code makes to the page and resolves it with the page's answer, and sends each
- * console entry as it is written, then how the code ended.
+ * console entry as it is written (and once, that the console is full), then how the code ended.
  */
 export function serve(scope: {
   readonly addEventListener: (
@@ -285,9 +319,17 @@ export function serve(scope: {
         // Arguments structured clone cannot carry (a function) reject here, as DataCloneError.
         scope.postMessage({ kind: "call", id, name, args });
       });
-    void run(data.js, data.names, call, (level, text) => {
-      scope.postMessage({ kind: "log", level, text });
-    }).then((done) => {
+    void run(
+      data.js,
+      data.names,
+      call,
+      (level, text) => {
+        scope.postMessage({ kind: "log", level, text });
+      },
+      () => {
+        scope.postMessage({ kind: "full" });
+      },
+    ).then((done) => {
       scope.postMessage({ kind: "done", ...done });
     });
   });

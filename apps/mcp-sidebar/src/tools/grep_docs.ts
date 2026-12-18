@@ -17,6 +17,8 @@ type Line = Shown["lines"][number];
 /** A page: few enough lines for the sidebar to draw whole and the model to read in one go. */
 const PAGE_LINES = 400;
 const PAGE_CHARS = 40_000;
+/** A page's lines as JSON, which hold each line's path and hits besides its text. */
+const PAGE_JSON = 2 * PAGE_CHARS;
 /** A longer line is cut, and says by how much. */
 const LINE_CHARS = 1_000;
 
@@ -174,10 +176,12 @@ export default defineTool({
     // Whole lines from `offset`, up to a page.
     let end = offset;
     let chars = 0;
+    let json = 0;
     for (const line of all.slice(offset, offset + PAGE_LINES)) {
       const { prefix, text: written } = printed(line);
       chars += prefix.length + written.length + 1;
-      if (end > offset && chars > PAGE_CHARS) break;
+      json += JSON.stringify(line).length + 1;
+      if (end > offset && (chars > PAGE_CHARS || json > PAGE_JSON)) break;
       end += 1;
     }
     const next = JSON.stringify({

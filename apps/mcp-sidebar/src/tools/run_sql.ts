@@ -2,11 +2,13 @@
 // table printed from them, which the View draws as it is. The model and the user see the same
 // rows, the same cell text and the same note saying what was left out. Bounded at every step: the
 // engine reads at most MAX_ROWS rows, the rows stop at the one whose markdown or JSON would pass
-// MAX_CHARS, and a string stops at MAX_CELL characters (any cell's text too).
+// MAX_CHARS, and a cell stops at MAX_CELL: a string at that many characters, a LIST, STRUCT or MAP
+// at its first items within that much JSON (`cut` says how much was left out, as the text does).
 
 import type { z } from "zod";
 import type { Cell, Result } from "../protocol";
 import { DEFINITIONS, type Json } from "../definitions";
+import { fit } from "../sandbox";
 import { defineTool } from "../tool";
 import View from "./RunSql.svelte";
 
@@ -14,7 +16,7 @@ import View from "./RunSql.svelte";
 const MAX_ROWS = 1000;
 /** The rows' room in an answer: Claude takes 100,000 characters of an app tool's text. */
 const MAX_CHARS = 90_000;
-/** A string, and a cell's text, is cut here, so one huge value cannot take the whole answer. */
+/** A cell is cut here, so one huge value cannot take the whole answer. */
 const MAX_CELL = 1000;
 
 export type Table = z.output<typeof DEFINITIONS.run_sql.output>;
@@ -50,7 +52,7 @@ function text(value: Json): string {
     .join(", ")}}`;
 }
 
-/** A cell's text: one line, at most MAX_CELL characters, then how many more it had (`more`). */
+/** A cell's text: one line, then how many more characters it had (`more`, as `cut` has it). */
 function cellText(value: Json, more: number): string {
   const whole = text(value)
     .replaceAll("\n", String.raw`\n`)
@@ -59,8 +61,7 @@ function cellText(value: Json, more: number): string {
   const literal =
     typeof value === "string" && (whole === "NULL" || whole === "" || whole.trim() !== whole);
   const shown = literal ? `'${whole}'` : whole;
-  const over = Math.max(shown.length - MAX_CELL, 0) + more;
-  return over === 0 ? shown : `${shown.slice(0, MAX_CELL)}…(+${String(over)} chars)`;
+  return more === 0 ? shown : `${shown}…(+${String(more)} chars)`;
 }
 
 const line = (cells: readonly string[]): string =>
@@ -96,21 +97,28 @@ export function answer({ columns, rows, truncated }: Result): Table {
   let jsonRoom = MAX_CHARS;
   const kept: Json[][] = [];
   const cut: Table["cut"] = [];
-  let long = false;
   for (const row of rows) {
     const cuts: Table["cut"] = [];
-    const values = row.map((value, column) => {
+    const values = row.map((value, column): Json => {
       const typed = json(value);
-      if (typeof typed !== "string" || typed.length <= MAX_CELL) return typed;
-      cuts.push({ row: kept.length, column, chars: typed.length - MAX_CELL });
-      return typed.slice(0, MAX_CELL);
+      if (typeof typed === "string") {
+        if (typed.length <= MAX_CELL) return typed;
+        cuts.push({ row: kept.length, column, chars: typed.length - MAX_CELL });
+        return typed.slice(0, MAX_CELL);
+      }
+      if (typed === null || typeof typed !== "object") return typed;
+      const size = JSON.stringify(typed).length;
+      if (size <= MAX_CELL) return typed;
+      // Its first items, a string among them cut; always at least [] or {}, which fit.
+      const start = fit(typed, MAX_CELL).value ?? (Array.isArray(typed) ? [] : {});
+      cuts.push({ row: kept.length, column, chars: size - JSON.stringify(start).length });
+      return start;
     });
     const more = new Map(cuts.map(({ column, chars }) => [column, chars]));
     const texts = values.map((value, column) => cellText(value, more.get(column) ?? 0));
     room -= line(texts).length + 1;
     jsonRoom -= JSON.stringify(values).length + 1;
     if (room < 0 || jsonRoom < 0) break;
-    long ||= texts.some((cell) => cell.length > MAX_CELL);
     kept.push(values);
     cut.push(...cuts);
   }
@@ -125,9 +133,10 @@ export function answer({ columns, rows, truncated }: Result): Table {
           : `The first ${count(kept.length, "row")} of ${truncated ? "more than " : ""}${rows.length.toLocaleString("en-US")}: ` +
             `the rest ${kept.length < rows.length ? "would not fit in one answer" : "were not read"}. ` +
             "Aggregate, or page with LIMIT and OFFSET.";
-  const values = long
-    ? ` Values over ${count(MAX_CELL, "character")} end in …(+N chars): read the rest with substr.`
-    : "";
+  const values =
+    cut.length > 0
+      ? ` Values over ${count(MAX_CELL, "character")} end in …(+N chars): read the rest with substr or list_slice.`
+      : "";
   return {
     note: note + values,
     complete,

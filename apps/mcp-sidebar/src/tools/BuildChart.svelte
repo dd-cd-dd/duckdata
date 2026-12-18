@@ -1,7 +1,7 @@
 <script lang="ts">
   // The query, the warnings the model read, then the chart it checked, drawn again over the same
-  // rows as an SVG: as wide as the sidebar unless the spec gives a width, in the host's theme
-  // (vega.ts draws in the page's colour). Its listeners stop when the next call replaces it.
+  // rows as an SVG: one view as wide as the sidebar unless the spec gives a width, in the host's
+  // theme (vega.ts draws in the page's colour). Its listeners stop when the next call replaces it.
   import { draw } from "../vega";
   import type { Chart } from "./build_chart";
 

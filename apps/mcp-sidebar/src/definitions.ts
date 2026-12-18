@@ -4,8 +4,10 @@
 // in its description. TOOLS is what onlisttools answers, one constant list: Claude asks again for
 // approval when a definition changes. Each `input` checks a call's arguments; a z.strictObject, so
 // a key a tool does not take is refused by name rather than dropped. Each `output` is the tool's
-// answer as plain JSON (structuredContent), which its text is printed from and api.ts resolves
-// with: bounded as the text is, and saying what it left out. No DOM here: the tests read it in Node.
+// answer as plain JSON (structuredContent), which its text is printed from and execute's code
+// receives: bounded with the text, and saying what it left out. (Claude reads structuredContent
+// only when a result has no text, so its JSON may run to about twice the text's room.) No DOM
+// here: the tests read it in Node.
 //
 // Claude lists an app tool by its name and the first line of its description (200 characters at
 // most), and reads the rest only when it looks the tool up, so each first line stands alone.
@@ -133,7 +135,7 @@ const GrepLine = z
   ])
   .meta({ id: "GrepLine", description: "An output line, as rg prints it" });
 
-/** The tools code can call as well as the model (api.ts, and execute's `tools`), by name. */
+/** The tools code can call as well as the model (execute's `tools`), by name. */
 const API = {
   show_tables: {
     title: "Show the lake's tables",
@@ -230,7 +232,7 @@ const API = {
         cut: z
           .array(z.object({ row: Count, column: Count, chars: z.int().positive() }))
           .describe(
-            "Each string cut to its first 1,000 characters: its row and column (indexes into rows and columns) and how many characters were left out; read the rest with substr",
+            "Each value cut: a string to its first 1,000 characters, a LIST, STRUCT or MAP to its first items within 1,000 characters of JSON; its row and column (indexes into rows and columns) and how many characters were left out (of its JSON, for a LIST, STRUCT or MAP); read the rest with substr or list_slice",
           ),
       })
       .describe("The rows of the last statement, as typed values"),
@@ -243,7 +245,7 @@ build_chart runs sql and draws spec over its rows out of sight first, so an erro
 - sql: as run_sql takes it; the last statement's rows are the data, at most 5,000, so aggregate or filter in SQL. Alias columns to plain names: Vega-Lite reads a dot or bracket in a field as a path.
 - spec: Vega-Lite 6 with no data: the rows are its data and their columns its fields. Give every field a type. Long rows, one per point with the series in a column on color, chart most easily: {"mark":"line","encoding":{"x":{"field":"month","type":"temporal"},"y":{"field":"jobs","type":"quantitative"},"color":{"field":"state","type":"nominal"}}}
 - Integers and DECIMALs are numbers, a year column too: make_date(year, 1, 1) AS year puts it on a temporal axis. DATE and TIMESTAMP are the times as stored, read as the user's local time: use timeUnits such as yearmonth, never utc ones.
-- The chart is as wide as the sidebar and Vega-Lite's height, in the user's theme: leave out width, config and background unless asked.`,
+- A chart of one view (or its layers) is as wide as the sidebar and Vega-Lite's height, in the user's theme: leave out width, config and background unless asked. A facet, row or column, repeat or concat keeps Vega-Lite's sizes: give each view a width that fits the sidebar, about 400 pixels in all.`,
     input: z.strictObject({
       sql: Sql.describe("DuckDB SQL on the lake; its rows, at most 5,000, are the chart's data"),
       spec: z
@@ -355,11 +357,11 @@ export const DEFINITIONS = {
     description: `Run TypeScript in the user's browser that calls the other duckdata tools as typed async functions: for work of many steps, such as looping over queries, joining results or several charts.
 
 code is the body of an async function: it may await, and the value it returns is the answer. Its types are stripped, not checked. It runs in a Web Worker of its own, with no DOM and no imports, and has in scope:
-- tools, declared below: one method per tool, which runs it as a call of it runs and resolves with its answer as data (a call that fails rejects with an Error whose message is the text the tool would answer). Each build_chart call draws its chart in the sidebar for the user; the rows code reads reach you only as it returns or logs them, so return just what you need.
+- tools, declared below: one method per tool, which runs it as a call of it runs and resolves with its answer as data (a call that fails rejects with an Error whose message is the text the tool would answer). Await every call: one still running when the code ends is stopped. At most 1,000 calls; past that a call throws. When execute answers, the chart of each build_chart call that drew is in the sidebar for the user; if execute fails, none is shown. The rows code reads reach you only as it returns or logs them, so return just what you need.
 - console: log, info, warn, error and debug are captured, strings as they are and other values as JSON.
 The whole call, its tool calls included, has 40 s: past that, or when the call is cancelled, the worker is stopped, an endless loop too.
 
-The answer is what was left out (if anything), the console's entries (20,000 characters in all, an entry cut at 2,000), the tool calls made, then the value returned as JSON: by the rules of Cell, bigint, NaN and ±Infinity as run_sql gives them, and a Date as its ISO string, an Error as its name and message, a Map as an object (an array of [key, value] pairs if a key is not a string), a Set as an array; undefined is left out, and a function, a symbol or a cycle fails the call. A value past about 90,000 characters of answer is cut, and the answer says where. A transpile error names its line:column; a thrown error, its line.
+The answer is what was left out (if anything), the console's entries (about 20,000 characters in all, as JSON, an entry cut at 2,000), the tools called and how often, then the value returned as JSON: by the rules of Cell, bigint, NaN and ±Infinity as run_sql gives them, and a Date as its ISO string, an Error as its name and message, a Map as an object (an array of [key, value] pairs if a key is not a string), a Set as an array; undefined is left out, and a function, a symbol or a cycle fails the call. A value past about 90,000 characters of answer is cut, and the answer says where. A transpile error names its line:column where it can; a thrown error, cut at 2,000 characters, its line.
 
 \`\`\`ts
 ${API_DECLARATIONS}\`\`\``,
@@ -374,7 +376,7 @@ ${API_DECLARATIONS}\`\`\``,
     output: z
       .object({
         notes: Notes.describe(
-          "What was left out: console entries past their room, calls past the first 200, the part of the value returned past its room",
+          "What was left out: console entries past their room, calls still running when the code ended, the part of the value returned past its room",
         ),
         complete: z.boolean().describe("false when anything was left out; the notes say what"),
         logs: z
@@ -393,11 +395,12 @@ ${API_DECLARATIONS}\`\`\``,
           .array(
             z.object({
               tool: z.enum(API_NAMES),
-              ok: z.boolean().describe("false when it rejected"),
-              ms: Count.describe("How long it took"),
+              made: z.int().positive().describe("How many calls of it answered"),
+              failed: Count.describe("How many of those rejected"),
+              ms: Count.describe("Their time in all"),
             }),
           )
-          .describe("The tool calls the code made, in the order made, at most 200"),
+          .describe("Each tool the code called, in the order first called"),
         result: Cell.optional().describe(
           "The value returned, as JSON (Cell's rules); absent when the code returned undefined",
         ),

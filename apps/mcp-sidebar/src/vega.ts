@@ -68,9 +68,16 @@ export async function draw(
     if (method !== "log") said[method].push(args.map(String).join(" "));
   });
   const values = toData(result);
-  // A drawn chart is as wide as the view, unless the spec says otherwise.
+  // A drawn chart of one view (or its layers) is as wide as the sidebar, unless the spec says
+  // otherwise; Vega-Lite takes "container" for no other, so a facet or concat keeps its sizes.
+  const encoding: unknown = "encoding" in spec ? spec.encoding : undefined;
+  const composed =
+    ["facet", "repeat", "concat", "hconcat", "vconcat"].some((key) => key in spec) ||
+    (typeof encoding === "object" &&
+      encoding !== null &&
+      ["row", "column", "facet"].some((key) => key in encoding));
   const width: { width?: "container" } =
-    container === undefined || "width" in spec ? {} : { width: "container" };
+    container === undefined || composed || "width" in spec ? {} : { width: "container" };
   const { spec: vega } = compile(
     { ...spec, ...width, data: { values } },
     { config: CONFIG, logger: log },

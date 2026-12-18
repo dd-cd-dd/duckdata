@@ -1,7 +1,7 @@
 // Every built tool (src/tools/<name>.ts), and the sidebar's one piece of state: the latest call,
-// whose View is all the sidebar shows. `call` runs a tool, for the host or for api.ts, and says
-// what the model reads and the answer as JSON; a tool's own calls of others (execute's) run within
-// it, shown in its View, not as the latest call.
+// whose View is all the sidebar shows. `call` runs a tool for the host and says what the model
+// reads and the answer as JSON; a tool's own calls of others (execute's) run within it, shown in
+// its View, not as the latest call.
 
 import { DEFINITIONS, isToolName, TOOLS } from "./definitions";
 import { query } from "./engine";
@@ -53,7 +53,8 @@ const missing = (name: string): { readonly isError: true; readonly text: string 
 
 /**
  * Run tool `name` under `signal`, of which `budget` is the time limit: what it answers, and its
- * View. Its tools' calls (execute's) run here too, under the same signal. Never throws.
+ * View. Its tools' calls (execute's) run here too, under the same signal and their own `stop`.
+ * Never throws.
  */
 async function answer(
   name: string,
@@ -63,8 +64,8 @@ async function answer(
 ): Promise<Answer> {
   const tool = isToolName(name) ? BUILT.get(name) : undefined;
   if (tool === undefined) return missing(name);
-  const call = (inner: string, innerArgs: unknown): Promise<Answer> =>
-    answer(inner, innerArgs, signal, budget);
+  const call = (inner: string, innerArgs: unknown, stop: AbortSignal): Promise<Answer> =>
+    answer(inner, innerArgs, AbortSignal.any([signal, stop]), budget);
   try {
     return await tool.call(args, { query, signal, call });
   } catch (error) {
@@ -86,7 +87,7 @@ async function answer(
   }
 }
 
-/** Run tool `name` for the host or api.ts and show it as the latest call: what it answers. */
+/** Run tool `name` for the host and show it as the latest call: what it answers. */
 export async function call(name: string, args: unknown, cancelled: AbortSignal): Promise<Called> {
   if (!isToolName(name)) return missing(name);
   const id = ++ids;

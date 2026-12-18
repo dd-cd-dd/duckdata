@@ -1,12 +1,12 @@
 // execute from the model's TypeScript to its answer, in Node: transpiling and where an error is,
-// the value returned as JSON, the console, the calls the code makes, what a bounded answer says,
-// and a stopped call. The code worker is a stand-in that runs sandbox.ts's `serve` in this
+// the value returned as JSON, the console, the calls the code makes (and leaves running), what a
+// bounded answer says, and a stopped call. The code worker is a stand-in that runs sandbox.ts's `serve` in this
 // thread, so an endless loop cannot be stopped here: tests/host.ts stops one in Chromium.
 
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { DEFINITIONS } from "./definitions";
 import type { FromCode, ToCode } from "./protocol";
-import { fit, LOG_CHARS, pretty, serve, toJson } from "./sandbox";
+import { fit, LOG_CHARS, MAX_CALLS, pretty, serve, toJson } from "./sandbox";
 import type { Answer, Context } from "./tool";
 import execute, { transpile } from "./tools/execute";
 
@@ -105,9 +105,9 @@ return { answer: rows[0]?.[0], trees, big: 2n ** 64n, nan: NaN, when: new Date(0
     ["run_sql", { sql: "select 42" }],
     ["show_tables", {}],
   ]);
-  expect(output?.calls.map(({ tool, ok }) => [tool, ok])).toEqual([
-    ["run_sql", true],
-    ["show_tables", true],
+  expect(output?.calls.map(({ tool, made: times, failed }) => [tool, times, failed])).toEqual([
+    ["run_sql", 1, 0],
+    ["show_tables", 1, 0],
   ]);
   expect(output?.logs).toEqual([
     { level: "log", text: 'rows [[42]] "18446744073709551616"' },
@@ -138,15 +138,22 @@ test("a failed tool call rejects with its text, which the code may catch", async
 catch (error) { return error instanceof Error ? error.message : "?"; }`,
   );
   expect(output?.result).toBe("run_sql failed: no such table");
-  expect(output?.calls.map(({ tool, ok }) => ({ tool, ok }))).toEqual([
-    { tool: "run_sql", ok: false },
+  expect(output?.calls.map(({ tool, made, failed }) => ({ tool, made, failed }))).toEqual([
+    { tool: "run_sql", made: 1, failed: 1 },
   ]);
-  const charted = await run(
-    `await tools.build_chart({ sql: "select 1 as x", spec: { mark: "point" } });`,
-    { call: tools({ build_chart: { rows: 1, columns: [], warnings: [] } }).call },
+});
+
+test("a chart is said to be in the sidebar only when it drew and execute answers", async () => {
+  const chart = `await tools.build_chart({ sql: "select 1 as x", spec: { mark: "point" } })`;
+  const { call } = tools({ build_chart: { rows: 1, columns: [], warnings: [] } });
+  expect((await run(`${chart}; ${chart};`, { call })).text).toBe(
+    "Called build_chart 2 times; its 2 charts are drawn in the duckdata sidebar for the user.\nReturned nothing.",
   );
-  expect(charted.text).toBe(
-    "Called build_chart once; each chart is drawn in the duckdata sidebar for the user.\nReturned nothing.",
+  expect((await run(`${chart};\nthrow new Error("later");`, { call })).text).toBe(
+    "execute failed: the code threw Error: later (line 2)\nCalled build_chart once; as execute failed, its chart is not shown to the user.",
+  );
+  expect((await run(`await ${chart.slice(6)}.catch(() => 0);`)).text).toBe(
+    "Called build_chart once (1 failed).\nReturned nothing.",
   );
 });
 
@@ -161,6 +168,18 @@ test("a thrown error fails the call with its line, after what the code logged", 
   expect((await run("const x: = 1")).text).toBe(
     "execute failed: the code does not parse: Unexpected token at line 1:10",
   );
+  // sucrase passes an import; JavaScript does not, and says so with no place.
+  expect((await run("import x from 'y';\nreturn x;")).text).toMatch(
+    /^execute failed: the code does not parse: SyntaxError: /,
+  );
+  // A thrown value is cut as a console entry is.
+  const long = await run(`throw new Error("y".repeat(500000));`);
+  expect(long.text).toMatch(
+    /^execute failed: the code threw Error: y+…\(\+498,?007 chars\) \(line 1\)$/,
+  );
+  expect(
+    (await run(`throw { rows: Array.from({ length: 100000 }, (_, i) => i) };`)).text.length,
+  ).toBeLessThan(2100);
 });
 
 test("a value JSON cannot carry fails the call by where it is", async () => {
@@ -253,6 +272,55 @@ return Array.from({ length: 20000 }, (_, i) => i);`,
   ]);
   expect(text.startsWith(output?.notes.join("\n") ?? "")).toBe(true);
   expect(text.length).toBeLessThanOrEqual(90_000);
+});
+
+test("many short or empty entries spend the console's room too, and leave the value its own", async () => {
+  const { text, output } = await run(
+    `for (let i = 0; i < 100000; i++) console.log();
+for (let i = 0; i < 30000; i++) console.log("ab");
+return [1, 2, 3];`,
+  );
+  expect(output?.result).toEqual([1, 2, 3]);
+  expect(JSON.stringify(output?.logs).length).toBeLessThanOrEqual(LOG_CHARS + 100);
+  expect(output?.notes).toEqual([
+    expect.stringMatching(
+      /^The console's entries past 20,000 characters are left out: [\d,]+ more entries\.$/,
+    ),
+  ]);
+  expect(text.length).toBeLessThanOrEqual(30_000);
+  expect(JSON.stringify(output).length).toBeLessThanOrEqual(30_000);
+});
+
+test("calls past the limit throw where they are made, ending a loop that never awaits", async () => {
+  const { made, call } = tools({
+    run_sql: { note: "", complete: true, columns: [], rows: [], cut: [] },
+  });
+  const { text } = await run(`for (;;) tools.run_sql({ sql: "select 1" });`, { call });
+  expect(made).toHaveLength(MAX_CALLS);
+  expect(text).toMatch(
+    /^execute failed: the code threw RangeError: the code may make 1,000 tool calls, and made more \(line 1\)\nCalled run_sql 1,000 times\.$/,
+  );
+});
+
+test("a call the code never awaited is stopped when it ends, and the answer says so", async () => {
+  const stops: AbortSignal[] = [];
+  const call = (_: string, __: unknown, stop: AbortSignal): Promise<Answer> => {
+    stops.push(stop);
+    return new Promise((resolve) => {
+      stop.addEventListener("abort", () => {
+        resolve({ isError: true, text: "run_sql was stopped" });
+      });
+    });
+  };
+  const { output } = await run(
+    `tools.run_sql({ sql: "select 1" }); await new Promise((r) => setTimeout(r, 20)); return 1;`,
+    { call },
+  );
+  expect(stops.map(({ aborted }) => aborted)).toEqual([true]);
+  expect(output?.complete).toBe(false);
+  expect(output?.notes).toEqual([
+    "1 tool call was still running when the code ended, and stopped: await every call.",
+  ]);
 });
 
 test("a call stopped part way says what the code had done by then", async () => {

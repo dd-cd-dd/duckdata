@@ -3,12 +3,15 @@
   // call order, as that tool's own View (build_chart's chart) or why it failed, and the value it
   // returned. A call's View is drawn only while open, so a loop of a hundred queries stays light:
   // a chart and a failure start open, the rest closed.
-  import { pretty } from "../sandbox";
+  import { cut, pretty, toJson } from "../sandbox";
   import type { Ran } from "./execute";
 
   let { args, shown }: { args: { code: string }; shown: Ran } = $props();
   /** Each call the user opened or closed, by its place in the calls. */
   let toggled = $state<Record<number, boolean>>({});
+  /** A call's arguments as JSON: they came by structured clone, so may hold a bigint or a cycle. */
+  const printed = (called: unknown): string =>
+    cut(JSON.stringify(toJson(called, false, "args") ?? null), 300);
 </script>
 
 <div class="view">
@@ -33,7 +36,7 @@
     >
       <summary class="prompt">
         {tool}
-        {JSON.stringify(called)} <span class="muted">{ms} ms</span>
+        {printed(called)} <span class="muted">{ms} ms</span>
       </summary>
       {#if open}
         {#if answer.isError}

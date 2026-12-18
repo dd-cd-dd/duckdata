@@ -45,8 +45,12 @@ export type ToCode =
   | { readonly kind: "answer"; readonly id: number; readonly ok: true; readonly output: unknown }
   | { readonly kind: "answer"; readonly id: number; readonly ok: false; readonly text: string };
 
-/** A code worker to the page: a tool call to make, a console entry, and once, how it ended. */
+/**
+ * A code worker to the page: a tool call to make, a console entry, at most once that the console
+ * is full (later entries are dropped), and once, how it ended.
+ */
 export type FromCode =
   | { readonly kind: "call"; readonly id: number; readonly name: string; readonly args: unknown }
   | { readonly kind: "log"; readonly level: Level; readonly text: string }
+  | { readonly kind: "full" }
   | ({ readonly kind: "done" } & Done);

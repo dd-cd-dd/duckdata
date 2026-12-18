@@ -19,8 +19,11 @@ export interface Context {
    * run had done by then, follows why it stopped.
    */
   readonly signal: AbortSignal;
-  /** Runs another tool within this call, under its signal, not shown as the sidebar's latest. */
-  readonly call: (name: string, args: unknown) => Promise<Answer>;
+  /**
+   * Runs another tool within this call, not shown as the sidebar's latest: under this call's
+   * signal, and stopped as well when `stop` fires.
+   */
+  readonly call: (name: string, args: unknown, stop: AbortSignal) => Promise<Answer>;
 }
 
 export interface ToolSpec<Input extends z.ZodType, Output extends z.ZodType, Shown> {

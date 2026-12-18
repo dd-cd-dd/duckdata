@@ -4,8 +4,9 @@
 // it: the host page on one origin, the conversation's views on one other origin (no ui.domain),
 // under Claude's measured sandbox policy widened by the resource's csp.
 //
-//   model opens it:   tools/list -> tools/call open-duckdata -> frame the sidebar -> tool-input,
-//                     tool-result -> the sidebar's app tools, listed and called
+//   model opens it:   tools/list (open-duckdata alone) -> tools/call open-duckdata -> frame the
+//                     sidebar -> tool-input, tool-result -> the sidebar's app tools, listed and
+//                     called
 //   user opened it:   frame the sidebar and send nothing -> the same app tools
 //   and each answers its text and its structuredContent, and build_chart's View draws its chart
 //   in the sidebar; execute runs code that calls two tools, its View drawing the inner chart, and
@@ -16,8 +17,8 @@
 //        [--html path/to/sidebar.html] [--call 'run_sql={"sql":"select 1"}' ...] [--out dir]
 //        [--headed]
 // --html dist/sidebar.html (after `pnpm build`) frames a local build instead of what the server
-// serves, so no deploy is needed; --call replaces the default calls (CALLS below) with these, in
-// order. Exit code 1 on any failure.
+// serves, so no deploy is needed (the server's own tools/list is still the deployed one's);
+// --call replaces the default calls (CALLS below) with these, in order. Exit code 1 on any failure.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -95,8 +96,8 @@ const EXECUTED = z.object({
   result: z.object({ total: z.literal(20), charted: z.literal(5) }),
   logs: z.tuple([z.object({ level: z.literal("log"), text: z.literal('columns ["x","y"]') })]),
   calls: z.tuple([
-    z.object({ tool: z.literal("run_sql"), ok: z.literal(true) }),
-    z.object({ tool: z.literal("build_chart"), ok: z.literal(true) }),
+    z.object({ tool: z.literal("run_sql"), made: z.literal(1), failed: z.literal(0) }),
+    z.object({ tool: z.literal("build_chart"), made: z.literal(1), failed: z.literal(0) }),
   ]),
 });
 /** How long the host lets an endless execute run before cancelling it. */
@@ -338,10 +339,11 @@ async function run(client: Client, opener: "model" | "user"): Promise<void> {
     );
     return;
   }
+  // Every other tool is the sidebar's: a server tool besides (the old draw_chart) is a stale deploy.
   const others = tools.filter((tool) => tool !== open).map((tool) => tool.name);
-  ok(
-    `server lists open-duckdata -> ${sidebarUri}${others.length > 0 ? `, and ${others.join(", ")}` : ""}`,
-  );
+  if (others.length > 0)
+    fail(`server lists ${others.join(", ")} besides open-duckdata, which it should not`);
+  else ok(`server lists open-duckdata alone -> ${sidebarUri}`);
 
   const { page, mount, errors, close } = await conversation(client, flags.headed);
   try {

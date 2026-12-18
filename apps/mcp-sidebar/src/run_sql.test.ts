@@ -100,20 +100,43 @@ test("a huge value is cut, and the note says how to read the rest", () => {
   expect(rows[0]?.[0]).toBe("y".repeat(1000));
   expect(cut).toEqual([{ row: 0, column: 0, chars: 4000 }]);
   expect(note).toBe(
-    "1 row. Values over 1,000 characters end in …(+N chars): read the rest with substr.",
+    "1 row. Values over 1,000 characters end in …(+N chars): read the rest with substr or list_slice.",
   );
-});
-
-test("a list too long for one answer leaves its row out, as JSON and as text", () => {
-  const { rows, complete, note } = answer({
-    columns: [column("i", "INTEGER"), column("l", "INTEGER[]")],
-    rows: [
-      [1, [1]],
-      [2, Array.from({ length: 50_000 }, (_, i) => i)],
-    ],
+  // The text counts what `cut` counts, its quotes and escapes aside, and shows every character kept.
+  const edged = answer({
+    columns: [column("s")],
+    rows: [[` ${"y".repeat(1500)}`], ["\n".repeat(1200)]],
     truncated: false,
   });
-  expect(rows).toEqual([[1, [1]]]);
-  expect(complete).toBe(false);
-  expect(note).toMatch(/^The first 1 row of 2: the rest would not fit in one answer\./);
+  expect(edged.cut).toEqual([
+    { row: 0, column: 0, chars: 501 },
+    { row: 1, column: 0, chars: 200 },
+  ]);
+  expect(edged.texts.map(([text]) => text)).toEqual([
+    `' ${"y".repeat(999)}'…(+501 chars)`,
+    `${String.raw`\n`.repeat(1000)}…(+200 chars)`,
+  ]);
+});
+
+test("a long LIST, STRUCT or MAP keeps its first items, and its row", () => {
+  const ids = Array.from({ length: 20_000 }, (_, i) => `series_${String(i)}`);
+  const struct = { a: "z".repeat(5000) };
+  const { rows, cut, texts, complete, note } = answer({
+    columns: [column("i", "INTEGER"), column("ids", "VARCHAR[]"), column("s", "STRUCT(a VARCHAR)")],
+    rows: [[1, ids, struct]],
+    truncated: false,
+  });
+  const [kept, start] = [rows[0]?.[1], rows[0]?.[2]];
+  expect(Array.isArray(kept) && kept.length > 50 && kept.length < 200).toBe(true);
+  expect(JSON.stringify(kept).length).toBeLessThanOrEqual(1000);
+  expect(JSON.stringify(start).length).toBeLessThanOrEqual(1000);
+  expect(cut).toEqual([
+    { row: 0, column: 1, chars: JSON.stringify(ids).length - JSON.stringify(kept).length },
+    { row: 0, column: 2, chars: JSON.stringify(struct).length - JSON.stringify(start).length },
+  ]);
+  expect(texts[0]?.[1]).toMatch(/^\['series_0', 'series_1', .*'\]…\(\+\d+ chars\)$/);
+  expect(complete).toBe(true);
+  expect(note).toBe(
+    "1 row. Values over 1,000 characters end in …(+N chars): read the rest with substr or list_slice.",
+  );
 });
