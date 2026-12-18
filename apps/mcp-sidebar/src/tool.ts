@@ -25,8 +25,8 @@ export interface ToolSpec<Input extends z.ZodType, Shown> {
     args: z.output<Input>,
     context: Context,
   ) => Promise<{ readonly text: string; readonly shown: Shown }>;
-  /** Draws the answer in the sidebar. A tool without one (build_chart) leaves the sidebar be. */
-  readonly View?: Component<{ args: z.output<Input>; shown: Shown }>;
+  /** Draws the answer in the sidebar. */
+  readonly View: Component<{ args: z.output<Input>; shown: Shown }>;
 }
 
 /** Draws a View into a target, and returns what undraws it. */
@@ -36,7 +36,6 @@ export type Draw = (target: HTMLElement) => () => void;
 export interface SidebarTool {
   readonly name: ToolName;
   readonly input: z.ZodType;
-  readonly hasView: boolean;
   /** Checks the arguments as the host passed them, then runs: refused, or the text and its View. */
   readonly call: (
     args: unknown,
@@ -53,7 +52,6 @@ export function defineTool<Input extends z.ZodType, Shown>({
   return {
     name,
     input,
-    hasView: View !== undefined,
     call: async (raw, context) => {
       const checked = input.safeParse(raw);
       if (!checked.success) {
@@ -63,7 +61,6 @@ export function defineTool<Input extends z.ZodType, Shown>({
       const args = checked.data;
       const { text, shown } = await run(args, context);
       const draw: Draw = (target) => {
-        if (View === undefined) return () => undefined;
         const drawn = mount(View, { target, props: { args, shown } });
         return () => void unmount(drawn);
       };

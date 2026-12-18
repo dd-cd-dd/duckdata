@@ -1,5 +1,5 @@
-// Every built tool (src/tools/<name>.ts), and the sidebar's one piece of state: the latest call of
-// a tool with a View, which is all the sidebar shows. `call` runs a tool for the host and says
+// Every built tool (src/tools/<name>.ts), and the sidebar's one piece of state: the latest call,
+// whose View is all the sidebar shows. `call` runs a tool for the host and says
 // what the model reads.
 
 import { DEFINITIONS, isToolName, TOOLS } from "./definitions";
@@ -49,7 +49,7 @@ export async function call(
   }
   const id = ++ids;
   const show = (state: Call["state"]): void => {
-    if (tool.hasView && (state.kind === "running" || sidebar.latest?.id === id)) {
+    if (state.kind === "running" || sidebar.latest?.id === id) {
       sidebar.latest = { id, name, args, state };
     }
   };

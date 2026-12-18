@@ -1,21 +1,21 @@
 // A stand-in for Claude around the duckdata sidebar (infra/mcp-sidebar.ts), to run the whole loop
 // end to end with no Claude: the official MCP client against the connector, and the official
-// MCP Apps host bridge (AppBridge) against each view, framed in headless Chromium as Claude frames
-// it: the host page on one origin, every view of the conversation on one other origin (no
-// ui.domain), under Claude's measured sandbox policy widened by the resource's csp.
+// MCP Apps host bridge (AppBridge) against the sidebar, framed in headless Chromium as Claude frames
+// it: the host page on one origin, the conversation's views on one other origin (no ui.domain),
+// under Claude's measured sandbox policy widened by the resource's csp.
 //
 //   model opens it:   tools/list -> tools/call open-duckdata -> frame the sidebar -> tool-input,
 //                     tool-result -> the sidebar's app tools, listed and called
 //   user opened it:   frame the sidebar and send nothing -> the same app tools
-//   then the server's second view's tool (the chart, draw_chart): call it, frame it beside the
-//   sidebar on the same origin, and see that it initializes and draws.
+//   and build_chart's View draws its chart in the sidebar.
 //
 // Run from apps/mcp-sidebar (Node strips the types; `pnpm loop` is the same):
 //   node tests/host.ts [--url https://mcp.mallard.fish/sidebar] [--entry model|user|both]
-//        [--html path/to/sidebar.html] [--chart-html path/to/chart.html]
-//        [--call 'run_sql={"sql":"select 1"}' ...] [--out dir] [--headed]
-// --html dist/sidebar.html (after `pnpm build`) and --chart-html frame a local build instead of
-// what the server serves, so no deploy is needed; --call replaces the default calls (CALLS below) with these, in order. Exit code 1 on any failure.
+//        [--html path/to/sidebar.html] [--call 'run_sql={"sql":"select 1"}' ...] [--out dir]
+//        [--headed]
+// --html dist/sidebar.html (after `pnpm build`) frames a local build instead of what the server
+// serves, so no deploy is needed; --call replaces the default calls (CALLS below) with these, in
+// order. Exit code 1 on any failure.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -52,8 +52,7 @@ const SIDEBAR_TOOLS = [
 
 /**
  * The app tool calls made by default, in order: one per tool, each a call a model would make.
- * Whoever changes a tool's schema updates its line here. The chart's server tool's arguments are
- * the last line's key if the server lists a tool of that name.
+ * Whoever changes a tool's schema updates its line here.
  */
 const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
   ["show_tables", {}],
@@ -81,7 +80,7 @@ const APP_TOOL_MS = 45_000;
 const INIT_MS = 20_000;
 
 const HOST = "http://claude.localhost";
-/** Every view of the conversation, sidebar and chart alike, on this one origin. */
+/** Every view of the conversation on this one origin. */
 const VIEWS = "http://conversation.localhost";
 
 const { values: flags } = parseArgs({
@@ -89,7 +88,6 @@ const { values: flags } = parseArgs({
     url: { type: "string", default: "https://mcp.mallard.fish/sidebar" },
     entry: { type: "string", default: "both" },
     html: { type: "string" },
-    "chart-html": { type: "string" },
     call: { type: "string", multiple: true },
     out: { type: "string", default: "test-results/sidebar" },
     headed: { type: "boolean", default: false },
@@ -165,7 +163,7 @@ const HOST_PAGE = `<!doctype html><meta charset="utf-8"><title>host</title>
     const frame = document.createElement("iframe");
     frame.id = slot;
     frame.sandbox = "allow-scripts allow-same-origin allow-forms";
-    frame.style = "width:" + (slot === "sidebar" ? 420 : 640) + "px;height:760px;border:0;background:#fff";
+    frame.style = "width:420px;height:760px;border:0;background:#fff";
     document.body.append(frame);
     frames.set(slot, frame);
     frame.src = ${JSON.stringify(VIEWS)} + "/" + slot;
@@ -261,9 +259,9 @@ async function conversation(
         hostContext: {
           ...(tool && { toolInfo: { id: 1, tool } }),
           theme: "light",
-          displayMode: slot === "sidebar" ? "fullscreen" : "inline",
-          availableDisplayModes: slot === "sidebar" ? ["fullscreen"] : ["inline"],
-          containerDimensions: { width: slot === "sidebar" ? 420 : 640, maxHeight: 760 },
+          displayMode: "fullscreen",
+          availableDisplayModes: ["fullscreen"],
+          containerDimensions: { width: 420, maxHeight: 760 },
         },
       },
     );
@@ -392,75 +390,18 @@ async function run(client: Client, opener: "model" | "user"): Promise<void> {
         console.log(clip(text));
         if (text.length > 100_000)
           fail(`${name}: ${String(text.length)} chars, over Claude's 100,000`);
+        // build_chart's View draws the chart it checked into the sidebar, as an SVG.
+        if (name === "build_chart" && result.isError !== true) {
+          const svg = page.frameLocator("#sidebar").locator(".chart svg");
+          await svg.first().waitFor({ timeout: 10_000 });
+          ok(`build_chart's View drew its chart (${String(await svg.count())} svg)`);
+        }
       } catch (error) {
         fail(`${name}: ${String(error)}`);
       }
       await page.screenshot({ path: join(out, `${opener}-${name}.png`) });
     }
 
-    // Another view on this origin asks the sidebar's engine over its BroadcastChannel
-    // (src/protocol.ts, CHANNEL), as the chart does: a fresh channel in the sidebar's frame hears
-    // the sidebar's own, as a channel never hears itself.
-    const frame = page.frame({ url: `${VIEWS}/sidebar` });
-    const relayed = await frame
-      ?.evaluate(
-        async (name) =>
-          new Promise<unknown>((done) => {
-            const channel = new BroadcastChannel(name);
-            const id = Math.random();
-            channel.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-              if (typeof data === "object" && data !== null && "id" in data && data.id === id) {
-                channel.close();
-                done(data);
-              }
-            });
-            channel.postMessage({ id, sql: "select 6 * 7 as answer", limit: 5 });
-            setTimeout(() => {
-              done("no reply in 20 s");
-            }, 20_000);
-          }),
-        "duckdata",
-      )
-      .catch((error: unknown) => String(error));
-    const Relayed = z.object({ ok: z.literal(true), rows: z.tuple([z.tuple([z.literal(42)])]) });
-    if (Relayed.safeParse(relayed).success)
-      ok("the engine answers another view over BroadcastChannel");
-    else fail(`BroadcastChannel "duckdata" relay: ${JSON.stringify(relayed)}`);
-
-    // The chart: a second view, from a server tool the model calls after build_chart.
-    const chartTool = tools.find(
-      (tool) => tool !== open && Ui.safeParse(tool._meta?.["ui"]).data?.resourceUri !== undefined,
-    );
-    const chartUri = Ui.safeParse(chartTool?._meta?.["ui"]).data?.resourceUri;
-    if (chartTool !== undefined && chartUri !== undefined) {
-      const args =
-        calls.find(([name]) => name === chartTool.name)?.[1] ??
-        calls.find(([name]) => name === "build_chart")?.[1] ??
-        {};
-      const result = await client.callTool({ name: chartTool.name, arguments: args });
-      if (!isCallToolResult(result) || result.isError === true)
-        fail(`${chartTool.name} ${JSON.stringify(args)}: server answered an error`);
-      else ok(`${chartTool.name} answered: ${textOf(result.content).slice(0, 120)}`);
-      const chart = await mount("chart", chartUri, flags["chart-html"], chartTool);
-      try {
-        await within(INIT_MS, "chart ui/initialize", chart.initialized);
-        await chart.bridge.sendToolInput({ arguments: args });
-        if (isCallToolResult(result)) await chart.bridge.sendToolResult(result);
-        const modes = chart.bridge.getAppCapabilities()?.availableDisplayModes ?? [];
-        if (modes.includes("fullscreen"))
-          fail("the chart App offers fullscreen: it would replace the sidebar in Claude's panel");
-        ok(`chart view initialized (modes [${modes.join()}]); waiting 8 s for it to draw`);
-        await page.waitForTimeout(8_000);
-        const drawn = await page.frameLocator("#chart").locator("svg, canvas").count();
-        if (drawn === 0) fail("the chart view drew no svg or canvas");
-        else ok(`chart view drew ${String(drawn)} svg/canvas element(s)`);
-      } catch (error) {
-        fail(`chart: ${String(error)}`);
-      }
-      await page.screenshot({ path: join(out, `${opener}-chart.png`) });
-    } else {
-      fail("server lists no chart tool (a second tool with _meta.ui.resourceUri)");
-    }
     for (const error of errors) fail(`console: ${error.slice(0, 300)}`);
   } finally {
     await close();

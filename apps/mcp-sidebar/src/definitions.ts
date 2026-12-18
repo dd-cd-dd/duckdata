@@ -76,13 +76,13 @@ export const DEFINITIONS = {
   },
   build_chart: {
     title: "Build a chart",
-    description: `Chart the rows of DuckDB SQL with a Vega-Lite spec: it is checked in the sidebar, and the answer is the draw_chart call that draws it inline for the user.
+    description: `Chart the rows of DuckDB SQL with a Vega-Lite spec, drawn in the duckdata sidebar for the user: the answer says what to fix, or the rows' shape and any warnings.
 
-A chart is two calls with the same arguments. build_chart runs sql and draws spec over its rows out of sight, then answers with what to fix, or with the rows' columns and "Next: draw_chart {...}". draw_chart then draws it in the conversation: pass it that answer's arguments unchanged, and fix and rebuild after an error rather than drawing.
+build_chart runs sql and draws spec over its rows out of sight first, so an error comes back to you and the user sees only a chart that drew. The sidebar shows the latest call's answer: to change a chart, fix its arguments and call again.
 - sql: as run_sql takes it; the last statement's rows are the data, at most 5,000, so aggregate or filter in SQL. Alias columns to plain names: Vega-Lite reads a dot or bracket in a field as a path.
 - spec: Vega-Lite 6 with no data: the rows are its data and their columns its fields. Give every field a type. Long rows, one per point with the series in a column on color, chart most easily: {"mark":"line","encoding":{"x":{"field":"month","type":"temporal"},"y":{"field":"jobs","type":"quantitative"},"color":{"field":"state","type":"nominal"}}}
 - Integers and DECIMALs are numbers, a year column too: make_date(year, 1, 1) AS year puts it on a temporal axis. DATE and TIMESTAMP are the times as stored, read as the user's local time: use timeUnits such as yearmonth, never utc ones.
-- The chart is as wide as the conversation and Vega-Lite's height, in the user's theme: leave out width, config and background unless asked.`,
+- The chart is as wide as the sidebar and Vega-Lite's height, in the user's theme: leave out width, config and background unless asked.`,
     input: z.strictObject({
       sql: Sql.describe("DuckDB SQL on the lake; its rows, at most 5,000, are the chart's data"),
       spec: z

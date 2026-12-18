@@ -87,9 +87,9 @@ resource "cloudflare_workers_custom_domain" "us_proxy" {
 }
 
 # The duckdata sidebar's MCP server (mcp-sidebar.ts), at https://mcp.mallard.fish/sidebar: a zone
-# route in front of the duckdata-mcp Pages site, whose other paths it leaves alone. Its two views,
-# apps/mcp-sidebar's one-file pages (`pnpm exec vp run mcp-sidebar#build`), are uploaded beside it
-# as text modules, which the script imports as ./sidebar.html and ./chart.html.
+# route in front of the duckdata-mcp Pages site, whose other paths it leaves alone. Its view,
+# apps/mcp-sidebar's one-file page (`pnpm exec vp run mcp-sidebar#build`), is uploaded beside it
+# as a text module, which the script imports as ./sidebar.html.
 resource "cloudflare_workers_script" "mcp_sidebar" {
   account_id         = local.account_id
   script_name        = "mcp-sidebar"
@@ -98,7 +98,6 @@ resource "cloudflare_workers_script" "mcp_sidebar" {
   content            = file("${path.module}/mcp-sidebar.js")
   files = {
     "sidebar.html" = { content_file = "${path.module}/../apps/mcp-sidebar/dist/sidebar.html", content_type = "text/plain" }
-    "chart.html"   = { content_file = "${path.module}/../apps/mcp-sidebar/dist/chart.html", content_type = "text/plain" }
   }
 }
 

@@ -26,16 +26,16 @@ Seven Pages sites on `mallard.fish`, one [`modules/pages_site`](modules/pages_si
 
 `mcp-sidebar`, the duckdata sidebar's MCP server, is a Worker on the zone route
 `mcp.mallard.fish/sidebar*`, in front of the `mcp` Pages site (`tofu output mcp_sidebar` is the
-connector URL). It lists `open-duckdata`, which opens the sidebar, and `draw_chart`, which opens a
-chart inline, and serves their `ui://` pages, which it imports as `./sidebar.html` and
-`./chart.html`: apps/mcp-sidebar's one-file builds, uploaded beside it as text modules. To deploy
-it alone and try it locally (wrangler reads the pages from copies beside the script, which git
-ignores):
+connector URL). It lists `open-duckdata`, which opens the sidebar, and serves its `ui://` page,
+which it imports as `./sidebar.html`: apps/mcp-sidebar's one-file build, uploaded beside it as a
+text module. The sidebar offers the lake's tools itself and draws their answers, charts included.
+To deploy it alone and try it locally (wrangler reads the page from a copy beside the script,
+which git ignores):
 
 ```sh
 pnpm exec vp run mcp-sidebar#build && pnpm exec tsc -p infra
 tofu -chdir=infra apply -target=cloudflare_workers_script.mcp_sidebar
-cp apps/mcp-sidebar/dist/*.html infra/ && cd infra && pnpm exec wrangler dev mcp-sidebar.js --compatibility-date 2026-10-01
+cp apps/mcp-sidebar/dist/sidebar.html infra/ && cd infra && pnpm exec wrangler dev mcp-sidebar.js --compatibility-date 2026-10-01
 ```
 
 The `mcp` Pages site behind it now serves only static files the sidebar fetches: DuckDB's engine

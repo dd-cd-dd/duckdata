@@ -1,6 +1,6 @@
 // A chart is a Vega-Lite spec drawn over the rows of a query (https://vega.github.io/vega-lite/).
-// build_chart draws it headless in the sidebar, so the model hears what is wrong with it before
-// the user sees anything; the chart view (chart.ts) then draws the same thing with an SVG.
+// build_chart draws it headless first, so the model hears what is wrong with it before the user
+// sees anything; its View then draws the same thing in the sidebar with an SVG.
 
 import { logger, parse, View, Warn } from "vega";
 import { compile, type TopLevelSpec } from "vega-lite";
@@ -52,14 +52,15 @@ const CONFIG = {
 
 /**
  * Draws `spec` over `result` into `container` (headless without one, which still runs every
- * transform and scale). Resolves with what Vega-Lite and Vega warned about; rejects with the
- * first error, in their words.
+ * transform and scale). Resolves with what Vega-Lite and Vega warned about, and `finalize`, which
+ * stops a drawn chart's listeners (window resize, hover); rejects with the first error, in their
+ * words. A headless view is finalized before it resolves.
  */
 export async function draw(
   spec: TopLevelSpec,
   result: Result,
   container?: HTMLElement,
-): Promise<string[]> {
+): Promise<{ readonly warnings: string[]; readonly finalize: () => void }> {
   const said: { error: string[]; warn: string[] } = { error: [], warn: [] };
   // Vega logs a failed transform rather than throwing it, so both kinds are kept and the
   // first error thrown once it has run.
@@ -80,8 +81,15 @@ export async function draw(
     ...(container !== undefined && { container }),
     hover: true,
   });
-  await view.runAsync();
-  const [error] = said.error;
-  if (error !== undefined) throw new Error(error);
-  return said.warn;
+  // Kept only when it is drawn and drew without error.
+  let kept = false;
+  try {
+    await view.runAsync();
+    const [error] = said.error;
+    if (error !== undefined) throw new Error(error);
+    kept = container !== undefined;
+  } finally {
+    if (!kept) view.finalize();
+  }
+  return { warnings: said.warn, finalize: () => void view.finalize() };
 }

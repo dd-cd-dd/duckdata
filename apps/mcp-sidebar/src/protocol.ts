@@ -1,7 +1,5 @@
-// What the page, its engine worker and other views of the conversation say to each other. No DOM
-// or worker globals here: both sides import it.
-
-import { z } from "zod";
+// What the page and its engine worker say to each other. No DOM or worker globals here: both
+// sides import it.
 
 /** The docs' markdown, as kb/index.json (every file, its title and page URL) and kb/docs/**.md. */
 export const KB = "https://mcp.mallard.fish/kb/";
@@ -33,16 +31,3 @@ export interface Result {
 export type Reply =
   | ({ readonly id: number; readonly ok: true } & Result)
   | { readonly id: number; readonly ok: false; readonly error: string };
-
-/**
- * Where another view of the conversation (the chart) asks the sidebar's engine for rows: views of
- * one connector in one conversation share an origin (no ui.domain), so they share
- * BroadcastChannels. The asker posts a Request with an id of its own (Math.random()) and gets the
- * Reply on the same channel. Only a Request is checked: the channel also carries other replies.
- */
-export const CHANNEL = "duckdata";
-export const Asked: z.ZodType<Request> = z.object({
-  id: z.number(),
-  sql: z.string(),
-  limit: z.int().positive().exactOptional(),
-});

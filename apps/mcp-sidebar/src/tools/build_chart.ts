@@ -1,10 +1,21 @@
-// build_chart: draws the chart out of sight in the sidebar, so the model hears what is wrong with it
-// this turn, and answers with the draw_chart call that draws it for the user (a server tool: only
-// a model's call to one can open the chart's own view). No View: the sidebar shows what it showed.
+// build_chart: draws the chart out of sight first, so the model hears what is wrong with it this
+// turn, then its View draws the same chart in the sidebar for the user. The model reads the rows'
+// shape and the warnings, never the rows.
 
+import type { TopLevelSpec } from "vega-lite";
+import type { Result } from "../protocol";
 import { DEFINITIONS } from "../definitions";
 import { defineTool } from "../tool";
 import { CHART_ROWS, draw, isSpec } from "../vega";
+import View from "./BuildChart.svelte";
+
+/** A chart that drew out of sight: what the View draws again, and what the model was warned of. */
+export interface Chart {
+  readonly sql: string;
+  readonly spec: TopLevelSpec;
+  readonly result: Result;
+  readonly warnings: readonly string[];
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,7 +74,7 @@ export default defineTool({
         );
 
     // Vega-Lite checks a spec as it compiles it, so a misnamed mark can surface as its TypeError.
-    const drawn = await draw(spec, result).catch((error: unknown) => {
+    const { warnings: drawn } = await draw(spec, result).catch((error: unknown) => {
       const why = error instanceof Error ? error.message : String(error);
       const hint =
         error instanceof TypeError ? " (check spec's mark, channel and property names)" : "";
@@ -72,10 +83,10 @@ export default defineTool({
     const warnings = [...(missing === undefined ? [] : [missing]), ...drawn];
     const shape = result.columns.map(({ name, type }) => `${name} ${type}`).join(", ");
     const text = [
-      `Checked by drawing it out of sight: ${String(result.rows.length)} row${result.rows.length === 1 ? "" : "s"} of ${shape}.`,
+      `Drawn in the duckdata sidebar for the user: ${String(result.rows.length)} row${result.rows.length === 1 ? "" : "s"} of ${shape}.`,
       ...warnings.map((warning) => `Warning: ${warning}`),
-      `Next: draw_chart ${JSON.stringify({ sql, spec })}`,
     ].join("\n");
-    return { text, shown: undefined };
+    return { text, shown: { sql, spec, result, warnings } };
   },
+  View,
 });
