@@ -38,6 +38,13 @@ tofu -chdir=infra apply -target=cloudflare_workers_script.mcp_sidebar
 cp apps/mcp-sidebar/dist/*.html infra/ && cd infra && pnpm exec wrangler dev mcp-sidebar.js --compatibility-date 2026-10-01
 ```
 
+The `mcp` Pages site behind it now serves only static files the sidebar fetches: DuckDB's engine
+and extensions under `/duckdb/` and the docs' markdown under `/kb/`. The old connectors
+(`/mcp/`, `/mcp-inline/`, `/mcp-nocsp/` and their siblings) were taken down on 2026-12-18 by
+deploying just those two folders of apps/dd-mcp's build, plus `404.html` and a `_headers` without
+the MCP entries, to the project's `main` branch. All earlier deployments, previews included,
+were deleted at the same time. A full apps/dd-mcp deploy would bring the old connectors back.
+
 ## Postgres
 
 [`modules/postgres`](modules/postgres/README.md) makes the `catalog` role and database, on Neon or on
