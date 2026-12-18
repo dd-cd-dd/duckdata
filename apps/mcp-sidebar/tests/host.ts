@@ -3,9 +3,10 @@
 // MCP Apps host bridge (AppBridge) against the sidebar, framed in headless Chromium as Claude frames
 // it: the host page on one origin, the view on another, under Claude's measured sandbox policy
 // widened by the resource's csp. The model calls open-duckdata, the sidebar is framed and given its
-// tool-input and tool-result, and each of the sidebar's tools is called once: build_chart's code
-// queries with run_sql and mounts a LayerChart LineChart, and execute's calls run_sql and then
-// build_chart with a BarChart; the sidebar must draw both charts.
+// tool-input and tool-result, and each of the sidebar's tools is called once: build_chart's code is
+// the example in its own description, as the sidebar lists it, which queries with run_sql and mounts
+// a LayerChart LineChart, and execute's calls run_sql and then build_chart with a BarChart; the
+// sidebar must draw both charts.
 //
 // Run from apps/mcp-sidebar (Node strips the types; `pnpm loop` is the same):
 //   node tests/host.ts [--url https://mcp.mallard.fish/] [--html dist/sidebar.html]
@@ -39,23 +40,8 @@ const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
   ["run_sql", { sql: "select 42 as answer, 'duck' as bird" }],
   ["ls_docs", {}],
   ["grep_docs", { pattern: "inflation" }],
-  // A LayerChart line chart of a query, mounted on the page's Svelte and returned to be drawn.
-  [
-    "build_chart",
-    {
-      code: `import { mount } from "svelte";
-import { LineChart } from "layerchart";
-const { rows } = await tools.run_sql({
-  sql: "select make_date(2000 + range::int, 1, 1) as year, range * range as y from range(10)",
-});
-const data = rows.map(([year, y]) => ({ year: new Date(String(year)), y: Number(y) }));
-const target: HTMLElement = document.createElement("div");
-target.style.height = "300px";
-mount(LineChart, { target, props: { data, x: "year", y: "y" } });
-console.log("points", data.length);
-return target;`,
-    },
-  ],
+  // Its code is the example in its description, read from the sidebar's listing (EXAMPLE).
+  ["build_chart", {}],
   // Two tools from code, build_chart's a bar chart, the value returned checked below (EXECUTED).
   [
     "execute",
@@ -76,6 +62,9 @@ return { total, charted: chart.logs.map(({ text }) => text) };`,
     },
   ],
 ];
+
+/** The example in build_chart's description: its one ts block. */
+const EXAMPLE = /```ts\n([\s\S]+?)```/;
 
 /** What the execute call must answer. */
 const EXECUTED = z.object({
@@ -245,8 +234,13 @@ try {
   const names = listed.tools.map(({ name }) => name).toSorted();
   const wanted = CALLS.map(([name]) => name).toSorted();
   check(names.join() === wanted.join(), `sidebar offers ${names.join(", ")}`);
+  const example = EXAMPLE.exec(
+    listed.tools.find(({ name }) => name === "build_chart")?.description ?? "",
+  )?.[1];
+  check(example !== undefined, "build_chart's description has an example");
 
-  for (const [name, args] of CALLS) {
+  for (const [name, given] of CALLS) {
+    const args = name === "build_chart" ? { code: example ?? "" } : given;
     const result = await within(
       APP_TOOL_MS,
       name,

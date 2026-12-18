@@ -255,12 +255,31 @@ const API = {
   },
   build_chart: {
     title: "Build a chart",
-    description:
-      "Run TypeScript in the duckdata sidebar that returns an HTMLElement, such as a LayerChart chart, which the sidebar shows the user.\n\n" +
-      "code is taken as execute takes it, with tools in scope, and runs in the sidebar's page: it may import svelte, layerchart and d3.",
+    description: `Run TypeScript in the duckdata sidebar that returns an HTMLElement, such as a LayerChart chart it mounted, which the sidebar shows the user as this call's view.
+
+code is taken as execute takes it: the body of an async function, its types stripped, with tools (as execute declares them) and console in scope. It runs in the sidebar's page, with the DOM, and returns the element to draw. It may import these by name (a default import is undefined):
+- svelte (mount), and svelte/animate, attachments, easing, events, motion, reactivity, store and transition
+- layerchart (LineChart, AreaChart, BarChart, ScatterChart, PieChart, ArcChart, or Chart and its marks), and layerchart/svg, canvas, html, geo, hierarchy, force and graph
+- d3-array, d3-color, d3-format, d3-geo, d3-hierarchy, d3-interpolate, d3-scale, d3-scale-chromatic, d3-shape, d3-time and d3-time-format, or d3 for them all
+The element is not in the page until the code returns: give it a height, and a chart takes the sidebar's width once shown. LayerChart's core styles are loaded but no theme, so a mark is drawn in the text's color unless given its own. Rows come as run_sql answers them (Cell), a DATE as text: make it a Date for a time axis.
+
+The answer is what the code logged. A transpile error names its line:column; a thrown error, its line.
+
+\`\`\`ts
+import { mount } from "svelte";
+import { LineChart } from "layerchart";
+const { rows } = await tools.run_sql({
+  sql: "select date, value from lake.data.fred.series.observations where series_id = 'FEDFUNDS' and latest order by date",
+});
+const data = rows.map(([date, value]) => ({ date: new Date(String(date) + "T00:00"), rate: Number(value) }));
+const target = document.createElement("div");
+target.style.height = "300px";
+mount(LineChart, { target, props: { data, x: "date", y: "rate" } });
+return target;
+\`\`\``,
     input: z.strictObject({
       code: Code.describe(
-        "TypeScript: the body of an async function, which may import svelte, layerchart and d3, may await tools.<tool>(args), and returns the HTMLElement to draw",
+        "TypeScript, as execute takes it: the body of an async function, which may import svelte, layerchart and d3 by name, may await tools.<tool>(args), and returns the HTMLElement to draw",
       ),
     }),
     output: z
@@ -362,7 +381,7 @@ export const DEFINITIONS = {
     description: `Run TypeScript in the user's browser that calls the other duckdata tools as typed async functions: for work of many steps, such as looping over queries, joining results or several charts.
 
 code is the body of an async function: it may await, and the value it returns is the answer. Its types are stripped, not checked. It runs in a Web Worker of its own, with no DOM and no imports, and has in scope:
-- tools, declared below: one method per tool, which runs it as a call of it runs and resolves with its answer as data (a call that fails rejects with an Error whose message is the text the tool would answer). Await every call: one still running when the code ends is stopped. At most 1,000 calls; past that a call throws. When execute answers, the chart of each build_chart call that drew is in the sidebar for the user; if execute fails, none is shown. The rows code reads reach you only as it returns or logs them, so return just what you need.
+- tools, declared below: one method per tool, which runs it as a call of it runs and resolves with its answer as data (a call that fails rejects with an Error whose message is the text the tool would answer). Await every call: one still running when the code ends is stopped. At most 1,000 calls; past that a call throws. tools.build_chart's code runs in the sidebar's page, with the DOM and its imports: when execute answers, the element each such call returned is in the sidebar for the user; if execute fails, none is shown. The rows code reads reach you only as it returns or logs them, so return just what you need.
 - console: log, info, warn, error and debug are captured, strings as they are and other values as JSON.
 The whole call, its tool calls included, has 40 s: past that, or when the call is cancelled, the worker is stopped, an endless loop too.
 

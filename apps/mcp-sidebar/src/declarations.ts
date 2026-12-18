@@ -1,7 +1,8 @@
 // declarations(): tools as TypeScript, for code that calls them to be written against
-// (definitions.ts prints API_DECLARATIONS with it, which execute's description holds). One
-// `declare const tools`, a method per tool with its arguments and answer typed and each doc comment
-// its schema's description, and the named recursive types (Cell, LakeSchema) once beside it.
+// (definitions.ts prints API_DECLARATIONS with it, which execute's description holds: the `tools`
+// that execute's and build_chart's code are given). One `declare const tools`, a method per tool
+// with its arguments and answer typed and each doc comment its schema's description, and the
+// named recursive types (Cell, LakeSchema) once beside it.
 // Printed from the tools' JSON Schemas, which are printed from the same zod schemas that check
 // every call and answer, so it cannot drift from them. It prints only what those schemas use and
 // throws on anything else, so a new kind of schema fails the tests rather than printing wrong.
