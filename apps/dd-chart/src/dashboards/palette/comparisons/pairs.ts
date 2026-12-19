@@ -1,6 +1,6 @@
 import { averageFrom, deltaE, lightness, type Hex } from "../colour";
 
-/** A colour and what the charts call it: its place in the palette, "Page" or "Font". */
+/** A colour and what the charts call it: its place in the palette. */
 export interface Named {
   readonly name: string;
   readonly hex: Hex;

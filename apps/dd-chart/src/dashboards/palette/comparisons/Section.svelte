@@ -3,6 +3,7 @@
   import Averages from "./Averages.svelte";
   import Grid from "./Grid.svelte";
   import { draw } from "./layout";
+  import PageAndMarker from "./PageAndMarker.svelte";
   import SideBySide from "./SideBySide.svelte";
 
   // Drawn apart from the palette, so a change of colour moves nothing.
@@ -12,10 +13,11 @@
 
 <Frame
   title="Colours against each other"
-  deck="How far apart the colours are: on average, pair by pair, then as bubbles with space between them and bars almost touching. Places and heights are random."
+  deck="How far apart the colours are: on average, pair by pair, against the page and the marker, then as bubbles with space between them and bars almost touching. Places and heights are random."
 >
   <Averages />
   <Grid />
+  <PageAndMarker />
   <button
     type="button"
     class="cursor-pointer text-sm underline underline-offset-2"

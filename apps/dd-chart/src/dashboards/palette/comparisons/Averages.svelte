@@ -92,7 +92,8 @@
   <div style:height="{rowHeight * list.length + PAD.top + PAD.bottom}px">
     <Chart padding={PAD}>
       {#snippet children({ context })}
-        {@const x = (value: number) => (value / reach) * context.width}
+        <!-- The width is below 0 until the chart is measured: nothing but the padding. -->
+        {@const x = (value: number) => (value / reach) * Math.max(0, context.width)}
         <Layer type="svg">
           {#each ticks as tick (tick)}
             <Line
@@ -211,7 +212,7 @@
       <Chart padding={{ top: PAD.top, left: 24, bottom: PAD.bottom }}>
         {#snippet children({ context })}
           {@const y = (value: number) => context.height * (1 - value / reach)}
-          {@const band = context.width / steps.length}
+          {@const band = Math.max(0, context.width) / steps.length}
           <Layer type="svg">
             {#each ticks as tick (tick)}
               <Line
