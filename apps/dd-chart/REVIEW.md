@@ -1,6 +1,6 @@
 # Review: categorical palette dashboard
 
-Reviewed 2026-12-19 at `#/palette`, on a dev server and a local production build of the commit that adds this text. Nothing has been deployed since the review before it.
+Reviewed 2026-12-19 at `#/palette`, since split into `#/categorical-palette-builder` and `#/categorical-palette-examples`, on a dev server and a local production build of the commit that adds this text. Nothing has been deployed since the review before it.
 
 ## Verdict
 
@@ -52,7 +52,7 @@ Earlier: the first colour appears about 0.4 s after a cold opening and 0.2 s aft
 
 ## Problems
 
-Paths are under `src/dashboards/palette/`.
+Paths are under `src/dashboards/`: `categorical-palette-builder/`, `categorical-palette-examples/` and, for what both use, `palette/`.
 
 ### Medium
 

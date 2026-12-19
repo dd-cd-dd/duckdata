@@ -1,5 +1,5 @@
 import { byAverageDistance, parseHex, seven, type Hex, type Seven } from "./colour";
-import { START, generate } from "./builder/space";
+import { START, generate } from "./space";
 
 export interface Swatch {
   /** Stays with the swatch as it is moved or recoloured: two swatches may hold the same colour. */
@@ -16,17 +16,21 @@ interface Look {
   readonly swatches: Seven<Swatch>;
 }
 
+/** The dashboards that show the palette, by their names in the address. */
+const ROUTES = ["categorical-palette-builder", "categorical-palette-examples"] as const;
+export type Route = (typeof ROUTES)[number];
+
 const START_SEED = 1;
 /** Changes of one colour closer together than this, as by a picker being dragged, are one step. */
 const DRAG_MS = 500;
 /** Browsers drop or refuse history calls beyond some 100 in 10 seconds, which a drag would reach. */
 const WRITE_MS = 200;
 
-const here = () => /^#\/palette(\/|$)/.test(location.hash);
+const here = (): Route | undefined => ROUTES.find((route) => route === location.hash.split("/")[1]);
 
-/** #/palette/<page>/<ink>/<seven colours joined by "-">, each "rrggbb" and a locked one "rrggbbL". */
-const spell = ({ page, ink, swatches }: Look): string =>
-  `#/palette/${page.slice(1)}/${ink.slice(1)}/${swatches
+/** #/<route>/<page>/<ink>/<seven colours joined by "-">, each "rrggbb" and a locked one "rrggbbL". */
+const spell = (route: Route, { page, ink, swatches }: Look): string =>
+  `#/${route}/${page.slice(1)}/${ink.slice(1)}/${swatches
     .map(({ hex, locked }) => `${hex.slice(1)}${locked ? "L" : ""}`)
     .join("-")}`;
 
@@ -84,7 +88,8 @@ let pending: ReturnType<typeof setTimeout> | undefined;
 function write(): void {
   clearTimeout(pending);
   pending = undefined;
-  if (here()) history.replaceState(depth, "", spell(look));
+  const route = here();
+  if (route !== undefined) history.replaceState(depth, "", spell(route, look));
 }
 
 /**
@@ -99,14 +104,15 @@ function put(change: Partial<Look>, slot?: number | "ink" | "page"): void {
     next.ink !== look.ink ||
     next.swatches.some(({ id, hex }) => look.swatches.find((s) => s.id === id)?.hex !== hex);
   const dragging = slot !== undefined && last?.slot === slot && at - last.at < DRAG_MS;
-  const step = recoloured && !dragging && here();
+  const route = here();
+  const step = recoloured && !dragging && route !== undefined;
   // The entry about to be left may still wait for its last change.
   if (step && pending !== undefined) write();
   look = next;
   if (recoloured) last = { slot, at };
   if (step) {
     depth += 1;
-    history.pushState(depth, "", spell(look));
+    history.pushState(depth, "", spell(route, look));
   } else pending ??= setTimeout(write, WRITE_MS);
 }
 
@@ -114,7 +120,7 @@ function put(change: Partial<Look>, slot?: number | "ink" | "page"): void {
 addEventListener("popstate", () => {
   clearTimeout(pending);
   pending = last = undefined;
-  if (!here()) return;
+  if (here() === undefined) return;
   depth = depthHere();
   look = parse(location.hash, look.swatches) ?? look;
   write();
@@ -143,6 +149,9 @@ export const palette: {
     return look.page;
   },
 };
+
+/** The address of a dashboard with the palette as it is now. */
+export const addressOf = (route: Route): string => spell(route, look);
 
 /** The builder's side of the same state; charts only read `palette`. */
 export const editor = {

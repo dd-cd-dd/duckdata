@@ -1,0 +1,14 @@
+<script lang="ts">
+  import Page from "../palette/Page.svelte";
+  import Builder from "./builder/Section.svelte";
+  import Comparisons from "./comparisons/Section.svelte";
+</script>
+
+<Page
+  title="Categorical palette builder"
+  intro="Build a palette of seven colours and see how far apart they are. Everything here follows the palette, its order and the two page colours."
+  other={{ route: "categorical-palette-examples", link: "See the palette on real charts" }}
+>
+  <Builder />
+  <Comparisons />
+</Page>
