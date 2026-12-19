@@ -36,6 +36,7 @@ type FredTable = Literal[
     "series.observations",
     "series.series",
     "series._releases",
+    "series._catalog",
     "series._categories",
     "series._sources",
     "series._fred_tags",
