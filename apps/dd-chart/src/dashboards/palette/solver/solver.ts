@@ -1,7 +1,7 @@
 import * as highs from "./highs";
 import source from "./hook.js?raw";
 import { explore, type Alternative } from "./explore";
-import { fill, PASSES, type Answer, type Problem } from "./model";
+import { costs, fill, PASSES, type Answer, type Problem, type WayOut } from "./model";
 
 // What the solver's panel talks to. Opening it puts hook.js into the page, which starts HiGHS;
 // closing it takes both away again. What was downloaded stays, so opening it again loads nothing.
@@ -48,6 +48,8 @@ export type Progress =
 export type Found = Extract<Answer, { kind: "found" }> & {
   /** Found after the best colour: "failed" leaves that one as good as it was. */
   readonly alternatives: readonly Alternative[] | "looking" | "failed";
+  /** What each restriction costs, found last. */
+  readonly costs: readonly WayOut[] | "looking" | "failed";
 };
 
 /** The answer, or why there is none: `fill` never rejects. */
@@ -60,10 +62,11 @@ export type Filled =
 
 export interface Solver {
   /**
-   * Finds the missing colour, has `first` told of it, then looks for the alternatives. One at a
-   * time: it cancels the one before, so the last asked for wins.
+   * Finds the missing colour, then the alternatives, then what the restrictions cost; `told` gets
+   * what is known after each of the first two. One at a time: it cancels the one before, so the last
+   * asked for wins.
    */
-  readonly fill: (problem: Problem, first: (found: Found) => void) => Promise<Filled>;
+  readonly fill: (problem: Problem, told: (found: Found) => void) => Promise<Filled>;
   readonly cancel: () => void;
   /** For when the panel closes. The solver is of no more use after it; open another. */
   readonly close: () => void;
@@ -106,7 +109,7 @@ export function openSolver(listener: (progress: Progress) => void): Solver {
   };
 
   const solver: Solver = {
-    async fill(problem, first) {
+    async fill(problem, told) {
       if (closed) return { kind: "cancelled" };
       running?.abort();
       const mine = new AbortController();
@@ -129,20 +132,31 @@ export function openSolver(listener: (progress: Progress) => void): Solver {
         });
         signal.throwIfAborted();
         if (answer.kind !== "found") return answer;
-        first({ ...answer, alternatives: "looking" });
-        try {
-          // So that the colour is painted before the page is held again.
-          await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-          const alternatives = await explore(wide, answer.colour, (program, options) => {
-            signal.throwIfAborted();
-            return hook.solve(program, options, signal);
-          });
+        let found: Found = { ...answer, alternatives: "looking", costs: "looking" };
+        told(found);
+        // So that the colour is painted before the page is held again.
+        const painted = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        const solve = (program: highs.Program, options: highs.Options = {}) => {
           signal.throwIfAborted();
-          return { ...answer, alternatives };
-        } catch (error: unknown) {
-          if (signal.aborted) throw error;
-          return { ...answer, alternatives: "failed" };
-        }
+          return hook.solve(program, options, signal);
+        };
+        /** Undefined if it failed, which leaves what was found before as good as it was. */
+        const tried = async <T>(work: () => Promise<T>): Promise<T | undefined> => {
+          await painted();
+          try {
+            signal.throwIfAborted();
+            return await work();
+          } catch {
+            return undefined;
+          } finally {
+            signal.throwIfAborted();
+          }
+        };
+        const alternatives = await tried(() => explore(wide, answer.colour, solve));
+        found = { ...found, alternatives: alternatives ?? "failed" };
+        told(found);
+        const cost = await tried(() => costs(wide, answer.colour, solve));
+        return { ...found, costs: cost ?? "failed" };
       } catch (error: unknown) {
         return signal.aborted
           ? { kind: "cancelled" }

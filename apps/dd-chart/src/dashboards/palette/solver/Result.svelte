@@ -1,17 +1,10 @@
 <script lang="ts">
-  import { averageDistance, averageFrom, deltaE, type Hex } from "../colour";
+  import { averageFrom, deltaE, type Hex } from "../colour";
   import { hueBetween, hueOf, sampled } from "./candidates";
   import { MOST, type Alternative, type Kind } from "./explore";
-  import {
-    cost,
-    NAMES,
-    type Candidate,
-    type Change,
-    type Parameters,
-    type Problem,
-    type WayOut,
-  } from "./model";
+  import { compared, type Candidate, type Parameters, type Problem, type WayOut } from "./model";
   import type { Filled } from "./solver";
+  import Ways from "./Ways.svelte";
 
   // The colours found, to pick one from, and the one picked beside the one it replaces. Or why there
   // is none and what would let one in.
@@ -47,15 +40,6 @@
     onloosen: (way: WayOut) => void;
     onretry: () => void;
   } = $props();
-
-  const range = ([from, to]: readonly [number, number]) => `${String(from)}–${String(to)}`;
-  const described = (change: Change): string => {
-    const name = NAMES[change.restriction];
-    if (change.restriction === "h" || change.restriction === "c" || change.restriction === "l")
-      return `${name}: ${range(change.from)} to ${range(change.to)}`;
-    const unit = change.restriction === "hueWithin" ? "°" : " ΔE";
-    return `${name}: ${String(change.from)} to ${String(change.to)}${unit}`;
-  };
 
   /** The ways out, those first that only give back some of what was asked for in here. */
   const waysOut = $derived.by((): readonly WayOut[] => {
@@ -97,36 +81,9 @@
     average: signed(x.averageDistance - to.averageDistance, 1),
   });
   /** The same in words, for the one shown. */
-  const compared = $derived.by((): string | undefined => {
+  const words = $derived.by((): string | undefined => {
     const x = offered.find(({ hex }) => hex === shown);
-    if (x === undefined || best === undefined) return undefined;
-    const { parameters } = problem;
-    const than = (value: number, unit: "°" | " ΔE", words: readonly [string, string, string]) => {
-      const text = Math.abs(value).toFixed(unit === "°" ? 0 : 1);
-      const [more, less, same] = words;
-      return Number(text) === 0 ? same : `${text}${unit} ${value > 0 ? more : less}`;
-    };
-    const parts = [
-      ...(parameters.hue === "none"
-        ? []
-        : hueOf(x) === "none"
-          ? ["a grey"]
-          : [
-              than(x.hueAway - best.hueAway, "°", [
-                "further from the hue",
-                "closer to the hue",
-                "as close to the hue",
-              ]),
-            ]),
-      `average ${than(x.averageDistance - best.averageDistance, " ΔE", ["larger", "smaller", "the same"])}`,
-      // Only here are the two one number.
-      ...(parameters.priority.kind === "weighed" && parameters.priority.perDegree > 0
-        ? [
-            `${(cost(parameters, x.averageDistance, x.hueAway) - best.cost).toFixed(1)} worse in all`,
-          ]
-        : []),
-    ];
-    return `Against the best: ${parts.join(", ")}.`;
+    return x && best && `Against the best: ${compared(problem.parameters, x, best)}.`;
   });
 
   /** The figures of both colours, worked out the same way and apart from the solver's own. */
@@ -150,7 +107,6 @@
           name: "ΔE to the nearest of them",
           value: Math.min(...others.map((other) => deltaE(hex, other))).toFixed(1),
         },
-        { name: "Average ΔE of all seven", value: averageDistance([...others, hex]).toFixed(1) },
         { name: "ΔE to the page", value: deltaE(hex, page).toFixed(1) },
         { name: "ΔE to font & marker", value: deltaE(hex, ink).toFixed(1) },
         {
@@ -214,8 +170,8 @@
     {:else if alternatives === "looking"}
       Looking for other candidates…
     {:else if filled?.kind === "found"}
-      {#if compared !== undefined}
-        {compared}
+      {#if words !== undefined}
+        {words}
       {:else if best?.hex === removed}
         The best colour is the one taken out.
       {:else if filled.best}
@@ -235,27 +191,13 @@
   </div>
 
   {#if filled?.kind === "none"}
-    <ul class="space-y-2">
-      {#each waysOut.slice(0, 3) as way (way)}
-        <li class="flex items-center gap-2">
-          <span class="h-8 w-8 shrink-0" style:background={way.colour.hex}></span>
-          <span class="min-w-0 flex-1">
-            {#each way.changes as change (change.restriction)}
-              <span class="block">{described(change)}</span>
-            {/each}
-          </span>
-          <button
-            type="button"
-            class="cursor-pointer underline underline-offset-2"
-            aria-label="Loosen {way.changes.map(described).join(', ')}"
-            onclick={() => {
-              onloosen(way);
-              status?.focus();
-            }}>Loosen</button
-          >
-        </li>
-      {/each}
-    </ul>
+    <Ways
+      ways={waysOut.slice(0, 3)}
+      onloosen={(way: WayOut) => {
+        onloosen(way);
+        status?.focus();
+      }}
+    />
   {:else if waiting === undefined && (filled?.kind === "failed" || filled?.kind === "unfinished")}
     <button
       type="button"

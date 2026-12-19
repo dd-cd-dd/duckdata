@@ -4,6 +4,7 @@
   import Frame from "../Frame.svelte";
   import { editor } from "../palette.svelte";
   import Solver from "../solver/Panel.svelte";
+  import { weakest } from "../solver/weakest";
   import AxisRange from "./AxisRange.svelte";
   import ColourField from "./ColourField.svelte";
   import Export from "./Export.svelte";
@@ -159,16 +160,15 @@
           Each press makes a new one. Lock a swatch to keep it.
         {/if}
       </p>
-      <!-- Not `disabled`, which cannot hold the focus the solver's window gives back. -->
       <button
         type="button"
-        class={[
-          "w-full border border-(--ink) px-3 py-1.5 font-semibold",
-          free === 0 ? "cursor-default opacity-40" : "cursor-pointer",
-        ]}
+        class="w-full cursor-pointer border border-(--ink) px-3 py-1.5 font-semibold"
         aria-haspopup="dialog"
-        aria-disabled={free === 0}
-        onclick={() => (solving = editor.free.at(-1)?.id)}>Fill a missing colour…</button
+        onclick={() => {
+          const { swatches, page, ink } = editor;
+          const among = free === 0 ? swatches : editor.free;
+          solving = weakest(among, swatches, page, ink)?.swatch.id;
+        }}>Fill a missing colour…</button
       >
       <div class="space-y-2 border-t border-(--rule) pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2">

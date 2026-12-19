@@ -138,19 +138,13 @@
           />
           Lock
         </label>
-        <!-- Not `disabled`, which cannot hold the focus the solver's window gives back. -->
         <button
           type="button"
-          class={[
-            "underline underline-offset-2",
-            swatch.locked ? "cursor-default opacity-40" : "cursor-pointer",
-          ]}
+          class="cursor-pointer underline underline-offset-2"
           aria-haspopup="dialog"
           aria-label="Replace colour {i + 1}"
-          aria-disabled={swatch.locked}
-          title={swatch.locked ? "Unlock it to replace it" : undefined}
           onclick={() => {
-            if (!swatch.locked) onreplace(swatch.id);
+            onreplace(swatch.id);
           }}>Replace…</button
         >
         <p class="border-t border-(--rule) pt-1.5 tabular-nums">
@@ -173,5 +167,15 @@
         onclick={() => (editor.swatches = sort(swatches))}>{name}</button
       >
     {/each}
+    <!-- Not `disabled`, which would drop the focus at the last step. -->
+    <button
+      type="button"
+      class={[
+        "ml-auto underline underline-offset-2",
+        editor.steps === 0 ? "cursor-default opacity-40" : "cursor-pointer",
+      ]}
+      aria-disabled={editor.steps === 0}
+      onclick={() => editor.undo()}>Undo the last colour change</button
+    >
   </p>
 </div>

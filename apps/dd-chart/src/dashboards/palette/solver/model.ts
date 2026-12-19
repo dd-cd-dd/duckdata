@@ -1,4 +1,4 @@
-import type { Axis, Space } from "../builder/space";
+import { LIMIT, type Axis, type Space } from "../builder/space";
 import { deltaE, type Hex } from "../colour";
 import {
   degrees,
@@ -135,6 +135,37 @@ export interface Model {
   readonly spacing: number;
 }
 
+/** A colour against another in words, such as "3° further from the hue, average 0.5 ΔE larger". */
+export function compared(parameters: Parameters, x: Candidate, to: Candidate): string {
+  const than = (value: number, unit: string, words: readonly [string, string, string]): string => {
+    const text = Math.abs(value).toFixed(unit === "°" ? 0 : 1);
+    const [more, less, same] = words;
+    return Number(text) === 0 ? same : `${text}${unit} ${value > 0 ? more : less}`;
+  };
+  const { hue, priority } = parameters;
+  const worse =
+    cost(parameters, x.averageDistance, x.hueAway) -
+    cost(parameters, to.averageDistance, to.hueAway);
+  return [
+    ...(hue === "none"
+      ? []
+      : hueOf(x) === "none"
+        ? ["a grey"]
+        : [
+            than(x.hueAway - to.hueAway, "°", [
+              "further from the hue",
+              "closer to the hue",
+              "as close to the hue",
+            ]),
+          ]),
+    `average ${than(x.averageDistance - to.averageDistance, " ΔE", ["larger", "smaller", "the same"])}`,
+    // Only here are the two one number.
+    ...(priority.kind === "weighed" && priority.perDegree > 0
+      ? [than(worse, "", ["worse in all", "better in all", "as good in all"])]
+      : []),
+  ].join(", ");
+}
+
 /** More than any two colours of a screen are apart: the furthest, a green and a blue, are 119.5. */
 const FURTHEST = 120;
 
@@ -265,6 +296,32 @@ export type Answer =
 export const misses = ({ breaks }: Candidate): number =>
   [...breaks.values()].reduce((sum, d) => sum + d, 0);
 
+/** What has to change for this colour, which breaks something, to be allowed. */
+function wayOut(parameters: Parameters, colour: Candidate): WayOut {
+  let next = parameters;
+  const changes = [...colour.breaks.keys()].map((restriction): Change => {
+    if (restriction === "h" || restriction === "c" || restriction === "l") {
+      const from = parameters.space[restriction];
+      const value = colour[restriction];
+      const below = restriction === "h" ? hueBetween(value, from[0]) : from[0] - value;
+      const above = restriction === "h" ? hueBetween(value, from[1]) : value - from[1];
+      const down = restriction === "h" ? below <= above : below > 0;
+      let to: Space[Axis] = down ? [Math.floor(value), from[1]] : [from[0], Math.ceil(value)];
+      // Rounded, the ends of a hue range that leaves out under a degree meet or pass: every hue.
+      if (restriction === "h" && Math.max(below, above) < 1) to = [0, 360];
+      next = { ...next, space: { ...next.space, [restriction]: to } };
+      return { restriction, from, to };
+    }
+    const value = { ...colour, apart: colour.leastDistance, hueWithin: colour.hueAway }[
+      restriction
+    ];
+    const to = restriction === "hueWithin" ? Math.ceil(value) : Math.floor(value);
+    next = { ...next, [restriction]: to };
+    return { restriction, from: parameters[restriction], to };
+  });
+  return { changes, parameters: next, colour };
+}
+
 /** What the nearest colours left out break: the fewest restrictions first, then the least change. */
 function waysOut({ problem: { parameters }, candidates }: Model): readonly WayOut[] {
   const fewest = candidates.reduce((least, { breaks }) => Math.min(least, breaks.size), Infinity);
@@ -277,30 +334,7 @@ function waysOut({ problem: { parameters }, candidates }: Model): readonly WayOu
   }
   return [...nearest.values()]
     .toSorted((a, b) => misses(a) - misses(b))
-    .map((colour) => {
-      let next = parameters;
-      const changes = [...colour.breaks.keys()].map((restriction): Change => {
-        if (restriction === "h" || restriction === "c" || restriction === "l") {
-          const from = parameters.space[restriction];
-          const value = colour[restriction];
-          const below = restriction === "h" ? hueBetween(value, from[0]) : from[0] - value;
-          const above = restriction === "h" ? hueBetween(value, from[1]) : value - from[1];
-          const down = restriction === "h" ? below <= above : below > 0;
-          let to: Space[Axis] = down ? [Math.floor(value), from[1]] : [from[0], Math.ceil(value)];
-          // Rounded, the ends of a hue range that leaves out under a degree meet or pass: every hue.
-          if (restriction === "h" && Math.max(below, above) < 1) to = [0, 360];
-          next = { ...next, space: { ...next.space, [restriction]: to } };
-          return { restriction, from, to };
-        }
-        const value = { ...colour, apart: colour.leastDistance, hueWithin: colour.hueAway }[
-          restriction
-        ];
-        const to = restriction === "hueWithin" ? Math.ceil(value) : Math.floor(value);
-        next = { ...next, [restriction]: to };
-        return { restriction, from: parameters[restriction], to };
-      });
-      return { changes, parameters: next, colour };
-    });
+    .map((colour) => wayOut(parameters, colour));
 }
 
 /** HiGHS's outcome for the model's program, back as a colour or as what stands in its way. */
@@ -321,6 +355,16 @@ const FINE = { spacing: 0.5, most: 40 } as const;
 /** Where nothing fits, the samples refined around for each restriction, then as finely as above. */
 const PER_RESTRICTION = { most: 40, fine: 8 } as const;
 
+/** The least cost a colour may have that is no further than `reach` from this one, about. */
+function bound(parameters: Parameters, x: Candidate, reach: number): number {
+  // Near grey a small move may turn the hue to any other.
+  const nearGrey = x.c - reach * unit.c(x.c) < GREY;
+  const hueAway = nearGrey ? 0 : Math.max(0, x.hueAway - degrees(reach, x.c));
+  // The average moves about half as far as the colour, which nears only some of the others.
+  const closer = parameters.average === "least" ? -reach / 2 : reach / 2;
+  return cost(parameters, x.averageDistance + closer, hueAway);
+}
+
 /**
  * The same program with more samples, a third of the spacing apart, wherever a better colour than
  * the answer may have slipped between two of them: around the samples that a move of 0.8 of the
@@ -336,15 +380,7 @@ export function refine({ problem, candidates, spacing }: Model, answer: Answer):
   const reach = 0.8 * spacing;
   const promising = candidates
     .filter(({ breaks }) => [...breaks.values()].every((by) => by <= reach))
-    .map((x) => {
-      if (found === undefined) return { x, bound: 0 };
-      // Near grey a small move may turn the hue to any other.
-      const nearGrey = x.c - reach * unit.c(x.c) < GREY;
-      const hueAway = nearGrey ? 0 : Math.max(0, x.hueAway - degrees(reach, x.c));
-      // The average moves about half as far as the colour, which nears only some of the others.
-      const closer = problem.parameters.average === "least" ? -reach / 2 : reach / 2;
-      return { x, bound: cost(problem.parameters, x.averageDistance + closer, hueAway) };
-    })
+    .map((x) => ({ x, bound: found === undefined ? 0 : bound(problem.parameters, x, reach) }))
     .filter(({ bound }) => found === undefined || bound < found.cost)
     .toSorted((a, b) => a.bound + misses(a.x) - b.bound - misses(b.x))
     .slice(0, MOST)
@@ -387,13 +423,13 @@ export const PASSES = 1 + REFINED;
 /**
  * Fills the missing colour: builds the program, has it solved, and refines and solves it again.
  * `solve` is highs.ts's, or anything that takes a program and gives HiGHS's outcome. `wide` is the
- * first program, over the whole solid, and `model` the last.
+ * first program, over the whole solid, unless given one, and `model` the last.
  */
 export async function fill(
   problem: Problem,
   solve: (program: SparseProgram) => Promise<Outcome>,
+  wide = build(problem, SPACING),
 ): Promise<{ readonly answer: Answer; readonly model: Model; readonly wide: Model }> {
-  const wide = build(problem, SPACING);
   let model = wide;
   let answer = read(model, await solve(model.program));
   for (let i = 0; i < REFINED; i++) {
@@ -404,4 +440,59 @@ export async function fill(
     [model, answer] = [finer, next];
   }
   return { answer, model, wide };
+}
+
+/**
+ * What each restriction costs: for every one that stands in the way of a better colour than `best`,
+ * the best without it and how far it would have to give, the dearest first. Each is the program of
+ * `fill` again without that restriction's row, on the samples of `wide`, then refined.
+ */
+export async function costs(
+  { problem, candidates, spacing }: Model,
+  best: Candidate,
+  solve: (program: SparseProgram) => Promise<Outcome>,
+): Promise<readonly WayOut[]> {
+  const { parameters } = problem;
+  const { space } = parameters;
+  const lifted: Readonly<Record<Restriction, Partial<Parameters>>> = {
+    h: { space: { ...space, h: [0, 360] } },
+    c: { space: { ...space, c: [0, LIMIT.c] } },
+    l: { space: { ...space, l: [0, LIMIT.l] } },
+    hueWithin: { hueWithin: 180 },
+    apart: { apart: 0 },
+    fromPage: { fromPage: 0 },
+    fromInk: { fromInk: 0 },
+  };
+  const reach = 0.8 * spacing;
+  const out: WayOut[] = [];
+  for (const one of RESTRICTIONS) {
+    // Most restrictions keep out nothing that could be better, which needs no solving.
+    const matters = candidates.some(
+      (x) =>
+        x.breaks.has(one) &&
+        [...x.breaks].every(([r, by]) => r === one || by <= reach) &&
+        bound(parameters, x, reach) < best.cost,
+    );
+    if (!matters) continue;
+    const without = { ...problem, parameters: { ...parameters, ...lifted[one] } };
+    const { answer } = await fill(
+      without,
+      solve,
+      modelled(
+        without,
+        candidates.map((x) =>
+          x.breaks.has(one)
+            ? { ...x, breaks: new Map([...x.breaks].filter(([r]) => r !== one)) }
+            : x,
+        ),
+        spacing,
+      ),
+    );
+    if (answer.kind !== "found") continue;
+    const colour = measured(problem, answer.colour);
+    // Less than the figures show is no cost, and nor is what finer samples alone would find.
+    if (colour.breaks.size > 0 && best.cost - colour.cost >= 0.05)
+      out.push(wayOut(parameters, colour));
+  }
+  return out.toSorted((a, b) => a.colour.cost - b.colour.cost);
 }
