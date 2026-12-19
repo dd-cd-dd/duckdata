@@ -1,13 +1,14 @@
 <script lang="ts">
   import { averageDistance, averageFrom, deltaE, type Hex } from "../colour";
   import { hueBetween, hueOf, sampled } from "./candidates";
-  import { NAMES, type Change, type Problem, type WayOut } from "./model";
+  import { NAMES, type Change, type Parameters, type Problem, type WayOut } from "./model";
   import type { Filled } from "./solver";
 
   // The colour found beside the one it replaces, or why there is none and what would let one in.
   let {
     removed,
     problem,
+    starting,
     filled,
     waiting,
     onloosen,
@@ -15,6 +16,8 @@
   }: {
     removed: Hex;
     problem: Problem;
+    /** The parameters before any was changed. */
+    starting: Parameters;
     /** The last answer for this slot; while waiting, to the parameters as they were. */
     filled: Filled | undefined;
     /** What is being waited for. */
@@ -23,8 +26,7 @@
     onretry: () => void;
   } = $props();
 
-  const range = ([from, to]: readonly [number, number]) =>
-    `${String(Math.round(from))}–${String(Math.round(to))}`;
+  const range = ([from, to]: readonly [number, number]) => `${String(from)}–${String(to)}`;
   const described = (change: Change): string => {
     const name = NAMES[change.restriction];
     if (change.restriction === "h" || change.restriction === "c" || change.restriction === "l")
@@ -32,6 +34,19 @@
     const unit = change.restriction === "hueWithin" ? "°" : " ΔE";
     return `${name}: ${String(change.from)} to ${String(change.to)}${unit}`;
   };
+
+  /** The ways out, those first that only give back some of what was asked for in here. */
+  const waysOut = $derived.by((): readonly WayOut[] => {
+    if (filled?.kind !== "none") return [];
+    const { parameters } = problem;
+    const asked = ({ changes }: WayOut): boolean =>
+      changes.every(({ restriction: r }) =>
+        r === "h" || r === "c" || r === "l"
+          ? parameters.space[r].join() !== starting.space[r].join()
+          : parameters[r] !== starting[r],
+      );
+    return filled.waysOut.toSorted((a, b) => Number(asked(b)) - Number(asked(a)));
+  });
 
   /** Takes the focus from a button that goes away when it is pressed. */
   let status = $state<HTMLElement>();
@@ -111,7 +126,7 @@
         Time ran out. This colour fits, but a better one may exist.
       {/if}
     {:else if filled?.kind === "none"}
-      No colour fits all the restrictions.{filled.waysOut.length > 0
+      No colour fits all the restrictions.{waysOut.length > 0
         ? " Any one of these lets one in:"
         : " Loosen one of them."}
     {:else if filled?.kind === "unfinished"}
@@ -123,7 +138,7 @@
 
   {#if filled?.kind === "none"}
     <ul class="space-y-2">
-      {#each filled.waysOut.slice(0, 3) as way (way)}
+      {#each waysOut.slice(0, 3) as way (way)}
         <li class="flex items-center gap-2">
           <span class="h-8 w-8 shrink-0" style:background={way.colour.hex}></span>
           <span class="min-w-0 flex-1">

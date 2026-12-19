@@ -31,11 +31,13 @@
   /** What differs from the starting parameters, which depend on the colour taken out. */
   let changes = $state.raw<Partial<Parameters>>({});
 
-  const problem = $derived.by((): Problem => {
-    const others = swatches.filter((s) => s !== missing).map((s) => s.hex);
-    const { page, ink } = editor;
-    const parameters = { ...startingParameters(space, missing.hex, others), ...changes };
-    return { others, page, ink, parameters };
+  const others = $derived(swatches.filter((s) => s !== missing).map((s) => s.hex));
+  const starting = $derived(startingParameters(space, missing.hex, others));
+  const problem = $derived<Problem>({
+    others,
+    page: editor.page,
+    ink: editor.ink,
+    parameters: { ...starting, ...changes },
   });
 
   let solver = $state.raw<Solver>();
@@ -82,11 +84,15 @@
     if (hue !== undefined) changes = rest;
   }
 
+  /** Makes only the changes named: the other settings may have moved on since the answer. */
   function loosen({ changes: needed, parameters }: WayOut): void {
     for (const { restriction } of needed)
       changes =
         restriction === "h" || restriction === "c" || restriction === "l"
-          ? { ...changes, space: parameters.space }
+          ? {
+              ...changes,
+              space: { ...problem.parameters.space, [restriction]: parameters.space[restriction] },
+            }
           : { ...changes, [restriction]: parameters[restriction] };
   }
 
@@ -183,6 +189,7 @@
     <Result
       removed={missing.hex}
       {problem}
+      {starting}
       filled={last?.filled}
       {waiting}
       onloosen={loosen}

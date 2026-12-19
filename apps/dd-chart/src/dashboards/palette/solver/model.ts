@@ -61,11 +61,16 @@ export interface Parameters {
 /**
  * What the solver opens with: the closest hue to that of the colour taken out, then the least
  * average distance to the others. That alone ends next to one of the others, or at the grey in the
- * middle of them all, so the colour also has to be as far from each of the others as they already
- * are from one another, up to 20, and to have some chroma: 30, or half of the most the space allows.
+ * middle of them all, so the colour also has to be as far from each of the others as they are from
+ * one another or as the one taken out was, whichever is more, up to 20: two near copies among the
+ * others do not allow a third. And it has to have some chroma: 30, or half of the most the space
+ * allows.
  */
 export function startingParameters(space: Space, removed: Hex, others: readonly Hex[]): Parameters {
-  const pairs = others.flatMap((a, i) => others.slice(i + 1).map((b) => deltaE(a, b)));
+  const closest = Math.min(
+    ...others.flatMap((a, i) => others.slice(i + 1).map((b) => deltaE(a, b))),
+  );
+  const own = Math.min(...others.map((other) => deltaE(removed, other)));
   const [least, most] = space.c;
   return {
     space: { ...space, c: [Math.max(least, Math.min(30, Math.floor(most / 2))), most] },
@@ -73,7 +78,7 @@ export function startingParameters(space: Space, removed: Hex, others: readonly 
     hueWithin: 180,
     average: "least",
     priority: { kind: "hue first", step: 5 },
-    apart: Math.floor(Math.min(20, ...pairs)),
+    apart: Math.floor(Math.min(20, Math.max(closest, own))),
     fromPage: 10,
     fromInk: 10,
   };
@@ -306,6 +311,8 @@ export function read(model: Model, outcome: Outcome): Answer {
 const MOST = 200;
 /** Samples closer together than this are refined by the screen's next colours, and only this many. */
 const FINE = { spacing: 0.5, most: 40 } as const;
+/** Where nothing fits, the samples refined around for each restriction, then as finely as above. */
+const PER_RESTRICTION = { most: 40, fine: 8 } as const;
 
 /**
  * The same program with more samples, a third of the spacing apart, wherever a better colour than
@@ -314,7 +321,8 @@ const FINE = { spacing: 0.5, most: 40 } as const;
  * nearest sample. Once the samples are about as close as the screen's own colours, the next colours
  * of the screen are taken instead; around the answer they always are. The other samples that the
  * answer beats are left out. Without an answer every sample stays, with more around those nearest to
- * being allowed and around the colours of the ways out.
+ * being allowed, around the colours of the ways out, and for each restriction around those that it
+ * alone keeps out, or nearly: so that every one that is enough by itself is found, and how little.
  */
 export function refine({ problem, candidates, spacing }: Model, answer: Answer): Model {
   const found = answer.kind === "found" ? answer.colour : undefined;
@@ -336,11 +344,23 @@ export function refine({ problem, candidates, spacing }: Model, answer: Answer):
     .map(({ x }) => x);
   const kept =
     found === undefined ? candidates : [found, ...promising.filter((colour) => colour !== found)];
-  const ways = answer.kind === "none" ? answer.waysOut.map(({ colour }) => colour) : [];
-  const finer =
-    spacing < FINE.spacing
-      ? [...promising.slice(0, FINE.most), ...ways].flatMap((colour) => neighbours(colour, 1))
-      : sampleAround([...promising, ...ways], spacing);
+  const fine = spacing < FINE.spacing;
+  const ways =
+    answer.kind === "none"
+      ? [
+          ...answer.waysOut.map(({ colour }) => colour),
+          ...RESTRICTIONS.flatMap((one) =>
+            candidates
+              .filter(({ breaks }) => [...breaks].every(([r, by]) => r === one || by <= reach))
+              .toSorted((a, b) => misses(a) - misses(b))
+              .slice(0, fine ? PER_RESTRICTION.fine : PER_RESTRICTION.most),
+          ),
+        ]
+      : [];
+  const centres = [...new Set([...promising.slice(0, fine ? FINE.most : MOST), ...ways])];
+  const finer = fine
+    ? centres.flatMap((colour) => neighbours(colour, 1))
+    : sampleAround(centres, spacing);
   const around = found === undefined ? [] : neighbours(found, 4);
   const added = new Map([...finer, ...around].map((colour) => [colour.hex, colour]));
   for (const { hex } of kept) added.delete(hex);

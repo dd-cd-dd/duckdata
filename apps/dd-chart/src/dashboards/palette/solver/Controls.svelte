@@ -20,6 +20,26 @@
     chroma.hcl(i * 10, 40, 70).hex(),
   ).join()})`;
 
+  /** What else holds the colour, in words, as those controls are folded away at first. */
+  const also = $derived.by((): string => {
+    const { space, hueWithin, priority, fromPage, fromInk } = parameters;
+    const [from, to] = space.h;
+    return [
+      priority.kind === "hue first"
+        ? `hue first, in steps of ${String(priority.step)}°`
+        : `a degree of hue worth ${String(priority.perDegree)} ΔE`,
+      ...(hueWithin < 180 ? [`at most ${String(hueWithin)}° from the hue`] : []),
+      // A range that ends where it begins holds every hue.
+      ...(from === to || (from === 0 && to === LIMIT.h)
+        ? []
+        : [`hue ${String(from)}–${String(to)}`]),
+      `chroma ${space.c.map(String).join("–")}`,
+      `lightness ${space.l.map(String).join("–")}`,
+      ...(fromPage > 0 ? [`at least ${String(fromPage)} ΔE from the page`] : []),
+      ...(fromInk > 0 ? [`at least ${String(fromInk)} ΔE from font & marker`] : []),
+    ].join("; ");
+  });
+
   /** What a slider needs to know; the number beside it takes the same range. */
   interface Amount {
     readonly name: string;
@@ -35,7 +55,8 @@
 </script>
 
 {#snippet amount({ name, unit, value, min = 0, max, step = 1, strip, set }: Amount)}
-  {@const shown = value?.toFixed(step < 1 ? 1 : 0) ?? ""}
+  {@const digits = step < 1 ? 1 : 0}
+  {@const shown = value?.toFixed(digits) ?? ""}
   <div class="space-y-1">
     <div class="flex items-center justify-between gap-3">
       <span>{name}</span>
@@ -49,7 +70,8 @@
           {step}
           value={shown}
           onchange={(event) => {
-            const typed = event.currentTarget.valueAsNumber;
+            // Rounded first: what is solved for is the number shown.
+            const typed = Number(event.currentTarget.valueAsNumber.toFixed(digits));
             if (!Number.isNaN(typed)) set(Math.min(max, Math.max(min, typed)));
             // Cleared, or cut back to what it already was: neither redraws anything.
             event.currentTarget.value = shown;
@@ -89,8 +111,8 @@
     })}
     <p class="text-xs">
       {#if parameters.hue === "none"}
-        The colour taken out is a grey, so no hue is closer than another. Move the slider to pick
-        one.
+        The colour taken out is a grey and has no hue, so only greys are close to it. Move the
+        slider to pick a hue.
       {:else if own}
         The hue of the colour taken out.
       {:else}
@@ -130,6 +152,8 @@
     },
   })}
 
+  <p class="text-xs">Also: {also}.</p>
+
   <details class="border-t border-(--rule) pt-3">
     <summary class="w-fit cursor-pointer">More restrictions</summary>
     <div class="mt-3 space-y-4">
@@ -155,7 +179,7 @@
       </fieldset>
       {#if parameters.priority.kind === "hue first"}
         {@render amount({
-          name: "Hues this close are a tie",
+          name: "Count the hue in steps of",
           unit: "°",
           value: parameters.priority.step,
           min: 1,
