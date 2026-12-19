@@ -1,4 +1,4 @@
-import { byAverageDistance, seven, type Hex, type Seven } from "./colour";
+import { byAverageDistance, parseHex, seven, type Hex, type Seven } from "./colour";
 import { START, generate } from "./builder/space";
 
 export interface Swatch {
@@ -9,26 +9,117 @@ export interface Swatch {
   readonly locked: boolean;
 }
 
-const START_SEED = 1;
-
-let swatches = $state.raw<Seven<Swatch>>(
-  seven(
-    byAverageDistance(
-      generate(START, [], { seed: START_SEED }).map((hex, id) => ({ id, hex, locked: false })),
-    ),
-  ),
-);
-const colors = $derived(seven(swatches.map((s) => s.hex)));
-/** A palette as it was before its colours changed. */
-interface Step {
-  readonly before: Seven<Swatch>;
-  /** The one swatch changed, unless it was the whole palette. */
-  readonly slot: number | undefined;
-  readonly at: number;
+/** All that is chosen here, and what a browser history entry holds. */
+interface Look {
+  readonly page: Hex;
+  readonly ink: Hex;
+  readonly swatches: Seven<Swatch>;
 }
-let steps = $state.raw<readonly Step[]>([]);
-let ink = $state<Hex>("#000000");
-let page = $state<Hex>("#ffffff");
+
+const START_SEED = 1;
+/** Changes of one colour closer together than this, as by a picker being dragged, are one step. */
+const DRAG_MS = 500;
+/** Browsers drop or refuse history calls beyond some 100 in 10 seconds, which a drag would reach. */
+const WRITE_MS = 200;
+
+const here = () => /^#\/palette(\/|$)/.test(location.hash);
+
+/** #/palette/<page>/<ink>/<seven colours joined by "-">, each "rrggbb" and a locked one "rrggbbL". */
+const spell = ({ page, ink, swatches }: Look): string =>
+  `#/palette/${page.slice(1)}/${ink.slice(1)}/${swatches
+    .map(({ hex, locked }) => `${hex.slice(1)}${locked ? "L" : ""}`)
+    .join("-")}`;
+
+/** What the hash spells, or undefined if that is no palette. Swatches take the ids of `known`. */
+function parse(hash: string, known: readonly Swatch[]): Look | undefined {
+  const read = (text: string) => (/^[0-9a-f]{6}$/i.test(text) ? parseHex(`#${text}`) : undefined);
+  const [, , page = "", ink = "", list = "", ...rest] = hash.split("/");
+  const [pageHex, inkHex] = [read(page), read(ink)];
+  const colours = list.split("-").flatMap((text) => {
+    const locked = text.endsWith("L");
+    const hex = read(locked ? text.slice(0, -1) : text);
+    return hex === undefined ? [] : [{ hex, locked }];
+  });
+  if (pageHex === undefined || inkHex === undefined || colours.length !== 7 || rest.length > 0)
+    return undefined;
+  // A colour still there is the same swatch; those that changed take the ids left, in order.
+  const left = [...known];
+  const same = colours.map(({ hex }) => {
+    const at = left.findIndex((s) => s.hex === hex);
+    return at < 0 ? undefined : left.splice(at, 1)[0]?.id;
+  });
+  return {
+    page: pageHex,
+    ink: inkHex,
+    swatches: seven(colours.map((c, i) => ({ ...c, id: same[i] ?? left.shift()?.id ?? i }))),
+  };
+}
+
+/** The history state of an entry is the number of changes of colour behind it. */
+function depthHere(): number {
+  const state: unknown = history.state;
+  return typeof state === "number" ? state : 0;
+}
+
+let look = $state.raw<Look>(
+  parse(location.hash, []) ?? {
+    page: "#ffffff",
+    ink: "#000000",
+    swatches: seven(
+      byAverageDistance(
+        generate(START, [], { seed: START_SEED }).map((hex, id) => ({ id, hex, locked: false })),
+      ),
+    ),
+  },
+);
+const swatches = $derived(look.swatches);
+const colors = $derived(seven(swatches.map((s) => s.hex)));
+let depth = $state(depthHere());
+
+/** The last change of colour: which one changed (none for the whole palette) and when. */
+let last: { readonly slot: number | "ink" | "page" | undefined; readonly at: number } | undefined;
+let pending: ReturnType<typeof setTimeout> | undefined;
+
+/** Brings the current history entry up to date with the palette. */
+function write(): void {
+  clearTimeout(pending);
+  pending = undefined;
+  if (here()) history.replaceState(depth, "", spell(look));
+}
+
+/**
+ * Sets the palette. A change of colour is a new history entry, so browser Back undoes it; order and
+ * locks are put back as easily by hand, and only update the entry.
+ */
+function put(change: Partial<Look>, slot?: number | "ink" | "page"): void {
+  const next = { ...look, ...change };
+  const at = performance.now();
+  const recoloured =
+    next.page !== look.page ||
+    next.ink !== look.ink ||
+    next.swatches.some(({ id, hex }) => look.swatches.find((s) => s.id === id)?.hex !== hex);
+  const dragging = slot !== undefined && last?.slot === slot && at - last.at < DRAG_MS;
+  const step = recoloured && !dragging && here();
+  // The entry about to be left may still wait for its last change.
+  if (step && pending !== undefined) write();
+  look = next;
+  if (recoloured) last = { slot, at };
+  if (step) {
+    depth += 1;
+    history.pushState(depth, "", spell(look));
+  } else pending ??= setTimeout(write, WRITE_MS);
+}
+
+// Back, Forward, a link or an edited address. Without colours in it, the palette stays as it was.
+addEventListener("popstate", () => {
+  clearTimeout(pending);
+  pending = last = undefined;
+  if (!here()) return;
+  depth = depthHere();
+  look = parse(location.hash, look.swatches) ?? look;
+  write();
+});
+write();
 
 /**
  * What every chart draws from, reactive wherever it is read in markup, $derived or $effect. A chart
@@ -46,27 +137,12 @@ export const palette: {
     return colors;
   },
   get ink() {
-    return ink;
+    return look.ink;
   },
   get page() {
-    return page;
+    return look.page;
   },
 };
-
-/**
- * Sets the palette, and remembers the one before if a colour changed: order and locks are put back
- * as easily by hand. A picker being dragged changes one swatch many times a second, as one step.
- */
-function put(next: Seven<Swatch>, slot?: number): void {
-  const before = swatches;
-  const at = performance.now();
-  const last = steps.at(-1);
-  if (next.some(({ id, hex }) => before.find((s) => s.id === id)?.hex !== hex)) {
-    const same = slot !== undefined && last?.slot === slot && at - last.at < 500;
-    steps = same ? [...steps.slice(0, -1), { ...last, at }] : [...steps, { before, slot, at }];
-  }
-  swatches = next;
-}
 
 /** The builder's side of the same state; charts only read `palette`. */
 export const editor = {
@@ -74,19 +150,24 @@ export const editor = {
     return swatches;
   },
   set swatches(next: readonly Swatch[]) {
-    put(seven(next));
+    put({ swatches: seven(next) });
   },
   /** How many changes of colour `undo` can take back. */
   get steps(): number {
-    return steps.length;
+    return depth;
   },
-  /** Puts back the palette from before the last change of colour; gives the id of the one changed. */
-  undo(): number | undefined {
-    const last = steps.at(-1);
-    if (last === undefined) return undefined;
-    steps = steps.slice(0, -1);
-    swatches = last.before;
-    return last.slot;
+  /** Goes back to before the last change of colour; gives the id of the swatch changed, if one was. */
+  async undo(): Promise<number | undefined> {
+    if (depth === 0) return undefined;
+    if (pending !== undefined) write();
+    const before = swatches;
+    await new Promise((done) => {
+      // After the listener above, which has put the colours back by then.
+      addEventListener("popstate", done, { once: true });
+      history.back();
+    });
+    const changed = swatches.filter((s) => before.find(({ id }) => id === s.id)?.hex !== s.hex);
+    return changed.length === 1 ? changed[0]?.id : undefined;
   },
   /** The swatches that are not locked, in their order. */
   get free(): readonly Swatch[] {
@@ -95,24 +176,26 @@ export const editor = {
   /** Changes one swatch where it stands. A colour chosen for it locks it: it is there to be kept. */
   change(id: number, change: { readonly hex: Hex } | { readonly locked: boolean }): void {
     put(
-      seven(
-        swatches.map((s) =>
-          s.id === id ? { ...s, ...("hex" in change ? { ...change, locked: true } : change) } : s,
+      {
+        swatches: seven(
+          swatches.map((s) =>
+            s.id === id ? { ...s, ...("hex" in change ? { ...change, locked: true } : change) } : s,
+          ),
         ),
-      ),
+      },
       id,
     );
   },
   get ink(): Hex {
-    return ink;
+    return look.ink;
   },
   set ink(next: Hex) {
-    ink = next;
+    put({ ink: next }, "ink");
   },
   get page(): Hex {
-    return page;
+    return look.page;
   },
   set page(next: Hex) {
-    page = next;
+    put({ page: next }, "page");
   },
 };

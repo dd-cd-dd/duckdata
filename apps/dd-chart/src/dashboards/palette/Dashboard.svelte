@@ -30,6 +30,12 @@
       for (const name of Object.keys(styles)) style.removeProperty(name);
     };
   });
+
+  // Back through the colours leaves the page where it is, so a chart can be watched as it changes.
+  $effect(() => {
+    history.scrollRestoration = "manual";
+    return () => (history.scrollRestoration = "auto");
+  });
 </script>
 
 <main class="mx-auto max-w-7xl space-y-14 px-4 pt-4 pb-16">

@@ -340,7 +340,9 @@
       <button
         type="button"
         class="cursor-pointer underline underline-offset-2"
-        onclick={() => go(editor.undo() ?? missing.id)}>Undo</button
+        onclick={async () => {
+          await go((await editor.undo()) ?? missing.id);
+        }}>Undo</button
       >
     {/if}
     <button

@@ -6,7 +6,7 @@ Reviewed 2026-12-19 at `#/palette`, on a dev server and a local production build
 
 **The page does what was asked.** The bubble plot has no overlap and no opacity, the report shows where the averages come from, and a solver window replaces one colour at a time with HiGHS from a CDN. `package.json` and `pnpm-lock.yaml` are unchanged since 59cf573.
 
-Two things limit it as a lab: a reload loses the work, and the default objective, used again and again, makes the palette less spread out.
+One thing limits it as a lab: the default objective, used again and again, makes the palette less spread out. A reload losing the work was the other, and is fixed since.
 
 "Checked" below means checked in this review. "Earlier" means measured by whoever built that part and not repeated.
 
@@ -56,7 +56,7 @@ Paths are under `src/dashboards/palette/`.
 
 ### Medium
 
-1. **A reload loses the palette.** `palette.svelte.ts`. Nothing is saved or put in the URL. Leaving for "All dashboards" and coming back keeps the colours but resets the colour space.
+1. **A reload resets the colour space.** `builder/Section.svelte`. Leaving for "All dashboards" and coming back does too. Fixed since the review: the colours, their order and locks are in the URL, and each change of colour is a browser history entry, which "Undo" goes back through.
 2. **The default objective pulls the palette together.** `solver/model.ts`. It is the one asked for. Earlier: replacing the three weakest colours in a row took the median average distance from 37.5 to 35.4, and to 44.4 with "As large as possible", which gives much more vivid colours. The closest two end up further apart either way.
 3. **The weekday chart tests five colours, not seven.** `states-weekdays/WeekdayBars.svelte`. Saturday's bar is tiny and Sunday's barely shows, so no chart of real data really tests colours 6 and 7.
 
