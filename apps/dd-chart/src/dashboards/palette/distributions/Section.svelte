@@ -21,7 +21,7 @@
 
 <Frame
   title="Distributions"
-  deck="Colours apart on violins, touching in a stack, and overlapping as see-through bubbles."
+  deck="Colours apart on violins, touching in a stack, and as bubbles from large to very small."
 >
   <div class="grid gap-x-8 gap-y-10 lg:grid-cols-2">
     <Plot
@@ -47,8 +47,8 @@
     </Plot>
     <div class="min-w-0 lg:col-span-2">
       <Plot
-        title="Home buyers, by state and sex"
-        note="One bubble per state and sex, its area the number of home-purchase loans in 2025. Loans to a man and a woman together are left out. HMDA."
+        title="Home buyers, by age and sex"
+        note="One bubble per age band and sex, its area the number of home-purchase loans in 2025. Loans to a man and a woman together are left out. HMDA."
         key={SEXES.map(({ name, slot }) => ({ name, colour: palette.colors[slot] }))}
         load={Promise.resolve(buyers)}
         height={480}

@@ -78,19 +78,18 @@ export const SEXES = [
 ] as const;
 
 export interface Buyers {
-  readonly state: string;
+  readonly age: string;
   readonly sex: (typeof SEXES)[number]["name"];
   readonly slot: (typeof SEXES)[number]["slot"];
   readonly loans: number;
-  /** Medians, in dollars. */
+  /** The median, in dollars. */
   readonly income: number;
-  readonly value: number;
 }
 
-/** Most loans first, so small bubbles are drawn over large ones. */
+/** Youngest first. */
 export const buyers: readonly Buyers[] = HOME_BUYERS.flatMap(
-  ([state, womenLoans, womenIncome, womenValue, menLoans, menIncome, menValue]): Buyers[] => [
-    { state, sex: "Women", slot: 0, loans: womenLoans, income: womenIncome, value: womenValue },
-    { state, sex: "Men", slot: 1, loans: menLoans, income: menIncome, value: menValue },
+  ([age, womenLoans, womenIncome, menLoans, menIncome]): Buyers[] => [
+    { age, sex: "Women", slot: 0, loans: womenLoans, income: womenIncome },
+    { age, sex: "Men", slot: 1, loans: menLoans, income: menIncome },
   ],
-).toSorted((a, b) => b.loans - a.loans);
+);
