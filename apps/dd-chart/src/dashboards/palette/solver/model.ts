@@ -1,0 +1,353 @@
+import type { Axis, Space } from "../builder/space";
+import { deltaE, type Hex } from "../colour";
+import {
+  degrees,
+  GREY,
+  hueBetween,
+  hueOf,
+  sampled,
+  sampleAround,
+  sampleSolid,
+  unit,
+  type Hue,
+  type Sampled,
+} from "./candidates";
+import type { Outcome, SparseProgram, Status } from "./highs";
+
+// One missing colour as a program HiGHS can solve. CIEDE2000 is neither linear nor convex, so it
+// cannot be a formula in one: the colours are sampled, their distances are worked out beforehand,
+// and the program only chooses. Each sample is a column x that is 1 if it is the colour and 0 if
+// not, and the rows are:
+//
+//   chosen                       the x of all samples add up to 1
+//   one per restriction          the x of the samples that break it add up to 0
+//
+// The objective adds up x times the sample's cost. Written as "the distance of the chosen colour is
+// at least 15", a restriction would also admit half of a colour too near and half of one far away,
+// which HiGHS then has to branch on; as a sum over the samples that break it, there is no such
+// half and the first relaxation already has the answer.
+
+/** What the solver is asked for. Distances are CIEDE2000, hues degrees. */
+export interface Parameters {
+  /** The limits of the builder: hue, chroma and lightness. */
+  readonly space: Space;
+  /** The hue to stay closest to: unless changed, that of the colour taken out. */
+  readonly hue: Hue;
+  /** The furthest the colour may be from that hue; 180 allows every hue, and greys. */
+  readonly hueWithin: number;
+  /** Whether the average distance to the other colours should be the least there is or the greatest. */
+  readonly average: "least" | "greatest";
+  /**
+   * How closeness in hue and average distance make one order.
+   *
+   * "hue first": a colour closer in hue always wins, and the average distance decides between equals.
+   * Hardly two colours have exactly the same hue, so equal means within the same `step` of degrees,
+   * at least 1: at 5, colours 0 to 5 degrees away tie, then those 5 to 10 away.
+   *
+   * "weighed": each degree away from the hue is worth `perDegree` of average distance. At 0 the hue
+   * plays no part but for `hueWithin`.
+   */
+  readonly priority:
+    | { readonly kind: "hue first"; readonly step: number }
+    | { readonly kind: "weighed"; readonly perDegree: number };
+  /** The least distance to each of the other colours. */
+  readonly apart: number;
+  /** The least distance to the page and to the ink. */
+  readonly fromPage: number;
+  readonly fromInk: number;
+}
+
+/**
+ * What the solver opens with: the closest hue to that of the colour taken out, then the least
+ * average distance to the others. That alone ends next to one of the others, or at the grey in the
+ * middle of them all, so the colour also has to be as far from each of the others as they already
+ * are from one another, up to 20, and to have some chroma: 30, or half of the most the space allows.
+ */
+export function startingParameters(space: Space, removed: Hex, others: readonly Hex[]): Parameters {
+  const pairs = others.flatMap((a, i) => others.slice(i + 1).map((b) => deltaE(a, b)));
+  const [least, most] = space.c;
+  return {
+    space: { ...space, c: [Math.max(least, Math.min(30, Math.floor(most / 2))), most] },
+    hue: hueOf(sampled(removed)),
+    hueWithin: 180,
+    average: "least",
+    priority: { kind: "hue first", step: 5 },
+    apart: Math.floor(Math.min(20, ...pairs)),
+    fromPage: 10,
+    fromInk: 10,
+  };
+}
+
+export interface Problem {
+  readonly others: readonly Hex[];
+  readonly page: Hex;
+  readonly ink: Hex;
+  readonly parameters: Parameters;
+}
+
+export interface Candidate extends Sampled {
+  /** To each of the other colours, in their order. */
+  readonly distances: readonly number[];
+  readonly averageDistance: number;
+  readonly leastDistance: number;
+  readonly fromPage: number;
+  readonly fromInk: number;
+  /** Degrees from the hue asked for; 180 for a grey, unless a grey was asked for. */
+  readonly hueAway: number;
+  /** What the solver makes the least of. */
+  readonly cost: number;
+  /**
+   * The restrictions it breaks, each with about how far it is from keeping to it in CIEDE2000
+   * units, so that degrees and lightness compare. The solver may only choose one that breaks none.
+   */
+  readonly breaks: ReadonlyMap<Restriction, number>;
+}
+
+/** The parameters that rule colours out. */
+export type Restriction = Axis | "hueWithin" | "apart" | "fromPage" | "fromInk";
+const RESTRICTIONS = ["h", "c", "l", "hueWithin", "apart", "fromPage", "fromInk"] as const;
+
+export interface Model {
+  readonly problem: Problem;
+  /** In the order of the program's columns. */
+  readonly candidates: readonly Candidate[];
+  readonly program: SparseProgram;
+  /** CIEDE2000 units between neighbours where the sampling is finest, about. */
+  readonly spacing: number;
+}
+
+/** The average distance and the hue in one number: the less the better. */
+function cost({ average, priority }: Parameters, averageDistance: number, hueAway: number): number {
+  const distance = average === "least" ? averageDistance : 100 - averageDistance;
+  // No average distance is over 100, so one whole step of hue at 101 outweighs any of it.
+  return priority.kind === "weighed"
+    ? distance + priority.perDegree * hueAway
+    : distance + 101 * Math.floor(hueAway / Math.max(1, priority.step));
+}
+
+function measured({ others, page, ink, parameters }: Problem, colour: Sampled): Candidate {
+  const { space, hueWithin, apart } = parameters;
+  const distances = others.map((other) => deltaE(colour.hex, other));
+  const averageDistance = distances.reduce((sum, d) => sum + d, 0) / Math.max(1, distances.length);
+  const leastDistance = Math.min(...distances);
+  const fromPage = deltaE(colour.hex, page);
+  const fromInk = deltaE(colour.hex, ink);
+  const hueAway = hueBetween(hueOf(colour), parameters.hue);
+  const breaks = new Map<Restriction, number>();
+  const [from, to] = space.h;
+  if (from < to ? colour.h < from || colour.h > to : colour.h < from && colour.h > to)
+    breaks.set(
+      "h",
+      Math.min(hueBetween(colour.h, from), hueBetween(colour.h, to)) / degrees(1, colour.c),
+    );
+  for (const axis of ["c", "l"] as const) {
+    const outside = Math.max(space[axis][0] - colour[axis], colour[axis] - space[axis][1]);
+    if (outside > 0) breaks.set(axis, outside / unit[axis](colour[axis]));
+  }
+  if (hueAway > hueWithin) breaks.set("hueWithin", (hueAway - hueWithin) / degrees(1, colour.c));
+  if (leastDistance < apart) breaks.set("apart", apart - leastDistance);
+  if (fromPage < parameters.fromPage) breaks.set("fromPage", parameters.fromPage - fromPage);
+  if (fromInk < parameters.fromInk) breaks.set("fromInk", parameters.fromInk - fromInk);
+  return {
+    ...colour,
+    distances,
+    averageDistance,
+    leastDistance,
+    fromPage,
+    fromInk,
+    hueAway,
+    cost: cost(parameters, averageDistance, hueAway),
+    breaks,
+  };
+}
+
+function modelled(problem: Problem, candidates: readonly Candidate[], spacing: number): Model {
+  const rows = [
+    candidates.map((_, i) => i),
+    ...RESTRICTIONS.map((r) => candidates.flatMap(({ breaks }, i) => (breaks.has(r) ? [i] : []))),
+  ];
+  const starts = [0];
+  for (const row of rows) starts.push((starts.at(-1) ?? 0) + row.length);
+  const numCols = candidates.length;
+  const sums = Float64Array.from(rows, (_, i) => (i === 0 ? 1 : 0));
+  return {
+    problem,
+    candidates,
+    spacing,
+    program: {
+      numCols,
+      numRows: rows.length,
+      sense: "minimise",
+      colCost: Float64Array.from(candidates, (x) => x.cost),
+      colLower: new Float64Array(numCols),
+      colUpper: new Float64Array(numCols).fill(1),
+      rowLower: sums,
+      rowUpper: sums,
+      matrix: {
+        format: "csr",
+        numRows: rows.length,
+        numCols,
+        starts: Int32Array.from(starts),
+        indices: Int32Array.from(rows.flat()),
+        values: new Float64Array(starts.at(-1) ?? 0).fill(1),
+      },
+      integrality: new Int32Array(numCols).fill(1),
+    },
+  };
+}
+
+/** The program over samples of every colour a screen shows, about `spacing` CIEDE2000 units apart. */
+export const build = (problem: Problem, spacing: number): Model =>
+  modelled(
+    problem,
+    sampleSolid(problem.parameters.space, problem.parameters.hue, spacing).map((colour) =>
+      measured(problem, colour),
+    ),
+    spacing,
+  );
+
+/** One parameter that is in the way, as it is and as it would have to be, in whole numbers. */
+export type Change =
+  | {
+      readonly restriction: Exclude<Restriction, Axis>;
+      readonly from: number;
+      readonly to: number;
+    }
+  | {
+      readonly restriction: Axis;
+      readonly from: Space[Axis];
+      readonly to: Space[Axis];
+    };
+
+/** Changes that together, and no fewer of them, let a colour in. */
+export interface WayOut {
+  readonly changes: readonly Change[];
+  /** The parameters with the changes made, ready to solve again. */
+  readonly parameters: Parameters;
+  /** A colour they let in. */
+  readonly colour: Candidate;
+}
+
+export type Answer =
+  /** `best` is false if the time ran out first: the colour keeps to every restriction all the same. */
+  | { readonly kind: "found"; readonly colour: Candidate; readonly best: boolean }
+  /** No colour keeps to every restriction: each way out alone is enough, the smallest change first. */
+  | { readonly kind: "none"; readonly waysOut: readonly WayOut[] }
+  /** HiGHS ended without saying either. */
+  | { readonly kind: "unfinished"; readonly status: Status };
+
+const misses = ({ breaks }: Candidate): number =>
+  [...breaks.values()].reduce((sum, d) => sum + d, 0);
+
+/** What the nearest colours left out break: the fewest restrictions first, then the least change. */
+function waysOut({ problem: { parameters }, candidates }: Model): readonly WayOut[] {
+  const fewest = candidates.reduce((least, { breaks }) => Math.min(least, breaks.size), Infinity);
+  const nearest = new Map<string, Candidate>();
+  for (const colour of candidates) {
+    if (colour.breaks.size !== fewest) continue;
+    const key = [...colour.breaks.keys()].join();
+    const other = nearest.get(key);
+    if (other === undefined || misses(colour) < misses(other)) nearest.set(key, colour);
+  }
+  return [...nearest.values()]
+    .toSorted((a, b) => misses(a) - misses(b))
+    .map((colour) => {
+      let next = parameters;
+      const changes = [...colour.breaks.keys()].map((restriction): Change => {
+        if (restriction === "h" || restriction === "c" || restriction === "l") {
+          const from = parameters.space[restriction];
+          const value = colour[restriction];
+          const below = restriction === "h" ? hueBetween(value, from[0]) : from[0] - value;
+          const above = restriction === "h" ? hueBetween(value, from[1]) : value - from[1];
+          const down = restriction === "h" ? below <= above : below > 0;
+          let to: Space[Axis] = down ? [Math.floor(value), from[1]] : [from[0], Math.ceil(value)];
+          // Rounded, the ends of a hue range that leaves out under a degree meet or pass: every hue.
+          if (restriction === "h" && Math.max(below, above) < 1) to = [0, 360];
+          next = { ...next, space: { ...next.space, [restriction]: to } };
+          return { restriction, from, to };
+        }
+        const value = { ...colour, apart: colour.leastDistance, hueWithin: colour.hueAway }[
+          restriction
+        ];
+        const to = restriction === "hueWithin" ? Math.ceil(value) : Math.floor(value);
+        next = { ...next, [restriction]: to };
+        return { restriction, from: parameters[restriction], to };
+      });
+      return { changes, parameters: next, colour };
+    });
+}
+
+/** HiGHS's outcome for the model's program, back as a colour or as what stands in its way. */
+export function read(model: Model, outcome: Outcome): Answer {
+  if (!outcome.solved)
+    return outcome.status === "infeasible" || outcome.status === "unbounded or infeasible"
+      ? { kind: "none", waysOut: waysOut(model) }
+      : { kind: "unfinished", status: outcome.status };
+  const colour = model.candidates[outcome.values.findIndex((x) => x > 0.5)];
+  if (colour === undefined) throw new Error("HiGHS chose no colour");
+  return { kind: "found", colour, best: outcome.status === "optimal" };
+}
+
+/** The most samples a program is refined around: the time grows with it, the answer hardly. */
+const MOST = 600;
+
+/**
+ * The same program with more samples, a third of the spacing apart, wherever a better colour than
+ * the answer may have slipped between two of them: around the samples that a move of 0.6 of the
+ * spacing, about the furthest a colour is from its nearest sample, might make both allowed and
+ * better. The other samples that the answer beats are left out. Without an answer every sample
+ * stays, with more around those nearest to being allowed and around the colours of the ways out.
+ */
+export function refine({ problem, candidates, spacing }: Model, answer: Answer): Model {
+  const found = answer.kind === "found" ? answer.colour : undefined;
+  const reach = 0.6 * spacing;
+  const promising = candidates
+    .filter(({ breaks }) => [...breaks.values()].every((by) => by <= reach))
+    .map((x) => {
+      if (found === undefined) return { x, bound: 0 };
+      // Near grey a small move may turn the hue to any other.
+      const nearGrey = x.c - reach * unit.c(x.c) < GREY;
+      const hueAway = nearGrey ? 0 : Math.max(0, x.hueAway - degrees(reach, x.c));
+      // The average moves about half as far as the colour, which nears only some of the others.
+      const closer = problem.parameters.average === "least" ? -reach / 2 : reach / 2;
+      return { x, bound: cost(problem.parameters, x.averageDistance + closer, hueAway) };
+    })
+    .filter(({ bound }) => found === undefined || bound < found.cost)
+    .toSorted((a, b) => a.bound + misses(a.x) - b.bound - misses(b.x))
+    .slice(0, MOST)
+    .map(({ x }) => x);
+  const kept =
+    found === undefined ? candidates : [found, ...promising.filter((colour) => colour !== found)];
+  const ways = answer.kind === "none" ? answer.waysOut.map(({ colour }) => colour) : [];
+  const known = new Set(kept.map(({ hex }) => hex));
+  const added = sampleAround([...promising, ...ways], spacing).filter(({ hex }) => !known.has(hex));
+  return modelled(
+    problem,
+    [...kept, ...added.map((colour) => measured(problem, colour))],
+    spacing / 3,
+  );
+}
+
+/** The spacing of the first program, and how often it is refined: 4, 1.3, then 0.4. */
+const SPACING = 4;
+const REFINED = 2;
+
+/**
+ * Fills the missing colour: builds the program, has it solved, and refines and solves it again.
+ * `solve` is highs.ts's, or anything that takes a program and gives HiGHS's outcome.
+ */
+export async function fill(
+  problem: Problem,
+  solve: (program: SparseProgram) => Promise<Outcome>,
+): Promise<{ readonly answer: Answer; readonly model: Model }> {
+  let model = build(problem, SPACING);
+  let answer = read(model, await solve(model.program));
+  for (let i = 0; i < REFINED; i++) {
+    const finer = refine(model, answer);
+    const next = read(finer, await solve(finer.program));
+    // An answer that could not be improved on in time still stands.
+    if (next.kind === "unfinished") break;
+    [model, answer] = [finer, next];
+  }
+  return { answer, model };
+}
