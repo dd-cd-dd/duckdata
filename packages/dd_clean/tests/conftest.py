@@ -2,9 +2,9 @@
 
 ``raw_lake`` is a clone of the session's migrated repo lake (the root conftest's ``hatched``) whose
 raw tables are written once a session as ``dd_scrape`` writes them (CES at its ``bls_table`` path,
-stamped by its ``stamp`` with its ``effective_date``; FRED's into the tables V16 declares, with the
-lineage its landing stamps), so ``dd_clean`` reads the real catalog, dtypes and lineage; only the
-rows are small. Every test writes to a clone of its own (``lake``).
+stamped by its ``stamp`` with its ``effective_date``; FRED's into the tables V15 and V16 declare,
+with the lineage its landing stamps), so ``dd_clean`` reads the real catalog, dtypes and lineage;
+only the rows are small. Every test writes to a clone of its own (``lake``).
 """
 
 import importlib.abc
@@ -21,8 +21,8 @@ import pytest
 from loguru import logger
 
 from dd_scrape.bls import CE, bls_table, effective_date, file_schema, stamp
-from dd_scrape.fred import series
-from duckdata import open_lake, table
+from dd_scrape.fred import catalog, series
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, table
 
 type Execute = Callable[[str], None]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
@@ -200,6 +200,12 @@ def _version(
     )  # fmt: skip
 
 
+FRED_RELEASES: Final[Mapping[str, int]] = {
+    "DFEDTARU": 18, "FYFSD": 86, "GDP": 53, "ICSA": 180, "IORB": 18, "PAYEMS": 50,
+    "REITMIQ027S": 52, "SP500": 321, "UNRATE": 50,
+}  # fmt: skip
+"""The release carrying each catalog series today: every seeded series, and UNRATE, which the
+catalog lists and nothing scrapes."""
 RAW_FRED: Final[Mapping[series.Table, pl.DataFrame]] = {
     "observations": pl.DataFrame(
         [
@@ -251,6 +257,18 @@ RAW_FRED: Final[Mapping[series.Table, pl.DataFrame]] = {
         schema=series.COLUMNS["series"],
         orient="row",
     ),
+    "release": pl.DataFrame(
+        [
+            (series_id, release,
+             *((None, None) if series_id == "SP500" else ("2020-01-01", series.LAST)),
+             f"Release {release}", True, None, None, _FRED_LANDED[1].date(), _FRED_LANDED[1],
+             FRED_RUNS[1])
+            for series_id, release in FRED_RELEASES.items()
+            if series_id != "UNRATE"
+        ],
+        schema=series.COLUMNS["release"],
+        orient="row",
+    ),
 }  # fmt: skip
 """``raw.fred.series``'s observations and metadata versions, one real quirk each: PAYEMS' value
 changed under one vintage between the two runs, revised, then withdrawn (``.``) and rebased
@@ -258,7 +276,91 @@ between its two versions; GDP's vintages either side of the end of daylight savi
 year dated its last day (FYFSD); a week dated its ending Saturday (ICSA); a series whose versions
 differ only in their ``frequency`` text (REITMIQ027S); a rate published the day before it applies
 (IORB); DFEDTARU's vintage older than its one version; and SP500, which ALFRED does not hold,
-pulled twice with a changed value."""
+pulled twice with a changed value. Each series' current release row, from ``FRED_RELEASES``."""
+type _Cell = str | int | bool | date | datetime | None
+FRED_CRAWL: Final = datetime(2026, 12, 1, 19, 12, 0, tzinfo=UTC)
+"""The seeded catalog crawl, before the second series run: every catalog row's ``dd_as_at_date``
+and ``dd_sourced_at``."""
+_LISTED: Final[Mapping[str, _Cell]] = {
+    "realtime_start": "2026-12-01", "realtime_end": "2026-12-01", "press_release": True,
+    "observation_start": "1776-07-04", "observation_end": "2026-11-30", "frequency": "Monthly",
+    "frequency_short": "M", "units": "Units", "units_short": "Units",
+    "seasonal_adjustment": "Not Seasonally Adjusted", "seasonal_adjustment_short": "NSA",
+    "last_updated": "2026-11-30 07:48:03-06", "popularity": 50, "group_popularity": 50,
+    EFFECTIVE_DATE: FRED_CRAWL.date(), AS_AT_DATE: FRED_CRAWL, SOURCED_AT: FRED_CRAWL,
+}  # fmt: skip
+"""A catalog item's fields the crawl lands that no test tells apart: one value for all."""
+
+
+def _catalog(name: catalog.Table, rows: Sequence[Mapping[str, _Cell]]) -> pl.DataFrame:
+    """``rows`` of ``raw.fred.catalog.<name>`` as the crawl lands them: a field not given is
+    ``_LISTED``'s, or null."""
+    columns: pl.Schema = catalog.SWEEPS[name].columns
+    return pl.DataFrame(
+        [{c: row.get(c, _LISTED.get(c)) for c in columns} for row in rows], schema=columns
+    )
+
+
+RAW_FRED_CATALOG: Final[Mapping[catalog.Table, pl.DataFrame]] = {
+    "releases": _catalog(
+        "releases",
+        [{"id": r, "name": f"Release {r}"} for r in sorted(set(FRED_RELEASES.values()))],
+    ),
+    "sources": _catalog(
+        "sources",
+        [
+            {"id": 1, "name": "Board of Governors of the Federal Reserve System (US)",
+             "link": "http://www.federalreserve.gov/"},
+            {"id": 18, "name": "U.S. Bureau of Economic Analysis", "link": "http://www.bea.gov/"},
+            {"id": 19, "name": "U.S. Department of the Treasury. Fiscal Service",
+             "link": "http://www.fiscal.treasury.gov/"},
+            {"id": 21, "name": "U.S. Employment and Training Administration",
+             "link": "http://www.doleta.gov/"},
+            {"id": 22, "name": "U.S. Bureau of Labor Statistics", "link": "http://www.bls.gov/"},
+            {"id": 57, "name": "S&P Dow Jones Indices LLC", "link": ""},  # FRED gives no link
+        ],
+    ),
+    "source_releases": _catalog(
+        "source_releases",
+        [
+            {"source_id": source, "id": release, "name": f"Release {release}"}
+            for source, release in ((1, 18), (1, 52), (18, 52), (18, 53), (19, 86), (21, 180),
+                                    (22, 50), (57, 321))
+        ],  # Z.1 (52) has two sources
+    ),
+    "release_series": _catalog(
+        "release_series",
+        [
+            {"release_id": release, "id": series_id, "title": f"{series_id}: a title"}
+            for series_id, release in FRED_RELEASES.items()
+        ],
+    ),
+    "category_children": _catalog(
+        "category_children",
+        [
+            {"category_id": parent, "id": category, "name": name, "parent_id": parent}
+            for category, name, parent in (
+                (32991, "Money, Banking, & Finance", 0), (22, "Interest Rates", 32991),
+                (10, "Population, Employment, & Labor Markets", 0),
+                (32992, "National Accounts", 0),
+            )
+        ],
+    ),
+    "category_series": _catalog(
+        "category_series",
+        [
+            {"category_id": category, "id": series_id, "title": f"{series_id}: a title"}
+            for series_id, category in (
+                ("DFEDTARU", 22), ("FYFSD", 32992), ("GDP", 32992), ("ICSA", 10), ("IORB", 22),
+                ("PAYEMS", 10), ("REITMIQ027S", 32992), ("SP500", 32991), ("UNRATE", 10),
+                ("UNRATE", 32992),  # filed twice
+            )
+        ],
+    ),
+}  # fmt: skip
+"""``raw.fred.catalog`` as one crawl lands it: each series of ``FRED_RELEASES`` on its release, the
+releases' sources (Z.1 with two, S&P with no link), and a category tree two levels deep with every
+series filed in it."""
 
 
 class NoPyarrow(importlib.abc.MetaPathFinder):
@@ -312,8 +414,8 @@ def raw_lake(
     hatched: tuple[Path, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[Path, str]:
-    """``hatched`` with ``RAW`` and ``RAW_FRED`` written once a session, as ``(root, database)``;
-    never written to afterwards (``lake`` clones it)."""
+    """``hatched`` with ``RAW``, ``RAW_FRED`` and ``RAW_FRED_CATALOG`` written once a session, as
+    ``(root, database)``; never written to afterwards (``lake`` clones it)."""
     root: Path = tmp_path_factory.mktemp("raw_lake")
     lake: tuple[Path, str] = (root, clone(hatched, root))
     with pytest.MonkeyPatch.context() as m:
@@ -323,9 +425,12 @@ def raw_lake(
                 con.register("src", df.lazy().collect_batches(lazy=True))
                 con.execute(f"create or replace table {bls_table(raw_name)} as from src")
                 con.unregister("src")
-            for n, df in RAW_FRED.items():  # V16 declares these
+            for name, df in (  # V15 and V16 declare these
+                *((table("raw", "fred.series", n), df) for n, df in RAW_FRED.items()),
+                *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
+            ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                con.execute(f"insert into {table('raw', 'fred.series', n)} by name from src")
+                con.execute(f"insert into {name} by name from src")
                 con.unregister("src")
     return lake
 
