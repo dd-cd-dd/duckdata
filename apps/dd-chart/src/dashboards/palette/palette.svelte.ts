@@ -1,5 +1,5 @@
-import { byAverageDistance, parseHex, seven, type Hex, type Seven } from "./colour";
-import { START, generate } from "./space";
+import { getPalette } from "../../palette";
+import { parseHex, seven, type Hex, type Seven } from "./colour";
 
 export interface Swatch {
   /** Stays with the swatch as it is moved or recoloured: two swatches may hold the same colour. */
@@ -20,7 +20,6 @@ interface Look {
 const ROUTES = ["categorical-palette-builder", "categorical-palette-examples"] as const;
 export type Route = (typeof ROUTES)[number];
 
-const START_SEED = 1;
 /** Changes of one colour closer together than this, as by a picker being dragged, are one step. */
 const DRAG_MS = 500;
 /** Browsers drop or refuse history calls beyond some 100 in 10 seconds, which a drag would reach. */
@@ -65,17 +64,22 @@ function depthHere(): number {
   return typeof state === "number" ? state : 0;
 }
 
-let look = $state.raw<Look>(
-  parse(location.hash, []) ?? {
-    page: "#ffffff",
-    ink: "#000000",
-    swatches: seven(
-      byAverageDistance(
-        generate(START, [], { seed: START_SEED }).map((hex, id) => ({ id, hex, locked: false })),
-      ),
-    ),
-  },
-);
+/** The charts' default palette, which both pages open on unless the address has another. */
+function opening(): Look {
+  const { page_background, marker_color, categorical } = getPalette();
+  const read = (colour: string): Hex => {
+    const hex = parseHex(colour);
+    if (hex === undefined) throw new Error(`The default palette has no colour ${colour}`);
+    return hex;
+  };
+  return {
+    page: read(page_background),
+    ink: read(marker_color),
+    swatches: seven(categorical.map((colour, id) => ({ id, hex: read(colour), locked: false }))),
+  };
+}
+
+let look = $state.raw<Look>(parse(location.hash, []) ?? opening());
 const swatches = $derived(look.swatches);
 const colors = $derived(seven(swatches.map((s) => s.hex)));
 let depth = $state(depthHere());
