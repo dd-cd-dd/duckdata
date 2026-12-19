@@ -3,6 +3,7 @@
   import { byAverageDistance, type Hex } from "../colour";
   import Frame from "../Frame.svelte";
   import { editor } from "../palette.svelte";
+  import Solver from "../solver/Panel.svelte";
   import AxisRange from "./AxisRange.svelte";
   import ColourField from "./ColourField.svelte";
   import Export from "./Export.svelte";
@@ -25,6 +26,8 @@
   let clustering = $state<NonNullable<Search["clustering"]>>("k-means");
   let making = $state(false);
   let focused = $state<Hex>();
+  /** The id of the swatch the solver is open for. */
+  let solving = $state<number>();
   /** The value of one axis under the pointer: the other two strips then show the space at it. */
   let probe = $state.raw<{ readonly axis: Axis; readonly value: number }>();
 
@@ -156,6 +159,14 @@
           Each press makes a new one. Lock a swatch to keep it.
         {/if}
       </p>
+      <button
+        type="button"
+        class="w-full cursor-pointer border border-(--ink) px-3 py-1.5 font-semibold"
+        aria-haspopup="dialog"
+        onclick={() =>
+          (solving = (editor.swatches.findLast((s) => !s.locked) ?? editor.swatches[6]).id)}
+        >Fill a missing colour…</button
+      >
       <div class="space-y-2 border-t border-(--rule) pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           Font &amp; marker
@@ -176,6 +187,13 @@
       </div>
     </div>
   </div>
-  <Swatches onfocuscolour={(hex: Hex | undefined) => (focused = hex)} />
+  <Swatches
+    onfocuscolour={(hex: Hex | undefined) => (focused = hex)}
+    onreplace={(id: number) => (solving = id)}
+  />
   <Export />
 </Frame>
+
+{#if solving !== undefined}
+  <Solver {space} slot={solving} onclose={() => (solving = undefined)} />
+{/if}

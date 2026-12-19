@@ -6,7 +6,14 @@
   import ColourField from "./ColourField.svelte";
 
   // The palette in its order: drag a swatch, or focus it and press the arrow keys, to move it.
-  let { onfocuscolour }: { onfocuscolour: (hex: Hex | undefined) => void } = $props();
+  let {
+    onfocuscolour,
+    onreplace,
+  }: {
+    onfocuscolour: (hex: Hex | undefined) => void;
+    /** Asks the solver for another colour in that swatch's place. */
+    onreplace: (id: number) => void;
+  } = $props();
 
   let list = $state<HTMLOListElement>();
   let dragged = $state<number>();
@@ -135,6 +142,15 @@
           />
           Lock
         </label>
+        <button
+          type="button"
+          class="cursor-pointer underline underline-offset-2"
+          aria-haspopup="dialog"
+          aria-label="Replace colour {i + 1}"
+          onclick={() => {
+            onreplace(swatch.id);
+          }}>Replace…</button
+        >
         <p class="border-t border-(--rule) pt-1.5 tabular-nums">
           {#if i === 0}
             Average ΔE so far

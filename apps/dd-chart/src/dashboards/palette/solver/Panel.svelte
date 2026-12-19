@@ -1,0 +1,203 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import type { Space } from "../builder/space";
+  import { deltaE } from "../colour";
+  import { editor } from "../palette.svelte";
+  import Controls from "./Controls.svelte";
+  import { startingParameters, type Parameters, type Problem, type WayOut } from "./model";
+  import Result from "./Result.svelte";
+  import { openSolver, type Filled, type Progress, type Solver } from "./solver";
+
+  // The solver's window, there only while it is open. It empties one slot of the palette, holds the
+  // other six and solves again at every change; the palette itself changes only with the last button.
+  let {
+    space,
+    slot,
+    onclose,
+  }: {
+    /** The builder's colour space, which the search starts from. */
+    space: Space;
+    /** The id of the swatch to take out first. */
+    slot: number;
+    onclose: () => void;
+  } = $props();
+
+  const swatches = $derived(editor.swatches);
+  /** The slot picked in here, once one is. */
+  let picked = $state<number>();
+  const missing = $derived(swatches.find((s) => s.id === (picked ?? slot)) ?? swatches[0]);
+  /** What differs from the starting parameters, which depend on the colour taken out. */
+  let changes = $state.raw<Partial<Parameters>>({});
+
+  const problem = $derived.by((): Problem => {
+    const others = swatches.filter((s) => s !== missing).map((s) => s.hex);
+    const { page, ink } = editor;
+    const parameters = { ...startingParameters(space, missing.hex, others), ...changes };
+    return { others, page, ink, parameters };
+  });
+
+  let solver = $state.raw<Solver>();
+  let progress = $state.raw<Progress>({ phase: "loading" });
+  let last = $state.raw<{ readonly problem: Problem; readonly filled: Filled }>();
+
+  /** The last answer is to the parameters as they are now. */
+  const current = $derived(last?.problem === problem);
+  const found = $derived(last?.filled.kind === "found" ? last.filled.colour.hex : undefined);
+  const waiting = $derived(
+    current
+      ? undefined
+      : progress.phase === "loading"
+        ? "Loading the solver…"
+        : progress.phase === "solving"
+          ? `Solving, ${String(progress.pass)} of ${String(progress.passes)}…`
+          : "Solving…",
+  );
+
+  let dialog = $state<HTMLDialogElement>();
+  onMount(() => {
+    const opened = openSolver((next) => (progress = next));
+    solver = opened;
+    dialog?.showModal();
+    dialog?.querySelector<HTMLInputElement>("input:checked")?.focus();
+    return opened.close;
+  });
+
+  $effect(() => {
+    const asked = problem;
+    void solver?.fill(asked).then((filled) => {
+      // Cancelled means that a later one was asked for, and will answer.
+      if (filled.kind !== "cancelled") last = { problem: asked, filled };
+    });
+  });
+
+  function pick(id: number): void {
+    picked = id;
+    last = undefined;
+    // The hue goes back to that of the colour now taken out; the other settings stay.
+    const { hue, ...rest } = changes;
+    if (hue !== undefined) changes = rest;
+  }
+
+  function loosen({ changes: needed, parameters }: WayOut): void {
+    for (const { restriction } of needed)
+      changes =
+        restriction === "h" || restriction === "c" || restriction === "l"
+          ? { ...changes, space: parameters.space }
+          : { ...changes, [restriction]: parameters[restriction] };
+  }
+
+  function apply(): void {
+    if (found === undefined || !current) return;
+    editor.swatches = swatches.map((s) => (s === missing ? { ...s, hex: found, locked: true } : s));
+    dialog?.close();
+  }
+</script>
+
+<dialog
+  bind:this={dialog}
+  class="m-auto max-h-dvh w-full max-w-4xl scroll-pt-32 scroll-pb-18 overscroll-contain border border-(--ink) bg-(--page) text-sm text-(--ink) max-sm:h-dvh max-sm:max-w-none max-sm:border-0 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)]"
+  aria-labelledby="solver-title"
+  closedby="any"
+  {onclose}
+>
+  <header class="flex items-start justify-between gap-4 px-4 pt-4">
+    <div>
+      <h2 id="solver-title" class="text-lg font-semibold">Fill a missing colour</h2>
+      <p>Pick the colour to take out. The solver finds its replacement and keeps the other six.</p>
+    </div>
+    <button
+      type="button"
+      class="cursor-pointer px-2 text-xl leading-7"
+      aria-label="Close"
+      onclick={() => dialog?.close()}>×</button
+    >
+  </header>
+
+  <fieldset class="sticky top-0 z-10 border-b border-(--rule) bg-(--page) px-4 pt-3 pb-2">
+    <legend class="sr-only">Colour to take out</legend>
+    <div class="grid grid-cols-7 gap-1.5 sm:gap-3">
+      {#each swatches as swatch, i (swatch.id)}
+        {@const out = swatch === missing}
+        <label
+          class="relative cursor-pointer text-center text-xs tabular-nums has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--ink)"
+        >
+          <input
+            type="radio"
+            class="absolute inset-0 cursor-pointer opacity-0"
+            name="solver-missing"
+            value={swatch.id}
+            checked={out}
+            aria-label="Colour {i + 1}, {swatch.hex}"
+            onchange={() => {
+              pick(swatch.id);
+            }}
+          />
+          <span
+            class={["block h-12", out && "border-2 border-dashed border-(--ink)"]}
+            style:background={out ? found : swatch.hex}
+          ></span>
+          <span class="mt-1 block">
+            {#if out}<strong>{i + 1} out</strong>{:else}{i + 1}{/if}
+          </span>
+          <span class="block">
+            {#if !out && found !== undefined}{deltaE(found, swatch.hex).toFixed(
+                0,
+              )}{:else}&nbsp;{/if}
+          </span>
+        </label>
+      {/each}
+    </div>
+    <p class="mt-2 text-xs">
+      {#if found === undefined}&nbsp;{:else}Under the others: their ΔE to the colour found.{/if}
+    </p>
+  </fieldset>
+
+  <div class="grid gap-x-8 gap-y-6 px-4 py-4 md:grid-cols-2">
+    <Result
+      removed={missing.hex}
+      {problem}
+      filled={last?.filled}
+      {waiting}
+      onloosen={loosen}
+      onretry={() => {
+        // The same settings as a new object are a new problem to the solver.
+        last = undefined;
+        changes = { ...changes };
+      }}
+    />
+    <Controls
+      parameters={problem.parameters}
+      own={changes.hue === undefined}
+      onchange={(change: Partial<Parameters>) => (changes = { ...changes, ...change })}
+    />
+  </div>
+
+  <footer
+    class="sticky bottom-0 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-(--rule) bg-(--page) px-4 py-3"
+  >
+    <button
+      type="button"
+      class="cursor-pointer bg-(--ink) px-3 py-1.5 font-semibold text-(--page) disabled:cursor-default disabled:opacity-40"
+      disabled={!current || found === undefined || found === missing.hex}
+      onclick={apply}>Use this colour</button
+    >
+    <button
+      type="button"
+      class="cursor-pointer underline underline-offset-2"
+      onclick={() => dialog?.close()}>Cancel</button
+    >
+    {#if Object.keys(changes).length > 0}
+      <button
+        type="button"
+        class="ml-auto cursor-pointer underline underline-offset-2"
+        onclick={() => (changes = {})}>Reset settings</button
+      >
+    {/if}
+  </footer>
+</dialog>
+
+<style>
+  dialog::backdrop {
+    background: color-mix(in oklab, var(--page) 70%, transparent);
+  }
+</style>
