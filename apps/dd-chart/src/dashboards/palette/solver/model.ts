@@ -331,6 +331,8 @@ export function refine({ problem, candidates, spacing }: Model, answer: Answer):
 /** The spacing of the first program, and how often it is refined: 4, 1.3, then 0.4. */
 const SPACING = 4;
 const REFINED = 2;
+/** The programs `fill` has solved, unless the time runs out. */
+export const PASSES = 1 + REFINED;
 
 /**
  * Fills the missing colour: builds the program, has it solved, and refines and solves it again.
