@@ -228,6 +228,16 @@
           onchange({ fromInk });
         },
       })}
+      {@render amount({
+        name: "Candidates at least this far apart",
+        unit: "ΔE",
+        value: parameters.between,
+        min: 2,
+        max: 40,
+        set: (between) => {
+          onchange({ between });
+        },
+      })}
       <div class="space-y-2">
         <p>Colour space</p>
         {#each ["h", "c", "l"] as const as axis (axis)}

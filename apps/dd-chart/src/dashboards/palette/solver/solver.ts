@@ -1,5 +1,6 @@
 import * as highs from "./highs";
 import source from "./hook.js?raw";
+import { explore, type Alternative } from "./explore";
 import { fill, PASSES, type Answer, type Problem } from "./model";
 
 // What the solver's panel talks to. Opening it puts hook.js into the page, which starts HiGHS;
@@ -43,16 +44,26 @@ export type Progress =
   | { readonly phase: "solving"; readonly pass: number; readonly passes: number }
   | { readonly phase: "failed"; readonly message: string };
 
+/** The best colour, with others to compare it with. */
+export type Found = Extract<Answer, { kind: "found" }> & {
+  /** Found after the best colour: "failed" leaves that one as good as it was. */
+  readonly alternatives: readonly Alternative[] | "looking" | "failed";
+};
+
 /** The answer, or why there is none: `fill` never rejects. */
 export type Filled =
-  | Answer
+  | Found
+  | Exclude<Answer, { kind: "found" }>
   /** By cancel(), close() or a later fill. */
   | { readonly kind: "cancelled" }
   | { readonly kind: "failed"; readonly message: string };
 
 export interface Solver {
-  /** Finds the missing colour. One at a time: it cancels the one before, so the last asked for wins. */
-  readonly fill: (problem: Problem) => Promise<Filled>;
+  /**
+   * Finds the missing colour, has `first` told of it, then looks for the alternatives. One at a
+   * time: it cancels the one before, so the last asked for wins.
+   */
+  readonly fill: (problem: Problem, first: (found: Found) => void) => Promise<Filled>;
   readonly cancel: () => void;
   /** For when the panel closes. The solver is of no more use after it; open another. */
   readonly close: () => void;
@@ -95,7 +106,7 @@ export function openSolver(listener: (progress: Progress) => void): Solver {
   };
 
   const solver: Solver = {
-    async fill(problem) {
+    async fill(problem, first) {
       if (closed) return { kind: "cancelled" };
       running?.abort();
       const mine = new AbortController();
@@ -109,7 +120,7 @@ export function openSolver(listener: (progress: Progress) => void): Solver {
         await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
         signal.throwIfAborted();
         let solves = 0;
-        const { answer } = await fill(problem, (program) => {
+        const { answer, wide } = await fill(problem, (program) => {
           signal.throwIfAborted();
           solves += 1;
           pass = solves;
@@ -117,7 +128,21 @@ export function openSolver(listener: (progress: Progress) => void): Solver {
           return hook.solve(program, {}, signal);
         });
         signal.throwIfAborted();
-        return answer;
+        if (answer.kind !== "found") return answer;
+        first({ ...answer, alternatives: "looking" });
+        try {
+          // So that the colour is painted before the page is held again.
+          await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+          const alternatives = await explore(wide, answer.colour, (program, options) => {
+            signal.throwIfAborted();
+            return hook.solve(program, options, signal);
+          });
+          signal.throwIfAborted();
+          return { ...answer, alternatives };
+        } catch (error: unknown) {
+          if (signal.aborted) throw error;
+          return { ...answer, alternatives: "failed" };
+        }
       } catch (error: unknown) {
         return signal.aborted
           ? { kind: "cancelled" }

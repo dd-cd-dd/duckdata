@@ -56,6 +56,8 @@ export interface Parameters {
   /** The least distance to the page and to the ink. */
   readonly fromPage: number;
   readonly fromInk: number;
+  /** The least distance between any two of the colours it offers to choose from. */
+  readonly between: number;
 }
 
 /**
@@ -81,6 +83,7 @@ export function startingParameters(space: Space, removed: Hex, others: readonly 
     apart: Math.floor(Math.min(20, Math.max(closest, own))),
     fromPage: 10,
     fromInk: 10,
+    between: 10,
   };
 }
 
@@ -136,7 +139,11 @@ export interface Model {
 const FURTHEST = 120;
 
 /** The average distance and the hue in one number: the less the better. */
-function cost({ average, priority }: Parameters, averageDistance: number, hueAway: number): number {
+export function cost(
+  { average, priority }: Parameters,
+  averageDistance: number,
+  hueAway: number,
+): number {
   const distance = average === "least" ? averageDistance : FURTHEST - averageDistance;
   // One whole step of hue outweighs any average distance.
   return priority.kind === "weighed"
@@ -144,7 +151,7 @@ function cost({ average, priority }: Parameters, averageDistance: number, hueAwa
     : distance + FURTHEST * Math.floor(hueAway / Math.max(1, priority.step));
 }
 
-function measured({ others, page, ink, parameters }: Problem, colour: Sampled): Candidate {
+export function measured({ others, page, ink, parameters }: Problem, colour: Sampled): Candidate {
   const { space, hueWithin, apart } = parameters;
   const distances = others.map((other) => deltaE(colour.hex, other));
   const averageDistance = distances.reduce((sum, d) => sum + d, 0) / Math.max(1, distances.length);
@@ -255,7 +262,7 @@ export type Answer =
   /** HiGHS ended without saying either. */
   | { readonly kind: "unfinished"; readonly status: Status };
 
-const misses = ({ breaks }: Candidate): number =>
+export const misses = ({ breaks }: Candidate): number =>
   [...breaks.values()].reduce((sum, d) => sum + d, 0);
 
 /** What the nearest colours left out break: the fewest restrictions first, then the least change. */
@@ -379,13 +386,15 @@ export const PASSES = 1 + REFINED;
 
 /**
  * Fills the missing colour: builds the program, has it solved, and refines and solves it again.
- * `solve` is highs.ts's, or anything that takes a program and gives HiGHS's outcome.
+ * `solve` is highs.ts's, or anything that takes a program and gives HiGHS's outcome. `wide` is the
+ * first program, over the whole solid, and `model` the last.
  */
 export async function fill(
   problem: Problem,
   solve: (program: SparseProgram) => Promise<Outcome>,
-): Promise<{ readonly answer: Answer; readonly model: Model }> {
-  let model = build(problem, SPACING);
+): Promise<{ readonly answer: Answer; readonly model: Model; readonly wide: Model }> {
+  const wide = build(problem, SPACING);
+  let model = wide;
   let answer = read(model, await solve(model.program));
   for (let i = 0; i < REFINED; i++) {
     const finer = refine(model, answer);
@@ -394,5 +403,5 @@ export async function fill(
     if (next.kind === "unfinished") break;
     [model, answer] = [finer, next];
   }
-  return { answer, model };
+  return { answer, model, wide };
 }

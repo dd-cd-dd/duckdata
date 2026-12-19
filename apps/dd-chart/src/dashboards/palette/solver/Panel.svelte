@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import type { Space } from "../builder/space";
-  import { deltaE } from "../colour";
+  import { deltaE, type Hex } from "../colour";
   import { editor } from "../palette.svelte";
   import Controls from "./Controls.svelte";
+  import type { Alternative } from "./explore";
   import { startingParameters, type Parameters, type Problem, type WayOut } from "./model";
   import Result from "./Result.svelte";
   import { openSolver, type Filled, type Progress, type Solver } from "./solver";
@@ -46,8 +47,21 @@
 
   /** The last answer is to the parameters as they are now. */
   const current = $derived(last?.problem === problem);
-  const found = $derived(last?.filled.kind === "found" ? last.filled.colour.hex : undefined);
-  const usable = $derived(current && found !== undefined && found !== missing.hex);
+  const best = $derived(last?.filled.kind === "found" ? last.filled.colour : undefined);
+  /** The alternatives last found for this slot, kept in sight while the next are looked for. */
+  let offered = $state.raw<readonly Alternative[]>([]);
+  /** The candidate picked and the one under the pointer, while there are any but the best. */
+  let chosen = $state<Hex>();
+  let pointed = $state<Hex>();
+  const candidate = (hex: Hex | undefined) => offered.find((x) => x.hex === hex)?.hex ?? best?.hex;
+  /** The colour the buttons use, and the one the window shows in the slot. */
+  const found = $derived(best && candidate(chosen));
+  const shown = $derived(best && candidate(pointed ?? chosen));
+  const looking = $derived(last?.filled.kind === "found" && last.filled.alternatives === "looking");
+  /** While others are looked for, the one picked is of the answer before and may no longer fit. */
+  const usable = $derived(
+    current && found !== undefined && found !== missing.hex && (found === best?.hex || !looking),
+  );
   const waiting = $derived(
     current
       ? undefined
@@ -70,15 +84,25 @@
 
   $effect(() => {
     const asked = problem;
-    void solver?.fill(asked).then((filled) => {
+    const answered = (filled: Filled) => {
+      last = { problem: asked, filled };
+    };
+    void solver?.fill(asked, answered).then((filled) => {
       // Cancelled means that a later one was asked for, and will answer.
-      if (filled.kind !== "cancelled") last = { problem: asked, filled };
+      if (filled.kind === "cancelled") return;
+      answered(filled);
+      const { alternatives } = filled.kind === "found" ? filled : { alternatives: [] };
+      offered = typeof alternatives === "string" ? [] : alternatives;
+      // A candidate picked stays so for as long as it is found.
+      if (!offered.some(({ hex }) => hex === chosen)) chosen = undefined;
     });
   });
 
   function pick(id: number): void {
     picked = id;
     last = undefined;
+    offered = [];
+    chosen = pointed = undefined;
     // The hue goes back to that of the colour now taken out; the other settings stay.
     const { hue, ...rest } = changes;
     if (hue !== undefined) changes = rest;
@@ -98,7 +122,7 @@
 
   /** Puts the colour in its slot, then closes the window or takes out the next colour. */
   async function apply(goOn: number | undefined): Promise<void> {
-    if (found === undefined || !current) return;
+    if (found === undefined || !usable) return;
     editor.change(missing.id, { hex: found });
     if (goOn === undefined) {
       dialog?.close();
@@ -129,7 +153,9 @@
   <header class="flex items-start justify-between gap-4 px-4 pt-4">
     <div>
       <h2 id="solver-title" class="text-lg font-semibold">Fill a missing colour</h2>
-      <p>Pick the colour to take out. The solver finds its replacement and keeps the other six.</p>
+      <p>
+        Pick the colour to take out. The solver finds colours to replace it and keeps the other six.
+      </p>
     </div>
     <button
       type="button"
@@ -164,14 +190,14 @@
           />
           <span
             class={["block h-12", out && "border-2 border-dashed border-(--ink)"]}
-            style:background={out ? found : swatch.hex}
+            style:background={out ? shown : swatch.hex}
           ></span>
           <span class="mt-1 block">
             {#if out}<strong>{i + 1} out</strong>{:else}{i + 1}{/if}
             {#if swatch.locked}{@render padlock()}{/if}
           </span>
           <span class="block">
-            {#if !out && found !== undefined}{deltaE(found, swatch.hex).toFixed(
+            {#if !out && shown !== undefined}{deltaE(shown, swatch.hex).toFixed(
                 0,
               )}{:else}&nbsp;{/if}
           </span>
@@ -179,7 +205,7 @@
       {/each}
     </div>
     <p class="mt-2 text-xs">
-      {#if found !== undefined}Under the others: their ΔE to the colour found.{/if}
+      {#if shown !== undefined}Under the others: their ΔE to the colour in the gap.{/if}
       {#if editor.free.length < 7}{@render padlock()} Locked in the builder.{/if}
       &nbsp;
     </p>
@@ -192,6 +218,11 @@
       {starting}
       filled={last?.filled}
       {waiting}
+      {offered}
+      {found}
+      {shown}
+      onchoose={(hex: Hex) => (chosen = hex)}
+      onpoint={(hex: Hex | undefined) => (pointed = hex)}
       onloosen={loosen}
       onretry={() => {
         // The same settings as a new object are a new problem to the solver.

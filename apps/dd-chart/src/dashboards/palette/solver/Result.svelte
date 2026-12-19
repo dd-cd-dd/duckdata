@@ -1,16 +1,31 @@
 <script lang="ts">
   import { averageDistance, averageFrom, deltaE, type Hex } from "../colour";
   import { hueBetween, hueOf, sampled } from "./candidates";
-  import { NAMES, type Change, type Parameters, type Problem, type WayOut } from "./model";
+  import { MOST, type Alternative, type Kind } from "./explore";
+  import {
+    cost,
+    NAMES,
+    type Candidate,
+    type Change,
+    type Parameters,
+    type Problem,
+    type WayOut,
+  } from "./model";
   import type { Filled } from "./solver";
 
-  // The colour found beside the one it replaces, or why there is none and what would let one in.
+  // The colours found, to pick one from, and the one picked beside the one it replaces. Or why there
+  // is none and what would let one in.
   let {
     removed,
     problem,
     starting,
     filled,
     waiting,
+    offered,
+    found,
+    shown,
+    onchoose,
+    onpoint,
     onloosen,
     onretry,
   }: {
@@ -22,6 +37,13 @@
     filled: Filled | undefined;
     /** What is being waited for. */
     waiting: string | undefined;
+    /** The alternatives to the best colour; while looking for them, those of the answer before. */
+    offered: readonly Alternative[];
+    /** The candidate picked, and the one to show: that under the pointer, if any. */
+    found: Hex | undefined;
+    shown: Hex | undefined;
+    onchoose: (hex: Hex) => void;
+    onpoint: (hex: Hex | undefined) => void;
     onloosen: (way: WayOut) => void;
     onretry: () => void;
   } = $props();
@@ -50,7 +72,62 @@
 
   /** Takes the focus from a button that goes away when it is pressed. */
   let status = $state<HTMLElement>();
-  const found = $derived(filled?.kind === "found" ? filled.colour.hex : undefined);
+
+  const best = $derived(filled?.kind === "found" ? filled.colour : undefined);
+  const alternatives = $derived(filled?.kind === "found" ? filled.alternatives : undefined);
+  /** Those offered answer the parameters as they are now. */
+  const settled = $derived(waiting === undefined && alternatives !== "looking");
+  const GROUPS: readonly { readonly kind: Kind; readonly name: string }[] = [
+    { kind: "near", name: "Near the best in hue" },
+    { kind: "others", name: "Other hues" },
+  ];
+
+  const signed = (value: number, digits: number): string => {
+    const text = Math.abs(value).toFixed(digits);
+    return Number(text) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`;
+  };
+  /** What a candidate gives up against the best: closeness in hue and average distance. */
+  const against = (x: Candidate, to: Candidate) => ({
+    hue:
+      problem.parameters.hue === "none"
+        ? ""
+        : hueOf(x) === "none"
+          ? "grey"
+          : `${signed(x.hueAway - to.hueAway, 0)}°`,
+    average: signed(x.averageDistance - to.averageDistance, 1),
+  });
+  /** The same in words, for the one shown. */
+  const compared = $derived.by((): string | undefined => {
+    const x = offered.find(({ hex }) => hex === shown);
+    if (x === undefined || best === undefined) return undefined;
+    const { parameters } = problem;
+    const than = (value: number, unit: "°" | " ΔE", words: readonly [string, string, string]) => {
+      const text = Math.abs(value).toFixed(unit === "°" ? 0 : 1);
+      const [more, less, same] = words;
+      return Number(text) === 0 ? same : `${text}${unit} ${value > 0 ? more : less}`;
+    };
+    const parts = [
+      ...(parameters.hue === "none"
+        ? []
+        : hueOf(x) === "none"
+          ? ["a grey"]
+          : [
+              than(x.hueAway - best.hueAway, "°", [
+                "further from the hue",
+                "closer to the hue",
+                "as close to the hue",
+              ]),
+            ]),
+      `average ${than(x.averageDistance - best.averageDistance, " ΔE", ["larger", "smaller", "the same"])}`,
+      // Only here are the two one number.
+      ...(parameters.priority.kind === "weighed" && parameters.priority.perDegree > 0
+        ? [
+            `${(cost(parameters, x.averageDistance, x.hueAway) - best.cost).toFixed(1)} worse in all`,
+          ]
+        : []),
+    ];
+    return `Against the best: ${parts.join(", ")}.`;
+  });
 
   /** The figures of both colours, worked out the same way and apart from the solver's own. */
   const rows = $derived.by(() => {
@@ -86,7 +163,7 @@
         },
       ];
     };
-    const next = found === undefined ? undefined : figures(found);
+    const next = shown === undefined ? undefined : figures(shown);
     return figures(removed).map(({ name, value }, i) => ({
       name,
       before: value,
@@ -95,30 +172,51 @@
   });
 </script>
 
-<div class="space-y-3">
-  <div class="grid grid-cols-2 gap-3">
-    <figure>
-      <div class="h-20" style:background={removed}></div>
-      <figcaption class="mt-1">Taken out <code class="text-xs">{removed}</code></figcaption>
-    </figure>
-    <figure>
-      <div
-        class={["h-20", found === undefined && "border border-dashed border-(--ink)"]}
-        style:background={found}
-      ></div>
-      <figcaption class="mt-1">
-        {#if found === undefined}Nothing found{filled === undefined ? " yet" : ""}{:else}
-          Found <code class="text-xs">{found}</code>
-        {/if}
-      </figcaption>
-    </figure>
-  </div>
+{#snippet card(colour: Candidate, to: Candidate)}
+  {@const { hue, average } = against(colour, to)}
+  <label
+    class="relative block cursor-pointer text-center text-xs tabular-nums has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--ink)"
+    onpointerenter={({ pointerType }) => {
+      if (pointerType === "mouse" && settled) onpoint(colour.hex);
+    }}
+  >
+    <input
+      type="radio"
+      class="absolute inset-0 cursor-[inherit] opacity-0"
+      name="solver-candidate"
+      value={colour.hex}
+      checked={colour.hex === found}
+      disabled={!settled}
+      aria-label={colour === to
+        ? `The best, ${colour.hex}`
+        : `${colour.hex}, hue ${hue === "" ? "none" : hue}, average ${average} ΔE`}
+      onchange={() => {
+        onchoose(colour.hex);
+      }}
+    />
+    <span
+      class={["block h-10", colour.hex === found && "outline-2 outline-offset-1 outline-(--ink)"]}
+      style:background={colour.hex}
+    ></span>
+    {#if colour === to}
+      <strong class="mt-1 block">Best</strong><span class="block">&nbsp;</span>
+    {:else}
+      <span class="mt-1 block">{hue === "" ? "–" : hue}</span><span class="block">{average} ΔE</span
+      >
+    {/if}
+  </label>
+{/snippet}
 
-  <div bind:this={status} class="min-h-5 outline-none" role="status" tabindex="-1">
+<div class="space-y-3">
+  <div bind:this={status} class="min-h-10 outline-none" role="status" tabindex="-1">
     {#if waiting !== undefined}
       {waiting}
+    {:else if alternatives === "looking"}
+      Looking for other candidates…
     {:else if filled?.kind === "found"}
-      {#if found === removed}
+      {#if compared !== undefined}
+        {compared}
+      {:else if best?.hex === removed}
         The best colour is the one taken out.
       {:else if filled.best}
         The best colour for these settings.
@@ -169,12 +267,58 @@
     >
   {/if}
 
+  {#if best !== undefined}
+    <fieldset
+      class={["space-y-2", !settled && "opacity-50"]}
+      onpointerleave={() => {
+        onpoint(undefined);
+      }}
+    >
+      <legend class="sr-only">Candidates</legend>
+      {#each GROUPS as { kind, name } (kind)}
+        {@const colours = offered.filter((x) => x.kind === kind)}
+        <div role="group" aria-label={name}>
+          <p class="mb-1">{name}</p>
+          <div class="grid grid-cols-4 gap-2">
+            {#if kind === "near"}{@render card(best, best)}{/if}
+            {#each colours as colour (colour.hex)}{@render card(colour, best)}{/each}
+            {#each { length: MOST[kind] - colours.length }, i (i)}
+              <div class="text-center text-xs">
+                <div
+                  class="flex h-10 items-center justify-center border border-dashed border-(--rule)"
+                >
+                  {#if settled && i === 0}{alternatives === "failed" ? "Failed" : "No more"}{/if}
+                </div>
+                <span class="block">&nbsp;</span><span class="block">&nbsp;</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/each}
+      <p class="text-xs">
+        Each fits the settings and is at least {problem.parameters.between} ΔE from the rest. Under it,
+        against the best: hue, then average ΔE.
+      </p>
+    </fieldset>
+  {/if}
+
   <table class="w-full tabular-nums">
     <thead>
-      <tr class="border-b border-(--rule) text-left">
+      <tr class="border-b border-(--rule) text-left align-bottom">
         <td></td>
-        <th scope="col" class="py-1 pl-2 text-right font-normal">Taken out</th>
-        <th scope="col" class="py-1 pl-2 text-right font-normal">Found</th>
+        {#each [{ name: "Taken out", hex: removed }, { name: shown === best?.hex ? "Best" : "Candidate", hex: shown }] as { name, hex }, i (i)}
+          <th scope="col" class="w-20 py-1 pl-2 text-right font-normal">
+            <span
+              class={[
+                "mb-1 block h-8",
+                hex === undefined && "border border-dashed border-(--rule)",
+              ]}
+              style:background={hex}
+            ></span>
+            {name}
+            <code class="block text-xs">{hex ?? "–"}</code>
+          </th>
+        {/each}
       </tr>
     </thead>
     <tbody>
