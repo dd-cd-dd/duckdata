@@ -1,15 +1,21 @@
-import { GOVERNMENT, PRIVATE, loadAnnual, pearson, sectorColour, type AnnualRow } from "../data";
+import {
+  GOVERNMENT,
+  PRIVATE,
+  loadAnnual,
+  pearson,
+  sectorGroup,
+  type AnnualRow,
+  type SectorGroup,
+} from "../data";
 import { formatDollars, formatHours, formatJobs, formatPercent, formatChange } from "../format";
 
 /** The pre-pandemic year every growth figure is measured from. */
 export const BASE_YEAR = 2019;
 
-/** One industry (or total private) in the latest annual year, with its base-year jobs and real pay. */
-export interface Industry {
+/** One industry or total private in the latest annual year, with its base-year jobs and real pay. */
+export interface Figures {
   readonly code: string;
   readonly name: string;
-  readonly sectorCode: string;
-  readonly sector: string;
   readonly jobs: number;
   readonly jobsBase: number;
   /** Women's and production workers' shares of jobs; null where BLS publishes no count. */
@@ -22,11 +28,18 @@ export interface Industry {
   readonly realPayBase: number;
 }
 
+export interface Industry extends Figures {
+  /** BLS's name for its supersector. */
+  readonly sector: string;
+  /** The supersectors it shares its colour with. */
+  readonly group: SectorGroup;
+}
+
 export interface Profiles {
   readonly year: number;
   /** The private partition's industries that publish hours and earnings in both years. */
   readonly industries: readonly Industry[];
-  readonly total: Industry;
+  readonly total: Figures;
   /** Jobs in partition industries with no published pay (private education, a few small ones). */
   readonly unpaidJobs: number;
   /** The latest year's real earnings average 11 months (October 2025 was never collected). */
@@ -41,7 +54,7 @@ export async function loadProfiles(): Promise<Profiles> {
   const year = Math.max(...rows.map((r) => r.year));
   const base = new Map(rows.filter((r) => r.year === BASE_YEAR).map((r) => [r.code, r]));
   const latest = rows.filter((r) => r.year === year);
-  const profile = (n: AnnualRow): Industry[] => {
+  const profile = (n: AnnualRow): Figures[] => {
     const b = base.get(n.code);
     return b === undefined ||
       b.realHourly === null ||
@@ -54,8 +67,6 @@ export async function loadProfiles(): Promise<Profiles> {
           {
             code: n.code,
             name: n.name,
-            sectorCode: n.supersectorCode,
-            sector: n.supersector,
             jobs: n.jobs,
             jobsBase: b.jobs,
             women: n.women === null ? null : n.women / n.jobs,
@@ -75,7 +86,13 @@ export async function loadProfiles(): Promise<Profiles> {
   const parts = latest.filter((r) => r !== totalRow);
   return {
     year,
-    industries: parts.flatMap(profile),
+    industries: parts.flatMap((r) =>
+      profile(r).map((figures) => ({
+        ...figures,
+        sector: r.supersector,
+        group: sectorGroup(r.supersectorCode),
+      })),
+    ),
     total,
     unpaidJobs: parts.filter((r) => r.hourly === null).reduce((s, r) => s + r.jobs, 0),
     omitOctober: totalRow.omitOctober,
@@ -109,7 +126,7 @@ interface MeasureSpec {
   readonly tick: (v: number) => string;
   readonly format: (v: number) => string;
   /** The value, or null where BLS publishes no number for the industry. */
-  readonly value: (i: Industry) => number | null;
+  readonly value: (i: Figures) => number | null;
 }
 
 export const MEASURES: Readonly<Record<Measure, MeasureSpec>> = {
@@ -185,11 +202,14 @@ export const MEASURES: Readonly<Record<Measure, MeasureSpec>> = {
   },
 };
 
-/** An industry placed on the current pair of measures. */
-export interface Point {
-  readonly industry: Industry;
+/** A place on the current pair of measures. */
+export interface Place {
   readonly x: number;
   readonly y: number;
+}
+
+export interface Point extends Place {
+  readonly industry: Industry;
 }
 
 export interface Pair {
@@ -228,22 +248,6 @@ export function correlate(industries: readonly Industry[]): Pair[] {
       };
     }),
   ).toSorted((p, q) => Math.abs(q.r) - Math.abs(p.r));
-}
-
-/** Supersectors in code order, each with its page-wide colour. */
-export interface Sector {
-  readonly code: string;
-  readonly name: string;
-  readonly colour: string;
-}
-
-export function sectorsOf(industries: readonly Industry[]): Sector[] {
-  const names = new Map(industries.map((i) => [i.sectorCode, i.sector]));
-  return [...names.keys()].toSorted().map((code) => ({
-    code,
-    name: names.get(code) ?? code,
-    colour: sectorColour(code),
-  }));
 }
 
 /**

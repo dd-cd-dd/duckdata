@@ -81,43 +81,45 @@
 >
   {#snippet children(calendar: Calendar)}
     <p class="text-sm">{takeaway(calendar)}</p>
-    <div
-      class="font-chart flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-secondary"
-      aria-hidden="true"
-    >
-      <span class="mr-1">Below trend</span>
-      {#each [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5] as off (off)}
-        {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
-        <span class="flex flex-col items-center">
-          <span class="block h-3 w-8" style:background={fill(100 + Math.sign(off) * edge)}></span>
-          <span class="tabular-nums"
-            >{off === 0 ? `±${String(EDGES[0])}` : `${off > 0 ? "+" : "−"}${String(edge)}`}</span
-          >
-        </span>
-      {/each}
-      <span class="ml-1">Above trend (%)</span>
-    </div>
-    <div class="grid gap-8 lg:grid-cols-[3fr_2fr]">
-      <div class="min-w-0">
-        <h3 class="mb-1 text-sm font-semibold">Jobs by month</h3>
-        <Heatmap
-          groups={calendar.seasonal}
-          columns={MONTHS}
-          values={(i: Industry) => i.months}
-          label="Jobs by month against trend for the private industries with a month {SEASONAL}% or more off it"
-        >
-          {#snippet tip(i: Industry, col: number)}{@render jobsTip(i, col, calendar)}{/snippet}
-        </Heatmap>
+    <div class="on-black space-y-3">
+      <div
+        class="font-chart flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-secondary"
+        aria-hidden="true"
+      >
+        <span class="mr-1">Below trend</span>
+        {#each [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5] as off (off)}
+          {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
+          <span class="flex flex-col items-center">
+            <span class="block h-3 w-8" style:background={fill(100 + Math.sign(off) * edge)}></span>
+            <span class="tabular-nums"
+              >{off === 0 ? `±${String(EDGES[0])}` : `${off > 0 ? "+" : "−"}${String(edge)}`}</span
+            >
+          </span>
+        {/each}
+        <span class="ml-1">Above trend (%)</span>
       </div>
-      <div class="min-w-0">
-        <h3 class="mb-1 text-sm font-semibold">Pay per job by quarter, by sector</h3>
-        <Heatmap
-          groups={calendar.pay}
-          columns={QUARTERS}
-          values={(s: Sector) => s.quarters}
-          label="Pay per job by quarter against trend for all private industries and each private sector"
-          tip={payTip}
-        />
+      <div class="grid gap-8 lg:grid-cols-[3fr_2fr]">
+        <div class="min-w-0">
+          <h3 class="mb-1 text-sm font-semibold">Jobs by month</h3>
+          <Heatmap
+            groups={calendar.seasonal}
+            columns={MONTHS}
+            values={(i: Industry) => i.months}
+            label="Jobs by month against trend for the private industries with a month {SEASONAL}% or more off it"
+          >
+            {#snippet tip(i: Industry, col: number)}{@render jobsTip(i, col, calendar)}{/snippet}
+          </Heatmap>
+        </div>
+        <div class="min-w-0">
+          <h3 class="mb-1 text-sm font-semibold">Pay per job by quarter, by sector</h3>
+          <Heatmap
+            groups={calendar.pay}
+            columns={QUARTERS}
+            values={(s: Sector) => s.quarters}
+            label="Pay per job by quarter against trend for all private industries and each private sector"
+            tip={payTip}
+          />
+        </div>
       </div>
     </div>
     <p class="text-sm text-secondary">{caption(calendar)}</p>

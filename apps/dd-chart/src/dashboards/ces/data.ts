@@ -1,6 +1,6 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../access";
-import { ink, palette, plotly } from "../../palette";
+import { palette, type CssColor } from "../../palette";
 
 // The reads several sections share, each made once per page, and the codes and names they key on.
 
@@ -18,24 +18,49 @@ const SHORT: Readonly<Record<string, string>> = {
 };
 export const shortName = (code: string, name: string): string => SHORT[code] ?? name;
 
+/** Private supersectors that share a colour. */
+export interface SectorGroup {
+  readonly name: string;
+  readonly colour: CssColor;
+  /** The supersectors' industry codes. */
+  readonly codes: readonly string[];
+}
+
 /**
- * The private supersectors' colours, the same wherever a chart tells sectors apart by colour: the
- * factory red and the clinic blue, the pair the mix chart draws alone, and the rest of plotly's
- * colorway in code order. Government publishes no pay, so no chart that colours sectors holds it.
+ * The ten private supersectors in seven groups, one for each categorical colour, the same wherever
+ * a chart tells sectors apart by colour. Three pairs share: mining with construction (long weeks,
+ * few women), information with finance (high pay), leisure with other services (short weeks, low
+ * pay). The hues hardest to tell apart when colour blind go to groups that sit apart in pay and
+ * hours: green far from manufacturing's orange, purple far from health's blue. Government publishes
+ * no pay, so no chart that colours sectors holds it.
  */
-const SECTOR_COLOURS: Readonly<Record<string, string>> = {
-  "10000000": palette.categorical[3],
-  "20000000": plotly.categorical[7],
-  [MANUFACTURING]: palette.categorical[2],
-  "40000000": palette.categorical[4],
-  "50000000": palette.categorical[1],
-  "55000000": palette.categorical[5],
-  "60000000": palette.categorical[6],
-  [EDUCATION_HEALTH]: palette.categorical[0],
-  "70000000": plotly.categorical[8],
-  "80000000": plotly.categorical[9],
-};
-export const sectorColour = (code: string): string => SECTOR_COLOURS[code] ?? ink.mixed;
+export const SECTOR_GROUPS: readonly SectorGroup[] = [
+  {
+    name: "Mining, logging, construction",
+    colour: palette.categorical[4],
+    codes: ["10000000", "20000000"],
+  },
+  { name: "Manufacturing", colour: palette.categorical[2], codes: [MANUFACTURING] },
+  { name: "Trade, transport, utilities", colour: palette.categorical[1], codes: ["40000000"] },
+  {
+    name: "Information and finance",
+    colour: palette.categorical[5],
+    codes: ["50000000", "55000000"],
+  },
+  { name: "Professional and business", colour: palette.categorical[6], codes: ["60000000"] },
+  { name: "Education and health", colour: palette.categorical[0], codes: [EDUCATION_HEALTH] },
+  {
+    name: "Leisure and other services",
+    colour: palette.categorical[3],
+    codes: ["70000000", "80000000"],
+  },
+];
+export function sectorGroup(code: string): SectorGroup {
+  const group = SECTOR_GROUPS.find((g) => g.codes.includes(code));
+  if (group === undefined) throw new Error(`${code} is not a private supersector`);
+  return group;
+}
+export const sectorColour = (code: string): CssColor => sectorGroup(code).colour;
 
 /**
  * The 82 industries that partition nonfarm jobs: the 79 detailed private industries that sum to

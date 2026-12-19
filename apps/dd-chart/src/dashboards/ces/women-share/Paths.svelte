@@ -6,7 +6,7 @@
   import { BASE, type Lines, type Sector } from "./model";
 
   // Each supersector's path through (women's share inside it, its share of all jobs), year by year:
-  // grey up to BASE, red after. Across is change inside an industry, up and down is the mix.
+  // grey up to BASE, orange after. Across is change inside an industry, up and down is the mix.
   let { lines }: { lines: Lines } = $props();
 
   const RED = palette.categorical[2];

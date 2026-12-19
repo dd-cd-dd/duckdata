@@ -15,7 +15,7 @@
     const [first, latest] = [lines.years[0] ?? 0, lines.years[end] ?? 0];
     const pct = (v: readonly number[], i: number) => formatPercent(v[i] ?? 0);
     const held = change(lines.fixed, lines.base, end) < 0;
-    return `Women held ${pct(lines.total, 0)} of payroll jobs in ${String(first)}, ${pct(lines.total, lines.base)} in ${String(BASE)} and ${pct(lines.total, end)} in ${String(latest)}. Held at the ${String(BASE)} mix of industries, the ${String(latest)} share would be ${pct(lines.fixed, end)}${held ? `, below ${String(BASE)}'s: the red gap, the move of jobs between industries, is the whole of the rise since` : ": the red gap is what the move of jobs between industries added"}.`;
+    return `Women held ${pct(lines.total, 0)} of payroll jobs in ${String(first)}, ${pct(lines.total, lines.base)} in ${String(BASE)} and ${pct(lines.total, end)} in ${String(latest)}. Held at the ${String(BASE)} mix of industries, the ${String(latest)} share would be ${pct(lines.fixed, end)}${held ? `, below ${String(BASE)}'s: the orange gap, the move of jobs between industries, is the whole of the rise since` : ": the orange gap is what the move of jobs between industries added"}.`;
   }
 
   /** How the paths run before and after BASE: inside how many sectors the share rose, and the two whose weight moved most. */

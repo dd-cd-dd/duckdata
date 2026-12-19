@@ -4,7 +4,7 @@ import { palette } from "../../../palette";
 import { YEAR } from "../data";
 
 export type Level = "p10" | "median" | "p90";
-/** Three steps of the palette's sequential scale: lighter is lower pay. */
+/** Three steps of the palette's sequential scale: lighter is higher pay. */
 export const LEVELS: readonly {
   readonly id: Level;
   readonly label: string;

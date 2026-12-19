@@ -47,7 +47,7 @@
       `Contributions climb after private jobs are lost, peaking ${lags} years after the losses end (${waves.map((w) => `${formatDollars(rate(w.peak), 2)} in ${String(w.peak.year)}`).join(", ")}); after ${String(Math.max(...data.fell))} no wave came, and ${formatDollars(rate(last), 2)} in ${String(last.year)} is ${lowest ? `the lowest since ${String(first.year)}` : "below both peaks"}.`,
       mine === undefined
         ? ""
-        : `In blue: ${mine.name}, the state marked above, which kept ${formatPercent(kept(mine))} of its taxable share.`,
+        : `In yellow: ${mine.name}, the state marked above, which kept ${formatPercent(kept(mine))} of its taxable share.`,
     ].join(" ");
     return { takeaway, caption };
   }
@@ -82,7 +82,9 @@
     {@const [first, last] = [data.nation[0]?.year ?? 0, data.nation.at(-1)?.year ?? 0]}
     {@const { takeaway, caption } = findings(data)}
     <p class="text-sm">{takeaway}</p>
-    <Chart {data} mark={marked.state} />
+    <div class="on-black">
+      <Chart {data} mark={marked.state} />
+    </div>
     <p class="text-sm text-secondary">{caption}</p>
     <p class="text-xs text-secondary">
       Private ownership totals, {first}–{last} (the UI columns are 0 before {first}). The 50 states

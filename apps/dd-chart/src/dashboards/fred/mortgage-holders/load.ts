@@ -42,10 +42,7 @@ const ALL_SECTORS = "ASHMA";
 /**
  * The stack, bottom to top: the banks that held most mortgages to the 1980s sit on the floor, the
  * GSEs that hold most today hang from the ceiling, and between them the early holders (insurers,
- * households), the small ones and private-label securitisation. Plotly's categorical hues in a
- * fixed order; the small holders are grey. Validated on white: every adjacent pair clears ΔE 15
- * for normal vision and 8 under CVD except green to orange (7.9, protan), which the 2 px gaps and
- * direct labels carry, and orange sits just above the light band (L 0.79).
+ * households), the small ones and private-label securitisation. The small holders are grey.
  *
  * GSEs and pools is sector 42, not 40 and 41 apart: in 2010 accounting rules moved about $3.5tn of
  * pools onto the GSEs' balance sheets, which split in two would draw a false cliff.

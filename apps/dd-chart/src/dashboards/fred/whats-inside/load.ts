@@ -1,10 +1,13 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { ink, labelInk, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { shortRelease } from "../format";
 import { scan } from "../scan";
 
 /** FRED's popularity score (0 to 100) from which a series counts as one that people look at. */
 export const POPULAR = 10;
+
+/** How many releases the bars name: those that hold a tenth or more of some count today. */
+const NAMED = 5;
 
 /** The four ways to count the dataset, in the order the bars stack them. */
 export type Measure = "series" | "values" | "versions" | "popular";
@@ -43,8 +46,6 @@ export interface Band {
   readonly releases: readonly Release[];
   readonly counts: Counts;
   readonly color: string;
-  /** Label ink on `color`: white or near-black, whichever contrasts more. */
-  readonly text: string;
   /** The largest share of any one count held by any one of its releases. */
   readonly peak: number;
 }
@@ -110,26 +111,21 @@ group by r.release_name`);
   const peak = (r: Release): number =>
     Math.max(...MEASURES.map((m) => (totals[m.id] > 0 ? r.counts[m.id] / totals[m.id] : 0)));
 
-  // As many releases by name as there are colours, those with the largest share of any one count;
-  // the rest are one grey band. Named bands run by number of series, so the first bar reads sorted.
+  // The NAMED releases with the largest share of any one count; the rest are one grey band. Named bands run by number of series, so the first bar reads sorted.
   const ranked = releases.toSorted((a, b) => peak(b) - peak(a));
   const named = ranked
-    .slice(0, plotly.categorical.length)
+    .slice(0, NAMED)
     .toSorted((a, b) => b.counts.series - a.counts.series || b.counts.versions - a.counts.versions);
-  const rest = ranked.slice(plotly.categorical.length);
-  const bands: Band[] = named.map((r, i) => {
-    const color = plotly.categorical[i] ?? ink.mixed;
-    return {
-      key: r.name,
-      name: r.name,
-      short: shortRelease(r.name),
-      releases: [r],
-      counts: r.counts,
-      color,
-      text: labelInk(color),
-      peak: peak(r),
-    };
-  });
+  const rest = ranked.slice(NAMED);
+  const bands = named.map((r, i): Band => ({
+    key: r.name,
+    name: r.name,
+    short: shortRelease(r.name),
+    releases: [r],
+    counts: r.counts,
+    color: palette.categorical[i] ?? ink.mixed,
+    peak: peak(r),
+  }));
   if (rest.length > 0)
     bands.push({
       key: "",
@@ -138,7 +134,6 @@ group by r.release_name`);
       releases: rest,
       counts: add(rest),
       color: ink.axis,
-      text: ink.primary,
       peak: Math.max(...rest.map(peak)),
     });
   return { bands, totals, releases };

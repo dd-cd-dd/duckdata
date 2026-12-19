@@ -286,7 +286,7 @@
     <table class={[TABLE.table, "min-w-[26rem] table-fixed lg:min-w-0"]}>
       {#if at.level === "table"}
         {@const sort = columnSort}
-        {@const fill = at.paint.fill}
+        {@const fill = at.paint.line}
         <colgroup>
           <col class="w-10" />
           <col />
@@ -510,7 +510,7 @@
                 {:else if tableBars}
                   <span class="inline-flex items-center gap-2">
                     {formatBytes(t.totals.bytes)}
-                    {@render bar(t.totals.bytes, maxTableBytes, t.paint.fill)}
+                    {@render bar(t.totals.bytes, maxTableBytes, t.paint.line)}
                   </span>
                 {:else}
                   {formatBytes(t.totals.bytes)}

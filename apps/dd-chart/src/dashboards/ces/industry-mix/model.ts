@@ -37,7 +37,7 @@ export interface Mix {
   readonly overtakes: readonly Overtake[];
 }
 
-/** The factory and the clinic, in their page-wide colours; red and blue pass the CVD checks as a pair on white. */
+/** The factory and the clinic, in their page-wide colours. */
 const HIGHLIGHT: readonly string[] = [MANUFACTURING, EDUCATION_HEALTH];
 
 /**

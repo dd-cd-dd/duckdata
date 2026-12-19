@@ -6,10 +6,8 @@ import { DECIDED, isAgency, loadYears, tidyName, type Agency, type Decisions } f
 /**
  * The dot colours: supervisors folded into four groups. The three bank regulators (FDIC, OCC, the
  * Fed) are one grey group, since their lenders' medians are within a few points of each other on
- * both axes; the two arms of the U get the strong hues, the ones the ranks chart gives them: red
- * for the non-bank mortgage companies, blue for the depositors' side. Plotly's blue, red and green
- * with ink.mixed, validated on white over all pairs: worst CVD ΔE 11.2 (grey to green, deutan),
- * normal 19.1.
+ * both axes; the two arms of the U get the strong hues, the ones the ranks chart gives them: orange
+ * for the non-bank mortgage companies, blue for the depositors' side.
  */
 export interface Group {
   readonly key: "hud" | "ncua" | "banks" | "cfpb";

@@ -11,7 +11,7 @@ export const NAMES: Readonly<Record<Group, string>> = {
   other: "All other banks",
 };
 
-/** Red for the big banks, whose crisis was the larger; blue for the rest. */
+/** Orange for the big banks, whose crisis was the larger; blue for the rest. */
 export const COLORS: Readonly<Record<Group, string>> = {
   large: palette.categorical[2],
   other: palette.categorical[0],

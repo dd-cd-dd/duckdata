@@ -75,7 +75,9 @@
     />
   {:else}
     {@const placed = data.decided - data.noTract.decided - data.noFigure.decided}
-    <Chart cells={data.cells} {who} />
+    <div class="on-black">
+      <Chart cells={data.cells} {who} />
+    </div>
     <p class="min-h-10 text-sm text-secondary xl:min-h-5">
       {#if who === "all"}
         Every line rises to the right: at each income level, the more minority residents a tract

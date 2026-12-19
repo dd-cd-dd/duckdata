@@ -4,8 +4,7 @@ import { loadNational } from "../data";
 /**
  * Four families of private NAICS sectors, by the two-digit sector an industry code starts with
  * (manufacturing is 31-33, retail 44-45, transportation 48-49): each holds 26M to 37M jobs. Listed
- * from the lowest paid family to the highest, the order the legend reads along the pay axis. Four
- * of plotly's hues, not its first four: its purple and blue are one colour to a protanope.
+ * from the lowest paid family to the highest, the order the legend reads along the pay axis.
  */
 export const FAMILIES = [
   {

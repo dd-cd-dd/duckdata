@@ -16,7 +16,7 @@
     /** The two-digit FIPS code of a state to keep marked on the slope, "" for none. */
     mark?: string;
   } = $props();
-  const MARK = palette.categorical[0];
+  const MARK = palette.categorical[1];
 
   const first = $derived(data.nation[0]);
   const last = $derived(data.nation.at(-1));

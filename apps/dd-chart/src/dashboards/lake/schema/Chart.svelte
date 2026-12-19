@@ -288,7 +288,7 @@
                 <span
                   class={["absolute bottom-0 left-0", tight ? "h-px" : "h-0.5"]}
                   style:width="{((columnBytesOf(t) / maxColumnBytes) * 100).toFixed(2)}%"
-                  style:background-color={t.table.paint.fill}
+                  style:background-color={t.table.paint.line}
                 ></span>
               {/if}
               {#if labelled}

@@ -44,7 +44,7 @@ export interface Spreads {
   readonly extent: readonly [number, number];
 }
 
-// Credit score buckets darkest (worst score) to lightest (best), Plasma steps 0, 2, 4, 6, 7.
+// Credit score buckets darkest (worst score) to lightest (best).
 const SCORES = [
   { code: "FLT680", label: "under 680", colour: palette.sequential.continuous(3) },
   { code: "FB680A699", label: "680–699", colour: palette.sequential.continuous(4.8) },

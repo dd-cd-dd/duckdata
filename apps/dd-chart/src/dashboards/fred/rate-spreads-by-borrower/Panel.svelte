@@ -24,7 +24,7 @@
   const PX_PER_BP = 1.8;
   const LABEL_GAP = 12;
   const DRAW: Readonly<Record<Role, { width: number; opacity: number; order: number }>> = {
-    quiet: { width: 1.25, opacity: 0.5, order: 0 },
+    quiet: { width: 1.25, opacity: 0.8, order: 0 },
     reference: { width: 1.75, opacity: 1, order: 1 },
     lead: { width: 2, opacity: 1, order: 2 },
   };

@@ -19,7 +19,7 @@
 
   /** How many states at each end of the last May's floor are drawn in colour and named. */
   const EDGE = 3;
-  // The page's green for more and pink for less, as in the industry, public and state charts.
+  // The page's blue for more and orange for less, as in the industry, public and state charts.
   const HIGH = palette.categorical[0];
   const LOW = palette.categorical[2];
 

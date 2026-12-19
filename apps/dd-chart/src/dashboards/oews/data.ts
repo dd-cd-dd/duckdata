@@ -19,7 +19,7 @@ export interface Family {
   readonly to: number;
   /** The family's colour in every chart whose marks are occupations or major groups. */
   readonly color: string;
-  /** Label ink on that colour, by its luminance. */
+  /** Label ink on that colour. */
   readonly text: string;
 }
 

@@ -8,9 +8,9 @@
   import { formatGrowth, loadNycIndustries, type NycIndustries, type Part } from "./model";
   import Trend from "./Trend.svelte";
 
-  // The part under the pointer, on the chart or in the table view, and the supersector picked.
+  // The part under the pointer, on the chart or in the table view, and the group picked.
   let pointed = $state("");
-  let supersector = $state("");
+  let group = $state("");
 
   const multiple = (p: Part) => p.after / p.before;
   const total = (d: NycIndustries, year: number) =>
@@ -44,7 +44,7 @@
 
 <Section
   title="One city in detail: New York City's industries, 1990 and now"
-  deck="Each dot is an industry: its annual average jobs in the first year with industry detail (across) and the latest (up), both on log scales. On the solid diagonal nothing changed; the grey dashed lines mark multiples, the black one the growth of the city as a whole. Colour is the supersector."
+  deck="Each dot is an industry: its annual average jobs in the first year with industry detail (across) and the latest (up), both on log scales. On the solid diagonal nothing changed; the grey dashed lines mark multiples, the black one the growth of the city as a whole. Colours group BLS's ten supersectors; the key runs from the group that grew most to the one that shrank most."
   load={loadNycIndustries()}
   reading="New York City's industries"
   height="h-[700px] lg:h-[760px]"
@@ -54,15 +54,15 @@
     <!-- Narrow: key, chart, history. Wide: the chart, with the key and the history beside it. -->
     <div class="grid gap-x-6 gap-y-3 lg:grid-cols-[730px_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
       <Key
-        items={data.supersectors.map((s) => ({ id: s.code, label: s.name, colour: s.colour }))}
-        bind:picked={supersector}
-        label="Colour key: pick a supersector"
+        items={data.groups.map((g) => ({ id: g.name, label: g.name, colour: g.colour }))}
+        bind:picked={group}
+        label="Colour key: pick a group of industries"
         class="self-start lg:col-start-2 lg:row-start-1 lg:flex-col lg:items-start lg:pt-5"
       />
       <div class="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-        <Chart {data} bind:pointed {supersector} />
+        <Chart {data} bind:pointed {group} />
       </div>
-      <div class="lg:col-start-2">
+      <div class="min-w-0 lg:col-start-2">
         <p class="text-xs font-medium">All jobs in the city, {data.totals[0]?.year}–{data.last}</p>
         <Trend {data} />
       </div>

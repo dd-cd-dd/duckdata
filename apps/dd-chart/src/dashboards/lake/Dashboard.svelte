@@ -7,6 +7,7 @@
   import { focus } from "./focus.svelte";
   import { formatBytes, formatCompact, formatCount, formatDate, plural } from "./format";
   import { above, buildLake, resolve, type Lake } from "./hierarchy";
+  import { HATCH } from "./palette";
   import Pending from "./Pending.svelte";
   import Schema from "./schema/Section.svelte";
   import Treemap from "./treemap/Section.svelte";
@@ -209,13 +210,13 @@
 <svg class="absolute size-0" aria-hidden="true">
   <defs>
     <pattern
-      id="lake-raw-hatch"
+      id={HATCH.id}
       width="6"
       height="6"
       patternUnits="userSpaceOnUse"
       patternTransform="rotate(45)"
     >
-      <rect width="2.5" height="6" fill="#fff" fill-opacity="0.45" />
+      <rect width="2.5" height="6" fill={HATCH.stripe} />
     </pattern>
   </defs>
 </svg>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Chart } from "layerchart";
   import { scaleLinear, scaleLog } from "d3-scale";
+  import { SECTOR_GROUPS } from "../data";
   import { formatDollars, formatJobs, formatPercent } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
@@ -13,8 +14,9 @@
     labelsOf,
     loadProfiles,
     pairKey,
-    sectorsOf,
+    type Figures,
     type Measure,
+    type Place,
     type Point,
     type Profiles,
   } from "./model";
@@ -22,7 +24,7 @@
 
   const load = loadProfiles();
   let selected = $state(pairKey({ x: "hours", y: "pay" }));
-  let sector = $state("");
+  let group = $state("");
   const padding = { left: 64, right: 16, top: 12, bottom: 44 };
 
   /** The headline: weekly pay spreads further than hourly pay, because hours and pay rise together. */
@@ -52,7 +54,7 @@
 
 <Frame
   title="Pay, hours and who works there: industries compared"
-  deck="Each bubble is a private industry, sized by its jobs and coloured by supersector. Choose a pair of measures from the list to redraw it."
+  deck="Each bubble is a private industry, sized by its jobs and coloured by sector. Choose a pair of measures from the list to redraw it."
   {load}
   what="pay, hours and jobs by industry"
   height="600px"
@@ -61,21 +63,18 @@
   {#snippet children(profiles: Profiles)}
     {@const pairs = correlate(profiles.industries)}
     {@const pair = pairs.find((p) => pairKey(p) === selected) ?? pairs[0]}
-    {@const sectors = sectorsOf(profiles.industries)}
-    {@const colour = new Map(sectors.map((s) => [s.code, s]))}
     {@const paid = profiles.industries.reduce((s, i) => s + i.jobs, 0)}
     {#if pair}
       {@const sx = MEASURES[pair.x]}
       {@const sy = MEASURES[pair.y]}
-      {@const toPoint = (i: Profiles["total"]): Point[] => {
-        const [vx, vy] = [sx.value(i), sy.value(i)];
-        return vx === null || vy === null ? [] : [{ industry: i, x: vx, y: vy }];
+      {@const place = (f: Figures): Place[] => {
+        const [x, y] = [sx.value(f), sy.value(f)];
+        return x === null || y === null ? [] : [{ x, y }];
       }}
       {@const points = profiles.industries
-        .flatMap(toPoint)
+        .flatMap((industry) => place(industry).map((at): Point => ({ industry, ...at })))
         .toSorted((a, b) => b.industry.jobs - a.industry.jobs)}
-      {@const cross =
-        pair.x === "jobs" || pair.y === "jobs" ? undefined : toPoint(profiles.total)[0]}
+      {@const cross = pair.x === "jobs" || pair.y === "jobs" ? undefined : place(profiles.total)[0]}
       {@const xDomain = domain(
         pair.x,
         points.map((p) => p.x),
@@ -89,20 +88,22 @@
           <div
             class="font-chart flex flex-wrap gap-x-3 gap-y-1 text-xs"
             role="list"
-            aria-label="Supersectors"
+            aria-label="Sectors"
           >
-            {#each sectors as s (s.code)}
+            {#each SECTOR_GROUPS as g (g.name)}
               <span
                 role="listitem"
                 class={[
                   "inline-flex cursor-default items-center gap-1.5",
-                  sector !== "" && sector !== s.code && "opacity-40",
+                  group !== "" && group !== g.name && "opacity-40",
                 ]}
-                onpointerenter={() => (sector = s.code)}
-                onpointerleave={() => (sector = "")}
+                onpointerenter={() => (group = g.name)}
+                onpointerleave={() => (group = "")}
               >
-                <span class="size-2.5 rounded-full" style:background-color={s.colour}
-                ></span>{s.name}
+                <span
+                  class="size-2.5 rounded-full border-[0.75px] border-ink"
+                  style:background-color={g.colour}
+                ></span>{g.name}
               </span>
             {/each}
           </div>
@@ -128,10 +129,9 @@
                 y={pair.y}
                 {xDomain}
                 {yDomain}
-                {colour}
                 names={labelsOf(profiles.industries)}
                 total={cross}
-                {sector}
+                {group}
                 maxJobs={points[0]?.industry.jobs ?? 1}
               />
             </Chart>
@@ -156,12 +156,15 @@
       pay is deflated by the CPI-U{profiles.omitOctober
         ? `, and its ${String(profiles.year)} averages leave out October, which was never collected`
         : ""}. Correlations weight each industry by its jobs, on logs for pay and jobs as plotted.
+      Colours follow BLS's ten private supersectors, with mining and logging joined to construction,
+      information to financial activities, and leisure and hospitality to other services.
     </p>
     <TableView
       summary="{profiles.industries.length} industries"
       columns={[
         "Industry",
-        "Supersector",
+        "Sector in the key",
+        "BLS supersector",
         "Jobs",
         "Hourly pay",
         "Weekly hours",
@@ -171,13 +174,14 @@
         `Jobs since ${String(BASE_YEAR)}`,
         `Real pay since ${String(BASE_YEAR)}`,
       ]}
-      text={2}
+      text={3}
       rows={profiles.industries
         .toSorted((a, b) => b.jobs - a.jobs)
         .map((i) => ({
           key: i.code,
           cells: [
             i.name,
+            i.group.name,
             i.sector,
             formatJobs(i.jobs),
             formatDollars(i.pay),

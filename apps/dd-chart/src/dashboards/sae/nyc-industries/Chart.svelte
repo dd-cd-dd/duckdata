@@ -15,13 +15,13 @@
   let {
     data,
     pointed = $bindable(""),
-    supersector,
+    group,
   }: {
     data: NycIndustries;
     /** The key of the part under the pointer, here or in the table view. */
     pointed?: string;
-    /** A supersector code to pick out, or "". */
-    supersector: string;
+    /** The name of a group to pick out, or "". */
+    group: string;
   } = $props();
 
   const M = { top: 22, right: 40, bottom: 40, left: 50 } as const;
@@ -225,8 +225,8 @@
         >
 
         {#each dots as { p, x, y } (p.key)}
-          {@const out = supersector !== "" && p.supersector.code !== supersector}
-          {@const colour = out ? ink.axis : p.supersector.colour}
+          {@const out = group !== "" && p.supersector.group.name !== group}
+          {@const colour = out ? ink.axis : p.supersector.group.colour}
           <circle
             cx={x}
             cy={y}
@@ -240,7 +240,7 @@
 
         {#each labels as l (l.p.key)}
           <text
-            opacity={supersector !== "" && l.p.supersector.code !== supersector ? 0.45 : 1}
+            opacity={group !== "" && l.p.supersector.group.name !== group ? 0.45 : 1}
             x={l.tx}
             y={l.ty}
             dy="0.32em"

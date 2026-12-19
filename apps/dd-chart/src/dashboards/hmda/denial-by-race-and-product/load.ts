@@ -85,9 +85,8 @@ export interface Plotted extends Group {
 
 /**
  * The groups drawn: Hispanic or Latino of any race, then race among the non-Hispanic. White
- * applicants, whom every gap is read against, are near-black; the three largest minority groups take
- * plotly's first three hues, which validate on white for every pair (worst ΔE 11.8 deutan, 33 for
- * normal vision). The green sits under 3:1 against white, so each dot is named in one row and in the
+ * applicants, whom every gap is read against, are black; the three largest minority groups take
+ * a hue each. The green sits under 3:1 against the page, so each dot is named in one row and in the
  * tooltip, and the table view holds every value.
  */
 export const GROUPS: readonly Plotted[] = [

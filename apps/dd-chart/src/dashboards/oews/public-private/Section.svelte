@@ -58,7 +58,7 @@
     <Choice label="Public side" options={SIDES} bind:value={side} />
     <Chart {sectors} {side} who={WHO[side]} />
     <p class="text-sm text-secondary">
-      Left of about $75K nearly every dot is green: government pays more than private employers for
+      Left of about $75K nearly every dot is blue: government pays more than private employers for
       the same work, firefighters by more than half. The premium fades as private pay rises and
       reverses at the top, where private employers pay lawyers, executives and physicians far more.
       The grey lines are the levels of government: federal pays more almost everywhere, state falls

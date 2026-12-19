@@ -135,7 +135,7 @@
         <Chart {points} {mode} {scope} {selected} lake={total} {pointed} />
       </div>
     {/if}
-    <p class={COPY.caption}>The grey line is the whole lake.</p>
+    <p class={COPY.caption}>The darker line is the whole lake.</p>
     {@render note(sample)}
     <TableView count={listed.length} noun={mode}>
       <table class={TABLE.table}>

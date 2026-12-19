@@ -61,15 +61,17 @@
       at {formatIndex(data.latest.index.states[12])} for states and
       {formatIndex(data.latest.index.msas[12])} for metros.
     </p>
-    <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-      <span class="inline-flex items-center gap-1.5">
-        <span class="inline-block size-2.5 rounded-[2px]" style:background-color={change(-6)}
-        ></span>
-        States index under 50
-      </span>
-      <Ramp low="Strips: 0" high="100" />
+    <div class="on-black space-y-3">
+      <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <span class="inline-flex items-center gap-1.5">
+          <span class="inline-block size-2.5 rounded-[2px]" style:background-color={change(-6)}
+          ></span>
+          States index under 50
+        </span>
+        <Ramp low="Strips: 0" high="100" />
+      </div>
+      <Chart {data} />
     </div>
-    <Chart {data} />
     <p class="text-sm text-secondary">{caption(data)}</p>
     <TableView summary="{data.spells.length} spells under 50">
       <thead class={TABLE.head}>

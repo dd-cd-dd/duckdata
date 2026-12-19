@@ -28,17 +28,19 @@
 >
   {#snippet children(size: Size)}
     <p class="text-sm">{takeaway(size)}</p>
-    <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-      <li class="inline-flex items-center gap-1.5 text-secondary">
-        <span class="inline-block size-2 rounded-full border border-mixed"></span>
-        Non-metro area
-      </li>
-      <li class="inline-flex items-center gap-1.5 text-secondary">
-        <span class="inline-block size-2 rounded-full" style:background-color={ink.mixed}></span>
-        Puerto Rico, Guam, Virgin Islands
-      </li>
-    </ul>
-    <Chart {size} bind:pointed />
+    <div class="on-black space-y-3">
+      <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+        <li class="inline-flex items-center gap-1.5 text-secondary">
+          <span class="inline-block size-2 rounded-full border border-mixed"></span>
+          Non-metro area
+        </li>
+        <li class="inline-flex items-center gap-1.5 text-secondary">
+          <span class="inline-block size-2 rounded-full" style:background-color={ink.mixed}></span>
+          Puerto Rico, Guam, Virgin Islands
+        </li>
+      </ul>
+      <Chart {size} bind:pointed />
+    </div>
     <p class="text-sm text-secondary">
       The three clouds fan apart to the right: the 90th-percentile line climbs more than twice as
       steeply as the 10th, so the biggest metros are both better paid and more unequal (the brackets

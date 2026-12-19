@@ -81,7 +81,7 @@ export const SIZE_GROUPS: readonly Group<SizeBand>[] = [
 
 /**
  * Record kinds, top to bottom: loans made at the top, then the applications that did not become
- * loans darkest to lightest, then loans bought from another lender apart in orange, since one can
+ * loans darkest to lightest, then loans bought from another lender apart in yellow, since one can
  * be the same loan as another filer's origination. A preapproval request is a record only when it
  * is denied or approved and not taken up (one that becomes a loan is a loan made), and goes with
  * the applications of that outcome.

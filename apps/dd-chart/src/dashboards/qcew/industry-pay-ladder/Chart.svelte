@@ -363,8 +363,8 @@
           cy={mid + d.dy}
           r={d.r}
           fill={d.i.family.color}
-          stroke={ink.surface}
-          stroke-width="0.75"
+          stroke={ink.primary}
+          stroke-width="0.5"
           opacity={bin === undefined || (d.i.pay >= bin.lo && d.i.pay < bin.hi) ? 1 : 0.2}
         />
       {/each}

@@ -39,7 +39,7 @@
 
 <Frame
   title="Four ways to count the dataset"
-  deck="Each bar splits the whole dataset by FRED release, counted a different way; a ribbon follows one release from bar to bar. Hover or use the arrow keys for any release."
+  deck="Each bar splits the whole dataset by FRED release, counted a different way; a ribbon follows one release from bar to bar. Hover a band or use the arrow keys for its counts."
 >
   <Loaded {load} what="series, values and versions by release" height="532px">
     {#snippet children(inside: Inside)}

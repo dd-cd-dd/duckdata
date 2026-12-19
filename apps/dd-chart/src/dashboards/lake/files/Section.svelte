@@ -122,7 +122,7 @@
       {/if}
       <Chart {view} choice={{ variable, level: shown, position, scope }} selected={at.id} />
       <p class={COPY.caption}>
-        Dots are files; the white dot is the median and the bar spans the 10th to 90th percentile.
+        Dots are files; the open dot is the median and the bar spans the 10th to 90th percentile.
         Rows with fewer than {MIN_VIOLIN} files show only their dots.
         {#if view.pinned > 0}
           {formatCount(view.pinned)}
@@ -131,9 +131,9 @@
             : "files lie beyond the axis, drawn as arrowheads"} at its edge.
         {/if}
         {#if position === "relative"}
-          The grey line is each row's median.
+          The darker line is each row's median.
         {:else if variable === "bytes"}
-          The grey line is the lake's {formatBytesShort(lake.targetFileSize)} target file size.
+          The darker line is the lake's {formatBytesShort(lake.targetFileSize)} target file size.
         {/if}
       </p>
       <p class={COPY.note}>

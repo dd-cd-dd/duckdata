@@ -76,14 +76,16 @@
 
 <Section
   title="Every downturn has its own fingerprint"
-  deck="Each row is a private industry sector, each column a quarter. Pink is fewer jobs than in the same quarter a year before, green more. The bars on top count the sectors shrinking."
+  deck="Each row is a private industry sector, each column a quarter. Red is fewer jobs than in the same quarter a year before, blue more. The bars on top count the sectors shrinking."
   {load}
   what="quarterly jobs by sector (every quarterly file, about 25 MB)"
   height="480px"
 >
   {#snippet children(data: Fingerprints)}
     <p class="text-sm">{takeaway(data)}</p>
-    <Heatmap {data} />
+    <div class="on-black">
+      <Heatmap {data} />
+    </div>
     <p class="text-sm text-secondary">
       Read down from each bracket, a stretch when private jobs were fewer than a year before, to see
       which sectors that downturn took and how deep. Rows run from the sectors that lose most while
@@ -92,7 +94,8 @@
     <p class="text-xs text-secondary">
       Jobs are the average of the quarter's three monthly counts, not seasonally adjusted, so each
       quarter is compared with the same quarter a year before. Unclassified, which starts in 2001,
-      is left out. Blank cells are changes in how jobs were classified or reported, not in jobs ({ARTIFACTS.length}
+      is left out. Struck-through cells are changes in how jobs were classified or reported, not in
+      jobs ({ARTIFACTS.length}
       cases; hover one for what happened).
       {#if data.preliminary < data.quarters.length}
         Quarters from {formatQuarter(data.quarters[data.preliminary] ?? 0)} are preliminary.

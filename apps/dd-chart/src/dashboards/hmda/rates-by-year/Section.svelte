@@ -79,8 +79,8 @@
   <Chart {years} {spreads} {reading} />
   <p class="text-sm text-secondary">
     Watch the hump slide to 3% by 2021, flatten across three points in 2022, then re-form near 6.5%.
-    The comb is the eighths of a point lenders price in; the red teeth beside the whole points are
-    4.99%, 5.99%, 6.99%. Hover a spike, or focus the chart and use the arrow keys, to read it.
+    The comb is the eighths of a point lenders price in; the orange teeth beside the whole points
+    are 4.99%, 5.99%, 6.99%. Hover a spike, or focus the chart and use the arrow keys, to read it.
   </p>
   <p class="text-xs text-secondary">
     30-year loans are those with a 360-month term and a reported rate spread, which leaves out

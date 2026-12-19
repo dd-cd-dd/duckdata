@@ -118,7 +118,7 @@
               ? rove
               : (layout.targets[0]?.data.id ?? "")}
 
-            <!-- 1. Tables: fill, white hairline, hatch on raw, and their labels once settled. -->
+            <!-- 1. Tables: fill, page-coloured hairline, hatch on raw, and their labels once settled. -->
             {#each layout.leaves as leaf (leaf.node.data.id)}
               {@const n = leaf.node}
               {@const w = n.x1 - n.x0}
@@ -166,7 +166,7 @@
                   <!-- On a hatched tile the labels sit on a halo of the tile's own fill. -->
                   <g
                     in:fade={{ duration: 150 }}
-                    fill={paint.ink}
+                    fill={INK.primary}
                     stroke={paint.raw ? paint.fill : "none"}
                     stroke-width={paint.raw ? 3 : 0}
                     stroke-linejoin="round"
@@ -175,15 +175,13 @@
                     class="select-none"
                   >
                     {#if leaf.value}
-                      <text x={at.x} y={at.valueY} font-size={at.valueSize} opacity="0.85"
-                        >{leaf.value}</text
-                      >
+                      <text x={at.x} y={at.valueY} font-size={at.valueSize}>{leaf.value}</text>
                     {/if}
                     <text x={at.x} y={at.nameY} font-size={at.nameSize}>{leaf.name}</text>
                   </g>
                 {/if}
-                <!-- A light wash, not transparency, so a washed-out tile never passes for a lighter
-                     dataset shade. -->
+                <!-- A light wash, not transparency, so a washed-out tile never passes for another
+                     source's colour. -->
                 <Rect
                   width={w}
                   height={h}
@@ -209,7 +207,7 @@
                   fill="none"
                   stroke={INK.primary}
                   strokeWidth={target ? 2 : 1}
-                  strokeOpacity={target ? 1 : 0.5}
+                  strokeOpacity={target ? 1 : 0.8}
                   motion={{ type: "tween", duration, easing: cubicOut }}
                 />
               </Group>

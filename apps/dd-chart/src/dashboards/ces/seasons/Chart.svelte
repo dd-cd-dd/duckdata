@@ -69,7 +69,7 @@
       .range([STRIP - 14, 12]),
   );
   const col = $derived(stripWidth / 12);
-  const bar = $derived(Math.min(14, (col - 6) / 2));
+  const bar = $derived(Math.max(0, Math.min(14, (col - 6) / 2)));
   /** The month whose unadjusted change is largest: both its bars are labelled. */
   const marked = $derived.by(() => {
     const raw = seasons.total.months.map((m) => Math.abs(m.rawChange));

@@ -22,17 +22,19 @@
       {@const hi = Math.ceil((spreads.extent[1] + 4) / 10) * 10}
       <p class="text-sm">{takeaway(spreads)}</p>
       <!-- The two credit panels side by side, the busier loan types across the full width below. -->
-      <div class="grid gap-x-8 gap-y-4 md:grid-cols-2">
-        {#each spreads.panels as panel, i (panel.title)}
-          <div class={["min-w-0", i === 2 && "md:col-span-2"]}>
-            <Panel
-              {panel}
-              quarters={spreads.quarters}
-              domain={[Math.floor((panel.extent[0] - 4) / 10) * 10, hi]}
-              bind:active
-            />
-          </div>
-        {/each}
+      <div class="on-black">
+        <div class="grid gap-x-8 gap-y-4 md:grid-cols-2">
+          {#each spreads.panels as panel, i (panel.title)}
+            <div class={["min-w-0", i === 2 && "md:col-span-2"]}>
+              <Panel
+                {panel}
+                quarters={spreads.quarters}
+                domain={[Math.floor((panel.extent[0] - 4) / 10) * 10, hi]}
+                bind:active
+              />
+            </div>
+          {/each}
+        </div>
       </div>
       <p class="text-sm text-secondary">
         Each line is a kind of borrower, measured against the best-priced one, so the market's own

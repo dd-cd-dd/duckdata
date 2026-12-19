@@ -174,7 +174,7 @@
           </linearGradient>
         </defs>
         <g transform="translate({pad.left},{pad.top})">
-          <path d="M0,{plot}L{plot},{plot}L{plot},0Z" fill={INVERTED} fill-opacity="0.08" />
+          <path d="M0,{plot}L{plot},{plot}L{plot},0Z" fill={INVERTED} fill-opacity="0.25" />
           <line x1="0" x2="0" y1="0" y2={plot} stroke={ink.axis} />
           {#each ticks as v (v)}
             <line

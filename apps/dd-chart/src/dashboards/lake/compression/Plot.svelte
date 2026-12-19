@@ -291,11 +291,11 @@
         r={c.r}
         fill={paint.fill}
         fill-opacity="0.9"
-        stroke={INK.surface}
-        stroke-width="1.5"
+        stroke={INK.primary}
+        stroke-width="0.75"
       />
       {#if paint.raw}
-        <circle cx={c.x} cy={c.y} r={c.r - 0.75} fill={HATCH.url} pointer-events="none" />
+        <circle cx={c.x} cy={c.y} r={c.r - 0.375} fill={HATCH.url} pointer-events="none" />
       {/if}
     </g>
   {/each}

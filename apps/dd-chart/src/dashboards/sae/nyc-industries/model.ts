@@ -1,6 +1,7 @@
 import type { Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { SECTORS, SECTOR_COLOUR, TOTAL, isSector } from "../data";
+import { ink, palette } from "../../../palette";
+import { SECTORS, TOTAL, isSector, type Sector } from "../data";
 import { formatChange, formatMultiple } from "../format";
 
 /** BLS's levels of industry detail, coarsest first; a row nests only inside coarser ones. */
@@ -22,6 +23,33 @@ const DEPTH: Readonly<Record<string, number>> = {
  */
 const STEMS: Readonly<Record<string, readonly string[]>> = { "43400089": ["4348", "4349"] };
 
+/**
+ * The ten supersectors in six groups, each of sectors that fared alike or do a similar kind of work.
+ * Rings carry their colour in a thin line, so none takes the palette's yellow or cyan, which nearly
+ * vanish on the page.
+ */
+const GROUP_COLOUR = {
+  "Education and health": palette.categorical[3],
+  "Leisure and other services": palette.categorical[4],
+  "Professional, financial and information": palette.categorical[6],
+  "Trade, transportation, utilities and construction": palette.categorical[0],
+  Manufacturing: palette.categorical[2],
+  Government: ink.primary,
+} as const;
+export type GroupName = keyof typeof GROUP_COLOUR;
+const GROUP_OF: Readonly<Record<Sector, GroupName>> = {
+  "15000000": "Trade, transportation, utilities and construction",
+  "30000000": "Manufacturing",
+  "40000000": "Trade, transportation, utilities and construction",
+  "50000000": "Professional, financial and information",
+  "55000000": "Professional, financial and information",
+  "60000000": "Professional, financial and information",
+  "65000000": "Education and health",
+  "70000000": "Leisure and other services",
+  "80000000": "Leisure and other services",
+  "90000000": "Government",
+};
+
 /** One piece of the city's jobs: a published industry with no published detail under it, or what
  * its published detail leaves of a broader one. Together the pieces add up to total nonfarm. */
 export interface Part {
@@ -41,6 +69,11 @@ export interface Part {
 export interface Supersector {
   readonly code: string;
   readonly name: string;
+  readonly group: Group;
+}
+
+export interface Group {
+  readonly name: GroupName;
   readonly colour: string;
 }
 
@@ -49,8 +82,8 @@ export interface NycIndustries {
   readonly last: number;
   /** Largest now first. */
   readonly parts: readonly Part[];
-  /** In BLS's code order, named and coloured as on the rest of the page. */
-  readonly supersectors: readonly Supersector[];
+  /** The group whose jobs grew by the largest multiple first. */
+  readonly groups: readonly Group[];
   /** Total nonfarm for every year from the first published, 1950. */
   readonly totals: readonly { readonly year: number; readonly jobs: number }[];
 }
@@ -133,7 +166,8 @@ order by year, industry_code`);
     .filter((r) => r.level === "supersector")
     .map((r): Supersector => {
       if (!isSector(r.code)) throw new Error(`${r.name} is not one of the ten supersectors`);
-      return { code: r.ss, name: SECTORS[r.code], colour: SECTOR_COLOUR[r.code] };
+      const name = GROUP_OF[r.code];
+      return { code: r.ss, name: SECTORS[r.code], group: { name, colour: GROUP_COLOUR[name] } };
     });
   const supersectorOf = (ss: string): Supersector => {
     const found = supersectors.find((s) => s.code === ss);
@@ -198,7 +232,14 @@ order by year, industry_code`);
       ];
     })
     .toSorted((a, b) => b.after - a.after);
-  return { first, last, parts, supersectors, totals };
+  const growth = (group: GroupName): number => {
+    const own = parts.filter((p) => p.supersector.group.name === group);
+    return own.reduce((s, p) => s + p.after, 0) / own.reduce((s, p) => s + p.before, 0);
+  };
+  const groups = [...new Map(supersectors.map((s) => [s.group.name, s.group])).values()].toSorted(
+    (a, b) => growth(b.name) - growth(a.name),
+  );
+  return { first, last, parts, groups, totals };
 }
 
 /** Growth by `m`: a percentage near no change ("+4%", "−26%"), a multiple beyond ("17×", "0.065×"). */

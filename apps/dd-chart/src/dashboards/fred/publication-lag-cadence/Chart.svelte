@@ -332,8 +332,8 @@
           r={d.r}
           fill={d.g.frequency.color}
           fill-opacity={at === undefined || onKeys.has(d.g.key) ? 0.8 : 0.25}
-          stroke={ink.surface}
-          stroke-width="1.5"
+          stroke={ink.primary}
+          stroke-width="0.75"
         />
       {/each}
       {#each labels as l (l.key)}

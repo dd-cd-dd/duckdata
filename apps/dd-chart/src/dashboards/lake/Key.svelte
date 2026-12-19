@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Lake } from "./hierarchy";
+  import { INK } from "./palette";
   import Swatch from "./Swatch.svelte";
 
-  // The page's one colour key: hue is the source, lightness the dataset, hatching the raw layer.
+  // The page's one colour key: colour is the source, hatching the raw layer.
   let { lake }: { lake: Lake } = $props();
 </script>
 
@@ -17,13 +18,12 @@
       <span class="font-mono">{source}</span>
     </span>
   {/each}
-  <span class="text-secondary">darker to lighter: a source's datasets</span>
   <span class="inline-flex items-center gap-1.5">
-    <Swatch paint={{ fill: "#8c8c8c", ink: "#191919", raw: false }} />
+    <Swatch paint={{ fill: INK.mixed, line: INK.mixed, raw: false }} />
     data layer
   </span>
   <span class="inline-flex items-center gap-1.5">
-    <Swatch paint={{ fill: "#8c8c8c", ink: "#191919", raw: true }} />
+    <Swatch paint={{ fill: INK.mixed, line: INK.mixed, raw: true }} />
     raw layer
   </span>
 </div>

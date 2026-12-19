@@ -253,7 +253,7 @@
           style:border-color={selected
             ? INK.primary
             : open || lit.has(e.key) || e.key === highlightKey
-              ? paint.fill
+              ? paint.line
               : "transparent"}
           onpointerenter={() => {
             onhighlight(e.key);

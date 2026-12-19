@@ -1,8 +1,8 @@
 import { POSTAL } from "../areas";
-import { CONSTRUCTION, SECTORS, SECTOR_COLOUR, isSector, loadStates, type Pay } from "../data";
+import { CONSTRUCTION, SECTORS, isSector, loadStates, type Pay } from "../data";
 import { fit, groupBy, median } from "../stats";
 
-/** A state's industry in the latest year with pay, its industry's look, and its pay rank there. */
+/** A state's industry in the latest year with pay, its industry's name, and its pay rank there. */
 export interface Point extends Pay {
   readonly fips: string;
   readonly state: string;
@@ -10,7 +10,6 @@ export interface Point extends Pay {
   /** The state's two-letter postal code, or its name where the code is not known. */
   readonly postal: string;
   readonly label: string;
-  readonly colour: string;
   /** 1 is the best-paid state per hour in this industry. */
   readonly rank: number;
   /** How many states publish pay for this industry. */
@@ -20,7 +19,6 @@ export interface Point extends Pay {
 export interface Industry {
   readonly code: string;
   readonly label: string;
-  readonly colour: string;
   /** Its states, best paid per hour first. */
   readonly points: readonly Point[];
   /** Medians across its states (not weighted: BLS publishes no weights for these averages). */
@@ -86,17 +84,14 @@ export async function loadScatter(): Promise<Scatter> {
   if (cells.length === 0) throw new Error("state_annual has no state industry with published pay");
   const industries = [...groupBy(cells, (c) => c.code)]
     .map(([code, members]): Industry => {
-      // Construction stands in for mining, logging and construction, and takes its colour.
-      const look = isSector(code)
-        ? { label: SECTORS[code], colour: SECTOR_COLOUR[code] }
-        : { label: "Construction", colour: SECTOR_COLOUR["15000000"] };
+      const label = isSector(code) ? SECTORS[code] : "Construction";
       const ranked = members.toSorted((a, b) => b.hourly - a.hourly);
       return {
         code,
-        ...look,
+        label,
         points: ranked.map((c, i) => ({
           ...c,
-          ...look,
+          label,
           postal: POSTAL[c.fips] ?? c.state,
           rank: i + 1,
           of: ranked.length,

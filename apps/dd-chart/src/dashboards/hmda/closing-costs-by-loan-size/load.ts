@@ -13,10 +13,7 @@ export interface Kind {
   readonly stroke: string;
 }
 
-/**
- * Validated on white (all pairs): normal-vision ΔE ≥ 33, CVD ≥ 11.8 (green to red, deutan). The
- * green is under 3:1 against white, so every line is also named at its end and in the table.
- */
+/** The green is under 3:1 against the page, so every line is also named at its end and in the table. */
 export const KINDS: readonly Kind[] = [
   {
     key: "fha",

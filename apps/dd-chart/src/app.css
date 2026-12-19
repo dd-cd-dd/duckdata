@@ -40,7 +40,7 @@
     color-scheme: dark;
     border-radius: 0.25rem;
     background: var(--page);
-    padding: 1rem;
+    padding: clamp(0.5rem, 2vw, 1rem);
     color: var(--ink);
   }
   /* Mixed again on each ground, as a variable keeps the value it had where it was declared. */

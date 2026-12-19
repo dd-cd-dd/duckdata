@@ -39,7 +39,7 @@
 
 <Section
   title="Where the jobs went: county job change on a map"
-  deck="Each county is coloured by the change in its average number of jobs between two years: pink for fewer, green for more, darker for a bigger change. The bars below count the counties in each colour."
+  deck="Each county is coloured by the change in its average number of jobs between two years: red for fewer, blue for more, brighter for a bigger change. The bars below count the counties in each colour."
   {load}
   what="two years of county job counts"
   height="1000px"
@@ -57,7 +57,9 @@
   {/snippet}
   {#snippet children(shown: Shown)}
     <p class="text-sm">{takeaway(shown)}</p>
-    <Chart {...shown} mark={marked.state} />
+    <div class="on-black">
+      <Chart {...shown} mark={marked.state} />
+    </div>
     <p class="text-sm text-secondary">{caption(shown)}</p>
     <p class="text-xs text-secondary">
       County annual averages of jobs covered by unemployment insurance, all employers. Hatched: no

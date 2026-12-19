@@ -16,7 +16,7 @@
 
 <Section
   title="Hours and hourly pay: the industry sets both"
-  deck="One panel per industry, one dot per state: across, the average hours a week its private-sector employees are paid for; up, what they earn an hour. Grey dots are every other industry, on the same axes. Panels run from the lowest median hourly pay to the highest."
+  deck="One panel per industry, one dot per state: across, the average hours a week its private-sector employees are paid for; up, what they earn an hour. Blue dots are the panel's industry, grey dots every other one, on the same axes. Panels run from the lowest median hourly pay to the highest."
   load={loadScatter()}
   reading="state hours and earnings"
   height="h-[700px] lg:h-[900px]"

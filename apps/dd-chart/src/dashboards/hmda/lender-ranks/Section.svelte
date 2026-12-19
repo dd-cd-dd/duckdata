@@ -39,7 +39,7 @@
         label: `Top ${String(TOP)} lenders`,
         records: end.top10,
         fill: ink.tinted,
-        text: palette.marker_color,
+        text: ink.surface,
       },
       {
         label: "Next 90 lenders",

@@ -18,8 +18,7 @@ export interface Purpose {
  * The stack, bottom to top: home purchase on the floor so its steadiness reads against a fixed
  * baseline, plain refinancing straight on top of it (purchase barely moves, so refinancing's floor
  * is nearly flat and its swing reads as its own), cash-out refinancing next and the small purposes
- * as a grey cap. Validated on white: every adjacent pair clears ΔE 15 for normal vision and 8
- * under CVD (worst: red to orange, 13.3 deutan).
+ * as a grey cap.
  */
 export const PURPOSES: readonly Purpose[] = [
   {

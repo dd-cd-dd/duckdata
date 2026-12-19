@@ -41,7 +41,7 @@ export interface Band {
   /** Depth of the band (a column's is its table's depth + 1): the keyboard moves along a lane */
   readonly lane: number;
   readonly level: TintLevel;
-  /** The node's colour mixed with white for its level (S1 tints); hover is a step stronger */
+  /** The node's colour mixed into the page for its level; hover is a step stronger */
   readonly fill: string;
   readonly hover: string;
   /** The raw layer's band: hatched */

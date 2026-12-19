@@ -11,8 +11,8 @@
     MEASURES,
     placeLabels,
     type Measure,
+    type Place,
     type Point,
-    type Sector,
   } from "./model";
 
   let {
@@ -21,10 +21,9 @@
     y,
     xDomain,
     yDomain,
-    colour,
     names,
     total,
-    sector,
+    group,
     maxJobs,
   }: {
     /** Largest first, so small bubbles are drawn over big ones. */
@@ -33,13 +32,12 @@
     y: Measure;
     xDomain: [number, number];
     yDomain: [number, number];
-    colour: ReadonlyMap<string, Sector>;
     /** Plot labels by industry code. */
     names: ReadonlyMap<string, string>;
     /** Total private, drawn as a cross where it has both values. */
-    total: Point | undefined;
-    /** The supersector the legend points at, or "". */
-    sector: string;
+    total: Place | undefined;
+    /** The name of the group pointed at in the key, or "". */
+    group: string;
     maxJobs: number;
   } = $props();
 
@@ -134,7 +132,7 @@
       : [],
   );
   const dim = (c: (typeof circles)[number]) =>
-    sector !== "" && c.point.industry.sectorCode !== sector;
+    group !== "" && c.point.industry.group.name !== group;
 </script>
 
 <Svg>
@@ -169,13 +167,17 @@
     >
   {/each}
   {#each circles as c (c.key)}
-    {@const paint = colour.get(c.point.industry.sectorCode)?.colour ?? ink.mixed}
     <g
       style:transform="translate({c.x}px, {c.y}px)"
       opacity={dim(c) ? 0.12 : 1}
       class="motion-safe:transition-[transform,opacity] motion-safe:duration-500"
     >
-      <circle r={c.r} fill={paint} fill-opacity="0.85" stroke={ink.surface} stroke-width="1" />
+      <circle
+        r={c.r}
+        fill={c.point.industry.group.colour}
+        stroke={ink.primary}
+        stroke-width="0.75"
+      />
     </g>
   {/each}
   {#if cross}
@@ -213,8 +215,8 @@
       text-anchor={l.anchor}
       font-size={FONT_SIZE}
       fill={ink.primary}
-      opacity={sector === "" ||
-      circles.find((c) => c.key === l.key)?.point.industry.sectorCode === sector
+      opacity={group === "" ||
+      circles.find((c) => c.key === l.key)?.point.industry.group.name === group
         ? 1
         : 0.15}
       paint-order="stroke"
@@ -248,7 +250,7 @@
     ]}
     <Tip
       title={i.name}
-      swatch={colour.get(i.sectorCode)?.colour ?? ink.mixed}
+      swatch={i.group.colour}
       sub={i.sector}
       facts={facts.map((f) => ({ ...f, strong: f.key === x || f.key === y }))}
       width="w-72"

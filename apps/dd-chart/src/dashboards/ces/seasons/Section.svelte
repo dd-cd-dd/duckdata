@@ -36,7 +36,7 @@
 
 <Frame
   title="The seasons of work: what seasonal adjustment removes"
-  deck="BLS publishes nearly every series twice, as counted and seasonally adjusted. Each cell is how far the counted jobs sit above (green) or below (pink) the adjusted ones in that calendar month, averaged over the years chosen: the pattern adjustment takes out."
+  deck="BLS publishes nearly every series twice, as counted and seasonally adjusted. Each cell is how far the counted jobs sit above (blue) or below (red) the adjusted ones in that calendar month, averaged over the years chosen: the pattern adjustment takes out."
   {load}
   what="monthly employment, both adjustments"
   height="800px"
@@ -47,7 +47,9 @@
   {/snippet}
   {#snippet children(seasons: Seasons)}
     {@const all = [seasons.total, ...seasons.bigger, ...seasons.smaller]}
-    <Chart {seasons} />
+    <div class="on-black">
+      <Chart {seasons} />
+    </div>
     <p class="text-sm text-secondary">
       The rows add up to total nonfarm. Those that peak in summer (building, recreation, hotels)
       come first, then December's (shops, delivery), then the school year's, which empties in July.

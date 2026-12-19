@@ -13,10 +13,8 @@ export interface Level {
 }
 
 /**
- * Lowest income first. Four steps of Plotly's Plasma, darkest for the poorest tracts; validated on
- * white as an ordered ramp (monotone lightness, every step visibly apart, the lightest at 2.8:1) and
- * as categories (adjacent ΔE 19 for normal vision, 8.1 under protanopia). Plasma turns from violet
- * to orange, so it is not one hue: every line is also named at its start.
+ * Lowest income first. Four steps of the sequential ramp, darkest for the poorest tracts; every line
+ * is also named at its start.
  */
 export const LEVELS: readonly Level[] = [
   {

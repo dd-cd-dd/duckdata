@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCount, formatDollars, formatHours, ordinal } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
@@ -106,13 +106,7 @@
     {#each scatter.industries as industry (industry.code)}
       {@const ringed = industry.points.find((p) => p.fips === shown)}
       <div role="row" aria-label={industry.label} class="relative">
-        <p class="flex items-baseline gap-1.5 text-[13px] leading-tight">
-          <span
-            class="inline-block size-2.5 shrink-0 rounded-full"
-            style:background-color={industry.colour}
-          ></span>
-          <span class="truncate font-medium">{industry.label}</span>
-        </p>
+        <p class="truncate text-[13px] leading-tight font-medium">{industry.label}</p>
         <p class="mb-0.5 truncate text-xs text-secondary tabular-nums">
           {#if shownName === ""}
             median {formatHours(industry.hours)} h, {formatDollars(industry.hourly)} · {industry
@@ -175,7 +169,7 @@
                 cx={x(p.hours)}
                 cy={y(p.hourly)}
                 r="3.5"
-                fill={industry.colour}
+                fill={palette.categorical[0]}
                 stroke={ink.surface}
                 stroke-width="1"
               />

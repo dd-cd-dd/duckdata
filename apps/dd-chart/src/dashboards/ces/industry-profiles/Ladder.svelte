@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { MEASURES, formatR, pairKey, type Pair } from "./model";
 
   // Every pair of measures as a row, strongest correlation first: a bar out from zero, left for a
@@ -12,8 +12,8 @@
     selected: string;
   } = $props();
 
-  const NEGATIVE = plotly.diverging[1];
-  const POSITIVE = plotly.diverging[9];
+  const NEGATIVE = palette.categorical[2];
+  const POSITIVE = palette.categorical[0];
   const name = $props.id();
   const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 </script>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ink, palette } from "../../../palette";
   import { formatCount, formatShare, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import { MEASURES, type Band, type Inside } from "./load";
@@ -112,7 +113,10 @@
       onpointerenter={() => (lit = k)}
       onpointerleave={() => (lit = undefined)}
     >
-      <span class="inline-block size-2.5 rounded-sm" style:background-color={b.color}></span>
+      <span
+        class="inline-block size-2.5 rounded-sm border border-ink"
+        style:background-color={b.color}
+      ></span>
       {b.short}
     </li>
   {/each}
@@ -145,7 +149,10 @@
               <path
                 d={ribbon(s, t, bar.top + BAR, next.top)}
                 fill={s.band.color}
-                fill-opacity={on === undefined ? 0.18 : on === k ? 0.55 : 0.06}
+                fill-opacity={on === undefined ? 0.3 : on === k ? 0.6 : 0.08}
+                stroke={ink.primary}
+                stroke-width="0.5"
+                stroke-opacity={on === undefined ? 0.3 : on === k ? 0.8 : 0.1}
                 data-band={k}
               />
             {/if}
@@ -160,14 +167,16 @@
           <tspan class="fill-secondary" dx="6">{formatCount(bar.total)} {bar.m.unit}</tspan>
         </text>
         {#each bar.segments as s, k (s.band.key)}
-          {#if s.x1 - s.x0 > 2}
+          {#if s.x1 - s.x0 > 4}
+            <!-- Outlined, as yellow hardly shows on the page; the outline is inside the box. -->
             <rect
-              x={s.x0}
-              y={bar.top}
-              width={s.x1 - s.x0 - 2}
-              height={BAR}
+              x={s.x0 + 0.5}
+              y={bar.top + 0.5}
+              width={s.x1 - s.x0 - 3}
+              height={BAR - 1}
               rx="2"
               fill={s.band.color}
+              stroke={ink.primary}
               opacity={on === undefined || on === k ? 1 : 0.3}
               data-band={k}
             />
@@ -176,7 +185,7 @@
                 x={s.x0 + 4}
                 y={bar.top + (s.name === "" ? BAR / 2 : 12)}
                 dy="0.34em"
-                fill={s.band.text}
+                fill={palette.marker_color}
                 class="pointer-events-none text-[11px]"
                 opacity={on === undefined || on === k ? 1 : 0.4}
                 >{#if s.name !== ""}<tspan>{s.name}</tspan><tspan
@@ -187,8 +196,16 @@
               >
             {/if}
           {:else if s.share > 0}
-            <!-- A sliver under 2px: drawn as a hairline so it is still there to hover. -->
-            <rect x={s.x0} y={bar.top} width={1} height={BAR} fill={s.band.color} data-band={k} />
+            <!-- A sliver with no room inside an outline: the outline alone, still there to hover. -->
+            <rect
+              x={s.x0}
+              y={bar.top}
+              width={Math.max(1, s.x1 - s.x0 - 2)}
+              height={BAR}
+              fill={ink.primary}
+              opacity={on === undefined || on === k ? 1 : 0.3}
+              data-band={k}
+            />
           {/if}
         {/each}
       {/each}
@@ -198,7 +215,7 @@
       <Tip x={at.x} y={at.y} {width} {height}>
         <p class="flex items-start gap-1.5 font-semibold whitespace-normal">
           <span
-            class="mt-1 inline-block size-2 shrink-0 rounded-sm"
+            class="mt-1 inline-block size-2.5 shrink-0 rounded-sm border border-ink"
             style:background-color={band.color}
           ></span>
           {band.name}

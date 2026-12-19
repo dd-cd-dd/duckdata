@@ -44,7 +44,9 @@
 
 {#snippet body()}
   <p class="flex items-center gap-1.5 text-[13px] font-semibold">
-    {#if swatch}<span class="size-2.5 shrink-0 rounded-[2px]" style:background-color={swatch}
+    {#if swatch}<span
+        class="size-2.5 shrink-0 rounded-[2px] border border-ink"
+        style:background-color={swatch}
       ></span>{/if}{title}
   </p>
   {#if sub}<p class="text-secondary">{sub}</p>{/if}
@@ -53,7 +55,7 @@
       {#each facts as fact (fact.label)}
         <dt class={["flex items-center gap-1.5", fact.strong ? "font-semibold" : "text-secondary"]}>
           {#if fact.swatch}<span
-              class="size-2 shrink-0 rounded-full"
+              class="size-2 shrink-0 rounded-full border border-ink"
               style:background-color={fact.swatch}
             ></span>{/if}{fact.label}
         </dt>

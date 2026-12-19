@@ -57,18 +57,21 @@
 
 <Frame
   title="Which occupations each industry is made of"
-  deck="Each row is a sector's jobs in May {YEAR}, split across the 22 major occupation groups; the darker the cell, the larger the group's share. Rows and columns are ordered by the data, from serving people at the top left, through office work, to making and moving things at the bottom right."
+  deck="Each row is a sector's jobs in May {YEAR}, split across the 22 major occupation groups; the lighter the cell, the larger the group's share. Rows and columns are ordered by the data, from serving people at the top left, through office work, to making and moving things at the bottom right."
   {load}
   reading="May {YEAR} staffing patterns by industry"
   height="h-[840px] md:h-[780px]"
 >
   {#snippet children(matrix: Matrix)}
     <p class="text-sm">{takeaway(matrix)}</p>
-    <Chart {matrix} bind:open />
+    <div class="on-black">
+      <Chart {matrix} bind:open />
+    </div>
     <p class="text-sm text-secondary">
-      The dark cells run down a diagonal: most sectors are built around one signature group of work.
-      The two columns set apart on the right are lit in every row. Click a pale, mixed row to split
-      it into its industries: most turn out to be several single-minded industries side by side.
+      The light cells run down a diagonal: most sectors are built around one signature group of
+      work. The two columns set apart on the right are lit in every row. Click a dim, mixed row to
+      split it into its industries: most turn out to be several single-minded industries side by
+      side.
     </p>
     <p class="text-xs text-secondary">
       Public schools and hospitals are in education and health care; the Postal Service is in

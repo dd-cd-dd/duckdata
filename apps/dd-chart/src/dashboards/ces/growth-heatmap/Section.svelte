@@ -53,7 +53,7 @@
     if (fell.length === 0) return "";
     const last = fell.at(-1) ?? 0;
     const earlier = fell.filter((y) => y < last - 1);
-    const lead = `Total payroll jobs fell in ${formatYearRuns(fell)}, the pink columns. Long green or pink rows are industries whose fortunes owe little to the cycle.`;
+    const lead = `Total payroll jobs fell in ${formatYearRuns(fell)}, the red columns. Long blue or red rows are industries whose fortunes owe little to the cycle.`;
     const held = g.industries.filter((i) => earlier.every((y) => (i.change.get(y) ?? -1) > 0));
     if (earlier.length === 0 || held.length === 0 || held.length > 8) return lead;
     const down = held.every((i) => (i.change.get(last) ?? 0) < 0);
@@ -63,7 +63,7 @@
 
 <Frame
   title="Every industry, every year: who grew, who shrank"
-  deck="Each row is an industry, and together they hold every payroll job. Each cell is a year's change in that industry's jobs: green grew, pink shrank. The bars on top are the share of industries that shrank."
+  deck="Each row is an industry, and together they hold every payroll job. Each cell is a year's change in that industry's jobs: blue grew, red shrank. The bars on top are the share of industries that shrank."
   {load}
   what="annual employment by industry"
   height="912px"
@@ -80,7 +80,9 @@
     />
   {/snippet}
   {#snippet children(growth: Growth)}
-    <Heatmap {growth} {order} />
+    <div class="on-black">
+      <Heatmap {growth} {order} />
+    </div>
     <p class="text-sm text-secondary">
       {cycle(growth)} The column at the right is each industry's change from {growth.first} to {growth.last}.
     </p>

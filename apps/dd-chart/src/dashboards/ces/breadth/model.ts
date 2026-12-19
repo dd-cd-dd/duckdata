@@ -16,7 +16,7 @@ export const INDUSTRY_NAMES: Readonly<Record<Industry, string>> = {
 export type Period = "pandemic" | "recent" | "other";
 export const RECENT_FROM = 2024;
 
-/** Colour is the period, the same in both panels; plotly blue and red clear CVD ΔE 29 on white. */
+/** Colour is the period, the same in both panels. */
 export const PAINT: Readonly<Record<Period, string>> = {
   pandemic: palette.categorical[0],
   recent: palette.categorical[2],

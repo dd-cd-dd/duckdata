@@ -147,22 +147,24 @@
       {/each}
     </fieldset>
   </div>
-  <Key
-    items={SPLITS[split].groups.map((g) => ({ label: g.label, colour: g.fill, gloss: g.gloss }))}
-    mark="square"
-    label="Groups"
-  />
-  {#if cols.length === 0}
-    <Pending
-      height="h-[380px] sm:h-[440px]"
-      label={filings === undefined
-        ? "Reading the filers (about 0.3 MB)…"
-        : "Reading the year and action taken of every record (about 8 MB, a few seconds)…"}
-      error={filings === undefined ? failed : actionsFailed}
+  <div class={["space-y-3", split === "size" && "on-black"]}>
+    <Key
+      items={SPLITS[split].groups.map((g) => ({ label: g.label, colour: g.fill, gloss: g.gloss }))}
+      mark="square"
+      label="Groups"
     />
-  {:else}
-    <Chart columns={cols} {split} measure={shown} />
-  {/if}
+    {#if cols.length === 0}
+      <Pending
+        height="h-[380px] sm:h-[440px]"
+        label={filings === undefined
+          ? "Reading the filers (about 0.3 MB)…"
+          : "Reading the year and action taken of every record (about 8 MB, a few seconds)…"}
+        error={filings === undefined ? failed : actionsFailed}
+      />
+    {:else}
+      <Chart columns={cols} {split} measure={shown} />
+    {/if}
+  </div>
   <p class="min-h-10 text-sm text-secondary xl:min-h-5">{CAPTIONS[split]}</p>
   <ul class="list-disc space-y-0.5 pl-4 text-xs text-secondary">
     <li>

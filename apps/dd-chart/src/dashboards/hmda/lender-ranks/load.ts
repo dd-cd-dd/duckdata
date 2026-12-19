@@ -11,7 +11,6 @@ import { formatPercent } from "../format";
  */
 export type Kind = "bank" | "other";
 
-/** Plotly's first two categorical hues; on white they clear ΔE 34 normal and 29 under protan CVD. */
 export const KINDS: Readonly<Record<Kind, { readonly label: string; readonly stroke: string }>> = {
   bank: { label: "Banks and credit unions", stroke: palette.categorical[0] },
   other: { label: "Non-bank lenders", stroke: palette.categorical[2] },
