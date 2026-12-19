@@ -1,12 +1,11 @@
 <script lang="ts">
   import { scaleBand } from "d3-scale";
   import { Axis, Bar, Chart, Circle, Layer, Text, Tooltip } from "layerchart";
-  import { averageDistance } from "../colour";
   import { palette } from "../palette.svelte";
   import { HIGH, RADIUS, WIDE, type Layout } from "./layout";
-  import { closest, named, pairsOf, type Named } from "./pairs";
+  import { closest, mean, named, pairsOf, standingsOf, type Named } from "./pairs";
 
-  // The first colours of the palette as bubbles, as bars and in three numbers.
+  // The first colours of the palette as bubbles, as bars and in numbers.
   let { layout }: { layout: Layout } = $props();
 
   interface Mark extends Named {
@@ -26,8 +25,24 @@
   );
   const pairs = $derived(pairsOf(marks));
   const worst = $derived(closest(pairs));
-  const average = $derived(averageDistance(marks.map((m) => m.hex)));
-  const averageLightness = $derived(pairs.reduce((sum, p) => sum + p.lightness, 0) / pairs.length);
+  const standings = $derived(standingsOf(named(palette.colors.slice(0, count)), palette.page));
+  /** The table's two distances: what each is called, and its value for a colour. */
+  const MEASURES = [
+    { key: "average", name: "To the others" },
+    { key: "fromPage", name: "To the page" },
+  ] as const;
+  /** The same for all three tables, so a bar's length means the same in each. */
+  const longest = $derived(
+    Math.max(
+      1,
+      ...[5, 6, 7].flatMap((n) =>
+        standingsOf(named(palette.colors.slice(0, n)), palette.page).flatMap((s) => [
+          s.average,
+          s.fromPage,
+        ]),
+      ),
+    ),
+  );
 
   const TIP = { container: "bg-(--page)! text-(--ink) border border-(--rule)" } as const;
 </script>
@@ -122,19 +137,67 @@
       </Tooltip.Root>
     </Chart>
   </div>
-  <table class="w-full border-collapse text-sm tabular-nums">
+  <table class="w-full border-collapse text-sm tabular-nums" data-standings>
+    <thead>
+      <tr class="border-b border-(--rule) text-left">
+        <th class="w-8 py-1.5"><span class="sr-only">Colour</span></th>
+        {#each MEASURES as { key, name } (key)}
+          <th class="w-1/2 py-1.5 pl-2 font-normal" scope="col">{name}, ΔE</th>
+        {/each}
+      </tr>
+    </thead>
     <tbody>
+      {#each standings as standing (standing.name)}
+        <tr>
+          <th class="p-0 font-normal" scope="row">
+            <span class="block h-6 leading-6" style:background={standing.hex}>{standing.name}</span>
+          </th>
+          {#each MEASURES as { key } (key)}
+            {@const average = mean(standings.map((s) => s[key]))}
+            {@const least = standing[key] === Math.min(...standings.map((s) => s[key]))}
+            <td class="p-0 pl-2">
+              <span class="flex items-center gap-2">
+                <span class="relative h-6 grow">
+                  <span
+                    class="absolute top-1.5 left-0 h-3"
+                    style:background={standing.hex}
+                    style:width="{(standing[key] / longest) * 100}%"
+                  ></span>
+                  <span
+                    class="absolute inset-y-0 w-px bg-(--ink)"
+                    style:left="{(average / longest) * 100}%"
+                  ></span>
+                </span>
+                <span
+                  class={[
+                    "w-10 px-1 text-right",
+                    least && "bg-(--ink) font-semibold text-(--page)",
+                  ]}>{standing[key].toFixed(1)}</span
+                >
+              </span>
+            </td>
+          {/each}
+        </tr>
+      {/each}
       <tr class="border-y border-(--rule)">
-        <th class="py-1.5 text-left font-normal" scope="row">Average distance</th>
-        <td class="py-1.5 text-right">ΔE <strong>{average.toFixed(1)}</strong></td>
+        <th class="py-1.5 text-left font-normal" scope="row">Average</th>
+        {#each MEASURES as { key } (key)}
+          <td class="py-1.5 pr-1 text-right">
+            <strong>{mean(standings.map((s) => s[key])).toFixed(1)}</strong>
+          </td>
+        {/each}
       </tr>
       <tr class="border-b border-(--rule)">
-        <th class="py-1.5 text-left font-normal" scope="row">Average lightness difference</th>
-        <td class="py-1.5 text-right">ΔL <strong>{averageLightness.toFixed(1)}</strong></td>
+        <th class="py-1.5 text-left font-normal" scope="row" colspan="2">
+          Average lightness difference
+        </th>
+        <td class="py-1.5 pr-1 text-right">
+          ΔL <strong>{mean(pairs.map((p) => p.lightness)).toFixed(1)}</strong>
+        </td>
       </tr>
       {#if worst}
         <tr class="border-b border-(--rule)">
-          <th class="py-1.5 text-left font-normal" scope="row">
+          <th class="py-1.5 text-left font-normal" scope="row" colspan="2">
             <span class="flex items-center gap-2">
               Closest two: {worst.a.name} and {worst.b.name}
               <span class="flex" aria-hidden="true">
@@ -143,7 +206,7 @@
               </span>
             </span>
           </th>
-          <td class="py-1.5 text-right whitespace-nowrap">
+          <td class="py-1.5 pr-1 text-right whitespace-nowrap">
             ΔE <strong>{worst.distance.toFixed(1)}</strong>, ΔL
             <strong>{worst.lightness.toFixed(1)}</strong>
           </td>

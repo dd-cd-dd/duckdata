@@ -1,5 +1,6 @@
 <script lang="ts">
   import Frame from "../Frame.svelte";
+  import Averages from "./Averages.svelte";
   import Grid from "./Grid.svelte";
   import { draw } from "./layout";
   import SideBySide from "./SideBySide.svelte";
@@ -11,8 +12,9 @@
 
 <Frame
   title="Colours against each other"
-  deck="How far apart the colours are, pair by pair, then as bubbles with space between them and bars almost touching. Places and heights are random."
+  deck="How far apart the colours are: on average, pair by pair, then as bubbles with space between them and bars almost touching. Places and heights are random."
 >
+  <Averages />
   <Grid />
   <button
     type="button"
