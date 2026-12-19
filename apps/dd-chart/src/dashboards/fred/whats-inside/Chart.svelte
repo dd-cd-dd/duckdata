@@ -103,7 +103,7 @@
   );
 </script>
 
-<ul class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Releases">
+<ul class="font-chart mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Releases">
   {#each inside.bands as b, k (b.key)}
     <li
       class="inline-flex cursor-default items-center gap-1.5 transition-opacity"
@@ -119,7 +119,7 @@
 </ul>
 
 <div
-  class="relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"

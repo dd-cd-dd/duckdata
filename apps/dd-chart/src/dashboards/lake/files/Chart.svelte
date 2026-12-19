@@ -196,7 +196,7 @@
   bind:this={box}
   bind:clientWidth={width}
   style:height="{plotHeight + top + bottom}px"
-  class="cursor-pointer"
+  class="font-chart cursor-pointer"
 >
   <Chart
     data={view.rows}

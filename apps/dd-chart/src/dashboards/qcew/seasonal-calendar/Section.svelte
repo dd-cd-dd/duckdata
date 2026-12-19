@@ -82,7 +82,10 @@
 >
   {#snippet children(calendar: Calendar)}
     <p class="text-sm">{takeaway(calendar)}</p>
-    <div class="flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-[#666]" aria-hidden="true">
+    <div
+      class="font-chart flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-[#666]"
+      aria-hidden="true"
+    >
       <span class="mr-1">Below trend</span>
       {#each plotly.diverging as colour, k (colour)}
         {@const off = k - 5}

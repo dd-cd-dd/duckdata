@@ -130,7 +130,7 @@
   </svg>
 {/snippet}
 
-<div class="grid gap-x-8 gap-y-8 lg:grid-cols-2">
+<div class="font-chart grid gap-x-8 gap-y-8 lg:grid-cols-2">
   {#each comparisons as comparison (comparison.key)}
     {@const { key, title, text, rows } = comparison}
     <figure class="min-w-0 space-y-2" data-against={key}>

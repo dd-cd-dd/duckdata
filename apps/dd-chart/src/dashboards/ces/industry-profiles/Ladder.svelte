@@ -18,7 +18,7 @@
   const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 </script>
 
-<fieldset class="text-[13px] sm:columns-2 sm:gap-x-6 lg:columns-1">
+<fieldset class="font-chart text-[13px] sm:columns-2 sm:gap-x-6 lg:columns-1">
   <legend class="mb-1 text-sm text-[#666]">Pick a pair to plot · r weighted by jobs</legend>
   {#each pairs as pair (pairKey(pair))}
     {@const key = pairKey(pair)}

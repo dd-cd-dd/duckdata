@@ -6,7 +6,7 @@
   let { label }: { label: string } = $props();
 </script>
 
-<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#666]">
+<p class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#666]">
   {label}
   <span class="inline-flex items-center gap-1 tabular-nums">
     {formatChange(-CLAMP, 0)}

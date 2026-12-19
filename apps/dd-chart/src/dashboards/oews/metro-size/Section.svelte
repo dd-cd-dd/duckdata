@@ -28,7 +28,7 @@
 >
   {#snippet children(size: Size)}
     <p class="text-sm">{takeaway(size)}</p>
-    <ul class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+    <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
       <li class="inline-flex items-center gap-1.5 text-[#666]">
         <span class="inline-block size-2 rounded-full border border-[#8c8c8c]"></span>
         Non-metro area

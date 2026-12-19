@@ -90,7 +90,7 @@
     {@const edges = edgesOf(f)}
     {@const d = domains(f)}
     <p class="text-sm">{takeaway(f)}</p>
-    <ul class="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+    <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
       <li class="inline-flex items-center gap-1.5">
         <span class="inline-block h-0.5 w-4" style:background-color={HIGH}></span>
         Highest {EDGE} floors in {f.to}

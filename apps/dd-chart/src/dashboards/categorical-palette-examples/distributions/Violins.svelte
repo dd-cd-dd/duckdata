@@ -35,7 +35,7 @@
   type Shape = (typeof violins)[number];
 </script>
 
-<div>
+<div class="font-chart">
   <div style:height="{height}px">
     <Chart
       data={violins}

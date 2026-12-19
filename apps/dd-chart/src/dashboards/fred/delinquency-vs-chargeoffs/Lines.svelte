@@ -61,7 +61,7 @@
   const shown = $derived(active === undefined ? undefined : years[active]);
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   <svg
     {width}
     {height}

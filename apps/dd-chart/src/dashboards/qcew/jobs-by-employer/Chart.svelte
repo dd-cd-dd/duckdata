@@ -92,7 +92,7 @@
   <circle cx={x(i)} {cy} r={4} fill={LINE} stroke={ink.surface} stroke-width={2} />
 {/snippet}
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   {#if width > 0}
     <svg
       {width}

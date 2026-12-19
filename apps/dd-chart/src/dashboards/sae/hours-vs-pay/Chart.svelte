@@ -95,7 +95,7 @@
   tabindex="0"
   aria-label="Average weekly hours against average hourly earnings, one panel per industry and one dot per state: up and down move between states in a panel, left and right between panels for one state; Esc leaves"
   aria-activedescendant={active === undefined ? undefined : `${id}-${key(active)}`}
-  class="relative grid outline-none focus-visible:ring-2 focus-visible:ring-[#191919]/30"
+  class="font-chart relative grid outline-none focus-visible:ring-2 focus-visible:ring-[#191919]/30"
   style:grid-template-columns="repeat({cols}, minmax(0, 1fr))"
   style:column-gap="{GAP}px"
   style:row-gap="14px"

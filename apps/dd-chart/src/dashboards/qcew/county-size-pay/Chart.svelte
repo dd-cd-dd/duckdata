@@ -218,7 +218,7 @@
   >
 {/snippet}
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     {@const jobsPeak = peak((b) => b.big + b.rest)}
     {@const countyPeak = peak((b) => b.counties)}

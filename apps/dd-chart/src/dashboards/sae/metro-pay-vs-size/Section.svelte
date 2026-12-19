@@ -69,7 +69,10 @@
           </label>
         {/each}
       </fieldset>
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" aria-label="Colour key">
+      <div
+        class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+        aria-label="Colour key"
+      >
         {#each KEY as k (k.label)}
           <span class="inline-flex items-center gap-1.5">
             <span class="inline-block size-2.5 rounded-full" style:background-color={k.fill}></span>

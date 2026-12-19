@@ -134,7 +134,7 @@
   const tip = $derived(active === undefined ? undefined : end(active));
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   <div
     class="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#666]"
     aria-hidden="true"

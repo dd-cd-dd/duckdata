@@ -55,7 +55,7 @@
           />
           <span class="w-10 font-semibold tabular-nums">{year}</span>
         </label>
-        <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Key">
+        <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Key">
           <li class="inline-flex items-center gap-1.5">
             <span
               class="inline-block size-2.5 rounded-full"

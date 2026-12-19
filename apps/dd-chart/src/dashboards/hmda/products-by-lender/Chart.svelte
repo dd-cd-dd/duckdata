@@ -103,7 +103,7 @@
   const tipTop = (y: number): number => Math.max(4, Math.min(y - 24, height - 210));
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}

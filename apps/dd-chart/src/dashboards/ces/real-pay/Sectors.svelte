@@ -63,7 +63,7 @@
   const BLUE = plotly.categorical[0];
 </script>
 
-<div bind:clientWidth={width} style:height="{height}px">
+<div class="font-chart" bind:clientWidth={width} style:height="{height}px">
   {#if width > 0}
     <Chart
       data={[...rows]}

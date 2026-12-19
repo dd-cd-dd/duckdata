@@ -12,7 +12,7 @@
   const worst = $derived(closest(pairs));
 </script>
 
-<div class="relative">
+<div class="font-chart relative">
   <p class="mb-3 max-w-xl text-sm lg:absolute lg:top-0 lg:right-0 lg:w-1/2">
     Each box holds two colours edge to edge: the one its column ends in on the left, the one its row
     ends in on the right. Under it, <strong>their distance (ΔE, CIEDE2000)</strong> and then their difference

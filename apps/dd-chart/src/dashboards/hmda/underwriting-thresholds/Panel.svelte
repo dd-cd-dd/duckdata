@@ -119,7 +119,7 @@
 </script>
 
 <!-- The readout: the band under the pointer or the keyboard, above the chart so it covers nothing. -->
-<div class="min-h-10 text-xs" aria-live="polite">
+<div class="font-chart min-h-10 text-xs" aria-live="polite">
   {#if pointed}
     {@const b = at === undefined ? undefined : bins[at]}
     <p>
@@ -144,7 +144,7 @@
     </p>
   {/if}
 </div>
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <!-- A slider over the bands: arrow keys step, the readout above says where. -->
     <svg

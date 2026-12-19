@@ -60,7 +60,7 @@
   {/if}
 {/snippet}
 
-<article class="min-w-0 space-y-3" data-count={count}>
+<article class="font-chart min-w-0 space-y-3" data-count={count}>
   <h3 class="font-semibold">{count} colours</h3>
   <div class="border-b border-l border-(--rule)" style:aspect-ratio="{WIDE} / {HIGH}">
     <Chart

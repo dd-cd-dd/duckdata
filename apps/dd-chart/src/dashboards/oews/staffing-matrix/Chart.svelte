@@ -97,7 +97,7 @@
 
 <div
   bind:this={box}
-  class="relative grid gap-[2px] pr-16 outline-offset-4 sm:pr-20"
+  class="font-chart relative grid gap-[2px] pr-16 outline-offset-4 sm:pr-20"
   style:grid-template-columns={columns}
   role="grid"
   tabindex="0"

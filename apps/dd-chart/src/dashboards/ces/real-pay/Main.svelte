@@ -40,7 +40,7 @@
   const padding = { left: 36, right: 128, top: 24, bottom: 28 };
 </script>
 
-<div class="h-[340px] sm:h-[380px]">
+<div class="font-chart h-[340px] sm:h-[380px]">
   <Chart
     data={[...years]}
     x="year"

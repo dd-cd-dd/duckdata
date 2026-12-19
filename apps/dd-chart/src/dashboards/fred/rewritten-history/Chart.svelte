@@ -127,7 +127,7 @@
   );
 </script>
 
-<div class="space-y-2">
+<div class="font-chart space-y-2">
   <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#666]">
     <li class="flex items-center gap-1.5">
       <span class="inline-block h-0.5 w-4" style:background-color={OLDEST}></span>

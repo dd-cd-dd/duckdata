@@ -17,7 +17,7 @@
   };
 </script>
 
-<ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label={label}>
+<ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label={label}>
   {#each items as item (item.label)}
     <li class="inline-flex items-center gap-1.5" title={item.gloss}>
       <span class="inline-block shrink-0 {SHAPE[mark]}" style:background-color={item.colour}></span>

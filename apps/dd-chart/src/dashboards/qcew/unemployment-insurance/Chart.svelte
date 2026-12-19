@@ -134,7 +134,7 @@
   );
 </script>
 
-<div class="grid gap-6 md:grid-cols-[3fr_2fr]">
+<div class="font-chart grid gap-6 md:grid-cols-[3fr_2fr]">
   <figure class="min-w-0">
     <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <span class="text-sm font-semibold">Taxable share of private wages, by state</span>

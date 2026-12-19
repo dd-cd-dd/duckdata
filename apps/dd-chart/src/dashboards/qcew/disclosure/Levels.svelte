@@ -50,7 +50,7 @@
   let at = $state<{ geography: Geography; level: Level } | undefined>(undefined);
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   {#if width > 0}
     <svg
       {width}

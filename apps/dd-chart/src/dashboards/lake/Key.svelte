@@ -7,7 +7,7 @@
 </script>
 
 <div
-  class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+  class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
   aria-label="Colour key"
   role="group"
 >

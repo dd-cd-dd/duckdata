@@ -106,7 +106,7 @@
     <Chart {ranks} />
     {#if end}
       {@const parts = skew(end)}
-      <div class="space-y-1">
+      <div class="font-chart space-y-1">
         <p class="text-xs text-[#666]">
           All {formatCount(end.records)} records filed for {end.year}, by the size of the lender
         </p>

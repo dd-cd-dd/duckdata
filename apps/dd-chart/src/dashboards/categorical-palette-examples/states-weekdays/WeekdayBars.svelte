@@ -12,7 +12,7 @@
 </script>
 
 <div
-  class="h-[340px]"
+  class="font-chart h-[340px]"
   role="img"
   aria-label="Bar chart of FRED series by the weekday of their last update: {weekdays
     .map((w) => `${w.day} ${count.format(w.series)}`)

@@ -157,7 +157,7 @@
   } as const;
 </script>
 
-<div bind:clientWidth={width} class="space-y-2">
+<div bind:clientWidth={width} class="font-chart space-y-2">
   {#if width > 0}
     <svg
       {width}

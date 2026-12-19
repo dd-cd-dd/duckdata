@@ -1,3 +1,4 @@
+import { chartFont } from "../../font";
 import { ink } from "../../palette";
 
 export const MONTHS = [
@@ -91,9 +92,9 @@ export function labelInk(fill: string): string {
 
 const context = document.createElement("canvas").getContext("2d");
 
-/** The width in px of `text` in the page's typeface at `font` ("11px", "600 12px"). */
+/** The width in px of `text` in the chart font at `font` ("11px", "600 12px"). */
 export function textWidth(text: string, font = "11px"): number {
   if (context === null) return text.length * 6.5;
-  context.font = `${font} ${getComputedStyle(document.body).fontFamily}`;
+  context.font = `${font} ${chartFont()}`;
   return context.measureText(text).width;
 }

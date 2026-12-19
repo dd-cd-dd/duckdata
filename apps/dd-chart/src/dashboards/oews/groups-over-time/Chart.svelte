@@ -103,7 +103,7 @@
   });
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <!-- The arrow keys move the year every panel reads, so the chart is a slider over the years. -->
     <svg

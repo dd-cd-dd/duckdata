@@ -205,7 +205,7 @@
     n.data.totals.files === 0 ? "inline in the catalog" : formatBytes(n.data.totals.bytes);
 </script>
 
-<div style:height="{height}px" class="relative">
+<div style:height="{height}px" class="font-chart relative">
   <Chart>
     {#snippet children({ context })}
       <Layer type="html" clip>

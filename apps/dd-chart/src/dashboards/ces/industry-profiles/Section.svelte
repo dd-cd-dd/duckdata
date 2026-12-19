@@ -86,7 +86,11 @@
       )}
       <div class="grid gap-x-6 gap-y-4 lg:grid-cols-[1fr_21rem]">
         <div class="min-w-0 space-y-2">
-          <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs" role="list" aria-label="Supersectors">
+          <div
+            class="font-chart flex flex-wrap gap-x-3 gap-y-1 text-xs"
+            role="list"
+            aria-label="Supersectors"
+          >
             {#each sectors as s (s.code)}
               <span
                 role="listitem"

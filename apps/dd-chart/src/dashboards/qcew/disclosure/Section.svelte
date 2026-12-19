@@ -57,7 +57,7 @@
   <Loaded load={latest} what="the cells published in the latest year" height="400px">
     {#snippet children(l: Latest)}
       <p class="text-sm">{takeaway(l)}</p>
-      <p class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      <p class="font-chart flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span
           ><svg width="12" height="12" class="inline-block align-[-1px]" aria-hidden="true"
             ><circle

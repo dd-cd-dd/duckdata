@@ -81,7 +81,7 @@
 </script>
 
 <div
-  class="relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"

@@ -68,7 +68,7 @@
     }`;
 </script>
 
-<div bind:clientWidth={width} bind:clientHeight={tall} class="relative">
+<div bind:clientWidth={width} bind:clientHeight={tall} class="font-chart relative">
   <svg
     viewBox="0 0 {WIDTH} {HEIGHT}"
     class="block h-auto w-full"

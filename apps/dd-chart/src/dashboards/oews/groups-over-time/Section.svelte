@@ -77,7 +77,7 @@
   {#snippet children(data: Groups)}
     <p class="text-sm">{takeaway(data)}</p>
     <FamilyKey />
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+    <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
       <span class="inline-flex items-center gap-1.5">
         <svg width="16" height="4" aria-hidden="true"
           ><line

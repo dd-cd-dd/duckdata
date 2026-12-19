@@ -21,7 +21,7 @@
   }
 </script>
 
-<div class="flex flex-wrap gap-0.5 text-xs {layout}" role="group" aria-label={label}>
+<div class="font-chart flex flex-wrap gap-0.5 text-xs {layout}" role="group" aria-label={label}>
   {#each items as item (item.id)}
     <button
       type="button"

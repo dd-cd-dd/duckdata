@@ -177,7 +177,7 @@
 
 <div
   bind:clientWidth={width}
-  class="relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
   role="grid"
   aria-roledescription="heatmap"
   aria-label="Rows of FRED observations by publication month and the quarter they describe. Arrow keys move between squares, with Shift a year at a time."

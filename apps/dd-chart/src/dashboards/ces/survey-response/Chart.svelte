@@ -166,7 +166,7 @@
   ];
 </script>
 
-<div class="relative" bind:clientWidth={width} style:height="{height}px">
+<div class="font-chart relative" bind:clientWidth={width} style:height="{height}px">
   {#if width > 0}
     <svg
       {width}

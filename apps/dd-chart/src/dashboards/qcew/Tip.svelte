@@ -42,6 +42,7 @@
 
 <div
   class={[
+    "font-chart",
     "pointer-events-none absolute z-10 rounded border border-[#e7e7e7] bg-white px-2.5 py-2 text-xs whitespace-normal text-[#191919] shadow-sm",
     width,
   ]}

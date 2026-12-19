@@ -33,7 +33,7 @@
         p.us.pay,
       )}, and they hold {formatPercent(p.above.share)} of the jobs.
     </p>
-    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+    <div class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs">
       <span class="inline-flex items-center gap-1.5">
         <span class="size-2 rounded-full" style:background-color={COLOURS.big}></span>
         The {formatCount(p.half)} counties with the most jobs, which hold half of all jobs

@@ -255,6 +255,12 @@ importers:
       '@duckdb/duckdb-wasm':
         specifier: 1.33.1-dev115.0
         version: 1.33.1-dev115.0
+      '@fontsource-variable/cabin':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource-variable/lexend':
+        specifier: 5.3.1
+        version: 5.3.1
       '@sveltejs/vite-plugin-svelte':
         specifier: 7.3.3
         version: 7.3.3(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(svelte@5.60.2(@typescript-eslint/types@8.75.0))
@@ -369,6 +375,9 @@ importers:
       '@astrojs/markdown-satteri':
         specifier: 0.5.0
         version: 0.5.0
+      '@fontsource-variable/lexend':
+        specifier: 5.3.1
+        version: 5.3.1
       astro:
         specifier: 7.5.0
         version: 7.5.0(@types/node@24.19.5)(@typescript-eslint/types@8.75.0)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
@@ -1163,6 +1172,12 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/cabin@5.3.1':
+    resolution: {integrity: sha512-OFk9NLjhctOfochOr8siuQ+27wl7J0xffgJlZXj71/QxOhP6WUByTM5o+oJnlr4F1wP1OkyPYYn05yM4KIVQ/w==}
+
+  '@fontsource-variable/lexend@5.3.1':
+    resolution: {integrity: sha512-kBjVMJ9fHCEq4eItFfuujkrSMOeW/tfCWcbKtjtTG9W1QsVV12r6vRPHmhebJXAPfrJeviZL1AuaZHwoDk09BQ==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -5210,6 +5225,10 @@ snapshots:
       '@floating-ui/utils': 0.2.12
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource-variable/cabin@5.3.1': {}
+
+  '@fontsource-variable/lexend@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

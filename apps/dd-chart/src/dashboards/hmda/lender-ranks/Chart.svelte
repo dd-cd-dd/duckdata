@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chartFont } from "../../../font";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { AGENCIES } from "../data";
@@ -22,8 +23,7 @@
   // Right-hand labels need their measured width; the plot takes what is left.
   const canvas = document.createElement("canvas").getContext("2d");
   const labelWidth = $derived.by(() => {
-    if (canvas)
-      canvas.font = `${String(LABEL.size)}px ${getComputedStyle(document.body).fontFamily}`;
+    if (canvas) canvas.font = `${String(LABEL.size)}px ${chartFont()}`;
     return Math.max(
       ...ranks.lenders.map((l) => canvas?.measureText(l.label).width ?? l.label.length * 7),
     );
@@ -140,7 +140,7 @@
   }
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}

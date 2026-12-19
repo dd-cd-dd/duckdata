@@ -31,7 +31,7 @@
   <Swatch {paint} />
   <span class="font-mono text-[13px] font-semibold">{title}</span>
 </Tooltip.Header>
-<p class="text-xs text-[#666]">{sub}</p>
+<p class="font-chart text-xs text-[#666]">{sub}</p>
 {#if comment !== ""}
   <p class="mt-1 max-w-xs text-xs whitespace-normal">{comment}</p>
 {/if}

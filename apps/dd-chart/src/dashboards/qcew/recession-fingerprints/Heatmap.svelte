@@ -115,7 +115,7 @@
   const flag = (i: number) => (i >= data.preliminary ? ", preliminary" : "");
 </script>
 
-<div class="space-y-2">
+<div class="font-chart space-y-2">
   <!-- The colour key: where the scale stops, and that hover gives the exact value. -->
   <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
     <span class="text-[#666]">Jobs against the same quarter a year before</span>

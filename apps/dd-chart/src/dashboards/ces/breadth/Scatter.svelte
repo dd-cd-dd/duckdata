@@ -61,7 +61,7 @@
 </script>
 
 <div
-  class="relative"
+  class="font-chart relative"
   style:height="{height}px"
   bind:clientWidth={width}
   role="presentation"

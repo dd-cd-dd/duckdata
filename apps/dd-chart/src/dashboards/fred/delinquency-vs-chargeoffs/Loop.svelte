@@ -147,7 +147,7 @@
   const tip = $derived(shown === undefined ? undefined : at(shown, "large"));
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   <svg
     {width}
     {height}

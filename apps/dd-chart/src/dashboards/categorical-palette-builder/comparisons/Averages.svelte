@@ -184,7 +184,7 @@
   </div>
 {/snippet}
 
-<div class="grid gap-x-8 gap-y-8 lg:grid-cols-[1.4fr_1fr_1fr]">
+<div class="font-chart grid gap-x-8 gap-y-8 lg:grid-cols-[1.4fr_1fr_1fr]">
   <figure class="min-w-0 space-y-2" bind:clientWidth={width}>
     <figcaption class="text-sm lg:min-h-20">
       <strong class="block">Distance to the other colours</strong>

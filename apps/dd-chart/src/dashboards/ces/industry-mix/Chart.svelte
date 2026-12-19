@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chartFont } from "../../../font";
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import Tip from "../Tip.svelte";
@@ -11,7 +12,7 @@
   // The right margin holds the end labels: a leader and key (34 px), then the widest name and value.
   const canvas = document.createElement("canvas").getContext("2d");
   const pad = $derived.by(() => {
-    if (canvas) canvas.font = `600 12px ${getComputedStyle(document.body).fontFamily}`;
+    if (canvas) canvas.font = `600 12px ${chartFont()}`;
     const end = mix.years.length - 1;
     const widest = Math.max(
       ...mix.sectors.map(
@@ -167,7 +168,7 @@
 
 <!-- A year slider for the keyboard: left and right step the years, up and down the sectors. -->
 <div
-  class="relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"

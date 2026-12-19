@@ -93,7 +93,7 @@
   </div>
 {/snippet}
 
-<div class="space-y-2">
+<div class="font-chart space-y-2">
   <p class="inline-flex items-center gap-2 text-xs text-[#666]">
     <svg width="44" height="14" aria-hidden="true">
       <rect x="0" y="5" width="44" height="4" rx="2" fill={ink.secondary} fill-opacity="0.35" />

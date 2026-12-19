@@ -6,8 +6,8 @@
   let { year }: { year: Year } = $props();
 </script>
 
-<p class="font-semibold">{yearLabel(year)}</p>
-<table class="mt-1 tabular-nums">
+<p class="font-chart font-semibold">{yearLabel(year)}</p>
+<table class="font-chart mt-1 tabular-nums">
   <thead>
     <tr class="text-[#666]">
       <th></th>

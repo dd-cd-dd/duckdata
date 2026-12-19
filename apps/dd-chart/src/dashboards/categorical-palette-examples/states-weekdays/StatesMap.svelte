@@ -23,7 +23,7 @@
     (salary.published ? palette.colors[salary.remainder] : undefined) ?? palette.page;
 </script>
 
-<ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+<ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-sm">
   {#each REMAINDERS as r (r)}
     <li class="flex items-center gap-1.5">
       <span class="size-3 rounded-sm" style:background={palette.colors[r]}></span>
@@ -41,7 +41,7 @@
   {/if}
 </ul>
 <div
-  class="aspect-[1015/594]"
+  class="font-chart aspect-[1015/594]"
   role="img"
   aria-label="Map of US states in five colours by software developers' median salary modulo five"
 >

@@ -109,7 +109,7 @@
   {/snippet}
   {#snippet children(breadth: Breadth)}
     {@const months = breadth[industry]}
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+    <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
       {#each LEGEND as { period, label } (period)}
         <span class="inline-flex items-center gap-1.5">
           <span class="size-2 rounded-full" style:background-color={PAINT[period]}></span>{label}
@@ -120,7 +120,7 @@
         preliminary
       </span>
     </div>
-    <div class="grid gap-x-8 gap-y-6 lg:grid-cols-2">
+    <div class="font-chart grid gap-x-8 gap-y-6 lg:grid-cols-2">
       <div>
         <p class="mb-1 text-xs text-[#666]">
           {spanLabel(span)} diffusion index, {INDUSTRY_NAMES[industry].toLowerCase()}

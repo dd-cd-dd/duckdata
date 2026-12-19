@@ -114,7 +114,7 @@
   });
 </script>
 
-<div class="space-y-2">
+<div class="font-chart space-y-2">
   <Key label="Unadjusted against adjusted jobs:" />
 
   <div class="relative" bind:clientWidth={width}>

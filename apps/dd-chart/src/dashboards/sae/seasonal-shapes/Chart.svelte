@@ -186,7 +186,7 @@
     <option value={m.name}></option>
   {/each}
 </datalist>
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       bind:this={svg}

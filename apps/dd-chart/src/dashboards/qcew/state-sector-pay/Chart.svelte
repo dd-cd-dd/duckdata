@@ -129,7 +129,7 @@
   });
 </script>
 
-<div class="relative" style:height="{height}px" bind:clientWidth={width}>
+<div class="font-chart relative" style:height="{height}px" bind:clientWidth={width}>
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
       {#each ticks as t (t)}

@@ -1,4 +1,26 @@
 /* LayerChart's examples size charts with Tailwind classes (class="h-[300px]"); its colours fall back to currentColor. */
 @import "tailwindcss";
 @import "layerchart/core.css";
+@import "@fontsource-variable/lexend";
+@import "@fontsource-variable/cabin";
 @source "./dashboards";
+
+@theme {
+  /* The page's font: Tailwind puts --font-sans on <html>. */
+  --font-sans: "Lexend Variable", ui-sans-serif, system-ui, sans-serif;
+  /* The charts' font. src/font.ts reads it to measure labels. */
+  --font-chart: "Cabin Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Chart titles, and whatever LayerChart or an SVG draws (its tooltips hang off <body>). A chart's
+   own HTML (its root, a key) takes the font-chart class. */
+@layer base {
+  h2,
+  h3,
+  figure,
+  svg,
+  .lc-root-container,
+  .lc-tooltip-root {
+    font-family: var(--font-chart);
+  }
+}

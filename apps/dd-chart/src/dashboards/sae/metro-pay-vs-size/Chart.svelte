@@ -2,6 +2,7 @@
   // One dot per metro, in one of two views. "size": jobs on a log x, hourly pay on a log y, so the
   // trend is a straight line and a dot's height above or below it is the same percentage anywhere.
   // "trend": that percentage on x, one swarm per region, so the regions' offsets read side by side.
+  import { chartFont } from "../../../font";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatChange, formatCompact, formatCount, formatDollars, formatHours } from "../format";
@@ -93,7 +94,7 @@
   function textWidth(text: string): number {
     measure ??= document.createElement("canvas").getContext("2d");
     if (measure === null) return text.length * FONT * 0.56;
-    measure.font = `${String(FONT)}px ${getComputedStyle(document.body).fontFamily}`;
+    measure.font = `${String(FONT)}px ${chartFont()}`;
     return measure.measureText(text).width;
   }
 
@@ -218,7 +219,7 @@
   }
 </script>
 
-<div bind:clientWidth={width} style:height="{height}px" class="relative">
+<div bind:clientWidth={width} style:height="{height}px" class="font-chart relative">
   {#if width > 0}
     <input
       class="sr-only"

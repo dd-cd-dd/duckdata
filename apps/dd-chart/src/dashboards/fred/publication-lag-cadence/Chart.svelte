@@ -235,7 +235,10 @@
   );
 </script>
 
-<ul class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" aria-label="Frequencies">
+<ul
+  class="font-chart mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+  aria-label="Frequencies"
+>
   <li class="text-[#666]">Stated frequency</li>
   {#each FREQUENCIES as f (f.id)}
     <li class="inline-flex items-center gap-1.5">
@@ -247,7 +250,7 @@
 </ul>
 
 <div
-  class="relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"

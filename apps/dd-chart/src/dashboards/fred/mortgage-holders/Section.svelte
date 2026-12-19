@@ -82,7 +82,7 @@
       {@const note = caption(holdings)}
       <p class="text-sm">{takeaway(holdings)}</p>
       <ul
-        class="flex flex-wrap gap-x-4 gap-y-1 text-xs"
+        class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs"
         aria-label="Holders, top of the stack first"
       >
         {#each BANDS.toReversed() as band (band.key)}

@@ -76,7 +76,7 @@
 </script>
 
 <!-- At least as tall as its 10 GB size circle, so the loading placeholder can reserve its height. -->
-<div class="flex min-h-[58px] flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+<div class="font-chart flex min-h-[58px] flex-wrap items-center gap-x-2 gap-y-1 text-xs">
   <svg width={2 * MIN_RADIUS + 2} height={2 * MIN_RADIUS + 2} aria-hidden="true">
     <circle
       cx={MIN_RADIUS + 1}
@@ -111,7 +111,7 @@
 
 <div
   bind:clientWidth={frameWidth}
-  class="relative h-[400px] cursor-pointer outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919] sm:h-[480px]"
+  class="font-chart relative h-[400px] cursor-pointer outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919] sm:h-[480px]"
 >
   <!-- Kept across focus changes, so the keyboard slider keeps its focus through a drill-down; Plot
        moves the step and tooltip to the new bubbles. -->

@@ -74,7 +74,7 @@
     {@const latest = String(years[n - 1] ?? "")}
     {@const shown = at ?? n - 1}
     <p class="text-sm">{takeaway(sizes)}</p>
-    <div>
+    <div class="font-chart">
       <p class="text-sm font-semibold">
         All employers, private and public: {formatSize(size(total, shown))} jobs per workplace in {years[
           shown
@@ -83,7 +83,7 @@
       </p>
       <Panel pair={total} {years} domain={span([total])} height={220} big bind:at />
     </div>
-    <div class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#666]">
+    <div class="font-chart flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#666]">
       <span class="font-semibold text-[#191919]"
         >Private sectors, most shrunk first ({first} = 100):</span
       >
@@ -108,7 +108,7 @@
     {@const domain = span(sectors)}
     <div
       bind:clientWidth={gridWidth}
-      class="grid gap-x-4 gap-y-3"
+      class="font-chart grid gap-x-4 gap-y-3"
       style:grid-template-columns="repeat({cols}, minmax(0, 1fr))"
     >
       {#each sectors as p, k (p.code)}

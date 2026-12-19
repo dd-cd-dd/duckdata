@@ -19,7 +19,7 @@
   const dollars = (v: number) => `$${String(v / 1000)}k`;
 </script>
 
-<div style:height="{height}px" bind:clientWidth={width}>
+<div class="font-chart" style:height="{height}px" bind:clientWidth={width}>
   <Chart
     data={[...buyers]}
     x="income"

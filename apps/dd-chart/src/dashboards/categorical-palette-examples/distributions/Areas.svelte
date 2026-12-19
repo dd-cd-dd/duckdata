@@ -12,7 +12,7 @@
   const top = $derived(Math.max(...sectors.flatMap((s) => s.band.map((b) => b.y1))));
 </script>
 
-<div style:height="{height}px">
+<div class="font-chart" style:height="{height}px">
   <Chart
     data={[...years]}
     x="year"

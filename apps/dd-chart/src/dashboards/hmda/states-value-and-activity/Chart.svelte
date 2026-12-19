@@ -140,7 +140,7 @@
   const DOT = plotly.categorical[0];
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <!-- role="application": a custom keyboard widget, which Svelte's lint does not count as one. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

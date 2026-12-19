@@ -153,11 +153,11 @@
   const month = $derived(formatMonth(data.latest));
 </script>
 
-<p class="text-xs text-[#666]">
+<p class="font-chart text-xs text-[#666]">
   ↑ Jobs in {formatMonth(data.latest, true)}{data.latest.preliminary ? " (preliminary)" : ""} against
   February 2020; shaded, still fewer
 </p>
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}

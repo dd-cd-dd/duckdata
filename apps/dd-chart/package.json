@@ -11,6 +11,8 @@
   },
   "devDependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev115.0",
+    "@fontsource-variable/cabin": "5.3.1",
+    "@fontsource-variable/lexend": "5.3.1",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@tailwindcss/vite": "4.3.5",
     "@types/chroma-js": "3.1.3",

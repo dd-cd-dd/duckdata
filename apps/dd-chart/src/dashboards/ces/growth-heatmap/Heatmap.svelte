@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chartFont } from "../../../font";
   import { ink, plotly } from "../../../palette";
   import { diverging, formatJobs, formatJobsChange, formatPercent } from "../format";
   import Key from "../Key.svelte";
@@ -50,12 +51,12 @@
   });
   const rows = $derived(layout.lines.flatMap((line) => (line.kind === "row" ? [line] : [])));
 
-  // Labels are cut to the room they have, measured in the page's own font.
+  // Labels are cut to the room they have, measured in the chart font.
   let measure: CanvasRenderingContext2D | null | undefined;
   function fit(text: string, room: number, weight = 400): string {
     measure ??= document.createElement("canvas").getContext("2d");
     if (measure === null) return text;
-    measure.font = `${String(weight)} ${String(FONT)}px ${getComputedStyle(document.body).fontFamily}`;
+    measure.font = `${String(weight)} ${String(FONT)}px ${chartFont()}`;
     if (measure.measureText(text).width <= room) return text;
     let cut = text.length;
     while (cut > 1 && measure.measureText(`${text.slice(0, cut).trimEnd()}…`).width > room) cut--;
@@ -126,7 +127,7 @@
   });
 </script>
 
-<div class="space-y-2">
+<div class="font-chart space-y-2">
   <Key label="Change in jobs from the year before:" />
 
   <div class="relative" bind:clientWidth={width}>

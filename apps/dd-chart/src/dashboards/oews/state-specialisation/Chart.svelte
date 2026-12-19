@@ -62,7 +62,7 @@
 <div
   bind:this={box}
   bind:clientWidth={width}
-  class="relative grid gap-x-[2px] outline-offset-4"
+  class="font-chart relative grid gap-x-[2px] outline-offset-4"
   style:grid-template-columns="minmax(7.5rem, 8.5rem) repeat({grid.groups.length}, minmax(0,
   1.75rem)) {wide ? 'minmax(0, 1fr)' : ''}"
   role="grid"

@@ -121,7 +121,7 @@
   });
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <div class={wide ? "flex gap-6" : "space-y-4"}>
       {#each PANELS as panel (panel.reading)}

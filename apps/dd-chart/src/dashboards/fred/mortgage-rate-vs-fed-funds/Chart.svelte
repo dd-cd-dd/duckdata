@@ -144,7 +144,7 @@
 <div
   bind:clientWidth={width}
   bind:clientHeight={height}
-  class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919]"
+  class="font-chart relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919]"
 >
   {#if width > 0}
     <div class={["flex", wide ? "flex-row items-start" : "flex-col"]} style:gap="{GAP}px">

@@ -72,7 +72,11 @@
       By supersector: real weekly pay, {pay.base.year} to {pay.last.year}
     </h3>
     <p class="text-sm">{lines.lead}</p>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" role="group" aria-label="Key">
+    <div
+      class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+      role="group"
+      aria-label="Key"
+    >
       <span class="inline-flex items-center gap-1.5">
         <span class="size-2.5 rounded-full border-[1.5px]" style:border-color={ink.mixed}></span>
         {pay.base.year}

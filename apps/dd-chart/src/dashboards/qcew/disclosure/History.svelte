@@ -80,7 +80,7 @@
   }
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   {#if width > 0 && end !== undefined}
     {@const endLabels = [
       { v: end.cells, text: `${formatShare(end.c.published, end.c.cells)} of cells`, color: CELLS },

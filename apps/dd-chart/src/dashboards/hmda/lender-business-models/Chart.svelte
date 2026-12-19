@@ -184,7 +184,7 @@
   });
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   <input
     class="sr-only"
     type="range"

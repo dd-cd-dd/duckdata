@@ -263,7 +263,7 @@
   const tipFlip = $derived(hoveredDot !== undefined && tipY > height - 140);
 </script>
 
-<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#666]">
+<div class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#666]">
   {#each sizeKey as jobs (jobs)}
     <svg width={2 * radius(jobs) + 2} height={2 * radius(jobs) + 2} aria-hidden="true">
       <circle
@@ -280,7 +280,7 @@
 </div>
 
 <div
-  class="relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
