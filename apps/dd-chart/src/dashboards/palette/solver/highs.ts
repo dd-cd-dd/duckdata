@@ -189,7 +189,11 @@ async function ask(to: Worker, request: Request): Promise<Exclude<Reply, { kind:
         resolve(data);
       };
       to.onerror = ({ message }) => {
-        resolve({ kind: "failed", message: message || "its worker did not start" });
+        // Without a message its file did not load: it comes from this site, not from the CDN.
+        resolve({
+          kind: "failed",
+          message: message || "its worker did not start. Check the connection and try again.",
+        });
       };
       to.postMessage(request);
     });

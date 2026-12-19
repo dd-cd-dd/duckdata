@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { Space } from "../builder/space";
   import { deltaE } from "../colour";
   import { editor } from "../palette.svelte";
@@ -26,6 +26,8 @@
   /** The slot picked in here, once one is. */
   let picked = $state<number>();
   const missing = $derived(swatches.find((s) => s.id === (picked ?? slot)) ?? swatches[0]);
+  /** The slot to go on to: the last that is not locked, as the builder opens with. */
+  const next = $derived(editor.free.findLast((s) => s !== missing));
   /** What differs from the starting parameters, which depend on the colour taken out. */
   let changes = $state.raw<Partial<Parameters>>({});
 
@@ -43,6 +45,7 @@
   /** The last answer is to the parameters as they are now. */
   const current = $derived(last?.problem === problem);
   const found = $derived(last?.filled.kind === "found" ? last.filled.colour.hex : undefined);
+  const usable = $derived(current && found !== undefined && found !== missing.hex);
   const waiting = $derived(
     current
       ? undefined
@@ -54,11 +57,12 @@
   );
 
   let dialog = $state<HTMLDialogElement>();
+  const focusSlot = () => dialog?.querySelector<HTMLInputElement>("input:checked")?.focus();
   onMount(() => {
-    const opened = openSolver((next) => (progress = next));
+    const opened = openSolver((now) => (progress = now));
     solver = opened;
     dialog?.showModal();
-    dialog?.querySelector<HTMLInputElement>("input:checked")?.focus();
+    focusSlot();
     return opened.close;
   });
 
@@ -86,12 +90,28 @@
           : { ...changes, [restriction]: parameters[restriction] };
   }
 
-  function apply(): void {
+  /** Puts the colour in its slot, then closes the window or takes out the next colour. */
+  async function apply(goOn: number | undefined): Promise<void> {
     if (found === undefined || !current) return;
-    editor.swatches = swatches.map((s) => (s === missing ? { ...s, hex: found, locked: true } : s));
-    dialog?.close();
+    editor.change(missing.id, { hex: found });
+    if (goOn === undefined) {
+      dialog?.close();
+      return;
+    }
+    pick(goOn);
+    await tick();
+    // The button pressed is disabled while the solver works, and so loses the focus.
+    focusSlot();
+    dialog?.scrollTo(0, 0);
   }
 </script>
+
+{#snippet padlock()}
+  <svg class="inline h-2.5 w-2 align-baseline" viewBox="0 0 8 10" aria-hidden="true">
+    <rect y="4" width="8" height="6" fill="currentColor" />
+    <path d="M2 4V2.5a2 2 0 0 1 4 0V4" fill="none" stroke="currentColor" />
+  </svg>
+{/snippet}
 
 <dialog
   bind:this={dialog}
@@ -119,15 +139,19 @@
       {#each swatches as swatch, i (swatch.id)}
         {@const out = swatch === missing}
         <label
-          class="relative cursor-pointer text-center text-xs tabular-nums has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--ink)"
+          class={[
+            "relative text-center text-xs tabular-nums has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--ink)",
+            !swatch.locked && "cursor-pointer",
+          ]}
         >
           <input
             type="radio"
-            class="absolute inset-0 cursor-pointer opacity-0"
+            class="absolute inset-0 cursor-[inherit] opacity-0"
             name="solver-missing"
             value={swatch.id}
             checked={out}
-            aria-label="Colour {i + 1}, {swatch.hex}"
+            disabled={swatch.locked}
+            aria-label="Colour {i + 1}, {swatch.hex}{swatch.locked ? ', locked' : ''}"
             onchange={() => {
               pick(swatch.id);
             }}
@@ -138,6 +162,7 @@
           ></span>
           <span class="mt-1 block">
             {#if out}<strong>{i + 1} out</strong>{:else}{i + 1}{/if}
+            {#if swatch.locked}{@render padlock()}{/if}
           </span>
           <span class="block">
             {#if !out && found !== undefined}{deltaE(found, swatch.hex).toFixed(
@@ -148,7 +173,9 @@
       {/each}
     </div>
     <p class="mt-2 text-xs">
-      {#if found === undefined}&nbsp;{:else}Under the others: their ΔE to the colour found.{/if}
+      {#if found !== undefined}Under the others: their ΔE to the colour found.{/if}
+      {#if editor.free.length < 7}{@render padlock()} Locked in the builder.{/if}
+      &nbsp;
     </p>
   </fieldset>
 
@@ -173,18 +200,26 @@
   </div>
 
   <footer
-    class="sticky bottom-0 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-(--rule) bg-(--page) px-4 py-3"
+    class="sticky bottom-0 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-(--rule) bg-(--page) px-4 py-3 sm:gap-x-4"
   >
     <button
       type="button"
       class="cursor-pointer bg-(--ink) px-3 py-1.5 font-semibold text-(--page) disabled:cursor-default disabled:opacity-40"
-      disabled={!current || found === undefined || found === missing.hex}
-      onclick={apply}>Use this colour</button
+      disabled={!usable}
+      onclick={() => apply(undefined)}>Use this colour</button
     >
+    {#if next !== undefined}
+      <button
+        type="button"
+        class="cursor-pointer border border-(--ink) px-3 py-1.5 font-semibold disabled:cursor-default disabled:opacity-40"
+        disabled={!usable}
+        onclick={() => apply(next.id)}>Use it, then fill {swatches.indexOf(next) + 1}</button
+      >
+    {/if}
     <button
       type="button"
       class="cursor-pointer underline underline-offset-2"
-      onclick={() => dialog?.close()}>Cancel</button
+      onclick={() => dialog?.close()}>Close</button
     >
     {#if Object.keys(changes).length > 0}
       <button

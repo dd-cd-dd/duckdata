@@ -2,7 +2,7 @@
   import chroma from "chroma-js";
   import AxisRange from "../builder/AxisRange.svelte";
   import { LIMIT, type Axis, type Space } from "../builder/space";
-  import type { Parameters } from "./model";
+  import { NAMES, type Parameters } from "./model";
 
   // What the solver is asked for: the three parameters that shape the answer most, the rest folded.
   let {
@@ -16,11 +16,6 @@
     onchange: (change: Partial<Parameters>) => void;
   } = $props();
 
-  const AXES: readonly { readonly axis: Axis; readonly name: string }[] = [
-    { axis: "h", name: "Hue" },
-    { axis: "c", name: "Chroma" },
-    { axis: "l", name: "Lightness" },
-  ];
   const hueStrip = `linear-gradient(to right, ${Array.from({ length: 37 }, (_, i) =>
     chroma.hcl(i * 10, 40, 70).hex(),
   ).join()})`;
@@ -126,7 +121,7 @@
   </fieldset>
 
   {@render amount({
-    name: "At least this far from all six",
+    name: NAMES.apart,
     unit: "ΔE",
     value: parameters.apart,
     max: 60,
@@ -182,7 +177,7 @@
         })}
       {/if}
       {@render amount({
-        name: "At most this far from the hue",
+        name: NAMES.hueWithin,
         unit: "°",
         value: parameters.hueWithin,
         min: 1,
@@ -192,7 +187,7 @@
         },
       })}
       {@render amount({
-        name: "At least this far from the page",
+        name: NAMES.fromPage,
         unit: "ΔE",
         value: parameters.fromPage,
         max: 80,
@@ -201,7 +196,7 @@
         },
       })}
       {@render amount({
-        name: "At least this far from font & marker",
+        name: NAMES.fromInk,
         unit: "ΔE",
         value: parameters.fromInk,
         max: 80,
@@ -211,10 +206,10 @@
       })}
       <div class="space-y-2">
         <p>Colour space</p>
-        {#each AXES as { axis, name } (axis)}
+        {#each ["h", "c", "l"] as const as axis (axis)}
           <AxisRange
             letter={axis.toUpperCase()}
-            {name}
+            name={NAMES[axis]}
             limit={LIMIT[axis]}
             wraps={axis === "h"}
             range={parameters.space[axis]}

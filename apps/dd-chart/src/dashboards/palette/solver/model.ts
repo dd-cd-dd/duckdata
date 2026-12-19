@@ -106,6 +106,16 @@ export interface Candidate extends Sampled {
 /** The parameters that rule colours out. */
 export type Restriction = Axis | "hueWithin" | "apart" | "fromPage" | "fromInk";
 const RESTRICTIONS = ["h", "c", "l", "hueWithin", "apart", "fromPage", "fromInk"] as const;
+/** What the panel calls each, at its control and where it is in the way. */
+export const NAMES: Readonly<Record<Restriction, string>> = {
+  h: "Hue",
+  c: "Chroma",
+  l: "Lightness",
+  hueWithin: "At most this far from the hue",
+  apart: "At least this far from all six",
+  fromPage: "At least this far from the page",
+  fromInk: "At least this far from font & marker",
+};
 
 export interface Model {
   readonly problem: Problem;
@@ -116,13 +126,16 @@ export interface Model {
   readonly spacing: number;
 }
 
+/** More than any two colours of a screen are apart: the furthest, a green and a blue, are 119.5. */
+const FURTHEST = 120;
+
 /** The average distance and the hue in one number: the less the better. */
 function cost({ average, priority }: Parameters, averageDistance: number, hueAway: number): number {
-  const distance = average === "least" ? averageDistance : 100 - averageDistance;
-  // No average distance is over 100, so one whole step of hue at 101 outweighs any of it.
+  const distance = average === "least" ? averageDistance : FURTHEST - averageDistance;
+  // One whole step of hue outweighs any average distance.
   return priority.kind === "weighed"
     ? distance + priority.perDegree * hueAway
-    : distance + 101 * Math.floor(hueAway / Math.max(1, priority.step));
+    : distance + FURTHEST * Math.floor(hueAway / Math.max(1, priority.step));
 }
 
 function measured({ others, page, ink, parameters }: Problem, colour: Sampled): Candidate {

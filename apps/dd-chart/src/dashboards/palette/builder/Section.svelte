@@ -44,7 +44,7 @@
   };
 
   const possible = $derived(holdsSeven(space));
-  const free = $derived(editor.swatches.filter((s) => !s.locked).length);
+  const free = $derived(editor.free.length);
 
   function colourAt(axis: Axis, value: number, height: number): string | undefined {
     const at = { ...REST[axis], [axis]: value };
@@ -152,20 +152,23 @@
         {#if !possible}
           This space holds too few colours for seven. Widen it.
         {:else if free === 0}
-          All seven are locked. Unlock one to make it again.
+          All seven are locked. Unlock one to change it.
         {:else if free < 7}
           Keeps the {7 - free} locked and makes {free} around {free === 6 ? "it" : "them"}.
         {:else}
           Each press makes a new one. Lock a swatch to keep it.
         {/if}
       </p>
+      <!-- Not `disabled`, which cannot hold the focus the solver's window gives back. -->
       <button
         type="button"
-        class="w-full cursor-pointer border border-(--ink) px-3 py-1.5 font-semibold"
+        class={[
+          "w-full border border-(--ink) px-3 py-1.5 font-semibold",
+          free === 0 ? "cursor-default opacity-40" : "cursor-pointer",
+        ]}
         aria-haspopup="dialog"
-        onclick={() =>
-          (solving = (editor.swatches.findLast((s) => !s.locked) ?? editor.swatches[6]).id)}
-        >Fill a missing colour…</button
+        aria-disabled={free === 0}
+        onclick={() => (solving = editor.free.at(-1)?.id)}>Fill a missing colour…</button
       >
       <div class="space-y-2 border-t border-(--rule) pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2">

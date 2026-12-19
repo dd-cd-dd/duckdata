@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { averageDistance, deltaE, type Hex } from "../colour";
+  import { averageDistance, averageFrom, deltaE, type Hex } from "../colour";
   import { hueBetween, hueOf, sampled } from "./candidates";
-  import type { Change, Problem, Restriction, WayOut } from "./model";
+  import { NAMES, type Change, type Problem, type WayOut } from "./model";
   import type { Filled } from "./solver";
 
   // The colour found beside the one it replaces, or why there is none and what would let one in.
@@ -23,15 +23,6 @@
     onretry: () => void;
   } = $props();
 
-  const NAMES: Readonly<Record<Restriction, string>> = {
-    h: "Hue range",
-    c: "Chroma",
-    l: "Lightness",
-    hueWithin: "At most this far from the hue",
-    apart: "At least this far from all six",
-    fromPage: "At least this far from the page",
-    fromInk: "At least this far from font & marker",
-  };
   const range = ([from, to]: readonly [number, number]) =>
     `${String(Math.round(from))}–${String(Math.round(to))}`;
   const described = (change: Change): string => {
@@ -52,7 +43,6 @@
     const figures = (hex: Hex): readonly { readonly name: string; readonly value: string }[] => {
       const colour = sampled(hex);
       const hue = hueOf(colour);
-      const distances = others.map((other) => deltaE(hex, other));
       return [
         {
           name: "Degrees from the hue",
@@ -63,11 +53,11 @@
                 : "–"
               : hueBetween(hue, parameters.hue).toFixed(0),
         },
+        { name: "Average ΔE to the other six", value: averageFrom(hex, others).toFixed(1) },
         {
-          name: "Average ΔE to the other six",
-          value: (distances.reduce((sum, d) => sum + d, 0) / distances.length).toFixed(1),
+          name: "ΔE to the nearest of them",
+          value: Math.min(...others.map((other) => deltaE(hex, other))).toFixed(1),
         },
-        { name: "ΔE to the nearest of them", value: Math.min(...distances).toFixed(1) },
         { name: "Average ΔE of all seven", value: averageDistance([...others, hex]).toFixed(1) },
         { name: "ΔE to the page", value: deltaE(hex, page).toFixed(1) },
         { name: "ΔE to font & marker", value: deltaE(hex, ink).toFixed(1) },

@@ -53,6 +53,18 @@ export const editor = {
   set swatches(next: readonly Swatch[]) {
     swatches = seven(next);
   },
+  /** The swatches that are not locked, in their order. */
+  get free(): readonly Swatch[] {
+    return swatches.filter((s) => !s.locked);
+  },
+  /** Changes one swatch where it stands. A colour chosen for it locks it: it is there to be kept. */
+  change(id: number, change: { readonly hex: Hex } | { readonly locked: boolean }): void {
+    swatches = seven(
+      swatches.map((s) =>
+        s.id === id ? { ...s, ...("hex" in change ? { ...change, locked: true } : change) } : s,
+      ),
+    );
+  },
   get ink(): Hex {
     return ink;
   },

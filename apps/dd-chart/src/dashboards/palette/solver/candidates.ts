@@ -1,6 +1,6 @@
 import chroma from "chroma-js";
 import { LIMIT, type Axis, type Space } from "../builder/space";
-import { parseHex, type Hex } from "../colour";
+import { labOf, parseHex, type Hex } from "../colour";
 
 // The colours the solver chooses from. CIEDE2000 gives a distance between two colours but no space
 // to walk through, so the solid of colours a screen shows is sampled, at points about equally far
@@ -34,7 +34,7 @@ export function hueBetween(a: Hue, b: Hue): number {
 }
 
 export function sampled(hex: Hex): Sampled {
-  const [l, a, b] = chroma(hex).lab();
+  const [l, a, b] = labOf(hex);
   return { hex, h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360, c: Math.hypot(a, b), l };
 }
 
