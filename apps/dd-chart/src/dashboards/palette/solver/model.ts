@@ -5,6 +5,7 @@ import {
   GREY,
   hueBetween,
   hueOf,
+  neighbours,
   sampled,
   sampleAround,
   sampleSolid,
@@ -303,17 +304,21 @@ export function read(model: Model, outcome: Outcome): Answer {
 
 /** The most samples a program is refined around: the time grows with it, the answer hardly. */
 const MOST = 600;
+/** Samples closer together than this are refined by the screen's next colours, and only this many. */
+const FINE = { spacing: 0.5, most: 40 } as const;
 
 /**
  * The same program with more samples, a third of the spacing apart, wherever a better colour than
- * the answer may have slipped between two of them: around the samples that a move of 0.6 of the
- * spacing, about the furthest a colour is from its nearest sample, might make both allowed and
- * better. The other samples that the answer beats are left out. Without an answer every sample
- * stays, with more around those nearest to being allowed and around the colours of the ways out.
+ * the answer may have slipped between two of them: around the samples that a move of 0.8 of the
+ * spacing might make both allowed and better, as only one colour in a thousand is further from its
+ * nearest sample. Once the samples are about as close as the screen's own colours, the next colours
+ * of the screen are taken instead; around the answer they always are. The other samples that the
+ * answer beats are left out. Without an answer every sample stays, with more around those nearest to
+ * being allowed and around the colours of the ways out.
  */
 export function refine({ problem, candidates, spacing }: Model, answer: Answer): Model {
   const found = answer.kind === "found" ? answer.colour : undefined;
-  const reach = 0.6 * spacing;
+  const reach = 0.8 * spacing;
   const promising = candidates
     .filter(({ breaks }) => [...breaks.values()].every((by) => by <= reach))
     .map((x) => {
@@ -332,18 +337,23 @@ export function refine({ problem, candidates, spacing }: Model, answer: Answer):
   const kept =
     found === undefined ? candidates : [found, ...promising.filter((colour) => colour !== found)];
   const ways = answer.kind === "none" ? answer.waysOut.map(({ colour }) => colour) : [];
-  const known = new Set(kept.map(({ hex }) => hex));
-  const added = sampleAround([...promising, ...ways], spacing).filter(({ hex }) => !known.has(hex));
+  const finer =
+    spacing < FINE.spacing
+      ? [...promising.slice(0, FINE.most), ...ways].flatMap((colour) => neighbours(colour, 1))
+      : sampleAround([...promising, ...ways], spacing);
+  const around = found === undefined ? [] : neighbours(found, 4);
+  const added = new Map([...finer, ...around].map((colour) => [colour.hex, colour]));
+  for (const { hex } of kept) added.delete(hex);
   return modelled(
     problem,
-    [...kept, ...added.map((colour) => measured(problem, colour))],
+    [...kept, ...[...added.values()].map((colour) => measured(problem, colour))],
     spacing / 3,
   );
 }
 
-/** The spacing of the first program, and how often it is refined: 4, 1.3, then 0.4. */
+/** The spacing of the first program, and how often it is refined: 4, 1.3, 0.4, then to the last step. */
 const SPACING = 4;
-const REFINED = 2;
+const REFINED = 3;
 /** The programs `fill` has solved, unless the time runs out. */
 export const PASSES = 1 + REFINED;
 

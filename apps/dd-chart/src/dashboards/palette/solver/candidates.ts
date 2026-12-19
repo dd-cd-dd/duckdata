@@ -35,7 +35,11 @@ export function hueBetween(a: Hue, b: Hue): number {
 
 export function sampled(hex: Hex): Sampled {
   const [l, a, b] = labOf(hex);
-  return { hex, h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360, c: Math.hypot(a, b), l };
+  const c = Math.hypot(a, b);
+  // Rounding leaves a pure grey with a trace of a* and b*, and so with any hue at all. It is given
+  // 0, as in the builder's own grid, so that a hue range has the same greys in both.
+  const h = c < 1e-6 ? 0 : ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+  return { hex, h, c, l };
 }
 
 /** How much CIELAB lightness, chroma, and length along a hue circle one CIEDE2000 unit covers, about. */
@@ -75,13 +79,27 @@ function add(to: Map<Hex, Sampled>, h: number, c: number, l: number, inside = c)
   if (hex !== undefined && !to.has(hex)) to.set(hex, sampled(hex));
 }
 
+/**
+ * The twelve edges of the cube of screen colours, from white and black to the six most vivid ones.
+ * These are the furthest from all others, and the circles need not touch them.
+ */
+const EDGES: readonly Hex[] = Array.from({ length: 18 }, (_, i) => 15 * i).flatMap((along) =>
+  [0, 255].flatMap((x) =>
+    [0, 255].flatMap((y) =>
+      [chroma.rgb(along, x, y), chroma.rgb(x, along, y), chroma.rgb(x, y, along)].flatMap(
+        (colour) => parseHex(colour.hex()) ?? [],
+      ),
+    ),
+  ),
+);
+
 const solids = new Map<number, ReadonlyMap<Hex, Sampled>>();
 
 /** The whole solid, the same for every palette and space, so made once for each spacing. */
 function solid(spacing: number): ReadonlyMap<Hex, Sampled> {
   const made = solids.get(spacing);
   if (made !== undefined) return made;
-  const out = new Map<Hex, Sampled>();
+  const out = new Map(EDGES.map((hex) => [hex, sampled(hex)]));
   const cs = ladder("c", spacing);
   for (const [i, l] of ladder("l", spacing).entries())
     for (const [j, c] of cs.entries()) {
@@ -127,4 +145,21 @@ export function sampleAround(colours: readonly Sampled[], spacing: number): read
           add(out, (h + degrees(dh, c) + 360) % 360, to, l + dl * unit.l(l), 0);
         }
   return [...out.values()];
+}
+
+/** Every colour a screen shows within so many steps of this one on each channel, itself included. */
+export function neighbours({ hex }: Sampled, steps: number): readonly Sampled[] {
+  const [red, green, blue] = chroma(hex).rgb();
+  const near = (channel: number): readonly number[] =>
+    Array.from({ length: 2 * steps + 1 }, (_, i) => channel - steps + i).filter(
+      (value) => value >= 0 && value <= 255,
+    );
+  return near(red).flatMap((r) =>
+    near(green).flatMap((g) =>
+      near(blue).flatMap((b) => {
+        const colour = parseHex(chroma.rgb(r, g, b).hex());
+        return colour === undefined ? [] : [sampled(colour)];
+      }),
+    ),
+  );
 }
