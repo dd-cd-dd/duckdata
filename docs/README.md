@@ -13,6 +13,7 @@
 | [Clean-table patterns](dev/clean-table-patterns.md) | Raw to analysis-ready tables: used and rejected |
 | [Notebook patterns](dev/notebook-patterns.md) | Building and serving the JupyterLite site |
 | [Concurrency](dev/concurrency.md) | How loads stay atomic without our own coordination |
+| [Lake refresh runbook](dev/lake-refresh-runbook.md) | Refreshing every dataset, merging and checking the result |
 | [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
 | [Sourcing: CFPB](sourcing/cfpb/README.md) | Researched, not collected: the Consumer Complaint Database |
 | [Sourcing: Fannie Mae](sourcing/fanniemae/README.md) | Extracting the Single-Family Loan Performance files |

@@ -7,6 +7,7 @@ docs/
   dev/                                  # this project: architecture and an index of patterns
     ARCHITECTURE.md
     <stage>-patterns.md                 # patterns investigated, used and unused
+    <procedure>-runbook.md              # how to carry out a recurring operation
   sourcing/                             # how to EXTRACT the data
     <producer>/
       README.md                         # producer overview
@@ -36,6 +37,12 @@ point-in-time plan.
   `notebook-patterns.md`): an index of the patterns investigated for one stage. One table row per pattern: what it
   is, whether it is used, rejected or not done, and why, with the measurement that decided it. Record a rejected
   pattern too: it is what stops it being tried again. Keep rows current with the code.
+- `<procedure>-runbook.md` (`lake-refresh-runbook.md`): the steps of an operation that is run again and again, written
+  to be followed next time, not as the record of one run. Preconditions, order and what may run in parallel,
+  expected wall times and log output, failure handling (pointing to the `justfile` rather than restating it), the
+  checks that prove it worked and the known issues still open. It may name datasets where the operation treats them
+  differently; their facts stay in sourcing and the knowledge base, linked. Date its measurements, and update it when
+  a run contradicts it.
 - A plan may be committed while its work is in progress. Once carried out, remove it: general findings become
   pattern rows, dataset findings go to the knowledge base or the sourcing file, and the code and git history are
   the record of the rest.
