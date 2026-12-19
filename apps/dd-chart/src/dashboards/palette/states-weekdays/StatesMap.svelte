@@ -1,0 +1,119 @@
+<script lang="ts">
+  import { geoAlbersUsa, geoPath } from "d3-geo";
+  import { Chart, Svg, Tooltip } from "layerchart";
+  import { GeoPath } from "layerchart/geo";
+  import { palette } from "../palette.svelte";
+  import { REMAINDERS, type State } from "./load";
+
+  let { states }: { states: readonly State[] } = $props();
+
+  const dollars = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+  const missing = $derived(states.filter((s) => !s.salary.published));
+  /** Centroids that fall on a border, moved by this share of the state's width. */
+  const NUDGE: ReadonlyMap<string, number> = new Map([
+    ["FL", 0.14],
+    ["LA", -0.14],
+  ]);
+  const fill = ({ salary }: State) =>
+    (salary.published ? palette.colors[salary.remainder] : undefined) ?? palette.page;
+</script>
+
+<ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+  {#each REMAINDERS as r (r)}
+    <li class="flex items-center gap-1.5">
+      <span class="size-3 rounded-sm" style:background={palette.colors[r]}></span>
+      {r}
+      <span class="tabular-nums"
+        >({states.filter((s) => s.salary.published && s.salary.remainder === r).length})</span
+      >
+    </li>
+  {/each}
+  {#if missing.length > 0}
+    <li class="flex items-center gap-1.5">
+      <span class="size-3 rounded-sm border border-(--ink)"></span>
+      Not published ({missing.map((s) => s.name).join(", ")})
+    </li>
+  {/if}
+</ul>
+<div
+  class="aspect-[1015/594]"
+  role="img"
+  aria-label="Map of US states in five colours by software developers' median salary modulo five"
+>
+  <Chart
+    data={[...states]}
+    geo={{
+      projection: geoAlbersUsa,
+      fitGeojson: { type: "FeatureCollection", features: states.map((s) => s.shape) },
+    }}
+    padding={2}
+    tooltipContext={{ mode: "manual" }}
+  >
+    {#snippet children({ context })}
+      {@const hovered = states.find((s) => s === context.tooltip.data)}
+      {@const path = geoPath(context.geo.projection)}
+      <Svg>
+        {#each states as state (state.fips)}
+          <GeoPath
+            geojson={state.shape}
+            fill={fill(state)}
+            stroke={state.salary.published ? "var(--page)" : "var(--ink)"}
+            strokeWidth={1}
+            onpointermove={(e: PointerEvent) => {
+              context.tooltip.show(e, state);
+            }}
+            onpointerleave={() => {
+              context.tooltip.hide();
+            }}
+          />
+        {/each}
+        {#if hovered}
+          <GeoPath
+            geojson={hovered.shape}
+            fill="none"
+            stroke="var(--ink)"
+            strokeWidth={2}
+            pointer-events="none"
+          />
+        {/if}
+        {#each states as { fips, abbr, mainland } (fips)}
+          {@const [[left, top], [right, bottom]] = path.bounds(mainland)}
+          <!-- Only where two 11 px letters fit; the tooltip names the rest. -->
+          {#if right - left > 30 && bottom - top > 22}
+            {@const [x, y] = path.centroid(mainland)}
+            <text
+              x={x + (NUDGE.get(abbr) ?? 0) * (right - left)}
+              {y}
+              dy="0.35em"
+              text-anchor="middle"
+              font-size="11"
+              fill="var(--ink)"
+              pointer-events="none">{abbr}</text
+            >
+          {/if}
+        {/each}
+      </Svg>
+      <Tooltip.Root classes={{ container: "bg-(--page)!" }}>
+        {#snippet children({ data }: { data: State })}
+          <Tooltip.Header>{data.name}</Tooltip.Header>
+          <Tooltip.List>
+            {#if data.salary.published}
+              <Tooltip.Item label="Median salary" value={dollars.format(data.salary.usd)} />
+              <Tooltip.Item
+                label="Remainder"
+                value={String(data.salary.remainder)}
+                color={fill(data)}
+              />
+            {:else}
+              <Tooltip.Item label="Median salary" value="not published" />
+            {/if}
+          </Tooltip.List>
+        {/snippet}
+      </Tooltip.Root>
+    {/snippet}
+  </Chart>
+</div>
