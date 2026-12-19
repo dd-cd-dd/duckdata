@@ -2,6 +2,7 @@
   import { scaleOrdinal } from "d3-scale";
   import { BarChart, Tooltip } from "layerchart";
   import { palette } from "../palette.svelte";
+  import { TIP } from "../tooltip";
   import { WEEKDAYS, type Weekday } from "./load";
 
   let { weekdays }: { weekdays: readonly Weekday[] } = $props();
@@ -34,7 +35,7 @@
     }}
   >
     {#snippet tooltip()}
-      <Tooltip.Root classes={{ container: "bg-(--page)!" }}>
+      <Tooltip.Root classes={TIP}>
         {#snippet children({ data }: { data: Weekday })}
           <Tooltip.Header>{data.day}</Tooltip.Header>
           <Tooltip.List>

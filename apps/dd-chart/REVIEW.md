@@ -1,44 +1,54 @@
 # Review: categorical palette dashboard
 
-Reviewed 2026-12-19 at https://chart.mallard.fish/#/palette, commits eda1b27, 5c6a794, 40b6535 and 24418b7. The deployed scripts are byte-identical to the local build in `dist/`.
+Reviewed 2026-12-19 at `#/palette`, on a dev server and a local production build of the commit that adds this text. Nothing has been deployed since the review before it.
 
 ## Verdict
 
-**It does what was asked.** All three requirements are met, the numbers are right, and every chart follows the palette, its order and the two page colours. No defect blocks using it. Two things limit it as a tool for settling a reusable palette: a reload loses the work, and the weekday chart barely shows colours 6 and 7. Two readings of the request need the user's word: "% 5" and "released".
+**The page does what was asked.** The bubble plot has no overlap and no opacity, the report shows where the averages come from, and a solver window replaces one colour at a time with HiGHS from a CDN. `package.json` and `pnpm-lock.yaml` are unchanged since 59cf573.
 
-## Requirements
+Two things limit it as a lab: a reload loses the work, and the default objective, used again and again, makes the palette less spread out.
 
-### 1. Builder: met
+"Checked" below means checked in this review. "Earlier" means measured by whoever built that part and not repeated.
 
-| Asked                                                                | Status | How I know                                                                                                                                                                                                               |
-| -------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Broadly iwanthue's picker, same parameters and HCL inputs            | Met    | Compared with the live page and its source: presets, H/C/L strips with number inputs, colourblind option, soft/hard algorithm, 50 steps, locks, sorts and exports are there. Omissions are listed under Interpretations. |
-| Seven colours                                                        | Met    | Fixed at seven, no count field.                                                                                                                                                                                          |
-| Default restricts lightness only, 60 to 90                           | Met    | Opens at H 0–360, C 0–134 (iwanthue's slider end), L 60–90. 21 palettes in that space stayed within L 59.5–90.5.                                                                                                         |
-| Font & marker (black) and page (white) selectors, applied throughout | Met    | Set red on navy and white on black, then scanned computed styles: no visible mark or text kept the old colours. Tooltips follow too.                                                                                     |
-| Sorted so the average distance falls with each colour                | Met    | Recomputed for 26 palettes (both algorithms, six spaces): no rise.                                                                                                                                                       |
-| Drag to reorder                                                      | Met    | Mouse, emulated touch and arrow keys all work, and every chart and key follows. A manual order that breaks the rule is marked "▲ rises".                                                                                 |
+## What was asked
 
-### 2. Comparisons: met
+### Bubble plot: met
 
-| Asked                                                               | Status | How I know                                                                                                                                                      |
-| ------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pairwise grid: CIE2000, lightness difference, against page and font | Met    | 936 displayed pairs recomputed with my own CIEDE2000 (checked on published test vectors). All ΔL and 935 ΔE agree to the decimal shown; the other is problem 4. |
-| Three bubble plots with 5, 6, 7 bubbles, random, minimum distance   | Met    | 78 plots: the smallest gap between edges was 0.39 of a radius, and none touched the frame.                                                                      |
-| Three bar charts below, heights 40–60%                              | Met    | 468 bars, 40.0% to 60.0%.                                                                                                                                       |
-| Table: average distance, average lightness delta, worst two         | Met    | All 78 tables recomputed. The worst pair was right every time; the only wrong averages come from problem 4.                                                     |
+The state bubbles are now "Home buyers, by age and sex": 14 bubbles, one row per age band, median income across, area for loans.
 
-### 3. Charts: met, with two readings to confirm
+- Checked: the smallest gap between two bubbles is 4.8 px at 390 px wide, 16.4 at 820 and 10.3 at 1280. Fills are the palette's exact colours and fully opaque.
+- Fixed in this review: in the production build the tooltips of this chart, the violins and the stacked areas had no background, so their text lay on the marks. All charts now share one solid tooltip, `tooltip.ts`.
+- Earlier: all 14 rows match the lake, and no two bubbles touch at 17 widths from 320 to 1440 px.
 
-| Asked                                            | Status                | How I know                                                                                                             |
-| ------------------------------------------------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| States by software developers' median salary % 5 | Met as modulo         | All 50 salaries and fills match `bls.oews.state`, May 2025. Alaska has no published figure and is drawn as an outline. |
-| FRED series by weekday                           | Met with a substitute | The seven counts match the lake exactly. They are last updates, not releases.                                          |
-| Violins of 4–5 normal distributions              | Met                   | Five occupations across 384–393 metros each, skew 0.21–0.42. Medians, quartiles and counts match the lake.             |
-| Area chart of 3–5 things over time               | Met                   | Five sectors, 1939–2025. Both end years match `bls.ces.annual`.                                                        |
-| Bubble plot split by gender                      | Met                   | I re-ran the HMDA query: all 102 rows of the static extract match.                                                     |
+### Report on the colours: met
 
-There were no page errors, console errors or failed requests, and no sideways scroll at 390 or 820 px. `pnpm run check` passes. Over three cold loads the builder was up in 0.8 s and the last chart in 6.6–8.1 s.
+| Asked                                                    | Where                                                                                                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| More detail on the average distance                      | "Distance to the other colours" shows the six distances behind each average. "As colours are added" shows what each did to the whole. |
+| Average of the distances from white                      | "Distance to the page", from whatever the page colour is, and the tables under the 5, 6 and 7 colour charts.                          |
+| Each colour's average distance from the others           | The same chart and tables. The lowest value is inverted.                                                                              |
+| Better illustration against white and against the marker | "On the page" and "Under the marker": fills, lines, dots, text and greys of the same lightness, weakest first, with the WCAG limits.  |
+| Fix any issues                                           | ΔE is no longer cut off at 100. The page has its own CIEDE2000.                                                                       |
+
+Checked: for four palettes, every ΔE, ΔL and average in the builder, charts, grid and tables agrees with a second CIEDE2000 written for this review.
+
+### Solver: met
+
+"Fill a missing colour…" or "Replace…" under a swatch opens the window.
+
+- **HiGHS** 1.16.1 comes from cdn.jsdelivr.net when the window opens, with its hash checked, and runs in a worker. A plain JavaScript hook, `window.paletteSolver`, is in the page only while the window is open.
+- **The space** is a set of sampled screen colours with their CIEDE2000 distances worked out beforehand. HiGHS chooses one, and the samples are refined down to single screen colours.
+- **The default** is the closest hue in steps of 5°, then the smallest average distance to the other six.
+- **To explore:** up to three more colours near that hue and four of other hues, the effect on all seven, what each restriction costs, undo, and going on to the next weakest colour.
+
+Checked:
+
+- On four problems the best colour is the one found by going through all 16.7 million colours: the starting palette with the smallest and the largest average, and Tableau's colours on a grey and on a dark page.
+- A candidate goes into its slot and nothing else moves; undo restores colours and locks.
+- With the CDN blocked the window says so, and "Try again" works once it is back.
+- Closing the window, or leaving the page with it open, takes the hook away.
+
+Earlier: the first colour appears about 0.4 s after a cold opening and 0.2 s after a change, on a fast connection. The defaults were chosen on 78 palettes and find a colour in 543 of 546 slots.
 
 ## Problems
 
@@ -46,27 +56,35 @@ Paths are under `src/dashboards/palette/`.
 
 ### Medium
 
-1. **A reload loses the palette.** `palette.svelte.ts:14`, `builder/Section.svelte:22`. Nothing is saved or put in the URL, so colours, order, locks and page colours go back to the start, and a palette can only be shared as copied hex codes. Going to "All dashboards" and back keeps the colours but resets the colour space: set L from 60 to 40, leave, return, and it reads 60 beside a palette made at 40.
-2. **The weekday chart tests five colours, not seven.** `states-weekdays/WeekdayBars.svelte:20`. Saturday's bar is 8 px high and Sunday's 1 px, against 280 px for Monday. The data is right, but colours 6 and 7 then appear in no chart of real data, only in the random bubbles and bars.
+1. **A reload loses the palette.** `palette.svelte.ts`. Nothing is saved or put in the URL. Leaving for "All dashboards" and coming back keeps the colours but resets the colour space.
+2. **The default objective pulls the palette together.** `solver/model.ts`. It is the one asked for. Earlier: replacing the three weakest colours in a row took the median average distance from 37.5 to 35.4, and to 44.4 with "As large as possible", which gives much more vivid colours. The closest two end up further apart either way.
+3. **The weekday chart tests five colours, not seven.** `states-weekdays/WeekdayBars.svelte`. Saturday's bar is tiny and Sunday's barely shows, so no chart of real data really tests colours 6 and 7.
 
 ### Low
 
-3. **Some state labels sit on another state's bubble.** `distributions/Bubbles.svelte:17`. Labels are drawn above all bubbles and only avoid each other. At 1280 px, 11 of 39 sit over a different state's bubble. The clearest is "FL" at $109k and $385k: it belongs to Florida men but reads as the name of the pink bubble, which is New York women.
-4. **ΔE is capped at 100.** `colour.ts:34`. chroma-js clamps its result, but CIEDE2000 can exceed 100. Type `#ff2ade` and `#15ff42` as colours 1 and 2: the page says 100.0, the true value is 106.5, and the averages are low to match. The default k-means never reached it in 100 seeds; force vector did in 2 of 100 at the default space and 27 of 100 over all colours.
-5. **A typed limit is silently cut at the other end.** `builder/AxisRange.svelte:45`. With L at 60–90, typing 95 as the least gives 89. Moving to 95–100 works only if the greatest is set first.
-6. **The gender bubbles are not the palette's exact colours.** `distributions/Bubbles.svelte:50`. They are 85% opaque, so they shift towards the page colour and mix where they overlap, while the key shows the solid colour.
+4. **Two meanings of weakest.** The report names the colour with the lowest average distance, the solver the one with the smallest distance to anything. They can differ: for one palette made here they were 7 and 6. Each says what it measures.
+5. **The middle half of each violin is a 30% layer of the marker colour.** `distributions/Violins.svelte`. It is LayerChart's default and was left, as the request was about the bubbles.
+6. **A typed limit is silently cut at the other end.** `builder/AxisRange.svelte`. With L at 60–90, typing 95 as the least gives 89. The solver's window has the same control.
+7. **Numbers on a colour near the marker colour are hard to read,** as on a dark page with pale colours. "Under the marker" is there to show this.
+8. **On a phone the solver is a long page.** The settings come below the candidates and the figures.
+9. **In the averages charts, exact distances on a disc show only on hover,** not on touch. The pair grid has the same numbers.
 
-## Interpretations the user may want to change
+## Readings the author may want to change
 
-- **"% 5" is read as modulo five, in tens of dollars.** BLS rounds to $10, so plain dollars % 5 gives 0 for every state. The page explains this. If five salary bands were meant, the map needs a different grouping.
-- **"Released" is read as last updated.** Each series counts once, on the weekday of its latest update. Single batches dominate: one date holds 103,232 of the 853,468 series.
-- **The table is `raw.fred.catalog.release_series`.** No `data.fred._category` exists. `data.fred.series._catalog`, probably the one meant, is in the docs but not in the lake the page reads.
-- **Left out of iwanthue:** its colour-vision report (pair distances for three kinds of colour blindness), the "Fit to color space" slider, the dark-background tick (the page colour replaces it) and the JavaScript snippet. The report is the one most relevant to choosing a palette.
-- **Sorting happens only when a palette is made.** Editing a colour locks it and leaves the order alone; "Sort by average distance" reapplies the rule.
-- **Gender means women and men only.** Joint loans are left out, and the chart says so. The chart uses only colours 1 and 2.
+- The bubble plot shows age bands instead of states, as 102 bubbles cannot be kept apart on a phone.
+- Using a solved or typed colour locks it and does not sort the palette again.
+- "Distance from white" is distance from the page colour, white at the start.
+- "% 5" on the map is modulo five, in tens of dollars.
+- Weekday of release is that of each series' latest update.
+
+## How it was checked
+
+The same scripted session ran in headless Chromium on both builds with the same random numbers: the starting palette, one changed through the solver, a newly made one, and that one on a dark page, each at 390, 820 and 1280 px. The text was identical in both builds. There was no sideways scroll, no cut-off or overlapping chart text, and no page or console error. The two Tableau palettes had no sideways scroll at nine more widths from 320 to 1440 px. `dd-chart#check` and the production build pass.
 
 ## Not checked
 
-- Firefox, Safari and a real touch device; touch was emulated in Chromium.
-- The browser's own colour-picker popup; I typed colours into the text fields instead.
-- Screen readers, and keyboard access to the tooltips.
+- Firefox, Safari, a real phone or touch, and screen readers.
+- A slow connection, and the solver's speed, which was not measured again.
+- The map's and charts' data against the lake, which did not change apart from the bubbles.
+- The browser's own colour picker.
+- The deployed site.

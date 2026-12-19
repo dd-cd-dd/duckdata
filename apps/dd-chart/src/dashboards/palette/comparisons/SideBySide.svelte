@@ -2,6 +2,7 @@
   import { scaleBand } from "d3-scale";
   import { Axis, Bar, Chart, Circle, Layer, Text, Tooltip } from "layerchart";
   import { palette } from "../palette.svelte";
+  import { TIP } from "../tooltip";
   import { HIGH, RADIUS, WIDE, type Layout } from "./layout";
   import { closest, mean, named, pairsOf, standingsOf, type Named } from "./pairs";
 
@@ -43,8 +44,6 @@
       ),
     ),
   );
-
-  const TIP = { container: "bg-(--page)! text-(--ink) border border-(--rule)" } as const;
 </script>
 
 {#snippet tip(mark: Mark)}

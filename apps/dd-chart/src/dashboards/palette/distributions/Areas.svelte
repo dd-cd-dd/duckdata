@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Area, Axis, Chart, Highlight, Svg, Tooltip } from "layerchart";
   import { palette } from "../palette.svelte";
+  import { TIP } from "../tooltip";
   import type { Sector } from "./data";
 
   let { sectors, height }: { sectors: readonly Sector[]; height: number } = $props();
@@ -40,7 +41,7 @@
       {/each}
       <Highlight lines={{ stroke: palette.ink }} />
     </Svg>
-    <Tooltip.Root>
+    <Tooltip.Root classes={TIP}>
       {#snippet children({ data }: { data: Band })}
         <Tooltip.Header>{data.year}</Tooltip.Header>
         <Tooltip.List>

@@ -2,6 +2,7 @@
   import { scaleBand } from "d3-scale";
   import { Axis, Chart, Svg, Tooltip, Violin } from "layerchart";
   import { palette } from "../palette.svelte";
+  import { TIP } from "../tooltip";
   import type { Occupation } from "./data";
 
   let { occupations, height }: { occupations: readonly Occupation[]; height: number } = $props();
@@ -61,7 +62,7 @@
           />
         {/each}
       </Svg>
-      <Tooltip.Root>
+      <Tooltip.Root classes={TIP}>
         {#snippet children({ data }: { data: Shape })}
           <Tooltip.Header>{data.name}</Tooltip.Header>
           <Tooltip.List>

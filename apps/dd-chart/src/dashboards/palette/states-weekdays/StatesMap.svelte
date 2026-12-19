@@ -3,6 +3,7 @@
   import { Chart, Svg, Tooltip } from "layerchart";
   import { GeoPath } from "layerchart/geo";
   import { palette } from "../palette.svelte";
+  import { TIP } from "../tooltip";
   import { REMAINDERS, type State } from "./load";
 
   let { states }: { states: readonly State[] } = $props();
@@ -97,7 +98,7 @@
           {/if}
         {/each}
       </Svg>
-      <Tooltip.Root classes={{ container: "bg-(--page)!" }}>
+      <Tooltip.Root classes={TIP}>
         {#snippet children({ data }: { data: State })}
           <Tooltip.Header>{data.name}</Tooltip.Header>
           <Tooltip.List>

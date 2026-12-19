@@ -85,7 +85,7 @@
 
 <Frame
   title="Palette"
-  deck="Seven colours picked by iwanthue to be as distinct as the colour space allows. Set the space, make a palette, then drag the swatches into the order the charts should use them in: a chart of five categories takes the first five."
+  deck="Seven colours picked by iwanthue to be as distinct as the colour space allows. Set the space, make a palette, replace the colours that do not work, then drag the swatches into the order the charts should use them in: a chart of five categories takes the first five."
 >
   <div
     class="grid grid-cols-1 gap-x-8 gap-y-6 text-sm md:grid-cols-2 lg:grid-cols-[1.2fr_1fr_0.8fr]"

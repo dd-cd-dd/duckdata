@@ -2,6 +2,7 @@
   import { scalePoint, scaleSqrt } from "d3-scale";
   import { Axis, Chart, Circle, Svg, Tooltip } from "layerchart";
   import { palette } from "../palette.svelte";
+  import { TIP } from "../tooltip";
   import type { Buyers } from "./data";
 
   let { buyers, height }: { buyers: readonly Buyers[]; height: number } = $props();
@@ -45,7 +46,7 @@
           />
         {/each}
       </Svg>
-      <Tooltip.Root>
+      <Tooltip.Root classes={TIP}>
         {#snippet children({ data }: { data: Buyers })}
           <Tooltip.Header color={palette.colors[data.slot]}>{data.sex}, {data.age}</Tooltip.Header>
           <Tooltip.List>
