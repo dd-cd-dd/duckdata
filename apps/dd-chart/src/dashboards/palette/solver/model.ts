@@ -303,7 +303,7 @@ export function read(model: Model, outcome: Outcome): Answer {
 }
 
 /** The most samples a program is refined around: the time grows with it, the answer hardly. */
-const MOST = 600;
+const MOST = 200;
 /** Samples closer together than this are refined by the screen's next colours, and only this many. */
 const FINE = { spacing: 0.5, most: 40 } as const;
 
