@@ -103,13 +103,13 @@
         </div>
       {/each}
     </div>
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Look just left of each rule for the pile-up: applications are built to fit under a program's
       limit. Then look just right of it on the black line: past a debt-to-income of 50, and past
       each mortgage-insurance step on loan-to-value from 80 to 95, the share denied jumps two- to
       threefold.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       A decided application has a debt-to-income band: withdrawn, incomplete and purchased records
       have none, and neither do exempt small filers'. Denied means the lender gave denial reasons,
       which leaves out exempt filers' denials. DTI 36 to 49 are whole points, truncated (49 is 49.0

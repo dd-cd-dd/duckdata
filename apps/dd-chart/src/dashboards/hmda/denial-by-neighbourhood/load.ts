@@ -1,6 +1,6 @@
 import type { Float64, Int8, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
 /** A tract income level: the tract's median family income as a share of its area's median. */
@@ -23,11 +23,26 @@ export const LEVELS: readonly Level[] = [
     key: "low",
     label: "Low income",
     band: "under 50% of the area median",
-    stroke: plotly.sequential[0],
+    stroke: palette.sequential.continuous(4),
   },
-  { key: "moderate", label: "Moderate", band: "50% to under 80%", stroke: plotly.sequential[2] },
-  { key: "middle", label: "Middle", band: "80% to under 120%", stroke: plotly.sequential[4] },
-  { key: "upper", label: "Upper income", band: "120% or more", stroke: plotly.sequential[6] },
+  {
+    key: "moderate",
+    label: "Moderate",
+    band: "50% to under 80%",
+    stroke: palette.sequential.continuous(6),
+  },
+  {
+    key: "middle",
+    label: "Middle",
+    band: "80% to under 120%",
+    stroke: palette.sequential.continuous(8),
+  },
+  {
+    key: "upper",
+    label: "Upper income",
+    band: "120% or more",
+    stroke: palette.sequential.continuous(10),
+  },
 ];
 export type LevelKey = Level["key"];
 

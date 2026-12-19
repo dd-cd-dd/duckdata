@@ -46,16 +46,10 @@
 >
   {#snippet controls()}
     <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <legend class="float-left mr-1 text-[#666]">Change</legend>
+      <legend class="float-left mr-1 text-secondary">Change</legend>
       {#each FROM_YEARS as year (year)}
         <label class="inline-flex cursor-pointer items-center gap-1.5">
-          <input
-            type="radio"
-            class="accent-[#191919]"
-            name="cjc-from"
-            value={year}
-            bind:group={from}
-          />
+          <input type="radio" class="accent-ink" name="cjc-from" value={year} bind:group={from} />
           Since {year}
         </label>
       {/each}
@@ -64,8 +58,8 @@
   {#snippet children(shown: Shown)}
     <p class="text-sm">{takeaway(shown)}</p>
     <Chart {...shown} mark={marked.state} />
-    <p class="text-sm text-[#666]">{caption(shown)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(shown)}</p>
+    <p class="text-xs text-secondary">
       County annual averages of jobs covered by unemployment insurance, all employers. Hatched: no
       comparable county ({shown.model.without.length}), among them Connecticut, which reports
       planning regions instead of counties from 2024. Where a county code changed but its land did

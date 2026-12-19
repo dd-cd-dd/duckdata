@@ -1,6 +1,6 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { isAgency, loadYears, tidyName, type Agency, type Year } from "../data";
 import { formatPercent } from "../format";
 
@@ -13,8 +13,8 @@ export type Kind = "bank" | "other";
 
 /** Plotly's first two categorical hues; on white they clear ΔE 34 normal and 29 under protan CVD. */
 export const KINDS: Readonly<Record<Kind, { readonly label: string; readonly stroke: string }>> = {
-  bank: { label: "Banks and credit unions", stroke: plotly.categorical[0] },
-  other: { label: "Non-bank lenders", stroke: plotly.categorical[1] },
+  bank: { label: "Banks and credit unions", stroke: palette.categorical[0] },
+  other: { label: "Non-bank lenders", stroke: palette.categorical[2] },
 };
 
 /** How deep a year's ranking reaches to pick the lenders drawn. */

@@ -24,10 +24,10 @@
   {#snippet children(scatter: Scatter)}
     <p class="text-sm">{takeaway(scatter)}</p>
     <label class="flex items-center gap-2 text-sm">
-      <span class="text-[#666]">Follow a state</span>
+      <span class="text-secondary">Follow a state</span>
       <!-- A followed unit with no published pay (the territories) shows as none. -->
       <select
-        class="rounded border border-[#c2c2c2] bg-white px-1.5 py-0.5"
+        class="rounded border border-axis bg-page px-1.5 py-0.5"
         bind:value={
           () => (scatter.states.some((s) => s.fips === follow.fips) ? follow.fips : ""),
           (fips) => (follow.fips = fips)
@@ -40,7 +40,7 @@
       </select>
     </label>
     <Chart {scatter} followed={follow.fips} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Each industry keeps to its own patch: leisure and hospitality short and low paid,
       manufacturing and construction long, information well paid. Across all the dots, longer weeks
       go with higher pay (correlation {formatR(scatter.across)}), but not inside a panel ({formatR(
@@ -50,7 +50,7 @@
       or down: {scatter.steady.high} sits near the top of nearly every panel and {scatter.steady
         .low} near the bottom. Follow a state to ring its dot in every panel.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       {scatter.year} annual averages for all employees on private payrolls; hours are hours paid, not
       worked, and earnings are before benefits and irregular bonuses. BLS publishes pay for an industry
       only where its survey sample allows, so information covers {scatter.industries.find(

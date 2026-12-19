@@ -384,7 +384,7 @@
         : `Click to open ${data.key}`}
     >
       {#if also.length > 0}
-        <p class="mt-1 max-w-xs text-xs whitespace-normal text-[#666]">
+        <p class="mt-1 max-w-xs text-xs whitespace-normal text-secondary">
           Also here: {also.map((c) => c.key).join(", ")}
         </p>
       {/if}

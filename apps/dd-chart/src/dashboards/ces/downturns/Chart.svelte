@@ -2,7 +2,7 @@
   // Two views of one set of downturns, sharing a highlighted episode: the whole series with each
   // downturn shaded, and every downturn's track laid from its own peak.
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatJobs, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
   import { formatMonths, span, type Episode, type Month, type TrackPoint } from "./model";
@@ -18,17 +18,17 @@
     active: string;
   } = $props();
 
-  // Colour is time: the last downturn, the one before it, the four before that on plasma steps 6,
-  // 4 and 2 (the three pass the palette validator against white), and every earlier one grey.
+  // Colour is time: the last downturn, the one before it, and the four before that in a
+  // colour each, and every earlier one grey.
   const RECENT = 6;
   const paint = (i: number): string =>
     i < episodes.length - RECENT
       ? ink.mixed
       : i === episodes.length - 1
-        ? plotly.sequential[6]
+        ? palette.categorical[2]
         : i === episodes.length - 2
-          ? plotly.sequential[4]
-          : plotly.sequential[2];
+          ? palette.categorical[0]
+          : palette.categorical[4];
   const recent = (i: number): boolean => i >= episodes.length - RECENT;
   const year = (month: number): number => Math.floor(month / 12);
   const legend = $derived(
@@ -207,7 +207,7 @@
       </g>
     </svg>
 
-    <ul class="flex flex-wrap gap-x-4 gap-y-1 pl-11 text-xs text-[#666]">
+    <ul class="flex flex-wrap gap-x-4 gap-y-1 pl-11 text-xs text-secondary">
       {#each legend as entry (entry.text)}
         <li class="inline-flex items-center gap-1.5">
           <span class="inline-block h-0.5 w-4 rounded" style:background-color={entry.paint}></span>
@@ -217,7 +217,7 @@
     </ul>
 
     <div
-      class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919]"
+      class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink"
     >
       <svg
         {width}

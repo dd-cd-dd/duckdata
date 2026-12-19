@@ -122,7 +122,7 @@
       aria-roledescription="heatmap"
       aria-label="{label}. Arrow keys move between cells."
       tabindex="0"
-      class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       onpointermove={pick}
       onpointerleave={() => (active = undefined)}
       onblur={() => (active = undefined)}

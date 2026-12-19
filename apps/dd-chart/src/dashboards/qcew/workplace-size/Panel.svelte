@@ -96,7 +96,7 @@
     <svg
       {width}
       {height}
-      class="block touch-none overflow-visible outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block touch-none overflow-visible outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       role="slider"
       tabindex={big ? 0 : -1}
       aria-label={big

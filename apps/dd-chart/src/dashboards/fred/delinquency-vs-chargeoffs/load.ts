@@ -1,6 +1,6 @@
 import type { Float64, Int32 } from "apache-arrow";
 import { query } from "../../../access";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 
 /** The two size groups the Fed splits commercial banks into; "all banks" is their weighted mix. */
 export type Group = "large" | "other";
@@ -13,8 +13,8 @@ export const NAMES: Readonly<Record<Group, string>> = {
 
 /** Red for the big banks, whose crisis was the larger; blue for the rest. */
 export const COLORS: Readonly<Record<Group, string>> = {
-  large: plotly.categorical[1],
-  other: plotly.categorical[0],
+  large: palette.categorical[2],
+  other: palette.categorical[0],
 };
 
 /** One group's two rates, percent of its single-family mortgage loans, averaged over a year. */

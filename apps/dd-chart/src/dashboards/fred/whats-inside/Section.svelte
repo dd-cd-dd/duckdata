@@ -45,7 +45,7 @@
     {#snippet children(inside: Inside)}
       <p class="text-sm">{takeaway(inside)}</p>
       <Chart {inside} />
-      <p class="text-xs text-[#666]">
+      <p class="text-xs text-secondary">
         Values today are each series' current non-missing values; stored versions are every row of
         the revision history, one per value per publication. Most-viewed series score {POPULAR} or more
         on FRED's 0–100 popularity; {formatCount(inside.totals.series - inside.totals.popular)} score
@@ -68,7 +68,7 @@
               {#each MEASURES as m (m.id)}
                 <td class="whitespace-nowrap"
                   >{formatCount(r.counts[m.id])}
-                  <span class="text-[#666]"
+                  <span class="text-secondary"
                     >({formatShare(r.counts[m.id], inside.totals[m.id])})</span
                   ></td
                 >

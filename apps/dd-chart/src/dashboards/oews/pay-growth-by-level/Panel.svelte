@@ -344,14 +344,14 @@
           <table class="mt-1 w-full tabular-nums">
             <tbody>
               <tr>
-                <td class="text-[#666]">Median pay</td>
+                <td class="text-secondary">Median pay</td>
                 <td class="text-right">{formatDollars(o.pay0)} → {formatDollars(o.pay1)}</td>
                 <td class={["pl-2 text-right", measure === "pay" && "font-semibold"]}
                   >{formatChange(o.payRatio)}</td
                 >
               </tr>
               <tr>
-                <td class="text-[#666]">Jobs</td>
+                <td class="text-secondary">Jobs</td>
                 <td class="text-right">{formatJobs(o.jobs0)} → {formatJobs(o.jobs1)}</td>
                 <td class={["pl-2 text-right", measure === "jobs" && "font-semibold"]}
                   >{formatChange(o.jobsRatio)}</td
@@ -359,7 +359,7 @@
               </tr>
             </tbody>
           </table>
-          <p class="mt-1 text-[#666]">
+          <p class="mt-1 text-secondary">
             {period.from}–{period.to} · {tenthName(o.tenth)} tenth by {period.from} pay
           </p>
         </Tip>

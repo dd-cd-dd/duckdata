@@ -1,6 +1,6 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { MANUFACTURING, PRIVATE, loadMonthly, pearson } from "../data";
 
 /** The months a diffusion index compares: 1, 3 and 6 are seasonally adjusted, 12 is not. */
@@ -18,8 +18,8 @@ export const RECENT_FROM = 2024;
 
 /** Colour is the period, the same in both panels; plotly blue and red clear CVD ΔE 29 on white. */
 export const PAINT: Readonly<Record<Period, string>> = {
-  pandemic: plotly.categorical[0],
-  recent: plotly.categorical[1],
+  pandemic: palette.categorical[0],
+  recent: palette.categorical[2],
   other: ink.mixed,
 };
 /** Both panels share the index's vertical scale, so a month sits at one height in each. */

@@ -1,6 +1,6 @@
 import type { Int64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import type { Year } from "../data";
 
 /** A band of the stack: one loan purpose, or the small ones folded together. */
@@ -26,21 +26,21 @@ export const PURPOSES: readonly Purpose[] = [
     key: "purchase",
     label: "Home purchase",
     gloss: "Loans to buy a home",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
     codes: ["home_purchase"],
   },
   {
     key: "refinance",
     label: "Refinance",
     gloss: "Refinancing that takes out no more than is owed",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
     codes: ["refinancing"],
   },
   {
     key: "cashout",
     label: "Cash-out refinance",
     gloss: "Refinancing that takes out cash; where it starts is each lender's own rule",
-    fill: plotly.categorical[4],
+    fill: palette.categorical[1],
     codes: ["cash_out_refinancing"],
   },
   {

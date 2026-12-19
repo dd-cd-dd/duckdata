@@ -77,8 +77,8 @@
     />
   {:else}
     <Chart lenders={data.lenders} />
-    <p class="text-sm text-[#666]">{caption(data)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(data)}</p>
+    <p class="text-xs text-secondary">
       Colour is the lender's federal supervisor, the nearest the filing comes to its type; the
       largest lenders of every type file through the CFPB.
       {formatCount(data.lenders.length)} of the {formatCount(data.filed)} lenders that filed for {data.year},

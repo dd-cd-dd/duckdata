@@ -1,8 +1,8 @@
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { loadCounties, loadNational, quantile, stateOf } from "../data";
 
 /** The half of the jobs in the fewest, largest counties, and the half spread over all the rest. */
-export const COLOURS = { big: plotly.categorical[1], rest: plotly.categorical[0] } as const;
+export const COLOURS = { big: palette.categorical[2], rest: palette.categorical[0] } as const;
 
 /**
  * What the small places far above the line are: QCEW withholds their main employer (the mine, the

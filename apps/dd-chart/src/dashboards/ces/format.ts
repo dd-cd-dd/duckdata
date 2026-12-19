@@ -1,5 +1,4 @@
-import { scaleLinear } from "d3-scale";
-import { plotly } from "../../palette";
+import { change } from "../../palette";
 
 // The dashboard's one set of formatters. Fractions in, true minus signs out.
 
@@ -93,8 +92,5 @@ export function formatYearRuns(years: readonly number[]): string {
 
 /** Where the heatmaps' diverging fill stops: ordinary changes are a few percent, 2020's tens. */
 export const CLAMP = 0.08;
-/** A fraction as a fill: plotly's PiYG, pink below zero and green above, clamped at ±CLAMP. */
-export const diverging = scaleLinear<string>()
-  .domain(plotly.diverging.map((_, i, all) => -CLAMP + (2 * CLAMP * i) / (all.length - 1)))
-  .range(plotly.diverging)
-  .clamp(true);
+/** A fraction as a fill: red below zero and blue above, held beyond ±CLAMP, for `.on-black`. */
+export const diverging = (value: number): string => change((10 * value) / CLAMP);

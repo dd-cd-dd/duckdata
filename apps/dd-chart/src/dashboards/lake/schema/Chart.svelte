@@ -252,14 +252,14 @@
               aria-label={describe(band, selected)}
               aria-pressed={t.kind === "column" ? selected : undefined}
               class={[
-                "group absolute flex cursor-pointer gap-2 overflow-hidden px-1.5 text-left text-[12px] leading-[13px] font-medium whitespace-nowrap text-[#191919]",
+                "group absolute flex cursor-pointer gap-2 overflow-hidden px-1.5 text-left text-[12px] leading-[13px] font-medium whitespace-nowrap text-ink",
                 "bg-(--fill) [--halo:var(--fill)] hover:bg-(--hover) hover:[--halo:var(--hover)]",
                 thin
                   ? "focus-visible:bg-(--hover) focus-visible:outline-none"
-                  : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#191919]",
+                  : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink",
                 "motion-safe:transition-[left,top,width,height] motion-safe:duration-[450ms] motion-safe:ease-[cubic-bezier(0.33,1,0.68,1)]",
                 h >= 32 ? "items-start pt-1" : tight ? "items-start" : "items-center",
-                selected && "outline-2 -outline-offset-2 outline-[#191919]",
+                selected && "outline-2 -outline-offset-2 outline-ink",
               ]}
               style:left="{band.x}px"
               style:top="{band.y}px"
@@ -304,15 +304,14 @@
                     <span class="flex min-w-0 items-baseline gap-2">
                       <span class={["truncate font-mono", tight && "text-[11px]"]}>{c.name}</span>
                       {#if c.partitionKey}
-                        <span class="shrink-0 text-[10px] text-[#4d4d4d] uppercase">partition</span>
+                        <span class="shrink-0 text-[10px] text-tinted uppercase">partition</span>
                       {/if}
-                      <span
-                        class="ml-auto shrink-0 font-mono text-[11px] font-normal text-[#4d4d4d]"
+                      <span class="ml-auto shrink-0 font-mono text-[11px] font-normal text-tinted"
                         >{c.type}</span
                       >
                     </span>
                     {#if h >= 32 && (c.min.kind === "value" || c.max.kind === "value")}
-                      <span class="truncate font-mono text-[11px] font-normal text-[#4d4d4d]"
+                      <span class="truncate font-mono text-[11px] font-normal text-tinted"
                         >{stat(c.min) === stat(c.max)
                           ? stat(c.min)
                           : `${stat(c.min)} – ${stat(c.max)}`}</span
@@ -323,17 +322,17 @@
                   {@const n = t.node.data}
                   <span class="flex min-w-0 flex-col gap-1 py-1 whitespace-normal">
                     <span class="text-[13px] leading-4 font-semibold break-all">{n.name}</span>
-                    <span class="font-normal text-[#4d4d4d]">
+                    <span class="font-normal text-tinted">
                       {n.level === "table"
                         ? plural(n.totals.columns, "column")
                         : `${plural(n.totals.tables, "table")} · ${plural(n.totals.columns, "column")}`}
                     </span>
-                    <span class="font-normal text-[#4d4d4d]">
+                    <span class="font-normal text-tinted">
                       {formatCompact(n.totals.rows)} rows · {sizeOf(t.node)}
                     </span>
                     {#if n.id !== ""}
                       <span
-                        class="hidden font-normal text-[#4d4d4d] group-hover:block group-focus-visible:block"
+                        class="hidden font-normal text-tinted group-hover:block group-focus-visible:block"
                       >
                         ↑ {named(above(n))}
                       </span>
@@ -343,7 +342,7 @@
                   {@const n = t.node.data}
                   <span class="truncate">{n.name}</span>
                   {#if w >= 240}
-                    <span class="ml-auto shrink-0 font-normal text-[#4d4d4d] tabular-nums">
+                    <span class="ml-auto shrink-0 font-normal text-tinted tabular-nums">
                       {w >= 400
                         ? `${formatCompact(n.totals.rows)} rows · ${sizeOf(t.node)} · `
                         : ""}{plural(n.totals.columns, "column")}
@@ -359,14 +358,14 @@
                       {#if lines < 1}
                         <!-- Too short for a second line: the table names run on the first. -->
                         <span
-                          class="min-w-0 flex-[1_1_0%] truncate font-mono text-[11px] font-normal text-[#4d4d4d]"
+                          class="min-w-0 flex-[1_1_0%] truncate font-mono text-[11px] font-normal text-tinted"
                           >{names.join(" · ")}</span
                         >
                       {/if}
                       {#if w >= 200}
                         <!-- On one line the names come first: the summary keeps to tables and size. -->
                         <span
-                          class="ml-auto shrink-0 truncate font-normal text-[#4d4d4d] tabular-nums"
+                          class="ml-auto shrink-0 truncate font-normal text-tinted tabular-nums"
                         >
                           {plural(n.totals.tables, "table")}{lines < 1
                             ? ""
@@ -380,7 +379,7 @@
                     </span>
                     {#if lines >= 1}
                       <span
-                        class="line-clamp-(--lines) font-mono text-[11px] leading-[14px] font-normal whitespace-normal text-[#4d4d4d]"
+                        class="line-clamp-(--lines) font-mono text-[11px] leading-[14px] font-normal whitespace-normal text-tinted"
                         style:--lines={lines}>{names.join(" · ")}</span
                       >
                     {/if}
@@ -390,7 +389,7 @@
                   <span class="flex min-w-0 flex-col gap-0.5">
                     <span class="truncate">{n.name}</span>
                     {#if h >= 32 && w >= 64}
-                      <span class="truncate font-normal text-[#4d4d4d]"
+                      <span class="truncate font-normal text-tinted"
                         >{plural(n.totals.tables, "table")}</span
                       >
                     {/if}
@@ -410,7 +409,7 @@
           <!-- The largest columns of a table too wide to name every column (see columnLabels). -->
           {#each labels as label (label.key)}
             <span
-              class="pointer-events-none absolute rounded-[2px] px-0.5 font-mono text-[11px] leading-[14px] whitespace-nowrap text-[#191919]"
+              class="pointer-events-none absolute rounded-[2px] px-0.5 font-mono text-[11px] leading-[14px] whitespace-nowrap text-ink"
               style:left="{label.x}px"
               style:top="{label.y}px"
               style:background-color={labelFill}

@@ -1,14 +1,14 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatMonth, formatPoints } from "../format";
   import Tip from "../Tip.svelte";
   import { pct, yearOf, type Measure, type Month, type Rate, type Survey } from "./model";
 
   let { survey }: { survey: Survey } = $props();
 
-  const BLUE = plotly.categorical[0];
-  const RED = plotly.categorical[1];
+  const BLUE = palette.categorical[0];
+  const RED = palette.categorical[2];
   /** Fill opacity of the area up to each closing: what the first print rests on is darkest. */
   const SHADE: Readonly<Record<"c1" | "c2" | "c3", number>> = { c1: 1, c2: 0.45, c3: 0.2 };
 
@@ -97,7 +97,7 @@
     return vs.reduce((a, b) => a + b, 0) / Math.max(1, vs.length);
   };
   const labels = $derived([
-    { text: "In hand at the first print", y: avg("c1") / 2, fill: "#ffffff" },
+    { text: "In hand at the first print", y: avg("c1") / 2, fill: palette.marker_color },
     { text: "+ by the first revision", y: (avg("c1") + avg("c2")) / 2, fill: ink.primary },
     { text: "+ by the second revision", y: (avg("c2") + avg("c3")) / 2, fill: ink.primary },
   ]);
@@ -186,7 +186,7 @@
         : `${formatMonth(hovered.index)}: ${rows(hovered)
             .map((r) => `${r.label} ${r.value}`)
             .join(", ")}`}
-      class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       onpointermove={point}
       onpointerdown={point}
       onpointerleave={() => (at = undefined)}
@@ -200,7 +200,7 @@
           y={yTop(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{t}%</text
+          class="fill-secondary text-[11px] tabular-nums">{t}%</text
         >
       {/each}
       {#each areas as a (a.key)}
@@ -230,14 +230,14 @@
           cy={yTop(survey.peak.pct)}
           r="3.5"
           fill={ink.primary}
-          stroke="#fff"
+          stroke={ink.surface}
           stroke-width="1.5"
         />
         <text
           x={x(survey.peak.index + 0.5)}
           y={yTop(survey.peak.pct) + 22}
           text-anchor="middle"
-          fill="#fff"
+          fill={ink.surface}
           class="font-medium"
         >
           {yearOf(survey.peak.index)} peak: {pct(survey.peak.pct)}
@@ -283,16 +283,16 @@
           y={yBottom(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{t}%</text
+          class="fill-secondary text-[11px] tabular-nums">{t}%</text
         >
       {/each}
-      <text x={pad.left} y={bottom.y0 + 4} class="fill-[#191919] text-[12px] font-medium"
+      <text x={pad.left} y={bottom.y0 + 4} class="fill-ink text-[12px] font-medium"
         >Private response rate</text
       >
-      <text x={pad.left} y={bottom.y0 + 20} class="fill-[#666] text-[11px]"
+      <text x={pad.left} y={bottom.y0 + 20} class="fill-secondary text-[11px]"
         >Share of sampled businesses that responded,</text
       >
-      <text x={pad.left} y={bottom.y0 + 34} class="fill-[#666] text-[11px]"
+      <text x={pad.left} y={bottom.y0 + 34} class="fill-secondary text-[11px]"
         >refusals counted, at the final closing</text
       >
       <path d={response} fill="none" stroke={RED} stroke-width="2" stroke-linejoin="round" />
@@ -311,7 +311,7 @@
           x={x(y * 12)}
           y={top.y1 + 18}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{y}</text
+          class="fill-secondary text-[11px] tabular-nums">{y}</text
         >
         <line x1={x(y * 12)} x2={x(y * 12)} y1={top.y1} y2={top.y1 + 5} stroke={ink.axis} />
       {/each}
@@ -329,12 +329,19 @@
         {#each ["c1", "c2", "c3"] as const as k (k)}
           {@const v = num(hovered.rates[k])}
           {#if v !== undefined}
-            <circle {cx} cy={yTop(v)} r="3" fill={ink.primary} stroke="#fff" stroke-width="1.5" />
+            <circle
+              {cx}
+              cy={yTop(v)}
+              r="3"
+              fill={ink.primary}
+              stroke={ink.surface}
+              stroke-width="1.5"
+            />
           {/if}
         {/each}
         {@const r = num(hovered.rates.rr)}
         {#if r !== undefined}
-          <circle {cx} cy={yBottom(r)} r="3" fill={RED} stroke="#fff" stroke-width="1.5" />
+          <circle {cx} cy={yBottom(r)} r="3" fill={RED} stroke={ink.surface} stroke-width="1.5" />
         {/if}
       {/if}
     </svg>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear, scaleSqrt } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatCount, formatMonth, formatR } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
@@ -10,7 +10,7 @@
 
   const M = { top: 40, right: 18, bottom: 44, left: 44 } as const;
   const GAP = 44;
-  const DOT = plotly.categorical[0];
+  const DOT = palette.categorical[0];
   let width = $state(0);
   /** Side by side above this width, one under the other below it. */
   const wide = $derived(width >= 600);
@@ -153,7 +153,7 @@
   const month = $derived(formatMonth(data.latest));
 </script>
 
-<p class="font-chart text-xs text-[#666]">
+<p class="font-chart text-xs text-secondary">
   ↑ Jobs in {formatMonth(data.latest, true)}{data.latest.preliminary ? " (preliminary)" : ""} against
   February 2020; shaded, still fewer
 </p>

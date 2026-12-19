@@ -1,4 +1,4 @@
-import { plotly } from "../../../palette";
+import { change } from "../../../palette";
 import { NAICS_2022, SECTORS, loadQuarterly, quantile, type QuarterRow } from "../data";
 import { MONTHS, formatChange } from "../format";
 
@@ -56,11 +56,11 @@ export const SEASONAL = 5;
 /** Bin edges of the colour key, in points off the trend either way: each step doubles. */
 export const EDGES = [2.5, 5, 10, 20, 40] as const;
 
-/** The diverging fill of an index: pink below the trend, green above, grey (step 5 of 11) within ±EDGES[0]. */
+/** The diverging fill of an index: red below the trend, blue above, near black within ±EDGES[0]. */
 export function fill(index: number): string {
   const off = index - 100;
   const step = EDGES.filter((edge) => Math.abs(off) >= edge).length;
-  return plotly.diverging[off < 0 ? 5 - step : 5 + step] ?? plotly.diverging[5];
+  return change(off < 0 ? -2 * step : 2 * step);
 }
 
 /** An index as its departure from the trend: "+84%", "−37%", "0%". */

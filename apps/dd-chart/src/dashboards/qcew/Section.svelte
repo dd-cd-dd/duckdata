@@ -25,7 +25,7 @@
 <section class="space-y-3">
   <header>
     <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-[#666]">{deck}</p>
+    <p class="text-sm text-secondary">{deck}</p>
   </header>
   {@render controls?.()}
   <Loaded {load} {what} {height} {children} />

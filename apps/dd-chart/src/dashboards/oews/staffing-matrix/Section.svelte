@@ -65,12 +65,12 @@
   {#snippet children(matrix: Matrix)}
     <p class="text-sm">{takeaway(matrix)}</p>
     <Chart {matrix} bind:open />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       The dark cells run down a diagonal: most sectors are built around one signature group of work.
       The two columns set apart on the right are lit in every row. Click a pale, mixed row to split
       it into its industries: most turn out to be several single-minded industries side by side.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Public schools and hospitals are in education and health care; the Postal Service is in
       transportation. A dash is a pair BLS published no share for, so a row can add up to a little
       less than 100%.

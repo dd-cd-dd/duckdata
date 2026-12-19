@@ -27,8 +27,8 @@
   <summary class="cursor-pointer select-none">Table view ({summary})</summary>
   <div class="mt-2 max-h-96 overflow-auto">
     <table class="w-full border-collapse text-[13px]">
-      <thead class="sticky top-0 bg-white">
-        <tr class="border-b border-[#c2c2c2]">
+      <thead class="sticky top-0 bg-page">
+        <tr class="border-b border-axis">
           {#each columns as column, i (i)}
             <th
               class={[
@@ -43,9 +43,9 @@
         {#each rows as row (row.key)}
           <tr
             class={[
-              "border-b border-[#e7e7e7]",
+              "border-b border-hairline",
               row.strong && "font-semibold",
-              active === row.key ? "bg-[#ececec]" : "hover:bg-[#f5f5f5]",
+              active === row.key ? "bg-track" : "hover:bg-wash",
             ]}
             onpointerenter={() => {
               onhover?.(row.key);

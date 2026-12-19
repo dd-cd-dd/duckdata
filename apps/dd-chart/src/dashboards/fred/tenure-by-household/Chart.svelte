@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { DIMENSIONS, type Group, type Households, type Tenure } from "./load";
@@ -8,7 +8,7 @@
   // `year` is the year drawn solid; the age bands' first year stays as a faint ghost behind it.
   let { households, year }: { households: Households; year: number } = $props();
 
-  const TRACED = { age: plotly.categorical[0], income: plotly.categorical[1] } as const;
+  const TRACED = { age: palette.categorical[0], income: palette.categorical[2] } as const;
   const traceColor = (g: Group): string | undefined =>
     g.dimension === "age" ? TRACED.age : g.dimension === "income" ? TRACED.income : undefined;
 
@@ -166,7 +166,7 @@
 </script>
 
 <div
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -207,23 +207,27 @@
           x={x(t)}
           y={height - M.bottom + 16}
           text-anchor="middle"
-          class="fill-[#666] text-[11px]">{t}%</text
+          class="fill-secondary text-[11px]">{t}%</text
         >
       {/each}
       {#each y.ticks(7) as t (t)}
-        <text x={M.left - 6} y={y(t)} dy="0.34em" text-anchor="end" class="fill-[#666] text-[11px]"
-          >{t}%</text
+        <text
+          x={M.left - 6}
+          y={y(t)}
+          dy="0.34em"
+          text-anchor="end"
+          class="fill-secondary text-[11px]">{t}%</text
         >
       {/each}
-      <text x={width - M.right} y={height - 6} text-anchor="end" class="fill-[#666] text-[11px]"
+      <text x={width - M.right} y={height - 6} text-anchor="end" class="fill-secondary text-[11px]"
         >own with a mortgage →</text
       >
-      <text x={M.left + 6} y={M.top - 8} class="fill-[#666] text-[11px]"
+      <text x={M.left + 6} y={M.top - 8} class="fill-secondary text-[11px]"
         >↑ own outright, no mortgage</text
       >
       {#each diagonals as d (d.renting)}
         <line x1={d.x1} y1={d.y1} x2={d.x2} y2={d.y2} stroke={ink.axis} stroke-dasharray="2 4" />
-        <text x={d.x1 + 4} y={d.y1 + 12} class="fill-[#8c8c8c] text-[10px]">{d.renting}% rent</text>
+        <text x={d.x1 + 4} y={d.y1 + 12} class="fill-mixed text-[10px]">{d.renting}% rent</text>
       {/each}
 
       <!-- Every other group in the year shown; the hovered one's siblings darken. -->
@@ -307,7 +311,7 @@
             y={p.ly}
             dy={p.dy}
             text-anchor={p.anchor}
-            class="fill-[#191919] text-[11px]"
+            class="fill-ink text-[11px]"
             paint-order="stroke"
             stroke={ink.surface}
             stroke-width="3">{p.g.label}</text
@@ -329,7 +333,7 @@
           y={y(allNow.outright) + 16}
           dy="0.34em"
           text-anchor="middle"
-          class="fill-[#191919] text-[11px] font-semibold"
+          class="fill-ink text-[11px] font-semibold"
           paint-order="stroke"
           stroke={ink.surface}
           stroke-width="3">All households</text
@@ -366,10 +370,10 @@
           ></span>
           {tip.g.label}
         </p>
-        <p class="text-[#666]">{DIMENSIONS[tip.g.dimension]}</p>
+        <p class="text-secondary">{DIMENSIONS[tip.g.dimension]}</p>
         <table class="mt-1.5 w-full tabular-nums">
           <thead>
-            <tr class="text-[#666]">
+            <tr class="text-secondary">
               <th class="text-left font-normal"></th>
               <th class="text-right font-normal">{tip.from}</th>
               <th class="text-right font-semibold">{year}</th>
@@ -378,7 +382,7 @@
           <tbody>
             {#each [["With a mortgage", "mortgage"], ["Own outright", "outright"], ["Rent", "renting"]] as const as [label, k] (k)}
               <tr>
-                <td class="pr-2 text-[#666]">{label}</td>
+                <td class="pr-2 text-secondary">{label}</td>
                 <td class="text-right">{tip.from === year ? "" : formatPercent(tip.then[k], 0)}</td>
                 <td class="text-right font-semibold">{formatPercent(tip.now[k], 0)}</td>
               </tr>

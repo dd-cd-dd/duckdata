@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { plotly } from "../../../palette";
   import { MONTHS, formatCompact, formatCount, formatMonth } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
@@ -45,12 +44,12 @@
 
 {#snippet jobsTip(i: Industry, col: number, c: Calendar)}
   {@const sector = c.pay.flatMap((g) => g.rows).find((s) => s.code === i.sector)}
-  <p class="text-[#666]">NAICS {i.code}{sector ? ` · ${sector.name}` : ""}</p>
+  <p class="text-secondary">NAICS {i.code}{sector ? ` · ${sector.name}` : ""}</p>
   <p class="mt-1.5">
     <span class="font-semibold tabular-nums">{formatOff(i.months[col] ?? 100)}</span>
     against trend in {MONTHS[col]}
   </p>
-  <p class="text-[#666]">
+  <p class="text-secondary">
     From {formatOff(i.months[i.low] ?? 100)} in {MONTHS[i.low]} to {formatOff(
       i.months[i.high] ?? 100,
     )} in {MONTHS[i.high]}; {formatCompact(i.jobs)} jobs on average
@@ -63,7 +62,7 @@
     against trend in {QUARTERS[col]}
   </p>
   {#if s.widest.length > 0}
-    <p class="mt-1.5 text-[#666]">Widest pay calendars inside it, in {QUARTERS[col]}:</p>
+    <p class="mt-1.5 text-secondary">Widest pay calendars inside it, in {QUARTERS[col]}:</p>
     {#each s.widest as i (i.code)}
       <p class="mt-0.5 flex items-baseline justify-between gap-3 leading-snug">
         <span>{i.name}</span>
@@ -75,7 +74,7 @@
 
 <Section
   title="The calendar inside each industry"
-  deck="Each row is a private industry; each cell is its jobs in one month (left) or its pay per job in one quarter (right) against its own trend: green above, pink below."
+  deck="Each row is a private industry; each cell is its jobs in one month (left) or its pay per job in one quarter (right) against its own trend: blue above, red below."
   {load}
   what="the national quarterly figures since 2022"
   height="1000px"
@@ -83,12 +82,11 @@
   {#snippet children(calendar: Calendar)}
     <p class="text-sm">{takeaway(calendar)}</p>
     <div
-      class="font-chart flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-[#666]"
+      class="font-chart flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-secondary"
       aria-hidden="true"
     >
       <span class="mr-1">Below trend</span>
-      {#each plotly.diverging as colour, k (colour)}
-        {@const off = k - 5}
+      {#each [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5] as off (off)}
         {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
         <span class="flex flex-col items-center">
           <span class="block h-3 w-8" style:background={fill(100 + Math.sign(off) * edge)}></span>
@@ -122,8 +120,8 @@
         />
       </div>
     </div>
-    <p class="text-sm text-[#666]">{caption(calendar)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(calendar)}</p>
+    <p class="text-xs text-secondary">
       The trend is the average of the twelve months (four quarters) centred on each one, so steady
       growth does not read as a season; a jump at the turn of the year unlike the usual one is taken
       as a reclassification and levelled out. Averaged over {formatMonth(calendar.from)} to {formatMonth(

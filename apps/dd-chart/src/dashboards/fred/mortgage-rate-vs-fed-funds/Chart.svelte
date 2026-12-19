@@ -3,7 +3,7 @@
   // (a connected scatter, its trail coloured by date), and both rates over time. Hovering either,
   // or stepping with the arrow keys, picks out one month in both.
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatMonth, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import type { Month } from "./load";
@@ -11,8 +11,8 @@
 
   let { months, summary }: { months: readonly Month[]; summary: Summary } = $props();
 
-  // Time is colour: plasma from its darkest step to its seventh, the last still 2.8:1 on white.
-  const RAMP = plotly.sequential.slice(0, 7);
+  // Time is colour: the older the darker, from where the ramp clears black.
+  const RAMP = [3, 4.4, 5.8, 7.2, 8.6, 10].map(palette.sequential.continuous);
   const first = $derived(summary.first.month);
   const last = $derived(summary.last.month);
   const tint = $derived(
@@ -20,7 +20,7 @@
       .domain(RAMP.map((_, i) => first + ((last - first) * i) / (RAMP.length - 1)))
       .range(RAMP),
   );
-  const INVERTED = plotly.diverging[1];
+  const INVERTED = palette.categorical[6];
 
   let width = $state(0);
   let height = $state(0);
@@ -144,7 +144,7 @@
 <div
   bind:clientWidth={width}
   bind:clientHeight={height}
-  class="font-chart relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919]"
+  class="font-chart relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink"
 >
   {#if width > 0}
     <div class={["flex", wide ? "flex-row items-start" : "flex-col"]} style:gap="{GAP}px">
@@ -424,15 +424,15 @@
           {formatMonth(shown.month)}
         </p>
         <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
-          <dt class="text-[#666]">30-year mortgage</dt>
+          <dt class="text-secondary">30-year mortgage</dt>
           <dd class="text-right">{formatPercent(shown.mortgage)}</dd>
-          <dt class="text-[#666]">Federal funds</dt>
+          <dt class="text-secondary">Federal funds</dt>
           <dd class="text-right">{formatPercent(shown.funds)}</dd>
           <dt class="font-semibold">Gap</dt>
           <dd class="text-right font-semibold whitespace-nowrap">{formatGap(gap(shown))}</dd>
         </dl>
         {#if gap(shown) < 0}
-          <p class="mt-1 text-[#666]">A mortgage cost less than the Fed's overnight rate.</p>
+          <p class="mt-1 text-secondary">A mortgage cost less than the Fed's overnight rate.</p>
         {/if}
       </Tip>
     {/if}

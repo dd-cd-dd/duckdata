@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear, scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatCompact, formatMonth, formatYears } from "../format";
   import Tip from "../Tip.svelte";
   import { EMPLOYERS, HALF, NAMES, PANELS, type Employer, type Jobs } from "./load";
@@ -9,7 +9,7 @@
   // scale per pixel, so the same height is the same percentage change in every panel.
   let { jobs }: { jobs: Jobs } = $props();
 
-  const LINE = plotly.categorical[0];
+  const LINE = palette.categorical[0];
   /** Total height of the four panels' plots; each takes its share by its log range. */
   const PLOT = 520;
   const [left, right, head, gap, bottom] = [44, 52, 22, 12, 24];
@@ -103,7 +103,7 @@
       aria-valuemax={n - 1}
       aria-valuenow={at ?? n - 1}
       aria-valuetext="{month(at ?? n - 1)}: {readout(at ?? n - 1)}"
-      class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       tabindex="0"
       onpointermove={point}
       onpointerleave={() => (at = undefined)}
@@ -244,13 +244,13 @@
       width="w-72"
     >
       <div class="mt-1 grid grid-cols-[auto_1fr_auto] gap-x-2 tabular-nums">
-        <span></span><span></span><span class="text-right text-[#666]">on a year</span>
+        <span></span><span></span><span class="text-right text-secondary">on a year</span>
         {#each EMPLOYERS as e (e)}
           {@const v = value(e, at)}
           <span class={["text-right font-semibold", e === "all" && "mt-1"]}>{formatCompact(v)}</span
           >
-          <span class={["text-[#666]", e === "all" && "mt-1"]}>{NAMES[e]}</span>
-          <span class={["text-right text-[#666]", e === "all" && "mt-1"]}
+          <span class={["text-secondary", e === "all" && "mt-1"]}>{NAMES[e]}</span>
+          <span class={["text-right text-secondary", e === "all" && "mt-1"]}
             >{at >= 12 ? formatChange(v / value(e, at - 12) - 1) : ""}</span
           >
         {/each}

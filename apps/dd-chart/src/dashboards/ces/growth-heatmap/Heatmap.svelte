@@ -1,6 +1,6 @@
 <script lang="ts">
   import { chartFont } from "../../../font";
-  import { ink, plotly } from "../../../palette";
+  import { change, ink } from "../../../palette";
   import { diverging, formatJobs, formatJobsChange, formatPercent } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
@@ -8,7 +8,7 @@
 
   let { growth, order }: { growth: Growth; order: Order } = $props();
 
-  const SHRINK = plotly.diverging[1];
+  const SHRINK = change(-8);
 
   const ROW = 10;
   const HEAD = 16;
@@ -139,7 +139,7 @@
         aria-roledescription="heatmap"
         aria-label="Change in jobs from the year before, for each industry and year. Arrow keys move between cells."
         tabindex="0"
-        class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+        class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
         {onpointermove}
         onpointerleave={() => {
           active = undefined;

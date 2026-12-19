@@ -54,8 +54,8 @@
     <Choice label="Show" options={SELECTIONS} bind:value={selection} />
     <FamilyKey />
     <Chart {rows} all={ranges.all} groups={ranges.majors} />
-    <p class="text-sm text-[#666]">{caption(ranges, rows)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(ranges, rows)}</p>
+    <p class="text-xs text-secondary">
       Percentiles are of jobs, not people, and annual pay is the hourly rate times 2,080 hours, so
       part-time work looks better paid per year than it is.
     </p>

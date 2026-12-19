@@ -32,7 +32,7 @@
 </script>
 
 {#if shown === undefined}
-  <div style:height class="grid place-items-center rounded bg-[#f7f7f7] text-sm text-[#666]">
+  <div style:height class="grid place-items-center rounded bg-wash text-sm text-secondary">
     Reading {what}…
   </div>
 {:else if "error" in shown}

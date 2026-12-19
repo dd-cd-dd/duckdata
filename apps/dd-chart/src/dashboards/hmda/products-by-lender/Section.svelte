@@ -115,12 +115,12 @@
 >
   <p class="min-h-10 text-sm">{data ? TAKEAWAYS[preset.key](data) : ""}</p>
   <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-    <legend class="float-left mr-1 text-[#666]">Cut by</legend>
+    <legend class="float-left mr-1 text-secondary">Cut by</legend>
     {#each PRESETS as option (option.key)}
       <label class="inline-flex cursor-pointer items-center gap-1.5">
         <input
           type="radio"
-          class="accent-[#191919]"
+          class="accent-ink"
           name="products-by-lender-preset"
           value={option}
           bind:group={preset}
@@ -146,8 +146,8 @@
     />
   {:else}
     <Chart products={data} {preset} />
-    <p class="min-h-10 text-sm text-[#666] xl:min-h-5">{CAPTIONS[preset.key]}</p>
-    <ul class="list-disc space-y-0.5 pl-4 text-xs text-[#666]">
+    <p class="min-h-10 text-sm text-secondary xl:min-h-5">{CAPTIONS[preset.key]}</p>
+    <ul class="list-disc space-y-0.5 pl-4 text-xs text-secondary">
       <li>
         Loans made in {data.year} only, counted, not summed: a loan bought can be another filer's origination
         counted again, and a line's amount is its credit limit, a reverse mortgage's its principal limit.
@@ -190,7 +190,7 @@
             </td>
           </tr>
         {/each}
-        <tr class="border-t border-[#c2c2c2] font-medium">
+        <tr class="border-t border-axis font-medium">
           <td class={TABLE.td}>All loans</td>
           {#each totals as n, i (i)}
             <td class={TABLE.num}>

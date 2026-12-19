@@ -19,19 +19,19 @@
 </script>
 
 <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-  <legend class="float-left mr-1 text-[#666]">{label}</legend>
+  <legend class="float-left mr-1 text-secondary">{label}</legend>
   {#each options as option (option.value)}
     {@const off = disabled.includes(option.value)}
     <label
       class={[
         "inline-flex items-center gap-1.5",
-        off ? "cursor-default text-[#666]/60" : "cursor-pointer",
+        off ? "cursor-default text-secondary/60" : "cursor-pointer",
       ]}
       title={hints[option.value]}
     >
       <input
         type="radio"
-        class="accent-[#191919]"
+        class="accent-ink"
         {name}
         value={option.value}
         bind:group={value}

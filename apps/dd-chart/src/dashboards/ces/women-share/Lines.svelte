@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent, formatPoints } from "../format";
   import Tip from "../Tip.svelte";
   import { BASE, type Lines } from "./model";
@@ -8,7 +8,7 @@
   // The country's line and the same with the 1990 industry mix, on a scale that shows their gap.
   let { lines }: { lines: Lines } = $props();
 
-  const [BLUE, RED] = [plotly.categorical[0], plotly.categorical[1]];
+  const [BLUE, RED] = [palette.categorical[0], palette.categorical[2]];
   let width = $state(0);
   const height = 400;
   const [top, bottom, left, right] = [12, 26, 36, 10];
@@ -81,7 +81,7 @@
     aria-valuetext="{lines.years[at ?? last]}: {formatPercent(
       lines.total[at ?? last] ?? 0,
     )} of all jobs, {formatPercent(lines.fixed[at ?? last] ?? 0)} with the {BASE} mix"
-    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     tabindex="0"
     onpointermove={point}
     onpointerleave={() => (at = undefined)}

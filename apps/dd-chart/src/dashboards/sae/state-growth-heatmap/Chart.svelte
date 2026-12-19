@@ -93,7 +93,7 @@
         ? undefined
         : `${id}-${String(at.row)}-${String(at.col)}`}
       tabindex="0"
-      class="block outline-none focus-visible:ring-2 focus-visible:ring-[#191919]/30"
+      class="block outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
       onpointermove={point}
       onpointerleave={() => (active = undefined)}
       onkeydown={key}

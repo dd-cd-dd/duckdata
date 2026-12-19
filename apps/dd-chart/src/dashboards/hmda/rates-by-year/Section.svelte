@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { loadYears } from "../data";
   import { formatCount, formatPercent } from "../format";
   import Key from "../Key.svelte";
@@ -60,7 +60,7 @@
   {#if failed !== ""}
     <p class="min-h-10 text-sm break-words text-red-700">{failed}</p>
   {:else if reading !== undefined}
-    <p class="min-h-10 text-sm text-[#666]">
+    <p class="min-h-10 text-sm text-secondary">
       Reading the 30-year rates, newest year first: {reading} ({all.length + 1} of {years.length}),
       each about 20 MB of one table.
     </p>
@@ -69,20 +69,20 @@
   {/if}
   <Key
     items={[
-      { label: "On an eighth of a point (6.625%)", colour: plotly.categorical[0] },
-      { label: "Just under a half or whole point (6.49%, 5.99%)", colour: plotly.categorical[1] },
+      { label: "On an eighth of a point (6.625%)", colour: palette.categorical[0] },
+      { label: "Just under a half or whole point (6.49%, 5.99%)", colour: palette.categorical[2] },
       { label: "Anything else", colour: ink.axis },
     ]}
     mark="square"
     label="Spike colours"
   />
   <Chart {years} {spreads} {reading} />
-  <p class="text-sm text-[#666]">
+  <p class="text-sm text-secondary">
     Watch the hump slide to 3% by 2021, flatten across three points in 2022, then re-form near 6.5%.
     The comb is the eighths of a point lenders price in; the red teeth beside the whole points are
     4.99%, 5.99%, 6.99%. Hover a spike, or focus the chart and use the arrow keys, to read it.
   </p>
-  <p class="text-xs text-[#666]">
+  <p class="text-xs text-secondary">
     30-year loans are those with a 360-month term and a reported rate spread, which leaves out
     purchased loans (so no loan is counted twice) and reverse mortgages but keeps home-equity lines
     and second liens with a 30-year term: about one record in eight in 2024, and four in five of

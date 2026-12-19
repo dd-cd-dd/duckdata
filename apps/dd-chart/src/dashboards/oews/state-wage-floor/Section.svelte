@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { plotly } from "../../../palette";
+  import { palette } from "../../../palette";
   import { formatChange } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
@@ -20,8 +20,8 @@
   /** How many states at each end of the last May's floor are drawn in colour and named. */
   const EDGE = 3;
   // The page's green for more and pink for less, as in the industry, public and state charts.
-  const HIGH = plotly.diverging[9];
-  const LOW = plotly.diverging[1];
+  const HIGH = palette.categorical[0];
+  const LOW = palette.categorical[2];
 
   const edgesOf = (f: Floor): ReadonlyMap<string, string> =>
     new Map([
@@ -118,8 +118,8 @@
         bind:pointed
       />
     </div>
-    <p class="text-sm text-[#666]">{caption(f)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(f)}</p>
+    <p class="text-xs text-secondary">
       Nominal dollars, wage-and-salary jobs in all occupations; territories left out. The District
       of Columbia is left off the chart (its median, {dcWage(f, "median")}, would stretch both
       scales for one city) but not out of the story: its floor went from {dcWage(f, "p10", f.from)} to

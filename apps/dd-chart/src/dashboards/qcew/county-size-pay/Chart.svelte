@@ -237,7 +237,7 @@
       aria-valuetext={at
         ? `${at.c.name}: ${formatCount(at.c.jobs)} jobs, ${formatDollars(at.c.pay)} average pay`
         : "none selected"}
-      class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       onpointermove={pick}
       onpointerleave={() => (active = undefined)}
       onkeydown={step}

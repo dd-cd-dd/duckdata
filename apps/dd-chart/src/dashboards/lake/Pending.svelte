@@ -3,6 +3,6 @@
   let { height, label }: { height: string; label: string } = $props();
 </script>
 
-<div style:height class="grid place-items-center rounded bg-[#f7f7f7]">
-  <p class="text-sm text-[#666]">{label}</p>
+<div style:height class="grid place-items-center rounded bg-wash">
+  <p class="text-sm text-secondary">{label}</p>
 </div>

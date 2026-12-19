@@ -81,10 +81,10 @@
   {/snippet}
   {#snippet children(growth: Growth)}
     <Heatmap {growth} {order} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       {cycle(growth)} The column at the right is each industry's change from {growth.first} to {growth.last}.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Annual averages of all employees, not seasonally adjusted. The rows are the {growth.industries
         .length} detailed industries that add up to all nonfarm jobs: BLS's level-4 private industries
       (with utilities, professional and technical services, management of companies and private education,

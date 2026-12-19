@@ -149,10 +149,10 @@
       role="group"
       aria-label="Counties by change in jobs, coloured as on the map"
     >
-      <text x={zero - 6} y={12} text-anchor="end" class="fill-[#191919] text-[12px]"
+      <text x={zero - 6} y={12} text-anchor="end" class="fill-ink text-[12px]"
         >{formatCount(model.fewer)} counties ({formatShare(model.fewer, comparable)}) fewer jobs</text
       >
-      <text x={zero + 6} y={12} class="fill-[#191919] text-[12px]"
+      <text x={zero + 6} y={12} class="fill-ink text-[12px]"
         >{formatCount(comparable - model.fewer)} ({formatShare(
           comparable - model.fewer,
           comparable,
@@ -189,7 +189,7 @@
             x={xOfEdge(k)}
             y={H.top + H.plot + 14}
             text-anchor="middle"
-            class="fill-[#666] text-[11px] tabular-nums">{tick(k * model.step)}</text
+            class="fill-secondary text-[11px] tabular-nums">{tick(k * model.step)}</text
           >
         {/if}
       {/each}
@@ -198,17 +198,17 @@
           x={xOfBar(0) + unit / 2}
           y={H.top + H.plot + 27}
           text-anchor="start"
-          class="fill-[#666] text-[11px]">beyond</text
+          class="fill-secondary text-[11px]">beyond</text
         >
       {/if}
       <text
         x={xOfBar(BARS - 1) + unit / 2}
         y={H.top + H.plot + 27}
         text-anchor="end"
-        class="fill-[#666] text-[11px]">beyond</text
+        class="fill-secondary text-[11px]">beyond</text
       >
     </svg>
-    <p class="h-4 text-xs text-[#666]">
+    <p class="h-4 text-xs text-secondary">
       {bar === undefined
         ? "Point at a bar to pick out its counties on the map."
         : `${describe(bar)}.`}

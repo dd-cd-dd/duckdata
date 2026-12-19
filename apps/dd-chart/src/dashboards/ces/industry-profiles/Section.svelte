@@ -139,14 +139,14 @@
         </div>
         <Ladder {pairs} bind:selected />
       </div>
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         {pair.x === "hours" && pair.y === "pay"
           ? "The dashed curves are weekly pay, hours times hourly pay: bubbles up and to the right earn several times as much a week as those down and to the left."
           : "Hover a bubble for all of an industry's figures."}
         {cross ? "The cross is all private industries together." : ""}
       </p>
     {/if}
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       {profiles.year} annual averages for the {profiles.industries.length} industries that, with the ones
       that publish no pay, add up to private employment; they hold {formatPercent(
         paid / (paid + profiles.unpaidJobs),

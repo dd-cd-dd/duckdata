@@ -4,7 +4,7 @@
   // the jobs move to the low-paid left, so the total, the last row, moves left.
   import { Chart, Svg, Tooltip } from "layerchart";
   import { scaleBand, scaleLinear, scaleSqrt } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatDollars, formatHours } from "../format";
   import Tip, { ROOT } from "../Tip.svelte";
   import { at, formatShare, index, type RealPay, type Year } from "./model";
@@ -60,7 +60,7 @@
   );
   // Area is share of jobs: a sector with every job would be a 28px dot.
   const radius = scaleSqrt().domain([0, 1]).range([0, 28]);
-  const BLUE = plotly.categorical[0];
+  const BLUE = palette.categorical[0];
 </script>
 
 <div class="font-chart" bind:clientWidth={width} style:height="{height}px">

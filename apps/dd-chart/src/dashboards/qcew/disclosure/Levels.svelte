@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatCount, formatShare } from "../format";
   import Tip from "../Tip.svelte";
   import {
@@ -22,8 +22,8 @@
     onselect,
   }: { latest: Latest; selected: Level; onselect: (level: Level) => void } = $props();
 
-  const CELLS = plotly.categorical[1];
-  const JOBS = plotly.categorical[0];
+  const CELLS = palette.categorical[2];
+  const JOBS = palette.categorical[0];
   const ROW = 30;
   const [head, bottom, gap] = [28, 26, 18];
   let width = $state(0);

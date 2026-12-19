@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { BASE, type Lines, type Sector } from "./model";
@@ -9,7 +9,7 @@
   // grey up to BASE, red after. Across is change inside an industry, up and down is the mix.
   let { lines }: { lines: Lines } = $props();
 
-  const RED = plotly.categorical[1];
+  const RED = palette.categorical[2];
   const id = $props.id();
   let width = $state(0);
   const height = 400;
@@ -136,7 +136,7 @@
 
 <div bind:clientWidth={width} class="font-chart relative">
   <div
-    class="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#666]"
+    class="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary"
     aria-hidden="true"
   >
     <span class="inline-flex items-center gap-1.5"
@@ -169,7 +169,7 @@
     aria-activedescendant={active === undefined ? undefined : `${id}-${active.code}`}
     aria-label="Each supersector's women's share against its share of all jobs, {lines
       .years[0]} to {lines.years[last]}; arrow keys step through the supersectors"
-    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     tabindex="0"
     onpointermove={point}
     onpointerleave={() => (active = undefined)}

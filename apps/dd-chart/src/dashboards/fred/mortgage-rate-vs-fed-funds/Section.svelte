@@ -50,7 +50,7 @@
       {@const rows = years(months)}
       <p class="text-sm">{takeaway(summary)}</p>
       <Chart {months} {summary} />
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         Points above the diagonal are months a mortgage cost more than the Fed's overnight rate; in
         the pink corner, and at the pink ticks along the time axis, it cost less.
       </p>

@@ -1,4 +1,4 @@
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { formatSigned } from "../format";
 import { BENCHMARK, type QuarterRow } from "./load";
 
@@ -46,11 +46,11 @@ export interface Spreads {
 
 // Credit score buckets darkest (worst score) to lightest (best), Plasma steps 0, 2, 4, 6, 7.
 const SCORES = [
-  { code: "FLT680", label: "under 680", colour: plotly.sequential[0] },
-  { code: "FB680A699", label: "680–699", colour: plotly.sequential[2] },
-  { code: "FB700A719", label: "700–719", colour: plotly.sequential[4] },
-  { code: "FB720A739", label: "720–739", colour: plotly.sequential[6] },
-  { code: "FGE740", label: "740+", colour: plotly.sequential[7] },
+  { code: "FLT680", label: "under 680", colour: palette.sequential.continuous(3) },
+  { code: "FB680A699", label: "680–699", colour: palette.sequential.continuous(4.8) },
+  { code: "FB700A719", label: "700–719", colour: palette.sequential.continuous(6.5) },
+  { code: "FB720A739", label: "720–739", colour: palette.sequential.continuous(8.2) },
+  { code: "FGE740", label: "740+", colour: palette.sequential.continuous(10) },
 ] as const;
 
 /** The three panels and their lines, top of the legend first; ids are FRED's Optimal Blue ids. */
@@ -74,10 +74,10 @@ const PANELS: readonly {
   {
     title: "By loan type",
     lines: [
-      { id: "OBMMIJUMBO30YF", label: "Jumbo", colour: plotly.categorical[0], role: "lead" },
-      { id: "OBMMIFHA30YF", label: "FHA", colour: plotly.categorical[1], role: "lead" },
-      { id: "OBMMIVA30YF", label: "VA", colour: plotly.categorical[2], role: "quiet" },
-      { id: "OBMMIUSDA30YF", label: "USDA", colour: plotly.categorical[3], role: "quiet" },
+      { id: "OBMMIJUMBO30YF", label: "Jumbo", colour: palette.categorical[0], role: "lead" },
+      { id: "OBMMIFHA30YF", label: "FHA", colour: palette.categorical[2], role: "lead" },
+      { id: "OBMMIVA30YF", label: "VA", colour: palette.categorical[3], role: "quiet" },
+      { id: "OBMMIUSDA30YF", label: "USDA", colour: palette.categorical[4], role: "quiet" },
       { id: "OBMMIC30YF", label: "Conforming", colour: ink.mixed, role: "reference" },
     ],
   },

@@ -1,6 +1,6 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../access";
-import { ink, plotly } from "../../palette";
+import { ink, palette, plotly } from "../../palette";
 
 // The reads several sections share, each made once per page, and the codes and names they key on.
 
@@ -24,14 +24,14 @@ export const shortName = (code: string, name: string): string => SHORT[code] ?? 
  * colorway in code order. Government publishes no pay, so no chart that colours sectors holds it.
  */
 const SECTOR_COLOURS: Readonly<Record<string, string>> = {
-  "10000000": plotly.categorical[2],
+  "10000000": palette.categorical[3],
   "20000000": plotly.categorical[7],
-  [MANUFACTURING]: plotly.categorical[1],
-  "40000000": plotly.categorical[3],
-  "50000000": plotly.categorical[4],
-  "55000000": plotly.categorical[5],
-  "60000000": plotly.categorical[6],
-  [EDUCATION_HEALTH]: plotly.categorical[0],
+  [MANUFACTURING]: palette.categorical[2],
+  "40000000": palette.categorical[4],
+  "50000000": palette.categorical[1],
+  "55000000": palette.categorical[5],
+  "60000000": palette.categorical[6],
+  [EDUCATION_HEALTH]: palette.categorical[0],
   "70000000": plotly.categorical[8],
   "80000000": plotly.categorical[9],
 };

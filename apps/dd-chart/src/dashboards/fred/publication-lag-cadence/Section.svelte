@@ -37,7 +37,7 @@
     {#snippet children(timing: Timing)}
       <p class="text-sm">{takeaway(timing)}</p>
       <Chart {timing} />
-      <p class="text-xs text-[#666]">
+      <p class="text-xs text-secondary">
         A publication is an ALFRED vintage that changed or added a value; the first vintage, when
         ALFRED began tracking a series, is not one. A period's first figure is the first publication
         to carry it, timed from the period's last day (FRED dates a month, quarter or year by its

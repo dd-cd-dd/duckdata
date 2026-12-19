@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { DECIDED, isAgency, loadYears, tidyName, type Agency, type Decisions } from "../data";
 
 /**
@@ -26,7 +26,7 @@ export const GROUPS: readonly Group[] = [
     label: "Mortgage companies (HUD)",
     gloss: "Independent non-bank mortgage lenders, which file through HUD",
     agencies: ["hud"],
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
   },
   {
     key: "banks",
@@ -42,14 +42,14 @@ export const GROUPS: readonly Group[] = [
     gloss:
       "Banks and credit unions over $10 billion in assets, and a few large non-banks, which file through the CFPB",
     agencies: ["cfpb"],
-    fill: plotly.categorical[2],
+    fill: palette.categorical[3],
   },
   {
     key: "ncua",
     label: "Credit unions (NCUA)",
     gloss: "Credit unions under $10 billion in assets, supervised by the NCUA",
     agencies: ["ncua"],
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
 ];
 

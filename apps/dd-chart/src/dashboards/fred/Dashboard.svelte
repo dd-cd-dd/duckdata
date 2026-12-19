@@ -10,7 +10,7 @@
   import WhatsInside from "./whats-inside/Section.svelte";
 </script>
 
-<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-[#191919]">
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">FRED mortgage series, with every revision</h1>
     <p class="max-w-4xl text-sm">
@@ -18,7 +18,7 @@
       headline series beside them, each kept with every published version of every value: FRED's
       archive, ALFRED, records each publication as a vintage.
     </p>
-    <p class="max-w-4xl text-sm text-[#666]">
+    <p class="max-w-4xl text-sm text-secondary">
       The first chart counts what is here. The next five read the numbers as they stand today: what
       a mortgage costs, who has one, who holds the debt and what happened when it went bad. The last
       three read the revision history: how one series was rewritten, when every row was published,

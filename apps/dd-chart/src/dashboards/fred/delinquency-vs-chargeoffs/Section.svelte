@@ -30,7 +30,7 @@
   <Loaded {load} what="the delinquency and charge-off rates" height="464px">
     {#snippet children({ years, story }: { years: readonly Year[]; story: Story })}
       <p class="text-sm">{takeaway(story)}</p>
-      <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#666]">
+      <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary">
         {#each GROUPS as g (g)}
           <li class="inline-flex items-center gap-1.5">
             <span class="inline-block h-0.5 w-4" style:background-color={COLORS[g]}></span>
@@ -42,11 +42,11 @@
         <Loop {years} bind:active />
         <Lines {years} bind:active />
       </div>
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         Both paths turn clockwise: out and up as loans went bad, down as the losses were written off
         while the arrears stayed, then back along the floor. The big banks' loop is the wide one.
       </p>
-      <p class="text-xs text-[#666]">
+      <p class="text-xs text-secondary">
         Federal Reserve, Charge-Off and Delinquency Rates on Loans and Leases at Commercial Banks
         (FRED DRSFRMT100S, CORSFRMT100S, DRSFRMOBS, CORSFRMOBS): quarterly, seasonally adjusted,
         today's revision of each quarter, averaged over each calendar year. Charge-offs are net of

@@ -1,6 +1,6 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { loadLatestYear } from "../data";
 
 /** The three loan types drawn, by the federal backing of the loan; USDA loans are too few for a line. */
@@ -23,20 +23,20 @@ export const KINDS: readonly Kind[] = [
     label: "FHA",
     gloss:
       "Insured by the Federal Housing Administration; the upfront insurance premium, 1.75% of the loan, is a closing cost",
-    stroke: plotly.categorical[1],
+    stroke: palette.categorical[2],
   },
   {
     key: "va",
     label: "VA",
     gloss:
       "Guaranteed by Veterans Affairs; its funding fee is a closing cost, waived for disabled veterans",
-    stroke: plotly.categorical[2],
+    stroke: palette.categorical[3],
   },
   {
     key: "conventional",
     label: "Conventional",
     gloss: "No government backing",
-    stroke: plotly.categorical[0],
+    stroke: palette.categorical[0],
   },
 ];
 

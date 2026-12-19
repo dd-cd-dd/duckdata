@@ -48,7 +48,7 @@
   {#snippet children(seasons: Seasons)}
     {@const all = [seasons.total, ...seasons.bigger, ...seasons.smaller]}
     <Chart {seasons} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       The rows add up to total nonfarm. Those that peak in summer (building, recreation, hotels)
       come first, then December's (shops, delivery), then the school year's, which empties in July.
       The bars on the right are each row's swing in jobs, from its lowest month to its highest.

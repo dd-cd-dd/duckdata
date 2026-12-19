@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { AGENCIES } from "../data";
   import { formatCount, ordinal } from "../format";
   import Key from "../Key.svelte";
@@ -39,13 +39,13 @@
         label: `Top ${String(TOP)} lenders`,
         records: end.top10,
         fill: ink.tinted,
-        text: "#ffffff",
+        text: palette.marker_color,
       },
       {
         label: "Next 90 lenders",
         records: end.top100 - end.top10,
         fill: ink.mixed,
-        text: "#ffffff",
+        text: palette.marker_color,
       },
       {
         label: `Other ${formatCount(end.filers - 100)} lenders`,
@@ -107,7 +107,7 @@
     {#if end}
       {@const parts = skew(end)}
       <div class="font-chart space-y-1">
-        <p class="text-xs text-[#666]">
+        <p class="text-xs text-secondary">
           All {formatCount(end.records)} records filed for {end.year}, by the size of the lender
         </p>
         <div
@@ -131,13 +131,13 @@
           {/each}
         </div>
       </div>
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         Below the top, the market is a long tail: the median lender filed {formatCount(end.median)}
         records for {end.year}, the largest {formatCount(largest?.records ?? 0)}. Hover a line, or
         focus the chart and use the arrow keys, for a lender's rank and records in any year.
       </p>
     {/if}
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Records are lar_count, every application, denial, withdrawal and purchased loan a lender
       filed: filing volume, not lending. Lenders are kept apart by LEI, since names change (Rocket
       Mortgage filed as Quicken Loans to 2020). Colour follows the latest name: "Bank" or "Credit

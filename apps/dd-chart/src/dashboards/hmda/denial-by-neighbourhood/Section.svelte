@@ -53,12 +53,12 @@
 >
   <p class="min-h-10 text-sm xl:min-h-5">{data ? takeaway(data) : ""}</p>
   <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-    <legend class="float-left mr-1 text-[#666]">Applications from</legend>
+    <legend class="float-left mr-1 text-secondary">Applications from</legend>
     {#each [{ value: "all", label: "All applicants" }, { value: "white", label: "White applicants only" }] as const as option (option.value)}
       <label class="inline-flex cursor-pointer items-center gap-1.5">
         <input
           type="radio"
-          class="accent-[#191919]"
+          class="accent-ink"
           name="denial-by-neighbourhood-who"
           value={option.value}
           bind:group={who}
@@ -76,7 +76,7 @@
   {:else}
     {@const placed = data.decided - data.noTract.decided - data.noFigure.decided}
     <Chart cells={data.cells} {who} />
-    <p class="min-h-10 text-sm text-[#666] xl:min-h-5">
+    <p class="min-h-10 text-sm text-secondary xl:min-h-5">
       {#if who === "all"}
         Every line rises to the right: at each income level, the more minority residents a tract
         has, the more often its applications are turned down. The ringed points, the richest tracts
@@ -86,7 +86,7 @@
         part is where. The low-income line is the flattest.
       {/if}
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Applications are placed by where the property is, not by the applicant's race, and nothing
       here allows for the applicant's income, debts or credit. Decided: originated, approved but not
       taken up, or denied. {formatCompact(placed)} of {formatCompact(data.decided)} decided applications

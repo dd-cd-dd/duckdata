@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink } from "../../../palette";
-  import { formatShare, labelInk, textWidth } from "../format";
+  import { ink, palette } from "../../../palette";
+  import { formatShare, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import { BANDS, formatDollars, type Holdings, type Measure } from "./load";
 
@@ -128,7 +128,7 @@
       aria-valuemax={quarters.length - 1}
       aria-valuenow={at ?? quarters.length - 1}
       aria-valuetext={valueText}
-      class="block touch-pan-y outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+      class="block touch-pan-y outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       onpointermove={(e) => (at = nearest(e.offsetX))}
       onpointerleave={() => (at = undefined)}
       onblur={() => (at = undefined)}
@@ -141,7 +141,7 @@
           y={y(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{tick(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{tick(t)}</text
         >
       {/each}
       {#each BANDS as band, b (band.key)}
@@ -162,7 +162,7 @@
           x={label.x}
           y={label.y}
           text-anchor="middle"
-          fill={labelInk(label.band.fill)}
+          fill={palette.marker_color}
           class="pointer-events-none text-[12px] font-semibold"
           >{#each label.band.lines as line, i (i)}<tspan
               x={label.x}
@@ -175,7 +175,7 @@
           x={x(t)}
           y={height - pad.bottom + 16}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{t}</text
+          class="fill-secondary text-[11px] tabular-nums">{t}</text
         >
       {/each}
       <line
@@ -215,15 +215,15 @@
             <span class="w-12 shrink-0 text-right font-semibold tabular-nums"
               >{formatShare(value, hovered.total)}</span
             >
-            <span class="min-w-0 flex-1 text-[#666]">{band.label}</span>
-            <span class="shrink-0 text-[#666] tabular-nums">{formatDollars(value)}</span>
+            <span class="min-w-0 flex-1 text-secondary">{band.label}</span>
+            <span class="shrink-0 text-secondary tabular-nums">{formatDollars(value)}</span>
           </li>
           {#if band === others}
             {#each band.holders
               .map((h) => ({ h, v: hovered.holders.get(h.id) ?? 0 }))
               .filter((m) => m.v > 0)
               .toSorted((a, b) => b.v - a.v) as m (m.h.id)}
-              <li class="flex gap-1.5 pl-[4.5rem] text-[11px] text-[#666]">
+              <li class="flex gap-1.5 pl-[4.5rem] text-[11px] text-secondary">
                 <span class="min-w-0 flex-1 truncate">{m.h.name}</span>
                 <span class="shrink-0 tabular-nums">{formatDollars(m.v)}</span>
               </li>

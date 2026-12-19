@@ -35,13 +35,13 @@
   {#snippet children(data: Specialisation)}
     <p class="text-sm">{takeaway(data)}</p>
     <Chart {data} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Hover a metro to see its whole profile. Wide strips are the specialisms: the towns named at
       their right-hand ends live off one industry, the factory towns of manufacturing, the oil towns
       of mining, the college towns of government and the resort towns of leisure. Trade and other
       services take a similar share almost everywhere, and no state is anywhere near as lopsided.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Annual averages of jobs, not seasonally adjusted. Shares are of each metro's total nonfarm
       jobs. Smaller metros publish fewer supersectors, so strip counts differ. Public universities
       and hospitals count as government.

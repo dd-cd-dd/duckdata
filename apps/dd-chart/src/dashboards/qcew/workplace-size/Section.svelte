@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatCompact, formatList, formatPercent } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
@@ -79,13 +79,12 @@
         All employers, private and public: {formatSize(size(total, shown))} jobs per workplace in {years[
           shown
         ]}
-        <span class="font-normal text-[#666]">({formatSize(size(total, 0))} in {first})</span>
+        <span class="font-normal text-secondary">({formatSize(size(total, 0))} in {first})</span>
       </p>
       <Panel pair={total} {years} domain={span([total])} height={220} big bind:at />
     </div>
-    <div class="font-chart flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#666]">
-      <span class="font-semibold text-[#191919]"
-        >Private sectors, most shrunk first ({first} = 100):</span
+    <div class="font-chart flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-secondary">
+      <span class="font-semibold text-ink">Private sectors, most shrunk first ({first} = 100):</span
       >
       <span class="flex items-center gap-1.5"
         ><svg width="18" height="8"
@@ -98,11 +97,13 @@
         >Jobs</span
       >
       <span class="flex items-center gap-1.5"
-        ><span class="inline-block h-2.5 w-4 rounded-sm bg-[#8c8c8c]/25"></span>Workplaces got
-        smaller</span
+        ><span class="inline-block h-2.5 w-4 rounded-sm bg-mixed/25"></span>Workplaces got smaller</span
       >
       <span class="flex items-center gap-1.5"
-        ><span class="inline-block h-2.5 w-4 rounded-sm bg-[#636efa]/20"></span>Got bigger</span
+        ><span
+          class="inline-block h-2.5 w-4 rounded-sm opacity-20"
+          style:background-color={palette.categorical[0]}
+        ></span>Got bigger</span
       >
     </div>
     {@const domain = span(sectors)}
@@ -114,7 +115,7 @@
       {#each sectors as p, k (p.code)}
         <div>
           <p class="truncate text-[13px] font-semibold" title={p.full}>{p.name}</p>
-          <p class="text-xs text-[#666] tabular-nums">
+          <p class="text-xs text-secondary tabular-nums">
             {#if at === undefined}
               {formatSize(size(p, 0))} → {formatSize(size(p, n - 1))} per workplace, {formatChange(
                 p.change - 1,
@@ -136,8 +137,8 @@
         </div>
       {/each}
     </div>
-    <p class="text-sm text-[#666]">{caption(sizes)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(sizes)}</p>
+    <p class="text-xs text-secondary">
       An establishment count moves with how employers report their locations as well as with real
       openings. In 2013 about 500,000 household employers were moved from Other services (private
       households) to Health care (individual and family services): both sectors' lines break there

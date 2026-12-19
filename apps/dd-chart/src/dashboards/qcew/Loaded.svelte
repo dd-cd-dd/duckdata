@@ -36,8 +36,8 @@
 {#if failed?.load === load}
   <p class="text-sm text-red-700">Could not read {what}: {failed.error}</p>
 {:else if shown === undefined}
-  <div style:height class="grid place-items-center rounded bg-[#f7f7f7]">
-    <p class="text-sm text-[#666]">Reading {what}…</p>
+  <div style:height class="grid place-items-center rounded bg-wash">
+    <p class="text-sm text-secondary">Reading {what}…</p>
   </div>
 {:else}
   <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>

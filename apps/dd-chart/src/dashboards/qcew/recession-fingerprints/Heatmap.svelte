@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { change, ink } from "../../../palette";
   import { formatChange, formatCount, formatQuarter } from "../format";
   import { fit } from "../text";
   import Tip from "../Tip.svelte";
@@ -10,16 +9,12 @@
 
   /**
    * Colour is the change on a square-root scale stopped at ±CLAMP, so an ordinary ±2% year is
-   * clearly green or pink and construction's −18% in 2009 is as dark as arts' −48% in 2020.
+   * clearly blue or red and construction's −18% in 2009 is as dark as arts' −48% in 2020.
    */
   const CLAMP = 0.1;
   const POWER = 0.7;
-  const ramp = scaleLinear<string>()
-    .domain(plotly.diverging.map((_, i, all) => -1 + (2 * i) / (all.length - 1)))
-    .range(plotly.diverging)
-    .clamp(true);
   const position = (c: number) => Math.sign(c) * Math.min(1, Math.abs(c) / CLAMP) ** POWER;
-  const color = (c: number) => ramp(position(c));
+  const color = (c: number) => change(10 * position(c));
   const KEY = [-0.1, -0.05, -0.02, 0, 0.02, 0.05, 0.1];
 
   const ROW = 14;
@@ -118,12 +113,12 @@
 <div class="font-chart space-y-2">
   <!-- The colour key: where the scale stops, and that hover gives the exact value. -->
   <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-    <span class="text-[#666]">Jobs against the same quarter a year before</span>
+    <span class="text-secondary">Jobs against the same quarter a year before</span>
     <svg width="236" height="24" aria-hidden="true" class="overflow-visible">
       <defs>
         <linearGradient id="qcew-fingerprint-key">
-          {#each plotly.diverging as stop, i (i)}
-            <stop offset={i / (plotly.diverging.length - 1)} stop-color={stop} />
+          {#each { length: 21 }, i (i)}
+            <stop offset={i / 20} stop-color={change(i - 10)} />
           {/each}
         </linearGradient>
       </defs>
@@ -136,7 +131,8 @@
         >
       {/each}
     </svg>
-    <span class="text-[#666]">Beyond ±10% takes the darkest shade; hover a cell for its value.</span
+    <span class="text-secondary"
+      >Beyond ±10% takes the darkest shade; hover a cell for its value.</span
     >
   </div>
 
@@ -149,7 +145,7 @@
         aria-roledescription="heatmap"
         aria-label="Change in private jobs from the same quarter a year before, by sector and quarter. Arrow keys move between cells."
         tabindex="0"
-        class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+        class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
         {onpointermove}
         onpointerleave={() => ([active, bar] = [undefined, undefined])}
         {onkeydown}
@@ -204,7 +200,7 @@
               y={stripTop + STRIP - h}
               width={Math.max(1, col - (col > 4 ? 1 : 0))}
               height={h}
-              fill={plotly.diverging[2]}
+              fill={change(-6)}
               opacity={column === undefined || column === i ? 1 : 0.5}
             />
           {/if}

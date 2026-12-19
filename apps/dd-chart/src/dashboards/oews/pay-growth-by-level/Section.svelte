@@ -100,13 +100,13 @@
           bind:pointed
         />
       </div>
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         Read the two together: the left steps fall as starting pay rises, the right ones climb. The
         worst-paid work got the biggest raises; the new jobs went mostly to the best-paid.{halves(
           periods,
         )}
       </p>
-      <p class="text-xs text-[#666]">
+      <p class="text-xs text-secondary">
         Nominal dollars: there is no price index here, so read a change against the median job's
         {formatChange(period.all.payRatio)}, not against zero. {formatCount(
           period.occupations.length,

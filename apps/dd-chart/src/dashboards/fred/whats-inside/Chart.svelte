@@ -119,7 +119,7 @@
 </ul>
 
 <div
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -154,10 +154,10 @@
         <text
           x={0}
           y={bar.top - 7}
-          class="fill-[#191919] stroke-white stroke-[3px] text-[13px] [paint-order:stroke]"
+          class="fill-ink stroke-page stroke-[3px] text-[13px] [paint-order:stroke]"
         >
           <tspan class="font-semibold">{bar.m.label}</tspan>
-          <tspan class="fill-[#666]" dx="6">{formatCount(bar.total)} {bar.m.unit}</tspan>
+          <tspan class="fill-secondary" dx="6">{formatCount(bar.total)} {bar.m.unit}</tspan>
         </text>
         {#each bar.segments as s, k (s.band.key)}
           {#if s.x1 - s.x0 > 2}
@@ -204,7 +204,7 @@
           {band.name}
         </p>
         {#if band.releases.length > 1}
-          <p class="text-[#666]">
+          <p class="text-secondary">
             None holds more than {formatShare(band.peak, 1)} of any count; the table view lists them.
           </p>
         {/if}
@@ -212,7 +212,7 @@
           <tbody>
             {#each MEASURES as m (m.id)}
               <tr>
-                <td class="pr-2 text-[#666]">{m.label}</td>
+                <td class="pr-2 text-secondary">{m.label}</td>
                 <td class="pr-2 text-right">{formatCount(band.counts[m.id])}</td>
                 <td class="w-10 text-right font-semibold"
                   >{formatShare(band.counts[m.id], inside.totals[m.id])}</td
@@ -220,8 +220,8 @@
               </tr>
             {/each}
             {#if band.counts.values > 0}
-              <tr class="border-t border-[#e7e7e7]">
-                <td class="pt-0.5 pr-2 text-[#666]">Versions per value</td>
+              <tr class="border-t border-hairline">
+                <td class="pt-0.5 pr-2 text-secondary">Versions per value</td>
                 <td class="pt-0.5 pr-2 text-right"
                   >{(band.counts.versions / band.counts.values).toFixed(1)}</td
                 >
@@ -232,8 +232,8 @@
         </table>
         {#if band.releases.length === 1 && band.releases[0]}
           {@const top = band.releases[0].top}
-          <p class="mt-1.5 text-[#666]">
-            Most viewed: <span class="font-mono text-[#191919]">{top.id}</span>, popularity {top.popularity},
+          <p class="mt-1.5 text-secondary">
+            Most viewed: <span class="font-mono text-ink">{top.id}</span>, popularity {top.popularity},
             {top.title}.
           </p>
         {/if}

@@ -64,10 +64,10 @@
     />
   {:else}
     <Chart {data} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       {caption(data)} Hover a column, or focus the chart and use the arrow keys, for its numbers.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Originated loans only; the age is the first applicant's, and a co-applicant may be older or
       younger. Left out: {formatCompact(data.noAge)} originations with no applicant age (businesses, trusts,
       loans bought in) and {formatCompact(data.unknownProduct)} from small lenders exempt from saying

@@ -57,14 +57,14 @@
     <p class="text-sm">{takeaway(sector)}</p>
     <Choice label="Public side" options={SIDES} bind:value={side} />
     <Chart {sectors} {side} who={WHO[side]} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Left of about $75K nearly every dot is green: government pays more than private employers for
       the same work, firefighters by more than half. The premium fades as private pay rises and
       reverses at the top, where private employers pay lawyers, executives and physicians far more.
       The grey lines are the levels of government: federal pays more almost everywhere, state falls
       steepest, and local, with two thirds of public jobs, is close to the whole.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Medians of straight-time wages in all industries, nominal, without overtime or benefits; the
       same title is not always the same job. Across all its jobs {WHO[side]} pays a median
       {formatDollars(sector.total.median)} against private employers' {formatDollars(

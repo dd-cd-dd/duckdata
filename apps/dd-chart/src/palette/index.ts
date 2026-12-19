@@ -3,7 +3,8 @@ import { draft } from "./draft";
 import { duckdata } from "./duckdata";
 import type { Palette } from "./types";
 
-export { ink, plotly, plotlyGeo } from "./plotly";
+export { ink as plotlyInk, plotly, plotlyGeo } from "./plotly";
+export { change, ink, labelInk, palette } from "./theme";
 export type * from "./types";
 
 export type PaletteName = "draft" | "duckdata";

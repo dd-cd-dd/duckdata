@@ -12,6 +12,50 @@
   --font-chart: "Cabin Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* text-secondary, bg-page, border-hairline and so on: the inks of palette/theme.ts as utilities. */
+@theme inline {
+  --color-ink: var(--ink);
+  --color-tinted: var(--ink-tinted);
+  --color-secondary: var(--ink-secondary);
+  --color-mixed: var(--ink-mixed);
+  --color-axis: var(--ink-axis);
+  --color-hairline: var(--ink-hairline);
+  --color-track: var(--ink-track);
+  --color-wash: var(--ink-wash);
+  --color-page: var(--page);
+}
+
+@layer base {
+  /* The ground and the ink on it. main.ts sets the palette's two; the palette pages set their own. */
+  :root {
+    --page: var(--palette-page);
+    --ink: var(--palette-ink);
+    background: var(--page);
+    color: var(--ink);
+  }
+  /* A chart drawn in a scientific ramp: black, with the page's colour for text. */
+  .on-black {
+    --page: black;
+    --ink: var(--palette-page);
+    color-scheme: dark;
+    border-radius: 0.25rem;
+    background: var(--page);
+    padding: 1rem;
+    color: var(--ink);
+  }
+  /* Mixed again on each ground, as a variable keeps the value it had where it was declared. */
+  :root,
+  .on-black {
+    --ink-tinted: color-mix(in srgb, var(--ink) 80%, var(--page));
+    --ink-secondary: color-mix(in srgb, var(--ink) 68%, var(--page));
+    --ink-mixed: color-mix(in srgb, var(--ink) 48%, var(--page));
+    --ink-axis: color-mix(in srgb, var(--ink) 28%, var(--page));
+    --ink-hairline: color-mix(in srgb, var(--ink) 14%, var(--page));
+    --ink-track: color-mix(in srgb, var(--ink) 10%, var(--page));
+    --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--page));
+  }
+}
+
 /* Chart titles, and whatever LayerChart or an SVG draws (its tooltips hang off <body>). A chart's
    own HTML (its root, a key) takes the font-chart class. */
 @layer base {

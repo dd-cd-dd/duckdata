@@ -43,8 +43,8 @@
     <p class="text-sm">{takeaway(pay)}</p>
     <FamilyKey />
     <Chart {pay} />
-    <p class="text-sm text-[#666]">{caption(pay)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(pay)}</p>
+    <p class="text-xs text-secondary">
       A median is the middle of an occupation's own pay. The colours are Census's four summary
       groups of the 22 major occupation groups, the same in every chart of occupations below. Left
       out: {pay.hourly.length} occupations paid by the hour with no annual figure ({pay.hourly
@@ -60,7 +60,7 @@
         {#each pay.occupations as o (o.code)}
           <tr>
             <td>{o.name}</td>
-            <td class="text-left! whitespace-nowrap text-[#666]">{o.family.label}</td>
+            <td class="text-left! whitespace-nowrap text-secondary">{o.family.label}</td>
             <td>{formatCount(o.jobs)}</td>
             <td>{formatDollars(o.median)}</td>
           </tr>

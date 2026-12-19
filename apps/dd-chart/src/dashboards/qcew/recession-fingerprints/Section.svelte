@@ -84,12 +84,12 @@
   {#snippet children(data: Fingerprints)}
     <p class="text-sm">{takeaway(data)}</p>
     <Heatmap {data} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Read down from each bracket, a stretch when private jobs were fewer than a year before, to see
       which sectors that downturn took and how deep. Rows run from the sectors that lose most while
       private jobs are falling to those that grow through it: {steadiest(data)}
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Jobs are the average of the quarter's three monthly counts, not seasonally adjusted, so each
       quarter is compared with the same quarter a year before. Unclassified, which starts in 2001,
       is left out. Blank cells are changes in how jobs were classified or reported, not in jobs ({ARTIFACTS.length}

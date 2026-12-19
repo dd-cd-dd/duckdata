@@ -45,7 +45,7 @@
   {/snippet}
   {#snippet children(mix: Mix)}
     <Chart {mix} {measure} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Dots mark the years another sector passed manufacturing: {formatList(
         mix.overtakes.map(
           (o) => `${o.by.name.replace(/^Private /, "").toLowerCase()} in ${String(o.year)}`,

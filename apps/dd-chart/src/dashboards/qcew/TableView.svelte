@@ -25,8 +25,8 @@
   {#if open}
     <div class="mt-2 max-h-96 overflow-auto">
       <table class="w-full border-collapse text-[13px]">
-        <thead class="sticky top-0 bg-white">
-          <tr class="border-b border-[#c2c2c2]">
+        <thead class="sticky top-0 bg-page">
+          <tr class="border-b border-axis">
             {#each columns as column, i (i)}
               <th
                 class={[
@@ -39,7 +39,7 @@
         </thead>
         <tbody>
           {#each rows as row (row.key)}
-            <tr class={["border-b border-[#e7e7e7]", row.strong && "font-semibold"]}>
+            <tr class={["border-b border-hairline", row.strong && "font-semibold"]}>
               {#each row.cells as cell, i (i)}
                 <td
                   class={["px-2 py-1.5", i >= text && "text-right whitespace-nowrap tabular-nums"]}

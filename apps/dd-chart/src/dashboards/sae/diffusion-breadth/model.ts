@@ -79,7 +79,7 @@ export async function loadSpells(): Promise<Diffusion> {
   return { months, spells, latest };
 }
 
-/** PiYG, pink under 50 and green over it, grey at 50. */
+/** Red under 50 and blue over it, near black at 50. */
 const ramp = diverging(50);
 export const colourOf = (v: number): string => ramp(v - 50);
 

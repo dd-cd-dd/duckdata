@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { YEAR } from "../data";
 
 export type Level = "p10" | "median" | "p90";
@@ -10,9 +10,9 @@ export const LEVELS: readonly {
   readonly label: string;
   readonly color: string;
 }[] = [
-  { id: "p90", label: "90th percentile", color: plotly.sequential[2] },
-  { id: "median", label: "Median", color: plotly.sequential[5] },
-  { id: "p10", label: "10th percentile", color: plotly.sequential[7] },
+  { id: "p90", label: "90th percentile", color: palette.sequential.continuous(10) },
+  { id: "median", label: "Median", color: palette.sequential.continuous(7) },
+  { id: "p10", label: "10th percentile", color: palette.sequential.continuous(4) },
 ];
 
 /**

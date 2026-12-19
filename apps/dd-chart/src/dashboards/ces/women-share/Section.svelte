@@ -55,8 +55,8 @@
       <Lines {lines} />
       <Paths {lines} />
     </div>
-    <p class="text-sm text-[#666]">{paths(women)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{paths(women)}</p>
+    <p class="text-xs text-secondary">
       Not seasonally adjusted. The same split over
       {check.industries} detailed industries covering all of nonfarm ({check.missing} small ones publish
       no count of women): with {BASE} shares of women and {check.year} jobs the share would be

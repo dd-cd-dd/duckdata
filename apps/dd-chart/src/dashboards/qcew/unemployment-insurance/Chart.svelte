@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { change, ink, palette } from "../../../palette";
   import { formatDollars, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { kept, peaks, rate, share, taxablePerJob, type Insurance, type State } from "./load";
@@ -16,18 +16,20 @@
     /** The two-digit FIPS code of a state to keep marked on the slope, "" for none. */
     mark?: string;
   } = $props();
-  const MARK = plotly.categorical[0];
+  const MARK = palette.categorical[0];
 
   const first = $derived(data.nation[0]);
   const last = $derived(data.nation.at(-1));
   const pct = (v: number) => formatPercent(v, 1);
   const cents = (v: number) => formatDollars(v, 2);
 
-  // Slope: kept share (latest / first) on a log scale, magenta where it fell, grey where it held.
-  const tint = scaleLinear<string>()
-    .domain([Math.log(0.4), Math.log(0.95), Math.log(1.25)])
-    .range([plotly.diverging[0], ink.mixed, plotly.diverging[9]])
-    .clamp(true);
+  // Slope: kept share (latest / first) on a log scale, red where it fell and blue where it held,
+  // without the ramp's dark middle, which a line on black would be lost in.
+  const tint = (kept: number): string => {
+    const off = kept - Math.log(0.95);
+    const far = Math.min(1, Math.abs(off) / Math.log(off < 0 ? 0.95 / 0.4 : 1.25 / 0.95));
+    return change(Math.sign(off || 1) * (4 + 6 * far));
+  };
 
   let slopeWidth = $state(0);
   const SLOPE_H = 360;
@@ -138,7 +140,7 @@
   <figure class="min-w-0">
     <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <span class="text-sm font-semibold">Taxable share of private wages, by state</span>
-      <span class="flex items-center gap-2 text-xs text-[#666]">
+      <span class="flex items-center gap-2 text-xs text-secondary">
         <span>fell by half</span>
         <span
           class="h-1.5 w-24 rounded-full"
@@ -159,7 +161,7 @@
           aria-label="States: taxable share of private wages in {first.year} and {last.year}"
           aria-activedescendant={picked === undefined ? undefined : `ui-${picked}`}
           tabindex="0"
-          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
           onpointermove={pointSlope}
           onpointerleave={() => (picked = undefined)}
           onkeydown={keySlope}
@@ -262,15 +264,15 @@
           >
             <div class="mt-1 grid grid-cols-[1fr_auto_auto] gap-x-3 tabular-nums">
               <span></span>
-              <span class="text-right text-[#666]">{s.first.year}</span>
-              <span class="text-right text-[#666]">{s.last.year}</span>
-              <span class="text-[#666]">Taxable share</span>
+              <span class="text-right text-secondary">{s.first.year}</span>
+              <span class="text-right text-secondary">{s.last.year}</span>
+              <span class="text-secondary">Taxable share</span>
               <span class="text-right">{pct(share(s.first))}</span>
               <span class="text-right font-semibold">{pct(share(s.last))}</span>
-              <span class="text-[#666]">Taxable wages per job</span>
+              <span class="text-secondary">Taxable wages per job</span>
               <span class="text-right">{formatDollars(taxablePerJob(s.first))}</span>
               <span class="text-right font-semibold">{formatDollars(taxablePerJob(s.last))}</span>
-              <span class="text-[#666]">Paid per $100 of wages</span>
+              <span class="text-secondary">Paid per $100 of wages</span>
               <span class="text-right">{cents(rate(s.first))}</span>
               <span class="text-right font-semibold">{cents(rate(s.last))}</span>
             </div>
@@ -296,7 +298,7 @@
           aria-valuenow={year ?? last.year}
           aria-valuetext="{year ?? last.year}: {cents(rate(yearTax ?? last))}"
           tabindex="0"
-          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
           onpointermove={pointRate}
           onpointerleave={() => (year = undefined)}
           onkeydown={keyRate}

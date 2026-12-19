@@ -54,7 +54,7 @@
     <p class="text-sm">{takeaway(spread)}</p>
     <label class="flex items-center gap-2 text-[13px]">
       Mark a state
-      <select bind:value={marked.state} class="rounded border border-[#c2c2c2] px-1.5 py-0.5">
+      <select bind:value={marked.state} class="rounded border border-axis px-1.5 py-0.5">
         <option value="">None</option>
         {#each spread.states as s (s.fips)}
           <option value={s.fips}>{s.name}</option>
@@ -62,7 +62,7 @@
       </select>
     </label>
     <Chart {spread} bind:pinned={marked.state} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       The bands narrow down the chart: information, finance and the arts pay several times more in
       one state than another, while retail, construction and health care pay much the same
       everywhere. At the bottom, the mix row is the tight one: a state's gap is what it pays within
@@ -70,7 +70,7 @@
       the rest. Mark a state, here or by clicking its tick, and it stays marked in the county and
       state charts below.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       {spread.year}{spread.preliminary ? " (preliminary)" : ""} annual averages, private employers, nominal
       dollars; pay per job is total wages over average jobs. Industry mix is measured across the 19 NAICS
       sectors: what the state would pay if each of its sectors paid the national rate. Finer industries

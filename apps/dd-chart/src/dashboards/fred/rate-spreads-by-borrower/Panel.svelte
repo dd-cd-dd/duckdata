@@ -144,7 +144,7 @@
           ? undefined
           : `${formatQuarter(at.quarter)}: ${at.rows.map((r) => `${r.line.label} ${formatBp(r.spread)}`).join(", ")}`}
         tabindex="0"
-        class="block touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+        class="block touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         onpointermove={move}
         onpointerleave={() => {
           here = false;
@@ -222,7 +222,7 @@
       {#if at !== undefined && here}
         <Tip x={M.left + xs(at.i)} y={M.top + plotH / 2} {width} {height}>
           <p class="font-semibold">{formatQuarter(at.quarter)}</p>
-          <p class="text-[#666]">
+          <p class="text-secondary">
             Best-priced borrower {formatPercent(at.quarter.base)}
           </p>
           <table class="mt-1 w-full">
@@ -238,7 +238,7 @@
                   <td class="text-right font-semibold whitespace-nowrap tabular-nums"
                     >{formatBp(r.spread)}</td
                   >
-                  <td class="pl-2 text-right whitespace-nowrap text-[#666] tabular-nums"
+                  <td class="pl-2 text-right whitespace-nowrap text-secondary tabular-nums"
                     >{formatPercent(r.rate)}</td
                   >
                 </tr>

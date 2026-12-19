@@ -127,7 +127,7 @@
         ? undefined
         : `${uid}-${String(active.row)}-${String(active.col)}`}
       tabindex="0"
-      class="grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       style:grid-template-columns="{labelWidth}px repeat(12, minmax(0, 1fr)) {swingWidth}px"
       onpointerleave={() => (active = undefined)}
       {onkeydown}
@@ -140,7 +140,7 @@
       <div class="contents" aria-hidden="true">
         <span class="h-[96px] pr-2 leading-snug">
           <span class="font-semibold">{label(seasons.total)}</span>, change from the month before
-          <span class="mt-1 flex flex-wrap gap-x-3 text-[#666]">
+          <span class="mt-1 flex flex-wrap gap-x-3 text-secondary">
             <span class="inline-flex items-center gap-1"
               ><span class="inline-block size-2.5 rounded-[2px]" style:background-color={ink.mixed}
               ></span>unadjusted</span
@@ -220,18 +220,22 @@
       <div role="row" class="contents">
         <span role="columnheader"></span>
         {#each MONTHS as month (month)}
-          <span role="columnheader" aria-label={month} class="h-4 text-center leading-4 text-[#666]"
+          <span
+            role="columnheader"
+            aria-label={month}
+            class="h-4 text-center leading-4 text-secondary"
             >{narrow ? month.slice(0, 1) : month.slice(0, 3)}</span
           >
         {/each}
-        <span role="columnheader" class="h-4 truncate pl-2 leading-4 text-[#666]"
+        <span role="columnheader" class="h-4 truncate pl-2 leading-4 text-secondary"
           >Swing in jobs</span
         >
       </div>
       {#each lines as line (line.kind === "row" ? line.sector.code : line.text)}
         {#if line.kind === "head"}
-          <span class="col-span-full flex h-[30px] items-end pb-0.5 text-[#666]" aria-hidden="true"
-            >{line.text}</span
+          <span
+            class="col-span-full flex h-[30px] items-end pb-0.5 text-secondary"
+            aria-hidden="true">{line.text}</span
           >
         {:else}
           {@const s = line.sector}

@@ -31,7 +31,7 @@
      each downturn, by month of the year); the workplaces that hold them; what they pay, by
      industry and then by state; where they are, county by county; and last what the tax records
      add and what BLS withholds. -->
-<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-[#191919]">
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">Quarterly Census of Employment and Wages</h1>
     <p class="max-w-4xl text-sm">
@@ -40,7 +40,7 @@
       and wages, by industry, kind of employer and place, down to the county.
       {#await extent then sentence}{sentence}{/await}
     </p>
-    <p class="max-w-4xl text-sm text-[#666]">
+    <p class="max-w-4xl text-sm text-secondary">
       Read down the page: jobs through time, the workplaces that hold them, what they pay by
       industry and by state, where they are by county, and last what the tax records add and what
       BLS withholds. Nothing is seasonally adjusted and dollars are nominal. Hover a mark for its

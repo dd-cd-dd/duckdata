@@ -171,13 +171,13 @@
   </svg>
 {/snippet}
 
-<label class="flex items-center gap-2 text-sm text-[#666]">
+<label class="flex items-center gap-2 text-sm text-secondary">
   Find a metro
   <input
     type="search"
     list="{id}-names"
     placeholder="Name, e.g. Denver"
-    class="w-64 max-w-full rounded border border-[#c2c2c2] px-2 py-1 text-[#191919]"
+    class="w-64 max-w-full rounded border border-axis px-2 py-1 text-ink"
     oninput={search}
   />
 </label>
@@ -197,7 +197,7 @@
         .shapes.length} shapes: arrow keys move between metros and months, Esc leaves"
       aria-activedescendant={at === undefined ? undefined : `${id}-${String(at.row)}`}
       tabindex="0"
-      class="block outline-none focus-visible:ring-2 focus-visible:ring-[#191919]/30"
+      class="block outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
       onpointermove={point}
       onpointerleave={() => (active = undefined)}
       onkeydown={key}

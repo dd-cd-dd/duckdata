@@ -73,11 +73,11 @@
   {:else}
     {@const d = denials}
     <Chart denials={d} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       {asian(d)} These are raw rates. They take no account of income, debt or credit score (the public
       file has no score), so a gap here is a disparity, not by itself a finding of discrimination.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Denied over originated, approved but not taken, and denied (the CFPB's measure). Business
       loans, reverse mortgages, USDA purchase loans and the records of small filers exempt from
       reporting product details are left out. Groups are the CFPB's labels, led by the first

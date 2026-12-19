@@ -239,18 +239,18 @@
   class="font-chart mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
   aria-label="Frequencies"
 >
-  <li class="text-[#666]">Stated frequency</li>
+  <li class="text-secondary">Stated frequency</li>
   {#each FREQUENCIES as f (f.id)}
     <li class="inline-flex items-center gap-1.5">
       <span class="inline-block size-2.5 rounded-full" style:background-color={f.color}></span>
       {f.label}
     </li>
   {/each}
-  <li class="text-[#666]">· bubble area: number of series</li>
+  <li class="text-secondary">· bubble area: number of series</li>
 </ul>
 
 <div
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -342,7 +342,7 @@
           y={l.y}
           dy="0.32em"
           text-anchor={l.anchor}
-          class="pointer-events-none stroke-white stroke-[3px] text-[11px] [paint-order:stroke]"
+          class="pointer-events-none stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
           fill={ink.primary}
           opacity={at === undefined || onKeys.has(l.key) ? 1 : 0.35}
           >{#each l.lines as line, i (i)}<tspan
@@ -376,7 +376,7 @@
                 ></span>
                 {g.release}
               </p>
-              <p class="text-[#666]">
+              <p class="text-secondary">
                 {formatCount(g.series)}
                 {g.frequency.label.toLowerCase()}
                 series, published {CADENCE_WORDS[g.cadence]}
@@ -387,8 +387,8 @@
                   g.frequency.period,
                 )}.
               </p>
-              <p class="mt-1 text-[#666]">
-                e.g. <span class="font-mono text-[#191919]">{g.example.id}</span>
+              <p class="mt-1 text-secondary">
+                e.g. <span class="font-mono text-ink">{g.example.id}</span>
                 {g.example.title}
               </p>
             </div>

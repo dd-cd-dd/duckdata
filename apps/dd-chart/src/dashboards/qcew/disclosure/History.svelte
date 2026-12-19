@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCount, formatShare } from "../format";
   import Tip from "../Tip.svelte";
   import { LEVEL_NAMES, type History, type Level } from "./load";
@@ -9,8 +9,8 @@
   // files keep withheld cells) and the share of jobs in published cells (every year).
   let { history, level }: { history: History; level: Level } = $props();
 
-  const CELLS = plotly.categorical[1];
-  const JOBS = plotly.categorical[0];
+  const CELLS = palette.categorical[2];
+  const JOBS = palette.categorical[0];
   /** The first year whose files keep withheld cells as rows; before it they were dropped. */
   const FLAGGED = 2001;
   const EVENTS: readonly { readonly year: number; readonly label: string }[] = [
@@ -96,7 +96,7 @@
       aria-valuemin={first}
       aria-valuemax={last}
       aria-valuenow={at ?? last}
-      class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       onpointermove={point}
       onpointerleave={() => (at = undefined)}
       onkeydown={key}

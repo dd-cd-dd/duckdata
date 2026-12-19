@@ -77,14 +77,14 @@
           x={x(t)}
           y={bottom ? 16 : AXIS - 8}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatK(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatK(t)}</text
         >
       {/each}
     </svg>
   </div>
   <div
     class={[
-      "flex text-right text-[11px] leading-tight text-[#666]",
+      "flex text-right text-[11px] leading-tight text-secondary",
       bottom ? "items-start pt-1" : "items-end pb-1",
     ]}
     style:height="{AXIS}px"
@@ -94,7 +94,7 @@
 {/snippet}
 
 <div class="font-chart space-y-2">
-  <p class="inline-flex items-center gap-2 text-xs text-[#666]">
+  <p class="inline-flex items-center gap-2 text-xs text-secondary">
     <svg width="44" height="14" aria-hidden="true">
       <rect x="0" y="5" width="44" height="4" rx="2" fill={ink.secondary} fill-opacity="0.35" />
       <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.secondary} />
@@ -104,7 +104,7 @@
   </p>
   <div
     bind:this={box}
-    class="relative grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.75rem] rounded outline-offset-4 outline-[#191919] has-[input:focus-visible]:outline-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_3rem]"
+    class="relative grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.75rem] rounded outline-offset-4 outline-ink has-[input:focus-visible]:outline-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_3rem]"
     role="list"
     aria-label="Occupations by median pay"
     onpointerleave={() => {
@@ -150,8 +150,8 @@
           class={[
             "truncate pr-2 text-xs leading-5",
             total && "font-semibold",
-            active === o && "bg-[#f5f5f5]",
-            dim && "text-[#191919]/35",
+            active === o && "bg-wash",
+            dim && "text-ink/35",
           ]}
           style:height="{ROW}px"
           title={o.name}
@@ -203,7 +203,7 @@
         <div
           class={[
             "text-right text-xs leading-5 tabular-nums",
-            dim ? "text-[#666]/40" : "text-[#666]",
+            dim ? "text-secondary/40" : "text-secondary",
             total && "font-semibold",
           ]}
           style:height="{ROW}px"
@@ -221,7 +221,7 @@
         top={at.y + 16}
       >
         <p class="font-semibold">{a.name}</p>
-        <p class="text-[#666]">
+        <p class="text-secondary">
           {a === all
             ? "Every wage-and-salary job in the US"
             : `${groups.get(a.code.slice(0, 2)) ?? ""} · ${formatJobs(a.jobs)} jobs`}
@@ -241,7 +241,7 @@
           <dd class="text-right">{formatDollars(a.mean)}</dd>
         </dl>
         {#if a !== all}
-          <p class="mt-1.5 text-[#666]">
+          <p class="mt-1.5 text-secondary">
             Its 10th to 90th range reaches into {overlapping} of the other {others.length} occupations'
             ranges; the rest are faded.
           </p>

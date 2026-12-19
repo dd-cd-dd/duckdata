@@ -1,5 +1,4 @@
 import { chartFont } from "../../font";
-import { ink } from "../../palette";
 
 export const MONTHS = [
   "Jan",
@@ -78,17 +77,6 @@ const SHORT: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 export const shortRelease = (name: string): string => SHORT.get(name) ?? name;
-
-/** Text ink on a `#rrggbb` fill: white or near-black, whichever has the higher WCAG contrast. */
-export function labelInk(fill: string): string {
-  const channel = (i: number): number => {
-    const c = Number.parseInt(fill.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const lum = 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
-  // Near-black #191919 has luminance 0.0097.
-  return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.0597 ? ink.surface : ink.primary;
-}
 
 const context = document.createElement("canvas").getContext("2d");
 

@@ -80,7 +80,7 @@
           x={x(t)}
           y={height - pad.bottom + 16}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums"
+          class="fill-secondary text-[11px] tabular-nums"
           >{t === 1 ? "national median" : formatChange(t)}</text
         >
       {/each}
@@ -95,8 +95,8 @@
           y={narrow ? top + 10 : y}
           dy={narrow ? "0" : "0.32em"}
           text-anchor={narrow ? "start" : "end"}
-          class="fill-[#191919] text-[12px]"
-          >{job.name} <tspan class="fill-[#666]">{formatK(job.national)}</tspan></text
+          class="fill-ink text-[12px]"
+          >{job.name} <tspan class="fill-secondary">{formatK(job.national)}</tspan></text
         >
         {#each job.sectors as s (s.code)}
           {#if s.code !== pointed}
@@ -118,19 +118,19 @@
             x={cx}
             y={y + DOTS / 2 + 8}
             text-anchor={cx < width / 3 ? "start" : cx > (2 * width) / 3 ? "end" : "middle"}
-            class="fill-[#191919] text-[11px] tabular-nums"
+            class="fill-ink text-[11px] tabular-nums"
             >{name(here.code)}
             {formatK(here.median)}, {formatChange(here.median / job.national)}</text
           >
         {:else if pointed === "" && end}
-          <text x={end.lo.x} y={y + DOTS / 2 + 8} class="fill-[#666] text-[11px] tabular-nums"
+          <text x={end.lo.x} y={y + DOTS / 2 + 8} class="fill-secondary text-[11px] tabular-nums"
             >{end.lo.text}</text
           >
           <text
             x={end.hi.x}
             y={y + DOTS / 2 + 8}
             text-anchor="end"
-            class="fill-[#666] text-[11px] tabular-nums">{end.hi.text}</text
+            class="fill-secondary text-[11px] tabular-nums">{end.hi.text}</text
           >
         {/if}
         <rect

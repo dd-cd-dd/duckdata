@@ -33,7 +33,7 @@
      in the order of a loan's life: the lender and what each kind of lender makes, the lender's
      business model, the borrower and the product, the ratios it is underwritten to, who is denied
      and where, and what closing costs. -->
-<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-[#191919]">
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">HMDA mortgage applications</h1>
     <p class="max-w-4xl text-sm">
@@ -42,7 +42,7 @@
       terms, the property and how the application ended.
       {#await extent then sentence}{sentence}{/await}
     </p>
-    <p class="max-w-4xl text-sm text-[#666]">
+    <p class="max-w-4xl text-sm text-secondary">
       Read down the page: first where the records come from and what a record is, who files them and
       what they leave out; then every year, for the refinance wave, the interest rates that made and
       ended it, where activity fell and which lenders rose; then the latest year alone, opening with

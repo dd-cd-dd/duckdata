@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatCount, formatShare } from "../format";
   import Loaded from "../Loaded.svelte";
   import TableView from "../TableView.svelte";
@@ -22,8 +22,8 @@
   const history = latest.then(loadHistory, loadHistory);
 
   let level = $state<Level>("sector");
-  const CELLS = plotly.categorical[1];
-  const JOBS = plotly.categorical[0];
+  const CELLS = palette.categorical[2];
+  const JOBS = palette.categorical[0];
 
   function takeaway(l: Latest): string {
     const c = l.geographies.county.naics6;
@@ -49,7 +49,7 @@
 <section class="space-y-3">
   <header>
     <h2 class="text-lg font-semibold">How much of the detail can you actually see?</h2>
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Each row cuts the same jobs into finer cells, one per area, ownership and industry. BLS
       withholds a cell's employment and pay when they could reveal a single employer.
     </p>
@@ -77,7 +77,7 @@
         >
       </p>
       <Levels latest={l} selected={level} onselect={(v: Level) => (level = v)} />
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         The further down and the further right, the fewer cells survive, but the jobs mostly do: the
         cells withheld are the small ones. Hover a row for its counts; click one to follow it
         through time below.
@@ -110,7 +110,7 @@
     <h3 class="text-sm font-semibold">States, every year:</h3>
     <select
       bind:value={level}
-      class="rounded border border-[#c2c2c2] bg-white px-1.5 py-0.5 text-sm"
+      class="rounded border border-axis bg-page px-1.5 py-0.5 text-sm"
       aria-label="Aggregation level"
     >
       {#each LEVELS as v (v)}
@@ -121,10 +121,10 @@
   <Loaded load={history} what="every year of state cells (about 26 MB)" height="300px">
     {#snippet children(h: HistoryData)}
       <History history={h} {level} />
-      <p class="min-h-10 text-sm text-[#666]">{story(h, level)}</p>
+      <p class="min-h-10 text-sm text-secondary">{story(h, level)}</p>
     {/snippet}
   </Loaded>
-  <p class="text-xs text-[#666]">
+  <p class="text-xs text-secondary">
     Annual averages. A cell is published when its average employment is; BLS also withholds safe
     cells that would reveal a withheld neighbour by subtraction. Jobs are the published cells'
     employment over the area type's total row. Puerto Rico and the Virgin Islands are left out;

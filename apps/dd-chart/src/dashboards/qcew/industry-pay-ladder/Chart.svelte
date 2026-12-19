@@ -263,7 +263,7 @@
   const tipFlip = $derived(hoveredDot !== undefined && tipY > height - 140);
 </script>
 
-<div class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#666]">
+<div class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
   {#each sizeKey as jobs (jobs)}
     <svg width={2 * radius(jobs) + 2} height={2 * radius(jobs) + 2} aria-hidden="true">
       <circle
@@ -280,7 +280,7 @@
 </div>
 
 <div
-  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -302,7 +302,7 @@
         height={height - pad.bottom - pad.top}
         fill={ink.wash}
       />
-      <text x={x(HIGH) + 6} y={pad.top + 14} class="fill-[#191919] text-[11px]"
+      <text x={x(HIGH) + 6} y={pad.top + 14} class="fill-ink text-[11px]"
         >{formatDollarsShort(HIGH)} and up: {high.length} industries, {formatShare(
           highJobs,
           ladder.jobs,
@@ -314,7 +314,7 @@
           x={x(t)}
           y={height - pad.bottom + 16}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatDollarsShort(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatDollarsShort(t)}</text
         >
       {/each}
       <line x1={pad.left + GUTTER} x2={width - pad.right} y1={y(0)} y2={y(0)} stroke={ink.axis} />
@@ -324,7 +324,7 @@
           y={y(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{formatCompactShort(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatCompactShort(t)}</text
         >
       {/each}
       {#each bins as b, n (b.lo)}
@@ -342,7 +342,7 @@
         x={pad.left + GUTTER - 4}
         y={pad.top - 10}
         text-anchor="end"
-        class="fill-[#666] text-[11px]">jobs</text
+        class="fill-secondary text-[11px]">jobs</text
       >
 
       <line
@@ -352,11 +352,7 @@
         y2={height - pad.bottom}
         stroke={ink.primary}
       />
-      <text
-        x={x(ladder.pay)}
-        y={pad.top - 10}
-        text-anchor="middle"
-        class="fill-[#191919] text-[11px]"
+      <text x={x(ladder.pay)} y={pad.top - 10} text-anchor="middle" class="fill-ink text-[11px]"
         >Private average {formatDollars(ladder.pay)}: {formatShare(below, ladder.jobs)} of jobs are below
         it</text
       >
@@ -399,7 +395,7 @@
             y={mid + l.y}
             dy="0.34em"
             fill={ink.primary}
-            class="pointer-events-none stroke-white stroke-[3px] text-[11px] [paint-order:stroke]"
+            class="pointer-events-none stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
             >{l.d.i.short}</text
           >
         {/if}

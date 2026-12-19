@@ -1,4 +1,4 @@
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { SECTORS, loadNational, type YearRow } from "../data";
 
 /** One series of the chart: the all-industry total, or one private NAICS sector. */
@@ -96,7 +96,7 @@ export async function loadSizes(): Promise<Sizes> {
 }
 
 /** The jobs line's colour, as jobs are drawn all down the page; establishments take the primary ink. */
-export const JOBS = plotly.categorical[0];
+export const JOBS = palette.categorical[0];
 
 /** Jobs per establishment: 12.9, 5.3. */
 export const formatSize = (v: number): string => v.toFixed(1);

@@ -55,8 +55,8 @@
     {#snippet children(grid: Grid)}
       <p class="text-sm">{takeaway(grid.totals)}</p>
       <Chart {grid} {show} />
-      <p class="text-sm text-[#666]">{caption(grid)}</p>
-      <p class="text-xs text-[#666]">
+      <p class="text-sm text-secondary">{caption(grid)}</p>
+      <p class="text-xs text-secondary">
         Not drawn: {formatCount(grid.totals.early)} rows published before 2010, {formatCount(
           grid.totals.ancient,
         )} more about periods before 1945, and {formatCount(grid.totals.undated)} rows of series the archive

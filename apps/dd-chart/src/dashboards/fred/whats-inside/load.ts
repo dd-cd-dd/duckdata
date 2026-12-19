@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { ink, plotly } from "../../../palette";
-import { labelInk, shortRelease } from "../format";
+import { ink, labelInk, plotly } from "../../../palette";
+import { shortRelease } from "../format";
 import { scan } from "../scan";
 
 /** FRED's popularity score (0 to 100) from which a series counts as one that people look at. */

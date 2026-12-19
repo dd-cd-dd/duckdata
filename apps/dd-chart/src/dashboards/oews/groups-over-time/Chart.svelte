@@ -118,7 +118,7 @@
         at(data.total, year)?.index ?? 1,
       )} on {firstYear}"
       aria-label="Jobs in each of the 22 major occupation groups, {firstYear} to {lastYear}, as a change from {firstYear}; left and right arrows pick the year"
-      class="touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-[#c2c2c2]"
+      class="touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-axis"
       onpointermove={move}
       onpointerleave={leave}
       {onkeydown}
@@ -237,12 +237,12 @@
           )} on {firstYear}
         </p>
         {#if tip.prev}
-          <p class="text-[#666] tabular-nums">
+          <p class="text-secondary tabular-nums">
             {formatChange(tip.p.jobs / tip.prev.jobs)} on May {tip.prev.year}
           </p>
         {/if}
         {#if tip.p.published !== tip.p.jobs && tip.g.moved}
-          <p class="mt-1 text-[#666]">
+          <p class="mt-1 text-secondary">
             Published as {formatJobs(tip.p.published)}: {tip.g.moved.what} were counted in {tip.g
               .moved.jobs > 0
               ? "another group"
@@ -250,9 +250,9 @@
           </p>
         {/if}
         {#if tip.p.year === PANDEMIC}
-          <p class="mt-1 text-[#666]">May 2020: two months into the pandemic.</p>
+          <p class="mt-1 text-secondary">May 2020: two months into the pandemic.</p>
         {:else if tip.p.year === NEW_ESTIMATOR}
-          <p class="mt-1 text-[#666]">
+          <p class="mt-1 text-secondary">
             May 2021: a new estimator and the full 2018 classification.
           </p>
         {/if}

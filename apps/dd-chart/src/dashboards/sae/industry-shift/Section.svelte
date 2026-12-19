@@ -58,11 +58,8 @@
   {#snippet children(shift: Shift)}
     <p class="text-sm">{takeaway(shift)}</p>
     <label class="flex items-center gap-2 text-sm">
-      <span class="text-[#666]">Follow a state</span>
-      <select
-        class="rounded border border-[#c2c2c2] bg-white px-1.5 py-0.5"
-        bind:value={follow.fips}
-      >
+      <span class="text-secondary">Follow a state</span>
+      <select class="rounded border border-axis bg-page px-1.5 py-0.5" bind:value={follow.fips}>
         <option value="">none</option>
         {#each shift.units as u (u.fips)}
           <option value={u.fips}>{u.name}</option>
@@ -92,13 +89,13 @@
         />
       {/each}
     </div>
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Nearly every state moved the same way at once: manufacturing fell hardest from 2000 to 2010,
       education and health climbed throughout, and leisure dropped everywhere in 2020 and came back.
       The labelled lines went furthest each way; hover a line, click it or pick a state to follow it
       through every panel, and into the hours and pay chart further down.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Share is a sector's annual average jobs over the state's total nonfarm jobs. The pooled line
       weighs large states more; Puerto Rico and the Virgin Islands are drawn but not pooled.
       Florida's and Puerto Rico's mining, logging and construction were not published before 2002

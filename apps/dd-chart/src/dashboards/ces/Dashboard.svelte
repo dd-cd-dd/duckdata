@@ -27,7 +27,7 @@
 <!-- What the data says, then how it is made: the count of jobs, where the jobs are and how widely
   they grow, what they pay and who holds them; then the two things that stand between the payrolls
   and a month's headline, the seasonal adjustment and the sample. -->
-<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-[#191919]">
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">Current Employment Statistics</h1>
     <p class="max-w-4xl text-sm">
@@ -41,7 +41,7 @@
         : ` to ${String(span.year)}`}; an index of how many industries are adding jobs; and the
       share of the survey's sample that had reported.
     </p>
-    <p class="max-w-4xl text-sm text-[#666]">
+    <p class="max-w-4xl text-sm text-secondary">
       The page starts with the count of jobs and its downturns, goes on to which industries hold the
       jobs and how widely they grow, then to pay, hours and who does the work, and ends with how a
       month's number is made: the seasons taken out of it and the sample behind it. Hover any chart

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Frame from "../Frame.svelte";
   import Loaded from "../Loaded.svelte";
@@ -43,10 +43,10 @@
       <p class="text-sm">{caption(households)}</p>
       <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label class="inline-flex items-center gap-2 text-sm">
-          <span class="text-[#666]">Year</span>
+          <span class="text-secondary">Year</span>
           <input
             type="range"
-            class="w-48 accent-[#191919]"
+            class="w-48 accent-ink"
             min={households.first}
             max={households.last}
             step="1"
@@ -59,21 +59,21 @@
           <li class="inline-flex items-center gap-1.5">
             <span
               class="inline-block size-2.5 rounded-full"
-              style:background-color={plotly.categorical[0]}
+              style:background-color={palette.categorical[0]}
             ></span>
             By age of the reference person
           </li>
-          <li class="inline-flex items-center gap-1.5 text-[#666]">
+          <li class="inline-flex items-center gap-1.5 text-secondary">
             <span
               class="inline-block size-2 rounded-full border-[1.5px]"
-              style:border-color={plotly.categorical[0]}
+              style:border-color={palette.categorical[0]}
             ></span>
             age bands in {households.first}, arrows to {year}
           </li>
           <li class="inline-flex items-center gap-1.5">
             <span
               class="inline-block size-2.5 rounded-full"
-              style:background-color={plotly.categorical[1]}
+              style:background-color={palette.categorical[2]}
             ></span>
             By income fifth
           </li>
@@ -106,7 +106,7 @@
             {#if a && b}
               <tr>
                 <td>{g.label}</td>
-                <td class="text-left text-[#666]">{DIMENSIONS[g.dimension]}</td>
+                <td class="text-left text-secondary">{DIMENSIONS[g.dimension]}</td>
                 <td>{from}–{to}</td>
                 <td>{formatPercent(a.mortgage, 0)} → {formatPercent(b.mortgage, 0)}</td>
                 <td>{formatPercent(a.outright, 0)} → {formatPercent(b.outright, 0)}</td>

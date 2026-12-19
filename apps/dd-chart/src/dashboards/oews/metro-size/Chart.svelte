@@ -101,7 +101,7 @@
 </script>
 
 <div
-  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -130,7 +130,7 @@
           y={y(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{formatK(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatK(t)}</text
         >
       {/each}
       {#each X_TICKS as t (t)}
@@ -139,10 +139,10 @@
           x={x(t)}
           y={height - pad.bottom + 16}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatJobs(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatJobs(t)}</text
         >
       {/each}
-      <text x={x(10_000_000)} y={height - 4} text-anchor="end" class="fill-[#666] text-[11px]"
+      <text x={x(10_000_000)} y={height - 4} text-anchor="end" class="fill-secondary text-[11px]"
         >Jobs in the area (log scale) →</text
       >
 
@@ -195,12 +195,12 @@
           stroke-linecap="round"
         />
         <g transform="translate({x(hi) + 8},{y(fitted(f, hi))})">
-          <text dy="-0.2em" class="fill-[#191919] text-[12px] tabular-nums"
+          <text dy="-0.2em" class="fill-ink text-[12px] tabular-nums"
             ><tspan class="font-semibold">{perTenfold(f)}</tspan>{narrow
               ? ""
               : " per 10× jobs"}</text
           >
-          <text dy="1em" class="fill-[#666] text-[11px]">{LEVELS[i]?.label ?? ""}</text>
+          <text dy="1em" class="fill-secondary text-[11px]">{LEVELS[i]?.label ?? ""}</text>
         </g>
       {/each}
 
@@ -215,7 +215,7 @@
           x={bx + 6}
           y={y(b.label)}
           dy="0.32em"
-          class="fill-[#191919] text-[12px] tabular-nums"
+          class="fill-ink text-[12px] tabular-nums"
           stroke={ink.surface}
           stroke-width="3"
           paint-order="stroke"
@@ -231,7 +231,7 @@
             x={x(a.jobs)}
             y={y(a.p90) - 7}
             text-anchor={x(a.jobs) > width - pad.right - 60 ? "end" : "middle"}
-            class="fill-[#4d4d4d] text-[11px]"
+            class="fill-tinted text-[11px]"
             stroke={ink.surface}
             stroke-width="3"
             paint-order="stroke">{firstCity(a.name)}{a.kind === "territory" ? ", PR" : ""}</text
@@ -264,17 +264,17 @@
         top={Math.min(height - 150, Math.max(0, y(active.p90) - 8))}
       >
         <p class="font-semibold">{active.name}</p>
-        <p class="text-[#666]">{kindNote(active)}</p>
+        <p class="text-secondary">{kindNote(active)}</p>
         <dl class="mt-1.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5">
-          <dt class="text-[#666]">Jobs</dt>
+          <dt class="text-secondary">Jobs</dt>
           <dd class="text-right tabular-nums">{formatCount(active.jobs)}</dd>
           {#each LEVELS as l (l.id)}
-            <dt class="inline-flex items-center gap-1.5 text-[#666]">
+            <dt class="inline-flex items-center gap-1.5 text-secondary">
               <span class="inline-block h-0.5 w-3" style:background-color={l.color}></span>{l.label}
             </dt>
             <dd class="text-right font-semibold tabular-nums">{formatDollars(active[l.id])}</dd>
           {/each}
-          <dt class="text-[#666]">90th ÷ 10th</dt>
+          <dt class="text-secondary">90th ÷ 10th</dt>
           <dd class="text-right tabular-nums">{formatTimes(active.p90 / active.p10)}</dd>
         </dl>
       </Tip>

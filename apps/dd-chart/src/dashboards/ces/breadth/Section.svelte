@@ -122,20 +122,20 @@
     </div>
     <div class="font-chart grid gap-x-8 gap-y-6 lg:grid-cols-2">
       <div>
-        <p class="mb-1 text-xs text-[#666]">
+        <p class="mb-1 text-xs text-secondary">
           {spanLabel(span)} diffusion index, {INDUSTRY_NAMES[industry].toLowerCase()}
         </p>
         <Timeline {months} {span} bind:hovered />
       </div>
       <div>
-        <p class="mb-1 text-xs text-[#666]">
+        <p class="mb-1 text-xs text-secondary">
           Index (up) by {noun} added a month{span === 1 ? "" : `, ${String(span)}-month average`} (across)
         </p>
         <Scatter {months} {span} scale={scaleOf(months, span)} {noun} bind:hovered />
       </div>
     </div>
-    <p class="text-sm text-[#666]">{caption(breadth)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(breadth)}</p>
+    <p class="text-xs text-secondary">
       The 1-, 3- and 6-month indexes are seasonally adjusted; BLS publishes the 12-month one
       unadjusted only, so its jobs change is unadjusted too. Manufacturing's industries are among
       total private's. The two newest months are preliminary.

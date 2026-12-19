@@ -48,7 +48,7 @@
 >
   {#snippet children(survey: Survey)}
     <Chart {survey} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Areas are 12-month averages: the dark one is what the first print rests on, the lighter bands
       what arrives in time for the revisions a month and two months later. The thin line is each
       month's own first print, which has moved {survey.jitter.toFixed(1)} points a month on average over
@@ -58,7 +58,7 @@
         : ""}
     </p>
     {@const rows = years(survey)}
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       The table's yearly figures are means of the months that have each rate: a year still closing,
       or with a month missing, averages fewer than twelve.
     </p>

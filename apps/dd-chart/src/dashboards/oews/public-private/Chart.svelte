@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLog, scaleSqrt } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatDollars, formatJobs, formatK, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import { FRAME, NAMED, SIDES, type Occupation, type Sector, type Side } from "./load";
@@ -18,8 +18,8 @@
 
   const sector = $derived(sectors[side]);
   const occupations = $derived(sector.occupations);
-  const MORE = plotly.diverging[9];
-  const LESS = plotly.diverging[1];
+  const MORE = palette.categorical[0];
+  const LESS = palette.categorical[2];
 
   let width = $state(0);
   const narrow = $derived(width < 720);
@@ -160,7 +160,7 @@
 </script>
 
 <div
-  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -197,7 +197,7 @@
           y={y(t)}
           dy="0.32em"
           text-anchor="end"
-          class={["text-[11px] tabular-nums", t === 1 ? "fill-[#191919]" : "fill-[#666]"]}
+          class={["text-[11px] tabular-nums", t === 1 ? "fill-ink" : "fill-secondary"]}
           >{t === 1 ? "same" : formatChange(t)}</text
         >
       {/each}
@@ -207,19 +207,21 @@
           x={x(t)}
           y={height - pad.bottom + 15}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatK(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatK(t)}</text
         >
       {/each}
-      <text x={width - pad.right} y={height - 4} text-anchor="end" class="fill-[#666] text-[11px]"
+      <text
+        x={width - pad.right}
+        y={height - 4}
+        text-anchor="end"
+        class="fill-secondary text-[11px]"
         >Private employers' median annual pay for the occupation (log scale) →</text
       >
-      <text x={pad.left + 6} y={pad.top + 11} class="fill-[#191919] text-[11px] font-medium"
+      <text x={pad.left + 6} y={pad.top + 11} class="fill-ink text-[11px] font-medium"
         >↑ {who} pays more</text
       >
-      <text
-        x={pad.left + 6}
-        y={height - pad.bottom - 6}
-        class="fill-[#191919] text-[11px] font-medium">↓ private employers pay more</text
+      <text x={pad.left + 6} y={height - pad.bottom - 6} class="fill-ink text-[11px] font-medium"
+        >↓ private employers pay more</text
       >
 
       {#each dots as d (d.o.code)}
@@ -240,7 +242,7 @@
           x={o.x + 4}
           y={o.y}
           dy="0.32em"
-          class="fill-[#666] stroke-white stroke-[3px] text-[11px] [paint-order:stroke]"
+          class="fill-secondary stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
           >{o.side}</text
         >
       {/each}
@@ -265,7 +267,7 @@
         <text
           x={cx + 6}
           y={y(1) - 9}
-          class="fill-[#191919] stroke-white stroke-[3px] text-[11px] font-medium [paint-order:stroke]"
+          class="fill-ink stroke-page stroke-[3px] text-[11px] font-medium [paint-order:stroke]"
           >crosses at {formatK(sector.crossover)}</text
         >
       {/if}
@@ -276,9 +278,9 @@
           y={l.y}
           dy="0.32em"
           text-anchor={l.anchor}
-          class="fill-[#4d4d4d] stroke-white stroke-[3px] text-[11px] [paint-order:stroke]"
+          class="fill-tinted stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
           >{l.text}
-          <tspan class="fill-[#191919] font-medium">{formatChange(l.o.ratio)}</tspan></text
+          <tspan class="fill-ink font-medium">{formatChange(l.o.ratio)}</tspan></text
         >
       {/each}
 
@@ -305,10 +307,10 @@
         <p class="font-semibold">{tip.o.name}</p>
         <p class="mt-1">
           <span class="font-semibold tabular-nums">{formatChange(tip.o.ratio)}</span>
-          <span class="text-[#666]">{who} against private, median pay</span>
+          <span class="text-secondary">{who} against private, median pay</span>
         </p>
         <table class="mt-1 w-full tabular-nums">
-          <thead class="text-[#666]">
+          <thead class="text-secondary">
             <tr
               ><th></th><th class="text-right font-normal">Median</th><th
                 class="text-right font-normal">Jobs</th

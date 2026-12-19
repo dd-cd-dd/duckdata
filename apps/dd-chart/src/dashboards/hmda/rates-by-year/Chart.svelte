@@ -3,7 +3,7 @@
   // year's 30-year loans at it, all rows on one rate axis and one share scale. Under each row a bar
   // spans the middle half of the year's rates, with a dot at the median.
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCount, formatPercent, ordinal } from "../format";
   import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
@@ -30,8 +30,8 @@
   } = $props();
 
   const PAINT: Readonly<Record<Kind, string>> = {
-    eighth: plotly.categorical[0],
-    under: plotly.categorical[1],
+    eighth: palette.categorical[0],
+    under: palette.categorical[2],
     other: ink.axis,
   };
   // Drawn under first, so the two named kinds sit on top of the residue.

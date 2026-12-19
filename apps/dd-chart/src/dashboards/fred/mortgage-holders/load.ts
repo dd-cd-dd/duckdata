@@ -1,6 +1,6 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 
 /** Each holder's share of the total, or its dollars. */
 export type Measure = "share" | "dollars";
@@ -56,7 +56,7 @@ export const BANDS: readonly Band[] = [
     label: "Banks and thrifts",
     lines: ["Banks and thrifts"],
     gloss: "Private depository institutions: commercial banks, savings institutions, credit unions",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
     holders: [{ id: "BOGZ1FL703065105Q", name: "Private depository institutions" }],
   },
   {
@@ -64,7 +64,7 @@ export const BANDS: readonly Band[] = [
     label: "Life insurers",
     lines: ["Life insurers"],
     gloss: "Life insurance companies",
-    fill: plotly.categorical[2],
+    fill: palette.categorical[3],
     holders: [{ id: "BOGZ1FL543065105Q", name: "Life insurance companies" }],
   },
   {
@@ -72,7 +72,7 @@ export const BANDS: readonly Band[] = [
     label: "Households",
     lines: ["Households"],
     gloss: "Households and nonprofits: mostly sellers who financed the buyer themselves",
-    fill: plotly.categorical[4],
+    fill: palette.categorical[1],
     holders: [{ id: "BOGZ1FL153065103Q", name: "Households and nonprofits" }],
   },
   {
@@ -96,7 +96,7 @@ export const BANDS: readonly Band[] = [
     label: "Private-label securities",
     lines: ["Private-label"],
     gloss: "Issuers of asset-backed securities: pools with no government or GSE guarantee",
-    fill: plotly.categorical[3],
+    fill: palette.categorical[4],
     holders: [{ id: "BOGZ1FL673065105Q", name: "Issuers of asset-backed securities" }],
   },
   {
@@ -105,7 +105,7 @@ export const BANDS: readonly Band[] = [
     lines: ["Fannie, Freddie", "and agency pools"],
     gloss:
       "GSEs and agency- and GSE-backed pools: Fannie Mae, Freddie Mac, the Home Loan Banks, Ginnie Mae pools",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
     holders: [{ id: "BOGZ1FL423065105Q", name: "GSEs and agency pools" }],
   },
 ];

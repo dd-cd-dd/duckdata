@@ -30,7 +30,7 @@
 <!-- The order is the argument: where the jobs are; how downturns and recoveries spread across
      places; what each place does; what the work pays, by industry and then by place; and the
      calendar the unadjusted figures keep. -->
-<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-[#191919]">
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">State and metro employment</h1>
     <p class="max-w-4xl text-sm">
@@ -39,7 +39,7 @@
       employees.
       {#await extent then sentence}{sentence}{/await}
     </p>
-    <p class="max-w-4xl text-sm text-[#666]">
+    <p class="max-w-4xl text-sm text-secondary">
       Read down the page: where the jobs are, how downturns and recoveries spread, what each place
       does for a living, what the work pays, and the calendar the unadjusted figures keep. Hover a
       mark for its figures; every chart has a table view beneath it.

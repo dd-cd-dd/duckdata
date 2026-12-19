@@ -67,7 +67,7 @@
         <Trend {data} />
       </div>
     </div>
-    <p class="text-sm text-[#666]">{caption(data)}</p>
+    <p class="text-sm text-secondary">{caption(data)}</p>
     <TableView summary="{data.parts.length} industries">
       <thead class={TABLE.head}>
         <tr>
@@ -82,12 +82,12 @@
       <tbody>
         {#each data.parts.toSorted((a, b) => multiple(b) - multiple(a)) as p (p.key)}
           <tr
-            class="{TABLE.row} {p.key === pointed ? 'bg-[#ececec]' : ''}"
+            class="{TABLE.row} {p.key === pointed ? 'bg-track' : ''}"
             onpointerenter={() => (pointed = p.key)}
             onpointerleave={() => (pointed = "")}
           >
             <td class={TABLE.td}>{p.name}</td>
-            <td class="{TABLE.td} whitespace-nowrap text-[#666]">{p.supersector.name}</td>
+            <td class="{TABLE.td} whitespace-nowrap text-secondary">{p.supersector.name}</td>
             <td class={TABLE.num}>{formatCount(p.before)}</td>
             <td class={TABLE.num}>{formatCount(p.after)}</td>
             <td class={TABLE.num}>{formatSignedCount(p.after - p.before)}</td>

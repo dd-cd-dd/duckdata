@@ -50,13 +50,13 @@
       KINDS.some((k) => c.lines.get(k.key)?.some((b) => b.bin === band.bin)),
     )}
     <Chart costs={c} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       In dollars, conventional and VA costs climb far slower than the loan (the dashed curve keeps
       the share a $100K loan pays), so as a share of the loan they fall away. FHA is the exception:
       its upfront insurance premium, 1.75% of the loan, is a closing cost, so its share levels off
       near 3%. Hover a panel for each type's middle half.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Total loan costs are what the borrower paid of the Closing Disclosure's lender, third-party
       and title charges (boxes A to C): not taxes, prepaid interest or escrow, nor what a seller
       paid. Loan amounts are filed to the nearest $10,000. Of {formatCompact(c.loans)} originated first-lien

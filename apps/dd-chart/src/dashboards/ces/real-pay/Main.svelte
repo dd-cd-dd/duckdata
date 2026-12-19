@@ -3,7 +3,7 @@
   // weekly hours and real weekly pay, which is the product of the other two.
   import { Axis, Chart, Svg, Tooltip } from "layerchart";
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatDollars, formatHours } from "../format";
   import Tip, { ROOT } from "../Tip.svelte";
   import { index, type RealPay, type Year } from "./model";
@@ -12,9 +12,9 @@
 
   type Measure = "weekly" | "hourly" | "hours";
   const COLOR: Readonly<Record<Measure, string>> = {
-    weekly: plotly.categorical[0],
-    hourly: plotly.categorical[1],
-    hours: plotly.categorical[2],
+    weekly: palette.categorical[0],
+    hourly: palette.categorical[2],
+    hours: palette.categorical[3],
   };
   const SERIES: readonly { readonly key: Measure; readonly label: string }[] = [
     { key: "weekly", label: "Weekly pay" },

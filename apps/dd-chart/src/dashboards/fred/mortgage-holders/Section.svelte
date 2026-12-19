@@ -95,9 +95,9 @@
       </ul>
       <Chart {holdings} {measure} />
       {#if note !== ""}
-        <p class="text-sm text-[#666]">{note}</p>
+        <p class="text-sm text-secondary">{note}</p>
       {/if}
-      <p class="text-xs text-[#666]">
+      <p class="text-xs text-secondary">
         Twelve Z.1 sectors that sum exactly to the All Sectors total every quarter; "Others" folds
         seven that never held more than about 5%. Year-ends only before 1952. GSEs and pools are
         taken together, so the 2010 move of pools onto Fannie's and Freddie's balance sheets draws

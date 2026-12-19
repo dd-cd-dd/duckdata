@@ -153,10 +153,7 @@
         <tbody>
           {#each listed as p (p.key)}
             <tr
-              class={[
-                TABLE.row,
-                p.key === selected ? "bg-[#ececec] font-medium" : "hover:bg-[#f5f5f5]",
-              ]}
+              class={[TABLE.row, p.key === selected ? "bg-track font-medium" : "hover:bg-wash"]}
               onpointerenter={() => (pointed = p.key)}
               onpointerleave={() => (pointed = "")}
             >

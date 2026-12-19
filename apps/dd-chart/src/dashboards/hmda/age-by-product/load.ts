@@ -1,6 +1,6 @@
 import type { Int64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { loadLatestYear } from "../data";
 
 /** The public age bands of the first applicant, youngest first (sort by this list, never as text). */
@@ -54,13 +54,13 @@ export const PRODUCTS: readonly Product[] = [
     key: "purchase",
     label: "Home purchase",
     gloss: "Closed-end loans to buy a home",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
   {
     key: "refinance",
     label: "Refinance",
     gloss: "Closed-end refinancing that takes out no more than is owed",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
   },
   {
     key: "other",
@@ -72,19 +72,19 @@ export const PRODUCTS: readonly Product[] = [
     key: "cashout",
     label: "Cash-out refinance",
     gloss: "Closed-end refinancing that takes out cash; where it starts is each lender's own rule",
-    fill: plotly.categorical[4],
+    fill: palette.categorical[1],
   },
   {
     key: "line",
     label: "Home-equity line",
     gloss: "Open-end lines of credit secured by the home, whatever they are drawn for",
-    fill: plotly.categorical[3],
+    fill: palette.categorical[4],
   },
   {
     key: "reverse",
     label: "Reverse mortgage",
     gloss: "Loans paid out to the owner, repaid when the home is sold; for owners of 62 and over",
-    fill: plotly.categorical[2],
+    fill: palette.categorical[3],
   },
 ];
 

@@ -55,16 +55,10 @@
     <p class="text-sm">{takeaway(data)}</p>
     <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
       <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <legend class="float-left mr-1 text-[#666]">Show</legend>
+        <legend class="float-left mr-1 text-secondary">Show</legend>
         {#each VIEWS as v (v.value)}
           <label class="inline-flex cursor-pointer items-center gap-1.5">
-            <input
-              type="radio"
-              class="accent-[#191919]"
-              name={id}
-              value={v.value}
-              bind:group={view}
-            />
+            <input type="radio" class="accent-ink" name={id} value={v.value} bind:group={view} />
             {v.label}
           </label>
         {/each}
@@ -82,7 +76,7 @@
       </div>
     </div>
     <Chart {data} {view} />
-    <p class="text-sm text-[#666]">{caption(data)}</p>
+    <p class="text-sm text-secondary">{caption(data)}</p>
     <TableView summary="{formatCount(data.metros.length)} metros">
       <thead class={TABLE.head}>
         <tr>

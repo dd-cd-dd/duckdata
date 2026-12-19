@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { scaleLinear } from "d3-scale";
-  import { plotly } from "../../../palette";
+  import { change } from "../../../palette";
   import { formatCount, formatPercent, formatTimes } from "../format";
   import Tip from "../Tip.svelte";
   import { FLOOR, type Grid } from "./load";
@@ -12,12 +11,8 @@
    * that DC alone (legal 7.1×, farming 0.06×) would take the whole scale. The tooltip has the value.
    */
   const CLAMP = 1;
-  const stops = plotly.diverging.map((_, i, all) => -CLAMP + (2 * CLAMP * i) / (all.length - 1));
-  const ramp = scaleLinear<string>()
-    .domain(stops)
-    .range([...plotly.diverging])
-    .clamp(true);
-  const fill = (lq: number): string => ramp(Math.log2(lq));
+  const fill = (lq: number): string => change((10 * Math.log2(lq)) / CLAMP);
+  const STOPS = Array.from({ length: 21 }, (_, i) => change(i - 10));
 
   let width = $state(0);
   /** The signature column needs room; below this it lives in the tooltip only. */
@@ -75,13 +70,15 @@
 >
   <div role="row" class="contents">
     <div role="columnheader" class="flex flex-col justify-end pr-2 pb-2">
-      <p class="mb-1 text-[11px] leading-tight text-[#666]">Share of jobs against the nation's</p>
+      <p class="mb-1 text-[11px] leading-tight text-secondary">
+        Share of jobs against the nation's
+      </p>
       <div
         class="h-2.5 w-full max-w-28 rounded-sm"
-        style:background="linear-gradient(to right, {plotly.diverging.join(', ')})"
+        style:background="linear-gradient(to right, {STOPS.join(', ')})"
         aria-hidden="true"
       ></div>
-      <div class="flex max-w-28 justify-between text-[10px] text-[#666] tabular-nums">
+      <div class="flex max-w-28 justify-between text-[10px] text-secondary tabular-nums">
         <span>½×</span><span>1×</span><span>2×</span>
       </div>
     </div>
@@ -90,13 +87,13 @@
         <span
           class={[
             "absolute bottom-1.5 left-1/2 -translate-x-1/2 rotate-180 text-[11px] whitespace-nowrap [writing-mode:vertical-rl]",
-            active?.col === col ? "font-semibold text-[#191919]" : "text-[#4d4d4d]",
+            active?.col === col ? "font-semibold text-ink" : "text-tinted",
           ]}>{g.short}</span
         >
       </div>
     {/each}
     {#if wide}
-      <div role="columnheader" class="flex items-end pb-1.5 pl-3 text-[11px] text-[#666]">
+      <div role="columnheader" class="flex items-end pb-1.5 pl-3 text-[11px] text-secondary">
         Signature occupation: the most concentrated, of those with {formatCount(FLOOR)}+ jobs
       </div>
     {/if}
@@ -108,7 +105,7 @@
       <!-- What the run of states below has in common: the groups it averages most above 1×. -->
       <p
         class={[
-          "col-span-full truncate text-[11px] leading-4 text-[#666]",
+          "col-span-full truncate text-[11px] leading-4 text-secondary",
           row === 0 ? "" : block.city ? "mt-4" : "mt-2.5",
         ]}
       >
@@ -118,7 +115,7 @@
           Close to the national mix
         {:else}
           <span
-            >More: <span class="text-[#4d4d4d]"
+            >More: <span class="text-tinted"
               >{block.leans.map((l) => l.group.short).join(" · ")}</span
             ></span
           >
@@ -141,7 +138,7 @@
           class={[
             "h-[15px] rounded-[2px]",
             "mt-[2px]",
-            here && active?.col === col ? "outline-2 outline-[#191919]" : "",
+            here && active?.col === col ? "outline-2 outline-ink" : "",
           ]}
           style:background={fill(c.lq)}
           onpointerenter={() => {
@@ -162,7 +159,7 @@
         >
           {#if sig}
             <span class="truncate" title={sig.name}>{sig.name}</span>
-            <span class="shrink-0 text-[#666] tabular-nums">{formatTimes(sig.lq, 2)}</span>
+            <span class="shrink-0 text-secondary tabular-nums">{formatTimes(sig.lq, 2)}</span>
           {/if}
         </div>
       {/if}
@@ -181,7 +178,7 @@
         nationally ({formatCount(cell.jobs)} jobs).
       </p>
       {#if cell.top}
-        <p class="mt-1.5 text-[#4d4d4d]">
+        <p class="mt-1.5 text-tinted">
           The group's most concentrated occupation here: {cell.top.name}, {formatTimes(
             cell.top.lq,
             2,
@@ -189,7 +186,7 @@
         </p>
       {/if}
       {#if !wide && place.signature && place.signature.code !== cell.top?.code}
-        <p class="mt-1.5 text-[#4d4d4d]">
+        <p class="mt-1.5 text-tinted">
           {place.name}'s signature occupation: {place.signature.name}, {formatTimes(
             place.signature.lq,
             2,

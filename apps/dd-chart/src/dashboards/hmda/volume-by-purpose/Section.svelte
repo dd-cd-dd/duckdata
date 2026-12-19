@@ -93,14 +93,14 @@
     {/if}
     <Chart {columns} waiting={failed === ""} />
   {/if}
-  <p class="min-h-5 text-sm text-[#666]">
+  <p class="min-h-5 text-sm text-secondary">
     {#if reading !== undefined && loaded.length > 0}
       Reading {reading}'s loans ({loaded.length + 1} of {columns.length} years)…
     {:else if done}
       {caption()} Hover a year, or focus the chart and use the arrow keys, for its numbers.
     {/if}
   </p>
-  <p class="text-xs text-[#666]">
+  <p class="text-xs text-secondary">
     Originated loans only: a loan bought from another lender would count twice. Where plain
     refinancing ends and cash-out begins is each lender's own rule. {unstated > 0
       ? `${formatCompact(unstated)} originations with no purpose given are in the grey band.`

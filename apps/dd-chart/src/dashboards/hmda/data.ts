@@ -1,6 +1,6 @@
 import type { Float64, Int32 } from "apache-arrow";
 import { fetched } from "../../access";
-import { ink, plotly } from "../../palette";
+import { ink, palette } from "../../palette";
 import { formatPercent } from "./format";
 
 // What more than one chart shares: the years the lake holds, read once per page from the filers
@@ -89,7 +89,7 @@ export const LENDER_KINDS: Readonly<
     plural: "Non-bank lenders",
     gloss:
       "Mortgage companies and other lenders that take no deposits, including those a bank owns",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
   },
   bank: {
     label: "Bank",
@@ -101,7 +101,7 @@ export const LENDER_KINDS: Readonly<
     label: "Credit union",
     plural: "Credit unions",
     gloss: "Credit unions, of every size",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
 };
 export const LENDER_KIND_ORDER: readonly LenderKind[] = ["nonbank", "bank", "credit_union"];

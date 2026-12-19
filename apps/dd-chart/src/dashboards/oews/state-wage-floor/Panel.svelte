@@ -144,7 +144,7 @@
 <figure class="min-w-0 space-y-1">
   <figcaption class="text-sm">
     <p class="font-medium">{title}</p>
-    <p class="text-[#666]">
+    <p class="text-secondary">
       Highest state ÷ lowest: {widths.map((w) => `${w.ratio} in ${String(w.year)}`).join(", ")}
     </p>
   </figcaption>
@@ -247,7 +247,7 @@
           <p class="font-semibold">{picked.name}, May {pointed.year}</p>
           <table class="mt-1 w-full tabular-nums">
             <thead>
-              <tr class="text-[#666]">
+              <tr class="text-secondary">
                 <th></th>
                 <th class="text-right font-normal">State</th>
                 <th class="pl-3 text-right font-normal">US</th>
@@ -258,19 +258,19 @@
                 <tr class={["whitespace-nowrap", m === measure && "font-semibold"]}>
                   <td>{label}</td>
                   <td class="pl-3 text-right">{formatHourly(tipPoint[m])}</td>
-                  <td class="pl-3 text-right text-[#666]"
+                  <td class="pl-3 text-right text-secondary"
                     >{nationAt ? formatHourly(nationAt[m]) : "–"}</td
                   >
                 </tr>
               {/each}
             </tbody>
           </table>
-          <p class="mt-1 text-[#666]">
+          <p class="mt-1 text-secondary">
             {standing(rank, floor.states.length)}
             {measure === "p10" ? "floor" : "median"} of {floor.states.length} states
           </p>
           {#if first && pointed.year !== floor.from}
-            <p class="mt-1 text-[#666]">
+            <p class="mt-1 text-secondary">
               Since {floor.from}: floor {formatChange(tipPoint.p10 / first.p10)}, median
               {formatChange(tipPoint.median / first.median)}
             </p>

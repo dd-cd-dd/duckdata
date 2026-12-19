@@ -31,13 +31,13 @@ export function nodeLine(node: LakeNode): string {
 }
 
 /** The `classes` prop of every LayerChart Tooltip.Root in the lake dashboard. */
-export const TIP = { container: "bg-white! text-[#191919]" } as const;
+export const TIP = { container: "bg-page! text-ink" } as const;
 
 /** Table-view classes: hairline rows, numbers right-aligned in tabular figures, nothing wraps. */
 export const TABLE = {
   table: "w-full border-collapse text-[13px]",
-  head: "border-b border-[#c2c2c2]",
-  row: "border-b border-[#e7e7e7]",
+  head: "border-b border-axis",
+  row: "border-b border-hairline",
   th: "px-2 py-1.5 text-left font-medium whitespace-nowrap",
   thNum: "px-2 py-1.5 text-right font-medium whitespace-nowrap",
   td: "px-2 py-1.5 whitespace-nowrap",
@@ -47,8 +47,8 @@ export const TABLE = {
 /** Section copy classes, in the order a section shows them (spec S6). */
 export const COPY = {
   takeaway: "text-sm",
-  caption: "text-sm text-[#666]",
-  note: "text-xs text-[#666]",
+  caption: "text-sm text-secondary",
+  note: "text-xs text-secondary",
   failed: "text-sm text-red-700",
 } as const;
 

@@ -40,10 +40,10 @@
         {takeaway(history, moves)}
       </p>
       <Chart {history} {moves} />
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         {EXEMPLARS.find((e) => e.id === history.id)?.note ?? ""}
       </p>
-      <p class="text-xs text-[#666]">
+      <p class="text-xs text-secondary">
         Each line is the latest publication of its calendar year, and holds every date as that
         publication last stated it; a date withdrawn then is left out, never drawn as zero. ALFRED's
         record of the series starts {formatDay(history.firstArchived)}, and values it already held

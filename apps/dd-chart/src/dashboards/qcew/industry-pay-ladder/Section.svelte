@@ -55,8 +55,8 @@
       {/each}
     </ul>
     <Chart {ladder} />
-    <p class="text-sm text-[#666]">{caption(ladder)}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption(ladder)}</p>
+    <p class="text-xs text-secondary">
       {ladder.year}{ladder.preliminary ? " (preliminary)" : ""} annual averages, private employers only,
       nominal dollars. Pay per job is total wages over average jobs, full- and part-time alike, so it
       is not a wage rate. Left out: {formatCompact(ladder.unclassified)} jobs in unclassified establishments.

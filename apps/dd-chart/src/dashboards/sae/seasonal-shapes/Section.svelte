@@ -29,7 +29,7 @@
     <p class="text-sm">{takeaway(seasons)}</p>
     <Ramp low="−{whole}% or lower" high="+{whole}% or higher, against the adjusted level" />
     <Chart {seasons} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Metros are grouped by how alike their years are, not by name or place, and run from
       summer-heavy at the top to summer-light at the bottom: summer-tourism places from Cape Cod to
       Alaska; a milder summer bulge across much of the North; the commonest shape, a January low and

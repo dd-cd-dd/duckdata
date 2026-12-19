@@ -14,10 +14,10 @@
 </script>
 
 <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-  <legend class="float-left mr-1 text-[#666]">{label}</legend>
+  <legend class="float-left mr-1 text-secondary">{label}</legend>
   {#each options as option (option.value)}
     <label class="inline-flex cursor-pointer items-center gap-1.5">
-      <input type="radio" class="accent-[#191919]" {name} value={option.value} bind:group={value} />
+      <input type="radio" class="accent-ink" {name} value={option.value} bind:group={value} />
       {option.label}
     </label>
   {/each}

@@ -2,7 +2,7 @@
   // One supersector: every unit's change in share since the first year, the 50 states and DC in
   // black, the chosen unit in blue. The pointer picks the nearest line at its year.
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
@@ -35,7 +35,7 @@
 
   const HEIGHT = 170;
   const pad = { top: 6, right: 24, bottom: 18, left: 46 };
-  const BLUE = plotly.categorical[0];
+  const BLUE = palette.categorical[0];
   let width = $state(0);
   const xs = $derived(
     scaleLinear()
@@ -107,7 +107,7 @@
 <figure class="m-0 min-w-0">
   <figcaption class="mb-0.5 pl-[46px]">
     <span class="block truncate text-[13px] font-medium">{panel.name}</span>
-    <span class="block text-xs text-[#666] tabular-nums"
+    <span class="block text-xs text-secondary tabular-nums"
       >{formatPercent(panel.nation.first)} → {formatPercent(panel.nation.last)} · {panel.nation
         .last >= panel.nation.first
         ? `rose in ${String(panel.rose)}`
@@ -251,7 +251,7 @@
         ]}
       >
         {#if tipLine.filled}
-          <p class="mt-1 text-[#666]">Early years are the total less the other nine sectors.</p>
+          <p class="mt-1 text-secondary">Early years are the total less the other nine sectors.</p>
         {/if}
       </Tip>
     {/if}

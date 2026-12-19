@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear, scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatAmount, formatChange, formatCount } from "../format";
   import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
@@ -137,7 +137,7 @@
       ? `${picked.name}: ${formatChange(picked.change)} records, ${formatCount(picked.from.records)} in ${String(FROM)} and ${formatCount(picked.to.records)} in ${String(TO)}; median value ${formatAmount(picked.from.value)} then ${formatAmount(picked.to.value)}`
       : "",
   );
-  const DOT = plotly.categorical[0];
+  const DOT = palette.categorical[0];
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -173,7 +173,7 @@
           y={y(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{formatChange(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatChange(t)}</text
         >
       {/each}
       {#each xTicks as t (t)}
@@ -181,13 +181,16 @@
           x={x(t)}
           y={height - pad.bottom + 15}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatAmount(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatAmount(t)}</text
         >
       {/each}
-      <text x={width - pad.right} y={height - 4} text-anchor="end" class="fill-[#666] text-[11px]"
-        >Median property value in {FROM} (log scale) →</text
+      <text
+        x={width - pad.right}
+        y={height - 4}
+        text-anchor="end"
+        class="fill-secondary text-[11px]">Median property value in {FROM} (log scale) →</text
       >
-      <text x={pad.left + 4} y={pad.top + 10} class="fill-[#666] text-[11px]"
+      <text x={pad.left + 4} y={pad.top + 10} class="fill-secondary text-[11px]"
         >Change in records, {FROM} to {TO}</text
       >
       <line {...fit} stroke={ink.axis} stroke-width="2" stroke-linecap="round" />
@@ -210,10 +213,7 @@
             y={at.y}
             dy="0.35em"
             text-anchor="middle"
-            class={[
-              "text-[11px]",
-              picked === s ? "fill-[#191919] font-semibold" : "fill-[#4d4d4d]",
-            ]}
+            class={["text-[11px]", picked === s ? "fill-ink font-semibold" : "fill-tinted"]}
             opacity={picked && picked !== s ? 0.35 : 1}>{s.code}</text
           >
         {/if}
@@ -229,7 +229,7 @@
       title="{picked.name} · {picked.code}"
     >
       <table>
-        <thead class="text-[#666]">
+        <thead class="text-secondary">
           <tr>
             <th></th>
             <th class="pl-3 text-right font-normal">{FROM}</th>

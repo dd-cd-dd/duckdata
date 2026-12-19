@@ -1,5 +1,5 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { formatCount, shortRelease } from "../format";
 import { scan } from "../scan";
 
@@ -24,17 +24,17 @@ export const FREQUENCIES: readonly {
   readonly days: number;
   readonly color: string;
 }[] = [
-  { id: "D", label: "Daily", period: "day", days: 1, color: plotly.categorical[0] },
-  { id: "W", label: "Weekly", period: "week", days: 7, color: plotly.categorical[1] },
-  { id: "M", label: "Monthly", period: "month", days: 365.25 / 12, color: plotly.categorical[2] },
+  { id: "D", label: "Daily", period: "day", days: 1, color: palette.categorical[0] },
+  { id: "W", label: "Weekly", period: "week", days: 7, color: palette.categorical[2] },
+  { id: "M", label: "Monthly", period: "month", days: 365.25 / 12, color: palette.categorical[3] },
   {
     id: "Q",
     label: "Quarterly",
     period: "quarter",
     days: 365.25 / 4,
-    color: plotly.categorical[3],
+    color: palette.categorical[4],
   },
-  { id: "A", label: "Annual", period: "year", days: 365.25, color: plotly.categorical[4] },
+  { id: "A", label: "Annual", period: "year", days: 365.25, color: palette.categorical[1] },
 ];
 
 const CADENCES: readonly Cadence[] = [

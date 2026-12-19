@@ -1,19 +1,18 @@
 // Classes and placement every chart's markup shares.
 
 /** The focus ring of every chart that takes the keyboard. */
-export const FOCUS =
-  "block outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]";
+export const FOCUS = "block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink";
 
 /** Table-view classes: hairline rows, numbers right-aligned in tabular figures. */
 export const TABLE = {
-  head: "border-b border-[#c2c2c2]",
-  row: "border-b border-[#e7e7e7]",
+  head: "border-b border-axis",
+  row: "border-b border-hairline",
   th: "px-2 py-1.5 text-left font-medium",
   thNum: "px-2 py-1.5 text-right font-medium",
   td: "px-2 py-1",
   num: "px-2 py-1 text-right tabular-nums",
   /** A figure's share or base after it, in the secondary ink. */
-  aside: "text-[#666]",
+  aside: "text-secondary",
 } as const;
 
 /** One line of a tooltip: "Denial rate" · "14%"; a strong one is the figure the chart plots. */

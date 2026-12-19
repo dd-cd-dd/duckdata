@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
 /** What was applied for: a row of the chart. */
@@ -92,18 +92,18 @@ export interface Plotted extends Group {
  */
 export const GROUPS: readonly Plotted[] = [
   { key: "White", label: "White", long: "White, not Hispanic", fill: ink.primary },
-  { key: "Asian", label: "Asian", long: "Asian, not Hispanic", fill: plotly.categorical[2] },
+  { key: "Asian", label: "Asian", long: "Asian, not Hispanic", fill: palette.categorical[3] },
   {
     key: "Hispanic or Latino",
     label: "Hispanic",
     long: "Hispanic or Latino, any race",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
   },
   {
     key: "Black or African American",
     label: "Black",
     long: "Black, not Hispanic",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
 ];
 

@@ -34,13 +34,13 @@
           </div>
         {/each}
       </div>
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         Each line is a kind of borrower, measured against the best-priced one, so the market's own
         swings drop out. The low-score lines have sunk toward the rest since 2019, and FHA and jumbo
         have crossed the grey conforming line in opposite directions. VA loans are cheapest
         throughout.
       </p>
-      <p class="text-xs text-[#666]">
+      <p class="text-xs text-secondary">
         Conforming is every conforming loan together. A basis point is 0.01 percentage point. The
         15-year conforming index (about 60 bp below; it prices the term, not the borrower) and the
         non-adjusted conforming index are left out.
@@ -59,7 +59,7 @@
         {#each spreads.panels as panel (panel.title)}
           <tbody>
             <tr>
-              <th colspan={spreads.years.length + 1} class="text-[#666]">{panel.title}</th>
+              <th colspan={spreads.years.length + 1} class="text-secondary">{panel.title}</th>
             </tr>
             {#each panel.lines as line (line.id)}
               <tr>

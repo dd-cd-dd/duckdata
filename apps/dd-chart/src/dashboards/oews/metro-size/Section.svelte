@@ -29,23 +29,23 @@
   {#snippet children(size: Size)}
     <p class="text-sm">{takeaway(size)}</p>
     <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-      <li class="inline-flex items-center gap-1.5 text-[#666]">
-        <span class="inline-block size-2 rounded-full border border-[#8c8c8c]"></span>
+      <li class="inline-flex items-center gap-1.5 text-secondary">
+        <span class="inline-block size-2 rounded-full border border-mixed"></span>
         Non-metro area
       </li>
-      <li class="inline-flex items-center gap-1.5 text-[#666]">
+      <li class="inline-flex items-center gap-1.5 text-secondary">
         <span class="inline-block size-2 rounded-full" style:background-color={ink.mixed}></span>
         Puerto Rico, Guam, Virgin Islands
       </li>
     </ul>
     <Chart {size} bind:pointed />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       The three clouds fan apart to the right: the 90th-percentile line climbs more than twice as
       steeply as the 10th, so the biggest metros are both better paid and more unequal (the brackets
       measure the gap between the lines). Non-metro areas (hollow) follow no such slope; their size
       is only how BLS grouped rural counties.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Wage-and-salary jobs (no self-employed), not population; nominal pay, with no allowance for
       local prices, so this is pay, not living standards. Lines are least-squares fits of log pay on
       log jobs over the {formatCount(size.areas.filter((a) => a.kind === "metro").length)} metros outside
@@ -66,12 +66,12 @@
       <tbody>
         {#each size.areas as a (a.code)}
           <tr
-            class={a.code === pointed ? "bg-[#ececec]" : ""}
+            class={a.code === pointed ? "bg-track" : ""}
             onpointerenter={() => (pointed = a.code)}
             onpointerleave={() => (pointed = "")}
           >
             <td>
-              {a.name}{#if a.kind !== "metro"}<span class="text-[#666]">
+              {a.name}{#if a.kind !== "metro"}<span class="text-secondary">
                   · {a.kind === "nonmetro" ? "non-metro" : "territory"}</span
                 >{/if}
             </td>

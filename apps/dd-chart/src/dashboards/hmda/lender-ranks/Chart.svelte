@@ -158,7 +158,7 @@
       onblur={() => (pick = undefined)}
       {onkeydown}
     >
-      <text x={4} y={10} class="fill-[#666] text-[11px]">Rank</text>
+      <text x={4} y={10} class="fill-secondary text-[11px]">Rank</text>
       {#each yTicks as t (t)}
         <line x1={pad.left} x2={x(last)} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
         <text
@@ -166,7 +166,7 @@
           y={y(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{t}</text
+          class="fill-secondary text-[11px] tabular-nums">{t}</text
         >
       {/each}
       {#each years as yr (yr)}
@@ -174,7 +174,7 @@
           x={x(yr)}
           y={height - pad.bottom + 18}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums"
+          class="fill-secondary text-[11px] tabular-nums"
           >{narrow && yr !== first && yr !== last ? `’${String(yr).slice(2)}` : yr}</text
         >
       {/each}
@@ -208,10 +208,10 @@
           class={[
             "text-[12px]",
             picked === label.lender
-              ? "fill-[#191919] font-semibold"
+              ? "fill-ink font-semibold"
               : label.lender.lead
-                ? "fill-[#191919]"
-                : "fill-[#8c8c8c]",
+                ? "fill-ink"
+                : "fill-mixed",
           ]}
           opacity={picked === undefined || picked === label.lender ? 1 : 0.35}
           >{label.lender.label}</text
@@ -240,7 +240,7 @@
             x={x(f.year)}
             y={y(f.rank) - 10}
             text-anchor="middle"
-            class="fill-[#191919] text-[11px] font-semibold tabular-nums"
+            class="fill-ink text-[11px] font-semibold tabular-nums"
             stroke={ink.surface}
             stroke-width="3"
             paint-order="stroke">{f.rank}</text
@@ -263,7 +263,7 @@
         : 'Non-bank lender'} · supervised by {AGENCIES[pickedFiling.agency]}"
     >
       <table>
-        <thead class="text-[#666]">
+        <thead class="text-secondary">
           <tr>
             <th class="pr-3 text-left font-normal">Year</th>
             <th class="pr-3 text-right font-normal">Rank</th>
@@ -281,14 +281,14 @@
                 <td class="pr-3 text-right">{formatCount(f.records)}</td>
                 <td class="text-right">{formatShare(f.records / yr.records)}</td>
               {:else}
-                <td class="text-right text-[#666]" colspan="3">did not file</td>
+                <td class="text-right text-secondary" colspan="3">did not file</td>
               {/if}
             </tr>
           {/each}
         </tbody>
       </table>
       {#if others.length > 0}
-        <p class="mt-1.5 max-w-72 whitespace-normal text-[#666]">Filed as {others.join(", ")}</p>
+        <p class="mt-1.5 max-w-72 whitespace-normal text-secondary">Filed as {others.join(", ")}</p>
       {/if}
     </Tip>
   {/if}

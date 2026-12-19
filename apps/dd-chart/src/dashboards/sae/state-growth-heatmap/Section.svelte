@@ -32,7 +32,7 @@
     <p class="text-sm">{takeaway(heatmap)}</p>
     <Ramp low="−{whole}% or worse" high="+{whole}% or better" />
     <Chart {heatmap} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Rows are ordered by how alike their histories are, not by name or region: neighbours rose and
       fell together, and gaps split them into groups. A full pink column is a national recession; a
       pink run inside one group is a regional bust, like the oil states in 1986 and 1987 or New

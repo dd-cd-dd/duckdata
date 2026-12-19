@@ -23,7 +23,7 @@
   come last: they bring the page back to its main trend, the rise of pay at the bottom, and theirs
   is the one heavy read (every May of the state table), which no other chart then waits behind.
 -->
-<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-[#191919]">
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">Occupational Employment and Wage Statistics</h1>
     <p class="max-w-4xl text-sm">
@@ -36,7 +36,7 @@
         )} detailed occupations, the median job paying {formatDollars(o.all.median)} a year.
       {/await}
     </p>
-    <p class="max-w-4xl text-sm text-[#666]">
+    <p class="max-w-4xl text-sm text-secondary">
       The page goes from the occupations, to how they changed over fifteen years, to who employs
       them, to where. Jobs are wage-and-salary jobs (no self-employed) and pay is in nominal
       dollars. Each May is its own photograph: occupations were reclassified in May 2019 and the

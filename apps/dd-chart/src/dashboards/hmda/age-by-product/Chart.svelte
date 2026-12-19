@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleBand, scaleLinear } from "d3-scale";
-  import { ink } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatPercent } from "../format";
   import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
@@ -140,7 +140,7 @@
               text-anchor="middle"
               font-size="12"
               font-weight="600"
-              fill="#ffffff">{formatPercent(c.purchase.n / c.band.total)}</text
+              fill={palette.marker_color}>{formatPercent(c.purchase.n / c.band.total)}</text
             >
           {/if}
           <text
@@ -204,7 +204,7 @@
                   ></span>{s.product.label}
                 </td>
                 <td class="pr-2 text-right">{formatCompact(s.n)}</td>
-                <td class="text-right text-[#666]">{formatPercent(s.share)}</td>
+                <td class="text-right text-secondary">{formatPercent(s.share)}</td>
               </tr>
             {/each}
             <tr class="font-semibold">

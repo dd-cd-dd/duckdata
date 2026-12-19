@@ -217,7 +217,7 @@
                     ></span>{purpose.label}
                   </td>
                   <td class="pr-2 text-right">{formatCompact(n)}</td>
-                  <td class="text-right text-[#666]">{formatPercent(n / o.total)}</td>
+                  <td class="text-right text-secondary">{formatPercent(n / o.total)}</td>
                 </tr>
               {/each}
               <tr class="font-semibold">

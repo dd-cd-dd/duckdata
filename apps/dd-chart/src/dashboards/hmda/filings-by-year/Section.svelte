@@ -107,12 +107,12 @@
   <p class="min-h-10 text-sm">{takeaway(cols)}</p>
   <div class="flex flex-wrap items-center gap-x-6 gap-y-1.5">
     <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <legend class="float-left mr-1 text-[#666]">Split by</legend>
+      <legend class="float-left mr-1 text-secondary">Split by</legend>
       {#each SPLIT_KEYS as key (key)}
         <label class="inline-flex cursor-pointer items-center gap-1.5">
           <input
             type="radio"
-            class="accent-[#191919]"
+            class="accent-ink"
             name="filings-by-year-split"
             value={key}
             bind:group={split}
@@ -122,12 +122,12 @@
       {/each}
     </fieldset>
     <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <legend class="float-left mr-1 text-[#666]">Area is</legend>
+      <legend class="float-left mr-1 text-secondary">Area is</legend>
       {#each [{ value: "records", label: "Records" }, { value: "lenders", label: "Lenders" }] as const as option (option.value)}
         {@const off = option.value === "lenders" && split === "action"}
         <label
           class="inline-flex items-center gap-1.5 {off
-            ? 'cursor-not-allowed text-[#999]'
+            ? 'cursor-not-allowed text-mixed'
             : 'cursor-pointer'}"
           title={off
             ? "A lender files every kind of record, so there is no count of lenders by what the records are"
@@ -135,7 +135,7 @@
         >
           <input
             type="radio"
-            class="accent-[#191919]"
+            class="accent-ink"
             name="filings-by-year-measure"
             value={option.value}
             checked={shown === option.value}
@@ -163,8 +163,8 @@
   {:else}
     <Chart columns={cols} {split} measure={shown} />
   {/if}
-  <p class="min-h-10 text-sm text-[#666] xl:min-h-5">{CAPTIONS[split]}</p>
-  <ul class="list-disc space-y-0.5 pl-4 text-xs text-[#666]">
+  <p class="min-h-10 text-sm text-secondary xl:min-h-5">{CAPTIONS[split]}</p>
+  <ul class="list-disc space-y-0.5 pl-4 text-xs text-secondary">
     <li>
       Who does not file: lenders below the volume thresholds (25 closed-end loans in each of the two
       years before, 100 for {THRESHOLD.from} to {THRESHOLD.to} data; 200 lines of credit, 500 before 2022),

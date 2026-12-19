@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatDollars, formatHours } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
@@ -82,17 +82,17 @@
         {pay.base.year}
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2.5 rounded-full" style:background-color={plotly.categorical[0]}></span>
+        <span class="size-2.5 rounded-full" style:background-color={palette.categorical[0]}></span>
         {pay.last.year}
       </span>
-      <span class="text-[#666]">dot area: share of production jobs</span>
-      <span class="text-[#666]">100 = total private's {pay.base.year} week</span>
+      <span class="text-secondary">dot area: share of production jobs</span>
+      <span class="text-secondary">100 = total private's {pay.base.year} week</span>
     </div>
     <Sectors {pay} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Supersectors run from the largest gain to the largest loss.{lines.shift}
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Annual averages, deflated by the CPI-W into 1982–84 dollars. Average earnings are payroll
       divided by hours, not a wage rate, so they move with the mix of workers: 2020 jumps because
       low-paid jobs vanished.

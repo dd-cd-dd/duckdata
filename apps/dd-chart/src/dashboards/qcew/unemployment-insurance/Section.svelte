@@ -83,8 +83,8 @@
     {@const { takeaway, caption } = findings(data)}
     <p class="text-sm">{takeaway}</p>
     <Chart {data} mark={marked.state} />
-    <p class="text-sm text-[#666]">{caption}</p>
-    <p class="text-xs text-[#666]">
+    <p class="text-sm text-secondary">{caption}</p>
+    <p class="text-xs text-secondary">
       Private ownership totals, {first}–{last} (the UI columns are 0 before {first}). The 50 states
       and DC; Puerto Rico and the Virgin Islands are outside the US total. Shaded: years with fewer
       private jobs than the year before.

@@ -1,4 +1,4 @@
-import { ink, plotly } from "../../palette";
+import { ink, palette } from "../../palette";
 
 // What the charts need to know about the places in the data that the data does not say itself.
 
@@ -33,20 +33,19 @@ const REGION = new Map(
   ),
 );
 /**
- * The regions' colours wherever colour means the region: cool hues for the old industrial regions,
- * warm for the Sun Belt, grey for the territories. Validated together on white (dataviz
- * validate_palette.js, all pairs): worst CVD ΔE 10.6, normal 16.3; the green and orange sit under
- * 3:1 against white, so every chart that uses them also has a table view.
+ * The regions' colours wherever colour means the region: blue, green, orange and purple, and grey
+ * for the territories. The green is under 3:1 against the page, so every chart that uses them also
+ * has a table view.
  */
 export const REGIONS: readonly {
   readonly id: Region;
   readonly label: string;
   readonly colour: string;
 }[] = [
-  { id: "Northeast", label: "Northeast", colour: plotly.categorical[0] },
-  { id: "Midwest", label: "Midwest", colour: plotly.categorical[2] },
-  { id: "South", label: "South", colour: plotly.categorical[1] },
-  { id: "West", label: "West", colour: plotly.sequential[7] },
+  { id: "Northeast", label: "Northeast", colour: palette.categorical[0] },
+  { id: "Midwest", label: "Midwest", colour: palette.categorical[3] },
+  { id: "South", label: "South", colour: palette.categorical[2] },
+  { id: "West", label: "West", colour: palette.categorical[4] },
   { id: "Territory", label: "Puerto Rico and Virgin Islands", colour: ink.mixed },
 ];
 /** A region's colour in REGIONS. */

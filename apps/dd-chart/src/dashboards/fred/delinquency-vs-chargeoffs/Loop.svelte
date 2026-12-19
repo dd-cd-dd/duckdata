@@ -157,7 +157,7 @@
     aria-valuenow={active ?? years.length - 1}
     aria-valuetext={String(years[active ?? years.length - 1]?.year ?? "")}
     aria-label="Delinquency rate against charge-off rate, year by year; left and right arrow keys step through the years"
-    class="block touch-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+    class="block touch-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
     tabindex="0"
     onpointermove={point}
     onpointerleave={leave}

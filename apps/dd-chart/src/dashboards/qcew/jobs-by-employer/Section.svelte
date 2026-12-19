@@ -51,11 +51,11 @@
   {#snippet children(jobs: Jobs)}
     <p class="text-sm">{takeaway(jobs)}</p>
     <Chart {jobs} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Shaded: the stretches when private employers had fewer jobs than a year before. The next chart
       takes each of them apart by private sector, and the one after it the wiggle within every year.
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Filled jobs in the pay period including the 12th, full- and part-time alike. Months from {formatMonth(
         jobs.first + jobs.preliminary,
       )} are preliminary.

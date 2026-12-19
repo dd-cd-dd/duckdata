@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatChange, formatCount, formatDollars, formatRatio } from "../format";
   import Tip from "../Tip.svelte";
   import type { Cell, Row, Spread } from "./load";
@@ -8,7 +8,7 @@
   // Selected state: pinned by click or the picker, shown while nothing is hovered.
   let { spread, pinned = $bindable("") }: { spread: Spread; pinned?: string } = $props();
 
-  const HUE = plotly.categorical[0];
+  const HUE = palette.categorical[0];
   const ROW = 24;
   const HEAD = 30;
   const GROUP_GAP = 14;
@@ -141,14 +141,14 @@
           stroke={t === 1 ? ink.axis : ink.hairline}
         />
         {#each [AXIS - 8, height - AXIS + 16] as ty, n (ty)}
-          <text x={x(t)} y={ty} text-anchor="middle" class="fill-[#666] text-[11px] tabular-nums"
+          <text x={x(t)} y={ty} text-anchor="middle" class="fill-secondary text-[11px] tabular-nums"
             >{tickLabel(t)}{t === 1 && n === 0 ? " national" : ""}</text
           >
         {/each}
       {/each}
 
       {#each laid as g (g.title)}
-        <text x={0} y={g.head} class="fill-[#191919] text-[12px] font-medium">{g.title}</text>
+        <text x={0} y={g.head} class="fill-ink text-[12px] font-medium">{g.title}</text>
         {#each g.rows as l (l.row.code)}
           {@const first = l.row.cells[0]}
           {@const last = l.row.cells.at(-1)}
@@ -158,7 +158,7 @@
             dy="0.34em"
             class={[
               "text-[12px]",
-              lines[at?.line ?? -1] === l ? "fill-[#191919] font-medium" : "fill-[#4d4d4d]",
+              lines[at?.line ?? -1] === l ? "fill-ink font-medium" : "fill-tinted",
             ]}>{l.row.label}</text
           >
           <rect
@@ -186,9 +186,9 @@
               y={l.mid}
               dy="0.34em"
               text-anchor="end"
-              class="fill-[#666] text-[10px]">{first.state.abbr}</text
+              class="fill-secondary text-[10px]">{first.state.abbr}</text
             >
-            <text x={x(last.ratio) + 4} y={l.mid} dy="0.34em" class="fill-[#666] text-[10px]"
+            <text x={x(last.ratio) + 4} y={l.mid} dy="0.34em" class="fill-secondary text-[10px]"
               >{last.state.abbr}</text
             >
           {/if}
@@ -231,7 +231,7 @@
         width="w-72"
       >
         <p class="mt-1 tabular-nums">{tip.lead}</p>
-        <p class="text-[#666] tabular-nums">{tip.detail}</p>
+        <p class="text-secondary tabular-nums">{tip.detail}</p>
       </Tip>
     {/if}
   {/if}

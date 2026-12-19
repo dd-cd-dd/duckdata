@@ -168,7 +168,7 @@
 
 <!-- A year slider for the keyboard: left and right step the years, up and down the sectors. -->
 <div
-  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -199,7 +199,7 @@
           y={y(t)}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{tick(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{tick(t)}</text
         >
       {/each}
       {#each xTicks as t (t)}
@@ -207,7 +207,7 @@
           x={x(t)}
           y={height - pad.bottom + 16}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{t}</text
+          class="fill-secondary text-[11px] tabular-nums">{t}</text
         >
       {/each}
 
@@ -243,7 +243,7 @@
           x={m.x}
           y={m.y + 18}
           text-anchor="middle"
-          class="fill-[#4d4d4d] stroke-white stroke-[3px] text-[11px] tabular-nums [paint-order:stroke]"
+          class="fill-tinted stroke-page stroke-[3px] text-[11px] tabular-nums [paint-order:stroke]"
           >{m.text}</text
         >
       {/each}
@@ -293,7 +293,7 @@
             dy="0.32em"
             class={[
               "text-[12px]",
-              l.s.highlight || on ? "fill-[#191919]" : "fill-[#666]",
+              l.s.highlight || on ? "fill-ink" : "fill-secondary",
               on && "font-semibold",
             ]}
           >
@@ -343,7 +343,7 @@
               <span class="w-10 shrink-0 text-right tabular-nums"
                 >{formatValue(value(s, at), measure)}</span
               >
-              <span class={["truncate", !on && "text-[#666]"]}>{s.short}</span>
+              <span class={["truncate", !on && "text-secondary"]}>{s.short}</span>
             </li>
           {/each}
         </ol>

@@ -106,12 +106,12 @@
     </svg>
     <span>{formatBytesShort(bytes)}</span>
   {/each}
-  <span class="ml-2 text-[#666]">area = on-disk size</span>
+  <span class="ml-2 text-secondary">area = on-disk size</span>
 </div>
 
 <div
   bind:clientWidth={frameWidth}
-  class="font-chart relative h-[400px] cursor-pointer outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919] sm:h-[480px]"
+  class="font-chart relative h-[400px] cursor-pointer outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink sm:h-[480px]"
 >
   <!-- Kept across focus changes, so the keyboard slider keeps its focus through a drill-down; Plot
        moves the step and tooltip to the new bubbles. -->

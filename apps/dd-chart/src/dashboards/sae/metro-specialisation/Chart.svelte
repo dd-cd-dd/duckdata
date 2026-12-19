@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCount, formatPercent } from "../format";
   import { swarm } from "../stats";
   import Tip from "../Tip.svelte";
@@ -29,7 +29,7 @@
       .range([PAD, width - PAD])
       .clamp(true),
   );
-  const DOT = plotly.categorical[0];
+  const DOT = palette.categorical[0];
   const LABELS = 3;
   /** The readout's height with every line it can have, two of them wrapped. */
   const READOUT = 160;
@@ -160,7 +160,7 @@
         ? undefined
         : `${id}-${String(active.strip)}-${active.metro.code}`}
       tabindex="0"
-      class="block outline-none focus-visible:ring-2 focus-visible:ring-[#191919]/30"
+      class="block outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
       onpointermove={point}
       onpointerleave={() => (active = undefined)}
       onkeydown={key}

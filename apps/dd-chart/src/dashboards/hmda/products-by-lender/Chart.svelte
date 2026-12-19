@@ -232,7 +232,7 @@
           { label: "Of all loans", value: pct(n.loans / products.loans) },
         ]}
       >
-        <p class="mb-1 max-w-72 whitespace-normal text-[#666]">{n.gloss}</p>
+        <p class="mb-1 max-w-72 whitespace-normal text-secondary">{n.gloss}</p>
         {#if n.column !== 0}
           <table>
             <tbody>
@@ -245,7 +245,7 @@
                     ></span>{LENDER_KINDS[kind].plural}
                   </td>
                   <td class="pr-2 text-right">{formatCompact(n.byKind[kind])}</td>
-                  <td class="text-right text-[#666]">{pct(n.byKind[kind] / n.loans)}</td>
+                  <td class="text-right text-secondary">{pct(n.byKind[kind] / n.loans)}</td>
                 </tr>
               {/each}
             </tbody>

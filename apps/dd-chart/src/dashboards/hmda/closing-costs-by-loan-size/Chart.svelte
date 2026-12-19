@@ -248,7 +248,7 @@
               title="Loans of {formatAmount(shown.from)} to {formatAmount(shown.to)}"
             >
               <table>
-                <thead class="text-[#666]">
+                <thead class="text-secondary">
                   <tr>
                     <th></th>
                     <th class="pl-3 text-right font-normal">Median</th>
@@ -273,15 +273,15 @@
                         <td class="pl-3 text-right font-semibold"
                           >{formatPercent(b.percent.mid, 2)}</td
                         >
-                        <td class="pl-3 text-right text-[#666]"
+                        <td class="pl-3 text-right text-secondary"
                           >{format(panel.reading, b[panel.reading].low)}–{format(
                             panel.reading,
                             b[panel.reading].high,
                           )}</td
                         >
-                        <td class="pl-3 text-right text-[#666]">{formatCompact(b.loans)}</td>
+                        <td class="pl-3 text-right text-secondary">{formatCompact(b.loans)}</td>
                       {:else}
-                        <td class="pl-3 text-right text-[#666]" colspan="4">too few loans</td>
+                        <td class="pl-3 text-right text-secondary" colspan="4">too few loans</td>
                       {/if}
                     </tr>
                   {/each}

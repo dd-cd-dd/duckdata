@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import {
     formatChange,
     formatDollars,
@@ -15,8 +15,8 @@
   let { premium, pointed = $bindable("") }: { premium: Premium; pointed: string } = $props();
 
   /** Premium and discount: the two poles of the palette's diverging scale. */
-  const UP = plotly.diverging[9];
-  const DOWN = plotly.diverging[1];
+  const UP = palette.categorical[0];
+  const DOWN = palette.categorical[2];
 
   let width = $state(0);
   const narrow = $derived(width < 760);
@@ -81,7 +81,7 @@
 </script>
 
 <div
-  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -102,10 +102,10 @@
           x={x(t)}
           y={height - pad.bottom + 16}
           text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatK(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{formatK(t)}</text
         >
       {/each}
-      <text x={width - 4} y={pad.top - 11} text-anchor="end" class="fill-[#666] text-[11px]"
+      <text x={width - 4} y={pad.top - 11} text-anchor="end" class="fill-secondary text-[11px]"
         >Premium</text
       >
 
@@ -122,7 +122,7 @@
           text-anchor="end"
           class={[
             narrow ? "text-[11px]" : "text-[12px]",
-            i === at ? "fill-[#191919] font-medium" : "fill-[#4d4d4d]",
+            i === at ? "fill-ink font-medium" : "fill-tinted",
           ]}>{s.name}</text
         >
         <line x1={x(s.mix)} x2={x(s.paid)} y1={y} y2={y} stroke={color} stroke-width="2" />
@@ -140,7 +140,7 @@
           {y}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#191919] text-[12px] tabular-nums">{formatChange(s.premium)}</text
+          class="fill-ink text-[12px] tabular-nums">{formatChange(s.premium)}</text
         >
       {/each}
 
@@ -165,18 +165,18 @@
           : Math.max(0, width - pad.right - 256)}
       >
         <p class="font-semibold">{hovered.name}</p>
-        <p class="text-[#666]">
+        <p class="text-secondary">
           {formatJobs(hovered.jobs)} jobs in {hovered.occupations} occupations
         </p>
         <dl class="mt-1 grid grid-cols-[1fr_auto] gap-x-3 tabular-nums">
-          <dt class="text-[#666]">Its occupations nationally</dt>
+          <dt class="text-secondary">Its occupations nationally</dt>
           <dd class="text-right">{formatDollars(hovered.mix)}</dd>
-          <dt class="text-[#666]">What it pays them</dt>
+          <dt class="text-secondary">What it pays them</dt>
           <dd class="text-right">{formatDollars(hovered.paid)}</dd>
-          <dt class="text-[#666]">Premium, same occupation</dt>
+          <dt class="text-secondary">Premium, same occupation</dt>
           <dd class="text-right font-semibold">{formatChange(hovered.premium)}</dd>
         </dl>
-        <p class="mt-1.5 text-[#666]">
+        <p class="mt-1.5 text-secondary">
           {formatPercent(hovered.above)} of its jobs are paid above their occupation's national median.
         </p>
       </Tip>

@@ -220,12 +220,12 @@
   </defs>
 </svg>
 
-<main class="mx-auto max-w-7xl px-4 pb-16 text-[#191919] [overflow-anchor:none]">
+<main class="mx-auto max-w-7xl px-4 pb-16 text-ink [overflow-anchor:none]">
   <header class="space-y-1.5 pb-3">
     <h1 class="text-2xl font-semibold">The lake</h1>
     {#if load.state === "ready"}
       <p class="max-w-4xl text-sm">{summary(load.lake).join(" ")}</p>
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         Click any layer, source, dataset or table in any chart to focus the whole page on it; the
         path in the bar goes back up, and so does Esc.
       </p>

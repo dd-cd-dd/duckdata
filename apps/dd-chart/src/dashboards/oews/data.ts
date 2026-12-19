@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../access";
-import { ink, plotly } from "../../palette";
+import { palette } from "../../palette";
 
 /**
  * May 2025, the dashboard's cross-section: the first May in which BLS publishes the top of every
@@ -28,21 +28,27 @@ export interface Family {
  * production and transport), in the order the pay ladder stacks them.
  */
 export const FAMILIES: readonly [Family, Family, Family, Family] = [
-  { label: "Service", from: 31, to: 39, color: plotly.categorical[3], text: ink.surface },
-  { label: "Sales and office", from: 41, to: 43, color: plotly.categorical[2], text: ink.primary },
+  { label: "Service", from: 31, to: 39, color: palette.categorical[4], text: palette.marker_color },
+  {
+    label: "Sales and office",
+    from: 41,
+    to: 43,
+    color: palette.categorical[3],
+    text: palette.marker_color,
+  },
   {
     label: "Construction, production and transport",
     from: 45,
     to: 53,
-    color: plotly.categorical[1],
-    text: ink.surface,
+    color: palette.categorical[2],
+    text: palette.marker_color,
   },
   {
     label: "Management and professional",
     from: 11,
     to: 29,
-    color: plotly.categorical[0],
-    text: ink.surface,
+    color: palette.categorical[0],
+    text: palette.marker_color,
   },
 ];
 

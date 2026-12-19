@@ -5,7 +5,7 @@
   // today is the zero rule and a restated past is a line held off it. The oldest vintage and
   // today's are the two accents; the years between are greys, darker as they near today.
   import { scaleLinear, scaleUtc } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import Tip from "../Tip.svelte";
   import type { History, Point } from "./load";
   import {
@@ -20,17 +20,22 @@
 
   let { history, moves }: { history: History; moves: readonly Shift[] } = $props();
 
-  const TODAY = plotly.categorical[0];
-  const OLDEST = plotly.categorical[1];
+  const TODAY = palette.categorical[0];
+  const OLDEST = palette.categorical[2];
   const rungs = $derived(history.rungs);
   const last = $derived(rungs.length - 1);
   const today = $derived(rungs.at(-1) ?? rungs[0]);
   const tint = $derived(
-    scaleLinear<string>()
+    scaleLinear()
       .domain([1, Math.max(2, last - 1)])
-      .range([ink.axis, ink.secondary]),
+      .range([28, 68]),
   );
-  const color = (i: number): string => (i === last ? TODAY : i === 0 ? OLDEST : tint(i));
+  const color = (i: number): string =>
+    i === last
+      ? TODAY
+      : i === 0
+        ? OLDEST
+        : `color-mix(in srgb, var(--ink) ${String(tint(i))}%, var(--page))`;
   /** Greys first, then the oldest, then today's, so the accents sit on top. */
   const order = $derived(
     [...rungs.keys()].sort(
@@ -128,7 +133,7 @@
 </script>
 
 <div class="font-chart space-y-2">
-  <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#666]">
+  <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-secondary">
     <li class="flex items-center gap-1.5">
       <span class="inline-block h-0.5 w-4" style:background-color={OLDEST}></span>
       as published at the end of {year(rungs[0].day)}
@@ -146,7 +151,7 @@
   </ul>
   <div
     bind:clientWidth={width}
-    class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919]"
+    class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink"
   >
     {#if width > 0}
       <svg
@@ -291,19 +296,19 @@
           {height}
         >
           <p class="font-semibold">{formatDay(shown)}</p>
-          <p class="text-[#666]">as published at the end of</p>
+          <p class="text-secondary">as published at the end of</p>
           <dl
             class="mt-1 grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-0.5 tabular-nums"
           >
             {#each readout as r (r.rung.day)}
-              <dt class="flex items-center gap-1.5 text-[#666]">
+              <dt class="flex items-center gap-1.5 text-secondary">
                 <span class="inline-block h-0.5 w-3" style:background-color={color(r.i)}></span>
                 {r.i === last ? "today" : year(r.rung.day)}
               </dt>
               <dd class={["text-right", (r.i === last || r.i === 0) && "font-semibold"]}>
                 {formatValue(r.value)}
               </dd>
-              <dd class="text-right text-[#666]">
+              <dd class="text-right text-secondary">
                 {r.change === undefined || r.i === last ? "" : formatChange(r.change)}
               </dd>
             {/each}

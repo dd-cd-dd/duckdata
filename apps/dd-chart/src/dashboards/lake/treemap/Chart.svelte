@@ -303,7 +303,7 @@
                 fill="none"
                 stroke="transparent"
                 pointer-events="none"
-                class="outline-none focus-visible:stroke-[#191919] focus-visible:[stroke-width:3px]"
+                class="outline-none focus-visible:stroke-ink focus-visible:[stroke-width:3px]"
                 onfocus={() => {
                   rove = t.data.id;
                   context.tooltip.show({

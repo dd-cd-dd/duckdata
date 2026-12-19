@@ -176,7 +176,7 @@
               <td class="pr-3 text-right font-semibold"
                 >{cell ? formatDenialRate(cell[who]) : "–"}</td
               >
-              <td class="text-right text-[#666]">{formatCompact(cell?.[who].decided ?? 0)}</td>
+              <td class="text-right text-secondary">{formatCompact(cell?.[who].decided ?? 0)}</td>
             </tr>
           {/each}
         </tbody>

@@ -9,7 +9,7 @@
 <p class="font-chart font-semibold">{yearLabel(year)}</p>
 <table class="font-chart mt-1 tabular-nums">
   <thead>
-    <tr class="text-[#666]">
+    <tr class="text-secondary">
       <th></th>
       <th class="pl-3 text-right font-normal">Delinquent</th>
       <th class="pl-3 text-right font-normal">Charged off</th>

@@ -38,7 +38,7 @@
   <tbody>
     {#each view.rows as row (row.key)}
       {@const on = row.key === selected}
-      <tr class={[TABLE.row, on ? "bg-[#ececec] font-medium" : "hover:bg-[#f5f5f5]"]}>
+      <tr class={[TABLE.row, on ? "bg-track font-medium" : "hover:bg-wash"]}>
         <th scope="row" class={[TABLE.td, "text-left font-normal"]}>
           <button
             type="button"

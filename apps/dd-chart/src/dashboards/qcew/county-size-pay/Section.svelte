@@ -44,7 +44,7 @@
       </span>
     </div>
     <Chart places={p} mark={marked.state} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Along the line each doubling of a county's jobs comes with {formatChange(
         2 ** p.fit.slope - 1,
       )} pay (r = {p.fit.r.toFixed(2)}); the small places far above it are oil fields, mines and
@@ -52,7 +52,7 @@
         ? ""
         : ` Ringed: the ${formatCount(p.counties.filter((c) => c.code.startsWith(mine.fips)).length)} counties of ${mine.name}, the state marked above.`}
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       County totals of annual averages for {p.year}, all employers, {formatCount(p.counties.length)} counties
       and county equivalents in the 50 states and DC. Pay is total wages over jobs, and a part-time job
       counts as one. {formatCount(p.us.jobs - p.placed)} jobs ({formatPercent(

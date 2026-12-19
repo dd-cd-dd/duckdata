@@ -142,7 +142,7 @@
 </script>
 
 <div
-  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -169,7 +169,7 @@
           x={x(t)}
           y={height - pad.bottom + 16}
           text-anchor={t === 0 ? "start" : "middle"}
-          class="fill-[#666] text-[11px] tabular-nums">{t === 0 ? "0 jobs" : formatJobs(t)}</text
+          class="fill-secondary text-[11px] tabular-nums">{t === 0 ? "0 jobs" : formatJobs(t)}</text
         >
       {/each}
 
@@ -181,7 +181,7 @@
             y={top + ROW / 2}
             dy="0.32em"
             text-anchor="end"
-            class="fill-[#666] text-[11px] tabular-nums">{formatK(TAIL)}+</text
+            class="fill-secondary text-[11px] tabular-nums">{formatK(TAIL)}+</text
           >
         {:else if r.band.lo % 10_000 === 0}
           <text
@@ -189,7 +189,7 @@
             y={top + ROW}
             dy="0.32em"
             text-anchor="end"
-            class="fill-[#666] text-[11px] tabular-nums">{formatK(r.band.lo)}</text
+            class="fill-secondary text-[11px] tabular-nums">{formatK(r.band.lo)}</text
           >
           <line x1={pad.left - 3} x2={pad.left} y1={top + ROW} y2={top + ROW} stroke={ink.axis} />
         {/if}
@@ -218,7 +218,7 @@
             x={r.end}
             y={r.top + BAR / 2}
             dy="0.34em"
-            class="pointer-events-none fill-[#4d4d4d] text-[10px]">{r.named.o.short}</text
+            class="pointer-events-none fill-tinted text-[10px]">{r.named.o.short}</text
           >
         {/if}
       {/each}
@@ -234,7 +234,7 @@
         x={width - pad.right}
         y={medianY - 5}
         text-anchor="end"
-        class="fill-[#191919] stroke-white stroke-[3px] text-[11px] [paint-order:stroke]"
+        class="fill-ink stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
         >Median of all jobs, {formatDollars(pay.all.median)}: {formatPercent(below / pay.all.jobs)} of
         jobs are in occupations paid less</text
       >
@@ -275,15 +275,15 @@
       >
         {#if hovered}
           <p class="font-semibold">{hovered.name}</p>
-          <p class="text-[#666]">{hovered.family.label}</p>
+          <p class="text-secondary">{hovered.family.label}</p>
           <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 tabular-nums">
-            <dt class="text-[#666]">Jobs</dt>
+            <dt class="text-secondary">Jobs</dt>
             <dd class="text-right font-semibold">{formatCount(hovered.jobs)}</dd>
-            <dt class="text-[#666]">Median pay</dt>
+            <dt class="text-secondary">Median pay</dt>
             <dd class="text-right font-semibold">{formatDollars(hovered.median)}</dd>
           </dl>
         {/if}
-        <p class="mt-1.5 text-[#666]">
+        <p class="mt-1.5 text-secondary">
           {bandLabel(band)}: {formatJobs(band.jobs)} jobs ({formatPercent(
             band.jobs / pay.all.jobs,
           )}) in

@@ -3,8 +3,9 @@
   // about up the side, colour the number of rows (log). First-vintage rows, whose date is only
   // when the archive began tracking a series, are grey underneath. Margins count rows by month
   // (top) and by quarter (right). Hover or arrow keys read one square.
+  import chroma from "chroma-js";
   import { scaleLinear, scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatCount, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
   import { FIRST_MONTH, FIRST_QUARTER, type Release } from "./load";
@@ -12,11 +13,14 @@
 
   let { grid, show }: { grid: Grid; show: Show } = $props();
 
-  // Few rows light orange, many deep blue-purple: plasma from its eighth step down to its first.
-  const RAMP = plotly.sequential.slice(0, 8).toReversed();
-  const WALL = ink.axis;
-  // The margins are counts, not the colour scale: dark grey for dated rows, the wall grey on top.
-  const BAR = ink.mixed;
+  // Few rows dark blue, many near white.
+  const RAMP = [2.5, 4, 5.5, 7, 8.5, 10].map(palette.sequential.continuous);
+  /** A neutral on black as hex, since a canvas cannot read the CSS variables of `ink`. */
+  const grey = (share: number): string =>
+    chroma.mix(palette.marker_color, palette.page_background, share, "rgb").hex();
+  const WALL = grey(0.28);
+  // The margins are counts, not the colour scale: light grey for dated rows, the wall grey on top.
+  const BAR = grey(0.6);
 
   let width = $state(0);
   const narrow = $derived(width < 720);
@@ -112,9 +116,9 @@
       ctx.fillStyle = WALL;
       rect(plotW + 4 + wd, y(quarter + 1), plotW + 4 + wd + ww, y(quarter));
     }
-    // The broken bar: a white notch two thirds of the way up.
+    // The broken bar: a black notch two thirds of the way up.
     if (brokenMonth !== undefined) {
-      ctx.fillStyle = ink.surface;
+      ctx.fillStyle = palette.marker_color;
       ctx.fillRect(x(brokenMonth) - 1, -4 - TOP * 0.66, x(brokenMonth + 1) - x(brokenMonth) + 2, 3);
     }
   });
@@ -177,7 +181,7 @@
 
 <div
   bind:clientWidth={width}
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
   role="grid"
   aria-roledescription="heatmap"
   aria-label="Rows of FRED observations by publication month and the quarter they describe. Arrow keys move between squares, with Shift a year at a time."
@@ -273,7 +277,7 @@
         <p class="font-semibold">
           {formatQuarter(cursor.quarter)}, as published in {formatMonth(cursor.month)}
         </p>
-        <p class="text-[#666]">{lag(cursor.month, cursor.quarter)}</p>
+        <p class="text-secondary">{lag(cursor.month, cursor.quarter)}</p>
         {#if spot && (sum(spot.dated, show) > 0 || sum(spot.walls, show) > 0)}
           <table class="mt-1 w-full tabular-nums">
             <tbody>
@@ -281,18 +285,18 @@
                 <tr><td>{r.release} rows</td><td class="text-right">{formatCount(r.n)}</td></tr>
               {/each}
               {#each listed(spot.walls) as r (r.release)}
-                <tr class="text-[#666]">
+                <tr class="text-secondary">
                   <td>{r.release}, first vintage</td><td class="text-right">{formatCount(r.n)}</td>
                 </tr>
               {/each}
             </tbody>
           </table>
         {:else}
-          <p class="mt-1 text-[#666]">No rows.</p>
+          <p class="mt-1 text-secondary">No rows.</p>
         {/if}
       </Tip>
     {/if}
-    <div class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 pl-9 text-xs text-[#666]">
+    <div class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 pl-9 text-xs text-secondary">
       <span class="inline-flex items-center gap-1.5">
         rows per square
         <svg width="132" height="22" aria-hidden="true">

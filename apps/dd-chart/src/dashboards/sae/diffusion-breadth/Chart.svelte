@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { change, ink, palette } from "../../../palette";
   import type { Month, Universe } from "../data";
   import { formatMonth } from "../format";
   import Tip from "../Tip.svelte";
@@ -11,7 +11,7 @@
 
   const LINE: Readonly<Record<Universe, string>> = {
     states: ink.primary,
-    msas: plotly.categorical[0],
+    msas: palette.categorical[0],
   };
   const ROW = 13;
   const M = { top: 34, right: 62, bottom: 22, left: 34 } as const;
@@ -91,7 +91,7 @@
         {/each}
         <path
           d={area}
-          fill={plotly.diverging[2]}
+          fill={change(-6)}
           fill-opacity={0.55}
           clip-path="url(#sae-diffusion-below)"
         />
@@ -196,7 +196,7 @@
       >
         <table class="mt-1 tabular-nums">
           <thead>
-            <tr class="text-[#666]">
+            <tr class="text-secondary">
               <th class="pr-3 text-left font-normal">Over</th>
               {#each UNIVERSES as { universe, name } (universe)}
                 <th class="pl-3 text-right font-normal">{name}</th>

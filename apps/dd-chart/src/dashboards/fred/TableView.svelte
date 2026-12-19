@@ -38,10 +38,10 @@
       background: #fff;
     }
     table :global(thead > tr:last-child) {
-      border-bottom: 1px solid #c2c2c2;
+      border-bottom: 1px solid var(--ink-axis);
     }
     table :global(tbody > tr) {
-      border-bottom: 1px solid #e7e7e7;
+      border-bottom: 1px solid var(--ink-hairline);
     }
   }
 </style>

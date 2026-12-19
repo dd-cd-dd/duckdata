@@ -43,16 +43,16 @@
     <Chart {premium} bind:pointed />
     <div class="pt-2">
       <h3 class="text-sm font-medium">The same occupation, sector by sector</h3>
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         Each dot is one sector's median pay for the occupation, against its national median (shown
         beside the name), on the same log scale.
       </p>
     </div>
     <Strips {premium} bind:pointed />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       {caption(premium)}
     </p>
-    <p class="text-xs text-[#666]">
+    <p class="text-xs text-secondary">
       Typical pay is the job-weighted geometric mean of detailed occupations' annual medians, so the
       premium is the job-weighted average ratio of a sector's median to the national median for the
       same occupation. A premium for the same occupation, not the same worker: seniority, region and

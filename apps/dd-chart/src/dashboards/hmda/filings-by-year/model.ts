@@ -1,4 +1,4 @@
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { LENDER_KINDS, LENDER_KIND_ORDER, type LenderKind } from "../data";
 
 // The contract of the filings chart, shared by its loader, its section and its chart: what is read,
@@ -33,11 +33,11 @@ const KIND_GROUPS: readonly Group<LenderKind>[] = LENDER_KIND_ORDER.map((key) =>
   label: LENDER_KINDS[key].plural,
   gloss: LENDER_KINDS[key].gloss,
   fill: LENDER_KINDS[key].fill,
-  text: ink.surface,
+  text: palette.marker_color,
 }));
 
 /**
- * Size bands, largest at the top, as a light-to-dark run of Plasma: the darker, the bigger. The
+ * Size bands, largest at the top, on the sequential ramp: the lighter, the bigger. The
  * reporting thresholds count closed-end loans made, not records, so the under-100 band is the
  * nearest the filers table comes to the lenders the 2020-2022 threshold of 100 let off.
  */
@@ -46,36 +46,36 @@ export const SIZE_GROUPS: readonly Group<SizeBand>[] = [
     key: "50000_up",
     label: "50,000 records or more",
     gloss: "Lenders that filed 50,000 records or more that year",
-    fill: plotly.sequential[0],
-    text: ink.surface,
+    fill: palette.sequential.continuous(10),
+    text: palette.marker_color,
   },
   {
     key: "5000_49999",
     label: "5,000 to 49,999",
     gloss: "Lenders that filed 5,000 to 49,999 records that year",
-    fill: plotly.sequential[3],
-    text: ink.surface,
+    fill: palette.sequential.continuous(8.2),
+    text: palette.marker_color,
   },
   {
     key: "500_4999",
     label: "500 to 4,999",
     gloss: "Lenders that filed 500 to 4,999 records that year",
-    fill: plotly.sequential[5],
-    text: ink.primary,
+    fill: palette.sequential.continuous(6.4),
+    text: palette.marker_color,
   },
   {
     key: "100_499",
     label: "100 to 499",
     gloss: "Lenders that filed 100 to 499 records that year",
-    fill: plotly.sequential[7],
-    text: ink.primary,
+    fill: palette.sequential.continuous(4.6),
+    text: palette.page_background,
   },
   {
     key: "under_100",
     label: "Fewer than 100",
     gloss: "Lenders that filed fewer than 100 records that year",
-    fill: plotly.sequential[8],
-    text: ink.primary,
+    fill: palette.sequential.continuous(2.8),
+    text: palette.page_background,
   },
 ];
 
@@ -126,7 +126,7 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     label: "Loans bought",
     gloss:
       "Loans the filer bought from another lender: often the same loan as another filer's origination",
-    fill: plotly.categorical[4],
+    fill: palette.categorical[1],
     text: ink.primary,
     codes: ["purchased"],
   },

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatPercent, formatTick } from "../format";
   import { FOCUS } from "../ui";
   import { formatRatio, type Bin, type Distribution, type Limit } from "./load";
@@ -25,7 +25,7 @@
   } = $props();
 
   // The share denied is the page's black step line, as in the lenders' scatter.
-  const BLUE = plotly.categorical[0];
+  const BLUE = palette.categorical[0];
   const DENIED = ink.primary;
   const OPEN = 44;
 
@@ -125,7 +125,7 @@
     <p>
       <span class="font-semibold">{pointed.name}</span>:
       <span class="font-semibold tabular-nums">{formatCompact(pointed.applications)}</span>
-      {noun}<span class="text-[#666]"
+      {noun}<span class="text-secondary"
         >, {formatPercent(pointed.applications / data.total, 1)} of all{#if b && b.exact > 0}, {formatCompact(
             b.exact,
           )} of them exactly {formatRatio(b.hi)}{/if};</span
@@ -136,10 +136,10 @@
       denied.
     </p>
     {#if limit}
-      <p class="text-[#666]">The line at {limit.label}: {limit.gloss}.</p>
+      <p class="text-secondary">The line at {limit.label}: {limit.gloss}.</p>
     {/if}
   {:else}
-    <p class="text-[#666]">
+    <p class="text-secondary">
       Hover a band, or focus the chart and use the arrow keys, for its numbers.
     </p>
   {/if}

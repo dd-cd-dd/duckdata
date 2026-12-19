@@ -37,7 +37,7 @@
     <p class="text-sm">{takeaway(data)}</p>
     <Key items={REGIONS} bind:picked={region} label="Colour key: pick a region" />
     <Chart {data} bind:pointed {region} />
-    <p class="text-sm text-[#666]">
+    <p class="text-sm text-secondary">
       Steeper is faster: since {data.baseYear}, the first year with every state, jobs have grown
       {listing(data.regionGrowth.map((r) => `${formatMultiple(r.growth)} in the ${r.region}`))}. The
       dots are where {data.leader.name} was passed. Pick a region in the key to see its states.
@@ -57,12 +57,12 @@
       <tbody>
         {#each data.states as s (s.fips)}
           <tr
-            class="{TABLE.row} {s.fips === pointed ? 'bg-[#ececec]' : ''}"
+            class="{TABLE.row} {s.fips === pointed ? 'bg-track' : ''}"
             onpointerenter={() => (pointed = s.fips)}
             onpointerleave={() => (pointed = "")}
           >
             <td class={TABLE.td}>{s.name}</td>
-            <td class="{TABLE.td} text-[#666]">{s.region}</td>
+            <td class="{TABLE.td} text-secondary">{s.region}</td>
             <td class={TABLE.num}>{formatCount(s.last.jobs)}</td>
             <td class={TABLE.num}>{s.last.rank}</td>
             <td class={TABLE.num}>{s.first.year}</td>

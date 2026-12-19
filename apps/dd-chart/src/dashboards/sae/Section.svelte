@@ -25,11 +25,11 @@
 <section class="space-y-3">
   <header>
     <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-[#666]">{deck}</p>
+    <p class="text-sm text-secondary">{deck}</p>
   </header>
   {#await load}
-    <div class="grid place-items-center rounded bg-[#f7f7f7] {height}">
-      <p class="text-sm text-[#666]">Reading {reading}…</p>
+    <div class="grid place-items-center rounded bg-wash {height}">
+      <p class="text-sm text-secondary">Reading {reading}…</p>
     </div>
   {:then data}
     {@render children(data)}

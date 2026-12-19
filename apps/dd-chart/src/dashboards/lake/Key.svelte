@@ -17,7 +17,7 @@
       <span class="font-mono">{source}</span>
     </span>
   {/each}
-  <span class="text-[#666]">darker to lighter: a source's datasets</span>
+  <span class="text-secondary">darker to lighter: a source's datasets</span>
   <span class="inline-flex items-center gap-1.5">
     <Swatch paint={{ fill: "#8c8c8c", ink: "#191919", raw: false }} />
     data layer
