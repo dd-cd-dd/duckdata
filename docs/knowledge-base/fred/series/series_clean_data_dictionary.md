@@ -1,6 +1,6 @@
 # FRED series clean tables data dictionary (`duckdata.data.fred.series.*`)
 
-Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md). Types from [V18](../../../../incubator/V18__data_fred_series.sql) and [V19](../../../../incubator/V19__data_fred_series_metadata.sql); counts are of the lake on 2026-12-10 (4,904 series, FRED pulls of 2026-12-10).
+Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md). Types from [V18](../../../../incubator/V18__data_fred_series.sql), [V19](../../../../incubator/V19__data_fred_series_metadata.sql) and [V26](../../../../incubator/V26__data_fred_series_catalog.sql); counts are of the lake on 2026-12-10 (4,904 series, FRED pulls of 2026-12-10), those of `_catalog`, `_categories` and `_sources` of the 2026-12-18 catalog crawl.
 
 ## Tables
 
@@ -9,14 +9,15 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `duckdata.data.fred.series.observations` | One row per published version of a value: (`series_id`, `date`, `dd_as_at_date`). | 9,697,465: 1,209,505 `latest`; 4,904 series; 1853-01-01 to 2026-12-10. 10 columns. | `duckdata.raw.fred.series.observations`, labelled from `duckdata.raw.fred.series.series`. Every series the FRED series scrape holds. |
 | `duckdata.data.fred.series.series` | One row per series of `observations`: `series_id`. | 4,904. 25 columns. | `observations`, the current `duckdata.raw.fred.series.series` row, `duckdata.raw.fred.catalog.release_series`. |
 | `duckdata.data.fred.series._releases` | One row per release row of a series: a realtime interval over which one release carried it, as named then: (`series_id`, `realtime_start`). | 5,005: 4,803 series with one, 101 with two; 39 releases. 11 columns. | `duckdata.raw.fred.series.release`. |
-| `duckdata.data.fred.series._categories` | One row per category FRED files a series in directly: (`series_id`, `id`). | 4,964: 4,844 series in one, 60 in two; 75 categories. 14 columns. | `duckdata.raw.fred.catalog.category_series`, the path from `category_children`. |
-| `duckdata.data.fred.series._sources` | One row per source of the series' current release: (`series_id`, `source_id`). | 4,904: one source each today; 22 sources. 7 columns. | The current `duckdata.raw.fred.series.release` row, `duckdata.raw.fred.catalog.source_releases` and `sources`. |
+| `duckdata.data.fred.series._catalog` | One row per series of FRED's catalog: `series_id`. | 853,620: 4,904 `scraped`; 340 releases. 20 columns. | `duckdata.raw.fred.catalog.release_series`, the release name from `releases`. |
+| `duckdata.data.fred.series._categories` | One row per category FRED files a catalog series in directly: (`series_id`, `id`). | 1,052,783: 4,964 `scraped`; 853,620 series in up to 8 each; 4,919 categories. 15 columns. | `duckdata.raw.fred.catalog.category_series`, the path from `category_children`. |
+| `duckdata.data.fred.series._sources` | One row per source of a catalog series' release: (`series_id`, `source_id`). | 949,697: 4,904 `scraped`; 853,620 series, 90,914 with co-sources; 128 sources. 8 columns. | `duckdata.raw.fred.catalog.release_series`, `source_releases` and `sources`. |
 | `duckdata.data.fred.series._fred_tags` | One row per FRED tag of a series, today: (`series_id`, `name`). | 70,440: 5 to 22 per series; 362 tags in 8 groups. 6 columns. | `duckdata.raw.fred.series.tags`. |
 
 | All tables | |
 |---|---|
 | Rebuilt | Each table is replaced whole per build, from one lake snapshot. |
-| Series | The five metadata tables hold exactly the series of `observations`; `series_id` joins every table. |
+| Series | `_catalog`, `_categories` and `_sources` hold every catalog series, `scraped` true on those of `observations`; the other three hold exactly the series of `observations`. `series_id` joins every table. |
 | Row order | Not guaranteed: use `order by`. |
 | Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage), [clean_tables.md](clean_tables.md#lineage-dated-by-the-data-not-the-api). |
 
@@ -76,17 +77,35 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `dd_as_at_date` | timestamptz | Always. | `Last-Modified` of the series' release response. Never a vintage. |
 | `dd_sourced_at` | timestamptz | Always. | The series pull that wrote the rows; each pull replaces them. |
 
+## `duckdata.data.fred.series._catalog`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `series_id` | varchar | Always; unique. | FRED series id; joins every `_` table, and `series` and `observations` where `scraped`. |
+| `scraped` | boolean | Always; true on 4,904. | True exactly where `observations` holds the series. Filter `where scraped` for the series with values; the rest carry labels only. |
+| `title`, `units`, `units_short`, `frequency`, `frequency_short`, `seasonal_adjustment`, `seasonal_adjustment_short` | varchar | Always. | As the same columns of `series`, as of the catalog crawl; for a scraped series `series` has the fresher pull's. |
+| `observation_start`, `observation_end` | date | Always. | FRED's first and last observation dates, as of the crawl. |
+| `last_updated` | timestamptz | Always. | When FRED last changed the series, as of the crawl. |
+| `popularity`, `group_popularity` | bigint | Always; 0 to 100. | FRED's popularity of the series, and of its concept across SA and NSA variants, as of the crawl. |
+| `notes` | varchar | Nullable: null where FRED gives no notes (71,464); `''` reads as null. | FRED's notes, as of the crawl. |
+| `release_id` | bigint | Always. | The release carrying the series today: `duckdata.raw.fred.catalog.releases.id`; its history, if scraped, is in `_releases`. |
+| `release_name` | varchar | Always. | That release's name, as of the crawl. |
+| `dd_effective_date` | date | Always. | UTC date of `dd_as_at_date`: the catalog states no period. |
+| `dd_as_at_date` | timestamptz | Always. | `Last-Modified` of the catalog's `release_series` page that listed the series. Never a vintage. |
+| `dd_sourced_at` | timestamptz | Always. | The catalog crawl that listed the series. |
+
 ## `duckdata.data.fred.series._categories`
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `series_id` | varchar | Always. | The series; repeats once per category it is filed in. |
 | `id` | bigint | Always. | The category the series is filed in directly (the leaf of the path): `duckdata.raw.fred.catalog.category_children.id`. Names repeat across the tree; ids do not. |
-| `major` | varchar | Always; 8 values live. | Top of FRED's tree, a child of the root (`National Accounts` 3,702 series, `Money, Banking, & Finance` 567, ...). |
-| `minor` | varchar | Nullable: null where FRED files the series directly under `major` (0 live). | Second level. |
-| `detail_1` | varchar | Nullable: null where the path ends above it (3,769). | Third level (DFF: `FRB Rates - discount, fed funds, primary credit`). |
-| `detail_2` | varchar | Nullable: null where the path ends above it (4,759). | Fourth level. |
-| `detail_3` ... `detail_7` | varchar | Nullable: null where the path ends above it (all 4,964 live). | Fifth to ninth level, the deepest FRED's tree goes; mostly places under `U.S. Regional Data`. The leaf is the last non-null level. |
+| `scraped` | boolean | Always; true on 4,964. | As in `_catalog`. |
+| `major` | varchar | Always; 8 values live. | Top of FRED's tree, a child of the root (`U.S. Regional Data` 515,658 series, `International Data` 154,648, ...). |
+| `minor` | varchar | Nullable: null where FRED files the series directly under `major` (3,325). | Second level. |
+| `detail_1` | varchar | Nullable: null where the path ends above it (140,798). | Third level (DFF: `FRB Rates - discount, fed funds, primary credit`). |
+| `detail_2` | varchar | Nullable: null where the path ends above it (500,059). | Fourth level. |
+| `detail_3` ... `detail_7` | varchar | Nullable: null where the path ends above it (592,506 to 1,052,781). | Fifth to ninth level, the deepest FRED's tree goes; mostly places under `U.S. Regional Data`. The leaf is the last non-null level. |
 | `dd_effective_date` | date | Always. | UTC date of `dd_as_at_date`: a filing dates no period. |
 | `dd_as_at_date` | timestamptz | Always. | `Last-Modified` of the catalog page that listed the filing. FRED keeps no filing history. |
 | `dd_sourced_at` | timestamptz | Always. | The catalog crawl that listed the filing. |
@@ -95,13 +114,14 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `series_id` | varchar | Always. | The series; repeats once per co-source of its release (none live). |
+| `series_id` | varchar | Always. | The series; repeats once per co-source of its release (90,914 series). |
 | `source_id` | bigint | Always. | The source: `duckdata.raw.fred.catalog.sources.id`. Group and join on it, not on the name. |
-| `source_name` | varchar | Always. | The publisher (`Board of Governors of the Federal Reserve System (US)` 4,140 series, `U.S. Bureau of Labor Statistics` 515, ...); a person is written `Last, First`. |
-| `source_link` | varchar | Nullable: null where FRED omits it (0 live); `''` reads as null. | The publisher's website. |
+| `scraped` | boolean | Always; true on 4,904. | As in `_catalog`. |
+| `source_name` | varchar | Always. | The publisher (`U.S. Census Bureau` 244,052 series, `U.S. Bureau of Labor Statistics` 180,537, ...); a person is written `Last, First`. |
+| `source_link` | varchar | Nullable: null where FRED omits it (1,503); `''` reads as null. | The publisher's website. |
 | `dd_effective_date` | date | Always. | UTC date of `dd_as_at_date`. |
-| `dd_as_at_date` | timestamptz | Always. | The later `Last-Modified` of the two fact rows joined: the series' current release row and the catalog's `source_releases` page (the release row is the later on 4,903 of 4,904). |
-| `dd_sourced_at` | timestamptz | Always. | The later run start of the same two: the series pull or the catalog crawl. |
+| `dd_as_at_date` | timestamptz | Always. | The later `Last-Modified` of the two catalog pages joined: the series' `release_series` page and the `source_releases` page (`release_series` is never the earlier). |
+| `dd_sourced_at` | timestamptz | Always. | The catalog crawl that listed both. |
 
 ## `duckdata.data.fred.series._fred_tags`
 

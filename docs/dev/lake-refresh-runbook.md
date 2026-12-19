@@ -44,7 +44,7 @@ its merge) are the critical paths.
 | BLS, small | `just refresh oews ces sae` | Three short refreshes in order; the recipe stops at the first failure and says which did not run |
 | QCEW | `just refresh qcew`, then [the merge](#merge-after-qcew-and-hmda) | Hours of build |
 | HMDA | `just refresh hmda`, then the merge of `filers` | About an hour, gigabytes of downloads |
-| FRED | `just refresh fred-catalog fred-series`, in that order | Both spend one key's 120 requests a minute, and each process paces itself to 118 ([requests.md](../sourcing/fred/requests.md)): two at once would exceed it together. `fred-series`' build reads `raw.fred.catalog` for `series`, `_categories` and `_sources` |
+| FRED | `just refresh fred-catalog fred-series`, in that order | Both spend one key's 120 requests a minute, and each process paces itself to 118 ([requests.md](../sourcing/fred/requests.md)): two at once would exceed it together. `fred-series`' build reads `raw.fred.catalog` for `series`, `_catalog`, `_categories` and `_sources` |
 | Fannie Mae | `just refresh fanniemae` | An hour of API pacing even with nothing new |
 
 Never two writers on one dataset: no dataset twice at once, none split across processes, no merge of a table while
