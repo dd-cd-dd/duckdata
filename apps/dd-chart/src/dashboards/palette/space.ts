@@ -10,7 +10,7 @@ export type Space = Readonly<Record<Axis, readonly [min: number, max: number]>>;
 /** iwanthue's slider ends; 134 is past the most vivid colour a screen shows, so it restricts nothing. */
 export const LIMIT: Readonly<Record<Axis, number>> = { h: 360, c: 134, l: 100 };
 /** Holds all seven colours of the duckdata palette, and none as light as its page. */
-export const START: Space = { h: [0, 360], c: [0, 134], l: [40, 80] };
+export const START: Space = { h: [0, 360], c: [0, 134], l: [50, 90] };
 
 interface Preset {
   readonly name: string;
@@ -24,7 +24,7 @@ export const PRESETS: readonly { readonly label: string; readonly presets: reado
   {
     label: "General",
     presets: [
-      { name: "Lightness 40 to 80 only", space: START, colorblind: false },
+      { name: "Lightness 50 to 90 only", space: START, colorblind: false },
       ...preset("Lightness 60 to 90 only", 0, 360, 0, 134, 60, 90),
       ...preset("All colors", 0, 360, 0, 100, 0, 100),
       ...preset("iwanthue's default", 0, 360, 30, 80, 35, 80),
