@@ -1,0 +1,159 @@
+<script lang="ts">
+  import chroma from "chroma-js";
+  import { tick } from "svelte";
+  import { averageDistance, byAverageDistance, type Hex } from "../colour";
+  import { editor, type Swatch } from "../palette.svelte";
+  import ColourField from "./ColourField.svelte";
+
+  // The palette in its order: drag a swatch, or focus it and press the arrow keys, to move it.
+  let { onfocuscolour }: { onfocuscolour: (hex: Hex | undefined) => void } = $props();
+
+  let list = $state<HTMLOListElement>();
+  let dragged = $state<number>();
+
+  const swatches = $derived(editor.swatches);
+  /** The average distance of the first n colours, by n - 1. */
+  const averages = $derived(
+    swatches.map((_, i) => averageDistance(swatches.slice(0, i + 1).map((s) => s.hex))),
+  );
+
+  function place(id: number, at: number): void {
+    const from = swatches.findIndex((s) => s.id === id);
+    const moved = swatches[from];
+    if (moved === undefined || at === from || at < 0 || at >= swatches.length) return;
+    editor.swatches = swatches.filter((s) => s !== moved).toSpliced(at, 0, moved);
+  }
+
+  function change(id: number, change: Partial<Omit<Swatch, "id">>): void {
+    editor.swatches = swatches.map((s) => (s.id === id ? { ...s, ...change } : s));
+  }
+
+  // On the window, as moving the dragged element in the document would end its pointer capture.
+  function drag(event: PointerEvent): void {
+    if (dragged === undefined || list === undefined) return;
+    const over = [...list.children].findIndex((item) => {
+      const box = item.getBoundingClientRect();
+      return (
+        event.clientX >= box.left &&
+        event.clientX < box.right &&
+        event.clientY >= box.top &&
+        event.clientY < box.bottom
+      );
+    });
+    if (over >= 0) place(dragged, over);
+  }
+
+  async function press(event: KeyboardEvent, id: number, at: number): Promise<void> {
+    const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    if (by === undefined) return;
+    event.preventDefault();
+    const button = event.currentTarget;
+    place(id, at + by);
+    // Moving an element in the document drops its focus.
+    await tick();
+    if (button instanceof HTMLElement) button.focus();
+  }
+
+  const by = (value: (hex: Hex) => number) => (items: readonly Swatch[]) =>
+    items.toSorted((a, b) => value(a.hex) - value(b.hex));
+  const SORTS: readonly {
+    readonly name: string;
+    readonly sort: (items: readonly Swatch[]) => Swatch[];
+  }[] = [
+    { name: "average distance", sort: byAverageDistance },
+    { name: "hue", sort: by((hex) => chroma(hex).hcl()[0] || 0) },
+    { name: "chroma", sort: by((hex) => chroma(hex).hcl()[1]) },
+    { name: "lightness", sort: by((hex) => chroma(hex).hcl()[2]) },
+    {
+      name: "random",
+      sort: (items) =>
+        items
+          .map((item) => ({ item, key: Math.random() }))
+          .toSorted((a, b) => a.key - b.key)
+          .map(({ item }) => item),
+    },
+  ];
+</script>
+
+<svelte:window
+  onpointermove={drag}
+  onpointerup={() => (dragged = undefined)}
+  onpointercancel={() => (dragged = undefined)}
+/>
+
+<div class="space-y-2">
+  <ol bind:this={list} class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+    {#each swatches as swatch, i (swatch.id)}
+      {@const [h, c, l] = chroma(swatch.hex).hcl()}
+      {@const average = averages[i] ?? 0}
+      {@const rises = i > 1 && average > (averages[i - 1] ?? 0) + 1e-9}
+      <li
+        class="min-w-0 space-y-1.5 text-xs"
+        onpointerenter={() => {
+          onfocuscolour(swatch.hex);
+        }}
+        onpointerleave={() => {
+          onfocuscolour(undefined);
+        }}
+      >
+        <button
+          type="button"
+          class={[
+            "flex h-24 w-full touch-none items-start justify-between p-2 text-left select-none",
+            dragged === swatch.id
+              ? "cursor-grabbing outline-2 outline-offset-2 outline-(--ink)"
+              : "cursor-grab",
+          ]}
+          style:background={swatch.hex}
+          aria-label="Colour {i + 1} of 7, {swatch.hex}: drag or use the arrow keys to move it"
+          onpointerdown={(event) => {
+            if (event.button === 0) dragged = swatch.id;
+          }}
+          onkeydown={(event) => press(event, swatch.id, i)}
+        >
+          <span class="text-base font-semibold">{i + 1}</span>
+          <span aria-hidden="true">⠿</span>
+        </button>
+        <ColourField
+          label="Colour {i + 1}"
+          value={swatch.hex}
+          onchange={(hex: Hex) => {
+            change(swatch.id, { hex, locked: true });
+          }}
+        />
+        <p class="tabular-nums">
+          H {Number.isNaN(h) ? "–" : h.toFixed(0)} C {c.toFixed(0)} L {l.toFixed(0)}
+        </p>
+        <label class="flex w-fit cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            class="accent-(--ink)"
+            checked={swatch.locked}
+            onchange={(event) => {
+              change(swatch.id, { locked: event.currentTarget.checked });
+            }}
+          />
+          Lock
+        </label>
+        <p class="border-t border-(--rule) pt-1.5 tabular-nums">
+          {#if i === 0}
+            Average ΔE so far
+          {:else}
+            <strong class="text-sm">{average.toFixed(1)}</strong>
+            first {i + 1}{rises ? " ▲ rises" : ""}
+          {/if}
+        </p>
+      </li>
+    {/each}
+  </ol>
+  <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+    Sort by
+    {#each SORTS as { name, sort } (name)}
+      <button
+        type="button"
+        class="cursor-pointer underline underline-offset-2"
+        onclick={() => (editor.swatches = sort(swatches))}>{name}</button
+      >
+    {/each}
+  </p>
+</div>
