@@ -79,7 +79,15 @@ function opening(): Look {
   };
 }
 
-let look = $state.raw<Look>(parse(location.hash, []) ?? opening());
+const OPENING = opening();
+
+/** The address of a look. The opening one is left out, so that a page kept open follows a new one. */
+function address(route: Route, at: Look): string {
+  const full = spell(route, at);
+  return full === spell(route, OPENING) ? `#/${route}` : full;
+}
+
+let look = $state.raw<Look>(parse(location.hash, []) ?? OPENING);
 const swatches = $derived(look.swatches);
 const colors = $derived(seven(swatches.map((s) => s.hex)));
 let depth = $state(depthHere());
@@ -93,7 +101,7 @@ function write(): void {
   clearTimeout(pending);
   pending = undefined;
   const route = here();
-  if (route !== undefined) history.replaceState(depth, "", spell(route, look));
+  if (route !== undefined) history.replaceState(depth, "", address(route, look));
 }
 
 /**
@@ -116,17 +124,20 @@ function put(change: Partial<Look>, slot?: number | "ink" | "page"): void {
   if (recoloured) last = { slot, at };
   if (step) {
     depth += 1;
-    history.pushState(depth, "", spell(route, look));
+    history.pushState(depth, "", address(route, look));
   } else pending ??= setTimeout(write, WRITE_MS);
 }
 
-// Back, Forward, a link or an edited address. Without colours in it, the palette stays as it was.
+// Back, Forward, a link or an edited address. Without colours in it, an entry written here held the
+// opening palette; at any other the palette stays as it was.
 addEventListener("popstate", () => {
   clearTimeout(pending);
   pending = last = undefined;
-  if (here() === undefined) return;
+  const route = here();
+  if (route === undefined) return;
   depth = depthHere();
-  look = parse(location.hash, look.swatches) ?? look;
+  const opened = location.hash === `#/${route}` && typeof history.state === "number";
+  look = parse(opened ? spell(route, OPENING) : location.hash, look.swatches) ?? look;
   write();
 });
 write();
@@ -155,7 +166,7 @@ export const palette: {
 };
 
 /** The address of a dashboard with the palette as it is now. */
-export const addressOf = (route: Route): string => spell(route, look);
+export const addressOf = (route: Route): string => address(route, look);
 
 /** The builder's side of the same state; charts only read `palette`. */
 export const editor = {
