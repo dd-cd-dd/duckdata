@@ -63,26 +63,38 @@ export interface Parameters {
 /**
  * What the solver opens with: the closest hue to that of the colour taken out, then the least
  * average distance to the others. That alone ends next to one of the others, or at the grey in the
- * middle of them all, so the colour also has to be as far from each of the others as they are from
- * one another or as the one taken out was, whichever is more, up to 20: two near copies among the
- * others do not allow a third. And it has to have some chroma: 30, or half of the most the space
- * allows.
+ * middle of them all, so the rest are restrictions that leave a palette no worse than it was:
+ *
+ * - As far from each of the others as they are from one another or as the one taken out was,
+ *   whichever is more, up to 25: two near copies among the others do not allow a third.
+ * - As much chroma as the dullest of the others, but 30 to 50, or half of the most the space allows.
+ *   Most answers lie on this limit.
+ * - 15 from the page and the ink, so that none of the colours to choose from is too faint.
+ *
+ * Measured on 78 palettes, each slot taken out in turn, against up to 20, chroma 30 and 10 from the
+ * page: a colour is found as often, in 99 of 100 slots. The closest two of the palette end up more
+ * than 0.5 closer in 2 of 546 slots and not 31, and the new colour is the dullest of the seven in 9
+ * of 100 and not 26. At least 25 whatever the palette finds nothing in a third of the slots, and a
+ * limit on the hue takes away the other hues to choose from. A step of 5 degrees gains 0.8 of
+ * average distance over a step of 1; one of 10 gains 0.6 more, but is 9 degrees off and not 4.
  */
 export function startingParameters(space: Space, removed: Hex, others: readonly Hex[]): Parameters {
   const closest = Math.min(
     ...others.flatMap((a, i) => others.slice(i + 1).map((b) => deltaE(a, b))),
   );
   const own = Math.min(...others.map((other) => deltaE(removed, other)));
+  const dullest = Math.min(...others.map((other) => sampled(other).c));
   const [least, most] = space.c;
+  const chroma = Math.floor(Math.min(50, Math.max(30, dullest), most / 2));
   return {
-    space: { ...space, c: [Math.max(least, Math.min(30, Math.floor(most / 2))), most] },
+    space: { ...space, c: [Math.max(least, chroma), most] },
     hue: hueOf(sampled(removed)),
     hueWithin: 180,
     average: "least",
     priority: { kind: "hue first", step: 5 },
-    apart: Math.floor(Math.min(20, Math.max(closest, own))),
-    fromPage: 10,
-    fromInk: 10,
+    apart: Math.floor(Math.min(25, Math.max(closest, own))),
+    fromPage: 15,
+    fromInk: 15,
     between: 10,
   };
 }
@@ -348,7 +360,10 @@ export function read(model: Model, outcome: Outcome): Answer {
   return { kind: "found", colour, best: outcome.status === "optimal" };
 }
 
-/** The most samples a program is refined around: the time grows with it, the answer hardly. */
+/**
+ * The most samples a program is refined around: the time grows with it, the answer hardly. Half as
+ * many save a tenth of the time, but now and then settle on a hue one step further away.
+ */
 const MOST = 200;
 /** Samples closer together than this are refined by the screen's next colours, and only this many. */
 const FINE = { spacing: 0.5, most: 40 } as const;
@@ -414,7 +429,12 @@ export function refine({ problem, candidates, spacing }: Model, answer: Answer):
   );
 }
 
-/** The spacing of the first program, and how often it is refined: 4, 1.3, 0.4, then to the last step. */
+/**
+ * The spacing of the first program, and how often it is refined: 4, 1.3, 0.4, then to the last step.
+ * Against samples 2 apart this finds the same colour in 98 of 100 problems and one 0.002 off at the
+ * 99th percentile. A spacing of 3 takes a third longer, and 5 to 8 save nothing, as more samples are
+ * then refined around; one refinement less saves a tenth and finds another colour in 1 of 4.
+ */
 const SPACING = 4;
 const REFINED = 3;
 /** The programs `fill` has solved, unless the time runs out. */
