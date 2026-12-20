@@ -2,12 +2,12 @@
   import { chartFont } from "../../../font";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
-  import { AGENCIES } from "../data";
+  import { AGENCIES, LENDER_KINDS } from "../data";
   import { formatCount, ordinal } from "../format";
   import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
-  import { KINDS, formatShare, type Filing, type Lender, type Ranks } from "./load";
+  import { formatShare, type Filing, type Lender, type Ranks } from "./load";
 
   let { ranks }: { ranks: Ranks } = $props();
 
@@ -117,7 +117,8 @@
     e.preventDefault();
   }
 
-  const stroke = (lender: Lender): string => (lender.lead ? KINDS[lender.kind].stroke : ink.axis);
+  const stroke = (lender: Lender): string =>
+    lender.lead ? LENDER_KINDS[lender.kind].fill : ink.axis;
   const said = $derived(
     picked && pickedFiling
       ? `${picked.label}, ${String(pickedFiling.year)}: ${ordinal(pickedFiling.rank)}, ${formatCount(pickedFiling.records)} records`
@@ -221,7 +222,7 @@
         <path
           d={path(picked)}
           fill="none"
-          stroke={KINDS[picked.kind].stroke}
+          stroke={LENDER_KINDS[picked.kind].fill}
           stroke-width="3"
           stroke-linejoin="round"
           stroke-linecap="round"
@@ -231,7 +232,7 @@
             cx={x(f.year)}
             cy={y(f.rank)}
             r={f.year === pick?.year ? 5.5 : 4}
-            fill={KINDS[picked.kind].stroke}
+            fill={LENDER_KINDS[picked.kind].fill}
             stroke={ink.primary}
           />
           <text
@@ -256,9 +257,7 @@
       top={py < height / 2 ? py + 16 : undefined}
       bottom={py < height / 2 ? undefined : height - py + 16}
       title={picked.label}
-      sub="{picked.kind === 'bank'
-        ? 'Bank or credit union'
-        : 'Non-bank lender'} · supervised by {AGENCIES[pickedFiling.agency]}"
+      sub="{LENDER_KINDS[picked.kind].label} · supervised by {AGENCIES[pickedFiling.agency]}"
     >
       <table>
         <thead class="text-secondary">

@@ -199,7 +199,7 @@
               <tr>
                 <td class="pr-3">
                   <span
-                    class="mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
+                    class="chart-ground mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink p-0 align-[-1px]"
                     style:background-color={s.product.fill}
                   ></span>{s.product.label}
                 </td>

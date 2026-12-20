@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ink, labelInk, palette } from "../../../palette";
-  import { AGENCIES } from "../data";
+  import { AGENCIES, LENDER_KIND_ORDER, LENDER_KINDS } from "../data";
   import { formatCount, ordinal } from "../format";
   import Key from "../Key.svelte";
   import Pending from "../Pending.svelte";
@@ -8,7 +8,7 @@
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { FIVE, KINDS, TOP, formatShare, loadRanks, type Ranks } from "./load";
+  import { FIVE, TOP, formatShare, loadRanks, type Ranks } from "./load";
 
   let ranks = $state.raw<Ranks>();
   let failed = $state("");
@@ -26,7 +26,7 @@
         .toSorted((a, b) => a.f.rank - b.f.rank);
     const [then, now] = [top(start.year), top(end.year)];
     const banks = then.filter(({ l }) => l.kind === "bank").length;
-    const others = now.filter(({ l }) => l.kind === "other").length;
+    const others = now.filter(({ l }) => l.kind === "nonbank").length;
     const was = then[0]?.l;
     const fell = was?.filings.find((f) => f.year === end.year);
     return `In ${String(start.year)} ${WORDS[banks] ?? String(banks)} of the five biggest filers were banks, led by ${was?.label ?? ""}; in ${String(end.year)} ${WORDS[others] ?? String(others)} were non-bank lenders, led by ${now[0]?.l.label ?? ""}${was && was !== now[0]?.l ? `, and ${was.label} ${fell ? `was ${ordinal(fell.rank)}` : "no longer filed"}` : ""}.`;
@@ -39,17 +39,17 @@
   function skew(end: Ranks["years"][number]) {
     return [
       {
-        label: `Top ${String(TOP)} lenders`,
+        label: `Top ${String(TOP)}`,
         records: end.top10,
         fill: palette.sequential.continuous(10),
       },
       {
-        label: "Next 90 lenders",
+        label: "Next 90",
         records: end.top100 - end.top10,
         fill: palette.sequential.continuous(6.4),
       },
       {
-        label: `Other ${formatCount(end.filers - 100)} lenders`,
+        label: `Other ${formatCount(end.filers - 100)}`,
         records: end.records - end.top100,
         fill: palette.sequential.continuous(2.8),
       },
@@ -86,7 +86,10 @@
   <p class="min-h-10 text-sm xl:min-h-5">{ranks ? takeaway(ranks) : ""}</p>
   <Key
     items={[
-      ...Object.values(KINDS).map((k) => ({ label: k.label, colour: k.stroke })),
+      // A credit union outside both top fives is in colour only when picked: its tooltip names the type.
+      ...LENDER_KIND_ORDER.filter(
+        (k) => k !== "credit_union" || ranks?.lenders.some((l) => l.lead && l.kind === k),
+      ).map((k) => ({ label: LENDER_KINDS[k].plural, colour: LENDER_KINDS[k].fill })),
       { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis },
     ]}
     mark="line"
@@ -111,7 +114,7 @@
           class="on-black flex h-7.5 gap-px rounded-none p-px"
           role="img"
           aria-label={parts
-            .map((p) => `${p.label}: ${formatShare(p.records / end.records)}`)
+            .map((p) => `${p.label} lenders: ${formatShare(p.records / end.records)}`)
             .join("; ")}
         >
           {#each parts as p (p.label)}
@@ -120,10 +123,10 @@
               style:width="{(p.records / end.records) * 100}%"
               style:background-color={p.fill}
               style:color={labelInk(p.fill)}
-              title="{p.label}: {formatCount(p.records)} records"
+              title="{p.label} lenders: {formatCount(p.records)} records"
             >
               <span class="font-semibold tabular-nums">{formatShare(p.records / end.records)}</span>
-              {p.label}
+              <span>{p.label}<span class="max-sm:hidden">&nbsp;lenders</span></span>
             </div>
           {/each}
         </div>

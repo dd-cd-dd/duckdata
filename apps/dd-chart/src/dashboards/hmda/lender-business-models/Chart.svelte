@@ -284,7 +284,6 @@
           cy={d.cy}
           r={d.r}
           fill={d.l.group.fill}
-          fill-opacity={d.r > 4 ? 0.9 : 0.75}
           stroke={d.r > 4 ? ink.primary : "none"}
           stroke-width="1"
         />

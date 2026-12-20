@@ -1,20 +1,7 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { palette } from "../../../palette";
-import { isAgency, loadYears, tidyName, type Agency, type Year } from "../data";
+import { isAgency, loadYears, tidyName, type Agency, type LenderKind, type Year } from "../data";
 import { formatPercent } from "../format";
-
-/**
- * What the lender's own latest name says it is: a bank or credit union, or anything else. The
- * supervisor cannot say this (the CFPB supervises the biggest banks and big non-banks alike), and
- * for the lenders drawn here the name is unambiguous: every bank and credit union says so.
- */
-export type Kind = "bank" | "other";
-
-export const KINDS: Readonly<Record<Kind, { readonly label: string; readonly stroke: string }>> = {
-  bank: { label: "Banks and credit unions", stroke: palette.categorical[1] },
-  other: { label: "Non-bank lenders", stroke: palette.categorical[2] },
-};
 
 /** How deep a year's ranking reaches to pick the lenders drawn. */
 export const TOP = 10;
@@ -38,7 +25,11 @@ export interface Lender {
   readonly lei: string;
   /** Its latest name, tidied. */
   readonly label: string;
-  readonly kind: Kind;
+  /**
+   * What its latest name says it is. The supervisor cannot say this (the CFPB supervises the biggest
+   * banks and big non-banks alike), and every bank and credit union drawn here says so in its name.
+   */
+  readonly kind: LenderKind;
   /** In the top FIVE of the first year or of the last: the lines drawn in colour. */
   readonly lead: boolean;
   /** Oldest first; a year it did not file has no filing. */
@@ -89,7 +80,11 @@ select * from f where lei in (select lei from f where rank <= ${String(TOP)}) or
             latest.name,
             filings.map((f) => f.name),
           ),
-          kind: /\bbank\b|credit union/i.test(latest.name) ? "bank" : "other",
+          kind: /credit union/i.test(latest.name)
+            ? "credit_union"
+            : /\bbank\b/i.test(latest.name)
+              ? "bank"
+              : "nonbank",
           lead: filings.some((f) => (f.year === first || f.year === last) && f.rank <= FIVE),
           filings,
           latest,
