@@ -39,16 +39,23 @@ export interface Parameters {
   /** Whether the average distance to the other colours should be the least there is or the greatest. */
   readonly average: "least" | "greatest";
   /**
+   * How much each of the other colours counts in that average, in their order: at 2 twice as much as
+   * at 1. One at 0 is left out, of `apart` too. If all are at 0 they count the same.
+   */
+  readonly weights: readonly number[];
+  /**
    * How closeness in hue and average distance make one order.
+   *
+   * "distance only": the hue plays no part but for `hueWithin`.
    *
    * "hue first": a colour closer in hue always wins, and the average distance decides between equals.
    * Hardly two colours have exactly the same hue, so equal means within the same `step` of degrees,
    * at least 1: at 5, colours 0 to 5 degrees away tie, then those 5 to 10 away.
    *
-   * "weighed": each degree away from the hue is worth `perDegree` of average distance. At 0 the hue
-   * plays no part but for `hueWithin`.
+   * "weighed": each degree away from the hue is worth `perDegree` of average distance.
    */
   readonly priority:
+    | { readonly kind: "distance only" }
     | { readonly kind: "hue first"; readonly step: number }
     | { readonly kind: "weighed"; readonly perDegree: number };
   /** The least distance to each of the other colours. */
@@ -60,25 +67,47 @@ export interface Parameters {
   readonly between: number;
 }
 
+/** Down to a tenth, the finest step of the distances asked for. */
+const tenths = (value: number): number => Math.floor(value * 10) / 10;
+
 /**
- * What the solver opens with: the closest hue to that of the colour taken out, then the least
- * average distance to the others. That alone ends next to one of the others, or at the grey in the
- * middle of them all, so the rest are restrictions that leave a palette no worse than it was:
+ * What the solver opens with: the greatest average distance to the others, whatever the hue. The rest
+ * are restrictions that leave a palette no worse than it was. For one of its colours:
  *
  * - As far from each of the others as they are from one another or as the one taken out was,
  *   whichever is more, up to 25: two near copies among the others do not allow a third.
  * - As much chroma as the dullest of the others, but 30 to 50, or half of the most the space allows.
- *   Most answers lie on this limit.
  * - 15 from the background and the ink, so that none of the colours to choose from is too faint.
  *
- * Measured on 78 palettes, each slot taken out in turn, against up to 20, chroma 30 and 10 from the
- * background: a colour is found as often, in 99 of 100 slots. The closest two of the palette end up more
- * than 0.5 closer in 2 of 546 slots and not 31, and the new colour is the dullest of the seven in 9
- * of 100 and not 26. At least 25 whatever the palette finds nothing in a third of the slots, and a
- * limit on the hue takes away the other hues to choose from. A step of 5 degrees gains 0.8 of
- * average distance over a step of 1; one of 10 gains 0.6 more, but is 9 degrees off and not 4.
+ * For the background, which may be any colour at all:
+ *
+ * - 15 from each colour drawn on it.
+ * - As far from the ink as it was, up to 40, about where black text on a grey reaches a contrast of
+ *   4.5: 15 would do for a mark, but not for text.
  */
-export function startingParameters(space: Space, removed: Hex, others: readonly Hex[]): Parameters {
+export function startingParameters(
+  space: Space,
+  missing: Missing,
+  removed: Hex,
+  others: readonly Hex[],
+  ink: Hex,
+): Parameters {
+  const shared = {
+    hue: hueOf(sampled(removed)),
+    hueWithin: 180,
+    average: "greatest",
+    weights: others.map(() => 1),
+    priority: { kind: "distance only" },
+    between: 10,
+  } as const;
+  if (missing === "background")
+    return {
+      ...shared,
+      space: { h: [0, LIMIT.h], c: [0, LIMIT.c], l: [0, LIMIT.l] },
+      apart: 15,
+      fromPage: 0,
+      fromInk: tenths(Math.min(40, Math.max(15, deltaE(removed, ink)))),
+    };
   const closest = Math.min(
     ...others.flatMap((a, i) => others.slice(i + 1).map((b) => deltaE(a, b))),
   );
@@ -87,20 +116,24 @@ export function startingParameters(space: Space, removed: Hex, others: readonly 
   const [least, most] = space.c;
   const chroma = Math.floor(Math.min(50, Math.max(30, dullest), most / 2));
   return {
+    ...shared,
     space: { ...space, c: [Math.max(least, chroma), most] },
-    hue: hueOf(sampled(removed)),
-    hueWithin: 180,
-    average: "least",
-    priority: { kind: "hue first", step: 5 },
-    apart: Math.floor(Math.min(25, Math.max(closest, own))),
+    apart: tenths(Math.min(25, Math.max(closest, own))),
     fromPage: 15,
     fromInk: 15,
-    between: 10,
   };
 }
 
+/** What is taken out: one of the seven colours, or the chart background behind them all. */
+export type Missing = "colour" | "background";
+/** The same as the window names it: a swatch by its id. */
+export type Slot = number | "background";
+
 export interface Problem {
+  readonly missing: Missing;
+  /** The colours that stay: six, or all seven around a missing background. */
   readonly others: readonly Hex[];
+  /** The chart background. Where that is missing, the one taken out, and `fromPage` is 0. */
   readonly page: Hex;
   readonly ink: Hex;
   readonly parameters: Parameters;
@@ -109,7 +142,9 @@ export interface Problem {
 export interface Candidate extends Sampled {
   /** To each of the other colours, in their order. */
   readonly distances: readonly number[];
+  /** Each counted by its weight. */
   readonly averageDistance: number;
+  /** To the nearest of those that count. */
   readonly leastDistance: number;
   readonly fromPage: number;
   readonly fromInk: number;
@@ -133,7 +168,7 @@ export const NAMES: Readonly<Record<Restriction, string>> = {
   c: "Chroma",
   l: "Lightness",
   hueWithin: "At most this far from the hue",
-  apart: "At least this far from all six",
+  apart: "At least this far from each colour",
   fromPage: "At least this far from the background",
   fromInk: "At least this far from font & marker",
 };
@@ -147,6 +182,10 @@ export interface Model {
   readonly spacing: number;
 }
 
+/** Whether it matters how far a colour is from the hue. */
+export const countsHue = ({ priority, hueWithin }: Parameters): boolean =>
+  priority.kind !== "distance only" || hueWithin < 180;
+
 /** A colour against another in words, such as "3° further from the hue, average 0.5 ΔE larger". */
 export function compared(parameters: Parameters, x: Candidate, to: Candidate): string {
   const than = (value: number, unit: string, words: readonly [string, string, string]): string => {
@@ -159,7 +198,7 @@ export function compared(parameters: Parameters, x: Candidate, to: Candidate): s
     cost(parameters, x.averageDistance, x.hueAway) -
     cost(parameters, to.averageDistance, to.hueAway);
   return [
-    ...(hue === "none"
+    ...(hue === "none" || !countsHue(parameters)
       ? []
       : hueOf(x) === "none"
         ? ["a grey"]
@@ -188,17 +227,25 @@ export function cost(
   hueAway: number,
 ): number {
   const distance = average === "least" ? averageDistance : FURTHEST - averageDistance;
+  if (priority.kind === "distance only") return distance;
   // One whole step of hue outweighs any average distance.
   return priority.kind === "weighed"
     ? distance + priority.perDegree * hueAway
     : distance + FURTHEST * Math.floor(hueAway / Math.max(1, priority.step));
 }
 
+/** Each weight as its share of them all, which add up to 1. */
+export function shares(weights: readonly number[]): readonly number[] {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => (total > 0 ? weight / total : 1 / weights.length));
+}
+
 export function measured({ others, page, ink, parameters }: Problem, colour: Sampled): Candidate {
   const { space, hueWithin, apart } = parameters;
+  const counted = shares(parameters.weights);
   const distances = others.map((other) => deltaE(colour.hex, other));
-  const averageDistance = distances.reduce((sum, d) => sum + d, 0) / Math.max(1, distances.length);
-  const leastDistance = Math.min(...distances);
+  const averageDistance = distances.reduce((sum, d, i) => sum + d * (counted[i] ?? 0), 0);
+  const leastDistance = Math.min(...distances.filter((_, i) => (counted[i] ?? 0) > 0));
   const fromPage = deltaE(colour.hex, page);
   const fromInk = deltaE(colour.hex, ink);
   const hueAway = hueBetween(hueOf(colour), parameters.hue);
@@ -275,7 +322,7 @@ export const build = (problem: Problem, spacing: number): Model =>
     spacing,
   );
 
-/** One parameter that is in the way, as it is and as it would have to be, in whole numbers. */
+/** One parameter that is in the way, as it is and as it would have to be: distances in tenths, the rest whole. */
 export type Change =
   | {
       readonly restriction: Exclude<Restriction, Axis>;
@@ -327,7 +374,7 @@ function wayOut(parameters: Parameters, colour: Candidate): WayOut {
     const value = { ...colour, apart: colour.leastDistance, hueWithin: colour.hueAway }[
       restriction
     ];
-    const to = restriction === "hueWithin" ? Math.ceil(value) : Math.floor(value);
+    const to = restriction === "hueWithin" ? Math.ceil(value) : tenths(value);
     next = { ...next, [restriction]: to };
     return { restriction, from: parameters[restriction], to };
   });
@@ -375,8 +422,12 @@ function bound(parameters: Parameters, x: Candidate, reach: number): number {
   // Near grey a small move may turn the hue to any other.
   const nearGrey = x.c - reach * unit.c(x.c) < GREY;
   const hueAway = nearGrey ? 0 : Math.max(0, x.hueAway - degrees(reach, x.c));
-  // The average moves about half as far as the colour, which nears only some of the others.
-  const closer = parameters.average === "least" ? -reach / 2 : reach / 2;
+  // The average moves about half as far as the colour, which nears only some of the others. The more
+  // one of them outweighs the rest, the more it moves as the distance to that one does: all the way.
+  const even = 1 / parameters.weights.length;
+  const uneven = (Math.max(...shares(parameters.weights)) - even) / Math.max(1 - even, 1e-9);
+  const moves = (reach * (1 + uneven)) / 2;
+  const closer = parameters.average === "least" ? -moves : moves;
   return cost(parameters, x.averageDistance + closer, hueAway);
 }
 
@@ -430,26 +481,31 @@ export function refine({ problem, candidates, spacing }: Model, answer: Answer):
 }
 
 /**
- * The spacing of the first program, and how often it is refined: 4, 1.3, 0.4, then to the last step.
- * Against samples 2 apart this finds the same colour in 98 of 100 problems and one 0.002 off at the
- * 99th percentile. A spacing of 3 takes a third longer, and 5 to 8 save nothing, as more samples are
- * then refined around; one refinement less saves a tenth and finds another colour in 1 of 4.
+ * The spacing of the first program, and how often it is refined: 1.5, 0.5, 0.17, then to the last
+ * step. Of 54 problems, uneven weights among them, this finds the best of all 16.7 million colours in
+ * every one, in about a second. A spacing of 2 to 4 misses 1 or 2 of them by up to 0.7, and one of 1
+ * takes five times as long and is no better. Refining around more samples changes nothing.
  */
-const SPACING = 4;
+const SPACING = 1.5;
 const REFINED = 3;
+/**
+ * That of the samples `explore` and `costs` start from. They refine down to single colours too, but go
+ * through all samples many times over: from 1.5 they held the page for up to 4 seconds.
+ */
+export const COARSE = 4;
 /** The programs `fill` has solved, unless the time runs out. */
 export const PASSES = 1 + REFINED;
 
 /**
  * Fills the missing colour: builds the program, has it solved, and refines and solves it again.
- * `solve` is highs.ts's, or anything that takes a program and gives HiGHS's outcome. `wide` is the
- * first program, over the whole solid, unless given one, and `model` the last.
+ * `solve` is highs.ts's, or anything that takes a program and gives HiGHS's outcome. The first
+ * program is `wide`, over the whole solid.
  */
 export async function fill(
   problem: Problem,
   solve: (program: SparseProgram) => Promise<Outcome>,
   wide = build(problem, SPACING),
-): Promise<{ readonly answer: Answer; readonly model: Model; readonly wide: Model }> {
+): Promise<Answer> {
   let model = wide;
   let answer = read(model, await solve(model.program));
   for (let i = 0; i < REFINED; i++) {
@@ -459,7 +515,7 @@ export async function fill(
     if (next.kind === "unfinished") break;
     [model, answer] = [finer, next];
   }
-  return { answer, model, wide };
+  return answer;
 }
 
 /**
@@ -495,7 +551,7 @@ export async function costs(
     );
     if (!matters) continue;
     const without = { ...problem, parameters: { ...parameters, ...lifted[one] } };
-    const { answer } = await fill(
+    const answer = await fill(
       without,
       solve,
       modelled(

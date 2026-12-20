@@ -1,7 +1,17 @@
 import * as highs from "./highs";
 import source from "./hook.js?raw";
 import { explore, type Alternative } from "./explore";
-import { costs, fill, PASSES, type Answer, type Problem, type WayOut } from "./model";
+import {
+  build,
+  COARSE,
+  costs,
+  fill,
+  PASSES,
+  type Answer,
+  type Model,
+  type Problem,
+  type WayOut,
+} from "./model";
 
 // What the solver's panel talks to. Opening it puts hook.js into the page, which starts HiGHS;
 // closing it takes both away again. What was downloaded stays, so opening it again loads nothing.
@@ -37,6 +47,12 @@ declare global {
     paletteSolver?: Hook;
   }
 }
+
+/**
+ * How long a change waits for the next one. Sampling holds the page for a quarter of a second, which
+ * a control being dragged would feel at every step.
+ */
+const DRAG_MS = 120;
 
 /** What to show while waiting. A colour takes `passes` solves, each on finer samples than the last. */
 export type Progress =
@@ -118,12 +134,12 @@ export function openSolver(listener: (progress: Progress) => void): Solver {
       pass = 1;
       show();
       try {
-        // Sampling holds the page for a moment, so what was just shown is painted first. While a
-        // control is dragged, every fill but the last is cancelled here, before it costs anything.
-        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        // What was just shown is painted meanwhile. While a control is dragged, every fill but the
+        // last is cancelled here, before it costs anything.
+        await new Promise((done) => setTimeout(done, DRAG_MS));
         signal.throwIfAborted();
         let solves = 0;
-        const { answer, wide } = await fill(problem, (program) => {
+        const answer = await fill(problem, (program) => {
           signal.throwIfAborted();
           solves += 1;
           pass = solves;
@@ -152,10 +168,12 @@ export function openSolver(listener: (progress: Progress) => void): Solver {
             signal.throwIfAborted();
           }
         };
-        const alternatives = await tried(() => explore(wide, answer.colour, solve));
+        let coarse: Model | undefined;
+        const wide = () => (coarse ??= build(problem, COARSE));
+        const alternatives = await tried(() => explore(wide(), answer.colour, solve));
         found = { ...found, alternatives: alternatives ?? "failed" };
         told(found);
-        const cost = await tried(() => costs(wide, answer.colour, solve));
+        const cost = await tried(() => costs(wide(), answer.colour, solve));
         return { ...found, costs: cost ?? "failed" };
       } catch (error: unknown) {
         return signal.aborted

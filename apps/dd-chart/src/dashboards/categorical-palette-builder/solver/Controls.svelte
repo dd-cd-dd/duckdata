@@ -2,14 +2,20 @@
   import chroma from "chroma-js";
   import AxisRange from "../builder/AxisRange.svelte";
   import { LIMIT, type Axis, type Space } from "../../palette/space";
-  import { NAMES, type Parameters } from "./model";
+  import type { Hex } from "../../palette/colour";
+  import { countsHue, NAMES, type Missing, type Parameters } from "./model";
 
-  // What the solver is asked for: the three parameters that shape the answer most, the rest folded.
+  // What the solver is asked for: the parameters that shape the answer most, the rest folded.
   let {
+    missing,
+    others,
     parameters,
     own,
     onchange,
   }: {
+    missing: Missing;
+    /** The colours that stay, in the order of their weights. */
+    others: readonly Hex[];
     parameters: Parameters;
     /** The hue asked for is still that of the colour taken out. */
     own: boolean;
@@ -25,9 +31,11 @@
     const { space, hueWithin, priority, fromPage, fromInk } = parameters;
     const [from, to] = space.h;
     return [
-      priority.kind === "hue first"
-        ? `hue first, in steps of ${String(priority.step)}°`
-        : `a degree of hue worth ${String(priority.perDegree)} ΔE`,
+      priority.kind === "distance only"
+        ? "any hue"
+        : priority.kind === "hue first"
+          ? `hue first, in steps of ${String(priority.step)}°`
+          : `a degree of hue worth ${String(priority.perDegree)} ΔE`,
       ...(hueWithin < 180 ? [`at most ${String(hueWithin)}° from the hue`] : []),
       // A range that ends where it begins holds every hue.
       ...(from === to || (from === 0 && to === LIMIT.h)
@@ -39,6 +47,9 @@
       ...(fromInk > 0 ? [`at least ${String(fromInk)} ΔE from font & marker`] : []),
     ].join("; ");
   });
+
+  /** The most that one colour can count; all start at 1. */
+  const HEAVIEST = 10;
 
   /** What a slider needs to know; the number beside it takes the same range. */
   interface Amount {
@@ -98,33 +109,10 @@
 {/snippet}
 
 <div class="space-y-4">
-  <div>
-    {@render amount({
-      name: "Closest to hue",
-      unit: "°",
-      value: parameters.hue === "none" ? undefined : parameters.hue,
-      max: 360,
-      strip: hueStrip,
-      set: (hue) => {
-        onchange({ hue });
-      },
-    })}
-    <p class="text-xs">
-      {#if parameters.hue === "none"}
-        The colour taken out is a grey and has no hue, so only greys are close to it. Move the
-        slider to pick a hue.
-      {:else if own}
-        The hue of the colour taken out.
-      {:else}
-        Your own choice.
-      {/if}
-    </p>
-  </div>
-
   <fieldset>
-    <legend>Average distance to the other six</legend>
+    <legend>Average distance to the {missing === "background" ? "seven" : "other six"}</legend>
     <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-      {#each [{ value: "least", name: "As small as possible" }, { value: "greatest", name: "As large as possible" }] as const as { value, name } (value)}
+      {#each [{ value: "greatest", name: "As large as possible" }, { value: "least", name: "As small as possible" }] as const as { value, name } (value)}
         <label class="flex cursor-pointer items-center gap-1.5">
           <input
             type="radio"
@@ -142,9 +130,85 @@
     </div>
   </fieldset>
 
+  {#if missing === "background"}
+    <fieldset class="space-y-2">
+      <legend>How much each colour counts</legend>
+      {#each others as hex, i (i)}
+        {@const weight = parameters.weights[i] ?? 0}
+        {@const set = (value: number) => {
+          onchange({ weights: parameters.weights.with(i, value) });
+        }}
+        <div class="flex items-center gap-2 tabular-nums">
+          <span class="w-3 shrink-0">{i + 1}</span>
+          <span class="h-5 w-8 shrink-0" style:background={hex}></span>
+          <input
+            type="range"
+            class="min-w-0 flex-1 cursor-pointer accent-ink"
+            aria-label="How much colour {i + 1} counts"
+            min={0}
+            max={HEAVIEST}
+            step={0.1}
+            value={weight}
+            oninput={(event) => {
+              set(event.currentTarget.valueAsNumber);
+            }}
+          />
+          <input
+            type="number"
+            class="w-14 border border-axis bg-transparent px-1 py-0.5 text-right"
+            aria-label="Weight of colour {i + 1}"
+            min={0}
+            max={HEAVIEST}
+            step={0.1}
+            value={weight.toFixed(1)}
+            onchange={(event) => {
+              const typed = Number(event.currentTarget.valueAsNumber.toFixed(1));
+              if (!Number.isNaN(typed)) set(Math.min(HEAVIEST, Math.max(0, typed)));
+              event.currentTarget.value = weight.toFixed(1);
+            }}
+          />
+        </div>
+      {/each}
+      <p class="text-xs">
+        {#if parameters.weights.every((weight) => weight === 0)}
+          All are at 0, so they count the same.
+        {:else}
+          A colour at 2 counts twice as much in the average as one at 1. One at 0 is ignored, and
+          the background may come close to it.
+        {/if}
+      </p>
+    </fieldset>
+  {/if}
+
+  {#if countsHue(parameters)}
+    <div>
+      {@render amount({
+        name: "Closest to hue",
+        unit: "°",
+        value: parameters.hue === "none" ? undefined : parameters.hue,
+        max: 360,
+        strip: hueStrip,
+        set: (hue) => {
+          onchange({ hue });
+        },
+      })}
+      <p class="text-xs">
+        {#if parameters.hue === "none"}
+          The colour taken out is a grey and has no hue, so only greys are close to it. Move the
+          slider to pick a hue.
+        {:else if own}
+          The hue of the colour taken out.
+        {:else}
+          Your own choice.
+        {/if}
+      </p>
+    </div>
+  {/if}
+
   {@render amount({
     name: NAMES.apart,
     unit: "ΔE",
+    step: 0.1,
     value: parameters.apart,
     max: 60,
     set: (apart) => {
@@ -159,7 +223,7 @@
     <div class="mt-3 space-y-4">
       <fieldset class="space-y-1">
         <legend>Hue against average distance</legend>
-        {#each [{ kind: "hue first", name: "Hue decides, distance breaks ties" }, { kind: "weighed", name: "Weigh one against the other" }] as const as { kind, name } (kind)}
+        {#each [{ kind: "distance only", name: "Only distance counts" }, { kind: "hue first", name: "Hue decides, distance breaks ties" }, { kind: "weighed", name: "Weigh one against the other" }] as const as { kind, name } (kind)}
           <label class="flex w-fit cursor-pointer items-center gap-1.5">
             <input
               type="radio"
@@ -169,7 +233,12 @@
               checked={parameters.priority.kind === kind}
               onchange={() => {
                 onchange({
-                  priority: kind === "weighed" ? { kind, perDegree: 0.5 } : { kind, step: 5 },
+                  priority:
+                    kind === "weighed"
+                      ? { kind, perDegree: 0.5 }
+                      : kind === "hue first"
+                        ? { kind, step: 1 }
+                        : { kind },
                 });
               }}
             />
@@ -188,7 +257,7 @@
             onchange({ priority: { kind: "hue first", step } });
           },
         })}
-      {:else}
+      {:else if parameters.priority.kind === "weighed"}
         {@render amount({
           name: "One degree of hue is worth",
           unit: "ΔE",
@@ -210,18 +279,22 @@
           onchange({ hueWithin });
         },
       })}
-      {@render amount({
-        name: NAMES.fromPage,
-        unit: "ΔE",
-        value: parameters.fromPage,
-        max: 80,
-        set: (fromPage) => {
-          onchange({ fromPage });
-        },
-      })}
+      {#if missing === "colour"}
+        {@render amount({
+          name: NAMES.fromPage,
+          unit: "ΔE",
+          step: 0.1,
+          value: parameters.fromPage,
+          max: 80,
+          set: (fromPage) => {
+            onchange({ fromPage });
+          },
+        })}
+      {/if}
       {@render amount({
         name: NAMES.fromInk,
         unit: "ΔE",
+        step: 0.1,
         value: parameters.fromInk,
         max: 80,
         set: (fromInk) => {
@@ -265,8 +338,12 @@
           />
         {/each}
         <p class="text-xs">
-          Starts as the builder's space, but with enough chroma to keep greys out. Changes here stay
-          in this window.
+          {#if missing === "background"}
+            Starts with every colour a screen shows. Less chroma gives a calmer background.
+          {:else}
+            Starts as the builder's space, but with enough chroma to keep greys out.
+          {/if}
+          Changes here stay in this window.
         </p>
       </div>
     </div>

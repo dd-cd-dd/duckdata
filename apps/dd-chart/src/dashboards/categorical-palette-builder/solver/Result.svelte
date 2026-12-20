@@ -1,8 +1,16 @@
 <script lang="ts">
-  import { averageFrom, deltaE, type Hex } from "../../palette/colour";
+  import { deltaE, type Hex } from "../../palette/colour";
   import { hueBetween, hueOf, sampled } from "./candidates";
   import { MOST, type Alternative, type Kind } from "./explore";
-  import { compared, type Candidate, type Parameters, type Problem, type WayOut } from "./model";
+  import {
+    compared,
+    countsHue,
+    shares,
+    type Candidate,
+    type Parameters,
+    type Problem,
+    type WayOut,
+  } from "./model";
   import type { Filled } from "./solver";
   import Ways from "./Ways.svelte";
 
@@ -73,7 +81,7 @@
   /** What a candidate gives up against the best: closeness in hue and average distance. */
   const against = (x: Candidate, to: Candidate) => ({
     hue:
-      problem.parameters.hue === "none"
+      problem.parameters.hue === "none" || !countsHue(problem.parameters)
         ? ""
         : hueOf(x) === "none"
           ? "grey"
@@ -88,26 +96,43 @@
 
   /** The figures of both colours, worked out the same way and apart from the solver's own. */
   const rows = $derived.by(() => {
-    const { others, page, ink, parameters } = problem;
+    const { missing, page, ink, parameters } = problem;
+    const weights = shares(parameters.weights);
+    const others = problem.others.flatMap((hex, i) => {
+      const share = weights[i] ?? 0;
+      return share > 0 ? [{ hex, share }] : [];
+    });
     const figures = (hex: Hex): readonly { readonly name: string; readonly value: string }[] => {
       const colour = sampled(hex);
       const hue = hueOf(colour);
       return [
+        ...(countsHue(parameters)
+          ? [
+              {
+                name: "Degrees from the hue",
+                value:
+                  hue === "none" || parameters.hue === "none"
+                    ? hue === "none"
+                      ? "grey"
+                      : "–"
+                    : hueBetween(hue, parameters.hue).toFixed(0),
+              },
+            ]
+          : []),
         {
-          name: "Degrees from the hue",
-          value:
-            hue === "none" || parameters.hue === "none"
-              ? hue === "none"
-                ? "grey"
-                : "–"
-              : hueBetween(hue, parameters.hue).toFixed(0),
+          name:
+            missing === "background"
+              ? "Average ΔE to the seven, as counted"
+              : "Average ΔE to the other six",
+          value: others.reduce((sum, x) => sum + x.share * deltaE(hex, x.hex), 0).toFixed(1),
         },
-        { name: "Average ΔE to the other six", value: averageFrom(hex, others).toFixed(1) },
         {
           name: "ΔE to the nearest of them",
-          value: Math.min(...others.map((other) => deltaE(hex, other))).toFixed(1),
+          value: Math.min(...others.map((other) => deltaE(hex, other.hex))).toFixed(1),
         },
-        { name: "ΔE to the background", value: deltaE(hex, page).toFixed(1) },
+        ...(missing === "colour"
+          ? [{ name: "ΔE to the background", value: deltaE(hex, page).toFixed(1) }]
+          : []),
         { name: "ΔE to font & marker", value: deltaE(hex, ink).toFixed(1) },
         {
           name: "H C L",
@@ -145,7 +170,7 @@
       disabled={!settled}
       aria-label={colour === to
         ? `The best, ${colour.hex}`
-        : `${colour.hex}, hue ${hue === "" ? "none" : hue}, average ${average} ΔE`}
+        : `${colour.hex}, ${hue === "" ? "" : `hue ${hue}, `}average ${average} ΔE`}
       onchange={() => {
         onchoose(colour.hex);
       }}
@@ -157,8 +182,7 @@
     {#if colour === to}
       <strong class="mt-1 block">Best</strong><span class="block">&nbsp;</span>
     {:else}
-      <span class="mt-1 block">{hue === "" ? "–" : hue}</span><span class="block">{average} ΔE</span
-      >
+      <span class="mt-1 block">{average} ΔE</span><span class="block">{hue}&nbsp;</span>
     {/if}
   </label>
 {/snippet}
@@ -237,7 +261,7 @@
       {/each}
       <p class="text-xs">
         Each fits the settings and is at least {problem.parameters.between} ΔE from the rest. Under it,
-        against the best: hue, then average ΔE.
+        against the best: average ΔE{countsHue(problem.parameters) ? ", then hue" : ""}.
       </p>
     </fieldset>
   {/if}

@@ -3,6 +3,7 @@
   import { byAverageDistance, type Hex } from "../../palette/colour";
   import Frame from "../../palette/Frame.svelte";
   import { editor } from "../../palette/palette.svelte";
+  import type { Slot } from "../solver/model";
   import Solver from "../solver/Panel.svelte";
   import { weakest } from "../solver/weakest";
   import AxisRange from "./AxisRange.svelte";
@@ -27,8 +28,8 @@
   let clustering = $state<NonNullable<Search["clustering"]>>("k-means");
   let making = $state(false);
   let focused = $state<Hex>();
-  /** The id of the swatch the solver is open for. */
-  let solving = $state<number>();
+  /** What the solver is open for. */
+  let solving = $state<Slot>();
   /** The value of one axis under the pointer: the other two strips then show the space at it. */
   let probe = $state.raw<{ readonly axis: Axis; readonly value: number }>();
 
@@ -187,6 +188,12 @@
             onchange={(hex: Hex) => (editor.page = hex)}
           />
         </div>
+        <button
+          type="button"
+          class="w-full cursor-pointer border border-ink px-3 py-1.5 font-semibold"
+          aria-haspopup="dialog"
+          onclick={() => (solving = "background")}>Optimise the background…</button
+        >
       </div>
     </div>
   </div>

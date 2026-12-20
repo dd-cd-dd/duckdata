@@ -176,7 +176,7 @@ const CENTRES = 80;
 const COLUMNS = 400;
 
 /**
- * Finds the alternatives to `best` among the samples of `wide`, the first program of `fill`, then
+ * Finds the alternatives to `best` among the samples of a program over the whole solid, then
  * on finer and finer samples, down to the next colours of the screen. The first refinement is also
  * around other cheap samples and those not quite allowed, as another set may turn out the best and
  * a tight space hold no sample at all; the later ones are around the colours taken alone.
@@ -188,7 +188,7 @@ export async function explore(
 ): Promise<readonly Alternative[]> {
   const { parameters } = problem;
   const { between } = parameters;
-  const average = { ...parameters, priority: { kind: "weighed", perDegree: 0 } } as const;
+  const average = { ...parameters, priority: { kind: "distance only" } } as const;
   /** Those that can be alternatives, the restrictions broken by no more than `reach`. */
   const alternatives = (colours: readonly Candidate[], reach: number): readonly Alternative[] =>
     colours.flatMap((colour): readonly Alternative[] => {

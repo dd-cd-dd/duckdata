@@ -57,7 +57,7 @@ Paths are under `src/dashboards/`: `categorical-palette-builder/`, `categorical-
 ### Medium
 
 1. **A reload resets the colour space.** `builder/Section.svelte`. Leaving for "All dashboards" and coming back does too. Fixed since the review: the colours, their order and locks are in the URL, and each change of colour is a browser history entry, which "Undo" goes back through.
-2. **The default objective pulls the palette together.** `solver/model.ts`. It is the one asked for. Earlier: replacing the three weakest colours in a row took the median average distance from 37.5 to 35.4, and to 44.4 with "As large as possible", which gives much more vivid colours. The closest two end up further apart either way.
+2. **The default objective pulls the palette together.** `solver/model.ts`. It is the one asked for. Earlier: replacing the three weakest colours in a row took the median average distance from 37.5 to 35.4, and to 44.4 with "As large as possible", which gives much more vivid colours. The closest two end up further apart either way. Changed since the review: the default is now the greatest average distance, whatever the hue.
 3. **The weekday chart tests five colours, not seven.** `states-weekdays/WeekdayBars.svelte`. Saturday's bar is tiny and Sunday's barely shows, so no chart of real data really tests colours 6 and 7.
 
 ### Low
