@@ -21,7 +21,7 @@
   const wide = $derived(width >= 900);
   const labelWidth = $derived(wide ? 250 : 178);
   const stripWidth = $derived(wide ? 170 : 110);
-  const col = $derived(Math.max(14, Math.min(44, (width - labelWidth - stripWidth - 28) / 12)));
+  const col = $derived(Math.max(13, Math.min(44, (width - labelWidth - stripWidth - 28) / 12)));
   const heatLeft = $derived(labelWidth);
   const stripLeft = $derived(heatLeft + 12 * col + 16);
   const maxSwing = $derived(Math.max(...seasons.metros.map((m) => m.swing)));
@@ -148,24 +148,29 @@
   {@const h = 46}
   {@const scale = Math.max(CLAMP_TIP, ...metro.months.map(Math.abs))}
   <svg width={12 * bar} height={h + 12} class="mt-1.5 block" aria-hidden="true">
-    <line x1="0" x2={12 * bar} y1={h / 2} y2={h / 2} stroke={ink.axis} />
-    {#each metro.months as v, i (i)}
-      {@const len = (Math.abs(v) / scale) * (h / 2)}
-      <rect
-        x={i * bar + 2}
-        y={v >= 0 ? h / 2 - len : h / 2}
-        width={bar - 4}
-        height={Math.max(0.5, len)}
-        fill={fill(v)}
-        stroke={i === current ? ink.primary : "none"}
-      />
+    <g class="on-black">
+      <rect width={12 * bar} height={h} fill={ink.surface} />
+      <line x1="0" x2={12 * bar} y1={h / 2} y2={h / 2} stroke={ink.axis} />
+      {#each metro.months as v, i (i)}
+        {@const len = (Math.abs(v) / scale) * (h / 2)}
+        <rect
+          x={i * bar + 2}
+          y={v >= 0 ? h / 2 - len : h / 2}
+          width={bar - 4}
+          height={Math.max(0.5, len)}
+          fill={fill(v)}
+          stroke={i === current ? ink.primary : "none"}
+        />
+      {/each}
+    </g>
+    {#each MONTHS as month, i (month)}
       <text
         x={i * bar + bar / 2}
         y={h + 10}
         text-anchor="middle"
         font-size="9"
         font-weight={i === current ? 600 : 400}
-        fill={i === current ? ink.primary : ink.secondary}>{MONTHS[i]?.[0] ?? ""}</text
+        fill={i === current ? ink.primary : ink.secondary}>{month[0]}</text
       >
     {/each}
   </svg>
@@ -250,6 +255,14 @@
             stroke={ink.hairline}
           />
         {/each}
+        <rect
+          class="on-black"
+          x={heatLeft - 1}
+          y={top - 1}
+          width={12 * col + 1}
+          height={shape.count * ROW + 2}
+          fill={ink.surface}
+        />
         {#each seasons.metros.slice(shape.start, shape.start + shape.count) as metro, r (metro.code)}
           {@const y = top + r * ROW}
           <g
@@ -284,16 +297,19 @@
 
       {#if at !== undefined}
         {@const y = rowY(at.row)}
-        <rect
-          x={heatLeft - 1.5}
-          y={y - 1.5}
-          width={stripLeft + stripWidth - heatLeft + 3}
-          height={ROW + 3}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width="1.5"
-          pointer-events="none"
-        />
+        {#each [{ x: heatLeft, width: 12 * col - 1, on: "on-black" }, { x: stripLeft, width: stripWidth, on: "" }] as box (box.on)}
+          <rect
+            class={box.on}
+            x={box.x - 1.5}
+            y={y - 1.5}
+            width={box.width + 3}
+            height={ROW + 3}
+            fill="none"
+            stroke={ink.primary}
+            stroke-width="1.5"
+            pointer-events="none"
+          />
+        {/each}
       {/if}
     </svg>
     {#if at !== undefined && tip !== undefined}

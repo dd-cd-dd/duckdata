@@ -12,7 +12,7 @@
 >
   <span>{low}</span>
   <span
-    class="inline-block h-2.5 w-40"
+    class="inline-block h-3 w-40 border border-ink"
     style:background-image="linear-gradient(to right, {STOPS.join(', ')})"
   ></span>
   <span>{high}</span>

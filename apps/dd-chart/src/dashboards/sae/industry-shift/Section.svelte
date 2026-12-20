@@ -59,7 +59,7 @@
     <p class="text-sm">{takeaway(shift)}</p>
     <label class="flex items-center gap-2 text-sm">
       <span class="text-secondary">Follow a state</span>
-      <select class="rounded border border-axis bg-page px-1.5 py-0.5" bind:value={follow.fips}>
+      <select class="rounded border border-axis px-1.5 py-0.5" bind:value={follow.fips}>
         <option value="">none</option>
         {#each shift.units as u (u.fips)}
           <option value={u.fips}>{u.name}</option>
@@ -89,6 +89,8 @@
         />
       {/each}
     </div>
+  {/snippet}
+  {#snippet notes(shift: Shift)}
     <p class="text-sm text-secondary">
       Nearly every state moved the same way at once: manufacturing fell hardest from 2000 to 2010,
       education and health climbed throughout, and leisure dropped everywhere in 2020 and came back.

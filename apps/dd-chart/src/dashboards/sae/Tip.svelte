@@ -25,7 +25,7 @@
 
 <div
   role="status"
-  class="font-chart pointer-events-none absolute z-10 w-max max-w-80 rounded border border-hairline bg-page px-2.5 py-1.5 text-xs text-ink shadow-sm"
+  class="font-chart on-white pointer-events-none absolute z-10 w-max max-w-80 rounded border border-hairline px-2.5 py-1.5 text-xs shadow-sm"
   style:left={left === undefined ? undefined : `${String(left)}px`}
   style:right={right === undefined ? undefined : `${String(right)}px`}
   style:top="{top}px"

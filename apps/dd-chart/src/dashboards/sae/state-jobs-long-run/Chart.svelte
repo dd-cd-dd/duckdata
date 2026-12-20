@@ -136,21 +136,14 @@
             d={path(s)}
             fill="none"
             stroke={out ? ink.axis : s.colour}
-            stroke-width={named || region !== "" ? 1.75 : 1}
-            stroke-opacity={hovered ? 0.15 : out ? 0.5 : named || region !== "" ? 1 : 0.32}
+            stroke-width={named || region !== "" ? 2 : 1}
+            stroke-opacity={hovered ? 0.25 : out ? 0.5 : 1}
             stroke-linejoin="round"
           />
         {/each}
 
         {#each data.passings as p (p.state.fips)}
-          <circle
-            cx={xs(p.year)}
-            cy={ys(p.jobs)}
-            r={4}
-            fill={ink.primary}
-            stroke={ink.surface}
-            stroke-width={2}
-          />
+          <circle cx={xs(p.year)} cy={ys(p.jobs)} r={4} fill={ink.primary} />
           <text
             x={xs(p.year)}
             y={ys(p.jobs) - 9}
@@ -164,15 +157,8 @@
           <path
             d={path(hovered)}
             fill="none"
-            stroke={ink.surface}
-            stroke-width={5}
-            stroke-linejoin="round"
-          />
-          <path
-            d={path(hovered)}
-            fill="none"
             stroke={hovered.colour}
-            stroke-width={2.5}
+            stroke-width={3}
             stroke-linejoin="round"
           />
           {#if at}
@@ -181,8 +167,7 @@
               cy={ys(at.jobs)}
               r={4.5}
               fill={hovered.colour}
-              stroke={ink.surface}
-              stroke-width={2}
+              stroke={ink.primary}
             />
           {/if}
         {/if}

@@ -51,7 +51,7 @@ export interface Seasons {
 }
 
 /**
- * Colour stops deepening at ±CLAMP: the ordinary metro moves about 1.5% either side of its
+ * Colour stops changing at ±CLAMP: the ordinary metro moves about 1.5% either side of its
  * adjusted level, so its months keep distinct shades while Cape Cod's ±13% takes the end colours.
  */
 export const CLAMP = 0.03;

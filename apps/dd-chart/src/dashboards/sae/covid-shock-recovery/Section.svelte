@@ -42,6 +42,8 @@
   {#snippet children(data: Shock)}
     <p class="text-sm">{takeaway(data)}</p>
     <Chart {data} />
+  {/snippet}
+  {#snippet notes(data: Shock)}
     <p class="text-sm text-secondary">{caption(data)}</p>
     <TableView summary="{data.metros.length} metros">
       <thead class={TABLE.head}>

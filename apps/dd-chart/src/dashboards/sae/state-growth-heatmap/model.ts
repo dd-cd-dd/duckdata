@@ -42,7 +42,7 @@ export interface Heatmap {
 }
 
 /**
- * Colour stops deepening at ±CLAMP, so Nevada's +40% in 1942 or Alaska's +27% in 1975 take the
+ * Colour stops changing at ±CLAMP, so Nevada's +40% in 1942 or Alaska's +27% in 1975 take the
  * end colour and the ordinary −3% to +4% keep visibly different shades.
  */
 export const CLAMP = 0.06;

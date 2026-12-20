@@ -150,6 +150,15 @@
           >
         {/if}
         <g role="row" aria-label={state.name}>
+          <!-- The black field starts with the state's first year, so no figure is not no change. -->
+          <rect
+            class="on-black"
+            x={x(Math.max(0, s)) - 1}
+            y={y - 1}
+            width={width - x(Math.max(0, s)) + 1}
+            height={ROW + 1}
+            fill={ink.surface}
+          />
           {#each heatmap.years as year, c (year.year)}
             {@const cell = state.cells.get(year.year)}
             {#if cell !== undefined}
@@ -159,7 +168,7 @@
                 aria-label="{state.name}, {year.year}: {formatChange(cell.growth)}"
                 x={x(c)}
                 {y}
-                width={Math.max(0.5, col - 1)}
+                width={col < 6 ? col : col - 1}
                 height={ROW - 1}
                 fill={fill(cell.growth)}
               />
@@ -169,6 +178,7 @@
       {/each}
       {#if at !== undefined}
         <rect
+          class={at.cell === undefined ? undefined : "on-black"}
           x={x(at.col) - 0.5}
           y={(tops[at.row] ?? 0) - 0.5}
           width={col}

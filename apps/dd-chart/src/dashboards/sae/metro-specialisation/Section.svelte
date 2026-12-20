@@ -35,6 +35,8 @@
   {#snippet children(data: Specialisation)}
     <p class="text-sm">{takeaway(data)}</p>
     <Chart {data} />
+  {/snippet}
+  {#snippet notes(data: Specialisation)}
     <p class="text-sm text-secondary">
       Hover a metro to see its whole profile. Wide strips are the specialisms: the towns named at
       their right-hand ends live off one industry, the factory towns of manufacturing, the oil towns

@@ -186,8 +186,7 @@
           {/each}
           <path d={path(panel.nation)} stroke={ink.primary} stroke-width="2" />
           {#if traced && traced !== panel.nation}
-            <path d={path(traced)} stroke={ink.surface} stroke-width="4" />
-            <path d={path(traced)} stroke={BLUE} stroke-width="2" />
+            <path d={path(traced)} stroke={BLUE} stroke-width="2.5" />
           {/if}
         </g>
         {#each extremes.filter((l) => traced === undefined || (l !== traced && Math.abs(ys(l.last - l.first) - ys(traced.last - traced.first)) > 10)) as l (l.unit.fips)}
@@ -215,8 +214,7 @@
               cy={ys(p.share - traced.first)}
               r="3.5"
               fill={traced === panel.nation ? ink.primary : BLUE}
-              stroke={ink.surface}
-              stroke-width="1.5"
+              stroke={ink.primary}
             />
           {/if}
         {/if}

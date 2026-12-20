@@ -231,11 +231,13 @@
             cx={x}
             cy={y}
             r={R}
-            fill={p.rest ? ink.surface : colour}
-            stroke={p.rest ? colour : ink.surface}
-            stroke-width={p.rest ? 1.5 : 1}
+            fill={colour}
+            stroke={out ? "none" : ink.primary}
             opacity={out ? 0.6 : 1}
           />
+          {#if p.rest}
+            <circle cx={x} cy={y} r={2} fill={ink.light} opacity={out ? 0.6 : 1} />
+          {/if}
         {/each}
 
         {#each labels as l (l.p.key)}

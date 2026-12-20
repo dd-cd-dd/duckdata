@@ -1,6 +1,6 @@
 import type { Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { ink, palette } from "../../../palette";
+import { palette } from "../../../palette";
 import { SECTORS, TOTAL, isSector, type Sector } from "../data";
 import { formatChange, formatMultiple } from "../format";
 
@@ -24,17 +24,16 @@ const DEPTH: Readonly<Record<string, number>> = {
 const STEMS: Readonly<Record<string, readonly string[]>> = { "43400089": ["4348", "4349"] };
 
 /**
- * The ten supersectors in six groups, each of sectors that fared alike or do a similar kind of work.
- * Rings carry their colour in a thin line, so none takes the palette's yellow or cyan, which nearly
- * vanish on the page.
+ * The ten supersectors in six groups, each of sectors that fared alike or do a similar kind of work,
+ * in the palette's first six colours.
  */
 const GROUP_COLOUR = {
   "Education and health": palette.categorical[3],
   "Leisure and other services": palette.categorical[4],
-  "Professional, financial and information": palette.categorical[6],
+  "Professional, financial and information": palette.categorical[1],
   "Trade, transportation, utilities and construction": palette.categorical[0],
   Manufacturing: palette.categorical[2],
-  Government: ink.primary,
+  Government: palette.categorical[5],
 } as const;
 export type GroupName = keyof typeof GROUP_COLOUR;
 const GROUP_OF: Readonly<Record<Sector, GroupName>> = {

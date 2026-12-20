@@ -27,7 +27,7 @@
       <span class="text-secondary">Follow a state</span>
       <!-- A followed unit with no published pay (the territories) shows as none. -->
       <select
-        class="rounded border border-axis bg-page px-1.5 py-0.5"
+        class="rounded border border-axis px-1.5 py-0.5"
         bind:value={
           () => (scatter.states.some((s) => s.fips === follow.fips) ? follow.fips : ""),
           (fips) => (follow.fips = fips)
@@ -40,6 +40,8 @@
       </select>
     </label>
     <Chart {scatter} followed={follow.fips} />
+  {/snippet}
+  {#snippet notes(scatter: Scatter)}
     <p class="text-sm text-secondary">
       Each industry keeps to its own patch: leisure and hospitality short and low paid,
       manufacturing and construction long, information well paid. Across all the dots, longer weeks

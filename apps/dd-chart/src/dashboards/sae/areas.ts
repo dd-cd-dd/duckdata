@@ -33,19 +33,19 @@ const REGION = new Map(
   ),
 );
 /**
- * The regions' colours wherever colour means the region: blue, green, orange and purple, and grey
- * for the territories. The green is under 3:1 against the page, so every chart that uses them also
- * has a table view.
+ * The regions' colours wherever colour means the region: the palette's first four, and grey for the
+ * territories, which are in none. West and South, which metro-pay-vs-size sets against each other,
+ * have the blue and the orange, the pair that stays apart for colour-blind readers.
  */
 export const REGIONS: readonly {
   readonly id: Region;
   readonly label: string;
   readonly colour: string;
 }[] = [
-  { id: "Northeast", label: "Northeast", colour: palette.categorical[0] },
-  { id: "Midwest", label: "Midwest", colour: palette.categorical[3] },
+  { id: "Northeast", label: "Northeast", colour: palette.categorical[3] },
+  { id: "Midwest", label: "Midwest", colour: palette.categorical[1] },
   { id: "South", label: "South", colour: palette.categorical[2] },
-  { id: "West", label: "West", colour: palette.categorical[4] },
+  { id: "West", label: "West", colour: palette.categorical[0] },
   { id: "Territory", label: "Puerto Rico and Virgin Islands", colour: ink.mixed },
 ];
 /** A region's colour in REGIONS. */

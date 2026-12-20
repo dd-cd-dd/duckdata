@@ -177,7 +177,7 @@
           <text x={0} y={-8} class="text-[11px]" fill={ink.secondary}
             >correlation {formatR(data.fits[key].r)}</text
           >
-          <rect x={0} y={ys(0)} width={w} height={plotH - ys(0)} fill={ink.wash} />
+          <rect x={0} y={ys(0)} width={w} height={plotH - ys(0)} fill={ink.track} />
           {#each yTicks as t (t)}
             <line x1={0} x2={w} y1={ys(t)} y2={ys(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
             {#if i === 0 || !wide}
@@ -212,9 +212,9 @@
               cy={ys(m.since)}
               r={radius(m)}
               fill={DOT}
-              fill-opacity={marked ? 1 : 0.5}
-              stroke={marked ? ink.primary : ink.surface}
-              stroke-width={1}
+              fill-opacity={marked ? 1 : 0.6}
+              stroke={ink.primary}
+              stroke-width={marked ? 1.5 : 0.5}
             />
           {/each}
           {#each labels[i] ?? [] as l (l.code)}

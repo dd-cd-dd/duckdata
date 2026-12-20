@@ -27,18 +27,18 @@
 >
   {#snippet children(seasons: Seasons)}
     <p class="text-sm">{takeaway(seasons)}</p>
-    <div class="on-black space-y-3">
-      <Ramp low="−{whole}% or lower" high="+{whole}% or higher, against the adjusted level" />
-      <Chart {seasons} />
-    </div>
+    <Ramp low="−{whole}% or lower" high="+{whole}% or higher, against the adjusted level" />
+    <Chart {seasons} />
+  {/snippet}
+  {#snippet notes(seasons: Seasons)}
     <p class="text-sm text-secondary">
       Metros are grouped by how alike their years are, not by name or place, and run from
       summer-heavy at the top to summer-light at the bottom: summer-tourism places from Cape Cod to
       Alaska; a milder summer bulge across much of the North; the commonest shape, a January low and
       a pre-Christmas high; two groups whose jobs dip in July with the school year, deepest in
       college towns; and the winter-sun places of Florida and Arizona. Within a group the biggest
-      swing comes first. Colour stops deepening at ±{whole}%, so the resorts do not wash out
-      everyone else.
+      swing comes first. Colour stops changing at ±{whole}%, so the resorts do not wash out everyone
+      else.
     </p>
     <TableView summary="{seasons.metros.length} metros">
       <thead class={TABLE.head}>

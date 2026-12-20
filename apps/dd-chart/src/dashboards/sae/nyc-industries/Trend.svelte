@@ -74,14 +74,7 @@
         {/each}
         <path d={path} fill="none" stroke={ink.primary} stroke-width={2} stroke-linejoin="round" />
         {#each marks as m (m.year)}
-          <circle
-            cx={xs(m.year)}
-            cy={ys(m.jobs)}
-            r={4}
-            fill={ink.primary}
-            stroke={ink.surface}
-            stroke-width={2}
-          />
+          <circle cx={xs(m.year)} cy={ys(m.jobs)} r={4} fill={ink.primary} />
           <text
             x={xs(m.year)}
             y={ys(m.jobs) - 8}

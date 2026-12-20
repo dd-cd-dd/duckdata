@@ -211,8 +211,8 @@
               cy={p.y}
               {r}
               fill={DOT}
-              stroke={ink.surface}
-              stroke-width="0.6"
+              stroke={ink.primary}
+              stroke-width="0.5"
             />
           {/each}
         </g>
@@ -245,8 +245,8 @@
               cx={p.x}
               cy={p.y}
               r={r + 1.5}
-              fill={ink.primary}
-              stroke={ink.surface}
+              fill={ink.light}
+              stroke={ink.primary}
               stroke-width="1.5"
             />
             <text

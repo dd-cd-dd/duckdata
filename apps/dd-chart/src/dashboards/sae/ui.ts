@@ -23,7 +23,10 @@ export interface Fact {
 export const beside = (x: number, within: number, gap = 12) =>
   x <= within / 2 ? { left: x + gap } : { right: within - x + gap };
 
-/** Red at −clamp through near black at 0 to blue at +clamp, the ends held beyond: for `.on-black`. */
+/**
+ * Red at −clamp through near black at 0 to blue at +clamp, the ends held beyond: for marks on a
+ * black field.
+ */
 export const diverging =
   (clamp: number) =>
   (value: number): string =>

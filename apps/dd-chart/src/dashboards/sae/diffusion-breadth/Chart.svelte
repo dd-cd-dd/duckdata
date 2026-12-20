@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { change, ink, palette } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import type { Month, Universe } from "../data";
   import { formatMonth } from "../format";
   import Tip from "../Tip.svelte";
@@ -89,18 +89,13 @@
             fill={ink.secondary}>{t}</text
           >
         {/each}
-        <path
-          d={area}
-          fill={change(-6)}
-          fill-opacity={0.55}
-          clip-path="url(#sae-diffusion-below)"
-        />
+        <path d={area} fill={ink.axis} clip-path="url(#sae-diffusion-below)" />
         {#each [...UNIVERSES].reverse() as { universe } (universe)}
           <path
             d={line(universe)}
             fill="none"
             stroke={LINE[universe]}
-            stroke-width={1.5}
+            stroke-width={2}
             stroke-linejoin="round"
           />
         {/each}
@@ -136,6 +131,14 @@
           <text x={0} y={-7} class="text-[11px]" fill={ink.secondary}
             >States, compared with 12, 6, 3 and 1 months earlier</text
           >
+          <rect
+            class="on-black"
+            x={-cellW / 2 - 1}
+            y={-1}
+            width={n * cellW + 2}
+            height={stripH}
+            fill={ink.surface}
+          />
           {#each SPANS as span, s (span)}
             {#each data.months as m (m.t)}
               <rect
@@ -170,9 +173,17 @@
             x1={xs(hovered.t)}
             x2={xs(hovered.t)}
             y1={0}
-            y2={stripTop + stripH}
+            y2={lineH}
             stroke={ink.primary}
             stroke-opacity={0.5}
+          />
+          <line
+            class="on-black"
+            x1={xs(hovered.t)}
+            x2={xs(hovered.t)}
+            y1={stripTop - 1}
+            y2={stripTop + stripH - 1}
+            stroke={ink.primary}
           />
           {#each UNIVERSES as { universe } (universe)}
             <circle
@@ -180,8 +191,7 @@
               cy={ys(hovered.index[universe][12])}
               r={4}
               fill={LINE[universe]}
-              stroke={ink.surface}
-              stroke-width={2}
+              stroke={ink.primary}
             />
           {/each}
         {/if}

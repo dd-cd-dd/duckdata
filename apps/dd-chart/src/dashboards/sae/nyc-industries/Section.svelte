@@ -67,6 +67,8 @@
         <Trend {data} />
       </div>
     </div>
+  {/snippet}
+  {#snippet notes(data: NycIndustries)}
     <p class="text-sm text-secondary">{caption(data)}</p>
     <TableView summary="{data.parts.length} industries">
       <thead class={TABLE.head}>

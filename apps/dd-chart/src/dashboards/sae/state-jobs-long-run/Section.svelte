@@ -37,6 +37,8 @@
     <p class="text-sm">{takeaway(data)}</p>
     <Key items={REGIONS} bind:picked={region} label="Colour key: pick a region" />
     <Chart {data} bind:pointed {region} />
+  {/snippet}
+  {#snippet notes(data: StateJobs)}
     <p class="text-sm text-secondary">
       Steeper is faster: since {data.baseYear}, the first year with every state, jobs have grown
       {listing(data.regionGrowth.map((r) => `${formatMultiple(r.growth)} in the ${r.region}`))}. The

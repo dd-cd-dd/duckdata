@@ -13,23 +13,42 @@ export const regionName = (region: Region): string =>
 
 /**
  * West and South, mostly above and mostly below the trend, in their colours from the page's region
- * key; Northeast and Midwest, which sit either side of it, in light grey; Puerto Rico in a darker
- * one.
+ * key; Northeast and Midwest, which sit either side of it, hardly darker than the ground inside a grey
+ * outline; Puerto Rico in solid grey.
  */
 export const KEY: readonly {
   readonly label: string;
   readonly regions: readonly Region[];
   readonly fill: string;
+  readonly stroke: string;
   /** Draw order: the greys under the two hues. */
   readonly order: number;
 }[] = [
-  { label: "West", regions: ["West"], fill: regionColour("West"), order: 1 },
-  { label: "South", regions: ["South"], fill: regionColour("South"), order: 1 },
-  { label: "Northeast and Midwest", regions: ["Northeast", "Midwest"], fill: ink.axis, order: 0 },
-  { label: "Puerto Rico", regions: ["Territory"], fill: regionColour("Territory"), order: 0 },
+  { label: "West", regions: ["West"], fill: regionColour("West"), stroke: ink.primary, order: 1 },
+  {
+    label: "South",
+    regions: ["South"],
+    fill: regionColour("South"),
+    stroke: ink.primary,
+    order: 1,
+  },
+  {
+    label: "Northeast and Midwest",
+    regions: ["Northeast", "Midwest"],
+    fill: ink.hairline,
+    stroke: ink.mixed,
+    order: 0,
+  },
+  {
+    label: "Puerto Rico",
+    regions: ["Territory"],
+    fill: regionColour("Territory"),
+    stroke: ink.mixed,
+    order: 0,
+  },
 ];
-export const paint = (region: Region): { readonly fill: string; readonly order: number } =>
-  KEY.find((k) => k.regions.includes(region)) ?? { fill: ink.mixed, order: 0 };
+export const paint = (region: Region): Omit<(typeof KEY)[number], "label" | "regions"> =>
+  KEY.find((k) => k.regions.includes(region)) ?? { fill: ink.mixed, stroke: ink.mixed, order: 0 };
 
 /** One metro in the latest annual year. */
 export interface Metro {
