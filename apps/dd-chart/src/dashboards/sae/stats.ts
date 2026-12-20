@@ -5,25 +5,23 @@ export function median(values: readonly number[]): number {
   return ((sorted[Math.floor(mid)] ?? 0) + (sorted[Math.ceil(mid)] ?? 0)) / 2;
 }
 
-/** A least-squares line y = intercept + slope·x, and the correlation of x and y. */
+/** A least-squares line y = intercept + slope·x. */
 export interface Fit {
   readonly slope: number;
   readonly intercept: number;
-  readonly r: number;
 }
 
 export function fit(points: readonly (readonly [number, number])[]): Fit {
   const n = points.length;
   const mx = points.reduce((s, [x]) => s + x, 0) / n;
   const my = points.reduce((s, [, y]) => s + y, 0) / n;
-  let [sxy, sxx, syy] = [0, 0, 0];
+  let [sxy, sxx] = [0, 0];
   for (const [x, y] of points) {
     sxy += (x - mx) * (y - my);
     sxx += (x - mx) ** 2;
-    syy += (y - my) ** 2;
   }
   const slope = sxy / sxx;
-  return { slope, intercept: my - slope * mx, r: sxy / Math.sqrt(sxx * syy) };
+  return { slope, intercept: my - slope * mx };
 }
 
 /**

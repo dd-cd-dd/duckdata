@@ -10,7 +10,7 @@ export interface Box {
   readonly h: number;
 }
 
-/** The space round the plot: the top holds the bracket and the totals, the bottom the years. */
+/** The space round the plot: the top holds the totals, the bottom the years. */
 export interface Pad {
   readonly top: number;
   readonly right: number;
@@ -46,7 +46,7 @@ export const EMPTY: Layout = { columns: [], placed: [], boxes: new Map() };
 const GAP = 3;
 
 /** A column's key in `Layout.boxes`. */
-export const columnKey = (year: number): string => `col:${String(year)}`;
+const columnKey = (year: number): string => `col:${String(year)}`;
 
 /**
  * Lay the columns out across `width`: each as wide as its total's share of every total, `GAP`

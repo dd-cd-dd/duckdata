@@ -3,7 +3,7 @@ import { query } from "../../../access";
 import { SECTORS, loadNational, quantile, stateOf, type State } from "../data";
 
 /** A state's cell is too thin to plot below this many private jobs in the sector. */
-export const MIN_JOBS = 1000;
+const MIN_JOBS = 1000;
 /** A year counts as complete when under this share of its state x sector pay cells is withheld. */
 const COMPLETE = 0.01;
 
@@ -35,29 +35,13 @@ export interface Row {
   readonly p90: number;
 }
 
-export interface Withheld {
-  readonly state: State;
-  readonly sector: string;
-}
-
 export interface Spread {
   readonly year: number;
-  readonly preliminary: boolean;
   /** All private pay, then its within-sector and industry-mix parts. */
   readonly summary: readonly [total: Row, within: Row, mix: Row];
   /** Private sectors, widest middle-80% spread first. */
   readonly sectors: readonly Row[];
   readonly states: readonly State[];
-  /** State x sector cells with pay withheld in the year, left out. */
-  readonly withheld: readonly Withheld[];
-  /** Published cells under MIN_JOBS jobs, left out. */
-  readonly thin: number;
-  /** Why the year was chosen: cells withheld in each later year considered. */
-  readonly skipped: readonly {
-    readonly year: number;
-    readonly withheld: number;
-    readonly cells: number;
-  }[];
 }
 
 function row(
@@ -85,13 +69,12 @@ function row(
 /**
  * state_annual's private sector and private total rows for the last three years (three files, two
  * measure columns, about 5 MB), each over the shared national read's pay for the same row. The
- * latest year with under 1% of state x sector pay withheld is drawn; later years are in `skipped`.
+ * latest year with under 1% of state x sector pay withheld is drawn.
  */
 export async function loadSpread(): Promise<Spread> {
   const { latest, rows: national } = await loadNational();
   const rows = await query<{
     year: Int32;
-    preliminary: Bool;
     fips: Utf8;
     sector: Bool;
     code: Utf8;
@@ -99,7 +82,7 @@ export async function loadSpread(): Promise<Spread> {
     withheld: Bool;
     jobs: Float64;
     pay: Float64;
-  }>(`select year::int as year, preliminary, state_fips as fips, aggregation_level = 'sector' as sector,
+  }>(`select year::int as year, state_fips as fips, aggregation_level = 'sector' as sector,
   industry_code as code, industry_name as name,
   avg_employment is null or avg_annual_pay is null as withheld,
   coalesce(avg_employment, 0)::double as jobs, coalesce(avg_annual_pay, 0)::double as pay
@@ -124,8 +107,6 @@ where year in (${[latest - 2, latest - 1, latest].join(", ")}) and ownership = '
       .map((r) => [r.code, r.pay]),
   );
 
-  const withheld: Withheld[] = [];
-  let thin = 0;
   const bySector = new Map<string, { name: string; national: number; cells: Cell[] }>();
   // Per state: all private (own row), and its published sector jobs priced at national sector pay.
   const totals = new Map<string, { jobs: number; pay: number }>();
@@ -144,16 +125,10 @@ where year in (${[latest - 2, latest - 1, latest].join(", ")}) and ownership = '
       throw new Error(`national_annual has no ${r.code} pay in ${String(year)}`);
     const sector = bySector.get(r.code) ?? { name: r.name, national, cells: [] };
     bySector.set(r.code, sector);
-    if (r.withheld) {
-      withheld.push({ state: s, sector: SECTORS[r.code] ?? r.name });
-      continue;
-    }
+    if (r.withheld) continue;
     const mix = mixes.get(r.fips) ?? { jobs: 0, priced: 0 };
     mixes.set(r.fips, { jobs: mix.jobs + r.jobs, priced: mix.priced + r.jobs * national });
-    if (r.jobs < MIN_JOBS) {
-      thin += 1;
-      continue;
-    }
+    if (r.jobs < MIN_JOBS) continue;
     sector.cells.push({ state: s, ratio: r.pay / national, pay: r.pay, jobs: r.jobs });
   }
 
@@ -172,7 +147,6 @@ where year in (${[latest - 2, latest - 1, latest].join(", ")}) and ownership = '
 
   return {
     year,
-    preliminary: here.some((r) => r.preliminary),
     summary: [
       row("total", "total", "All private pay", "All private pay", nationalTotal, total),
       row(
@@ -191,8 +165,5 @@ where year in (${[latest - 2, latest - 1, latest].join(", ")}) and ownership = '
     states: [...new Map(here.map((r) => [r.fips, stateOf(r.fips)])).values()].toSorted((a, b) =>
       a.name.localeCompare(b.name),
     ),
-    withheld,
-    thin,
-    skipped: counts.filter((c) => c.year > year),
   };
 }

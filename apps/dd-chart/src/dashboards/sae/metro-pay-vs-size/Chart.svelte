@@ -2,7 +2,7 @@
   // One dot per metro, in one of two views. "size": jobs on a log x, hourly pay on a log y, so the
   // trend is a straight line and a dot's height above or below it is the same percentage anywhere.
   // "trend": that percentage on x, one swarm per region, so the regions' offsets read side by side.
-  import { chartFont } from "../../../font";
+  import { TEXT, chartFont } from "../../../font";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatChange, formatCompact, formatCount, formatDollars, formatHours } from "../format";
@@ -13,10 +13,9 @@
 
   let { data, view }: { data: PayVsSize; view: View } = $props();
 
-  const FONT = 11;
   const R = 3.5;
-  const SIZE_TICKS = [2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7];
-  const PAY_TICKS = [15, 20, 25, 30, 40, 50];
+  const SIZE_TICKS = [1e5, 1e6, 1e7];
+  const PAY_TICKS = [20, 30, 40, 50];
   const GAP_TICKS = [-0.4, -0.2, 0, 0.2, 0.4];
 
   let width = $state(0);
@@ -24,8 +23,8 @@
   const narrow = $derived(width < 608);
   const padding = $derived(
     view === "size"
-      ? { left: 44, right: 12, top: 20, bottom: 36 }
-      : { left: narrow ? 84 : 100, right: 12, top: 8, bottom: 36 },
+      ? { left: 34, right: 12, top: 26, bottom: 44 }
+      : { left: 76, right: 12, top: 8, bottom: 44 },
   );
   const plotW = $derived(Math.max(0, width - padding.left - padding.right));
   const us = $derived(data.metros.filter((m) => m.region !== "Territory"));
@@ -93,8 +92,8 @@
   let measure: CanvasRenderingContext2D | null = null;
   function textWidth(text: string): number {
     measure ??= document.createElement("canvas").getContext("2d");
-    if (measure === null) return text.length * FONT * 0.56;
-    measure.font = `${String(FONT)}px ${chartFont()}`;
+    if (measure === null) return text.length * TEXT.markLabel * 0.56;
+    measure.font = `${String(TEXT.markLabel)}px ${chartFont()}`;
     return measure.measureText(text).width;
   }
 
@@ -115,8 +114,8 @@
     return ya !== undefined && yb !== undefined && Math.min(ya, yb) <= y1 && Math.max(ya, yb) >= y0;
   }
 
-  // Size view: the two largest metros, San Juan, then the places furthest off the trend weighted to
-  // the bigger ones a reader knows. Trend view: each region's two furthest above and below. Each
+  // Size view: the two largest metros, then the places furthest off the trend weighted to the bigger
+  // ones a reader knows. Trend view: each mainland region's furthest above and below. Each
   // takes the spot beside its dot over the fewest other dots that overlaps no label or labelled dot
   // and stays in the plot, and is dropped if there is none.
   const labels = $derived.by((): Label[] => {
@@ -124,16 +123,10 @@
     const weight = (m: Metro) => Math.abs(Math.log1p(m.gap)) * (Math.log10(m.jobs) - 3.5);
     const candidates =
       view === "size"
-        ? [
-            ...data.metros.slice(0, 2),
-            ...data.metros.filter((m) => m.region === "Territory").slice(0, 1),
-            ...us.toSorted((p, q) => weight(q) - weight(p)).slice(0, 22),
-          ]
+        ? [...data.metros.slice(0, 2), ...us.toSorted((p, q) => weight(q) - weight(p)).slice(0, 4)]
         : swarm.flatMap((row) => {
             const byGap = row.placed.map((p) => p.metro);
-            return row.region === "Territory"
-              ? byGap.toSorted((p, q) => q.jobs - p.jobs).slice(0, 1)
-              : [...byGap.slice(-2).reverse(), ...byGap.slice(0, 2)];
+            return row.region === "Territory" ? [] : [...byGap.slice(-1), ...byGap.slice(0, 1)];
           });
     const unique = candidates.filter((m, i, all) => all.indexOf(m) === i);
     const at = new Map(points.map((p) => [p.metro, p]));
@@ -252,31 +245,18 @@
       <g transform="translate({padding.left},{padding.top})">
         {#if view === "size"}
           {#each SIZE_TICKS as t (t)}
-            <text
-              x={xJobs(t)}
-              y={plotH + 16}
-              text-anchor="middle"
-              font-size={FONT}
-              fill={ink.secondary}>{formatCompact(t)}</text
+            <text x={xJobs(t)} y={plotH + 16} text-anchor="middle" class="tick"
+              >{formatCompact(t)}</text
             >
           {/each}
-          <text x={plotW} y={plotH + 32} text-anchor="end" font-size={FONT} fill={ink.secondary}
-            >Total nonfarm jobs (log scale) →</text
+          <text x={plotW / 2} y={plotH + 40} text-anchor="middle" class="axis-title"
+            >Nonfarm jobs</text
           >
           {#each PAY_TICKS as t (t)}
             <line x1={0} x2={plotW} y1={yPay(t)} y2={yPay(t)} stroke={ink.hairline} />
-            <text
-              x={-8}
-              y={yPay(t)}
-              dy="0.32em"
-              text-anchor="end"
-              font-size={FONT}
-              fill={ink.secondary}>${t}</text
-            >
+            <text x={-8} y={yPay(t)} dy="0.32em" text-anchor="end" class="tick">${t}</text>
           {/each}
-          <text x={-padding.left} y={-8} font-size={FONT} fill={ink.secondary}
-            >Average hourly earnings (log scale)</text
-          >
+          <text x={-padding.left} y={12 - padding.top} class="axis-title">Average hourly pay</text>
           <line
             x1={xJobs(span[0])}
             x2={xJobs(span[1])}
@@ -306,26 +286,17 @@
               stroke={t === 0 ? ink.primary : ink.hairline}
               stroke-width={t === 0 ? 1.5 : 1}
             />
-            <text {x} y={plotH + 16} text-anchor="middle" font-size={FONT} fill={ink.secondary}
-              >{t === 0 ? "on trend" : formatChange(t, 0)}</text
-            >
+            <text {x} y={plotH + 16} text-anchor="middle" class="tick">{formatChange(t, 0)}</text>
           {/each}
-          <text x={plotW} y={plotH + 32} text-anchor="end" font-size={FONT} fill={ink.secondary}
-            >Hourly pay against the trend for the metro's size →</text
+          <text x={plotW / 2} y={plotH + 40} text-anchor="middle" class="axis-title"
+            >Hourly pay against the trend</text
           >
           {#each swarm as row (row.region)}
             {#if row.top > 0}
               <line x1={-padding.left} x2={plotW} y1={row.top} y2={row.top} stroke={ink.hairline} />
             {/if}
-            <text x={-padding.left} y={row.mid} dy="0.32em" font-size={FONT + 1} fill={ink.primary}
+            <text x={-padding.left} y={row.mid} dy="0.32em" class="mark-label" fill={ink.primary}
               >{regionName(row.region)}</text
-            >
-            <text
-              x={-padding.left}
-              y={row.mid + 14}
-              dy="0.32em"
-              font-size={FONT}
-              fill={ink.secondary}>{row.placed.length} metros</text
             >
           {/each}
         {/if}
@@ -355,7 +326,7 @@
             y={l.y}
             dy="0.32em"
             text-anchor={l.anchor}
-            font-size={FONT}
+            class="mark-label"
             fill={ink.primary}
             paint-order="stroke"
             stroke={ink.surface}

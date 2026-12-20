@@ -47,8 +47,6 @@ export interface Group {
   readonly name: string;
   readonly short: string;
   readonly score: number;
-  /** Its smallest share of any sector's jobs: 0 where some sector has none of it. */
-  readonly floor: number;
   /** A sizeable part of every sector (EVERYWHERE): drawn apart, at the right. */
   readonly everywhere: boolean;
 }
@@ -250,7 +248,6 @@ where r.occupation_group = 'major' or (r.occupation_group = 'total' and r.occupa
         name: groupNames.get(code) ?? code,
         short: GROUPS.get(code) ?? groupNames.get(code) ?? code,
         score: sign * (scores[j] ?? 0),
-        floor,
         everywhere: floor >= EVERYWHERE,
       };
     })

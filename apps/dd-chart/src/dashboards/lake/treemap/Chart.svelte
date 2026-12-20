@@ -9,7 +9,7 @@
   import { HATCH, INK } from "../palette";
   import Tip from "../Tip.svelte";
   import { nodeFacts, TIP } from "../ui";
-  import { arrange, marker } from "./layout";
+  import { arrange, LABEL, marker } from "./layout";
   import {
     clickTarget,
     METRICS,
@@ -33,7 +33,6 @@
     duration,
     onhover,
     onopen,
-    hidden = $bindable(0),
   }: {
     /** The whole lake, summed by `metric`. */
     root: HierarchyNode<Tile>;
@@ -50,8 +49,6 @@
     onhover: (id: string) => void;
     /** Open (or, for a table, select) the child of the view with this id. */
     onopen: (id: string, viaKeyboard: boolean) => void;
-    /** Out: in-view tables with area too thin to see (under 1 px wide or tall). */
-    hidden?: number;
   } = $props();
 
   const spec = $derived(METRICS[metric]);
@@ -96,7 +93,7 @@
       <ChartClipPath>
         <Treemap hierarchy={root} tile="squarify" selected={view}>
           {#snippet children({ nodes }: { nodes: Node[] })}
-            {@const layout = arrange(nodes, view.data, spec)}
+            {@const layout = arrange(nodes, view.data)}
             {@const [W, H] = [context.width, context.height]}
             {@const pointed =
               pointer.id === "" ? undefined : nodes.find((n) => n.data.id === pointer.id)}
@@ -162,9 +159,10 @@
                   />
                 {/if}
                 {#if settled && leaf.name}
-                  {@const at = leaf.label}
-                  <!-- On a hatched tile the labels sit on a halo of the tile's own fill. -->
-                  <g
+                  <!-- On a hatched tile the name sits on a halo of the tile's own fill. -->
+                  <text
+                    x={LABEL.x}
+                    y={h - LABEL.up}
                     in:fade={{ duration: 150 }}
                     fill={INK.primary}
                     stroke={paint.raw ? paint.fill : "none"}
@@ -172,13 +170,8 @@
                     stroke-linejoin="round"
                     paint-order="stroke"
                     pointer-events="none"
-                    class="select-none"
+                    class="mark-label select-none">{leaf.name}</text
                   >
-                    {#if leaf.value}
-                      <text x={at.x} y={at.valueY} font-size={at.valueSize}>{leaf.value}</text>
-                    {/if}
-                    <text x={at.x} y={at.nameY} font-size={at.nameSize}>{leaf.name}</text>
-                  </g>
                 {/if}
                 <!-- A wash of the page, not transparency, so a washed-out tile never passes for another
                      source's colour. -->
@@ -261,20 +254,13 @@
                     fill={INK.light}
                     fill-opacity={chip.kind === "target" ? 0.9 : 0.8}
                   />
-                  {#if chip.kind === "target"}
-                    <text x="6" y="13" font-size="12" font-weight="600" fill={INK.primary}
-                      >{chip.name}{#if chip.tail}<tspan
-                          dx="6"
-                          font-size="11"
-                          font-weight="400"
-                          fill={INK.secondary}>{chip.tail}</tspan
-                        >{/if}</text
-                    >
-                  {:else}
-                    <text x="6" y="12" font-size="11" font-weight="500" fill={INK.primary}
-                      >{chip.name}</text
-                    >
-                  {/if}
+                  <text
+                    x="6"
+                    y="13"
+                    class="mark-label"
+                    font-weight={chip.kind === "target" ? 600 : 500}
+                    fill={INK.primary}>{chip.name}</text
+                  >
                 </g>
               {/each}
             {/if}
@@ -320,13 +306,7 @@
               />
             {/each}
 
-            <Sync
-              node={pointer.from === "list" ? pointed : undefined}
-              width={W}
-              height={H}
-              hidden={layout.hidden}
-              onhidden={(count: number) => (hidden = count)}
-            />
+            <Sync node={pointer.from === "list" ? pointed : undefined} width={W} height={H} />
           {/snippet}
         </Treemap>
       </ChartClipPath>

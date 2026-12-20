@@ -3,53 +3,22 @@
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { CADENCE_WORDS, formatGap, formatLag, loadTiming, type Group, type Timing } from "./load";
+  import { CADENCE_WORDS, loadTiming, type Timing } from "./load";
 
   const load = loadTiming();
-
-  function takeaway(t: Timing): string {
-    const often = t.groups.filter((g) => g.perPeriod >= 1.5);
-    const oftenSeries = often.reduce((n, g) => n + g.series, 0);
-    // The biggest such group of each frequency, the two biggest of those.
-    const leads = often
-      .filter((g, i) => often.findIndex((h) => h.frequency.id === g.frequency.id) === i)
-      .slice(0, 2);
-    const earliest = t.groups.reduce((a, b) => (b.lag < a.lag ? b : a));
-    const latest = t.groups.reduce((a, b) => (b.lag > a.lag ? b : a));
-    const lead = (g: Group): string =>
-      `${formatCount(g.series)} ${g.frequency.label.toLowerCase()} ${g.short} series ${formatGap(g.gap)}`;
-    return [
-      leads.length > 0 &&
-        `${formatCount(oftenSeries)} of ${formatCount(t.series)} series are republished more than once a period: ${leads.map(lead).join(", and ")}.`,
-      `A period's first figure comes ${formatLag(earliest.lag)} for the ${earliest.short}, and ${formatLag(latest.lag)} for the ${latest.short}.`,
-    ]
-      .filter((s) => typeof s === "string")
-      .join(" ");
-  }
 </script>
 
 <Frame
-  title="How late and how often: publication lag against publication rhythm"
-  deck="Each bubble is the series of one release at one stated frequency and one rhythm. Further right, a period's first figure arrives later after the period ends; higher, the series is republished more often than its frequency. Hover or use the arrow keys for any group."
+  title="How late is each release, and how often does it come out?"
+  deck="Each bubble is a release's series of one frequency: the median days from a period's end to its first figure (across) and publications per period (up)."
   {load}
   what="the timing of every publication of every series"
   height="530px"
 >
   {#snippet children(timing: Timing)}
-    <p class="text-sm">{takeaway(timing)}</p>
     <Chart {timing} />
   {/snippet}
-  {#snippet notes(timing: Timing)}
-    <p class="text-xs text-secondary">
-      A publication is an ALFRED vintage that changed or added a value; the first vintage, when
-      ALFRED began tracking a series, is not one. A period's first figure is the first publication
-      to carry it, timed from the period's last day (FRED dates a month, quarter or year by its
-      first day, a week by its last). Per series, the lag is the median over its publications that
-      brought a new period, the rhythm the median gap between its last 13 publications (FRED's <span
-        class="font-mono">publication_periodicity</span
-      >), and each bubble shows its series' medians. {formatCount(timing.untimed)} series with fewer than
-      two publications are left out.
-    </p>
+  {#snippet table(timing: Timing)}
     <TableView summary="{timing.groups.length} groups">
       <thead>
         <tr>

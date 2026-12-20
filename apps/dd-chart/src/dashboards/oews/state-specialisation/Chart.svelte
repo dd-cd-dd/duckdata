@@ -26,7 +26,9 @@
 
   let width = $state(0);
   /** The signature column needs room; below this it lives in the tooltip only. */
-  const wide = $derived(width >= 880);
+  const wide = $derived(width >= 1000);
+  /** A phone: the key sits above the grid, and the names' column is as narrow as they allow. */
+  const narrow = $derived(width < 560);
 
   let active = $state.raw<{ readonly row: number; readonly col: number }>();
   let tip = $state.raw<{ readonly x: number; readonly top?: number; readonly bottom?: number }>();
@@ -64,11 +66,26 @@
   }
 </script>
 
+{#snippet key()}
+  <p class="axis-title mb-1 leading-tight">Share of jobs against the nation's</p>
+  <div
+    class="h-3 w-full max-w-32"
+    style:background="linear-gradient(to right, {STOPS.join(', ')})"
+    aria-hidden="true"
+  ></div>
+  <div class="tick flex max-w-32 justify-between">
+    <span>≤⅓×</span><span>1×</span><span>≥3×</span>
+  </div>
+{/snippet}
+
+{#if narrow}
+  <div class="font-chart">{@render key()}</div>
+{/if}
 <div
   bind:this={box}
   bind:clientWidth={width}
   class="font-chart relative grid gap-x-[2px] outline-offset-4"
-  style:grid-template-columns="minmax(7.5rem, 8.5rem) repeat({grid.groups.length}, minmax(0,
+  style:grid-template-columns="{narrow ? '5.5rem' : '8.5rem'} repeat({grid.groups.length}, minmax(0,
   1.75rem)) {wide ? 'minmax(0, 1fr)' : ''}"
   role="grid"
   tabindex="0"
@@ -88,31 +105,23 @@
   {/each}
   <div role="row" class="contents">
     <div role="columnheader" class="flex flex-col justify-end pr-2 pb-2">
-      <p class="mb-1 text-[11px] leading-tight text-secondary">
-        Share of jobs against the nation's
-      </p>
-      <div
-        class="h-3 w-full max-w-28"
-        style:background="linear-gradient(to right, {STOPS.join(', ')})"
-        aria-hidden="true"
-      ></div>
-      <div class="flex max-w-28 justify-between text-[10px] text-secondary tabular-nums">
-        <span>≤⅓×</span><span>1×</span><span>≥3×</span>
-      </div>
+      {#if !narrow}
+        {@render key()}
+      {/if}
     </div>
     {#each grid.groups as g, col (g.code)}
-      <div role="columnheader" class="relative h-36" title={g.name}>
+      <div role="columnheader" class="relative h-32" title={g.name}>
         <span
           class={[
-            "absolute bottom-1.5 left-1/2 -translate-x-1/2 rotate-180 text-[11px] whitespace-nowrap [writing-mode:vertical-rl]",
-            active?.col === col ? "font-semibold text-ink" : "text-tinted",
+            "tick absolute bottom-1.5 left-1/2 -translate-x-1/2 rotate-180 whitespace-nowrap [writing-mode:vertical-rl]",
+            active?.col === col && "font-semibold text-ink",
           ]}>{g.short}</span
         >
       </div>
     {/each}
     {#if wide}
-      <div role="columnheader" class="flex items-end pb-1.5 pl-3 text-[11px] text-secondary">
-        Signature occupation: the most concentrated, of those with {formatCount(FLOOR)}+ jobs
+      <div role="columnheader" class="axis-title flex items-end pb-1.5 pl-3 leading-tight">
+        Most concentrated occupation with {formatCount(FLOOR)}+ jobs
       </div>
     {/if}
   </div>
@@ -123,30 +132,25 @@
       <!-- What the run of states below has in common: the groups it averages most above 1×. -->
       <p
         class={[
-          "col-span-full truncate text-[11px] leading-4 text-secondary",
+          "tick col-span-full truncate leading-4",
           row === 0 ? "" : block.city ? "mt-4" : "mt-2.5",
         ]}
       >
-        {#if block.city}
-          A city, not a state: cells past ⅓× or 3× are coloured at the ends
-        {:else if block.leans.length === 0}
-          Close to the national mix
-        {:else}
-          <span
-            >More: <span class="text-tinted"
-              >{block.leans.map((l) => l.group.short).join(" · ")}</span
-            ></span
-          >
+        <!-- DC, a city, only stands apart. -->
+        {#if !block.city}
+          {block.leans.length === 0
+            ? "Close to the national mix"
+            : `More: ${block.leans.map((l) => l.group.short).join(" · ")}`}
         {/if}
       </p>
     {/if}
     <div role="row" class="contents">
       <div
         role="rowheader"
-        class={["truncate pr-2 text-xs leading-[15px]", "mt-[2px]", here ? "font-semibold" : ""]}
+        class={["tick mt-[2px] truncate pr-1 leading-[15px] text-ink", here && "font-semibold"]}
         title={s.name}
       >
-        {s.name}
+        {narrow && s.name === "District of Columbia" ? "DC" : s.name}
       </div>
       {#each s.cells as c, col (grid.groups[col]?.code ?? col)}
         <div
@@ -168,7 +172,7 @@
         {@const sig = s.signature}
         {@const sigCol = sig ? grid.groups.findIndex((g) => g.code === sig.code.slice(0, 2)) : -1}
         <div
-          class={["flex min-w-0 items-baseline gap-2 pl-3 text-xs leading-[15px]", "mt-[2px]"]}
+          class="mark-label mt-[2px] flex min-w-0 items-baseline gap-2 pl-3 leading-[15px]"
           onpointerenter={() => {
             if (sigCol >= 0) point(row, sigCol);
           }}

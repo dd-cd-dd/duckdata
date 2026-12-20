@@ -1,19 +1,18 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section: one figure, with a title, a deck saying how to read it, the takeaway its
-  // data gives, its controls, then the chart, the notes and the table. While
-  // a new `load` is pending the last one stays on screen, faded.
+  // Every section: one figure, with a title, a deck saying what data it shows, its
+  // controls, the chart and the table. While a new `load` is pending the last one stays on screen,
+  // faded.
   let {
     title,
     deck,
     load,
     what,
     height,
-    takeaway,
     controls,
     children,
-    notes,
+    table,
   }: {
     title: string;
     deck: string;
@@ -22,12 +21,11 @@
     what: string;
     /** The chart's height once drawn, held while it loads so nothing below jumps. */
     height: string;
-    takeaway?: (data: T) => string;
     controls?: Snippet;
     /** The chart, with its key. */
     children: Snippet<[T]>;
-    /** Below the chart: the reading notes and the table view. */
-    notes: Snippet<[T]>;
+    /** Below the chart: the table view. */
+    table: Snippet<[T]>;
   } = $props();
 
   let shown = $state.raw<{ readonly load: Promise<T>; readonly data: T }>();
@@ -51,11 +49,6 @@
     <h2 class="text-lg font-semibold">{title}</h2>
     <p class="text-sm text-secondary">{deck}</p>
   </header>
-  {#if takeaway}
-    <p class={["min-h-10 text-sm transition-opacity", stale && "opacity-40"]}>
-      {shown === undefined ? "" : takeaway(shown.data)}
-    </p>
-  {/if}
   {@render controls?.()}
   {#if failed?.load === load}
     <p class="on-white rounded px-2 py-1 text-sm text-red-700">
@@ -72,7 +65,7 @@
   {/if}
   {#if shown !== undefined && failed?.load !== load}
     <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>
-      {@render notes(shown.data)}
+      {@render table(shown.data)}
     </div>
   {/if}
 </section>

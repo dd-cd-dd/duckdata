@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { TEXT } from "../../../font";
   import { change, ink } from "../../../palette";
   import { formatChange, formatCount, formatQuarter } from "../format";
   import { fit } from "../text";
@@ -19,16 +20,15 @@
   const POWER = Math.log(END) / Math.log(CLAMP / CLEAR);
   const position = (c: number) => Math.sign(c) * (Math.min(CLAMP, Math.abs(c)) / CLEAR) ** POWER;
   const color = (c: number) => change(position(c));
-  const KEY = [-0.2, -0.1, -0.05, -0.02, 0, 0.02, 0.05, 0.1, 0.2];
+  const KEY = [-0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2];
 
   const KEY_W = 264;
 
-  const ROW = 14;
+  const ROW = 16;
   const GAP = 2;
   const EPISODE = 20;
-  const STRIP = 40;
-  const AXIS = 18;
-  const FONT = 11;
+  const STRIP = 48;
+  const AXIS = 20;
 
   let width = $state(0);
   const label = $derived(width < 760 ? 140 : 168);
@@ -117,10 +117,10 @@
 </script>
 
 <div class="font-chart space-y-2">
-  <!-- The colour key: where the scale stops, and that hover gives the exact value. -->
-  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-    <span class="text-secondary">Jobs against the same quarter a year before</span>
-    <svg width={KEY_W + 24} height="24" aria-hidden="true" class="overflow-visible">
+  <!-- The colour key: where the scale stops. -->
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span class="axis-title">Change in jobs in a year</span>
+    <svg width={KEY_W + 40} height="26" aria-hidden="true" class="overflow-visible">
       <defs>
         <linearGradient id="qcew-fingerprint-key">
           {#each { length: 21 }, i (i)}
@@ -128,18 +128,16 @@
           {/each}
         </linearGradient>
       </defs>
-      <rect x="12" y="0.5" width={KEY_W} height="10" fill="url(#qcew-fingerprint-key)" />
+      <rect x="20" y="0.5" width={KEY_W} height="10" fill="url(#qcew-fingerprint-key)" />
       {#each KEY as v (v)}
-        {@const x = 12 + ((position(v) / END + 1) / 2) * KEY_W}
-        <line x1={x} x2={x} y1="11" y2="14" stroke={ink.primary} />
-        <text {x} y="22" text-anchor="middle" font-size="10" fill={ink.primary}
-          >{v === 0 ? "0" : `${v < 0 ? "−" : "+"}${String(Math.abs(v) * 100)}%`}</text
+        {@const x = 20 + ((position(v) / END + 1) / 2) * KEY_W}
+        <line x1={x} x2={x} y1="11" y2="14" stroke={ink.axis} />
+        <!-- The darkest shades take everything past the ends. -->
+        <text {x} y="25" text-anchor="middle" class="tick"
+          >{v === -CLAMP ? "≤" : v === CLAMP ? "≥" : ""}{formatChange(v, 0)}</text
         >
       {/each}
     </svg>
-    <span class="text-secondary"
-      >Beyond ±20% takes the darkest shade; hover a cell for its value.</span
-    >
   </div>
 
   <div class="relative" bind:clientWidth={width}>
@@ -157,38 +155,27 @@
         {onkeydown}
         onblur={() => (active = undefined)}
       >
-        <!-- Downturns, the quarters private jobs were below a year before, bracketed over the strip;
-          and now, if many sectors shrink while the total grows. -->
-        {#each [...data.downturns.map( (d) => ({ d, now: false }) ), ...(data.split ? [{ d: data.split.run, now: true }] : [])] as { d, now } (d.from)}
+        <!-- Downturns, the quarters private jobs were below a year before, bracketed over the strip. A
+          narrow chart has room for only the year each began. -->
+        {#each data.downturns as d (d.from)}
           {@const [x0, x1] = [label + d.from * col, label + (d.to + 1) * col]}
-          <path
-            d="M{x0 + 0.5},{EPISODE} v-4 H{x1 - 0.5} v4"
-            fill="none"
-            stroke={now ? ink.secondary : ink.primary}
-          />
+          <path d="M{x0 + 0.5},{EPISODE} v-4 H{x1 - 0.5} v4" fill="none" stroke={ink.primary} />
           <text
             x={Math.min(label + plot, Math.max(0, (x0 + x1) / 2))}
             y={EPISODE - 7}
             text-anchor={x1 > label + plot - 20 ? "end" : "middle"}
-            font-size={FONT}
-            font-weight={now ? 400 : 600}
-            fill={now ? ink.secondary : ink.primary}>{d.label}</text
+            class="mark-label font-semibold"
+            fill={ink.primary}>{plot < 320 ? d.label.slice(0, 4) : d.label}</text
           >
         {/each}
 
         <!-- Top strip: how many sectors had fewer jobs than a year before. -->
-        <text
-          x={label - 8}
-          y={stripTop + 10}
-          text-anchor="end"
-          font-size={FONT}
-          fill={ink.secondary}>{fit("Sectors shrinking", label - 12, FONT)}</text
+        <text x={label - 8} y={stripTop + 8} text-anchor="end" class="axis-title"
+          >Sectors shrinking</text
         >
         {#each [Math.round(data.sectors.length / 2)] as half (half)}
           {@const y = stripTop + STRIP - (half / data.sectors.length) * STRIP}
-          <text x={label - 8} y={y + 4} text-anchor="end" font-size={FONT} fill={ink.secondary}
-            >{half}</text
-          >
+          <text x={label - 8} y={y + 4} text-anchor="end" class="tick">{half}</text>
           <line x1={label} x2={label + plot} y1={y} y2={y} stroke={ink.axis} />
         {/each}
         {#each data.breadth as b, i (i)}
@@ -223,10 +210,8 @@
             x={label - 8}
             y={y + ROW - 4}
             text-anchor="end"
-            font-size={FONT}
-            font-weight={r === 0 || on ? 600 : 400}
-            fill={ink.primary}
-            >{fit(sector.label, label - 12, FONT, r === 0 || on ? 600 : 400)}</text
+            class={["tick fill-ink", (r === 0 || on) && "font-semibold"]}
+            >{fit(sector.label, label - 12, TEXT.tick, r === 0 || on ? 600 : 400)}</text
           >
           {#each sector.change as c, i (i)}
             {#if c !== undefined}
@@ -254,9 +239,7 @@
             x={anchor === "end" ? label + plot : anchor === "start" ? label : x}
             y={bottom + AXIS - 2}
             text-anchor={anchor}
-            font-size={FONT}
-            font-weight={t.on ? 600 : 400}
-            fill={t.on ? ink.primary : ink.secondary}>{t.text}</text
+            class={["tick", t.on && "fill-ink font-semibold"]}>{t.text}</text
           >
         {/each}
 

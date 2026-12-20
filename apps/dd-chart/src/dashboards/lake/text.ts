@@ -19,13 +19,3 @@ export function textWidth(text: string, weight: number, size: number): number {
   widths.set(key, width);
   return width;
 }
-
-/** `text` cut to fit `maxWidth` with a trailing "…", or "" if not even three letters fit. */
-export function ellipsize(text: string, maxWidth: number, weight: number, size: number): string {
-  if (textWidth(text, weight, size) <= maxWidth) return text;
-  for (let n = text.length - 1; n >= 3; n--) {
-    const cut = `${text.slice(0, n)}…`;
-    if (textWidth(cut, weight, size) <= maxWidth) return cut;
-  }
-  return "";
-}

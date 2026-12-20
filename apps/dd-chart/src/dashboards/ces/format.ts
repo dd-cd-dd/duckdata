@@ -66,29 +66,11 @@ export const formatDollars = (v: number, withCents = true): string =>
 /** "36.9 hours". */
 export const formatHours = (h: number): string => `${h.toFixed(1)} hours`;
 
-/** "a", "a and b", "a, b and c"; `sep` between all but the last pair. */
-export function formatList(items: readonly string[], sep = ", "): string {
-  return items.length <= 1
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(sep)} and ${items.at(-1) ?? ""}`;
-}
-
 /** A span of years: "2007–14", "1999–2001", "2020". */
 export const formatYears = (from: number, to: number): string =>
   from === to
     ? String(from)
     : `${String(from)}–${String(to).slice(Math.floor(from / 100) === Math.floor(to / 100) ? 2 : 0)}`;
-
-/** Years with runs as spans: "1991, 2001–03 and 2008–10". */
-export function formatYearRuns(years: readonly number[]): string {
-  const runs: [number, number][] = [];
-  for (const y of years) {
-    const run = runs.at(-1);
-    if (run?.[1] === y - 1) run[1] = y;
-    else runs.push([y, y]);
-  }
-  return formatList(runs.map(([a, b]) => formatYears(a, b)));
-}
 
 /** A heatmap's diverging scale, in fractions: its clearest colours are at ±`clearest`, an ordinary
  * large value; it runs on into its dark ends as far as ±`clamp`, and holds there. */

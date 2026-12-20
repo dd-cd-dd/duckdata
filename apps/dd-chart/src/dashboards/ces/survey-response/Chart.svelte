@@ -16,7 +16,7 @@
   };
 
   let width = $state(0);
-  const pad = { left: 40, right: 44, top: 12 };
+  const pad = { left: 40, right: 12, top: 28 };
   /** Pixels per percentage point in both panels, so their slopes compare. */
   const PX = 2.6;
   const top = { y0: pad.top, y1: pad.top + 100 * PX };
@@ -37,7 +37,7 @@
   );
   const rLo = $derived(Math.floor(Math.min(...responses) / 10) * 10);
   const rHi = $derived(Math.ceil(Math.max(...responses) / 10) * 10);
-  const bottom = $derived({ y0: top.y1 + 44, y1: top.y1 + 44 + (rHi - rLo) * PX });
+  const bottom = $derived({ y0: top.y1 + 72, y1: top.y1 + 72 + (rHi - rLo) * PX });
   const yBottom = $derived(scaleLinear().domain([rLo, rHi]).range([bottom.y1, bottom.y0]));
   const height = $derived(bottom.y1 + 8);
   const rStart = $derived(months.find((m) => typeof m.rates.rr === "number")?.index ?? first);
@@ -99,15 +99,24 @@
     const vs = early.flatMap((m) => (typeof m.rates[key] === "number" ? [m.rates[key]] : []));
     return vs.reduce((a, b) => a + b, 0) / Math.max(1, vs.length);
   };
+  const narrow = $derived(width < 560);
   const labels = $derived([
-    { text: "In hand at the first print", y: avg("c1") / 2, on: STEP.c1 },
-    { text: "+ by the first revision", y: (avg("c1") + avg("c2")) / 2, on: STEP.c2 },
-    { text: "+ by the second revision", y: (avg("c2") + avg("c3")) / 2, on: STEP.c3 },
+    { text: narrow ? "First print" : "In hand at the first print", y: avg("c1") / 2, on: STEP.c1 },
+    {
+      text: narrow ? "+ first revision" : "+ by the first revision",
+      // Higher on a phone, where the monthly line climbs into the name.
+      y: (avg("c1") + avg("c2")) / 2 + (narrow ? 5 : 0),
+      on: STEP.c2,
+    },
+    {
+      text: narrow ? "+ second revision" : "+ by the second revision",
+      y: (avg("c2") + avg("c3")) / 2,
+      on: STEP.c3,
+    },
   ]);
   const yearTicks = $derived.by(() => {
-    const step = width < 760 ? 10 : 5;
     const out: number[] = [];
-    for (let y = Math.ceil(yearOf(first) / step) * step; y * 12 <= last; y += step) out.push(y);
+    for (let y = Math.ceil(yearOf(first) / 10) * 10; y * 12 <= last; y += 10) out.push(y);
     return out;
   });
 
@@ -196,16 +205,11 @@
       onblur={() => (at = undefined)}
       {onkeydown}
     >
+      <text x="0" y="12" class="axis-title">Share of the sample collected</text>
       {#each [0, 25, 50, 75, 100] as t (t)}
-        <text
-          x={pad.left - 6}
-          y={yTop(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-secondary text-[11px] tabular-nums">{t}%</text
-        >
+        <text x={pad.left - 6} y={yTop(t)} dy="0.32em" text-anchor="end" class="tick">{t}%</text>
       {/each}
-      <g class="text-[11px]">
+      <g class="mark-label">
         {#each [0, 25, 50, 75, 100] as t (t)}
           <line x1={pad.left} x2={x(last + 1)} y1={yTop(t)} y2={yTop(t)} stroke={ink.hairline} />
         {/each}
@@ -250,50 +254,12 @@
           stroke-width="3"
           class="font-medium"
         >
-          {yearOf(survey.peak.index)} peak: {pct(survey.peak.pct)}
+          {yearOf(survey.peak.index)}
         </text>
-        <!-- With room, at the top of the plot, clear of the bands on either side of the dip. -->
-        {#if width >= 760}
-          <line
-            x1={x(survey.sag.index + 0.5)}
-            x2={x(survey.sag.index + 0.5)}
-            y1={yTop(100) + 28}
-            y2={yTop(survey.sag.pct) - 2}
-            stroke={ink.axis}
-          />
-        {/if}
-        <text
-          x={x(survey.sag.index + 0.5)}
-          y={width >= 760 ? yTop(100) + 11 : yTop(survey.sag.pct) - 24}
-          paint-order="stroke"
-          stroke={ink.surface}
-          stroke-width="3"
-          text-anchor="middle"
-          fill={ink.secondary}
-        >
-          <tspan>Even the final count</tspan>
-          <tspan x={x(survey.sag.index + 0.5)} dy="12"
-            >sagged: {pct(survey.sag.pct)}, {yearOf(survey.sag.index)}</tspan
-          >
-        </text>
-        {#each survey.unprinted as u (u)}
-          <text x={x(u + 0.5)} y={yTop(100) + 10} text-anchor="end" fill={ink.secondary}
-            >{formatMonth(u)}: no first print</text
-          >
-        {/each}
       </g>
-      <text
-        x={x(survey.recent.index + 1) + 4}
-        y={yTop(survey.recent.pct)}
-        dy="0.32em"
-        fill={ink.primary}
-        class="text-[11px] font-medium tabular-nums"
-      >
-        {Math.round(survey.recent.pct)}%
-      </text>
 
       <!-- Bottom panel: the response rate, its own measure, on its own axis. -->
-      {#each yBottom.ticks(4) as t (t)}
+      {#each yBottom.ticks(2) as t (t)}
         <line
           x1={x(rStart)}
           x2={x(last + 1)}
@@ -301,23 +267,10 @@
           y2={yBottom(t)}
           stroke={ink.hairline}
         />
-        <text
-          x={x(rStart) - 6}
-          y={yBottom(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-secondary text-[11px] tabular-nums">{t}%</text
+        <text x={x(rStart) - 6} y={yBottom(t)} dy="0.32em" text-anchor="end" class="tick">{t}%</text
         >
       {/each}
-      <text x={pad.left} y={bottom.y0 + 4} class="fill-ink text-[12px] font-medium"
-        >Private response rate</text
-      >
-      <text x={pad.left} y={bottom.y0 + 20} class="fill-secondary text-[11px]"
-        >Share of sampled businesses that responded,</text
-      >
-      <text x={pad.left} y={bottom.y0 + 34} class="fill-secondary text-[11px]"
-        >refusals counted, at the final closing</text
-      >
+      <text x={x(rStart) - 36} y={bottom.y0 - 18} class="axis-title">Private response rate</text>
       <path
         d={response}
         fill="none"
@@ -325,23 +278,9 @@
         stroke-width="2"
         stroke-linejoin="round"
       />
-      <text
-        x={x(last + 1) + 4}
-        y={yBottom(survey.responseRecent.pct)}
-        dy="0.32em"
-        fill={ink.primary}
-        class="text-[11px] font-medium tabular-nums"
-      >
-        {Math.round(survey.responseRecent.pct)}%
-      </text>
 
       {#each yearTicks as y (y)}
-        <text
-          x={x(y * 12)}
-          y={top.y1 + 18}
-          text-anchor="middle"
-          class="fill-secondary text-[11px] tabular-nums">{y}</text
-        >
+        <text x={x(y * 12)} y={top.y1 + 18} text-anchor="middle" class="tick">{y}</text>
         <line x1={x(y * 12)} x2={x(y * 12)} y1={top.y1} y2={top.y1 + 5} stroke={ink.axis} />
       {/each}
 

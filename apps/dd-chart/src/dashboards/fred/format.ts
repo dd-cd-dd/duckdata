@@ -1,4 +1,4 @@
-import { chartFont } from "../../font";
+import { TEXT, chartFont } from "../../font";
 
 export const MONTHS = [
   "Jan",
@@ -80,9 +80,9 @@ export const shortRelease = (name: string): string => SHORT.get(name) ?? name;
 
 const context = document.createElement("canvas").getContext("2d");
 
-/** The width in px of `text` in the chart font at `font` ("11px", "600 12px"). */
-export function textWidth(text: string, font = "11px"): number {
+/** The width in px of `text` as a mark label in the chart font. */
+export function textWidth(text: string): number {
   if (context === null) return text.length * 6.5;
-  context.font = `${font} ${chartFont()}`;
+  context.font = `${String(TEXT.markLabel)}px ${chartFont()}`;
   return context.measureText(text).width;
 }

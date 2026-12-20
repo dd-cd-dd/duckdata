@@ -1,8 +1,9 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { familyOf } from "../data";
-  import { formatChange, formatJobs } from "../format";
+  import { formatChange, formatJobs, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import { MOVED_IN, NEW_ESTIMATOR, PANDEMIC, at, type Group, type Groups } from "./model";
 
@@ -10,11 +11,11 @@
   // jobs in the first May). The pointer picks a year for every panel and a group for the tooltip.
   let { data, year = $bindable() }: { data: Groups; year: number } = $props();
 
-  const GUTTER = 34;
+  const GUTTER = 36;
   const GAP = { x: 14, y: 8 } as const;
   const HEAD = 18;
   const PLOT_H = 96;
-  const FOOT = 14;
+  const FOOT = 16;
 
   let width = $state(0);
   // As many columns as fit panels of at least MIN_W (the longest header), up to six.
@@ -46,6 +47,12 @@
     }),
   );
   const step = $derived(panelW / Math.max(1, lastYear - firstYear));
+
+  /** The group's name, or its first part where the whole would run into the change beside it. */
+  const heading = (g: Group, change: string): string =>
+    textWidth(g.short, TEXT.markLabel, 600) + textWidth(change, TEXT.markLabel, 600) + 6 <= panelW
+      ? g.short
+      : (g.short.split(/,| and /)[0] ?? g.short);
 
   const origin = (i: number) => ({
     x: GUTTER + (i % cols) * (panelW + GAP.x),
@@ -126,16 +133,19 @@
       {#each data.groups as g, i (g.code)}
         {@const o = origin(i)}
         {@const p = at(g, year)}
+        {@const change = p ? formatChange(p.index) : ""}
         {@const below = i + cols >= data.groups.length}
         {@const color = familyOf(g.code).color}
         <g transform="translate({o.x},{o.y})">
-          <text x={0} y={12} class="text-[12px] font-medium" fill={ink.primary}>{g.short}</text>
+          <text x={0} y={12} class="mark-label font-semibold" fill={ink.primary}
+            >{heading(g, change)}</text
+          >
           <text
             x={panelW}
             y={12}
             text-anchor="end"
-            class="text-[12px] font-semibold tabular-nums"
-            fill={ink.primary}>{p ? formatChange(p.index) : ""}</text
+            class="mark-label font-semibold tabular-nums"
+            fill={ink.primary}>{change}</text
           >
           <g transform="translate(0,{HEAD})">
             <rect
@@ -190,23 +200,17 @@
               {#each [firstYear, lastYear] as y (y)}
                 <text
                   x={xs(y)}
-                  y={PLOT_H + 13}
+                  y={PLOT_H + 15}
                   text-anchor={y === firstYear ? "start" : "end"}
-                  class="text-[10px] tabular-nums"
-                  fill={ink.secondary}>{y}</text
+                  class="tick">{y}</text
                 >
               {/each}
             {/if}
           </g>
           {#if i % cols === 0}
             {#each yTicks as t (t)}
-              <text
-                x={-5}
-                y={HEAD + ys(t)}
-                dy="0.32em"
-                text-anchor="end"
-                class="text-[10px] tabular-nums"
-                fill={ink.secondary}>{formatChange(t)}</text
+              <text x={-5} y={HEAD + ys(t)} dy="0.32em" text-anchor="end" class="tick"
+                >{formatChange(t)}</text
               >
             {/each}
           {/if}

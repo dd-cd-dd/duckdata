@@ -1,19 +1,11 @@
 <script lang="ts">
-  import { formatCompact, formatCount, formatMonth, formatShare } from "../format";
+  import { formatCount, formatShare } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadCells } from "./load";
-  import {
-    buildGrid,
-    formatQuarter,
-    oldest,
-    sum,
-    type Grid,
-    type Show,
-    type Totals,
-  } from "./model";
+  import { buildGrid, formatQuarter, oldest, sum, type Grid, type Show } from "./model";
 
   const load = loadCells().then(buildGrid);
   let show = $state<Show>("all");
@@ -23,51 +15,22 @@
     { value: "Z.1", label: "Z.1 Financial Accounts" },
     { value: "Other", label: "Every other release" },
   ];
-
-  function takeaway(t: Totals): string {
-    return `Of the ${formatCompact(t.dated)} rows with a real publication date, ${formatShare(t.late, t.dated)} were published more than five years after the period they describe, and ${formatShare(t.lateH8, t.late)} of those are H.8's. In ${String(t.h8Deep)} of the ${String(t.h8Months)} months H.8 has published since its archive began, it republished figures from the 1980s.`;
-  }
-
-  /** What to look for in the current view. */
-  function caption(grid: Grid): string {
-    const t = grid.totals;
-    const walls = `Grey is not revision: ${formatCompact(t.wallMonthRows)} rows are stamped ${formatMonth(t.wallMonth)} only because that is when the archive began tracking their series.`;
-    switch (show) {
-      case "all":
-        return `The top edge is each quarter's first release; nothing is published before its period begins. Everything below it is history published again later: the dark slab is H.8 re-issuing its figures back to 1987 nearly every month, and the thin columns reaching 1945 are Z.1. ${walls}`;
-      case "H.8":
-        return "H.8's weekly balance sheets reach back to 1987, and in most months a release restates figures all the way back, so nearly every column runs from the top edge to the floor. Its archive only begins in 2012; the months that stop short are weeks of new figures only.";
-      case "Z.1":
-        return `Z.1 is published once a quarter, so its columns stand three months apart, and many restate figures back to 1945. ${walls}`;
-      case "Other":
-        return "Most of the other releases revise only their last few years. The dark block of 2014 to 2016 is the Cleveland Financial Stress Index, whose daily series were restated in full almost every day until they ended.";
-    }
-  }
 </script>
 
 <Frame
-  title="When each number was known: observation period against publication date"
-  deck="Every stored version of every value, one row each, placed by the month it was published (across) and the quarter it describes (up); colour is the number of rows in each square, on a log scale. The bars along the top count rows by month published, those at the side by quarter described. Hover or use the arrow keys for any square."
+  title="How far back does each release rewrite its history?"
+  deck="Every stored version of every value, by the month it was published (across) and the quarter it describes (up). Everything below the top edge is the past, published again."
   {load}
   what="when every row of the table was published"
-  height="760px"
+  height="707px"
 >
   {#snippet controls()}
     <RadioGroup label="Show" options={OPTIONS} bind:value={show} />
   {/snippet}
   {#snippet children(grid: Grid)}
-    <p class="text-sm">{takeaway(grid.totals)}</p>
     <Chart {grid} {show} />
   {/snippet}
-  {#snippet notes(grid: Grid)}
-    <p class="text-sm text-secondary">{caption(grid)}</p>
-    <p class="text-xs text-secondary">
-      Not drawn: {formatCount(grid.totals.early)} rows published before 2010, {formatCount(
-        grid.totals.ancient,
-      )} more about periods before 1945, and {formatCount(grid.totals.undated)} rows of series the archive
-      does not hold, which have no publication date. A quarter is dated by its first day, so "five years
-      after" counts from the start of the period.
-    </p>
+  {#snippet table(grid: Grid)}
     <TableView summary="{grid.years.length} publication years">
       <thead>
         <tr>

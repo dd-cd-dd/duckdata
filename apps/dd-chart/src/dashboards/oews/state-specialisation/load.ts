@@ -6,7 +6,7 @@ import { sentenceCase } from "../format";
 /** A detailed occupation needs this many jobs in a state to be its signature: small ones are noise. */
 export const FLOOR = 1_000;
 /** The District of Columbia: a city, kept out of the clustering and shown on its own below. */
-export const DC = "11";
+const DC = "11";
 
 /** A detailed occupation in one state, at its location quotient there. */
 export interface Signature {

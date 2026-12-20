@@ -107,10 +107,6 @@ export const LENDER_KINDS: Readonly<
 export const LENDER_KIND_ORDER: readonly LenderKind[] = ["nonbank", "bank", "credit_union"];
 export const isLenderKind = (value: string): value is LenderKind => value in LENDER_KINDS;
 
-/** How the lender type is derived, for a chart's small print. */
-export const LENDER_KIND_NOTE =
-  "Lender type is derived from the filer's federal supervisor and its name: the NCUA supervises credit unions and HUD mostly non-bank mortgage companies, but the CFPB supervises the largest lenders of every kind, so for those, for the few bank-owned mortgage companies under a bank regulator and for the few dozen small credit unions under HUD, the name decides.";
-
 /**
  * The SQL for a filer's LenderKind from its agency and respondent_name columns (pass them as the
  * query names them, "f.agency"). A credit union by its supervisor (the NCUA) or its name, first:

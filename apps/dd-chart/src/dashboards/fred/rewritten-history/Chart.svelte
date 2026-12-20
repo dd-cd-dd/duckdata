@@ -7,6 +7,7 @@
   // oldest and today's are drawn thicker.
   import { scaleLinear, scaleUtc } from "d3-scale";
   import { ink, palette } from "../../../palette";
+  import { formatSigned } from "../format";
   import Tip from "../Tip.svelte";
   import type { History, Point } from "./load";
   import {
@@ -35,14 +36,14 @@
   );
 
   let width = $state(0);
-  const pad = { left: 56, right: 12, top: 20 };
+  const pad = { left: 56, right: 12, top: 30 };
   const LEVEL_H = 200;
   /**
    * The difference panel always spans at least ±10%, so corrections of a percent or two read as
    * small beside a restatement of a quarter or more, whichever series is shown.
    */
   const FLOOR = 0.1;
-  const GAP_TOP = LEVEL_H + 44;
+  const GAP_TOP = LEVEL_H + 54;
   const GAP_H = 170;
   const height = pad.top + GAP_TOP + GAP_H + 26;
   const inner = $derived(Math.max(0, width - pad.left - pad.right));
@@ -55,7 +56,7 @@
       .domain([toDate(days[0] ?? 0), toDate(days.at(-1) ?? 0)])
       .range([0, inner]),
   );
-  const xTicks = $derived(x.ticks(Math.max(2, Math.floor(inner / 80))));
+  const xTicks = $derived(x.ticks(Math.max(3, Math.floor(inner / 140))));
   const values = $derived(rungs.flatMap((r) => r.points.map((p) => p.value)));
   const y = $derived(
     scaleLinear()
@@ -171,7 +172,7 @@
         }}
       >
         <g transform="translate({pad.left},{pad.top})">
-          <text x="0" y="-8" font-size="11" fill={ink.secondary}>{history.units}</text>
+          <text x={-pad.left} y="-16" class="axis-title">{history.units}</text>
           {#each y.ticks(4) as v (v)}
             <line
               x1="0"
@@ -180,9 +181,7 @@
               y2={y(v)}
               stroke={v === 0 ? ink.axis : ink.hairline}
             />
-            <text x="-6" y={y(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
-              >{formatTick(v)}</text
-            >
+            <text x="-6" y={y(v)} dy="0.32em" text-anchor="end" class="tick">{formatTick(v)}</text>
           {/each}
           {#each order as i (rungs[i]?.day)}
             <path
@@ -195,22 +194,15 @@
           {/each}
 
           <g transform="translate(0,{GAP_TOP})">
-            <text x="0" y="-8" font-size="11" fill={ink.secondary}
-              >Difference from today's value</text
-            >
+            <text x={-pad.left} y="-16" class="axis-title">Difference from today's value</text>
             {#each g.ticks(4) as v (v)}
               <line x1="0" x2={inner} y1={g(v)} y2={g(v)} stroke={ink.hairline} />
-              <text
-                x="-6"
-                y={g(v)}
-                dy="0.32em"
-                text-anchor="end"
-                font-size="11"
-                fill={ink.secondary}>{v === 0 ? "0" : formatChange(v)}</text
+              <text x="-6" y={g(v)} dy="0.32em" text-anchor="end" class="tick"
+                >{v === 0 ? "0" : `${formatSigned(v * 100)}%`}</text
               >
             {/each}
             {#each xTicks as t (t.getTime())}
-              <text x={x(t)} y={GAP_H + 16} text-anchor="middle" font-size="11" fill={ink.secondary}
+              <text x={x(t)} y={GAP_H + 18} text-anchor="middle" class="tick"
                 >{t.getUTCFullYear()}</text
               >
             {/each}

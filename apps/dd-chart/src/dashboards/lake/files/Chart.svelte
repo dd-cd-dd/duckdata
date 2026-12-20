@@ -3,13 +3,14 @@
   import { innerHeight, scrollY } from "svelte/reactivity/window";
   import { Chart, Layer, Tooltip } from "layerchart";
   import { scaleBand, scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { focus } from "../focus.svelte";
-  import { formatBytes, formatCount, formatRatio } from "../format";
+  import { formatBytes, formatCount, formatRatio, logTicks } from "../format";
   import { HATCH, INK } from "../palette";
+  import { textWidth } from "../text";
   import Tip from "../Tip.svelte";
   import { TIP, type Fact } from "../ui";
   import {
-    MIN_VIOLIN,
     formatMedian,
     formatSpread,
     formatTick,
@@ -29,18 +30,27 @@
   const wide = $derived(width >= 640);
   const step = $derived(Math.min(64, Math.max(22, Math.floor(480 / view.rows.length))));
   const prefix = (row: Row) => (wide ? row.dim : row.short);
-  const label = (row: Row) => `${prefix(row)}${row.strong}`;
-  // Row labels are 11 px monospace, 0.6 em a character; the label column fits the longest, after
-  // an 8 px swatch and its 6 px gap.
+  // The label column fits the longest row name, after an 8 px swatch and its gap.
   const left = $derived(
-    Math.ceil(30 + 6.6 * Math.max(...view.rows.map((row) => label(row).length))),
+    Math.ceil(
+      26 +
+        Math.max(
+          ...view.rows.map((row) =>
+            textWidth(
+              `${prefix(row)}${row.strong}`,
+              row.key === selected ? 600 : 400,
+              TEXT.markLabel,
+            ),
+          ),
+        ),
+    ),
   );
-  const right = $derived(wide ? 128 : 8);
-  const [top, bottom] = [20, 40];
+  const right = $derived(wide ? 60 : 8);
+  const [top, bottom] = [24, 48];
   const plotHeight = $derived(view.rows.length * step);
 
   // The chart has no horizontal padding: LayerChart's band hit rects span its x range, so with
-  // the labels and the gutter inside that range a whole row, label to spread, hovers and clicks
+  // the labels and the gutter inside that range a whole row, label to file count, hovers and clicks
   // as one. The plot's own log scale keeps clear of both, and every mark is drawn with it.
   const x0 = $derived(left);
   const x1 = $derived(Math.max(left + 1, width - right));
@@ -78,10 +88,7 @@
         ? { r: 1.75, opacity: 0.5 }
         : { r: 1.25, opacity: 0.35 };
 
-  /** Where a file is drawn on the axis: beyond its ends (relative mode) it is pinned to the edge. */
-  const pin = (v: number) => Math.min(Math.max(v, view.domain[0]), view.domain[1]);
-
-  /** The file drawn nearest to `v`, by distance on the log axis as drawn (pinned files at the edge). */
+  /** The file drawn nearest to `v`, by distance on the log axis. */
   function nearest(row: Row, v: number): Placed | undefined {
     let [lo, hi] = [0, row.placed.length - 1];
     while (lo < hi) {
@@ -91,33 +98,20 @@
     }
     const [after, before] = [row.placed[lo], row.placed[lo - 1]];
     if (before === undefined || after === undefined) return after ?? before;
-    return Math.abs(Math.log(pin(after.x) / v)) < Math.abs(Math.log(v / pin(before.x)))
-      ? after
-      : before;
+    return Math.abs(Math.log(after.x / v)) < Math.abs(Math.log(v / before.x)) ? after : before;
   }
 
-  /**
-   * The ticks that get a label: the reference rule's (or the middle's) first, then the other
-   * decades, then 2s and 5s, each nearest first, keeping one only where it clears every label
-   * already kept. A narrow plot labels every other decade; every tick keeps its gridline.
-   */
-  const labelled = $derived.by(() => {
-    const format = formatTick(choice);
-    const anchor = view.rules[0]?.x ?? Math.sqrt(view.domain[0] * view.domain[1]);
-    const decade = (t: number) => Math.abs(Math.log10(t) - Math.round(Math.log10(t))) < 1e-9;
-    const kept: [number, number, number][] = [];
-    for (const t of [...view.ticks].sort(
-      (a, b) =>
-        Number(decade(b)) - Number(decade(a)) ||
-        Math.abs(Math.log(a / anchor)) - Math.abs(Math.log(b / anchor)),
-    )) {
-      // Tick labels are 11 px proportional digits, about 6.4 px a character, with 10 px between.
-      const half = (format(t).length * 6.4) / 2 + 5;
-      if (kept.every(([, c, d]) => x(t) + half <= c || x(t) - half >= d))
-        kept.push([t, x(t) - half, x(t) + half]);
-    }
-    return new Set(kept.map(([t]) => t));
-  });
+  // Multiples of ten, or doublings either side of 1× on a relative axis under two decades long.
+  const ticks = $derived(
+    logTicks(
+      view.domain,
+      x1 - x0,
+      choice.position === "relative" && view.domain[1] / view.domain[0] < 100
+        ? [2, 4, 10]
+        : [10, 100, 1000],
+      choice.position === "relative" ? [1] : [1, 10, 100],
+    ),
+  );
 
   /** The row the keyboard is on, by key, while the chart has keyboard focus; "" otherwise. */
   let active = $state("");
@@ -302,17 +296,20 @@
           {/if}
         {/each}
 
-        <!-- The x axis: a gridline and label per decade, the baseline and the title. -->
-        <g font-size={11} fill={INK.secondary} class="tabular-nums">
-          {#each view.ticks as t (t)}
-            <line x1={x(t)} x2={x(t)} y1={0} y2={plotHeight} stroke={INK.hairline} />
-            {#if labelled.has(t)}
-              <text x={x(t)} y={plotHeight + 16} text-anchor="middle">{formatTick(choice)(t)}</text>
-            {/if}
-          {/each}
-          <line x1={x0} x2={x1} y1={plotHeight} y2={plotHeight} stroke={INK.axis} />
-          <text x={(x0 + x1) / 2} y={plotHeight + 34} text-anchor="middle">{view.axisLabel}</text>
-        </g>
+        <!-- The x axis: gridlines, ticks, the baseline and the title. -->
+        {#each ticks as t (t)}
+          <line x1={x(t)} x2={x(t)} y1={0} y2={plotHeight} stroke={INK.hairline} />
+          <text x={x(t)} y={plotHeight + 17} text-anchor="middle" class="tick"
+            >{formatTick(choice)(t)}</text
+          >
+        {/each}
+        <line x1={x0} x2={x1} y1={plotHeight} y2={plotHeight} stroke={INK.axis} />
+        <text
+          x={Math.min((x0 + x1) / 2, width - textWidth(view.axisLabel, 600, TEXT.axisTitle) / 2)}
+          y={plotHeight + 40}
+          text-anchor="middle"
+          class="axis-title">{view.axisLabel}</text
+        >
         {#each view.rules as rule (rule.label)}
           <line
             x1={x(rule.x)}
@@ -322,83 +319,72 @@
             stroke={INK.secondary}
             stroke-width={1}
           />
-          <text x={x(rule.x)} y={-8} text-anchor="middle" font-size={11} fill={INK.secondary}
-            >{rule.label}</text
-          >
+          {#if rule.label}
+            {@const half = textWidth(rule.label, 400, TEXT.markLabel) / 2}
+            <text
+              x={Math.min(x(rule.x), width - half)}
+              y={-8}
+              text-anchor="middle"
+              class="mark-label"
+              fill={INK.secondary}>{rule.label}</text
+            >
+          {/if}
         {/each}
 
-        <!-- The marks stay within the axis: an outline reaching past it is cut at its end. -->
-        <clipPath id="{id}-plot">
-          <rect x={x0 - 4} y={-top} width={x1 - x0 + 8} height={plotHeight + top} />
-        </clipPath>
-        <g clip-path="url(#{id}-plot)">
-          {#each view.rows as row (row.key)}
-            {@const cy = centre(row)}
-            {#if row.violin}
-              {#each outline(row) as d, i (i)}
-                <path {d} fill={row.paint.fill} />
-                {#if row.paint.raw}
-                  <path {d} fill={HATCH.url} />
-                {/if}
-              {/each}
+        {#each view.rows as row (row.key)}
+          {@const cy = centre(row)}
+          {#if row.violin}
+            {#each outline(row) as d, i (i)}
+              <path {d} fill={row.paint.fill} />
+              {#if row.paint.raw}
+                <path {d} fill={HATCH.url} />
+              {/if}
+            {/each}
+            {#each row.placed as p (p.file.id)}
+              {@const { r, opacity } = dot(row, p)}
+              <circle
+                cx={x(p.x)}
+                cy={cy + (p.dy * band) / 2}
+                {r}
+                fill={INK.primary}
+                {opacity}
+                pointer-events="none"
+              />
+            {/each}
+            <!-- Over the dots, on a light casing, so it shows in a row of thousands of files. -->
+            {#each [{ stroke: INK.light, width: 4 }, { stroke: INK.primary, width: 2 }] as line (line.width)}
               <line
                 x1={x(plot(row, row.stats.p10))}
                 x2={x(plot(row, row.stats.p90))}
                 y1={cy}
                 y2={cy}
-                stroke={INK.primary}
-                stroke-width={1.5}
-                opacity={0.75}
+                stroke={line.stroke}
+                stroke-width={line.width}
               />
-              {#each row.placed.filter((p) => pin(p.x) === p.x) as p (p.file.id)}
-                {@const { r, opacity } = dot(row, p)}
-                <circle
-                  cx={x(p.x)}
-                  cy={cy + (p.dy * band) / 2}
-                  {r}
-                  fill={INK.primary}
-                  {opacity}
-                  pointer-events="none"
-                />
-              {/each}
-              <circle
-                cx={x(plot(row, row.stats.median))}
-                {cy}
-                r={4}
-                fill={INK.light}
-                stroke={INK.primary}
-                stroke-width={1.5}
-              />
-            {:else}
-              {#each row.placed.filter((p) => pin(p.x) === p.x) as p (p.file.id)}
-                <circle
-                  cx={x(p.x)}
-                  cy={cy + (p.dy * band) / 2}
-                  r={3.5}
-                  fill={row.paint.fill}
-                  stroke={INK.surface}
-                  stroke-width={0.75}
-                />
-                {#if row.paint.raw}
-                  <circle cx={x(p.x)} cy={cy + (p.dy * band) / 2} r={3.125} fill={HATCH.url} />
-                {/if}
-              {/each}
-            {/if}
-          {/each}
-        </g>
-
-        <!-- Files beyond the axis's ends: an arrowhead at the edge, pointing the way they lie. -->
-        {#each view.rows as row (row.key)}
-          {#each row.placed.filter((p) => pin(p.x) !== p.x) as p (p.file.id)}
-            {@const [edge, way] = p.x < view.domain[0] ? [x0, 1] : [x1, -1]}
-            {@const cy = centre(row) + (p.dy * band) / 2}
-            <path
-              d="M{edge + 7 * way},{cy - 3.5}L{edge},{cy}L{edge + 7 * way},{cy + 3.5}Z"
-              fill={row.violin ? INK.primary : row.paint.fill}
-              opacity={row.violin ? 0.6 : 1}
-              pointer-events="none"
+            {/each}
+            <circle
+              cx={x(plot(row, row.stats.median))}
+              {cy}
+              r={4}
+              fill={INK.light}
+              stroke={INK.primary}
+              stroke-width={1.5}
             />
-          {/each}
+          {:else}
+            {#each row.placed as p (p.file.id)}
+              <circle
+                cx={x(p.x)}
+                cy={cy + (p.dy * band) / 2}
+                r={3.5}
+                fill={row.paint.fill}
+                stroke={INK.surface}
+                stroke-width={0.75}
+              />
+              {#if row.paint.raw}
+                <circle cx={x(p.x)} cy={cy + (p.dy * band) / 2} r={3.125} fill={HATCH.url} />
+              {/if}
+            {/each}
+          {/if}
         {/each}
 
         <!-- Labels: a swatch, the scope-relative prefix dimmed, the row's own name in full ink. -->
@@ -413,32 +399,25 @@
             y={cy}
             text-anchor="end"
             dominant-baseline="central"
-            font-size={11}
             font-weight={row.key === selected ? 600 : 400}
-            class="font-mono"
+            class="mark-label"
             fill={INK.primary}
             >{#if prefix(row)}<tspan fill={INK.secondary}>{prefix(row)}</tspan
               >{/if}{row.strong}</text
           >
         {/each}
         {#if wide}
-          <g font-size={11} text-anchor="end" class="tabular-nums">
-            <text x={x1 + 52} y={-8} fill={INK.secondary}>Files</text>
-            <text x={x1 + 124} y={-8} fill={INK.secondary}
-              >p90 ÷ p10<title
-                >How many times bigger the 90th-percentile file is than the 10th: the row's spread.
-                Rows of fewer than {MIN_VIOLIN} files have none.</title
-              ></text
+          <text x={x1 + 56} y={-8} text-anchor="end" class="axis-title">Files</text>
+          {#each view.rows as row (row.key)}
+            <text
+              x={x1 + 56}
+              y={centre(row)}
+              text-anchor="end"
+              dominant-baseline="central"
+              class="mark-label tabular-nums"
+              fill={INK.primary}>{formatCount(row.placed.length)}</text
             >
-            {#each view.rows as row (row.key)}
-              <text x={x1 + 52} y={centre(row)} dominant-baseline="central" fill={INK.primary}
-                >{formatCount(row.placed.length)}</text
-              >
-              <text x={x1 + 124} y={centre(row)} dominant-baseline="central" fill={INK.primary}
-                >{formatSpread(row)}</text
-              >
-            {/each}
-          </g>
+          {/each}
         {/if}
 
         <!-- Hover or keyboard: a 2 px ink outline round the row, and a ring on the nearest file. -->
@@ -457,7 +436,7 @@
         {/if}
         {#if pointed !== undefined && near !== undefined}
           <circle
-            cx={x(pin(near.x))}
+            cx={x(near.x)}
             cy={centre(pointed) + (near.dy * band) / 2}
             r={5}
             fill="none"
@@ -470,8 +449,7 @@
 
       <!--
         Beside the pointer, below or above the hovered row as the window has room (see `place`).
-        The row's full statistics are in the gutter and the table view; the tooltip keeps the ones
-        a pointer needs.
+        The row's full statistics are in the table view; the tooltip keeps the ones a pointer needs.
       -->
       <Tooltip.Root
         classes={TIP}

@@ -1,5 +1,5 @@
 import { change } from "../../../palette";
-import { quantile, stateOf, type Region } from "../data";
+import { quantile, stateOf } from "../data";
 import type { Comparison, County } from "./load";
 
 /**
@@ -42,15 +42,7 @@ export interface Model {
   /** Counties per histogram bar. */
   readonly bins: readonly number[];
   readonly fewer: number;
-  /** Counties with no comparable figure, by reason. */
-  readonly without: readonly County[];
   readonly states: readonly StateRow[];
-  /** The four Census regions, most counties with fewer jobs (as a share) first. */
-  readonly regions: readonly {
-    readonly name: Region;
-    readonly counties: number;
-    readonly fewer: number;
-  }[];
 }
 
 export function buildModel(comparison: Comparison): Model {
@@ -77,7 +69,6 @@ export function buildModel(comparison: Comparison): Model {
     counted,
     bins,
     fewer: counted.filter((c) => c.change < 0).length,
-    without: comparison.counties.filter((c) => c.outcome.kind === "none"),
     states: [...byState]
       .map(([fips, list]) => ({
         fips,
@@ -90,12 +81,6 @@ export function buildModel(comparison: Comparison): Model {
         ),
       }))
       .sort((a, b) => b.fewer / b.counties - a.fewer / a.counties || a.name.localeCompare(b.name)),
-    regions: (["Northeast", "Midwest", "South", "West"] as const)
-      .map((name) => {
-        const list = counted.filter((c) => stateOf(c.county.id).region === name);
-        return { name, counties: list.length, fewer: list.filter((c) => c.change < 0).length };
-      })
-      .sort((a, b) => b.fewer / b.counties - a.fewer / a.counties),
   };
 }
 

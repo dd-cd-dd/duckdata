@@ -39,7 +39,7 @@
 
   let width = $state(0);
   const narrow = $derived(width < 640);
-  const pad = { left: 40, right: 16, top: 70, bottom: 30 };
+  const pad = { left: 40, right: 16, top: 78, bottom: 56 };
   const STEP = 56;
   /** A spike of this share is TALL px high; the tallest in the data (13.2%, 2021) is just under it. */
   const TOP_SHARE = 0.14;
@@ -51,9 +51,11 @@
   const x = $derived(scaleLinear().domain([LOW, HIGH]).range([0, inner]));
   const h = scaleLinear().domain([0, TOP_SHARE]).range([0, TALL]);
   const base = (i: number): number => pad.top + i * STEP;
-  const ticks = Array.from(
-    { length: Math.floor((HIGH - 2000) / 1000) + 1 },
-    (_, i) => 2000 + i * 1000,
+  /** Every whole point; narrow, every other. */
+  const ticks = $derived(
+    scaleLinear()
+      .domain([LOW, HIGH])
+      .ticks(narrow ? 5 : 10),
   );
 
   /** Each read year's spikes as one path per kind, in local coordinates (baseline at 0). */
@@ -141,6 +143,9 @@
       onblur={() => (active = undefined)}
     >
       <!-- Whole-point gridlines through every row, labelled at the foot. -->
+      <text x={pad.left + inner / 2} y={height - 6} text-anchor="middle" class="axis-title"
+        >Interest rate</text
+      >
       {#each ticks as t (t)}
         <line
           x1={pad.left + x(t)}
@@ -149,12 +154,8 @@
           y2={height - pad.bottom + 4}
           stroke={ink.hairline}
         />
-        <text
-          x={pad.left + x(t)}
-          y={height - 10}
-          text-anchor="middle"
-          font-size="11"
-          fill={ink.secondary}>{t / 1000}%</text
+        <text x={pad.left + x(t)} y={height - pad.bottom + 25} text-anchor="middle" class="tick"
+          >{t / 1000}%</text
         >
       {/each}
       {#if shown !== undefined}
@@ -171,7 +172,7 @@
         {@const s = spreads.get(year)}
         {@const d = paths.get(year)}
         <g transform="translate({pad.left},{base(i)})">
-          <text x={-8} y={0} text-anchor="end" font-size="12" fill={ink.primary}>{year}</text>
+          <text x={-8} y={0} text-anchor="end" class="tick">{year}</text>
           <line x1={0} x2={inner} y1={0.5} y2={0.5} stroke={ink.axis} />
           {#if s !== undefined && d !== undefined}
             {#each ORDER as kind (kind)}
@@ -188,9 +189,7 @@
               />
             {/if}
           {:else if reading === year}
-            <text x={inner / 2} y={-6} text-anchor="middle" font-size="11" fill={ink.secondary}
-              >Reading {year}…</text
-            >
+            <text x={inner / 2} y={-6} text-anchor="middle" class="tick">Reading {year}…</text>
           {/if}
         </g>
       {/each}
@@ -220,8 +219,15 @@
       <g transform="translate({pad.left + 10},{pad.top})">
         <line y2={-h(SCALE)} stroke={ink.secondary} stroke-width="2" />
         <line x1={-3} x2={3} y1={-h(SCALE)} y2={-h(SCALE)} stroke={ink.secondary} />
-        <text x={6} y={-h(SCALE) + 4} font-size="11" fill={ink.secondary}
-          >{formatPercent(SCALE)} of a year's loans</text
+        <text
+          x={6}
+          y={-h(SCALE) + 4}
+          class="mark-label"
+          fill={ink.primary}
+          stroke={ink.surface}
+          stroke-width="4"
+          paint-order="stroke"
+          >{formatPercent(SCALE)} of {narrow ? "loans" : "the year's loans"}</text
         >
       </g>
     </svg>

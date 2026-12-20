@@ -15,7 +15,7 @@
 
   let width = $state(0);
   const height = $derived(width < 640 ? 440 : 520);
-  const M = { top: 24, right: 18, bottom: 40, left: 34 } as const;
+  const M = { top: 30, right: 18, bottom: 46, left: 38 } as const;
   const first = $derived(households.first);
 
   // Both axes run to the largest share any group reaches in any year, so scrubbing never rescales.
@@ -33,17 +33,6 @@
   const y = $derived(scaleLinear([0, extent.y], [height - M.bottom, M.top]));
   const at = (t: Tenure): readonly [number, number] => [x(t.mortgage), y(t.outright)];
 
-  /** Owners total = 100 less renters: each diagonal is one renter share, clipped to the plot. */
-  const diagonals = $derived(
-    [80, 60, 40, 20].flatMap((renting) => {
-      const owners = 100 - renting;
-      const [ax, ay] = owners <= extent.y ? [0, owners] : [owners - extent.y, extent.y];
-      const [bx, by] = owners <= extent.x ? [owners, 0] : [extent.x, owners - extent.x];
-      if (ax > extent.x || by > extent.y) return [];
-      return [{ renting, x1: x(ax), y1: y(ay), x2: x(bx), y2: y(by) }];
-    }),
-  );
-
   const context = $derived(households.groups.filter((g) => traceColor(g) === undefined));
   const ageGroups = $derived(households.groups.filter((g) => g.dimension === "age"));
   const path = (gs: readonly Group[], when: number): string =>
@@ -55,8 +44,8 @@
       .map((p, i) => `${i === 0 ? "M" : "L"}${p}`)
       .join("");
   /**
-   * The year's age and income paths, each point with its label: income labels sit above their
-   * points; the youngest age band's to its left, clear of its drift arrow; later bands' below where
+   * The year's age and income paths, each point with its label, less the "fifth" the key says: income labels sit above their
+   * points; the youngest age band's to its left, clear of its drift arrow, or above where the axis is too near; later bands' below where
    * the arc still climbs to the right (so they clear the next segment), else to the right.
    */
   const lines = $derived(
@@ -67,23 +56,37 @@
         if (t === undefined) return [];
         const [px, py] = at(t);
         const next = gs[i + 1]?.years.get(year);
-        const side: "left" | "right" | "below" | "above" =
+        const prev = gs[i - 1]?.years.get(year);
+        // The band furthest right takes its label below, clear of the arrow that ends there.
+        const side: "left" | "right" | "below" | "corner" | "above" =
           d === "income"
             ? "above"
             : i === 0
-              ? "left"
+              ? px > M.left + 62
+                ? "left"
+                : "above"
               : next !== undefined && next.mortgage > t.mortgage
                 ? "below"
-                : "right";
+                : prev !== undefined && prev.mortgage < t.mortgage
+                  ? "corner"
+                  : "right";
         return [
           {
             g,
             px,
             py,
-            lx: side === "right" ? px + 9 : side === "left" ? px - 9 : px,
-            ly: side === "below" ? py + 15 : side === "above" ? py - 9 : py,
+            lx:
+              side === "right"
+                ? px + 9
+                : side === "left"
+                  ? px - 9
+                  : side === "corner"
+                    ? px + 2
+                    : px,
+            ly: side === "below" || side === "corner" ? py + 15 : side === "above" ? py - 9 : py,
             dy: side === "above" ? "0" : "0.34em",
-            anchor: side === "right" ? "start" : side === "left" ? "end" : "middle",
+            anchor:
+              side === "right" || side === "corner" ? "start" : side === "left" ? "end" : "middle",
           },
         ];
       });
@@ -102,16 +105,6 @@
       return [{ g, ax, ay, bx, by, len, long: len > 14 }];
     }),
   );
-  /** The first year's label goes beside its rightmost point, which sits in open space. */
-  const ghostLabel = $derived(
-    year === first
-      ? undefined
-      : drift.reduce<(typeof drift)[number] | undefined>(
-          (best, d) => (best === undefined || d.ax > best.ax ? d : best),
-          undefined,
-        ),
-  );
-
   // Hover: the nearest group in the year shown, within reach.
   let hover = $state.raw<Group>();
   const REACH = 22;
@@ -198,36 +191,22 @@
         </marker>
       </defs>
 
-      <!-- Axes and the renter diagonals. -->
+      <!-- Axes. -->
       <line x1={x(0)} x2={x(0)} y1={M.top} y2={height - M.bottom} stroke={ink.axis} />
       <line x1={M.left} x2={width - M.right} y1={y(0)} y2={y(0)} stroke={ink.axis} />
-      {#each x.ticks(8) as t (t)}
-        <text
-          x={x(t)}
-          y={height - M.bottom + 16}
-          text-anchor="middle"
-          class="fill-secondary text-[11px]">{t}%</text
-        >
+      {#each x.ticks(4) as t (t)}
+        <text x={x(t)} y={height - M.bottom + 18} text-anchor="middle" class="tick">{t}%</text>
       {/each}
-      {#each y.ticks(7) as t (t)}
-        <text
-          x={M.left - 6}
-          y={y(t)}
-          dy="0.34em"
-          text-anchor="end"
-          class="fill-secondary text-[11px]">{t}%</text
-        >
+      {#each y.ticks(4) as t (t)}
+        <text x={M.left - 6} y={y(t)} dy="0.34em" text-anchor="end" class="tick">{t}%</text>
       {/each}
-      <text x={width - M.right} y={height - 6} text-anchor="end" class="fill-secondary text-[11px]"
-        >own with a mortgage →</text
+      <text
+        x={(M.left + width - M.right) / 2}
+        y={height - 5}
+        text-anchor="middle"
+        class="axis-title">Own with a mortgage</text
       >
-      <text x={M.left + 6} y={M.top - 8} class="fill-secondary text-[11px]"
-        >↑ own outright, no mortgage</text
-      >
-      {#each diagonals as d (d.renting)}
-        <line x1={d.x1} y1={d.y1} x2={d.x2} y2={d.y2} stroke={ink.axis} stroke-dasharray="2 4" />
-        <text x={d.x1 + 4} y={d.y1 + 12} class="fill-secondary text-[10px]">{d.renting}% rent</text>
-      {/each}
+      <text x={0} y={14} class="axis-title">Own outright</text>
 
       <!-- Every other group in the year shown; the hovered one's siblings darken. -->
       {#each context as g (g.code)}
@@ -246,7 +225,7 @@
         {/if}
       {/each}
 
-      <!-- Age then (dashed, hollow) and its drift to the year shown, labelled at its rightmost point. -->
+      <!-- Age then (dashed, hollow) and its drift to the year shown. -->
       <path
         d={path(ageGroups, first)}
         fill="none"
@@ -267,19 +246,6 @@
           />
         {/if}
       {/each}
-      {#if ghostLabel}
-        <text
-          x={ghostLabel.ax + 8}
-          y={ghostLabel.ay}
-          dy="0.34em"
-          class="text-[11px]"
-          fill={ink.primary}
-          paint-order="stroke"
-          stroke={ink.surface}
-          stroke-width="3">{first}</text
-        >
-      {/if}
-
       <!-- Age and income in the year shown. -->
       {#each lines as l (l.d)}
         <path d={l.now} fill="none" stroke={l.color} stroke-width="2" />
@@ -290,10 +256,11 @@
             y={p.ly}
             dy={p.dy}
             text-anchor={p.anchor}
-            class="fill-ink text-[11px]"
+            class="mark-label"
+            fill={ink.primary}
             paint-order="stroke"
             stroke={ink.surface}
-            stroke-width="3">{p.g.label}</text
+            stroke-width="3">{p.g.label.replace(" fifth", "")}</text
           >
         {/each}
       {/each}
@@ -308,11 +275,12 @@
           stroke-width="2"
         />
         <text
-          x={x(allNow.mortgage)}
+          x={x(allNow.mortgage) + 6}
           y={y(allNow.outright) + 16}
           dy="0.34em"
-          text-anchor="middle"
-          class="fill-ink text-[11px] font-semibold"
+          text-anchor="end"
+          class="mark-label"
+          fill={ink.primary}
           paint-order="stroke"
           stroke={ink.surface}
           stroke-width="3">All households</text

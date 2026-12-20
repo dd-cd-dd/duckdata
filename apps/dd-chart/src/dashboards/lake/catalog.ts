@@ -63,8 +63,6 @@ export interface Catalog {
   readonly schemaNotes: ReadonlyMap<string, Comment>;
   /** The lake's target_file_size: what compaction aims each file at (DuckLake's 512 MB default) */
   readonly targetFileSize: number;
-  /** The latest snapshot's time, "2026-12-11T01:53:28Z", or "" when the catalog has none */
-  readonly snapshot: string;
 }
 
 /** One live parquet data file, as the catalog records it. */
@@ -102,7 +100,7 @@ let catalog: Promise<Catalog> | undefined;
 
 /**
  * The page's one gating read: every live table (inlined ones included) with its rows, files, bytes,
- * columns and comment, the schema comments, the target file size and the latest snapshot time.
+ * columns and comment, the schema comments, and the target file size.
  * Read once per page; every caller shares the promise.
  */
 export function loadCatalog(): Promise<Catalog> {
@@ -198,13 +196,11 @@ order by c.table_id, c.column_order`),
 select tree.qual as schema, coalesce(g.value, '') as comment
 from tree join __ducklake_metadata_lake.ducklake_tag g
   on g.object_id = tree.schema_id and g.key = 'comment' and g.end_snapshot is null`),
-    query<{ target: Float64; snapshot: Utf8 }>(`select
+    query<{ target: Float64 }>(`select
   coalesce((select value::double from __ducklake_metadata_lake.ducklake_metadata
-    where key = 'target_file_size' and scope is null), 512e6)::double as target,
-  coalesce((select strftime(max(snapshot_time), '%Y-%m-%dT%H:%M:%SZ')
-    from __ducklake_metadata_lake.ducklake_snapshot), '') as snapshot`),
+    where key = 'target_file_size' and scope is null), 512e6)::double as target`),
   ]);
-  if (!settings) throw new Error("reading the target file size and snapshot returned no row");
+  if (!settings) throw new Error("reading the target file size returned no row");
 
   const byTable = new Map<number, ColumnInfo[]>();
   for (const c of columns) {
@@ -237,7 +233,6 @@ from tree join __ducklake_metadata_lake.ducklake_tag g
     })),
     schemaNotes: new Map(schemaComments.map((s) => [s.schema, parseComment(s.comment)])),
     targetFileSize: settings.target,
-    snapshot: settings.snapshot,
   };
 }
 

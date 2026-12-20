@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatChange, formatCount, formatSignedCount, ordinal } from "../format";
   import Tip from "../Tip.svelte";
@@ -12,29 +13,24 @@
   // The cell under the pointer or the keyboard's cursor, as row and column indexes.
   let active = $state.raw<{ readonly row: number; readonly col: number }>();
 
-  const ROW = 11;
+  const ROW = 13;
   const GAP = 6;
   const TOP = 20;
   const wide = $derived(width >= 640);
-  const font = $derived(wide ? 11 : 10);
-  // Proportional names at about 0.55 em a character, then 8 px before the first column.
+  const font = TEXT.tick;
+  // Proportional names at about 0.46 em a character, then 8 px before the first column.
   const left = $derived(
-    Math.ceil(8 + font * 0.55 * Math.max(...heatmap.states.map((s) => s.name.length))),
+    Math.ceil(8 + font * 0.46 * Math.max(...heatmap.states.map((s) => s.name.length))),
   );
   const col = $derived(Math.max(1, (width - left) / heatmap.years.length));
   const tops = $derived(heatmap.states.map((s, i) => TOP + i * ROW + s.group * GAP));
   const height = $derived((tops.at(-1) ?? TOP) + ROW + 2);
   const x = (i: number) => left + i * col;
-  // Decades centred on their column, and the latest year flush with the right edge where it clears
-  // the last decade's label (labels are four digits, about 2.4 em).
+  // Decades, every second one on a phone, centred on their column.
   const ticks = $derived(
-    heatmap.years.flatMap((y, i) => {
-      const last = i === heatmap.years.length - 1;
-      if (y.year % 10 === 0) return [{ year: y.year, at: x(i) + col / 2, anchor: "middle" }];
-      if (last && (y.year % 10) * col + col / 2 >= font * 3.6 + 4)
-        return [{ year: y.year, at: x(i) + col, anchor: "end" }];
-      return [];
-    }),
+    heatmap.years.flatMap((y, i) =>
+      y.year % (wide ? 10 : 20) === 0 ? [{ year: y.year, at: x(i) + col / 2 }] : [],
+    ),
   );
 
   /** Where a state's published years start, if after the chart's first year: its blank run. */
@@ -107,9 +103,8 @@
             aria-hidden="true"
             x={t.at}
             y={TOP - 6}
-            text-anchor={t.anchor}
-            font-size={font}
-            fill={ink.secondary}
+            text-anchor="middle"
+            class="tick"
             opacity={near ? 0 : at === undefined ? 1 : 0.4}>{t.year}</text
           >
         {/if}
@@ -120,7 +115,7 @@
           x={Math.min(x(at.col) + col / 2, width - font * 1.2)}
           y={TOP - 6}
           text-anchor="middle"
-          font-size={font}
+          class="mark-label"
           font-weight="600"
           fill={ink.primary}>{at.year.year}</text
         >
@@ -134,21 +129,10 @@
           y={y + ROW / 2}
           dy="0.35em"
           text-anchor="end"
-          font-size={font}
+          class="mark-label"
           font-weight={at?.row === r ? 600 : 400}
           fill={ink.primary}>{state.name}</text
         >
-        {#if s > 0 && s * col >= font * 5}
-          <text
-            aria-hidden="true"
-            x={x(s) - 4}
-            y={y + ROW / 2}
-            dy="0.35em"
-            text-anchor="end"
-            font-size={font - 1}
-            fill={ink.secondary}>from {heatmap.years[s]?.year}</text
-          >
-        {/if}
         <g role="row" aria-label={state.name}>
           <!-- The white field starts with the state's first year, so no figure is not no change. -->
           <rect

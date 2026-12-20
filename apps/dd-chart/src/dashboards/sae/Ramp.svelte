@@ -28,9 +28,9 @@
 >
   <span>{low}</span>
   <span
-    class="relative inline-block h-3.5 w-40"
+    class="relative inline-block h-4 w-28 sm:w-40"
     style:background-image="linear-gradient(to right, {stops.join(', ')})"
-    ><span class="absolute -translate-x-1/2 text-[10px] leading-3 text-ink" style:left="{middle}%"
+    ><span class="absolute -translate-x-1/2 mark-label leading-4 text-ink" style:left="{middle}%"
       >{centre}</span
     ></span
   >

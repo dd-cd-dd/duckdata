@@ -34,8 +34,6 @@ export interface Comparison {
   readonly to: number;
   /** Every atlas county, comparable or not, in atlas order. */
   readonly counties: readonly County[];
-  /** National jobs in each year, from national_annual's own total row (with the unknown-county jobs). */
-  readonly nation: { readonly from: number; readonly to: number };
 }
 
 export interface Atlas {
@@ -131,13 +129,8 @@ const CT_REGIONS = 2024;
 
 /** Every atlas county, compared between `from` and the latest year. */
 export async function loadComparison(from: From): Promise<Comparison> {
-  const { latest: to, rows } = await loadNational();
+  const { latest: to } = await loadNational();
   const [shapes, a, b] = await Promise.all([loadAtlas(), byAtlasId(from), byAtlasId(to)]);
-  const nation = (year: number) => {
-    const row = rows.find((r) => r.year === year && r.level === "total");
-    if (row === undefined) throw new Error(`national_annual has no total for ${String(year)}`);
-    return row.jobs;
-  };
   const counties = shapes.counties.map((shape): County => {
     const was = a.get(shape.id);
     const now = b.get(shape.id);
@@ -163,5 +156,5 @@ export async function loadComparison(from: From): Promise<Comparison> {
             : { kind: "change", change: toFigure.jobs / fromFigure.jobs - 1 },
     };
   });
-  return { from, to, counties, nation: { from: nation(from), to: nation(to) } };
+  return { from, to, counties };
 }

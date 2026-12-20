@@ -20,10 +20,10 @@ export interface Spell {
   /** The month after the spell, when the 12-month states index was back over 50, if any. */
   readonly back: Month | undefined;
   /**
-   * For each span, the month after `low` from which the states index stayed over 50 until `back`;
+   * The month after `low` from which the 1-month states index stayed over 50 until `back`;
    * undefined where it fell back to 50 or under in between, or the spell has not ended.
    */
-  readonly turns: Readonly<Record<Span, Month | undefined>>;
+  readonly turn: Month | undefined;
 }
 
 export interface Diffusion {
@@ -41,7 +41,7 @@ export async function loadSpells(): Promise<Diffusion> {
   const latest = months.at(-1);
   if (latest === undefined) throw new Error("diffusion_index has no months");
 
-  // Runs under 50, then each run's lows and the months its two spans came back over 50.
+  // Runs under 50, then each run's lows and the month its 1-month index came back over 50.
   const runs: { from: Month; to: Month; below: number }[] = [];
   for (const m of months) {
     if (m.index.states[12] >= 50) continue;
@@ -57,15 +57,12 @@ export async function loadSpells(): Promise<Diffusion> {
       inside.reduce((a, b) => (b.index[u][12] < a.index[u][12] ? b : a), from);
     const low = lowest("states");
     const back = months[to.t + 1];
-    const turn = (span: Span): Month | undefined => {
-      let first: Month | undefined;
-      for (let t = back?.t ?? low.t; t > low.t; t--) {
-        const m = months[t];
-        if (m === undefined || m.index.states[span] <= 50) break;
-        first = m;
-      }
-      return first;
-    };
+    let turn: Month | undefined;
+    for (let t = back?.t ?? low.t; t > low.t; t--) {
+      const m = months[t];
+      if (m === undefined || m.index.states[1] <= 50) break;
+      turn = m;
+    }
     return {
       from,
       to,
@@ -73,7 +70,7 @@ export async function loadSpells(): Promise<Diffusion> {
       low,
       metroLow: lowest("msas"),
       back,
-      turns: { 1: turn(1), 3: turn(3), 6: turn(6), 12: turn(12) },
+      turn,
     };
   });
   return { months, spells, latest };
@@ -83,9 +80,4 @@ export async function loadSpells(): Promise<Diffusion> {
 const ramp = diverging(50);
 export const colourOf = (v: number): string => ramp(v - 50);
 
-/** "2001–03", "1991". */
-export const formatYears = (s: Spell): string =>
-  s.from.year === s.to.year
-    ? String(s.from.year)
-    : `${String(s.from.year)}–${String(s.to.year).slice(2)}`;
 export const formatIndex = (v: number): string => v.toFixed(1);

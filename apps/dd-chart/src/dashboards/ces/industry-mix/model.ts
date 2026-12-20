@@ -87,7 +87,3 @@ export async function loadMix(): Promise<Mix> {
 /** "30.8%" or "27.3M". */
 export const formatValue = (value: number, measure: Measure): string =>
   measure === "share" ? formatPercent(value) : formatJobs(value);
-
-const ORDINALS = ["", "largest", "second", "third", "fourth", "fifth", "sixth", "seventh"];
-/** "largest", "sixth", "11th". */
-export const ordinal = (rank: number): string => ORDINALS[rank] ?? `${String(rank)}th`;

@@ -1,4 +1,3 @@
-import { formatBytes, formatRatio, formatRatioShort, formatShare } from "../format";
 import { within, type LakeNode } from "../hierarchy";
 import type { FooterSample } from "./load";
 
@@ -78,11 +77,6 @@ export function toPoints(sample: FooterSample, mode: Mode): CompressionPoint[] {
   }));
 }
 
-/** A bubble label's second line: "15.8 GB · 2.4×". */
-export function labelDetail(p: CompressionPoint): string {
-  return `${formatBytes(p.bytes)} · ${formatRatio(p.ratio)}`;
-}
-
 export function lakeTotals(points: readonly CompressionPoint[]): LakeTotals {
   const bytes = points.reduce((n, p) => n + p.bytes, 0);
   const before = points.reduce((n, p) => n + p.before, 0);
@@ -158,24 +152,4 @@ export function floorBytes(maxBytes: number, plotWidth: number): number {
  */
 export function bubbleRadius(bytes: number, maxBytes: number, plotWidth: number): number {
   return MIN_RADIUS * Math.sqrt(Math.max(1, bytes / floorBytes(maxBytes, plotWidth)));
-}
-
-export const RATIO_TICKS: readonly number[] = [1, 1.5, 2, 3, 5, 10];
-
-const twoDecimals = new Intl.NumberFormat("en", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-/**
- * The whole lake's ratio, to two decimals (1.95×): one decimal would round it onto 2× and lose the
- * comparison with the bubbles around the line. Every narrower scope uses formatRatio.
- */
-export function formatLakeRatio(r: number): string {
-  return `${twoDecimals.format(r)}×`;
-}
-
-/** The y tick at share saved `s`, with the ratio it stands for: 50% · 2× */
-export function formatSavedTick(s: number): string {
-  return `${formatShare(s, 1)} · ${formatRatioShort(Math.round(10 / (1 - s)) / 10)}`;
 }

@@ -14,8 +14,8 @@
 
   let width = $state(0);
   const narrow = $derived(width < 640);
-  const pad = $derived({ left: narrow ? 84 : 100, right: 40, top: 12, bottom: 44 });
-  const height = $derived(narrow ? 300 : 340);
+  const pad = $derived({ left: narrow ? 84 : 100, right: 40, top: 30, bottom: 50 });
+  const height = $derived(narrow ? 320 : 360);
   const inner = $derived(Math.max(0, width - pad.left - pad.right));
   const tall = $derived(height - pad.top - pad.bottom);
   const x = $derived(scaleLinear().domain([0, 100]).range([0, inner]));
@@ -91,17 +91,16 @@
       onblur={() => (active = undefined)}
     >
       <g transform="translate({pad.left},{pad.top})">
+        <text x={inner + pad.right} y={12 - pad.top} text-anchor="end" class="axis-title"
+          >Share denied</text
+        >
         {#each yTicks as t (t)}
-          <text x={inner + 6} y={y(t)} dy="0.32em" font-size="11" fill={ink.secondary}
-            >{Math.round(t * 100)}%</text
-          >
+          <text x={inner + 6} y={y(t)} dy="0.32em" class="tick">{Math.round(t * 100)}%</text>
         {/each}
         {#each [0, 20, 40, 60, 80, 100] as t (t)}
-          <text x={x(t)} y={tall + 16} text-anchor="middle" font-size="11" fill={ink.secondary}
-            >{t}%</text
-          >
+          <text x={x(t)} y={tall + 18} text-anchor="middle" class="tick">{t}%</text>
         {/each}
-        <text x={inner / 2} y={tall + 36} text-anchor="middle" font-size="12" fill={ink.secondary}
+        <text x={inner / 2} y={tall + 44} text-anchor="middle" class="axis-title"
           >Minority share of the tract's residents</text
         >
         <g>
@@ -135,27 +134,14 @@
                 fill={line.level.stroke}
               />
             {/each}
-            {@const ringed = line.level.key === "low" ? 0 : line.level.key === "upper" ? 9 : -1}
-            {@const ring = line.points.find((p) => p.bin === ringed)}
-            {#if ring !== undefined}
-              <!-- The two ends the takeaway compares: the poorest tracts' start, the richest tracts' end. -->
-              <circle
-                cx={mid(ring.bin)}
-                cy={y(ring.r)}
-                r={9}
-                fill="none"
-                stroke={ink.primary}
-                stroke-width="1.5"
-              />
-            {/if}
             {@const first = line.points[0]}
             {#if first !== undefined}
               <text
-                x={mid(first.bin) - 15}
+                x={mid(first.bin) - 10}
                 y={y(first.r)}
                 dy="0.32em"
                 text-anchor="end"
-                font-size="12"
+                class="mark-label"
                 fill={ink.primary}>{line.level.label}</text
               >
             {/if}

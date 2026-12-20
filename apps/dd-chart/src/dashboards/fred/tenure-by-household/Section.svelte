@@ -9,39 +9,17 @@
   const load = loadHouseholds();
   /** The year drawn solid; undefined until the reader moves the slider, meaning the latest. */
   let picked = $state<number>();
-
-  /** What to see, from the age and income groups' first and latest years. */
-  function caption(h: Households): string {
-    const at = (code: string, year: number): number | undefined =>
-      h.groups.find((g) => g.code === code)?.years.get(year)?.mortgage;
-    const [low, high] = [at("LB0102", h.last), at("LB0106", h.last)];
-    const [young0, young1] = [at("LB0403", h.first), at("LB0403", h.last)];
-    const [old0, old1] = [at("LB0409", h.first), at("LB0409", h.last)];
-    return [
-      low !== undefined &&
-        high !== undefined &&
-        `Income slides households along the mortgage axis, from ${formatPercent(low, 0)} of the lowest fifth to ${formatPercent(high, 0)} of the highest; age bends into an arc, from renting through a mortgage to owning outright.`,
-      young0 !== undefined &&
-        young1 !== undefined &&
-        old0 !== undefined &&
-        old1 !== undefined &&
-        `Since ${String(h.first)} the arc has turned: the share of 25–34 year-olds with a mortgage fell from ${formatPercent(young0, 0)} to ${formatPercent(young1, 0)}, while among those 75 and over it rose from ${formatPercent(old0, 0)} to ${formatPercent(old1, 0)}.`,
-    ]
-      .filter((s) => typeof s === "string")
-      .join(" ");
-  }
 </script>
 
 <Frame
-  title="Who has a mortgage: every household group at once"
-  deck="Each dot is a group of households in the Consumer Expenditure Survey: across, the share that own their home with a mortgage; up, the share that own it outright. The rest rent, so each dashed diagonal is one renter share. Hover or use the arrow keys for any group."
+  title="Mortgages rise with income and peak in middle age"
+  deck="Share of US households that own with a mortgage (across) and own outright (up); the rest rent. Each dot is a group in the Consumer Expenditure Survey."
   {load}
   what="mortgage and ownership shares for every household group"
-  height="640px"
+  height="608px"
 >
   {#snippet children(households: Households)}
     {@const year = picked ?? households.last}
-    <p class="text-sm">{caption(households)}</p>
     <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
       <label class="inline-flex items-center gap-2 text-sm">
         <span class="text-secondary">Year</span>
@@ -90,7 +68,7 @@
     </div>
     <Chart {households} {year} />
   {/snippet}
-  {#snippet notes(households: Households)}
+  {#snippet table(households: Households)}
     <TableView summary="{households.groups.length} groups">
       <thead>
         <tr>

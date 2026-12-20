@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink, palette } from "../../../palette";
   import { formatCount, formatPercent } from "../format";
   import { swarm } from "../stats";
@@ -15,14 +16,15 @@
   let active = $state.raw<{ readonly metro: Metro; readonly strip: number }>();
 
   const DOMAIN = [0.002, 0.5] as const;
-  const TICKS = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5];
+  const TICKS = [0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.32];
+  /** The axis title's line, over the top ticks. */
+  const TITLE = 22;
   const AXIS = 18;
-  const HEAD = 16;
+  const HEAD = 20;
   const GAP = 10;
   const PAD = 10;
   const wide = $derived(width >= 640);
   const r = $derived(wide ? 2.5 : 2);
-  const font = $derived(wide ? 11 : 10);
   const x = $derived(
     scaleLog()
       .domain(DOMAIN)
@@ -30,46 +32,49 @@
       .clamp(true),
   );
   const DOT = palette.categorical[0];
-  const LABELS = 3;
   /** The readout's height with every line it can have, two of them wrapped. */
   const READOUT = 160;
 
-  /** Each strip laid out: its dots placed, its top, the centre line of its swarm, its outliers. */
+  /** Each strip laid out: its dots placed, its top, the centre line of its swarm, its top metro's name. */
   const layout = $derived.by(() => {
-    let top = AXIS;
+    let top = TITLE + AXIS;
     return data.strips.map((strip, i) => {
       const xs = strip.dots.map((d) => x(d.share));
       const ys = swarm(xs, r * 1.6);
       // The top strip is tall enough for the readout in the corner beside it.
-      const floor = i === 0 ? READOUT / 2 : font + r + 4;
+      const floor = i === 0 ? READOUT / 2 : TEXT.markLabel + r + 4;
       const half = Math.max(floor, ...ys.map((y) => Math.abs(y) + r + 2));
       const head = top;
       const mid = top + HEAD + half;
       top = mid + half + GAP;
       const placed = strip.dots.map((dot, i) => ({ dot, x: xs[i] ?? 0, y: mid + (ys[i] ?? 0) }));
-      return { strip, head, mid, half, placed, labels: outliers(placed) };
+      return { strip, head, mid, half, placed, label: outlier(placed) };
     });
   });
   const height = $derived((layout.at(-1)?.mid ?? AXIS) + (layout.at(-1)?.half ?? 0) + AXIS);
 
   /**
-   * Up to LABELS names for a strip's highest shares, from the top down: the top one always, the next
-   * ones while they are at least twice the median metro. Each sits just above its dot, else just
-   * below, kept inside the chart; one that would overlap a label already placed is left out.
+   * The name of a strip's highest share, at about 0.5 em a character: right of its dot, above it,
+   * left of it, higher above or below, the first place inside the chart that covers no dot, or none at all.
    */
-  function outliers(placed: readonly { dot: Dot; x: number; y: number }[]) {
-    const boxes: { x0: number; x1: number; y: number; text: string }[] = [];
-    for (const [i, p] of placed.toReversed().slice(0, LABELS).entries()) {
-      if (i > 0 && p.dot.ratio < 2) break;
-      const text = p.dot.metro.short;
-      const w = text.length * font * 0.58;
-      const x0 = Math.max(PAD, Math.min(width - PAD - w, p.x - w / 2));
-      const y = [p.y - r - 3, p.y + r + 3 + font * 0.75].find((y) =>
-        boxes.every((b) => b.x1 + 4 < x0 || b.x0 > x0 + w + 4 || Math.abs(b.y - y) >= font),
-      );
-      if (y !== undefined) boxes.push({ x0, x1: x0 + w, y, text });
-    }
-    return boxes;
+  function outlier(placed: readonly { dot: Dot; x: number; y: number }[]) {
+    const p = placed.at(-1);
+    if (p === undefined) return undefined;
+    const text = p.dot.metro.short;
+    const w = text.length * TEXT.markLabel * 0.5;
+    const centred = Math.max(0, Math.min(width - w, p.x - w / 2));
+    return [
+      { text, x0: p.x + r + 4, y: p.y + 4 },
+      { text, x0: centred, y: p.y - r - 4 },
+      { text, x0: p.x - r - 4 - w, y: p.y + 4 },
+      { text, x0: centred, y: p.y - r - 12 },
+      { text, x0: centred, y: p.y + r + 12 },
+    ].find(
+      ({ x0, y }) =>
+        x0 >= 0 &&
+        x0 + w <= width &&
+        placed.every((d) => d.x + r < x0 || d.x - r > x0 + w || d.y + r < y - 9 || d.y - r > y + 2),
+    );
   }
 
   function point(e: PointerEvent) {
@@ -166,32 +171,30 @@
       onkeydown={key}
       onblur={() => (active = undefined)}
     >
+      <text x="0" y="12" aria-hidden="true" class="axis-title">Share of the metro's jobs</text>
       {#each TICKS as t (t)}
-        <line x1={x(t)} x2={x(t)} y1={AXIS - 4} y2={height - AXIS + 4} stroke={ink.hairline} />
-        {#each [AXIS - 7, height - 4] as y (y)}
-          <text
-            aria-hidden="true"
-            x={x(t)}
-            {y}
-            text-anchor={t === DOMAIN[0] ? "start" : t === DOMAIN[1] ? "end" : "middle"}
-            font-size={font}
-            fill={ink.secondary}>{formatPercent(t, t < 0.01 ? 1 : 0)}</text
+        <line
+          x1={x(t)}
+          x2={x(t)}
+          y1={TITLE + AXIS - 4}
+          y2={height - AXIS + 4}
+          stroke={ink.hairline}
+        />
+        {#each [TITLE + AXIS - 7, height - 4] as y (y)}
+          <text aria-hidden="true" x={x(t)} {y} text-anchor="middle" class="tick"
+            >{formatPercent(t, t < 0.01 ? 1 : 0)}</text
           >
         {/each}
       {/each}
       {#each layout as l, s (l.strip.sector)}
         {@const st = l.strip.states}
         <text
-          x={PAD}
-          y={l.head + 11}
-          font-size={font + 1}
-          fill={ink.primary}
+          x="0"
+          y={l.head + 14}
+          class="axis-title"
           paint-order="stroke"
           stroke={ink.surface}
-          stroke-width="3"
-          ><tspan font-weight="600">{l.strip.label}</tspan><tspan fill={ink.secondary}
-            >&nbsp;· median {formatPercent(l.strip.median)} · {l.strip.dots.length} metros</tspan
-          ></text
+          stroke-width="3">{l.strip.label}</text
         >
         <rect
           x={x(st.low.share)}
@@ -225,18 +228,18 @@
           stroke-width="1.5"
         />
         {#if active === undefined}
-          {#each l.labels as b (b.text)}
+          {#if l.label !== undefined}
             <text
               aria-hidden="true"
-              x={b.x0}
-              y={b.y}
-              font-size={font}
-              fill={ink.tinted}
+              x={l.label.x0}
+              y={l.label.y}
+              class="mark-label"
+              fill={ink.primary}
               paint-order="stroke"
               stroke={ink.surface}
-              stroke-width="3">{b.text}</text
+              stroke-width="3">{l.label.text}</text
             >
-          {/each}
+          {/if}
         {:else}
           {@const p = l.placed.find((p) => p.dot.metro === active?.metro)}
           {#if p !== undefined}
@@ -255,7 +258,7 @@
               y={p.y}
               dy="0.35em"
               text-anchor={right ? "start" : "end"}
-              font-size={font}
+              class="mark-label"
               font-weight={s === active.strip ? 600 : 400}
               fill={ink.primary}
               paint-order="stroke"

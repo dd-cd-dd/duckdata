@@ -1,9 +1,9 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section: one figure, with a title, a deck saying how to read the marks, its controls,
-  // then the takeaway, the chart, the notes and the table. When `load` is
-  // replaced (a new pick), the last value stays, faded, until the new one is in.
+  // Every section: one figure, with a title, a deck saying what data it shows, its controls, the
+  // chart and the table. When `load` is replaced (a new pick), the last value stays, faded, until
+  // the new one is in.
   let {
     title,
     deck,
@@ -12,7 +12,7 @@
     height,
     controls,
     children,
-    notes,
+    table,
   }: {
     title: string;
     deck: string;
@@ -22,10 +22,10 @@
     /** The chart's height once drawn, held while it loads. */
     height: string;
     controls?: Snippet;
-    /** The takeaway, the chart and its key. */
+    /** The chart and its key. */
     children: Snippet<[T]>;
-    /** Below the chart: the reading notes and the table view. */
-    notes: Snippet<[T]>;
+    /** Below the chart: the table view. */
+    table: Snippet<[T]>;
   } = $props();
 
   let shown = $state.raw<{ readonly load: Promise<T>; readonly value: T }>();
@@ -65,7 +65,7 @@
   {/if}
   {#if shown !== undefined && failed?.load !== load}
     <div class={["space-y-3 transition-opacity", stale && "opacity-50"]} aria-busy={stale}>
-      {@render notes(shown.value)}
+      {@render table(shown.value)}
     </div>
   {/if}
 </section>

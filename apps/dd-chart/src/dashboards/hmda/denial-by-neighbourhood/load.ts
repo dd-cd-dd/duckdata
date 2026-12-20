@@ -65,12 +65,6 @@ export interface Neighbourhoods {
   readonly year: number;
   /** Every level × bin, in LEVELS then BINS order; a cell no application fell in is zero. */
   readonly cells: readonly Cell[];
-  /** Every decided application of the year, placed or not. */
-  readonly decided: number;
-  /** Decided applications with no census tract given. */
-  readonly noTract: Decisions;
-  /** Decided applications whose tract has no income figure or no minority share (or is not listed). */
-  readonly noFigure: Decisions;
 }
 
 /**
@@ -79,8 +73,7 @@ export interface Neighbourhoods {
  * census tract. Reads loans (loan_id, action_taken, derived_race), subject_properties (loan_id,
  * census_tract) and census_tracts for that year: about 190 MB, the two loan_id columns most of it.
  * Counted per tract before the tracts' figures are joined on, so that join is of one row a tract,
- * not one an application. Records with no tract, or whose tract lacks either figure, come back as
- * their own rows.
+ * not one an application. Records with no tract, or whose tract lacks either figure, are left out.
  */
 export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   const year = await loadLatestYear();
@@ -104,46 +97,32 @@ export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   where l.activity_year = ${y} and ${DECIDED}
   group by all
 )
-select case when b.census_tract is null then 'no_tract'
-            when t.tract_to_msa_income_percent is null or t.minority_population_percent is null then 'no_figure'
-            when t.tract_to_msa_income_percent < 50 then 'low'
+select case when t.tract_to_msa_income_percent < 50 then 'low'
             when t.tract_to_msa_income_percent < 80 then 'moderate'
             when t.tract_to_msa_income_percent < 120 then 'middle'
             else 'upper' end as level,
-       coalesce(least(floor(t.minority_population_percent / 10), 9), 0)::tinyint as bin,
+       least(floor(t.minority_population_percent / 10), 9)::tinyint as bin,
        sum(b.decided) as decided, sum(b.denied) as denied,
        sum(b.white_decided) as white_decided, sum(b.white_denied) as white_denied
 from by_tract b
-left join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = b.census_tract
+join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = b.census_tract
+where t.tract_to_msa_income_percent is not null and t.minority_population_percent is not null
 group by all`,
     { by: "activity_year", values: [year] },
   );
   const empty: Decisions = { decided: 0, denied: 0 };
-  const add = (a: Decisions, b: Decisions): Decisions => ({
-    decided: a.decided + b.decided,
-    denied: a.denied + b.denied,
-  });
   const grid = new Map<string, Cell>();
-  let noTract = empty;
-  let noFigure = empty;
-  let decided = 0;
   for (const row of rows) {
-    const all = { decided: row.decided, denied: row.denied };
-    decided += all.decided;
-    if (row.level === "no_tract") noTract = add(noTract, all);
-    else if (row.level === "no_figure") noFigure = add(noFigure, all);
-    else {
-      const level = LEVELS.find((l) => l.key === row.level);
-      if (level === undefined) throw new Error(`unexpected tract income level ${row.level}`);
-      grid.set(`${level.key}/${String(row.bin)}`, {
-        level: level.key,
-        bin: row.bin,
-        all,
-        white: { decided: row.white_decided, denied: row.white_denied },
-      });
-    }
+    const level = LEVELS.find((l) => l.key === row.level);
+    if (level === undefined) throw new Error(`unexpected tract income level ${row.level}`);
+    grid.set(`${level.key}/${String(row.bin)}`, {
+      level: level.key,
+      bin: row.bin,
+      all: { decided: row.decided, denied: row.denied },
+      white: { decided: row.white_decided, denied: row.white_denied },
+    });
   }
-  if (decided === 0) throw new Error(`no decided applications in ${y}`);
+  if (grid.size === 0) throw new Error(`no decided applications in ${y}`);
   const cells = LEVELS.flatMap((level) =>
     BINS.map(
       (bin): Cell =>
@@ -155,5 +134,5 @@ group by all`,
         },
     ),
   );
-  return { year, cells, decided, noTract, noFigure };
+  return { year, cells };
 }

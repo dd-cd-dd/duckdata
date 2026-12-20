@@ -39,9 +39,6 @@ export const FAMILIES = [
 ] as const;
 type Family = (typeof FAMILIES)[number];
 
-/** "High pay": at least this much a job. */
-export const HIGH = 150_000;
-
 export interface Industry {
   /** Four-digit NAICS code. */
   readonly code: string;
@@ -90,14 +87,11 @@ const SHORT: ReadonlyMap<string, string> = new Map([
 
 export interface Ladder {
   readonly year: number;
-  readonly preliminary: boolean;
   /** Every private NAICS4 industry but 9999 Unclassified, lowest paid first. */
   readonly industries: readonly Industry[];
   /** All private jobs and their pay, from the private ownership-total row itself. */
   readonly jobs: number;
   readonly pay: number;
-  /** Jobs in 9999 Unclassified, left out. */
-  readonly unclassified: number;
 }
 
 /** The latest year's private total and private NAICS4 rows of the shared national read. */
@@ -126,10 +120,8 @@ export async function loadLadder(): Promise<Ladder> {
   if (industries.length === 0) throw new Error("national_annual has no private NAICS4 pay");
   return {
     year: latest,
-    preliminary: total.preliminary,
     industries,
     jobs: total.jobs,
     pay: total.pay,
-    unclassified: here.find((r) => r.level === "naics4" && r.code === "9999")?.jobs ?? 0,
   };
 }

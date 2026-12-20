@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { LESS, MORE } from "../data";
   import {
@@ -21,12 +22,12 @@
   // The row labels' column is as wide as the longest name at the size it is drawn, and on a wide
   // screen no narrower than the strips' below, so the two plots line up.
   const labels = $derived(
-    Math.ceil(Math.max(...premium.sectors.map((s) => textWidth(s.name, narrow ? 11 : 12)))),
+    Math.ceil(Math.max(...premium.sectors.map((s) => textWidth(s.name, TEXT.tick, 600)))),
   );
   const pad = $derived({
-    top: 22,
+    top: 24,
     right: 48,
-    bottom: 28,
+    bottom: 44,
     left: narrow ? labels + 16 : Math.max(236, labels + 20),
   });
   const height = $derived(pad.top + premium.sectors.length * ROW + pad.bottom);
@@ -38,10 +39,9 @@
       .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
   );
   const ticks = $derived(
-    [30, 40, 50, 60, 70, 80, 90, 100, 120]
+    (narrow ? [40, 80] : [40, 60, 80, 100, 120])
       .map((k) => k * 1000)
-      .filter((t) => t >= premium.domains.pay[0] && t <= premium.domains.pay[1])
-      .filter((t) => !narrow || t <= 60_000 || t % 20_000 === 0),
+      .filter((t) => t >= premium.domains.pay[0] && t <= premium.domains.pay[1]),
   );
 
   const at = $derived(premium.sectors.findIndex((s) => s.code === pointed));
@@ -95,15 +95,16 @@
     <svg {width} {height} class="block select-none" aria-hidden="true">
       {#each ticks as t (t)}
         <line x1={x(t)} x2={x(t)} y1={pad.top - 4} y2={height - pad.bottom} stroke={ink.hairline} />
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 16}
-          text-anchor="middle"
-          class="fill-secondary text-[11px] tabular-nums">{formatK(t)}</text
+        <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
+          >{formatK(t)}</text
         >
       {/each}
-      <text x={width - 4} y={pad.top - 11} text-anchor="end" class="fill-secondary text-[11px]"
-        >Premium</text
+      <text x={width - 4} y="12" text-anchor="end" class="axis-title">Premium</text>
+      <text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 5}
+        text-anchor="middle"
+        class="axis-title">Typical annual pay</text
       >
 
       {#each premium.sectors as s, i (s.code)}
@@ -118,10 +119,7 @@
           {y}
           dy="0.32em"
           text-anchor="end"
-          class={[
-            narrow ? "text-[11px]" : "text-[12px]",
-            i === at ? "fill-ink font-medium" : "fill-tinted",
-          ]}>{s.name}</text
+          class={["tick", i === at && "fill-ink font-semibold"]}>{s.name}</text
         >
         <line x1={x(s.mix)} x2={x(s.paid)} y1={y} y2={y} stroke={color} stroke-width="2" />
         <circle
@@ -138,7 +136,7 @@
           {y}
           dy="0.32em"
           text-anchor="end"
-          class="fill-ink text-[12px] tabular-nums">{formatChange(s.premium)}</text
+          class="mark-label fill-ink tabular-nums">{formatChange(s.premium)}</text
         >
       {/each}
 

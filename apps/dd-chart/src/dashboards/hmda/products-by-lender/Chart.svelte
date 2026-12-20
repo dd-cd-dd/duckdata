@@ -20,7 +20,6 @@
   const wide = $derived(width >= 640);
   const height = $derived(wide ? 480 : 420);
   const flows = $derived(layout(products, preset, { width, height, wide }));
-  const font = $derived(wide ? 12 : 11);
 
   // The pointer's or keyboard's mark, held as the key of a node or ribbon and looked up in the
   // current layout, so a change of cut never leaves a stale tooltip.
@@ -146,10 +145,9 @@
           {#each flows.heads as head (head.text)}
             <text
               x={head.x}
-              y={16}
+              y={12}
               text-anchor={head.anchor}
-              font-size="11"
-              fill={ink.secondary}
+              class="axis-title"
               pointer-events="none">{head.text}</text
             >
           {/each}
@@ -193,7 +191,7 @@
               y={l.y - ((l.rows - 1) * LINE) / 2}
               dy="0.32em"
               text-anchor={l.anchor}
-              font-size={font}
+              class="mark-label"
               fill={ink.primary}
               pointer-events="none"
             >

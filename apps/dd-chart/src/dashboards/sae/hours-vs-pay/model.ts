@@ -1,14 +1,11 @@
-import { POSTAL } from "../areas";
 import { CONSTRUCTION, SECTORS, isSector, loadStates, type Pay } from "../data";
-import { fit, groupBy, median } from "../stats";
+import { groupBy, median } from "../stats";
 
 /** A state's industry in the latest year with pay, its industry's name, and its pay rank there. */
 export interface Point extends Pay {
   readonly fips: string;
   readonly state: string;
   readonly code: string;
-  /** The state's two-letter postal code, or its name where the code is not known. */
-  readonly postal: string;
   readonly label: string;
   /** 1 is the best-paid state per hour in this industry. */
   readonly rank: number;
@@ -33,37 +30,6 @@ export interface Scatter {
   readonly industries: readonly Industry[];
   /** Every state with at least one point, by name. */
   readonly states: readonly { readonly fips: string; readonly name: string }[];
-  /**
-   * The states that sit highest and lowest for hourly pay across their industries on average (by
-   * rank as a share of the way down each industry's list), among those published in at least half
-   * of the industries.
-   */
-  readonly steady: { readonly high: string; readonly low: string };
-  /** Correlation of hours and hourly pay over every point. */
-  readonly across: number;
-  /** The same after taking each industry's mean out of both: the link inside an industry. */
-  readonly within: number;
-  /** Shares of the variance of hours and of log hourly pay that each grouping accounts for. */
-  readonly explained: {
-    readonly industry: { readonly hours: number; readonly pay: number };
-    readonly state: { readonly hours: number; readonly pay: number };
-  };
-}
-
-const mean = (values: readonly number[]): number =>
-  values.reduce((sum, v) => sum + v, 0) / values.length;
-
-/** One minus the within-group sum of squares over the total: the share a grouping accounts for. */
-function share(points: readonly Point[], group: (p: Point) => string, value: (p: Point) => number) {
-  const all = mean(points.map(value));
-  const groups = groupBy(points, group);
-  const means = new Map([...groups].map(([key, members]) => [key, mean(members.map(value))]));
-  let [inside, total] = [0, 0];
-  for (const p of points) {
-    inside += (value(p) - (means.get(group(p)) ?? all)) ** 2;
-    total += (value(p) - all) ** 2;
-  }
-  return total === 0 ? 0 : 1 - inside / total;
 }
 
 /**
@@ -92,7 +58,6 @@ export async function loadScatter(): Promise<Scatter> {
         points: ranked.map((c, i) => ({
           ...c,
           label,
-          postal: POSTAL[c.fips] ?? c.state,
           rank: i + 1,
           of: ranked.length,
         })),
@@ -102,34 +67,12 @@ export async function loadScatter(): Promise<Scatter> {
     })
     .toSorted((a, b) => a.hourly - b.hourly);
   const points = industries.flatMap((i) => i.points);
-  const centred = industries.flatMap((i) => {
-    const [h, e] = [mean(i.points.map((p) => p.hours)), mean(i.points.map((p) => p.hourly))];
-    return i.points.map((p): [number, number] => [p.hours - h, p.hourly - e]);
-  });
-  const byIndustry = (p: Point) => p.code;
-  const byState = (p: Point) => p.fips;
-  const hours = (p: Point) => p.hours;
-  const pay = (p: Point) => Math.log(p.hourly);
-  const standing = [...groupBy(points, (p) => p.fips).values()]
-    .filter((ps) => ps.length * 2 >= industries.length)
-    .map((ps) => ({
-      name: ps[0]?.state ?? "",
-      place: mean(ps.map((p) => (p.of > 1 ? (p.rank - 1) / (p.of - 1) : 0.5))),
-    }))
-    .toSorted((a, b) => a.place - b.place);
   return {
     year,
-    steady: { high: standing[0]?.name ?? "", low: standing.at(-1)?.name ?? "" },
     points,
     industries,
     states: [...new Map(points.map((p) => [p.fips, p.state]))]
       .map(([fips, name]) => ({ fips, name }))
       .toSorted((a, b) => a.name.localeCompare(b.name)),
-    across: fit(points.map((p) => [p.hours, p.hourly])).r,
-    within: fit(centred).r,
-    explained: {
-      industry: { hours: share(points, byIndustry, hours), pay: share(points, byIndustry, pay) },
-      state: { hours: share(points, byState, hours), pay: share(points, byState, pay) },
-    },
   };
 }

@@ -91,25 +91,11 @@ export interface NycIndustries {
 const SHORT: Readonly<Record<string, string>> = {
   "31000000": "Durable goods manufacturing",
   "32315000": "Apparel manufacturing",
-  "41000000": "Wholesale trade",
-  "50517000": "Telecommunications",
-  "50516200": "Streaming and social media",
-  "55522100": "Banks (depository credit)",
-  "55523100": "Securities brokerage",
-  "55524100": "Insurance carriers",
-  "60541500": "Computer systems design",
-  "60541600": "Management consulting",
   "65611300": "Private colleges",
   "65621600": "Home health care",
   "65624100": "Individual and family services",
   "65624200": "Food, housing and relief services",
   "65623200": "Residential disability and mental health care",
-  "70713000": "Amusement and recreation",
-  "70722511": "Full-service restaurants",
-  "70722590": "Limited-service restaurants",
-  "80813000": "Religious and civic organisations",
-  "90919120": "U.S. Postal Service",
-  "90936111": "Local government schools",
 };
 /** The SHORT title, else BLS's cut at " including", a parenthesis or a comma past 24 characters. */
 function shorten(code: string, name: string): string {

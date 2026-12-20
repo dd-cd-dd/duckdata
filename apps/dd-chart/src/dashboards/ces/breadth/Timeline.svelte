@@ -27,9 +27,7 @@
   const y = scaleLinear()
     .domain([0, 100])
     .range([height - bottom, top]);
-  const years = $derived(
-    x.ticks(width < 520 ? 4 : 8).filter((t) => Number.isInteger(t) && t >= (first?.year ?? 0)),
-  );
+  const years = $derived(x.ticks(4).filter((t) => Number.isInteger(t) && t >= (first?.year ?? 0)));
   const point = (m: Month) => `${x(m.t).toFixed(1)},${y(m.index[span]).toFixed(1)}`;
   // One path per run of a period, each starting at the run before's last month so the line is
   // unbroken; the preliminary months follow as a dashed tail.
@@ -104,7 +102,7 @@
   onblur={() => (hovered = undefined)}
 >
   <svg {width} {height} class="block" aria-hidden="true">
-    <g font-size={11} fill={ink.secondary} class="tabular-nums">
+    <g class="tick">
       {#each [0, 25, 50, 75, 100] as v (v)}
         <line
           x1={left}
@@ -112,7 +110,6 @@
           y1={y(v)}
           y2={y(v)}
           stroke={v === 50 ? ink.secondary : ink.hairline}
-          stroke-dasharray={v === 50 ? "4 3" : undefined}
         />
         <text x={left - 6} y={y(v)} dy="0.32em" text-anchor="end">{v}</text>
       {/each}

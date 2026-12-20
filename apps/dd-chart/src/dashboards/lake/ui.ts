@@ -44,11 +44,9 @@ export const TABLE = {
   num: "px-2 py-1.5 text-right tabular-nums whitespace-nowrap",
 } as const;
 
-/** Section copy classes, in the order a section shows them (spec S6). */
+/** Section copy classes: a chart's state in words, and what failed. */
 export const COPY = {
-  takeaway: "text-sm",
   caption: "text-sm text-secondary",
-  note: "text-xs text-secondary",
   failed: "on-white rounded px-2 py-1 text-sm text-red-700",
 } as const;
 

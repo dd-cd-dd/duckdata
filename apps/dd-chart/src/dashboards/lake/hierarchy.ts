@@ -56,8 +56,6 @@ export interface Lake {
   /** The paint of any schema path */
   readonly paint: (path: readonly string[]) => Paint;
   readonly targetFileSize: number;
-  /** The latest snapshot's ISO time, or "" */
-  readonly snapshot: string;
 }
 
 const ZERO: Totals = { tables: 0, columns: 0, rows: 0, bytes: 0, files: 0, commented: 0 };
@@ -162,7 +160,6 @@ export function buildLake(catalog: Catalog): Lake {
     sources,
     paint,
     targetFileSize: catalog.targetFileSize,
-    snapshot: catalog.snapshot,
   };
 }
 

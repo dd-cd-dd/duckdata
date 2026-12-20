@@ -83,8 +83,6 @@ const PANELS: readonly {
   },
 ];
 
-const CONFORMING = "OBMMIC30YF";
-
 export function buildSpreads(rows: readonly QuarterRow[]): Spreads {
   const key = (year: number, quarter: number) => year * 4 + quarter - 1;
   const benchmark = rows.filter((r) => r.id === BENCHMARK);
@@ -131,59 +129,7 @@ export function buildSpreads(rows: readonly QuarterRow[]): Spreads {
   return { quarters, years, panels, extent };
 }
 
-const line = (spreads: Spreads, id: string): Line | undefined =>
-  spreads.panels.flatMap((p) => p.lines).find((l) => l.id === id);
-
-/** The year a line's yearly spread (less `against`'s, if given) is highest or lowest. */
-function extreme(
-  of: Line,
-  against: Line | undefined,
-  pick: "max" | "min",
-): { year: number; spread: number } | undefined {
-  let best: { year: number; spread: number } | undefined;
-  for (const [year, s] of of.years) {
-    const spread = s - (against?.years.get(year) ?? 0);
-    if (best === undefined || (pick === "max" ? spread > best.spread : spread < best.spread))
-      best = { year, spread };
-  }
-  return best;
-}
-
 /** "+32 bp". */
 export const formatBp = (bp: number): string => `${formatSigned(bp)} bp`;
 /** "Q3 2024". */
 export const formatQuarter = (p: Quarter): string => `Q${String(p.quarter)} ${String(p.year)}`;
-
-/**
- * The finding, from yearly means: the worst credit bucket's premium at its peak year against the
- * last four quarters, then FHA and jumbo against the average conforming loan, each from its earlier
- * extreme year to its later one.
- */
-export function takeaway(spreads: Spreads): string {
-  const sentences: string[] = [];
-  const worst = line(spreads, "OBMMIC30YFLVGT80FLT680");
-  const peak = worst && extreme(worst, undefined, "max");
-  const recent = worst?.values.slice(-4).filter((v) => v !== undefined) ?? [];
-  if (peak !== undefined && recent.length > 0) {
-    const now = recent.reduce((sum, v) => sum + v.spread, 0) / recent.length;
-    sentences.push(
-      `A credit score under 680 with less than 20% down cost ${String(Math.round(peak.spread))} bp more than the best-priced borrower in ${String(peak.year)}, and ${String(Math.round(now))} bp more over the last four quarters.`,
-    );
-  }
-  const conforming = line(spreads, CONFORMING);
-  const side = (bp: number) =>
-    `${String(Math.abs(Math.round(bp)))} bp ${bp >= 0 ? "above" : "below"}`;
-  const swings = ["OBMMIFHA30YF", "OBMMIJUMBO30YF"].flatMap((id) => {
-    const l = line(spreads, id);
-    const [hi, lo] = [l && extreme(l, conforming, "max"), l && extreme(l, conforming, "min")];
-    if (l === undefined || hi === undefined || lo === undefined) return [];
-    const [a, b] = hi.year < lo.year ? [hi, lo] : [lo, hi];
-    return [{ label: l.label, a, b }];
-  });
-  const [fha, jumbo] = swings;
-  if (fha !== undefined && jumbo !== undefined)
-    sentences.push(
-      `FHA loans went from ${side(fha.a.spread)} the average conforming rate in ${String(fha.a.year)} to ${side(fha.b.spread)} in ${String(fha.b.year)}; jumbo loans from ${side(jumbo.a.spread)} in ${String(jumbo.a.year)} to ${side(jumbo.b.spread)} in ${String(jumbo.b.year)}.`,
-    );
-  return sentences.join(" ");
-}

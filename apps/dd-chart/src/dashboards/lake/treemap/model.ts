@@ -56,8 +56,6 @@ export interface MetricSpec {
   readonly fact: "On disk" | "Rows" | "Columns" | "Rows × columns";
   /** What a table's area is, for the deck: "its parquet bytes on disk". */
   readonly area: string;
-  /** The caption's one sentence about the metric. */
-  readonly caption: string;
   /** A bare value: "14.0 GB", "276M", "2.01K". */
   readonly format: (v: number) => string;
   /** A value as a phrase: "14.0 GB", "276M rows", "1.06K columns". */
@@ -70,7 +68,6 @@ export const METRICS: Readonly<Record<Metric, MetricSpec>> = {
     label: "Bytes",
     fact: "On disk",
     area: "parquet bytes on disk",
-    caption: "Bytes are compressed parquet on disk.",
     format: formatBytes,
     phrase: formatBytes,
   },
@@ -79,7 +76,6 @@ export const METRICS: Readonly<Record<Metric, MetricSpec>> = {
     label: "Rows",
     fact: "Rows",
     area: "row count",
-    caption: "Rows include rows stored inline in the catalog.",
     format: formatCompact,
     phrase: (v) => `${formatCompact(v)} ${v === 1 ? "row" : "rows"}`,
   },
@@ -88,8 +84,6 @@ export const METRICS: Readonly<Record<Metric, MetricSpec>> = {
     label: "Columns",
     fact: "Columns",
     area: "column count",
-    caption:
-      "Columns are top-level, so a struct counts once and every table gets area however small its data.",
     format: formatCompact,
     phrase: (v) => `${formatCompact(v)} ${v === 1 ? "column" : "columns"}`,
   },
@@ -98,7 +92,6 @@ export const METRICS: Readonly<Record<Metric, MetricSpec>> = {
     label: "Rows × columns",
     fact: "Rows × columns",
     area: "rows × columns",
-    caption: "Rows × columns is the number of values stored, before compression.",
     format: formatCompact,
     phrase: (v) => `${formatCompact(v)} values`,
   },

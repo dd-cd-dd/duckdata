@@ -1,36 +1,17 @@
 <script lang="ts">
   import { ink, labelInk, palette } from "../../../palette";
   import { AGENCIES, LENDER_KIND_ORDER, LENDER_KINDS } from "../data";
-  import { formatCount, ordinal } from "../format";
+  import { formatCount } from "../format";
   import Key from "../Key.svelte";
   import Pending from "../Pending.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { FIVE, TOP, formatShare, loadRanks, type Ranks } from "./load";
+  import { TOP, formatShare, loadRanks, type Ranks } from "./load";
 
   let ranks = $state.raw<Ranks>();
   let failed = $state("");
-
-  const WORDS = ["none", "one", "two", "three", "four", "all five"];
-
-  function takeaway(r: Ranks): string {
-    const [start, end] = [r.years[0], r.years.at(-1)];
-    if (start === undefined || end === undefined) return "";
-    const top = (year: number) =>
-      r.lenders
-        .flatMap((l) =>
-          l.filings.filter((f) => f.year === year && f.rank <= FIVE).map((f) => ({ l, f })),
-        )
-        .toSorted((a, b) => a.f.rank - b.f.rank);
-    const [then, now] = [top(start.year), top(end.year)];
-    const banks = then.filter(({ l }) => l.kind === "bank").length;
-    const others = now.filter(({ l }) => l.kind === "nonbank").length;
-    const was = then[0]?.l;
-    const fell = was?.filings.find((f) => f.year === end.year);
-    return `In ${String(start.year)} ${WORDS[banks] ?? String(banks)} of the five biggest filers were banks, led by ${was?.label ?? ""}; in ${String(end.year)} ${WORDS[others] ?? String(others)} were non-bank lenders, led by ${now[0]?.l.label ?? ""}${was && was !== now[0]?.l ? `, and ${was.label} ${fell ? `was ${ordinal(fell.rank)}` : "no longer filed"}` : ""}.`;
-  }
 
   /**
    * The latest year's records by the size of the lender that filed them: three ordered classes, on
@@ -74,8 +55,8 @@
 </script>
 
 <Section
-  title="Who files: non-bank lenders overtake the banks"
-  deck="Each line is a lender that was ever in a year's top {TOP} by records filed, at its rank each year on a log scale, named as it last filed. The five biggest of the first year and of the latest are in colour."
+  title="Non-bank lenders have overtaken the banks"
+  deck="Rank by HMDA records filed, for every lender ever in a year's top {TOP}. In colour, the five biggest of the first year and of the latest."
   start={() => {
     loadRanks().then(
       (r) => (ranks = r),
@@ -83,7 +64,6 @@
     );
   }}
 >
-  <p class="min-h-10 text-sm xl:min-h-5">{ranks ? takeaway(ranks) : ""}</p>
   <Key
     items={[
       // A credit union outside both top fives is in colour only when picked: its tooltip names the type.
@@ -107,9 +87,7 @@
     {#if end}
       {@const parts = skew(end)}
       <div class="font-chart space-y-1">
-        <p class="text-xs text-secondary">
-          All {formatCount(end.records)} records filed for {end.year}, by the size of the lender
-        </p>
+        <p class="axis-title">Share of {end.year}'s records, by size of lender</p>
         <div
           class="flex h-7.5 gap-px"
           role="img"
@@ -119,7 +97,7 @@
         >
           {#each parts as p (p.label)}
             <div
-              class="flex items-center gap-1.5 overflow-hidden px-2 text-xs whitespace-nowrap"
+              class="flex items-center gap-1.5 mark-label overflow-hidden px-2 whitespace-nowrap"
               style:width="{(p.records / end.records) * 100}%"
               style:background-color={p.fill}
               style:color={labelInk(p.fill)}
@@ -133,29 +111,8 @@
       </div>
     {/if}
   {/if}
-  {#snippet notes()}
+  {#snippet table()}
     {#if ranks !== undefined}
-      {@const end = ranks.years.at(-1)}
-      {@const largest = ranks.lenders.flatMap((l) =>
-        l.filings.filter((f) => f.year === end?.year && f.rank === 1),
-      )[0]}
-      {#if end}
-        <p class="text-sm text-secondary">
-          Below the top, the market is a long tail: the median lender filed {formatCount(
-            end.median,
-          )}
-          records for {end.year}, the largest {formatCount(largest?.records ?? 0)}. Hover a line, or
-          focus the chart and use the arrow keys, for a lender's rank and records in any year.
-        </p>
-      {/if}
-      <p class="text-xs text-secondary">
-        Records are lar_count, every application, denial, withdrawal and purchased loan a lender
-        filed: filing volume, not lending. Lenders are kept apart by LEI, since names change (Rocket
-        Mortgage filed as Quicken Loans to 2020). Colour follows the latest name: "Bank" or "Credit
-        Union" in it, or neither. The supervisor is not the lender's type: the CFPB supervises the
-        biggest banks and some big non-banks alike. The count of filers moves with HMDA's reporting
-        threshold, not the market.
-      </p>
       <TableView summary="{ranks.lenders.length} lenders">
         <thead>
           <tr class={TABLE.head}>

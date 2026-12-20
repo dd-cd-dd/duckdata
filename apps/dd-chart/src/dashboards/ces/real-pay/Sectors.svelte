@@ -51,7 +51,7 @@
   // The names sit left of the plot on a wide screen and above each row on a narrow one.
   const wide = $derived(width >= 640);
   const ROW = $derived(wide ? 34 : 48);
-  const padding = $derived({ left: wide ? 176 : 8, right: 40, top: 8, bottom: 30 });
+  const padding = $derived({ left: wide ? 176 : 8, right: 16, top: 8, bottom: 46 });
   const height = $derived(rows.length * ROW + padding.top + padding.bottom);
   const ticks = $derived(
     Array.from({ length: Math.floor((xDomain[1] - xDomain[0]) / 25) + 1 }, (_, i) => {
@@ -86,16 +86,16 @@
               y2={context.height}
               stroke={t === 100 ? ink.axis : ink.hairline}
             />
-            <text
-              x={xs(t)}
-              y={context.height + 16}
-              text-anchor="middle"
-              font-size="11"
-              fill={ink.secondary}>{t}</text
-            >
+            <text x={xs(t)} y={context.height + 16} text-anchor="middle" class="tick">{t}</text>
           {/each}
+          <text
+            x={context.width / 2}
+            y={context.height + 40}
+            text-anchor="middle"
+            class="axis-title">Real weekly pay, all private in {base.year} = 100</text
+          >
           {#each rows as r, i (r.code)}
-            {@const cy = i * ROW + (wide ? ROW / 2 : 32)}
+            {@const cy = i * ROW + (wide ? ROW / 2 : 33)}
             {@const x0 = xs(level(r.from))}
             {@const x1 = xs(level(r.to))}
             {@const r0 = r.total ? 4 : Math.max(2.5, radius(r.shareFrom))}
@@ -121,10 +121,10 @@
             {/if}
             <text
               x={wide ? -12 : 0}
-              y={wide ? cy : i * ROW + 8}
+              y={wide ? cy : i * ROW + 12}
               dy="0.32em"
               text-anchor={wide ? "end" : "start"}
-              font-size="12"
+              class="mark-label"
               font-weight={r.total ? 600 : 400}
               fill={ink.primary}>{r.name}</text
             >
@@ -144,14 +144,6 @@
             {/if}
             <circle cx={x0} {cy} r={r0} fill={ink.light} stroke={ink.primary} />
             <circle cx={x1} {cy} r={r1} fill={BLUE} />
-            <text
-              x={Math.max(x0 + r0, x1 + r1) + 6}
-              y={cy}
-              dy="0.32em"
-              font-size="11"
-              font-weight={r.total ? 600 : 400}
-              fill={ink.secondary}>{formatChange(r.to.weekly / r.from.weekly - 1, 0)}</text
-            >
           {/each}
         </Svg>
         <Tooltip.Root x="pointer" y="pointer" xOffset={14} yOffset={14} classes={ROOT}>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { chartFont } from "../../../font";
+  import { TEXT, chartFont } from "../../../font";
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import Tip from "../Tip.svelte";
@@ -9,19 +9,16 @@
 
   let width = $state(0);
   const height = 420;
-  // The right margin holds the end labels: a leader and key (34 px), then the widest name and value.
+  // The right margin holds the end labels: a leader and key (34 px), then the widest name. On a phone
+  // only the coloured sectors are named, straight after their lines, so the lines keep their room.
   const canvas = document.createElement("canvas").getContext("2d");
+  const narrow = $derived(width < 560);
+  const lead = $derived(narrow ? 6 : 34);
+  const named = $derived(narrow ? mix.sectors.filter((s) => s.highlight) : mix.sectors);
   const pad = $derived.by(() => {
-    if (canvas) canvas.font = `600 12px ${chartFont()}`;
-    const end = mix.years.length - 1;
-    const widest = Math.max(
-      ...mix.sectors.map(
-        (s) =>
-          (canvas?.measureText(`${s.short} ${formatValue(value(s, end), measure)}`).width ?? 200) +
-          4,
-      ),
-    );
-    return { top: 12, right: Math.ceil(34 + widest + 4), bottom: 28, left: 44 };
+    if (canvas) canvas.font = `600 ${String(TEXT.markLabel)}px ${chartFont()}`;
+    const widest = Math.max(...named.map((s) => canvas?.measureText(s.short).width ?? 150));
+    return { top: 32, right: Math.ceil(lead + widest + 4), bottom: 28, left: 44 };
   });
   const LABEL_GAP = 14;
 
@@ -43,7 +40,7 @@
       .range([height - pad.bottom, pad.top]),
   );
   const yTicks = $derived(y.ticks(5));
-  const xTicks = $derived(x.ticks(width < 560 ? 5 : 9).filter((t) => Number.isInteger(t)));
+  const xTicks = $derived(x.ticks(narrow ? 5 : 9).filter((t) => Number.isInteger(t)));
   const tick = (v: number): string =>
     measure === "share"
       ? `${String(Math.round(v * 100))}%`
@@ -73,7 +70,7 @@
   // joins each to its line's end.
   const labels = $derived.by(() => {
     const end = mix.years.length - 1;
-    const placed = mix.sectors
+    const placed = named
       .map((s) => ({ s, target: y(value(s, end)), at: y(value(s, end)) }))
       .toSorted((a, b) => a.target - b.target);
     for (let i = 1; i < placed.length; i++) {
@@ -88,8 +85,7 @@
     return placed;
   });
 
-  // A dot on manufacturing for every overtake; years whose labels would touch share one label
-  // under the middle of their dots, runs of consecutive years shortened: "2001–02, ’08".
+  // A dot on manufacturing for every overtake.
   const dots = $derived(
     mix.overtakes.map((o) => ({
       year: o.year,
@@ -97,34 +93,6 @@
       y: y(value(mix.manufacturing, o.year - first)),
     })),
   );
-  const marks = $derived.by(() => {
-    const groups: (typeof dots)[] = [];
-    for (const dot of dots) {
-      const prev = groups.at(-1);
-      if (prev && dot.x - (prev.at(-1)?.x ?? 0) < 34) prev.push(dot);
-      else groups.push([dot]);
-    }
-    return groups.map((group) => {
-      const runs: number[][] = [];
-      for (const { year } of group) {
-        const run = runs.at(-1);
-        if (run && (run.at(-1) ?? 0) + 1 === year) run.push(year);
-        else runs.push([year]);
-      }
-      const short = (yr: number) => String(yr % 100).padStart(2, "0");
-      return {
-        x: ((group[0]?.x ?? 0) + (group.at(-1)?.x ?? 0)) / 2,
-        y: Math.max(...group.map((d) => d.y)),
-        text: runs
-          .map((run, i) => {
-            const [head = 0, tail = 0] = [run[0], run.at(-1)];
-            const start = i === 0 ? String(head) : `’${short(head)}`;
-            return run.length === 1 ? start : `${start}–${short(tail)}`;
-          })
-          .join(", "),
-      };
-    });
-  });
 
   function point(e: PointerEvent) {
     const box =
@@ -186,6 +154,9 @@
 >
   {#if width > 0}
     <svg {width} {height} class="block overflow-visible select-none" aria-hidden="true">
+      <text x="0" y="12" class="axis-title"
+        >{measure === "share" ? "Share of nonfarm jobs" : "Nonfarm jobs"}</text
+      >
       {#each yTicks as t (t)}
         <line
           x1={pad.left}
@@ -194,21 +165,10 @@
           y2={y(t)}
           stroke={t === 0 ? ink.axis : ink.hairline}
         />
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-secondary text-[11px] tabular-nums">{tick(t)}</text
-        >
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{tick(t)}</text>
       {/each}
       {#each xTicks as t (t)}
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 16}
-          text-anchor="middle"
-          class="fill-secondary text-[11px] tabular-nums">{t}</text
-        >
+        <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick">{t}</text>
       {/each}
 
       {#if year !== undefined}
@@ -231,15 +191,6 @@
 
       {#each dots as d (d.year)}
         <circle cx={d.x} cy={d.y} r="4" fill={mix.manufacturing.color} />
-      {/each}
-      {#each marks as m (m.text)}
-        <text
-          x={m.x}
-          y={m.y + 18}
-          text-anchor="middle"
-          class="fill-tinted stroke-surface stroke-[3px] text-[11px] tabular-nums [paint-order:stroke]"
-          >{m.text}</text
-        >
       {/each}
 
       {#if year !== undefined}
@@ -265,34 +216,33 @@
           onpointerleave={() => (focused = undefined)}
           opacity={focused === undefined || on ? 1 : 0.5}
         >
-          <path
-            d="M{end + 3},{l.target}L{end + 10},{l.target}L{end + 16},{l.at}"
-            fill="none"
-            stroke={ink.axis}
-          />
-          <line
-            x1={end + 19}
-            x2={end + 29}
-            y1={l.at}
-            y2={l.at}
-            stroke={on && !l.s.highlight ? ink.tinted : l.s.color}
-            stroke-width="2.5"
-            stroke-linecap="round"
-          />
+          {#if !narrow}
+            <path
+              d="M{end + 3},{l.target}L{end + 10},{l.target}L{end + 16},{l.at}"
+              fill="none"
+              stroke={ink.axis}
+            />
+            <line
+              x1={end + 19}
+              x2={end + 29}
+              y1={l.at}
+              y2={l.at}
+              stroke={on && !l.s.highlight ? ink.tinted : l.s.color}
+              stroke-width="2.5"
+              stroke-linecap="round"
+            />
+          {/if}
           <text
-            x={end + 34}
+            x={end + lead}
             y={l.at}
             dy="0.32em"
             class={[
-              "text-[12px]",
+              "mark-label",
               l.s.highlight || on ? "fill-ink" : "fill-secondary",
               on && "font-semibold",
             ]}
           >
             {l.s.short}
-            <tspan class="tabular-nums" dx="4"
-              >{formatValue(value(l.s, mix.years.length - 1), measure)}</tspan
-            >
             <title>{l.s.name}</title>
           </text>
         </g>

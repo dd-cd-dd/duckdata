@@ -29,10 +29,6 @@ export interface Sizes {
   readonly total: Pair;
   /** The 19 private sectors (Unclassified, 99, left out), most shrunk first. */
   readonly sectors: readonly Pair[];
-  /** Private jobs per establishment in the last year if every sector had kept its first-year size. */
-  readonly mixOnly: number;
-  /** Private jobs per establishment in the last year, from the sectors' own rows. */
-  readonly privateLast: number;
 }
 
 /** About 500k household employers moved from 8141 (in sector 81) to 6241 (in 62) in 2013. */
@@ -83,15 +79,10 @@ export async function loadSizes(): Promise<Sizes> {
     .filter((code) => code !== "10")
     .map(pair)
     .sort((a, b) => a.change - b.change);
-  const sum = (v: (p: Pair) => number) => sectors.reduce((s, p) => s + v(p), 0);
-  const last = years.length - 1;
-  const firstSize = (p: Pair) => (p.jobs[0] ?? 0) / (p.establishments[0] ?? 1);
   return {
     years,
     total: { ...pair("10"), name: "All workplaces" },
     sectors,
-    mixOnly: sum((p) => p.jobs[last] ?? 0) / sum((p) => (p.jobs[last] ?? 0) / firstSize(p)),
-    privateLast: sum((p) => p.jobs[last] ?? 0) / sum((p) => p.establishments[last] ?? 0),
   };
 }
 

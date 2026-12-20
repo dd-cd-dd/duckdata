@@ -133,19 +133,6 @@ export const SPLITS: Readonly<
   action: { label: "What the records are", groups: ACTION_GROUPS },
 };
 
-/**
- * The years the closed-end reporting threshold stood at 100 loans instead of 25 (the 2020 rule,
- * vacated in 2022 but not enforced for 2020-2022 data): the filers it let off were nearly all
- * small, so the lender count dips for these three years and the record count barely notices.
- */
-export const THRESHOLD = {
-  from: 2020,
-  to: 2022,
-  label: "Threshold 100 loans",
-  gloss:
-    "For 2020 to 2022 data, lenders that made fewer than 100 closed-end loans in either of the two years before need not report (25 before and since); some reported anyway",
-} as const;
-
 /** Lenders of one type and size band in one year, from the filers table. */
 export interface FilerCell {
   readonly kind: LenderKind;

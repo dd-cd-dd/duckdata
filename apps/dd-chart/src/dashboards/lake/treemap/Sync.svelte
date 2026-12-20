@@ -4,29 +4,20 @@
   import { getChartContext } from "layerchart";
   import type { Pointed, Tile } from "./model";
 
-  // Keeps what lives outside the layout in step with it. A list row pointed at or focused shows the
-  // map's tooltip, anchored at its node's centre (kept inside the chart), so a table too small to
-  // see still shows its metadata; and the section hears how many tables are too thin to see.
+  // A list row pointed at or focused shows the map's tooltip, anchored at its node's centre (kept
+  // inside the chart), so a table too small to see still shows its metadata.
   let {
     node,
     width,
     height,
-    hidden,
-    onhidden,
   }: {
     node: HierarchyRectangularNode<Tile> | undefined;
     width: number;
     height: number;
-    hidden: number;
-    onhidden: (count: number) => void;
   } = $props();
 
   const context = getChartContext();
   let shown = false;
-
-  $effect(() => {
-    onhidden(hidden);
-  });
 
   $effect(() => {
     const at = node;

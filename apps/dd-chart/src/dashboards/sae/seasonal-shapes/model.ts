@@ -4,7 +4,7 @@ import { shortName } from "../areas";
 import { TOTAL } from "../data";
 import { MONTHS } from "../format";
 import { TAILS, diverging } from "../ui";
-import { groupBy, median, ward } from "../stats";
+import { groupBy, ward } from "../stats";
 
 /** The run of ordinary years averaged: after the 2008-09 recession's tail, before 2020. */
 export const FIRST_YEAR = 2015;
@@ -32,22 +32,12 @@ export interface Shape {
   /** Top to bottom: index into Seasons.metros of its first row, and how many rows it has. */
   readonly start: number;
   readonly count: number;
-  /** The members' average year, and its highest and lowest month. */
-  readonly months: readonly number[];
-  readonly peak: number;
-  readonly trough: number;
-  /** "Jun–Aug" and "Jan–Mar": the months of the average year past half its highest, or its lowest. */
-  readonly high: string;
-  readonly low: string;
-  readonly median: number;
 }
 
 export interface Seasons {
   /** Rows top to bottom: shape by shape, each shape's biggest swing first. */
   readonly metros: readonly Metro[];
   readonly shapes: readonly Shape[];
-  /** The median metro's swing. */
-  readonly median: number;
 }
 
 /** Months are clipped here to group the metros, and colour is clearest here. */
@@ -70,22 +60,6 @@ const extremes = (months: readonly number[]) => {
   });
   return { peak, trough, swing: (months[peak] ?? 0) - (months[trough] ?? 0) };
 };
-
-/** Month indexes as circular runs: [11, 0, 1, 5] is "Dec–Feb, Jun". */
-function runs(months: readonly number[]): string {
-  const set = new Set(months);
-  const name = (i: number) => (MONTHS[i] ?? "").slice(0, 3);
-  // Start each run at a month whose previous month is not in the set.
-  return [...set]
-    .filter((i) => !set.has((i + 11) % 12))
-    .toSorted((a, b) => a - b)
-    .map((start) => {
-      let end = start;
-      while (set.has((end + 1) % 12) && (end + 1) % 12 !== start) end = (end + 1) % 12;
-      return end === start ? name(start) : `${name(start)}–${name(end)}`;
-    })
-    .join(", ");
-}
 
 /**
  * Every metro's average seasonal factor for each calendar month: unadjusted total nonfarm jobs
@@ -150,7 +124,7 @@ export async function loadSeasons(): Promise<Seasons> {
         (_, k) => list.reduce((s, m) => s + (m.months[k] ?? 0), 0) / list.length,
       );
       const rows = list.toSorted((a, b) => b.swing - a.swing);
-      return { months, rows, lean: (months[6] ?? 0) - (months[0] ?? 0) };
+      return { rows, lean: (months[6] ?? 0) - (months[0] ?? 0) };
     })
     .toSorted((a, b) => b.lean - a.lean);
 
@@ -158,19 +132,7 @@ export async function loadSeasons(): Promise<Seasons> {
   const shapes: Shape[] = groups.map((g, shape) => {
     const start = metros.length;
     for (const m of g.rows) metros.push({ ...m, short: shortName(m.name), shape });
-    const { peak, trough } = extremes(g.months);
-    const [high, low] = [g.months[peak] ?? 0, g.months[trough] ?? 0];
-    const past = (test: (v: number) => boolean) => g.months.flatMap((v, i) => (test(v) ? [i] : []));
-    return {
-      start,
-      count: g.rows.length,
-      months: g.months,
-      peak,
-      trough,
-      high: runs(past((v) => v >= high / 2)),
-      low: runs(past((v) => v <= low / 2)),
-      median: median(g.rows.map((m) => m.swing)),
-    };
+    return { start, count: g.rows.length };
   });
-  return { metros, shapes, median: median(metros.map((m) => m.swing)) };
+  return { metros, shapes };
 }

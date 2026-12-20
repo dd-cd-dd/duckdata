@@ -1,4 +1,4 @@
-import { POSTAL, REGIONS, regionColour, regionOf, type Region } from "../areas";
+import { POSTAL, regionColour, regionOf, type Region } from "../areas";
 import { TOTAL, loadStates } from "../data";
 import { groupBy } from "../stats";
 
@@ -33,19 +33,8 @@ export interface StateJobs {
   readonly states: readonly StateSeries[];
   readonly firstYear: number;
   readonly lastYear: number;
-  /** The unit with the most jobs in the first year. */
-  readonly leader: StateSeries;
   readonly passings: readonly Passing[];
-  /** The smallest of the fifty states and DC in the latest year. */
-  readonly smallest: StateSeries;
-  /** The first year all fifty states and DC are published. */
-  readonly baseYear: number;
-  /** Each Census region's jobs in the latest year over its jobs in `baseYear`, fastest first. */
-  readonly regionGrowth: readonly { readonly region: Region; readonly growth: number }[];
-  /**
-   * The lines named at the right edge: the four largest now, the three largest in the first year,
-   * the two fastest and the slowest growing of those published since then, and the smallest.
-   */
+  /** The lines named at the right edge: the first year's leader and the states that passed it. */
   readonly labelled: ReadonlySet<string>;
 }
 
@@ -80,24 +69,8 @@ export async function loadStateJobs(): Promise<StateJobs> {
 
   const firstYear = Math.min(...states.map((s) => s.first.year));
   const lastYear = Math.max(...states.map((s) => s.last.year));
-  const fromStart = states.filter((s) => s.first.year === firstYear);
-  const leader = fromStart.find((s) => s.first.rank === 1);
-  const proper = states.filter((s) => s.region !== "Territory" && s.last.year === lastYear);
-  const smallest = proper.at(-1);
-  const byGrowth = fromStart
-    .filter((s) => s.region !== "Territory")
-    .toSorted((a, b) => growth(b) - growth(a));
-  if (!leader || !smallest) throw new Error("state_annual has no total nonfarm rows");
-
-  const baseYear = Math.max(...proper.map((s) => s.first.year));
-  const jobsIn = (s: StateSeries, year: number) => s.points.find((p) => p.year === year)?.jobs ?? 0;
-  const regionGrowth = REGIONS.flatMap(({ id: region }) => {
-    const members = proper.filter((s) => s.region === region);
-    const [then, now] = [baseYear, lastYear].map((y) =>
-      members.reduce((t, s) => t + jobsIn(s, y), 0),
-    );
-    return then && now ? [{ region, growth: now / then }] : [];
-  }).toSorted((a, b) => b.growth - a.growth);
+  const leader = states.find((s) => s.first.year === firstYear && s.first.rank === 1);
+  if (!leader) throw new Error("state_annual has no total nonfarm rows");
 
   const lead = new Map(leader.points.map((p) => [p.year, p.jobs]));
   // The year each state last moved from behind the leader to ahead of it, if it is still ahead.
@@ -116,24 +89,12 @@ export async function loadStateJobs(): Promise<StateJobs> {
     })
     .toSorted((a, b) => a.year - b.year);
 
-  const labelled = new Set(
-    [
-      ...states.slice(0, 4),
-      ...fromStart.toSorted((a, b) => a.first.rank - b.first.rank).slice(0, 3),
-      ...byGrowth.slice(0, 2),
-      ...byGrowth.slice(-1),
-      smallest,
-    ].map((s) => s.fips),
-  );
+  const labelled = new Set([leader.fips, ...passings.map((p) => p.state.fips)]);
   return {
     states,
     firstYear,
     lastYear,
-    leader,
     passings,
-    smallest,
-    baseYear,
-    regionGrowth,
     labelled,
   };
 }

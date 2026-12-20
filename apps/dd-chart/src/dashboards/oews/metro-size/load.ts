@@ -106,9 +106,6 @@ from lake.data.bls.oews.nonmetro where ${where}`);
 export const fitted = (f: Fit, jobs: number): number =>
   Math.exp(f.intercept + f.slope * Math.log(jobs));
 
-/** What ten times the jobs goes with: "+20%". */
-export const perTenfold = (f: Fit): string => `+${String(Math.round((10 ** f.slope - 1) * 100))}%`;
-
 /** A metro's first city: "New York-Newark-Jersey City, NY-NJ" -> "New York". */
 export const firstCity = (name: string): string =>
   (name.split(",")[0] ?? name).split("-")[0] ?? name;

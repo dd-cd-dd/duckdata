@@ -7,21 +7,26 @@
   import { formatAmount, formatCompact, formatDollars, formatPercent } from "../format";
   import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { KINDS, nearest, type Band, type Costs } from "./load";
+  import { KINDS, type Band, type Costs } from "./load";
 
   let { costs }: { costs: Costs } = $props();
 
   type Reading = "dollars" | "percent";
-  const PANELS: readonly { readonly reading: Reading; readonly title: string }[] = [
-    { reading: "dollars", title: "Total loan costs, dollars" },
-    { reading: "percent", title: "As a percent of the loan" },
+  /** `steps`: about how many the y axis is cut into. */
+  const PANELS: readonly {
+    readonly reading: Reading;
+    readonly title: string;
+    readonly steps: number;
+  }[] = [
+    { reading: "dollars", title: "Total loan costs", steps: 3 },
+    { reading: "percent", title: "Costs as a share of the loan", steps: 5 },
   ];
 
   let width = $state(0);
   const wide = $derived(width >= 720);
   const panelWidth = $derived(wide ? (width - 24) / 2 : width);
-  const height = $derived(wide ? 340 : 280);
-  const pad = { top: 28, right: 92, bottom: 30, left: 48 };
+  const height = $derived(wide ? 360 : 300);
+  const pad = { top: 32, right: 84, bottom: 50, left: 44 };
 
   const drawn = $derived(
     KINDS.flatMap((k) => (costs.lines.get(k.key) ?? []).map((b) => ({ k, b }))),
@@ -31,8 +36,9 @@
       .domain([Math.min(...drawn.map((d) => d.b.from)), Math.max(...drawn.map((d) => d.b.to))])
       .range([pad.left, Math.max(pad.left + 1, panelWidth - pad.right)]),
   );
+  /** 1, 2, 5 steps; narrow, tens. */
   const xTicks = $derived(
-    [50e3, 100e3, 200e3, 500e3, 1e6, 2e6, 5e6].filter((t) => {
+    (wide ? [50e3, 100e3, 200e3, 500e3, 1e6, 2e6, 5e6] : [50e3, 500e3, 5e6]).filter((t) => {
       const [lo, hi] = x.domain();
       return lo !== undefined && hi !== undefined && t >= lo && t <= hi;
     }),
@@ -87,12 +93,24 @@
     over = reading;
   }
 
-  /** Each type's name at the end of its median line, pushed apart where two are within a line. */
+  /**
+   * Each type's name at the end of its median line, pushed apart where two are within a line. Beside
+   * a line that goes on further, it sits a little high, clear of it.
+   */
   function labels(reading: Reading) {
     const yy = y[reading];
+    const end = Math.max(...drawn.map((d) => d.b.amount));
     const placed = KINDS.flatMap((k) => {
       const last = costs.lines.get(k.key)?.at(-1);
-      return last === undefined ? [] : [{ k, x: x(last.amount) + 6, y: yy(last[reading].mid) }];
+      return last === undefined
+        ? []
+        : [
+            {
+              k,
+              x: x(last.amount) + 6,
+              y: yy(last[reading].mid) - (last.amount < end ? 6 : 0),
+            },
+          ];
     }).toSorted((a, b) => a.y - b.y);
     for (let i = 1; i < placed.length; i++) {
       const [above, here] = [placed[i - 1], placed[i]];
@@ -101,24 +119,6 @@
     }
     return placed;
   }
-
-  /**
-   * The dollars a conventional loan would cost if its costs kept the share they take of a $100k
-   * loan: the curve the flat-ish lines are read against, cut where it leaves the panel's top.
-   */
-  const pace = $derived.by(() => {
-    const at = nearest(costs.lines.get("conventional") ?? [], 100_000);
-    const yy = y.dollars;
-    if (at === undefined) return undefined;
-    const rate = at.dollars.mid / at.amount;
-    const [lo = at.amount, hi = at.amount] = x.domain();
-    const top = Math.min(hi, (yy.domain()[1] ?? 0) / rate);
-    const steps = Array.from({ length: 41 }, (_, i) => lo * (top / lo) ** (i / 40));
-    return {
-      d: `M${steps.map((a) => `${x(a).toFixed(1)},${yy(a * rate).toFixed(1)}`).join("L")}`,
-      end: { x: x(top), y: yy(top * rate) },
-    };
-  });
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -145,10 +145,8 @@
             }}
             onblur={() => (active = undefined)}
           >
-            <text x={pad.left} y={12} font-size="12" font-weight="600" fill={ink.primary}
-              >{panel.title}</text
-            >
-            {#each yy.ticks(5) as t (t)}
+            <text x="0" y="12" class="axis-title">{panel.title}</text>
+            {#each yy.ticks(panel.steps) as t (t)}
               <line
                 x1={pad.left}
                 x2={panelWidth - pad.right}
@@ -156,13 +154,8 @@
                 y2={yy(t)}
                 stroke={t === 0 ? ink.axis : ink.hairline}
               />
-              <text
-                x={pad.left - 6}
-                y={yy(t)}
-                dy="0.32em"
-                text-anchor="end"
-                font-size="11"
-                fill={ink.secondary}>{tickLabel(panel.reading, t)}</text
+              <text x={pad.left - 6} y={yy(t)} dy="0.32em" text-anchor="end" class="tick"
+                >{tickLabel(panel.reading, t)}</text
               >
             {/each}
             {#each xTicks as t (t)}
@@ -173,38 +166,16 @@
                 y2={height - pad.bottom + 4}
                 stroke={ink.axis}
               />
-              <text
-                x={x(t)}
-                y={height - pad.bottom + 16}
-                text-anchor="middle"
-                font-size="11"
-                fill={ink.secondary}>{formatAmount(t)}</text
+              <text x={x(t)} y={height - pad.bottom + 18} text-anchor="middle" class="tick"
+                >{formatAmount(t)}</text
               >
             {/each}
             <text
-              x={panelWidth - pad.right}
-              y={height - 2}
-              text-anchor="end"
-              font-size="11"
-              fill={ink.secondary}>Loan amount</text
+              x={(pad.left + panelWidth - pad.right) / 2}
+              y={height - 6}
+              text-anchor="middle"
+              class="axis-title">Loan amount</text
             >
-            {#if pace && panel.reading === "dollars"}
-              <path
-                d={pace.d}
-                fill="none"
-                stroke={ink.mixed}
-                stroke-width="1.5"
-                stroke-dasharray="4 3"
-              />
-              <text
-                x={pace.end.x - 6}
-                y={pace.end.y + 4}
-                dy="0.71em"
-                text-anchor="end"
-                font-size="11"
-                fill={ink.secondary}>If costs kept pace with the loan</text
-              >
-            {/if}
             {#each KINDS as k (k.key)}
               <path
                 d={path(panel.reading, costs.lines.get(k.key) ?? [])}
@@ -215,7 +186,9 @@
               />
             {/each}
             {#each labels(panel.reading) as l (l.k.key)}
-              <text x={l.x} y={l.y} dy="0.32em" font-size="12" fill={ink.primary}>{l.k.label}</text>
+              <text x={l.x} y={l.y} dy="0.32em" class="mark-label" fill={ink.primary}
+                >{l.k.label}</text
+              >
             {/each}
             {#if shown}
               <line

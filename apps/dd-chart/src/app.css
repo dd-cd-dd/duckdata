@@ -107,3 +107,25 @@
     font-family: var(--font-chart);
   }
 }
+
+/* The text inside a chart, SVG or HTML, in the sizes of font.ts: what an axis measures, its ticks (and
+   a heatmap's row and column names), and the names and values beside marks. Utilities override them;
+   SVG presentation attributes do not, so a mark label alone takes its fill from the chart. */
+@layer components {
+  .axis-title {
+    font-size: var(--axis-title-size);
+    font-weight: 600;
+    fill: var(--ink);
+    color: var(--ink);
+  }
+  .tick {
+    font-size: var(--tick-size);
+    font-weight: 400;
+    fill: var(--ink-secondary);
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .mark-label {
+    font-size: var(--mark-label-size);
+  }
+}

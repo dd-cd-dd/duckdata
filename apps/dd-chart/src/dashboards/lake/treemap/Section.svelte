@@ -1,22 +1,13 @@
 <script lang="ts">
-  import { hierarchy, type HierarchyNode } from "d3-hierarchy";
+  import { hierarchy } from "d3-hierarchy";
   import { tick } from "svelte";
   import { focus } from "../focus.svelte";
-  import { formatCount, formatShare } from "../format";
   import Frame from "../Frame.svelte";
-  import { relative, resolve, scopeOf, within, type Lake } from "../hierarchy";
+  import { resolve, scopeOf, within, type Lake } from "../hierarchy";
   import RadioGroup from "../RadioGroup.svelte";
-  import { COPY } from "../ui";
+  import { COPY, inlineNote } from "../ui";
   import Chart from "./Chart.svelte";
-  import {
-    buildTree,
-    METRIC_ORDER,
-    METRICS,
-    valueOf,
-    viewLabel,
-    type Metric,
-    type Tile,
-  } from "./model";
+  import { buildTree, METRIC_ORDER, METRICS, valueOf, type Metric, type Tile } from "./model";
   import Ranking from "./Ranking.svelte";
 
   let { lake }: { lake: Lake } = $props();
@@ -26,8 +17,6 @@
   let metric: Metric = $state("bytes");
   /** What the pointer or keyboard focus is on, and on which side: a tile on the map, any row. */
   let pointer: { from: "map" | "list"; id: string } = $state({ from: "map", id: "" });
-  /** In-view tables with area too thin to see, as the chart laid them out. */
-  let hidden = $state(0);
   let section: HTMLElement | undefined = $state();
   let chart: HTMLElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
@@ -53,70 +42,6 @@
     while (valueOf(v) <= 0 && v.parent) v = v.parent;
     return v;
   });
-  const spec = $derived(METRICS[metric]);
-  const label = $derived(viewLabel(view));
-  const whole = $derived(valueOf(view));
-
-  const takeaway = $derived.by(() => {
-    if (whole <= 0) return "";
-    const of = (n: HierarchyNode<Tile>) =>
-      `${spec.phrase(valueOf(n))} (${formatShare(valueOf(n), whole)}`;
-    const largest = (kind: Tile["kind"], not?: HierarchyNode<Tile>) =>
-      view
-        .descendants()
-        .filter((n) => n !== view && n !== not && n.data.kind === kind && valueOf(n) > 0)
-        .reduce<HierarchyNode<Tile> | undefined>(
-          (best, n) => (best && valueOf(best) >= valueOf(n) ? best : n),
-          undefined,
-        );
-
-    // A focused table: where it ranks among the tables in view.
-    if (selected !== "") {
-      const ranked = view
-        .leaves()
-        .filter((l) => l.data.kind === "table")
-        .toSorted((a, b) => valueOf(b) - valueOf(a));
-      const index = ranked.findIndex((l) => l.data.id === selected);
-      const me = ranked[index];
-      if (me) {
-        const name = relative(me.data.id, view.data.id);
-        if (valueOf(me) <= 0)
-          return metric === "bytes"
-            ? `${name} is stored inline in the catalog, so it has no area under bytes.`
-            : `${name} has no ${spec.label.toLowerCase()}, so it has no area.`;
-        const n = index + 1;
-        const nth =
-          n === 1
-            ? "the largest"
-            : `the ${String(n)}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")} largest`;
-        return ranked.length === 1
-          ? `${name} is the only table in ${label}, at ${spec.phrase(valueOf(me))}.`
-          : `${name} is ${nth} of ${formatCount(ranked.length)} tables in ${label}, at ${of(me)}).`;
-      }
-    }
-
-    const table = largest("table");
-    if (!table) return "";
-    const head = `${relative(table.data.id, view.data.id)} is the largest table at ${of(table)} of ${label})`;
-    const dataset = view.data.kind === "group" ? largest("schema") : undefined;
-    if (!dataset) return `${head}.`;
-    const name = relative(dataset.data.id, view.data.id);
-    // A dataset that is nearly all its largest table says nothing new; name the runner-up instead.
-    if (table.parent === dataset && valueOf(table) >= 0.95 * valueOf(dataset)) {
-      const next = largest("schema", dataset);
-      return next
-        ? `${head}, almost all of ${name}, the largest dataset; next is ${relative(next.data.id, view.data.id)} at ${of(next)}).`
-        : `${head}, almost all of ${name}.`;
-    }
-    return `${head}; ${name} the largest dataset at ${of(dataset)}).`;
-  });
-
-  const inline = $derived(
-    metric === "bytes"
-      ? view.leaves().filter((l) => l.data.kind === "table" && l.data.node.totals.files === 0)
-          .length
-      : 0,
-  );
 
   // Labels wait for the tiles to stop moving after every zoom or metric change.
   const layoutKey = $derived(`${metric} ${view.data.id}`);
@@ -195,8 +120,9 @@
 </script>
 
 <Frame
-  title="Size by dataset and table"
-  deck="Each tile is a table and its area is its {spec.area}. Tiles nest by layer, source and dataset."
+  title="Which tables make up most of the lake?"
+  deck="Each tile is a table, as large as its {METRICS[metric]
+    .area}, nested by layer, source and dataset."
 >
   <div
     bind:this={section}
@@ -205,8 +131,10 @@
       if (e.target instanceof Element) lastInside = e.target;
     }}
   >
-    <p class={COPY.takeaway}>{takeaway}</p>
     <RadioGroup label="Area" options={AREAS} bind:value={metric} />
+    {#if metric === "bytes" && at.level === "table" && at.totals.files === 0}
+      <p class={COPY.caption}>{inlineNote(at.id)}</p>
+    {/if}
 
     <div class="flex flex-col gap-4 md:flex-row">
       <!-- Focusable (not tabbable) so a click on the map keeps DOM focus in the section. -->
@@ -223,7 +151,6 @@
           {pointer}
           {settled}
           {duration}
-          bind:hidden
           onhover={(id: string) => (pointer = { from: "map", id })}
           onopen={(id: string, viaKeyboard: boolean) =>
             void open(id, viaKeyboard ? "keyboard" : "pointer")}
@@ -245,21 +172,4 @@
       </div>
     </div>
   </div>
-  {#snippet notes()}
-    <p class={COPY.caption}>{spec.caption}</p>
-    {#if inline > 0}
-      <p class={COPY.note}>
-        {inline === 1
-          ? `1 table in ${label} is stored inline in the catalog, so it has no area under bytes.`
-          : `${formatCount(inline)} tables in ${label} are stored inline in the catalog, so they have no area under bytes.`}
-      </p>
-    {/if}
-    {#if hidden > 0}
-      <p class={COPY.note}>
-        {hidden === 1
-          ? `1 table is too thin to see at this level; ${view.data.kind === "schema" ? "find it in the list" : "open what holds it, or find it in the list"}.`
-          : `${formatCount(hidden)} tables are too thin to see at this level; ${view.data.kind === "schema" ? "find them in the list" : "open what holds them, or find them in the list"}.`}
-      </p>
-    {/if}
-  {/snippet}
 </Frame>

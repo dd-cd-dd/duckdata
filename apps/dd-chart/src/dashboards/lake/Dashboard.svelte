@@ -5,7 +5,6 @@
   import Files from "./files/Section.svelte";
   import FocusBar from "./FocusBar.svelte";
   import { focus } from "./focus.svelte";
-  import { formatBytes, formatCompact, formatCount, formatDate, plural } from "./format";
   import { above, buildLake, resolve, type Lake } from "./hierarchy";
   import { HATCH } from "./palette";
   import Pending from "./Pending.svelte";
@@ -25,35 +24,6 @@
     (error: unknown) => (load = { state: "failed", error: String(error) }),
   );
   const at = $derived(load.state === "ready" ? resolve(load.lake, focus.id) : undefined);
-
-  const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
-  const GLOSS: Readonly<Record<string, string>> = {
-    raw: "as landed from the source",
-    data: "analysis-ready",
-  };
-  /** Layers in pipeline order: raw, then data, then any other alphabetically. */
-  const rank = (layer: string): number => (layer === "raw" ? 0 : layer === "data" ? 1 : 2);
-
-  function summary(lake: Lake): string[] {
-    const t = lake.root.totals;
-    const names = lake.root.children
-      .map((layer) => layer.name)
-      .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    const glossed = names.map((name) => (name in GLOSS ? `${name}, ${GLOSS[name] ?? ""}` : name));
-    const last = glossed.at(-1) ?? "";
-    // "raw, as landed from the source, and data, analysis-ready": a comma closes a gloss before "and".
-    const listed =
-      glossed.length <= 1
-        ? last
-        : `${glossed.slice(0, -1).join(", ")}${glossed.length > 2 || (names.at(-2) ?? "") in GLOSS ? ", and " : " and "}${last}`;
-    const inline = lake.tables.filter((table) => table.totals.files === 0).length;
-    const date = formatDate(lake.snapshot);
-    return [
-      `${plural(t.tables, "table")} in ${plural(lake.datasets.length, "dataset")} from ${plural(lake.sources.length, "source")} (${lake.sources.join(", ")}), in ${WORDS[names.length] ?? formatCount(names.length)} ${names.length === 1 ? "layer" : "layers"}: ${listed}.`,
-      `${formatCompact(t.rows)} rows and ${plural(t.columns, "column")} in ${formatBytes(t.bytes)} of parquet across ${plural(t.files, "file")}${inline > 0 ? `; ${plural(inline, "small table")} ${inline === 1 ? "is" : "are"} stored inline in the catalog` : ""}.`,
-      ...(date === "" ? [] : [`Catalog snapshot of ${date}.`]),
-    ];
-  }
 
   // A focus change re-lays every section, and the explorer at the top changes height with it, so the
   // page holds still the section the reader acted in: the one holding the pointer's target for a
@@ -224,13 +194,10 @@
 <main class="mx-auto max-w-7xl px-4 pb-16 text-ink [overflow-anchor:none]">
   <header class="space-y-1.5 pb-3">
     <h1 class="text-2xl font-semibold">The lake</h1>
-    {#if load.state === "ready"}
-      <p class="max-w-4xl text-sm">{summary(load.lake).join(" ")}</p>
-      <p class="text-sm text-secondary">
-        Click any layer, source, dataset or table in any chart to focus the whole page on it; the
-        path in the bar goes back up, and so does Esc.
-      </p>
-    {:else if load.state === "failed"}
+    <p class="max-w-4xl text-sm">
+      The tables behind these dashboards: raw as landed from each source, data cleaned for analysis.
+    </p>
+    {#if load.state === "failed"}
       <p class={COPY.failed}>Could not read the catalog: {load.error}</p>
     {/if}
   </header>

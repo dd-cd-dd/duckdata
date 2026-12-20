@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLinear, scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink, palette } from "../../../palette";
   import { formatAmount, formatChange, formatCount } from "../format";
   import { FOCUS } from "../ui";
@@ -9,7 +10,7 @@
 
   let { comparison }: { comparison: Comparison } = $props();
   const states = $derived(comparison.states);
-  const [FROM, TO] = $derived([comparison.from.year, comparison.to.year]);
+  const [FROM, TO] = $derived([comparison.from, comparison.to]);
 
   interface Box {
     readonly x0: number;
@@ -21,8 +22,7 @@
   let width = $state(0);
   const narrow = $derived(width < 560);
   const height = $derived(narrow ? 420 : 500);
-  const pad = { top: 14, right: 18, bottom: 40, left: 46 };
-  const FONT = 11;
+  const pad = { top: 34, right: 18, bottom: 50, left: 46 };
 
   const values = $derived(states.map((s) => s.from.value));
   const changes = $derived(states.map((s) => s.change));
@@ -41,27 +41,34 @@
   /** Every dot is the same size: the states are the units, whatever their volume. */
   const R = 4.5;
 
-  const xTicks = $derived(
-    [100e3, 125e3, 150e3, 200e3, 250e3, 300e3, 400e3, 500e3, 600e3, 800e3, 1e6].filter(
-      (t) =>
-        t >= span[0] &&
-        t <= span[1] &&
-        (!narrow || [150e3, 200e3, 300e3, 400e3, 600e3].includes(t)),
-    ),
-  );
-  const yTicks = $derived(y.ticks(narrow ? 5 : 7));
+  /** Each the double of the one before. */
+  const xTicks = $derived([150e3, 300e3, 600e3].filter((t) => t >= span[0] && t <= span[1]));
+  const yTicks = $derived(y.ticks(4));
 
-  // Every dot carries its postal code, placed in the first of eight spots around it that hits no
-  // dot and no label placed before it; states with more records are placed first. With no clear
-  // spot, the least crowded one.
+  const fit = $derived.by(() => {
+    const [lo, hi] = [Math.min(...values), Math.max(...values)];
+    const at = (v: number) => comparison.fit.intercept + comparison.fit.slope * Math.log10(v);
+    return { x1: x(lo), y1: y(at(lo)), x2: x(hi), y2: y(at(hi)) };
+  });
+
+  // A dot carries its postal code in the first of eight spots around it that hits no dot and no
+  // label placed before it, off the trend line if it can be; states with more records are placed
+  // first. With no clear spot it has none.
   const labels = $derived.by(() => {
-    const w = FONT * 1.45;
-    const h = FONT;
+    const w = TEXT.markLabel * 1.45;
+    const h = TEXT.markLabel;
     const dots: Box[] = states.map((s) => {
       const [cx, cy, rr] = [x(s.from.value), y(s.change), R];
       return { x0: cx - rr, y0: cy - rr, x1: cx + rr, y1: cy + rr };
     });
     const placed: Box[] = [];
+    const trend: Box[] = Array.from({ length: 101 }, (_, i) => {
+      const [lx, ly] = [
+        fit.x1 + ((fit.x2 - fit.x1) * i) / 100,
+        fit.y1 + ((fit.y2 - fit.y1) * i) / 100,
+      ];
+      return { x0: lx - 2, y0: ly - 2, x1: lx + 2, y1: ly + 2 };
+    });
     const overlap = (a: Box, b: Box): number =>
       Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) *
       Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
@@ -83,12 +90,12 @@
       for (const [lx, ly] of spots) {
         const box = { x0: lx - w / 2, y0: ly - h / 2, x1: lx + w / 2, y1: ly + h / 2 };
         const edge = box.x0 < 0 || box.x1 > width || box.y0 < 0 || box.y1 > height - pad.bottom;
-        const cost =
-          (edge ? 1e6 : 0) +
-          [...dots, ...placed].reduce((sum, other) => sum + overlap(box, other), 0);
+        if (edge || [...dots, ...placed].some((other) => overlap(box, other) > 0)) continue;
+        const cost = trend.reduce((sum, other) => sum + overlap(box, other), 0);
         if (cost < best.cost) best = { x: lx, y: ly, cost };
         if (cost === 0) break;
       }
+      if (best.cost === Infinity) continue;
       placed.push({
         x0: best.x - w / 2,
         y0: best.y - h / 2,
@@ -98,12 +105,6 @@
       out[s.code] = { x: best.x, y: best.y };
     }
     return out;
-  });
-
-  const fit = $derived.by(() => {
-    const [lo, hi] = [Math.min(...values), Math.max(...values)];
-    const at = (v: number) => comparison.fit.intercept + comparison.fit.slope * Math.log10(v);
-    return { x1: x(lo), y1: y(at(lo)), x2: x(hi), y2: y(at(hi)) };
   });
 
   // The state under the pointer or the keyboard.
@@ -168,31 +169,29 @@
           y2={y(t)}
           stroke={t === 0 ? ink.mixed : ink.hairline}
         />
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-secondary text-[11px] tabular-nums">{formatChange(t)}</text
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{formatChange(t)}</text
         >
       {/each}
       {#each xTicks as t (t)}
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 15}
-          text-anchor="middle"
-          class="fill-secondary text-[11px] tabular-nums">{formatAmount(t)}</text
+        <line
+          x1={x(t)}
+          x2={x(t)}
+          y1={height - pad.bottom}
+          y2={height - pad.bottom + 5}
+          stroke={ink.axis}
+        />
+        <text x={x(t)} y={height - pad.bottom + 18} text-anchor="middle" class="tick"
+          >{formatAmount(t)}</text
         >
       {/each}
       <text
-        x={width - pad.right}
-        y={height - 4}
-        text-anchor="end"
-        class="fill-secondary text-[11px]">Median property value in {FROM} (log scale) →</text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 6}
+        text-anchor="middle"
+        class="axis-title">Median home value in {FROM} (log scale)</text
       >
-      <text x={pad.left + 4} y={pad.top + 10} class="fill-secondary text-[11px]"
-        >Change in records, {FROM} to {TO}</text
-      >
+      <text x="0" y="12" class="axis-title">Change in records, {FROM} to {TO}</text>
       <line {...fit} stroke={ink.mixed} stroke-width="2" stroke-linecap="round" />
       {#each states.toSorted((a, b) => b.to.records - a.to.records) as s (s.code)}
         <circle
@@ -213,7 +212,7 @@
             y={at.y}
             dy="0.35em"
             text-anchor="middle"
-            class={["text-[11px]", picked === s ? "fill-ink font-semibold" : "fill-tinted"]}
+            class={["mark-label", picked === s ? "fill-ink font-semibold" : "fill-tinted"]}
             opacity={picked && picked !== s ? 0.35 : 1}>{s.code}</text
           >
         {/if}

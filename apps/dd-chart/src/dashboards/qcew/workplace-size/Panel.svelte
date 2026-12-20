@@ -34,8 +34,8 @@
   let width = $state(0);
   const { left, right, top, bottom } = $derived(
     big
-      ? { left: 36, right: 164, top: 8, bottom: 20 }
-      : { left: 26, right: 6, top: 6, bottom: dates ? 16 : 4 },
+      ? { left: 30, right: 100, top: 10, bottom: 22 }
+      : { left: 28, right: 6, top: 8, bottom: dates ? 20 : 4 },
   );
   const n = $derived(years.length);
   const x = $derived(
@@ -121,7 +121,7 @@
           <clipPath id="{uid}-below-{r.from}"><path d={side(r.from, r.to, height)} /></clipPath>
         {/each}
       </defs>
-      <g font-size={big ? 11 : 10} fill={ink.secondary} class="tabular-nums">
+      <g>
         {#each ticks as t (t)}
           <line
             x1={left}
@@ -130,15 +130,15 @@
             y2={y(t)}
             stroke={t === 100 ? ink.axis : ink.hairline}
           />
-          {#if axis}<text x={left - 4} y={y(t) + 3.5} text-anchor="end">{t}</text>{/if}
+          {#if axis}<text x={left - 5} y={y(t) + 4} text-anchor="end" class="tick">{t}</text>{/if}
         {/each}
-        {#each !dates ? [] : big ? years.filter((yr) => yr % 5 === 0 || yr === years[n - 1]) : [years[0] ?? 0, years[n - 1] ?? 0] as yr (yr)}
+        {#each !dates ? [] : big ? years.filter((yr) => yr % (width < 480 ? 10 : 5) === 0) : [years[0] ?? 0, years[n - 1] ?? 0] as yr (yr)}
           {@const i = years.indexOf(yr)}
           <text
             x={x(i)}
             y={height - 4}
             text-anchor={big ? "middle" : i === 0 ? "start" : "end"}
-            opacity={big && yr === years[n - 1] && yr % 5 !== 0 && yr % 5 < 3 ? 0 : 1}>{yr}</text
+            class="tick">{yr}</text
           >
         {/each}
       </g>
@@ -174,7 +174,7 @@
         <text
           x={x(b - 0.5)}
           y={top + 8}
-          font-size={10}
+          class="mark-label"
           fill={ink.secondary}
           text-anchor={x(b) > width / 2 ? "end" : "start"}>{years[b]} break</text
         >
@@ -187,28 +187,35 @@
       {#if big}
         {@const e = est[shown] ?? 100}
         {@const j = jobs[shown] ?? 100}
-        <!-- Two-line labels need 34px between them: push both apart about their middle. -->
+        <!-- At a chosen year each line's label gains a second, its value. Such labels need 34px between
+          them: push both apart about their middle. -->
         {@const push = Math.max(0, 34 - Math.abs(y(e) - y(j))) / 2}
         {@const apart = e >= j ? [-push, push] : [push, -push]}
         <g
-          font-size={12}
-          class="tabular-nums"
+          class="mark-label tabular-nums"
           stroke={ink.surface}
           stroke-width={3}
           stroke-linejoin="round"
           paint-order="stroke"
         >
           <text x={x(shown) + 8} y={y(e) + 4 + (apart[0] ?? 0)} fill={ink.primary}>
-            <tspan font-weight={600}>Establishments {formatChange(e / 100 - 1, 0)}</tspan>
-            <tspan x={x(shown) + 8} dy={14} fill={ink.secondary}
-              >{formatCompact(pair.establishments[shown] ?? 0)}</tspan
-            >
+            <tspan font-weight={600}>Establishments</tspan>
+            {#if at !== undefined}
+              <tspan x={x(shown) + 8} dy={14} fill={ink.secondary}
+                >{formatCompact(pair.establishments[shown] ?? 0)}, {formatChange(
+                  e / 100 - 1,
+                  0,
+                )}</tspan
+              >
+            {/if}
           </text>
           <text x={x(shown) + 8} y={y(j) + 4 + (apart[1] ?? 0)} fill={ink.primary}>
-            <tspan font-weight={600}>Jobs {formatChange(j / 100 - 1, 0)}</tspan>
-            <tspan x={x(shown) + 8} dy={14} fill={ink.secondary}
-              >{formatCompact(pair.jobs[shown] ?? 0)}</tspan
-            >
+            <tspan font-weight={600}>Jobs</tspan>
+            {#if at !== undefined}
+              <tspan x={x(shown) + 8} dy={14} fill={ink.secondary}
+                >{formatCompact(pair.jobs[shown] ?? 0)}, {formatChange(j / 100 - 1, 0)}</tspan
+              >
+            {/if}
           </text>
         </g>
       {/if}

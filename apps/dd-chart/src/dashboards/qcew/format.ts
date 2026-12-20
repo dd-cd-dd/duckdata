@@ -74,13 +74,6 @@ export function formatShare(part: number, whole: number, digits = 0): string {
 /** A ratio: "1.73×", "4.3×" with one digit. */
 export const formatRatio = (r: number, digits = 2): string => `${r.toFixed(digits)}×`;
 
-/** "a", "a and b", "a, b and c". */
-export function formatList(items: readonly string[]): string {
-  return items.length <= 1
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
-}
-
 /** A span of years: "2008–10", "1999–2001", "2020". */
 export const formatYears = (from: number, to: number): string =>
   from === to

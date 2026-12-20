@@ -76,8 +76,6 @@ export interface Lenders {
   readonly year: number;
   /** Lenders with at least MIN_ORIGINATIONS originations, largest first. */
   readonly lenders: readonly Lender[];
-  /** Every lender that filed that year, including those left out. */
-  readonly filed: number;
 }
 
 /**
@@ -143,7 +141,7 @@ order by originated desc`,
       purchase: { decided: r.purchase_decided, denied: r.purchase_denied },
     };
   });
-  return { year: latest.year, lenders, filed: latest.filers };
+  return { year: latest.year, lenders };
 }
 
 /** The middle value of a list (0 for none). */

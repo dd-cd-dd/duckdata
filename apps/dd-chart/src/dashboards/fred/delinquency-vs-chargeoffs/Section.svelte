@@ -3,34 +3,22 @@
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Lines from "./Lines.svelte";
-  import { COLORS, GROUPS, loadYears, NAMES, tell, yearLabel, type Story, type Year } from "./load";
+  import { COLORS, GROUPS, loadYears, NAMES, yearLabel, type Year } from "./load";
   import Loop from "./Loop.svelte";
 
-  const load = loadYears().then((years) => ({ years, story: tell(years) }));
+  const load = loadYears();
   // The year under the pointer or keyboard in either chart; both charts mark it.
   let active = $state<number>();
-
-  function takeaway({ peaks: { large, other }, echo }: Story): string {
-    const p = formatPercent;
-    return [
-      `In their worst years the 100 largest banks had ${p(large.delinquency.large.delinquency)} of their mortgages delinquent (${String(large.delinquency.year)}) and wrote off ${p(large.chargeOff.large.chargeOff)} (${String(large.chargeOff.year)}), ${(large.delinquency.large.delinquency / other.delinquency.other.delinquency).toFixed(1)} and ${(large.chargeOff.large.chargeOff / other.chargeOff.other.chargeOff).toFixed(1)} times the other banks' worst of ${p(other.delinquency.other.delinquency)} and ${p(other.chargeOff.other.chargeOff)}.`,
-      echo &&
-        `They had about as many loans delinquent in ${String(echo.later.year)} (${p(echo.later.large.delinquency)}) as in ${String(echo.crest.year)} (${p(echo.crest.large.delinquency)}), yet wrote off ${p(echo.later.large.chargeOff)} against ${p(echo.crest.large.chargeOff)}.`,
-    ]
-      .filter((s) => typeof s === "string")
-      .join(" ");
-  }
 </script>
 
 <Frame
-  title="The crisis loop: delinquencies and charge-offs at large and small banks"
-  deck="Single-family mortgages held by US commercial banks, yearly averages. The loop follows each group year by year: across is the share of loans behind on payments, up is the share written off as lost. The lines give the same two rates against time. Hover or use the arrow keys for any year."
+  title="After 2008 the largest banks' mortgages went bad far more than the rest"
+  deck="Share of banks' single-family mortgages delinquent and charged off (net of recoveries), yearly averages. The loop follows both rates year by year."
   {load}
   what="the delinquency and charge-off rates"
   height="464px"
 >
-  {#snippet children({ years, story }: { years: readonly Year[]; story: Story })}
-    <p class="text-sm">{takeaway(story)}</p>
+  {#snippet children(years: readonly Year[])}
     <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary">
       {#each GROUPS as g (g)}
         <li class="inline-flex items-center gap-1.5">
@@ -44,17 +32,7 @@
       <Lines {years} bind:active />
     </div>
   {/snippet}
-  {#snippet notes({ years }: { years: readonly Year[]; story: Story })}
-    <p class="text-sm text-secondary">
-      Both paths turn clockwise: out and up as loans went bad, down as the losses were written off
-      while the arrears stayed, then back along the floor. The big banks' loop is the wide one.
-    </p>
-    <p class="text-xs text-secondary">
-      Federal Reserve, Charge-Off and Delinquency Rates on Loans and Leases at Commercial Banks
-      (FRED DRSFRMT100S, CORSFRMT100S, DRSFRMOBS, CORSFRMOBS): quarterly, seasonally adjusted,
-      today's revision of each quarter, averaged over each calendar year. Charge-offs are net of
-      recoveries, so they dip below zero when banks recover more on old losses than they write off.
-    </p>
+  {#snippet table(years: readonly Year[])}
     <TableView summary="{years.length} years">
       <thead>
         <tr>

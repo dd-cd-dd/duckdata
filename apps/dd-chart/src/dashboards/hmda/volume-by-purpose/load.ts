@@ -50,14 +50,11 @@ export const PURPOSES: readonly Purpose[] = [
     codes: ["home_improvement", "other_purpose", "not_applicable"],
   },
 ];
-export const REFINANCE = PURPOSES.findIndex((p) => p.key === "refinance");
 
 /** One activity year's originated loans, by band in PURPOSES order. */
 export interface Originations {
   readonly bands: readonly number[];
   readonly total: number;
-  /** Originations filed with loan_purpose 'not_applicable', counted in the grey band. */
-  readonly unstated: number;
 }
 
 /** A year of the filers table, and its originations once they are read. */
@@ -89,12 +86,10 @@ group by all`,
     { by: "activity_year", values: [year] },
   );
   const bands = PURPOSES.map(() => 0);
-  let unstated = 0;
   for (const row of rows) {
     const b = PURPOSES.findIndex((p) => p.codes.includes(row.purpose));
     if (b < 0) throw new Error(`${String(year)} has originations with loan_purpose ${row.purpose}`);
     bands[b] = (bands[b] ?? 0) + Number(row.n);
-    if (row.purpose === "not_applicable") unstated += Number(row.n);
   }
-  return { bands, total: bands.reduce((a, b) => a + b, 0), unstated };
+  return { bands, total: bands.reduce((a, b) => a + b, 0) };
 }

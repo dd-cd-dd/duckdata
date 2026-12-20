@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink, palette } from "../../../palette";
-  import { formatChange, formatCompact, formatMonth, formatYears } from "../format";
+  import { formatChange, formatCompact, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
   import { EMPLOYERS, HALF, NAMES, PANELS, type Employer, type Jobs } from "./load";
 
@@ -12,7 +12,7 @@
   const LINE = palette.categorical[0];
   /** Total height of the four panels' plots; each takes its share by its log range. */
   const PLOT = 520;
-  const [left, right, head, gap, bottom] = [44, 52, 22, 12, 24];
+  const [left, right, head, gap, bottom] = [44, 14, 26, 12, 24];
   let width = $state(0);
   const n = $derived(jobs.length);
   const month = (i: number) => formatMonth(jobs.first + i);
@@ -35,7 +35,7 @@
       const h = perLog * Math.log(hi / lo);
       const y0 = top + head;
       top = y0 + h + gap;
-      const count = Math.max(3, Math.round(h / 32));
+      const count = Math.max(3, Math.round(h / 45));
       const marks = scaleLinear().domain([lo, hi]).ticks(count);
       const step = (marks[1] ?? hi) - (marks[0] ?? lo);
       return {
@@ -88,10 +88,6 @@
     EMPLOYERS.map((e) => `${NAMES[e]} ${formatCompact(value(e, i))}`).join(", ");
 </script>
 
-{#snippet dot(i: number, cy: number)}
-  <circle cx={x(i)} {cy} r={4} fill={LINE} />
-{/snippet}
-
 <div bind:clientWidth={width} class="font-chart relative">
   {#if width > 0}
     <svg
@@ -120,24 +116,20 @@
           fill={ink.wash}
         />
       {/each}
-      <g font-size={11} fill={ink.secondary} class="tabular-nums">
+      <g>
         {#each years as t (t.i)}
           <line x1={x(t.i)} x2={x(t.i)} y1={plotBottom} y2={plotBottom + 4} stroke={ink.axis} />
-          <text x={x(t.i)} y={height - 6} text-anchor="middle">{t.year}</text>
+          <text x={x(t.i)} y={height - 6} text-anchor="middle" class="tick">{t.year}</text>
         {/each}
       </g>
       {#each panels as p (p.employer)}
         {@const s = jobs.series[p.employer]}
-        {@const last = s.jobs[n - 1] ?? 0}
-        <text x={left} y={p.y0 - 8} font-size={12} font-weight={600} fill={ink.primary}
-          >{NAMES[p.employer]}</text
-        >
-        <g font-size={11} fill={ink.secondary} class="tabular-nums">
-          {#each p.ticks as t (t)}
-            <text x={left - 6} y={p.y(t) + 4} text-anchor="end">{(t / 1e6).toFixed(p.digits)}M</text
-            >
-          {/each}
-        </g>
+        <text x={left} y={p.y0 - 8} class="axis-title">{NAMES[p.employer]}</text>
+        {#each p.ticks as t (t)}
+          <text x={left - 6} y={p.y(t) + 4} text-anchor="end" class="tick"
+            >{(t / 1e6).toFixed(p.digits)}M</text
+          >
+        {/each}
         <path d={path(s.jobs, p.y)} fill="none" stroke={LINE} stroke-width="1.5" />
         <path
           d={path(s.trend, p.y, HALF)}
@@ -146,68 +138,27 @@
           stroke-width={2}
           stroke-linejoin="round"
         />
-        <text
-          x={x(n - 1) + 6}
-          y={p.y(last) + 4}
-          font-size={11}
-          fill={ink.primary}
-          class="tabular-nums">{formatCompact(last)}</text
-        >
-        <g
-          font-size={11}
-          fill={ink.primary}
-          stroke={ink.surface}
-          stroke-width={3}
-          paint-order="stroke"
-        >
-          {#if p.employer === "private"}
-            {#each jobs.downturns as d (d.from)}
-              <text
-                x={x((d.from + d.to) / 2)}
-                y={p.y0 + 12}
-                fill={ink.secondary}
-                text-anchor="middle"
-                >{formatYears(
-                  Math.floor((jobs.first + d.from) / 12),
-                  Math.floor((jobs.first + d.to) / 12),
-                )}</text
-              >
-            {/each}
-            {@const c = jobs.cliff}
-            {@const [v0, v1] = [value("private", c.from), value("private", c.to)]}
-            {@render dot(c.to, p.y(v1))}
-            <text x={x(c.to) - 8} y={p.y(v1) + 4} text-anchor="end"
-              >{month(c.from).slice(0, 3)}–{month(c.to)}: {formatCompact(v1 - v0)} ({formatChange(
-                v1 / v0 - 1,
-              )})</text
+        {#if p.employer === "local"}
+          <!-- The shared proportional scale's key: this height is a 10% change in every panel. -->
+          {@const [bx, by, bh] = [x(n - 1) - 6, p.y0 + p.h, perLog * Math.log(1.1)]}
+          <path d="M{bx - 3},{by}h6M{bx},{by}v{-bh}M{bx - 3},{by - bh}h6" stroke={ink.secondary} />
+          <text
+            x={bx - 7}
+            y={by - bh / 2 + 4}
+            text-anchor="end"
+            class="mark-label"
+            fill={ink.secondary}>10%</text
+          >
+        {:else if p.employer === "federal"}
+          {#each jobs.census as peak (peak)}
+            <text
+              x={x(peak) + 6}
+              y={p.y(value("federal", peak)) + 10}
+              class="mark-label"
+              fill={ink.primary}>census</text
             >
-          {:else if p.employer === "local"}
-            <!-- The shared proportional scale's key: this height is a 10% change in every panel. -->
-            {@const [bx, by] = [x(n - 1) + 10, p.y0 + p.h]}
-            <path
-              d="M{bx - 3},{by}h6M{bx},{by}v{-perLog * Math.log(1.1)}M{bx - 3},{by -
-                perLog * Math.log(1.1)}h6"
-              stroke={ink.secondary}
-              stroke-width={1}
-              fill="none"
-            />
-            <text x={bx + 7} y={by - (perLog * Math.log(1.1)) / 2 + 4} fill={ink.secondary}
-              >10%</text
-            >
-            {@const summer = jobs.summers.at(-1)}
-            {#if summer !== undefined}
-              {@render dot(summer.jul, p.y(value("local", summer.jul)))}
-              <text x={x(summer.jul) - 8} y={p.y(value("local", summer.jul)) + 4} text-anchor="end"
-                >May–{month(summer.jul)}: {formatChange(summer.change)}</text
-              >
-            {/if}
-          {:else if p.employer === "federal"}
-            {#each jobs.census as peak (peak)}
-              {@render dot(peak, p.y(value("federal", peak)))}
-              <text x={x(peak) + 8} y={p.y(value("federal", peak)) + 4}>census</text>
-            {/each}
-          {/if}
-        </g>
+          {/each}
+        {/if}
       {/each}
 
       {#if at !== undefined}

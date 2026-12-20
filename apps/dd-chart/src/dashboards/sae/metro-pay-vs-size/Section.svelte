@@ -1,6 +1,5 @@
 <script lang="ts">
-  import type { Region } from "../areas";
-  import { formatChange, formatCount, formatDollars, formatHours, formatPercent } from "../format";
+  import { formatChange, formatCount, formatDollars, formatHours } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
@@ -14,45 +13,26 @@
     { value: "trend", label: "Against the trend, by region" },
   ];
 
-  function takeaway(d: PayVsSize): string {
-    return `In ${String(d.year)}, each doubling of a metro's jobs went with about ${formatPercent(d.perDoubling, 0)} higher average hourly pay; the median of ${formatCount(d.usCount)} U.S. metros was ${formatDollars(d.medianPay)}.`;
-  }
-
-  function caption(d: PayVsSize): string {
-    const share = (region: Region, above: boolean) => {
-      const inRegion = d.metros.filter((m) => m.region === region);
-      const n = inRegion.filter((m) => m.gap >= 0 === above).length;
-      return formatPercent(n / inRegion.length, 0);
-    };
-    const us = d.metros.filter((m) => m.region !== "Territory").toSorted((p, q) => q.gap - p.gap);
-    const [top, bottom] = [us.at(0), us.at(-1)];
-    const pr = d.metros.filter((m) => m.region === "Territory").map((m) => m.pay);
-    return [
-      `${share("West", true)} of Western metros pay more than the trend for their size, and ${share("South", false)} of Southern ones less.`,
-      top && bottom
-        ? `The extremes are ${top.short} at ${formatChange(top.gap, 0)} and ${bottom.short} at ${formatChange(bottom.gap, 0)}.`
-        : "",
-      pr.length > 0
-        ? `Puerto Rico's ${String(pr.length)} metros, left out of the trend, pay ${formatDollars(Math.min(...pr))} to ${formatDollars(Math.max(...pr))}.`
-        : "",
-      "These are averages over every private job, so a metro's mix of industries and occupations moves them as much as its size does, and they are not adjusted for living costs.",
-    ]
-      .filter((t) => t !== "")
-      .join(" ");
-  }
+  const load = loadPayVsSize();
+  let year = $state("the latest year");
+  load.then(
+    (d) => (year = String(d.year)),
+    () => undefined,
+  );
 </script>
 
 <Section
-  title="Bigger metros pay more per hour"
+  title={view === "size"
+    ? "Bigger metros pay more per hour"
+    : "For their size, Western metros pay more and Southern ones less"}
   deck={view === "size"
-    ? "Each dot is a metro: further right has more jobs, higher pays more per hour on average across all private employees (both on log scales). The line is the trend through the U.S. metros."
-    : "Each dot is a metro, placed by how far its hourly pay sits above or below what the trend predicts for a metro of its size, one row per Census region of its first-named state."}
-  load={loadPayVsSize()}
+    ? `Each dot is a metro, by its nonfarm jobs and the average hourly pay of its private-sector employees in ${year}, on log scales. The line is the trend, Puerto Rico left out.`
+    : `Each dot is a metro, by how far its average hourly pay in ${year} sits above or below the trend for a metro with its number of jobs.`}
+  {load}
   reading="metro jobs and pay"
   height="h-[480px] sm:h-[560px]"
 >
   {#snippet children(data: PayVsSize)}
-    <p class="text-sm">{takeaway(data)}</p>
     <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
       <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <legend class="float-left mr-1 text-secondary">Show</legend>
@@ -77,8 +57,7 @@
     </div>
     <Chart {data} {view} />
   {/snippet}
-  {#snippet notes(data: PayVsSize)}
-    <p class="text-sm text-secondary">{caption(data)}</p>
+  {#snippet table(data: PayVsSize)}
     <TableView summary="{formatCount(data.metros.length)} metros">
       <thead class={TABLE.head}>
         <tr>

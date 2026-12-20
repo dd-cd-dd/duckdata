@@ -13,7 +13,7 @@
   const id = $props.id();
   let width = $state(0);
   const height = 400;
-  const [top, bottom, left, right] = [12, 40, 44, 12];
+  const [top, bottom, left, right] = [32, 44, 36, 12];
   const last = $derived(lines.years.length - 1);
   const xEnd = $derived(Math.max(left + 1, width - right));
   const x = $derived(
@@ -71,7 +71,7 @@
     for (const s of [...lines.sectors].sort((a, b) => moved(b) - moved(a))) {
       const [cx, cy] = end(s);
       const own = lines.sectors.indexOf(s);
-      const w = s.short.length * 6.2;
+      const w = s.short.length * 5.7;
       const spots: readonly { anchor: "start" | "end"; x: number; y: number; box: Box }[] = [
         { anchor: "start", x: cx + 8, y: cy + 4, box: [cx + 7, cy - 7, cx + 9 + w, cy + 6] },
         { anchor: "end", x: cx - 8, y: cy + 4, box: [cx - 9 - w, cy - 7, cx - 7, cy + 6] },
@@ -177,23 +177,19 @@
     onfocus={() => (active ??= byShare.at(-1))}
     onblur={() => (active = undefined)}
   >
-    <g font-size={11} fill={ink.secondary} class="tabular-nums">
-      {#each y.ticks(5) as t (t)}
+    <g class="tick">
+      {#each y.ticks(3) as t (t)}
         <line x1={left} x2={xEnd} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
         <text x={left - 6} y={y(t) + 4} text-anchor="end">{Math.round(t * 100)}%</text>
       {/each}
-      {#each x.ticks(8) as t (t)}
+      {#each x.ticks(width < 520 ? 4 : 8) as t (t)}
         <text x={x(t)} y={height - bottom + 16} text-anchor="middle">{Math.round(t * 100)}%</text>
       {/each}
-      <text x={(left + xEnd) / 2} y={height - 4} text-anchor="middle"
-        >Women's share of the supersector's jobs</text
-      >
-      <text transform="translate(11 {(top + height - bottom) / 2}) rotate(-90)" text-anchor="middle"
-        >Share of all jobs</text
-      >
     </g>
-    <line x1={x(0.5)} x2={x(0.5)} y1={top} y2={y.range()[0]} stroke={ink.secondary} />
-    <text x={x(0.5) + 4} y={top + 10} font-size={11} fill={ink.secondary}>half</text>
+    <text x={(left + xEnd) / 2} y={height - 4} text-anchor="middle" class="axis-title"
+      >Women's share of the sector's jobs</text
+    >
+    <text x="0" y="12" class="axis-title">Sector's share of all jobs</text>
 
     {#each lines.sectors as s (s.code)}
       {@const faded = active !== undefined && active !== s}
@@ -240,7 +236,7 @@
         <circle cx={end(s)[0]} cy={end(s)[1]} r={4} fill={YELLOW} />
       </g>
     {/each}
-    <g font-size={11} fill={ink.primary}>
+    <g class="mark-label" fill={ink.primary}>
       {#each labels as l (l.code)}
         <text
           x={l.x}

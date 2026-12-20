@@ -22,13 +22,13 @@
 
   let width = $state(0);
   const narrow = $derived(width < 720);
-  const pad = $derived({ left: 36, right: narrow ? 44 : 76, top: 56, bottom: 34 });
+  const pad = $derived({ left: 36, right: narrow ? 44 : 76, top: 76, bottom: 46 });
   const plotW = $derived(Math.max(0, width - pad.left - pad.right));
   const plotH = $derived(Math.round(Math.min(540, Math.max(360, plotW * 0.48))));
   const height = $derived(pad.top + plotH + pad.bottom);
   /** Height of the top margin's bars and width of the side margin's. */
-  const TOP = $derived(pad.top - 14);
-  const SIDE = $derived(pad.right - 8);
+  const TOP = 42;
+  const SIDE = $derived(pad.right - 18);
 
   // Square edges: month m spans x(m) to x(m + 1); quarter q spans y(q + 1) to y(q).
   const x = $derived(
@@ -67,6 +67,11 @@
       ? undefined
       : [...grid.months].find(([, c]) => total(c) === monthScale.broken)?.[0],
   );
+  /** The margins' one tick: the largest 1, 2 or 5 times a power of ten that fits. */
+  function round(peak: number): number {
+    const unit = 10 ** Math.floor(Math.log10(peak));
+    return unit * (peak >= 5 * unit ? 5 : peak >= 2 * unit ? 2 : 1);
+  }
   const peakQuarter = $derived(Math.max(1, ...[...grid.quarters.values()].map(total)));
 
   let canvas = $state.raw<HTMLCanvasElement>();
@@ -126,7 +131,7 @@
 
   const yearTicks = $derived.by(() => {
     const [first, last] = [FIRST_MONTH / 12, Math.floor(grid.lastMonth / 12)];
-    const step = plotW < 560 ? 4 : 2;
+    const step = plotW < 560 ? 5 : 2;
     return Array.from(
       { length: Math.floor((last - first) / step) + 1 },
       (_, i) => first + i * step,
@@ -204,37 +209,46 @@
       }}
       onpointerleave={() => (cursor = undefined)}
     >
-      <g transform="translate({pad.left},{pad.top})" font-size="11" fill={ink.secondary}>
+      <g transform="translate({pad.left},{pad.top})">
         <line x1="0" x2={plotW} y1={plotH + 0.5} y2={plotH + 0.5} stroke={ink.axis} />
         <line x1="0" x2={plotW} y1="-3.5" y2="-3.5" stroke={ink.axis} />
         <line x1={plotW + 3.5} x2={plotW + 3.5} y1="0" y2={plotH} stroke={ink.axis} />
         {#each yearTicks as t (t)}
           <line x1={x(t * 12)} x2={x(t * 12)} y1={plotH} y2={plotH + 4} stroke={ink.axis} />
-          <text x={x(t * 12)} y={plotH + 16} text-anchor="middle">{t}</text>
+          <text x={x(t * 12)} y={plotH + 18} text-anchor="middle" class="tick">{t}</text>
         {/each}
         {#each periodTicks as t (t)}
           <line x1="-4" x2="0" y1={y(t * 4)} y2={y(t * 4)} stroke={ink.axis} />
-          <text x="-7" y={y(t * 4)} dy="0.32em" text-anchor="end">{t}</text>
+          <text x="-7" y={y(t * 4)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
         {/each}
-        <text x={plotW} y={plotH + 30} text-anchor="end">month published →</text>
-        <text x="-7" y={-TOP - 6} dy="0.71em" text-anchor="end">rows</text>
-        <text x="-7" y={-TOP - 6} dy="1.81em" text-anchor="end"
-          >{formatCompact(monthScale.peak)}</text
+        <text x={plotW / 2} y={plotH + 41} text-anchor="middle" class="axis-title"
+          >Month published</text
         >
-        <text x={plotW + 6} y={plotH + 16}>{formatCompact(peakQuarter)}</text>
-        <text x={plotW + 6} y={plotH + 30}>rows</text>
-        <text x="6" y="6" dy="0.71em" fill={ink.secondary}>↑ quarter the row describes</text>
+        <text x="8" y="18" class="axis-title">Quarter described</text>
+        <!-- Each margin's scale: one round count, at its height and its width. -->
+        {#each [round(monthScale.peak)] as t (t)}
+          {@const ty = -4 - (TOP * t) / monthScale.peak}
+          <line x1="-4" x2="0" y1={ty} y2={ty} stroke={ink.axis} />
+          <text x="-7" y={ty} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text>
+        {/each}
+        <text x={-pad.left} y={14 - pad.top} class="axis-title">Rows</text>
+        {#each [round(peakQuarter)] as t (t)}
+          {@const tx = plotW + 4 + (SIDE * t) / peakQuarter}
+          <line x1={tx} x2={tx} y1={plotH} y2={plotH + 4} stroke={ink.axis} />
+          <text x={tx} y={plotH + 18} text-anchor="middle" class="tick">{formatCompact(t)}</text>
+        {/each}
+        <text x={plotW + pad.right} y={plotH + 41} text-anchor="end" class="axis-title">Rows</text>
         {#if brokenMonth !== undefined}
           {@const bx = x(brokenMonth + 1) + 4}
           <text
-            x={bx > plotW - 120 ? x(brokenMonth) - 4 : bx}
-            y={-TOP - 4}
+            x={bx > plotW - 40 ? x(brokenMonth) - 4 : bx}
+            y={-TOP - 6}
             dy="0.71em"
-            text-anchor={bx > plotW - 120 ? "end" : "start"}
-            font-size="10"
+            text-anchor={bx > plotW - 40 ? "end" : "start"}
+            class="tick"
             paint-order="stroke"
             stroke={ink.surface}
-            stroke-width="3">{formatMonth(brokenMonth)}: {formatCompact(monthScale.broken)}</text
+            stroke-width="3">{formatCompact(monthScale.broken)}</text
           >
         {/if}
         {#if cursor}
@@ -304,7 +318,7 @@
     <div class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 pl-9 text-xs text-secondary">
       <span class="inline-flex items-center gap-1.5">
         rows per square
-        <svg width="132" height="22" aria-hidden="true">
+        <svg width="140" height="24" aria-hidden="true">
           <defs>
             <linearGradient id="fred-vintage-map-ramp">
               {#each RAMP as c, i (c)}
@@ -316,10 +330,9 @@
           {#each legendTicks as t (t)}
             <text
               x={4 + (124 * Math.log(t)) / Math.log(most)}
-              y="20"
-              font-size="10"
+              y="21"
               text-anchor="middle"
-              fill={ink.secondary}>{formatCompact(t)}</text
+              class="tick">{formatCompact(t)}</text
             >
           {/each}
         </svg>

@@ -10,7 +10,6 @@
   import Tip from "../Tip.svelte";
   import { TIP, nodeFacts } from "../ui";
   import {
-    FONT_SIZE,
     LINE_HEIGHT,
     clusters,
     enclosing,
@@ -19,12 +18,8 @@
     type Candidate,
   } from "./layout";
   import {
-    RATIO_TICKS,
     bubbleRadius,
-    formatLakeRatio,
-    formatSavedTick,
     labelCandidates,
-    labelDetail,
     type CompressionPoint,
     type LakeTotals,
     type Mode,
@@ -56,7 +51,6 @@
   } = $props();
 
   const context = getChartContext<CompressionPoint>();
-  const yTicks = RATIO_TICKS.map((r) => 1 - 1 / r);
 
   // Our own typed scales over the Chart's exact domains (LayerChart does not nice() them), for the
   // marks, the rings and label placement in plot pixels.
@@ -76,17 +70,13 @@
   );
   const hovered = $derived(circles.find((c) => c.point === context.tooltip.data));
   const ringed = $derived(circles.find((c) => c.key === selected));
-  const lakeLabel = $derived(`whole lake ${formatLakeRatio(lake.ratio)}`);
+  const lakeLabel = $derived(`Whole lake ${formatShare(lake.saved, 1)}`);
   const visible = $derived(circles.filter((c) => member(c.point)));
   // Outside the scope: drawn faded, in grey, and still hoverable, so labels keep off them too.
   const faded = $derived(circles.filter((c) => !member(c.point)));
   const lakeY = $derived(ys(lake.saved));
   const lakeBox = $derived(placeReference(visible, faded, lakeLabel, lakeY, context.width));
   const name = (p: CompressionPoint) => relative(p.key, scope.id);
-  const range = (values: readonly number[], format: (n: number) => string) => {
-    const [lo, hi] = [format(Math.min(...values)), format(Math.max(...values))];
-    return lo === hi ? lo : `${lo}–${hi}`;
-  };
   const candidates = $derived(labelCandidates(drawn, mode, scope, selected));
   const singles = $derived(
     candidates.flatMap(({ point: p, need }): Candidate[] => {
@@ -97,14 +87,13 @@
               ...c,
               members: [c.key],
               name: name(p),
-              detail: labelDetail(p),
               need,
             },
           ]
         : [];
     }),
   );
-  // A tight cluster of one dataset's tables gets one label with its ranges when no member could be
+  // A tight cluster of one dataset's tables gets one label when no member could be
   // labelled alone: by their shared name prefix (the yearly OEWS dumps oesm11all … oesm25all), or
   // else by the dataset (data.ffiec.hmda's 1–2 GB tables). Only clusters with a candidate in them,
   // in candidate order; a focused dataset labels its own tables, so there only prefixes count. The
@@ -160,13 +149,6 @@
                       ? `${String(k)} of ${String(siblings)} tables in ${dataset}`
                       : `${dataset} · ${String(k)} tables`
                     : `${stem} · ${k < siblings ? `${String(k)} of ${String(siblings)}` : String(k)} tables`,
-                detail: `${range(
-                  points.map((q) => q.bytes),
-                  formatBytes,
-                )} · ${range(
-                  points.map((q) => q.ratio),
-                  formatRatio,
-                )}`,
               },
             ];
           }),
@@ -267,16 +249,21 @@
     rule
     ticks={[...xTicks]}
     format={formatBytesShort}
-    label="On disk (log scale)"
+    classes={{ tickLabel: "tick" }}
+    tickLabelProps={{ dy: 11 }}
   />
   <Axis
     placement="left"
     grid
     rule
-    ticks={yTicks}
-    format={formatSavedTick}
-    label="Saved by Snappy · ratio"
+    ticks={[0, 0.25, 0.5, 0.75, 1]}
+    format={(share: number) => formatShare(share, 1)}
+    classes={{ tickLabel: "tick" }}
   />
+  <text x={context.width / 2} y={context.height + 40} text-anchor="middle" class="axis-title"
+    >Size on disk (log scale)</text
+  >
+  <text x={-context.padding.left} y="-16" class="axis-title">Share saved by Snappy</text>
   <AnnotationLine y={lake.saved} props={{ line: { stroke: INK.mixed, strokeWidth: 1 } }} />
   <!-- Bubbles outside the scope are grey context, under the coloured ones. -->
   {#each [...faded, ...visible] as c (c.key)}
@@ -312,7 +299,7 @@
   <text
     x={lakeBox.x}
     y={lakeBox.y + LINE_HEIGHT - 3}
-    font-size={FONT_SIZE}
+    class="mark-label"
     fill={INK.secondary}
     paint-order="stroke"
     stroke={INK.surface}
@@ -330,19 +317,17 @@
     <text
       data-label={l.key}
       x={l.x}
-      y={l.y}
+      y={l.y + LINE_HEIGHT - 3}
       text-anchor={l.anchor}
-      font-size={FONT_SIZE}
+      class="mark-label"
+      font-weight="600"
       fill={INK.primary}
       paint-order="stroke"
       stroke={INK.surface}
       stroke-width="3"
       stroke-linejoin="round"
-      pointer-events="none"
+      pointer-events="none">{l.name}</text
     >
-      <tspan x={l.x} dy={LINE_HEIGHT - 3} font-weight="600">{l.name}</tspan>
-      <tspan x={l.x} dy={LINE_HEIGHT} fill={INK.secondary}>{l.detail}</tspan>
-    </text>
   {/each}
 </Svg>
 <Tooltip.Root x="data" y="data" xOffset={12} yOffset={12} classes={TIP}>

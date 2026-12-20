@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ink } from "../../../palette";
   import { MARKED } from "../marked.svelte";
-  import { formatChange, formatCount, formatPercent, formatShare } from "../format";
+  import { formatChange, formatCount, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { HEIGHT, WIDTH, type Atlas, type Comparison, type County, type Figure } from "./load";
   import { BARS, DOWN, SPLIT, UP, binColor, colorOf, type Model } from "./model";
@@ -44,7 +44,7 @@
   }
 
   // Histogram geometry, in pixels of its own width.
-  const H = { top: 30, plot: 84, axis: 30, gap: 6 } as const;
+  const H = { top: 30, plot: 84, axis: 20, gap: 6 } as const;
   const histWidth = $derived(Math.min(width, 640));
   const unit = $derived((histWidth - 2 * H.gap) / BARS);
   const xOfBar = (i: number) => i * unit + (i === 0 ? 0 : i === BARS - 1 ? 2 * H.gap : H.gap);
@@ -52,7 +52,6 @@
   const tallest = $derived(Math.max(1, ...model.bins));
   const yOf = (n: number) => H.top + H.plot - (n / tallest) * H.plot;
   const zero = $derived(xOfEdge(0));
-  const comparable = $derived(model.counted.length);
   const tickEvery = $derived(histWidth < 480 ? 2 : 1);
 
   const figure = (f: Figure) =>
@@ -152,17 +151,11 @@
       role="group"
       aria-label="Counties by change in jobs, coloured as on the map"
     >
-      <text x={zero - 6} y={12} text-anchor="end" class="fill-ink text-[12px]"
-        >{formatCount(model.fewer)}{histWidth < 480 ? "" : " counties"} ({formatShare(
-          model.fewer,
-          comparable,
-        )}) fewer jobs</text
+      <text x={zero - 6} y={12} text-anchor="end" class="mark-label" fill={ink.primary}
+        >{formatCount(model.fewer)} with fewer jobs</text
       >
-      <text x={zero + 6} y={12} class="fill-ink text-[12px]"
-        >{formatCount(comparable - model.fewer)} ({formatShare(
-          comparable - model.fewer,
-          comparable,
-        )}) more</text
+      <text x={zero + 6} y={12} class="mark-label" fill={ink.primary}
+        >{formatCount(model.counted.length - model.fewer)} with more</text
       >
       <line x1={zero} x2={zero} y1={2} y2={H.top + H.plot} stroke={ink.primary} />
       {#each model.bins as n, i (i)}
@@ -189,35 +182,28 @@
         />
       {/each}
       <line x1={0} x2={histWidth} y1={H.top + H.plot} y2={H.top + H.plot} stroke={ink.axis} />
-      {#each Array.from({ length: DOWN + UP + 1 }, (_, j) => j - DOWN) as k (k)}
-        {#if k % tickEvery === 0 || k === -DOWN}
-          <text
-            x={xOfEdge(k)}
-            y={H.top + H.plot + 14}
-            text-anchor="middle"
-            class="fill-secondary text-[11px] tabular-nums">{tick(k * model.step)}</text
+      <!-- The end bars hold everything past the scale, so they take a label of their own in place of
+        the edge beside them; nothing falls below -100%. -->
+      {#each Array.from({ length: DOWN + UP - 1 }, (_, j) => j - DOWN + 1) as k (k)}
+        {#if k % tickEvery === 0 && k * model.step >= -1}
+          <text x={xOfEdge(k)} y={H.top + H.plot + 16} text-anchor="middle" class="tick"
+            >{tick(k * model.step)}</text
           >
         {/if}
       {/each}
       {#if DOWN * model.step < 1}
-        <text
-          x={xOfBar(0) + unit / 2}
-          y={H.top + H.plot + 27}
-          text-anchor="start"
-          class="fill-secondary text-[11px]">beyond</text
-        >
+        <text x={0} y={H.top + H.plot + 16} class="tick">&lt;{tick(-DOWN * model.step)}</text>
       {/if}
-      <text
-        x={xOfBar(BARS - 1) + unit / 2}
-        y={H.top + H.plot + 27}
-        text-anchor="end"
-        class="fill-secondary text-[11px]">beyond</text
+      <text x={histWidth} y={H.top + H.plot + 16} text-anchor="end" class="tick"
+        >&gt;{tick(UP * model.step)}</text
       >
     </svg>
-    <p class="h-4 text-xs text-secondary">
-      {bar === undefined
-        ? "Point at a bar to pick out its counties on the map."
-        : `${describe(bar)}.`}
-    </p>
+    {#if bar !== undefined}
+      <Tip
+        title={describe(bar)}
+        left={Math.max(0, Math.min(xOfBar(bar), width - 264))}
+        bottom={H.top + H.plot + H.axis + 4}
+      />
+    {/if}
   {/if}
 </div>

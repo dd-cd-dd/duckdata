@@ -31,7 +31,7 @@
   const lines = $derived.by((): Line[] => {
     const groups: readonly (readonly [string, readonly Sector[]])[] = [
       ["", [seasons.total]],
-      ["Swing more than the total, in order of when they peak", seasons.bigger],
+      ["Swing more than the total, by when they peak", seasons.bigger],
       ["Swing less than the total", seasons.smaller],
     ];
     const out: Line[] = [];
@@ -65,8 +65,8 @@
 
   let width = $state(0);
   const narrow = $derived(width < 760);
-  const labelWidth = $derived(narrow ? 150 : 270);
-  const swingWidth = $derived(narrow ? 100 : 170);
+  const labelWidth = $derived(narrow ? 128 : 270);
+  const swingWidth = $derived(narrow ? 84 : 170);
   /** The longest swing bar; the rest of its column holds the label. */
   const barMax = $derived(swingWidth - 48);
 
@@ -77,7 +77,7 @@
   const y = $derived(
     scaleLinear()
       .domain([Math.min(0, ...changes), Math.max(0, ...changes)])
-      .range([STRIP - 14, 12]),
+      .range([STRIP - 15, 14]),
   );
   const col = $derived(stripWidth / 12);
   const bar = $derived(Math.max(0, Math.min(14, (col - (col < 14 ? 2 : 6)) / 2)));
@@ -126,7 +126,7 @@
 </script>
 
 <div class="font-chart space-y-2">
-  <Key label="Unadjusted against adjusted jobs:" scale={SEASON} />
+  <Key scale={SEASON} />
 
   <div class="relative" bind:clientWidth={width}>
     {#each fields as field (field.y)}
@@ -159,7 +159,7 @@
     >
       <div class="contents" aria-hidden="true">
         <span class="h-[96px] pr-2 leading-snug">
-          <span class="font-semibold">{label(seasons.total)}</span>, change from the month before
+          <span class="axis-title block">Monthly change in nonfarm jobs</span>
           <span class="mt-1 flex flex-wrap gap-x-3 text-secondary">
             <span class="inline-flex items-center gap-1"
               ><span
@@ -169,7 +169,7 @@
             >
             <span class="inline-flex items-center gap-1"
               ><span class="inline-block size-2.5" style:background-color={ink.primary}
-              ></span>adjusted, as in the news</span
+              ></span>adjusted</span
             >
           </span>
         </span>
@@ -212,15 +212,14 @@
                      from its own small bar when the two point opposite ways. -->
                   {@const side = Math.sign(adjusted) === Math.sign(raw) ? adjusted : raw}
                   <text
-                    class="pointer-events-none tabular-nums"
+                    class="mark-label pointer-events-none tabular-nums"
                     x={x - 1}
-                    y={raw < 0 ? y(raw) + 11 : y(raw) - 3}
+                    y={raw < 0 ? y(raw) + 12 : y(raw) - 3}
                     text-anchor="end"
-                    font-size="10"
                     fill={ink.primary}>{formatJobsChange(raw)}</text
                   >
                   <text
-                    class="pointer-events-none tabular-nums"
+                    class="mark-label pointer-events-none tabular-nums"
                     x={x + 1}
                     y={side === raw
                       ? raw < 0
@@ -229,7 +228,6 @@
                       : adjusted < 0
                         ? y(adjusted) + 11
                         : y(adjusted) - 3}
-                    font-size="10"
                     fill={ink.primary}>{formatJobsChange(adjusted)}</text
                   >
                 {/if}
@@ -241,16 +239,13 @@
       </div>
       <div role="row" class="contents">
         <span role="columnheader"></span>
-        {#each MONTHS as month (month)}
-          <span
-            role="columnheader"
-            aria-label={month}
-            class="h-4 text-center leading-4 text-secondary"
-            >{narrow ? month.slice(0, 1) : month.slice(0, 3)}</span
+        {#each MONTHS as month, c (month)}
+          <span role="columnheader" aria-label={month} class="tick h-4 text-center leading-4"
+            >{!narrow ? month.slice(0, 3) : c % 3 === 0 ? month.slice(0, 1) : ""}</span
           >
         {/each}
-        <span role="columnheader" class="h-4 truncate pl-2 leading-4 text-secondary"
-          >Swing in jobs</span
+        <span role="columnheader" class="axis-title h-4 pl-2 leading-4" aria-label="Swing in jobs"
+          >{narrow ? "Swing" : "Swing in jobs"}</span
         >
       </div>
       {#each lines as line (line.kind === "row" ? line.sector.code : line.text)}

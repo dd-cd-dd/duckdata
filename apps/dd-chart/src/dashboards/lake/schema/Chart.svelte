@@ -3,7 +3,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { fade } from "svelte/transition";
   import { Chart, Layer, Tooltip, type ChartState } from "layerchart";
-  import { formatBytes, formatCompact, formatShare, plural } from "../format";
+  import { formatBytes, formatShare } from "../format";
   import { above, kindLine } from "../hierarchy";
   import { HATCH, INK } from "../palette";
   import Tip from "../Tip.svelte";
@@ -16,7 +16,6 @@
     layout,
     named,
     nullShare,
-    stat,
     type Band,
     type Icicle,
     type Node,
@@ -200,9 +199,6 @@
   const labels = $derived(columnLabels(columnBands, storage, width, height));
   /** Labels sit on a patch of the column's colour, so they read across the lines and rings they cross */
   const labelFill = $derived(columnBands[0]?.fill ?? INK.light);
-  /** Bytes as a size, or where a table with no files keeps its rows */
-  const sizeOf = (n: Node) =>
-    n.data.totals.files === 0 ? "inline in the catalog" : formatBytes(n.data.totals.bytes);
 </script>
 
 <div style:height="{height}px" class="font-chart relative">
@@ -239,7 +235,7 @@
                 : band.h >= LABEL_MIN && w >= 64}
             {@const thin = h < 4}
             <!-- A column band of one short line: its name and storage line share 13 to 19 px, so the
-                 name drops to 11 px on a 12 px line at the band's top, clear of a 1 px storage line. -->
+                 name sits on a 12 px line at the band's top, clear of a 1 px storage line. -->
             {@const tight = t.kind === "column" && band.h < 20}
             <!-- A stripe a few pixels tall cannot show a paler colour: it turns white instead. -->
             {@const hover = thin ? INK.light : band.hover}
@@ -253,7 +249,7 @@
               aria-label={describe(band, selected)}
               aria-pressed={t.kind === "column" ? selected : undefined}
               class={[
-                "group absolute flex cursor-pointer gap-2 overflow-hidden px-1.5 text-left text-[12px] leading-[13px] font-medium whitespace-nowrap text-ink",
+                "group absolute flex cursor-pointer gap-2 overflow-hidden mark-label px-1.5 text-left leading-[13px] font-medium whitespace-nowrap text-ink",
                 "bg-(--fill) [--halo:var(--fill)] hover:bg-(--hover) hover:[--halo:var(--hover)]",
                 thin
                   ? "focus-visible:bg-(--hover) focus-visible:outline-none"
@@ -294,107 +290,40 @@
               {/if}
               {#if labelled}
                 {#if t.kind === "column"}
-                  {@const c = t.column}
                   <!-- Over the storage line, haloed in the band's colour: a thin band's descenders cut it. -->
                   <span
                     class={[
-                      "relative flex min-w-0 flex-1 flex-col gap-1 [text-shadow:1px_0_var(--halo),-1px_0_var(--halo),0_1px_var(--halo),0_-1px_var(--halo)]",
+                      "relative overflow-x-clip [text-shadow:1px_0_var(--halo),-1px_0_var(--halo),0_1px_var(--halo),0_-1px_var(--halo)]",
                       tight && "-mt-px leading-3",
-                    ]}
+                    ]}>{t.column.name}</span
                   >
-                    <span class="flex min-w-0 items-baseline gap-2">
-                      <span class={["truncate font-mono", tight && "text-[11px]"]}>{c.name}</span>
-                      {#if c.partitionKey}
-                        <span class="shrink-0 text-[10px] text-tinted uppercase">partition</span>
-                      {/if}
-                      <span class="ml-auto shrink-0 font-mono text-[11px] font-normal text-tinted"
-                        >{c.type}</span
-                      >
-                    </span>
-                    {#if h >= 32 && (c.min.kind === "value" || c.max.kind === "value")}
-                      <span class="truncate font-mono text-[11px] font-normal text-tinted"
-                        >{stat(c.min) === stat(c.max)
-                          ? stat(c.min)
-                          : `${stat(c.min)} – ${stat(c.max)}`}</span
-                      >
-                    {/if}
-                  </span>
                 {:else if band.isFocus}
-                  {@const n = t.node.data}
-                  <span class="flex min-w-0 flex-col gap-1 py-1 whitespace-normal">
-                    <span class="text-[13px] leading-4 font-semibold break-all">{n.name}</span>
-                    <span class="font-normal text-tinted">
-                      {n.level === "table"
-                        ? plural(n.totals.columns, "column")
-                        : `${plural(n.totals.tables, "table")} · ${plural(n.totals.columns, "column")}`}
-                    </span>
-                    <span class="font-normal text-tinted">
-                      {formatCompact(n.totals.rows)} rows · {sizeOf(t.node)}
-                    </span>
-                    {#if n.id !== ""}
-                      <span
-                        class="hidden font-normal text-tinted group-hover:block group-focus-visible:block"
-                      >
-                        ↑ {named(above(n))}
-                      </span>
-                    {/if}
-                  </span>
-                {:else if t.node.data.level === "table"}
-                  {@const n = t.node.data}
-                  <span class="truncate">{n.name}</span>
-                  {#if w >= 240}
-                    <span class="ml-auto shrink-0 font-normal text-tinted tabular-nums">
-                      {w >= 400
-                        ? `${formatCompact(n.totals.rows)} rows · ${sizeOf(t.node)} · `
-                        : ""}{plural(n.totals.columns, "column")}
-                    </span>
-                  {/if}
+                  <span class="leading-4 font-semibold break-all whitespace-normal"
+                    >{t.node.data.name}</span
+                  >
                 {:else if band.summary}
-                  {@const n = t.node.data}
-                  {@const names = (t.node.children ?? []).map((c) => c.data.name)}
-                  {@const lines = Math.floor((h - 22) / 14)}
+                  {@const names = (t.node.children ?? []).map((c) => c.data.name).join(" · ")}
+                  {@const lines = Math.floor((h - 22) / 15)}
                   <span class="flex min-w-0 flex-1 flex-col gap-1">
                     <span class="flex min-w-0 items-baseline gap-2">
-                      <span class="shrink-0">{n.name}</span>
+                      <span class="shrink-0">{t.node.data.name}</span>
                       {#if lines < 1}
                         <!-- Too short for a second line: the table names run on the first. -->
                         <span
-                          class="min-w-0 flex-[1_1_0%] truncate font-mono text-[11px] font-normal text-tinted"
-                          >{names.join(" · ")}</span
+                          class="min-w-0 flex-[1_1_0%] truncate leading-[15px] font-normal text-tinted"
+                          >{names}</span
                         >
-                      {/if}
-                      {#if w >= 200}
-                        <!-- On one line the names come first: the summary keeps to tables and size. -->
-                        <span
-                          class="ml-auto shrink-0 truncate font-normal text-tinted tabular-nums"
-                        >
-                          {plural(n.totals.tables, "table")}{lines < 1
-                            ? ""
-                            : ` · ${plural(n.totals.columns, "column")}`} · {sizeOf(
-                            t.node,
-                          )}{lines >= 1 && w >= 400
-                            ? ` · comments on ${String(n.totals.commented)} of ${String(n.totals.tables)}`
-                            : ""}
-                        </span>
                       {/if}
                     </span>
                     {#if lines >= 1}
                       <span
-                        class="line-clamp-(--lines) font-mono text-[11px] leading-[14px] font-normal whitespace-normal text-tinted"
-                        style:--lines={lines}>{names.join(" · ")}</span
+                        class="line-clamp-(--lines) leading-[15px] font-normal whitespace-normal text-tinted"
+                        style:--lines={lines}>{names}</span
                       >
                     {/if}
                   </span>
                 {:else}
-                  {@const n = t.node.data}
-                  <span class="flex min-w-0 flex-col gap-0.5">
-                    <span class="truncate">{n.name}</span>
-                    {#if h >= 32 && w >= 64}
-                      <span class="truncate font-normal text-tinted"
-                        >{plural(n.totals.tables, "table")}</span
-                      >
-                    {/if}
-                  </span>
+                  <span class="truncate">{t.node.data.name}</span>
                 {/if}
               {/if}
             </button>
@@ -410,12 +339,12 @@
           <!-- The largest columns of a table too wide to name every column (see columnLabels). -->
           {#each labels as label (label.key)}
             <span
-              class="pointer-events-none absolute rounded-[2px] px-0.5 font-mono text-[11px] leading-[14px] whitespace-nowrap text-ink"
+              class="pointer-events-none absolute rounded-[2px] mark-label px-0.5 leading-[14px] whitespace-nowrap text-ink"
               style:left="{label.x}px"
               style:top="{label.y}px"
               style:background-color={labelFill}
               transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}
-              aria-hidden="true">{label.name} {label.bytes}</span
+              aria-hidden="true">{label.name}</span
             >
           {/each}
         </div>

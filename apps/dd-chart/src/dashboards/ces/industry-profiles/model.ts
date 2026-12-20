@@ -1,18 +1,18 @@
 import {
   GOVERNMENT,
-  PRIVATE,
   loadAnnual,
   pearson,
   sectorGroup,
   type AnnualRow,
   type SectorGroup,
 } from "../data";
+import { TEXT } from "../../../font";
 import { formatDollars, formatHours, formatJobs, formatPercent, formatChange } from "../format";
 
 /** The pre-pandemic year every growth figure is measured from. */
 export const BASE_YEAR = 2019;
 
-/** One industry or total private in the latest annual year, with its base-year jobs and real pay. */
+/** One industry in the latest annual year, with its base-year jobs and real pay. */
 export interface Figures {
   readonly code: string;
   readonly name: string;
@@ -39,18 +39,11 @@ export interface Profiles {
   readonly year: number;
   /** The private partition's industries that publish hours and earnings in both years. */
   readonly industries: readonly Industry[];
-  readonly total: Figures;
-  /** Jobs in partition industries with no published pay (private education, a few small ones). */
-  readonly unpaidJobs: number;
-  /** The latest year's real earnings average 11 months (October 2025 was never collected). */
-  readonly omitOctober: boolean;
 }
 
-/** The private partition and total private, in the base year and the latest. */
+/** The private partition, in the base year and the latest. */
 export async function loadProfiles(): Promise<Profiles> {
-  const rows = (await loadAnnual()).filter(
-    (r) => r.code === PRIVATE || (r.partition && r.supersectorCode !== GOVERNMENT),
-  );
+  const rows = (await loadAnnual()).filter((r) => r.partition && r.supersectorCode !== GOVERNMENT);
   const year = Math.max(...rows.map((r) => r.year));
   const base = new Map(rows.filter((r) => r.year === BASE_YEAR).map((r) => [r.code, r]));
   const latest = rows.filter((r) => r.year === year);
@@ -79,23 +72,15 @@ export async function loadProfiles(): Promise<Profiles> {
           },
         ];
   };
-  const totalRow = latest.find((r) => r.code === PRIVATE);
-  const total = totalRow === undefined ? undefined : profile(totalRow)[0];
-  if (totalRow === undefined || total === undefined)
-    throw new Error("annual has no total private row with pay for the latest year");
-  const parts = latest.filter((r) => r !== totalRow);
   return {
     year,
-    industries: parts.flatMap((r) =>
+    industries: latest.flatMap((r) =>
       profile(r).map((figures) => ({
         ...figures,
         sector: r.supersector,
         group: sectorGroup(r.supersectorCode),
       })),
     ),
-    total,
-    unpaidJobs: parts.filter((r) => r.hourly === null).reduce((s, r) => s + r.jobs, 0),
-    omitOctober: totalRow.omitOctober,
   };
 }
 
@@ -153,7 +138,7 @@ export const MEASURES: Readonly<Record<Measure, MeasureSpec>> = {
   production: {
     name: "production workers' share",
     short: "production",
-    axis: "Production and nonsupervisory workers' share of jobs",
+    axis: "Production workers' share of jobs",
     log: false,
     ticks: [],
     tick: (v) => formatPercent(v, 0),
@@ -165,8 +150,8 @@ export const MEASURES: Readonly<Record<Measure, MeasureSpec>> = {
     short: "jobs",
     axis: "Jobs (log scale)",
     log: true,
-    ticks: [1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7],
-    tick: formatJobs,
+    ticks: [1e4, 1e5, 1e6, 1e7],
+    tick: (v) => formatJobs(v).replace(/\.0+(?=[KM])/, ""),
     format: formatJobs,
     value: (i) => i.jobs,
   },
@@ -185,7 +170,7 @@ export const MEASURES: Readonly<Record<Measure, MeasureSpec>> = {
     short: "hourly pay",
     axis: "Average hourly earnings (log scale)",
     log: true,
-    ticks: [10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 100, 120],
+    ticks: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
     tick: (v) => formatDollars(v, false),
     format: formatDollars,
     value: (i) => i.pay,
@@ -217,9 +202,6 @@ export interface Pair {
   readonly y: Measure;
   /** Pearson's r over the industries with both values, each weighted by its jobs. */
   readonly r: number;
-  /** The same counting every industry once. */
-  readonly rEach: number;
-  readonly n: number;
 }
 
 export const pairKey = (p: { readonly x: Measure; readonly y: Measure }): string => `${p.x}|${p.y}`;
@@ -243,8 +225,6 @@ export function correlate(industries: readonly Industry[]): Pair[] {
         x,
         y,
         r: pearson(both),
-        rEach: pearson(both.map(([vx, vy]) => [vx, vy, 1] as const)),
-        n: both.length,
       };
     }),
   ).toSorted((p, q) => Math.abs(q.r) - Math.abs(p.r));
@@ -253,7 +233,8 @@ export function correlate(industries: readonly Industry[]): Pair[] {
 /**
  * Labels short enough for the plot, by industry code: a name of up to 36 characters whole, else
  * the part before its first comma, and the next part too when that alone is shared (the two
- * "Merchant wholesalers"); cut at a word near 34 characters.
+ * "Merchant wholesalers"); cut at a word near 34 characters. The largest employer, food services and
+ * drinking places, goes by its first half, which has room beside its bubble.
  */
 export function labelsOf(industries: readonly Industry[]): Map<string, string> {
   const parts = (name: string) => name.split(", ");
@@ -267,7 +248,12 @@ export function labelsOf(industries: readonly Industry[]): Map<string, string> {
     industries.map((i, k) => {
       const [head = i.name, next = ""] = parts(i.name);
       const shared = heads.filter((h) => h === heads[k]).length > 1;
-      return [i.code, cut(i.name.length <= 36 ? i.name : shared ? `${head}, ${next}` : head)];
+      return [
+        i.code,
+        i.name === "Food services and drinking places"
+          ? "Food services"
+          : cut(i.name.length <= 36 ? i.name : shared ? `${head}, ${next}` : head),
+      ];
     }),
   );
 }
@@ -280,12 +266,11 @@ interface Placed {
   readonly text: string;
 }
 
-export const FONT_SIZE = 11;
-const CHAR_WIDTH = 6.1;
+const CHAR_WIDTH = 5.7;
 
 /**
  * Labels for the bubbles that matter, placed greedily in priority order beside, then above or below
- * their bubble: never over another label or off the plot, and over as few other bubbles as can be.
+ * their bubble: never over another label or bubble, or off the plot.
  */
 export function placeLabels(
   circles: readonly {
@@ -298,14 +283,8 @@ export function placeLabels(
   order: readonly string[],
   width: number,
   height: number,
-  blocked: readonly {
-    readonly x: number;
-    readonly y: number;
-    readonly w: number;
-    readonly h: number;
-  }[],
 ): Placed[] {
-  const boxes = [...blocked];
+  const boxes: { x: number; y: number; w: number; h: number }[] = [];
   const placed: Placed[] = [];
   const hit = (a: (typeof boxes)[number], b: (typeof boxes)[number]) =>
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -313,7 +292,7 @@ export function placeLabels(
     const c = circles.find((c) => c.key === key);
     if (c === undefined) continue;
     const w = c.text.length * CHAR_WIDTH;
-    const h = FONT_SIZE + 2;
+    const h = TEXT.markLabel + 2;
     const options = [
       {
         anchor: "start",
@@ -340,28 +319,22 @@ export function placeLabels(
         box: { x: c.x - w / 2, y: c.y + c.r + 1, w, h },
       },
     ] as const;
-    const scored = options
-      .filter(
-        (o) =>
-          o.box.x >= 0 &&
-          o.box.x + o.box.w <= width &&
-          o.box.y >= 0 &&
-          o.box.y + o.box.h <= height &&
-          !boxes.some((b) => hit(b, o.box)),
-      )
-      .map((o) => ({
-        o,
-        over: circles.filter(
+    const best = options.find(
+      (o) =>
+        o.box.x >= 0 &&
+        o.box.x + o.box.w <= width &&
+        o.box.y >= 0 &&
+        o.box.y + o.box.h <= height &&
+        !boxes.some((b) => hit(b, o.box)) &&
+        !circles.some(
           (d) =>
             d.key !== key &&
-            hit({ x: d.x - d.r * 0.7, y: d.y - d.r * 0.7, w: d.r * 1.4, h: d.r * 1.4 }, o.box),
-        ).length,
-      }))
-      .toSorted((a, b) => a.over - b.over);
-    const best = scored[0];
-    if (best === undefined || best.over > 2) continue;
-    boxes.push(best.o.box);
-    placed.push({ key, x: best.o.x, y: best.o.y, anchor: best.o.anchor, text: c.text });
+            hit({ x: d.x - d.r * 0.9, y: d.y - d.r * 0.9, w: d.r * 1.8, h: d.r * 1.8 }, o.box),
+        ),
+    );
+    if (best === undefined) continue;
+    boxes.push(best.box);
+    placed.push({ key, x: best.x, y: best.y, anchor: best.anchor, text: c.text });
   }
   return placed;
 }

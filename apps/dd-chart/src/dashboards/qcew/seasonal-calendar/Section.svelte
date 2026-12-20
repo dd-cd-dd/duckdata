@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MONTHS, formatCompact, formatCount, formatMonth } from "../format";
+  import { MONTHS, formatCompact, formatCount } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Heatmap from "./Heatmap.svelte";
@@ -16,30 +16,8 @@
   } from "./load";
 
   const load = loadCalendar();
-
-  function takeaway(c: Calendar): string {
-    const shown = c.seasonal.reduce((n, g) => n + g.rows.length, 0);
-    const top = c.industries.toSorted((a, b) => b.reach - a.reach)[0];
-    const reaches = c.industries.map((i) => i.reach).toSorted((a, b) => a - b);
-    const half = reaches[Math.floor(reaches.length / 2)] ?? 0;
-    const lead =
-      top === undefined
-        ? ""
-        : ` ${top.name} runs from ${formatOff(top.months[top.low] ?? 100)} in ${MONTHS[top.low] ?? ""} to ${formatOff(top.months[top.high] ?? 100)} in ${MONTHS[top.high] ?? ""}.`;
-    return `${formatCount(shown)} of ${formatCount(c.industries.length)} private industries have a month at least ${String(SEASONAL)}% above or below their trend.${lead} The other ${formatCount(c.industries.length - shown)} never stray that far; half of all industries stay within ${half.toFixed(1)}% all year.`;
-  }
-
-  function caption(c: Calendar): string {
-    const sectors = c.pay.slice(1).flatMap((g) => g.rows);
-    const best = (q: number) =>
-      sectors.toSorted((a, b) => (b.quarters[q] ?? 0) - (a.quarters[q] ?? 0))[0];
-    const [q1, q4] = [best(0), best(3)];
-    const pay =
-      q1 && q4
-        ? ` Pay keeps a calendar of its own: pay per job in ${q1.name.toLowerCase()} runs ${formatOff(q1.quarters[0] ?? 100)} in the first quarter, when bonuses land, and in ${q4.name.toLowerCase()} ${formatOff(q4.quarters[3] ?? 100)} in the fourth.`
-        : "";
-    return `Summer, the harvest and the holidays each make their own band, and the school year shows as a July hole.${pay}`;
-  }
+  /** The width of a swatch in the key. */
+  const SWATCH = 42;
 </script>
 
 {#snippet jobsTip(i: Industry, col: number, c: Calendar)}
@@ -73,41 +51,37 @@
 {/snippet}
 
 <Section
-  title="The calendar inside each industry"
-  deck="Each row is a private industry; each cell is its jobs in one month (left) or its pay per job in one quarter (right) against its own trend: green above, blue below."
+  title="Most industries barely have a season; a few live by one"
+  deck="Each private industry's jobs by month, and each sector's pay per job by quarter, against their own trend. Only industries with a month {SEASONAL}% or more off trend are listed."
   {load}
   what="the national quarterly figures since 2022"
-  height="1000px"
+  height="1002px"
 >
   {#snippet children(calendar: Calendar)}
-    <p class="text-sm">{takeaway(calendar)}</p>
     <div class="space-y-3">
-      <div
-        class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary"
-        aria-hidden="true"
-      >
-        <span>Below trend</span>
-        <span class="flex">
-          {#each [-3, -2, -1, 0, 1, 2, 3] as off (off)}
+      <!-- The key: one swatch a class, its edges marked between them. -->
+      <div class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1" aria-hidden="true">
+        <span class="axis-title">Above or below trend</span>
+        <svg width={7 * SWATCH} height="26">
+          {#each [-3, -2, -1, 0, 1, 2, 3] as off, i (off)}
             {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
-            <span class="flex flex-col items-center">
-              <span
-                class="block h-3 w-10 sm:w-14"
-                style:background={fill(100 + Math.sign(off) * edge)}
-              ></span>
-              <span class="tabular-nums"
-                >{off === 0
-                  ? `within ${String(EDGES[0])}`
-                  : `${off > 0 ? "+" : "−"}${String(edge)}`}</span
+            <rect
+              x={i * SWATCH}
+              width={SWATCH}
+              height="12"
+              fill={fill(100 + Math.sign(off) * edge)}
+            />
+            {#if off !== 0}
+              <text x={(i + (off < 0 ? 1 : 0)) * SWATCH} y="25" text-anchor="middle" class="tick"
+                >{off < 0 ? "−" : "+"}{edge}%</text
               >
-            </span>
+            {/if}
           {/each}
-        </span>
-        <span>Above trend (%); the end colours take everything beyond {EDGES.at(-1)}%</span>
+        </svg>
       </div>
-      <div class="grid gap-8 lg:grid-cols-[3fr_2fr]">
+      <div class="grid gap-8 lg:grid-cols-[2fr_1fr]">
         <div class="min-w-0">
-          <h3 class="mb-1 text-sm font-semibold">Jobs by month</h3>
+          <h3 class="axis-title mb-1">Jobs by month</h3>
           <Heatmap
             groups={calendar.seasonal}
             columns={MONTHS}
@@ -118,7 +92,7 @@
           </Heatmap>
         </div>
         <div class="min-w-0">
-          <h3 class="mb-1 text-sm font-semibold">Pay per job by quarter, by sector</h3>
+          <h3 class="axis-title mb-1">Pay per job by quarter, by sector</h3>
           <Heatmap
             groups={calendar.pay}
             columns={QUARTERS}
@@ -130,18 +104,7 @@
       </div>
     </div>
   {/snippet}
-  {#snippet notes(calendar: Calendar)}
-    <p class="text-sm text-secondary">{caption(calendar)}</p>
-    <p class="text-xs text-secondary">
-      The trend is the average of the twelve months (four quarters) centred on each one, so steady
-      growth does not read as a season; a jump at the turn of the year unlike the usual one is taken
-      as a reclassification and levelled out. Averaged over {formatMonth(calendar.from)} to {formatMonth(
-        calendar.to,
-      )}, final figures in the 2022 NAICS codes, not seasonally adjusted. Unclassified is left out{calendar.incomplete >
-      0
-        ? `, and so are ${formatCount(calendar.incomplete)} industries with a suppressed quarter`
-        : ""}.
-    </p>
+  {#snippet table(calendar: Calendar)}
     <TableView
       summary="{formatCount(
         calendar.seasonal.reduce((n, g) => n + g.rows.length, 0),

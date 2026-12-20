@@ -43,7 +43,7 @@ export const yearLabel = (y: Year): string =>
  * into calendar years over the quarters that have all four. The ids prune the read to a few row
  * groups of three columns; 4 x 143 values come back as 36 rows.
  */
-export async function loadYears(): Promise<[Year, ...Year[]]> {
+export async function loadYears(): Promise<readonly Year[]> {
   const rows = await query<{
     year: Int32;
     quarters: Int32;
@@ -71,45 +71,12 @@ from quarterly
 group by year
 order by year`,
   );
-  const [head, ...rest] = rows.map((r): Year => ({
+  const years = rows.map((r): Year => ({
     year: r.year,
     quarters: r.quarters,
     large: { delinquency: r.large_dq, chargeOff: r.large_co },
     other: { delinquency: r.other_dq, chargeOff: r.other_co },
   }));
-  if (head === undefined) throw new Error("lake.data.fred.series.observations has no quarters");
-  return [head, ...rest];
-}
-
-/** What the caption says. */
-export interface Story {
-  /** Each group's worst year for each rate. */
-  readonly peaks: Readonly<Record<Group, Readonly<Record<keyof Rates, Year>>>>;
-  /**
-   * The big banks' worst charge-off year, and the year after their delinquency peak whose
-   * delinquency came closest to it: the same arrears, far smaller losses.
-   */
-  readonly echo: { readonly crest: Year; readonly later: Year } | undefined;
-}
-
-export function tell(years: readonly [Year, ...Year[]]): Story {
-  const peak = (g: Group, rate: keyof Rates): Year =>
-    years.reduce((best, y) => (y[g][rate] > best[g][rate] ? y : best), years[0]);
-  const peaks = {
-    large: { delinquency: peak("large", "delinquency"), chargeOff: peak("large", "chargeOff") },
-    other: { delinquency: peak("other", "delinquency"), chargeOff: peak("other", "chargeOff") },
-  };
-  const crest = peaks.large.chargeOff;
-  const later = years
-    .filter((y) => y.year > peaks.large.delinquency.year)
-    .reduce<Year | undefined>(
-      (best, y) =>
-        best === undefined ||
-        Math.abs(y.large.delinquency - crest.large.delinquency) <
-          Math.abs(best.large.delinquency - crest.large.delinquency)
-          ? y
-          : best,
-      undefined,
-    );
-  return { peaks, echo: later === undefined ? undefined : { crest, later } };
+  if (years.length === 0) throw new Error("lake.data.fred.series.observations has no quarters");
+  return years;
 }

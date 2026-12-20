@@ -1,18 +1,18 @@
 <script lang="ts">
   import { scaleBand, scaleLinear } from "d3-scale";
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
   import { formatCompact, formatPercent } from "../format";
   import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
-  import { AGE_LABEL, AGE_TICK, EQUITY, PRODUCTS, type Age, type AgeProduct } from "./load";
+  import { AGE_LABEL, AGE_TICK, PRODUCTS, type Age, type AgeProduct } from "./load";
 
   let { data }: { data: AgeProduct } = $props();
 
   let width = $state(0);
   const wide = $derived(width >= 640);
-  const height = $derived(wide ? 400 : 340);
-  const pad = $derived({ top: 26, right: wide ? 176 : 8, bottom: 40, left: 40 });
+  const height = $derived(wide ? 430 : 370);
+  const pad = { top: 36, right: 2, bottom: 66, left: 40 };
   const GAP = 2;
 
   const y = $derived(
@@ -46,19 +46,7 @@
         const hi = y(below) + (p === top ? 0 : GAP / 2);
         return { product, n, share, lo, hi };
       });
-      const equity = segments.filter((s) => EQUITY.includes(s.product.key));
-      const purchase = segments.find((s) => s.product.key === "purchase");
-      return {
-        band,
-        left,
-        w,
-        segments,
-        equity: {
-          n: equity.reduce((sum, s) => sum + s.n, 0),
-          lo: Math.max(...equity.map((s) => s.lo)),
-        },
-        purchase: { n: purchase?.n ?? 0, lo: purchase?.lo ?? y(0), hi: purchase?.hi ?? y(0) },
-      };
+      return { band, left, w, segments };
     });
   });
 
@@ -79,19 +67,6 @@
     e.preventDefault();
     at = next;
   }
-
-  // Direct labels beside the oldest band's column: each product's name at its segment's middle,
-  // pushed apart where two are closer than a line; a bracket gathers the three equity products.
-  const last = $derived(columns.at(-1));
-  const labels = $derived.by(() => {
-    if (last === undefined || !wide) return [];
-    const placed = last.segments.map((s) => ({ product: s.product, y: (s.lo + s.hi) / 2 }));
-    for (let i = placed.length - 2; i >= 0; i--) {
-      const [here, above] = [placed[i], placed[i + 1]];
-      if (here && above && here.y - above.y < 14) here.y = above.y + 14;
-    }
-    return placed.map((p) => ({ ...p, x: last.left + last.w + 16 }));
-  });
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -109,6 +84,13 @@
       onpointerleave={() => (at = undefined)}
       onblur={() => (at = undefined)}
     >
+      <text x="0" y="12" class="axis-title">Share of loans</text>
+      <text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 6}
+        text-anchor="middle"
+        class="axis-title">First applicant's age</text
+      >
       {#each TICKS as t (t)}
         <line
           x1={pad.left}
@@ -117,13 +99,8 @@
           y2={y(t)}
           stroke={t === 0 ? ink.axis : ink.hairline}
         />
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          font-size="11"
-          fill={ink.secondary}>{Math.round(t * 100)}%</text
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{Math.round(t * 100)}%</text
         >
       {/each}
       {#each columns as c (c.band.age)}
@@ -133,39 +110,16 @@
               <rect x={c.left} y={s.hi} width={c.w} height={s.lo - s.hi} fill={s.product.fill} />
             {/if}
           {/each}
-          {#if c.w >= 28 && c.purchase.lo - c.purchase.hi > 18}
-            <text
-              x={c.left + c.w / 2}
-              y={c.purchase.lo - 8}
-              text-anchor="middle"
-              font-size="12"
-              font-weight="600"
-              fill={palette.marker_color}>{formatPercent(c.purchase.n / c.band.total)}</text
-            >
-          {/if}
-          <text
-            x={c.left + c.w / 2}
-            y={pad.top - 8}
-            text-anchor="middle"
-            font-size="12"
-            font-weight="600"
-            fill={ink.primary}>{formatPercent(c.equity.n / c.band.total)}</text
-          >
         </g>
         <text
           x={c.left + c.w / 2}
-          y={height - pad.bottom + 15}
+          y={height - pad.bottom + 17}
           text-anchor="middle"
-          font-size="12"
-          fill={at === c.band.age ? ink.primary : ink.secondary}
+          class={["tick", at === c.band.age && "fill-ink"]}
           >{c.w >= 72 ? AGE_LABEL[c.band.age] : AGE_TICK[c.band.age]}</text
         >
-        <text
-          x={c.left + c.w / 2}
-          y={height - pad.bottom + 30}
-          text-anchor="middle"
-          font-size="11"
-          fill={ink.secondary}>{formatCompact(c.band.total)}</text
+        <text x={c.left + c.w / 2} y={height - pad.bottom + 33} text-anchor="middle" class="tick"
+          >{formatCompact(c.band.total)}</text
         >
         <rect
           role="presentation"
@@ -176,15 +130,6 @@
           fill="transparent"
           onpointerenter={() => (at = c.band.age)}
         />
-      {/each}
-      {#if wide && last}
-        {@const bx = last.left + last.w + 6}
-        <path d="M{bx},{y(1) + 1}h4V{last.equity.lo - 1}h-4" fill="none" stroke={ink.mixed} />
-        <text x={bx + 10} y={pad.top - 8} font-size="12" fill={ink.secondary}>Against the home</text
-        >
-      {/if}
-      {#each labels as l (l.product.key)}
-        <text x={l.x} y={l.y} dy="0.32em" font-size="12" fill={ink.primary}>{l.product.label}</text>
       {/each}
     </svg>
     {#if pointed}

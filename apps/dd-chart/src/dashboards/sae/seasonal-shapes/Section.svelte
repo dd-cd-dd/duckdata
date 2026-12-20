@@ -8,38 +8,20 @@
   import { END, FIRST_YEAR, LAST_YEAR, loadSeasons, type Seasons } from "./model";
 
   const end = formatPercent(END);
-
-  /** The typical swing, and the biggest. */
-  function takeaway(seasons: Seasons): string {
-    const top = seasons.metros.toSorted((a, b) => b.swing - a.swing)[0];
-    return top === undefined
-      ? ""
-      : `In the median metro the busiest month has ${formatPercent(seasons.median)} more jobs, relative to trend, than the quietest; in ${top.name} it is ${formatPercent(top.swing)}.`;
-  }
 </script>
 
 <Section
-  title="The shape of the year: seasonal patterns of every metro"
-  deck="One row per metro, one column per month. Colour is how far unadjusted total nonfarm jobs sit above (green) or below (blue) BLS's seasonally adjusted figure, averaged over {FIRST_YEAR} to {LAST_YEAR}: what seasonal adjustment takes out of each month. The grey bars are each metro's swing, its highest month less its lowest."
+  title="Most metros have mild seasons; resort towns live by theirs"
+  deck="How far each metro's jobs run above or below their seasonally adjusted level, averaged over {FIRST_YEAR} to {LAST_YEAR}. Metros with alike years sit together; grey bars are the highest month less the lowest."
   load={loadSeasons()}
   reading="five years of metro employment"
-  height="h-[1000px]"
+  height="h-[980px]"
 >
   {#snippet children(seasons: Seasons)}
-    <p class="text-sm">{takeaway(seasons)}</p>
-    <Ramp low="−{end} or lower" high="+{end} or higher, against the adjusted level" ends={TAILS} />
+    <Ramp low="−{end} or lower" high="+{end} or higher" ends={TAILS} />
     <Chart {seasons} />
   {/snippet}
-  {#snippet notes(seasons: Seasons)}
-    <p class="text-sm text-secondary">
-      Metros are grouped by how alike their years are, not by name or place, and run from
-      summer-heavy at the top to summer-light at the bottom: summer-tourism places from Cape Cod to
-      Alaska; a milder summer bulge across much of the North; the commonest shape, a January low and
-      a pre-Christmas high; two groups whose jobs dip in July with the school year, deepest in
-      college towns; and the winter-sun places of Florida and Arizona. Within a group the biggest
-      swing comes first. Colour stops changing at ±{end}, so the resorts do not wash out everyone
-      else.
-    </p>
+  {#snippet table(seasons: Seasons)}
     <TableView summary="{seasons.metros.length} metros">
       <thead class={TABLE.head}>
         <tr>

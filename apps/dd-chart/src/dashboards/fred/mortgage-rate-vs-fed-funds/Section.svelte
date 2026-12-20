@@ -1,26 +1,12 @@
 <script lang="ts">
-  import { formatMonth, formatPercent } from "../format";
+  import { formatPercent } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadRates, type Month } from "./load";
-  import { formatGap, formatRuns, gap, summarise, year, type Summary } from "./model";
+  import { formatGap, gap, year } from "./model";
 
-  const load = loadRates().then((months) => ({ months, summary: summarise(months) }));
-
-  function takeaway(s: Summary): string {
-    return [
-      `Over ${String(s.count)} months since ${formatMonth(s.first.month)} the 30-year rate has tracked the Fed's (correlation ${s.r.toFixed(2)}), but only ${String(Math.round(s.slope * 100))} basis points for every point of policy, and the fitted line meets a zero policy rate at ${s.intercept.toFixed(1)}%.`,
-      s.zeroLow === undefined
-        ? ""
-        : `In the ${String(s.zero.length)} months the Fed held its rate near zero (${formatRuns(s.zeroRuns)}), a mortgage never cost less than ${formatPercent(s.zeroLow.mortgage)} (${formatMonth(s.zeroLow.month)}).`,
-      s.inverted.length === 0
-        ? "A mortgage has never cost less than the Fed's rate."
-        : `A mortgage cost less than the Fed's rate in only ${String(s.inverted.length)} months, all in ${formatRuns(s.invertedRuns)}, when the Fed's own rate stood at ${String(Math.floor(Math.min(...s.inverted.map((m) => m.funds))))}% or more.`,
-    ]
-      .filter((t) => t !== "")
-      .join(" ");
-  }
+  const load = loadRates();
 
   /** Annual means for the table view, from the months each year holds. */
   function years(months: readonly Month[]) {
@@ -41,22 +27,17 @@
 </script>
 
 <Frame
-  title="The 30-year mortgage rate against the Fed's rate"
-  deck="Each month's average 30-year fixed mortgage rate, from Freddie Mac's weekly survey, against the effective federal funds rate, its dots joined in date order and coloured by date; then the same two rates over time on the same scale, with the gap between them shaded. Hover or use the arrow keys for any month."
+  title="Mortgage rates follow the Fed's, but not all the way down"
+  deck="Monthly average 30-year fixed mortgage rate and federal funds rate, against each other and over time. Red is where a mortgage cost less than the Fed's rate."
   {load}
   what="the mortgage and federal funds rates"
-  height="632px"
+  height="607px"
 >
-  {#snippet children({ months, summary }: { months: readonly Month[]; summary: Summary })}
-    <p class="text-sm">{takeaway(summary)}</p>
-    <Chart {months} {summary} />
+  {#snippet children(months: readonly [Month, ...Month[]])}
+    <Chart {months} />
   {/snippet}
-  {#snippet notes({ months }: { months: readonly Month[]; summary: Summary })}
+  {#snippet table(months: readonly [Month, ...Month[]])}
     {@const rows = years(months)}
-    <p class="text-sm text-secondary">
-      Points above the diagonal are months a mortgage cost more than the Fed's overnight rate; in
-      the red corner, and at the red ticks along the time axis, it cost less.
-    </p>
     <TableView summary="{rows.length} years">
       <thead>
         <tr>

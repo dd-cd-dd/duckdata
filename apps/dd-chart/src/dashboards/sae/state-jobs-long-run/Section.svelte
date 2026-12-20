@@ -1,6 +1,6 @@
 <script lang="ts">
   import { REGIONS } from "../areas";
-  import { formatCompact, formatCount, formatMultiple, listing } from "../format";
+  import { formatCount, formatMultiple } from "../format";
   import Key from "../Key.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
@@ -11,39 +11,20 @@
   // The state under the pointer, on the chart or in the table view, and the region picked in the key.
   let pointed = $state("");
   let region = $state("");
-
-  function takeaway(d: StateJobs): string {
-    const [top] = d.states;
-    const passed = d.passings.map((p) => `${p.state.name} in ${String(p.year)}`);
-    return [
-      top
-        ? `In ${String(d.lastYear)} ${top.name} had ${formatCompact(top.last.jobs)} jobs, ${formatMultiple(top.last.jobs / d.smallest.last.jobs)} as many as ${d.smallest.name}.`
-        : "",
-      passed.length > 0
-        ? `${d.leader.name}, the largest in ${String(d.firstYear)}, was passed by ${listing(passed)}.`
-        : "",
-    ].join(" ");
-  }
 </script>
 
 <Section
-  title="Where the jobs are, since 1939"
-  deck="Annual average nonfarm jobs in each state, DC, Puerto Rico and the Virgin Islands, on a log scale: equal slopes are equal rates of growth. Colour is the Census region."
+  title="California, Texas and Florida have all overtaken New York"
+  deck="Annual average nonfarm jobs in each state, DC, Puerto Rico and the Virgin Islands, on a log scale, so equal slopes are equal growth."
   load={loadStateJobs()}
   reading="state jobs"
-  height="h-[470px] sm:h-[570px]"
+  height="h-[490px] sm:h-[590px]"
 >
   {#snippet children(data: StateJobs)}
-    <p class="text-sm">{takeaway(data)}</p>
     <Key items={REGIONS} bind:picked={region} label="Colour key: pick a region" />
     <Chart {data} bind:pointed {region} />
   {/snippet}
-  {#snippet notes(data: StateJobs)}
-    <p class="text-sm text-secondary">
-      Steeper is faster: since {data.baseYear}, the first year with every state, jobs have grown
-      {listing(data.regionGrowth.map((r) => `${formatMultiple(r.growth)} in the ${r.region}`))}. The
-      dots are where {data.leader.name} was passed. Pick a region in the key to see its states.
-    </p>
+  {#snippet table(data: StateJobs)}
     <TableView summary="{data.states.length} units">
       <thead class={TABLE.head}>
         <tr>

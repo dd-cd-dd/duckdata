@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLog, scaleSqrt } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { LESS, MORE } from "../data";
   import { formatChange, formatDollars, formatJobs, formatK, textWidth } from "../format";
@@ -22,8 +23,8 @@
 
   let width = $state(0);
   const narrow = $derived(width < 720);
-  const height = $derived(narrow ? 400 : 460);
-  const pad = { top: 10, right: 14, bottom: 40, left: 50 } as const;
+  const height = $derived(narrow ? 420 : 480);
+  const pad = { top: 26, right: 14, bottom: 44, left: 50 } as const;
 
   // Both frames hold still across sides. Gaps run −50% to +100% bar a dozen occupations of a few
   // thousand jobs, which sit on the edge (FRAME), so the slope through the middle has room.
@@ -48,12 +49,8 @@
   );
   const radius = (o: Occupation): number => Math.max(1.6, r(o.publicJobs));
 
-  const xTicks = $derived(
-    narrow
-      ? [30e3, 50e3, 100e3, 200e3, 400e3]
-      : [30e3, 40e3, 50e3, 70e3, 100e3, 150e3, 200e3, 300e3, 400e3],
-  );
-  const Y_TICKS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2] as const;
+  const X_TICKS = [50e3, 100e3, 200e3, 400e3];
+  const Y_TICKS = [0.5, 1, 1.5, 2];
 
   // Largest first, so a small dot is never hidden under a big one.
   const dots = $derived(
@@ -71,8 +68,19 @@
   const others = $derived(
     SIDES.filter((o) => o.value !== side && o.value !== "government").flatMap((o) => {
       const s = sectors[o.value];
-      const end = s.trend.at(-1);
-      return end ? [{ side: o.value, d: path(s), x: x(end.pay), y: y(end.ratio) }] : [];
+      const [end, own] = [s.trend.at(-1), sector.trend.at(-1)];
+      if (end === undefined) return [];
+      const [ex, ey] = [x(end.pay), y(end.ratio)];
+      // A name that would land on the black line's end goes below it, or past it on a phone.
+      const onOwn = own !== undefined && Math.abs(y(own.ratio) - ey) < 12 && x(own.pay) > ex;
+      return [
+        {
+          side: o.value,
+          d: path(s),
+          x: onOwn && narrow ? x(own.pay) : ex,
+          y: onOwn && !narrow ? ey + 14 : ey,
+        },
+      ];
     }),
   );
 
@@ -80,33 +88,22 @@
   // a label already placed, or run off the plot, is left to the tooltip.
   const labels = $derived.by(() => {
     const byCode = new Map(occupations.map((o) => [o.code, o]));
-    // The crossover's and the grey lines' labels are placed first.
+    // The grey lines' labels are placed first.
     const placed: { x0: number; x1: number; y0: number; y1: number }[] = [
       ...others.map((o) => ({
         x0: o.x,
-        x1: o.x + 4 + textWidth(o.side, 11),
+        x1: o.x + 4 + textWidth(o.side, TEXT.markLabel),
         y0: o.y - 7,
         y1: o.y + 7,
       })),
-      ...(sector.crossover === undefined
-        ? []
-        : [
-            {
-              x0: x(sector.crossover) - 5,
-              x1:
-                x(sector.crossover) + 6 + textWidth(`crosses at ${formatK(sector.crossover)}`, 11),
-              y0: y(1) - 20,
-              y1: y(1) + 5,
-            },
-          ]),
     ];
     const out: { o: Occupation; text: string; x: number; y: number; anchor: "start" | "end" }[] =
       [];
     for (const [code, text] of NAMED) {
       const o = byCode.get(code);
-      if (o === undefined || out.length >= (narrow ? 5 : 9)) continue;
+      if (o === undefined || (narrow && out.length >= 3)) continue;
       const [cx, cy, rr] = [x(o.privateMedian), y(o.ratio), radius(o)];
-      const w = textWidth(`${text} ${formatChange(o.ratio)}`, 11);
+      const w = textWidth(text, TEXT.markLabel);
       const right = cx + rr + 3 + w <= width - pad.right;
       const lx = right ? cx + rr + 3 : cx - rr - 3;
       const box = { x0: right ? lx : lx - w, x1: right ? lx + w : lx, y0: cy - 7, y1: cy + 7 };
@@ -191,38 +188,25 @@
           y2={y(t)}
           stroke={t === 1 ? ink.secondary : ink.hairline}
         />
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class={["text-[11px] tabular-nums", t === 1 ? "fill-ink" : "fill-secondary"]}
-          >{t === 1 ? "same" : formatChange(t)}</text
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{formatChange(t)}</text
         >
       {/each}
-      {#each xTicks as t (t)}
+      {#each X_TICKS as t (t)}
         <line x1={x(t)} x2={x(t)} y1={pad.top} y2={height - pad.bottom} stroke={ink.hairline} />
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 15}
-          text-anchor="middle"
-          class="fill-secondary text-[11px] tabular-nums">{formatK(t)}</text
+        <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
+          >{formatK(t)}</text
         >
       {/each}
+      <text x="0" y="12" class="axis-title"
+        >{who.charAt(0).toUpperCase() + who.slice(1)} pay against private</text
+      >
       <text
-        x={width - pad.right}
-        y={height - 4}
-        text-anchor="end"
-        class="fill-secondary text-[11px]"
-        >Private employers' median annual pay for the occupation (log scale) →</text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 5}
+        text-anchor="middle"
+        class="axis-title">Private employers' median annual pay</text
       >
-      <text x={pad.left + 6} y={pad.top + 11} class="fill-ink text-[11px] font-medium"
-        >↑ {who} pays more</text
-      >
-      <text x={pad.left + 6} y={height - pad.bottom - 6} class="fill-ink text-[11px] font-medium"
-        >↓ private employers pay more</text
-      >
-
       {#each dots as d (d.o.code)}
         <circle
           cx={d.cx}
@@ -241,7 +225,7 @@
           x={o.x + 4}
           y={o.y}
           dy="0.32em"
-          class="fill-secondary stroke-surface stroke-[3px] text-[11px] [paint-order:stroke]"
+          class="mark-label fill-secondary stroke-surface stroke-[3px] [paint-order:stroke]"
           >{o.side}</text
         >
       {/each}
@@ -253,26 +237,14 @@
         stroke-linejoin="round"
         stroke-linecap="round"
       />
-      {#if sector.crossover !== undefined}
-        {@const cx = x(sector.crossover)}
-        <circle {cx} cy={y(1)} r="4.5" fill={ink.primary} />
-        <text
-          x={cx + 6}
-          y={y(1) - 9}
-          class="fill-ink stroke-surface stroke-[3px] text-[11px] font-medium [paint-order:stroke]"
-          >crosses at {formatK(sector.crossover)}</text
-        >
-      {/if}
-
       {#each labels as l (l.o.code)}
         <text
           x={l.x}
           y={l.y}
           dy="0.32em"
           text-anchor={l.anchor}
-          class="fill-tinted stroke-surface stroke-[3px] text-[11px] [paint-order:stroke]"
-          >{l.text}
-          <tspan class="fill-ink font-medium">{formatChange(l.o.ratio)}</tspan></text
+          class="mark-label fill-ink stroke-surface stroke-[3px] [paint-order:stroke]"
+          >{l.text}</text
         >
       {/each}
 

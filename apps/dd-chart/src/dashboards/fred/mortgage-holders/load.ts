@@ -17,8 +17,6 @@ interface Holder {
 export interface Band {
   readonly key: "banks" | "insurers" | "households" | "other" | "private" | "gses";
   readonly label: string;
-  /** The label as it sits inside the band, one string a line. */
-  readonly lines: readonly string[];
   /** What the band holds, for the tooltip and the table's header. */
   readonly gloss: string;
   readonly fill: string;
@@ -52,7 +50,6 @@ export const BANDS: readonly Band[] = [
   {
     key: "banks",
     label: "Banks and thrifts",
-    lines: ["Banks and thrifts"],
     gloss: "Private depository institutions: commercial banks, savings institutions, credit unions",
     fill: palette.categorical[0],
     holders: [{ id: "BOGZ1FL703065105Q", name: "Private depository institutions" }],
@@ -60,7 +57,6 @@ export const BANDS: readonly Band[] = [
   {
     key: "insurers",
     label: "Life insurers",
-    lines: ["Life insurers"],
     gloss: "Life insurance companies",
     fill: palette.categorical[3],
     holders: [{ id: "BOGZ1FL543065105Q", name: "Life insurance companies" }],
@@ -68,7 +64,6 @@ export const BANDS: readonly Band[] = [
   {
     key: "households",
     label: "Households",
-    lines: ["Households"],
     gloss: "Households and nonprofits: mostly sellers who financed the buyer themselves",
     fill: palette.categorical[1],
     holders: [{ id: "BOGZ1FL153065103Q", name: "Households and nonprofits" }],
@@ -76,7 +71,6 @@ export const BANDS: readonly Band[] = [
   {
     key: "other",
     label: "Others",
-    lines: ["Others"],
     gloss: "Seven small holders, none ever above about 5%",
     fill: OTHERS,
     holders: [
@@ -92,7 +86,6 @@ export const BANDS: readonly Band[] = [
   {
     key: "private",
     label: "Private-label securities",
-    lines: ["Private-label"],
     gloss: "Issuers of asset-backed securities: pools with no government or GSE guarantee",
     fill: palette.categorical[4],
     holders: [{ id: "BOGZ1FL673065105Q", name: "Issuers of asset-backed securities" }],
@@ -100,7 +93,6 @@ export const BANDS: readonly Band[] = [
   {
     key: "gses",
     label: "Fannie, Freddie and agency pools",
-    lines: ["Fannie, Freddie", "and agency pools"],
     gloss:
       "GSEs and agency- and GSE-backed pools: Fannie Mae, Freddie Mac, the Home Loan Banks, Ginnie Mae pools",
     fill: palette.categorical[2],
@@ -111,17 +103,6 @@ export const BANDS: readonly Band[] = [
 export interface Holdings {
   /** Every quarter-end with values, oldest first: year-ends to 1951, then every quarter. */
   readonly quarters: readonly Quarter[];
-  /** The first quarter the GSEs and pools held more than the banks. */
-  readonly crossover: Quarter;
-  /**
-   * Each spell of the total below its running peak, deepest first: the peak, the lowest quarter,
-   * and the first quarter back above the peak, unset while it has not got back.
-   */
-  readonly slumps: readonly {
-    readonly peak: Quarter;
-    readonly trough: Quarter;
-    readonly regained: Quarter | undefined;
-  }[];
 }
 
 /**
@@ -171,27 +152,7 @@ where latest and value is not null and series_id in (${ids.map((id) => `'${id}'`
         );
       return { t: (key + 1) / 4, label, bands, holders: values, total };
     });
-  const [banks, gses] = [indexOf("banks"), indexOf("gses")];
-  const crossover = quarters.find((q) => (q.bands[gses] ?? 0) > (q.bands[banks] ?? 0));
-  if (crossover === undefined) throw new Error("The GSEs never held more than the banks");
-  const slumps: { peak: Quarter; trough: Quarter; regained: Quarter | undefined }[] = [];
-  let top: Quarter | undefined;
-  for (const q of quarters) {
-    const open = slumps.at(-1);
-    if (top === undefined || q.total >= top.total) {
-      if (open && open.peak === top && open.regained === undefined) open.regained = q;
-      top = q;
-    } else if (open?.peak === top && open.regained === undefined) {
-      if (q.total < open.trough.total) open.trough = q;
-    } else slumps.push({ peak: top, trough: q, regained: undefined });
-  }
-  slumps.sort((a, b) => a.trough.total / a.peak.total - b.trough.total / b.peak.total);
-  return { quarters, crossover, slumps };
-}
-
-/** A band's place in BANDS. */
-export function indexOf(key: Band["key"]): number {
-  return BANDS.findIndex((b) => b.key === key);
+  return { quarters };
 }
 
 /** "$15tn", "$541bn", "$80.2bn", "$6.3bn", "$0": three significant figures from millions. */

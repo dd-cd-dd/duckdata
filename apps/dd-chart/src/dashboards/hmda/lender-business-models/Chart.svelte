@@ -13,8 +13,8 @@
   let width = $state(0);
   const wide = $derived(width >= 640);
   const HIST = 64;
-  const pad = { top: 18, right: 12, bottom: 36, left: 48 };
-  const plotTop = pad.top + HIST + 24;
+  const pad = { top: 36, right: 12, bottom: 50, left: 48 };
+  const plotTop = pad.top + HIST + 40;
   const height = $derived(plotTop + (wide ? 420 : 340) + pad.bottom);
   const bottom = $derived(height - pad.bottom);
 
@@ -51,7 +51,7 @@
   const maxRate = $derived(Math.ceil(Math.max(0.1, ...lenders.map((l) => l.denialRate)) * 10) / 10);
   // Square-root: half the lenders deny under a tenth, and a linear scale would crush them together.
   const y = $derived(scaleSqrt().domain([0, maxRate]).range([bottom, plotTop]));
-  const yTicks = $derived([0, 0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1].filter((t) => t <= maxRate));
+  const yTicks = $derived([0, 0.2, 0.4, 0.6, 0.8, 1].filter((t) => t <= maxRate));
   const xTicks = [0.25, 0.5, 0.75];
 
   const maxOriginated = $derived(lenders[0]?.originated ?? 1);
@@ -124,64 +124,6 @@
     }
     at = best !== undefined && bestD <= 12 ? best.l : undefined;
   }
-
-  // Names on the largest of each group and the oddest few, kept off each other and off the frame.
-  const labels = $derived.by(() => {
-    const largest = [
-      ...lenders.slice(0, wide ? 2 : 1),
-      ...lenders.filter((l) => l.soldShare < 0.25).slice(0, 1),
-      ...GROUPS.flatMap((g) =>
-        g.key === "cfpb" ? [] : lenders.filter((l) => l.group === g).slice(0, 1),
-      ),
-    ];
-    const big = lenders.filter((l) => l.originated >= 5000);
-    const odd = [
-      ...big.toSorted((a, b) => b.denialRate - a.denialRate).slice(0, wide ? 4 : 2),
-      ...big
-        .filter((l) => l.originated >= 50000)
-        .toSorted((a, b) => a.denialRate - b.denialRate)
-        .slice(0, 1),
-    ];
-    const picks = [...new Set([...largest, ...odd])];
-    const placed: {
-      x: number;
-      y: number;
-      w: number;
-      text: string;
-      anchor: "start" | "middle" | "end";
-      key: string;
-    }[] = [];
-    for (const l of picks) {
-      const d = dots.find((d) => d.l === l);
-      if (d === undefined) continue;
-      const w = l.name.length * 6.1;
-      const options = [
-        ...(d.r > 8 ? [{ x: d.cx, y: d.cy - d.r - 7, anchor: "middle" as const }] : []),
-        { x: d.cx + d.r + 4, y: d.cy, anchor: "start" as const },
-        { x: d.cx - d.r - 4, y: d.cy, anchor: "end" as const },
-        { x: d.cx + d.r * 0.7 + 2, y: d.cy - d.r - 7, anchor: "start" as const },
-        { x: d.cx - d.r * 0.7 - 2, y: d.cy - d.r - 7, anchor: "end" as const },
-        { x: d.cx - d.r * 0.7 - 2, y: d.cy + d.r + 8, anchor: "end" as const },
-        { x: d.cx + d.r * 0.7 + 2, y: d.cy + d.r + 8, anchor: "start" as const },
-      ];
-      const fit = options.find((o) => {
-        const left = o.anchor === "start" ? o.x : o.anchor === "middle" ? o.x - w / 2 : o.x - w;
-        if (
-          left < pad.left ||
-          left + w > width - pad.right ||
-          o.y < plotTop + 6 ||
-          o.y > bottom - 6
-        )
-          return false;
-        return placed.every((p) => {
-          const pl = p.anchor === "start" ? p.x : p.anchor === "middle" ? p.x - p.w / 2 : p.x - p.w;
-          return left + w + 4 < pl || pl + p.w + 4 < left || Math.abs(o.y - p.y) > 13;
-        });
-      });
-      if (fit) placed.push({ ...fit, w, text: l.name, key: l.lei });
-    }
-    return placed;
-  });
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -227,8 +169,8 @@
             x={(bin.x0 + bin.x1) / 2}
             y={h(bin.total) - 4}
             text-anchor="middle"
-            font-size="11"
-            fill={ink.secondary}>{formatCount(bin.total)}</text
+            class="mark-label tabular-nums"
+            fill={ink.primary}>{formatCount(bin.total)}</text
           >
         {/if}
       {/each}
@@ -248,35 +190,24 @@
           y2={y(t)}
           stroke={t === 0 ? ink.axis : ink.hairline}
         />
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          font-size="11"
-          fill={ink.secondary}>{formatPercent(t)}</text
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{formatPercent(t)}</text
         >
       {/each}
       {#each [none, all] as [x0, x1], i (i)}
         <rect x={x0} y={plotTop} width={x1 - x0} height={bottom - plotTop} fill={ink.wash} />
-        <text
-          x={(x0 + x1) / 2}
-          y={bottom + 15}
-          text-anchor="middle"
-          font-size="11"
-          fill={ink.primary}>{i === 0 ? "None" : "All"}</text
+        <text x={(x0 + x1) / 2} y={bottom + 18} text-anchor="middle" class="tick"
+          >{i === 0 ? "None" : "All"}</text
         >
       {/each}
       {#each xTicks as t (t)}
-        <text x={x(t)} y={bottom + 15} text-anchor="middle" font-size="11" fill={ink.secondary}
-          >{formatPercent(t)}</text
-        >
+        <text x={x(t)} y={bottom + 18} text-anchor="middle" class="tick">{formatPercent(t)}</text>
       {/each}
-      <text x={x(0.5)} y={height - 4} text-anchor="middle" font-size="11" fill={ink.secondary}
-        >Share of its originations the lender sold within the year</text
+      <text x={x(0.5)} y={height - 6} text-anchor="middle" class="axis-title"
+        >Share of loans sold within the year</text
       >
-      <text x={4} y={plotTop - 8} font-size="11" fill={ink.secondary}>Denial rate</text>
-      <text x={0} y={pad.top + HIST - 4} font-size="11" fill={ink.secondary}>Lenders</text>
+      <text x="0" y={plotTop - 14} class="axis-title">Denial rate</text>
+      <text x="0" y="12" class="axis-title">Lenders</text>
 
       {#each dots as d (d.l.lei)}
         <circle
@@ -305,21 +236,6 @@
         stroke-linecap="round"
         pointer-events="none"
       />
-      {#each labels as l (l.key)}
-        <text
-          x={l.x}
-          y={l.y}
-          dy="0.32em"
-          text-anchor={l.anchor}
-          font-size="11"
-          fill={ink.primary}
-          paint-order="stroke"
-          stroke={ink.surface}
-          stroke-width="3"
-          stroke-linejoin="round"
-          pointer-events="none">{l.text}</text
-        >
-      {/each}
       {#if pointed}
         <circle
           cx={pointed.cx}

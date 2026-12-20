@@ -3,14 +3,14 @@
 
   // Inside a figure, a heading and, below it, what a read draws once it lands: a
   // placeholder of the drawn height while it is pending, the error if it fails. Then
-  // the notes and the table. While a new `load` is pending the last data stays, faded.
+  // the table. While a new `load` is pending the last data stays, faded.
   let {
     load,
     what,
     height,
     head,
     children,
-    notes,
+    table,
   }: {
     load: Promise<T>;
     /** What is read, for the placeholder and the error: "county job counts". */
@@ -19,10 +19,10 @@
     height: string;
     /** The title and the controls, up whether or not the read has landed. */
     head: Snippet;
-    /** The chart, with its takeaway and key. */
+    /** The chart, with its key. */
     children: Snippet<[T]>;
-    /** Below the chart: the reading notes and the table view. */
-    notes?: Snippet<[T]> | undefined;
+    /** Below the chart: the table view. */
+    table?: Snippet<[T]> | undefined;
   } = $props();
 
   let shown = $state.raw<{ readonly load: Promise<T>; readonly data: T }>();
@@ -55,8 +55,8 @@
     {@render children(shown.data)}
   </div>
 {/if}
-{#if notes && shown !== undefined && failed?.load !== load}
+{#if table && shown !== undefined && failed?.load !== load}
   <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>
-    {@render notes(shown.data)}
+    {@render table(shown.data)}
   </div>
 {/if}

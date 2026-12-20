@@ -2,7 +2,7 @@
   import { Chart } from "layerchart";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { SECTOR_GROUPS } from "../data";
-  import { formatDollars, formatJobs, formatPercent } from "../format";
+  import { formatDollars, formatJobs } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Ladder from "./Ladder.svelte";
@@ -10,7 +10,6 @@
     BASE_YEAR,
     MEASURES,
     correlate,
-    formatR,
     labelsOf,
     loadProfiles,
     pairKey,
@@ -26,31 +25,14 @@
   const load = loadProfiles();
   let selected = $state(pairKey({ x: "hours", y: "pay" }));
   let group = $state("");
-  const padding = { left: 64, right: 16, top: 12, bottom: 44 };
+  const padding = { left: 44, right: 16, top: 28, bottom: 46 };
 
-  /** The headline: weekly pay spreads further than hourly pay, because hours and pay rise together. */
-  function takeaway(p: Profiles): string {
-    const by = (f: (i: Profiles["industries"][number]) => number) =>
-      p.industries.toSorted((a, b) => f(a) - f(b));
-    const [weekLow, weekHigh] = [by((i) => i.weekly)[0], by((i) => i.weekly).at(-1)];
-    const [payLow, payHigh] = [by((i) => i.pay)[0], by((i) => i.pay).at(-1)];
-    if (!weekLow || !weekHigh || !payLow || !payHigh) return "";
-    const fold = (a: number, b: number) => `${(b / a).toFixed(1)}-fold`;
-    const hp = correlate(p.industries).find((q) => q.x === "hours" && q.y === "pay");
-    return `Weekly pay runs ${fold(weekLow.weekly, weekHigh.weekly)}, from ${formatDollars(weekLow.weekly, false)} in ${lower(weekLow.name)} to ${formatDollars(weekHigh.weekly, false)} in ${lower(weekHigh.name)}, while hourly pay runs only ${fold(payLow.pay, payHigh.pay)}${hp && hp.r > 0.3 ? `: the industries that pay more an hour also work longer weeks (r = ${formatR(hp.r)})` : ""}.`;
-  }
-
-  /** The chosen pair: the plot draws it and the note below explains it. */
+  /** The chosen pair: the one the plot draws. */
   const chosen = (pairs: readonly Pair[]) => pairs.find((p) => pairKey(p) === selected) ?? pairs[0];
   const place = (pair: Pair, f: Figures): Place[] => {
     const [x, y] = [MEASURES[pair.x].value(f), MEASURES[pair.y].value(f)];
     return x === null || y === null ? [] : [{ x, y }];
   };
-  /** All private industries together, where the pair has a figure for them. */
-  const total = (pair: Pair, p: Profiles): Place | undefined =>
-    pair.x === "jobs" || pair.y === "jobs" ? undefined : place(pair, p.total)[0];
-
-  const lower = (name: string) => (name.split(",")[0] ?? name).toLowerCase();
 
   /** The values' extent and 6% more each side (of the decades, on a log axis), room for a bubble at the edge. */
   function domain(m: Measure, values: readonly number[]): [number, number] {
@@ -64,12 +46,11 @@
 </script>
 
 <Frame
-  title="Pay, hours and who works there: industries compared"
-  deck="Each bubble is a private industry, sized by its jobs and coloured by sector. Choose a pair of measures from the list to redraw it."
+  title="Do pay, hours and growth go together across industries?"
+  deck="Each bubble is a private industry, sized by its jobs, in 2025. Growth is since 2019."
   {load}
   what="pay, hours and jobs by industry"
   height="600px"
-  {takeaway}
 >
   {#snippet children(profiles: Profiles)}
     {@const pairs = correlate(profiles.industries)}
@@ -110,10 +91,6 @@
               </span>
             {/each}
           </div>
-          <p class="text-sm">
-            <span class="font-semibold">r = {formatR(pair.r)}</span> between {sy.name} and {sx.name} across
-            {pair.n} industries, weighted by jobs ({formatR(pair.rEach)} counting each industry once).
-          </p>
           <div class="relative h-[440px] sm:h-[500px]">
             <Chart
               data={points}
@@ -133,7 +110,6 @@
                 {xDomain}
                 {yDomain}
                 names={labelsOf(profiles.industries)}
-                total={total(pair, profiles)}
                 {group}
                 maxJobs={points[0]?.industry.jobs ?? 1}
               />
@@ -144,30 +120,7 @@
       </div>
     {/if}
   {/snippet}
-  {#snippet notes(profiles: Profiles)}
-    {@const pair = chosen(correlate(profiles.industries))}
-    {@const paid = profiles.industries.reduce((s, i) => s + i.jobs, 0)}
-    {#if pair}
-      <p class="text-sm text-secondary">
-        {pair.x === "hours" && pair.y === "pay"
-          ? "The dashed curves are weekly pay, hours times hourly pay: bubbles up and to the right earn several times as much a week as those down and to the left."
-          : "Hover a bubble for all of an industry's figures."}
-        {total(pair, profiles) ? "The cross is all private industries together." : ""}
-      </p>
-    {/if}
-    <p class="text-xs text-secondary">
-      {profiles.year} annual averages for the {profiles.industries.length} industries that, with the ones
-      that publish no pay, add up to private employment; they hold {formatPercent(
-        paid / (paid + profiles.unpaidJobs),
-        0,
-      )} of its jobs ({formatJobs(profiles.unpaidJobs)} jobs, mostly private education, have no hours
-      or earnings, and government has none at all). Growth is {BASE_YEAR} to {profiles.year}; real
-      pay is deflated by the CPI-U{profiles.omitOctober
-        ? `, and its ${String(profiles.year)} averages leave out October, which was never collected`
-        : ""}. Correlations weight each industry by its jobs, on logs for pay and jobs as plotted.
-      Colours follow BLS's ten private supersectors, with mining and logging joined to construction,
-      information to financial activities, and leisure and hospitality to other services.
-    </p>
+  {#snippet table(profiles: Profiles)}
     <TableView
       summary="{profiles.industries.length} industries"
       columns={[

@@ -38,12 +38,6 @@ export interface Tenth {
   readonly jobsRatio: number;
 }
 
-/** A matched occupation with no annual median in one of the two years. */
-export interface Dropped {
-  readonly name: string;
-  readonly why: "top-coded" | "hourly only";
-}
-
 /** Which panel a pointed-at occupation was found in. */
 export type Measure = "pay" | "jobs";
 /** The occupation under the pointer (or the keyboard), and the panel it was found in. */
@@ -60,7 +54,6 @@ export interface Period {
   readonly tenths: readonly Tenth[];
   /** The all-occupations ratios: the median job's pay, and every job. */
   readonly all: { readonly payRatio: number; readonly jobsRatio: number };
-  readonly dropped: readonly Dropped[];
 }
 
 /**
@@ -71,33 +64,28 @@ export interface Period {
  */
 export async function loadPeriods(): Promise<readonly Period[]> {
   const [base, split, last] = [String(BASE_YEAR), String(SPLIT_YEAR), String(YEAR)];
-  // A pair missing an annual median in either year says why in `why` (a flagged null is above the
-  // top code; an unflagged one is an occupation paid by the hour, such as actors), and its pay is
-  // coalesced to 0, which is never read: only 'kept' rows become occupations.
+  // A pair missing an annual median in either year (above the top code, or an occupation paid by
+  // the hour, such as actors) is left out.
   const rows = await query<{
     from: Int32;
     to: Int32;
     code: Utf8;
     name: Utf8;
-    why: Utf8;
     pay0: Float64;
     pay1: Float64;
     jobs0: Float64;
     jobs1: Float64;
   }>(`with o as (
-  select year, occupation_code, occupation_name, employment, annual_median_wage,
-    annual_wages_top_coded
+  select year, occupation_code, occupation_name, employment, annual_median_wage
   from lake.data.bls.oews.national_occupation
   where year in (${base}, ${split}, ${last})
     and occupation_group in ('detailed', 'total')
     and employment is not null and employment <> 99999
+    and annual_median_wage is not null
 )
 select a.year::int as "from", b.year::int as "to", b.occupation_code as code,
   b.occupation_name as name,
-  case when a.annual_median_wage is not null and b.annual_median_wage is not null then 'kept'
-    when a.annual_wages_top_coded or b.annual_wages_top_coded then 'top-coded'
-    else 'hourly only' end as why,
-  coalesce(a.annual_median_wage, 0) as pay0, coalesce(b.annual_median_wage, 0) as pay1,
+  a.annual_median_wage as pay0, b.annual_median_wage as pay1,
   a.employment::double as jobs0, b.employment::double as jobs1
 from (values (${base}, ${last}), (${base}, ${split}), (${split}, ${last})) p(y0, y1)
 join o a on a.year = p.y0
@@ -108,16 +96,11 @@ join o b on b.year = p.y1
   const periods = keys.map((key): Period => {
     const mine = rows.filter((r) => `${String(r.from)}-${String(r.to)}` === key);
     const total = mine.find((r) => r.code === "00-0000");
-    if (total?.why !== "kept")
+    if (total === undefined)
       throw new Error(`national_occupation has no all-occupations median for ${key}`);
-    const dropped: Dropped[] = [];
     const paired: Omit<Occupation, "tenth">[] = [];
     for (const r of mine) {
       if (r.code === "00-0000" || r.jobs0 <= 0 || r.jobs1 <= 0) continue;
-      if (r.why === "top-coded" || r.why === "hourly only") {
-        dropped.push({ name: r.name, why: r.why });
-        continue;
-      }
       paired.push({
         code: r.code,
         name: r.name,
@@ -157,7 +140,6 @@ join o b on b.year = p.y1
       occupations,
       tenths,
       all: { payRatio: total.pay1 / total.pay0, jobsRatio: total.jobs1 / total.jobs0 },
-      dropped,
     };
   });
   // The whole span first, then the two halves in order.

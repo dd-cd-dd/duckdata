@@ -5,7 +5,7 @@ import { shortRelease } from "../format";
 import { scan } from "../scan";
 
 /** FRED's popularity score (0 to 100) from which a series counts as one that people look at. */
-export const POPULAR = 10;
+const POPULAR = 10;
 
 /** How many releases the bars name: those that hold a tenth or more of some count today. */
 const NAMED = 5;
@@ -15,16 +15,16 @@ export type Measure = "series" | "values" | "versions" | "popular";
 export const MEASURES: readonly {
   readonly id: Measure;
   readonly label: string;
-  /** What one unit of the count is, after its total: "4,904 series". */
-  readonly unit: string;
+  /** What its total leaves unsaid, after it, or "". */
+  readonly note: string;
 }[] = [
-  { id: "series", label: "Series", unit: "series" },
-  { id: "values", label: "Values today", unit: "current values" },
-  { id: "versions", label: "Stored versions", unit: "rows, every published version of a value" },
+  { id: "series", label: "Series", note: "" },
+  { id: "values", label: "Values today", note: "" },
+  { id: "versions", label: "Stored versions", note: "" },
   {
     id: "popular",
     label: "Most-viewed series",
-    unit: `series with popularity ${String(POPULAR)}+`,
+    note: `with popularity ${String(POPULAR)}+`,
   },
 ];
 
@@ -42,7 +42,7 @@ export interface Release {
 export interface Band {
   readonly key: string;
   readonly name: string;
-  /** The name as a label inside a segment. */
+  /** The name in the key. */
   readonly short: string;
   readonly releases: readonly Release[];
   readonly counts: Counts;

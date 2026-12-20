@@ -1,3 +1,4 @@
+import { TEXT } from "../../../font";
 import { LENDER_KIND_ORDER, LENDER_KINDS, type LenderKind } from "../data";
 import { formatCompact } from "../format";
 import { DIMS, type Dim, type Preset, type Products, type Value } from "./model";
@@ -73,8 +74,8 @@ export interface Layout {
 export const BAR = 10;
 /** The least distance between two labels' baselines in a column. */
 export const LINE = 14;
-/** The text's average advance as a fraction of its size: a close upper estimate for sans, to size margins from. */
-const GLYPH = 0.56;
+/** The text's average advance as a fraction of its size: a close upper estimate for the charts' font, to size margins from. */
+const GLYPH = 0.5;
 const COLUMNS = [0, 1, 2] as const;
 
 const textWidth = (text: string, size: number): number => text.length * size * GLYPH;
@@ -116,7 +117,7 @@ export function layout(
 ): Layout {
   const { width, height, wide } = box;
   const dims: readonly ["kind" | Dim, Dim, Dim] = ["kind", preset.dims[0], preset.dims[1]];
-  const font = wide ? 12 : 11;
+  const font = TEXT.markLabel;
   const nodePad = wide ? 8 : 6;
 
   // Loans in every node (and by lender type) and in every ribbon, in one pass over the cells.
@@ -168,7 +169,7 @@ export function layout(
 
   // Margins: the first column's labels sit on its left (name, then count on its own line), the
   // last column's on its right (the count after the name). Narrow, names wrap to a share of the width.
-  const cap = [width * 0.17, Infinity, width * 0.26] as const;
+  const cap = [width * 0.17, Infinity, width * 0.31] as const;
   const names = (c: Column, max: number): readonly (readonly string[])[] =>
     (present[c] ?? []).map((v) => wrap(v.label, font, wide ? Infinity : Math.min(max, cap[c])));
   const widest = (c: Column): number =>
@@ -187,11 +188,13 @@ export function layout(
     top: 30,
     bottom: 10,
     left: 8 + widest(0) + 8,
-    right: BAR + 6 + widest(2) + 8,
+    right: BAR + 6 + widest(2) + 2,
   };
   const most = Math.max(...present.map((vs) => vs.length));
   const k = (height - pad.top - pad.bottom - nodePad * (most - 1)) / products.loans;
-  const xs = [pad.left, (pad.left + width - pad.right - BAR) / 2, width - pad.right - BAR] as const;
+  // Narrow, the middle column stands a little left, for its labels to fit before the last.
+  const [x0, x2] = [pad.left, width - pad.right];
+  const xs = [x0, x0 + (x2 - x0) * (wide ? 0.5 : 0.4), x2] as const;
 
   const nodes: readonly Node[] = COLUMNS.flatMap((c) => {
     let y = pad.top;
@@ -270,15 +273,14 @@ export function layout(
   const gapWidth = xs[2] - xs[1] - BAR;
   const labels: readonly Label[] = COLUMNS.flatMap((c) => {
     const here = nodes.filter((n) => n.column === c);
-    const broken = names(c, gapWidth - BAR - 16);
-    const made = here.map((node, i) => {
+    const room = c === 1 ? gapWidth - 10 : Infinity;
+    const broken = names(c, room);
+    const all = here.map((node, i) => {
       const lines = broken[i] ?? [node.label];
       const count = formatCompact(node.loans);
       // The middle column's labels sit over the ribbons and must not reach the next bar.
       const inline =
-        c !== 0 &&
-        lines.length === 1 &&
-        textWidth(`${node.label}  ${count}`, font) <= (c === 1 ? gapWidth - BAR - 16 : Infinity);
+        c !== 0 && lines.length === 1 && textWidth(`${node.label}  ${count}`, font) <= room;
       const shown = wide && (c === 0 || inline);
       return {
         node,
@@ -288,8 +290,10 @@ export function layout(
         rows: lines.length + (shown && !inline ? 1 : 0),
       };
     });
+    // Narrow, a middle label taller than its bar would run into its neighbours: hovering names it.
+    const made = wide || c !== 1 ? all : all.filter((m) => m.rows * LINE <= m.node.h + nodePad);
     const ys = spread(
-      here.map((n) => n.y + n.h / 2),
+      made.map((m) => m.node.y + m.node.h / 2),
       made.map((m) => m.rows),
       pad.top - 4,
       height - pad.bottom + 4,
@@ -305,13 +309,16 @@ export function layout(
   // Headings: the last kept inside the drawing, and any that would run into the next left out
   // (the labels name the column anyway).
   const [head1, head2] = [DIMS[preset.dims[0]].label, DIMS[preset.dims[1]].label];
-  const overflows = xs[2] + textWidth(head2, 11) > width - 2;
+  const headWidth = (text: string): number => textWidth(text, TEXT.axisTitle);
+  const overflows = xs[2] + headWidth(head2) > width - 2;
   const last = overflows
-    ? { text: head2, x: width - 2, anchor: "end" as const, left: width - 2 - textWidth(head2, 11) }
+    ? { text: head2, x: width - 2, anchor: "end" as const, left: width - 2 - headWidth(head2) }
     : { text: head2, x: xs[2], anchor: "start" as const, left: xs[2] };
+  const right = Math.max(xs[0] + BAR, headWidth("Lender type"));
+  const first = { text: "Lender type", x: right, anchor: "end" as const, right };
   const heads = [
-    { text: "Lender type", x: xs[0] + BAR, anchor: "end" as const },
-    ...(xs[1] + textWidth(head1, 11) + 6 <= last.left
+    first,
+    ...(xs[1] + headWidth(head1) + 8 <= last.left && xs[1] >= first.right + 8
       ? [{ text: head1, x: xs[1], anchor: "start" as const }]
       : []),
     last,

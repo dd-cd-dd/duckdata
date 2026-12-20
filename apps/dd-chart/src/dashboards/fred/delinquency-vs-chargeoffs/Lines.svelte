@@ -12,8 +12,8 @@
   let width = $state(0);
   let here = $state(false);
   const panel = 170;
-  const gap = 30;
-  const [top, bottom, left, right] = [18, 22, 40, 12];
+  const gap = 48;
+  const [top, bottom, left, right] = [30, 24, 40, 14];
   const height = top + 2 * panel + gap + bottom;
   const PANELS: readonly { rate: keyof Rates; title: string }[] = [
     { rate: "delinquency", title: "Delinquent" },
@@ -81,21 +81,17 @@
     {#each PANELS as p, k (p.rate)}
       {@const y = ys[k]}
       {#if y !== undefined}
-        <g font-size={11} fill={ink.secondary} class="tabular-nums">
-          <text x={left} y={top + k * (panel + gap) - 6} fill={ink.primary} font-weight={600}
-            >{p.title}</text
-          >
-          {#each y.ticks(4) as t (t)}
-            <line
-              x1={left}
-              x2={xEnd}
-              y1={y(t)}
-              y2={y(t)}
-              stroke={t === 0 ? ink.axis : ink.hairline}
-            />
-            <text x={left - 6} y={y(t) + 4} text-anchor="end">{t}%</text>
-          {/each}
-        </g>
+        <text x={0} y={top + k * (panel + gap) - 16} class="axis-title">{p.title}</text>
+        {#each y.ticks(3) as t (t)}
+          <line
+            x1={left}
+            x2={xEnd}
+            y1={y(t)}
+            y2={y(t)}
+            stroke={t === 0 ? ink.axis : ink.hairline}
+          />
+          <text x={left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{t}%</text>
+        {/each}
         {#each GROUPS as g (g)}
           {@const path = years
             .map(
@@ -112,11 +108,9 @@
         {/if}
       {/if}
     {/each}
-    <g font-size={11} fill={ink.secondary} class="tabular-nums">
-      {#each x.ticks(width < 400 ? 4 : 7) as t (t)}
-        <text x={x(t)} y={height - 6} text-anchor="middle">{t}</text>
-      {/each}
-    </g>
+    {#each x.ticks(width < 400 ? 4 : 7) as t (t)}
+      <text x={x(t)} y={height - 6} text-anchor="middle" class="tick">{t}</text>
+    {/each}
     {#if shown !== undefined}
       <line
         x1={x(shown.year)}

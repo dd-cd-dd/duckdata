@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { denialRate, formatDenialRate } from "../data";
-  import { formatCompact, formatTimes } from "../format";
+  import { formatDenialRate } from "../data";
+  import { formatCompact } from "../format";
   import Pending from "../Pending.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
@@ -10,52 +10,13 @@
 
   let denials = $state.raw<Denials>();
   let failed = $state("");
-
-  /** Each product's rate for `group` over its rate for White applicants, lowest first. */
-  function ratios(d: Denials, group: string): { noun: string; times: number }[] {
-    return d.rows
-      .flatMap((r) => {
-        const [g, white] = [r.groups.get(group), r.groups.get("White")];
-        const [rg, rw] = [g && denialRate(g), white && denialRate(white)];
-        return rg === undefined || rw === undefined || rw === 0
-          ? []
-          : [{ noun: r.product.noun, times: rg / rw }];
-      })
-      .toSorted((a, b) => a.times - b.times);
-  }
-
-  /** The two facts: how far apart the products are, and the gaps that stay within every one. */
-  function takeaway(d: Denials): string {
-    const byRate = d.rows.toSorted((a, b) => (denialRate(a.all) ?? 0) - (denialRate(b.all) ?? 0));
-    const [low, high] = [byRate[0], byRate.at(-1)];
-    const [black, hispanic] = [
-      ratios(d, "Black or African American"),
-      ratios(d, "Hispanic or Latino"),
-    ];
-    const range = (rs: { times: number }[]): string =>
-      `${formatTimes(rs[0]?.times ?? 0)} to ${formatTimes(rs.at(-1)?.times ?? 0)}`;
-    if (low === undefined || high === undefined) return "";
-    const within =
-      black.length === d.rows.length && (black[0]?.times ?? 0) > 1 && (hispanic[0]?.times ?? 0) > 1
-        ? ` Yet within every product, Black applicants are turned down ${range(black)} as often as White applicants, and Hispanic applicants ${range(hispanic)}.`
-        : "";
-    return `What is applied for moves the denial rate from ${formatDenialRate(low.all)} for ${low.product.noun} to ${formatDenialRate(high.all)} for ${high.product.noun}.${within}`;
-  }
-
-  /** Asian applicants are the one group whose place moves: the products where it is lowest and highest. */
-  function asian(d: Denials): string {
-    const rs = ratios(d, "Asian");
-    const [lo, hi] = [rs[0], rs.at(-1)];
-    if (lo === undefined || hi === undefined || lo.times >= 1 || hi.times <= 1) return "";
-    return `Asian applicants are refused ${lo.noun} less often than White applicants (${formatTimes(lo.times)}), but ${hi.noun} ${formatTimes(hi.times)} as often.`;
-  }
 </script>
 
 <Section
-  title="Who is turned down: gaps by race and ethnicity within every product"
-  deck="The share of decided applications that were denied{denials
+  title="Black and Hispanic applicants are denied more often than White applicants for every kind of loan"
+  deck="Share of decided applications denied{denials
     ? ` in ${String(denials.year)}`
-    : ''}: one dot per applicant group, one row per product, the products ordered from the least often refused to the most."
+    : ''}, by product and race or ethnicity, with no allowance for income, debt or credit score."
   start={() => {
     loadDenials().then(
       (d) => (denials = d),
@@ -63,31 +24,18 @@
     );
   }}
 >
-  <p class="min-h-10 text-sm xl:min-h-5">{denials ? takeaway(denials) : ""}</p>
   {#if denials === undefined}
     <Pending
-      height="h-[452px] sm:h-[356px]"
+      height="h-[474px] sm:h-[378px]"
       label="Reading the latest year's loans: purpose, type, race and ethnicity of every application (about 25 MB)…"
       error={failed}
     />
   {:else}
     <Chart {denials} />
   {/if}
-  {#snippet notes()}
+  {#snippet table()}
     {#if denials !== undefined}
       {@const d = denials}
-      <p class="text-sm text-secondary">
-        {asian(d)} These are raw rates. They take no account of income, debt or credit score (the public
-        file has no score), so a gap here is a disparity, not by itself a finding of discrimination.
-      </p>
-      <p class="text-xs text-secondary">
-        Denied over originated, approved but not taken, and denied (the CFPB's measure). Business
-        loans, reverse mortgages, USDA purchase loans and the records of small filers exempt from
-        reporting product details are left out. Groups are the CFPB's labels, led by the first
-        applicant: Hispanic or Latino of any race, then race among the rest; Joint is a mixed
-        couple; Not given is a record with no race or ethnicity. Those two, and the groups too small
-        to plot, are in the table.
-      </p>
       <TableView summary="{d.rows.length} products">
         <thead>
           <tr class={TABLE.head}>

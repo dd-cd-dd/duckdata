@@ -36,28 +36,17 @@
   );
   const colour = (e: Episode): string | undefined =>
     e === lowest ? palette.categorical[0] : e === slowest ? palette.categorical[1] : undefined;
-  const legend = $derived(
-    lowest === undefined || slowest === undefined
-      ? []
-      : [
-          ...(lowest === slowest
-            ? [{ paint: colour(lowest), text: `${lowest.label}, the deepest and slowest` }]
-            : [
-                { paint: colour(lowest), text: `${lowest.label}, the deepest` },
-                { paint: colour(slowest), text: `${slowest.label}, the slowest to recover` },
-              ]),
-          { paint: undefined, text: "other downturns" },
-        ],
-  );
 
   let width = $state(0);
-  const pad = { left: 44, right: 16, bottom: 38 };
+  const pad = { left: 44, right: 16, bottom: 44 };
   const inner = $derived(Math.max(0, width - pad.left - pad.right));
 
   // The tracks: months since the peak across, share of the peak down. Above the plot, rows of
   // names for the recent downturns, each over the month it got back to its peak.
   const PLOT_H = 340;
-  const ROW = 15;
+  /** Room for an axis title over a plot. */
+  const TITLE = 24;
+  const ROW = 16;
   /** Room above the plot for the dots at the peak, below the names. */
   const RIM = 5;
   const longest = $derived(Math.max(12, ...episodes.map(span)));
@@ -74,7 +63,7 @@
     Array.from({ length: Math.floor((tx.domain()[1] ?? 0) / 12) + 1 }, (_, k) => k * 12),
   );
   const shares = $derived(
-    Array.from({ length: Math.round(-floor / 0.02) + 1 }, (_, k) => -k * 0.02),
+    Array.from({ length: Math.floor(-floor / 0.04 + 1e-9) + 1 }, (_, k) => -k * 0.04),
   );
   // Greedy rows, nearest first: a name takes the lowest row where it clears the name before it.
   const ends = $derived.by(() => {
@@ -84,16 +73,15 @@
       .filter(({ i }) => recent(i))
       .toSorted((a, b) => span(a.e) - span(b.e))
       .map(({ e, i }) => {
-        const text = `${e.label} · ${String(span(e))}${e.regained ? "" : "+"} mo`;
         const x = tx(span(e));
-        const half = text.length * 3.3;
+        const half = e.label.length * 3.4;
         const free = reach.findIndex((r) => r < x - half - 8);
         const row = free < 0 ? reach.length : free;
         reach[row] = x + half;
-        return { e, i, x: Math.min(Math.max(x, half), inner - half), dot: x, row, text };
+        return { e, i, x: Math.min(Math.max(x, half), inner - half), dot: x, row };
       });
   });
-  const top = $derived(Math.max(1, ...ends.map((l) => l.row + 1)) * ROW + 8 + RIM);
+  const top = $derived(Math.max(1, ...ends.map((l) => l.row + 1)) * ROW + TITLE + RIM);
   const trackH = $derived(top + PLOT_H + pad.bottom);
   const path = (track: readonly TrackPoint[]): string =>
     track
@@ -101,7 +89,7 @@
       .join("");
 
   // The strip: the whole series, every downturn shaded from its peak to the month it got back.
-  const STRIP_H = 104;
+  const STRIP_H = 128;
   const STRIP_BASE = STRIP_H - 22;
   const first = $derived(series[0]?.month ?? 0);
   const last = $derived(series.at(-1)?.month ?? 0);
@@ -109,19 +97,20 @@
   const sy = $derived(
     scaleLinear()
       .domain([0, Math.max(...series.map((m) => m.jobs))])
-      .range([STRIP_BASE, 4]),
+      .range([STRIP_BASE, TITLE + 4]),
   );
   const level = $derived(
     series
       .map((m, i) => `${i === 0 ? "M" : "L"}${sx(m.month).toFixed(1)},${sy(m.jobs).toFixed(1)}`)
       .join(""),
   );
-  const decades = $derived(
-    Array.from(
-      { length: Math.floor(last / 120) - Math.ceil(first / 120) + 1 },
-      (_, k) => (Math.ceil(first / 120) + k) * 120,
-    ),
-  );
+  const decades = $derived.by(() => {
+    const step = width < 560 ? 240 : 120;
+    return Array.from(
+      { length: Math.floor(last / step) - Math.ceil(first / step) + 1 },
+      (_, k) => (Math.ceil(first / step) + k) * step,
+    );
+  });
 
   // Hover: the track point nearest the pointer, within reach; the strip's bands are their own
   // targets. `pointer` is set only while the pointer is over the tracks.
@@ -150,7 +139,6 @@
       ),
   );
   const LABEL = {
-    "font-size": 12,
     "paint-order": "stroke",
     stroke: ink.surface,
     "stroke-width": 3,
@@ -166,9 +154,10 @@
       role="img"
       aria-label="Total nonfarm payroll jobs since 1939, downturns shaded"
     >
+      <text x="0" y="12" class="axis-title">Payroll jobs</text>
       <g transform="translate({pad.left},0)">
         {#each sy.ticks(3) as v (v)}
-          <text x="-6" y={sy(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
+          <text x="-6" y={sy(v)} dy="0.32em" text-anchor="end" class="tick"
             >{v === 0 ? "0" : `${String(v / 1e6)}M`}</text
           >
         {/each}
@@ -185,9 +174,9 @@
           {#each episodes as e (e.key)}
             <rect
               x={sx(e.peak.month)}
-              y="0"
+              y={TITLE}
               width={Math.max(2, sx(e.end.month) - sx(e.peak.month))}
-              height={STRIP_BASE}
+              height={STRIP_BASE - TITLE}
               fill={colour(e) ?? ink.axis}
               fill-opacity={(active === e.key ? 0.9 : active === "" ? 0.7 : 0.25) *
                 (colour(e) === undefined ? 0.6 : 1)}
@@ -208,28 +197,12 @@
           />
         </g>
         {#each decades as m (m)}
-          <text
-            x={sx(m)}
-            y={STRIP_BASE + 15}
-            text-anchor="middle"
-            font-size="11"
-            fill={ink.secondary}>{String(m / 12)}</text
+          <text x={sx(m)} y={STRIP_BASE + 15} text-anchor="middle" class="tick"
+            >{String(m / 12)}</text
           >
         {/each}
       </g>
     </svg>
-
-    <ul class="flex flex-wrap gap-x-4 gap-y-1 pl-11 text-xs text-secondary">
-      {#each legend as entry (entry.text)}
-        <li class="inline-flex items-center gap-1.5">
-          <span
-            class={["w-6", entry.paint === undefined ? "h-0.5 bg-mixed" : "h-[3px]"]}
-            style:background-color={entry.paint}
-          ></span>
-          {entry.text}
-        </li>
-      {/each}
-    </ul>
 
     <div
       class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink"
@@ -251,19 +224,19 @@
           pointer = undefined;
         }}
       >
+        <text x="0" y="12" class="axis-title">Jobs against the peak</text>
         <g transform="translate({pad.left},{top})">
           {#each shares as v (v)}
-            <text x="-6" y={ty(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
-              >{v === 0 ? "peak" : formatChange(v, 0)}</text
+            <text x="-6" y={ty(v)} dy="0.32em" text-anchor="end" class="tick"
+              >{formatChange(v, 0)}</text
             >
           {/each}
           {#each years as m (m)}
-            <text x={tx(m)} y={PLOT_H + 16} text-anchor="middle" font-size="11" fill={ink.secondary}
-              >{String(m / 12)}</text
+            <text x={tx(m)} y={PLOT_H + 16} text-anchor="middle" class="tick">{String(m / 12)}</text
             >
           {/each}
-          <text x={inner} y={PLOT_H + 32} text-anchor="end" font-size="11" fill={ink.secondary}
-            >years after the peak</text
+          <text x={inner / 2} y={PLOT_H + 38} text-anchor="middle" class="axis-title"
+            >Years since the peak</text
           >
           {#each ends as l (l.e.key)}
             <line
@@ -274,14 +247,18 @@
               stroke={ink.axis}
               opacity={active === "" || active === l.e.key ? 1 : 0.3}
             />
+          {/each}
+          <!-- After every leader, so a name's halo breaks the ones that pass behind it. -->
+          {#each ends as l (l.e.key)}
             <text
               x={l.x}
               y={-l.row * ROW - RIM - 7}
               text-anchor="middle"
+              class="mark-label"
               {...LABEL}
               font-weight={active === l.e.key ? 600 : 500}
               fill={ink.primary}
-              opacity={active === "" || active === l.e.key ? 1 : 0.3}>{l.text}</text
+              opacity={active === "" || active === l.e.key ? 1 : 0.3}>{l.e.label}</text
             >
           {/each}
           <g>

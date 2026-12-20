@@ -82,10 +82,6 @@ export interface Group {
 export interface Timing {
   /** Largest first. */
   readonly groups: readonly Group[];
-  /** Series in the groups. */
-  readonly series: number;
-  /** Series with too few publications to time: none at all, or fewer than two. */
-  readonly untimed: number;
 }
 
 /** A cadence band as words after "published". */
@@ -121,7 +117,6 @@ export async function loadTiming(): Promise<Timing> {
     gap: Float64;
     example_id: Utf8;
     example_title: Utf8;
-    untimed: Float64;
   }>(`with pubs as (
   select series_id, dd_as_at_date::date as v, max(date) as newest,
     bool_and(as_at_basis = 'vintage') as real
@@ -152,8 +147,7 @@ select p.frequency_short as frequency, r.release_name as release,
   median(p.lag)::double as lag,
   median(p.gap)::double as gap,
   arg_max(p.series_id, p.popularity) as example_id,
-  arg_max(p.title, p.popularity) as example_title,
-  ((select count(*) from lake.data.fred.series.series) - sum(count(*)) over ())::double as untimed
+  arg_max(p.title, p.popularity) as example_title
 from per p join lake.data.fred.series._releases r on r.series_id = p.series_id and r.current
 where p.lag is not null and p.gap is not null and p.gap > 0
 group by all
@@ -177,11 +171,7 @@ order by series desc`);
       },
     ];
   });
-  return {
-    groups,
-    series: groups.reduce((n, g) => n + g.series, 0),
-    untimed: rows[0]?.untimed ?? 0,
-  };
+  return { groups };
 }
 
 /** "the same day", "1 day", "70 days", "56 days before" relative to the period's end. */

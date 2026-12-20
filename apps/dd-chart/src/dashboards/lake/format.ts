@@ -85,22 +85,31 @@ export function formatRatioShort(r: number): string {
   return formatRatio(r).replace(/\.0×$/, "×");
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** An ISO time as a UTC date, "11 Dec 2026"; "" for "" or an unreadable time. */
-export function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (iso === "" || Number.isNaN(date.getTime())) return "";
-  return `${String(date.getUTCDate())} ${MONTHS[date.getUTCMonth()] ?? ""} ${String(date.getUTCFullYear())}`;
-}
-
 /** An exact count and its noun: "1 table", "1,336 files", "3 sources". */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
 
-/** Powers of ten from the decade at or below `min` to the decade at or above `max`. */
-export function decades(min: number, max: number): number[] {
-  const [lo, hi] = [Math.floor(Math.log10(min)), Math.ceil(Math.log10(max))];
-  return Array.from({ length: hi - lo + 1 }, (_, i) => 10 ** (lo + i));
+/**
+ * Ticks for a log axis `px` wide, at one steady multiple: the first of `multiples` that sets them
+ * at least 60 px apart, counted from whichever of `starts` puts the most on the axis.
+ */
+export function logTicks(
+  [lo, hi]: readonly [number, number],
+  px: number,
+  multiples: readonly number[],
+  starts: readonly number[],
+): number[] {
+  const perDecade = px / Math.log10(hi / lo);
+  const multiple = multiples.find((m) => perDecade * Math.log10(m) >= 60) ?? multiples.at(-1) ?? 10;
+  return starts
+    .map((start) => {
+      const power = (v: number) => Math.log(v / start) / Math.log(multiple);
+      const [first, last] = [Math.ceil(power(lo) - 1e-9), Math.floor(power(hi) + 1e-9)];
+      return Array.from(
+        { length: Math.max(0, last - first + 1) },
+        (_, i) => start * multiple ** (first + i),
+      );
+    })
+    .reduce((best, ticks) => (ticks.length > best.length ? ticks : best));
 }

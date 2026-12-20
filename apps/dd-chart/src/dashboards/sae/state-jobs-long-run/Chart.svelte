@@ -14,10 +14,10 @@
     region,
   }: { data: StateJobs; pointed?: string; region: string } = $props();
 
-  const M = { top: 10, right: 118, bottom: 26, left: 46 } as const;
-  const LABEL_GAP = 13;
+  const M = { top: 34, right: 70, bottom: 26, left: 42 } as const;
+  const LABEL_GAP = 14;
   let width = $state(0);
-  const height = $derived(width < 640 ? 420 : 520);
+  const height = $derived(width < 640 ? 440 : 540);
   const plotW = $derived(Math.max(0, width - M.left - M.right));
   const plotH = $derived(height - M.top - M.bottom);
 
@@ -29,7 +29,7 @@
       .range([plotH, 0]),
   );
   const yTicks = $derived(
-    [1e4, 3e4, 1e5, 3e5, 1e6, 3e6, 1e7, 3e7].filter((t) => {
+    [1e4, 1e5, 1e6, 1e7].filter((t) => {
       const [lo, hi] = ys.domain();
       return lo !== undefined && hi !== undefined && t >= lo && t <= hi;
     }),
@@ -50,11 +50,11 @@
       .map((p, i) => `${i === 0 ? "M" : "L"}${xs(p.year).toFixed(1)},${ys(p.jobs).toFixed(1)}`)
       .join("");
 
-  // Right-edge names (the labelled lines and the hovered one), pushed apart to LABEL_GAP and back
+  // Right-edge names, pushed apart to LABEL_GAP and back
   // up if they run off the bottom.
   const labels = $derived.by(() => {
     const placed = data.states
-      .filter((s) => data.labelled.has(s.fips) || s.fips === pointed)
+      .filter((s) => data.labelled.has(s.fips))
       .map((s) => ({ s, y: ys(s.last.jobs) }))
       .toSorted((a, b) => a.y - b.y);
     for (let i = 1; i < placed.length; i++) {
@@ -112,26 +112,15 @@
       onpointermove={move}
       onpointerleave={leave}
     >
+      <text x="0" y="12" class="axis-title">Nonfarm jobs</text>
       <g transform="translate({M.left},{M.top})">
         {#each yTicks as t (t)}
           <line x1={0} x2={plotW} y1={ys(t)} y2={ys(t)} stroke={ink.hairline} />
-          <text
-            x={-6}
-            y={ys(t)}
-            dy="0.32em"
-            text-anchor="end"
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{formatCompact(t)}</text
+          <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text
           >
         {/each}
         {#each xTicks as y (y)}
-          <text
-            x={xs(y)}
-            y={plotH + 18}
-            text-anchor="middle"
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{y}</text
-          >
+          <text x={xs(y)} y={plotH + 18} text-anchor="middle" class="tick">{y}</text>
         {/each}
         <line x1={0} x2={plotW} y1={plotH} y2={plotH} stroke={ink.axis} />
 
@@ -147,11 +136,14 @@
         {#each data.passings as p (p.state.fips)}
           <circle cx={xs(p.year)} cy={ys(p.jobs)} r={4} fill={ink.primary} />
           <text
-            x={xs(p.year)}
+            x={plotW - xs(p.year) < 14 ? plotW : xs(p.year)}
             y={ys(p.jobs) - 9}
-            text-anchor="middle"
-            class="text-[11px] tabular-nums"
-            fill={ink.primary}>{p.year}</text
+            text-anchor={plotW - xs(p.year) < 14 ? "end" : "middle"}
+            class="mark-label tabular-nums"
+            fill={ink.primary}
+            stroke={ink.surface}
+            stroke-width="3"
+            paint-order="stroke">{p.year}</text
           >
         {/each}
 
@@ -173,7 +165,7 @@
             x={plotW + 6}
             {y}
             dy="0.32em"
-            class="text-[11px]"
+            class="mark-label"
             fill={ink.primary}
             font-weight={s.fips === pointed ? 600 : 400}>{s.name}</text
           >

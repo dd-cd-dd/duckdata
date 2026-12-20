@@ -43,25 +43,6 @@ export const campOf = (s: State): (typeof CAMPS)[number] =>
   CAMPS.find((c) => kept(s) >= c.from) ?? CAMPS[2];
 /** Taxable wages per average job. */
 export const taxablePerJob = (t: Tax): number => t.taxable / t.jobs;
-/** Wages per average job. */
-export const payPerJob = (t: Tax): number => t.wages / t.jobs;
-
-/** The two highest local peaks of contributions per $100 of wages, in year order. */
-export function peaks(nation: readonly Tax[]): Tax[] {
-  return nation
-    .filter((t, i) => {
-      const [before, after] = [nation[i - 1], nation[i + 1]];
-      return (
-        before !== undefined &&
-        after !== undefined &&
-        rate(t) >= rate(before) &&
-        rate(t) >= rate(after)
-      );
-    })
-    .sort((a, b) => rate(b) - rate(a))
-    .slice(0, 2)
-    .sort((a, b) => a.year - b.year);
-}
 
 /**
  * The private total of the shared national read every year, then of state_annual in just the

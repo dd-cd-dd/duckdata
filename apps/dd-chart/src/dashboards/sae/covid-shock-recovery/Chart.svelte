@@ -1,14 +1,14 @@
 <script lang="ts">
   import { scaleLinear, scaleSqrt } from "d3-scale";
   import { ink, palette } from "../../../palette";
-  import { formatChange, formatCount, formatMonth, formatR } from "../format";
+  import { formatChange, formatCount, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
   import type { Against, Metro, Shock } from "./model";
 
   let { data }: { data: Shock } = $props();
 
-  const M = { top: 40, right: 18, bottom: 44, left: 44 } as const;
+  const M = { top: 12, right: 18, bottom: 44, left: 44 } as const;
   const GAP = 44;
   const DOT = palette.categorical[0];
   let width = $state(0);
@@ -23,30 +23,21 @@
   ];
   const yDomain = $derived(span(data.metros.map((m) => m.since)));
   const ys = $derived(scaleLinear().domain(yDomain).range([plotH, 0]));
-  const yTicks = $derived(ys.ticks(6));
+  /** Every 10% inside a domain, on both axes. */
+  const tens = ([lo, hi]: readonly [number, number]): number[] =>
+    Array.from(
+      { length: Math.floor(hi * 10) - Math.ceil(lo * 10) + 1 },
+      (_, i) => (Math.ceil(lo * 10) + i) / 10,
+    );
+  const yTicks = $derived(tens(yDomain));
 
   // Both x axes are changes, drawn at one scale so the two clouds' slopes compare directly.
   const PANELS: readonly {
     readonly key: Against;
     readonly title: string;
-    readonly short: string;
-    readonly low: string;
-    readonly high: string;
   }[] = [
-    {
-      key: "fall",
-      title: "Against the fall, February to April 2020",
-      short: "Against the fall, Feb–Apr 2020",
-      low: "← fell further",
-      high: "fell less →",
-    },
-    {
-      key: "before",
-      title: "Against the five years before, Feb 2015 to Feb 2020",
-      short: "Against Feb 2015–Feb 2020",
-      low: "← shrank",
-      high: "grew faster →",
-    },
+    { key: "fall", title: "Change in jobs, Feb to Apr 2020" },
+    { key: "before", title: "Change in jobs, Feb 2015 to Feb 2020" },
   ];
   const domains = $derived({
     fall: span(data.metros.map((m) => m.fall)),
@@ -81,7 +72,7 @@
   const codes = $derived(new Set(named.map((m) => m.code)));
   const xOf = (m: Metro, k: Against): number => (k === "fall" ? m.fall : m.before);
 
-  // Labels for the named metros: right of the dot, else left of it, else nudged up or down a line,
+  // Labels for the named metros, at 6.2 px a character: right of the dot, else left of it, else nudged up or down a line,
   // and left off where every place collides with a label already set.
   interface Placed {
     readonly code: string;
@@ -153,10 +144,14 @@
   const month = $derived(formatMonth(data.latest));
 </script>
 
-<p class="font-chart text-xs text-secondary">
-  ↑ Jobs in {formatMonth(data.latest, true)}{data.latest.preliminary ? " (preliminary)" : ""} against
-  February 2020; shaded, still fewer
-</p>
+<div class="font-chart flex flex-wrap items-baseline gap-x-4">
+  <p class="axis-title">
+    Change in jobs, February 2020 to {formatMonth(data.latest, true)}{data.latest.preliminary
+      ? " (preliminary)"
+      : ""}
+  </p>
+  <p class="tick">Shaded: still fewer. Line: the trend.</p>
+</div>
 <div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
@@ -169,41 +164,23 @@
       onpointermove={move}
       onpointerleave={() => (hovered = undefined)}
     >
-      {#each layout as { key, title, short, low, high, w, x0, y0, xs }, i (key)}
+      {#each layout as { key, title, w, x0, y0, xs }, i (key)}
         <g transform="translate({x0},{y0})">
-          <text x={0} y={-22} class="text-[12px] font-semibold" fill={ink.primary}
-            >{w > 330 ? title : short}</text
-          >
-          <text x={0} y={-8} class="text-[11px]" fill={ink.secondary}
-            >correlation {formatR(data.fits[key].r)}</text
-          >
           <rect x={0} y={ys(0)} width={w} height={plotH - ys(0)} fill={ink.track} />
           {#each yTicks as t (t)}
             <line x1={0} x2={w} y1={ys(t)} y2={ys(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
             {#if i === 0 || !wide}
-              <text
-                x={-6}
-                y={ys(t)}
-                dy="0.32em"
-                text-anchor="end"
-                class="text-[11px] tabular-nums"
-                fill={ink.secondary}>{formatChange(t, 0)}</text
+              <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+                >{formatChange(t, 0)}</text
               >
             {/if}
           {/each}
-          {#each xs.ticks(Math.max(2, Math.round(w / 70))) as t (t)}
-            <text
-              x={xs(t)}
-              y={plotH + 16}
-              text-anchor="middle"
-              class="text-[11px] tabular-nums"
-              fill={ink.secondary}>{formatChange(t, 0)}</text
+          {#each tens(domains[key]) as t (t)}
+            <text x={xs(t)} y={plotH + 16} text-anchor="middle" class="tick"
+              >{formatChange(t, 0)}</text
             >
           {/each}
-          <text x={0} y={plotH + 32} class="text-[11px]" fill={ink.secondary}>{low}</text>
-          <text x={w} y={plotH + 32} text-anchor="end" class="text-[11px]" fill={ink.secondary}
-            >{high}</text
-          >
+          <text x={w / 2} y={plotH + 40} text-anchor="middle" class="axis-title">{title}</text>
           <path d={fitLine(key, xs)} stroke={ink.tinted} stroke-width={1} fill="none" />
           {#each data.metros as m (m.code)}
             {@const marked = codes.has(m.code)}
@@ -223,7 +200,7 @@
               y={l.y}
               dy="0.32em"
               text-anchor={l.anchor}
-              class="text-[11px]"
+              class="mark-label"
               fill={ink.primary}
               stroke={ink.surface}
               stroke-width={3}

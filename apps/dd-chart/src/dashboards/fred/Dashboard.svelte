@@ -14,15 +14,7 @@
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">FRED mortgage series, with every revision</h1>
     <p class="max-w-4xl text-sm">
-      Every series on the St. Louis Fed's FRED that is directly about US mortgages, with a few
-      headline series beside them, each kept with every published version of every value: FRED's
-      archive, ALFRED, records each publication as a vintage.
-    </p>
-    <p class="max-w-4xl text-sm text-secondary">
-      The first chart counts what is here. The next five read the numbers as they stand today: what
-      a mortgage costs, who has one, who holds the debt and what happened when it went bad. The last
-      three read the revision history: how one series was rewritten, when every row was published,
-      and how late and how often each release lands.
+      Mortgage series from the St. Louis Fed, with every published version of every value.
     </p>
   </header>
   <!-- What is here, by release. -->

@@ -1,7 +1,7 @@
 import { ink } from "../../../palette";
 import { firstState, regionColour, regionOf, shortName, type Region } from "../areas";
 import { TOTAL, TOTAL_PRIVATE, loadMetros } from "../data";
-import { fit, groupBy, median, type Fit } from "../stats";
+import { fit, groupBy, type Fit } from "../stats";
 
 export type View = "size" | "trend";
 
@@ -72,10 +72,6 @@ export interface PayVsSize {
   readonly metros: readonly Metro[];
   /** ln(pay) on ln(jobs), least squares over the U.S. metros (Puerto Rico left out). */
   readonly fit: Fit;
-  /** How much more the trend pays for each doubling of jobs: 0.054 is 5.4%. */
-  readonly perDoubling: number;
-  readonly usCount: number;
-  readonly medianPay: number;
 }
 
 export async function loadPayVsSize(): Promise<PayVsSize> {
@@ -102,8 +98,5 @@ export async function loadPayVsSize(): Promise<PayVsSize> {
       })
       .toSorted((p, q) => q.jobs - p.jobs),
     fit: line,
-    perDoubling: 2 ** line.slope - 1,
-    usCount: us.length,
-    medianPay: median(us.map((m) => m.pay)),
   };
 }

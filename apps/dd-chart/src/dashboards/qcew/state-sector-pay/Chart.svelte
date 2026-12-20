@@ -11,17 +11,18 @@
 
   const ROW = 24;
   const HEAD = 30;
-  const GROUP_GAP = 14;
-  const AXIS = 22;
+  const GROUP_GAP = 10;
+  /** The axis title and its ticks, over the rows. */
+  const AXIS = 40;
 
   let width = $state(0);
   const narrow = $derived(width < 640);
   const left = $derived(narrow ? 128 : 176);
-  const right = 30;
+  const right = 12;
 
   const groups = $derived([
-    { title: "Private sectors, widest spread first", rows: spread.sectors },
-    { title: "All private pay, and where its gap comes from", rows: spread.summary },
+    { title: "Sectors, widest first", rows: spread.sectors },
+    { title: "All sectors together", rows: spread.summary },
   ]);
   // Every row's top edge, the groups stacked with a heading over each.
   const laid = $derived.by(() => {
@@ -37,7 +38,7 @@
     });
   });
   const lines = $derived(laid.flatMap((g) => g.rows));
-  const height = $derived((lines.at(-1)?.mid ?? 0) + ROW / 2 + AXIS);
+  const height = $derived((lines.at(-1)?.mid ?? 0) + ROW / 2 + 4);
 
   const all = $derived(lines.flatMap((l) => l.row.cells.map((c) => c.ratio)));
   const domain = $derived.by((): [number, number] => [
@@ -47,11 +48,10 @@
   const x = $derived(
     scaleLog()
       .domain(domain)
-      .range([left + 22, Math.max(left + 23, width - right)]),
+      .range([left + 8, Math.max(left + 9, width - right)]),
   );
-  const TICKS = [0.4, 0.5, 0.67, 1, 1.5, 2, 3];
+  const TICKS = [0.5, 1, 1.5, 2, 2.5, 3];
   const ticks = $derived(TICKS.filter((t) => t >= domain[0] && t <= domain[1]));
-  const tickLabel = (t: number): string => (t === 0.67 ? "⅔×" : t === 0.5 ? "½×" : `${String(t)}×`);
 
   const groupOf = (n: number): number => (n < spread.sectors.length ? 0 : 1);
   // What the pointer is on: a row and one of its cells.
@@ -132,34 +132,27 @@
 <div class="font-chart relative" style:height="{height}px" bind:clientWidth={width}>
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
+      <text x={0} y={12} class="axis-title">Pay per job against the national average</text>
       {#each ticks as t (t)}
         <line
           x1={x(t)}
           x2={x(t)}
           y1={AXIS - 4}
-          y2={height - AXIS + 4}
+          y2={height}
           stroke={t === 1 ? ink.axis : ink.hairline}
         />
-        {#each [AXIS - 8, height - AXIS + 16] as ty, n (ty)}
-          <text x={x(t)} y={ty} text-anchor="middle" class="fill-secondary text-[11px] tabular-nums"
-            >{tickLabel(t)}{t === 1 && n === 0 ? " national" : ""}</text
-          >
-        {/each}
+        <text x={x(t)} y={AXIS - 9} text-anchor="middle" class="tick">{t}×</text>
       {/each}
 
       {#each laid as g (g.title)}
-        <text x={0} y={g.head} class="fill-ink text-[12px] font-medium">{g.title}</text>
+        <text x={0} y={g.head} class="axis-title">{g.title}</text>
         {#each g.rows as l (l.row.code)}
-          {@const first = l.row.cells[0]}
-          {@const last = l.row.cells.at(-1)}
           <text
             x={0}
             y={l.mid}
             dy="0.34em"
-            class={[
-              "text-[12px]",
-              lines[at?.line ?? -1] === l ? "fill-ink font-medium" : "fill-tinted",
-            ]}>{l.row.label}</text
+            class={["tick fill-ink", lines[at?.line ?? -1] === l && "font-semibold"]}
+            >{l.row.label}</text
           >
           <rect
             x={x(l.row.p10)}
@@ -180,18 +173,6 @@
               opacity={shown === "" ? 1 : 0.6}
             />
           {/each}
-          {#if first && last}
-            <text
-              x={x(first.ratio) - 4}
-              y={l.mid}
-              dy="0.34em"
-              text-anchor="end"
-              class="fill-secondary text-[10px]">{first.state.abbr}</text
-            >
-            <text x={x(last.ratio) + 4} y={l.mid} dy="0.34em" class="fill-secondary text-[10px]"
-              >{last.state.abbr}</text
-            >
-          {/if}
         {/each}
       {/each}
 

@@ -14,7 +14,7 @@
   let svg = $state.raw<SVGSVGElement>();
   const wide = $derived(width >= 640);
   // Wide, the product names sit in a column on the left; narrow, each sits above its row.
-  const pad = $derived({ top: 8, right: 16, bottom: 28, left: wide ? 168 : 8 });
+  const pad = $derived({ top: 8, right: 16, bottom: 50, left: wide ? 168 : 8 });
   const step = $derived(wide ? 40 : 52);
   const height = $derived(pad.top + step * denials.rows.length + pad.bottom);
 
@@ -139,6 +139,12 @@
       onpointerleave={() => (at = undefined)}
       onblur={() => (at = undefined)}
     >
+      <text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 6}
+        text-anchor="middle"
+        class="axis-title">Share of applications denied</text
+      >
       {#each ticks as t (t)}
         <line
           x1={x(t)}
@@ -147,19 +153,21 @@
           y2={height - pad.bottom}
           stroke={t === 0 ? ink.axis : ink.hairline}
         />
-        <text x={x(t)} y={height - 8} text-anchor="middle" font-size="11" fill={ink.secondary}
+        <text x={x(t)} y={height - pad.bottom + 18} text-anchor="middle" class="tick"
           >{Math.round(t * 100)}%</text
         >
       {/each}
       {#each rows as { row, dots, lo, hi }, i (row.product.key)}
         {@const y = cy(i)}
         <text
-          x={wide ? pad.left - 12 : pad.left}
+          x={wide ? pad.left - 12 : pad.left + 6}
           {y}
           dy={wide ? "0.32em" : "-1.2em"}
           text-anchor={wide ? "end" : "start"}
-          font-size="13"
-          fill={at?.row === i ? ink.primary : ink.tinted}>{row.product.label}</text
+          stroke={ink.surface}
+          stroke-width="4"
+          paint-order="stroke"
+          class={["tick", at?.row === i && "fill-ink"]}>{row.product.label}</text
         >
         <line x1={x(lo)} x2={x(hi)} y1={y} y2={y} stroke={ink.axis} stroke-width="2" />
         {#each dots as d (d.group.key)}
@@ -189,7 +197,7 @@
           x={n.x}
           y={n.y}
           text-anchor="middle"
-          font-size="11"
+          class="mark-label"
           fill={ink.primary}
           opacity={at !== undefined && at.group !== n.key ? 0.3 : 1}
           pointer-events="none">{n.label}</text

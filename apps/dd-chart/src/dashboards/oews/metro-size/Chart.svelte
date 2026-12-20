@@ -3,17 +3,17 @@
   import { ink } from "../../../palette";
   import { formatCount, formatDollars, formatJobs, formatK, formatTimes } from "../format";
   import Tip from "../Tip.svelte";
-  import { LEVELS, firstCity, fitted, perTenfold, type Area, type Size } from "./load";
+  import { LEVELS, firstCity, fitted, type Area, type Size } from "./load";
 
   let { size, pointed = $bindable("") }: { size: Size; pointed: string } = $props();
 
-  /** Areas named on the chart, by code: the largest, the best paid, and Puerto Rico's largest. */
-  const NAMED: readonly string[] = ["35620", "41940", "47900", "41860", "41980"];
+  /** Areas named on the chart, by code: the largest and the best paid. */
+  const NAMED: readonly string[] = ["35620", "41940"];
 
   let width = $state(0);
   const narrow = $derived(width < 640);
   const height = $derived(narrow ? 420 : 480);
-  const pad = $derived({ top: 12, right: narrow ? 96 : 150, bottom: 40, left: 44 });
+  const pad = { top: 24, right: 94, bottom: 44, left: 46 } as const;
 
   const x = $derived(
     scaleLog()
@@ -25,8 +25,8 @@
       .domain([20_000, 240_000])
       .range([height - pad.bottom, pad.top]),
   );
-  const X_TICKS = [10_000, 30_000, 100_000, 300_000, 1_000_000, 3_000_000, 10_000_000];
-  const Y_TICKS = [20_000, 30_000, 50_000, 100_000, 200_000];
+  const X_TICKS = [10_000, 100_000, 1_000_000, 10_000_000];
+  const Y_TICKS = [25_000, 50_000, 100_000, 200_000];
 
   // Non-metro areas and territories underneath, the metros on top; every area three times.
   const layers = $derived(
@@ -83,21 +83,6 @@
       : `${active.name}: ${formatCount(active.jobs)} jobs, 10th percentile ${formatDollars(active.p10)}, median ${formatDollars(active.median)}, 90th percentile ${formatDollars(active.p90)}`,
   );
   const TIP_WIDTH = 248;
-
-  /**
-   * The fan measured: at a small and a big metro size, the fitted 90th percentile over the fitted
-   * 10th, drawn as a bracket between the two lines and labelled in the gap above the median.
-   */
-  const brackets = $derived.by(() => {
-    const [p90, median, p10] = size.fits;
-    if (p90 === undefined || median === undefined || p10 === undefined) return [];
-    return [30_000, 3_000_000].map((jobs) => ({
-      jobs,
-      top: fitted(p90, jobs),
-      bottom: fitted(p10, jobs),
-      label: Math.sqrt(fitted(p90, jobs) * fitted(median, jobs)),
-    }));
-  });
 </script>
 
 <div
@@ -124,34 +109,29 @@
       onpointerleave={() => (pointed = "")}
     >
       {#each Y_TICKS as t (t)}
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-secondary text-[11px] tabular-nums">{formatK(t)}</text
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{formatK(t)}</text
         >
       {/each}
       {#each X_TICKS as t (t)}
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 16}
-          text-anchor="middle"
-          class="fill-secondary text-[11px] tabular-nums">{formatJobs(t)}</text
+        <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
+          >{formatJobs(t)}</text
         >
       {/each}
-      <text x={x(10_000_000)} y={height - 4} text-anchor="end" class="fill-secondary text-[11px]"
-        >Jobs in the area (log scale) →</text
+      <text x="0" y="12" class="axis-title">Annual pay</text>
+      <text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 5}
+        text-anchor="middle"
+        class="axis-title">Jobs in the area</text
       >
       {#each size.fits as f, i (f.level)}
-        <g transform="translate({width - pad.right + 6},{y(fitted(f, size.span[1]))})">
-          <text dy="-0.2em" class="fill-ink text-[12px] tabular-nums"
-            ><tspan class="font-semibold">{perTenfold(f)}</tspan>{narrow
-              ? ""
-              : " per 10× jobs"}</text
-          >
-          <text dy="1em" class="fill-secondary text-[11px]">{LEVELS[i]?.label ?? ""}</text>
-        </g>
+        <text
+          x={width - pad.right + 6}
+          y={y(fitted(f, size.span[1]))}
+          dy="0.32em"
+          class="mark-label fill-ink">{LEVELS[i]?.label ?? ""}</text
+        >
       {/each}
 
       <g>
@@ -159,7 +139,7 @@
           <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
         {/each}
         {#each X_TICKS as t (t)}
-          <line x1={x(t)} x2={x(t)} y1={0} y2={height - pad.bottom} stroke={ink.hairline} />
+          <line x1={x(t)} x2={x(t)} y1={pad.top} y2={height - pad.bottom} stroke={ink.hairline} />
         {/each}
 
         <g opacity={active === undefined ? 1 : 0.35}>
@@ -206,26 +186,6 @@
           />
         {/each}
 
-        {#each brackets as b (b.jobs)}
-          {@const bx = x(b.jobs)}
-          <g stroke={ink.primary} stroke-width="1">
-            <line x1={bx} x2={bx} y1={y(b.top)} y2={y(b.bottom)} />
-            <line x1={bx - 3} x2={bx + 3} y1={y(b.top)} y2={y(b.top)} />
-            <line x1={bx - 3} x2={bx + 3} y1={y(b.bottom)} y2={y(b.bottom)} />
-          </g>
-          <text
-            x={bx + 6}
-            y={y(b.label)}
-            dy="0.32em"
-            class="fill-ink text-[12px] tabular-nums"
-            stroke={ink.surface}
-            stroke-width="3"
-            paint-order="stroke"
-            ><tspan class="font-semibold">{formatTimes(b.top / b.bottom)}</tspan>
-            {b.jobs === 30_000 ? "90th ÷ 10th" : ""}</text
-          >
-        {/each}
-
         {#each NAMED as code (code)}
           {@const a = size.areas.find((b) => b.code === code)}
           {#if a !== undefined && a !== active}
@@ -233,10 +193,10 @@
               x={x(a.jobs)}
               y={y(a.p90) - 7}
               text-anchor={x(a.jobs) > width - pad.right - 60 ? "end" : "middle"}
-              class="fill-tinted text-[11px]"
+              class="mark-label fill-ink"
               stroke={ink.surface}
               stroke-width="3"
-              paint-order="stroke">{firstCity(a.name)}{a.kind === "territory" ? ", PR" : ""}</text
+              paint-order="stroke">{firstCity(a.name)}</text
             >
           {/if}
         {/each}

@@ -7,30 +7,18 @@
   let { inside }: { inside: Inside } = $props();
 
   let width = $state(0);
-  const LABEL = 22;
+  const LABEL = 24;
   const BAR = 34;
   const RIBBON = 44;
   const height = MEASURES.length * (LABEL + BAR) + (MEASURES.length - 1) * RIBBON;
   const barTop = (i: number): number => i * (LABEL + BAR + RIBBON) + LABEL;
-
-  /** `s` whole, or cut to fit `room` px with an ellipsis, or "" if under ten letters would show. */
-  function fit(s: string, room: number): string {
-    if (textWidth(s) <= room) return s;
-    for (let n = s.length - 1; n >= 10; n--) {
-      const cut = `${s.slice(0, n).trimEnd()}…`;
-      if (textWidth(cut) <= room) return cut;
-    }
-    return "";
-  }
 
   interface Segment {
     readonly band: Band;
     readonly x0: number;
     readonly x1: number;
     readonly share: number;
-    /** The name inside, cut with an ellipsis to fit, or "" when too little of it fits. */
-    readonly name: string;
-    /** The share under the name, or "" when it does not fit. */
+    /** The share, or "" when it does not fit inside. */
     readonly pct: string;
   }
 
@@ -46,14 +34,12 @@
         at += share;
         const x1 = at * width;
         const pct = formatShare(band.counts[m.id], total);
-        const room = x1 - x0 - 2 - 8;
         return {
           band,
           x0,
           x1,
           share,
-          name: fit(band.short, room),
-          pct: textWidth(pct) <= room ? pct : "",
+          pct: textWidth(pct) <= x1 - x0 - 10 ? pct : "",
         };
       });
       return { m, i, top: barTop(i), total, segments };
@@ -155,10 +141,10 @@
         <text
           x={0}
           y={bar.top - 7}
-          class="fill-ink stroke-surface stroke-[3px] text-[13px] [paint-order:stroke]"
+          class="axis-title stroke-surface stroke-[3px] [paint-order:stroke]"
         >
-          <tspan class="font-semibold">{bar.m.label}</tspan>
-          <tspan class="fill-secondary" dx="6">{formatCount(bar.total)} {bar.m.unit}</tspan>
+          {bar.m.label}
+          <tspan class="tick" dx="4">{formatCount(bar.total)} {bar.m.note}</tspan>
         </text>
         {#each bar.segments as s, k (s.band.key)}
           {#if s.x1 - s.x0 > 4}
@@ -175,16 +161,11 @@
             {#if s.pct !== ""}
               <text
                 x={s.x0 + 4}
-                y={bar.top + (s.name === "" ? BAR / 2 : 12)}
+                y={bar.top + BAR / 2}
                 dy="0.34em"
                 fill={palette.marker_color}
-                class="pointer-events-none text-[11px]"
-                opacity={on === undefined || on === k ? 1 : 0.4}
-                >{#if s.name !== ""}<tspan>{s.name}</tspan><tspan
-                    x={s.x0 + 4}
-                    dy="1.15em"
-                    class="font-semibold tabular-nums">{s.pct}</tspan
-                  >{:else}<tspan class="font-semibold tabular-nums">{s.pct}</tspan>{/if}</text
+                class="mark-label pointer-events-none tabular-nums"
+                opacity={on === undefined || on === k ? 1 : 0.4}>{s.pct}</text
               >
             {/if}
           {:else if s.share > 0}

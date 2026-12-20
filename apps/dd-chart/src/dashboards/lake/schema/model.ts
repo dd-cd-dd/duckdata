@@ -1,8 +1,10 @@
 import { hierarchy, partition, type HierarchyRectangularNode } from "d3-hierarchy";
+import { TEXT } from "../../../font";
 import type { ColumnInfo, Stat } from "../catalog";
-import { formatBytes, formatCount, formatPercent, plural } from "../format";
+import { formatPercent, plural } from "../format";
 import { above, type Lake, type LakeNode, type Level, type TableNode } from "../hierarchy";
 import { hoverFill } from "../palette";
+import { textWidth } from "../text";
 import { storageKey, type ColumnStorage, type Load, type Storage } from "./load";
 
 // The icicle over the shared lake tree: d3's partition gives every node its breadth (its columns),
@@ -168,7 +170,7 @@ export function layout(
   // At a compact focus tables keep a strip at the right edge, one stripe each, for hover and keys.
   const strip = narrow ? 40 : 56;
   const lane = (d: number) =>
-    d === 1 ? (narrow ? 48 : 72) : d === 2 ? (narrow ? 56 : 72) : narrow ? 72 : 96;
+    d === 1 ? (narrow ? 48 : 72) : d === 2 ? (narrow ? 70 : 72) : narrow ? 72 : 96;
   const fd = focus.depth;
   const span = focus.x1 - focus.x0 || 1;
   const start = (d: number) => {
@@ -254,15 +256,12 @@ export function layout(
 export interface ColumnLabel {
   readonly key: string;
   readonly name: string;
-  readonly bytes: string;
   /** Top-left corner and width in chart pixels */
   readonly x: number;
   readonly y: number;
   readonly w: number;
 }
 
-/** Advance of an 11 px monospace glyph: the labels are mono, so width is length times this. */
-const MONO_ADVANCE = 11 * 0.61;
 /** The label's patch of colour around its text, both sides together */
 const LABEL_PAD = 4;
 const LABEL_H = 14;
@@ -270,7 +269,7 @@ const LABEL_H = 14;
 /**
  * When an open table's column bands are too thin to name, the five largest columns by bytes are
  * named at the end of their storage lines (or just above the line's end when the line runs to the
- * edge). A label that would overlap one already placed is skipped; none before storage loads.
+ * edge). A label wider than its band, or overlapping one already placed, is skipped; none before storage loads.
  */
 export function columnLabels(
   bands: readonly Band[],
@@ -288,8 +287,8 @@ export function columnLabels(
   const max = Math.max(0, ...sized.map((s) => s.bytes));
   const placed: ColumnLabel[] = [];
   for (const { band, name, bytes } of sized.toSorted((a, b) => b.bytes - a.bytes).slice(0, 5)) {
-    const text = formatBytes(bytes);
-    const w = (name.length + 1 + text.length) * MONO_ADVANCE + LABEL_PAD;
+    const w = textWidth(name, 400, TEXT.markLabel) + LABEL_PAD;
+    if (w > band.w - 8) continue;
     const end = band.x + (bytes / max) * Math.max(band.w - 1, 0);
     const line = band.y + band.h - 2;
     const outside = end + 4 + w <= width - 4;
@@ -301,7 +300,7 @@ export function columnLabels(
     const clash = placed.some(
       (p) => x < p.x + p.w + 4 && p.x < x + w + 4 && y < p.y + LABEL_H && p.y < y + LABEL_H,
     );
-    if (!clash) placed.push({ key: band.key, name, bytes: text, x, y, w });
+    if (!clash) placed.push({ key: band.key, name, x, y, w });
   }
   return placed;
 }
@@ -352,17 +351,6 @@ export const statTitle = (s: Stat): string =>
       : s.exact
         ? s.text
         : `${s.text} (a truncated bound, not the exact value)`;
-
-/**
- * "{k} of the tables carry a catalog comment", in words that hold for none, one, some and all;
- * `many` names the things ("the tables", "its columns"), `one` the only one ("the table").
- */
-export function commentLine(k: number, n: number, many: string, one: string): string {
-  if (n === 1) return `${one} ${k === 1 ? "carries a" : "carries no"} catalog comment`;
-  if (k === 0) return `none of ${many} carries a catalog comment`;
-  if (k === n) return `all ${formatCount(n)} of ${many} carry a catalog comment`;
-  return `${formatCount(k)} of ${many} ${k === 1 ? "carries" : "carry"} a catalog comment`;
-}
 
 /** The accessible name of a band: what it is, its size, and what activating it does. */
 export function describe(band: Band, selected: boolean): string {

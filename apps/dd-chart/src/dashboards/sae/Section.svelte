@@ -1,9 +1,9 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section: one figure, with its title, a deck saying how to read it, then a grey box
+  // Every section: one figure, with its title, a deck saying what data it shows, then a grey box
   // the chart's height while `load` runs, the chart once it resolves, or what could not be read,
-  // and the notes and the table.
+  // and the table.
   let {
     title,
     deck,
@@ -11,7 +11,7 @@
     reading,
     height,
     children,
-    notes,
+    table,
   }: {
     title: string;
     deck: string;
@@ -20,10 +20,10 @@
     reading: string;
     /** Tailwind height classes for the placeholder. */
     height: string;
-    /** The takeaway, the controls, the key and the chart. */
+    /** The controls, the key and the chart. */
     children: Snippet<[T]>;
-    /** Below the chart: the reading notes and the table view. */
-    notes: Snippet<[T]>;
+    /** Below the chart: the table view. */
+    table: Snippet<[T]>;
   } = $props();
 </script>
 
@@ -44,7 +44,7 @@
     </p>
   {/await}
   {#await load then data}
-    {@render notes(data)}
+    {@render table(data)}
   {:catch}
     <!-- The message above says what failed. -->
   {/await}

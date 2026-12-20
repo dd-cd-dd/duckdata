@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatPercent, formatSigned } from "../format";
   import Tip from "../Tip.svelte";
@@ -19,10 +20,10 @@
     active?: number | undefined;
   } = $props();
 
-  const M = { top: 8, right: 78, bottom: 22, left: 46 } as const;
+  const M = { top: 30, right: 84, bottom: 24, left: 34 } as const;
   // Every panel draws a basis point the same height, so a shorter range makes a shorter panel.
   const PX_PER_BP = 1.8;
-  const LABEL_GAP = 12;
+  const LABEL_GAP = TEXT.markLabel + 2;
   const DRAW: Readonly<Record<Role, { width: number; order: number }>> = {
     quiet: { width: 2, order: 0 },
     reference: { width: 1.5, order: 1 },
@@ -41,14 +42,12 @@
   );
   const ys = $derived(scaleLinear().domain(domain).range([plotH, 0]));
   const yTicks = $derived(
-    Array.from(
-      { length: Math.floor(domain[1] / 20) - Math.ceil(domain[0] / 20) + 1 },
-      (_, i) => (Math.ceil(domain[0] / 20) + i) * 20,
-    ),
+    Array.from({ length: (domain[1] - domain[0]) / 20 + 1 }, (_, i) => domain[0] + i * 20),
   );
+  // Every year, or every other where those would touch.
   const xTicks = $derived(
     quarters.flatMap((p, i) =>
-      p.quarter === 1 && (plotW >= 360 || p.year % 2 === 0) ? [{ year: p.year, i }] : [],
+      p.quarter === 1 && (plotW >= 360 || p.year % 2 === 1) ? [{ year: p.year, i }] : [],
     ),
   );
 
@@ -157,20 +156,15 @@
         }}
       >
         <g transform="translate({M.left},{M.top})">
+          <text x={-M.left} y="-14" class="axis-title">Basis points</text>
           {#each yTicks as t (t)}
-            <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
-              >{formatSigned(t)}{t === yTicks.at(-1) ? " bp" : ""}</text
+            <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+              >{formatSigned(t)}</text
             >
           {/each}
           {#each xTicks as t (t.year)}
             <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 6} stroke={ink.axis} />
-            <text
-              x={xs(t.i)}
-              y={plotH + 18}
-              text-anchor="middle"
-              font-size="11"
-              fill={ink.secondary}>{t.year}</text
-            >
+            <text x={xs(t.i)} y={plotH + 20} text-anchor="middle" class="tick">{t.year}</text>
           {/each}
           <g>
             {#each yTicks as t (t)}
@@ -210,7 +204,7 @@
           </g>
           {#each labels as l (l.line.id)}
             <circle cx={plotW + 10} cy={l.y} r="3.5" fill={l.line.colour} />
-            <text x={plotW + 18} y={l.y} dy="0.32em" font-size="11" fill={ink.primary}
+            <text x={plotW + 18} y={l.y} dy="0.32em" class="mark-label" fill={ink.primary}
               >{l.line.label}</text
             >
           {/each}

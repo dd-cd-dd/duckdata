@@ -37,17 +37,10 @@ export interface Group<T> {
 }
 
 export interface Calendar {
-  /** First and last month (months since January of year 0) whose ratio to trend is averaged. */
-  readonly from: number;
-  readonly to: number;
-  /** Every industry measured, Unclassified excluded. */
-  readonly industries: readonly Industry[];
   /** The industries reaching SEASONAL or more, grouped by their most extreme month. */
   readonly seasonal: readonly Group<Industry>[];
   /** All private industries first, then the sectors grouped by their highest-paid quarter. */
   readonly pay: readonly Group<Sector>[];
-  /** Industries left out because a quarter was suppressed or missing, or a value was not positive. */
-  readonly incomplete: number;
 }
 
 /** An industry is seasonal when some month sits at least this many points off its trend. */
@@ -140,10 +133,6 @@ export async function loadCalendar(): Promise<Calendar> {
   const whole = [...series.values()].filter(
     (qs) => qs.length === span && qs.every((q) => q.wages > 0 && q.jobs.every((jobs) => jobs > 0)),
   );
-  const incomplete = [...series.values()].filter(
-    (qs) => qs[0]?.level === "naics4" && !whole.includes(qs),
-  ).length;
-
   const sectorRows = whole.filter((qs) => qs[0]?.level === "sector" && qs[0].code !== "99");
   const sectorCodes = sectorRows.map((qs) => qs[0]?.code ?? "");
   const pay = (qs: readonly QuarterRow[]) =>
@@ -222,12 +211,5 @@ export async function loadCalendar(): Promise<Calendar> {
           },
         ];
 
-  return {
-    from: first * 3 + 6,
-    to: (last + 1) * 3 - 7,
-    industries,
-    seasonal: seasonalGroups,
-    pay: [...all, ...byQuarter],
-    incomplete,
-  };
+  return { seasonal: seasonalGroups, pay: [...all, ...byQuarter] };
 }
