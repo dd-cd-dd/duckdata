@@ -2,7 +2,7 @@
 
 The Clerk of the House (<https://disclosures-clerk.house.gov/PublicDisclosure>) publishes ethics filings, and the Chief Administrative Officer (<https://www.house.gov/the-house-explained/open-government/statement-of-disbursements>) publishes House spending. We collect nothing from either yet.
 
-Access, observed 2026-12-20 on `disclosures-clerk.house.gov` and `www.house.gov`: no account or key; curl's default User-Agent got 200, with no limit met at about one request a second. `If-Modified-Since` returned 304, a matching `If-None-Match` 200. `www.house.gov` ignores range requests for CSVs and sends the whole file. The Clerk's lobbying ZIPs are covered under the [Senate](../senate/LDA_lobbying_disclosure.md). Policies differ by dataset and are in each file; the law limits use of [financial disclosures](FD_financial_disclosure_reports.md#policy).
+Access, observed 2026-12-20 on `disclosures-clerk.house.gov` and `www.house.gov`: no account or key; curl's default User-Agent got 200, with no limit met at about one request a second. `If-Modified-Since` returned 304, a matching `If-None-Match` 200. `www.house.gov` ignores range requests for CSVs and sends the whole file. The Clerk's lobbying ZIPs are covered under the [Senate](../senate/LDA_lobbying_disclosure.md).
 
 ## Datasets researched, not collected
 

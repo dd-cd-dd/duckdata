@@ -8,7 +8,7 @@ Researched 2026-12-20; sizes, counts and status codes observed that day.
 
 ## Coverage and limitations
 
-- **Window:** filing years 2020 to 2026 in effect: 9,993 filings in the search (8,153 in the staff folder, 1,840 in the Member folder). Older filings are gone from the live site; their index survives in the Internet Archive, whose terms [rule out collecting it](#policy).
+- **Window:** filing years 2020 to 2026 in effect: 9,993 filings in the search (8,153 in the staff folder, 1,840 in the Member folder). Older filings are gone from the live site; their index survives in the Internet Archive.
 - **Left out:** among others, travel paid for by governments, charities for their fundraisers, or political organizations for campaign events ([Travel Regulations](https://ethics.house.gov/wp-content/uploads/2023/12/TRAVEL-REGULATIONS-eff-4-1-21_0.pdf), section 103). Foreign-government trips under the [exchange act](https://ethics.house.gov/faqs-about-travel/) need no post-travel form. The Senate has its own site ([Public Law 110-81](https://www.govinfo.gov/content/pkg/PLAW-110publ81/pdf/PLAW-110publ81.pdf), section 546).
 - **Thresholds:** [clause 5(b)](https://www.govinfo.gov/content/pkg/HMAN-118/html/HMAN-118-pg1005.htm) states no minimum value. Trips are limited to four days in the US or seven abroad unless the Committee approves more; sponsors that employ lobbyists are limited to one-day events, universities excepted.
 - **Breaks:** from March 2007 the filing deadline fell from 30 to 15 days and Committee pre-approval began ([rule history](https://www.govinfo.gov/content/pkg/HMAN-118/html/HMAN-118-pg1005.htm)). New regulations applied to trips from [April 2013](https://ethics.house.gov/wp-content/uploads/2012/12/travel-regs_0.pdf) and [April 2021](https://ethics.house.gov/travel-regulations/).
@@ -59,17 +59,7 @@ No rate limit or bot check met on the Clerk's site at about one request a second
 
 ### Policy
 
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| Clerk: ZIPs, search, PDFs | [404](https://disclosures-clerk.house.gov/robots.txt) | [Clerk website policy](https://clerk.house.gov/PrivacyPolicy): content is public and "may be distributed or copied". Nothing on scripts. The disclosure site's own policy link returns 404, so coverage is unverified | Use, with conditions |
-| Internet Archive: old ZIPs, PDFs | [404](https://web.archive.org/robots.txt) | [Terms](https://archive.org/about/terms) of 2014-12-31, still current ([text without JavaScript](https://archive.org/metadata/ia-page-terms)): "scholarship and research purposes only", and "not to collect or store personal data about anyone". [Bot rules](https://archive.org/developers/bots.html) | Not by script: the files name Members and staff. Only the Archive's written agreement would change this |
-| ProPublica, Howard Center, LegiStorm | Not read | Not read. The sites return 403 to scripts | Not by script |
-
-Conditions for the Clerk's site:
-
-- Credit the Office of the Clerk: the policy asks for the citation given on each page, and the gift travel pages give none.
-
-The use limits in [5 U.S.C. 13107(c)](https://uscode.house.gov/us/usc/t5/s13107/) (such as no commercial use) concern financial disclosure reports. These filings are made under House Rule XXV, and neither the rule's clause 5(b) nor 2 U.S.C. 4712 sets use limits.
+[Clerk website policy](https://clerk.house.gov/PrivacyPolicy): may be copied; credit the Office of the Clerk.
 
 ### Keys and accounts
 

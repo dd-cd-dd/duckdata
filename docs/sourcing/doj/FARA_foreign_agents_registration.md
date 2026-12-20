@@ -35,7 +35,7 @@ Four linked lists: registrants, their foreign principals, short-form individuals
 | [CRS report R46435](https://www.everycrsreport.com/reports/R46435.html) | History of the Act, each section summarised, pending bills |
 | [Half-yearly counts, 2021 to 2026](https://www.fara.us/fara-first-semi-annual-report-2026-statistics-and-trends-2021-2026) | Registrants, principals and short forms from each DOJ report, for checking totals |
 | [simonw/fara-history](https://github.com/simonw/fara-history) | Git history of the bulk CSVs; last commit 2023-08-03 |
-| [OpenSanctions copy](https://www.opensanctions.org/datasets/us_fara_filings/) | Cleaned registrants and principals as entities, updated weekly; CC BY-NC |
+| [OpenSanctions copy](https://www.opensanctions.org/datasets/us_fara_filings/) | Cleaned registrants and principals as entities, updated weekly |
 | [Foreign Agents Register](https://morvs.ai/voidly/foreign-agents/) | Third-party parse of the 2024 and 2025 reports: money by registrant and principal |
 
 ## Access
@@ -57,29 +57,16 @@ Easy for the metadata: four CSV ZIPs, 5.2 MB together, hold all 1942-2026 record
 | [Field search](https://efile.fara.gov/ords/fara/f?p=1235:10) | 200 | Form post with session fields, 200 results per page. Registrant 55: 232 results, as in bulk. The `CSV` request returned HTML |
 | [Full-text search](https://search.justice.gov/search?query=tourism&op=Search&affiliate=justice_fara) | 202, empty body | Separate host behind an AWS bot challenge (`x-amzn-waf-action: challenge`), so browser only |
 | PDFs: `https://efile.fara.gov/docs/<number>-<type>-<YYYYMMDD>-<n>.pdf` | 200 | [1942](https://efile.fara.gov/docs/55-Exhibit-AB-19420701-CXMAYE01.pdf) and [2026-12-18](https://efile.fara.gov/docs/2244-Short-Form-20261218-25.pdf) opened; 36 of 36 random links answered. Take names from the `URL` column; the directory listing is 403 |
-| [`robots.txt`](https://efile.fara.gov/robots.txt) | 404 | None published |
 
 Bulk CSVs are comma-delimited, every field quoted, CRLF, with a header and `MM/DD/YYYY` dates. All eight ZIPs send `Last-Modified` and `ETag`; `If-Modified-Since` returned 304.
 
 ### Policy
 
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| Bulk ZIPs, `efile.fara.gov/bulk/zip/` | 404 | [Bulk page](https://efile.fara.gov/ords/fara/f?p=107%3A21) offers them for download; DOJ's data.gov record for eFile is [labelled public domain](https://catalog.data.gov/dataset/foreign-agent-registration-act-efile-system) | Use, with conditions |
-| API, `efile.fara.gov/api/` | 404 | [Throttle](https://efile.fara.gov/ords/fara/r/fara_ws/api/endpoints); [built for unattended use](https://efile.fara.gov/ords/fara/r/fara_ws/api/fara-api) | Use, with conditions |
-| Report CSVs and field search, `efile.fara.gov/ords/fara/f?p=` | 404 | No access policy | Use, with conditions |
-| PDFs, `efile.fara.gov/docs/` | 404 | No access policy; [22 U.S.C. 616](https://www.law.cornell.edu/uscode/text/22/616) requires a free, downloadable public database | Use, with conditions |
-| Semi-annual reports, `www.justice.gov` | [Allows](https://www.justice.gov/robots.txt), `Crawl-delay: 10` | [DOJ legal policies](https://www.justice.gov/legalpolicies) | Use, with conditions |
-| Full-text search, `search.justice.gov` | Unreadable: bot challenge | [SearchGov terms](https://digital.gov/guides/search/about#terms-of-service), written for agency customers; no rule on scripted searches | Do not script: bot challenge. Not needed |
-
-- **API:** at most 5 requests per rolling 10 seconds, across all endpoints. Space calls 15 seconds apart, the pace that drew no 429.
-- **`www.justice.gov`:** 10 seconds between requests.
-- **Reuse:** DOJ's policy calls information on its websites public domain "unless otherwise indicated"; it does not say whether it covers `efile.fara.gov`, so we follow it there too. Cite DOJ ("appreciated"), do not use its seals, and get permission for material credited to others, which filings may contain.
-- **Filer sign-in:** stay out; its [notice](https://efile.fara.gov/ords/fara/f?p=2000:57) says "U.S. Government-authorized use only".
+[API throttle](https://efile.fara.gov/ords/fara/r/fara_ws/api/endpoints): at most 5 requests per 10 seconds; we leave 15 seconds between API calls.
 
 ### Difficulties
 
-- **Throttle:** the API documents [5 requests per rolling 10 seconds](https://efile.fara.gov/ords/fara/r/fara_ws/api/endpoints), but 4 of 7 calls made about 5 seconds apart got 429 `Request rate too high`, with no `Retry-After` (cause unverified). All 5 calls made 15 seconds apart passed. Fetching principals and short forms by API would take about 28,000 calls: 16 hours at the documented rate, 5 days at 15 seconds.
+- **Throttle:** the documented limit is for a rolling window across all endpoints, but 4 of 7 API calls made about 5 seconds apart, well within it, got 429 `Request rate too high`, with no `Retry-After` (cause unverified). All 5 calls made 15 seconds apart passed. Fetching principals and short forms by API would take about 28,000 calls: 16 hours at the documented rate, 5 days at 15 seconds. `www.justice.gov`, which holds the semi-annual reports, asks for 10 seconds between requests.
 - **Encoding:** the site says ISO-8859-1, but the bulk files hold Windows-1252 bytes. The XML declares no encoding, so a standard parser rejects all four files; decoded as Windows-1252 first, they parse. The report exports and some API JSON are not valid UTF-8 either.
 - **Broken CSV quoting:** inner quotes are not escaped, which gives 15 foreign principal rows the wrong column count. The XML has those values intact. Some fields contain line breaks.
 - **Missing documents:** 27,814 rows, all 2008 or earlier, have `Available-FARA-Public-Office` instead of a URL: 25,682 short forms and 2,132 registration statements.

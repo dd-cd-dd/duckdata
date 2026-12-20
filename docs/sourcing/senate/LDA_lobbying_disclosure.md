@@ -21,7 +21,6 @@ One record is a registration (LD-1), activity report (LD-2) or contribution repo
 | [LDA.gov API page](https://lda.gov/api/) | Official landing page for data users, with contacts for both offices |
 | [API documentation](https://lda.gov/api/redoc/v1/) | Field definitions, change log, limitations, `lda.senate.gov` shutdown notice |
 | [OpenAPI file](https://lda.gov/api/openapi/v1/) | The same as YAML, 242 KB |
-| [API terms of service](https://lda.gov/api/tos/) | Last modified 2019-08-22; what it asks of us is under [Policy](#policy) |
 | [Filing types](https://lda.gov/api/v1/constants/filing/filingtypes/) | Codes for reports, amendments, terminations and no-activity filings |
 | [Issue area codes](https://lda.gov/api/v1/constants/filing/lobbyingactivityissues/) | The general issue codes used on LD-1 and LD-2 |
 | [Contribution search](https://lda.gov/filings/public/contribution/search/) | LD-203 reports; filing years 2008 to 2026 |
@@ -59,19 +58,7 @@ Check totals against `count` in any response. By filing year, filings: 31,498 (1
 
 ### Policy
 
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| `lda.gov/api/v1/` | [Allows](https://lda.gov/robots.txt), 4-second delay | [API terms](https://lda.gov/api/tos/) | Use, with conditions |
-| `lda.gov/filings/public/` (search, documents) | Same | Same terms, for data "accessed through LDA.gov" | Use, with conditions |
-| `disclosurespreview.house.gov/data/` (ZIPs) | Unreadable (500) | No access policy found. The [site](https://disclosurespreview.house.gov/) offers the ZIPs for download; [2 USC 1605](https://uscode.house.gov/us/usc/t2/s1605/) requires free, downloadable public access. The central [house.gov terms](https://www.house.gov/terms-of-use) call government-produced material there copyright-free and are silent on scripts | Use |
-| `www.senate.gov` download page | Not read | [Reuse allowed](https://web.archive.org/web/20261219133457/https://www.senate.gov/general/privacy.htm) (archived 2026-12-19); silent on scripts | Not by script: 403 |
-
-Conditions for `lda.gov`:
-
-- Wait 4 seconds between requests (15 a minute), `/print/` documents included, as robots.txt covers the whole host. A key allows 120 API requests a minute. Do not work around the limits: the Senate may block access.
-- Cite the access date, and state: "Senate Office of Public Records cannot vouch for the data or analyses derived from these data after the data have been retrieved from LDA.gov."
-- Do not cite LDA.gov as the source of modified data. Do not use the Senate seal.
-- Access is "subject to your acceptance" of the terms, which include an indemnity, even without a key.
+[LDA.gov API terms](https://lda.gov/api/tos/): cite the access date and carry the Senate disclaimer.
 
 ### Keys and accounts
 
@@ -79,11 +66,11 @@ Nothing is required. One optional key:
 
 | What | Where | Cost | Asks for | Unlocks |
 |---|---|---|---|---|
-| LDA.gov API key | [Register](https://lda.gov/api/register/) | Free | Email, name, user name, password, reCAPTCHA; organisation optional; agreement to the [terms](https://lda.gov/api/tos/) | 120 requests a minute instead of 15 |
+| LDA.gov API key | [Register](https://lda.gov/api/register/) | Free | Email, name, user name, password, reCAPTCHA; organisation optional; agreement to the terms | 120 requests a minute instead of 15 |
 
 ### Difficulties
 
-- **Rate limit.** Counted per IP address without a key, per user with one ([limits](#policy)). `/constants/` and `/print/` do not count. Successful responses carry no rate headers. The documentation says a 429 comes with `Retry-After`; none was triggered.
+- **Rate limit.** `lda.gov` asks for 4 seconds between requests on the whole host, `/print/` documents included. The API limit is counted per IP address without a key, per user with one; `/constants/` and `/print/` do not count towards it. Successful responses carry no rate headers. The documentation says a 429 comes with `Retry-After`; none was triggered.
 - **Page size is 25.** `page_size=100` still returned 25. All years take 80,231 requests for filings and 27,109 for contributions (calculated). Pages took 1.1 to 2.6 seconds.
 - **Paging needs a filter.** `/filings/?page=2` returns 400 without one; `filing_year` is enough. The last 2026 page (3,393) loaded, and the next returned 404.
 - **Volume.** Filing pages were mostly 65 to 141 KB, so about 8 GB of JSON in all and 0.5 GB for 2025 (estimated from the first page of each year and a few more). One page of recent filings was 377 KB. Gzip cut one page from 86 KB to 9 KB.

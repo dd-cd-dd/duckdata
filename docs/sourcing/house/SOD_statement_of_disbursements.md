@@ -55,8 +55,8 @@ Best route: read the links off the [current](https://www.house.gov/the-house-exp
 | [disbursements.house.gov](https://disbursements.house.gov/) | 301 | Former host; deep links also land on the current quarter page |
 | [ProPublica](https://www.propublica.org/datastore/dataset/house-office-expenditures) | 301 to `projects.propublica.org`, then 403 (Cloudflare) | 2009 Q3 to 2018 Q1; a detail and a summary CSV per quarter, or everything through a form ([Internet Archive copy, 2025-12-08](https://web.archive.org/web/20251208004420/https://projects.propublica.org/datastore/)) |
 | [propublica/disbursements](https://github.com/propublica/disbursements) | 200 | Older Sunlight and ProPublica PDF parser; last push 2020-12-15 |
-| [dwillis/house-expenditures](https://github.com/dwillis/house-expenditures) | 200 | Code and data behind House Expenditures: `output/YYYYQn-detail.csv` for all 43 quarters, 1.06 GB; last push 2026-12-09. README says CC0 |
-| [NARA web harvest, 2016](https://webharvest.gov/congress114th/20161108191734/http://disbursements.house.gov/archive.shtml) | 200 | Old archive page. Its 2016 Q1 detail CSV has the same byte size as today's |
+| [dwillis/house-expenditures](https://github.com/dwillis/house-expenditures) | 200 | Code and data behind House Expenditures: `output/YYYYQn-detail.csv` for all 43 quarters, 1.06 GB; last push 2026-12-09 |
+| [NARA web harvest, 2016](https://webharvest.gov/congress114th/20161108191734/http://disbursements.house.gov/archive.shtml) | 200 | Old archive page. Its 2016 Q1 detail CSV has the same byte size as today's. The site asks for 10 seconds between requests |
 
 No rate limit or bot check met at one request per second. Range requests for CSVs return 200 and the whole file, despite `Accept-Ranges: bytes`. `Accept-Encoding: gzip` cuts a detail CSV to about a tenth.
 
@@ -78,16 +78,7 @@ Detail header by period:
 
 ### Policy
 
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| `www.house.gov`: pages, CSVs, PDFs | [Allows](https://www.house.gov/robots.txt) | [Terms of Use](https://www.house.gov/terms-of-use): government-produced materials "are not copyright protected" ([17 U.S.C. 105](https://www.law.cornell.edu/uscode/text/17/105)). Nothing on scripts | Use |
-| `thescoop.org/house-expenditures` | [Allows](https://thescoop.org/robots.txt) | [README](https://github.com/dwillis/house-expenditures#license): "Public domain (CC0)" | Use |
-| GitHub copy of the same files | [Disallows](https://github.com/robots.txt) `/*/raw/`; none on `raw.githubusercontent.com` | CC0, plus GitHub's [Acceptable Use Policies](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies) | Use, with conditions |
-| ProPublica | Not requested: the host returns 403 | [Terms](https://web.archive.org/web/20260115231957/https://projects.propublica.org/datastore/terms/) (Internet Archive, 2026-01-15): no republishing the raw data in full or on its own, no resale, cite ProPublica | Not by script: the host refuses them |
-| `webharvest.gov` | [Disallows](https://webharvest.gov/robots.txt) harvested pages | None found on the site, its [FAQ](https://webharvest.gov/faq) or the [National Archives page about it](https://www.archives.gov/legislative/research/about-web-harvest) | Use, with conditions |
-
-- **GitHub:** no "excessive automated bulk activity"; information taken from the service is for archiving, or for research on non-personal information published open access. These files name staff and their pay, so prefer `thescoop.org`.
-- **`webharvest.gov`:** 10 seconds between requests (its `Crawl-delay`).
+[house.gov terms](https://www.house.gov/terms-of-use): not copyrighted; no conditions.
 
 ### Keys and accounts
 

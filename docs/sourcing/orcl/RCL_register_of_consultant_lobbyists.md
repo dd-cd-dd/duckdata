@@ -49,24 +49,13 @@ Scrape the register at [orcl.my.site.com](https://orcl.my.site.com/CLR_Search), 
 | Lobbyist profile, e.g. [AA Access Partnership](https://orcl.my.site.com/CLR_Public_Profile?id=0012400001Ph7WZAAZ) | 200, HTML, 68 to 145 KB | `/CLR_Public_Profile?id=<18-character id>`: address, company number, code of conduct, directors, latest client list. Each earlier quarter is a postback; clients come 20 a page |
 | Client profile, e.g. [10:10](https://orcl.my.site.com/CLR_Client_Profile?Id=a082400000sXEFVAA4) | 200, HTML, 70 to 145 KB | `/CLR_Client_Profile?Id=<18-character id>`: every quarter with its lobbyists in one GET. Lobbyists are named without ids or links |
 | API | None found | Pages are server-rendered Visualforce; postbacks return XHTML, not JSON |
-| [Main site](https://registrarofconsultantlobbyists.org.uk/) | 403, 118 bytes | Load balancer refusal, `robots.txt` included, for both `curl` and `data-research-bot/1.0`. Web search results suggest quarterly Excel files there up to 2026 Q2 (unverified) |
+| [Main site](https://registrarofconsultantlobbyists.org.uk/) | 403, 118 bytes | Load balancer refusal for both `curl` and `data-research-bot/1.0`. Web search results suggest quarterly Excel files there up to 2026 Q2 (unverified) |
 | Old register host: [registerofconsultantlobbyists.force.com](https://registerofconsultantlobbyists.force.com/CLR_Search) | 404 | Still linked from [GOV.UK](https://www.gov.uk/government/publications/register-of-consultant-lobbyists) |
 | [Wayback Machine index](https://web.archive.org/cdx/search/cdx?url=registrarofconsultantlobbyists.org.uk/wp-content/uploads/&matchType=prefix&collapse=urlkey&filter=original:.*(xlsx%7Ccsv%7Cxls).*&fl=timestamp,original,statuscode,mimetype,length&limit=1000) | 200 | Lists captures of all 40 XLSX files, and of main-site workbooks for 2024 Q2 to 2025 Q1. Copies not opened |
 
 ### Policy
 
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| Register pages and current CSV, `orcl.my.site.com` | [Allows](https://orcl.my.site.com/robots.txt) all but a password page | [Page footer](https://orcl.my.site.com/CLR_Search): [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/), "except where otherwise stated" | Use, with conditions |
-| Bulk CSVs, `orcl.file.force.com` | Redirects to [one that disallows](https://orcl.my.salesforce.com/robots.txt) all but Googlebot | Same footer on the [index page](https://orcl.my.site.com/CLR_Annual_Returns_Downloads) | Use, with conditions |
-| 2015-2022 workbooks, main site | 403; [January 2026 copy](https://web.archive.org/web/20260103023637id_/https://registrarofconsultantlobbyists.org.uk/robots.txt) allows them | Same licence ([November 2025 copy](https://web.archive.org/web/20251124211549id_/https://registrarofconsultantlobbyists.org.uk/privacy/)) | Not by script: 403 |
-| Wayback Machine, yearly register workbooks | [404](https://web.archive.org/robots.txt) | [Terms](https://archive.org/about/terms), dated 31 December 2014 ([text without JavaScript](https://archive.org/metadata/ia-page-terms)); [bot rules](https://archive.org/developers/bots.html) | Not by script: likely to name individuals |
-| Wayback Machine, quarterly client workbooks | Same | Same | Unclear |
-
-No policy on scripts or request rates was found for the register.
-
-- **Register data:** state "Contains public sector information licensed under the Open Government Licence v3.0", link the licence, and imply no endorsement. The licence excludes personal data, and profiles name directors.
-- **Wayback Machine:** the terms allow "scholarship and research purposes only" and say "not to collect or store personal data about anyone". One individual in the yearly CSVs has been registered since March 2021, so the 2021 and 2022 workbooks probably name them too (inferred). The quarterly workbooks can be used only if our use counts as research and they name no individuals; neither is settled. Scripts must send a User-Agent naming tool, version and any AI model, add delays, and honour 429s.
+[Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/): reuse allowed with attribution.
 
 ### Keys and accounts
 

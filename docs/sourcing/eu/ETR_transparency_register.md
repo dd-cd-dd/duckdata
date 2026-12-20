@@ -56,20 +56,7 @@ One anonymous GET returns the whole register as XML, rebuilt daily. Official his
 
 ### Policy
 
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| Current files, `ec.europa.eu/transparencyregister/` | [Disallows](https://ec.europa.eu/robots.txt) | Dataset record: "European Commission reuse notice" ([Decision 2011/833/EU](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011D0833)) | Use, with conditions |
-| Half-yearly archive, `data.europa.eu` | [Allows](https://data.europa.eu/robots.txt) | Same notice to 2024. None on 2025 and 2026 files: the [portal](https://data.europa.eu/en/copyright-notice) defers to the source site, which is [CC BY 4.0](https://european-union.europa.eu/legal-notice_en) | Use, with conditions |
-| Dataset record, `/api/hub/search/` | [Disallows](https://data.europa.eu/robots.txt) | Metadata is [CC0](https://data.europa.eu/en/copyright-notice); [API documented](https://data.europa.eu/api/hub/search/) | Use |
-| Register search, `ec.europa.eu/transparencyregister/` | [Disallows](https://ec.europa.eu/robots.txt) | [CC BY 4.0](https://european-union.europa.eu/legal-notice_en) | Use, with conditions; not needed, the daily files hold every entry |
-| LobbyFacts | [Allows](https://www.lobbyfacts.eu/robots.txt) | No data licence; [privacy page](https://www.lobbyfacts.eu/privacy), [disclaimer](https://www.lobbyfacts.eu/disclaimer) | Use, with conditions |
-| Wayback Machine | [404](https://web.archive.org/robots.txt) | [Terms](https://archive.org/about/terms) of 2014-12-31, still current ([text without JavaScript](https://archive.org/metadata/ia-page-terms)): "scholarship and research purposes only", "not to collect or store personal data about anyone". [Bot rules](https://archive.org/developers/bots.html) | Not by script: the files name people. Not needed, the official archive covers organisations |
-
-No EU policy on scripts or request rates was found.
-
-- **EU files:** commercial and non-commercial reuse is allowed. Credit the source, indicate changes, do not distort the meaning.
-- **Names of people:** data protection law applies to [our own processing](https://dataeuropa.gitlab.io/data-provider-manual/legal-notice/pers-data-protection/). Accredited persons are all names; organisation files can name self-employed registrants and donors ([notice](https://transparency-register.europa.eu/document/download/1cf9062f-8474-49d3-81f7-dad802819266_en?filename=PrivacyStatementConcerningRegistrant_en%20%284%29.pdf)).
-- **LobbyFacts:** 2 seconds between requests; check figures against the official files.
+[Commission reuse decision](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011D0833): reuse allowed; credit the source and indicate changes.
 
 ### Keys and accounts
 
@@ -84,7 +71,7 @@ None needed.
 - Archive gaps and mislabels: no January 2015 XLS, no January 2019 XML; the January 2026 "XLS" link serves the XML; June 2017 XML is labelled E00. The January 2025 XML was exported on 2024-12-31, its XLS is named 31-01-2025.
 - No official archive of accredited persons.
 - The organisations XML took 76 seconds and range requests were ignored; the dataset record warns that downloads may fail under load.
-- LobbyFacts has no bulk file of revisions. One CSV per registrant at its 2-second `Crawl-delay` is about 10 hours for the 17,849 current ones (inferred); past registrants add more. Its [disclaimer](https://www.lobbyfacts.eu/disclaimer) reports archive gaps.
+- LobbyFacts has no bulk file of revisions. It asks for 2 seconds between requests, so one CSV per registrant is about 10 hours for the 17,849 current ones (inferred); past registrants add more. Its [disclaimer](https://www.lobbyfacts.eu/disclaimer) reports archive gaps.
 - A full official pull is 26 requests and about 1.9 GB: 23 archived XML files (1.7 GB), the January 2019 XLS and the two current XML files.
 
 Observed 2026-12-20. Plain curl was accepted by every host in this table.

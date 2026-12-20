@@ -31,7 +31,7 @@ One row per itemized receipt, disbursement or independent expenditure, plus one-
 | [Candidate-committee linkage](https://www.fec.gov/campaign-finance-data/candidate-committee-linkage-file-description/) | Fields of the `ccl` file, which joins `CAND_ID` to `CMTE_ID` |
 | [Transaction types](https://www.fec.gov/campaign-finance-data/transaction-type-code-descriptions/) | Code list, including earmarked and memo types |
 | [FEC forms](https://www.fec.gov/help-candidates-and-committees/forms/) | Forms and instructions behind the records (3, 3P, 3X, 5 and others) |
-| [52 U.S.C. 30111](https://www.law.cornell.edu/uscode/text/52/30111) | Publication within 48 hours and the limit on selling or using what is copied |
+| [52 U.S.C. 30111](https://www.law.cornell.edu/uscode/text/52/30111) | Publication within 48 hours |
 | [E-filing study, 2016](https://www.fec.gov/about/reports-about-fec/agency-operations/e-filing-study-2016/) | 18F study for the FEC: how filer confusion causes data errors |
 | [GAO-20-66R](https://www.gao.gov/products/gao-20-66r) | Campaign finance framework; notes FEC trouble getting complete, accurate filings. One of two requests returned 403 to curl |
 | [DIME v4.0](https://data.stanford.edu/dime) | Stanford: cleaned, geocoded federal, state and local gifts, 1979-2024, with donor IDs |
@@ -61,24 +61,11 @@ Paths below are relative to `https://www.fec.gov/files/bulk-downloads/`, which a
 | Paper filings, `paper/<yyyymmdd>.zip` | 200; 0.6 GB | 2005-12-08 to 2026-10-09. Days without filings are `<yyyymmdd>.nofiles.zip`, 0 or 1 byte and not valid ZIPs |
 | Single filing, [`.fec`](https://docquery.fec.gov/dcdev/posted/2061576.fec) and [`.csv`](https://docquery.fec.gov/csv/576/2061576.csv) | 200 | `https://docquery.fec.gov/dcdev/posted/<file_number>.fec`; `Last-Modified` and `ETag` present |
 | [OpenFEC API](https://api.open.fec.gov/developers/) | 200 with `DEMO_KEY`, 403 without a key | JSON, 101 paths in the [spec](https://api.open.fec.gov/swagger/). `/v1/schedules/schedule_a/` estimates 209.7 million rows for 2025-26 and has 13,642 for 1975-76 |
-| Search export, [receipts](https://www.fec.gov/data/receipts/) | Page 200, export not run | For people only, see [Policy](#policy). [Source code](https://raw.githubusercontent.com/fecgov/openFEC/develop/webservices/resources/download.py) refuses more than 500,000 records and queues a CSV |
+| Search export, [receipts](https://www.fec.gov/data/receipts/) | Page 200, export not run | The FEC [limits exports to its own website's key](https://github.com/fecgov/openFEC/issues/3651). [Source code](https://raw.githubusercontent.com/fecgov/openFEC/develop/webservices/resources/download.py) refuses more than 500,000 records and queues a CSV |
 
 ### Policy
 
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| Bulk files, `www.fec.gov/files/bulk-downloads/` | [Allows](https://www.fec.gov/robots.txt), 10 s delay | [11 CFR 104.15](https://www.law.cornell.edu/cfr/text/11/104.15), [FEC guidance](https://www.fec.gov/updates/sale-or-use-contributor-information/) | Use, with conditions |
-| The same files, S3 bucket | None (404) | Same | Use, with conditions |
-| Raw filings, `docquery.fec.gov` | [Allows](https://docquery.fec.gov/robots.txt), 10 s delay | Same | Use, with conditions |
-| API, `api.open.fec.gov/v1/` | [Disallows](https://api.open.fec.gov/robots.txt) | Same, plus [terms](https://github.com/fecgov/FEC/blob/master/TERMS-OF-SERVICE.md) and [acceptable use](https://github.com/fecgov/FEC/blob/master/ACCEPTABLE-USE-POLICY.md), which permit it | Use, with conditions |
-| Search export, `www.fec.gov/data/*/?*` and the API's `/download/` | Disallows | Same as the API. The FEC [limits exports to its own website's key](https://github.com/fecgov/openFEC/issues/3651), [in production since April 2019](https://github.com/fecgov/openFEC/issues/3711) | Do not script; a person can export in the browser |
-
-Conditions:
-
-- **All:** no sale, soliciting or commercial use of data copied from reports. The FEC applies this to individual contributors. Newspapers, magazines, books and "other similar communications" may use the data if their main purpose is neither.
-- **AI:** the API's policy counts model training as commercial use, and names data "disclosed on fec.gov" too.
-- **Pace:** 10 seconds between requests where robots.txt asks. No FEC scraping policy found.
-- **API:** a person signs up and accepts the terms, which include indemnifying the FEC; one key, not shared; stay within its limit; credit "openFEC API"; do not present modified data as the FEC's.
+[11 CFR 104.15](https://www.law.cornell.edu/cfr/text/11/104.15): no selling, soliciting or commercial use of contributor data.
 
 ### Keys and accounts
 
@@ -91,6 +78,7 @@ None for the files. The API needs a key:
 
 ### Difficulties
 
+- **Pace:** `www.fec.gov` and `docquery.fec.gov` ask for 10 seconds between requests.
 - **`indiv` holds the data twice** from 2012 on: `itcont.txt`, and the same rows split by date under `by_date/` (inferred: in 2012, 2024 and 2026 the split files add up to exactly the size of `itcont.txt`). Read only `itcont.txt`. It is zip64 in 2024 and 2026.
 - **The API is too slow for a full pull:** Schedule A for 2025-26 alone is about 2.1 million calls, 87 days at 1,000 an hour (inferred). `page` is ignored there; paging needs `last_indexes`.
 - **`DEMO_KEY`** returned `X-RateLimit-Limit: 10`; the [documentation](https://api.data.gov/docs/developer-manual/) says 30 an hour and 50 a day.

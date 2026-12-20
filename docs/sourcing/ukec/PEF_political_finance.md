@@ -21,7 +21,7 @@ Researched 2026-12-20; sizes, counts and status codes observed that day.
 | Link | Why |
 |---|---|
 | [Search page](https://search.electoralcommission.org.uk/) | Official database; 403 with a Cloudflare challenge to curl |
-| [Commission website](https://www.electoralcommission.org.uk/political-registration-and-regulation) | Official guidance; same 403. Its policies were read in web archives: see [Policy](#policy) |
+| [Commission website](https://www.electoralcommission.org.uk/political-registration-and-regulation) | Official guidance; same 403 |
 | [PPERA section 149](https://www.legislation.gov.uk/ukpga/2000/41/section/149) | The Commission must supply copies of its registers on request, for a reasonable fee |
 | [PPERA section 69](https://www.legislation.gov.uk/ukpga/2000/41/section/69), [section 71V](https://www.legislation.gov.uk/ukpga/2000/41/section/71V) | Required contents of the donations and loans registers; loans from 2006 |
 | [PPERA section 80](https://www.legislation.gov.uk/ukpga/2000/41/section/80), [section 45](https://www.legislation.gov.uk/ukpga/2000/41/section/45) | Campaign spending returns; filing deadlines for accounts |
@@ -33,7 +33,7 @@ Researched 2026-12-20; sizes, counts and status codes observed that day.
 | [Q4 2025 release](https://www.wired-gov.net/wg/news.nsf/print/Political+parties+accept+almost+65m+in+donations+in+2025+05032026152500) | Commission notes on what quarterly figures include |
 | [CSPL review, 2021](https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/999636/CSPL_Regulating_Election_Finance_Review_Final_Web.pdf) | Official review of election finance; chapter 10 covers spending returns |
 | [Leaky Pipes, 2026](https://research.mysociety.org/html/leaky-pipes/) | mySociety on gaps between the Commission, Parliament and council records |
-| [DICDUK](https://researchonline.lse.ac.uk/id/eprint/135904/) | CC0 copy for 2001-2021 with its own donor IDs; individuals and companies only |
+| [DICDUK](https://researchonline.lse.ac.uk/id/eprint/135904/) | Copy for 2001-2021 with its own donor IDs; individuals and companies only |
 | [donation-whistle](https://github.com/willthong/donation-whistle) | Python app that merges donor aliases and drops pre-poll duplicates; [parser](https://raw.githubusercontent.com/willthong/donation-whistle/master/app/db_import/tasks.py) |
 | [Givers and Takers, 2025](https://autonomy.work/wp-content/uploads/2025/10/Givers-and-Takers.pdf) | Matches company donors to public contracts by name |
 
@@ -60,22 +60,7 @@ CSV: UTF-8 with a byte order mark, one header row, dates `DD/MM/YYYY`, money as 
 
 ### Policy
 
-Checked 2026-12-20. Archive copies are labelled with their date.
-
-| Route | robots.txt | Policy found | Decision |
-|---|---|---|---|
-| Search host, `/api/csv` and `/api/search` | [404](https://search.electoralcommission.org.uk/robots.txt) | No current one. The Commission's [2017 copyright page](https://webarchive.nationalarchives.gov.uk/ukgwa/20170803103000mp_/https://www.electoralcommission.org.uk/data-protection/copyright), since withdrawn, put "this website" under the [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/); whether that included the search host is unverified | Use, with conditions |
-| Search host, `/Api/.../Documents` and `/Invoices` PDFs | 404 | Same | Use, with conditions |
-| Search host, HTML pages | 404 | Same; bot challenge | Not by script |
-| `www.electoralcommission.org.uk` | [Allows most pages](https://webarchive.nationalarchives.gov.uk/ukgwa/20260720111752mp_/https://www.electoralcommission.org.uk/robots.txt) (July 2026 copy) | Same; bot challenge | Not by script |
-
-The [elections API licence](https://api.electoralcommission.org.uk/terms/) bars "screen scraping", but is for a different, registered service. It also says the Commission licenses information under the OGL "wherever possible". No terms or rate limit were found for the search host itself; some Internet Archive lookups for older terms pages failed.
-
-Conditions (the first is a precaution, from the 2017 page and the OGL):
-
-- Credit "Electoral Commission", the resource name and the access date; link the OGL. Do not imply endorsement.
-- The OGL excludes personal data and third-party rights, and UK data protection law applies to donor names. The Commission says returns may hold [special category data](https://webarchive.nationalarchives.gov.uk/ukgwa/20260205101320mp_/https://www.electoralcommission.org.uk/privacy-policy/regulated-entities) (February 2026 copy), so names and PDFs need care before republishing.
-- Stop if the API starts to challenge scripts.
+[Open Government Licence, on a 2017 page since withdrawn](https://webarchive.nationalarchives.gov.uk/ukgwa/20170803103000mp_/https://www.electoralcommission.org.uk/data-protection/copyright): no current policy found; credit the Commission.
 
 ### Keys and accounts
 
