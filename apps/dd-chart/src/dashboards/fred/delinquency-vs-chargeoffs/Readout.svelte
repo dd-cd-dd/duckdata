@@ -20,7 +20,7 @@
       <tr>
         <td class="whitespace-nowrap"
           ><span
-            class="mr-1.5 inline-block size-2 rounded-full align-middle"
+            class="mr-1.5 inline-block size-2.5 rounded-full border border-ink align-middle"
             style:background={COLORS[g]}
           ></span>{NAMES[g]}</td
         >

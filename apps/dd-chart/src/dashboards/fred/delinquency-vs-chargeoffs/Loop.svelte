@@ -187,7 +187,7 @@
           .join("")}
         fill="none"
         stroke={COLORS[g]}
-        stroke-width={1.75}
+        stroke-width={2}
         stroke-linejoin="round"
       />
     {/each}
@@ -205,8 +205,8 @@
           cy={at(d, g)[1]}
           r={shown === d ? 5.5 : d === years.at(-1) ? 4 : 2.75}
           fill={COLORS[g]}
-          stroke={ink.surface}
-          stroke-width={shown === d ? 2 : 1}
+          stroke={ink.primary}
+          stroke-width={shown === d ? 1.5 : 0.75}
         />
       {/each}
     {/each}

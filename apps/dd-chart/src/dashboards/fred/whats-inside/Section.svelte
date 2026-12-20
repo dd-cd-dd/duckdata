@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatCount, formatShare } from "../format";
   import Frame from "../Frame.svelte";
-  import Loaded from "../Loaded.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { MEASURES, POPULAR, loadInside, type Band, type Inside, type Measure } from "./load";
@@ -40,43 +39,46 @@
 <Frame
   title="Four ways to count the dataset"
   deck="Each bar splits the whole dataset by FRED release, counted a different way; a ribbon follows one release from bar to bar. Hover a band or use the arrow keys for its counts."
+  {load}
+  what="series, values and versions by release"
+  height="532px"
 >
-  <Loaded {load} what="series, values and versions by release" height="532px">
-    {#snippet children(inside: Inside)}
-      <p class="text-sm">{takeaway(inside)}</p>
-      <Chart {inside} />
-      <p class="text-xs text-secondary">
-        Values today are each series' current non-missing values; stored versions are every row of
-        the revision history, one per value per publication. Most-viewed series score {POPULAR} or more
-        on FRED's 0–100 popularity; {formatCount(inside.totals.series - inside.totals.popular)} score
-        less, most of them 1. Releases are FRED's current release for each series; the {inside.bands
-          .length - 1} with the largest share of any one count are named.
-      </p>
-      <TableView summary="{inside.releases.length} releases">
-        <thead>
+  {#snippet children(inside: Inside)}
+    <p class="text-sm">{takeaway(inside)}</p>
+    <Chart {inside} />
+  {/snippet}
+  {#snippet notes(inside: Inside)}
+    <p class="text-xs text-secondary">
+      Values today are each series' current non-missing values; stored versions are every row of the
+      revision history, one per value per publication. Most-viewed series score {POPULAR} or more on FRED's
+      0–100 popularity; {formatCount(inside.totals.series - inside.totals.popular)} score less, most of
+      them 1. Releases are FRED's current release for each series; the {inside.bands.length - 1} with
+      the largest share of any one count are named.
+    </p>
+    <TableView summary="{inside.releases.length} releases">
+      <thead>
+        <tr>
+          <th>Release</th>
+          {#each MEASURES as m (m.id)}
+            <th>{m.label}</th>
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each inside.releases as r (r.name)}
           <tr>
-            <th>Release</th>
+            <td>{r.name}</td>
             {#each MEASURES as m (m.id)}
-              <th>{m.label}</th>
+              <td class="whitespace-nowrap"
+                >{formatCount(r.counts[m.id])}
+                <span class="text-secondary"
+                  >({formatShare(r.counts[m.id], inside.totals[m.id])})</span
+                ></td
+              >
             {/each}
           </tr>
-        </thead>
-        <tbody>
-          {#each inside.releases as r (r.name)}
-            <tr>
-              <td>{r.name}</td>
-              {#each MEASURES as m (m.id)}
-                <td class="whitespace-nowrap"
-                  >{formatCount(r.counts[m.id])}
-                  <span class="text-secondary"
-                    >({formatShare(r.counts[m.id], inside.totals[m.id])})</span
-                  ></td
-                >
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </TableView>
-    {/snippet}
-  </Loaded>
+        {/each}
+      </tbody>
+    </TableView>
+  {/snippet}
 </Frame>

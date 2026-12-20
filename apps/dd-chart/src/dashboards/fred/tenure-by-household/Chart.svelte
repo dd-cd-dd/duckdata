@@ -5,10 +5,10 @@
   import Tip from "../Tip.svelte";
   import { DIMENSIONS, type Group, type Households, type Tenure } from "./load";
 
-  // `year` is the year drawn solid; the age bands' first year stays as a faint ghost behind it.
+  // `year` is the year drawn solid; the age bands' first year stays dashed and hollow behind it.
   let { households, year }: { households: Households; year: number } = $props();
 
-  const TRACED = { age: palette.categorical[0], income: palette.categorical[2] } as const;
+  const TRACED = { age: palette.categorical[0], income: palette.categorical[1] } as const;
   const traceColor = (g: Group): string | undefined =>
     g.dimension === "age" ? TRACED.age : g.dimension === "income" ? TRACED.income : undefined;
 
@@ -184,19 +184,17 @@
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
       <defs>
-        {#each [["tenure-arrow", TRACED.age], ["tenure-arrow-context", ink.secondary]] as const as [id, fill] (id)}
-          <marker
-            {id}
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="6"
-            markerHeight="6"
-            orient="auto-start-reverse"
-          >
-            <path d="M0,1L9,5L0,9Z" {fill} />
-          </marker>
-        {/each}
+        <marker
+          id="tenure-arrow"
+          viewBox="0 0 10 10"
+          refX="16"
+          refY="5"
+          markerWidth="6"
+          markerHeight="6"
+          orient="auto-start-reverse"
+        >
+          <path d="M0,1L9,5L0,9Z" fill={ink.secondary} />
+        </marker>
       </defs>
 
       <!-- Axes and the renter diagonals. -->
@@ -227,7 +225,7 @@
       >
       {#each diagonals as d (d.renting)}
         <line x1={d.x1} y1={d.y1} x2={d.x2} y2={d.y2} stroke={ink.axis} stroke-dasharray="2 4" />
-        <text x={d.x1 + 4} y={d.y1 + 12} class="fill-mixed text-[10px]">{d.renting}% rent</text>
+        <text x={d.x1 + 4} y={d.y1 + 12} class="fill-secondary text-[10px]">{d.renting}% rent</text>
       {/each}
 
       <!-- Every other group in the year shown; the hovered one's siblings darken. -->
@@ -243,40 +241,29 @@
               : hover?.dimension === g.dimension
                 ? ink.secondary
                 : ink.axis}
-            stroke={ink.surface}
-            stroke-width="1"
+            stroke={ink.primary}
+            stroke-width="0.5"
           />
         {/if}
       {/each}
 
-      <!-- Age then (faint) and its drift to the year shown, labelled at its rightmost point. -->
+      <!-- Age then (dashed, hollow) and its drift to the year shown, labelled at its rightmost point. -->
       <path
         d={path(ageGroups, first)}
         fill="none"
         stroke={TRACED.age}
         stroke-width="1.5"
         stroke-dasharray="3 3"
-        opacity="0.5"
       />
       {#each drift as d (d.g.code)}
-        <circle
-          cx={d.ax}
-          cy={d.ay}
-          r="3"
-          fill={ink.surface}
-          stroke={TRACED.age}
-          stroke-width="1.5"
-          opacity="0.7"
-        />
+        <circle cx={d.ax} cy={d.ay} r="3" fill={ink.light} stroke={TRACED.age} stroke-width="1.5" />
         {#if d.long}
           <line
             x1={d.ax}
             y1={d.ay}
             x2={d.bx}
             y2={d.by}
-            stroke={TRACED.age}
-            stroke-width="1.25"
-            opacity="0.8"
+            stroke={ink.secondary}
             marker-end="url(#tenure-arrow)"
           />
         {/if}
@@ -287,7 +274,7 @@
           y={ghostLabel.ay}
           dy="0.34em"
           class="text-[11px]"
-          fill={TRACED.age}
+          fill={ink.primary}
           paint-order="stroke"
           stroke={ink.surface}
           stroke-width="3">{first}</text
@@ -303,8 +290,7 @@
             cy={p.py}
             r={hover === p.g ? 6.5 : 5}
             fill={l.color}
-            stroke={ink.surface}
-            stroke-width="2"
+            stroke={ink.primary}
           />
           <text
             x={p.lx}
@@ -324,7 +310,7 @@
           cx={x(allNow.mortgage)}
           cy={y(allNow.outright)}
           r="5"
-          fill={ink.surface}
+          fill={ink.light}
           stroke={ink.primary}
           stroke-width="2"
         />
@@ -346,7 +332,7 @@
           cx={tip.tx}
           cy={tip.ty}
           r="3"
-          fill={ink.surface}
+          fill={ink.light}
           stroke={ink.secondary}
           stroke-width="1.5"
         />
@@ -356,7 +342,7 @@
           x2={tip.px}
           y2={tip.py}
           stroke={ink.secondary}
-          marker-end="url(#tenure-arrow-context)"
+          marker-end="url(#tenure-arrow)"
         />
       {/if}
     </svg>
@@ -365,7 +351,7 @@
       <Tip x={tip.px} y={tip.py} {width} {height}>
         <p class="flex items-center gap-1.5 font-semibold">
           <span
-            class="inline-block size-2 shrink-0 rounded-full"
+            class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
             style:background-color={traceColor(tip.g) ?? ink.mixed}
           ></span>
           {tip.g.label}

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatCount } from "../format";
   import Frame from "../Frame.svelte";
-  import Loaded from "../Loaded.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { CADENCE_WORDS, formatGap, formatLag, loadTiming, type Group, type Timing } from "./load";
@@ -32,50 +31,53 @@
 <Frame
   title="How late and how often: publication lag against publication rhythm"
   deck="Each bubble is the series of one release at one stated frequency and one rhythm. Further right, a period's first figure arrives later after the period ends; higher, the series is republished more often than its frequency. Hover or use the arrow keys for any group."
+  {load}
+  what="the timing of every publication of every series"
+  height="530px"
 >
-  <Loaded {load} what="the timing of every publication of every series" height="530px">
-    {#snippet children(timing: Timing)}
-      <p class="text-sm">{takeaway(timing)}</p>
-      <Chart {timing} />
-      <p class="text-xs text-secondary">
-        A publication is an ALFRED vintage that changed or added a value; the first vintage, when
-        ALFRED began tracking a series, is not one. A period's first figure is the first publication
-        to carry it, timed from the period's last day (FRED dates a month, quarter or year by its
-        first day, a week by its last). Per series, the lag is the median over its publications that
-        brought a new period, the rhythm the median gap between its last 13 publications (FRED's <span
-          class="font-mono">publication_periodicity</span
-        >), and each bubble shows its series' medians. {formatCount(timing.untimed)} series with fewer
-        than two publications are left out.
-      </p>
-      <TableView summary="{timing.groups.length} groups">
-        <thead>
+  {#snippet children(timing: Timing)}
+    <p class="text-sm">{takeaway(timing)}</p>
+    <Chart {timing} />
+  {/snippet}
+  {#snippet notes(timing: Timing)}
+    <p class="text-xs text-secondary">
+      A publication is an ALFRED vintage that changed or added a value; the first vintage, when
+      ALFRED began tracking a series, is not one. A period's first figure is the first publication
+      to carry it, timed from the period's last day (FRED dates a month, quarter or year by its
+      first day, a week by its last). Per series, the lag is the median over its publications that
+      brought a new period, the rhythm the median gap between its last 13 publications (FRED's <span
+        class="font-mono">publication_periodicity</span
+      >), and each bubble shows its series' medians. {formatCount(timing.untimed)} series with fewer than
+      two publications are left out.
+    </p>
+    <TableView summary="{timing.groups.length} groups">
+      <thead>
+        <tr>
+          <th>Release</th>
+          <th class="text-left">Frequency</th>
+          <th class="text-left">Published</th>
+          <th>Series</th>
+          <th>Days after period end</th>
+          <th>Days between</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each timing.groups as g (g.key)}
           <tr>
-            <th>Release</th>
-            <th class="text-left">Frequency</th>
-            <th class="text-left">Published</th>
-            <th>Series</th>
-            <th>Days after period end</th>
-            <th>Days between</th>
+            <td>{g.release}</td>
+            <td class="text-left whitespace-nowrap">
+              <span
+                class="mr-1.5 inline-block size-2.5 rounded-full border border-ink align-[-1px]"
+                style:background-color={g.frequency.color}
+              ></span>{g.frequency.label}
+            </td>
+            <td class="text-left">{CADENCE_WORDS[g.cadence]}</td>
+            <td>{formatCount(g.series)}</td>
+            <td>{formatCount(g.lag)}</td>
+            <td>{formatCount(g.gap)}</td>
           </tr>
-        </thead>
-        <tbody>
-          {#each timing.groups as g (g.key)}
-            <tr>
-              <td>{g.release}</td>
-              <td class="text-left whitespace-nowrap">
-                <span
-                  class="mr-1.5 inline-block size-2 rounded-full"
-                  style:background-color={g.frequency.color}
-                ></span>{g.frequency.label}
-              </td>
-              <td class="text-left">{CADENCE_WORDS[g.cadence]}</td>
-              <td>{formatCount(g.series)}</td>
-              <td>{formatCount(g.lag)}</td>
-              <td>{formatCount(g.gap)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </TableView>
-    {/snippet}
-  </Loaded>
+        {/each}
+      </tbody>
+    </TableView>
+  {/snippet}
 </Frame>

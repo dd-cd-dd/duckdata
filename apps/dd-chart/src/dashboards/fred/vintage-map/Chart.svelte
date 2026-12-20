@@ -13,14 +13,15 @@
 
   let { grid, show }: { grid: Grid; show: Show } = $props();
 
-  // Few rows dark blue, many near white.
-  const RAMP = [2.5, 4, 5.5, 7, 8.5, 10].map(palette.sequential.continuous);
+  // Few rows dark blue, many near white, on a black field.
+  const RAMP = [3, 4.4, 5.8, 7.2, 8.6, 10].map(palette.sequential.continuous);
   /** A neutral on black as hex, since a canvas cannot read the CSS variables of `ink`. */
   const grey = (share: number): string =>
     chroma.mix(palette.marker_color, ink.light, share, "rgb").hex();
   const WALL = grey(0.28);
-  // The margins are counts, not the colour scale: light grey for dated rows, the wall grey on top.
-  const BAR = grey(0.6);
+  // The margins are counts, not the colour scale, and off the field: black for dated rows, the
+  // wall grey on top.
+  const BAR = palette.marker_color;
 
   let width = $state(0);
   const narrow = $derived(width < 720);
@@ -86,6 +87,8 @@
       const [a, b] = [Math.round(x0), Math.round(y0)];
       ctx.fillRect(a, b, Math.max(1, Math.round(x1) - a), Math.max(1, Math.round(y1) - b));
     };
+    ctx.fillStyle = palette.marker_color;
+    ctx.fillRect(0, 0, plotW, plotH);
     ctx.fillStyle = WALL;
     for (const s of grid.spots)
       if (sum(s.walls, show) > 0) rect(x(s.month), y(s.quarter + 1), x(s.month + 1), y(s.quarter));
@@ -116,11 +119,14 @@
       ctx.fillStyle = WALL;
       rect(plotW + 4 + wd, y(quarter + 1), plotW + 4 + wd + ww, y(quarter));
     }
-    // The broken bar: a black notch two thirds of the way up.
-    if (brokenMonth !== undefined) {
-      ctx.fillStyle = palette.marker_color;
-      ctx.fillRect(x(brokenMonth) - 1, -4 - TOP * 0.66, x(brokenMonth + 1) - x(brokenMonth) + 2, 3);
-    }
+    // The broken bar: a notch of ground two thirds of the way up.
+    if (brokenMonth !== undefined)
+      ctx.clearRect(
+        x(brokenMonth) - 1,
+        -4 - TOP * 0.66,
+        x(brokenMonth + 1) - x(brokenMonth) + 2,
+        3,
+      );
   });
 
   const yearTicks = $derived.by(() => {
@@ -222,7 +228,7 @@
         >
         <text x={plotW + 6} y={plotH + 16}>{formatCompact(peakQuarter)}</text>
         <text x={plotW + 6} y={plotH + 30}>rows</text>
-        <text x="6" y="6" dy="0.71em" paint-order="stroke" stroke={ink.surface} stroke-width="3"
+        <text x="6" y="6" dy="0.71em" class="on-black" fill={ink.secondary}
           >↑ quarter the row describes</text
         >
         {#if brokenMonth !== undefined}
@@ -240,6 +246,7 @@
         {/if}
         {#if cursor}
           <rect
+            class="on-black"
             x={x(cursor.month) - 1}
             y={y(cursor.quarter + 1) - 1}
             width={x(cursor.month + 1) - x(cursor.month) + 2}
@@ -307,7 +314,14 @@
               {/each}
             </linearGradient>
           </defs>
-          <rect x="4" width="124" height="8" rx="2" fill="url(#fred-vintage-map-ramp)" />
+          <rect
+            x="4"
+            y="0.5"
+            width="124"
+            height="8"
+            fill="url(#fred-vintage-map-ramp)"
+            stroke={ink.primary}
+          />
           {#each legendTicks as t (t)}
             <text
               x={4 + (124 * Math.log(t)) / Math.log(most)}
@@ -320,7 +334,10 @@
         </svg>
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span class="inline-block size-2.5 rounded-sm" style:background={WALL}></span>
+        <span
+          class="inline-block size-2.5 shrink-0 rounded-sm border border-ink"
+          style:background={WALL}
+        ></span>
         first vintage: dated only by when the archive began tracking the series
       </span>
     </div>

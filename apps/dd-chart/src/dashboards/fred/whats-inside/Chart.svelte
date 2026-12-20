@@ -34,7 +34,7 @@
     readonly pct: string;
   }
 
-  // Each bar lays the bands end to end at their share of the measure's total; a 2px gap of surface
+  // Each bar lays the bands end to end at their share of the measure's total; a 2px gap of ground
   // parts neighbours, so a segment draws from x0 to x1 - 2.
   const bars = $derived(
     MEASURES.map((m, i) => {
@@ -149,7 +149,7 @@
               <path
                 d={ribbon(s, t, bar.top + BAR, next.top)}
                 fill={s.band.color}
-                fill-opacity={on === undefined ? 0.3 : on === k ? 0.6 : 0.08}
+                fill-opacity={on === undefined ? 0.45 : on === k ? 0.75 : 0.1}
                 stroke={ink.primary}
                 stroke-width="0.5"
                 stroke-opacity={on === undefined ? 0.3 : on === k ? 0.8 : 0.1}
@@ -168,7 +168,7 @@
         </text>
         {#each bar.segments as s, k (s.band.key)}
           {#if s.x1 - s.x0 > 4}
-            <!-- Outlined, as yellow hardly shows on the page; the outline is inside the box. -->
+            <!-- Outlined, as most colours are as light as the ground; the outline is inside the box. -->
             <rect
               x={s.x0 + 0.5}
               y={bar.top + 0.5}
@@ -185,7 +185,7 @@
                 x={s.x0 + 4}
                 y={bar.top + (s.name === "" ? BAR / 2 : 12)}
                 dy="0.34em"
-                fill={palette.marker_color}
+                fill={s.band.key === "" ? ink.light : palette.marker_color}
                 class="pointer-events-none text-[11px]"
                 opacity={on === undefined || on === k ? 1 : 0.4}
                 >{#if s.name !== ""}<tspan>{s.name}</tspan><tspan

@@ -158,7 +158,12 @@
       ];
       const fit = options.find((o) => {
         const box = { x0: o.x0, x1: o.x0 + w, y0: o.y0, y1: o.y0 + h };
-        if (box.x0 < M.left || box.x1 > width - 2 || box.y0 < 0 || box.y1 > height - M.bottom)
+        if (
+          box.x0 < M.left ||
+          box.x1 > width - M.right ||
+          box.y0 < M.top ||
+          box.y1 > height - M.bottom
+        )
           return false;
         if (placed.some((p) => p.x0 < box.x1 && box.x0 < p.x1 && p.y0 < box.y1 && box.y0 < p.y1))
           return false;
@@ -242,7 +247,10 @@
   <li class="text-secondary">Stated frequency</li>
   {#each FREQUENCIES as f (f.id)}
     <li class="inline-flex items-center gap-1.5">
-      <span class="inline-block size-2.5 rounded-full" style:background-color={f.color}></span>
+      <span
+        class="inline-block size-2.5 rounded-full border border-ink"
+        style:background-color={f.color}
+      ></span>
       {f.label}
     </li>
   {/each}
@@ -267,23 +275,7 @@
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
-      <!-- Before the period ends: shaded. -->
-      <rect
-        x={M.left}
-        y={M.top}
-        width={Math.max(0, x(0) - M.left)}
-        height={height - M.top - M.bottom}
-        fill={ink.wash}
-      />
       {#each yTicks as [v, label] (v)}
-        <line
-          x1={M.left}
-          x2={width - M.right}
-          y1={y(v)}
-          y2={y(v)}
-          stroke={v === 1 ? ink.axis : ink.hairline}
-          stroke-width={v === 1 ? 1.5 : 1}
-        />
         <text
           x={M.left - 6}
           y={y(v)}
@@ -293,14 +285,6 @@
           fill={v === 1 ? ink.primary : ink.secondary}>{label}</text
         >
       {/each}
-      <line
-        x1={x(0)}
-        x2={x(0)}
-        y1={M.top}
-        y2={height - M.bottom}
-        stroke={ink.axis}
-        stroke-width="1.5"
-      />
       {#each xTicks as [v, label] (v)}
         <text
           x={x(v)}
@@ -321,47 +305,81 @@
         class="text-[11px]"
         fill={ink.secondary}>a period's first figure, from the period's last day →</text
       >
-      <text x={M.left + 6} y={M.top + 14} class="text-[11px]" fill={ink.secondary}
-        >↑ publications per period</text
-      >
-
-      {#each dots as d (d.g.key)}
-        <circle
-          cx={d.cx}
-          cy={d.cy}
-          r={d.r}
-          fill={d.g.frequency.color}
-          fill-opacity={at === undefined || onKeys.has(d.g.key) ? 0.8 : 0.25}
-          stroke={ink.primary}
-          stroke-width="0.75"
+      <g class="on-black">
+        <rect
+          x={M.left}
+          y={M.top}
+          width={Math.max(0, width - M.right - M.left)}
+          height={height - M.top - M.bottom}
+          fill={ink.surface}
         />
-      {/each}
-      {#each labels as l (l.key)}
-        <text
-          x={l.x}
-          y={l.y}
-          dy="0.32em"
-          text-anchor={l.anchor}
-          class="pointer-events-none stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
-          fill={ink.primary}
-          opacity={at === undefined || onKeys.has(l.key) ? 1 : 0.35}
-          >{#each l.lines as line, i (i)}<tspan
-              x={l.x}
-              dy={i === 0 ? 0 : LINE}
-              fill={i === 0 ? ink.primary : ink.secondary}>{line}</tspan
-            >{/each}</text
-        >
-      {/each}
-      {#if at !== undefined}
-        <circle
-          cx={at.cx}
-          cy={at.cy}
-          r={at.r + 2}
-          fill="none"
-          stroke={ink.primary}
+        <!-- Before the period ends: lighter. -->
+        <rect
+          x={M.left}
+          y={M.top}
+          width={Math.max(0, x(0) - M.left)}
+          height={height - M.top - M.bottom}
+          fill={ink.track}
+        />
+        {#each yTicks as [v] (v)}
+          <line
+            x1={M.left}
+            x2={width - M.right}
+            y1={y(v)}
+            y2={y(v)}
+            stroke={v === 1 ? ink.axis : ink.hairline}
+            stroke-width={v === 1 ? 1.5 : 1}
+          />
+        {/each}
+        <line
+          x1={x(0)}
+          x2={x(0)}
+          y1={M.top}
+          y2={height - M.bottom}
+          stroke={ink.axis}
           stroke-width="1.5"
         />
-      {/if}
+        <text x={M.left + 6} y={M.top + 14} class="text-[11px]" fill={ink.secondary}
+          >↑ publications per period</text
+        >
+
+        {#each dots as d (d.g.key)}
+          <circle
+            cx={d.cx}
+            cy={d.cy}
+            r={d.r}
+            fill={d.g.frequency.color}
+            fill-opacity={at === undefined || onKeys.has(d.g.key) ? 1 : 0.3}
+            stroke={ink.surface}
+          />
+        {/each}
+        {#each labels as l (l.key)}
+          <text
+            x={l.x}
+            y={l.y}
+            dy="0.32em"
+            text-anchor={l.anchor}
+            class="pointer-events-none stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
+            fill={ink.primary}
+            opacity={at === undefined || onKeys.has(l.key) ? 1 : 0.35}
+            >{#each l.lines as line, i (i)}<tspan
+                x={l.x}
+                dy={i === 0 ? 0 : LINE}
+                fill={i === 0 ? ink.primary : ink.secondary}>{line}</tspan
+              >{/each}</text
+          >
+        {/each}
+        {#if at !== undefined}
+          <circle
+            cx={at.cx}
+            cy={at.cy}
+            r={at.r + 2}
+            fill="none"
+            stroke={ink.primary}
+            stroke-width="1.5"
+          />
+        {/if}
+      </g>
     </svg>
 
     {#if at !== undefined}
@@ -371,7 +389,7 @@
             <div>
               <p class="flex items-start gap-1.5 font-semibold whitespace-normal">
                 <span
-                  class="mt-1 inline-block size-2 shrink-0 rounded-full"
+                  class="mt-1 inline-block size-2.5 shrink-0 rounded-full border border-ink"
                   style:background-color={g.frequency.color}
                 ></span>
                 {g.release}

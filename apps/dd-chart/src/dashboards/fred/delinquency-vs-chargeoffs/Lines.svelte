@@ -106,7 +106,7 @@
               .join("")}
             fill="none"
             stroke={COLORS[g]}
-            stroke-width={1.75}
+            stroke-width={2}
             stroke-linejoin="round"
           />
         {/each}
@@ -117,8 +117,7 @@
               cy={y(shown[g][p.rate])}
               r={4}
               fill={COLORS[g]}
-              stroke={ink.surface}
-              stroke-width={1.5}
+              stroke={ink.primary}
             />
           {/each}
         {/if}

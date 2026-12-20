@@ -2,7 +2,6 @@
   import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Frame from "../Frame.svelte";
-  import Loaded from "../Loaded.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { DIMENSIONS, loadHouseholds, type Households } from "./load";
@@ -36,86 +35,92 @@
 <Frame
   title="Who has a mortgage: every household group at once"
   deck="Each dot is a group of households in the Consumer Expenditure Survey: across, the share that own their home with a mortgage; up, the share that own it outright. The rest rent, so each dashed diagonal is one renter share. Hover or use the arrow keys for any group."
+  {load}
+  what="mortgage and ownership shares for every household group"
+  height="640px"
 >
-  <Loaded {load} what="mortgage and ownership shares for every household group" height="640px">
-    {#snippet children(households: Households)}
-      {@const year = picked ?? households.last}
-      <p class="text-sm">{caption(households)}</p>
-      <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <label class="inline-flex items-center gap-2 text-sm">
-          <span class="text-secondary">Year</span>
-          <input
-            type="range"
-            class="w-48 accent-ink"
-            min={households.first}
-            max={households.last}
-            step="1"
-            value={year}
-            oninput={(e) => (picked = Number(e.currentTarget.value))}
-          />
-          <span class="w-10 font-semibold tabular-nums">{year}</span>
-        </label>
-        <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Key">
-          <li class="inline-flex items-center gap-1.5">
-            <span
-              class="inline-block size-2.5 rounded-full"
-              style:background-color={palette.categorical[0]}
-            ></span>
-            By age of the reference person
-          </li>
-          <li class="inline-flex items-center gap-1.5 text-secondary">
-            <span
-              class="inline-block size-2 rounded-full border-[1.5px]"
-              style:border-color={palette.categorical[0]}
-            ></span>
-            age bands in {households.first}, arrows to {year}
-          </li>
-          <li class="inline-flex items-center gap-1.5">
-            <span
-              class="inline-block size-2.5 rounded-full"
-              style:background-color={palette.categorical[2]}
-            ></span>
-            By income fifth
-          </li>
-          <li class="inline-flex items-center gap-1.5">
-            <span class="inline-block size-2.5 rounded-full" style:background-color={ink.axis}
-            ></span>
-            Every other group: household type, earners, size, race, region, occupation, education, generation
-          </li>
-        </ul>
-      </div>
-      <Chart {households} {year} />
-      <TableView summary="{households.groups.length} groups">
-        <thead>
-          <tr>
-            <th>Group</th>
-            <th class="text-left">Split by</th>
-            <th>Years</th>
-            <th>With a mortgage</th>
-            <th>Own outright</th>
-            <th>Rent</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each households.groups as g (g.code)}
-            {@const ys = [...g.years.keys()]}
-            {@const from = Math.min(...ys)}
-            {@const to = Math.max(...ys)}
-            {@const a = g.years.get(from)}
-            {@const b = g.years.get(to)}
-            {#if a && b}
-              <tr>
-                <td>{g.label}</td>
-                <td class="text-left text-secondary">{DIMENSIONS[g.dimension]}</td>
-                <td>{from}–{to}</td>
-                <td>{formatPercent(a.mortgage, 0)} → {formatPercent(b.mortgage, 0)}</td>
-                <td>{formatPercent(a.outright, 0)} → {formatPercent(b.outright, 0)}</td>
-                <td>{formatPercent(a.renting, 0)} → {formatPercent(b.renting, 0)}</td>
-              </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </TableView>
-    {/snippet}
-  </Loaded>
+  {#snippet children(households: Households)}
+    {@const year = picked ?? households.last}
+    <p class="text-sm">{caption(households)}</p>
+    <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <label class="inline-flex items-center gap-2 text-sm">
+        <span class="text-secondary">Year</span>
+        <input
+          type="range"
+          class="w-48 accent-ink"
+          min={households.first}
+          max={households.last}
+          step="1"
+          value={year}
+          oninput={(e) => (picked = Number(e.currentTarget.value))}
+        />
+        <span class="w-10 font-semibold tabular-nums">{year}</span>
+      </label>
+      <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Key">
+        <li class="inline-flex items-center gap-1.5">
+          <span
+            class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
+            style:background-color={palette.categorical[0]}
+          ></span>
+          By age of the reference person
+        </li>
+        <li class="inline-flex items-center gap-1.5 text-secondary">
+          <span
+            class="inline-block size-2 shrink-0 rounded-full border-[1.5px]"
+            style:border-color={palette.categorical[0]}
+            style:background-color={ink.light}
+          ></span>
+          age bands in {households.first}, arrows to {year}
+        </li>
+        <li class="inline-flex items-center gap-1.5">
+          <span
+            class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
+            style:background-color={palette.categorical[1]}
+          ></span>
+          By income fifth
+        </li>
+        <li class="inline-flex items-center gap-1.5">
+          <span
+            class="inline-block size-2.5 shrink-0 rounded-full"
+            style:background-color={ink.axis}
+          ></span>
+          Every other group: household type, earners, size, race, region, occupation, education, generation
+        </li>
+      </ul>
+    </div>
+    <Chart {households} {year} />
+  {/snippet}
+  {#snippet notes(households: Households)}
+    <TableView summary="{households.groups.length} groups">
+      <thead>
+        <tr>
+          <th>Group</th>
+          <th class="text-left">Split by</th>
+          <th>Years</th>
+          <th>With a mortgage</th>
+          <th>Own outright</th>
+          <th>Rent</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each households.groups as g (g.code)}
+          {@const ys = [...g.years.keys()]}
+          {@const from = Math.min(...ys)}
+          {@const to = Math.max(...ys)}
+          {@const a = g.years.get(from)}
+          {@const b = g.years.get(to)}
+          {#if a && b}
+            <tr>
+              <td>{g.label}</td>
+              <td class="text-left text-secondary">{DIMENSIONS[g.dimension]}</td>
+              <td>{from}–{to}</td>
+              <td>{formatPercent(a.mortgage, 0)} → {formatPercent(b.mortgage, 0)}</td>
+              <td>{formatPercent(a.outright, 0)} → {formatPercent(b.outright, 0)}</td>
+              <td>{formatPercent(a.renting, 0)} → {formatPercent(b.renting, 0)}</td>
+            </tr>
+          {/if}
+        {/each}
+      </tbody>
+    </TableView>
+  {/snippet}
 </Frame>

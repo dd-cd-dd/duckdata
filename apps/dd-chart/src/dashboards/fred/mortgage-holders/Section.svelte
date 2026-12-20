@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatShare } from "../format";
   import Frame from "../Frame.svelte";
-  import Loaded from "../Loaded.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -72,61 +71,67 @@
 <Frame
   title="Who holds America's home mortgages, 1945 to today"
   deck="All one-to-four-family mortgage debt at each quarter's end, split by who holds it, from the Federal Reserve's Financial Accounts (Z.1). Hover or use the arrow keys for every holder in any quarter."
+  {load}
+  what="twelve holders' mortgages, 1945 to today"
+  height="460px"
 >
-  <RadioGroup label="Show" options={MEASURES} bind:value={measure} />
-  <Loaded {load} what="twelve holders' mortgages, 1945 to today" height="460px">
-    {#snippet children(holdings: Holdings)}
-      {@const rows = holdings.quarters.filter(
-        (q, i) => q.label.startsWith("Q4") || i === holdings.quarters.length - 1,
-      )}
-      {@const note = caption(holdings)}
-      <p class="text-sm">{takeaway(holdings)}</p>
-      <ul
-        class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs"
-        aria-label="Holders, top of the stack first"
-      >
-        {#each BANDS.toReversed() as band (band.key)}
-          <li class="inline-flex items-center gap-1.5" title={band.gloss}>
-            <span class="inline-block size-2.5 rounded-[2px]" style:background-color={band.fill}
-            ></span>
-            {band.label}
-          </li>
-        {/each}
-      </ul>
-      <Chart {holdings} {measure} />
-      {#if note !== ""}
-        <p class="text-sm text-secondary">{note}</p>
-      {/if}
-      <p class="text-xs text-secondary">
-        Twelve Z.1 sectors that sum exactly to the All Sectors total every quarter; "Others" folds
-        seven that never held more than about 5%. Year-ends only before 1952. GSEs and pools are
-        taken together, so the 2010 move of pools onto Fannie's and Freddie's balance sheets draws
-        no cliff.
-      </p>
-      <TableView summary="{rows.length} quarter-ends">
-        <thead>
+  {#snippet controls()}
+    <RadioGroup label="Show" options={MEASURES} bind:value={measure} />
+  {/snippet}
+  {#snippet children(holdings: Holdings)}
+    <p class="text-sm">{takeaway(holdings)}</p>
+    <ul
+      class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs"
+      aria-label="Holders, top of the stack first"
+    >
+      {#each BANDS.toReversed() as band (band.key)}
+        <li class="inline-flex items-center gap-1.5" title={band.gloss}>
+          <span
+            class="inline-block size-2.5 rounded-[2px] border border-ink"
+            style:background-color={band.fill}
+          ></span>
+          {band.label}
+        </li>
+      {/each}
+    </ul>
+    <Chart {holdings} {measure} />
+  {/snippet}
+  {#snippet notes(holdings: Holdings)}
+    {@const rows = holdings.quarters.filter(
+      (q, i) => q.label.startsWith("Q4") || i === holdings.quarters.length - 1,
+    )}
+    {@const note = caption(holdings)}
+    {#if note !== ""}
+      <p class="text-sm text-secondary">{note}</p>
+    {/if}
+    <p class="text-xs text-secondary">
+      Twelve Z.1 sectors that sum exactly to the All Sectors total every quarter; "Others" folds
+      seven that never held more than about 5%. Year-ends only before 1952. GSEs and pools are taken
+      together, so the 2010 move of pools onto Fannie's and Freddie's balance sheets draws no cliff.
+    </p>
+    <TableView summary="{rows.length} quarter-ends">
+      <thead>
+        <tr>
+          <th>Quarter</th>
+          <th>Total</th>
+          {#each BANDS as band (band.key)}
+            <th class="align-bottom whitespace-normal" title={band.gloss}>{band.label}</th>
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each rows as q (q.label)}
           <tr>
-            <th>Quarter</th>
-            <th>Total</th>
-            {#each BANDS as band (band.key)}
-              <th class="align-bottom whitespace-normal" title={band.gloss}>{band.label}</th>
+            <td class="whitespace-nowrap">{q.label}</td>
+            <td>{formatDollars(q.total)}</td>
+            {#each q.bands as value, b (b)}
+              <td>
+                {measure === "share" ? formatShare(value, q.total) : formatDollars(value)}
+              </td>
             {/each}
           </tr>
-        </thead>
-        <tbody>
-          {#each rows as q (q.label)}
-            <tr>
-              <td class="whitespace-nowrap">{q.label}</td>
-              <td>{formatDollars(q.total)}</td>
-              {#each q.bands as value, b (b)}
-                <td>
-                  {measure === "share" ? formatShare(value, q.total) : formatDollars(value)}
-                </td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </TableView>
-    {/snippet}
-  </Loaded>
+        {/each}
+      </tbody>
+    </TableView>
+  {/snippet}
 </Frame>

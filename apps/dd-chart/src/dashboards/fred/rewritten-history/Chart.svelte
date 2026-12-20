@@ -21,7 +21,7 @@
   let { history, moves }: { history: History; moves: readonly Shift[] } = $props();
 
   const TODAY = palette.categorical[0];
-  const OLDEST = palette.categorical[2];
+  const OLDEST = palette.categorical[1];
   const rungs = $derived(history.rungs);
   const last = $derived(rungs.length - 1);
   const today = $derived(rungs.at(-1) ?? rungs[0]);
@@ -191,7 +191,7 @@
               d={path(rungs[i]?.points ?? [], y)}
               fill="none"
               stroke={color(i)}
-              stroke-width={i === last || i === 0 ? 1.75 : 1}
+              stroke-width={i === last || i === 0 ? 2 : 1}
               stroke-linejoin="round"
             />
           {/each}
@@ -226,7 +226,7 @@
                 d={path(pts, g)}
                 fill="none"
                 stroke={color(i)}
-                stroke-width={i === last || i === 0 ? 1.75 : 1}
+                stroke-width={i === last || i === 0 ? 2 : 1}
                 stroke-linejoin="round"
               />
             {/each}
@@ -249,8 +249,8 @@
                 cy={y(r.value)}
                 r="3"
                 fill={color(r.i)}
-                stroke={ink.surface}
-                stroke-width="1.5"
+                stroke={ink.primary}
+                stroke-width="0.75"
                 pointer-events="none"
               />
               {#if r.change !== undefined}
@@ -259,8 +259,8 @@
                   cy={GAP_TOP + g(r.change)}
                   r="3"
                   fill={color(r.i)}
-                  stroke={ink.surface}
-                  stroke-width="1.5"
+                  stroke={ink.primary}
+                  stroke-width="0.75"
                   pointer-events="none"
                 />
               {/if}

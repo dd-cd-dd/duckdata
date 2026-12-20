@@ -23,10 +23,12 @@
   // Every panel draws a basis point the same height, so a shorter range makes a shorter panel.
   const PX_PER_BP = 1.8;
   const LABEL_GAP = 12;
-  const DRAW: Readonly<Record<Role, { width: number; opacity: number; order: number }>> = {
-    quiet: { width: 1.25, opacity: 0.8, order: 0 },
-    reference: { width: 1.75, opacity: 1, order: 1 },
-    lead: { width: 2, opacity: 1, order: 2 },
+  /** How far the black field runs past the plot, so a line's end keeps its whole width. */
+  const EDGE = 3;
+  const DRAW: Readonly<Record<Role, { width: number; order: number }>> = {
+    quiet: { width: 2, order: 0 },
+    reference: { width: 1.5, order: 1 },
+    lead: { width: 2, order: 2 },
   };
   let width = $state(0);
   // Whether this panel holds the pointer or focus, so it alone shows the tooltip.
@@ -158,62 +160,73 @@
       >
         <g transform="translate({M.left},{M.top})">
           {#each yTicks as t (t)}
-            <line
-              x1={0}
-              x2={plotW}
-              y1={ys(t)}
-              y2={ys(t)}
-              stroke={t === 0 ? ink.axis : ink.hairline}
-            />
-            <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
+            <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
               >{formatSigned(t)}{t === yTicks.at(-1) ? " bp" : ""}</text
             >
           {/each}
           {#each xTicks as t (t.year)}
-            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 4} stroke={ink.axis} />
+            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH + EDGE} y2={plotH + 6} stroke={ink.axis} />
             <text
               x={xs(t.i)}
-              y={plotH + 16}
+              y={plotH + 18}
               text-anchor="middle"
               font-size="11"
               fill={ink.secondary}>{t.year}</text
             >
           {/each}
-          {#if at !== undefined}
-            <line
-              x1={xs(at.i)}
-              x2={xs(at.i)}
-              y1={0}
-              y2={plotH}
-              stroke={ink.mixed}
-              stroke-dasharray={here ? undefined : "2 3"}
-            />
-          {/if}
-          <!-- Quiet lines underneath, lead lines on top. -->
-          {#each panel.lines.toSorted((a, b) => DRAW[a.role].order - DRAW[b.role].order) as line (line.id)}
-            <path
-              d={path(line.values)}
-              fill="none"
-              stroke={line.colour}
-              stroke-width={DRAW[line.role].width}
-              stroke-opacity={DRAW[line.role].opacity}
-              stroke-linejoin="round"
-            />
-          {/each}
-          {#if at !== undefined}
-            {#each at.rows as r (r.line.id)}
-              <circle
-                cx={xs(at.i)}
-                cy={ys(r.spread)}
-                r="3.5"
-                fill={r.line.colour}
-                stroke={ink.surface}
-                stroke-width="1.5"
+          <g class={panel.ordered ? "on-black" : undefined}>
+            {#if panel.ordered}
+              <rect
+                x={-EDGE}
+                y={-EDGE}
+                width={plotW + 2 * EDGE}
+                height={plotH + 2 * EDGE}
+                fill={ink.surface}
+              />
+            {/if}
+            {#each yTicks as t (t)}
+              <line
+                x1={0}
+                x2={plotW}
+                y1={ys(t)}
+                y2={ys(t)}
+                stroke={t === 0 ? ink.axis : ink.hairline}
               />
             {/each}
-          {/if}
+            {#if at !== undefined}
+              <line
+                x1={xs(at.i)}
+                x2={xs(at.i)}
+                y1={0}
+                y2={plotH}
+                stroke={ink.mixed}
+                stroke-dasharray={here ? undefined : "2 3"}
+              />
+            {/if}
+            <!-- Quiet lines underneath, lead lines on top. -->
+            {#each panel.lines.toSorted((a, b) => DRAW[a.role].order - DRAW[b.role].order) as line (line.id)}
+              <path
+                d={path(line.values)}
+                fill="none"
+                stroke={line.colour}
+                stroke-width={DRAW[line.role].width}
+                stroke-linejoin="round"
+              />
+            {/each}
+            {#if at !== undefined}
+              {#each at.rows as r (r.line.id)}
+                <circle
+                  cx={xs(at.i)}
+                  cy={ys(r.spread)}
+                  r="3.5"
+                  fill={r.line.colour}
+                  stroke={panel.ordered ? ink.surface : ink.primary}
+                />
+              {/each}
+            {/if}
+          </g>
           {#each labels as l (l.line.id)}
-            <text x={plotW + 6} y={l.y} dy="0.32em" font-size="11" fill={ink.primary}
+            <text x={plotW + 8} y={l.y} dy="0.32em" font-size="11" fill={ink.primary}
               >{l.line.label}</text
             >
           {/each}
@@ -231,7 +244,10 @@
                 <tr>
                   <td class="pr-2 whitespace-nowrap">
                     <span class="inline-flex items-center gap-1.5">
-                      <span class="size-2 rounded-full" style:background={r.line.colour}></span>
+                      <span
+                        class="size-2.5 rounded-full border border-ink"
+                        style:background={r.line.colour}
+                      ></span>
                       {r.line.label}
                     </span>
                   </td>

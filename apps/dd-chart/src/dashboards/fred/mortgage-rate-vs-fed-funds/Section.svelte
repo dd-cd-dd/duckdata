@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatMonth, formatPercent } from "../format";
   import Frame from "../Frame.svelte";
-  import Loaded from "../Loaded.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadRates, type Month } from "./load";
@@ -44,38 +43,39 @@
 <Frame
   title="The 30-year mortgage rate against the Fed's rate"
   deck="Each month's average 30-year fixed mortgage rate, from Freddie Mac's weekly survey, against the effective federal funds rate, its dots joined in date order and coloured by date; then the same two rates over time on the same scale, with the gap between them shaded. Hover or use the arrow keys for any month."
+  {load}
+  what="the mortgage and federal funds rates"
+  height="632px"
 >
-  <Loaded {load} what="the mortgage and federal funds rates" height="632px">
-    {#snippet children({ months, summary }: { months: readonly Month[]; summary: Summary })}
-      {@const rows = years(months)}
-      <p class="text-sm">{takeaway(summary)}</p>
-      <div class="on-black">
-        <Chart {months} {summary} />
-      </div>
-      <p class="text-sm text-secondary">
-        Points above the diagonal are months a mortgage cost more than the Fed's overnight rate; in
-        the pink corner, and at the pink ticks along the time axis, it cost less.
-      </p>
-      <TableView summary="{rows.length} years">
-        <thead>
-          <tr>
-            {#each ["Year", "30-year mortgage", "Federal funds", "Gap", "Months inverted"] as h (h)}
-              <th>{h}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each rows as r (r.y)}
-            <tr>
-              <td>{r.y}</td>
-              <td>{formatPercent(r.mortgage)}</td>
-              <td>{formatPercent(r.funds)}</td>
-              <td>{formatGap(r.gap)}</td>
-              <td>{r.inverted}</td>
-            </tr>
+  {#snippet children({ months, summary }: { months: readonly Month[]; summary: Summary })}
+    <p class="text-sm">{takeaway(summary)}</p>
+    <Chart {months} {summary} />
+  {/snippet}
+  {#snippet notes({ months }: { months: readonly Month[]; summary: Summary })}
+    {@const rows = years(months)}
+    <p class="text-sm text-secondary">
+      Points above the diagonal are months a mortgage cost more than the Fed's overnight rate; in
+      the dark pink corner, and at the pink ticks along the time axis, it cost less.
+    </p>
+    <TableView summary="{rows.length} years">
+      <thead>
+        <tr>
+          {#each ["Year", "30-year mortgage", "Federal funds", "Gap", "Months inverted"] as h (h)}
+            <th>{h}</th>
           {/each}
-        </tbody>
-      </TableView>
-    {/snippet}
-  </Loaded>
+        </tr>
+      </thead>
+      <tbody>
+        {#each rows as r (r.y)}
+          <tr>
+            <td>{r.y}</td>
+            <td>{formatPercent(r.mortgage)}</td>
+            <td>{formatPercent(r.funds)}</td>
+            <td>{formatGap(r.gap)}</td>
+            <td>{r.inverted}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </TableView>
+  {/snippet}
 </Frame>

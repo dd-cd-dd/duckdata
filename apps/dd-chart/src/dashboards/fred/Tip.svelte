@@ -24,7 +24,7 @@
 </script>
 
 <div
-  class="font-chart pointer-events-none absolute z-10 w-max max-w-80 rounded border border-hairline bg-page px-2.5 py-2 text-xs"
+  class="font-chart on-white pointer-events-none absolute z-10 w-max max-w-80 rounded border border-hairline px-2.5 py-2 text-xs"
   bind:clientWidth={w}
   bind:clientHeight={h}
   style:left="{x + gap + w <= width ? x + gap : Math.max(0, Math.min(width - w, x - gap - w))}px"

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatCount, formatMonth } from "../format";
   import Frame from "../Frame.svelte";
-  import Loaded from "../Loaded.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -31,47 +30,52 @@
 <Frame
   title="History is not fixed: one series as each vintage saw it"
   deck="Each line is the whole series as it was published at the end of one year. Above, the values; below, how far each line sat from today's value for the same date. Where the lines part, a later publication rewrote the past. Hover or use the arrow keys for any date."
+  {load}
+  what="every published version of the series"
+  height="600px"
 >
-  <RadioGroup label="Series" options={OPTIONS} bind:value={id} />
-  <Loaded {load} what="every published version of the series" height="600px">
-    {#snippet children({ history, moves }: { history: History; moves: readonly Shift[] })}
-      <p class="text-sm">
-        <span class="font-medium">{history.title}.</span>
-        {takeaway(history, moves)}
-      </p>
-      <Chart {history} {moves} />
-      <p class="text-sm text-secondary">
-        {EXEMPLARS.find((e) => e.id === history.id)?.note ?? ""}
-      </p>
-      <p class="text-xs text-secondary">
-        Each line is the latest publication of its calendar year, and holds every date as that
-        publication last stated it; a date withdrawn then is left out, never drawn as zero. ALFRED's
-        record of the series starts {formatDay(history.firstArchived)}, and values it already held
-        that day are dated to it, so the oldest line is the series as first archived, not as first
-        printed.{history.relabelled > 0
-          ? ` ${formatCount(history.relabelled)} of the values drawn were stated in other units (billions, say, before millions) and are rescaled to ${history.units}.`
-          : ""}
-      </p>
-      <TableView summary="{moves.length} vintages">
-        <thead>
-          <tr>
-            {#each ["As published", "Dates held", "Median vs today", "Widest gap", "On"] as h (h)}
-              <th>{h}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each moves as m (m.rung.day)}
-            <tr>
-              <td class="whitespace-nowrap">{formatDay(m.rung.day)}</td>
-              <td>{formatCount(m.shared)}</td>
-              <td>{formatChange(m.median)}</td>
-              <td>{formatChange(m.widest.change)}</td>
-              <td class="whitespace-nowrap">{formatDay(m.widest.day)}</td>
-            </tr>
+  {#snippet controls()}
+    <RadioGroup label="Series" options={OPTIONS} bind:value={id} />
+  {/snippet}
+  {#snippet children({ history, moves }: { history: History; moves: readonly Shift[] })}
+    <p class="text-sm">
+      <span class="font-medium">{history.title}.</span>
+      {takeaway(history, moves)}
+    </p>
+    <Chart {history} {moves} />
+  {/snippet}
+  {#snippet notes({ history, moves }: { history: History; moves: readonly Shift[] })}
+    <p class="text-sm text-secondary">
+      {EXEMPLARS.find((e) => e.id === history.id)?.note ?? ""}
+    </p>
+    <p class="text-xs text-secondary">
+      Each line is the latest publication of its calendar year, and holds every date as that
+      publication last stated it; a date withdrawn then is left out, never drawn as zero. ALFRED's
+      record of the series starts {formatDay(history.firstArchived)}, and values it already held
+      that day are dated to it, so the oldest line is the series as first archived, not as first
+      printed.{history.relabelled > 0
+        ? ` ${formatCount(history.relabelled)} of the values drawn were stated in other units (billions, say, before millions) and are rescaled to ${history.units}.`
+        : ""}
+    </p>
+    <TableView summary="{moves.length} vintages">
+      <thead>
+        <tr>
+          {#each ["As published", "Dates held", "Median vs today", "Widest gap", "On"] as h (h)}
+            <th>{h}</th>
           {/each}
-        </tbody>
-      </TableView>
-    {/snippet}
-  </Loaded>
+        </tr>
+      </thead>
+      <tbody>
+        {#each moves as m (m.rung.day)}
+          <tr>
+            <td class="whitespace-nowrap">{formatDay(m.rung.day)}</td>
+            <td>{formatCount(m.shared)}</td>
+            <td>{formatChange(m.median)}</td>
+            <td>{formatChange(m.widest.change)}</td>
+            <td class="whitespace-nowrap">{formatDay(m.widest.day)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </TableView>
+  {/snippet}
 </Frame>

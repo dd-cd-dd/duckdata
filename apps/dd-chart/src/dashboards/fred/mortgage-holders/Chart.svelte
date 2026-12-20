@@ -145,15 +145,15 @@
         >
       {/each}
       {#each BANDS as band, b (band.key)}
-        <path d={area(stack[b] ?? [])} fill={band.fill} fill-opacity="0.85" />
+        <path d={area(stack[b] ?? [])} fill={band.fill} />
       {/each}
-      <!-- The 2 px surface gap between bands: each band's ceiling, in white, over the fills. -->
+      <!-- A thin black edge between bands: each band's ceiling, over the fills. -->
       {#each BANDS.slice(0, -1) as band, b (band.key)}
         <path
           d={ceiling(stack[b] ?? [])}
           fill="none"
-          stroke={ink.surface}
-          stroke-width="1.5"
+          stroke={ink.primary}
+          stroke-width="0.75"
           stroke-linejoin="round"
         />
       {/each}
@@ -162,7 +162,7 @@
           x={label.x}
           y={label.y}
           text-anchor="middle"
-          fill={palette.marker_color}
+          fill={label.band.key === "other" ? ink.light : palette.marker_color}
           class="pointer-events-none text-[12px] font-semibold"
           >{#each label.band.lines as line, i (i)}<tspan
               x={label.x}
@@ -209,7 +209,7 @@
           {@const value = hovered.bands[BANDS.indexOf(band)] ?? 0}
           <li class="flex items-center gap-1.5">
             <span
-              class="inline-block h-0.5 w-3 shrink-0 rounded-full"
+              class="inline-block size-2.5 shrink-0 rounded-[2px] border border-ink"
               style:background-color={band.fill}
             ></span>
             <span class="w-12 shrink-0 text-right font-semibold tabular-nums"

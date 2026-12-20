@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatCompact, formatCount, formatMonth, formatShare } from "../format";
   import Frame from "../Frame.svelte";
-  import Loaded from "../Loaded.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -49,44 +48,47 @@
 <Frame
   title="When each number was known: observation period against publication date"
   deck="Every stored version of every value, one row each, placed by the month it was published (across) and the quarter it describes (up); colour is the number of rows in each square, on a log scale. The bars along the top count rows by month published, those at the side by quarter described. Hover or use the arrow keys for any square."
+  {load}
+  what="when every row of the table was published"
+  height="760px"
 >
-  <RadioGroup label="Show" options={OPTIONS} bind:value={show} />
-  <Loaded {load} what="when every row of the table was published" height="760px">
-    {#snippet children(grid: Grid)}
-      <p class="text-sm">{takeaway(grid.totals)}</p>
-      <div class="on-black">
-        <Chart {grid} {show} />
-      </div>
-      <p class="text-sm text-secondary">{caption(grid)}</p>
-      <p class="text-xs text-secondary">
-        Not drawn: {formatCount(grid.totals.early)} rows published before 2010, {formatCount(
-          grid.totals.ancient,
-        )} more about periods before 1945, and {formatCount(grid.totals.undated)} rows of series the archive
-        does not hold, which have no publication date. A quarter is dated by its first day, so "five years
-        after" counts from the start of the period.
-      </p>
-      <TableView summary="{grid.years.length} publication years">
-        <thead>
-          <tr>
-            {#each ["Published", "Dated rows", "Over 5 years late", "Oldest quarter restated", "First-vintage rows"] as h (h)}
-              <th>{h}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each grid.years as y (y.year)}
-            {@const dated = sum(y.dated, show)}
-            {@const first = oldest(y, show)}
-            <tr>
-              <td>{y.year}</td>
-              <td>{formatCount(dated)}</td>
-              <td>{formatShare(sum(y.late, show), dated)}</td>
-              <td>{first === undefined ? "–" : formatQuarter(first)}</td>
-              <td>{formatCount(sum(y.walls, show))}</td>
-            </tr>
+  {#snippet controls()}
+    <RadioGroup label="Show" options={OPTIONS} bind:value={show} />
+  {/snippet}
+  {#snippet children(grid: Grid)}
+    <p class="text-sm">{takeaway(grid.totals)}</p>
+    <Chart {grid} {show} />
+  {/snippet}
+  {#snippet notes(grid: Grid)}
+    <p class="text-sm text-secondary">{caption(grid)}</p>
+    <p class="text-xs text-secondary">
+      Not drawn: {formatCount(grid.totals.early)} rows published before 2010, {formatCount(
+        grid.totals.ancient,
+      )} more about periods before 1945, and {formatCount(grid.totals.undated)} rows of series the archive
+      does not hold, which have no publication date. A quarter is dated by its first day, so "five years
+      after" counts from the start of the period.
+    </p>
+    <TableView summary="{grid.years.length} publication years">
+      <thead>
+        <tr>
+          {#each ["Published", "Dated rows", "Over 5 years late", "Oldest quarter restated", "First-vintage rows"] as h (h)}
+            <th>{h}</th>
           {/each}
-        </tbody>
-      </TableView>
-    {/snippet}
-  </Loaded>
+        </tr>
+      </thead>
+      <tbody>
+        {#each grid.years as y (y.year)}
+          {@const dated = sum(y.dated, show)}
+          {@const first = oldest(y, show)}
+          <tr>
+            <td>{y.year}</td>
+            <td>{formatCount(dated)}</td>
+            <td>{formatShare(sum(y.late, show), dated)}</td>
+            <td>{first === undefined ? "–" : formatQuarter(first)}</td>
+            <td>{formatCount(sum(y.walls, show))}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </TableView>
+  {/snippet}
 </Frame>
