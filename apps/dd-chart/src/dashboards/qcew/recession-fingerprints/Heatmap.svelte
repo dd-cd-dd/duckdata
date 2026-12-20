@@ -236,7 +236,7 @@
             {#if c !== undefined}
               <rect x={label + i * col} {y} width={col + 0.3} height={ROW - GAP} fill={color(c)} />
             {:else}
-              <!-- No change is dark grey, so a cell with no figure is struck through. -->
+              <!-- No change is near black, so a cell with no figure is struck through. -->
               <line
                 class="on-black"
                 x1={label + i * col}

@@ -41,7 +41,7 @@
     <p class="text-sm text-secondary">
       Like states fall into blocks that read as familiar economies: crops and forests in the West,
       factories from Ohio to Mississippi, oil, gas and mines from Wyoming to West Virginia, casinos
-      in Nevada, science and software around Boston, Washington and Denver. Columns darken towards
+      in Nevada, science and software around Boston, Washington and Denver. Columns fade to black on
       the right: office, sales and food work take about the same share of jobs everywhere.
     </p>
     <p class="text-xs text-secondary">
