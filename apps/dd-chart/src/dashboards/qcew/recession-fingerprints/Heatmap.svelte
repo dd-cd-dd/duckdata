@@ -8,8 +8,8 @@
   let { data }: { data: Fingerprints } = $props();
 
   /**
-   * Colour is the change on a square-root scale stopped at ±CLAMP, so an ordinary ±2% year is
-   * clearly blue or red and construction's −18% in 2009 is as bright as arts' −48% in 2020.
+   * Colour is the change on a power scale stopped at ±CLAMP, so an ordinary ±2% year is
+   * plainly blue or red and construction's −18% in 2009 is as bright as arts' −48% in 2020.
    */
   const CLAMP = 0.1;
   const POWER = 0.7;
@@ -122,10 +122,17 @@
           {/each}
         </linearGradient>
       </defs>
-      <rect x="12" width="212" height="10" rx="2" fill="url(#qcew-fingerprint-key)" />
+      <rect
+        x="12"
+        y="0.5"
+        width="212"
+        height="10"
+        fill="url(#qcew-fingerprint-key)"
+        stroke={ink.primary}
+      />
       {#each KEY as v (v)}
         {@const x = 12 + ((position(v) + 1) / 2) * 212}
-        <line x1={x} x2={x} y1="10" y2="13" stroke={ink.axis} />
+        <line x1={x} x2={x} y1="11" y2="14" stroke={ink.primary} />
         <text {x} y="22" text-anchor="middle" font-size="10" fill={ink.primary}
           >{v === 0 ? "0" : `${v < 0 ? "−" : "+"}${String(Math.abs(v) * 100)}%`}</text
         >
@@ -180,18 +187,14 @@
         >
         {#each [Math.round(data.sectors.length / 2)] as half (half)}
           {@const y = stripTop + STRIP - (half / data.sectors.length) * STRIP}
-          <line x1={label} x2={label + plot} y1={y} y2={y} stroke={ink.hairline} />
           <text x={label - 8} y={y + 4} text-anchor="end" font-size={FONT} fill={ink.secondary}
             >{half}</text
           >
+          <g class="on-black">
+            <rect x={label} y={stripTop} width={plot} height={STRIP} fill={ink.surface} />
+            <line x1={label} x2={label + plot} y1={y} y2={y} stroke={ink.axis} />
+          </g>
         {/each}
-        <line
-          x1={label}
-          x2={label + plot}
-          y1={stripTop + STRIP}
-          y2={stripTop + STRIP}
-          stroke={ink.axis}
-        />
         {#each data.breadth as b, i (i)}
           {#if b.of > 0 && b.shrank > 0}
             {@const h = (b.shrank / data.sectors.length) * STRIP}
@@ -206,7 +209,17 @@
           {/if}
         {/each}
 
-        <!-- Rows: all private, then each sector. -->
+        <!-- Rows: all private, then each sector, each on a black field. -->
+        {#each [{ y: totalTop, count: 1 }, { y: sectorTop, count: data.sectors.length }] as field (field.y)}
+          <rect
+            class="on-black"
+            x={label - GAP}
+            y={field.y - GAP}
+            width={plot + 2 * GAP}
+            height={field.count * ROW + GAP}
+            fill={ink.surface}
+          />
+        {/each}
         {#each rows as sector, r (sector.code)}
           {@const y = rowY(r)}
           {@const on = cell?.sector === sector}
@@ -225,6 +238,7 @@
             {:else}
               <!-- No change is near black, so a cell with no figure is struck through. -->
               <line
+                class="on-black"
                 x1={label + i * col}
                 x2={label + (i + 1) * col}
                 y1={y + (ROW - GAP) / 2}
@@ -252,6 +266,7 @@
 
         {#if cell !== undefined}
           <rect
+            class="on-black"
             x={cell.x - 0.75}
             y={cell.y - 0.75}
             width={col + 1.5}

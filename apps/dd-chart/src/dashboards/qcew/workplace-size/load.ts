@@ -97,6 +97,8 @@ export async function loadSizes(): Promise<Sizes> {
 
 /** The jobs line's colour, as jobs are drawn all down the page; establishments take the primary ink. */
 export const JOBS = palette.categorical[0];
+/** How solid the band between the two lines is, in the colour of the one that grew more. */
+export const BAND = { smaller: 0.25, bigger: 0.6 } as const;
 
 /** Jobs per establishment: 12.9, 5.3. */
 export const formatSize = (v: number): string => v.toFixed(1);

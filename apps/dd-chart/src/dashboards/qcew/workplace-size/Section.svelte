@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
   import { formatChange, formatCompact, formatList, formatPercent } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
-  import { JOBS, formatSize, loadSizes, type Pair, type Sizes } from "./load";
+  import { BAND, JOBS, formatSize, loadSizes, type Pair, type Sizes } from "./load";
   import Panel from "./Panel.svelte";
 
   const load = loadSizes();
@@ -71,7 +71,6 @@
     {@const { years, total, sectors } = sizes}
     {@const n = years.length}
     {@const first = String(years[0] ?? "")}
-    {@const latest = String(years[n - 1] ?? "")}
     {@const shown = at ?? n - 1}
     <p class="text-sm">{takeaway(sizes)}</p>
     <div class="font-chart">
@@ -97,12 +96,14 @@
         >Jobs</span
       >
       <span class="flex items-center gap-1.5"
-        ><span class="inline-block h-2.5 w-4 rounded-sm bg-mixed/25"></span>Workplaces got smaller</span
+        ><span class="inline-block h-2.5 w-4 rounded-sm bg-ink" style:opacity={BAND.smaller}
+        ></span>Workplaces got smaller</span
       >
       <span class="flex items-center gap-1.5"
         ><span
-          class="inline-block h-2.5 w-4 rounded-sm opacity-20"
-          style:background-color={palette.categorical[0]}
+          class="inline-block h-2.5 w-4 rounded-sm"
+          style:background-color={JOBS}
+          style:opacity={BAND.bigger}
         ></span>Got bigger</span
       >
     </div>
@@ -137,6 +138,11 @@
         </div>
       {/each}
     </div>
+  {/snippet}
+  {#snippet notes(sizes: Sizes)}
+    {@const { years, total, sectors } = sizes}
+    {@const n = years.length}
+    {@const [first, latest] = [String(years[0] ?? ""), String(years[n - 1] ?? "")]}
     <p class="text-sm text-secondary">{caption(sizes)}</p>
     <p class="text-xs text-secondary">
       An establishment count moves with how employers report their locations as well as with real

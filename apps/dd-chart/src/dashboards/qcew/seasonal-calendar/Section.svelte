@@ -81,22 +81,33 @@
 >
   {#snippet children(calendar: Calendar)}
     <p class="text-sm">{takeaway(calendar)}</p>
-    <div class="on-black space-y-3">
+    <div class="space-y-3">
       <div
-        class="font-chart flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-secondary"
+        class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary"
         aria-hidden="true"
       >
-        <span class="mr-1">Below trend</span>
-        {#each [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5] as off (off)}
-          {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
-          <span class="flex flex-col items-center">
-            <span class="block h-3 w-8" style:background={fill(100 + Math.sign(off) * edge)}></span>
-            <span class="tabular-nums"
-              >{off === 0 ? `±${String(EDGES[0])}` : `${off > 0 ? "+" : "−"}${String(edge)}`}</span
-            >
-          </span>
-        {/each}
-        <span class="ml-1">Above trend (%)</span>
+        <span>Below trend</span>
+        <span class="flex">
+          {#each [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5] as off (off)}
+            {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
+            <span class="flex flex-col items-center">
+              <span
+                class={[
+                  "block h-3 w-7 border-y border-ink sm:w-9",
+                  off === -5 && "border-l",
+                  off === 5 && "border-r",
+                ]}
+                style:background={fill(100 + Math.sign(off) * edge)}
+              ></span>
+              <span class="tabular-nums"
+                >{off === 0
+                  ? `±${String(EDGES[0])}`
+                  : `${off > 0 ? "+" : "−"}${String(edge)}`}</span
+              >
+            </span>
+          {/each}
+        </span>
+        <span>Above trend (%)</span>
       </div>
       <div class="grid gap-8 lg:grid-cols-[3fr_2fr]">
         <div class="min-w-0">
@@ -122,6 +133,8 @@
         </div>
       </div>
     </div>
+  {/snippet}
+  {#snippet notes(calendar: Calendar)}
     <p class="text-sm text-secondary">{caption(calendar)}</p>
     <p class="text-xs text-secondary">
       The trend is the average of the twelve months (four quarters) centred on each one, so steady

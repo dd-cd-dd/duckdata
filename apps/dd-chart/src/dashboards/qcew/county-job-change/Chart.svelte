@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ink } from "../../../palette";
+  import { MARKED } from "../marked.svelte";
   import { formatChange, formatCount, formatPercent, formatShare } from "../format";
   import Tip from "../Tip.svelte";
   import { HEIGHT, WIDTH, type Atlas, type Comparison, type County, type Figure } from "./load";
@@ -69,58 +70,61 @@
 </script>
 
 <div bind:clientWidth={width} bind:clientHeight={tall} class="font-chart relative">
-  <svg
-    viewBox="0 0 {WIDTH} {HEIGHT}"
-    class="block h-auto w-full"
-    role="img"
-    aria-label="Map of US counties coloured by change in jobs from {comparison.from} to {comparison.to}"
-    onpointermove={point}
-    onpointerleave={() => (pointed = undefined)}
-  >
-    <defs>
-      <pattern
-        id="cjc-none"
-        width="4"
-        height="4"
-        patternUnits="userSpaceOnUse"
-        patternTransform="rotate(45)"
-      >
-        <rect width="4" height="4" fill={ink.surface} />
-        <line x1="0" y1="0" x2="0" y2="4" stroke={ink.mixed} stroke-width="1.2" />
-      </pattern>
-    </defs>
-    <g stroke={ink.surface} stroke-width="0.25" stroke-linejoin="round">
-      {#each comparison.counties as county, i (county.id)}
-        {@const dim = bar !== undefined && binOf.get(county.id) !== bar}
-        <path d={county.d} data-i={i} fill={dim ? ink.track : fill(county)} />
-      {/each}
-    </g>
-    <path
-      d={atlas.borders}
-      fill="none"
-      stroke={ink.surface}
-      stroke-width="1"
-      stroke-linejoin="round"
-    />
-    <path d={atlas.outline} fill="none" stroke={ink.axis} stroke-width="0.6" />
-    <path
-      d={atlas.states.get(mark) ?? ""}
-      fill="none"
-      stroke={ink.primary}
-      stroke-width="1.5"
-      stroke-linejoin="round"
-      pointer-events="none"
-    />
-    {#if pointed}
+  <div class="on-black p-0">
+    <svg
+      viewBox="0 0 {WIDTH} {HEIGHT}"
+      class="block h-auto w-full"
+      role="img"
+      aria-label="Map of US counties coloured by change in jobs from {comparison.from} to {comparison.to}"
+      onpointermove={point}
+      onpointerleave={() => (pointed = undefined)}
+    >
+      <defs>
+        <pattern
+          id="cjc-none"
+          width="4"
+          height="4"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <rect width="4" height="4" fill={ink.surface} />
+          <line x1="0" y1="0" x2="0" y2="4" stroke={ink.mixed} stroke-width="1.2" />
+        </pattern>
+      </defs>
+      <g stroke={ink.surface} stroke-width="0.25" stroke-linejoin="round">
+        {#each comparison.counties as county, i (county.id)}
+          {@const dim = bar !== undefined && binOf.get(county.id) !== bar}
+          <path d={county.d} data-i={i} fill={dim ? ink.track : fill(county)} />
+        {/each}
+      </g>
       <path
-        d={pointed.county.d}
+        d={atlas.borders}
         fill="none"
-        stroke={ink.primary}
-        stroke-width="1.5"
+        stroke={ink.surface}
+        stroke-width="1"
+        stroke-linejoin="round"
+      />
+      <path d={atlas.outline} fill="none" stroke={ink.axis} stroke-width="0.6" />
+      <path
+        d={atlas.states.get(mark) ?? ""}
+        fill="none"
+        stroke={MARKED}
+        vector-effect="non-scaling-stroke"
+        stroke-width="2"
+        stroke-linejoin="round"
         pointer-events="none"
       />
-    {/if}
-  </svg>
+      {#if pointed}
+        <path
+          d={pointed.county.d}
+          fill="none"
+          stroke={ink.primary}
+          stroke-width="1.5"
+          pointer-events="none"
+        />
+      {/if}
+    </svg>
+  </div>
 
   {#if pointed}
     {@const c = pointed.county}
@@ -158,10 +162,15 @@
           comparable,
         )}) more</text
       >
-      <line x1={zero} x2={zero} y1={2} y2={H.top + H.plot} stroke={ink.primary} stroke-width="1" />
+      <line x1={zero} x2={zero} y1={2} y2={H.top - 4} stroke={ink.primary} />
+      <g class="on-black">
+        <rect y={H.top - 4} width={histWidth} height={H.plot + 4} fill={ink.surface} />
+        <line x1={zero} x2={zero} y1={H.top - 4} y2={H.top + H.plot} stroke={ink.primary} />
+      </g>
       {#each model.bins as n, i (i)}
         {@const x = xOfBar(i) + 1}
         <rect
+          class="on-black"
           {x}
           y={yOf(n)}
           width={Math.max(1, unit - 2)}

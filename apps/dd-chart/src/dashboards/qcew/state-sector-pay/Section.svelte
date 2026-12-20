@@ -45,7 +45,7 @@
 
 <Section
   title="Same sector, different state: where place sets pay"
-  deck="Each tick is a state: its average pay per job in a sector over the national average for that sector, on a log scale. Grey bands hold the middle 80% of states. The last rows split each state's overall gap into pay within sectors and its mix of sectors."
+  deck="Each tick is a state: its average pay per job in a sector over the national average for that sector, on a log scale. Shaded bands hold the middle 80% of states. The last rows split each state's overall gap into pay within sectors and its mix of sectors."
   {load}
   what="private pay by state and sector"
   height="740px"
@@ -62,6 +62,8 @@
       </select>
     </label>
     <Chart {spread} bind:pinned={marked.state} />
+  {/snippet}
+  {#snippet notes(spread: Spread)}
     <p class="text-sm text-secondary">
       The bands narrow down the chart: information, finance and the arts pay several times more in
       one state than another, while retail, construction and health care pay much the same

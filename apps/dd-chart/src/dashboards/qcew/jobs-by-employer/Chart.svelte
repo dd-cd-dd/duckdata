@@ -89,7 +89,7 @@
 </script>
 
 {#snippet dot(i: number, cy: number)}
-  <circle cx={x(i)} {cy} r={4} fill={LINE} stroke={ink.surface} stroke-width={2} />
+  <circle cx={x(i)} {cy} r={4} fill={LINE} stroke={ink.primary} />
 {/snippet}
 
 <div bind:clientWidth={width} class="font-chart relative">
@@ -145,7 +145,7 @@
           stroke-width={2}
           stroke-linejoin="round"
         />
-        <path d={path(s.jobs, p.y)} fill="none" stroke={LINE} stroke-width={1.25} />
+        <path d={path(s.jobs, p.y)} fill="none" stroke={LINE} stroke-width={1.5} />
         <text
           x={x(n - 1) + 6}
           y={p.y(last) + 4}
@@ -221,14 +221,7 @@
           stroke-opacity={0.35}
         />
         {#each panels as p (p.employer)}
-          <circle
-            {cx}
-            cy={p.y(value(p.employer, at))}
-            r={4}
-            fill={LINE}
-            stroke={ink.surface}
-            stroke-width={2}
-          />
+          <circle {cx} cy={p.y(value(p.employer, at))} r={4} fill={LINE} stroke={ink.primary} />
         {/each}
       {/if}
     </svg>

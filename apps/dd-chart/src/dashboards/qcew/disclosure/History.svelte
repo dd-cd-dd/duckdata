@@ -170,23 +170,9 @@
             stroke-opacity={0.35}
           />
           {#if r.year >= FLAGGED}
-            <circle
-              cx={x(r.year)}
-              cy={y(r.cells)}
-              r={4}
-              fill={CELLS}
-              stroke={ink.surface}
-              stroke-width={2}
-            />
+            <circle cx={x(r.year)} cy={y(r.cells)} r={4} fill={CELLS} stroke={ink.primary} />
           {/if}
-          <circle
-            cx={x(r.year)}
-            cy={y(r.jobs)}
-            r={4}
-            fill={JOBS}
-            stroke={ink.surface}
-            stroke-width={2}
-          />
+          <circle cx={x(r.year)} cy={y(r.jobs)} r={4} fill={JOBS} stroke={ink.primary} />
         {/if}
       {/if}
     </svg>

@@ -53,16 +53,19 @@
     let y = AXIS;
     const heads: { label: string; y: number; end: number }[] = [];
     const lines: { row: T; y: number }[] = [];
+    /** The black fields the cells sit on: one a group, so the gaps between stay on the ground. */
+    const fields: { y: number; height: number }[] = [];
     for (const group of groups) {
       const top = y;
       for (const row of group.rows) {
         lines.push({ row, y });
         y += ROW;
       }
+      fields.push({ y: top - 1, height: y - top + 1 });
       if (group.label !== "") heads.push({ label: group.label, y: top, end: y - 1 });
       y += GAP;
     }
-    return { heads, lines, height: y - GAP + 2 };
+    return { heads, lines, fields, height: y - GAP + 2 };
   });
 
   /** The picked cell: an index into layout.lines and a column. */
@@ -154,6 +157,16 @@
           fill={ink.secondary}>{head.label}</text
         >
       {/each}
+      {#each layout.fields as field (field.y)}
+        <rect
+          class="on-black"
+          x={labelWidth - 1}
+          y={field.y}
+          width={cell * columns.length + 1}
+          height={field.height}
+          fill={ink.surface}
+        />
+      {/each}
       {#each layout.lines as line, l (line.row.code)}
         <text
           x={labelWidth - 6}
@@ -177,6 +190,7 @@
       {/each}
       {#if active && picked}
         <rect
+          class="on-black"
           x={labelWidth + active.col * cell - 0.5}
           y={picked.y - 0.5}
           width={cell}

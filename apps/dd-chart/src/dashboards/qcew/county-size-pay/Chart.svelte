@@ -257,7 +257,7 @@
         >
       </g>
 
-      <!-- Margins: jobs as bars, counties as a grey outline over them. -->
+      <!-- Margins: jobs as bars, counties as a black outline over them. -->
       <g pointer-events="none">
         {#each top.bins as b (b.lo)}
           {@const w = Math.max(0, x(b.hi) - x(b.lo) - 1)}
@@ -267,7 +267,6 @@
             width={w}
             height={depth(b.rest, top.max)}
             fill={COLOURS.rest}
-            fill-opacity="0.85"
           />
           <rect
             x={x(b.lo) + 0.5}
@@ -275,7 +274,6 @@
             width={w}
             height={depth(b.big, top.max)}
             fill={COLOURS.big}
-            fill-opacity="0.85"
           />
         {/each}
         {#each side.bins as b (b.lo)}
@@ -286,7 +284,6 @@
             width={depth(b.rest, side.max, MS)}
             height={h}
             fill={COLOURS.rest}
-            fill-opacity="0.85"
           />
           <rect
             x={plot.right + G + depth(b.rest, side.max, MS)}
@@ -294,7 +291,6 @@
             width={depth(b.big, side.max, MS)}
             height={h}
             fill={COLOURS.big}
-            fill-opacity="0.85"
           />
         {/each}
         <path d={topOutline} fill="none" stroke={ink.tinted} stroke-width="1.5" />
@@ -349,7 +345,9 @@
             cy={d.cy}
             r={d.big ? 3.5 : 2.5}
             fill={d.big ? COLOURS.big : COLOURS.rest}
-            fill-opacity={d.big ? 0.85 : 0.5}
+            fill-opacity={d.big ? 1 : 0.75}
+            stroke={d.big ? ink.primary : "none"}
+            stroke-width="0.5"
           />
         {/each}
       </g>

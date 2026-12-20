@@ -43,7 +43,7 @@
 <div
   class={[
     "font-chart",
-    "pointer-events-none absolute z-10 rounded border border-hairline bg-page px-2.5 py-2 text-xs whitespace-normal text-ink shadow-sm",
+    "on-white pointer-events-none absolute z-10 rounded border border-hairline px-2.5 py-2 text-xs whitespace-normal shadow-sm",
     width,
   ]}
   style:left={px(left)}
@@ -52,7 +52,9 @@
   style:bottom={px(bottom)}
 >
   <p class="flex items-baseline gap-1.5 text-[13px] font-semibold">
-    {#if swatch}<span class="size-2.5 shrink-0 rounded-[2px]" style:background-color={swatch}
+    {#if swatch}<span
+        class="size-2.5 shrink-0 rounded-[2px] border border-ink"
+        style:background-color={swatch}
       ></span>{/if}{title}
   </p>
   {#if sub}<p class="text-secondary">{sub}</p>{/if}

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { change, ink, palette } from "../../../palette";
+  import { change, ink } from "../../../palette";
   import { formatDollars, formatPercent } from "../format";
+  import { MARKED } from "../marked.svelte";
   import Tip from "../Tip.svelte";
   import { kept, peaks, rate, share, taxablePerJob, type Insurance, type State } from "./load";
 
@@ -16,20 +17,19 @@
     /** The two-digit FIPS code of a state to keep marked on the slope, "" for none. */
     mark?: string;
   } = $props();
-  const MARK = palette.categorical[1];
 
   const first = $derived(data.nation[0]);
   const last = $derived(data.nation.at(-1));
   const pct = (v: number) => formatPercent(v, 1);
   const cents = (v: number) => formatDollars(v, 2);
 
-  // Slope: kept share (latest / first) on a log scale, red where it fell and blue where it held,
-  // without the ramp's dark middle, which a line on black would be lost in.
-  const tint = (kept: number): string => {
-    const off = kept - Math.log(0.95);
-    const far = Math.min(1, Math.abs(off) / Math.log(off < 0 ? 0.95 / 0.4 : 1.25 / 0.95));
-    return change(Math.sign(off || 1) * (4 + 6 * far));
-  };
+  // Slope: the kept share (latest / first), red where it fell and blue where it rose, as far each
+  // way: in doublings, stopped at one. The ramp starts where a line has 3:1 on black, without its
+  // dark middle, and stops short of its pale ends, which the white US line would be lost among.
+  const tint = (doublings: number): string =>
+    change(Math.sign(doublings || 1) * (5 + 3.5 * Math.min(1, Math.abs(doublings))));
+  /** The black field's room around the slopes. */
+  const PAD = 6;
 
   let slopeWidth = $state(0);
   const SLOPE_H = 360;
@@ -141,15 +141,19 @@
     <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <span class="text-sm font-semibold">Taxable share of private wages, by state</span>
       <span class="flex items-center gap-2 text-xs text-secondary">
-        <span>fell by half</span>
+        halved
         <span
-          class="h-1.5 w-24 rounded-full"
-          style:background="linear-gradient(to right, {[0.4, 0.55, 0.7, 0.85, 0.95, 1.1, 1.25]
-            .map((k) => tint(Math.log(k)))
-            .join(', ')})"
+          class="h-3 w-14 border border-ink"
+          style:background="linear-gradient(to right, {tint(-1)}, {tint(-0.001)})"
+          aria-hidden="true"
         ></span>
-        <span>held</span>
-        <span class="-ml-1">or rose</span>
+        held
+        <span
+          class="h-3 w-14 border border-ink"
+          style:background="linear-gradient(to right, {tint(0)}, {tint(1)})"
+          aria-hidden="true"
+        ></span>
+        doubled
       </span>
     </figcaption>
     <div bind:clientWidth={slopeWidth} class="relative">
@@ -170,7 +174,8 @@
         >
           <g font-size={11} fill={ink.secondary} class="tabular-nums">
             {#each sy.ticks(4) as t (t)}
-              <text x={slopeLeft - 8} y={sy(t) + 4} text-anchor="end">{formatPercent(t)}</text>
+              <text x={slopeLeft - PAD - 5} y={sy(t) + 4} text-anchor="end">{formatPercent(t)}</text
+              >
             {/each}
             <text x={slopeLeft} y={14} text-anchor="middle" font-weight={600} fill={ink.primary}
               >{first.year}</text
@@ -179,6 +184,14 @@
               >{last.year}</text
             >
           </g>
+          <rect
+            class="on-black"
+            x={slopeLeft - PAD}
+            y={top - PAD}
+            width={slopeRight - slopeLeft + 2 * PAD}
+            height={SLOPE_H - bottom - top + 2 * PAD}
+            fill={ink.surface}
+          />
           {#each data.states as s (s.code)}
             <line
               id="ui-{s.code}"
@@ -189,12 +202,13 @@
               x2={slopeRight}
               y1={sy(share(s.first))}
               y2={sy(share(s.last))}
-              stroke={tint(Math.log(kept(s)))}
+              stroke={tint(Math.log2(kept(s)))}
               stroke-width={1.5}
-              stroke-opacity={picked === undefined || picked === s.code ? 0.9 : 0.25}
+              stroke-opacity={picked === undefined || picked === s.code ? 1 : 0.25}
             />
           {/each}
           <line
+            class="on-black"
             x1={slopeLeft}
             x2={slopeRight}
             y1={sy(share(first))}
@@ -203,11 +217,12 @@
             stroke-width={2.5}
           />
           <g font-size={11} fill={ink.primary}>
-            <text x={slopeRight + 8} y={sy(share(last)) + 4} font-weight={600}
+            <text x={slopeRight + PAD + 5} y={sy(share(last)) + 4} font-weight={600}
               >US {pct(share(last))}</text
             >
             {#each data.states.filter((s) => named.has(s.code) && (markedState === undefined || Math.abs(sy(share(s.last)) - markedState.y) >= 12)) as s (s.code)}
-              <text x={slopeRight + 8} y={sy(share(s.last)) + 4}>{s.name} {pct(share(s.last))}</text
+              <text x={slopeRight + PAD + 5} y={sy(share(s.last)) + 4}
+                >{s.name} {pct(share(s.last))}</text
               >
             {/each}
           </g>
@@ -218,15 +233,15 @@
               x2={slopeRight}
               y1={sy(share(s.first))}
               y2={sy(share(s.last))}
-              stroke={MARK}
+              stroke={MARKED}
               stroke-width={2.5}
             />
             <text
-              x={slopeRight + 8}
+              x={slopeRight + PAD + 5}
               y={y + 4}
               font-size={11}
               font-weight={600}
-              fill={MARK}
+              fill={ink.primary}
               stroke={ink.surface}
               stroke-width={3}
               paint-order="stroke">{s.name} {pct(share(s.last))}</text
@@ -235,6 +250,7 @@
           {#if pickedState !== undefined}
             {@const s = pickedState}
             <line
+              class="on-black"
               x1={slopeLeft}
               x2={slopeRight}
               y1={sy(share(s.first))}
@@ -244,6 +260,7 @@
             />
             {#each [{ cx: slopeLeft, v: share(s.first) }, { cx: slopeRight, v: share(s.last) }] as { cx, v } (cx)}
               <circle
+                class="on-black"
                 {cx}
                 cy={sy(v)}
                 r={4}
@@ -339,26 +356,12 @@
           />
           <g font-size={11} fill={ink.primary}>
             {#each peaked as p (p.year)}
-              <circle
-                cx={rx(p.year)}
-                cy={ry(rate(p))}
-                r={4}
-                fill={ink.primary}
-                stroke={ink.surface}
-                stroke-width={2}
-              />
+              <circle cx={rx(p.year)} cy={ry(rate(p))} r={4} fill={ink.primary} />
               <text x={rx(p.year)} y={ry(rate(p)) - 10} text-anchor="middle"
                 >{cents(rate(p))} in {p.year}</text
               >
             {/each}
-            <circle
-              cx={rx(last.year)}
-              cy={ry(rate(last))}
-              r={4}
-              fill={ink.primary}
-              stroke={ink.surface}
-              stroke-width={2}
-            />
+            <circle cx={rx(last.year)} cy={ry(rate(last))} r={4} fill={ink.primary} />
             <text x={rx(last.year)} y={ry(rate(last)) - 10} text-anchor="end"
               >{cents(rate(last))}</text
             >
@@ -372,14 +375,7 @@
               stroke={ink.primary}
               stroke-opacity={0.35}
             />
-            <circle
-              cx={rx(yearTax.year)}
-              cy={ry(rate(yearTax))}
-              r={4}
-              fill={ink.primary}
-              stroke={ink.surface}
-              stroke-width={2}
-            />
+            <circle cx={rx(yearTax.year)} cy={ry(rate(yearTax))} r={4} fill={ink.primary} />
           {/if}
         </svg>
         {#if yearTax !== undefined}

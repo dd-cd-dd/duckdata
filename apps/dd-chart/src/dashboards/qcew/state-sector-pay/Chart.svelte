@@ -1,14 +1,14 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
   import { formatChange, formatCount, formatDollars, formatRatio } from "../format";
+  import { MARKED } from "../marked.svelte";
   import Tip from "../Tip.svelte";
   import type { Cell, Row, Spread } from "./load";
 
   // Selected state: pinned by click or the picker, shown while nothing is hovered.
   let { spread, pinned = $bindable("") }: { spread: Spread; pinned?: string } = $props();
 
-  const HUE = palette.categorical[0];
   const ROW = 24;
   const HEAD = 30;
   const GROUP_GAP = 14;
@@ -167,7 +167,7 @@
             width={Math.max(1, x(l.row.p90) - x(l.row.p10))}
             height={14}
             rx={3}
-            fill={ink.track}
+            fill={ink.hairline}
           />
           {#each l.row.cells as c (c.state.fips)}
             <line
@@ -177,7 +177,7 @@
               y2={l.mid + 6}
               stroke={ink.mixed}
               stroke-width="1.25"
-              opacity={shown === "" ? 0.75 : 0.45}
+              opacity={shown === "" ? 1 : 0.6}
             />
           {/each}
           {#if first && last}
@@ -196,9 +196,9 @@
       {/each}
 
       {#if marks.length > 0}
-        <path d={profile} fill="none" stroke={HUE} stroke-width="1" opacity="0.5" />
+        <path d={profile} fill="none" stroke={MARKED} stroke-width="1.5" />
         {#each marks as m (m.n)}
-          <circle cx={m.x} cy={m.y} r={4} fill={HUE} stroke={ink.surface} stroke-width="1.5" />
+          <circle cx={m.x} cy={m.y} r={4} fill={MARKED} stroke={ink.primary} />
         {/each}
       {/if}
 
@@ -221,7 +221,7 @@
     {#if tip}
       <Tip
         title={tip.cell.state.name}
-        swatch={HUE}
+        swatch={MARKED}
         sub={tip.row.kind === "sector" ? tip.row.label : tip.row.title}
         note={pinned === tip.cell.state.fips
           ? "Click to let go"

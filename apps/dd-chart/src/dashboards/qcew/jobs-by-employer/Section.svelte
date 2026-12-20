@@ -43,7 +43,7 @@
 
 <Section
   title="Four employers, four rhythms: jobs month by month since 1990"
-  deck="Jobs covered by unemployment insurance each month, not seasonally adjusted, by kind of employer: blue is every month, grey its 12-month average. Each panel has its own level but all share one proportional scale, so the same height (the 10% bar) is the same percentage change in every panel."
+  deck="Jobs covered by unemployment insurance each month, not seasonally adjusted, by kind of employer: blue is every month, dark grey its 12-month average. Each panel has its own level but all share one proportional scale, so the same height (the 10% bar) is the same percentage change in every panel."
   {load}
   what="every quarter of national employment since 1990"
   height="668px"
@@ -51,6 +51,8 @@
   {#snippet children(jobs: Jobs)}
     <p class="text-sm">{takeaway(jobs)}</p>
     <Chart {jobs} />
+  {/snippet}
+  {#snippet notes(jobs: Jobs)}
     <p class="text-sm text-secondary">
       Shaded: the stretches when private employers had fewer jobs than a year before. The next chart
       takes each of them apart by private sector, and the one after it the wiggle within every year.

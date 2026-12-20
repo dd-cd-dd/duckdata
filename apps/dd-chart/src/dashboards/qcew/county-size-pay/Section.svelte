@@ -35,7 +35,8 @@
     </p>
     <div class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs">
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full" style:background-color={COLOURS.big}></span>
+        <span class="size-2 rounded-full border border-ink" style:background-color={COLOURS.big}
+        ></span>
         The {formatCount(p.half)} counties with the most jobs, which hold half of all jobs
       </span>
       <span class="inline-flex items-center gap-1.5">
@@ -44,6 +45,8 @@
       </span>
     </div>
     <Chart places={p} mark={marked.state} />
+  {/snippet}
+  {#snippet notes(p: Places)}
     <p class="text-sm text-secondary">
       Along the line each doubling of a county's jobs comes with {formatChange(
         2 ** p.fit.slope - 1,

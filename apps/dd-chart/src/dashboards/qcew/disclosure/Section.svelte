@@ -47,36 +47,33 @@
 </script>
 
 <section class="space-y-3">
-  <header>
-    <h2 class="text-lg font-semibold">How much of the detail can you actually see?</h2>
-    <p class="text-sm text-secondary">
-      Each row cuts the same jobs into finer cells, one per area, ownership and industry. BLS
-      withholds a cell's employment and pay when they could reveal a single employer.
-    </p>
-  </header>
   <Loaded load={latest} what="the cells published in the latest year" height="400px">
+    {#snippet head()}
+      <header>
+        <h2 class="text-lg font-semibold">How much of the detail can you actually see?</h2>
+        <p class="text-sm text-secondary">
+          Each row cuts the same jobs into finer cells, one per area, ownership and industry. BLS
+          withholds a cell's employment and pay when they could reveal a single employer.
+        </p>
+      </header>
+    {/snippet}
     {#snippet children(l: Latest)}
       <p class="text-sm">{takeaway(l)}</p>
       <p class="font-chart flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span
           ><svg width="12" height="12" class="inline-block align-[-1px]" aria-hidden="true"
-            ><circle
-              cx="6"
-              cy="6"
-              r="4.5"
-              fill={ink.surface}
-              stroke={CELLS}
-              stroke-width="2"
-            /></svg
+            ><circle cx="6" cy="6" r="4.5" fill={ink.light} stroke={CELLS} stroke-width="2" /></svg
           > Share of cells published</span
         >
         <span
           ><svg width="12" height="12" class="inline-block align-[-1px]" aria-hidden="true"
-            ><circle cx="6" cy="6" r="5" fill={JOBS} /></svg
+            ><circle cx="6" cy="6" r="5" fill={JOBS} stroke={ink.primary} /></svg
           > Share of jobs in the published cells</span
         >
       </p>
       <Levels latest={l} selected={level} onselect={(v: Level) => (level = v)} />
+    {/snippet}
+    {#snippet notes(l: Latest)}
       <p class="text-sm text-secondary">
         The further down and the further right, the fewer cells survive, but the jobs mostly do: the
         cells withheld are the small ones. Hover a row for its counts; click one to follow it
@@ -106,21 +103,25 @@
     {/snippet}
   </Loaded>
 
-  <div class="flex flex-wrap items-baseline gap-x-2 pt-2">
-    <h3 class="text-sm font-semibold">States, every year:</h3>
-    <select
-      bind:value={level}
-      class="rounded border border-axis bg-page px-1.5 py-0.5 text-sm"
-      aria-label="Aggregation level"
-    >
-      {#each LEVELS as v (v)}
-        <option value={v}>{LEVEL_NAMES[v].name}</option>
-      {/each}
-    </select>
-  </div>
   <Loaded load={history} what="every year of state cells (about 26 MB)" height="300px">
+    {#snippet head()}
+      <div class="flex flex-wrap items-baseline gap-x-2">
+        <h3 class="text-sm font-semibold">States, every year:</h3>
+        <select
+          bind:value={level}
+          class="rounded border border-axis px-1.5 py-0.5 text-sm"
+          aria-label="Aggregation level"
+        >
+          {#each LEVELS as v (v)}
+            <option value={v}>{LEVEL_NAMES[v].name}</option>
+          {/each}
+        </select>
+      </div>
+    {/snippet}
     {#snippet children(h: HistoryData)}
       <History history={h} {level} />
+    {/snippet}
+    {#snippet notes(h: HistoryData)}
       <p class="min-h-10 text-sm text-secondary">{story(h, level)}</p>
     {/snippet}
   </Loaded>

@@ -57,9 +57,9 @@
   {/snippet}
   {#snippet children(shown: Shown)}
     <p class="text-sm">{takeaway(shown)}</p>
-    <div class="on-black">
-      <Chart {...shown} mark={marked.state} />
-    </div>
+    <Chart {...shown} mark={marked.state} />
+  {/snippet}
+  {#snippet notes(shown: Shown)}
     <p class="text-sm text-secondary">{caption(shown)}</p>
     <p class="text-xs text-secondary">
       County annual averages of jobs covered by unemployment insurance, all employers. Hatched: no

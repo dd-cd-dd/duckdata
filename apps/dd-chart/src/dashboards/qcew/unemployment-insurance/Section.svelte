@@ -79,13 +79,12 @@
   height="390px"
 >
   {#snippet children(data: Insurance)}
+    <p class="text-sm">{findings(data).takeaway}</p>
+    <Chart {data} mark={marked.state} />
+  {/snippet}
+  {#snippet notes(data: Insurance)}
     {@const [first, last] = [data.nation[0]?.year ?? 0, data.nation.at(-1)?.year ?? 0]}
-    {@const { takeaway, caption } = findings(data)}
-    <p class="text-sm">{takeaway}</p>
-    <div class="on-black">
-      <Chart {data} mark={marked.state} />
-    </div>
-    <p class="text-sm text-secondary">{caption}</p>
+    <p class="text-sm text-secondary">{findings(data).caption}</p>
     <p class="text-xs text-secondary">
       Private ownership totals, {first}–{last} (the UI columns are 0 before {first}). The 50 states
       and DC; Puerto Rico and the Virgin Islands are outside the US total. Shaded: years with fewer
