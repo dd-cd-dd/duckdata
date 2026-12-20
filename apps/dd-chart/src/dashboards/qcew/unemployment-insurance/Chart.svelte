@@ -24,10 +24,10 @@
   const cents = (v: number) => formatDollars(v, 2);
 
   // Slope: the kept share (latest / first), red where it fell and blue where it rose, as far each
-  // way: in doublings, stopped at one. The ramp starts where a line has 3:1 on black, without its
-  // dark middle, and stops short of its pale ends, which the white US line would be lost among.
+  // way: in doublings, stopped at one. The ramp starts half way, where a line has 3:1 on
+  // black.
   const tint = (doublings: number): string =>
-    change(Math.sign(doublings || 1) * (5 + 3.5 * Math.min(1, Math.abs(doublings))));
+    change(Math.sign(doublings || 1) * (5 + 5 * Math.min(1, Math.abs(doublings))));
   /** The black field's room around the slopes. */
   const PAD = 6;
 

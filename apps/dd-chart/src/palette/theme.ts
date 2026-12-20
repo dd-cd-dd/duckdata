@@ -27,7 +27,7 @@ export const ink = {
 } as const;
 
 /**
- * Rises and falls, −10 to 10, for a black plot field: blue above zero, red below, and near black at
+ * Rises and falls, −10 to 10, for a black plot field: blue above zero, red below, and dark grey at
  * zero. The palette's ramp runs the other way, from blue up to red, which reads as a gain in red.
  */
 export const change: DivergingContinuous = (d) => palette.diverging.continuous(-d);
