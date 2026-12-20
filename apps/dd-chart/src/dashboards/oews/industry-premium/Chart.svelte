@@ -108,7 +108,8 @@
 
       {#each premium.sectors as s, i (s.code)}
         {@const y = rowY(i)}
-        {@const color = s.premium >= 1 ? MORE : LESS}
+        <!-- Neutral where the printed premium is 0%: neither more nor less. -->
+        {@const color = formatChange(s.premium) === "0%" ? ink.mixed : s.premium > 1 ? MORE : LESS}
         {#if i === at}
           <rect x={0} y={y - ROW / 2} {width} height={ROW} fill={ink.wash} />
         {/if}

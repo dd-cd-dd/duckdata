@@ -27,7 +27,7 @@ export interface Family {
  * Census's four summary groups (natural resources, construction and maintenance merged with
  * production and transport), in the order the pay ladder stacks them. Blue and orange stay free for
  * more and less (MORE and LESS), so no colour means two things on the page; the two nearest of the
- * four, yellow and green, are never neighbours in a bar.
+ * four, yellow and green, meet only in a bar with no sales or office jobs.
  */
 export const FAMILIES: readonly [Family, Family, Family, Family] = [
   { label: "Service", from: 31, to: 39, color: palette.categorical[1], text: palette.marker_color },

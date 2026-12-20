@@ -228,7 +228,7 @@
           cx={d.cx}
           cy={d.cy}
           r={d.r}
-          fill={d.o.ratio >= 1 ? MORE : LESS}
+          fill={d.o.ratio === 1 ? ink.mixed : d.o.ratio > 1 ? MORE : LESS}
           stroke={ink.primary}
           stroke-width={Math.min(0.75, d.r / 5)}
           opacity={at === undefined || at === d.o ? 1 : 0.5}
