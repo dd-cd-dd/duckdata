@@ -16,10 +16,19 @@
 | [Lake refresh runbook](dev/lake-refresh-runbook.md) | Refreshing every dataset, merging and checking the result |
 | [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
 | [Sourcing: CFPB](sourcing/cfpb/README.md) | Researched, not collected: the Consumer Complaint Database |
+| [Sourcing: DOJ](sourcing/doj/README.md) | Researched, not collected: the FARA foreign agent filings |
+| [Sourcing: Electoral Commission](sourcing/ukec/README.md) | Researched, not collected: UK political donations, loans, spending and accounts |
+| [Sourcing: EU](sourcing/eu/README.md) | Researched, not collected: the Transparency Register of lobbyists |
 | [Sourcing: Fannie Mae](sourcing/fanniemae/README.md) | Extracting the Single-Family Loan Performance files |
+| [Sourcing: FEC](sourcing/fec/README.md) | Researched, not collected: US campaign finance |
 | [Sourcing: FFIEC](sourcing/ffiec/README.md) | Extracting HMDA from the CFPB-run FFIEC platform |
 | [Sourcing: FHFA](sourcing/fhfa/README.md) | Researched, not collected: the House Price Index files FRED lacks |
 | [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
+| [Sourcing: GSA](sourcing/gsa/README.md) | Researched, not collected: the FACA advisory committee database |
+| [Sourcing: ORCL](sourcing/orcl/README.md) | Researched, not collected: the UK Register of Consultant Lobbyists |
+| [Sourcing: US House](sourcing/house/README.md) | Researched, not collected: disbursements, gift travel and financial disclosures |
+| [Sourcing: US Senate](sourcing/senate/README.md) | Researched, not collected: Lobbying Disclosure Act filings |
+| [Sourcing: politics](sourcing/POLITICS.md) | Candidate lobbying, political finance and ethics datasets, with access findings |
 | [Knowledge base: BLS](knowledge-base/bls/README.md) | What the BLS tables mean and how to query them |
 | [Knowledge base: Fannie Mae](knowledge-base/fanniemae/README.md) | What the loan performance rows mean and how to query them |
 | [Knowledge base: FFIEC](knowledge-base/ffiec/README.md) | What the HMDA tables mean and how to query them |
