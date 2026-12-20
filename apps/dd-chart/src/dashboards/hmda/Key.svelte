@@ -1,7 +1,7 @@
 <script lang="ts">
   // A colour key above a chart: a swatch shaped like the marks (a column's square, a dot, a line)
   // and the name, with what it counts on hover. A filled swatch has an outline, as some colours are
-  // as light as the ground.
+  // nearly as light as the ground.
   let {
     items,
     mark,

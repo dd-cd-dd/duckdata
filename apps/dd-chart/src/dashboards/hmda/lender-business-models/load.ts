@@ -6,7 +6,7 @@ import { DECIDED, isAgency, loadYears, tidyName, type Agency, type Decisions } f
 /**
  * The dot colours: supervisors folded into four groups. The three bank regulators (FDIC, OCC, the
  * Fed) are one group, since their lenders' medians are within a few points of each other on both
- * axes. The colours are those LENDER_KINDS gives each type, and green for the CFPB's mixed lot.
+ * axes. The colours are those LENDER_KINDS gives each type, and orange for the CFPB's mixed lot.
  */
 export interface Group {
   readonly key: "hud" | "ncua" | "banks" | "cfpb";

@@ -20,7 +20,7 @@
       .domain(RAMP.map((_, i) => first + ((last - first) * i) / (RAMP.length - 1)))
       .range(RAMP),
   );
-  const INVERTED = palette.categorical[6];
+  const INVERTED = palette.categorical[5];
 
   /** How far the black field runs past the plot, so the dots at zero stay whole. */
   const EDGE = 4;

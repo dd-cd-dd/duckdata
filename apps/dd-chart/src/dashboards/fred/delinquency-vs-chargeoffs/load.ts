@@ -11,10 +11,10 @@ export const NAMES: Readonly<Record<Group, string>> = {
   other: "All other banks",
 };
 
-/** Yellow for the big banks, whose crisis was the larger: it shows best on the ground. */
+/** Blue for the big banks, whose crisis was the larger: it shows better on the ground than yellow. */
 export const COLORS: Readonly<Record<Group, string>> = {
-  large: palette.categorical[1],
-  other: palette.categorical[0],
+  large: palette.categorical[0],
+  other: palette.categorical[1],
 };
 
 /** One group's two rates, percent of its single-family mortgage loans, averaged over a year. */

@@ -68,7 +68,7 @@ export const isAgency = (value: string): value is Agency => value in AGENCIES;
 /**
  * What a lender is, as far as the filing can tell: filers carry no bank or non-bank flag, so it is
  * derived from the supervisor and the name (kindSql). One colour each in every chart that names
- * them: orange for the non-banks, yellow for banks, blue for credit unions. In LENDER_KINDS order
+ * them: green for the non-banks, yellow for banks, blue for credit unions. In LENDER_KINDS order
  * everywhere: the order the two context charts stack them in.
  */
 export type LenderKind = "nonbank" | "bank" | "credit_union";

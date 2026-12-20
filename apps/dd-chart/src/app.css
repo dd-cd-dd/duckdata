@@ -71,7 +71,7 @@
     --ink-track: color-mix(in srgb, var(--ink) 10%, var(--page));
     --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--page));
   }
-  /* More ink for the same contrast: black on the mid-grey ground has 5.7:1 to spend, not 21:1. */
+  /* More ink, for the same contrast on a mid-grey ground too: black has 5.7:1 to spend on v0.1's. */
   .chart-ground {
     --ink-tinted: color-mix(in srgb, var(--ink) 90%, var(--page));
     --ink-secondary: color-mix(in srgb, var(--ink) 80%, var(--page));

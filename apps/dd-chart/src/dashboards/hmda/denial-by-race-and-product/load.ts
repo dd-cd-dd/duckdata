@@ -85,7 +85,7 @@ export interface Plotted extends Group {
 
 /**
  * The groups drawn, a hue each: Hispanic or Latino of any race, then race among the non-Hispanic.
- * White applicants, whom every gap is read against, come first. The colours are about as light as
+ * White applicants, whom every gap is read against, come first. Some colours are nearly as light as
  * the ground, so each dot is outlined, and named in one row, the tooltip and the table view.
  */
 export const GROUPS: readonly Plotted[] = [

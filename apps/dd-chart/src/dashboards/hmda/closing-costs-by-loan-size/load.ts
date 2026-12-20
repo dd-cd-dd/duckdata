@@ -13,7 +13,7 @@ export interface Kind {
   readonly stroke: string;
 }
 
-/** The colours are about as light as the ground, so every line is also named at its end. */
+/** Some colours are nearly as light as the ground, so every line is also named at its end. */
 export const KINDS: readonly Kind[] = [
   {
     key: "fha",

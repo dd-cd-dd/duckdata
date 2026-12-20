@@ -35,28 +35,28 @@ export const FAMILIES: readonly [Family, Family, Family, Family] = [
     label: "Sales and office",
     from: 41,
     to: 43,
-    color: palette.categorical[4],
+    color: palette.categorical[6],
     text: palette.marker_color,
   },
   {
     label: "Construction, production and transport",
     from: 45,
     to: 53,
-    color: palette.categorical[3],
+    color: palette.categorical[2],
     text: palette.marker_color,
   },
   {
     label: "Management and professional",
     from: 11,
     to: 29,
-    color: palette.categorical[5],
+    color: palette.categorical[4],
     text: palette.marker_color,
   },
 ];
 
 /** Above and below a benchmark, in every chart that has one: national pay, private pay, the states. */
 export const MORE = palette.categorical[0];
-export const LESS = palette.categorical[2];
+export const LESS = palette.categorical[3];
 
 /** The family of an occupation or major group by its SOC code; every published code is in one. */
 export function familyOf(code: string): Family {

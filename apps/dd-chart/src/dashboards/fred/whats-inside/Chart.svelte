@@ -168,7 +168,7 @@
         </text>
         {#each bar.segments as s, k (s.band.key)}
           {#if s.x1 - s.x0 > 4}
-            <!-- Outlined, as most colours are as light as the ground; the outline is inside the box. -->
+            <!-- Outlined, as some colours are nearly as light as the ground; the outline is inside the box. -->
             <rect
               x={s.x0 + 0.5}
               y={bar.top + 0.5}

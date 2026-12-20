@@ -56,7 +56,7 @@
     if (measure === "share") {
       const first = h.quarters[0];
       const insurers = peak(h, (q) => share(q, "insurers"));
-      return `The purple wedge is private-label securitisation: ${formatShare(share(pls, "private"), 1)} of the total in ${year(pls)}, ${formatShare(share(now, "private"), 1)} now. At the far left, households (mostly sellers lending to their buyers) held ${formatShare(share(first, "households"), 1)} in ${year(first)} and life insurers ${formatShare(share(insurers, "insurers"), 1)} in ${year(insurers)}; together they hold ${formatShare(share(now, "households") + share(now, "insurers"), 1)} today.`;
+      return `The turquoise wedge is private-label securitisation: ${formatShare(share(pls, "private"), 1)} of the total in ${year(pls)}, ${formatShare(share(now, "private"), 1)} now. At the far left, households (mostly sellers lending to their buyers) held ${formatShare(share(first, "households"), 1)} in ${year(first)} and life insurers ${formatShare(share(insurers, "insurers"), 1)} in ${year(insurers)}; together they hold ${formatShare(share(now, "households") + share(now, "insurers"), 1)} today.`;
     }
     const fall = h.slumps[0];
     if (fall === undefined) return "";
