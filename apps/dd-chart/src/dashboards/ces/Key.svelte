@@ -12,10 +12,7 @@
   {label}
   <span class="inline-flex items-center gap-1 tabular-nums">
     {formatChange(-scale.clamp, 0)}
-    <span
-      class="h-3 w-40 border border-ink"
-      style:background="linear-gradient(to right, {ramp})"
-      aria-hidden="true"
+    <span class="h-3 w-40" style:background="linear-gradient(to right, {ramp})" aria-hidden="true"
     ></span>
     {formatChange(scale.clamp, 0)}
   </span>

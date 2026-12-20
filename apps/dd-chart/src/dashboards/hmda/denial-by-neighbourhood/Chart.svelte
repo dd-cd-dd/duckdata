@@ -133,7 +133,6 @@
                 cy={y(p.r)}
                 r={active === p.bin ? 5 : 4}
                 fill={line.level.stroke}
-                stroke={ink.primary}
               />
             {/each}
             {@const ringed = line.level.key === "low" ? 0 : line.level.key === "upper" ? 9 : -1}
@@ -179,7 +178,7 @@
             <tr>
               <td class="pr-2">
                 <span
-                  class="inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
+                  class="inline-block size-2.5 rounded-[2px] align-[-1px]"
                   style:background-color={level.stroke}
                 ></span>
               </td>

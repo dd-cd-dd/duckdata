@@ -105,7 +105,7 @@
               cy={y}
               r="4.5"
               fill={ink.mixed}
-              stroke={ink.primary}
+              stroke={ink.surface}
               stroke-width="0.75"
               opacity={pointed === "" ? 1 : 0.4}
             />

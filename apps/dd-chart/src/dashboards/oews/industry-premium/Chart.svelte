@@ -132,7 +132,7 @@
           stroke={ink.primary}
           stroke-width="1.5"
         />
-        <circle cx={x(s.paid)} cy={y} r="5" fill={color} stroke={ink.primary} />
+        <circle cx={x(s.paid)} cy={y} r="5" fill={color} />
         <text
           x={width - 4}
           {y}

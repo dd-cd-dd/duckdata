@@ -363,7 +363,7 @@
           cy={mid + d.dy}
           r={d.r}
           fill={d.i.family.color}
-          stroke={ink.primary}
+          stroke={ink.surface}
           stroke-width="0.5"
           opacity={bin === undefined || (d.i.pay >= bin.lo && d.i.pay < bin.hi) ? 1 : 0.2}
         />
@@ -395,7 +395,7 @@
             y={mid + l.y}
             dy="0.34em"
             fill={ink.primary}
-            class="pointer-events-none stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
+            class="pointer-events-none stroke-surface stroke-[3px] text-[11px] [paint-order:stroke]"
             >{l.d.i.short}</text
           >
         {/if}

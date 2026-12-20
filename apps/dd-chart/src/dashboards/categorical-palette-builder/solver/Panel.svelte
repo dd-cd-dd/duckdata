@@ -21,7 +21,7 @@
   import Ways from "./Ways.svelte";
 
   // The solver's window, there only while it is open. It empties one slot of the palette or takes the
-  // page background away, holds the rest and solves again at every change; the palette itself changes
+  // figure background away, holds the rest and solves again at every change; the palette itself changes
   // only with the last button.
   let {
     space,
@@ -212,7 +212,7 @@
 
 <dialog
   bind:this={dialog}
-  class="m-auto max-h-dvh w-full max-w-4xl scroll-pt-60 scroll-pb-18 overscroll-contain border border-ink bg-page text-sm text-ink max-sm:h-dvh max-sm:max-w-none max-sm:border-0 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)]"
+  class="m-auto max-h-dvh w-full max-w-4xl scroll-pt-60 scroll-pb-18 overscroll-contain border border-ink bg-surface text-sm text-ink max-sm:h-dvh max-sm:max-w-none max-sm:border-0 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)]"
   aria-labelledby="solver-title"
   closedby="any"
   {onclose}
@@ -241,7 +241,7 @@
     >
   </header>
 
-  <fieldset class="sticky top-0 z-10 border-b border-hairline bg-page px-4 pt-3 pb-2">
+  <fieldset class="sticky top-0 z-10 border-b border-hairline bg-surface px-4 pt-3 pb-2">
     <legend class="sr-only">Colour to take out</legend>
     <div
       class="p-2 sm:p-3"
@@ -378,11 +378,11 @@
   </div>
 
   <footer
-    class="sticky bottom-0 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-hairline bg-page px-4 py-3 sm:gap-x-4"
+    class="sticky bottom-0 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-hairline bg-surface px-4 py-3 sm:gap-x-4"
   >
     <button
       type="button"
-      class="cursor-pointer bg-ink px-3 py-1.5 font-semibold text-page disabled:cursor-default disabled:opacity-40"
+      class="cursor-pointer bg-ink px-3 py-1.5 font-semibold text-surface disabled:cursor-default disabled:opacity-40"
       disabled={!usable}
       onclick={() => apply(undefined)}
       >{out === "background" ? "Use this background" : "Use this colour"}</button
@@ -422,6 +422,6 @@
 
 <style>
   dialog::backdrop {
-    background: color-mix(in oklab, var(--page) 70%, transparent);
+    background: color-mix(in oklab, var(--surface) 70%, transparent);
   }
 </style>

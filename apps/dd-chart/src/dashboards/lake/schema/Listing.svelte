@@ -549,7 +549,7 @@
             type="button"
             class={[
               "min-w-7 cursor-pointer rounded px-1.5 py-0.5 tabular-nums",
-              i === page ? "bg-ink text-page" : "hover:bg-wash",
+              i === page ? "bg-ink text-surface" : "hover:bg-wash",
             ]}
             aria-current={i === page ? "page" : undefined}
             onclick={() => {

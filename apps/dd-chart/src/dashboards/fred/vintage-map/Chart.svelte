@@ -13,10 +13,10 @@
 
   let { grid, show }: { grid: Grid; show: Show } = $props();
 
-  // Few rows pale, many dark blue: from where the ramp clears the page to short of its black end.
+  // Few rows pale, many dark blue: from where the ramp clears the background to short of its black end.
   const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
   /** A neutral as hex, since a canvas cannot read the CSS variables of `ink`. */
-  const WALL = chroma.mix(palette.page_background, palette.marker_color, 0.25, "rgb").hex();
+  const WALL = chroma.mix(palette.figure_background, palette.marker_color, 0.25, "rgb").hex();
   // The margins are counts, not the colour scale: black for dated rows, the wall grey on top.
   const BAR = palette.marker_color;
 
@@ -312,14 +312,7 @@
               {/each}
             </linearGradient>
           </defs>
-          <rect
-            x="4"
-            y="0.5"
-            width="124"
-            height="8"
-            fill="url(#fred-vintage-map-ramp)"
-            stroke={ink.primary}
-          />
+          <rect x="4" y="0.5" width="124" height="8" fill="url(#fred-vintage-map-ramp)" />
           {#each legendTicks as t (t)}
             <text
               x={4 + (124 * Math.log(t)) / Math.log(most)}
@@ -332,10 +325,7 @@
         </svg>
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span
-          class="inline-block size-2.5 shrink-0 rounded-sm border border-ink"
-          style:background={WALL}
-        ></span>
+        <span class="inline-block size-2.5 shrink-0 rounded-sm" style:background={WALL}></span>
         first vintage: dated only by when the archive began tracking the series
       </span>
     </div>

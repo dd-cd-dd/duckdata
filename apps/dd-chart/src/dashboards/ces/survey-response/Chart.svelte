@@ -210,13 +210,7 @@
           <line x1={pad.left} x2={x(last + 1)} y1={yTop(t)} y2={yTop(t)} stroke={ink.hairline} />
         {/each}
         {#each areas as a (a.key)}
-          <!-- The palest is edged, as it is close to the page. -->
-          <path
-            d={a.d}
-            fill={STEP[a.key]}
-            stroke={a.key === "c3" ? ink.secondary : "none"}
-            stroke-width="0.75"
-          />
+          <path d={a.d} fill={STEP[a.key]} />
         {/each}
         <path
           d={monthly}

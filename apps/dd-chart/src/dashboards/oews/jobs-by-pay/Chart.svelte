@@ -213,18 +213,6 @@
             >
           {/if}
         {/each}
-        <!-- One outline for the bar, as its palest families hardly show on the page. -->
-        {#if r.band.jobs > 0}
-          <rect
-            x={pad.left}
-            y={r.top}
-            width={x(r.band.jobs) - pad.left}
-            height={BAR}
-            fill="none"
-            stroke={ink.primary}
-            stroke-width="0.75"
-          />
-        {/if}
         {#if r.named}
           <text
             x={r.end}
@@ -246,7 +234,7 @@
         x={width - pad.right}
         y={medianY - 5}
         text-anchor="end"
-        class="fill-ink stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
+        class="fill-ink stroke-surface stroke-[3px] text-[11px] [paint-order:stroke]"
         >Median of all jobs, {formatDollars(pay.all.median)}: {formatPercent(below / pay.all.jobs)} of
         jobs are in occupations paid less</text
       >

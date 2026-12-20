@@ -69,11 +69,7 @@
       >
         {#each KEY as k (k.label)}
           <span class="inline-flex items-center gap-1.5">
-            <span
-              class="inline-block size-2.5 rounded-full border"
-              style:border-color={k.stroke}
-              style:background-color={k.fill}
-            ></span>
+            <span class="inline-block size-2.5 rounded-full" style:background-color={k.fill}></span>
             {k.label}
           </span>
         {/each}

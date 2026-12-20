@@ -174,7 +174,7 @@
                     cy={y(a[l.id])}
                     r="2.75"
                     fill={color(a, i)}
-                    stroke={ink.primary}
+                    stroke={ink.surface}
                     stroke-width="0.5"
                   />
                 {/if}

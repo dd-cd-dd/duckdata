@@ -105,9 +105,7 @@
                 onpointerenter={() => (group = g.name)}
                 onpointerleave={() => (group = "")}
               >
-                <span
-                  class="size-2.5 rounded-full border-[0.75px] border-ink"
-                  style:background-color={g.colour}
+                <span class="size-2.5 rounded-full" style:background-color={g.colour}
                 ></span>{g.name}
               </span>
             {/each}

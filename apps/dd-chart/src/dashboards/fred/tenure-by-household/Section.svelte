@@ -59,14 +59,14 @@
       <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Key">
         <li class="inline-flex items-center gap-1.5">
           <span
-            class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
+            class="inline-block size-2.5 shrink-0 rounded-full"
             style:background-color={palette.categorical[0]}
           ></span>
           By age of the reference person
         </li>
         <li class="inline-flex items-center gap-1.5 text-secondary">
           <span
-            class="inline-block size-2 shrink-0 rounded-full border-[1.5px] outline-[0.75px] outline-ink"
+            class="inline-block size-2 shrink-0 rounded-full border-[1.5px]"
             style:border-color={palette.categorical[0]}
             style:background-color={ink.light}
           ></span>
@@ -74,14 +74,14 @@
         </li>
         <li class="inline-flex items-center gap-1.5">
           <span
-            class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
+            class="inline-block size-2.5 shrink-0 rounded-full"
             style:background-color={palette.categorical[1]}
           ></span>
           By income fifth
         </li>
         <li class="inline-flex items-center gap-1.5">
           <span
-            class="inline-block size-2.5 shrink-0 rounded-full border-[0.5px] border-ink"
+            class="inline-block size-2.5 shrink-0 rounded-full"
             style:background-color={ink.axis}
           ></span>
           Every other group: household type, earners, size, race, region, occupation, education, generation

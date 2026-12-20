@@ -5,7 +5,7 @@ import { cyclic, diverging, multiSequential, sequential } from "./ramp";
 import type { PaletteWithFallbacks } from "./types";
 
 export const duckdataV10: PaletteWithFallbacks = {
-  page_background: "#fbeeeb",
+  figure_background: "#fbeeeb",
   marker_color: "#000000",
   font_color: "#000000",
   categorical: ["#55adf2", "#f6f504", "#6dbb69", "#f5911c", "#2cf4f2", "#e96664", "#c58fe8"],

@@ -208,7 +208,7 @@
           <button
             type="button"
             class={[
-              "bg-ink px-4 py-1.5 font-semibold text-page",
+              "bg-ink px-4 py-1.5 font-semibold text-surface",
               usable ? "cursor-pointer" : "cursor-default opacity-40",
             ]}
             aria-disabled={!usable}

@@ -242,8 +242,6 @@
               : hover?.dimension === g.dimension
                 ? ink.secondary
                 : ink.axis}
-            stroke={ink.primary}
-            stroke-width="0.5"
           />
         {/if}
       {/each}
@@ -252,19 +250,11 @@
       <path
         d={path(ageGroups, first)}
         fill="none"
-        stroke={ink.primary}
-        stroke-width="2.5"
-        stroke-dasharray="4 3"
-      />
-      <path
-        d={path(ageGroups, first)}
-        fill="none"
         stroke={TRACED.age}
         stroke-width="1.5"
         stroke-dasharray="4 3"
       />
       {#each drift as d (d.g.code)}
-        <circle cx={d.ax} cy={d.ay} r="3" fill="none" stroke={ink.primary} stroke-width="3" />
         <circle cx={d.ax} cy={d.ay} r="3" fill={ink.light} stroke={TRACED.age} stroke-width="1.5" />
         {#if d.long}
           <line
@@ -292,17 +282,9 @@
 
       <!-- Age and income in the year shown. -->
       {#each lines as l (l.d)}
-        <!-- Edged in black, as yellow is faint on the page. -->
-        <path d={l.now} fill="none" stroke={ink.primary} stroke-width="3.25" />
         <path d={l.now} fill="none" stroke={l.color} stroke-width="2" />
         {#each l.points as p (p.g.code)}
-          <circle
-            cx={p.px}
-            cy={p.py}
-            r={hover === p.g ? 6.5 : 5}
-            fill={l.color}
-            stroke={ink.primary}
-          />
+          <circle cx={p.px} cy={p.py} r={hover === p.g ? 6.5 : 5} fill={l.color} />
           <text
             x={p.lx}
             y={p.ly}
@@ -362,7 +344,7 @@
       <Tip x={tip.px} y={tip.py} {width} {height}>
         <p class="flex items-center gap-1.5 font-semibold">
           <span
-            class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
+            class="inline-block size-2.5 shrink-0 rounded-full"
             style:background-color={traceColor(tip.g) ?? OTHERS}
           ></span>
           {tip.g.label}

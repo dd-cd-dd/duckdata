@@ -216,23 +216,12 @@
             <rect
               x={bin.x0}
               y={h(s.lo + s.n)}
-              width={bin.x1 - bin.x0}
+              width={Math.max(0.5, bin.x1 - bin.x0 - 1)}
               height={h(s.lo) - h(s.lo + s.n)}
               fill={s.g.fill}
             />
           {/if}
         {/each}
-        {#if bin.total > 0}
-          <rect
-            x={bin.x0}
-            y={h(bin.total)}
-            width={bin.x1 - bin.x0}
-            height={h(0) - h(bin.total)}
-            fill="none"
-            stroke={ink.primary}
-            class="pointer-events-none"
-          />
-        {/if}
         {#if bin.key === "none" || bin.key === "all" || bin.key === "0" || bin.key === String(BINS - 1)}
           <text
             x={(bin.x0 + bin.x1) / 2}
@@ -295,11 +284,11 @@
           cy={d.cy}
           r={d.r}
           fill={d.l.group.fill}
-          stroke={ink.primary}
+          stroke={ink.surface}
           stroke-width={d.r > 4 ? 1 : 0.5}
         />
       {/each}
-      <!-- Edged in the page's colour, to stand clear of the dots' black outlines. -->
+      <!-- A gap in the background's colour, to stand clear of the dots. -->
       <path
         d={steps}
         fill="none"

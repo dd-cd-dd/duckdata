@@ -218,17 +218,14 @@
           </g>
           {#if markedState !== undefined}
             {@const { s, y } = markedState}
-            <!-- Yellow has too little contrast on the page, so it is edged in black. -->
-            {#each [{ stroke: ink.primary, w: 4.5 }, { stroke: MARKED, w: 2.5 }] as line (line.w)}
-              <line
-                x1={slopeLeft}
-                x2={slopeRight}
-                y1={sy(share(s.first))}
-                y2={sy(share(s.last))}
-                stroke={line.stroke}
-                stroke-width={line.w}
-              />
-            {/each}
+            <line
+              x1={slopeLeft}
+              x2={slopeRight}
+              y1={sy(share(s.first))}
+              y2={sy(share(s.last))}
+              stroke={MARKED}
+              stroke-width="2.5"
+            />
             <text
               x={slopeRight + PAD + 5}
               y={y + 4}

@@ -335,7 +335,7 @@
             cy={p.py}
             r={R}
             fill={paint(p.metro.region).fill}
-            stroke={paint(p.metro.region).stroke}
+            stroke={ink.surface}
             stroke-width="0.75"
           />
         {/each}

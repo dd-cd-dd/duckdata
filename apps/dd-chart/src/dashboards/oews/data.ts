@@ -26,7 +26,7 @@ export interface Family {
 /**
  * Census's four summary groups (natural resources, construction and maintenance merged with
  * production and transport), in the order the pay ladder stacks them. They take the palette's first
- * four colours. Yellow is too pale for the page on its own, so every family's marks are outlined in ink.
+ * four colours.
  */
 export const FAMILIES: readonly [Family, Family, Family, Family] = [
   { label: "Service", from: 31, to: 39, color: palette.categorical[1], text: palette.marker_color },

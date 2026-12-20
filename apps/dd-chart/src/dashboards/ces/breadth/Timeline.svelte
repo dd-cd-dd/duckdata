@@ -127,17 +127,7 @@
         <text x={x(yr)} y={height - bottom + 16} text-anchor="middle">{yr}</text>
       {/each}
     </g>
-    <!-- The coloured periods are edged in ink, as light blue and green are faint on the page. -->
     {#each runs as run, i (i)}
-      {#if run.period !== "other"}
-        <path
-          d={run.d}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width={3.25}
-          stroke-linejoin="round"
-        />
-      {/if}
       <path
         d={run.d}
         fill="none"
@@ -147,7 +137,6 @@
       />
     {/each}
     {#if tail !== ""}
-      <path d={tail} fill="none" stroke={ink.primary} stroke-width={3.25} stroke-dasharray="3 2" />
       <path d={tail} fill="none" stroke={PAINT.recent} stroke-width={1.75} stroke-dasharray="3 2" />
     {/if}
     {#if at}
@@ -157,7 +146,7 @@
         cy={y(at.index[span])}
         r={4.5}
         fill={at.preliminary ? ink.light : PAINT[at.period]}
-        stroke={ink.primary}
+        stroke={at.preliminary ? ink.primary : "none"}
       />
     {/if}
   </svg>

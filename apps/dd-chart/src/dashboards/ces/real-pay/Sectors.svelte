@@ -143,7 +143,7 @@
               />
             {/if}
             <circle cx={x0} {cy} r={r0} fill={ink.light} stroke={ink.primary} />
-            <circle cx={x1} {cy} r={r1} fill={BLUE} stroke={ink.primary} />
+            <circle cx={x1} {cy} r={r1} fill={BLUE} />
             <text
               x={Math.max(x0 + r0, x1 + r1) + 6}
               y={cy}

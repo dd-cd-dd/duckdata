@@ -4,7 +4,7 @@ import { change } from "../../palette";
 
 /** Table-view classes: hairline rows, numbers right-aligned in tabular figures. */
 export const TABLE = {
-  head: "sticky top-0 border-b border-axis bg-page",
+  head: "sticky top-0 border-b border-axis bg-surface",
   row: "border-b border-hairline",
   th: "px-2 py-1.5 text-left font-medium whitespace-nowrap",
   thNum: "px-2 py-1.5 text-right font-medium whitespace-nowrap",

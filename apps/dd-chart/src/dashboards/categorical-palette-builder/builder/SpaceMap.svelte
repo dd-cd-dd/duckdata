@@ -68,7 +68,7 @@
     }
     context.globalAlpha = 1;
     context.lineWidth = 2;
-    context.strokeStyle = palette.ink;
+    context.strokeStyle = palette.page;
     for (const mark of marks) {
       context.fillStyle = mark.hex;
       dot(mark.lab, 7);
@@ -84,6 +84,6 @@
     ></canvas>
   </div>
   <figcaption class="text-xs">
-    Colours the space allows, the palette's outlined. Point at a swatch to see the ones nearest it.
+    Colours the space allows, the palette's larger. Point at a swatch to see the ones nearest it.
   </figcaption>
 </figure>

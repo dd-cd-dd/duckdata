@@ -71,8 +71,8 @@
   const side = $derived(histogram(places, (c) => c.pay, 1 / 16));
   /** A margin bar's depth in px. */
   const depth = (share: number, max: number, room = M): number => (share / max) * (room - 4);
-  /** The counties' outline along the top margin, as a step path over the bins. */
-  const topOutline = $derived(
+  /** The counties' line along the top margin, as a step path over the bins. */
+  const topLine = $derived(
     top.bins
       .map((b, i) => {
         const yy = pad.top + M - depth(b.counties, top.max);
@@ -80,7 +80,7 @@
       })
       .join("") + `V${String(pad.top + M)}`,
   );
-  const sideOutline = $derived(
+  const sideLine = $derived(
     side.bins
       .map((b, i) => {
         const xx = plot.right + G + depth(b.counties, side.max, MS);
@@ -257,7 +257,7 @@
         >
       </g>
 
-      <!-- Margins: jobs as bars, counties as a black outline over them. -->
+      <!-- Margins: jobs as bars, counties as a black line over them. -->
       <g pointer-events="none">
         {#each top.bins as b (b.lo)}
           {@const w = Math.max(0, x(b.hi) - x(b.lo) - 1)}
@@ -293,8 +293,8 @@
             fill={COLOURS.big}
           />
         {/each}
-        <path d={topOutline} fill="none" stroke={ink.tinted} stroke-width="1.5" />
-        <path d={sideOutline} fill="none" stroke={ink.tinted} stroke-width="1.5" />
+        <path d={topLine} fill="none" stroke={ink.tinted} stroke-width="1.5" />
+        <path d={sideLine} fill="none" stroke={ink.tinted} stroke-width="1.5" />
         {#if active?.kind === "jobs"}
           <rect
             x={x(active.bin.lo)}
@@ -345,7 +345,7 @@
             cy={d.cy}
             r={d.big ? 3.5 : 2.5}
             fill={d.big ? COLOURS.big : COLOURS.rest}
-            stroke={ink.primary}
+            stroke={ink.surface}
             stroke-width={d.big ? 0.5 : 0.3}
           />
         {/each}

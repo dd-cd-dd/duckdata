@@ -218,16 +218,6 @@
       {#each drawn as s (s.code)}
         {@const on = s.code === focused}
         <g opacity={focused === undefined || on ? 1 : s.highlight ? 0.45 : 0.6}>
-          {#if s.highlight}
-            <path
-              d={path(s)}
-              fill="none"
-              stroke={ink.primary}
-              stroke-width="4"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-            />
-          {/if}
           <path
             d={path(s)}
             fill="none"
@@ -240,14 +230,14 @@
       {/each}
 
       {#each dots as d (d.year)}
-        <circle cx={d.x} cy={d.y} r="4" fill={mix.manufacturing.color} stroke={ink.primary} />
+        <circle cx={d.x} cy={d.y} r="4" fill={mix.manufacturing.color} />
       {/each}
       {#each marks as m (m.text)}
         <text
           x={m.x}
           y={m.y + 18}
           text-anchor="middle"
-          class="fill-tinted stroke-page stroke-[3px] text-[11px] tabular-nums [paint-order:stroke]"
+          class="fill-tinted stroke-surface stroke-[3px] text-[11px] tabular-nums [paint-order:stroke]"
           >{m.text}</text
         >
       {/each}
@@ -260,7 +250,6 @@
               cy={y(value(s, at))}
               r="4"
               fill={s.code === focused && !s.highlight ? ink.tinted : s.color}
-              stroke={ink.primary}
             />
           {/if}
         {/each}
@@ -281,17 +270,6 @@
             fill="none"
             stroke={ink.axis}
           />
-          {#if l.s.highlight}
-            <line
-              x1={end + 19}
-              x2={end + 29}
-              y1={l.at}
-              y2={l.at}
-              stroke={ink.primary}
-              stroke-width="4"
-              stroke-linecap="round"
-            />
-          {/if}
           <line
             x1={end + 19}
             x2={end + 29}
@@ -351,10 +329,7 @@
             {@const on = s.code === focused}
             <li class={["flex items-center gap-1.5", on && "font-semibold"]}>
               <span
-                class={[
-                  "inline-block w-2.5 shrink-0",
-                  s.highlight ? "h-1.5 border border-ink" : "h-0.5 rounded",
-                ]}
+                class={["inline-block w-2.5 shrink-0", s.highlight ? "h-[3px]" : "h-0.5"]}
                 style:background-color={on && !s.highlight ? ink.tinted : s.color}
               ></span>
               <span class="w-10 shrink-0 text-right tabular-nums"

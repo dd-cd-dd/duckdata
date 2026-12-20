@@ -247,10 +247,7 @@
   <li class="text-secondary">Stated frequency</li>
   {#each FREQUENCIES as f (f.id)}
     <li class="inline-flex items-center gap-1.5">
-      <span
-        class="inline-block size-2.5 rounded-full border border-ink"
-        style:background-color={f.color}
-      ></span>
+      <span class="inline-block size-2.5 rounded-full" style:background-color={f.color}></span>
       {f.label}
     </li>
   {/each}
@@ -343,7 +340,7 @@
             r={d.r}
             fill={d.g.frequency.color}
             fill-opacity={at === undefined || onKeys.has(d.g.key) ? 1 : 0.3}
-            stroke={ink.primary}
+            stroke={ink.surface}
             stroke-width="0.75"
             stroke-opacity={at === undefined || onKeys.has(d.g.key) ? 1 : 0.3}
           />
@@ -354,7 +351,7 @@
             y={l.y}
             dy="0.32em"
             text-anchor={l.anchor}
-            class="pointer-events-none stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
+            class="pointer-events-none stroke-surface stroke-[3px] text-[11px] [paint-order:stroke]"
             fill={ink.primary}
             opacity={at === undefined || onKeys.has(l.key) ? 1 : 0.35}
             >{#each l.lines as line, i (i)}<tspan
@@ -384,7 +381,7 @@
             <div>
               <p class="flex items-start gap-1.5 font-semibold whitespace-normal">
                 <span
-                  class="mt-1 inline-block size-2.5 shrink-0 rounded-full border border-ink"
+                  class="mt-1 inline-block size-2.5 shrink-0 rounded-full"
                   style:background-color={g.frequency.color}
                 ></span>
                 {g.release}

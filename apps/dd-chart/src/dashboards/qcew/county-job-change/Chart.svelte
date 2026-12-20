@@ -104,19 +104,15 @@
         stroke-width="1"
         stroke-linejoin="round"
       />
-      <path d={atlas.outline} fill="none" stroke={ink.axis} stroke-width="0.6" />
-      <!-- Yellow has too little contrast on the page, so it is edged in black. -->
-      {#each [{ stroke: ink.primary, w: 4 }, { stroke: MARKED, w: 2 }] as line (line.w)}
-        <path
-          d={atlas.states.get(mark) ?? ""}
-          fill="none"
-          stroke={line.stroke}
-          vector-effect="non-scaling-stroke"
-          stroke-width={line.w}
-          stroke-linejoin="round"
-          pointer-events="none"
-        />
-      {/each}
+      <path
+        d={atlas.states.get(mark) ?? ""}
+        fill="none"
+        stroke={MARKED}
+        vector-effect="non-scaling-stroke"
+        stroke-width="2"
+        stroke-linejoin="round"
+        pointer-events="none"
+      />
       {#if pointed}
         <path
           d={pointed.county.d}
@@ -177,8 +173,8 @@
           width={Math.max(1, unit - 2)}
           height={H.top + H.plot - yOf(n)}
           fill={binColor(i)}
-          stroke={ink.primary}
-          stroke-width={i === pointedBin || i === bar ? 2 : 0.5}
+          stroke={i === pointedBin || i === bar ? ink.primary : "none"}
+          stroke-width="2"
         />
         <rect
           x={x - 1}

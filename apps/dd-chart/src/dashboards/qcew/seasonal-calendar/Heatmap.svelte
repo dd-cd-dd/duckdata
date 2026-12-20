@@ -54,7 +54,7 @@
     let y = AXIS;
     const heads: { label: string; y: number; end: number }[] = [];
     const lines: { row: T; y: number }[] = [];
-    /** The white fields the cells sit on: one a group, so the gaps between stay on the page. */
+    /** The white fields the cells sit on: one a group, so the gaps between keep the background. */
     const fields: { y: number; height: number }[] = [];
     for (const group of groups) {
       const top = y;

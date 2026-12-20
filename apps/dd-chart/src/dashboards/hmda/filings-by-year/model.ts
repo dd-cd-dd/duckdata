@@ -23,7 +23,7 @@ export interface Group<K extends string = string> {
   readonly label: string;
   readonly gloss: string;
   readonly fill: string;
-  /** Ink for a figure or an outline drawn on the fill. */
+  /** Ink for a figure, or the pointed-at mark, drawn on the fill. */
   readonly text: string;
 }
 

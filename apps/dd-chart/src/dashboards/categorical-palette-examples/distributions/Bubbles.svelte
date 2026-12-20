@@ -34,15 +34,15 @@
       <Svg>
         <Axis placement="left" grid />
         <Axis placement="bottom" grid rule ticks={6} format={dollars} label="Median income" />
-        <!-- Hovered, the outline thickens outwards only: inwards it would fill the smallest bubbles. -->
+        <!-- Hovered, the ring is drawn outside: inside it would fill the smallest bubbles. -->
         {#each buyers as b (b.age + b.sex)}
           <Circle
             cx={context.xScale(b.income)}
             cy={context.yScale(b.age)}
-            r={radius(b.loans) + (b === hovered ? 0.875 : 0)}
+            r={radius(b.loans) + (b === hovered ? 1.25 : 0)}
             fill={palette.colors[b.slot]}
-            stroke={palette.ink}
-            strokeWidth={b === hovered ? 2.5 : 0.75}
+            stroke={b === hovered ? palette.ink : "none"}
+            strokeWidth={2.5}
           />
         {/each}
       </Svg>

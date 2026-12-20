@@ -288,7 +288,7 @@
         cy={c.y}
         r={c.r}
         fill={inScope ? paint.fill : INK.track}
-        stroke={inScope ? INK.primary : INK.axis}
+        stroke={INK.surface}
         stroke-width="0.75"
       />
       {#if paint.raw && inScope}

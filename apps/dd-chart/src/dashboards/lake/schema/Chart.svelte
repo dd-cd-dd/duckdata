@@ -205,7 +205,7 @@
     n.data.totals.files === 0 ? "inline in the catalog" : formatBytes(n.data.totals.bytes);
 </script>
 
-<div style:height="{height}px" class="font-chart relative shadow-[-1px_-1px_0_var(--ink)]">
+<div style:height="{height}px" class="font-chart relative">
   <Chart>
     {#snippet children({ context })}
       <Layer type="html" clip>
@@ -228,6 +228,7 @@
         >
           {#snippet bandButton(band: Band)}
             {@const t = band.target}
+            <!-- The 1 px gap that parts the bands, which those too thin for it go without. -->
             {@const inset = band.h >= 2 ? 1 : 0}
             {@const w = Math.max(band.w - inset, 0)}
             {@const h = Math.max(band.h - inset, 0)}
@@ -265,9 +266,6 @@
               style:top="{band.y}px"
               style:width="{w}px"
               style:height="{h}px"
-              style:box-shadow={inset === 0
-                ? undefined
-                : `0 0 0 1px ${t.kind === "column" ? `color-mix(in srgb, ${INK.primary} 20%, ${band.fill})` : INK.primary}`}
               style:--fill={band.key === highlightKey ? hover : band.fill}
               style:--hover={hover}
               style:background-image={band.hatched ? HATCH.css : undefined}

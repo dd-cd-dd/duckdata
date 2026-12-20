@@ -1,7 +1,7 @@
 /** Any CSS colour. */
 export type CssColor = string;
 
-/** Bins of a sequential scale: step 5 is its 1, and step 0 is close to the page background. */
+/** Bins of a sequential scale: step 5 is its 1, and step 0 is close to the figure background. */
 export type SequentialStep = 0 | 1 | 2 | 3 | 4 | 5;
 /** Bins either side of a midpoint at 0: step 5 is the scale's 1, and −5 its −1. */
 export type DivergingStep = -5 | -4 | -3 | -2 | -1 | 0 | 1 | 2 | 3 | 4 | 5;
@@ -16,7 +16,7 @@ export type MultiDiscrete = (d: DivergingStep) => CssColor;
 export type SequentialContinuous = (d: number) => CssColor;
 /** 0 is the pale middle and ±1 the clearest blue and green; past them it nears black. */
 export type DivergingContinuous = (d: number) => CssColor;
-/** The colours jump at 0, and ±1 are the clearest. Below −1 it nears black, above 1 the page background. */
+/** The colours jump at 0, and ±1 are the clearest. Below −1 it nears black, above 1 the figure background. */
 export type MultiContinuous = (d: number) => CssColor;
 /** One turn is 0 to 1, where 1 is 0 again; a value outside wraps round. */
 export type CyclicContinuous = (d: number) => CssColor;
@@ -37,9 +37,9 @@ export interface MultiSequential {
 
 /** Everything a chart takes its colours from. Every palette has all of it. */
 export interface Palette {
-  /** The background of the entire page, charts included: never the colour of a mark or of text. */
-  readonly page_background: CssColor;
-  /** Marks that are no category: outlines, medians, reference lines. */
+  /** The background of every figure, all that is inside its dashed border: never the colour of a mark or of text. */
+  readonly figure_background: CssColor;
+  /** Marks that are no category: medians, reference lines. */
   readonly marker_color: CssColor;
   readonly font_color: CssColor;
   /** In order of use: a chart of five categories takes the first five. */

@@ -96,10 +96,6 @@
 <div class="font-chart space-y-2">
   <p class="inline-flex items-center gap-2 text-xs text-secondary">
     <svg width="44" height="14" aria-hidden="true">
-      <g stroke={ink.primary} stroke-width="1.5">
-        <rect x="1" y="5" width="42" height="4" rx="2" />
-        <rect x="11" y="2" width="22" height="10" rx="2" />
-      </g>
       <rect x="1" y="5" width="42" height="4" rx="2" fill={ink.mixed} />
       <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.mixed} />
       <rect x="19" y="0" width="2" height="14" fill={ink.primary} />
@@ -184,12 +180,6 @@
             />
           {/if}
           <g opacity={dim ? 0.25 : 1}>
-            <!-- The outline of range and box together, drawn under both: the palest families hardly
-                 show on the page without it. -->
-            <g stroke={ink.primary} stroke-width="1.5">
-              <rect x={x(o.p10)} y={y - 2} width={x(o.p90) - x(o.p10)} height="4" rx="2" />
-              <rect x={x(o.p25)} y={y - 5} width={x(o.p75) - x(o.p25)} height="10" rx="2" />
-            </g>
             <rect
               x={x(o.p10)}
               y={y - 2}

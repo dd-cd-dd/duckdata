@@ -4,7 +4,7 @@
 
   // Everything chosen as one struct, then the seven colours alone in the formats iwanthue's page gives.
   const struct = $derived(
-    JSON.stringify({ page: palette.page, marker: palette.ink, colours: palette.colors }),
+    JSON.stringify({ background: palette.page, marker: palette.ink, colours: palette.colors }),
   );
   const round = (values: readonly number[]) => values.map((v) => Math.round(v * 1000) / 1000 || 0);
   const FORMATS = {

@@ -67,7 +67,7 @@
             <td>{g.release}</td>
             <td class="text-left whitespace-nowrap">
               <span
-                class="mr-1.5 inline-block size-2.5 rounded-full border border-ink align-[-1px]"
+                class="mr-1.5 inline-block size-2.5 rounded-full align-[-1px]"
                 style:background-color={g.frequency.color}
               ></span>{g.frequency.label}
             </td>

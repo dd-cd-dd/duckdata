@@ -37,8 +37,7 @@
   {/each}
   {#if missing.length > 0}
     <li class="flex items-center gap-1.5">
-      <span class="size-3 rounded-sm border border-ink" style:background={labelInk(palette.ink)}
-      ></span>
+      <span class="size-3 rounded-sm" style:background={labelInk(palette.ink)}></span>
       Not published ({missing.map((s) => s.name).join(", ")})
     </li>
   {/if}
@@ -65,7 +64,7 @@
           <GeoPath
             geojson={state.shape}
             fill={fill(state)}
-            stroke={ink.primary}
+            stroke={ink.surface}
             strokeWidth={0.75}
             onpointermove={(e: PointerEvent) => {
               context.tooltip.show(e, state);

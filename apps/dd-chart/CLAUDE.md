@@ -44,8 +44,8 @@ On every scale but the cyclic one, 1 is the map's clearest colour. Divide the da
 
 | `continuous`     | 0                                            | 1                                            | Past 1                        |
 | ---------------- | -------------------------------------------- | -------------------------------------------- | ----------------------------- |
-| lapaz            | palest, close to the page                    | clear blue                                   | indigo, near black at 1.5     |
-| acton            | palest, close to the page                    | rose                                         | plum, near black at 2.5       |
+| lapaz            | palest, close to the figure background       | clear blue                                   | indigo, near black at 1.5     |
+| acton            | palest, close to the figure background       | rose                                         | plum, near black at 2.5       |
 | buda             | yellow                                       | magenta                                      | no tail: it stops at 1        |
 | diverging        | near white                                   | clear green; −1 clear blue                   | near black at ±2              |
 | multi-sequential | the jump: mint just below, dark green from 0 | olive; −1 bright blue                        | pale at 2, near black at −2   |
@@ -53,11 +53,13 @@ On every scale but the cyclic one, 1 is the map's clearest colour. Divide the da
 
 - **Clip at 1 by default**, on an ordinary large value rather than the maximum, and say in the key that the end colour takes everything beyond.
 - **Go past 1** when the extremes need telling apart, or for ordered lines and dots, which are hard to see near 0. 1.5 is as far as most charts need; the last of a tail is hard to tell from black ink.
-- **Start above 0** for thin marks: lapaz reaches 2:1 against the page at about 0.45 and 3:1 at about 0.85. Otherwise outline them.
+- **Start above 0** for thin marks: lapaz reaches 2:1 against the figure background at about 0.45 and 3:1 at about 0.85.
 - **`discrete` counts in fifths**: step 5 is 1, so bins never reach a tail. Sequential steps are 0 to 5, the others −5 to 5.
 - **`cyclic` takes a share of the turn**: `month / 12`, `hour / 24`, `degrees / 360`.
 
-The site is light mode only. The palette's `page_background` is the background of the entire page, not of single charts: don't paint it, or a dark field, behind a chart. Marks too pale to show on it need an outline or a higher start on their scale. Only tooltips, messages and the field behind marks in the diverging scale are white, through `.on-white`.
+The site is light mode only. The page is `#feffb8`, set in `app.css`, and each figure on it has the palette's `figure_background`, over everything inside its border: a chart never paints that, or a dark field, behind itself. Only tooltips, messages and the field behind marks in the diverging scale are white, through `.on-white`.
+
+Don't outline marks or swatches: no dark edge round a line, bar, dot, area or tile, and no wider dark line under a coloured one. Where marks of one colour touch, part them with a thin gap in `ink.surface`. A stroke is for a mark that is itself a line or hollow, and for what is hovered or selected.
 
 Each figure has one dashed border, around its title, chart, key, notes and table view together. It is the `figure` class in `app.css`, which every dashboard's frame component puts on its `<section>`, so a chart never draws its own.
 

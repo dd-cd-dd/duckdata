@@ -232,7 +232,7 @@
             cy={y}
             r={R}
             fill={colour}
-            stroke={out ? "none" : ink.primary}
+            stroke={out ? "none" : ink.surface}
             opacity={out ? 0.6 : 1}
           />
           {#if p.rest}

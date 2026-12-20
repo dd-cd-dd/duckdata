@@ -92,7 +92,7 @@
         Share of jobs against the nation's
       </p>
       <div
-        class="h-3 w-full max-w-28 border border-ink"
+        class="h-3 w-full max-w-28"
         style:background="linear-gradient(to right, {STOPS.join(', ')})"
         aria-hidden="true"
       ></div>

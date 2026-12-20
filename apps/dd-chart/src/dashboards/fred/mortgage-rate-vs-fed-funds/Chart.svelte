@@ -11,7 +11,7 @@
 
   let { months, summary }: { months: readonly Month[]; summary: Summary } = $props();
 
-  // In the scatter, time is colour: the later the darker. The dots are outlined, so the first can be pale.
+  // In the scatter, time is colour: the later the darker.
   const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
   const first = $derived(summary.first.month);
   const last = $derived(summary.last.month);
@@ -149,7 +149,7 @@
   <p class="mb-2 flex flex-wrap items-center gap-x-2 text-xs text-secondary">
     Colour is the month: {year(first)}
     <span
-      class="h-3 w-28 border border-ink sm:w-40"
+      class="h-3 w-28 sm:w-40"
       style:background="linear-gradient(to right, {RAMP.join(', ')})"
       aria-hidden="true"
     ></span>
@@ -235,7 +235,7 @@
                 cy={sy(m.mortgage)}
                 r="2.5"
                 fill={tint(m.month)}
-                stroke={ink.primary}
+                stroke={ink.surface}
                 stroke-width="0.5"
               />
             {/each}
@@ -414,7 +414,7 @@
       <Tip {x} {y} {width} {height}>
         <p class="flex items-center gap-1.5 font-semibold">
           <span
-            class="inline-block size-2.5 rounded-full border border-ink"
+            class="inline-block size-2.5 rounded-full"
             style:background-color={tint(shown.month)}
           ></span>
           {formatMonth(shown.month)}

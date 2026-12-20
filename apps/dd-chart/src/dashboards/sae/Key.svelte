@@ -43,9 +43,7 @@
         set(pinned, "");
       }}
     >
-      <span
-        class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
-        style:background-color={item.colour}
+      <span class="inline-block size-2.5 shrink-0 rounded-full" style:background-color={item.colour}
       ></span>
       {item.label}
     </button>

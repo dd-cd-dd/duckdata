@@ -92,11 +92,7 @@
             {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
             <span class="flex flex-col items-center">
               <span
-                class={[
-                  "block h-3 w-10 border-y border-ink sm:w-14",
-                  off === -3 && "border-l",
-                  off === 3 && "border-r",
-                ]}
+                class="block h-3 w-10 sm:w-14"
                 style:background={fill(100 + Math.sign(off) * edge)}
               ></span>
               <span class="tabular-nums"

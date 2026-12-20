@@ -52,8 +52,6 @@
       .toReversed()
       .map((p) => `${p.x.toFixed(1)},${p.lo.toFixed(1)}`)
       .join("L")}Z`;
-  const ceiling = (edge: readonly { x: number; hi: number }[]): string =>
-    `M${edge.map((p) => `${p.x.toFixed(1)},${p.hi.toFixed(1)}`).join("L")}`;
 
   // A band's name sits inside it where its whole box clears the band's edges by the most;
   // a band never that thick goes unlabelled (the legend and the tooltip name it).
@@ -147,16 +145,6 @@
       {#each BANDS as band, b (band.key)}
         <path d={area(stack[b] ?? [])} fill={band.fill} />
       {/each}
-      <!-- A thin black edge between bands: each band's ceiling, over the fills. -->
-      {#each BANDS.slice(0, -1) as band, b (band.key)}
-        <path
-          d={ceiling(stack[b] ?? [])}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width="0.75"
-          stroke-linejoin="round"
-        />
-      {/each}
       {#each labels as label (label.band.key)}
         <text
           x={label.x}
@@ -209,7 +197,7 @@
           {@const value = hovered.bands[BANDS.indexOf(band)] ?? 0}
           <li class="flex items-center gap-1.5">
             <span
-              class="inline-block size-2.5 shrink-0 rounded-[2px] border border-ink"
+              class="inline-block size-2.5 shrink-0 rounded-[2px]"
               style:background-color={band.fill}
             ></span>
             <span class="w-12 shrink-0 text-right font-semibold tabular-nums"

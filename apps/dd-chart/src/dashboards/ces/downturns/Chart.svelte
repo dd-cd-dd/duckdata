@@ -223,10 +223,7 @@
       {#each legend as entry (entry.text)}
         <li class="inline-flex items-center gap-1.5">
           <span
-            class={[
-              "w-6",
-              entry.paint === undefined ? "h-0.5 bg-mixed" : "h-1 border-y border-ink",
-            ]}
+            class={["w-6", entry.paint === undefined ? "h-0.5 bg-mixed" : "h-[3px]"]}
             style:background-color={entry.paint}
           ></span>
           {entry.text}
@@ -317,16 +314,6 @@
                 opacity={active === "" || on ? 1 : 0.2}
                 class="motion-safe:transition-opacity motion-safe:duration-150"
               >
-                {#if fill !== undefined}
-                  <path
-                    d={path(e.track)}
-                    fill="none"
-                    stroke={ink.primary}
-                    stroke-width={weight + 1.5}
-                    stroke-linejoin="round"
-                    stroke-dasharray={dash}
-                  />
-                {/if}
                 <path
                   d={path(e.track)}
                   fill="none"
@@ -341,8 +328,8 @@
                     cy={ty(end.share)}
                     r={recent(i) || on ? 4 : 2.5}
                     fill={fill ?? (recent(i) || on ? ink.secondary : ink.mixed)}
-                    stroke={fill === undefined ? ink.surface : ink.primary}
-                    stroke-width={fill === undefined ? 1.5 : 1}
+                    stroke={ink.surface}
+                    stroke-width="1.5"
                   />
                 {/if}
               </g>

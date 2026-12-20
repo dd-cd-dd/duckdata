@@ -24,7 +24,7 @@
   const rungs = $derived(history.rungs);
   const last = $derived(rungs.length - 1);
   const today = $derived(rungs.at(-1) ?? rungs[0]);
-  // The thin lines start where the scale has 2:1 on the page; the oldest is paler, as it has an edge.
+  // The thin lines start where the scale has 2:1 on the background; the oldest, thicker, is paler.
   const color = (i: number): string =>
     palette.sequential.continuous(i === last ? 1.25 : i === 0 ? 0.25 : 0.45 + (0.8 * i) / last);
   /** The years between first, then the oldest, then today's, so the two thick lines sit on top. */
@@ -126,8 +126,7 @@
 <div class="font-chart space-y-2">
   <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-secondary">
     <li class="flex items-center gap-1.5">
-      <span class="inline-block h-1 w-4 border-y border-ink" style:background-color={color(0)}
-      ></span>
+      <span class="inline-block h-0.5 w-4" style:background-color={color(0)}></span>
       as published at the end of {year(rungs[0].day)}
     </li>
     {#if between !== ""}
@@ -186,16 +185,6 @@
             >
           {/each}
           {#each order as i (rungs[i]?.day)}
-            {#if i === 0 && last > 0}
-              <!-- The oldest is edged in black, as the palest of them. -->
-              <path
-                d={path(rungs[0].points, y)}
-                fill="none"
-                stroke={ink.primary}
-                stroke-width="3.25"
-                stroke-linejoin="round"
-              />
-            {/if}
             <path
               d={path(rungs[i]?.points ?? [], y)}
               fill="none"
@@ -231,15 +220,6 @@
                 i === last
                   ? today.points.map((p) => ({ day: p.day, value: 0 }))
                   : (gapsOf.get(rung.day) ?? [])}
-              {#if i === 0 && last > 0}
-                <path
-                  d={path(pts, g)}
-                  fill="none"
-                  stroke={ink.primary}
-                  stroke-width="3.25"
-                  stroke-linejoin="round"
-                />
-              {/if}
               <path
                 d={path(pts, g)}
                 fill="none"
@@ -262,23 +242,13 @@
               pointer-events="none"
             />
             {#each readout as r (r.rung.day)}
-              <circle
-                cx={sx}
-                cy={y(r.value)}
-                r="3"
-                fill={color(r.i)}
-                stroke={ink.primary}
-                stroke-width="0.75"
-                pointer-events="none"
-              />
+              <circle cx={sx} cy={y(r.value)} r="3" fill={color(r.i)} pointer-events="none" />
               {#if r.change !== undefined}
                 <circle
                   cx={sx}
                   cy={GAP_TOP + g(r.change)}
                   r="3"
                   fill={color(r.i)}
-                  stroke={ink.primary}
-                  stroke-width="0.75"
                   pointer-events="none"
                 />
               {/if}
@@ -321,10 +291,7 @@
             {#each readout as r (r.rung.day)}
               <dt class="flex items-center gap-1.5 text-secondary">
                 <span
-                  class={[
-                    "inline-block w-3",
-                    r.i === last ? "h-[3px]" : r.i === 0 ? "h-1 border-y border-ink" : "h-0.5",
-                  ]}
+                  class={["inline-block w-3", r.i === last ? "h-[3px]" : "h-0.5"]}
                   style:background-color={color(r.i)}
                 ></span>
                 {r.i === last ? "today" : year(r.rung.day)}

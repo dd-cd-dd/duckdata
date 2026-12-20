@@ -6,10 +6,10 @@ import type { CssColor, DashboardPalette, DivergingContinuous } from "./types";
 export const palette: DashboardPalette = duckdata;
 
 /**
- * Text and structure inks, as CSS variables that app.css mixes twice: for the page, which is on the
- * palette's background throughout, and for what is on white (`.on-white`): tooltips, and the field
- * behind marks in the diverging ramp. For the DOM and SVG only: a canvas cannot read them, but for
- * `light`, which is white on both.
+ * Text and structure inks, as CSS variables that app.css mixes for each background: the page's own,
+ * the palette's in a figure, and white (`.on-white`) in tooltips and the field behind marks in the
+ * diverging ramp. For the DOM and SVG only: a canvas cannot read them, but for
+ * `light`, which is white on all three.
  */
 export const ink = {
   primary: "var(--ink)",
@@ -20,8 +20,9 @@ export const ink = {
   hairline: "var(--ink-hairline)",
   track: "var(--ink-track)",
   wash: "var(--ink-wash)",
-  /** The background itself. On the page it only goes behind text, as a knock-out. */
-  surface: "var(--page)",
+  /** The background itself. In a figure it goes behind text, as a knock-out, and in the gaps that part
+   * marks. */
+  surface: "var(--surface)",
   /** Text on a dark fill, and the inside of a hollow mark. */
   light: "#ffffff",
 } as const;

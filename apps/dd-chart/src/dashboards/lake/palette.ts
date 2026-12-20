@@ -1,6 +1,6 @@
 /**
  * The lake's one hierarchy palette. Colour names the source, and nothing else: datasets within a
- * source share its colour and are told apart by position, outlines and labels. The layer is texture
+ * source share its colour and are told apart by position, gaps and labels. The layer is texture
  * (raw is hatched). Marks spanning sources (the lake, a layer) are neutral.
  */
 
@@ -10,8 +10,8 @@ import type { CssColor } from "../../palette";
 export { ink as INK } from "../../palette";
 
 export interface Paint {
-  /** For areas. Black reads on every one; an area not outlined otherwise takes a thin ink outline.
-   * Thin lines and bars are neutral instead: no fill reads as a line on the page. */
+  /** For areas. Black reads on every one. Thin lines and bars are neutral instead: not every
+   * fill reads as a line on the background. */
   readonly fill: CssColor;
   /** The raw layer: drawn with the HATCH texture over `fill`. */
   readonly raw: boolean;

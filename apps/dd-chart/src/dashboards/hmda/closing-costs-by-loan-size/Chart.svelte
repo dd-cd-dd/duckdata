@@ -209,13 +209,6 @@
               <path
                 d={path(panel.reading, costs.lines.get(k.key) ?? [])}
                 fill="none"
-                stroke={ink.primary}
-                stroke-width="3.5"
-                stroke-linejoin="round"
-              />
-              <path
-                d={path(panel.reading, costs.lines.get(k.key) ?? [])}
-                fill="none"
                 stroke={k.stroke}
                 stroke-width="2"
                 stroke-linejoin="round"
@@ -236,13 +229,7 @@
               {#each KINDS as k (k.key)}
                 {@const b = costs.lines.get(k.key)?.find((c) => c.bin === shown.bin)}
                 {#if b}
-                  <circle
-                    cx={x(b.amount)}
-                    cy={yy(b[panel.reading].mid)}
-                    r="4"
-                    fill={k.stroke}
-                    stroke={ink.primary}
-                  />
+                  <circle cx={x(b.amount)} cy={yy(b[panel.reading].mid)} r="4" fill={k.stroke} />
                 {/if}
               {/each}
             {/if}
@@ -269,7 +256,7 @@
                     <tr>
                       <td>
                         <span
-                          class="mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
+                          class="mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
                           style:background-color={k.stroke}
                         ></span>{k.label}
                       </td>

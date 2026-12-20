@@ -128,14 +128,7 @@
           {/each}
         </linearGradient>
       </defs>
-      <rect
-        x="12"
-        y="0.5"
-        width={KEY_W}
-        height="10"
-        fill="url(#qcew-fingerprint-key)"
-        stroke={ink.primary}
-      />
+      <rect x="12" y="0.5" width={KEY_W} height="10" fill="url(#qcew-fingerprint-key)" />
       {#each KEY as v (v)}
         {@const x = 12 + ((position(v) / END + 1) / 2) * KEY_W}
         <line x1={x} x2={x} y1="11" y2="14" stroke={ink.primary} />

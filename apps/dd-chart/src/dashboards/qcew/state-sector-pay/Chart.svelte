@@ -196,18 +196,9 @@
       {/each}
 
       {#if marks.length > 0}
-        <!-- Yellow has too little contrast on the page, so it is edged in black. -->
-        {#each [{ stroke: ink.primary, w: 3.5 }, { stroke: MARKED, w: 2 }] as line (line.w)}
-          <path
-            d={profile}
-            fill="none"
-            stroke={line.stroke}
-            stroke-width={line.w}
-            stroke-linejoin="round"
-          />
-        {/each}
+        <path d={profile} fill="none" stroke={MARKED} stroke-width="2" stroke-linejoin="round" />
         {#each marks as m (m.n)}
-          <circle cx={m.x} cy={m.y} r={4} fill={MARKED} stroke={ink.primary} />
+          <circle cx={m.x} cy={m.y} r={4} fill={MARKED} />
         {/each}
       {/if}
 

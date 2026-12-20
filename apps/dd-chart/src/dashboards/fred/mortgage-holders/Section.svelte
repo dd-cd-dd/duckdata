@@ -86,9 +86,7 @@
     >
       {#each BANDS.toReversed() as band (band.key)}
         <li class="inline-flex items-center gap-1.5" title={band.gloss}>
-          <span
-            class="inline-block size-2.5 rounded-[2px] border border-ink"
-            style:background-color={band.fill}
+          <span class="inline-block size-2.5 rounded-[2px]" style:background-color={band.fill}
           ></span>
           {band.label}
         </li>

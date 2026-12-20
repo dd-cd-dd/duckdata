@@ -17,11 +17,11 @@
     children: Snippet;
   } = $props();
 
-  // The chosen background and ink are those of the whole page while it is open: the variables of
+  // The chosen background is that of the page's figures while it is open, and the chosen ink its own: the variables of
   // main.ts, which get its values back when it closes.
   $effect(() => {
     const { style } = document.documentElement;
-    const chosen = { "--palette-background": palette.page, "--palette-ink": palette.ink };
+    const chosen = { "--figure-background": palette.page, "--palette-ink": palette.ink };
     const before = Object.keys(chosen).map((name) => [name, style.getPropertyValue(name)] as const);
     for (const [name, value] of Object.entries(chosen)) style.setProperty(name, value);
     return () => {

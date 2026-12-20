@@ -190,13 +190,12 @@
             <path d={path(s)} fill="none" stroke={edges.get(s.fips)} stroke-width="2" />
           {/each}
           <path d={path(floor.nation)} fill="none" stroke={ink.primary} stroke-width="2.5" />
-          <!-- White for a picked state with no colour of its own: black is the nation's. -->
+          <!-- Dark grey for a picked state with no colour of its own: black is the nation's. -->
           {#if picked}
-            <path d={path(picked)} fill="none" stroke={ink.primary} stroke-width="4.5" />
             <path
               d={path(picked)}
               fill="none"
-              stroke={edges.get(picked.fips) ?? ink.light}
+              stroke={edges.get(picked.fips) ?? ink.mixed}
               stroke-width="2.5"
             />
             {@const p = pointed && at(picked, pointed.year)}
@@ -213,8 +212,7 @@
                 cx={xs(pointed.year)}
                 cy={ys(p[measure])}
                 r="4"
-                fill={edges.get(picked.fips) ?? ink.light}
-                stroke={ink.primary}
+                fill={edges.get(picked.fips) ?? ink.mixed}
               />
             {/if}
           {/if}

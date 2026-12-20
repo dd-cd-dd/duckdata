@@ -44,7 +44,7 @@ export interface Spreads {
   readonly extent: readonly [number, number];
 }
 
-// Credit score buckets lightest (worst score) to darkest (best); the lines are outlined, as the light end is faint.
+// Credit score buckets lightest (worst score) to darkest (best).
 const SCORES = [
   { code: "FLT680", label: "under 680", colour: palette.sequential.continuous(0.25) },
   { code: "FB680A699", label: "680–699", colour: palette.sequential.continuous(0.5) },

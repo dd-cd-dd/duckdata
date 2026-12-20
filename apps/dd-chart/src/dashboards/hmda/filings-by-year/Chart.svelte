@@ -212,20 +212,6 @@
           {/if}
         {/if}
       {/each}
-      <!-- An outline round each year, as some bands are nearly as light as the page. It moves across
-           with its blocks, but keeps its full height while they grow into it. -->
-      {#each target.columns as c (c.key)}
-        {@const b = shown.get(c.key) ?? c.box}
-        <rect
-          x={b.x}
-          y={c.box.y}
-          width={b.w}
-          height={c.box.h}
-          fill="none"
-          stroke={ink.primary}
-          class="pointer-events-none"
-        />
-      {/each}
       {#if pointed}
         {@const b = shown.get(pointed.block.key)}
         {#if b}

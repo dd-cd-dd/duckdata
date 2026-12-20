@@ -118,7 +118,7 @@
     <div role="columnheader" class="flex h-24 flex-col justify-end pb-1 sm:h-28">
       <p class="mb-1 text-[11px] leading-tight text-secondary">Share of the industry's jobs</p>
       <div
-        class="h-3 w-full max-w-36 border border-ink"
+        class="h-3 w-full max-w-36"
         style:background="linear-gradient(to right, {RAMP})"
         aria-hidden="true"
       ></div>
@@ -169,8 +169,6 @@
             "grid place-items-center rounded-[2px] text-[10px] tabular-nums sm:text-[11px]",
             part ? "h-5" : "h-6",
             col === split ? "ml-1.5" : "",
-            // A share near 0% is the page's own colour: an edge tells it from a pair with none.
-            c.kind === "share" ? "inset-ring inset-ring-hairline" : "",
             here && active?.col === col ? "outline-2 outline-ink" : "",
             !part && sector.parts.length > 0 ? "cursor-pointer" : "",
           ]}

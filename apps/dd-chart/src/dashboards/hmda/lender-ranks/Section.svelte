@@ -90,7 +90,7 @@
       ...LENDER_KIND_ORDER.filter(
         (k) => k !== "credit_union" || ranks?.lenders.some((l) => l.lead && l.kind === k),
       ).map((k) => ({ label: LENDER_KINDS[k].plural, colour: LENDER_KINDS[k].fill })),
-      { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis, plain: true },
+      { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis },
     ]}
     mark="line"
     label="Line colours"
@@ -111,7 +111,7 @@
           All {formatCount(end.records)} records filed for {end.year}, by the size of the lender
         </p>
         <div
-          class="flex h-7.5 gap-px border border-ink"
+          class="flex h-7.5 gap-px"
           role="img"
           aria-label={parts
             .map((p) => `${p.label} lenders: ${formatShare(p.records / end.records)}`)

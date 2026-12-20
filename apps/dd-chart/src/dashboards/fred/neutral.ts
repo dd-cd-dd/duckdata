@@ -3,4 +3,4 @@
  * palette's ink in its background. Unlike `ink`, it keeps its value in a white tooltip, so the swatch
  * there matches the mark.
  */
-export const OTHERS = "color-mix(in srgb, var(--palette-ink) 36%, var(--palette-background))";
+export const OTHERS = "color-mix(in srgb, var(--palette-ink) 36%, var(--figure-background))";

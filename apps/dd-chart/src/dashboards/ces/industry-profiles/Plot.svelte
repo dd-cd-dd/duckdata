@@ -175,7 +175,7 @@
       <circle
         r={c.r}
         fill={c.point.industry.group.colour}
-        stroke={ink.primary}
+        stroke={ink.surface}
         stroke-width="0.75"
       />
     </g>

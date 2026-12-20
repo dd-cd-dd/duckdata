@@ -211,7 +211,7 @@
               cy={p.y}
               {r}
               fill={DOT}
-              stroke={ink.primary}
+              stroke={ink.surface}
               stroke-width="0.5"
             />
           {/each}

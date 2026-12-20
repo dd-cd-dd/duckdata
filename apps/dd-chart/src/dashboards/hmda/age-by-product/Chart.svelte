@@ -133,15 +133,6 @@
               <rect x={c.left} y={s.hi} width={c.w} height={s.lo - s.hi} fill={s.product.fill} />
             {/if}
           {/each}
-          <rect
-            x={c.left}
-            y={y(1)}
-            width={c.w}
-            height={y(0) - y(1)}
-            fill="none"
-            stroke={ink.primary}
-            class="pointer-events-none"
-          />
           {#if c.w >= 28 && c.purchase.lo - c.purchase.hi > 18}
             <text
               x={c.left + c.w / 2}
@@ -208,7 +199,7 @@
               <tr>
                 <td class="pr-3">
                   <span
-                    class="on-page mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
+                    class="on-figure mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
                     style:background-color={s.product.fill}
                   ></span>{s.product.label}
                 </td>

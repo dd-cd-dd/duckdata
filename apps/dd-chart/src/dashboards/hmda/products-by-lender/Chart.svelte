@@ -153,14 +153,14 @@
               pointer-events="none">{head.text}</text
             >
           {/each}
-          <!-- Ribbons have a thin black edge, but for those so thin that it would hide their colour. -->
+          <!-- A thin gap parts the ribbons, but for those so thin that it would hide their colour. -->
           {#each flows.links as l (l.key)}
             <path
               role="presentation"
               d={l.d}
               fill={LENDER_KINDS[l.kind].fill}
               fill-opacity={ribbon(l)}
-              stroke={l.h < 2 ? LENDER_KINDS[l.kind].fill : ink.primary}
+              stroke={l.h < 2 ? LENDER_KINDS[l.kind].fill : ink.surface}
               stroke-width="0.5"
               stroke-opacity={ribbon(l)}
               onpointerenter={() => (at = l.key)}
@@ -173,12 +173,8 @@
               width={BAR}
               height={Math.max(n.h, 1.5)}
               fill={fill(n)}
-              stroke={n.key === at || n.dim === "kind"
-                ? ink.primary
-                : n.unknown
-                  ? ink.secondary
-                  : "none"}
-              stroke-width={n.key === at ? 2 : 1}
+              stroke={n.key === at ? ink.primary : "none"}
+              stroke-width="2"
               pointer-events="none"
             />
             <rect
@@ -244,7 +240,7 @@
                 <tr>
                   <td class="pr-3">
                     <span
-                      class="mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
+                      class="mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
                       style:background-color={LENDER_KINDS[kind].fill}
                     ></span>{LENDER_KINDS[kind].plural}
                   </td>

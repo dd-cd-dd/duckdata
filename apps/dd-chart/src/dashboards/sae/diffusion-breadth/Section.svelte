@@ -63,8 +63,7 @@
     </p>
     <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
       <span class="inline-flex items-center gap-1.5">
-        <span class="inline-block size-2.5 border border-ink" style:background-color={ink.axis}
-        ></span>
+        <span class="inline-block size-2.5" style:background-color={ink.axis}></span>
         States index under 50
       </span>
       <Ramp low="Strips: 0" centre="50" high="100" />

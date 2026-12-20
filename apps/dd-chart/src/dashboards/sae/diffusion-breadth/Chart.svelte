@@ -90,15 +90,8 @@
           >
         {/each}
         <path d={area} fill={ink.axis} clip-path="url(#sae-diffusion-below)" />
-        <!-- The metros' blue is pale on the page, so it is edged in black. -->
-        {#each [{ u: "msas", stroke: ink.primary, w: 3.5 }, { u: "msas", stroke: LINE.msas, w: 2 }, { u: "states", stroke: LINE.states, w: 2 }] as const as l (l.stroke + l.u)}
-          <path
-            d={line(l.u)}
-            fill="none"
-            stroke={l.stroke}
-            stroke-width={l.w}
-            stroke-linejoin="round"
-          />
+        {#each ["msas", "states"] as const as u (u)}
+          <path d={line(u)} fill="none" stroke={LINE[u]} stroke-width="2" stroke-linejoin="round" />
         {/each}
         {#each UNIVERSES as { universe, name } (universe)}
           <text
@@ -192,7 +185,6 @@
               cy={ys(hovered.index[universe][12])}
               r={4}
               fill={LINE[universe]}
-              stroke={ink.primary}
             />
           {/each}
         {/if}

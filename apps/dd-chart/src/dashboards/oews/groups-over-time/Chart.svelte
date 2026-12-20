@@ -165,37 +165,26 @@
               <line x1={xs(year)} x2={xs(year)} y1={0} y2={PLOT_H} stroke={ink.secondary} />
             {/if}
             <path d={reference} fill="none" stroke={ink.mixed} stroke-width={1} />
-            <!-- Each line twice, ink under colour: the palest families hardly show without an edge. -->
             {#if g.moved}
-              {#each [{ stroke: ink.primary, w: 3.25 }, { stroke: color, w: 2 }] as s (s.w)}
-                <path
-                  d={published(g)}
-                  fill="none"
-                  stroke={s.stroke}
-                  stroke-width={s.w}
-                  stroke-dasharray="0.1 4.5"
-                  stroke-linecap="round"
-                />
-              {/each}
-            {/if}
-            {#each [{ stroke: ink.primary, w: 3.25 }, { stroke: color, w: 2 }] as s (s.w)}
               <path
-                d={comparable(g)}
+                d={published(g)}
                 fill="none"
-                stroke={s.stroke}
-                stroke-width={s.w}
-                stroke-linejoin="round"
+                stroke={color}
+                stroke-width="2"
+                stroke-dasharray="0.1 4.5"
                 stroke-linecap="round"
               />
-            {/each}
+            {/if}
+            <path
+              d={comparable(g)}
+              fill="none"
+              stroke={color}
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+            />
             {#if p}
-              <circle
-                cx={xs(p.year)}
-                cy={ys(p.index)}
-                r={pointed === g ? 4.5 : 3}
-                fill={color}
-                stroke={ink.primary}
-              />
+              <circle cx={xs(p.year)} cy={ys(p.index)} r={pointed === g ? 4.5 : 3} fill={color} />
             {/if}
             {#if below}
               {#each [firstYear, lastYear] as y (y)}

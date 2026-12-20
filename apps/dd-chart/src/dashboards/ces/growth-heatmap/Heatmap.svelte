@@ -36,7 +36,7 @@
     let y = top;
     let at = 0;
     const lines: Line[] = [];
-    // The white fields behind the cells: one for each run of rows, so headings stay on the page.
+    // The white fields behind the cells: one for each run of rows, so headings keep the background.
     const fields: { readonly y: number; height: number }[] = [];
     let group = "";
     for (const industry of ordered(growth.industries, order)) {

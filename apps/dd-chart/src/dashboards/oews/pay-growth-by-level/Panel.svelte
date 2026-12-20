@@ -284,7 +284,7 @@
               cy={d.y}
               r={d.r}
               fill={familyOf(d.o.code).color}
-              stroke={ink.primary}
+              stroke={ink.surface}
               stroke-width={d.r < 2.5 ? 0.5 : 0.75}
             />
           {/each}

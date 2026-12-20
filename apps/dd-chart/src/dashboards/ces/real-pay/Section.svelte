@@ -82,10 +82,7 @@
         {pay.base.year}
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span
-          class="size-2.5 rounded-full border border-ink"
-          style:background-color={palette.categorical[0]}
-        ></span>
+        <span class="size-2.5 rounded-full" style:background-color={palette.categorical[0]}></span>
         {pay.last.year}
       </span>
       <span class="text-secondary">dot area: share of production jobs</span>

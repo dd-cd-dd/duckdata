@@ -113,8 +113,7 @@
     <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
       {#each LEGEND as { period, label } (period)}
         <span class="inline-flex items-center gap-1.5">
-          <span class="size-2 rounded-full border border-ink" style:background-color={PAINT[period]}
-          ></span>{label}
+          <span class="size-2 rounded-full" style:background-color={PAINT[period]}></span>{label}
         </span>
       {/each}
       <span class="inline-flex items-center gap-1.5">

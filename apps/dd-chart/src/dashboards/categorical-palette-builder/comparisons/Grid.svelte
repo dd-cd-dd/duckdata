@@ -1,7 +1,6 @@
 <script lang="ts">
   import { scaleBand } from "d3-scale";
   import { Chart, Layer, Rect, Text } from "layerchart";
-  import { ink } from "../../../palette";
   import { palette } from "../../palette/palette.svelte";
   import { closest, named, pairsOf } from "./pairs";
 
@@ -30,7 +29,7 @@
           {#each colours as { name, hex } (name)}
             {@const [left, top] = [x(name) ?? 0, y(name) ?? 0]}
             <g data-colour={name}>
-              <Rect x={left} y={top} width={w} height={30} fill={hex} stroke={ink.hairline} />
+              <Rect x={left} y={top} width={w} height={30} fill={hex} />
               <Text
                 x={left}
                 y={top + 44}
@@ -49,15 +48,15 @@
             <g data-pair="{a.name} {b.name}">
               <Rect x={left} y={top} width={w / 2} height={30} fill={a.hex} />
               <Rect x={left + w / 2} y={top} width={w / 2} height={30} fill={b.hex} />
-              <Rect
-                x={left}
-                y={top}
-                width={w}
-                height={30}
-                fill="none"
-                stroke={ringed ? palette.ink : ink.hairline}
-                strokeWidth={ringed ? 3 : 1}
-              />
+              {#if ringed}<Rect
+                  x={left}
+                  y={top}
+                  width={w}
+                  height={30}
+                  fill="none"
+                  stroke={palette.ink}
+                  strokeWidth={3}
+                />{/if}
               <Text
                 x={left}
                 y={top + 44}

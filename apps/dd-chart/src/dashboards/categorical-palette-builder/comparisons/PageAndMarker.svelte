@@ -92,7 +92,7 @@
     {
       key: "page",
       title: "On the background",
-      text: "Each colour drawn on the page background, then both as greys of the same lightness.",
+      text: "Each colour drawn on the figure background, then both as greys of the same lightness.",
       least: { ratio: 3, of: "lines and dots" },
       rows: rowsOf((hex) => ({ behind: palette.page, front: hex })),
     },

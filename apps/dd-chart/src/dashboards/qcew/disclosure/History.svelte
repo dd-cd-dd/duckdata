@@ -147,9 +147,7 @@
           text-anchor="end">{ev.year}: {ev.label}</text
         >
       {/each}
-      <!-- Both are too pale for a line on the page, so they are edged in black. -->
       {#each [{ d: cellsPath, color: CELLS }, { d: jobsPath, color: JOBS }] as l (l.color)}
-        <path d={l.d} fill="none" stroke={ink.primary} stroke-width={3.5} stroke-linejoin="round" />
         <path d={l.d} fill="none" stroke={l.color} stroke-width={2.5} stroke-linejoin="round" />
       {/each}
       {#each endLabels as l, k (l.text)}
@@ -173,9 +171,9 @@
             stroke-opacity={0.35}
           />
           {#if r.year >= FLAGGED}
-            <circle cx={x(r.year)} cy={y(r.cells)} r={4} fill={CELLS} stroke={ink.primary} />
+            <circle cx={x(r.year)} cy={y(r.cells)} r={4} fill={CELLS} />
           {/if}
-          <circle cx={x(r.year)} cy={y(r.jobs)} r={4} fill={JOBS} stroke={ink.primary} />
+          <circle cx={x(r.year)} cy={y(r.jobs)} r={4} fill={JOBS} />
         {/if}
       {/if}
     </svg>

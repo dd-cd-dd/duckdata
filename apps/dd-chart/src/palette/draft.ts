@@ -7,7 +7,7 @@ import type { PaletteWithFallbacks } from "./types";
 const [first, second, third, fourth, fifth, sixth, seventh] = plotly.categorical;
 
 export const draft: PaletteWithFallbacks = {
-  page_background: ink.surface,
+  figure_background: ink.surface,
   marker_color: ink.primary,
   font_color: ink.primary,
   categorical: [first, second, third, fourth, fifth, sixth, seventh],

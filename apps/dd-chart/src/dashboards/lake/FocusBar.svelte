@@ -78,7 +78,7 @@
      long) and its facts, then the search, the key and the section jumps. -->
 <div
   data-focus-bar
-  class="sticky top-0 z-40 -mx-4 space-y-1.5 border-b border-hairline bg-page/95 px-4 py-2 backdrop-blur"
+  class="sticky top-0 z-40 -mx-4 space-y-1.5 border-b border-hairline bg-surface/95 px-4 py-2 backdrop-blur"
 >
   <div class="flex items-baseline gap-x-4 text-sm whitespace-nowrap">
     <!-- rtl only to push overflow off the left edge, so the focused end of the path stays. -->
@@ -134,7 +134,7 @@
         id="{listId}-miss"
         role="status"
         class={[
-          "absolute top-full left-0 mt-1 rounded border border-hairline bg-page px-2 py-1 text-xs whitespace-nowrap text-secondary shadow-sm",
+          "absolute top-full left-0 mt-1 rounded border border-hairline bg-surface px-2 py-1 text-xs whitespace-nowrap text-secondary shadow-sm",
           miss === "" && "hidden",
         ]}
       >

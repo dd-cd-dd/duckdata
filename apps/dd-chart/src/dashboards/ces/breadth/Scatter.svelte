@@ -110,7 +110,7 @@
         r={m.period === "other" ? 3 : 3.5}
         fill={m.preliminary ? ink.light : paint}
         fill-opacity={m.period === "other" && !m.preliminary ? 0.45 : 1}
-        stroke={m.period === "other" ? "none" : ink.primary}
+        stroke={m.preliminary ? ink.primary : m.period === "other" ? "none" : ink.surface}
         stroke-width={m.preliminary ? 1.25 : 0.75}
       />
     {/each}

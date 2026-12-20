@@ -14,7 +14,7 @@ export interface Level {
 
 /**
  * Lowest income first. Four steps of the sequential ramp, darkest for the richest tracts: the first is
- * dark enough for a line on the page, and the last stops short of black. Every line is also named at
+ * dark enough for a line on the background, and the last stops short of black. Every line is also named at
  * its start.
  */
 export const LEVELS: readonly Level[] = [

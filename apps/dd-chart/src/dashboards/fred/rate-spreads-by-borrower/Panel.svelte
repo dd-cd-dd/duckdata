@@ -194,31 +194,22 @@
             {/if}
             <!-- Quiet lines underneath, lead lines on top. -->
             {#each panel.lines.toSorted((a, b) => DRAW[a.role].order - DRAW[b.role].order) as line (line.id)}
-              <!-- Edged in black, as the lightest colours are faint on the page. -->
-              {#each [{ stroke: ink.primary, edge: 1.25 }, { stroke: line.colour, edge: 0 }] as pass (pass.edge)}
-                <path
-                  d={path(line.values)}
-                  fill="none"
-                  stroke={pass.stroke}
-                  stroke-width={DRAW[line.role].width + (line.role === "reference" ? 0 : pass.edge)}
-                  stroke-linejoin="round"
-                />
-              {/each}
+              <path
+                d={path(line.values)}
+                fill="none"
+                stroke={line.colour}
+                stroke-width={DRAW[line.role].width}
+                stroke-linejoin="round"
+              />
             {/each}
             {#if at !== undefined}
               {#each at.rows as r (r.line.id)}
-                <circle
-                  cx={xs(at.i)}
-                  cy={ys(r.spread)}
-                  r="3.5"
-                  fill={r.line.colour}
-                  stroke={ink.primary}
-                />
+                <circle cx={xs(at.i)} cy={ys(r.spread)} r="3.5" fill={r.line.colour} />
               {/each}
             {/if}
           </g>
           {#each labels as l (l.line.id)}
-            <circle cx={plotW + 10} cy={l.y} r="3.5" fill={l.line.colour} stroke={ink.primary} />
+            <circle cx={plotW + 10} cy={l.y} r="3.5" fill={l.line.colour} />
             <text x={plotW + 18} y={l.y} dy="0.32em" font-size="11" fill={ink.primary}
               >{l.line.label}</text
             >
@@ -237,10 +228,7 @@
                 <tr>
                   <td class="pr-2 whitespace-nowrap">
                     <span class="inline-flex items-center gap-1.5">
-                      <span
-                        class="size-2.5 rounded-full border border-ink"
-                        style:background={r.line.colour}
-                      ></span>
+                      <span class="size-2.5 rounded-full" style:background={r.line.colour}></span>
                       {r.line.label}
                     </span>
                   </td>

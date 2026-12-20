@@ -170,7 +170,7 @@
                 cy={y(p.hourly)}
                 r="3.5"
                 fill={palette.categorical[0]}
-                stroke={ink.primary}
+                stroke={ink.surface}
                 stroke-width="0.75"
               />
             {/each}
@@ -193,23 +193,16 @@
               {/each}
             </g>
             {#if ringed !== undefined}
-              <!-- A white ring, as one in black is lost among the dots' own outlines. -->
-              <g aria-hidden="true" pointer-events="none" stroke={ink.primary}>
-                <circle
-                  cx={x(ringed.hours)}
-                  cy={y(ringed.hourly)}
-                  r="6.5"
-                  fill={ink.light}
-                  stroke-width={ringed === active ? 2 : 1}
-                />
-                <circle
-                  cx={x(ringed.hours)}
-                  cy={y(ringed.hourly)}
-                  r="3.5"
-                  fill={palette.categorical[0]}
-                  stroke-width="0.75"
-                />
-              </g>
+              <circle
+                aria-hidden="true"
+                pointer-events="none"
+                cx={x(ringed.hours)}
+                cy={y(ringed.hourly)}
+                r="6.5"
+                fill="none"
+                stroke={ink.primary}
+                stroke-width={ringed === active ? 2 : 1}
+              />
             {/if}
           </svg>
           {#if active?.code === industry.code}

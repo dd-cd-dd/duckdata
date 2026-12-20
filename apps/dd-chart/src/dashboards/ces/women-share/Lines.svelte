@@ -120,13 +120,7 @@
       stroke-width={2.5}
       stroke-linejoin="round"
     />
-    <circle
-      cx={x(BASE)}
-      cy={y(lines.total[lines.base] ?? 0)}
-      r={4}
-      fill={ink.primary}
-      stroke={ink.primary}
-    />
+    <circle cx={x(BASE)} cy={y(lines.total[lines.base] ?? 0)} r={4} fill={ink.primary} />
 
     {#if width >= 420}
       {@const mid = lines.base + Math.round((last - lines.base) * 0.62)}
@@ -151,7 +145,7 @@
       {@const cx = xs[at] ?? 0}
       <line x1={cx} x2={cx} y1={top} y2={y.range()[0]} stroke={ink.primary} stroke-opacity={0.35} />
       {#each [lines.total[at] ?? 0, lines.fixed[at] ?? 0] as v, k (k)}
-        <circle {cx} cy={y(v)} r={4} fill={ink.primary} stroke={ink.primary} />
+        <circle {cx} cy={y(v)} r={4} fill={ink.primary} />
       {/each}
     {/if}
   </svg>

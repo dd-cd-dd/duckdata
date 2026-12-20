@@ -155,16 +155,13 @@
           fill-opacity={BAND.bigger}
           clip-path="url(#{uid}-below-{r.from})"
         />
-        <!-- The blue is too pale for a thin line on the page, so it is edged in black. -->
-        {#each [{ stroke: ink.primary, edge: big ? 1 : 0.6 }, { stroke: JOBS, edge: 0 }] as l (l.edge)}
-          <path
-            d={line(jobs, r.from, r.to)}
-            fill="none"
-            stroke={l.stroke}
-            stroke-width={(big ? 2.5 : 1.5) + l.edge}
-            stroke-linejoin="round"
-          />
-        {/each}
+        <path
+          d={line(jobs, r.from, r.to)}
+          fill="none"
+          stroke={JOBS}
+          stroke-width={big ? 2.5 : 1.5}
+          stroke-linejoin="round"
+        />
         <path
           d={line(est, r.from, r.to)}
           fill="none"
@@ -184,7 +181,7 @@
       {/each}
       {#if at !== undefined}
         <line x1={x(at)} x2={x(at)} y1={top} y2={height - bottom} stroke={ink.axis} />
-        <circle cx={x(at)} cy={y(jobs[at] ?? 100)} r={3} fill={JOBS} stroke={ink.primary} />
+        <circle cx={x(at)} cy={y(jobs[at] ?? 100)} r={3} fill={JOBS} />
         <circle cx={x(at)} cy={y(est[at] ?? 100)} r={3} fill={ink.primary} />
       {/if}
       {#if big}

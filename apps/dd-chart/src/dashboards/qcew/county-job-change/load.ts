@@ -40,9 +40,8 @@ export interface Comparison {
 
 export interface Atlas {
   readonly counties: readonly { readonly id: string; readonly name: string; readonly d: string }[];
-  /** Borders between states, and the nation's outline. */
+  /** Borders between states. */
   readonly borders: string;
-  readonly outline: string;
   /** Each state's own outline, by two-digit FIPS code. */
   readonly states: ReadonlyMap<string, string>;
 }
@@ -53,7 +52,6 @@ export const HEIGHT = 610;
 type Shapes = Topology<{
   counties: GeometryCollection<{ name: string }>;
   states: GeometryCollection<{ name: string }>;
-  nation: GeometryCollection;
 }>;
 
 /** The shape of us-atlas's counties file, checked where it enters as JSON. */
@@ -62,11 +60,7 @@ function isShapes(value: unknown): value is Shapes {
   if (!("type" in value) || value.type !== "Topology" || !("objects" in value)) return false;
   const objects = value.objects;
   return (
-    typeof objects === "object" &&
-    objects !== null &&
-    "counties" in objects &&
-    "states" in objects &&
-    "nation" in objects
+    typeof objects === "object" && objects !== null && "counties" in objects && "states" in objects
   );
 }
 
@@ -91,7 +85,6 @@ export function loadAtlas(): Promise<Atlas> {
         };
       }),
       borders: line(mesh(shapes, shapes.objects.states, (a, b) => a !== b)),
-      outline: line(mesh(shapes, shapes.objects.nation)),
       states: new Map(
         feature(shapes, shapes.objects.states).features.map((f) => [String(f.id), path(f) ?? ""]),
       ),

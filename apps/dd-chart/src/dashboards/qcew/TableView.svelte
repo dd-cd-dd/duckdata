@@ -25,7 +25,7 @@
   {#if open}
     <div class="mt-2 max-h-96 overflow-auto">
       <table class="w-full border-collapse text-[13px]">
-        <thead class="sticky top-0 bg-page">
+        <thead class="sticky top-0 bg-surface">
           <tr class="border-b border-axis">
             {#each columns as column, i (i)}
               <th

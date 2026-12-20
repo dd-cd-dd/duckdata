@@ -56,7 +56,7 @@
             bandwidth={violin.bandwidth}
             fill={palette.colors[violin.slot]}
             fillOpacity={1}
-            stroke={palette.ink}
+            stroke="none"
             box
             median
           />

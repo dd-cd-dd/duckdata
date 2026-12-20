@@ -15,7 +15,7 @@ export interface Kind {
 
 /**
  * FHA and VA have the colours of the loan-type panel on the FRED page. Some are nearly as light as the
- * page, so every line has a black edge and is named at its end.
+ * background, so every line is named at its end.
  */
 export const KINDS: readonly Kind[] = [
   {

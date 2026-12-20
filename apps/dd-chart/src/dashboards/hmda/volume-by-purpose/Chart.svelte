@@ -133,15 +133,6 @@
             {/if}
           {/each}
           {#if c.originations}
-            <rect
-              x={x0}
-              y={y(c.originations.total) + 1}
-              width={bar}
-              height={Math.max(0, y(0) - y(c.originations.total) - 1)}
-              fill="none"
-              stroke={ink.primary}
-              class="pointer-events-none"
-            />
             <text
               x={x0 + bar / 2}
               y={y(c.originations.total) - 6}
@@ -193,7 +184,6 @@
         width="10"
         height="10"
         fill={PURPOSES[REFINANCE]?.fill}
-        stroke={ink.primary}
       />
       {#if wide}
         <text x={width - pad.right + 24} y={height - 6} font-size="12" fill={ink.primary}
@@ -222,7 +212,7 @@
                 <tr>
                   <td class="pr-3">
                     <span
-                      class="on-page mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
+                      class="on-figure mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
                       style:background-color={purpose.fill}
                     ></span>{purpose.label}
                   </td>

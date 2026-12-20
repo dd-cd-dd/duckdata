@@ -12,7 +12,7 @@
   --font-chart: "Cabin Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
-/* text-secondary, bg-page, border-hairline and so on: the inks of palette/theme.ts as utilities. */
+/* text-secondary, bg-surface, border-hairline and so on: the inks of palette/theme.ts as utilities. */
 @theme inline {
   --color-ink: var(--ink);
   --color-tinted: var(--ink-tinted);
@@ -22,19 +22,27 @@
   --color-hairline: var(--ink-hairline);
   --color-track: var(--ink-track);
   --color-wash: var(--ink-wash);
-  --color-page: var(--page);
+  --color-surface: var(--surface);
 }
 
 @layer base {
-  /* The whole page is on the palette's background, in its ink: main.ts sets both, and the palette
-     pages set their own. .on-page gives them back inside .on-white, for a tooltip's swatch to match
-     its mark. LayerChart rings its axis labels in surface-100. */
+  /* The page has its own background, and each figure on it has the palette's, in the palette's ink:
+     main.ts sets those two, and the palette pages set their own. .on-figure gives them back inside
+     .on-white, for a tooltip's swatch to match its mark. --surface is whichever of the backgrounds an
+     element is on. LayerChart rings its axis labels in surface-100. */
+  :root {
+    --surface: #feffb8;
+  }
+  .figure,
+  .on-figure {
+    --surface: var(--figure-background);
+  }
   :root,
-  .on-page {
-    --page: var(--palette-background);
+  .figure,
+  .on-figure {
     --ink: var(--palette-ink);
-    --color-surface-100: var(--page);
-    background: var(--page);
+    --color-surface-100: var(--surface);
+    background: var(--surface);
     color: var(--ink);
   }
   :root {
@@ -44,40 +52,42 @@
      white. On an SVG group it only sets the ink, so the group draws the field itself, as a rect in
      ink.surface. */
   .on-white {
-    --page: white;
+    --surface: white;
     --ink: black;
-    background: var(--page);
+    background: var(--surface);
     color: var(--ink);
   }
   /* Mixed again on each, as a variable keeps the value it had where it was declared. Text (tinted,
-     secondary) has 4.5:1 and a mark in mixed 3:1 everywhere; axis has some 2:1. The page takes more
+     secondary) has 4.5:1 and a mark in mixed 3:1 everywhere; axis has some 2:1. A figure takes more
      ink than white does, for the same contrast on a mid-grey background too: black has 5.7:1 to spend
      on v0.1's. */
   :root,
-  .on-page {
-    --ink-tinted: color-mix(in srgb, var(--ink) 90%, var(--page));
-    --ink-secondary: color-mix(in srgb, var(--ink) 80%, var(--page));
-    --ink-mixed: color-mix(in srgb, var(--ink) 58%, var(--page));
-    --ink-axis: color-mix(in srgb, var(--ink) 36%, var(--page));
-    --ink-hairline: color-mix(in srgb, var(--ink) 18%, var(--page));
-    --ink-track: color-mix(in srgb, var(--ink) 12%, var(--page));
-    --ink-wash: color-mix(in srgb, var(--ink) 7%, var(--page));
+  .figure,
+  .on-figure {
+    --ink-tinted: color-mix(in srgb, var(--ink) 90%, var(--surface));
+    --ink-secondary: color-mix(in srgb, var(--ink) 80%, var(--surface));
+    --ink-mixed: color-mix(in srgb, var(--ink) 58%, var(--surface));
+    --ink-axis: color-mix(in srgb, var(--ink) 36%, var(--surface));
+    --ink-hairline: color-mix(in srgb, var(--ink) 18%, var(--surface));
+    --ink-track: color-mix(in srgb, var(--ink) 12%, var(--surface));
+    --ink-wash: color-mix(in srgb, var(--ink) 7%, var(--surface));
   }
   .on-white {
-    --ink-tinted: color-mix(in srgb, var(--ink) 80%, var(--page));
-    --ink-secondary: color-mix(in srgb, var(--ink) 68%, var(--page));
-    --ink-mixed: color-mix(in srgb, var(--ink) 48%, var(--page));
-    --ink-axis: color-mix(in srgb, var(--ink) 28%, var(--page));
-    --ink-hairline: color-mix(in srgb, var(--ink) 14%, var(--page));
-    --ink-track: color-mix(in srgb, var(--ink) 10%, var(--page));
-    --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--page));
+    --ink-tinted: color-mix(in srgb, var(--ink) 80%, var(--surface));
+    --ink-secondary: color-mix(in srgb, var(--ink) 68%, var(--surface));
+    --ink-mixed: color-mix(in srgb, var(--ink) 48%, var(--surface));
+    --ink-axis: color-mix(in srgb, var(--ink) 28%, var(--surface));
+    --ink-hairline: color-mix(in srgb, var(--ink) 14%, var(--surface));
+    --ink-track: color-mix(in srgb, var(--ink) 10%, var(--surface));
+    --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--surface));
   }
-  /* White boxes on the page, as the browser draws its radios and checkboxes. */
+  /* White boxes, as the browser draws its radios and checkboxes. */
   :is(select, input:is([type="search"], [type="number"], [type="text"])) {
     background-color: white;
     color: black;
   }
-  /* A whole figure: one dashed border around its title, chart, key, notes and table view. */
+  /* A whole figure, on the palette's background: one dashed border around its title, chart, key,
+     notes and table view. */
   .figure {
     border: 1px dashed var(--ink-mixed);
     border-radius: 0.25rem;

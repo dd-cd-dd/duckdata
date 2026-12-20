@@ -159,8 +159,8 @@
           width={bar - 4}
           height={Math.max(0.5, len)}
           fill={fill(v)}
-          stroke={ink.primary}
-          stroke-width={i === current ? 1.5 : 0.5}
+          stroke={i === current ? ink.primary : "none"}
+          stroke-width="1.5"
         />
       {/each}
     </g>

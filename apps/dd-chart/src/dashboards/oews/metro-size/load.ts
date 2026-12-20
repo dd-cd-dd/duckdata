@@ -6,7 +6,7 @@ import { YEAR } from "../data";
 export type Level = "p10" | "median" | "p90";
 /**
  * Three even steps of the palette's sequential scale around its clearest colour: darker is higher
- * pay. They start where it shows on the page, and stop short of the tail's end, which looks like ink.
+ * pay. They start where it shows on the background, and stop short of the tail's end, which looks like ink.
  */
 export const LEVELS: readonly {
   readonly id: Level;

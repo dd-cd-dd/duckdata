@@ -94,7 +94,7 @@
     <div class="space-y-3">
       <h3 class="font-semibold">Colour space</h3>
       <select
-        class="w-full border border-axis bg-page px-1 py-1"
+        class="w-full border border-axis bg-surface px-1 py-1"
         aria-label="Preset"
         bind:value={presetName}
         onchange={() => {
@@ -137,7 +137,7 @@
     <div class="space-y-3">
       <h3 class="font-semibold">Seven colours</h3>
       <select
-        class="w-full border border-axis bg-page px-1 py-1"
+        class="w-full border border-axis bg-surface px-1 py-1"
         aria-label="Algorithm"
         bind:value={clustering}
       >
@@ -146,7 +146,7 @@
       </select>
       <button
         type="button"
-        class="w-full cursor-pointer bg-ink px-3 py-1.5 font-semibold text-page disabled:cursor-default disabled:opacity-40"
+        class="w-full cursor-pointer bg-ink px-3 py-1.5 font-semibold text-surface disabled:cursor-default disabled:opacity-40"
         disabled={!possible || making || free === 0}
         onclick={make}>{making ? "Making…" : "Make a palette"}</button
       >
@@ -181,9 +181,9 @@
           />
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          Page background
+          Figure background
           <ColourField
-            label="Page background"
+            label="Figure background"
             value={editor.page}
             onchange={(hex: Hex) => (editor.page = hex)}
           />

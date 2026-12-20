@@ -196,7 +196,7 @@
   <figure class="min-w-0 space-y-2">
     <figcaption class="text-sm lg:min-h-20">
       <strong class="block">Distance to the background</strong>
-      ΔE from the page background, <span class="font-mono">{palette.page}</span>. A short bar is a
+      ΔE from the figure background, <span class="font-mono">{palette.page}</span>. A short bar is a
       colour that fades into it.
     </figcaption>
     {@render rows(toPage, beside.current ? rowHeight : 28)}

@@ -18,7 +18,7 @@
 
 <Section
   title="Half the jobs are in {half} counties, and big places pay more"
-  deck="Each dot is a county: further right has more jobs, higher pays more per job, both on log scales. The black line is the fitted trend. Along each axis the bars count jobs and the outline counts counties."
+  deck="Each dot is a county: further right has more jobs, higher pays more per job, both on log scales. The black line is the fitted trend. Along each axis the bars count jobs and the stepped line counts counties."
   {load}
   what="a year of county totals"
   height="572px"
@@ -35,13 +35,11 @@
     </p>
     <div class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs">
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full border border-ink" style:background-color={COLOURS.big}
-        ></span>
+        <span class="size-2 rounded-full" style:background-color={COLOURS.big}></span>
         The {formatCount(p.half)} counties with the most jobs, which hold half of all jobs
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full border border-ink" style:background-color={COLOURS.rest}
-        ></span>
+        <span class="size-2 rounded-full" style:background-color={COLOURS.rest}></span>
         The other {formatCount(p.counties.length - p.half)} counties, which hold the other half
       </span>
     </div>

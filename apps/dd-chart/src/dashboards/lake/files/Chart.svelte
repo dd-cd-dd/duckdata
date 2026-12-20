@@ -336,13 +336,7 @@
             {@const cy = centre(row)}
             {#if row.violin}
               {#each outline(row) as d, i (i)}
-                <path
-                  {d}
-                  fill={row.paint.fill}
-                  stroke={INK.primary}
-                  stroke-width={0.75}
-                  stroke-linejoin="round"
-                />
+                <path {d} fill={row.paint.fill} />
                 {#if row.paint.raw}
                   <path {d} fill={HATCH.url} />
                 {/if}
@@ -382,7 +376,7 @@
                   cy={cy + (p.dy * band) / 2}
                   r={3.5}
                   fill={row.paint.fill}
-                  stroke={INK.primary}
+                  stroke={INK.surface}
                   stroke-width={0.75}
                 />
                 {#if row.paint.raw}
@@ -402,8 +396,6 @@
               d="M{edge + 7 * way},{cy - 3.5}L{edge},{cy}L{edge + 7 * way},{cy + 3.5}Z"
               fill={row.violin ? INK.primary : row.paint.fill}
               opacity={row.violin ? 0.6 : 1}
-              stroke={INK.primary}
-              stroke-width={row.violin ? 0 : 0.75}
               pointer-events="none"
             />
           {/each}
@@ -412,16 +404,7 @@
         <!-- Labels: a swatch, the scope-relative prefix dimmed, the row's own name in full ink. -->
         {#each view.rows as row (row.key)}
           {@const cy = centre(row)}
-          <rect
-            x={2}
-            y={cy - 4}
-            width={8}
-            height={8}
-            rx={1.5}
-            fill={row.paint.fill}
-            stroke={INK.primary}
-            stroke-width={0.75}
-          />
+          <rect x={2} y={cy - 4} width={8} height={8} rx={1.5} fill={row.paint.fill} />
           {#if row.paint.raw}
             <rect x={2} y={cy - 4} width={8} height={8} rx={1.5} fill={HATCH.url} />
           {/if}

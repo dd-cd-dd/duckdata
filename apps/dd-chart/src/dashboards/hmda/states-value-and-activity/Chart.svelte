@@ -201,7 +201,7 @@
           r={R}
           fill={DOT}
           opacity={picked && picked !== s ? 0.25 : 1}
-          stroke={ink.primary}
+          stroke={picked === s ? ink.primary : ink.surface}
           stroke-width={picked === s ? 2.5 : 1}
         />
       {/each}

@@ -103,25 +103,11 @@
                 `${i === 0 ? "M" : "L"}${x(d.year).toFixed(1)},${y(d[g][p.rate]).toFixed(1)}`,
             )
             .join("")}
-          <!-- Edged in black, as yellow is faint on the page. -->
-          <path
-            d={path}
-            fill="none"
-            stroke={ink.primary}
-            stroke-width={3.25}
-            stroke-linejoin="round"
-          />
           <path d={path} fill="none" stroke={COLORS[g]} stroke-width={2} stroke-linejoin="round" />
         {/each}
         {#if shown !== undefined}
           {#each GROUPS as g (g)}
-            <circle
-              cx={x(shown.year)}
-              cy={y(shown[g][p.rate])}
-              r={4}
-              fill={COLORS[g]}
-              stroke={ink.primary}
-            />
+            <circle cx={x(shown.year)} cy={y(shown[g][p.rate])} r={4} fill={COLORS[g]} />
           {/each}
         {/if}
       {/if}

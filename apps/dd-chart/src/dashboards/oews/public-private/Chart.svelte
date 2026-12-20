@@ -229,7 +229,7 @@
           cy={d.cy}
           r={d.r}
           fill={d.o.ratio === 1 ? ink.mixed : d.o.ratio > 1 ? MORE : LESS}
-          stroke={ink.primary}
+          stroke={ink.surface}
           stroke-width={d.r < 2.5 ? 0.5 : 0.75}
           opacity={at === undefined || at === d.o ? 1 : 0.5}
         />
@@ -241,7 +241,7 @@
           x={o.x + 4}
           y={o.y}
           dy="0.32em"
-          class="fill-secondary stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
+          class="fill-secondary stroke-surface stroke-[3px] text-[11px] [paint-order:stroke]"
           >{o.side}</text
         >
       {/each}
@@ -259,7 +259,7 @@
         <text
           x={cx + 6}
           y={y(1) - 9}
-          class="fill-ink stroke-page stroke-[3px] text-[11px] font-medium [paint-order:stroke]"
+          class="fill-ink stroke-surface stroke-[3px] text-[11px] font-medium [paint-order:stroke]"
           >crosses at {formatK(sector.crossover)}</text
         >
       {/if}
@@ -270,7 +270,7 @@
           y={l.y}
           dy="0.32em"
           text-anchor={l.anchor}
-          class="fill-tinted stroke-page stroke-[3px] text-[11px] [paint-order:stroke]"
+          class="fill-tinted stroke-surface stroke-[3px] text-[11px] [paint-order:stroke]"
           >{l.text}
           <tspan class="fill-ink font-medium">{formatChange(l.o.ratio)}</tspan></text
         >

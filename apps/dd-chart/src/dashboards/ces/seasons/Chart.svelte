@@ -50,7 +50,7 @@
     }
     return out;
   });
-  /** The white fields behind the cells: one for each run of rows, so headings stay on the page. */
+  /** The white fields behind the cells: one for each run of rows, so headings keep the background. */
   const fields = $derived(
     lines.reduce<{ readonly y: number; readonly rows: number }[]>((runs, line, i) => {
       const run = runs.at(-1);

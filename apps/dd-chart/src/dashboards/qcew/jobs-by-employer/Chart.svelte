@@ -89,7 +89,7 @@
 </script>
 
 {#snippet dot(i: number, cy: number)}
-  <circle cx={x(i)} {cy} r={4} fill={LINE} stroke={ink.primary} />
+  <circle cx={x(i)} {cy} r={4} fill={LINE} />
 {/snippet}
 
 <div bind:clientWidth={width} class="font-chart relative">
@@ -138,11 +138,7 @@
             >
           {/each}
         </g>
-        <!-- The blue is too pale for a thin line on the page, so it is edged in black, but not where
-          the months are so close that the edges would fill the gaps between them. -->
-        {#each [{ stroke: ink.primary, w: x(1) - x(0) >= 1.5 ? 2.3 : 0 }, { stroke: LINE, w: 1.5 }] as line (line.w)}
-          <path d={path(s.jobs, p.y)} fill="none" stroke={line.stroke} stroke-width={line.w} />
-        {/each}
+        <path d={path(s.jobs, p.y)} fill="none" stroke={LINE} stroke-width="1.5" />
         <path
           d={path(s.trend, p.y, HALF)}
           fill="none"
@@ -225,7 +221,7 @@
           stroke-opacity={0.35}
         />
         {#each panels as p (p.employer)}
-          <circle {cx} cy={p.y(value(p.employer, at))} r={4} fill={LINE} stroke={ink.primary} />
+          <circle {cx} cy={p.y(value(p.employer, at))} r={4} fill={LINE} />
         {/each}
       {/if}
     </svg>

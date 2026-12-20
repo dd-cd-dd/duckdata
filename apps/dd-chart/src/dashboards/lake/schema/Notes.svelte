@@ -384,7 +384,7 @@
               >
             </p>
             {#if open && inner?.level === "table"}
-              <div class="mt-1.5 rounded bg-page px-2 py-1.5 ring-1 ring-hairline">
+              <div class="mt-1.5 rounded bg-surface px-2 py-1.5 ring-1 ring-hairline">
                 <p class="flex flex-wrap items-baseline gap-x-2">
                   <span class="min-w-0 font-mono text-[12px] font-semibold wrap-break-word"
                     >{inner.name}</span

@@ -92,14 +92,7 @@
       >
       <span class="flex items-center gap-1.5"
         ><svg width="18" height="8"
-          ><line x1="0" x2="18" y1="4" y2="4" stroke={ink.primary} stroke-width="3.5" /><line
-            x1="0.5"
-            x2="17.5"
-            y1="4"
-            y2="4"
-            stroke={JOBS}
-            stroke-width="2.5"
-          /></svg
+          ><line x1="0" x2="18" y1="4" y2="4" stroke={JOBS} stroke-width="2.5" /></svg
         >Jobs</span
       >
       <span class="flex items-center gap-1.5"

@@ -45,7 +45,7 @@ function labelAt(size: number, h: number): Leaf["label"] {
 export interface Arrangement {
   /** Tables with area, in and out of view (those out of view are slid off and clipped). */
   leaves: Leaf[];
-  /** Group and schema outlines below the view: deeper ones first, click targets last on top. */
+  /** Group and schema boxes, parted by gaps, below the view: deeper ones first, click targets last on top. */
   outlines: { node: Node; target: boolean }[];
   /** The view's children with area, largest first: what a click opens or selects. */
   targets: Node[];

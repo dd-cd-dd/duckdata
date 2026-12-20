@@ -139,11 +139,7 @@
           {@const named = data.labelled.has(s.fips)}
           {@const out = region !== "" && s.region !== region}
           {@const w = named || region !== "" ? 2 : 1.25}
-          <!-- Edged in black, as the yellow and the blue are pale on the page. -->
           <g fill="none" stroke-linejoin="round" opacity={hovered ? 0.25 : out ? 0.5 : 1}>
-            {#if !out}
-              <path d={path(s)} stroke={ink.primary} stroke-width={w + (named ? 1.5 : 1)} />
-            {/if}
             <path d={path(s)} stroke={out ? ink.axis : s.colour} stroke-width={w} />
           </g>
         {/each}
@@ -160,23 +156,15 @@
         {/each}
 
         {#if hovered}
-          {#each [{ stroke: ink.primary, w: 4.5 }, { stroke: hovered.colour, w: 3 }] as l (l.w)}
-            <path
-              d={path(hovered)}
-              fill="none"
-              stroke={l.stroke}
-              stroke-width={l.w}
-              stroke-linejoin="round"
-            />
-          {/each}
+          <path
+            d={path(hovered)}
+            fill="none"
+            stroke={hovered.colour}
+            stroke-width="3"
+            stroke-linejoin="round"
+          />
           {#if at}
-            <circle
-              cx={xs(at.year)}
-              cy={ys(at.jobs)}
-              r={4.5}
-              fill={hovered.colour}
-              stroke={ink.primary}
-            />
+            <circle cx={xs(at.year)} cy={ys(at.jobs)} r={4.5} fill={hovered.colour} />
           {/if}
         {/if}
 

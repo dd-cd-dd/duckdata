@@ -60,7 +60,7 @@ export interface Parameters {
     | { readonly kind: "weighed"; readonly perDegree: number };
   /** The least distance to each of the other colours. */
   readonly apart: number;
-  /** The least distance to the page background and to the ink. */
+  /** The least distance to the figure background and to the ink. */
   readonly fromPage: number;
   readonly fromInk: number;
   /** The least distance between any two of the colours it offers to choose from. */
@@ -124,7 +124,7 @@ export function startingParameters(
   };
 }
 
-/** What is taken out: one of the seven colours, or the page background behind them all. */
+/** What is taken out: one of the seven colours, or the figure background behind them all. */
 export type Missing = "colour" | "background";
 /** The same as the window names it: a swatch by its id. */
 export type Slot = number | "background";
@@ -133,7 +133,7 @@ export interface Problem {
   readonly missing: Missing;
   /** The colours that stay: six, or all seven around a missing background. */
   readonly others: readonly Hex[];
-  /** The page background. Where that is missing, the one taken out, and `fromPage` is 0. */
+  /** The figure background. Where that is missing, the one taken out, and `fromPage` is 0. */
   readonly page: Hex;
   readonly ink: Hex;
   readonly parameters: Parameters;

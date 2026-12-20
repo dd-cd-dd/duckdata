@@ -40,7 +40,7 @@
     /** The node zoomed into; the lake's root when not zoomed. */
     view: HierarchyNode<Tile>;
     metric: Metric;
-    /** Id of the focused table, outlined for good; "" when the focus is not a table. */
+    /** Id of the focused table, ringed for good; "" when the focus is not a table. */
     selected: string;
     /** What the pointer or keyboard is on, on the map or in the list; id "" for nothing. */
     pointer: { readonly from: "map" | "list"; readonly id: string };
@@ -118,7 +118,7 @@
               ? rove
               : (layout.targets[0]?.data.id ?? "")}
 
-            <!-- 1. Tables: fill, ink hairline, hatch on raw, and their labels once settled. -->
+            <!-- 1. Tables: fill, a hairline gap, hatch on raw, and their labels once settled. -->
             {#each layout.leaves as leaf (leaf.node.data.id)}
               {@const n = leaf.node}
               {@const w = n.x1 - n.x0}
@@ -148,8 +148,8 @@
                   width={w}
                   height={h}
                   fill={paint.fill}
-                  stroke={INK.primary}
-                  strokeWidth={0.5}
+                  stroke={INK.surface}
+                  strokeWidth={1}
                   motion={{ type: "tween", duration, easing: cubicOut }}
                 />
                 {#if paint.raw}
@@ -193,7 +193,7 @@
               </Group>
             {/each}
 
-            <!-- 2. Dataset and source outlines: thin for deeper levels, heavy for what a click opens. -->
+            <!-- 2. Gaps round datasets and sources: thin for deeper levels, wide for what a click opens. -->
             {#each layout.outlines as { node: n, target } (n.data.id)}
               <Group
                 x={n.x0}
@@ -205,9 +205,8 @@
                   width={n.x1 - n.x0}
                   height={n.y1 - n.y0}
                   fill="none"
-                  stroke={INK.primary}
-                  strokeWidth={target ? 2 : 1}
-                  strokeOpacity={target ? 1 : 0.8}
+                  stroke={INK.surface}
+                  strokeWidth={target ? 4 : 2}
                   motion={{ type: "tween", duration, easing: cubicOut }}
                 />
               </Group>

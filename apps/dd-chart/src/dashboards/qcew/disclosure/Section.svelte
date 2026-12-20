@@ -67,14 +67,14 @@
               cy="6.5"
               r="4.5"
               fill={ink.light}
-              stroke={ink.primary}
-              stroke-width="3.5"
-            /><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke={CELLS} stroke-width="2" /></svg
+              stroke={CELLS}
+              stroke-width="2"
+            /></svg
           > Share of cells published</span
         >
         <span
           ><svg width="12" height="12" class="inline-block align-[-1px]" aria-hidden="true"
-            ><circle cx="6" cy="6" r="5" fill={JOBS} stroke={ink.primary} /></svg
+            ><circle cx="6" cy="6" r="5" fill={JOBS} /></svg
           > Share of jobs in the published cells</span
         >
       </p>
