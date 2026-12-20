@@ -89,7 +89,7 @@
     ),
   );
   const fitEnd = $derived(Math.max(...months.map((m) => m.funds)));
-  // Name the runs the reader should find: each inverted run under its middle month, inside the pink
+  // Name the runs the reader should find: each inverted run under its middle month, inside the red
   // corner; the zero-rate runs together, under the column they stack at the left edge.
   const runs = $derived([
     ...summary.invertedRuns.map((run) => {

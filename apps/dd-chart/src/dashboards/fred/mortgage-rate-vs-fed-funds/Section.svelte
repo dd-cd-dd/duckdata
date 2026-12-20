@@ -55,7 +55,7 @@
     {@const rows = years(months)}
     <p class="text-sm text-secondary">
       Points above the diagonal are months a mortgage cost more than the Fed's overnight rate; in
-      the dark pink corner, and at the pink ticks along the time axis, it cost less.
+      the dark red corner, and at the red ticks along the time axis, it cost less.
     </p>
     <TableView summary="{rows.length} years">
       <thead>
