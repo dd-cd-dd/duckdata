@@ -232,14 +232,17 @@
           {/each}
           {#if hovered}
             {@const m = hovered.metro}
-            <circle
-              cx={xs(xOf(m, key))}
-              cy={ys(m.since)}
-              r={radius(m) + 1.5}
-              fill="none"
-              stroke={ink.primary}
-              stroke-width={2}
-            />
+            <!-- A white ring edged in black, as the named dots have black ones. -->
+            {#each [{ stroke: ink.primary, w: 4.5 }, { stroke: ink.light, w: 2.5 }] as ring (ring.w)}
+              <circle
+                cx={xs(xOf(m, key))}
+                cy={ys(m.since)}
+                r={radius(m) + 2}
+                fill="none"
+                stroke={ring.stroke}
+                stroke-width={ring.w}
+              />
+            {/each}
           {/if}
         </g>
       {/each}

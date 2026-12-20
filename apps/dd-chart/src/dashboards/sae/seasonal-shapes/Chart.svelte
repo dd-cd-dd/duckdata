@@ -297,16 +297,17 @@
 
       {#if at !== undefined}
         {@const y = rowY(at.row)}
-        {#each [{ x: heatLeft, width: 12 * col - 1, on: "on-black" }, { x: stripLeft, width: stripWidth, on: "" }] as box (box.on)}
+        <!-- On the field white with a black edge outside it, as the ramp's ends are nearly white. -->
+        {#each [{ x: heatLeft, width: 12 * col - 1, on: "on-black", stroke: ink.surface, out: 2.75, w: 1 }, { x: heatLeft, width: 12 * col - 1, on: "on-black", stroke: ink.primary, out: 1.5, w: 1.5 }, { x: stripLeft, width: stripWidth, on: "", stroke: ink.primary, out: 1.5, w: 1.5 }] as box, i (i)}
           <rect
             class={box.on}
-            x={box.x - 1.5}
-            y={y - 1.5}
-            width={box.width + 3}
-            height={ROW + 3}
+            x={box.x - box.out}
+            y={y - box.out}
+            width={box.width + 2 * box.out}
+            height={ROW + 2 * box.out}
             fill="none"
-            stroke={ink.primary}
-            stroke-width="1.5"
+            stroke={box.stroke}
+            stroke-width={box.w}
             pointer-events="none"
           />
         {/each}

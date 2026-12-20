@@ -177,17 +177,19 @@
         </g>
       {/each}
       {#if at !== undefined}
-        <rect
-          class={at.cell === undefined ? undefined : "on-black"}
-          x={x(at.col) - 0.5}
-          y={(tops[at.row] ?? 0) - 0.5}
-          width={col}
-          height={ROW}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width="1.5"
-          pointer-events="none"
-        />
+        <!-- White with a black edge outside it, as the ramp's ends are nearly white; black alone where there is no cell. -->
+        <g class={at.cell === undefined ? undefined : "on-black"} fill="none" pointer-events="none">
+          {#each at.cell === undefined ? [{ stroke: ink.primary, out: 0.5, w: 1.5 }] : [{ stroke: ink.surface, out: 1.75, w: 1 }, { stroke: ink.primary, out: 0.5, w: 1.5 }] as line (line.w)}
+            <rect
+              x={x(at.col) - line.out}
+              y={(tops[at.row] ?? 0) - line.out}
+              width={col - 1 + 2 * line.out}
+              height={ROW - 1 + 2 * line.out}
+              stroke={line.stroke}
+              stroke-width={line.w}
+            />
+          {/each}
+        </g>
       {/if}
     </svg>
     {#if at !== undefined}

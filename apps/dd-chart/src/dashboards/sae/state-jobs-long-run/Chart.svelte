@@ -39,6 +39,12 @@
       (y) => y >= data.firstYear && y <= data.lastYear && (width >= 640 || y % 20 === 0),
     ),
   );
+  /** The picked region over the rest, and the labelled lines over their neighbours. */
+  const drawn = $derived.by(() => {
+    const rank = (s: StateSeries) =>
+      (s.region === region ? 2 : 0) + (data.labelled.has(s.fips) ? 1 : 0);
+    return data.states.toSorted((a, b) => rank(a) - rank(b));
+  });
   const path = (s: StateSeries) =>
     s.points
       .map((p, i) => `${i === 0 ? "M" : "L"}${xs(p.year).toFixed(1)},${ys(p.jobs).toFixed(1)}`)
@@ -129,7 +135,7 @@
         {/each}
         <line x1={0} x2={plotW} y1={plotH} y2={plotH} stroke={ink.axis} />
 
-        {#each data.states as s (s.fips)}
+        {#each drawn as s (s.fips)}
           {@const named = data.labelled.has(s.fips)}
           {@const out = region !== "" && s.region !== region}
           <path
