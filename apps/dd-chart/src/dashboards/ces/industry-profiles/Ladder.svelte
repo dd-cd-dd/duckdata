@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
   import { MEASURES, formatR, pairKey, type Pair } from "./model";
 
   // Every pair of measures as a row, strongest correlation first: a bar out from zero, left for a
-  // negative r and right for a positive one. A row is a radio button; choosing one redraws the plot.
+  // negative r and right for a positive one, in ink as the plot's
+  // colours are sectors. A row is a radio button; choosing one redraws the plot.
   let {
     pairs,
     selected = $bindable(),
@@ -12,8 +13,6 @@
     selected: string;
   } = $props();
 
-  const NEGATIVE = palette.categorical[2];
-  const POSITIVE = palette.categorical[0];
   const name = $props.id();
   const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 </script>
@@ -42,8 +41,7 @@
           width={Math.abs(pair.r * 50)}
           height="8"
           rx="1.5"
-          fill={pair.r < 0 ? NEGATIVE : POSITIVE}
-          opacity={on ? 1 : 0.8}
+          fill={on ? ink.primary : ink.mixed}
         />
       </svg>
       <span class="text-right tabular-nums">{formatR(pair.r)}</span>

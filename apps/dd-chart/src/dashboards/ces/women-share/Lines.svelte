@@ -8,7 +8,7 @@
   // The country's line and the same with the 1990 industry mix, on a scale that shows their gap.
   let { lines }: { lines: Lines } = $props();
 
-  const [BLUE, RED] = [palette.categorical[0], palette.categorical[2]];
+  const [BLUE, YELLOW] = [palette.categorical[0], palette.categorical[1]];
   let width = $state(0);
   const height = 400;
   const [top, bottom, left, right] = [12, 26, 36, 10];
@@ -103,7 +103,7 @@
     <text x={left + 4} y={y(0.5) - 5} font-size={11} fill={ink.secondary}>half</text>
     <line x1={x(BASE)} x2={x(BASE)} y1={top} y2={y.range()[0]} stroke={ink.axis} />
 
-    <path d={gap} fill={RED} fill-opacity={0.14} />
+    <path d={gap} fill={YELLOW} />
     <path
       d={path(lines.fixed)}
       fill="none"
@@ -124,8 +124,7 @@
       cy={y(lines.total[lines.base] ?? 0)}
       r={4}
       fill={BLUE}
-      stroke={ink.surface}
-      stroke-width={2}
+      stroke={ink.primary}
     />
 
     {#if width >= 420}
@@ -151,7 +150,7 @@
       {@const cx = xs[at] ?? 0}
       <line x1={cx} x2={cx} y1={top} y2={y.range()[0]} stroke={ink.primary} stroke-opacity={0.35} />
       {#each [lines.total[at] ?? 0, lines.fixed[at] ?? 0] as v, k (k)}
-        <circle {cx} cy={y(v)} r={4} fill={BLUE} stroke={ink.surface} stroke-width={2} />
+        <circle {cx} cy={y(v)} r={4} fill={BLUE} stroke={ink.primary} />
       {/each}
     {/if}
   </svg>

@@ -32,12 +32,13 @@
   );
   const point = (m: Month) => `${x(m.t).toFixed(1)},${y(m.index[span]).toFixed(1)}`;
   // One path per run of a period, each starting at the run before's last month so the line is
-  // unbroken; the preliminary months are a dashed tail over the top.
+  // unbroken; the preliminary months follow as a dashed tail.
   const runs = $derived.by(() => {
     const out: { period: Month["period"]; d: string }[] = [];
     let run: Month[] = [];
-    for (const [i, m] of months.entries()) {
-      const prev = months[i - 1];
+    const final = months.filter((m) => !m.preliminary);
+    for (const [i, m] of final.entries()) {
+      const prev = final[i - 1];
       if (prev && prev.period !== m.period) {
         out.push({ period: prev.period, d: `M${run.map(point).join("L")}` });
         run = [prev];
@@ -136,7 +137,7 @@
       />
     {/each}
     {#if tail !== ""}
-      <path d={tail} fill="none" stroke={ink.surface} stroke-width={2} stroke-dasharray="2 2" />
+      <path d={tail} fill="none" stroke={PAINT.recent} stroke-width={1.75} stroke-dasharray="2 2" />
     {/if}
     {#if at}
       <line x1={x(at.t)} x2={x(at.t)} y1={top} y2={height - bottom} stroke={ink.primary} />
@@ -144,9 +145,8 @@
         cx={x(at.t)}
         cy={y(at.index[span])}
         r={4.5}
-        fill={at.preliminary ? ink.surface : PAINT[at.period]}
-        stroke={at.preliminary ? PAINT[at.period] : ink.surface}
-        stroke-width={2}
+        fill={at.preliminary ? ink.light : PAINT[at.period]}
+        stroke={ink.primary}
       />
     {/if}
   </svg>

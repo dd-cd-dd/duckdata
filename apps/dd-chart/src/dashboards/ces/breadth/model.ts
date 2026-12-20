@@ -19,7 +19,7 @@ export const RECENT_FROM = 2024;
 /** Colour is the period, the same in both panels. */
 export const PAINT: Readonly<Record<Period, string>> = {
   pandemic: palette.categorical[0],
-  recent: palette.categorical[2],
+  recent: palette.categorical[1],
   other: ink.mixed,
 };
 /** Both panels share the index's vertical scale, so a month sits at one height in each. */

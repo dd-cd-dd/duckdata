@@ -16,6 +16,7 @@
     pairKey,
     type Figures,
     type Measure,
+    type Pair,
     type Place,
     type Point,
     type Profiles,
@@ -38,6 +39,16 @@
     const hp = correlate(p.industries).find((q) => q.x === "hours" && q.y === "pay");
     return `Weekly pay runs ${fold(weekLow.weekly, weekHigh.weekly)}, from ${formatDollars(weekLow.weekly, false)} in ${lower(weekLow.name)} to ${formatDollars(weekHigh.weekly, false)} in ${lower(weekHigh.name)}, while hourly pay runs only ${fold(payLow.pay, payHigh.pay)}${hp && hp.r > 0.3 ? `: the industries that pay more an hour also work longer weeks (r = ${formatR(hp.r)})` : ""}.`;
   }
+
+  /** The chosen pair: the plot draws it and the note below explains it. */
+  const chosen = (pairs: readonly Pair[]) => pairs.find((p) => pairKey(p) === selected) ?? pairs[0];
+  const place = (pair: Pair, f: Figures): Place[] => {
+    const [x, y] = [MEASURES[pair.x].value(f), MEASURES[pair.y].value(f)];
+    return x === null || y === null ? [] : [{ x, y }];
+  };
+  /** All private industries together, where the pair has a figure for them. */
+  const total = (pair: Pair, p: Profiles): Place | undefined =>
+    pair.x === "jobs" || pair.y === "jobs" ? undefined : place(pair, p.total)[0];
 
   const lower = (name: string) => (name.split(",")[0] ?? name).toLowerCase();
 
@@ -62,19 +73,13 @@
 >
   {#snippet children(profiles: Profiles)}
     {@const pairs = correlate(profiles.industries)}
-    {@const pair = pairs.find((p) => pairKey(p) === selected) ?? pairs[0]}
-    {@const paid = profiles.industries.reduce((s, i) => s + i.jobs, 0)}
+    {@const pair = chosen(pairs)}
     {#if pair}
       {@const sx = MEASURES[pair.x]}
       {@const sy = MEASURES[pair.y]}
-      {@const place = (f: Figures): Place[] => {
-        const [x, y] = [sx.value(f), sy.value(f)];
-        return x === null || y === null ? [] : [{ x, y }];
-      }}
       {@const points = profiles.industries
-        .flatMap((industry) => place(industry).map((at): Point => ({ industry, ...at })))
+        .flatMap((industry) => place(pair, industry).map((at): Point => ({ industry, ...at })))
         .toSorted((a, b) => b.industry.jobs - a.industry.jobs)}
-      {@const cross = pair.x === "jobs" || pair.y === "jobs" ? undefined : place(profiles.total)[0]}
       {@const xDomain = domain(
         pair.x,
         points.map((p) => p.x),
@@ -130,7 +135,7 @@
                 {xDomain}
                 {yDomain}
                 names={labelsOf(profiles.industries)}
-                total={cross}
+                total={total(pair, profiles)}
                 {group}
                 maxJobs={points[0]?.industry.jobs ?? 1}
               />
@@ -139,11 +144,17 @@
         </div>
         <Ladder {pairs} bind:selected />
       </div>
+    {/if}
+  {/snippet}
+  {#snippet notes(profiles: Profiles)}
+    {@const pair = chosen(correlate(profiles.industries))}
+    {@const paid = profiles.industries.reduce((s, i) => s + i.jobs, 0)}
+    {#if pair}
       <p class="text-sm text-secondary">
         {pair.x === "hours" && pair.y === "pay"
           ? "The dashed curves are weekly pay, hours times hourly pay: bubbles up and to the right earn several times as much a week as those down and to the left."
           : "Hover a bubble for all of an industry's figures."}
-        {cross ? "The cross is all private industries together." : ""}
+        {total(pair, profiles) ? "The cross is all private industries together." : ""}
       </p>
     {/if}
     <p class="text-xs text-secondary">

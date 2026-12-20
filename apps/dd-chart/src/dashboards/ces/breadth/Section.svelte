@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ink } from "../../../palette";
   import { MANUFACTURING, PRIVATE } from "../data";
   import { formatJobsChange, formatPercent } from "../format";
   import Frame from "../Frame.svelte";
@@ -52,7 +53,7 @@
     };
     const tail =
       industry === PRIVATE
-        ? `Since ${String(RECENT_FROM)} (orange) the index has hugged 50, a level otherwise seen only around recessions.`
+        ? `Since ${String(RECENT_FROM)} (yellow) the index has hugged 50, a level otherwise seen only around recessions.`
         : `Manufacturing's index is under 50 in ${below(MANUFACTURING)} of months, total private's in ${below(PRIVATE)}: the sector shrank over these years.`;
     return `The dots climb from lower left to upper right: a big month is a broad one. The shaded corner holds the months jobs rose while most industries cut. 2020 breaks the scale: the swing runs off both edges. ${tail}`;
   }
@@ -112,11 +113,13 @@
     <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
       {#each LEGEND as { period, label } (period)}
         <span class="inline-flex items-center gap-1.5">
-          <span class="size-2 rounded-full" style:background-color={PAINT[period]}></span>{label}
+          <span class="size-2 rounded-full border border-ink" style:background-color={PAINT[period]}
+          ></span>{label}
         </span>
       {/each}
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full border-[1.5px]" style:border-color={PAINT.recent}></span>
+        <span class="size-2 rounded-full border border-ink" style:background-color={ink.light}
+        ></span>
         preliminary
       </span>
     </div>
@@ -134,6 +137,8 @@
         <Scatter {months} {span} scale={scaleOf(months, span)} {noun} bind:hovered />
       </div>
     </div>
+  {/snippet}
+  {#snippet notes(breadth: Breadth)}
     <p class="text-sm text-secondary">{caption(breadth)}</p>
     <p class="text-xs text-secondary">
       The 1-, 3- and 6-month indexes are seasonally adjusted; BLS publishes the 12-month one
@@ -149,7 +154,7 @@
         "Months jobs rose",
         "… with index under 50",
       ]}
-      rows={years(months)}
+      rows={years(breadth[industry])}
     />
   {/snippet}
 </Frame>

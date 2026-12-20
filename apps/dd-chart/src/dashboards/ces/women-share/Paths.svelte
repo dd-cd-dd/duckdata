@@ -6,10 +6,10 @@
   import { BASE, type Lines, type Sector } from "./model";
 
   // Each supersector's path through (women's share inside it, its share of all jobs), year by year:
-  // grey up to BASE, orange after. Across is change inside an industry, up and down is the mix.
+  // grey up to BASE, yellow after. Across is change inside an industry, up and down is the mix.
   let { lines }: { lines: Lines } = $props();
 
-  const RED = palette.categorical[2];
+  const YELLOW = palette.categorical[1];
   const id = $props.id();
   let width = $state(0);
   const height = 400;
@@ -145,7 +145,7 @@
           cx="4"
           cy="4"
           r="2.5"
-          fill={ink.surface}
+          fill={ink.light}
           stroke={ink.mixed}
           stroke-width="1.5"
         /></svg
@@ -153,11 +153,12 @@
     >
     <span class="inline-flex items-center gap-1.5"
       ><svg width="22" height="8"
-        ><line x1="1" x2="21" y1="4" y2="4" stroke={RED} stroke-width="2" /><circle
+        ><line x1="1" x2="21" y1="4" y2="4" stroke={YELLOW} stroke-width="2" /><circle
           cx="18"
           cy="4"
           r="3.5"
-          fill={RED}
+          fill={YELLOW}
+          stroke={ink.primary}
         /></svg
       >{BASE} to {lines.years[last]}</span
     >
@@ -219,7 +220,7 @@
         <path
           d={path(s, lines.base, last)}
           fill="none"
-          stroke={RED}
+          stroke={YELLOW}
           stroke-width={2}
           stroke-linejoin="round"
         />
@@ -227,7 +228,7 @@
           cx={x(s.shares[0] ?? 0)}
           cy={y(s.weights[0] ?? 0)}
           r={2.5}
-          fill={ink.surface}
+          fill={ink.light}
           stroke={ink.mixed}
           stroke-width={1.5}
         />
@@ -236,17 +237,8 @@
           cy={y(s.weights[lines.base] ?? 0)}
           r={3}
           fill={ink.mixed}
-          stroke={ink.surface}
-          stroke-width={1}
         />
-        <circle
-          cx={end(s)[0]}
-          cy={end(s)[1]}
-          r={4}
-          fill={RED}
-          stroke={ink.surface}
-          stroke-width={2}
-        />
+        <circle cx={end(s)[0]} cy={end(s)[1]} r={4} fill={YELLOW} stroke={ink.primary} />
       </g>
     {/each}
     <g font-size={11} fill={ink.primary}>

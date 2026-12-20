@@ -46,10 +46,10 @@
     <RadioGroup label="Years" options={ERAS} bind:value={era} />
   {/snippet}
   {#snippet children(seasons: Seasons)}
+    <Chart {seasons} />
+  {/snippet}
+  {#snippet notes(seasons: Seasons)}
     {@const all = [seasons.total, ...seasons.bigger, ...seasons.smaller]}
-    <div class="on-black">
-      <Chart {seasons} />
-    </div>
     <p class="text-sm text-secondary">
       The rows add up to total nonfarm. Those that peak in summer (building, recreation, hotels)
       come first, then December's (shops, delivery), then the school year's, which empties in July.

@@ -49,6 +49,16 @@
     }
     return out;
   });
+  /** The black fields behind the cells: one for each run of rows, so headings stay on the ground. */
+  const fields = $derived(
+    lines.reduce<{ readonly y: number; readonly rows: number }[]>((runs, line, i) => {
+      const run = runs.at(-1);
+      if (line.kind === "head") return runs;
+      return run === undefined || lines[i - 1]?.kind === "head"
+        ? [...runs, { y: line.y, rows: 1 }]
+        : [...runs.slice(0, -1), { y: run.y, rows: run.rows + 1 }];
+    }, []),
+  );
   const rows = $derived(lines.flatMap((l) => (l.kind === "row" ? [l] : [])));
   const widest = $derived(Math.max(...rows.map((l) => l.sector.swingJobs)));
 
@@ -118,6 +128,15 @@
   <Key label="Unadjusted against adjusted jobs:" />
 
   <div class="relative" bind:clientWidth={width}>
+    {#each fields as field (field.y)}
+      <div
+        class="on-black absolute rounded-none p-0"
+        style:left="{labelWidth}px"
+        style:right="{swingWidth}px"
+        style:top="{field.y - GAP}px"
+        style:height="{field.rows * (ROW + GAP) + GAP}px"
+      ></div>
+    {/each}
     <!-- An ARIA grid: rows are display: contents, so their cells sit in the one CSS grid. -->
     <div
       role="grid"
@@ -127,7 +146,7 @@
         ? undefined
         : `${uid}-${String(active.row)}-${String(active.col)}`}
       tabindex="0"
-      class="grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      class="relative grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       style:grid-template-columns="{labelWidth}px repeat(12, minmax(0, 1fr)) {swingWidth}px"
       onpointerleave={() => (active = undefined)}
       {onkeydown}
@@ -142,13 +161,13 @@
           <span class="font-semibold">{label(seasons.total)}</span>, change from the month before
           <span class="mt-1 flex flex-wrap gap-x-3 text-secondary">
             <span class="inline-flex items-center gap-1"
-              ><span class="inline-block size-2.5 rounded-[2px]" style:background-color={ink.mixed}
+              ><span
+                class="inline-block size-2.5 border border-ink"
+                style:background-color={ink.light}
               ></span>unadjusted</span
             >
             <span class="inline-flex items-center gap-1"
-              ><span
-                class="inline-block size-2.5 rounded-[2px]"
-                style:background-color={ink.primary}
+              ><span class="inline-block size-2.5" style:background-color={ink.primary}
               ></span>adjusted, as in the news</span
             >
           </span>
@@ -173,7 +192,7 @@
                   fill={on ? ink.wash : "transparent"}
                   onpointerenter={() => (active = { row: 0, col: c })}
                 />
-                {#each [{ v: m.rawChange, fill: ink.mixed, dx: -bar - 1 }, { v: m.adjustedChange, fill: ink.primary, dx: 1 }] as b (b.fill)}
+                {#each [{ v: m.rawChange, fill: ink.light, dx: -bar - 1 }, { v: m.adjustedChange, fill: ink.primary, dx: 1 }] as b (b.fill)}
                   <rect
                     class="pointer-events-none"
                     x={x + b.dx}
@@ -181,6 +200,7 @@
                     width={bar}
                     height={Math.max(1, Math.abs(y(b.v) - y(0)))}
                     fill={b.fill}
+                    stroke={bar < 4 ? "none" : ink.primary}
                   />
                 {/each}
                 {#if marked === c}
@@ -258,7 +278,7 @@
                 aria-label="{MONTHS[c]}: {formatChange(m.gap)}"
                 class="h-[22px] rounded-[2px]"
                 style:background-color={diverging(m.gap)}
-                style:outline={on && active?.col === c ? `2px solid ${ink.primary}` : "none"}
+                style:outline={on && active?.col === c ? `2px solid ${ink.light}` : "none"}
                 onpointerenter={() => (active = { row: line.at, col: c })}
               ></span>
             {/each}

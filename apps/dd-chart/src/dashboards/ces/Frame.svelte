@@ -27,7 +27,7 @@
     /** The chart, with its key. */
     children: Snippet<[T]>;
     /** What reads outside the chart: the reading notes and the table view. */
-    notes?: Snippet<[T]>;
+    notes: Snippet<[T]>;
   } = $props();
 
   let shown = $state.raw<{ readonly load: Promise<T>; readonly data: T }>();
@@ -47,7 +47,8 @@
 </script>
 
 <section class="space-y-3">
-  <div class="chart-ground space-y-3">
+  <!-- LayerChart rings its axis labels in surface-100, which is white unless it is told the ground. -->
+  <div class="chart-ground space-y-3" style:--color-surface-100="var(--page)">
     <header>
       <h2 class="text-lg font-semibold">{title}</h2>
       <p class="text-sm text-secondary">{deck}</p>
@@ -72,7 +73,7 @@
       </div>
     {/if}
   </div>
-  {#if notes && shown !== undefined && failed?.load !== load}
+  {#if shown !== undefined && failed?.load !== load}
     <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>
       {@render notes(shown.data)}
     </div>

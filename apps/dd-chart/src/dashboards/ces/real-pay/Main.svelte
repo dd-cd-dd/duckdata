@@ -13,8 +13,8 @@
   type Measure = "weekly" | "hourly" | "hours";
   const COLOR: Readonly<Record<Measure, string>> = {
     weekly: palette.categorical[0],
-    hourly: palette.categorical[2],
-    hours: palette.categorical[3],
+    hourly: palette.categorical[1],
+    hours: palette.categorical[2],
   };
   const SERIES: readonly { readonly key: Measure; readonly label: string }[] = [
     { key: "weekly", label: "Weekly pay" },
@@ -97,7 +97,7 @@
         {#each [trough, ...(regained ? [regained] : [])] as mark, i (mark.year)}
           {@const cx = xs(mark.year)}
           {@const cy = ys(value(mark, "hourly"))}
-          <circle {cx} {cy} r="4" fill={COLOR.hourly} stroke={ink.surface} stroke-width="2" />
+          <circle {cx} {cy} r="4" fill={COLOR.hourly} stroke={ink.primary} />
           <text
             x={i === 0 ? cx : cx - 8}
             y={i === 0 ? cy + 16 : cy - 8}
@@ -143,8 +143,7 @@
               cy={ys(value(hovered, s.key))}
               r="4"
               fill={COLOR[s.key]}
-              stroke={ink.surface}
-              stroke-width="2"
+              stroke={ink.primary}
               pointer-events="none"
             />
           {/each}

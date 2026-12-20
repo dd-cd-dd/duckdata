@@ -66,31 +66,36 @@
   {takeaway}
 >
   {#snippet children(pay: RealPay)}
-    {@const lines = sectorLines(pay)}
     <Main {pay} />
     <h3 class="pt-4 text-sm font-semibold">
       By supersector: real weekly pay, {pay.base.year} to {pay.last.year}
     </h3>
-    <p class="text-sm">{lines.lead}</p>
+    <p class="text-sm">{sectorLines(pay).lead}</p>
     <div
       class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
       role="group"
       aria-label="Key"
     >
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2.5 rounded-full border-[1.5px]" style:border-color={ink.mixed}></span>
+        <span class="size-2.5 rounded-full border border-ink" style:background-color={ink.light}
+        ></span>
         {pay.base.year}
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2.5 rounded-full" style:background-color={palette.categorical[0]}></span>
+        <span
+          class="size-2.5 rounded-full border border-ink"
+          style:background-color={palette.categorical[0]}
+        ></span>
         {pay.last.year}
       </span>
       <span class="text-secondary">dot area: share of production jobs</span>
       <span class="text-secondary">100 = total private's {pay.base.year} week</span>
     </div>
     <Sectors {pay} />
+  {/snippet}
+  {#snippet notes(pay: RealPay)}
     <p class="text-sm text-secondary">
-      Supersectors run from the largest gain to the largest loss.{lines.shift}
+      Supersectors run from the largest gain to the largest loss.{sectorLines(pay).shift}
     </p>
     <p class="text-xs text-secondary">
       Annual averages, deflated by the CPI-W into 1982–84 dollars. Average earnings are payroll

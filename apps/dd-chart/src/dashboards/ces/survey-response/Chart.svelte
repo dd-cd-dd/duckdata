@@ -1,16 +1,18 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, palette } from "../../../palette";
+  import { ink, labelInk, palette } from "../../../palette";
   import { formatMonth, formatPoints } from "../format";
   import Tip from "../Tip.svelte";
   import { pct, yearOf, type Measure, type Month, type Rate, type Survey } from "./model";
 
   let { survey }: { survey: Survey } = $props();
 
-  const BLUE = palette.categorical[0];
-  const RED = palette.categorical[2];
-  /** Fill opacity of the area up to each closing: what the first print rests on is darkest. */
-  const SHADE: Readonly<Record<"c1" | "c2" | "c3", number>> = { c1: 1, c2: 0.45, c3: 0.2 };
+  /** The closings in order, as steps of one ramp: what the first print rests on is darkest. */
+  const STEP: Readonly<Record<"c1" | "c2" | "c3", string>> = {
+    c1: palette.sequential.discrete(5),
+    c2: palette.sequential.discrete(8),
+    c3: palette.sequential.discrete(12),
+  };
 
   let width = $state(0);
   const pad = { left: 40, right: 44, top: 12 };
@@ -97,9 +99,9 @@
     return vs.reduce((a, b) => a + b, 0) / Math.max(1, vs.length);
   };
   const labels = $derived([
-    { text: "In hand at the first print", y: avg("c1") / 2, fill: palette.marker_color },
-    { text: "+ by the first revision", y: (avg("c1") + avg("c2")) / 2, fill: ink.primary },
-    { text: "+ by the second revision", y: (avg("c2") + avg("c3")) / 2, fill: ink.primary },
+    { text: "In hand at the first print", y: avg("c1") / 2, on: STEP.c1 },
+    { text: "+ by the first revision", y: (avg("c1") + avg("c2")) / 2, on: STEP.c2 },
+    { text: "+ by the second revision", y: (avg("c2") + avg("c3")) / 2, on: STEP.c3 },
   ]);
   const yearTicks = $derived.by(() => {
     const step = width < 760 ? 10 : 5;
@@ -194,7 +196,6 @@
       {onkeydown}
     >
       {#each [0, 25, 50, 75, 100] as t (t)}
-        <line x1={pad.left} x2={x(last + 1)} y1={yTop(t)} y2={yTop(t)} stroke={ink.hairline} />
         <text
           x={pad.left - 6}
           y={yTop(t)}
@@ -203,28 +204,41 @@
           class="fill-secondary text-[11px] tabular-nums">{t}%</text
         >
       {/each}
-      {#each areas as a (a.key)}
-        <path d={a.d} fill={BLUE} fill-opacity={SHADE[a.key]} />
-      {/each}
-      <path
-        d={monthly}
-        fill="none"
-        stroke={ink.primary}
-        stroke-opacity="0.4"
-        stroke-width="1"
-        stroke-linejoin="round"
-      />
-      {#each labels as l (l.text)}
-        <text
-          x={x(first + 18)}
-          y={yTop(l.y)}
-          dy="0.32em"
-          fill={l.fill}
-          class="text-[11px] font-medium">{l.text}</text
-        >
-      {/each}
+      <g class="on-black text-[11px]">
+        <rect
+          x={pad.left}
+          y={top.y0}
+          width={x(last + 1) - pad.left}
+          height={top.y1 - top.y0}
+          fill={ink.surface}
+        />
+        {#each [0, 25, 50, 75, 100] as t (t)}
+          <line x1={pad.left} x2={x(last + 1)} y1={yTop(t)} y2={yTop(t)} stroke={ink.hairline} />
+        {/each}
+        {#each areas as a (a.key)}
+          <path d={a.d} fill={STEP[a.key]} />
+        {/each}
+        <path
+          d={monthly}
+          fill="none"
+          stroke={ink.primary}
+          stroke-opacity="0.7"
+          stroke-width="1"
+          stroke-linejoin="round"
+        />
+        {#each labels as l (l.text)}
+          <text
+            x={x(first + 18)}
+            y={yTop(l.y)}
+            dy="0.32em"
+            fill={labelInk(l.on)}
+            paint-order="stroke"
+            stroke={l.on}
+            stroke-width="3"
+            class="font-medium">{l.text}</text
+          >
+        {/each}
 
-      <g class="text-[11px]">
         <circle
           cx={x(survey.peak.index + 0.5)}
           cy={yTop(survey.peak.pct)}
@@ -237,19 +251,35 @@
           x={x(survey.peak.index + 0.5)}
           y={yTop(survey.peak.pct) + 22}
           text-anchor="middle"
-          fill={ink.surface}
+          fill={labelInk(STEP.c1)}
+          paint-order="stroke"
+          stroke={STEP.c1}
+          stroke-width="3"
           class="font-medium"
         >
           {yearOf(survey.peak.index)} peak: {pct(survey.peak.pct)}
         </text>
+        <!-- With room, at the top of the field, clear of the bands on either side of the dip. -->
+        {#if width >= 760}
+          <line
+            x1={x(survey.sag.index + 0.5)}
+            x2={x(survey.sag.index + 0.5)}
+            y1={yTop(100) + 28}
+            y2={yTop(survey.sag.pct) - 2}
+            stroke={ink.axis}
+          />
+        {/if}
         <text
           x={x(survey.sag.index + 0.5)}
-          y={yTop(survey.sag.pct) - 24}
+          y={width >= 760 ? yTop(100) + 11 : yTop(survey.sag.pct) - 24}
+          paint-order="stroke"
+          stroke={ink.surface}
+          stroke-width="3"
           text-anchor="middle"
           fill={ink.secondary}
         >
           <tspan>Even the final count</tspan>
-          <tspan x={x(survey.sag.index + 0.5)} dy="13"
+          <tspan x={x(survey.sag.index + 0.5)} dy="12"
             >sagged: {pct(survey.sag.pct)}, {yearOf(survey.sag.index)}</tspan
           >
         </text>
@@ -258,16 +288,16 @@
             >{formatMonth(u)}: no first print</text
           >
         {/each}
-        <text
-          x={x(survey.recent.index + 1) + 4}
-          y={yTop(survey.recent.pct)}
-          dy="0.32em"
-          fill={ink.primary}
-          class="font-medium tabular-nums"
-        >
-          {Math.round(survey.recent.pct)}%
-        </text>
       </g>
+      <text
+        x={x(survey.recent.index + 1) + 4}
+        y={yTop(survey.recent.pct)}
+        dy="0.32em"
+        fill={ink.primary}
+        class="text-[11px] font-medium tabular-nums"
+      >
+        {Math.round(survey.recent.pct)}%
+      </text>
 
       <!-- Bottom panel: the response rate, its own measure, on its own axis. -->
       {#each yBottom.ticks(4) as t (t)}
@@ -295,7 +325,13 @@
       <text x={pad.left} y={bottom.y0 + 34} class="fill-secondary text-[11px]"
         >refusals counted, at the final closing</text
       >
-      <path d={response} fill="none" stroke={RED} stroke-width="2" stroke-linejoin="round" />
+      <path
+        d={response}
+        fill="none"
+        stroke={ink.primary}
+        stroke-width="2"
+        stroke-linejoin="round"
+      />
       <text
         x={x(last + 1) + 4}
         y={yBottom(survey.responseRecent.pct)}
@@ -318,30 +354,26 @@
 
       {#if hovered !== undefined}
         {@const cx = x(hovered.index + 0.5)}
-        <line
-          x1={cx}
-          x2={cx}
-          y1={top.y0}
-          y2={bottom.y1}
-          stroke={ink.primary}
-          stroke-opacity="0.5"
-        />
-        {#each ["c1", "c2", "c3"] as const as k (k)}
-          {@const v = num(hovered.rates[k])}
-          {#if v !== undefined}
-            <circle
-              {cx}
-              cy={yTop(v)}
-              r="3"
-              fill={ink.primary}
-              stroke={ink.surface}
-              stroke-width="1.5"
-            />
-          {/if}
-        {/each}
+        <line x1={cx} x2={cx} y1={top.y1} y2={bottom.y1} stroke={ink.axis} />
+        <g class="on-black">
+          <line x1={cx} x2={cx} y1={top.y0} y2={top.y1} stroke={ink.primary} stroke-opacity="0.6" />
+          {#each ["c1", "c2", "c3"] as const as k (k)}
+            {@const v = num(hovered.rates[k])}
+            {#if v !== undefined}
+              <circle
+                {cx}
+                cy={yTop(v)}
+                r="3"
+                fill={ink.primary}
+                stroke={ink.surface}
+                stroke-width="1.5"
+              />
+            {/if}
+          {/each}
+        </g>
         {@const r = num(hovered.rates.rr)}
         {#if r !== undefined}
-          <circle {cx} cy={yBottom(r)} r="3" fill={RED} stroke={ink.surface} stroke-width="1.5" />
+          <circle {cx} cy={yBottom(r)} r="3" fill={ink.primary} />
         {/if}
       {/if}
     </svg>

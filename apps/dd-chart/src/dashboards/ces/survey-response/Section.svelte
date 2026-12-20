@@ -48,6 +48,8 @@
 >
   {#snippet children(survey: Survey)}
     <Chart {survey} />
+  {/snippet}
+  {#snippet notes(survey: Survey)}
     <p class="text-sm text-secondary">
       Areas are 12-month averages: the dark one is what the first print rests on, the lighter bands
       what arrives in time for the revisions a month and two months later. The thin line is each

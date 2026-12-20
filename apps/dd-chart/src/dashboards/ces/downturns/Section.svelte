@@ -66,6 +66,8 @@
 >
   {#snippet children({ series, episodes }: Downturns)}
     <Chart {series} {episodes} bind:active />
+  {/snippet}
+  {#snippet notes({ episodes }: Downturns)}
     <p class="text-sm text-secondary">
       A downturn here is any stretch of at least {MIN_MONTHS_BELOW} months below the last peak. Hover
       a track or a band to pick one out.

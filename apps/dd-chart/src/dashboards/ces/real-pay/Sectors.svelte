@@ -142,16 +142,8 @@
                 fill={ink.mixed}
               />
             {/if}
-            <circle cx={x0} {cy} r={r0} fill={ink.surface} stroke={ink.mixed} stroke-width="1.5" />
-            <circle
-              cx={x1}
-              {cy}
-              r={r1}
-              fill={BLUE}
-              fill-opacity="0.85"
-              stroke={ink.surface}
-              stroke-width="1.5"
-            />
+            <circle cx={x0} {cy} r={r0} fill={ink.light} stroke={ink.primary} />
+            <circle cx={x1} {cy} r={r1} fill={BLUE} stroke={ink.primary} />
             <text
               x={Math.max(x0 + r0, x1 + r1) + 6}
               y={cy}

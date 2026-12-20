@@ -18,17 +18,17 @@
     active: string;
   } = $props();
 
-  // Colour is time: the last downturn, the one before it, and the four before that in a
-  // colour each, and every earlier one grey.
+  // Colour is time, in four steps from dark to light: every downturn but the last six, four of
+  // those six, the one before the last, and the last.
   const RECENT = 6;
   const paint = (i: number): string =>
     i < episodes.length - RECENT
-      ? ink.mixed
+      ? palette.sequential.discrete(5)
       : i === episodes.length - 1
-        ? palette.categorical[2]
+        ? palette.sequential.discrete(14)
         : i === episodes.length - 2
-          ? palette.categorical[0]
-          : palette.categorical[4];
+          ? palette.sequential.discrete(12)
+          : palette.sequential.discrete(8);
   const recent = (i: number): boolean => i >= episodes.length - RECENT;
   const year = (month: number): number => Math.floor(month / 12);
   const legend = $derived(
@@ -60,6 +60,8 @@
   // names for the recent downturns, each over the month it got back to its peak.
   const PLOT_H = 340;
   const ROW = 15;
+  /** How far the black field runs above the plot, so the dots at the peak stay on it. */
+  const RIM = 5;
   const longest = $derived(Math.max(12, ...episodes.map(span)));
   const tx = $derived(
     scaleLinear()
@@ -93,7 +95,7 @@
         return { e, i, x: Math.min(Math.max(x, half), inner - half), dot: x, row, text };
       });
   });
-  const top = $derived(Math.max(1, ...ends.map((l) => l.row + 1)) * ROW + 8);
+  const top = $derived(Math.max(1, ...ends.map((l) => l.row + 1)) * ROW + 8 + RIM);
   const trackH = $derived(top + PLOT_H + pad.bottom);
   const path = (track: readonly TrackPoint[]): string =>
     track
@@ -138,7 +140,7 @@
   }
   const shown = $derived(episodes.find((e) => e.key === active));
   const at = $derived(shown && pointer ? shown.track.find((p) => p.t === pointer?.t) : undefined);
-  // Grey first, then the recent ones, the highlighted one last, so it is drawn on top.
+  // The earliest first, then the recent ones, the highlighted one last, so it is drawn on top.
   const order = $derived(
     episodes
       .map((e, i) => ({ e, i }))
@@ -167,34 +169,45 @@
     >
       <g transform="translate({pad.left},0)">
         {#each sy.ticks(3) as v (v)}
-          <line
-            x1="0"
-            x2={inner}
-            y1={sy(v)}
-            y2={sy(v)}
-            stroke={v === 0 ? ink.axis : ink.hairline}
-          />
           <text x="-6" y={sy(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
             >{v === 0 ? "0" : `${String(v / 1e6)}M`}</text
           >
         {/each}
-        {#each episodes as e, i (e.key)}
-          <rect
-            x={sx(e.peak.month)}
-            y="0"
-            width={Math.max(2, sx(e.end.month) - sx(e.peak.month))}
-            height={STRIP_BASE}
-            fill={paint(i)}
-            fill-opacity={active === e.key ? 0.5 : active === "" ? 0.25 : 0.1}
-            role="presentation"
-            onpointerenter={() => {
-              active = e.key;
-              pointer = undefined;
-            }}
-            onpointerleave={() => (active = "")}
+        <g class="on-black">
+          <rect width={inner} height={STRIP_BASE} fill={ink.surface} />
+          {#each sy.ticks(3) as v (v)}
+            <line
+              x1="0"
+              x2={inner}
+              y1={sy(v)}
+              y2={sy(v)}
+              stroke={v === 0 ? ink.axis : ink.hairline}
+            />
+          {/each}
+          {#each episodes as e, i (e.key)}
+            <rect
+              x={sx(e.peak.month)}
+              y="0"
+              width={Math.max(2, sx(e.end.month) - sx(e.peak.month))}
+              height={STRIP_BASE}
+              fill={paint(i)}
+              fill-opacity={active === e.key ? 0.65 : active === "" ? 0.5 : 0.2}
+              role="presentation"
+              onpointerenter={() => {
+                active = e.key;
+                pointer = undefined;
+              }}
+              onpointerleave={() => (active = "")}
+            />
+          {/each}
+          <path
+            d={level}
+            fill="none"
+            stroke={ink.primary}
+            stroke-width="1.5"
+            pointer-events="none"
           />
-        {/each}
-        <path d={level} fill="none" stroke={ink.primary} stroke-width="1.5" pointer-events="none" />
+        </g>
         {#each decades as m (m)}
           <text
             x={sx(m)}
@@ -210,7 +223,9 @@
     <ul class="flex flex-wrap gap-x-4 gap-y-1 pl-11 text-xs text-secondary">
       {#each legend as entry (entry.text)}
         <li class="inline-flex items-center gap-1.5">
-          <span class="inline-block h-0.5 w-4 rounded" style:background-color={entry.paint}></span>
+          <span class="on-black inline-flex h-3 w-6 items-center rounded-none px-1 py-0"
+            ><span class="h-0.5 w-full" style:background-color={entry.paint}></span></span
+          >
           {entry.text}
         </li>
       {/each}
@@ -238,13 +253,6 @@
       >
         <g transform="translate({pad.left},{top})">
           {#each shares as v (v)}
-            <line
-              x1="0"
-              x2={inner}
-              y1={ty(v)}
-              y2={ty(v)}
-              stroke={v === 0 ? ink.axis : ink.hairline}
-            />
             <text x="-6" y={ty(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
               >{v === 0 ? "peak" : formatChange(v, 0)}</text
             >
@@ -261,14 +269,14 @@
             <line
               x1={l.dot}
               x2={l.dot}
-              y1={ty(l.e.track.at(-1)?.share ?? 0)}
-              y2={-l.row * ROW - 4}
+              y1={-RIM}
+              y2={-l.row * ROW - RIM - 4}
               stroke={ink.axis}
               opacity={active === "" || active === l.e.key ? 1 : 0.3}
             />
             <text
               x={l.x}
-              y={-l.row * ROW - 7}
+              y={-l.row * ROW - RIM - 7}
               text-anchor="middle"
               {...LABEL}
               font-weight={active === l.e.key ? 600 : 500}
@@ -276,44 +284,66 @@
               opacity={active === "" || active === l.e.key ? 1 : 0.3}>{l.text}</text
             >
           {/each}
-          {#each order as { e, i } (e.key)}
-            {@const on = active === e.key}
-            {@const end = e.track.at(-1)}
-            <g
-              opacity={active === "" || on ? 1 : 0.2}
-              class="motion-safe:transition-opacity motion-safe:duration-150"
-            >
-              <path
-                d={path(e.track)}
-                fill="none"
-                stroke={paint(i)}
-                stroke-width={on ? 3 : recent(i) ? 2 : 1.25}
-                stroke-linejoin="round"
-                stroke-dasharray={e.regained ? undefined : "4 3"}
+          <g class="on-black">
+            <rect y={-RIM} width={inner} height={PLOT_H + RIM} fill={ink.surface} />
+            {#each shares as v (v)}
+              <line
+                x1="0"
+                x2={inner}
+                y1={ty(v)}
+                y2={ty(v)}
+                stroke={v === 0 ? ink.axis : ink.hairline}
               />
-              {#if e.regained && end}
-                <circle
-                  cx={tx(end.t)}
-                  cy={ty(end.share)}
-                  r={recent(i) || on ? 4 : 2.5}
-                  fill={paint(i)}
-                  stroke={ink.surface}
-                  stroke-width="1.5"
+            {/each}
+            {#each ends as l (l.e.key)}
+              <line
+                x1={l.dot}
+                x2={l.dot}
+                y1={ty(l.e.track.at(-1)?.share ?? 0)}
+                y2={-RIM}
+                stroke={ink.axis}
+                opacity={active === "" || active === l.e.key ? 1 : 0.3}
+              />
+            {/each}
+            {#each order as { e, i } (e.key)}
+              {@const on = active === e.key}
+              {@const end = e.track.at(-1)}
+              <g
+                opacity={active === "" || on ? 1 : 0.2}
+                class="motion-safe:transition-opacity motion-safe:duration-150"
+              >
+                <path
+                  d={path(e.track)}
+                  fill="none"
+                  stroke={paint(i)}
+                  stroke-width={on ? 3 : recent(i) ? 2 : 1.25}
+                  stroke-linejoin="round"
+                  stroke-dasharray={e.regained ? undefined : "4 3"}
                 />
-              {/if}
-            </g>
-          {/each}
-          {#if at}
-            <circle
-              cx={tx(at.t)}
-              cy={ty(at.share)}
-              r="4"
-              fill={ink.surface}
-              stroke={ink.primary}
-              stroke-width="2"
-              pointer-events="none"
-            />
-          {/if}
+                {#if e.regained && end}
+                  <circle
+                    cx={tx(end.t)}
+                    cy={ty(end.share)}
+                    r={recent(i) || on ? 4 : 2.5}
+                    fill={paint(i)}
+                    stroke={ink.surface}
+                    stroke-width="1.5"
+                  />
+                {/if}
+              </g>
+            {/each}
+            {#if at}
+              <circle
+                cx={tx(at.t)}
+                cy={ty(at.share)}
+                r="4"
+                fill={ink.surface}
+                stroke={ink.primary}
+                stroke-width="2"
+                pointer-events="none"
+              />
+            {/if}
+          </g>
         </g>
       </svg>
       <input

@@ -72,7 +72,7 @@
     <g font-size={11} fill={ink.secondary} class="tabular-nums">
       {#if x0 < x(0) && x(0) < x1}
         <!-- Jobs rose, yet fewer than half of industries added: the quadrant the question is about. -->
-        <rect x={x(0)} y={y(50)} width={x1 - x(0)} height={y(0) - y(50)} fill={ink.wash} />
+        <rect x={x(0)} y={y(50)} width={x1 - x(0)} height={y(0) - y(50)} fill={ink.track} />
       {/if}
       {#each [0, 25, 50, 75, 100] as v (v)}
         <line
@@ -108,10 +108,10 @@
         cx={px(m)}
         cy={y(m.index[span])}
         r={m.period === "other" ? 3 : 3.5}
-        fill={m.preliminary ? ink.surface : paint}
+        fill={m.preliminary ? ink.light : paint}
         fill-opacity={m.period === "other" && !m.preliminary ? 0.45 : 1}
-        stroke={m.preliminary ? paint : ink.surface}
-        stroke-width={m.preliminary ? 1.5 : 0.75}
+        stroke={m.period === "other" ? "none" : ink.primary}
+        stroke-width={m.preliminary ? 1.25 : 0.75}
       />
     {/each}
     {#if at}
