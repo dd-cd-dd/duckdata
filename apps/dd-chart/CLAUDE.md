@@ -1,33 +1,30 @@
 To see and drive a page in headless Chromium, use `node scripts/browser.ts` (path from the repo root, runs from any cwd): screenshots, click/hover sequences, eval, console errors, raw Playwright via --js/--script and a kept-alive page via serve/--session, e.g. `node scripts/browser.ts 127.0.0.1:5180/#/lake --wait-idle --idle-ms 1500 --shot /tmp/lake.png`; read its `--help` first.
 
-Choose a chart's colour scale by its data:
+Choosing a colour - take all that apply
 
 ```
-Ordered Data
-├── Has a central value                    -> light colours for centre value
-│   ├── All values diverge from / converge to it
-│   │   ├── Small variations matter        -> Diverging, continuous
-│   │   └── Small variations don't matter  -> Diverging, binned
-│   └── Not all of them
-│       ├── Small variations matter        -> Multi-sequential, continuous
-│       └── Small variations don't matter  -> Multi-sequential, binned
-└── No central value                       -> dark colours for high values
-    ├── Periodic
-    │   ├── Small variations matter        -> Cyclic, continuous
-    │   └── Small variations don't matter  -> Cyclic, binned
-    └── Not periodic
-        ├── Small variations matter        -> Sequential, continuous
-        └── Small variations don't matter  -> Sequential, binned
+Ordered data where …
+├── values are periodic (angle, time of day, month)      -> cyclic scale
+├── values are not periodic
+│   ├── there is a central value
+│   │   ├── values deviate from a neutral reference      -> diverging, light at centre
+│   │   │   └── most values fall on one side of it       -> asymmetric diverging
+│   │   └── two regimes meet at a critical threshold     -> multi-sequential,
+│   │                                                       abrupt change at threshold
+│   └── there is no central value                        -> sequential, dark = high
+├── small differences matter                             -> continuous
+└── small differences don't matter                       -> binned (≈3–7 steps)
 
-Categorical Data
-├── Categories have natural colours
-│   ├── Several share a colour             -> avoid that colour
-│   └── Each colour is unique              -> use that colour
-├── Repeated across charts                 -> same colours on all charts
-└── More than five categories
-    ├── All equally important
-    │   └── All need to be shown
-    │       ├── Yes                        -> cyclic
-    │       └── No                         -> grey some out
-    └── Not equally important              -> exclude some
+Categorical data where …
+├── the categories have a natural order                  -> wrong tree. Go back to
+│                                                           Ordered data, binned
+└── the categories have no natural order
+    ├── they appeared on earlier charts                  -> use previous mappings
+    ├── this is the only or first chart                  -> use the first N colours
+    ├── some have natural colours                        -> use those instead
+    │   └── several share the same natural colour        -> give it to the most important
+    └── there are more than 5
+        ├── some matter more than others                 -> highlight those, grey the rest
+        ├── all matter equally                           -> small multiples / direct labels / position
+        └── there is a long tail of minor ones           -> group into "Other"
 ```
