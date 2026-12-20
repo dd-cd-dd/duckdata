@@ -343,6 +343,9 @@
                   stroke-width={0.75}
                   stroke-linejoin="round"
                 />
+                {#if row.paint.raw}
+                  <path {d} fill={HATCH.url} />
+                {/if}
               {/each}
               <line
                 x1={x(plot(row, row.stats.p10))}
@@ -382,6 +385,9 @@
                   stroke={INK.primary}
                   stroke-width={0.75}
                 />
+                {#if row.paint.raw}
+                  <circle cx={x(p.x)} cy={cy + (p.dy * band) / 2} r={3.125} fill={HATCH.url} />
+                {/if}
               {/each}
             {/if}
           {/each}
