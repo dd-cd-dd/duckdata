@@ -36,15 +36,14 @@
     </ul>
   {/if}
   {#await load}
-    <p
-      class="grid place-items-center rounded border border-(--rule) text-sm"
-      style:height="{height}px"
-    >
+    <p class="grid place-items-center rounded bg-wash text-sm" style:height="{height}px">
       Loading…
     </p>
   {:then data}
     {@render children(data)}
   {:catch error}
-    <p class="text-sm">Could not read the data: {String(error)}</p>
+    <p class="on-white rounded px-2 py-1 text-sm text-red-700">
+      Could not read the data: {String(error)}
+    </p>
   {/await}
 </figure>

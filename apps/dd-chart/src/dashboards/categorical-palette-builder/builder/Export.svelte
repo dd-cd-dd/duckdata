@@ -34,7 +34,7 @@
       >
     </dt>
     <dd>
-      <pre class="overflow-x-auto border border-(--rule) p-2 font-mono text-xs">{text}</pre>
+      <pre class="overflow-x-auto border border-axis p-2 font-mono text-xs">{text}</pre>
     </dd>
   </div>
 {/snippet}

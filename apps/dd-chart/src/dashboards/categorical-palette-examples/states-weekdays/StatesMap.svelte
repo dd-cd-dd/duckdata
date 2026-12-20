@@ -2,6 +2,7 @@
   import { geoAlbersUsa, geoPath } from "d3-geo";
   import { Chart, Svg, Tooltip } from "layerchart";
   import { GeoPath } from "layerchart/geo";
+  import { ink, labelInk } from "../../../palette";
   import { palette } from "../../palette/palette.svelte";
   import { TIP } from "../../palette/tooltip";
   import { REMAINDERS, type State } from "./load";
@@ -19,8 +20,9 @@
     ["FL", 0.14],
     ["LA", -0.14],
   ]);
+  /** A state without a salary is blank: white under dark ink, black under light. */
   const fill = ({ salary }: State) =>
-    (salary.published ? palette.colors[salary.remainder] : undefined) ?? palette.page;
+    (salary.published ? palette.colors[salary.remainder] : undefined) ?? labelInk(palette.ink);
 </script>
 
 <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -35,7 +37,8 @@
   {/each}
   {#if missing.length > 0}
     <li class="flex items-center gap-1.5">
-      <span class="size-3 rounded-sm border border-(--ink)"></span>
+      <span class="size-3 rounded-sm border border-ink" style:background={labelInk(palette.ink)}
+      ></span>
       Not published ({missing.map((s) => s.name).join(", ")})
     </li>
   {/if}
@@ -62,8 +65,8 @@
           <GeoPath
             geojson={state.shape}
             fill={fill(state)}
-            stroke={state.salary.published ? "var(--page)" : "var(--ink)"}
-            strokeWidth={1}
+            stroke={ink.primary}
+            strokeWidth={0.75}
             onpointermove={(e: PointerEvent) => {
               context.tooltip.show(e, state);
             }}
@@ -76,7 +79,7 @@
           <GeoPath
             geojson={hovered.shape}
             fill="none"
-            stroke="var(--ink)"
+            stroke={ink.primary}
             strokeWidth={2}
             pointer-events="none"
           />
@@ -92,7 +95,7 @@
               dy="0.35em"
               text-anchor="middle"
               font-size="11"
-              fill="var(--ink)"
+              fill={ink.primary}
               pointer-events="none">{abbr}</text
             >
           {/if}

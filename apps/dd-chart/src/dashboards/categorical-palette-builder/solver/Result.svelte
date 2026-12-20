@@ -107,7 +107,7 @@
           name: "ΔE to the nearest of them",
           value: Math.min(...others.map((other) => deltaE(hex, other))).toFixed(1),
         },
-        { name: "ΔE to the page", value: deltaE(hex, page).toFixed(1) },
+        { name: "ΔE to the background", value: deltaE(hex, page).toFixed(1) },
         { name: "ΔE to font & marker", value: deltaE(hex, ink).toFixed(1) },
         {
           name: "H C L",
@@ -131,7 +131,7 @@
 {#snippet card(colour: Candidate, to: Candidate)}
   {@const { hue, average } = against(colour, to)}
   <label
-    class="relative block cursor-pointer text-center text-xs tabular-nums has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--ink)"
+    class="relative block cursor-pointer text-center text-xs tabular-nums has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
     onpointerenter={({ pointerType }) => {
       if (pointerType === "mouse" && settled) onpoint(colour.hex);
     }}
@@ -151,7 +151,7 @@
       }}
     />
     <span
-      class={["block h-10", colour.hex === found && "outline-2 outline-offset-1 outline-(--ink)"]}
+      class={["block h-10", colour.hex === found && "outline-2 outline-offset-1 outline-ink"]}
       style:background={colour.hex}
     ></span>
     {#if colour === to}
@@ -201,7 +201,7 @@
   {:else if waiting === undefined && (filled?.kind === "failed" || filled?.kind === "unfinished")}
     <button
       type="button"
-      class="cursor-pointer border border-(--ink) px-3 py-1 font-semibold"
+      class="cursor-pointer border border-ink px-3 py-1 font-semibold"
       onclick={() => {
         onretry();
         status?.focus();
@@ -226,9 +226,7 @@
             {#each colours as colour (colour.hex)}{@render card(colour, best)}{/each}
             {#each { length: MOST[kind] - colours.length }, i (i)}
               <div class="text-center text-xs">
-                <div
-                  class="flex h-10 items-center justify-center border border-dashed border-(--rule)"
-                >
+                <div class="flex h-10 items-center justify-center border border-dashed border-axis">
                   {#if settled && i === 0}{alternatives === "failed" ? "Failed" : "No more"}{/if}
                 </div>
                 <span class="block">&nbsp;</span><span class="block">&nbsp;</span>
@@ -246,15 +244,12 @@
 
   <table class="w-full tabular-nums">
     <thead>
-      <tr class="border-b border-(--rule) text-left align-bottom">
+      <tr class="border-b border-hairline text-left align-bottom">
         <td></td>
         {#each [{ name: "Taken out", hex: removed }, { name: shown === best?.hex ? "Best" : "Candidate", hex: shown }] as { name, hex }, i (i)}
           <th scope="col" class="w-20 py-1 pl-2 text-right font-normal">
             <span
-              class={[
-                "mb-1 block h-8",
-                hex === undefined && "border border-dashed border-(--rule)",
-              ]}
+              class={["mb-1 block h-8", hex === undefined && "border border-dashed border-axis"]}
               style:background={hex}
             ></span>
             {name}
@@ -265,7 +260,7 @@
     </thead>
     <tbody>
       {#each rows as { name, before, after } (name)}
-        <tr class="border-b border-(--rule)">
+        <tr class="border-b border-hairline">
           <th scope="row" class="py-1 text-left font-normal">{name}</th>
           <td class="py-1 pl-2 text-right whitespace-nowrap">{before}</td>
           <td class="py-1 pl-2 text-right font-semibold whitespace-nowrap">{after}</td>

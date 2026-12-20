@@ -104,10 +104,11 @@
           class={[
             "flex h-24 w-full touch-none items-start justify-between p-2 text-left select-none",
             dragged === swatch.id
-              ? "cursor-grabbing outline-2 outline-offset-2 outline-(--ink)"
+              ? "cursor-grabbing outline-2 outline-offset-2 outline-ink"
               : "cursor-grab",
           ]}
           style:background={swatch.hex}
+          style:color={editor.ink}
           aria-label="Colour {i + 1} of 7, {swatch.hex}: drag or use the arrow keys to move it"
           onpointerdown={(event) => {
             if (event.button === 0) dragged = swatch.id;
@@ -130,7 +131,7 @@
         <label class="flex w-fit cursor-pointer items-center gap-1.5">
           <input
             type="checkbox"
-            class="accent-(--ink)"
+            class="accent-ink"
             checked={swatch.locked}
             onchange={(event) => {
               editor.change(swatch.id, { locked: event.currentTarget.checked });
@@ -147,7 +148,7 @@
             onreplace(swatch.id);
           }}>Replace…</button
         >
-        <p class="border-t border-(--rule) pt-1.5 tabular-nums">
+        <p class="border-t border-hairline pt-1.5 tabular-nums">
           {#if i === 0}
             Average ΔE so far
           {:else}

@@ -83,7 +83,7 @@
 {#snippet number(end: "min" | "max", value: number)}
   <input
     type="number"
-    class="w-14 border border-(--rule) bg-transparent px-1 py-0.5 text-right tabular-nums"
+    class="w-14 border border-axis bg-transparent px-1 py-0.5 text-right tabular-nums"
     aria-label="{name}, {end === 'min' ? 'least' : 'greatest'}"
     min="0"
     max={limit}
@@ -101,7 +101,7 @@
   <abbr class="w-3 font-semibold no-underline" title={name}>{letter}</abbr>
   {@render number("min", min)}
   <div
-    class="relative h-7 min-w-0 flex-1 touch-none border-y border-(--rule)"
+    class="relative h-7 min-w-0 flex-1 touch-none border-y border-hairline"
     role="presentation"
     onpointermove={move}
     onpointerleave={() => {

@@ -93,7 +93,7 @@
     <div class="space-y-3">
       <h3 class="font-semibold">Colour space</h3>
       <select
-        class="w-full border border-(--rule) bg-(--page) px-1 py-1"
+        class="w-full border border-axis bg-page px-1 py-1"
         aria-label="Preset"
         bind:value={presetName}
         onchange={() => {
@@ -126,7 +126,7 @@
         />
       {/each}
       <label class="flex w-fit cursor-pointer items-center gap-1.5">
-        <input type="checkbox" class="accent-(--ink)" bind:checked={colorblind} />
+        <input type="checkbox" class="accent-ink" bind:checked={colorblind} />
         Improve for the colourblind (slow)
       </label>
     </div>
@@ -136,7 +136,7 @@
     <div class="space-y-3">
       <h3 class="font-semibold">Seven colours</h3>
       <select
-        class="w-full border border-(--rule) bg-(--page) px-1 py-1"
+        class="w-full border border-axis bg-page px-1 py-1"
         aria-label="Algorithm"
         bind:value={clustering}
       >
@@ -145,7 +145,7 @@
       </select>
       <button
         type="button"
-        class="w-full cursor-pointer bg-(--ink) px-3 py-1.5 font-semibold text-(--page) disabled:cursor-default disabled:opacity-40"
+        class="w-full cursor-pointer bg-ink px-3 py-1.5 font-semibold text-page disabled:cursor-default disabled:opacity-40"
         disabled={!possible || making || free === 0}
         onclick={make}>{making ? "Making…" : "Make a palette"}</button
       >
@@ -162,7 +162,7 @@
       </p>
       <button
         type="button"
-        class="w-full cursor-pointer border border-(--ink) px-3 py-1.5 font-semibold"
+        class="w-full cursor-pointer border border-ink px-3 py-1.5 font-semibold"
         aria-haspopup="dialog"
         onclick={() => {
           const { swatches, page, ink } = editor;
@@ -170,7 +170,7 @@
           solving = weakest(among, swatches, page, ink)?.swatch.id;
         }}>Fill a missing colour…</button
       >
-      <div class="space-y-2 border-t border-(--rule) pt-3">
+      <div class="space-y-2 border-t border-hairline pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           Font &amp; marker
           <ColourField
@@ -180,9 +180,9 @@
           />
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          Page
+          Chart background
           <ColourField
-            label="Page"
+            label="Chart background"
             value={editor.page}
             onchange={(hex: Hex) => (editor.page = hex)}
           />

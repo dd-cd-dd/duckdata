@@ -6,7 +6,7 @@
 
 <Page
   title="Categorical palette builder"
-  intro="Build a palette of seven colours and see how far apart they are. Everything here follows the palette, its order and the two page colours."
+  intro="Build a palette of seven colours and see how far apart they are. Everything here follows the palette, its order, the chart background and the marker colour."
   other={{ route: "categorical-palette-examples", link: "See the palette on real charts" }}
 >
   <Builder />

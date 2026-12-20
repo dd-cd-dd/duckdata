@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { lightness } from "./colour";
   import { addressOf, palette, type Route } from "./palette.svelte";
 
-  // What the builder and the examples share: the page in the palette's colours, and the way across.
+  // What the builder and the examples share: the chosen colours set for their charts, and the way
+  // across.
   let {
     title,
     intro,
@@ -17,28 +17,15 @@
     children: Snippet;
   } = $props();
 
-  // The two page colours as CSS, on the root so the whole page and LayerChart's tooltips, which are
-  // moved out to the body, take them: LayerChart reads the --color-* ones. Gone with the page.
+  // The chosen background and ink are those of every chart while this page is open: the variables of
+  // main.ts, which get its values back when it closes.
   $effect(() => {
-    const mix = (percent: number) =>
-      `color-mix(in oklab, var(--ink) ${String(percent)}%, var(--page))`;
-    const styles = {
-      "--ink": palette.ink,
-      "--page": palette.page,
-      "--rule": mix(18),
-      "--color-surface-content": "var(--ink)",
-      "--color-primary": "var(--ink)",
-      "--color-surface-100": "var(--page)",
-      "--color-surface-200": mix(8),
-      "--color-surface-300": mix(18),
-      color: "var(--ink)",
-      background: "var(--page)",
-      "color-scheme": lightness(palette.page) < 50 ? "dark" : "light",
-    };
     const { style } = document.documentElement;
-    for (const [name, value] of Object.entries(styles)) style.setProperty(name, value);
+    const chosen = { "--palette-ground": palette.page, "--palette-ink": palette.ink };
+    const before = Object.keys(chosen).map((name) => [name, style.getPropertyValue(name)] as const);
+    for (const [name, value] of Object.entries(chosen)) style.setProperty(name, value);
     return () => {
-      for (const name of Object.keys(styles)) style.removeProperty(name);
+      for (const [name, value] of before) style.setProperty(name, value);
     };
   });
 

@@ -9,7 +9,7 @@ export type Space = Readonly<Record<Axis, readonly [min: number, max: number]>>;
 
 /** iwanthue's slider ends; 134 is past the most vivid colour a screen shows, so it restricts nothing. */
 export const LIMIT: Readonly<Record<Axis, number>> = { h: 360, c: 134, l: 100 };
-/** Holds all seven colours of the duckdata palette, and none as light as its page. */
+/** Holds all seven colours of the duckdata palette, and leaves out the near black and near white. */
 export const START: Space = { h: [0, 360], c: [0, 134], l: [50, 90] };
 
 interface Preset {

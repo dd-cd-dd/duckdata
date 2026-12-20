@@ -35,7 +35,7 @@
         : [`hue ${String(from)}–${String(to)}`]),
       `chroma ${space.c.map(String).join("–")}`,
       `lightness ${space.l.map(String).join("–")}`,
-      ...(fromPage > 0 ? [`at least ${String(fromPage)} ΔE from the page`] : []),
+      ...(fromPage > 0 ? [`at least ${String(fromPage)} ΔE from the background`] : []),
       ...(fromInk > 0 ? [`at least ${String(fromInk)} ΔE from font & marker`] : []),
     ].join("; ");
   });
@@ -63,7 +63,7 @@
       <span class="flex shrink-0 items-center gap-1">
         <input
           type="number"
-          class="w-14 border border-(--rule) bg-transparent px-1 py-0.5 text-right tabular-nums"
+          class="w-14 border border-axis bg-transparent px-1 py-0.5 text-right tabular-nums"
           aria-label="{name}, {unit}"
           {min}
           {max}
@@ -83,7 +83,7 @@
     {#if strip !== undefined}<div class="mx-2 h-2" style:background={strip}></div>{/if}
     <input
       type="range"
-      class="block w-full cursor-pointer accent-(--ink)"
+      class="block w-full cursor-pointer accent-ink"
       aria-label={name}
       aria-valuetext={shown === "" ? "none" : `${shown} ${unit}`}
       {min}
@@ -128,7 +128,7 @@
         <label class="flex cursor-pointer items-center gap-1.5">
           <input
             type="radio"
-            class="accent-(--ink)"
+            class="accent-ink"
             name="solver-average"
             {value}
             checked={parameters.average === value}
@@ -154,7 +154,7 @@
 
   <p class="text-xs">Also: {also}.</p>
 
-  <details class="border-t border-(--rule) pt-3">
+  <details class="border-t border-hairline pt-3">
     <summary class="w-fit cursor-pointer">More restrictions</summary>
     <div class="mt-3 space-y-4">
       <fieldset class="space-y-1">
@@ -163,7 +163,7 @@
           <label class="flex w-fit cursor-pointer items-center gap-1.5">
             <input
               type="radio"
-              class="accent-(--ink)"
+              class="accent-ink"
               name="solver-priority"
               value={kind}
               checked={parameters.priority.kind === kind}

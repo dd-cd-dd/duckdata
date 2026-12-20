@@ -1,6 +1,7 @@
 <script lang="ts">
   import { scaleBand } from "d3-scale";
   import { Axis, Bar, Chart, Circle, Layer, Text, Tooltip } from "layerchart";
+  import { ink, labelInk } from "../../../palette";
   import { palette } from "../../palette/palette.svelte";
   import { TIP } from "../../palette/tooltip";
   import { HIGH, RADIUS, WIDE, type Layout } from "./layout";
@@ -30,7 +31,7 @@
   /** The table's two distances: what each is called, and its value for a colour. */
   const MEASURES = [
     { key: "average", name: "To the others" },
-    { key: "fromPage", name: "To the page" },
+    { key: "fromPage", name: "To the background" },
   ] as const;
   /** The same for all three tables, so a bar's length means the same in each. */
   const longest = $derived(
@@ -62,7 +63,7 @@
 
 <article class="font-chart min-w-0 space-y-3" data-count={count}>
   <h3 class="font-semibold">{count} colours</h3>
-  <div class="border-b border-l border-(--rule)" style:aspect-ratio="{WIDE} / {HIGH}">
+  <div class="border-b border-l border-axis" style:aspect-ratio="{WIDE} / {HIGH}">
     <Chart
       data={marks}
       x="x"
@@ -120,14 +121,14 @@
       <Layer type="svg">
         <Axis
           placement="left"
-          grid={{ stroke: "var(--rule)" }}
+          grid={{ stroke: ink.hairline }}
           ticks={[0, 0.25, 0.5, 0.75, 1]}
           format={(share: number) => `${String(share * 100)}%`}
         />
         {#each marks as mark (mark.name)}
           <Bar data={mark} fill={mark.hex} />
         {/each}
-        <Axis placement="bottom" rule={{ stroke: "var(--ink)" }} />
+        <Axis placement="bottom" rule={{ stroke: ink.primary }} />
       </Layer>
       <Tooltip.Root classes={TIP}>
         {#snippet children({ data }: { data: Mark })}
@@ -138,7 +139,7 @@
   </div>
   <table class="w-full border-collapse text-sm tabular-nums" data-standings>
     <thead>
-      <tr class="border-b border-(--rule) text-left">
+      <tr class="border-b border-hairline text-left">
         <th class="w-8 py-1.5"><span class="sr-only">Colour</span></th>
         {#each MEASURES as { key, name } (key)}
           <th class="w-1/2 py-1.5 pl-2 font-normal" scope="col">{name}, ΔE</th>
@@ -163,22 +164,21 @@
                     style:width="{(standing[key] / longest) * 100}%"
                   ></span>
                   <span
-                    class="absolute inset-y-0 w-px bg-(--ink)"
+                    class="absolute inset-y-0 w-px bg-ink"
                     style:left="{(average / longest) * 100}%"
                   ></span>
                 </span>
                 <span
-                  class={[
-                    "w-10 px-1 text-right",
-                    least && "bg-(--ink) font-semibold text-(--page)",
-                  ]}>{standing[key].toFixed(1)}</span
+                  class={["w-10 px-1 text-right", least && "bg-ink font-semibold"]}
+                  style:color={least ? labelInk(palette.ink) : undefined}
+                  >{standing[key].toFixed(1)}</span
                 >
               </span>
             </td>
           {/each}
         </tr>
       {/each}
-      <tr class="border-y border-(--rule)">
+      <tr class="border-y border-hairline">
         <th class="py-1.5 text-left font-normal" scope="row">Average</th>
         {#each MEASURES as { key } (key)}
           <td class="py-1.5 pr-1 text-right">
@@ -186,7 +186,7 @@
           </td>
         {/each}
       </tr>
-      <tr class="border-b border-(--rule)">
+      <tr class="border-b border-hairline">
         <th class="py-1.5 text-left font-normal" scope="row" colspan="2">
           Average lightness difference
         </th>
@@ -195,7 +195,7 @@
         </td>
       </tr>
       {#if worst}
-        <tr class="border-b border-(--rule)">
+        <tr class="border-b border-hairline">
           <th class="py-1.5 text-left font-normal" scope="row" colspan="2">
             <span class="flex items-center gap-2">
               Closest two: {worst.a.name} and {worst.b.name}

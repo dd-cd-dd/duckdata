@@ -24,7 +24,7 @@
   {#if picker}
     <input
       type="color"
-      class="h-7 w-9 cursor-pointer border border-(--rule) bg-transparent p-0.5"
+      class="h-7 w-9 cursor-pointer border border-axis bg-transparent p-0.5"
       aria-label="{label}, picker"
       {value}
       oninput={(event) => {
@@ -34,7 +34,7 @@
   {/if}
   <input
     type="text"
-    class="w-20 border border-(--rule) bg-transparent px-1 py-0.5 font-mono text-xs"
+    class="w-20 border border-axis bg-transparent px-1 py-0.5 font-mono text-xs"
     aria-label="{label}, hex"
     spellcheck="false"
     {value}

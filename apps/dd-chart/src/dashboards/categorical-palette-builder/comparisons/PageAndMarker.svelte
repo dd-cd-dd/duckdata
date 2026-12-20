@@ -1,10 +1,11 @@
 <script lang="ts">
   import chroma from "chroma-js";
+  import { labelInk } from "../../../palette";
   import { deltaE, lightness, type Hex } from "../../palette/colour";
   import { palette } from "../../palette/palette.svelte";
   import { named, type Named } from "./pairs";
 
-  // Each colour where charts put it: drawn on the page, then under the font and marker colour. Both
+  // Each colour where charts put it: drawn on their background, then under the font and marker colour. Both
   // tables draw the same marks at the same sizes, then the fill again with nothing but its lightness.
   interface Row extends Named {
     /** What the marks are drawn on, and what they are drawn in. */
@@ -90,8 +91,8 @@
   const comparisons = $derived<readonly Comparison[]>([
     {
       key: "page",
-      title: "On the page",
-      text: "Each colour drawn on the page colour, then both as greys of the same lightness.",
+      title: "On the background",
+      text: "Each colour drawn on the chart background, then both as greys of the same lightness.",
       least: { ratio: 3, of: "lines and dots" },
       rows: rowsOf((hex) => ({ behind: palette.page, front: hex })),
     },
@@ -138,7 +139,9 @@
         <strong class="block">{title}</strong>
         {text} Lowest ΔE first. {verdict(comparison)}
       </figcaption>
-      <table class="w-full table-fixed border-collapse text-sm tabular-nums">
+      <table
+        class="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-0.5 text-sm tabular-nums"
+      >
         <thead>
           <tr class="align-bottom text-xs">
             <th class="w-6"><span class="sr-only">Colour</span></th>
@@ -155,7 +158,7 @@
         </thead>
         <tbody>
           {#each rows as row (row.name)}
-            <tr class="border-b-2 border-(--page)" data-colour={row.name}>
+            <tr data-colour={row.name}>
               <th class="p-0 font-normal" scope="row">
                 <span class="block h-10 leading-10" style:background={row.hex}>{row.name}</span>
               </th>
@@ -195,7 +198,9 @@
               {#each ["distance", "lightness"] as const as figure (figure)}
                 {@const least = row[figure] === Math.min(...rows.map((r) => r[figure]))}
                 <td class="p-0 pl-1 text-right">
-                  <span class={["block px-0.5", least && "bg-(--ink) font-semibold text-(--page)"]}
+                  <span
+                    class={["block px-0.5", least && "bg-ink font-semibold"]}
+                    style:color={least ? labelInk(palette.ink) : undefined}
                     >{row[figure].toFixed(1)}</span
                   >
                 </td>

@@ -53,7 +53,7 @@ export interface Parameters {
     | { readonly kind: "weighed"; readonly perDegree: number };
   /** The least distance to each of the other colours. */
   readonly apart: number;
-  /** The least distance to the page and to the ink. */
+  /** The least distance to the chart background and to the ink. */
   readonly fromPage: number;
   readonly fromInk: number;
   /** The least distance between any two of the colours it offers to choose from. */
@@ -69,10 +69,10 @@ export interface Parameters {
  *   whichever is more, up to 25: two near copies among the others do not allow a third.
  * - As much chroma as the dullest of the others, but 30 to 50, or half of the most the space allows.
  *   Most answers lie on this limit.
- * - 15 from the page and the ink, so that none of the colours to choose from is too faint.
+ * - 15 from the background and the ink, so that none of the colours to choose from is too faint.
  *
  * Measured on 78 palettes, each slot taken out in turn, against up to 20, chroma 30 and 10 from the
- * page: a colour is found as often, in 99 of 100 slots. The closest two of the palette end up more
+ * background: a colour is found as often, in 99 of 100 slots. The closest two of the palette end up more
  * than 0.5 closer in 2 of 546 slots and not 31, and the new colour is the dullest of the seven in 9
  * of 100 and not 26. At least 25 whatever the palette finds nothing in a third of the slots, and a
  * limit on the hue takes away the other hues to choose from. A step of 5 degrees gains 0.8 of
@@ -134,7 +134,7 @@ export const NAMES: Readonly<Record<Restriction, string>> = {
   l: "Lightness",
   hueWithin: "At most this far from the hue",
   apart: "At least this far from all six",
-  fromPage: "At least this far from the page",
+  fromPage: "At least this far from the background",
   fromInk: "At least this far from font & marker",
 };
 

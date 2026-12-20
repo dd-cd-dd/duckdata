@@ -1,11 +1,12 @@
 <script lang="ts">
   import { Chart, Circle, Layer, Line, Rect, Text } from "layerchart";
   import { MediaQuery } from "svelte/reactivity";
+  import { ink, labelInk } from "../../../palette";
   import { averageDistance, averageFrom } from "../../palette/colour";
   import { palette } from "../../palette/palette.svelte";
   import { mean, named, pairsOf, standingsOf, type Named } from "./pairs";
 
-  // Where the palette's averages come from: each colour's distances to the others and to the page,
+  // Where the palette's averages come from: each colour's distances to the others and to the background,
   // and what each colour did to the average when it joined. All three charts share one ΔE scale.
   interface Row extends Named {
     /** The bar, in ΔE. */
@@ -101,7 +102,7 @@
               x2={x(tick)}
               y1={0}
               y2={context.height}
-              stroke="var(--rule)"
+              stroke={ink.hairline}
               strokeWidth={1}
             />
             <Text
@@ -130,7 +131,7 @@
                   y={bottom - 16}
                   width={PAD.right - 5}
                   height={18}
-                  fill="var(--ink)"
+                  fill={ink.primary}
                 />
               {/if}
               <Text
@@ -140,7 +141,7 @@
                 textAnchor="end"
                 fontSize={13}
                 font-weight="600"
-                fill={row.value === least ? "var(--page)" : "var(--ink)"}
+                fill={row.value === least ? labelInk(palette.ink) : ink.primary}
                 class="tabular-nums"
               />
             </g>
@@ -150,7 +151,7 @@
             x2={x(average)}
             y1={-4}
             y2={context.height}
-            stroke="var(--ink)"
+            stroke={ink.primary}
             strokeWidth={1.5}
           />
           <Text
@@ -194,8 +195,8 @@
   </figure>
   <figure class="min-w-0 space-y-2">
     <figcaption class="text-sm lg:min-h-20">
-      <strong class="block">Distance to the page</strong>
-      ΔE from the page colour, <span class="font-mono">{palette.page}</span>. A short bar is a
+      <strong class="block">Distance to the background</strong>
+      ΔE from the chart background, <span class="font-mono">{palette.page}</span>. A short bar is a
       colour that fades into it.
     </figcaption>
     {@render rows(toPage, beside.current ? rowHeight : 28)}
@@ -220,7 +221,7 @@
                 x2={context.width}
                 y1={y(tick)}
                 y2={y(tick)}
-                stroke="var(--rule)"
+                stroke={ink.hairline}
                 strokeWidth={1}
               />
               <Text x={-6} y={y(tick) + 4} value={String(tick)} textAnchor="end" fontSize={11} />
@@ -264,11 +265,11 @@
                   x2={band * (i + 0.5)}
                   y1={y(last.average)}
                   y2={y(step.average)}
-                  stroke="var(--ink)"
+                  stroke={ink.primary}
                   strokeWidth={2}
                 />
               {/if}
-              <Circle cx={band * (i + 0.5)} cy={y(step.average)} r={4} fill="var(--ink)" />
+              <Circle cx={band * (i + 0.5)} cy={y(step.average)} r={4} fill={ink.primary} />
               <Text
                 x={band * (i + 0.5)}
                 y={y(Math.max(step.average, step.joins)) - 9}
@@ -276,7 +277,7 @@
                 textAnchor="middle"
                 fontSize={12}
                 font-weight="600"
-                stroke="var(--page)"
+                stroke={ink.surface}
                 strokeWidth={4}
                 paint-order="stroke"
                 class="tabular-nums"

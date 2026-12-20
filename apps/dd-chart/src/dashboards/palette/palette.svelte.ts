@@ -151,7 +151,7 @@ export const palette: {
   readonly colors: Seven<Hex>;
   /** The colour of text and of marks that are no category (labels, outlines, medians). */
   readonly ink: Hex;
-  /** The colour behind everything. */
+  /** The colour behind every chart and its text. */
   readonly page: Hex;
 } = {
   get colors() {

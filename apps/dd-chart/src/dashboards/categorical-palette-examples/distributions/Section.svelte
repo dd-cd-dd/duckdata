@@ -20,6 +20,7 @@
 </script>
 
 <Frame
+  ground
   title="Distributions"
   deck="Colours apart on violins, touching in a stack, and as bubbles from large to very small."
 >

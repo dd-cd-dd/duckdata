@@ -12,12 +12,13 @@
   <p class="grid h-[340px] place-items-center text-sm">{text}</p>
 {/snippet}
 {#snippet failed(what: string, error: unknown)}
-  <p class="text-sm" role="alert">
+  <p class="on-white rounded px-2 py-1 text-sm text-red-700" role="alert">
     Could not read {what}: {error instanceof Error ? error.message : String(error)}
   </p>
 {/snippet}
 
 <Frame
+  ground
   title="States and weekdays"
   deck="Five colours scattered over a map, where any two can be neighbours, and all seven on one row of bars."
 >
