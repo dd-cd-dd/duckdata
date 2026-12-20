@@ -67,8 +67,8 @@
     return d;
   }
 
-  // Right-edge names at each line's last quarter, pushed apart to LABEL_GAP, then back up from the
-  // bottom.
+  // Right-edge names, each with its line's colour, at the line's last quarter, pushed apart to
+  // LABEL_GAP, then back up from the bottom.
   const labels = $derived.by(() => {
     const placed = panel.lines
       .map((line) => {
@@ -226,7 +226,8 @@
             {/if}
           </g>
           {#each labels as l (l.line.id)}
-            <text x={plotW + 8} y={l.y} dy="0.32em" font-size="11" fill={ink.primary}
+            <circle cx={plotW + 10} cy={l.y} r="3.5" fill={l.line.colour} stroke={ink.primary} />
+            <text x={plotW + 18} y={l.y} dy="0.32em" font-size="11" fill={ink.primary}
               >{l.line.label}</text
             >
           {/each}

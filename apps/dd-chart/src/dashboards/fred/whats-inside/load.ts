@@ -1,5 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { ink, palette } from "../../../palette";
+import { OTHERS } from "../neutral";
 import { shortRelease } from "../format";
 import { scan } from "../scan";
 
@@ -133,7 +134,7 @@ group by r.release_name`);
       short: `${String(rest.length)} other releases`,
       releases: rest,
       counts: add(rest),
-      color: ink.axis,
+      color: OTHERS,
       peak: Math.max(...rest.map(peak)),
     });
   return { bands, totals, releases };

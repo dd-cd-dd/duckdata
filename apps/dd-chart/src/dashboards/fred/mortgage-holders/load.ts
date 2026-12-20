@@ -1,6 +1,7 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { ink, palette } from "../../../palette";
+import { palette } from "../../../palette";
+import { OTHERS } from "../neutral";
 
 /** Each holder's share of the total, or its dollars. */
 export type Measure = "share" | "dollars";
@@ -77,7 +78,7 @@ export const BANDS: readonly Band[] = [
     label: "Others",
     lines: ["Others"],
     gloss: "Seven small holders, none ever above about 5%",
-    fill: ink.axis,
+    fill: OTHERS,
     holders: [
       { id: "BOGZ1FL613065105Q", name: "Finance companies" },
       { id: "BOGZ1FL643065173Q", name: "Mortgage REITs" },

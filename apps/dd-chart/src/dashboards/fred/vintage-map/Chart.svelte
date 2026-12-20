@@ -255,12 +255,13 @@
             stroke={ink.primary}
             stroke-width="1.5"
           />
+          <!-- White, as the field and the margins' bars on either side are black. -->
           <line
             x1={x(cursor.month)}
             x2={x(cursor.month + 1)}
             y1="-2"
             y2="-2"
-            stroke={ink.primary}
+            stroke={ink.light}
             stroke-width="3"
           />
           <line
@@ -268,7 +269,7 @@
             x2={plotW + 2}
             y1={y(cursor.quarter + 1)}
             y2={y(cursor.quarter)}
-            stroke={ink.primary}
+            stroke={ink.light}
             stroke-width="3"
           />
         {/if}

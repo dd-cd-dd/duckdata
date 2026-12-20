@@ -6,6 +6,7 @@
   // today's are the two accents; the years between are greys, darker as they near today.
   import { scaleLinear, scaleUtc } from "d3-scale";
   import { ink, palette } from "../../../palette";
+  import { neutral } from "../neutral";
   import Tip from "../Tip.svelte";
   import type { History, Point } from "./load";
   import {
@@ -30,12 +31,7 @@
       .domain([1, Math.max(2, last - 1)])
       .range([28, 68]),
   );
-  const color = (i: number): string =>
-    i === last
-      ? TODAY
-      : i === 0
-        ? OLDEST
-        : `color-mix(in srgb, var(--ink) ${String(tint(i))}%, var(--page))`;
+  const color = (i: number): string => (i === last ? TODAY : i === 0 ? OLDEST : neutral(tint(i)));
   /** Greys first, then the oldest, then today's, so the accents sit on top. */
   const order = $derived(
     [...rungs.keys()].sort(

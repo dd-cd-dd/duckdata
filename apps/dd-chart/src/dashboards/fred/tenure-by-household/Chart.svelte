@@ -2,6 +2,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
+  import { OTHERS } from "../neutral";
   import Tip from "../Tip.svelte";
   import { DIMENSIONS, type Group, type Households, type Tenure } from "./load";
 
@@ -352,7 +353,7 @@
         <p class="flex items-center gap-1.5 font-semibold">
           <span
             class="inline-block size-2.5 shrink-0 rounded-full border border-ink"
-            style:background-color={traceColor(tip.g) ?? ink.mixed}
+            style:background-color={traceColor(tip.g) ?? OTHERS}
           ></span>
           {tip.g.label}
         </p>
