@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../access";
-import { palette } from "../../palette";
+import { change, palette } from "../../palette";
 
 /**
  * May 2025, the dashboard's cross-section: the first May in which BLS publishes the top of every
@@ -25,9 +25,8 @@ export interface Family {
 
 /**
  * Census's four summary groups (natural resources, construction and maintenance merged with
- * production and transport), in the order the pay ladder stacks them. Blue and orange stay free for
- * more and less (MORE and LESS), so no colour means two things on the page; the two nearest of the
- * four, yellow and green, meet only in a bar with no sales or office jobs.
+ * production and transport), in the order the pay ladder stacks them. They take the palette's first
+ * four colours. Yellow is too pale for the page on its own, so every family's marks are outlined in ink.
  */
 export const FAMILIES: readonly [Family, Family, Family, Family] = [
   { label: "Service", from: 31, to: 39, color: palette.categorical[1], text: palette.marker_color },
@@ -35,7 +34,7 @@ export const FAMILIES: readonly [Family, Family, Family, Family] = [
     label: "Sales and office",
     from: 41,
     to: 43,
-    color: palette.categorical[6],
+    color: palette.categorical[0],
     text: palette.marker_color,
   },
   {
@@ -49,14 +48,17 @@ export const FAMILIES: readonly [Family, Family, Family, Family] = [
     label: "Management and professional",
     from: 11,
     to: 29,
-    color: palette.categorical[4],
+    color: palette.categorical[3],
     text: palette.marker_color,
   },
 ];
 
-/** Above and below a benchmark, in every chart that has one: national pay, private pay, the states. */
-export const MORE = palette.categorical[0];
-export const LESS = palette.categorical[3];
+/**
+ * Above and below a benchmark, in every chart that has one: national pay, private pay, the states.
+ * The clear ends of the diverging scale, so they mean the same as in the states' heatmap.
+ */
+export const MORE = change(1);
+export const LESS = change(-1);
 
 /** The family of an occupation or major group by its SOC code; every published code is in one. */
 export function familyOf(code: string): Family {

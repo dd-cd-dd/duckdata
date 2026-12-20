@@ -179,26 +179,37 @@
           >{narrow && yr !== first && yr !== last ? `’${String(yr).slice(2)}` : yr}</text
         >
       {/each}
-      <!-- Context lines first, in grey; the first and last years' top five over them, in colour. -->
+      <!-- Context lines first, in grey; the first and last years' top five over them, in colour
+           with a black edge, as the banks' is nearly as light as the page. -->
       {#each ranks.lenders.toSorted((a, b) => Number(a.lead) - Number(b.lead)) as lender (lender.lei)}
         {@const dim = picked !== undefined && picked !== lender}
-        <path
-          d={path(lender)}
-          fill="none"
-          stroke={stroke(lender)}
-          stroke-width={lender.lead ? 2 : 1.5}
-          stroke-linejoin="round"
-          stroke-linecap="round"
-          opacity={dim ? 0.18 : 1}
-        />
-        <circle
-          cx={x(lender.latest.year)}
-          cy={y(lender.latest.rank)}
-          r={lender.lead ? 4 : 3}
-          fill={stroke(lender)}
-          stroke={lender.lead ? ink.primary : "none"}
-          opacity={dim ? 0.18 : 1}
-        />
+        <g opacity={dim ? 0.18 : 1}>
+          {#if lender.lead}
+            <path
+              d={path(lender)}
+              fill="none"
+              stroke={ink.primary}
+              stroke-width="3.5"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+            />
+          {/if}
+          <path
+            d={path(lender)}
+            fill="none"
+            stroke={stroke(lender)}
+            stroke-width={lender.lead ? 2 : 1.5}
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          <circle
+            cx={x(lender.latest.year)}
+            cy={y(lender.latest.rank)}
+            r={lender.lead ? 4 : 3}
+            fill={stroke(lender)}
+            stroke={lender.lead ? ink.primary : "none"}
+          />
+        </g>
       {/each}
       {#each labels as label (label.lender.lei)}
         <text
@@ -219,6 +230,14 @@
       {/each}
       {#if picked}
         <!-- The picked lender on top, a dot and rank at every year it filed. -->
+        <path
+          d={path(picked)}
+          fill="none"
+          stroke={ink.primary}
+          stroke-width="5"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        />
         <path
           d={path(picked)}
           fill="none"

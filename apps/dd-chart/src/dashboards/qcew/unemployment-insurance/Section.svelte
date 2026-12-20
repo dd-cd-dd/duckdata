@@ -6,6 +6,8 @@
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import {
+    CAMPS,
+    campOf,
     kept,
     loadInsurance,
     payPerJob,
@@ -29,8 +31,8 @@
       formatRatio(median(group.map((s) => per(s.last) / per(s.first))), 1);
     const latestShare = (group: readonly State[]) =>
       formatPercent(median(group.map((s) => share(s.last))), 1);
-    const held = data.states.filter((s) => kept(s) >= 0.9);
-    const lost = data.states.filter((s) => kept(s) <= 2 / 3);
+    const held = data.states.filter((s) => campOf(s) === CAMPS[0]);
+    const lost = data.states.filter((s) => campOf(s) === CAMPS[2]);
     const example = lost.toSorted((a, b) => b.last.wages - a.last.wages)[0];
     const waves = peaks(data.nation).map((p) => ({
       peak: p,
@@ -73,7 +75,7 @@
 
 <Section
   title="The tax behind the data: unemployment insurance by state"
-  deck="QCEW is built from the reports employers file for their state's unemployment-insurance tax, so it records the tax too. Left, one line per state: the share of private wages under the state's taxable wage base in the first and the latest year, coloured by how much of it the state kept. Right: what employers paid into the funds per $100 of private wages, nationally."
+  deck="QCEW is built from the reports employers file for their state's unemployment-insurance tax, so it records the tax too. Left, one line per state: the share of private wages under the state's taxable wage base in the first and the latest year, darker the more of it the state lost. Right: what employers paid into the funds per $100 of private wages, nationally."
   {load}
   what="private wages and UI tax by state"
   height="390px"

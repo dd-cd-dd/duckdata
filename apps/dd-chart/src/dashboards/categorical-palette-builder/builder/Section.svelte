@@ -181,9 +181,9 @@
           />
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          Chart background
+          Page background
           <ColourField
-            label="Chart background"
+            label="Page background"
             value={editor.page}
             onchange={(hex: Hex) => (editor.page = hex)}
           />

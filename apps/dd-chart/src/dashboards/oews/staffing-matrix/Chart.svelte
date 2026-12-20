@@ -9,11 +9,11 @@
   /** Shares at or above this are printed in their cell. */
   const PRINTED = 0.1;
   /**
-   * Between linear and square root: a linear ramp leaves everything but the 79% cell dark, while a
-   * square root lights the 1-4% cells nearly as much as the 10-20% ones.
+   * Between linear and square root: a linear ramp leaves everything but the 79% cell pale, while a
+   * square root darkens the 1-4% cells nearly as much as the 10-20% ones.
    */
   const EXPONENT = 0.7;
-  const fill = (share: number): string => palette.sequential.continuous(10 * share ** EXPONENT);
+  const fill = (share: number): string => palette.sequential.continuous(1.5 * share ** EXPONENT);
   /** The key: the ramp against the share itself, so the exponent shows. */
   const RAMP = Array.from({ length: 21 }, (_, i) => fill(i / 20)).join(", ");
 
@@ -114,12 +114,6 @@
   onpointerleave={() => (active = undefined)}
   onblur={() => (active = undefined)}
 >
-  <!-- The black field behind the cells: absolute, so it takes its grid area but no cell. -->
-  <div
-    class="on-black absolute -inset-0.5 rounded-none p-0"
-    style:grid-area="2 / 2 / auto / -1"
-    aria-hidden="true"
-  ></div>
   <div role="row" class="contents">
     <div role="columnheader" class="flex h-24 flex-col justify-end pb-1 sm:h-28">
       <p class="mb-1 text-[11px] leading-tight text-secondary">Share of the industry's jobs</p>
@@ -172,9 +166,11 @@
           role="gridcell"
           data-cell="{row}-{col}"
           class={[
-            "on-black relative grid place-items-center rounded-[2px] p-0 text-[10px] tabular-nums sm:text-[11px]",
+            "grid place-items-center rounded-[2px] text-[10px] tabular-nums sm:text-[11px]",
             part ? "h-5" : "h-6",
             col === split ? "ml-1.5" : "",
+            // A share near 0% is the page's own colour: an edge tells it from a pair with none.
+            c.kind === "share" ? "inset-ring inset-ring-hairline" : "",
             here && active?.col === col ? "outline-2 outline-ink" : "",
             !part && sector.parts.length > 0 ? "cursor-pointer" : "",
           ]}

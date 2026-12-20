@@ -4,15 +4,18 @@ import { palette } from "../../../palette";
 import { YEAR } from "../data";
 
 export type Level = "p10" | "median" | "p90";
-/** Three even steps of the palette's sequential scale on black: lighter is higher pay. */
+/**
+ * Three even steps of the palette's sequential scale around its clearest colour: darker is higher
+ * pay. They start where it shows on the page, and stop short of the tail's end, which looks like ink.
+ */
 export const LEVELS: readonly {
   readonly id: Level;
   readonly label: string;
   readonly color: string;
 }[] = [
-  { id: "p90", label: "90th percentile", color: palette.sequential.discrete(13) },
-  { id: "median", label: "Median", color: palette.sequential.discrete(9) },
-  { id: "p10", label: "10th percentile", color: palette.sequential.discrete(5) },
+  { id: "p90", label: "90th percentile", color: palette.sequential.continuous(1.3) },
+  { id: "median", label: "Median", color: palette.sequential.continuous(1) },
+  { id: "p10", label: "10th percentile", color: palette.sequential.continuous(0.7) },
 ];
 
 /**

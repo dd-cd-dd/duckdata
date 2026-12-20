@@ -345,9 +345,8 @@
             cy={d.cy}
             r={d.big ? 3.5 : 2.5}
             fill={d.big ? COLOURS.big : COLOURS.rest}
-            fill-opacity={d.big ? 1 : 0.75}
-            stroke={d.big ? ink.primary : "none"}
-            stroke-width="0.5"
+            stroke={ink.primary}
+            stroke-width={d.big ? 0.5 : 0.3}
           />
         {/each}
       </g>

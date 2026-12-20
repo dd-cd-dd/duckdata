@@ -29,15 +29,11 @@
     <p class="text-sm">{takeaway(size)}</p>
     <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
       <li class="inline-flex items-center gap-1.5 text-secondary">
-        <span class="on-black grid size-4 place-items-center rounded-sm p-0"
-          ><span class="size-2 rounded-full border border-mixed"></span></span
-        >
+        <span class="size-2 rounded-full border border-mixed"></span>
         Non-metro area
       </li>
       <li class="inline-flex items-center gap-1.5 text-secondary">
-        <span class="on-black grid size-4 place-items-center rounded-sm p-0"
-          ><span class="size-2 rounded-full bg-mixed"></span></span
-        >
+        <span class="size-2 rounded-full bg-mixed"></span>
         Puerto Rico, Guam, Virgin Islands
       </li>
     </ul>

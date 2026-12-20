@@ -179,23 +179,20 @@
       <text x={left + 6} y={top + 14}>↑ charged off: net losses, annual rate</text>
     </g>
     {#each GROUPS as g (g)}
-      <path
-        d={years
-          .map(
-            (d, i) => `${i === 0 ? "M" : "L"}${at(d, g)[0].toFixed(1)},${at(d, g)[1].toFixed(1)}`,
-          )
-          .join("")}
-        fill="none"
-        stroke={COLORS[g]}
-        stroke-width={2}
-        stroke-linejoin="round"
-      />
+      {@const path = years
+        .map((d, i) => `${i === 0 ? "M" : "L"}${at(d, g)[0].toFixed(1)},${at(d, g)[1].toFixed(1)}`)
+        .join("")}
+      <!-- Edged in black, as yellow is faint on the page. -->
+      <path d={path} fill="none" stroke={ink.primary} stroke-width={3.25} stroke-linejoin="round" />
+      <path d={path} fill="none" stroke={COLORS[g]} stroke-width={2} stroke-linejoin="round" />
     {/each}
     {#each arrows as a (a.key)}
       <path
         d="M-4.5,-4L4,0L-4.5,4Z"
         transform="translate({a.x.toFixed(1)} {a.y.toFixed(1)}) rotate({a.angle.toFixed(0)})"
         fill={COLORS[a.g]}
+        stroke={ink.primary}
+        stroke-width={0.75}
       />
     {/each}
     {#each GROUPS as g (g)}

@@ -16,7 +16,7 @@ type Cadence =
   | "annual"
   | "multiyear";
 
-/** Each frequency, shortest period first, in even steps of the ramp, with its period and its words. */
+/** Each frequency, highest first, in even steps of the ramp: the more frequent the darker. */
 export const FREQUENCIES: readonly {
   readonly id: Frequency;
   readonly label: string;
@@ -24,28 +24,28 @@ export const FREQUENCIES: readonly {
   readonly days: number;
   readonly color: string;
 }[] = [
-  { id: "D", label: "Daily", period: "day", days: 1, color: palette.sequential.continuous(3.6) },
-  { id: "W", label: "Weekly", period: "week", days: 7, color: palette.sequential.continuous(5.2) },
+  { id: "D", label: "Daily", period: "day", days: 1, color: palette.sequential.continuous(1.25) },
+  { id: "W", label: "Weekly", period: "week", days: 7, color: palette.sequential.continuous(1) },
   {
     id: "M",
     label: "Monthly",
     period: "month",
     days: 365.25 / 12,
-    color: palette.sequential.continuous(6.8),
+    color: palette.sequential.continuous(0.75),
   },
   {
     id: "Q",
     label: "Quarterly",
     period: "quarter",
     days: 365.25 / 4,
-    color: palette.sequential.continuous(8.4),
+    color: palette.sequential.continuous(0.5),
   },
   {
     id: "A",
     label: "Annual",
     period: "year",
     days: 365.25,
-    color: palette.sequential.continuous(10),
+    color: palette.sequential.continuous(0.25),
   },
 ];
 

@@ -105,7 +105,8 @@
           {@const [xc, xj] = [p.x(c.published / c.cells), p.x(c.jobs / c.total)]}
           {@const y = rowY(i)}
           <line x1={xc} x2={xj} y1={y} y2={y} stroke={ink.axis} stroke-width={2} />
-          <circle cx={xc} cy={y} r={4.5} fill={ink.light} stroke={CELLS} stroke-width={2} />
+          <circle cx={xc} cy={y} r={4.5} fill={ink.light} stroke={ink.primary} stroke-width={3.5} />
+          <circle cx={xc} cy={y} r={4.5} fill="none" stroke={CELLS} stroke-width={2} />
           <circle cx={xj} cy={y} r={4.5} fill={JOBS} stroke={ink.primary} />
           {#if level === "naics6"}
             <!-- The finest level's two shares, beside their marks where they fit. -->

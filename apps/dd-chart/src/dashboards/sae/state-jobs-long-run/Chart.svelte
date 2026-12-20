@@ -138,14 +138,14 @@
         {#each drawn as s (s.fips)}
           {@const named = data.labelled.has(s.fips)}
           {@const out = region !== "" && s.region !== region}
-          <path
-            d={path(s)}
-            fill="none"
-            stroke={out ? ink.axis : s.colour}
-            stroke-width={named || region !== "" ? 2 : 1}
-            stroke-opacity={hovered ? 0.25 : out ? 0.5 : 1}
-            stroke-linejoin="round"
-          />
+          {@const w = named || region !== "" ? 2 : 1.25}
+          <!-- Edged in black, as the yellow and the blue are pale on the page. -->
+          <g fill="none" stroke-linejoin="round" opacity={hovered ? 0.25 : out ? 0.5 : 1}>
+            {#if !out}
+              <path d={path(s)} stroke={ink.primary} stroke-width={w + (named ? 1.5 : 1)} />
+            {/if}
+            <path d={path(s)} stroke={out ? ink.axis : s.colour} stroke-width={w} />
+          </g>
         {/each}
 
         {#each data.passings as p (p.state.fips)}
@@ -160,13 +160,15 @@
         {/each}
 
         {#if hovered}
-          <path
-            d={path(hovered)}
-            fill="none"
-            stroke={hovered.colour}
-            stroke-width={3}
-            stroke-linejoin="round"
-          />
+          {#each [{ stroke: ink.primary, w: 4.5 }, { stroke: hovered.colour, w: 3 }] as l (l.w)}
+            <path
+              d={path(hovered)}
+              fill="none"
+              stroke={l.stroke}
+              stroke-width={l.w}
+              stroke-linejoin="round"
+            />
+          {/each}
           {#if at}
             <circle
               cx={xs(at.year)}

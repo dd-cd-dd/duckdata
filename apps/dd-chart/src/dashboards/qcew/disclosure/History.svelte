@@ -147,8 +147,11 @@
           text-anchor="end">{ev.year}: {ev.label}</text
         >
       {/each}
-      <path d={cellsPath} fill="none" stroke={CELLS} stroke-width={2} stroke-linejoin="round" />
-      <path d={jobsPath} fill="none" stroke={JOBS} stroke-width={2} stroke-linejoin="round" />
+      <!-- Both are too pale for a line on the page, so they are edged in black. -->
+      {#each [{ d: cellsPath, color: CELLS }, { d: jobsPath, color: JOBS }] as l (l.color)}
+        <path d={l.d} fill="none" stroke={ink.primary} stroke-width={3.5} stroke-linejoin="round" />
+        <path d={l.d} fill="none" stroke={l.color} stroke-width={2.5} stroke-linejoin="round" />
+      {/each}
       {#each endLabels as l, k (l.text)}
         <text
           x={x(last) + 8}

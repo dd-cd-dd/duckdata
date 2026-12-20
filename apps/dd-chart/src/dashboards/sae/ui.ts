@@ -23,11 +23,16 @@ export interface Fact {
 export const beside = (x: number, within: number, gap = 12) =>
   x <= within / 2 ? { left: x + gap } : { right: within - x + gap };
 
+/** Where a diverging() scale and its key stop, in multiples of its `clear`: below 0, then above. */
+export type Ends = readonly [low: number, high: number];
+/** Past the clearest colours, to tell large values apart, but short of black. */
+export const TAILS: Ends = [-1.5, 1.5];
+
 /**
- * Blue at −clamp through near white at 0 to green at +clamp, the ends held beyond: for marks on a
- * white field.
+ * Near white at 0 to the clearest blue at −clear and the clearest green at +clear, for marks on a
+ * white field. An end past ±1 goes on darkening to there; the ends' colours are held beyond.
  */
 export const diverging =
-  (clamp: number) =>
+  (clear: number, [low, high]: Ends = [-1, 1]) =>
   (value: number): string =>
-    change((10 * value) / clamp);
+    change(Math.max(low, Math.min(high, value / clear)));

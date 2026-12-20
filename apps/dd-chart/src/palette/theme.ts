@@ -1,16 +1,15 @@
-// The dashboards' palette as they use it: its colours, and neutrals that follow the ground.
+// The dashboards' palette as they use it: its colours, and neutrals that follow the background.
 import { duckdata } from "./duckdata";
-import type { CssColor, DivergingContinuous, Palette } from "./types";
+import type { CssColor, DashboardPalette, DivergingContinuous } from "./types";
 
 /** The palette of every dashboard. */
-export const palette: Palette = duckdata;
+export const palette: DashboardPalette = duckdata;
 
 /**
- * Text and structure inks, as CSS variables that app.css mixes for each ground: black on the white
- * page and on a chart's ground (`.chart-ground`), white on a black plot field (`.on-black`), where
- * marks in one of the scientific ramps sit, and black on the white field (`.on-white`) of marks in
- * the diverging one. For the DOM and SVG only: a canvas cannot read them, but for `light`, which is
- * white on every ground.
+ * Text and structure inks, as CSS variables that app.css mixes twice: for the page, which is on the
+ * palette's background throughout, and for what is on white (`.on-white`): tooltips, and the field
+ * behind marks in the diverging ramp. For the DOM and SVG only: a canvas cannot read them, but for
+ * `light`, which is white on both.
  */
 export const ink = {
   primary: "var(--ink)",
@@ -21,15 +20,15 @@ export const ink = {
   hairline: "var(--ink-hairline)",
   track: "var(--ink-track)",
   wash: "var(--ink-wash)",
-  /** The ground itself. On a chart's ground it only goes behind text, as a knock-out. */
+  /** The background itself. On the page it only goes behind text, as a knock-out. */
   surface: "var(--page)",
   /** Text on a dark fill, and the inside of a hollow mark. */
   light: "#ffffff",
 } as const;
 
 /**
- * Rises and falls, −10 to 10, for a white plot field: green above zero, blue below, and near white
- * at zero. Both ends are nearly black.
+ * Rises and falls, for a white plot field: green above zero, blue below, and near white at zero. They
+ * are clearest at ±1; on from there both darken, and are nearly black at ±2.
  */
 export const change: DivergingContinuous = (d) => palette.diverging.continuous(d);
 

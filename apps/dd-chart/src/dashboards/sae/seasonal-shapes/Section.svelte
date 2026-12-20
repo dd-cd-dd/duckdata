@@ -3,11 +3,11 @@
   import Ramp from "../Ramp.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
-  import { TABLE } from "../ui";
+  import { TABLE, TAILS } from "../ui";
   import Chart from "./Chart.svelte";
-  import { CLAMP, FIRST_YEAR, LAST_YEAR, loadSeasons, type Seasons } from "./model";
+  import { END, FIRST_YEAR, LAST_YEAR, loadSeasons, type Seasons } from "./model";
 
-  const whole = Math.round(CLAMP * 100);
+  const end = formatPercent(END);
 
   /** The typical swing, and the biggest. */
   function takeaway(seasons: Seasons): string {
@@ -27,7 +27,7 @@
 >
   {#snippet children(seasons: Seasons)}
     <p class="text-sm">{takeaway(seasons)}</p>
-    <Ramp low="−{whole}% or lower" high="+{whole}% or higher, against the adjusted level" />
+    <Ramp low="−{end} or lower" high="+{end} or higher, against the adjusted level" ends={TAILS} />
     <Chart {seasons} />
   {/snippet}
   {#snippet notes(seasons: Seasons)}
@@ -37,7 +37,7 @@
       Alaska; a milder summer bulge across much of the North; the commonest shape, a January low and
       a pre-Christmas high; two groups whose jobs dip in July with the school year, deepest in
       college towns; and the winter-sun places of Florida and Arizona. Within a group the biggest
-      swing comes first. Colour stops changing at ±{whole}%, so the resorts do not wash out everyone
+      swing comes first. Colour stops changing at ±{end}, so the resorts do not wash out everyone
       else.
     </p>
     <TableView summary="{seasons.metros.length} metros">

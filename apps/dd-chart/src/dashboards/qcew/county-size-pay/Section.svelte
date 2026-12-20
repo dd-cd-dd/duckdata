@@ -40,7 +40,8 @@
         The {formatCount(p.half)} counties with the most jobs, which hold half of all jobs
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full" style:background-color={COLOURS.rest}></span>
+        <span class="size-2 rounded-full border border-ink" style:background-color={COLOURS.rest}
+        ></span>
         The other {formatCount(p.counties.length - p.half)} counties, which hold the other half
       </span>
     </div>

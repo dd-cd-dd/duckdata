@@ -209,6 +209,13 @@
               <path
                 d={path(panel.reading, costs.lines.get(k.key) ?? [])}
                 fill="none"
+                stroke={ink.primary}
+                stroke-width="3.5"
+                stroke-linejoin="round"
+              />
+              <path
+                d={path(panel.reading, costs.lines.get(k.key) ?? [])}
+                fill="none"
                 stroke={k.stroke}
                 stroke-width="2"
                 stroke-linejoin="round"

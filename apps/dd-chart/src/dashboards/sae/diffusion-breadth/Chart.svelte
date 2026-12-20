@@ -90,12 +90,13 @@
           >
         {/each}
         <path d={area} fill={ink.axis} clip-path="url(#sae-diffusion-below)" />
-        {#each [...UNIVERSES].reverse() as { universe } (universe)}
+        <!-- The metros' blue is pale on the page, so it is edged in black. -->
+        {#each [{ u: "msas", stroke: ink.primary, w: 3.5 }, { u: "msas", stroke: LINE.msas, w: 2 }, { u: "states", stroke: LINE.states, w: 2 }] as const as l (l.stroke + l.u)}
           <path
-            d={line(universe)}
+            d={line(l.u)}
             fill="none"
-            stroke={LINE[universe]}
-            stroke-width={2}
+            stroke={l.stroke}
+            stroke-width={l.w}
             stroke-linejoin="round"
           />
         {/each}

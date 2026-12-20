@@ -6,7 +6,7 @@
   import { focus } from "../focus.svelte";
   import { formatBytes, formatBytesShort, formatCount, formatRatio, formatShare } from "../format";
   import { kindLine, relative, within, type SchemaNode } from "../hierarchy";
-  import { FADE, HATCH, INK } from "../palette";
+  import { HATCH, INK } from "../palette";
   import Tip from "../Tip.svelte";
   import { TIP, nodeFacts } from "../ui";
   import {
@@ -78,7 +78,7 @@
   const ringed = $derived(circles.find((c) => c.key === selected));
   const lakeLabel = $derived(`whole lake ${formatLakeRatio(lake.ratio)}`);
   const visible = $derived(circles.filter((c) => member(c.point)));
-  // Outside the scope: drawn faded and still hoverable, so labels keep off them too.
+  // Outside the scope: drawn faded, in grey, and still hoverable, so labels keep off them too.
   const faded = $derived(circles.filter((c) => !member(c.point)));
   const lakeY = $derived(ys(lake.saved));
   const lakeBox = $derived(placeReference(visible, faded, lakeLabel, lakeY, context.width));
@@ -278,22 +278,20 @@
     label="Saved by Snappy · ratio"
   />
   <AnnotationLine y={lake.saved} props={{ line: { stroke: INK.mixed, strokeWidth: 1 } }} />
-  {#each circles as c (c.key)}
+  <!-- Bubbles outside the scope are grey context, under the coloured ones. -->
+  {#each [...faded, ...visible] as c (c.key)}
     {@const paint = c.point.node.paint}
-    <g
-      data-key={c.key}
-      opacity={member(c.point) ? 1 : FADE}
-      class="motion-safe:transition-opacity motion-safe:duration-150"
-    >
+    {@const inScope = member(c.point)}
+    <g data-key={c.key}>
       <circle
         cx={c.x}
         cy={c.y}
         r={c.r}
-        fill={paint.fill}
-        stroke={INK.primary}
+        fill={inScope ? paint.fill : INK.track}
+        stroke={inScope ? INK.primary : INK.axis}
         stroke-width="0.75"
       />
-      {#if paint.raw}
+      {#if paint.raw && inScope}
         <circle cx={c.x} cy={c.y} r={c.r - 0.375} fill={HATCH.url} pointer-events="none" />
       {/if}
     </g>

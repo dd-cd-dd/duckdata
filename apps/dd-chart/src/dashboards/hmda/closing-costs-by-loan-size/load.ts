@@ -13,21 +13,24 @@ export interface Kind {
   readonly stroke: string;
 }
 
-/** Some colours are nearly as light as the ground, so every line is also named at its end. */
+/**
+ * FHA and VA have the colours of the loan-type panel on the FRED page. Some are nearly as light as the
+ * page, so every line has a black edge and is named at its end.
+ */
 export const KINDS: readonly Kind[] = [
   {
     key: "fha",
     label: "FHA",
     gloss:
       "Insured by the Federal Housing Administration; the upfront insurance premium, 1.75% of the loan, is a closing cost",
-    stroke: palette.categorical[2],
+    stroke: palette.categorical[1],
   },
   {
     key: "va",
     label: "VA",
     gloss:
       "Guaranteed by Veterans Affairs; its funding fee is a closing cost, waived for disabled veterans",
-    stroke: palette.categorical[1],
+    stroke: palette.categorical[2],
   },
   {
     key: "conventional",

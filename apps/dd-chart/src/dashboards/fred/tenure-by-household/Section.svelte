@@ -66,7 +66,7 @@
         </li>
         <li class="inline-flex items-center gap-1.5 text-secondary">
           <span
-            class="inline-block size-2 shrink-0 rounded-full border-[1.5px]"
+            class="inline-block size-2 shrink-0 rounded-full border-[1.5px] outline-[0.75px] outline-ink"
             style:border-color={palette.categorical[0]}
             style:background-color={ink.light}
           ></span>
@@ -81,7 +81,7 @@
         </li>
         <li class="inline-flex items-center gap-1.5">
           <span
-            class="inline-block size-2.5 shrink-0 rounded-full"
+            class="inline-block size-2.5 shrink-0 rounded-full border-[0.5px] border-ink"
             style:background-color={ink.axis}
           ></span>
           Every other group: household type, earners, size, race, region, occupation, education, generation

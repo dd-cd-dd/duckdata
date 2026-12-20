@@ -1,14 +1,14 @@
 <script lang="ts">
   import { chartFont } from "../../../font";
   import { change, ink } from "../../../palette";
-  import { diverging, formatJobs, formatJobsChange, formatPercent } from "../format";
+  import { GROWTH, diverging, formatJobs, formatJobsChange, formatPercent } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import { formatGrowth, ordered, type Growth, type Industry, type Order } from "./model";
 
   let { growth, order }: { growth: Growth; order: Order } = $props();
 
-  const SHRINK = change(-8);
+  const SHRINK = change(-1);
 
   const ROW = 10;
   const HEAD = 16;
@@ -36,7 +36,7 @@
     let y = top;
     let at = 0;
     const lines: Line[] = [];
-    // The white fields behind the cells: one for each run of rows, so headings stay on the ground.
+    // The white fields behind the cells: one for each run of rows, so headings stay on the page.
     const fields: { readonly y: number; height: number }[] = [];
     let group = "";
     for (const industry of ordered(growth.industries, order)) {
@@ -133,7 +133,7 @@
 </script>
 
 <div class="font-chart space-y-2">
-  <Key label="Change in jobs from the year before:" />
+  <Key label="Change in jobs from the year before:" scale={GROWTH} />
 
   <div class="relative" bind:clientWidth={width}>
     {#if width > 0}
@@ -166,8 +166,7 @@
           font-size={FONT}
           fill={ink.secondary}>50%</text
         >
-        <g class="on-white">
-          <rect x={label} y={0} width={plot} height={STRIP} fill={ink.surface} />
+        <g>
           <line x1={label} x2={label + plot} y1={STRIP / 2} y2={STRIP / 2} stroke={ink.axis} />
           {#each growth.years as year, i (year)}
             {@const b = growth.breadth.get(year)}
@@ -249,7 +248,7 @@
                   y={line.y}
                   width={Math.max(1, col - 1)}
                   height={ROW - 1}
-                  fill={diverging(c)}
+                  fill={diverging(c, GROWTH)}
                 />
               {/if}
             {/each}

@@ -12,7 +12,7 @@
 </script>
 
 <Frame
-  ground
+  figure
   title="Colours against each other"
   deck="How far apart the colours are: on average, pair by pair, against the background and the marker, then as bubbles with space between them and bars almost touching. Places and heights are random."
 >

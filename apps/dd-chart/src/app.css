@@ -26,53 +26,35 @@
 }
 
 @layer base {
-  /* The web page, and a tooltip or a message on a chart: white, whatever the palette. */
+  /* The whole page is on the palette's background, in its ink: main.ts sets both, and the palette
+     pages set their own. .on-page gives them back inside .on-white, for a tooltip's swatch to match
+     its mark. LayerChart rings its axis labels in surface-100. */
   :root,
+  .on-page {
+    --page: var(--palette-background);
+    --ink: var(--palette-ink);
+    --color-surface-100: var(--page);
+    background: var(--page);
+    color: var(--ink);
+  }
+  :root {
+    color-scheme: light;
+  }
+  /* A tooltip or a message, and the field behind marks in the diverging ramp, whose middle is near
+     white. On an SVG group it only sets the ink, so the group draws the field itself, as a rect in
+     ink.surface. */
   .on-white {
     --page: white;
     --ink: black;
-    color-scheme: light;
     background: var(--page);
     color: var(--ink);
   }
-  /* A chart's card: the palette's two colours. main.ts sets them; the palette pages set their own. */
-  .chart-ground {
-    --page: var(--palette-ground);
-    --ink: var(--palette-ink);
-    border-radius: 0.25rem;
-    background: var(--page);
-    padding: clamp(0.75rem, 2vw, 1.25rem);
-    color: var(--ink);
-  }
-  /* The field behind marks in a scientific ramp, but for the diverging one, whose middle is white and
-     which sits on .on-white: black, with white ink for what is drawn on it. On an SVG group it only
-     sets the ink, so the group draws the field itself, as a rect in ink.surface. */
-  .on-black {
-    --page: black;
-    --ink: white;
-    color-scheme: dark;
-    color: var(--ink);
-  }
-  .on-black:not(svg *) {
-    border-radius: 0.25rem;
-    background: var(--page);
-    padding: clamp(0.5rem, 2vw, 1rem);
-  }
-  /* Mixed again on each ground, as a variable keeps the value it had where it was declared. Text
-     (tinted, secondary) has 4.5:1 and a mark in mixed 3:1 everywhere; axis has some 2:1. */
+  /* Mixed again on each, as a variable keeps the value it had where it was declared. Text (tinted,
+     secondary) has 4.5:1 and a mark in mixed 3:1 everywhere; axis has some 2:1. The page takes more
+     ink than white does, for the same contrast on a mid-grey background too: black has 5.7:1 to spend
+     on v0.1's. */
   :root,
-  .on-white,
-  .on-black {
-    --ink-tinted: color-mix(in srgb, var(--ink) 80%, var(--page));
-    --ink-secondary: color-mix(in srgb, var(--ink) 68%, var(--page));
-    --ink-mixed: color-mix(in srgb, var(--ink) 48%, var(--page));
-    --ink-axis: color-mix(in srgb, var(--ink) 28%, var(--page));
-    --ink-hairline: color-mix(in srgb, var(--ink) 14%, var(--page));
-    --ink-track: color-mix(in srgb, var(--ink) 10%, var(--page));
-    --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--page));
-  }
-  /* More ink, for the same contrast on a mid-grey ground too: black has 5.7:1 to spend on v0.1's. */
-  .chart-ground {
+  .on-page {
     --ink-tinted: color-mix(in srgb, var(--ink) 90%, var(--page));
     --ink-secondary: color-mix(in srgb, var(--ink) 80%, var(--page));
     --ink-mixed: color-mix(in srgb, var(--ink) 58%, var(--page));
@@ -81,10 +63,25 @@
     --ink-track: color-mix(in srgb, var(--ink) 12%, var(--page));
     --ink-wash: color-mix(in srgb, var(--ink) 7%, var(--page));
   }
-  /* White boxes on the ground, as the browser draws its radios and checkboxes. */
-  .chart-ground :is(select, input:is([type="search"], [type="number"], [type="text"])) {
+  .on-white {
+    --ink-tinted: color-mix(in srgb, var(--ink) 80%, var(--page));
+    --ink-secondary: color-mix(in srgb, var(--ink) 68%, var(--page));
+    --ink-mixed: color-mix(in srgb, var(--ink) 48%, var(--page));
+    --ink-axis: color-mix(in srgb, var(--ink) 28%, var(--page));
+    --ink-hairline: color-mix(in srgb, var(--ink) 14%, var(--page));
+    --ink-track: color-mix(in srgb, var(--ink) 10%, var(--page));
+    --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--page));
+  }
+  /* White boxes on the page, as the browser draws its radios and checkboxes. */
+  :is(select, input:is([type="search"], [type="number"], [type="text"])) {
     background-color: white;
     color: black;
+  }
+  /* A whole figure: one dashed border around its title, chart, key, notes and table view. */
+  .figure {
+    border: 1px dashed var(--ink-mixed);
+    border-radius: 0.25rem;
+    padding: clamp(0.75rem, 2vw, 1.25rem);
   }
 }
 

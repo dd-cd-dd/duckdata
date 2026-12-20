@@ -90,7 +90,16 @@ export function formatYearRuns(years: readonly number[]): string {
   return formatList(runs.map(([a, b]) => formatYears(a, b)));
 }
 
-/** Where the heatmaps' diverging fill stops: ordinary changes are a few percent, 2020's tens. */
-export const CLAMP = 0.08;
-/** A fraction as a fill: blue below zero and green above, held beyond ±CLAMP, for a white plot field. */
-export const diverging = (value: number): string => change((10 * value) / CLAMP);
+/** A heatmap's diverging scale, in fractions: its clearest colours are at ±`clearest`, an ordinary
+ * large value; it runs on into its dark ends as far as ±`clamp`, and holds there. */
+export interface HeatScale {
+  readonly clearest: number;
+  readonly clamp: number;
+}
+/** Yearly changes in jobs: a severe year stands out from a bad one, though 2020's run to tens of percent. */
+export const GROWTH: HeatScale = { clearest: 0.08, clamp: 0.12 };
+/** Seasonal gaps: most are within 2%, and about one in twenty is past 5%. */
+export const SEASON: HeatScale = { clearest: 0.05, clamp: 0.08 };
+/** A fraction as a fill: blue below zero and green above, for a white plot field. */
+export const diverging = (value: number, { clearest, clamp }: HeatScale): string =>
+  change(Math.max(-clamp, Math.min(clamp, value)) / clearest);

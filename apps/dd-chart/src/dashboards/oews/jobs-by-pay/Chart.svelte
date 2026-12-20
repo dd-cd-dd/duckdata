@@ -213,6 +213,18 @@
             >
           {/if}
         {/each}
+        <!-- One outline for the bar, as its palest families hardly show on the page. -->
+        {#if r.band.jobs > 0}
+          <rect
+            x={pad.left}
+            y={r.top}
+            width={x(r.band.jobs) - pad.left}
+            height={BAR}
+            fill="none"
+            stroke={ink.primary}
+            stroke-width="0.75"
+          />
+        {/if}
         {#if r.named}
           <text
             x={r.end}

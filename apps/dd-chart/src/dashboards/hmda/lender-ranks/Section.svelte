@@ -34,24 +34,24 @@
 
   /**
    * The latest year's records by the size of the lender that filed them: three ordered classes, on
-   * the ramp of the filings chart's size bands, where the lighter is the bigger.
+   * the ramp of the filings chart's size bands, where the darker is the bigger.
    */
   function skew(end: Ranks["years"][number]) {
     return [
       {
         label: `Top ${String(TOP)}`,
         records: end.top10,
-        fill: palette.sequential.continuous(10),
+        fill: palette.sequential.discrete(5),
       },
       {
         label: "Next 90",
         records: end.top100 - end.top10,
-        fill: palette.sequential.continuous(6.4),
+        fill: palette.sequential.discrete(3),
       },
       {
         label: `Other ${formatCount(end.filers - 100)}`,
         records: end.records - end.top100,
-        fill: palette.sequential.continuous(2.8),
+        fill: palette.sequential.discrete(1),
       },
     ];
   }
@@ -90,7 +90,7 @@
       ...LENDER_KIND_ORDER.filter(
         (k) => k !== "credit_union" || ranks?.lenders.some((l) => l.lead && l.kind === k),
       ).map((k) => ({ label: LENDER_KINDS[k].plural, colour: LENDER_KINDS[k].fill })),
-      { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis },
+      { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis, plain: true },
     ]}
     mark="line"
     label="Line colours"
@@ -111,7 +111,7 @@
           All {formatCount(end.records)} records filed for {end.year}, by the size of the lender
         </p>
         <div
-          class="on-black flex h-7.5 gap-px rounded-none p-px"
+          class="flex h-7.5 gap-px border border-ink"
           role="img"
           aria-label={parts
             .map((p) => `${p.label} lenders: ${formatShare(p.records / end.records)}`)

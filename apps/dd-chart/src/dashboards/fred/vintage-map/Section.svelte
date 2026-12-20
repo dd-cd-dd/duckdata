@@ -34,13 +34,13 @@
     const walls = `Grey is not revision: ${formatCompact(t.wallMonthRows)} rows are stamped ${formatMonth(t.wallMonth)} only because that is when the archive began tracking their series.`;
     switch (show) {
       case "all":
-        return `The top edge is each quarter's first release; nothing is published before its period begins. Everything below it is history published again later: the bright slab is H.8 re-issuing its figures back to 1987 nearly every month, and the thin columns reaching 1945 are Z.1. ${walls}`;
+        return `The top edge is each quarter's first release; nothing is published before its period begins. Everything below it is history published again later: the dark slab is H.8 re-issuing its figures back to 1987 nearly every month, and the thin columns reaching 1945 are Z.1. ${walls}`;
       case "H.8":
         return "H.8's weekly balance sheets reach back to 1987, and in most months a release restates figures all the way back, so nearly every column runs from the top edge to the floor. Its archive only begins in 2012; the months that stop short are weeks of new figures only.";
       case "Z.1":
         return `Z.1 is published once a quarter, so its columns stand three months apart, and many restate figures back to 1945. ${walls}`;
       case "Other":
-        return "Most of the other releases revise only their last few years. The bright block of 2014 to 2016 is the Cleveland Financial Stress Index, whose daily series were restated in full almost every day until they ended.";
+        return "Most of the other releases revise only their last few years. The dark block of 2014 to 2016 is the Cleveland Financial Stress Index, whose daily series were restated in full almost every day until they ended.";
     }
   }
 </script>

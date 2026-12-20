@@ -40,7 +40,7 @@ export const closest = (pairs: readonly Pair[]): Pair | undefined =>
 export interface Standing extends Named {
   /** Mean CIEDE2000 to each of the other colours. */
   readonly average: number;
-  /** CIEDE2000 to the chart background. */
+  /** CIEDE2000 to the page background. */
   readonly fromPage: number;
 }
 

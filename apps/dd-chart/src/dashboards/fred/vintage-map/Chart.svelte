@@ -13,14 +13,11 @@
 
   let { grid, show }: { grid: Grid; show: Show } = $props();
 
-  // Few rows dark blue, many near white, on a black field.
-  const RAMP = [3, 4.4, 5.8, 7.2, 8.6, 10].map(palette.sequential.continuous);
-  /** A neutral on black as hex, since a canvas cannot read the CSS variables of `ink`. */
-  const grey = (share: number): string =>
-    chroma.mix(palette.marker_color, ink.light, share, "rgb").hex();
-  const WALL = grey(0.28);
-  // The margins are counts, not the colour scale, and off the field: black for dated rows, the
-  // wall grey on top.
+  // Few rows pale, many dark blue: from where the ramp clears the page to short of its black end.
+  const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
+  /** A neutral as hex, since a canvas cannot read the CSS variables of `ink`. */
+  const WALL = chroma.mix(palette.page_background, palette.marker_color, 0.25, "rgb").hex();
+  // The margins are counts, not the colour scale: black for dated rows, the wall grey on top.
   const BAR = palette.marker_color;
 
   let width = $state(0);
@@ -87,8 +84,6 @@
       const [a, b] = [Math.round(x0), Math.round(y0)];
       ctx.fillRect(a, b, Math.max(1, Math.round(x1) - a), Math.max(1, Math.round(y1) - b));
     };
-    ctx.fillStyle = palette.marker_color;
-    ctx.fillRect(0, 0, plotW, plotH);
     ctx.fillStyle = WALL;
     for (const s of grid.spots)
       if (sum(s.walls, show) > 0) rect(x(s.month), y(s.quarter + 1), x(s.month + 1), y(s.quarter));
@@ -119,7 +114,7 @@
       ctx.fillStyle = WALL;
       rect(plotW + 4 + wd, y(quarter + 1), plotW + 4 + wd + ww, y(quarter));
     }
-    // The broken bar: a notch of ground two thirds of the way up.
+    // The broken bar: a notch two thirds of the way up.
     if (brokenMonth !== undefined)
       ctx.clearRect(
         x(brokenMonth) - 1,
@@ -228,9 +223,7 @@
         >
         <text x={plotW + 6} y={plotH + 16}>{formatCompact(peakQuarter)}</text>
         <text x={plotW + 6} y={plotH + 30}>rows</text>
-        <text x="6" y="6" dy="0.71em" class="on-black" fill={ink.secondary}
-          >↑ quarter the row describes</text
-        >
+        <text x="6" y="6" dy="0.71em" fill={ink.secondary}>↑ quarter the row describes</text>
         {#if brokenMonth !== undefined}
           {@const bx = x(brokenMonth + 1) + 4}
           <text
@@ -245,33 +238,37 @@
           >
         {/if}
         {#if cursor}
-          <rect
-            class="on-black"
-            x={x(cursor.month) - 1}
-            y={y(cursor.quarter + 1) - 1}
-            width={x(cursor.month + 1) - x(cursor.month) + 2}
-            height={y(cursor.quarter) - y(cursor.quarter + 1) + 2}
-            fill="none"
-            stroke={ink.primary}
-            stroke-width="1.5"
-          />
-          <!-- White, as the field and the margins' bars on either side are black. -->
-          <line
-            x1={x(cursor.month)}
-            x2={x(cursor.month + 1)}
-            y1="-2"
-            y2="-2"
-            stroke={ink.light}
-            stroke-width="3"
-          />
-          <line
-            x1={plotW + 2}
-            x2={plotW + 2}
-            y1={y(cursor.quarter + 1)}
-            y2={y(cursor.quarter)}
-            stroke={ink.light}
-            stroke-width="3"
-          />
+          <!-- Black with a pale edge inside it, to show on every square. -->
+          {#each [{ out: 1, stroke: ink.surface }, { out: 2.25, stroke: ink.primary }] as ring (ring.out)}
+            <rect
+              x={x(cursor.month) - ring.out}
+              y={y(cursor.quarter + 1) - ring.out}
+              width={x(cursor.month + 1) - x(cursor.month) + 2 * ring.out}
+              height={y(cursor.quarter) - y(cursor.quarter + 1) + 2 * ring.out}
+              fill="none"
+              stroke={ring.stroke}
+              stroke-width="1.5"
+            />
+          {/each}
+          <!-- Its month and quarter at the margins, each tick cut clear of the black bars. -->
+          {#each [{ at: 4, size: 8, stroke: ink.surface }, { at: 2, size: 3, stroke: ink.primary }] as tick (tick.at)}
+            <line
+              x1={x(cursor.month)}
+              x2={x(cursor.month + 1)}
+              y1={-tick.at}
+              y2={-tick.at}
+              stroke={tick.stroke}
+              stroke-width={tick.size}
+            />
+            <line
+              x1={plotW + tick.at}
+              x2={plotW + tick.at}
+              y1={y(cursor.quarter + 1) - 1}
+              y2={y(cursor.quarter) + 1}
+              stroke={tick.stroke}
+              stroke-width={tick.size}
+            />
+          {/each}
         {/if}
       </g>
     </svg>

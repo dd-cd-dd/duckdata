@@ -25,8 +25,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // Every section's frame: on the chart's ground its title, a deck saying how to read it and its
-  // chart with its controls and key; below it, on the page, the reading notes and the table. Nothing
+  // Every section's frame: one figure, with its title, a deck saying how to read it, its
+  // chart with its controls and key, the reading notes and the table. Nothing
   // is read until the section comes within 200px of the screen, when `start` is called, once.
   let {
     title,
@@ -55,13 +55,11 @@
   });
 </script>
 
-<section class="space-y-3" bind:this={section}>
-  <div class="chart-ground space-y-3">
-    <header>
-      <h2 class="text-lg font-semibold">{title}</h2>
-      <p class="text-sm text-secondary">{deck}</p>
-    </header>
-    {@render children()}
-  </div>
+<section class="figure space-y-3" bind:this={section}>
+  <header>
+    <h2 class="text-lg font-semibold">{title}</h2>
+    <p class="text-sm text-secondary">{deck}</p>
+  </header>
+  {@render children()}
   {@render notes?.()}
 </section>

@@ -83,12 +83,21 @@
         <text x={xs(base.year) + 4} y={-12} dy="0.7em" font-size="12" fill={ink.secondary}
           >{base.year} = 100</text
         >
+        <!-- Edged in ink, as the colours are faint on the page. -->
         {#each SERIES as s (s.key)}
           <path
             d={path(s.key)}
             fill="none"
+            stroke={ink.primary}
+            stroke-width="4"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          <path
+            d={path(s.key)}
+            fill="none"
             stroke={COLOR[s.key]}
-            stroke-width="2"
+            stroke-width="2.5"
             stroke-linejoin="round"
             stroke-linecap="round"
           />

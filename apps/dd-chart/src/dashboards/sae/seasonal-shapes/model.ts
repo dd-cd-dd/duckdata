@@ -3,7 +3,7 @@ import { query } from "../../../access";
 import { shortName } from "../areas";
 import { TOTAL } from "../data";
 import { MONTHS } from "../format";
-import { diverging } from "../ui";
+import { TAILS, diverging } from "../ui";
 import { groupBy, median, ward } from "../stats";
 
 /** The run of ordinary years averaged: after the 2008-09 recession's tail, before 2020. */
@@ -50,12 +50,15 @@ export interface Seasons {
   readonly median: number;
 }
 
+/** Months are clipped here to group the metros, and colour is clearest here. */
+const CLAMP = 0.03;
 /**
- * Colour stops changing at ±CLAMP: the ordinary metro moves about 1.5% either side of its
- * adjusted level, so its months keep distinct shades while Cape Cod's ±13% takes the end colours.
+ * Colour goes on darkening to ±END, so the resorts' and college towns' months differ too, and stops
+ * there: the ordinary metro moves about 1.5% either side of its adjusted level, so its months keep
+ * distinct shades while Cape Cod's ±13% takes the end colours.
  */
-export const CLAMP = 0.03;
-export const fill = diverging(CLAMP);
+export const END = CLAMP * TAILS[1];
+export const fill = diverging(CLAMP, TAILS);
 /** The dendrogram is cut into this many shapes. */
 const SHAPES = 6;
 

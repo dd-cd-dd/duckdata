@@ -66,14 +66,14 @@ function depthHere(): number {
 
 /** The charts' default palette, which both pages open on unless the address has another. */
 function opening(): Look {
-  const { chart_background, marker_color, categorical } = getPalette();
+  const { page_background, marker_color, categorical } = getPalette();
   const read = (colour: string): Hex => {
     const hex = parseHex(colour);
     if (hex === undefined) throw new Error(`The default palette has no colour ${colour}`);
     return hex;
   };
   return {
-    page: read(chart_background),
+    page: read(page_background),
     ink: read(marker_color),
     swatches: seven(categorical.map((colour, id) => ({ id, hex: read(colour), locked: false }))),
   };
@@ -151,7 +151,7 @@ export const palette: {
   readonly colors: Seven<Hex>;
   /** The colour of text and of marks that are no category (labels, outlines, medians). */
   readonly ink: Hex;
-  /** The colour behind every chart and its text. */
+  /** The background of the entire page. */
   readonly page: Hex;
 } = {
   get colors() {

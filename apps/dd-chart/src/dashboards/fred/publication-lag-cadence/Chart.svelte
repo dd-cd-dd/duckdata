@@ -305,21 +305,14 @@
         class="text-[11px]"
         fill={ink.secondary}>a period's first figure, from the period's last day →</text
       >
-      <g class="on-black">
-        <rect
-          x={M.left}
-          y={M.top}
-          width={Math.max(0, width - M.right - M.left)}
-          height={height - M.top - M.bottom}
-          fill={ink.surface}
-        />
-        <!-- Before the period ends: lighter. -->
+      <g>
+        <!-- Before the period ends: shaded. -->
         <rect
           x={M.left}
           y={M.top}
           width={Math.max(0, x(0) - M.left)}
           height={height - M.top - M.bottom}
-          fill={ink.track}
+          fill={ink.wash}
         />
         {#each yTicks as [v] (v)}
           <line
@@ -350,7 +343,9 @@
             r={d.r}
             fill={d.g.frequency.color}
             fill-opacity={at === undefined || onKeys.has(d.g.key) ? 1 : 0.3}
-            stroke={ink.surface}
+            stroke={ink.primary}
+            stroke-width="0.75"
+            stroke-opacity={at === undefined || onKeys.has(d.g.key) ? 1 : 0.3}
           />
         {/each}
         {#each labels as l (l.key)}

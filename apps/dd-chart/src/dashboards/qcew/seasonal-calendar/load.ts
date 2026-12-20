@@ -53,14 +53,17 @@ export interface Calendar {
 /** An industry is seasonal when some month sits at least this many points off its trend. */
 export const SEASONAL = 5;
 
-/** Bin edges of the colour key, in points off the trend either way: each step doubles. */
-export const EDGES = [2.5, 5, 10, 20, 40] as const;
+/**
+ * Bin edges of the colour key, in points off the trend either way: each step doubles, from the
+ * departure that makes an industry seasonal, so every coloured cell is one.
+ */
+export const EDGES = [SEASONAL, 10, 20] as const;
 
 /** The diverging fill of an index: blue below the trend, green above, near white within ±EDGES[0]. */
 export function fill(index: number): string {
   const off = index - 100;
   const step = EDGES.filter((edge) => Math.abs(off) >= edge).length;
-  return change(off < 0 ? -2 * step : 2 * step);
+  return change((1.5 * Math.sign(off) * step) / EDGES.length);
 }
 
 /** An index as its departure from the trend: "+84%", "−37%", "0%". */

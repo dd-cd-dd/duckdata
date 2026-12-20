@@ -1,8 +1,8 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section: on the chart's ground a title, a deck saying how to read the marks, its controls,
-  // then the takeaway and the chart; below it, on the page, the notes and the table. When `load` is
+  // Every section: one figure, with a title, a deck saying how to read the marks, its controls,
+  // then the takeaway, the chart, the notes and the table. When `load` is
   // replaced (a new pick), the last value stays, faded, until the new one is in.
   let {
     title,
@@ -24,7 +24,7 @@
     controls?: Snippet;
     /** The takeaway, the chart and its key. */
     children: Snippet<[T]>;
-    /** What reads outside the chart: the reading notes and the table view. */
+    /** Below the chart: the reading notes and the table view. */
     notes: Snippet<[T]>;
   } = $props();
 
@@ -44,27 +44,25 @@
   const stale = $derived(shown !== undefined && shown.load !== load);
 </script>
 
-<section class="space-y-3">
-  <div class="chart-ground space-y-3">
-    <header>
-      <h2 class="text-lg font-semibold">{title}</h2>
-      <p class="text-sm text-secondary">{deck}</p>
-    </header>
-    {@render controls?.()}
-    {#if failed?.load === load}
-      <p class="on-white rounded px-2 py-1 text-sm text-red-700">
-        Could not read {what}: {failed.error}
-      </p>
-    {:else if shown === undefined}
-      <div style:height class="grid place-items-center rounded bg-wash text-sm text-secondary">
-        Reading {what}…
-      </div>
-    {:else}
-      <div class={["space-y-3 transition-opacity", stale && "opacity-50"]} aria-busy={stale}>
-        {@render children(shown.value)}
-      </div>
-    {/if}
-  </div>
+<section class="figure space-y-3">
+  <header>
+    <h2 class="text-lg font-semibold">{title}</h2>
+    <p class="text-sm text-secondary">{deck}</p>
+  </header>
+  {@render controls?.()}
+  {#if failed?.load === load}
+    <p class="on-white rounded px-2 py-1 text-sm text-red-700">
+      Could not read {what}: {failed.error}
+    </p>
+  {:else if shown === undefined}
+    <div style:height class="grid place-items-center rounded bg-wash text-sm text-secondary">
+      Reading {what}…
+    </div>
+  {:else}
+    <div class={["space-y-3 transition-opacity", stale && "opacity-50"]} aria-busy={stale}>
+      {@render children(shown.value)}
+    </div>
+  {/if}
   {#if shown !== undefined && failed?.load !== load}
     <div class={["space-y-3 transition-opacity", stale && "opacity-50"]} aria-busy={stale}>
       {@render notes(shown.value)}

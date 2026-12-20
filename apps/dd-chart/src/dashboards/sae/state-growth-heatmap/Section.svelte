@@ -5,9 +5,9 @@
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { CLAMP, loadHeatmap, type Heatmap } from "./model";
+  import { ENDS, HIGHEST, LOWEST, loadHeatmap, type Heatmap } from "./model";
 
-  const whole = Math.round(CLAMP * 100);
+  const [worst, best] = [formatChange(LOWEST, 0), formatChange(HIGHEST, 0)];
 
   /** The years every unit lost jobs, and what the latest year looked like. */
   function takeaway(heatmap: Heatmap): string {
@@ -30,7 +30,7 @@
 >
   {#snippet children(heatmap: Heatmap)}
     <p class="text-sm">{takeaway(heatmap)}</p>
-    <Ramp low="−{whole}% or worse" high="+{whole}% or better" />
+    <Ramp low="{worst} or worse" high="{best} or better" ends={ENDS} />
     <Chart {heatmap} />
   {/snippet}
   {#snippet notes(heatmap: Heatmap)}
@@ -38,8 +38,8 @@
       Rows are ordered by how alike their histories are, not by name or region: neighbours rose and
       fell together, and gaps split them into groups. A full blue column is a national recession; a
       blue run inside one group is a regional bust, like the oil states in 1986 and 1987 or New
-      England in 1990 and 1991. Colour stops changing at ±{whole}%, so wartime booms and hurricane
-      years in the Virgin Islands do not wash out the rest.
+      England in 1990 and 1991. Colour stops changing at {worst} and {best}, so wartime booms and
+      hurricane years in the Virgin Islands do not wash out the rest.
     </p>
     <TableView summary="{heatmap.years.length} years">
       <thead class={TABLE.head}>

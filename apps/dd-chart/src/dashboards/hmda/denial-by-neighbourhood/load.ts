@@ -13,33 +13,34 @@ export interface Level {
 }
 
 /**
- * Lowest income first. Four steps of the sequential ramp, about even in lightness and darkest for the
- * poorest tracts; every line is also named at its start.
+ * Lowest income first. Four steps of the sequential ramp, darkest for the richest tracts: the first is
+ * dark enough for a line on the page, and the last stops short of black. Every line is also named at
+ * its start.
  */
 export const LEVELS: readonly Level[] = [
   {
     key: "low",
     label: "Low income",
     band: "under 50% of the area median",
-    stroke: palette.sequential.continuous(3.6),
+    stroke: palette.sequential.continuous(0.65),
   },
   {
     key: "moderate",
     label: "Moderate",
     band: "50% to under 80%",
-    stroke: palette.sequential.continuous(5.5),
+    stroke: palette.sequential.continuous(0.9),
   },
   {
     key: "middle",
     label: "Middle",
     band: "80% to under 120%",
-    stroke: palette.sequential.continuous(8.3),
+    stroke: palette.sequential.continuous(1.15),
   },
   {
     key: "upper",
     label: "Upper income",
     band: "120% or more",
-    stroke: palette.sequential.continuous(10),
+    stroke: palette.sequential.continuous(1.4),
   },
 ];
 export type LevelKey = Level["key"];

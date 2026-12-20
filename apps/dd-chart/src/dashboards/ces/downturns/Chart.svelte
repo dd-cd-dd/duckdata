@@ -18,38 +18,36 @@
     active: string;
   } = $props();
 
-  // Colour is time, in four steps from dark to light: every downturn but the last six, four of
-  // those six, the one before the last, and the last.
+  // Both axes say when, so colour is only for the two downturns that stand out, in the strip and the
+  // tracks alike: the deepest, and the slowest to recover. The last six are named over their ends.
   const RECENT = 6;
-  const paint = (i: number): string =>
-    i < episodes.length - RECENT
-      ? palette.sequential.discrete(5)
-      : i === episodes.length - 1
-        ? palette.sequential.discrete(14)
-        : i === episodes.length - 2
-          ? palette.sequential.discrete(12)
-          : palette.sequential.discrete(8);
   const recent = (i: number): boolean => i >= episodes.length - RECENT;
-  const year = (month: number): number => Math.floor(month / 12);
+  const lowest = $derived(
+    episodes.reduce<Episode | undefined>(
+      (low, e) => (low === undefined || e.depth < low.depth ? e : low),
+      undefined,
+    ),
+  );
+  const slowest = $derived(
+    episodes.reduce<Episode | undefined>(
+      (most, e) => (most === undefined || span(e) > span(most) ? e : most),
+      undefined,
+    ),
+  );
+  const colour = (e: Episode): string | undefined =>
+    e === lowest ? palette.categorical[0] : e === slowest ? palette.categorical[1] : undefined;
   const legend = $derived(
-    episodes
-      .map((e, i) => ({ e, paint: paint(i) }))
-      .reduce<{ paint: string; members: Episode[] }[]>((groups, { e, paint }) => {
-        const group = groups.at(-1);
-        if (group?.paint === paint) group.members.push(e);
-        else groups.push({ paint, members: [e] });
-        return groups;
-      }, [])
-      .map(({ paint, members }) => {
-        const [one, end] = [members[0], members.at(-1)];
-        return {
-          paint,
-          text:
-            members.length === 1 || one === undefined || end === undefined
-              ? (one?.label ?? "")
-              : `${String(members.length)} downturns, ${String(year(one.peak.month))}–${String(year(end.end.month))}`,
-        };
-      }),
+    lowest === undefined || slowest === undefined
+      ? []
+      : [
+          ...(lowest === slowest
+            ? [{ paint: colour(lowest), text: `${lowest.label}, the deepest and slowest` }]
+            : [
+                { paint: colour(lowest), text: `${lowest.label}, the deepest` },
+                { paint: colour(slowest), text: `${slowest.label}, the slowest to recover` },
+              ]),
+          { paint: undefined, text: "other downturns" },
+        ],
   );
 
   let width = $state(0);
@@ -60,7 +58,7 @@
   // names for the recent downturns, each over the month it got back to its peak.
   const PLOT_H = 340;
   const ROW = 15;
-  /** How far the black field runs above the plot, so the dots at the peak stay on it. */
+  /** Room above the plot for the dots at the peak, below the names. */
   const RIM = 5;
   const longest = $derived(Math.max(12, ...episodes.map(span)));
   const tx = $derived(
@@ -140,13 +138,14 @@
   }
   const shown = $derived(episodes.find((e) => e.key === active));
   const at = $derived(shown && pointer ? shown.track.find((p) => p.t === pointer?.t) : undefined);
-  // The earliest first, then the recent ones, the highlighted one last, so it is drawn on top.
+  // The earliest first, then the recent ones, then the coloured, and the highlighted one on top.
   const order = $derived(
     episodes
       .map((e, i) => ({ e, i }))
       .toSorted(
         (a, b) =>
           Number(a.e.key === active) - Number(b.e.key === active) ||
+          Number(colour(a.e) !== undefined) - Number(colour(b.e) !== undefined) ||
           Number(recent(a.i)) - Number(recent(b.i)),
       ),
   );
@@ -173,8 +172,7 @@
             >{v === 0 ? "0" : `${String(v / 1e6)}M`}</text
           >
         {/each}
-        <g class="on-black">
-          <rect width={inner} height={STRIP_BASE} fill={ink.surface} />
+        <g>
           {#each sy.ticks(3) as v (v)}
             <line
               x1="0"
@@ -184,14 +182,15 @@
               stroke={v === 0 ? ink.axis : ink.hairline}
             />
           {/each}
-          {#each episodes as e, i (e.key)}
+          {#each episodes as e (e.key)}
             <rect
               x={sx(e.peak.month)}
               y="0"
               width={Math.max(2, sx(e.end.month) - sx(e.peak.month))}
               height={STRIP_BASE}
-              fill={paint(i)}
-              fill-opacity={active === e.key ? 0.65 : active === "" ? 0.5 : 0.2}
+              fill={colour(e) ?? ink.axis}
+              fill-opacity={(active === e.key ? 0.9 : active === "" ? 0.7 : 0.25) *
+                (colour(e) === undefined ? 0.6 : 1)}
               role="presentation"
               onpointerenter={() => {
                 active = e.key;
@@ -223,9 +222,13 @@
     <ul class="flex flex-wrap gap-x-4 gap-y-1 pl-11 text-xs text-secondary">
       {#each legend as entry (entry.text)}
         <li class="inline-flex items-center gap-1.5">
-          <span class="on-black inline-flex h-3 w-6 items-center rounded-none px-1 py-0"
-            ><span class="h-0.5 w-full" style:background-color={entry.paint}></span></span
-          >
+          <span
+            class={[
+              "w-6",
+              entry.paint === undefined ? "h-0.5 bg-mixed" : "h-1 border-y border-ink",
+            ]}
+            style:background-color={entry.paint}
+          ></span>
           {entry.text}
         </li>
       {/each}
@@ -284,8 +287,7 @@
               opacity={active === "" || active === l.e.key ? 1 : 0.3}>{l.text}</text
             >
           {/each}
-          <g class="on-black">
-            <rect y={-RIM} width={inner} height={PLOT_H + RIM} fill={ink.surface} />
+          <g>
             {#each shares as v (v)}
               <line
                 x1="0"
@@ -308,26 +310,39 @@
             {#each order as { e, i } (e.key)}
               {@const on = active === e.key}
               {@const end = e.track.at(-1)}
+              {@const fill = colour(e)}
+              {@const weight = on ? 3 : fill !== undefined ? 2.5 : recent(i) ? 1.75 : 1.25}
+              {@const dash = e.regained ? undefined : "4 3"}
               <g
                 opacity={active === "" || on ? 1 : 0.2}
                 class="motion-safe:transition-opacity motion-safe:duration-150"
               >
+                {#if fill !== undefined}
+                  <path
+                    d={path(e.track)}
+                    fill="none"
+                    stroke={ink.primary}
+                    stroke-width={weight + 1.5}
+                    stroke-linejoin="round"
+                    stroke-dasharray={dash}
+                  />
+                {/if}
                 <path
                   d={path(e.track)}
                   fill="none"
-                  stroke={paint(i)}
-                  stroke-width={on ? 3 : recent(i) ? 2 : 1.25}
+                  stroke={fill ?? (recent(i) || on ? ink.secondary : ink.mixed)}
+                  stroke-width={weight}
                   stroke-linejoin="round"
-                  stroke-dasharray={e.regained ? undefined : "4 3"}
+                  stroke-dasharray={dash}
                 />
                 {#if e.regained && end}
                   <circle
                     cx={tx(end.t)}
                     cy={ty(end.share)}
                     r={recent(i) || on ? 4 : 2.5}
-                    fill={paint(i)}
-                    stroke={ink.surface}
-                    stroke-width="1.5"
+                    fill={fill ?? (recent(i) || on ? ink.secondary : ink.mixed)}
+                    stroke={fill === undefined ? ink.surface : ink.primary}
+                    stroke-width={fill === undefined ? 1.5 : 1}
                   />
                 {/if}
               </g>
@@ -369,11 +384,12 @@
       />
       {#if shown}
         <!-- At the pointer on the tracks; at the trough for the strip, the table and the keyboard. -->
+        {@const swatch = colour(shown)}
         {@const x = pointer?.x ?? pad.left + tx(shown.trough.month - shown.peak.month)}
         {@const y = pointer?.y ?? top + ty(shown.depth)}
         <Tip
           title={shown.label}
-          swatch={paint(episodes.indexOf(shown))}
+          {...swatch === undefined ? {} : { swatch }}
           facts={[
             {
               label: "Peak",

@@ -34,7 +34,8 @@
     <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary">
       {#each GROUPS as g (g)}
         <li class="inline-flex items-center gap-1.5">
-          <span class="inline-block h-0.5 w-4" style:background-color={COLORS[g]}></span>
+          <span class="inline-block h-1 w-4 border-y border-ink" style:background-color={COLORS[g]}
+          ></span>
           {NAMES[g]}
         </li>
       {/each}

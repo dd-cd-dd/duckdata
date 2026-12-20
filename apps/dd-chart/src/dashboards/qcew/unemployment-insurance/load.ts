@@ -1,5 +1,6 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
+import { palette } from "../../../palette";
 import { loadNational, type YearRow } from "../data";
 
 /** One year of private wages and the unemployment-insurance tax on them, for a state or the US */
@@ -28,6 +29,18 @@ export const rate = (t: Tax): number => (100 * t.contributions) / t.wages;
 
 /** The latest taxable share as a fraction of the first: 1 held, 0.5 halved. */
 export const kept = (s: State): number => share(s.last) / share(s.first);
+/**
+ * The two camps and the states between them, by what they kept: at least nine tenths, or no more than
+ * two thirds. Ordered by the share lost, so dark is the most lost; the scale starts well above 0, as
+ * the lines are thin, and stops short of its near black, where the US line would be lost among them.
+ */
+export const CAMPS = [
+  { label: "90% or more", from: 0.9, color: palette.sequential.continuous(0.45) },
+  { label: "between", from: 2 / 3 + 1e-9, color: palette.sequential.continuous(0.85) },
+  { label: "two thirds or less", from: 0, color: palette.sequential.continuous(1.25) },
+] as const;
+export const campOf = (s: State): (typeof CAMPS)[number] =>
+  CAMPS.find((c) => kept(s) >= c.from) ?? CAMPS[2];
 /** Taxable wages per average job. */
 export const taxablePerJob = (t: Tax): number => t.taxable / t.jobs;
 /** Wages per average job. */

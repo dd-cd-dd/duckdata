@@ -44,7 +44,7 @@ export interface Band {
   /** The node's colour, and that colour paler under the pointer */
   readonly fill: string;
   readonly hover: string;
-  /** The raw layer's band: hatched */
+  /** The raw layer's band, or a focus inside it: hatched */
   readonly hatched: boolean;
   /** Whether any of the band is on the chart */
   readonly visible: boolean;
@@ -215,7 +215,8 @@ export function layout(
       level: n.data.level,
       fill,
       hover: hoverFill(fill),
-      hatched: n.data.level === "layer" && n.data.paint.raw,
+      // A focus below the layer has no layer band in view, so it carries the raw texture itself.
+      hatched: n.data.paint.raw && (n.data.level === "layer" || n === focus),
       visible: onChart(x, y, w, h),
       isFocus: n === focus,
       summary,

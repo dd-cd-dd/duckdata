@@ -154,15 +154,7 @@
         </g>
       {/each}
 
-      <!-- The field runs to the top of the chart, as the highest area's name is above the scale. -->
-      <g class="on-black">
-        <rect
-          x={pad.left}
-          y={0}
-          width={width - pad.left - pad.right}
-          height={height - pad.bottom}
-          fill={ink.surface}
-        />
+      <g>
         {#each Y_TICKS as t (t)}
           <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
         {/each}
@@ -182,7 +174,8 @@
                     cy={y(a[l.id])}
                     r="2.75"
                     fill={color(a, i)}
-                    fill-opacity="0.85"
+                    stroke={ink.primary}
+                    stroke-width="0.5"
                   />
                 {/if}
               {/each}
@@ -280,9 +273,7 @@
           <dd class="text-right tabular-nums">{formatCount(active.jobs)}</dd>
           {#each LEVELS as l (l.id)}
             <dt class="inline-flex items-center gap-1.5 text-secondary">
-              <span class="on-black inline-block rounded-sm px-0.5 py-1"
-                ><span class="block h-0.5 w-3" style:background-color={l.color}></span></span
-              >{l.label}
+              <span class="inline-block h-0.5 w-3" style:background-color={l.color}></span>{l.label}
             </dt>
             <dd class="text-right font-semibold tabular-nums">{formatDollars(active[l.id])}</dd>
           {/each}

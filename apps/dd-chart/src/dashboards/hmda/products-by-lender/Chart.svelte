@@ -153,12 +153,16 @@
               pointer-events="none">{head.text}</text
             >
           {/each}
+          <!-- Ribbons have a thin black edge, but for those so thin that it would hide their colour. -->
           {#each flows.links as l (l.key)}
             <path
               role="presentation"
               d={l.d}
               fill={LENDER_KINDS[l.kind].fill}
               fill-opacity={ribbon(l)}
+              stroke={l.h < 2 ? LENDER_KINDS[l.kind].fill : ink.primary}
+              stroke-width="0.5"
+              stroke-opacity={ribbon(l)}
               onpointerenter={() => (at = l.key)}
             />
           {/each}
@@ -169,7 +173,11 @@
               width={BAR}
               height={Math.max(n.h, 1.5)}
               fill={fill(n)}
-              stroke={n.key === at ? ink.primary : n.unknown ? ink.secondary : "none"}
+              stroke={n.key === at || n.dim === "kind"
+                ? ink.primary
+                : n.unknown
+                  ? ink.secondary
+                  : "none"}
               stroke-width={n.key === at ? 2 : 1}
               pointer-events="none"
             />

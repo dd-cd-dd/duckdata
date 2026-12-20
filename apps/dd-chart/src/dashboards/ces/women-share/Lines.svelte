@@ -8,7 +8,8 @@
   // The country's line and the same with the 1990 industry mix, on a scale that shows their gap.
   let { lines }: { lines: Lines } = $props();
 
-  const [BLUE, YELLOW] = [palette.categorical[0], palette.categorical[1]];
+  // Both lines are the same measure, solid and dashed, so only the gap between them is coloured.
+  const YELLOW = palette.categorical[1];
   let width = $state(0);
   const height = 400;
   const [top, bottom, left, right] = [12, 26, 36, 10];
@@ -99,7 +100,7 @@
         <text x={x(year)} y={height - 8} text-anchor="middle">{year}</text>
       {/each}
     </g>
-    <line x1={left} x2={xEnd} y1={y(0.5)} y2={y(0.5)} stroke={ink.secondary} />
+    <line x1={left} x2={xEnd} y1={y(0.5)} y2={y(0.5)} stroke={ink.axis} />
     <text x={left + 4} y={y(0.5) - 5} font-size={11} fill={ink.secondary}>half</text>
     <line x1={x(BASE)} x2={x(BASE)} y1={top} y2={y.range()[0]} stroke={ink.axis} />
 
@@ -107,7 +108,7 @@
     <path
       d={path(lines.fixed)}
       fill="none"
-      stroke={BLUE}
+      stroke={ink.primary}
       stroke-width={2}
       stroke-dasharray="5 4"
       stroke-linejoin="round"
@@ -115,7 +116,7 @@
     <path
       d={path(lines.total)}
       fill="none"
-      stroke={BLUE}
+      stroke={ink.primary}
       stroke-width={2.5}
       stroke-linejoin="round"
     />
@@ -123,7 +124,7 @@
       cx={x(BASE)}
       cy={y(lines.total[lines.base] ?? 0)}
       r={4}
-      fill={BLUE}
+      fill={ink.primary}
       stroke={ink.primary}
     />
 
@@ -150,7 +151,7 @@
       {@const cx = xs[at] ?? 0}
       <line x1={cx} x2={cx} y1={top} y2={y.range()[0]} stroke={ink.primary} stroke-opacity={0.35} />
       {#each [lines.total[at] ?? 0, lines.fixed[at] ?? 0] as v, k (k)}
-        <circle {cx} cy={y(v)} r={4} fill={BLUE} stroke={ink.primary} />
+        <circle {cx} cy={y(v)} r={4} fill={ink.primary} stroke={ink.primary} />
       {/each}
     {/if}
   </svg>

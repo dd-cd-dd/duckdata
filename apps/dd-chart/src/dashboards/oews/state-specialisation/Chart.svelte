@@ -7,12 +7,14 @@
   let { grid }: { grid: Grid } = $props();
 
   /**
-   * Colour is log2 of the location quotient, clamped at half and double the national share: past
-   * that DC alone (legal 7.1×, farming 0.06×) would take the whole scale. The tooltip has the value.
+   * Colour is log2 of the location quotient, so the scale is clearest at half and double the
+   * national share. It darkens on to a third and triple, as most states' farming is below half, and
+   * is clamped there: past that DC (legal 7.1×, farming 0.06×) is nearly alone. The tooltip has the
+   * value.
    */
-  const CLAMP = 1;
-  const fill = (lq: number): string => change((10 * Math.log2(lq)) / CLAMP);
-  const STOPS = Array.from({ length: 21 }, (_, i) => change(i - 10));
+  const CLAMP = Math.log2(3);
+  const fill = (lq: number): string => change(Math.max(-CLAMP, Math.min(CLAMP, Math.log2(lq))));
+  const STOPS = Array.from({ length: 21 }, (_, i) => change((i / 10 - 1) * CLAMP));
 
   /** Each block's rows in the layout: one for the names, then a heading and its states per block. */
   const fields = $derived(
@@ -95,7 +97,7 @@
         aria-hidden="true"
       ></div>
       <div class="flex max-w-28 justify-between text-[10px] text-secondary tabular-nums">
-        <span>≤½×</span><span>1×</span><span>≥2×</span>
+        <span>≤⅓×</span><span>1×</span><span>≥3×</span>
       </div>
     </div>
     {#each grid.groups as g, col (g.code)}
@@ -126,7 +128,7 @@
         ]}
       >
         {#if block.city}
-          A city, not a state: cells past ½× or 2× are coloured at the ends
+          A city, not a state: cells past ⅓× or 3× are coloured at the ends
         {:else if block.leans.length === 0}
           Close to the national mix
         {:else}

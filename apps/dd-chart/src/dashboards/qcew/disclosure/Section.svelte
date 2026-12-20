@@ -46,7 +46,7 @@
   }
 </script>
 
-<section class="space-y-3">
+<section class="figure space-y-3">
   <Loaded load={latest} what="the cells published in the latest year" height="400px">
     {#snippet head()}
       <header>
@@ -61,8 +61,15 @@
       <p class="text-sm">{takeaway(l)}</p>
       <p class="font-chart flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span
-          ><svg width="12" height="12" class="inline-block align-[-1px]" aria-hidden="true"
-            ><circle cx="6" cy="6" r="4.5" fill={ink.light} stroke={CELLS} stroke-width="2" /></svg
+          ><svg width="13" height="13" class="inline-block align-[-1px]" aria-hidden="true"
+            ><circle
+              cx="6.5"
+              cy="6.5"
+              r="4.5"
+              fill={ink.light}
+              stroke={ink.primary}
+              stroke-width="3.5"
+            /><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke={CELLS} stroke-width="2" /></svg
           > Share of cells published</span
         >
         <span

@@ -1,13 +1,23 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { change, ink } from "../../../palette";
+  import { ink } from "../../../palette";
   import { formatDollars, formatPercent } from "../format";
   import { MARKED } from "../marked.svelte";
   import Tip from "../Tip.svelte";
-  import { kept, peaks, rate, share, taxablePerJob, type Insurance, type State } from "./load";
+  import {
+    CAMPS,
+    campOf,
+    kept,
+    peaks,
+    rate,
+    share,
+    taxablePerJob,
+    type Insurance,
+    type State,
+  } from "./load";
 
   // Left: each state's taxable share of private wages in the first and the latest year, one line
-  // per state, coloured by how much of its share it kept. Right: what employers paid per $100 of
+  // per state, darker the more of its share it lost. Right: what employers paid per $100 of
   // wages, nationally, every year, with the years private jobs fell shaded.
   let {
     data,
@@ -23,12 +33,7 @@
   const pct = (v: number) => formatPercent(v, 1);
   const cents = (v: number) => formatDollars(v, 2);
 
-  // Slope: the kept share (latest / first), blue where it fell and green where it rose, as far
-  // each way: in doublings, stopped at one. The ramp starts where a line has 3:1 on white, without
-  // its pale middle, and stops short of its dark ends, which the black US line would be lost among.
-  const tint = (doublings: number): string =>
-    change(Math.sign(doublings || 1) * (5.5 + 3 * Math.min(1, Math.abs(doublings))));
-  /** The white field's room around the slopes. */
+  /** Room around the slopes, before their labels. */
   const PAD = 6;
 
   let slopeWidth = $state(0);
@@ -140,20 +145,14 @@
   <figure class="min-w-0">
     <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <span class="text-sm font-semibold">Taxable share of private wages, by state</span>
-      <span class="flex items-center gap-2 text-xs text-secondary">
-        halved
-        <span
-          class="h-3 w-14 border border-ink"
-          style:background="linear-gradient(to right, {tint(-1)}, {tint(-0.001)})"
-          aria-hidden="true"
-        ></span>
-        held
-        <span
-          class="h-3 w-14 border border-ink"
-          style:background="linear-gradient(to right, {tint(0)}, {tint(1)})"
-          aria-hidden="true"
-        ></span>
-        doubled
+      <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+        Kept of its {first?.year} share:
+        {#each CAMPS as c (c.label)}
+          <span class="inline-flex items-center gap-1.5">
+            <span class="h-0.5 w-5" style:background={c.color} aria-hidden="true"></span>
+            {c.label}
+          </span>
+        {/each}
       </span>
     </figcaption>
     <div bind:clientWidth={slopeWidth} class="relative">
@@ -184,14 +183,6 @@
               >{last.year}</text
             >
           </g>
-          <rect
-            class="on-white"
-            x={slopeLeft - PAD}
-            y={top - PAD}
-            width={slopeRight - slopeLeft + 2 * PAD}
-            height={SLOPE_H - bottom - top + 2 * PAD}
-            fill={ink.surface}
-          />
           {#each data.states as s (s.code)}
             <line
               id="ui-{s.code}"
@@ -202,13 +193,12 @@
               x2={slopeRight}
               y1={sy(share(s.first))}
               y2={sy(share(s.last))}
-              stroke={tint(Math.log2(kept(s)))}
+              stroke={campOf(s).color}
               stroke-width={1.5}
               stroke-opacity={picked === undefined || picked === s.code ? 1 : 0.25}
             />
           {/each}
           <line
-            class="on-white"
             x1={slopeLeft}
             x2={slopeRight}
             y1={sy(share(first))}
@@ -228,7 +218,7 @@
           </g>
           {#if markedState !== undefined}
             {@const { s, y } = markedState}
-            <!-- Yellow has too little contrast on white, so it is edged in black. -->
+            <!-- Yellow has too little contrast on the page, so it is edged in black. -->
             {#each [{ stroke: ink.primary, w: 4.5 }, { stroke: MARKED, w: 2.5 }] as line (line.w)}
               <line
                 x1={slopeLeft}
@@ -253,7 +243,6 @@
           {#if pickedState !== undefined}
             {@const s = pickedState}
             <line
-              class="on-white"
               x1={slopeLeft}
               x2={slopeRight}
               y1={sy(share(s.first))}
@@ -263,7 +252,6 @@
             />
             {#each [{ cx: slopeLeft, v: share(s.first) }, { cx: slopeRight, v: share(s.last) }] as { cx, v } (cx)}
               <circle
-                class="on-white"
                 {cx}
                 cy={sy(v)}
                 r={4}

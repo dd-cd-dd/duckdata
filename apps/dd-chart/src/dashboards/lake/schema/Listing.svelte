@@ -211,7 +211,8 @@
   </th>
 {/snippet}
 
-{#snippet bar(value: number, max: number, fill: string)}
+<!-- Neutral: the source's colour is on the row's swatch, and one open table has only one source. -->
+{#snippet bar(value: number, max: number)}
   <span
     class="inline-block h-1 w-12 shrink-0 overflow-hidden rounded-full max-sm:hidden"
     style:background-color={INK.track}
@@ -219,7 +220,7 @@
     <span
       class="block h-full rounded-full"
       style:width="{max > 0 ? (value / max) * 100 : 0}%"
-      style:background-color={fill}
+      style:background-color={INK.mixed}
     ></span>
   </span>
 {/snippet}
@@ -286,7 +287,6 @@
     <table class={[TABLE.table, "min-w-[26rem] table-fixed lg:min-w-0"]}>
       {#if at.level === "table"}
         {@const sort = columnSort}
-        {@const fill = at.paint.line}
         <colgroup>
           <col class="w-10" />
           <col />
@@ -402,7 +402,7 @@
                 {:else}
                   <span class="inline-flex items-center gap-2">
                     {formatBytes(row.storage.bytes)}
-                    {@render bar(row.storage.bytes, maxColumnBytes, fill)}
+                    {@render bar(row.storage.bytes, maxColumnBytes)}
                   </span>
                 {/if}
               </td>
@@ -510,7 +510,7 @@
                 {:else if tableBars}
                   <span class="inline-flex items-center gap-2">
                     {formatBytes(t.totals.bytes)}
-                    {@render bar(t.totals.bytes, maxTableBytes, t.paint.line)}
+                    {@render bar(t.totals.bytes, maxTableBytes)}
                   </span>
                 {:else}
                   {formatBytes(t.totals.bytes)}
@@ -529,7 +529,7 @@
   </div>
 
   {#if pages > 1}
-    <nav aria-label="Listing pages" class="flex items-center justify-end gap-2 text-sm">
+    <nav aria-label="Listing pages" class="flex flex-wrap items-center justify-end gap-2 text-sm">
       <span class="mr-2 text-secondary tabular-nums">
         {formatCount(page * PAGE + 1)}–{formatCount(Math.min(count, page * PAGE + PAGE))} of {formatCount(
           count,

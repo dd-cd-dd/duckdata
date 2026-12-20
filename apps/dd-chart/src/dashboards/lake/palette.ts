@@ -10,27 +10,26 @@ import type { CssColor } from "../../palette";
 export { ink as INK } from "../../palette";
 
 export interface Paint {
-  /** For areas. Black reads on every one; an area not outlined otherwise takes a thin ink outline. */
+  /** For areas. Black reads on every one; an area not outlined otherwise takes a thin ink outline.
+   * Thin lines and bars are neutral instead: no fill reads as a line on the page. */
   readonly fill: CssColor;
-  /** For thin lines and bars: `fill`, or neutral where `fill` is too pale to read as a line. */
-  readonly line: CssColor;
   /** The raw layer: drawn with the HATCH texture over `fill`. */
   readonly raw: boolean;
 }
 
 const [blue, yellow, green, orange, cyan, red, purple] = palette.categorical;
 
-/** The sources the lake holds today. Name a new one here to fix its colour. */
+/** The sources the lake holds today, on the palette's first four. Name a new one here to fix its colour. */
 const SOURCE_FILLS: ReadonlyMap<string, CssColor> = new Map([
   ["bls", blue],
-  ["fanniemae", purple],
+  ["fanniemae", yellow],
   ["ffiec", orange],
   ["fred", green],
 ]);
-/** For sources not named above, in alphabetical order; past these, neutral. */
-const SPARE_FILLS: readonly CssColor[] = [red, cyan, yellow];
+/** The rest of the palette, for sources not named above in alphabetical order; past these, neutral. */
+const SPARE_FILLS: readonly CssColor[] = [cyan, red, purple];
 
-/** Marks spanning sources: one light grey on every ground, so the key on the page matches the charts. */
+/** Marks spanning sources: one light grey everywhere, so the key matches the charts. */
 const NEUTRAL: CssColor = `color-mix(in srgb, ${ink.light} 70%, ${ink.primary})`;
 
 /** The paint of any schema path (`["raw", "bls", "qcew"]`), given every source in the lake. */
@@ -43,7 +42,6 @@ export function paints(sources: readonly string[]): (path: readonly string[]) =>
         : (SOURCE_FILLS.get(source) ?? SPARE_FILLS[spare.indexOf(source)] ?? NEUTRAL);
     return {
       fill,
-      line: fill === yellow || fill === cyan || fill === NEUTRAL ? ink.mixed : fill,
       raw: layer === "raw",
     };
   };
@@ -65,6 +63,3 @@ export const HATCH = {
   stripe: STRIPE,
   css: `repeating-linear-gradient(135deg, ${STRIPE} 0 2.5px, transparent 2.5px 6px)`,
 } as const;
-
-/** The opacity of out-of-focus context marks. */
-export const FADE = 0.18;

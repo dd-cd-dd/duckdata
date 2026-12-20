@@ -2,11 +2,11 @@
   // One series drawn once per year-end vintage, in two panels on one time axis. Above, each line
   // is the whole history as it was published at the end of that year, ending where that vintage's
   // data ended; below, the same lines as their difference from today's value of the same date, so
-  // today is the zero rule and a restated past is a line held off it. The oldest vintage and
-  // today's are the two accents; the years between are greys, darker as they near today.
+  // today is the zero rule and a restated past is a line held off it. The vintages are in
+  // date order, and no axis shows it, so they take the sequential scale, the later the darker. The
+  // oldest and today's are drawn thicker.
   import { scaleLinear, scaleUtc } from "d3-scale";
   import { ink, palette } from "../../../palette";
-  import { neutral } from "../neutral";
   import Tip from "../Tip.svelte";
   import type { History, Point } from "./load";
   import {
@@ -21,18 +21,13 @@
 
   let { history, moves }: { history: History; moves: readonly Shift[] } = $props();
 
-  const TODAY = palette.categorical[0];
-  const OLDEST = palette.categorical[1];
   const rungs = $derived(history.rungs);
   const last = $derived(rungs.length - 1);
   const today = $derived(rungs.at(-1) ?? rungs[0]);
-  const tint = $derived(
-    scaleLinear()
-      .domain([1, Math.max(2, last - 1)])
-      .range([28, 68]),
-  );
-  const color = (i: number): string => (i === last ? TODAY : i === 0 ? OLDEST : neutral(tint(i)));
-  /** Greys first, then the oldest, then today's, so the accents sit on top. */
+  // The thin lines start where the scale has 2:1 on the page; the oldest is paler, as it has an edge.
+  const color = (i: number): string =>
+    palette.sequential.continuous(i === last ? 1.25 : i === 0 ? 0.25 : 0.45 + (0.8 * i) / last);
+  /** The years between first, then the oldest, then today's, so the two thick lines sit on top. */
   const order = $derived(
     [...rungs.keys()].sort(
       (a, b) => (a === 0 ? 1 : a === last ? 2 : 0) - (b === 0 ? 1 : b === last ? 2 : 0),
@@ -131,17 +126,25 @@
 <div class="font-chart space-y-2">
   <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-secondary">
     <li class="flex items-center gap-1.5">
-      <span class="inline-block h-0.5 w-4" style:background-color={OLDEST}></span>
+      <span class="inline-block h-1 w-4 border-y border-ink" style:background-color={color(0)}
+      ></span>
       as published at the end of {year(rungs[0].day)}
     </li>
     {#if between !== ""}
       <li class="flex items-center gap-1.5">
-        <span class="inline-block h-0.5 w-4" style:background-color={ink.mixed}></span>
+        <span
+          class="inline-block h-1 w-10"
+          style:background="linear-gradient(to right, {rungs
+            .slice(1, -1)
+            .map((_, i) => color(i + 1))
+            .concat(last === 2 ? color(1) : [])
+            .join(', ')})"
+        ></span>
         {between}, darker as they near today
       </li>
     {/if}
     <li class="flex items-center gap-1.5">
-      <span class="inline-block h-0.5 w-4" style:background-color={TODAY}></span>
+      <span class="inline-block h-[3px] w-4" style:background-color={color(last)}></span>
       today, as published {formatDay(today.day)}
     </li>
   </ul>
@@ -183,11 +186,21 @@
             >
           {/each}
           {#each order as i (rungs[i]?.day)}
+            {#if i === 0 && last > 0}
+              <!-- The oldest is edged in black, as the palest of them. -->
+              <path
+                d={path(rungs[0].points, y)}
+                fill="none"
+                stroke={ink.primary}
+                stroke-width="3.25"
+                stroke-linejoin="round"
+              />
+            {/if}
             <path
               d={path(rungs[i]?.points ?? [], y)}
               fill="none"
               stroke={color(i)}
-              stroke-width={i === last || i === 0 ? 2 : 1}
+              stroke-width={i === last ? 2.5 : i === 0 ? 2 : 1.25}
               stroke-linejoin="round"
             />
           {/each}
@@ -218,11 +231,20 @@
                 i === last
                   ? today.points.map((p) => ({ day: p.day, value: 0 }))
                   : (gapsOf.get(rung.day) ?? [])}
+              {#if i === 0 && last > 0}
+                <path
+                  d={path(pts, g)}
+                  fill="none"
+                  stroke={ink.primary}
+                  stroke-width="3.25"
+                  stroke-linejoin="round"
+                />
+              {/if}
               <path
                 d={path(pts, g)}
                 fill="none"
                 stroke={color(i)}
-                stroke-width={i === last || i === 0 ? 2 : 1}
+                stroke-width={i === last ? 2.5 : i === 0 ? 2 : 1.25}
                 stroke-linejoin="round"
               />
             {/each}
@@ -298,7 +320,13 @@
           >
             {#each readout as r (r.rung.day)}
               <dt class="flex items-center gap-1.5 text-secondary">
-                <span class="inline-block h-0.5 w-3" style:background-color={color(r.i)}></span>
+                <span
+                  class={[
+                    "inline-block w-3",
+                    r.i === last ? "h-[3px]" : r.i === 0 ? "h-1 border-y border-ink" : "h-0.5",
+                  ]}
+                  style:background-color={color(r.i)}
+                ></span>
                 {r.i === last ? "today" : year(r.rung.day)}
               </dt>
               <dd class={["text-right", (r.i === last || r.i === 0) && "font-semibold"]}>

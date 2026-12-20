@@ -8,14 +8,20 @@
   let { data }: { data: Fingerprints } = $props();
 
   /**
-   * Colour is the change on a power scale stopped at ±CLAMP, so an ordinary ±2% year is
-   * plainly green or blue and construction's −18% in 2009 is as dark as arts' −48% in 2020.
+   * Colour is the change on a power scale, so an ordinary ±2% year is plainly green or blue. It is
+   * clearest at ±CLEAR and darkens on to ±CLAMP, so construction's −18% in 2009 stands apart from
+   * a −10%; arts' −48% in 2020 is past the end.
    */
-  const CLAMP = 0.1;
-  const POWER = 0.7;
-  const position = (c: number) => Math.sign(c) * Math.min(1, Math.abs(c) / CLAMP) ** POWER;
-  const color = (c: number) => change(10 * position(c));
-  const KEY = [-0.1, -0.05, -0.02, 0, 0.02, 0.05, 0.1];
+  const CLEAR = 0.1;
+  const CLAMP = 0.2;
+  /** Where the scale stops, in the ramp's own units: its tail, short of black. */
+  const END = 1.5;
+  const POWER = Math.log(END) / Math.log(CLAMP / CLEAR);
+  const position = (c: number) => Math.sign(c) * (Math.min(CLAMP, Math.abs(c)) / CLEAR) ** POWER;
+  const color = (c: number) => change(position(c));
+  const KEY = [-0.2, -0.1, -0.05, -0.02, 0, 0.02, 0.05, 0.1, 0.2];
+
+  const KEY_W = 264;
 
   const ROW = 14;
   const GAP = 2;
@@ -114,24 +120,24 @@
   <!-- The colour key: where the scale stops, and that hover gives the exact value. -->
   <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
     <span class="text-secondary">Jobs against the same quarter a year before</span>
-    <svg width="236" height="24" aria-hidden="true" class="overflow-visible">
+    <svg width={KEY_W + 24} height="24" aria-hidden="true" class="overflow-visible">
       <defs>
         <linearGradient id="qcew-fingerprint-key">
           {#each { length: 21 }, i (i)}
-            <stop offset={i / 20} stop-color={change(i - 10)} />
+            <stop offset={i / 20} stop-color={change((i / 10 - 1) * END)} />
           {/each}
         </linearGradient>
       </defs>
       <rect
         x="12"
         y="0.5"
-        width="212"
+        width={KEY_W}
         height="10"
         fill="url(#qcew-fingerprint-key)"
         stroke={ink.primary}
       />
       {#each KEY as v (v)}
-        {@const x = 12 + ((position(v) + 1) / 2) * 212}
+        {@const x = 12 + ((position(v) / END + 1) / 2) * KEY_W}
         <line x1={x} x2={x} y1="11" y2="14" stroke={ink.primary} />
         <text {x} y="22" text-anchor="middle" font-size="10" fill={ink.primary}
           >{v === 0 ? "0" : `${v < 0 ? "−" : "+"}${String(Math.abs(v) * 100)}%`}</text
@@ -139,7 +145,7 @@
       {/each}
     </svg>
     <span class="text-secondary"
-      >Beyond ±10% takes the darkest shade; hover a cell for its value.</span
+      >Beyond ±20% takes the darkest shade; hover a cell for its value.</span
     >
   </div>
 
@@ -190,10 +196,7 @@
           <text x={label - 8} y={y + 4} text-anchor="end" font-size={FONT} fill={ink.secondary}
             >{half}</text
           >
-          <g class="on-white">
-            <rect x={label} y={stripTop} width={plot} height={STRIP} fill={ink.surface} />
-            <line x1={label} x2={label + plot} y1={y} y2={y} stroke={ink.axis} />
-          </g>
+          <line x1={label} x2={label + plot} y1={y} y2={y} stroke={ink.axis} />
         {/each}
         {#each data.breadth as b, i (i)}
           {#if b.of > 0 && b.shrank > 0}
@@ -203,7 +206,7 @@
               y={stripTop + STRIP - h}
               width={Math.max(1, col - (col > 4 ? 1 : 0))}
               height={h}
-              fill={change(-6)}
+              fill={change(-1)}
               opacity={column === undefined || column === i ? 1 : 0.5}
             />
           {/if}

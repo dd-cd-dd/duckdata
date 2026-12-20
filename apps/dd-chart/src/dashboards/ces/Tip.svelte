@@ -8,13 +8,13 @@
   }
 
   /** The `classes` of a LayerChart Tooltip.Root holding a Tip, so its box matches the others. */
-  export const ROOT = { container: "bg-page! text-ink text-xs" } as const;
+  export const ROOT = { container: "on-white bg-page! text-ink text-xs" } as const;
 </script>
 
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // The one tooltip body, white on any ground: a title, what it is, its facts, then a note. Given
+  // The one tooltip body, white on any background: a title, what it is, its facts, then a note. Given
   // `at`, it is its own box placed in the chart's relative container; without, it fills a LayerChart
   // Tooltip.Root.
   let {

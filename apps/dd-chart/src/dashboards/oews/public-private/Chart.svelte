@@ -230,7 +230,7 @@
           r={d.r}
           fill={d.o.ratio === 1 ? ink.mixed : d.o.ratio > 1 ? MORE : LESS}
           stroke={ink.primary}
-          stroke-width={Math.min(0.75, d.r / 5)}
+          stroke-width={d.r < 2.5 ? 0.5 : 0.75}
           opacity={at === undefined || at === d.o ? 1 : 0.5}
         />
       {/each}

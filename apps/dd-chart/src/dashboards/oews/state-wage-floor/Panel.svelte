@@ -192,6 +192,7 @@
           <path d={path(floor.nation)} fill="none" stroke={ink.primary} stroke-width="2.5" />
           <!-- White for a picked state with no colour of its own: black is the nation's. -->
           {#if picked}
+            <path d={path(picked)} fill="none" stroke={ink.primary} stroke-width="4.5" />
             <path
               d={path(picked)}
               fill="none"

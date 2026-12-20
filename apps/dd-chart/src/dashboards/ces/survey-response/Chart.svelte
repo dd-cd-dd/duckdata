@@ -7,11 +7,12 @@
 
   let { survey }: { survey: Survey } = $props();
 
-  /** The closings in order, as steps of one ramp: what the first print rests on is darkest. */
+  /** The closings in order, as steps of one ramp: what the first print rests on is darkest,
+   *  and light enough for the black line over it. */
   const STEP: Readonly<Record<"c1" | "c2" | "c3", string>> = {
-    c1: palette.sequential.discrete(5),
-    c2: palette.sequential.discrete(8),
-    c3: palette.sequential.discrete(12),
+    c1: palette.sequential.discrete(4),
+    c2: palette.sequential.discrete(2),
+    c3: palette.sequential.discrete(1),
   };
 
   let width = $state(0);
@@ -204,26 +205,24 @@
           class="fill-secondary text-[11px] tabular-nums">{t}%</text
         >
       {/each}
-      <g class="on-black text-[11px]">
-        <rect
-          x={pad.left}
-          y={top.y0}
-          width={x(last + 1) - pad.left}
-          height={top.y1 - top.y0}
-          fill={ink.surface}
-        />
+      <g class="text-[11px]">
         {#each [0, 25, 50, 75, 100] as t (t)}
           <line x1={pad.left} x2={x(last + 1)} y1={yTop(t)} y2={yTop(t)} stroke={ink.hairline} />
         {/each}
         {#each areas as a (a.key)}
-          <path d={a.d} fill={STEP[a.key]} />
+          <!-- The palest is edged, as it is close to the page. -->
+          <path
+            d={a.d}
+            fill={STEP[a.key]}
+            stroke={a.key === "c3" ? ink.secondary : "none"}
+            stroke-width="0.75"
+          />
         {/each}
         <path
           d={monthly}
           fill="none"
           stroke={ink.primary}
-          stroke-opacity="0.7"
-          stroke-width="1"
+          stroke-width={width < 760 ? 0.5 : 1}
           stroke-linejoin="round"
         />
         {#each labels as l (l.text)}
@@ -249,7 +248,7 @@
         />
         <text
           x={x(survey.peak.index + 0.5)}
-          y={yTop(survey.peak.pct) + 22}
+          y={yTop(survey.peak.pct) + 44}
           text-anchor="middle"
           fill={labelInk(STEP.c1)}
           paint-order="stroke"
@@ -259,7 +258,7 @@
         >
           {yearOf(survey.peak.index)} peak: {pct(survey.peak.pct)}
         </text>
-        <!-- With room, at the top of the field, clear of the bands on either side of the dip. -->
+        <!-- With room, at the top of the plot, clear of the bands on either side of the dip. -->
         {#if width >= 760}
           <line
             x1={x(survey.sag.index + 0.5)}
@@ -355,7 +354,7 @@
       {#if hovered !== undefined}
         {@const cx = x(hovered.index + 0.5)}
         <line x1={cx} x2={cx} y1={top.y1} y2={bottom.y1} stroke={ink.axis} />
-        <g class="on-black">
+        <g>
           <line x1={cx} x2={cx} y1={top.y0} y2={top.y1} stroke={ink.primary} stroke-opacity="0.6" />
           {#each ["c1", "c2", "c3"] as const as k (k)}
             {@const v = num(hovered.rates[k])}

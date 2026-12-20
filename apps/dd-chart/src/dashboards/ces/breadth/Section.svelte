@@ -53,7 +53,7 @@
     };
     const tail =
       industry === PRIVATE
-        ? `Since ${String(RECENT_FROM)} (yellow) the index has hugged 50, a level otherwise seen only around recessions.`
+        ? `Since ${String(RECENT_FROM)} (green) the index has hugged 50, a level otherwise seen only around recessions.`
         : `Manufacturing's index is under 50 in ${below(MANUFACTURING)} of months, total private's in ${below(PRIVATE)}: the sector shrank over these years.`;
     return `The dots climb from lower left to upper right: a big month is a broad one. The shaded corner holds the months jobs rose while most industries cut. 2020 breaks the scale: the swing runs off both edges. ${tail}`;
   }

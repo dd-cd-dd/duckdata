@@ -1,5 +1,5 @@
 import { TOTAL, loadStates } from "../data";
-import { diverging } from "../ui";
+import { diverging, type Ends } from "../ui";
 import { groupBy, median, ward } from "../stats";
 
 /** One state in one year. */
@@ -41,12 +41,19 @@ export interface Heatmap {
   readonly states: readonly State[];
 }
 
+/** Growth is clipped here to order the rows. */
+const CLAMP = 0.06;
+/** Colour is clearest here. */
+const CLEAR = 0.08;
 /**
- * Colour stops changing at ±CLAMP, so Nevada's +40% in 1942 or Alaska's +27% in 1975 take the
- * end colour and the ordinary −3% to +4% keep visibly different shades.
+ * Four cells in five are above zero and the rises run further than the falls, so green goes on
+ * darkening to +12% where blue stops at −8%; a percentage point is the same step of colour on both
+ * sides. Nevada's +40% in 1942 and Alaska's +27% in 1975 take the end colour, so the ordinary −3%
+ * to +4% keep visibly different shades.
  */
-export const CLAMP = 0.06;
-export const fill = diverging(CLAMP);
+export const ENDS: Ends = [-1, 1.5];
+export const [LOWEST, HIGHEST] = [CLEAR * ENDS[0], CLEAR * ENDS[1]];
+export const fill = diverging(CLEAR, ENDS);
 /** The dendrogram is cut into this many groups, each drawn as a block of rows. */
 const GROUPS = 6;
 

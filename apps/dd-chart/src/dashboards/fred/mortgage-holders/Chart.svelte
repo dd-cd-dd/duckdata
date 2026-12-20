@@ -162,7 +162,7 @@
           x={label.x}
           y={label.y}
           text-anchor="middle"
-          fill={label.band.key === "other" ? ink.light : palette.marker_color}
+          fill={palette.marker_color}
           class="pointer-events-none text-[12px] font-semibold"
           >{#each label.band.lines as line, i (i)}<tspan
               x={label.x}

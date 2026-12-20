@@ -24,8 +24,6 @@
   const y = $derived(scaleLinear().domain([0, top]).range([tall, 0]));
   const yTicks = $derived(y.ticks(top > 0.3 ? 4 : 3));
   const mid = (bin: number): number => x(bin * 10 + 5);
-  /** The black field's left edge: it takes in the lines' names, which end 15 px before their start. */
-  const edge = $derived(Math.min(0, mid(0) - 100));
 
   const lines = $derived(
     LEVELS.map((level) => {
@@ -106,9 +104,7 @@
         <text x={inner / 2} y={tall + 36} text-anchor="middle" font-size="12" fill={ink.secondary}
           >Minority share of the tract's residents</text
         >
-        <!-- The lines are steps of a ramp, so they sit on a black field, with their names. -->
-        <g class="on-black">
-          <rect x={edge} y={-6} width={inner - edge} height={tall + 6} fill={ink.surface} />
+        <g>
           {#each yTicks as t (t)}
             <line
               x1={0}
@@ -137,8 +133,7 @@
                 cy={y(p.r)}
                 r={active === p.bin ? 5 : 4}
                 fill={line.level.stroke}
-                stroke={ink.surface}
-                stroke-width="2"
+                stroke={ink.primary}
               />
             {/each}
             {@const ringed = line.level.key === "low" ? 0 : line.level.key === "upper" ? 9 : -1}

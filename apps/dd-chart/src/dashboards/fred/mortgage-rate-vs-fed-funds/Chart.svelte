@@ -1,6 +1,6 @@
 <script lang="ts">
   // Two views of the same months on the same rate scale: the mortgage rate against the policy rate
-  // (a connected scatter, its trail coloured by date), and both rates over time. Hovering either,
+  // (a connected scatter, its dots coloured by date, which has no axis there), and both rates over time. Hovering either,
   // or stepping with the arrow keys, picks out one month in both.
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
@@ -11,8 +11,8 @@
 
   let { months, summary }: { months: readonly Month[]; summary: Summary } = $props();
 
-  // Time is colour: the older the darker, from where the ramp clears black.
-  const RAMP = [3.6, 4.88, 6.16, 7.44, 8.72, 10].map(palette.sequential.continuous);
+  // In the scatter, time is colour: the later the darker. The dots are outlined, so the first can be pale.
+  const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
   const first = $derived(summary.first.month);
   const last = $derived(summary.last.month);
   const tint = $derived(
@@ -21,9 +21,6 @@
       .range(RAMP),
   );
   const INVERTED = palette.categorical[5];
-
-  /** How far the black field runs past the plot, so the dots at zero stay whole. */
-  const EDGE = 4;
 
   let width = $state(0);
   let height = $state(0);
@@ -63,7 +60,6 @@
         y1: sy(p.mortgage),
         x2: sx(m.funds),
         y2: sy(m.mortgage),
-        stroke: tint(m.month),
       };
     }),
   );
@@ -153,7 +149,7 @@
   <p class="mb-2 flex flex-wrap items-center gap-x-2 text-xs text-secondary">
     Colour is the month: {year(first)}
     <span
-      class="h-3 w-40 border border-ink"
+      class="h-3 w-28 border border-ink sm:w-40"
       style:background="linear-gradient(to right, {RAMP.join(', ')})"
       aria-hidden="true"
     ></span>
@@ -195,14 +191,7 @@
           <text x={plot} y={plot + 31} text-anchor="end" font-size="11" fill={ink.secondary}
             >federal funds rate →</text
           >
-          <g class="on-black">
-            <rect
-              x={-EDGE}
-              y={-EDGE}
-              width={plot + 2 * EDGE}
-              height={plot + 2 * EDGE}
-              fill={ink.surface}
-            />
+          <g>
             <path d="M0,{plot}L{plot},{plot}L{plot},0Z" fill={INVERTED} fill-opacity="0.25" />
             <line x1="0" x2="0" y1="0" y2={plot} stroke={ink.axis} />
             {#each ticks as v (v)}
@@ -229,15 +218,7 @@
               >mortgage below the Fed's rate</text
             >
             {#each segments as s (s.key)}
-              <line
-                x1={s.x1}
-                y1={s.y1}
-                x2={s.x2}
-                y2={s.y2}
-                stroke={s.stroke}
-                stroke-width="1"
-                stroke-opacity="0.35"
-              />
+              <line x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={ink.axis} stroke-width="0.75" />
             {/each}
             <line
               x1={sx(0)}
@@ -249,7 +230,14 @@
               stroke-dasharray="5 4"
             />
             {#each months as m (m.month)}
-              <circle cx={sx(m.funds)} cy={sy(m.mortgage)} r="2.25" fill={tint(m.month)} />
+              <circle
+                cx={sx(m.funds)}
+                cy={sy(m.mortgage)}
+                r="2.5"
+                fill={tint(m.month)}
+                stroke={ink.primary}
+                stroke-width="0.5"
+              />
             {/each}
             <text
               x={sx(fitEnd)}
@@ -300,20 +288,6 @@
           pointer = undefined;
         }}
       >
-        <defs>
-          <linearGradient
-            id="fred-mortgage-time"
-            gradientUnits="userSpaceOnUse"
-            x1="0"
-            x2={lineInner}
-            y1="0"
-            y2="0"
-          >
-            {#each RAMP as c, i (c)}
-              <stop offset={i / (RAMP.length - 1)} stop-color={c} />
-            {/each}
-          </linearGradient>
-        </defs>
         <g transform="translate({pad.left},{pad.top})">
           {#each ticks as v (v)}
             <text x="-9" y={ty(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
@@ -339,14 +313,7 @@
             font-size="11"
             fill={ink.secondary}>Fed funds</text
           >
-          <g class="on-black">
-            <rect
-              x={-EDGE}
-              y={-EDGE}
-              width={lineInner + 2 * EDGE}
-              height={lineH + 2 * EDGE}
-              fill={ink.surface}
-            />
+          <g>
             {#each ticks as v (v)}
               <line
                 x1="0"
@@ -371,14 +338,14 @@
             <path
               d={line((m) => m.funds)}
               fill="none"
-              stroke={ink.secondary}
-              stroke-width="1.25"
+              stroke={ink.mixed}
+              stroke-width="1.5"
               stroke-linejoin="round"
             />
             <path
               d={line((m) => m.mortgage)}
               fill="none"
-              stroke="url(#fred-mortgage-time)"
+              stroke={ink.primary}
               stroke-width="2"
               stroke-linejoin="round"
             />
@@ -396,7 +363,7 @@
                 cx={tx(shown.month)}
                 cy={ty(shown.mortgage)}
                 r="4"
-                fill={tint(shown.month)}
+                fill={ink.primary}
                 stroke={ink.surface}
                 stroke-width="2"
                 pointer-events="none"
@@ -405,7 +372,7 @@
                 cx={tx(shown.month)}
                 cy={ty(shown.funds)}
                 r="3.5"
-                fill={ink.secondary}
+                fill={ink.mixed}
                 stroke={ink.surface}
                 stroke-width="2"
                 pointer-events="none"

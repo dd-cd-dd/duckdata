@@ -267,7 +267,7 @@
               style:height="{h}px"
               style:box-shadow={inset === 0
                 ? undefined
-                : `0 0 0 1px ${t.kind === "column" ? INK.axis : INK.primary}`}
+                : `0 0 0 1px ${t.kind === "column" ? `color-mix(in srgb, ${INK.primary} 20%, ${band.fill})` : INK.primary}`}
               style:--fill={band.key === highlightKey ? hover : band.fill}
               style:--hover={hover}
               style:background-image={band.hatched ? HATCH.css : undefined}

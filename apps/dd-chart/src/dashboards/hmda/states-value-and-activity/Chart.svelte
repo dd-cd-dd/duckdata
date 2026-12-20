@@ -193,7 +193,7 @@
       <text x={pad.left + 4} y={pad.top + 10} class="fill-secondary text-[11px]"
         >Change in records, {FROM} to {TO}</text
       >
-      <line {...fit} stroke={ink.axis} stroke-width="2" stroke-linecap="round" />
+      <line {...fit} stroke={ink.mixed} stroke-width="2" stroke-linecap="round" />
       {#each states.toSorted((a, b) => b.to.records - a.to.records) as s (s.code)}
         <circle
           cx={x(s.from.value)}

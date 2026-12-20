@@ -1,6 +1,6 @@
 <script lang="ts">
   // One supersector: every unit's change in share since the first year, the 50 states and DC in
-  // black, the chosen unit in blue. The pointer picks the nearest line at its year.
+  // black, the chosen unit in blue edged in black. The pointer picks the nearest line at its year.
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
@@ -186,6 +186,7 @@
           {/each}
           <path d={path(panel.nation)} stroke={ink.primary} stroke-width="2" />
           {#if traced && traced !== panel.nation}
+            <path d={path(traced)} stroke={ink.primary} stroke-width="4" />
             <path d={path(traced)} stroke={BLUE} stroke-width="2.5" />
           {/if}
         </g>

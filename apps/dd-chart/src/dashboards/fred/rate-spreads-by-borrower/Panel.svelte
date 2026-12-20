@@ -23,8 +23,6 @@
   // Every panel draws a basis point the same height, so a shorter range makes a shorter panel.
   const PX_PER_BP = 1.8;
   const LABEL_GAP = 12;
-  /** How far the black field runs past the plot, so a line's end keeps its whole width. */
-  const EDGE = 3;
   const DRAW: Readonly<Record<Role, { width: number; order: number }>> = {
     quiet: { width: 2, order: 0 },
     reference: { width: 1.5, order: 1 },
@@ -165,7 +163,7 @@
             >
           {/each}
           {#each xTicks as t (t.year)}
-            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH + EDGE} y2={plotH + 6} stroke={ink.axis} />
+            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 6} stroke={ink.axis} />
             <text
               x={xs(t.i)}
               y={plotH + 18}
@@ -174,16 +172,7 @@
               fill={ink.secondary}>{t.year}</text
             >
           {/each}
-          <g class={panel.ordered ? "on-black" : undefined}>
-            {#if panel.ordered}
-              <rect
-                x={-EDGE}
-                y={-EDGE}
-                width={plotW + 2 * EDGE}
-                height={plotH + 2 * EDGE}
-                fill={ink.surface}
-              />
-            {/if}
+          <g>
             {#each yTicks as t (t)}
               <line
                 x1={0}
@@ -205,13 +194,16 @@
             {/if}
             <!-- Quiet lines underneath, lead lines on top. -->
             {#each panel.lines.toSorted((a, b) => DRAW[a.role].order - DRAW[b.role].order) as line (line.id)}
-              <path
-                d={path(line.values)}
-                fill="none"
-                stroke={line.colour}
-                stroke-width={DRAW[line.role].width}
-                stroke-linejoin="round"
-              />
+              <!-- Edged in black, as the lightest colours are faint on the page. -->
+              {#each [{ stroke: ink.primary, edge: 1.25 }, { stroke: line.colour, edge: 0 }] as pass (pass.edge)}
+                <path
+                  d={path(line.values)}
+                  fill="none"
+                  stroke={pass.stroke}
+                  stroke-width={DRAW[line.role].width + (line.role === "reference" ? 0 : pass.edge)}
+                  stroke-linejoin="round"
+                />
+              {/each}
             {/each}
             {#if at !== undefined}
               {#each at.rows as r (r.line.id)}
@@ -220,7 +212,7 @@
                   cy={ys(r.spread)}
                   r="3.5"
                   fill={r.line.colour}
-                  stroke={panel.ordered ? ink.surface : ink.primary}
+                  stroke={ink.primary}
                 />
               {/each}
             {/if}

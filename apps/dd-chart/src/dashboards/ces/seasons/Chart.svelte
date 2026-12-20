@@ -3,6 +3,7 @@
   import { ink } from "../../../palette";
   import {
     MONTHS,
+    SEASON,
     diverging,
     formatChange,
     formatJobs,
@@ -49,7 +50,7 @@
     }
     return out;
   });
-  /** The white fields behind the cells: one for each run of rows, so headings stay on the ground. */
+  /** The white fields behind the cells: one for each run of rows, so headings stay on the page. */
   const fields = $derived(
     lines.reduce<{ readonly y: number; readonly rows: number }[]>((runs, line, i) => {
       const run = runs.at(-1);
@@ -79,7 +80,7 @@
       .range([STRIP - 14, 12]),
   );
   const col = $derived(stripWidth / 12);
-  const bar = $derived(Math.max(0, Math.min(14, (col - 6) / 2)));
+  const bar = $derived(Math.max(0, Math.min(14, (col - (col < 14 ? 2 : 6)) / 2)));
   /** The month whose unadjusted change is largest: both its bars are labelled. */
   const marked = $derived.by(() => {
     const raw = seasons.total.months.map((m) => Math.abs(m.rawChange));
@@ -125,7 +126,7 @@
 </script>
 
 <div class="font-chart space-y-2">
-  <Key label="Unadjusted against adjusted jobs:" />
+  <Key label="Unadjusted against adjusted jobs:" scale={SEASON} />
 
   <div class="relative" bind:clientWidth={width}>
     {#each fields as field (field.y)}
@@ -200,7 +201,8 @@
                     width={bar}
                     height={Math.max(1, Math.abs(y(b.v) - y(0)))}
                     fill={b.fill}
-                    stroke={bar < 4 ? "none" : ink.primary}
+                    stroke={ink.primary}
+                    stroke-width={bar < 4 ? 0.5 : 1}
                   />
                 {/each}
                 {#if marked === c}
@@ -277,7 +279,7 @@
                 id="{uid}-{line.at}-{c}"
                 aria-label="{MONTHS[c]}: {formatChange(m.gap)}"
                 class="h-[22px] rounded-[2px]"
-                style:background-color={diverging(m.gap)}
+                style:background-color={diverging(m.gap, SEASON)}
                 style:outline={on && active?.col === c ? `2px solid ${ink.primary}` : "none"}
                 onpointerenter={() => (active = { row: line.at, col: c })}
               ></span>

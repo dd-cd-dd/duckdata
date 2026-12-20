@@ -78,7 +78,7 @@
   });
 </script>
 
-<figure class="chart-ground min-w-0 space-y-1">
+<figure class="figure min-w-0 space-y-1">
   <div bind:clientWidth={width} style:height="{HEIGHT}px">
     <canvas bind:this={canvas} class="block" style:width="{width}px" style:height="{HEIGHT}px"
     ></canvas>

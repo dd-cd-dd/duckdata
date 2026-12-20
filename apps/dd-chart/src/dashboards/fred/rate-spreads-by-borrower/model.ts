@@ -31,8 +31,6 @@ interface Line {
 
 export interface Panel {
   readonly title: string;
-  /** Its lines are an order, in steps of the sequential ramp, so they sit on a black field. */
-  readonly ordered: boolean;
   readonly lines: readonly Line[];
   /** Lowest and highest quarter mean spread of its lines, widened to include 0, in bp. */
   readonly extent: readonly [number, number];
@@ -46,19 +44,18 @@ export interface Spreads {
   readonly extent: readonly [number, number];
 }
 
-// Credit score buckets darkest (worst score) to lightest (best).
+// Credit score buckets lightest (worst score) to darkest (best); the lines are outlined, as the light end is faint.
 const SCORES = [
-  { code: "FLT680", label: "under 680", colour: palette.sequential.continuous(3.6) },
-  { code: "FB680A699", label: "680–699", colour: palette.sequential.continuous(5.2) },
-  { code: "FB700A719", label: "700–719", colour: palette.sequential.continuous(6.8) },
-  { code: "FB720A739", label: "720–739", colour: palette.sequential.continuous(8.4) },
-  { code: "FGE740", label: "740+", colour: palette.sequential.continuous(10) },
+  { code: "FLT680", label: "under 680", colour: palette.sequential.continuous(0.25) },
+  { code: "FB680A699", label: "680–699", colour: palette.sequential.continuous(0.5) },
+  { code: "FB700A719", label: "700–719", colour: palette.sequential.continuous(0.75) },
+  { code: "FB720A739", label: "720–739", colour: palette.sequential.continuous(1) },
+  { code: "FGE740", label: "740+", colour: palette.sequential.continuous(1.25) },
 ] as const;
 
 /** The three panels and their lines, top of the legend first; ids are FRED's Optimal Blue ids. */
 const PANELS: readonly {
   readonly title: string;
-  readonly ordered: boolean;
   readonly lines: readonly {
     readonly id: string;
     readonly label: string;
@@ -68,17 +65,14 @@ const PANELS: readonly {
 }[] = [
   {
     title: "By credit score, 20% or more down",
-    ordered: true,
     lines: SCORES.map((s) => ({ ...s, id: `OBMMIC30YFLVLE80${s.code}`, role: "lead" })),
   },
   {
     title: "By credit score, less than 20% down",
-    ordered: true,
     lines: SCORES.map((s) => ({ ...s, id: `OBMMIC30YFLVGT80${s.code}`, role: "lead" })),
   },
   {
     title: "By loan type",
-    ordered: false,
     lines: [
       { id: "OBMMIJUMBO30YF", label: "Jumbo", colour: palette.categorical[0], role: "lead" },
       { id: "OBMMIFHA30YF", label: "FHA", colour: palette.categorical[1], role: "lead" },
@@ -127,7 +121,7 @@ export function buildSpreads(rows: readonly QuarterRow[]): Spreads {
       const years = new Map([...sums].map(([y, s]) => [y, s.spread / s.days]));
       return [{ ...def, values, years }];
     });
-    return { title: p.title, ordered: p.ordered, lines, extent: [lo, hi] };
+    return { title: p.title, lines, extent: [lo, hi] };
   });
   const years = [...new Set(quarters.map((p) => p.year))];
   const extent: readonly [number, number] = [

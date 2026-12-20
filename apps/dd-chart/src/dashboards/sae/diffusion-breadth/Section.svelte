@@ -67,7 +67,7 @@
         ></span>
         States index under 50
       </span>
-      <Ramp low="Strips: 0" high="100" />
+      <Ramp low="Strips: 0" centre="50" high="100" />
     </div>
     <Chart {data} />
   {/snippet}

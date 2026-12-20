@@ -1,6 +1,6 @@
 import type { Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { palette } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { SECTORS, TOTAL, isSector, type Sector } from "../data";
 import { formatChange, formatMultiple } from "../format";
 
@@ -24,29 +24,29 @@ const DEPTH: Readonly<Record<string, number>> = {
 const STEMS: Readonly<Record<string, readonly string[]>> = { "43400089": ["4348", "4349"] };
 
 /**
- * The ten supersectors in six groups, each of sectors that fared alike or do a similar kind of work,
- * in the palette's first six colours.
+ * The ten supersectors in five groups, each of sectors that fared alike or do a similar kind of
+ * work. Four take the palette's first four colours; the last, which as a whole ended near the jobs
+ * it began with, is grey behind them.
  */
 const GROUP_COLOUR = {
   "Education and health": palette.categorical[3],
-  "Leisure and other services": palette.categorical[4],
+  "Leisure and other services": palette.categorical[0],
   "Professional, financial and information": palette.categorical[1],
-  "Trade, transportation, utilities and construction": palette.categorical[0],
   Manufacturing: palette.categorical[2],
-  Government: palette.categorical[5],
+  "Government, trade, transportation, utilities and construction": ink.axis,
 } as const;
 export type GroupName = keyof typeof GROUP_COLOUR;
 const GROUP_OF: Readonly<Record<Sector, GroupName>> = {
-  "15000000": "Trade, transportation, utilities and construction",
+  "15000000": "Government, trade, transportation, utilities and construction",
   "30000000": "Manufacturing",
-  "40000000": "Trade, transportation, utilities and construction",
+  "40000000": "Government, trade, transportation, utilities and construction",
   "50000000": "Professional, financial and information",
   "55000000": "Professional, financial and information",
   "60000000": "Professional, financial and information",
   "65000000": "Education and health",
   "70000000": "Leisure and other services",
   "80000000": "Leisure and other services",
-  "90000000": "Government",
+  "90000000": "Government, trade, transportation, utilities and construction",
 };
 
 /** One piece of the city's jobs: a published industry with no published detail under it, or what

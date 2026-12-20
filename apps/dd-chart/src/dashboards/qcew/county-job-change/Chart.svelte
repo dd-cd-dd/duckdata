@@ -4,7 +4,7 @@
   import { formatChange, formatCount, formatPercent, formatShare } from "../format";
   import Tip from "../Tip.svelte";
   import { HEIGHT, WIDTH, type Atlas, type Comparison, type County, type Figure } from "./load";
-  import { BARS, CLASSES, SPLIT, binColor, colorOf, type Model } from "./model";
+  import { BARS, DOWN, SPLIT, UP, binColor, colorOf, type Model } from "./model";
 
   // The map and its legend, a histogram of the same counties by the same colour classes. Hovering
   // a county names it and marks its bar; hovering a bar picks out its counties on the map.
@@ -48,7 +48,7 @@
   const histWidth = $derived(Math.min(width, 640));
   const unit = $derived((histWidth - 2 * H.gap) / BARS);
   const xOfBar = (i: number) => i * unit + (i === 0 ? 0 : i === BARS - 1 ? 2 * H.gap : H.gap);
-  const xOfEdge = (k: number) => xOfBar(1 + (k + CLASSES) * SPLIT);
+  const xOfEdge = (k: number) => xOfBar(1 + (k + DOWN) * SPLIT);
   const tallest = $derived(Math.max(1, ...model.bins));
   const yOf = (n: number) => H.top + H.plot - (n / tallest) * H.plot;
   const zero = $derived(xOfEdge(0));
@@ -62,15 +62,15 @@
   const describe = (i: number) =>
     `${formatCount(model.bins[i] ?? 0)} counties ${
       i === 0
-        ? `fell more than ${formatPercent(CLASSES * model.step, model.step < 0.05 ? 1 : 0)}`
+        ? `fell more than ${formatPercent(DOWN * model.step, model.step < 0.05 ? 1 : 0)}`
         : i === BARS - 1
-          ? `grew ${tick(CLASSES * model.step)} or more`
-          : `changed ${tick(((i - 1) / SPLIT - CLASSES) * model.step)} to ${tick((i / SPLIT - CLASSES) * model.step)}`
+          ? `grew ${tick(UP * model.step)} or more`
+          : `changed ${tick(((i - 1) / SPLIT - DOWN) * model.step)} to ${tick((i / SPLIT - DOWN) * model.step)}`
     }`;
 </script>
 
 <div bind:clientWidth={width} bind:clientHeight={tall} class="font-chart relative">
-  <div class="on-white overflow-hidden rounded">
+  <div class="overflow-hidden">
     <svg
       viewBox="0 0 {WIDTH} {HEIGHT}"
       class="block h-auto w-full"
@@ -105,7 +105,7 @@
         stroke-linejoin="round"
       />
       <path d={atlas.outline} fill="none" stroke={ink.axis} stroke-width="0.6" />
-      <!-- Yellow has too little contrast on white, so it is edged in black. -->
+      <!-- Yellow has too little contrast on the page, so it is edged in black. -->
       {#each [{ stroke: ink.primary, w: 4 }, { stroke: MARKED, w: 2 }] as line (line.w)}
         <path
           d={atlas.states.get(mark) ?? ""}
@@ -157,7 +157,10 @@
       aria-label="Counties by change in jobs, coloured as on the map"
     >
       <text x={zero - 6} y={12} text-anchor="end" class="fill-ink text-[12px]"
-        >{formatCount(model.fewer)} counties ({formatShare(model.fewer, comparable)}) fewer jobs</text
+        >{formatCount(model.fewer)}{histWidth < 480 ? "" : " counties"} ({formatShare(
+          model.fewer,
+          comparable,
+        )}) fewer jobs</text
       >
       <text x={zero + 6} y={12} class="fill-ink text-[12px]"
         >{formatCount(comparable - model.fewer)} ({formatShare(
@@ -165,22 +168,17 @@
           comparable,
         )}) more</text
       >
-      <line x1={zero} x2={zero} y1={2} y2={H.top - 4} stroke={ink.primary} />
-      <g class="on-white">
-        <rect y={H.top - 4} width={histWidth} height={H.plot + 4} fill={ink.surface} />
-        <line x1={zero} x2={zero} y1={H.top - 4} y2={H.top + H.plot} stroke={ink.primary} />
-      </g>
+      <line x1={zero} x2={zero} y1={2} y2={H.top + H.plot} stroke={ink.primary} />
       {#each model.bins as n, i (i)}
         {@const x = xOfBar(i) + 1}
         <rect
-          class="on-white"
           {x}
           y={yOf(n)}
           width={Math.max(1, unit - 2)}
           height={H.top + H.plot - yOf(n)}
           fill={binColor(i)}
-          stroke={i === pointedBin || i === bar ? ink.primary : "none"}
-          stroke-width="1.5"
+          stroke={ink.primary}
+          stroke-width={i === pointedBin || i === bar ? 2 : 0.5}
         />
         <rect
           x={x - 1}
@@ -195,8 +193,8 @@
         />
       {/each}
       <line x1={0} x2={histWidth} y1={H.top + H.plot} y2={H.top + H.plot} stroke={ink.axis} />
-      {#each Array.from({ length: 2 * CLASSES + 1 }, (_, j) => j - CLASSES) as k (k)}
-        {#if k % tickEvery === 0}
+      {#each Array.from({ length: DOWN + UP + 1 }, (_, j) => j - DOWN) as k (k)}
+        {#if k % tickEvery === 0 || k === -DOWN}
           <text
             x={xOfEdge(k)}
             y={H.top + H.plot + 14}
@@ -205,7 +203,7 @@
           >
         {/if}
       {/each}
-      {#if CLASSES * model.step < 1}
+      {#if DOWN * model.step < 1}
         <text
           x={xOfBar(0) + unit / 2}
           y={H.top + H.plot + 27}

@@ -19,7 +19,7 @@ interface Preset {
   readonly colorblind: boolean;
 }
 
-/** This page's starting point, then the presets of medialab.github.io/iwanthue in its order and groups. */
+/** This page's starting point, then those of medialab.github.io/iwanthue for a light page, in its order and groups. */
 export const PRESETS: readonly { readonly label: string; readonly presets: readonly Preset[] }[] = [
   {
     label: "General",
@@ -30,7 +30,6 @@ export const PRESETS: readonly { readonly label: string; readonly presets: reado
       ...preset("iwanthue's default", 0, 360, 30, 80, 35, 80),
       ...preset("Colorblind friendly", 0, 360, 40, 70, 15, 85, true),
       ...preset("Fancy (light background)", 0, 360, 15, 40, 70, 100),
-      ...preset("Fancy (dark background)", 0, 360, 8, 40, 7, 40),
     ],
   },
   {

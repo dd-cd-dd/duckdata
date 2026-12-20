@@ -17,11 +17,11 @@
     children: Snippet;
   } = $props();
 
-  // The chosen background and ink are those of every chart while this page is open: the variables of
+  // The chosen background and ink are those of the whole page while it is open: the variables of
   // main.ts, which get its values back when it closes.
   $effect(() => {
     const { style } = document.documentElement;
-    const chosen = { "--palette-ground": palette.page, "--palette-ink": palette.ink };
+    const chosen = { "--palette-background": palette.page, "--palette-ink": palette.ink };
     const before = Object.keys(chosen).map((name) => [name, style.getPropertyValue(name)] as const);
     for (const [name, value] of Object.entries(chosen)) style.setProperty(name, value);
     return () => {

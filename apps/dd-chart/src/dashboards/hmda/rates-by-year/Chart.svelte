@@ -175,6 +175,15 @@
           <line x1={0} x2={inner} y1={0.5} y2={0.5} stroke={ink.axis} />
           {#if s !== undefined && d !== undefined}
             {#each ORDER as kind (kind)}
+              {#if kind === "under"}
+                <!-- A black edge: the colour is nearly as light as the page. -->
+                <path
+                  d={d[kind]}
+                  stroke={ink.primary}
+                  stroke-width={narrow ? 2.5 : 3.5}
+                  fill="none"
+                />
+              {/if}
               <path d={d[kind]} stroke={PAINT[kind]} stroke-width={narrow ? 1.25 : 2} fill="none" />
             {/each}
             {#if shown?.row === i}

@@ -241,7 +241,6 @@
       {#each entries as e (e.key)}
         {@const open = e.key === active}
         {@const selected = e.kind === "column" && e.column.id === selectedColumn}
-        {@const paint = e.node.data.paint}
         <li
           data-entry={e.key}
           class={[
@@ -253,7 +252,7 @@
           style:border-color={selected
             ? INK.primary
             : open || lit.has(e.key) || e.key === highlightKey
-              ? paint.line
+              ? INK.mixed
               : "transparent"}
           onpointerenter={() => {
             onhighlight(e.key);

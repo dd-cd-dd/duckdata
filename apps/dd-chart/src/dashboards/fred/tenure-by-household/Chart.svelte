@@ -252,11 +252,19 @@
       <path
         d={path(ageGroups, first)}
         fill="none"
+        stroke={ink.primary}
+        stroke-width="2.5"
+        stroke-dasharray="4 3"
+      />
+      <path
+        d={path(ageGroups, first)}
+        fill="none"
         stroke={TRACED.age}
         stroke-width="1.5"
-        stroke-dasharray="3 3"
+        stroke-dasharray="4 3"
       />
       {#each drift as d (d.g.code)}
+        <circle cx={d.ax} cy={d.ay} r="3" fill="none" stroke={ink.primary} stroke-width="3" />
         <circle cx={d.ax} cy={d.ay} r="3" fill={ink.light} stroke={TRACED.age} stroke-width="1.5" />
         {#if d.long}
           <line
@@ -284,6 +292,8 @@
 
       <!-- Age and income in the year shown. -->
       {#each lines as l (l.d)}
+        <!-- Edged in black, as yellow is faint on the page. -->
+        <path d={l.now} fill="none" stroke={ink.primary} stroke-width="3.25" />
         <path d={l.now} fill="none" stroke={l.color} stroke-width="2" />
         {#each l.points as p (p.g.code)}
           <circle

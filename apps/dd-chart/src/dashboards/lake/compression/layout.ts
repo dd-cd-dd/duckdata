@@ -74,8 +74,8 @@ const CLEAR = 8;
 const FAR_CLEAR = 12;
 /**
  * The least room a label must leave a faded bubble (one outside the scope). Faded bubbles are still
- * hovered and clicked, so no text may sit on one, but at FADE opacity nobody reads a label as naming
- * one, so they keep a smaller berth than the bubbles in scope.
+ * hovered and clicked, so no text may sit on one, but they are grey and nobody reads a label as
+ * naming one, so they keep a smaller berth than the bubbles in scope.
  */
 const FADED_CLEAR = 4;
 /**

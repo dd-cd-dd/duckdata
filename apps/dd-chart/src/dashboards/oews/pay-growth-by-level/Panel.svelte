@@ -285,7 +285,7 @@
               r={d.r}
               fill={familyOf(d.o.code).color}
               stroke={ink.primary}
-              stroke-width={Math.min(0.75, d.r / 5)}
+              stroke-width={d.r < 2.5 ? 0.5 : 0.75}
             />
           {/each}
           <path

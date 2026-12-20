@@ -57,7 +57,7 @@
 
 <Frame
   title="Which occupations each industry is made of"
-  deck="Each row is a sector's jobs in May {YEAR}, split across the 22 major occupation groups; the lighter the cell, the larger the group's share. Rows and columns are ordered by the data, from serving people at the top left, through office work, to making and moving things at the bottom right."
+  deck="Each row is a sector's jobs in May {YEAR}, split across the 22 major occupation groups; the darker the cell, the larger the group's share. Rows and columns are ordered by the data, from serving people at the top left, through office work, to making and moving things at the bottom right."
   {load}
   reading="May {YEAR} staffing patterns by industry"
   height="h-[840px] md:h-[780px]"
@@ -68,8 +68,8 @@
   {/snippet}
   {#snippet notes()}
     <p class="text-sm text-secondary">
-      The light cells run down a diagonal: most sectors are built around one signature group of
-      work. The two columns set apart on the right are lit in every row. Click a dim, mixed row to
+      The dark cells run down a diagonal: most sectors are built around one signature group of work.
+      The two columns set apart on the right are coloured in every row. Click a pale, mixed row to
       split it into its industries: most turn out to be several single-minded industries side by
       side.
     </p>

@@ -31,7 +31,7 @@ export function nodeLine(node: LakeNode): string {
 }
 
 /** The `classes` prop of every LayerChart Tooltip.Root in the lake dashboard. */
-export const TIP = { container: "bg-page! text-ink" } as const;
+export const TIP = { container: "on-white bg-page! text-ink" } as const;
 
 /** Table-view classes: hairline rows, numbers right-aligned in tabular figures, nothing wraps. */
 export const TABLE = {

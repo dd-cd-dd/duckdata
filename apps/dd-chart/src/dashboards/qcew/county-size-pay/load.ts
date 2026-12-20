@@ -1,8 +1,14 @@
 import { palette } from "../../../palette";
 import { loadCounties, loadNational, quantile, stateOf } from "../data";
 
-/** The half of the jobs in the fewest, largest counties, and the half spread over all the rest. */
-export const COLOURS = { big: palette.categorical[2], rest: palette.categorical[0] } as const;
+/**
+ * The half of the jobs in the fewest, largest counties, and the half spread over all the rest. The
+ * two are bins of a county's size, so they take two steps of the sequential scale: dark is larger.
+ */
+export const COLOURS = {
+  big: palette.sequential.discrete(5),
+  rest: palette.sequential.discrete(2),
+} as const;
 
 /**
  * What the small places far above the line are: QCEW withholds their main employer (the mine, the

@@ -177,7 +177,7 @@
         </g>
       {/each}
       {#if at !== undefined}
-        <!-- Black with a white edge outside it, as the ramp's ends are nearly black; black alone where there is no cell. -->
+        <!-- Black with a white edge outside it, to show on every cell; black alone where there is no cell. -->
         <g class={at.cell === undefined ? undefined : "on-white"} fill="none" pointer-events="none">
           {#each at.cell === undefined ? [{ stroke: ink.primary, out: 0.5, w: 1.5 }] : [{ stroke: ink.surface, out: 1.75, w: 1 }, { stroke: ink.primary, out: 0.5, w: 1.5 }] as line (line.w)}
             <rect

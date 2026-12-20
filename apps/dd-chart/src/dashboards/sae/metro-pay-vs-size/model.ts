@@ -13,7 +13,7 @@ export const regionName = (region: Region): string =>
 
 /**
  * West and South, mostly above and mostly below the trend, in their colours from the page's region
- * key; Northeast and Midwest, which sit either side of it, hardly darker than the ground inside a grey
+ * key; Northeast and Midwest, which sit either side of it, hardly darker than the page inside a grey
  * outline; Puerto Rico in solid grey.
  */
 export const KEY: readonly {

@@ -180,7 +180,7 @@
                     <text x={at.x} y={at.nameY} font-size={at.nameSize}>{leaf.name}</text>
                   </g>
                 {/if}
-                <!-- A wash of the ground, not transparency, so a washed-out tile never passes for another
+                <!-- A wash of the page, not transparency, so a washed-out tile never passes for another
                      source's colour. -->
                 <Rect
                   width={w}

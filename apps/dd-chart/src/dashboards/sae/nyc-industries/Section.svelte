@@ -44,7 +44,7 @@
 
 <Section
   title="One city in detail: New York City's industries, 1990 and now"
-  deck="Each dot is an industry: its annual average jobs in the first year with industry detail (across) and the latest (up), both on log scales. On the solid diagonal nothing changed; the grey dashed lines mark multiples, the black one the growth of the city as a whole. Colours group BLS's ten supersectors; the key runs from the group that grew most to the one that shrank most."
+  deck="Each dot is an industry: its annual average jobs in the first year with industry detail (across) and the latest (up), both on log scales. On the solid diagonal nothing changed; the grey dashed lines mark multiples, the black one the growth of the city as a whole. Colours mark seven of BLS's ten supersectors, in four groups, and grey the other three; the key runs from the group that grew most to the one that shrank most."
   load={loadNycIndustries()}
   reading="New York City's industries"
   height="h-[700px] lg:h-[760px]"

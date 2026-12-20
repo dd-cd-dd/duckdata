@@ -35,7 +35,7 @@
     table :global(thead) {
       position: sticky;
       top: 0;
-      background: #fff;
+      background: var(--page);
     }
     table :global(thead > tr:last-child) {
       border-bottom: 1px solid var(--ink-axis);

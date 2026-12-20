@@ -18,7 +18,7 @@
 {/snippet}
 
 <Frame
-  ground
+  figure
   title="States and weekdays"
   deck="Five colours scattered over a map, where any two can be neighbours, and all seven on one row of bars."
 >

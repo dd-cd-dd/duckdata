@@ -39,8 +39,8 @@ const KIND_GROUPS: readonly Group<LenderKind>[] = LENDER_KIND_ORDER.map((key) =>
 }));
 
 /**
- * Size bands, largest at the top, on the sequential ramp in even steps of lightness: the lighter,
- * the bigger. The reporting thresholds count closed-end loans made, not records, so the under-100
+ * Size bands, largest at the top, on the sequential ramp in five bins: the darker, the
+ * bigger. The reporting thresholds count closed-end loans made, not records, so the under-100
  * band is the nearest the filers table comes to the lenders the 2020-2022 threshold of 100 let off.
  */
 export const SIZE_GROUPS: readonly Group<SizeBand>[] = [
@@ -48,40 +48,41 @@ export const SIZE_GROUPS: readonly Group<SizeBand>[] = [
     key: "50000_up",
     label: "50,000 records or more",
     gloss: "Lenders that filed 50,000 records or more that year",
-    ...paint(palette.sequential.continuous(10)),
+    ...paint(palette.sequential.discrete(5)),
   },
   {
     key: "5000_49999",
     label: "5,000 to 49,999",
     gloss: "Lenders that filed 5,000 to 49,999 records that year",
-    ...paint(palette.sequential.continuous(8.5)),
+    ...paint(palette.sequential.discrete(4)),
   },
   {
     key: "500_4999",
     label: "500 to 4,999",
     gloss: "Lenders that filed 500 to 4,999 records that year",
-    ...paint(palette.sequential.continuous(6.4)),
+    ...paint(palette.sequential.discrete(3)),
   },
   {
     key: "100_499",
     label: "100 to 499",
     gloss: "Lenders that filed 100 to 499 records that year",
-    ...paint(palette.sequential.continuous(4.3)),
+    ...paint(palette.sequential.discrete(2)),
   },
   {
     key: "under_100",
     label: "Fewer than 100",
     gloss: "Lenders that filed fewer than 100 records that year",
-    ...paint(palette.sequential.continuous(2.8)),
+    ...paint(palette.sequential.discrete(1)),
   },
 ];
 
 /**
  * Record kinds, top to bottom: loans made at the top, then the applications that did not become
  * loans, then loans bought from another lender, as one can be the same loan as another filer's
- * origination. They are outcomes in no order, so each has a hue of its own. A preapproval request is
- * a record only when it is denied or approved and not taken up (one that becomes a loan is a loan
- * made), and goes with the applications of that outcome.
+ * origination. They are outcomes in no order, so each has a hue of its own: green for a loan made and
+ * red for one denied, as a reader expects, and the first colours left for the rest. A preapproval
+ * request is a record only when it is denied or approved and not taken up (one that becomes a loan is
+ * a loan made), and goes with the applications of that outcome.
  */
 export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
   readonly codes: readonly string[];
@@ -90,7 +91,7 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     key: "originated",
     label: "Loans made",
     gloss: "Applications that became loans (originated)",
-    ...paint(palette.categorical[0]),
+    ...paint(palette.categorical[2]),
     codes: ["originated"],
   },
   {
@@ -104,14 +105,14 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     key: "denied",
     label: "Denied",
     gloss: "Applications and preapproval requests the lender turned down",
-    ...paint(palette.categorical[2]),
+    ...paint(palette.categorical[5]),
     codes: ["denied", "preapproval_denied"],
   },
   {
     key: "withdrawn",
     label: "Withdrawn or incomplete",
     gloss: "Applications withdrawn by the applicant, or closed for incompleteness",
-    ...paint(palette.categorical[3]),
+    ...paint(palette.categorical[0]),
     codes: ["withdrawn", "closed_incomplete"],
   },
   {
@@ -119,7 +120,7 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     label: "Loans bought",
     gloss:
       "Loans the filer bought from another lender: often the same loan as another filer's origination",
-    ...paint(palette.categorical[4]),
+    ...paint(palette.categorical[3]),
     codes: ["purchased"],
   },
 ];

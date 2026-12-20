@@ -33,7 +33,7 @@
 
 <Frame
   title="Same job, different industry"
-  deck="Each row is a sector in May {YEAR}. The open ring is what its occupations earn nationally; the dot is what the sector pays those same occupations; the line between them is its premium or discount for the same work. Log scale, so equal lengths are equal percentages."
+  deck="Each row is a sector in May {YEAR}. The open ring is what its occupations earn nationally; the dot is what the sector pays those same occupations; the line between them is its premium (green) or discount (blue) for the same work. Log scale, so equal lengths are equal percentages."
   {load}
   reading="pay by occupation in every sector"
   height="h-[1200px] md:h-[1090px]"

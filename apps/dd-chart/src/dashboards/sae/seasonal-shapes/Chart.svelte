@@ -159,7 +159,8 @@
           width={bar - 4}
           height={Math.max(0.5, len)}
           fill={fill(v)}
-          stroke={i === current ? ink.primary : "none"}
+          stroke={ink.primary}
+          stroke-width={i === current ? 1.5 : 0.5}
         />
       {/each}
     </g>
@@ -297,7 +298,7 @@
 
       {#if at !== undefined}
         {@const y = rowY(at.row)}
-        <!-- On the field black with a white edge outside it, as the ramp's ends are nearly black. -->
+        <!-- On the field black with a white edge outside it, to show on every cell. -->
         {#each [{ x: heatLeft, width: 12 * col - 1, on: "on-white", stroke: ink.surface, out: 2.75, w: 1 }, { x: heatLeft, width: 12 * col - 1, on: "on-white", stroke: ink.primary, out: 1.5, w: 1.5 }, { x: stripLeft, width: stripWidth, on: "", stroke: ink.primary, out: 1.5, w: 1.5 }] as box, i (i)}
           <rect
             class={box.on}

@@ -88,26 +88,26 @@
       >
         <span>Below trend</span>
         <span class="flex">
-          {#each [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5] as off (off)}
+          {#each [-3, -2, -1, 0, 1, 2, 3] as off (off)}
             {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
             <span class="flex flex-col items-center">
               <span
                 class={[
-                  "block h-3 w-7 border-y border-ink sm:w-9",
-                  off === -5 && "border-l",
-                  off === 5 && "border-r",
+                  "block h-3 w-10 border-y border-ink sm:w-14",
+                  off === -3 && "border-l",
+                  off === 3 && "border-r",
                 ]}
                 style:background={fill(100 + Math.sign(off) * edge)}
               ></span>
               <span class="tabular-nums"
                 >{off === 0
-                  ? `±${String(EDGES[0])}`
+                  ? `within ${String(EDGES[0])}`
                   : `${off > 0 ? "+" : "−"}${String(edge)}`}</span
               >
             </span>
           {/each}
         </span>
-        <span>Above trend (%)</span>
+        <span>Above trend (%); the end colours take everything beyond {EDGES.at(-1)}%</span>
       </div>
       <div class="grid gap-8 lg:grid-cols-[3fr_2fr]">
         <div class="min-w-0">

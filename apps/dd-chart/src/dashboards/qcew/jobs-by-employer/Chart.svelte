@@ -138,6 +138,11 @@
             >
           {/each}
         </g>
+        <!-- The blue is too pale for a thin line on the page, so it is edged in black, but not where
+          the months are so close that the edges would fill the gaps between them. -->
+        {#each [{ stroke: ink.primary, w: x(1) - x(0) >= 1.5 ? 2.3 : 0 }, { stroke: LINE, w: 1.5 }] as line (line.w)}
+          <path d={path(s.jobs, p.y)} fill="none" stroke={line.stroke} stroke-width={line.w} />
+        {/each}
         <path
           d={path(s.trend, p.y, HALF)}
           fill="none"
@@ -145,7 +150,6 @@
           stroke-width={2}
           stroke-linejoin="round"
         />
-        <path d={path(s.jobs, p.y)} fill="none" stroke={LINE} stroke-width={1.5} />
         <text
           x={x(n - 1) + 6}
           y={p.y(last) + 4}

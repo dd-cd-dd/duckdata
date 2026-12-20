@@ -21,7 +21,7 @@
   import Ways from "./Ways.svelte";
 
   // The solver's window, there only while it is open. It empties one slot of the palette or takes the
-  // chart background away, holds the rest and solves again at every change; the palette itself changes
+  // page background away, holds the rest and solves again at every change; the palette itself changes
   // only with the last button.
   let {
     space,
