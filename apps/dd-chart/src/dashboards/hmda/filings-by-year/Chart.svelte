@@ -186,6 +186,17 @@
       onpointerleave={() => (at = undefined)}
       onblur={() => (at = undefined)}
     >
+      <!-- The size bands are steps of a ramp, so they sit on a black field. -->
+      {#if split === "size"}
+        <rect
+          class="on-black"
+          x={pad.left - 1}
+          y={pad.top - 1}
+          width={Math.max(0, width - pad.left - pad.right + 2)}
+          height={plotBottom - pad.top + 2}
+          fill={ink.surface}
+        />
+      {/if}
       {#each rows as p (p.block.key)}
         {@const b = shown.get(p.block.key)}
         {#if b}
@@ -221,7 +232,7 @@
             width={Math.max(0, b.w - 2)}
             height={Math.max(0, b.h - 2)}
             fill="none"
-            stroke={ink.primary}
+            stroke={pointed.block.group.text}
             stroke-width="2"
             class="pointer-events-none"
           />

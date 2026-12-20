@@ -1,13 +1,12 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, palette } from "../../../palette";
+import { palette } from "../../../palette";
 import { DECIDED, isAgency, loadYears, tidyName, type Agency, type Decisions } from "../data";
 
 /**
  * The dot colours: supervisors folded into four groups. The three bank regulators (FDIC, OCC, the
- * Fed) are one grey group, since their lenders' medians are within a few points of each other on
- * both axes; the two arms of the U get the strong hues, the ones the ranks chart gives them: orange
- * for the non-bank mortgage companies, blue for the depositors' side.
+ * Fed) are one group, since their lenders' medians are within a few points of each other on both
+ * axes. The colours are those LENDER_KINDS gives each type, and green for the CFPB's mixed lot.
  */
 export interface Group {
   readonly key: "hud" | "ncua" | "banks" | "cfpb";
@@ -32,7 +31,7 @@ export const GROUPS: readonly Group[] = [
     gloss:
       "Banks and thrifts under $10 billion in assets, supervised by the FDIC, the OCC or the Federal Reserve",
     agencies: ["fdic", "occ", "frb"],
-    fill: ink.mixed,
+    fill: palette.categorical[1],
   },
   {
     key: "cfpb",

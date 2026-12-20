@@ -127,7 +127,7 @@
         {@const off = option.value === "lenders" && split === "action"}
         <label
           class="inline-flex items-center gap-1.5 {off
-            ? 'cursor-not-allowed text-mixed'
+            ? 'cursor-not-allowed text-secondary'
             : 'cursor-pointer'}"
           title={off
             ? "A lender files every kind of record, so there is no count of lenders by what the records are"
@@ -147,93 +147,93 @@
       {/each}
     </fieldset>
   </div>
-  <div class={["space-y-3", split === "size" && "on-black"]}>
-    <Key
-      items={SPLITS[split].groups.map((g) => ({ label: g.label, colour: g.fill, gloss: g.gloss }))}
-      mark="square"
-      label="Groups"
+  <Key
+    items={SPLITS[split].groups.map((g) => ({ label: g.label, colour: g.fill, gloss: g.gloss }))}
+    mark="square"
+    label="Groups"
+  />
+  {#if cols.length === 0}
+    <Pending
+      height="h-[380px] sm:h-[440px]"
+      label={filings === undefined
+        ? "Reading the filers (about 0.3 MB)…"
+        : "Reading the year and action taken of every record (about 8 MB, a few seconds)…"}
+      error={filings === undefined ? failed : actionsFailed}
     />
-    {#if cols.length === 0}
-      <Pending
-        height="h-[380px] sm:h-[440px]"
-        label={filings === undefined
-          ? "Reading the filers (about 0.3 MB)…"
-          : "Reading the year and action taken of every record (about 8 MB, a few seconds)…"}
-        error={filings === undefined ? failed : actionsFailed}
-      />
-    {:else}
-      <Chart columns={cols} {split} measure={shown} />
-    {/if}
-  </div>
-  <p class="min-h-10 text-sm text-secondary xl:min-h-5">{CAPTIONS[split]}</p>
-  <ul class="list-disc space-y-0.5 pl-4 text-xs text-secondary">
-    <li>
-      Who does not file: lenders below the volume thresholds (25 closed-end loans in each of the two
-      years before, 100 for {THRESHOLD.from} to {THRESHOLD.to} data; 200 lines of credit, 500 before 2022),
-      banks and credit unions under the asset floor, and lenders with no office in a metropolitan area.
-      The CFPB puts coverage at 93-97% of first-lien closed-end loans and about 80% of home-equity lines;
-      rural lending is the thinnest.
-    </li>
-    <li>
-      What is not reported: bridge and construction-only loans, and land, agricultural and most
-      business loans.
-    </li>
-    <li>
-      What the public file removes: dates, the loan identifier, the address, credit scores and the
-      underwriting result. Amounts and values are rounded to the middle of a $10,000 band, and age
-      and debt-to-income are given in bands.
-    </li>
-    <li>
-      What may be left out: smaller banks and credit unions may omit up to 26 data points under a
-      partial exemption; who makes which loans, below, shows where.
-    </li>
-    <li>
-      When: a year's records are due on 1 March of the next. The lake holds the CFPB's snapshot,
-      frozen two to three months after that (five for 2018), so later resubmissions and late filers
-      are not in it.
-    </li>
-    <li>
-      {LENDER_KIND_NOTE} Lender size is the records a lender filed, not the closed-end loans the thresholds
-      count. Split by what they are, records are the rows of the loans table, a few hundred off the filers'
-      own count in 2018.
-    </li>
-  </ul>
-  {#if filings !== undefined}
-    <TableView summary="{filings.length} years by {SPLITS[split].label.toLowerCase()}">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>Year</th>
-          {#each SPLITS[split].groups as group (group.key)}
-            <th class={TABLE.thNum} title={group.gloss}>{group.label}</th>
-          {/each}
-          <th class={TABLE.thNum}>Total</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each cols as col (col.year)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td}>{col.year}</td>
-            {#each col.blocks as block (block.key)}
-              <td class={TABLE.num}>
-                {formatCount(block.value)}
-                <span class={TABLE.aside}>
-                  {block.lenders
-                    ? `${formatPercent(block.share)} · ${formatCompact(block.records / block.lenders)} records each`
-                    : formatPercent(block.share)}
-                </span>
-              </td>
-            {/each}
-            <td class={TABLE.num}>
-              {formatCount(col.total)}
-              {#if col.lenders}
-                <span class={TABLE.aside}
-                  >· {formatCompact(col.records / col.lenders)} records each</span
-                >
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
+  {:else}
+    <Chart columns={cols} {split} measure={shown} />
   {/if}
+  {#snippet notes()}
+    <p class="min-h-10 text-sm text-secondary xl:min-h-5">{CAPTIONS[split]}</p>
+    <ul class="list-disc space-y-0.5 pl-4 text-xs text-secondary">
+      <li>
+        Who does not file: lenders below the volume thresholds (25 closed-end loans in each of the
+        two years before, 100 for {THRESHOLD.from} to {THRESHOLD.to} data; 200 lines of credit, 500 before
+        2022), banks and credit unions under the asset floor, and lenders with no office in a metropolitan
+        area. The CFPB puts coverage at 93-97% of first-lien closed-end loans and about 80% of home-equity
+        lines; rural lending is the thinnest.
+      </li>
+      <li>
+        What is not reported: bridge and construction-only loans, and land, agricultural and most
+        business loans.
+      </li>
+      <li>
+        What the public file removes: dates, the loan identifier, the address, credit scores and the
+        underwriting result. Amounts and values are rounded to the middle of a $10,000 band, and age
+        and debt-to-income are given in bands.
+      </li>
+      <li>
+        What may be left out: smaller banks and credit unions may omit up to 26 data points under a
+        partial exemption; who makes which loans, below, shows where.
+      </li>
+      <li>
+        When: a year's records are due on 1 March of the next. The lake holds the CFPB's snapshot,
+        frozen two to three months after that (five for 2018), so later resubmissions and late
+        filers are not in it.
+      </li>
+      <li>
+        {LENDER_KIND_NOTE} Lender size is the records a lender filed, not the closed-end loans the thresholds
+        count. Split by what they are, records are the rows of the loans table, a few hundred off the
+        filers' own count in 2018.
+      </li>
+    </ul>
+    {#if filings !== undefined}
+      <TableView summary="{filings.length} years by {SPLITS[split].label.toLowerCase()}">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>Year</th>
+            {#each SPLITS[split].groups as group (group.key)}
+              <th class={TABLE.thNum} title={group.gloss}>{group.label}</th>
+            {/each}
+            <th class={TABLE.thNum}>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each cols as col (col.year)}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td}>{col.year}</td>
+              {#each col.blocks as block (block.key)}
+                <td class={TABLE.num}>
+                  {formatCount(block.value)}
+                  <span class={TABLE.aside}>
+                    {block.lenders
+                      ? `${formatPercent(block.share)} · ${formatCompact(block.records / block.lenders)} records each`
+                      : formatPercent(block.share)}
+                  </span>
+                </td>
+              {/each}
+              <td class={TABLE.num}>
+                {formatCount(col.total)}
+                {#if col.lenders}
+                  <span class={TABLE.aside}
+                    >· {formatCompact(col.records / col.lenders)} records each</span
+                  >
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

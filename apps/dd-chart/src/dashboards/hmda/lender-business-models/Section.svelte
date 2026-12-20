@@ -77,38 +77,42 @@
     />
   {:else}
     <Chart lenders={data.lenders} />
-    <p class="text-sm text-secondary">{caption(data)}</p>
-    <p class="text-xs text-secondary">
-      Colour is the lender's federal supervisor, the nearest the filing comes to its type; the
-      largest lenders of every type file through the CFPB.
-      {formatCount(data.lenders.length)} of the {formatCount(data.filed)} lenders that filed for {data.year},
-      those that originated at least {MIN_ORIGINATIONS}: smaller lenders' shares are too noisy to
-      place. 'Sold within the year' is not the same as kept: a loan closed in December and sold in
-      January counts as not sold. Denial rate is denials over originations, approvals not taken up
-      and denials. Within the None and All columns a dot's place across means nothing: it only
-      spreads the pile. Hover a dot, or focus the chart and use the arrow keys, for its lender.
-    </p>
-    <TableView summary="{GROUPS.length} groups">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>Supervisor</th>
-          <th class={TABLE.thNum}>Lenders</th>
-          <th class={TABLE.thNum}>Originated</th>
-          <th class={TABLE.thNum}>Median share sold</th>
-          <th class={TABLE.thNum}>Median denial rate</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as r (r.g.key)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td} title={r.g.gloss}>{r.g.label}</td>
-            <td class={TABLE.num}>{formatCount(r.lenders)}</td>
-            <td class={TABLE.num}>{formatCount(r.originated)}</td>
-            <td class={TABLE.num}>{formatPercent(r.sold)}</td>
-            <td class={TABLE.num}>{formatPercent(r.denied, 1)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
   {/if}
+  {#snippet notes()}
+    {#if data !== undefined}
+      <p class="text-sm text-secondary">{caption(data)}</p>
+      <p class="text-xs text-secondary">
+        Colour is the lender's federal supervisor, the nearest the filing comes to its type; the
+        largest lenders of every type file through the CFPB.
+        {formatCount(data.lenders.length)} of the {formatCount(data.filed)} lenders that filed for {data.year},
+        those that originated at least {MIN_ORIGINATIONS}: smaller lenders' shares are too noisy to
+        place. 'Sold within the year' is not the same as kept: a loan closed in December and sold in
+        January counts as not sold. Denial rate is denials over originations, approvals not taken up
+        and denials. Within the None and All columns a dot's place across means nothing: it only
+        spreads the pile. Hover a dot, or focus the chart and use the arrow keys, for its lender.
+      </p>
+      <TableView summary="{GROUPS.length} groups">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>Supervisor</th>
+            <th class={TABLE.thNum}>Lenders</th>
+            <th class={TABLE.thNum}>Originated</th>
+            <th class={TABLE.thNum}>Median share sold</th>
+            <th class={TABLE.thNum}>Median denial rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each rows as r (r.g.key)}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td} title={r.g.gloss}>{r.g.label}</td>
+              <td class={TABLE.num}>{formatCount(r.lenders)}</td>
+              <td class={TABLE.num}>{formatCount(r.originated)}</td>
+              <td class={TABLE.num}>{formatPercent(r.sold)}</td>
+              <td class={TABLE.num}>{formatPercent(r.denied, 1)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

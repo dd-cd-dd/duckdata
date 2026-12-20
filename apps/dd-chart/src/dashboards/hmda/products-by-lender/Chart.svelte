@@ -30,13 +30,13 @@
   const ribbon = (l: Link): number =>
     link !== undefined
       ? l === link
-        ? 0.85
-        : 0.12
+        ? 0.95
+        : 0.15
       : node !== undefined
         ? l.source === node || l.target === node
-          ? 0.85
-          : 0.12
-        : 0.5;
+          ? 0.95
+          : 0.15
+        : 0.75;
 
   const fill = (n: Node): string =>
     n.unknown
@@ -137,8 +137,8 @@
           patternUnits="userSpaceOnUse"
           patternTransform="rotate(45)"
         >
-          <rect width="4" height="4" fill={ink.surface} />
-          <line x1="0" y1="0" x2="0" y2="4" stroke={ink.mixed} stroke-width="1.6" />
+          <rect width="4" height="4" fill={ink.light} />
+          <line x1="0" y1="0" x2="0" y2="4" stroke={ink.primary} stroke-width="1.6" />
         </pattern>
       </defs>
       {#key preset.key}
@@ -191,10 +191,6 @@
               text-anchor={l.anchor}
               font-size={font}
               fill={ink.primary}
-              paint-order="stroke"
-              stroke={ink.surface}
-              stroke-width="3"
-              stroke-linejoin="round"
               pointer-events="none"
             >
               {#each l.lines as line, i (i)}
@@ -202,7 +198,7 @@
               {/each}
               {#if l.count !== ""}
                 {#if l.inline}
-                  <tspan fill={ink.secondary} dx="6">{l.count}</tspan>
+                  <tspan fill={ink.tinted} dx="6">{l.count}</tspan>
                 {:else}
                   <tspan x={l.x} dy={LINE} fill={ink.secondary}>{l.count}</tspan>
                 {/if}
@@ -240,7 +236,7 @@
                 <tr>
                   <td class="pr-3">
                     <span
-                      class="mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
+                      class="mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
                       style:background-color={LENDER_KINDS[kind].fill}
                     ></span>{LENDER_KINDS[kind].plural}
                   </td>

@@ -146,61 +146,65 @@
     />
   {:else}
     <Chart products={data} {preset} />
-    <p class="min-h-10 text-sm text-secondary xl:min-h-5">{CAPTIONS[preset.key]}</p>
-    <ul class="list-disc space-y-0.5 pl-4 text-xs text-secondary">
-      <li>
-        Loans made in {data.year} only, counted, not summed: a loan bought can be another filer's origination
-        counted again, and a line's amount is its credit limit, a reverse mortgage's its principal limit.
-      </li>
-      <li>
-        Not reported, hatched: under a partial exemption smaller banks and credit unions need not
-        say whether a loan is a line of credit or a reverse mortgage, nor its rate type, term or
-        business use. Those loans are shown apart, not guessed.
-      </li>
-      <li>
-        30-year and 15-year mean terms of 360 and 180 months; adjustable means an introductory rate
-        period. 'Who bought it' counts sales within the calendar year only, and 'another lender' is
-        often an aggregator that files the loan again as bought.
-      </li>
-      <li>{LENDER_KIND_NOTE}</li>
-    </ul>
-    <TableView summary="{rows.length} paths">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>{DIMS[preset.dims[0]].label} · {DIMS[preset.dims[1]].label}</th>
-          {#each LENDER_KIND_ORDER as k (k)}
-            <th class={TABLE.thNum} title={LENDER_KINDS[k].gloss}>{LENDER_KINDS[k].plural}</th>
+  {/if}
+  {#snippet notes()}
+    {#if data !== undefined}
+      <p class="min-h-10 text-sm text-secondary xl:min-h-5">{CAPTIONS[preset.key]}</p>
+      <ul class="list-disc space-y-0.5 pl-4 text-xs text-secondary">
+        <li>
+          Loans made in {data.year} only, counted, not summed: a loan bought can be another filer's origination
+          counted again, and a line's amount is its credit limit, a reverse mortgage's its principal limit.
+        </li>
+        <li>
+          Not reported, hatched: under a partial exemption smaller banks and credit unions need not
+          say whether a loan is a line of credit or a reverse mortgage, nor its rate type, term or
+          business use. Those loans are shown apart, not guessed.
+        </li>
+        <li>
+          30-year and 15-year mean terms of 360 and 180 months; adjustable means an introductory
+          rate period. 'Who bought it' counts sales within the calendar year only, and 'another
+          lender' is often an aggregator that files the loan again as bought.
+        </li>
+        <li>{LENDER_KIND_NOTE}</li>
+      </ul>
+      <TableView summary="{rows.length} paths">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>{DIMS[preset.dims[0]].label} · {DIMS[preset.dims[1]].label}</th>
+            {#each LENDER_KIND_ORDER as k (k)}
+              <th class={TABLE.thNum} title={LENDER_KINDS[k].gloss}>{LENDER_KINDS[k].plural}</th>
+            {/each}
+            <th class={TABLE.thNum}>All</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each rows as r (r.key)}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td} title={r.gloss}>{r.label}</td>
+              {#each r.byKind as n, i (i)}
+                <td class={TABLE.num}>
+                  {formatCount(n)}
+                  <span class={TABLE.aside}>{formatPercent(n / r.loans)}</span>
+                </td>
+              {/each}
+              <td class={TABLE.num}>
+                {formatCount(r.loans)}
+                <span class={TABLE.aside}>{formatPercent(r.loans / data.loans, 1)}</span>
+              </td>
+            </tr>
           {/each}
-          <th class={TABLE.thNum}>All</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as r (r.key)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td} title={r.gloss}>{r.label}</td>
-            {#each r.byKind as n, i (i)}
+          <tr class="border-t border-axis font-medium">
+            <td class={TABLE.td}>All loans</td>
+            {#each totals as n, i (i)}
               <td class={TABLE.num}>
                 {formatCount(n)}
-                <span class={TABLE.aside}>{formatPercent(n / r.loans)}</span>
+                <span class={TABLE.aside}>{formatPercent(n / data.loans)}</span>
               </td>
             {/each}
-            <td class={TABLE.num}>
-              {formatCount(r.loans)}
-              <span class={TABLE.aside}>{formatPercent(r.loans / data.loans, 1)}</span>
-            </td>
+            <td class={TABLE.num}>{formatCount(data.loans)}</td>
           </tr>
-        {/each}
-        <tr class="border-t border-axis font-medium">
-          <td class={TABLE.td}>All loans</td>
-          {#each totals as n, i (i)}
-            <td class={TABLE.num}>
-              {formatCount(n)}
-              <span class={TABLE.aside}>{formatPercent(n / data.loans)}</span>
-            </td>
-          {/each}
-          <td class={TABLE.num}>{formatCount(data.loans)}</td>
-        </tr>
-      </tbody>
-    </TableView>
-  {/if}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

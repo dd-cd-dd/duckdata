@@ -103,52 +103,57 @@
         </div>
       {/each}
     </div>
-    <p class="text-sm text-secondary">
-      Look just left of each rule for the pile-up: applications are built to fit under a program's
-      limit. Then look just right of it on the black line: past a debt-to-income of 50, and past
-      each mortgage-insurance step on loan-to-value from 80 to 95, the share denied jumps two- to
-      threefold.
-    </p>
-    <p class="text-xs text-secondary">
-      A decided application has a debt-to-income band: withdrawn, incomplete and purchased records
-      have none, and neither do exempt small filers'. Denied means the lender gave denial reasons,
-      which leaves out exempt filers' denials. DTI 36 to 49 are whole points, truncated (49 is 49.0
-      to 49.9); 50% to 60% includes 60, and over 60% has no upper edge, so its count is printed
-      rather than drawn. Loan-to-value bins are half a point, each up to and including its top, kept
-      between 1.5 and 150 as the filing rules advise; under 60 they are mostly home-equity loans,
-      denied more for reasons of their own.
-    </p>
-    <TableView summary="either side of each line">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>Ratio</th>
-          <th class={TABLE.th}>Line</th>
-          <th class={TABLE.th}>Up to the line</th>
-          <th class={TABLE.thNum}>Per point</th>
-          <th class={TABLE.thNum}>Denied</th>
-          <th class={TABLE.th}>Just over</th>
-          <th class={TABLE.thNum}>Per point</th>
-          <th class={TABLE.thNum}>Denied</th>
-          <th class={TABLE.th}>What draws it</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each PANELS as p (p.key)}
-          {#each around(u[p.key], p.limits) as row (row.limit.at)}
-            <tr class={TABLE.row}>
-              <td class={TABLE.td}>{p.ratio}</td>
-              <td class={TABLE.num}>{row.limit.label}</td>
-              <td class={TABLE.td}>{row.under.name}</td>
-              <td class={TABLE.num}>{perPoint(row.under)}</td>
-              <td class={TABLE.num}>{denial(row.under)}</td>
-              <td class={TABLE.td}>{row.over.name}</td>
-              <td class={TABLE.num}>{perPoint(row.over)}</td>
-              <td class={TABLE.num}>{denial(row.over)}</td>
-              <td class="{TABLE.td} {TABLE.aside}">{row.limit.gloss}</td>
-            </tr>
-          {/each}
-        {/each}
-      </tbody>
-    </TableView>
   {/if}
+  {#snippet notes()}
+    {#if data !== undefined}
+      {@const u = data}
+      <p class="text-sm text-secondary">
+        Look just left of each rule for the pile-up: applications are built to fit under a program's
+        limit. Then look just right of it on the black line: past a debt-to-income of 50, and past
+        each mortgage-insurance step on loan-to-value from 80 to 95, the share denied jumps two- to
+        threefold.
+      </p>
+      <p class="text-xs text-secondary">
+        A decided application has a debt-to-income band: withdrawn, incomplete and purchased records
+        have none, and neither do exempt small filers'. Denied means the lender gave denial reasons,
+        which leaves out exempt filers' denials. DTI 36 to 49 are whole points, truncated (49 is
+        49.0 to 49.9); 50% to 60% includes 60, and over 60% has no upper edge, so its count is
+        printed rather than drawn. Loan-to-value bins are half a point, each up to and including its
+        top, kept between 1.5 and 150 as the filing rules advise; under 60 they are mostly
+        home-equity loans, denied more for reasons of their own.
+      </p>
+      <TableView summary="either side of each line">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>Ratio</th>
+            <th class={TABLE.th}>Line</th>
+            <th class={TABLE.th}>Up to the line</th>
+            <th class={TABLE.thNum}>Per point</th>
+            <th class={TABLE.thNum}>Denied</th>
+            <th class={TABLE.th}>Just over</th>
+            <th class={TABLE.thNum}>Per point</th>
+            <th class={TABLE.thNum}>Denied</th>
+            <th class={TABLE.th}>What draws it</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each PANELS as p (p.key)}
+            {#each around(u[p.key], p.limits) as row (row.limit.at)}
+              <tr class={TABLE.row}>
+                <td class={TABLE.td}>{p.ratio}</td>
+                <td class={TABLE.num}>{row.limit.label}</td>
+                <td class={TABLE.td}>{row.under.name}</td>
+                <td class={TABLE.num}>{perPoint(row.under)}</td>
+                <td class={TABLE.num}>{denial(row.under)}</td>
+                <td class={TABLE.td}>{row.over.name}</td>
+                <td class={TABLE.num}>{perPoint(row.over)}</td>
+                <td class={TABLE.num}>{denial(row.over)}</td>
+                <td class="{TABLE.td} {TABLE.aside}">{row.limit.gloss}</td>
+              </tr>
+            {/each}
+          {/each}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

@@ -12,7 +12,7 @@ import { formatPercent } from "../format";
 export type Kind = "bank" | "other";
 
 export const KINDS: Readonly<Record<Kind, { readonly label: string; readonly stroke: string }>> = {
-  bank: { label: "Banks and credit unions", stroke: palette.categorical[0] },
+  bank: { label: "Banks and credit unions", stroke: palette.categorical[1] },
   other: { label: "Non-bank lenders", stroke: palette.categorical[2] },
 };
 

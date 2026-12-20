@@ -50,50 +50,54 @@
       error={failed}
     />
   {:else}
-    {@const c = comparison}
-    {@const [from, to] = [c.from.year, c.to.year]}
-    <Chart comparison={c} />
-    <p class="text-sm text-secondary">
-      The dots run downhill: the dearer a state's homes were in {from}, the more its records fell by {to}.
-      The West Coast, Colorado, Hawaii and DC lost a quarter to a third; much of the cheaper South
-      gained. The grey line is the straight-line fit across areas (r = {c.fit.r
-        .toFixed(2)
-        .replace("-", "−")}). Hover a dot for its records and values in both years.
-    </p>
-    <p class="text-xs text-secondary">
-      Records are every filing for a property in the state: originations, denials, withdrawals and
-      purchased loans alike, so this is HMDA activity, not sales. The value is the one the lender
-      relied on, filed as a $10K band, so medians move in $10K steps and some states share a spot.
-      Counted on home-purchase loans originated alone, which needs a far costlier join with the
-      loans table, the picture is the same (r = −0.80, 2018 to 2025). {formatCount(
-        c.from.unlocated,
-      )} records in {from} and {formatCount(c.to.unlocated)} in {to} ({formatPercent(
-        c.to.unlocated / c.to.records,
-        1,
-      )}) give no state and are left out, as are territories with under {formatCount(MIN_RECORDS)}
-      records ({c.left.join(", ")}).
-    </p>
-    <TableView summary="{c.states.length} areas">
-      <thead>
-        <tr class={TABLE.head}>
-          {#each ["State", `Value ${String(from)}`, `Value ${String(to)}`, "Value change", `Records ${String(from)}`, `Records ${String(to)}`, "Records change"] as label, i (label)}
-            <th class={i === 0 ? TABLE.th : TABLE.thNum}>{label}</th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each c.states.toSorted((a, b) => a.change - b.change) as s (s.code)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td}>{s.name}</td>
-            <td class={TABLE.num}>{formatAmount(s.from.value)}</td>
-            <td class={TABLE.num}>{formatAmount(s.to.value)}</td>
-            <td class={TABLE.num}>{formatChange(s.valueChange)}</td>
-            <td class={TABLE.num}>{formatCount(s.from.records)}</td>
-            <td class={TABLE.num}>{formatCount(s.to.records)}</td>
-            <td class={TABLE.num}>{formatChange(s.change)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
+    <Chart {comparison} />
   {/if}
+  {#snippet notes()}
+    {#if comparison !== undefined}
+      {@const c = comparison}
+      {@const [from, to] = [c.from.year, c.to.year]}
+      <p class="text-sm text-secondary">
+        The dots run downhill: the dearer a state's homes were in {from}, the more its records fell
+        by {to}. The West Coast, Colorado, Hawaii and DC lost a quarter to a third; much of the
+        cheaper South gained. The dark grey line is the straight-line fit across areas (r = {c.fit.r
+          .toFixed(2)
+          .replace("-", "−")}). Hover a dot for its records and values in both years.
+      </p>
+      <p class="text-xs text-secondary">
+        Records are every filing for a property in the state: originations, denials, withdrawals and
+        purchased loans alike, so this is HMDA activity, not sales. The value is the one the lender
+        relied on, filed as a $10K band, so medians move in $10K steps and some states share a spot.
+        Counted on home-purchase loans originated alone, which needs a far costlier join with the
+        loans table, the picture is the same (r = −0.80, 2018 to 2025). {formatCount(
+          c.from.unlocated,
+        )} records in {from} and {formatCount(c.to.unlocated)} in {to} ({formatPercent(
+          c.to.unlocated / c.to.records,
+          1,
+        )}) give no state and are left out, as are territories with under {formatCount(MIN_RECORDS)}
+        records ({c.left.join(", ")}).
+      </p>
+      <TableView summary="{c.states.length} areas">
+        <thead>
+          <tr class={TABLE.head}>
+            {#each ["State", `Value ${String(from)}`, `Value ${String(to)}`, "Value change", `Records ${String(from)}`, `Records ${String(to)}`, "Records change"] as label, i (label)}
+              <th class={i === 0 ? TABLE.th : TABLE.thNum}>{label}</th>
+            {/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each c.states.toSorted((a, b) => a.change - b.change) as s (s.code)}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td}>{s.name}</td>
+              <td class={TABLE.num}>{formatAmount(s.from.value)}</td>
+              <td class={TABLE.num}>{formatAmount(s.to.value)}</td>
+              <td class={TABLE.num}>{formatChange(s.valueChange)}</td>
+              <td class={TABLE.num}>{formatCount(s.from.records)}</td>
+              <td class={TABLE.num}>{formatCount(s.to.records)}</td>
+              <td class={TABLE.num}>{formatChange(s.change)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

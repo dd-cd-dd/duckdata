@@ -24,7 +24,7 @@
     label: string;
   } = $props();
 
-  // The share denied is the page's black step line, as in the lenders' scatter.
+  // The share denied is a black step line, as in the lenders' scatter.
   const BLUE = palette.categorical[0];
   const DENIED = ink.primary;
   const OPEN = 44;
@@ -290,8 +290,8 @@
           cx={b ? x((b.lo + b.hi) / 2) : width - pad.right + 10 + OPEN / 2}
           cy={yRate(rate(pointed))}
           r="4"
-          fill={DENIED}
-          stroke={ink.surface}
+          fill={ink.light}
+          stroke={DENIED}
           stroke-width="2"
         />
       {/if}

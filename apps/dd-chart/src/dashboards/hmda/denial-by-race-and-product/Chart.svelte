@@ -168,8 +168,7 @@
             cy={y}
             r="5"
             fill={d.group.fill}
-            stroke={ink.surface}
-            stroke-width="2"
+            stroke={ink.primary}
             opacity={at !== undefined && at.group !== d.group.key ? 0.3 : 1}
           />
         {/each}

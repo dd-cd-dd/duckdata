@@ -24,6 +24,8 @@
   const y = $derived(scaleLinear().domain([0, top]).range([tall, 0]));
   const yTicks = $derived(y.ticks(top > 0.3 ? 4 : 3));
   const mid = (bin: number): number => x(bin * 10 + 5);
+  /** The black field's left edge: it takes in the lines' names, which end 15 px before their start. */
+  const edge = $derived(Math.min(0, mid(0) - 100));
 
   const lines = $derived(
     LEVELS.map((level) => {
@@ -92,7 +94,6 @@
     >
       <g transform="translate({pad.left},{pad.top})">
         {#each yTicks as t (t)}
-          <line x1={0} x2={inner} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
           <text x={inner + 6} y={y(t)} dy="0.32em" font-size="11" fill={ink.secondary}
             >{Math.round(t * 100)}%</text
           >
@@ -105,54 +106,67 @@
         <text x={inner / 2} y={tall + 36} text-anchor="middle" font-size="12" fill={ink.secondary}
           >Minority share of the tract's residents</text
         >
-        {#if active !== undefined}
-          <rect x={x(active * 10)} width={x(10)} y={0} height={tall} fill={ink.wash} />
-          <line x1={mid(active)} x2={mid(active)} y1={0} y2={tall} stroke={ink.axis} />
-        {/if}
-        {#each lines as line (line.level.key)}
-          <path
-            d={line.d}
-            fill="none"
-            stroke={line.level.stroke}
-            stroke-width="2"
-            stroke-linejoin="round"
-            stroke-linecap="round"
-          />
-          {#each line.points as p (p.bin)}
-            <circle
-              cx={mid(p.bin)}
-              cy={y(p.r)}
-              r={active === p.bin ? 5 : 4}
-              fill={line.level.stroke}
-              stroke={ink.surface}
-              stroke-width="2"
+        <!-- The lines are steps of a ramp, so they sit on a black field, with their names. -->
+        <g class="on-black">
+          <rect x={edge} y={-6} width={inner - edge} height={tall + 6} fill={ink.surface} />
+          {#each yTicks as t (t)}
+            <line
+              x1={0}
+              x2={inner}
+              y1={y(t)}
+              y2={y(t)}
+              stroke={t === 0 ? ink.axis : ink.hairline}
             />
           {/each}
-          {@const ringed = line.level.key === "low" ? 0 : line.level.key === "upper" ? 9 : -1}
-          {@const ring = line.points.find((p) => p.bin === ringed)}
-          {#if ring !== undefined}
-            <!-- The two ends the takeaway compares: the poorest tracts' start, the richest tracts' end. -->
-            <circle
-              cx={mid(ring.bin)}
-              cy={y(ring.r)}
-              r={9}
+          {#if active !== undefined}
+            <rect x={x(active * 10)} width={x(10)} y={0} height={tall} fill={ink.wash} />
+            <line x1={mid(active)} x2={mid(active)} y1={0} y2={tall} stroke={ink.axis} />
+          {/if}
+          {#each lines as line (line.level.key)}
+            <path
+              d={line.d}
               fill="none"
-              stroke={ink.primary}
-              stroke-width="1.5"
+              stroke={line.level.stroke}
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
             />
-          {/if}
-          {@const first = line.points[0]}
-          {#if first !== undefined}
-            <text
-              x={mid(first.bin) - 15}
-              y={y(first.r)}
-              dy="0.32em"
-              text-anchor="end"
-              font-size="12"
-              fill={ink.primary}>{line.level.label}</text
-            >
-          {/if}
-        {/each}
+            {#each line.points as p (p.bin)}
+              <circle
+                cx={mid(p.bin)}
+                cy={y(p.r)}
+                r={active === p.bin ? 5 : 4}
+                fill={line.level.stroke}
+                stroke={ink.surface}
+                stroke-width="2"
+              />
+            {/each}
+            {@const ringed = line.level.key === "low" ? 0 : line.level.key === "upper" ? 9 : -1}
+            {@const ring = line.points.find((p) => p.bin === ringed)}
+            {#if ring !== undefined}
+              <!-- The two ends the takeaway compares: the poorest tracts' start, the richest tracts' end. -->
+              <circle
+                cx={mid(ring.bin)}
+                cy={y(ring.r)}
+                r={9}
+                fill="none"
+                stroke={ink.primary}
+                stroke-width="1.5"
+              />
+            {/if}
+            {@const first = line.points[0]}
+            {#if first !== undefined}
+              <text
+                x={mid(first.bin) - 15}
+                y={y(first.r)}
+                dy="0.32em"
+                text-anchor="end"
+                font-size="12"
+                fill={ink.primary}>{line.level.label}</text
+              >
+            {/if}
+          {/each}
+        </g>
       </g>
     </svg>
   {/if}
@@ -169,7 +183,9 @@
           {#each at as { level, cell } (level.key)}
             <tr>
               <td class="pr-2">
-                <span class="inline-block h-0.5 w-3 align-middle" style:background={level.stroke}
+                <span
+                  class="inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
+                  style:background-color={level.stroke}
                 ></span>
               </td>
               <td class="pr-3">{level.label}</td>

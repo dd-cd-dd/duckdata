@@ -71,57 +71,62 @@
       error={failed}
     />
   {:else}
-    {@const d = denials}
-    <Chart denials={d} />
-    <p class="text-sm text-secondary">
-      {asian(d)} These are raw rates. They take no account of income, debt or credit score (the public
-      file has no score), so a gap here is a disparity, not by itself a finding of discrimination.
-    </p>
-    <p class="text-xs text-secondary">
-      Denied over originated, approved but not taken, and denied (the CFPB's measure). Business
-      loans, reverse mortgages, USDA purchase loans and the records of small filers exempt from
-      reporting product details are left out. Groups are the CFPB's labels, led by the first
-      applicant: Hispanic or Latino of any race, then race among the rest; Joint is a mixed couple;
-      Not given is a record with no race or ethnicity. Those two, and the groups too small to plot,
-      are in the table.
-    </p>
-    <TableView summary="{d.rows.length} products">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>Group</th>
-          {#each d.rows as r (r.product.key)}
-            <th class={TABLE.thNum} title={r.product.gloss}>{r.product.label}</th>
-          {/each}
-          <th class={TABLE.thNum}>All products</th>
-          <th class={TABLE.thNum}>Decided</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each [...GROUPS, ...OTHER_GROUPS] as g (g.key)}
-          {@const total = d.totals.get(g.key)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td}>{g.long}</td>
-            {#each d.rows as r (r.product.key)}
-              {@const c = r.groups.get(g.key)}
-              <td
-                class={TABLE.num}
-                title={c ? `${formatCompact(c.denied)} of ${formatCompact(c.decided)}` : ""}
-                >{c ? formatDenialRate(c) : "–"}</td
-              >
-            {/each}
-            <td class={TABLE.num}>{total ? formatDenialRate(total) : "–"}</td>
-            <td class="{TABLE.num} {TABLE.aside}">{total ? formatCompact(total.decided) : "–"}</td>
-          </tr>
-        {/each}
-        <tr class="{TABLE.row} font-medium">
-          <td class={TABLE.td}>All applicants</td>
-          {#each d.rows as r (r.product.key)}
-            <td class={TABLE.num}>{formatDenialRate(r.all)}</td>
-          {/each}
-          <td class={TABLE.num}>{formatDenialRate(d.all)}</td>
-          <td class="{TABLE.num} {TABLE.aside}">{formatCompact(d.all.decided)}</td>
-        </tr>
-      </tbody>
-    </TableView>
+    <Chart {denials} />
   {/if}
+  {#snippet notes()}
+    {#if denials !== undefined}
+      {@const d = denials}
+      <p class="text-sm text-secondary">
+        {asian(d)} These are raw rates. They take no account of income, debt or credit score (the public
+        file has no score), so a gap here is a disparity, not by itself a finding of discrimination.
+      </p>
+      <p class="text-xs text-secondary">
+        Denied over originated, approved but not taken, and denied (the CFPB's measure). Business
+        loans, reverse mortgages, USDA purchase loans and the records of small filers exempt from
+        reporting product details are left out. Groups are the CFPB's labels, led by the first
+        applicant: Hispanic or Latino of any race, then race among the rest; Joint is a mixed
+        couple; Not given is a record with no race or ethnicity. Those two, and the groups too small
+        to plot, are in the table.
+      </p>
+      <TableView summary="{d.rows.length} products">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>Group</th>
+            {#each d.rows as r (r.product.key)}
+              <th class={TABLE.thNum} title={r.product.gloss}>{r.product.label}</th>
+            {/each}
+            <th class={TABLE.thNum}>All products</th>
+            <th class={TABLE.thNum}>Decided</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each [...GROUPS, ...OTHER_GROUPS] as g (g.key)}
+            {@const total = d.totals.get(g.key)}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td}>{g.long}</td>
+              {#each d.rows as r (r.product.key)}
+                {@const c = r.groups.get(g.key)}
+                <td
+                  class={TABLE.num}
+                  title={c ? `${formatCompact(c.denied)} of ${formatCompact(c.decided)}` : ""}
+                  >{c ? formatDenialRate(c) : "–"}</td
+                >
+              {/each}
+              <td class={TABLE.num}>{total ? formatDenialRate(total) : "–"}</td>
+              <td class="{TABLE.num} {TABLE.aside}">{total ? formatCompact(total.decided) : "–"}</td
+              >
+            </tr>
+          {/each}
+          <tr class="{TABLE.row} font-medium">
+            <td class={TABLE.td}>All applicants</td>
+            {#each d.rows as r (r.product.key)}
+              <td class={TABLE.num}>{formatDenialRate(r.all)}</td>
+            {/each}
+            <td class={TABLE.num}>{formatDenialRate(d.all)}</td>
+            <td class="{TABLE.num} {TABLE.aside}">{formatCompact(d.all.decided)}</td>
+          </tr>
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

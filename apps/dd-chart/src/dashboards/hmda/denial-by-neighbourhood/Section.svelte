@@ -74,55 +74,57 @@
       error={failed}
     />
   {:else}
-    {@const placed = data.decided - data.noTract.decided - data.noFigure.decided}
-    <div class="on-black">
-      <Chart cells={data.cells} {who} />
-    </div>
-    <p class="min-h-10 text-sm text-secondary xl:min-h-5">
-      {#if who === "all"}
-        Every line rises to the right: at each income level, the more minority residents a tract
-        has, the more often its applications are turned down. The ringed points, the richest tracts
-        at their most minority and the poorest at their least, stand nearly level.
-      {:else}
-        White applicants alone show the same rise, less steep: part of the climb is who applies, and
-        part is where. The low-income line is the flattest.
-      {/if}
-    </p>
-    <p class="text-xs text-secondary">
-      Applications are placed by where the property is, not by the applicant's race, and nothing
-      here allows for the applicant's income, debts or credit. Decided: originated, approved but not
-      taken up, or denied. {formatCompact(placed)} of {formatCompact(data.decided)} decided applications
-      ({formatPercent(placed / data.decided)}) are placed; left out are {formatCompact(
-        data.noTract.decided,
-      )} with no tract given (of which {formatDenialRate(data.noTract)} were denied) and {formatCompact(
-        data.noFigure.decided,
-      )} in tracts with no income or minority figure. The upturn at the far left is mostly manufactured
-      homes, more common in the least-minority tracts and denied more often. One year only: tracts were
-      redrawn in 2022.
-    </p>
-    <TableView summary="{BINS.length} minority-share bins">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>Minority share</th>
-          {#each LEVELS as level (level.key)}
-            <th class={TABLE.thNum} title={level.band}>{level.label}</th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each BINS as bin (bin)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td}>{binLabel(bin)}</td>
+    <Chart cells={data.cells} {who} />
+  {/if}
+  {#snippet notes()}
+    {#if data !== undefined}
+      {@const placed = data.decided - data.noTract.decided - data.noFigure.decided}
+      <p class="min-h-10 text-sm text-secondary xl:min-h-5">
+        {#if who === "all"}
+          Every line rises to the right: at each income level, the more minority residents a tract
+          has, the more often its applications are turned down. The ringed points, the richest
+          tracts at their most minority and the poorest at their least, stand nearly level.
+        {:else}
+          White applicants alone show the same rise, less steep: part of the climb is who applies,
+          and part is where. The low-income line is the flattest.
+        {/if}
+      </p>
+      <p class="text-xs text-secondary">
+        Applications are placed by where the property is, not by the applicant's race, and nothing
+        here allows for the applicant's income, debts or credit. Decided: originated, approved but
+        not taken up, or denied. {formatCompact(placed)} of {formatCompact(data.decided)} decided applications
+        ({formatPercent(placed / data.decided)}) are placed; left out are {formatCompact(
+          data.noTract.decided,
+        )} with no tract given (of which {formatDenialRate(data.noTract)} were denied) and {formatCompact(
+          data.noFigure.decided,
+        )} in tracts with no income or minority figure. The upturn at the far left is mostly manufactured
+        homes, more common in the least-minority tracts and denied more often. One year only: tracts were
+        redrawn in 2022.
+      </p>
+      <TableView summary="{BINS.length} minority-share bins">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>Minority share</th>
             {#each LEVELS as level (level.key)}
-              {@const c = data.cells.find((c) => c.level === level.key && c.bin === bin)}
-              <td class={TABLE.num}>
-                {c ? formatDenialRate(c[who]) : "–"}
-                <span class={TABLE.aside}>of {formatCompact(c?.[who].decided ?? 0)}</span>
-              </td>
+              <th class={TABLE.thNum} title={level.band}>{level.label}</th>
             {/each}
           </tr>
-        {/each}
-      </tbody>
-    </TableView>
-  {/if}
+        </thead>
+        <tbody>
+          {#each BINS as bin (bin)}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td}>{binLabel(bin)}</td>
+              {#each LEVELS as level (level.key)}
+                {@const c = data.cells.find((c) => c.level === level.key && c.bin === bin)}
+                <td class={TABLE.num}>
+                  {c ? formatDenialRate(c[who]) : "–"}
+                  <span class={TABLE.aside}>of {formatCompact(c?.[who].decided ?? 0)}</span>
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, palette } from "../../../palette";
+import { palette } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
 /** What was applied for: a row of the chart. */
@@ -84,13 +84,12 @@ export interface Plotted extends Group {
 }
 
 /**
- * The groups drawn: Hispanic or Latino of any race, then race among the non-Hispanic. White
- * applicants, whom every gap is read against, are black; the three largest minority groups take
- * a hue each. The green sits under 3:1 against the page, so each dot is named in one row and in the
- * tooltip, and the table view holds every value.
+ * The groups drawn, a hue each: Hispanic or Latino of any race, then race among the non-Hispanic.
+ * White applicants, whom every gap is read against, come first. The colours are about as light as
+ * the ground, so each dot is outlined, and named in one row, the tooltip and the table view.
  */
 export const GROUPS: readonly Plotted[] = [
-  { key: "White", label: "White", long: "White, not Hispanic", fill: ink.primary },
+  { key: "White", label: "White", long: "White, not Hispanic", fill: palette.categorical[1] },
   { key: "Asian", label: "Asian", long: "Asian, not Hispanic", fill: palette.categorical[3] },
   {
     key: "Hispanic or Latino",

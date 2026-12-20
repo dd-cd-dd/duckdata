@@ -31,7 +31,7 @@
       .range([height - pad.bottom, pad.top]),
   );
 
-  /** Each read year's segments, bottom up, with a 2 px surface gap between neighbours. */
+  /** Each read year's segments, bottom up, with a 2 px gap between neighbours. */
   const stacks = $derived(
     columns.map((c) => {
       const o = c.originations;
@@ -184,6 +184,7 @@
         width="10"
         height="10"
         fill={PURPOSES[REFINANCE]?.fill}
+        stroke={ink.primary}
       />
       {#if wide}
         <text x={width - pad.right + 24} y={height - 6} font-size="12" fill={ink.primary}
@@ -212,7 +213,7 @@
                 <tr>
                   <td class="pr-3">
                     <span
-                      class="mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
+                      class="mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
                       style:background-color={purpose.fill}
                     ></span>{purpose.label}
                   </td>

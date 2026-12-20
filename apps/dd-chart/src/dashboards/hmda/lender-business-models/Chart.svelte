@@ -284,19 +284,11 @@
           cy={d.cy}
           r={d.r}
           fill={d.l.group.fill}
-          fill-opacity={d.r > 4 ? 0.8 : 0.55}
-          stroke={d.r > 4 ? ink.surface : "none"}
+          fill-opacity={d.r > 4 ? 0.9 : 0.75}
+          stroke={d.r > 4 ? ink.primary : "none"}
           stroke-width="1"
         />
       {/each}
-      <path
-        d={steps}
-        fill="none"
-        stroke={ink.surface}
-        stroke-width="5"
-        stroke-linecap="round"
-        pointer-events="none"
-      />
       <path
         d={steps}
         fill="none"

@@ -26,7 +26,7 @@
 </script>
 
 <div
-  class="font-chart pointer-events-none absolute z-10 w-max rounded border border-hairline bg-page px-2.5 py-2 text-xs whitespace-nowrap shadow-sm"
+  class="font-chart on-white pointer-events-none absolute z-10 w-max rounded border border-hairline px-2.5 py-2 text-xs whitespace-nowrap shadow-sm"
   style:left={left === undefined ? undefined : `${String(left)}px`}
   style:right={right === undefined ? undefined : `${String(right)}px`}
   style:top={top === undefined ? undefined : `${String(top)}px`}

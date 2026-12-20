@@ -1,6 +1,6 @@
 import type { Float64, Int32 } from "apache-arrow";
 import { fetched } from "../../access";
-import { ink, palette } from "../../palette";
+import { palette } from "../../palette";
 import { formatPercent } from "./format";
 
 // What more than one chart shares: the years the lake holds, read once per page from the filers
@@ -67,9 +67,9 @@ export const isAgency = (value: string): value is Agency => value in AGENCIES;
 
 /**
  * What a lender is, as far as the filing can tell: filers carry no bank or non-bank flag, so it is
- * derived from the supervisor and the name (kindSql). Colours as the business-models chart gives
- * its supervisor groups: orange for the non-bank mortgage companies, blue for credit unions, grey for
- * banks. In LENDER_KINDS order everywhere: the order the two context charts stack them in.
+ * derived from the supervisor and the name (kindSql). One colour each in every chart that names
+ * them: orange for the non-banks, yellow for banks, blue for credit unions. In LENDER_KINDS order
+ * everywhere: the order the two context charts stack them in.
  */
 export type LenderKind = "nonbank" | "bank" | "credit_union";
 
@@ -95,7 +95,7 @@ export const LENDER_KINDS: Readonly<
     label: "Bank",
     plural: "Banks",
     gloss: "Banks, savings banks and thrifts, of every size",
-    fill: ink.mixed,
+    fill: palette.categorical[1],
   },
   credit_union: {
     label: "Credit union",

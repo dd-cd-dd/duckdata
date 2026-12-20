@@ -89,51 +89,53 @@
     />
   {:else}
     {#if failed !== ""}
-      <p class="text-sm break-words text-red-700">{failed}</p>
+      <p class="on-white rounded px-2 py-1 text-sm break-words text-red-700">{failed}</p>
     {/if}
     <Chart {columns} waiting={failed === ""} />
   {/if}
-  <p class="min-h-5 text-sm text-secondary">
-    {#if reading !== undefined && loaded.length > 0}
-      Reading {reading}'s loans ({loaded.length + 1} of {columns.length} years)…
-    {:else if done}
-      {caption()} Hover a year, or focus the chart and use the arrow keys, for its numbers.
-    {/if}
-  </p>
-  <p class="text-xs text-secondary">
-    Originated loans only: a loan bought from another lender would count twice. Where plain
-    refinancing ends and cash-out begins is each lender's own rule. {unstated > 0
-      ? `${formatCompact(unstated)} originations with no purpose given are in the grey band.`
-      : ""}
-  </p>
-  {#if done}
-    <TableView summary="{columns.length} years">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>Year</th>
-          {#each PURPOSES as purpose (purpose.key)}
-            <th class={TABLE.thNum} title={purpose.gloss}>{purpose.label}</th>
-          {/each}
-          <th class={TABLE.thNum}>Originated</th>
-          <th class={TABLE.thNum}>All records</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each columns as c (c.year)}
-          {@const o = c.originations ?? { bands: [], total: 0, unstated: 0 }}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td}>{c.year}</td>
-            {#each PURPOSES as purpose, b (purpose.key)}
-              {@const n = o.bands[b] ?? 0}
-              <td class={TABLE.num}>
-                {formatCompact(n)} <span class={TABLE.aside}>{formatPercent(n / o.total)}</span>
-              </td>
+  {#snippet notes()}
+    <p class="min-h-5 text-sm text-secondary">
+      {#if reading !== undefined && loaded.length > 0}
+        Reading {reading}'s loans ({loaded.length + 1} of {columns.length} years)…
+      {:else if done}
+        {caption()} Hover a year, or focus the chart and use the arrow keys, for its numbers.
+      {/if}
+    </p>
+    <p class="text-xs text-secondary">
+      Originated loans only: a loan bought from another lender would count twice. Where plain
+      refinancing ends and cash-out begins is each lender's own rule. {unstated > 0
+        ? `${formatCompact(unstated)} originations with no purpose given are in the dark grey band.`
+        : ""}
+    </p>
+    {#if done}
+      <TableView summary="{columns.length} years">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>Year</th>
+            {#each PURPOSES as purpose (purpose.key)}
+              <th class={TABLE.thNum} title={purpose.gloss}>{purpose.label}</th>
             {/each}
-            <td class={TABLE.num}>{formatCompact(o.total)}</td>
-            <td class={TABLE.num}>{formatCompact(c.records)}</td>
+            <th class={TABLE.thNum}>Originated</th>
+            <th class={TABLE.thNum}>All records</th>
           </tr>
-        {/each}
-      </tbody>
-    </TableView>
-  {/if}
+        </thead>
+        <tbody>
+          {#each columns as c (c.year)}
+            {@const o = c.originations ?? { bands: [], total: 0, unstated: 0 }}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td}>{c.year}</td>
+              {#each PURPOSES as purpose, b (purpose.key)}
+                {@const n = o.bands[b] ?? 0}
+                <td class={TABLE.num}>
+                  {formatCompact(n)} <span class={TABLE.aside}>{formatPercent(n / o.total)}</span>
+                </td>
+              {/each}
+              <td class={TABLE.num}>{formatCompact(o.total)}</td>
+              <td class={TABLE.num}>{formatCompact(c.records)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

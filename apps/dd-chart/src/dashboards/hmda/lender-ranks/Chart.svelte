@@ -195,8 +195,7 @@
           cy={y(lender.latest.rank)}
           r={lender.lead ? 4 : 3}
           fill={stroke(lender)}
-          stroke={ink.surface}
-          stroke-width="2"
+          stroke={lender.lead ? ink.primary : "none"}
           opacity={dim ? 0.18 : 1}
         />
       {/each}
@@ -211,7 +210,7 @@
               ? "fill-ink font-semibold"
               : label.lender.lead
                 ? "fill-ink"
-                : "fill-mixed",
+                : "fill-secondary",
           ]}
           opacity={picked === undefined || picked === label.lender ? 1 : 0.35}
           >{label.lender.label}</text
@@ -233,8 +232,7 @@
             cy={y(f.rank)}
             r={f.year === pick?.year ? 5.5 : 4}
             fill={KINDS[picked.kind].stroke}
-            stroke={ink.surface}
-            stroke-width="2"
+            stroke={ink.primary}
           />
           <text
             x={x(f.year)}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink, palette } from "../../../palette";
+  import { ink, labelInk, palette } from "../../../palette";
   import { AGENCIES } from "../data";
   import { formatCount, ordinal } from "../format";
   import Key from "../Key.svelte";
@@ -32,26 +32,26 @@
     return `In ${String(start.year)} ${WORDS[banks] ?? String(banks)} of the five biggest filers were banks, led by ${was?.label ?? ""}; in ${String(end.year)} ${WORDS[others] ?? String(others)} were non-bank lenders, led by ${now[0]?.l.label ?? ""}${was && was !== now[0]?.l ? `, and ${was.label} ${fell ? `was ${ordinal(fell.rank)}` : "no longer filed"}` : ""}.`;
   }
 
-  /** The latest year's records by the size of the lender that filed them. */
+  /**
+   * The latest year's records by the size of the lender that filed them: three ordered classes, on
+   * the ramp of the filings chart's size bands, where the lighter is the bigger.
+   */
   function skew(end: Ranks["years"][number]) {
     return [
       {
         label: `Top ${String(TOP)} lenders`,
         records: end.top10,
-        fill: ink.tinted,
-        text: ink.surface,
+        fill: palette.sequential.continuous(10),
       },
       {
         label: "Next 90 lenders",
         records: end.top100 - end.top10,
-        fill: ink.mixed,
-        text: palette.marker_color,
+        fill: palette.sequential.continuous(6.4),
       },
       {
         label: `Other ${formatCount(end.filers - 100)} lenders`,
         records: end.records - end.top100,
-        fill: ink.axis,
-        text: ink.primary,
+        fill: palette.sequential.continuous(2.8),
       },
     ];
   }
@@ -100,9 +100,6 @@
     />
   {:else}
     {@const end = ranks.years.at(-1)}
-    {@const largest = ranks.lenders.flatMap((l) =>
-      l.filings.filter((f) => f.year === end?.year && f.rank === 1),
-    )[0]}
     <Chart {ranks} />
     {#if end}
       {@const parts = skew(end)}
@@ -111,7 +108,7 @@
           All {formatCount(end.records)} records filed for {end.year}, by the size of the lender
         </p>
         <div
-          class="flex h-7 gap-0.5"
+          class="on-black flex h-7.5 gap-px rounded-none p-px"
           role="img"
           aria-label={parts
             .map((p) => `${p.label}: ${formatShare(p.records / end.records)}`)
@@ -119,10 +116,10 @@
         >
           {#each parts as p (p.label)}
             <div
-              class="flex items-center gap-1.5 px-2 text-xs whitespace-nowrap"
+              class="flex items-center gap-1.5 overflow-hidden px-2 text-xs whitespace-nowrap"
               style:width="{(p.records / end.records) * 100}%"
               style:background-color={p.fill}
-              style:color={p.text}
+              style:color={labelInk(p.fill)}
               title="{p.label}: {formatCount(p.records)} records"
             >
               <span class="font-semibold tabular-nums">{formatShare(p.records / end.records)}</span>
@@ -131,52 +128,66 @@
           {/each}
         </div>
       </div>
-      <p class="text-sm text-secondary">
-        Below the top, the market is a long tail: the median lender filed {formatCount(end.median)}
-        records for {end.year}, the largest {formatCount(largest?.records ?? 0)}. Hover a line, or
-        focus the chart and use the arrow keys, for a lender's rank and records in any year.
-      </p>
     {/if}
-    <p class="text-xs text-secondary">
-      Records are lar_count, every application, denial, withdrawal and purchased loan a lender
-      filed: filing volume, not lending. Lenders are kept apart by LEI, since names change (Rocket
-      Mortgage filed as Quicken Loans to 2020). Colour follows the latest name: "Bank" or "Credit
-      Union" in it, or neither. The supervisor is not the lender's type: the CFPB supervises the
-      biggest banks and some big non-banks alike. The count of filers moves with HMDA's reporting
-      threshold, not the market.
-    </p>
-    <TableView summary="{ranks.lenders.length} lenders">
-      <thead>
-        <tr class={TABLE.head}>
-          <th class={TABLE.th}>Lender</th>
-          <th class={TABLE.th}>Supervisor</th>
-          {#each ranks.years as y (y.year)}
-            <th class={TABLE.thNum}>{y.year}</th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each ranks.lenders as lender (lender.lei)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td}>{lender.label}</td>
-            <td class={TABLE.td}>{AGENCIES[lender.latest.agency]}</td>
-            {#each ranks.years as y (y.year)}
-              {@const f = lender.filings.find((g) => g.year === y.year)}
-              <td class={TABLE.num} title={f ? `${formatCount(f.records)} records` : "did not file"}
-                >{f ? f.rank : "–"}</td
-              >
-            {/each}
-          </tr>
-        {/each}
-        {#each YEAR_ROWS as row (row.label)}
-          <tr class="{TABLE.row} {TABLE.aside}">
-            <td class={TABLE.td} colspan="2">{row.label}</td>
-            {#each ranks.years as y (y.year)}
-              <td class={TABLE.num}>{row.value(y)}</td>
-            {/each}
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
   {/if}
+  {#snippet notes()}
+    {#if ranks !== undefined}
+      {@const end = ranks.years.at(-1)}
+      {@const largest = ranks.lenders.flatMap((l) =>
+        l.filings.filter((f) => f.year === end?.year && f.rank === 1),
+      )[0]}
+      {#if end}
+        <p class="text-sm text-secondary">
+          Below the top, the market is a long tail: the median lender filed {formatCount(
+            end.median,
+          )}
+          records for {end.year}, the largest {formatCount(largest?.records ?? 0)}. Hover a line, or
+          focus the chart and use the arrow keys, for a lender's rank and records in any year.
+        </p>
+      {/if}
+      <p class="text-xs text-secondary">
+        Records are lar_count, every application, denial, withdrawal and purchased loan a lender
+        filed: filing volume, not lending. Lenders are kept apart by LEI, since names change (Rocket
+        Mortgage filed as Quicken Loans to 2020). Colour follows the latest name: "Bank" or "Credit
+        Union" in it, or neither. The supervisor is not the lender's type: the CFPB supervises the
+        biggest banks and some big non-banks alike. The count of filers moves with HMDA's reporting
+        threshold, not the market.
+      </p>
+      <TableView summary="{ranks.lenders.length} lenders">
+        <thead>
+          <tr class={TABLE.head}>
+            <th class={TABLE.th}>Lender</th>
+            <th class={TABLE.th}>Supervisor</th>
+            {#each ranks.years as y (y.year)}
+              <th class={TABLE.thNum}>{y.year}</th>
+            {/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each ranks.lenders as lender (lender.lei)}
+            <tr class={TABLE.row}>
+              <td class={TABLE.td}>{lender.label}</td>
+              <td class={TABLE.td}>{AGENCIES[lender.latest.agency]}</td>
+              {#each ranks.years as y (y.year)}
+                {@const f = lender.filings.find((g) => g.year === y.year)}
+                <td
+                  class={TABLE.num}
+                  title={f ? `${formatCount(f.records)} records` : "did not file"}
+                  >{f ? f.rank : "–"}</td
+                >
+              {/each}
+            </tr>
+          {/each}
+          {#each YEAR_ROWS as row (row.label)}
+            <tr class="{TABLE.row} {TABLE.aside}">
+              <td class={TABLE.td} colspan="2">{row.label}</td>
+              {#each ranks.years as y (y.year)}
+                <td class={TABLE.num}>{row.value(y)}</td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </TableView>
+    {/if}
+  {/snippet}
 </Section>

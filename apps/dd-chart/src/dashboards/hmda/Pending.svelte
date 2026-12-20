@@ -8,6 +8,6 @@
   {#if error === ""}
     <p class="text-center text-sm text-secondary">{label}</p>
   {:else}
-    <p class="text-sm break-words text-red-700">{error}</p>
+    <p class="on-white rounded px-2 py-1 text-sm break-words text-red-700">{error}</p>
   {/if}
 </div>

@@ -13,7 +13,7 @@ export interface Kind {
   readonly stroke: string;
 }
 
-/** The green is under 3:1 against the page, so every line is also named at its end and in the table. */
+/** The colours are about as light as the ground, so every line is also named at its end. */
 export const KINDS: readonly Kind[] = [
   {
     key: "fha",
@@ -27,7 +27,7 @@ export const KINDS: readonly Kind[] = [
     label: "VA",
     gloss:
       "Guaranteed by Veterans Affairs; its funding fee is a closing cost, waived for disabled veterans",
-    stroke: palette.categorical[3],
+    stroke: palette.categorical[1],
   },
   {
     key: "conventional",

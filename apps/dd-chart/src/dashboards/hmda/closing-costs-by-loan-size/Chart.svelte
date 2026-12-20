@@ -234,8 +234,7 @@
                     cy={yy(b[panel.reading].mid)}
                     r="4"
                     fill={k.stroke}
-                    stroke={ink.surface}
-                    stroke-width="2"
+                    stroke={ink.primary}
                   />
                 {/if}
               {/each}
@@ -263,7 +262,7 @@
                     <tr>
                       <td>
                         <span
-                          class="mr-1.5 inline-block h-0.5 w-3 align-middle"
+                          class="mr-1.5 inline-block size-2.5 rounded-[2px] border border-ink align-[-1px]"
                           style:background-color={k.stroke}
                         ></span>{k.label}
                       </td>

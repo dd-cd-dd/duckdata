@@ -31,7 +31,7 @@
 
   const PAINT: Readonly<Record<Kind, string>> = {
     eighth: palette.categorical[0],
-    under: palette.categorical[2],
+    under: palette.categorical[1],
     other: ink.axis,
   };
   // Drawn under first, so the two named kinds sit on top of the residue.
@@ -206,7 +206,13 @@
               stroke-width="3"
               stroke-linecap="round"
             />
-            <circle cx={x(s.median)} r={3.5} fill={ink.primary} stroke={ink.surface} />
+            <circle
+              cx={x(s.median)}
+              r={3.5}
+              fill={ink.light}
+              stroke={ink.primary}
+              stroke-width="1.5"
+            />
           </g>
         {/if}
       {/each}

@@ -200,9 +200,9 @@
           cy={y(s.change)}
           r={R}
           fill={DOT}
-          fill-opacity={picked && picked !== s ? 0.25 : 0.8}
-          stroke={picked === s ? ink.primary : ink.surface}
-          stroke-width={picked === s ? 2 : 1.5}
+          opacity={picked && picked !== s ? 0.25 : 1}
+          stroke={ink.primary}
+          stroke-width={picked === s ? 2.5 : 1}
         />
       {/each}
       {#each states as s (s.code)}

@@ -45,7 +45,7 @@ export interface Product {
  * oldest reads against the baseline; the three ways of drawing on a home's equity hang from the
  * top, so their growth reads against the 100% line; plain refinancing and the small purposes in
  * between. Purchase, refinance and cash-out keep the hues the dashboard's volume chart gives them.
- * Yellow and green are under 3:1 against the page, so every segment is named in the key and the table.
+ * Most are about as light as the ground, so every segment is named in the key and the table.
  */
 export const PRODUCTS: readonly Product[] = [
   {

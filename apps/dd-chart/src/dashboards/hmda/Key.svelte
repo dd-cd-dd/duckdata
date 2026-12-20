@@ -1,6 +1,7 @@
 <script lang="ts">
   // A colour key above a chart: a swatch shaped like the marks (a column's square, a dot, a line)
-  // and the name, with what it counts on hover.
+  // and the name, with what it counts on hover. A filled swatch has an outline, as some colours are
+  // as light as the ground.
   let {
     items,
     mark,
@@ -11,8 +12,8 @@
     label: string;
   } = $props();
   const SHAPE = {
-    square: "size-2.5 rounded-[2px]",
-    dot: "size-2.5 rounded-full",
+    square: "size-2.5 rounded-[2px] border border-ink",
+    dot: "size-2.5 rounded-full border border-ink",
     line: "h-0.5 w-3.5",
   };
 </script>
