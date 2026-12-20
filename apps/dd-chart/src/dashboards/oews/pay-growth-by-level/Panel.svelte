@@ -284,18 +284,10 @@
               cy={d.y}
               r={d.r}
               fill={familyOf(d.o.code).color}
-              fill-opacity={NAMED[d.o.code] === undefined ? 0.45 : 0.85}
-              stroke={ink.surface}
-              stroke-width="1"
+              stroke={ink.primary}
+              stroke-width={Math.min(0.75, d.r / 5)}
             />
           {/each}
-          <path
-            d={path}
-            fill="none"
-            stroke={ink.surface}
-            stroke-width="5"
-            stroke-linejoin="round"
-          />
           <path
             d={path}
             fill="none"

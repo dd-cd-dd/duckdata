@@ -14,6 +14,14 @@
   const fill = (lq: number): string => change((10 * Math.log2(lq)) / CLAMP);
   const STOPS = Array.from({ length: 21 }, (_, i) => change(i - 10));
 
+  /** Each block's rows in the layout: one for the names, then a heading and its states per block. */
+  const fields = $derived(
+    grid.blocks.map((b, i) => ({
+      from: b.from + i + 3,
+      to: (grid.blocks[i + 1]?.from ?? grid.states.length) + i + 3,
+    })),
+  );
+
   let width = $state(0);
   /** The signature column needs room; below this it lives in the tooltip only. */
   const wide = $derived(width >= 880);
@@ -68,18 +76,26 @@
   onpointerleave={() => (active = undefined)}
   onblur={() => (active = undefined)}
 >
+  <!-- A black field behind each block's cells: absolute, so it takes its grid area but no cell. -->
+  {#each fields as f (f.from)}
+    <div
+      class="on-black absolute -inset-x-0.5 top-0 -bottom-0.5 rounded-none p-0"
+      style:grid-area="{f.from} / 2 / {f.to} / {grid.groups.length + 2}"
+      aria-hidden="true"
+    ></div>
+  {/each}
   <div role="row" class="contents">
     <div role="columnheader" class="flex flex-col justify-end pr-2 pb-2">
       <p class="mb-1 text-[11px] leading-tight text-secondary">
         Share of jobs against the nation's
       </p>
       <div
-        class="h-2.5 w-full max-w-28 rounded-sm"
+        class="h-3 w-full max-w-28 border border-ink"
         style:background="linear-gradient(to right, {STOPS.join(', ')})"
         aria-hidden="true"
       ></div>
       <div class="flex max-w-28 justify-between text-[10px] text-secondary tabular-nums">
-        <span>½×</span><span>1×</span><span>2×</span>
+        <span>≤½×</span><span>1×</span><span>≥2×</span>
       </div>
     </div>
     {#each grid.groups as g, col (g.code)}
@@ -136,7 +152,7 @@
           tabindex="-1"
           data-cell="{row}-{col}"
           class={[
-            "h-[15px] rounded-[2px]",
+            "on-black relative h-[15px] rounded-[2px] p-0",
             "mt-[2px]",
             here && active?.col === col ? "outline-2 outline-ink" : "",
           ]}

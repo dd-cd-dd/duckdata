@@ -1,6 +1,7 @@
 <script lang="ts">
   import { scaleLog, scaleSqrt } from "d3-scale";
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
+  import { LESS, MORE } from "../data";
   import { formatChange, formatDollars, formatJobs, formatK, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import { FRAME, NAMED, SIDES, type Occupation, type Sector, type Side } from "./load";
@@ -18,8 +19,6 @@
 
   const sector = $derived(sectors[side]);
   const occupations = $derived(sector.occupations);
-  const MORE = palette.categorical[0];
-  const LESS = palette.categorical[2];
 
   let width = $state(0);
   const narrow = $derived(width < 720);
@@ -230,9 +229,9 @@
           cy={d.cy}
           r={d.r}
           fill={d.o.ratio >= 1 ? MORE : LESS}
-          fill-opacity={at === undefined || at === d.o ? 0.55 : 0.3}
-          stroke={ink.surface}
-          stroke-width="1"
+          stroke={ink.primary}
+          stroke-width={Math.min(0.75, d.r / 5)}
+          opacity={at === undefined || at === d.o ? 1 : 0.5}
         />
       {/each}
 
@@ -249,13 +248,6 @@
       <path
         d={path(sector)}
         fill="none"
-        stroke={ink.surface}
-        stroke-width="5"
-        stroke-linejoin="round"
-      />
-      <path
-        d={path(sector)}
-        fill="none"
         stroke={ink.primary}
         stroke-width="2"
         stroke-linejoin="round"
@@ -263,7 +255,7 @@
       />
       {#if sector.crossover !== undefined}
         {@const cx = x(sector.crossover)}
-        <circle {cx} cy={y(1)} r="4.5" fill={ink.primary} stroke={ink.surface} stroke-width="2" />
+        <circle {cx} cy={y(1)} r="4.5" fill={ink.primary} />
         <text
           x={cx + 6}
           y={y(1) - 9}

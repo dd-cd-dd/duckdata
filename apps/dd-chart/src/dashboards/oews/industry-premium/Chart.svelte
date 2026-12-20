@@ -1,6 +1,7 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
+  import { LESS, MORE } from "../data";
   import {
     formatChange,
     formatDollars,
@@ -13,10 +14,6 @@
   import type { Premium, Sector } from "./load";
 
   let { premium, pointed = $bindable("") }: { premium: Premium; pointed: string } = $props();
-
-  /** Premium and discount: the two poles of the palette's diverging scale. */
-  const UP = palette.categorical[0];
-  const DOWN = palette.categorical[2];
 
   let width = $state(0);
   const narrow = $derived(width < 760);
@@ -111,7 +108,7 @@
 
       {#each premium.sectors as s, i (s.code)}
         {@const y = rowY(i)}
-        {@const color = s.premium >= 1 ? UP : DOWN}
+        {@const color = s.premium >= 1 ? MORE : LESS}
         {#if i === at}
           <rect x={0} y={y - ROW / 2} {width} height={ROW} fill={ink.wash} />
         {/if}
@@ -130,11 +127,11 @@
           cx={x(s.mix)}
           cy={y}
           r="4"
-          fill={ink.surface}
-          stroke={ink.secondary}
+          fill={ink.light}
+          stroke={ink.primary}
           stroke-width="1.5"
         />
-        <circle cx={x(s.paid)} cy={y} r="5" fill={color} stroke={ink.surface} stroke-width="2" />
+        <circle cx={x(s.paid)} cy={y} r="5" fill={color} stroke={ink.primary} />
         <text
           x={width - 4}
           {y}

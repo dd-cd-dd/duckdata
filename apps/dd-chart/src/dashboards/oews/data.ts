@@ -25,32 +25,38 @@ export interface Family {
 
 /**
  * Census's four summary groups (natural resources, construction and maintenance merged with
- * production and transport), in the order the pay ladder stacks them.
+ * production and transport), in the order the pay ladder stacks them. Blue and orange stay free for
+ * more and less (MORE and LESS), so no colour means two things on the page; the two nearest of the
+ * four, yellow and green, are never neighbours in a bar.
  */
 export const FAMILIES: readonly [Family, Family, Family, Family] = [
-  { label: "Service", from: 31, to: 39, color: palette.categorical[4], text: palette.marker_color },
+  { label: "Service", from: 31, to: 39, color: palette.categorical[1], text: palette.marker_color },
   {
     label: "Sales and office",
     from: 41,
     to: 43,
-    color: palette.categorical[3],
+    color: palette.categorical[4],
     text: palette.marker_color,
   },
   {
     label: "Construction, production and transport",
     from: 45,
     to: 53,
-    color: palette.categorical[2],
+    color: palette.categorical[3],
     text: palette.marker_color,
   },
   {
     label: "Management and professional",
     from: 11,
     to: 29,
-    color: palette.categorical[0],
+    color: palette.categorical[5],
     text: palette.marker_color,
   },
 ];
+
+/** Above and below a benchmark, in every chart that has one: national pay, private pay, the states. */
+export const MORE = palette.categorical[0];
+export const LESS = palette.categorical[2];
 
 /** The family of an occupation or major group by its SOC code; every published code is in one. */
 export function familyOf(code: string): Family {

@@ -49,12 +49,13 @@
   height="h-[760px] md:h-[690px]"
 >
   {#snippet children(ranges: Occupations)}
-    {@const rows = select(ranges, selection)}
     <p class="text-sm">{takeaway(ranges)}</p>
     <Choice label="Show" options={SELECTIONS} bind:value={selection} />
     <FamilyKey />
-    <Chart {rows} all={ranges.all} groups={ranges.majors} />
-    <p class="text-sm text-secondary">{caption(ranges, rows)}</p>
+    <Chart rows={select(ranges, selection)} all={ranges.all} groups={ranges.majors} />
+  {/snippet}
+  {#snippet notes(ranges: Occupations)}
+    <p class="text-sm text-secondary">{caption(ranges, select(ranges, selection))}</p>
     <p class="text-xs text-secondary">
       Percentiles are of jobs, not people, and annual pay is the hourly rate times 2,080 hours, so
       part-time work looks better paid per year than it is.

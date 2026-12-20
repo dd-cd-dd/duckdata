@@ -43,6 +43,8 @@
     <p class="text-sm">{takeaway(pay)}</p>
     <FamilyKey />
     <Chart {pay} />
+  {/snippet}
+  {#snippet notes(pay: Pay)}
     <p class="text-sm text-secondary">{caption(pay)}</p>
     <p class="text-xs text-secondary">
       A median is the middle of an occupation's own pay. The colours are Census's four summary

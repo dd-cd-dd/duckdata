@@ -35,9 +35,9 @@
 >
   {#snippet children(grid: Grid)}
     <p class="text-sm">{takeaway(grid)}</p>
-    <div class="on-black">
-      <Chart {grid} />
-    </div>
+    <Chart {grid} />
+  {/snippet}
+  {#snippet notes(grid: Grid)}
     <p class="text-sm text-secondary">
       Like states fall into blocks that read as familiar economies: crops and forests in the West,
       factories from Ohio to Mississippi, oil, gas and mines from Wyoming to West Virginia, casinos

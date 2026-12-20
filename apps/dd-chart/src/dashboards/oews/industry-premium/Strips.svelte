@@ -104,16 +104,16 @@
               cx={x(s.median / job.national)}
               cy={y}
               r="4.5"
-              fill={ink.secondary}
-              fill-opacity={pointed === "" ? 0.55 : 0.3}
-              stroke={ink.surface}
-              stroke-width="1"
+              fill={ink.mixed}
+              stroke={ink.primary}
+              stroke-width="0.75"
+              opacity={pointed === "" ? 1 : 0.4}
             />
           {/if}
         {/each}
         {#if here}
           {@const cx = x(here.median / job.national)}
-          <circle {cx} cy={y} r="6" fill={ink.primary} stroke={ink.surface} stroke-width="2" />
+          <circle {cx} cy={y} r="6" fill={ink.primary} />
           <text
             x={cx}
             y={y + DOTS / 2 + 8}

@@ -124,7 +124,6 @@
       onpointerleave={() => (pointed = "")}
     >
       {#each Y_TICKS as t (t)}
-        <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
         <text
           x={pad.left - 6}
           y={y(t)}
@@ -134,7 +133,6 @@
         >
       {/each}
       {#each X_TICKS as t (t)}
-        <line x1={x(t)} x2={x(t)} y1={pad.top} y2={height - pad.bottom} stroke={ink.hairline} />
         <text
           x={x(t)}
           y={height - pad.bottom + 16}
@@ -145,56 +143,8 @@
       <text x={x(10_000_000)} y={height - 4} text-anchor="end" class="fill-secondary text-[11px]"
         >Jobs in the area (log scale) →</text
       >
-
-      <g opacity={active === undefined ? 1 : 0.35}>
-        {#each layers as areas, k (k)}
-          {#each areas as a (a.code)}
-            {#each LEVELS as l, i (l.id)}
-              {#if a.kind === "nonmetro"}
-                <circle
-                  cx={x(a.jobs)}
-                  cy={y(a[l.id])}
-                  r="2.5"
-                  fill="none"
-                  stroke={color(a, i)}
-                  stroke-opacity="0.55"
-                />
-              {:else}
-                <circle
-                  cx={x(a.jobs)}
-                  cy={y(a[l.id])}
-                  r="2.75"
-                  fill={color(a, i)}
-                  fill-opacity="0.6"
-                />
-              {/if}
-            {/each}
-          {/each}
-        {/each}
-      </g>
-
       {#each size.fits as f, i (f.level)}
-        {@const [lo, hi] = size.span}
-        {@const c = LEVELS[i]?.color ?? ink.mixed}
-        <line
-          x1={x(lo)}
-          x2={x(hi)}
-          y1={y(fitted(f, lo))}
-          y2={y(fitted(f, hi))}
-          stroke={ink.surface}
-          stroke-width="5"
-          stroke-linecap="round"
-        />
-        <line
-          x1={x(lo)}
-          x2={x(hi)}
-          y1={y(fitted(f, lo))}
-          y2={y(fitted(f, hi))}
-          stroke={c}
-          stroke-width="2"
-          stroke-linecap="round"
-        />
-        <g transform="translate({x(hi) + 8},{y(fitted(f, hi))})">
+        <g transform="translate({width - pad.right + 6},{y(fitted(f, size.span[1]))})">
           <text dy="-0.2em" class="fill-ink text-[12px] tabular-nums"
             ><tspan class="font-semibold">{perTenfold(f)}</tspan>{narrow
               ? ""
@@ -204,55 +154,115 @@
         </g>
       {/each}
 
-      {#each brackets as b (b.jobs)}
-        {@const bx = x(b.jobs)}
-        <g stroke={ink.primary} stroke-width="1">
-          <line x1={bx} x2={bx} y1={y(b.top)} y2={y(b.bottom)} />
-          <line x1={bx - 3} x2={bx + 3} y1={y(b.top)} y2={y(b.top)} />
-          <line x1={bx - 3} x2={bx + 3} y1={y(b.bottom)} y2={y(b.bottom)} />
+      <!-- The field runs to the top of the chart, as the highest area's name is above the scale. -->
+      <g class="on-black">
+        <rect
+          x={pad.left}
+          y={0}
+          width={width - pad.left - pad.right}
+          height={height - pad.bottom}
+          fill={ink.surface}
+        />
+        {#each Y_TICKS as t (t)}
+          <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
+        {/each}
+        {#each X_TICKS as t (t)}
+          <line x1={x(t)} x2={x(t)} y1={0} y2={height - pad.bottom} stroke={ink.hairline} />
+        {/each}
+
+        <g opacity={active === undefined ? 1 : 0.35}>
+          {#each layers as areas, k (k)}
+            {#each areas as a (a.code)}
+              {#each LEVELS as l, i (l.id)}
+                {#if a.kind === "nonmetro"}
+                  <circle cx={x(a.jobs)} cy={y(a[l.id])} r="2.5" fill="none" stroke={color(a, i)} />
+                {:else}
+                  <circle
+                    cx={x(a.jobs)}
+                    cy={y(a[l.id])}
+                    r="2.75"
+                    fill={color(a, i)}
+                    fill-opacity="0.85"
+                  />
+                {/if}
+              {/each}
+            {/each}
+          {/each}
         </g>
-        <text
-          x={bx + 6}
-          y={y(b.label)}
-          dy="0.32em"
-          class="fill-ink text-[12px] tabular-nums"
-          stroke={ink.surface}
-          stroke-width="3"
-          paint-order="stroke"
-          ><tspan class="font-semibold">{formatTimes(b.top / b.bottom)}</tspan>
-          {b.jobs === 30_000 ? "90th ÷ 10th" : ""}</text
-        >
-      {/each}
 
-      {#each NAMED as code (code)}
-        {@const a = size.areas.find((b) => b.code === code)}
-        {#if a !== undefined && a !== active}
-          <text
-            x={x(a.jobs)}
-            y={y(a.p90) - 7}
-            text-anchor={x(a.jobs) > width - pad.right - 60 ? "end" : "middle"}
-            class="fill-tinted text-[11px]"
+        {#each size.fits as f, i (f.level)}
+          {@const [lo, hi] = size.span}
+          {@const c = LEVELS[i]?.color ?? ink.mixed}
+          <line
+            x1={x(lo)}
+            x2={x(hi)}
+            y1={y(fitted(f, lo))}
+            y2={y(fitted(f, hi))}
             stroke={ink.surface}
-            stroke-width="3"
-            paint-order="stroke">{firstCity(a.name)}{a.kind === "territory" ? ", PR" : ""}</text
-          >
-        {/if}
-      {/each}
-
-      {#if active !== undefined}
-        {@const cx = x(active.jobs)}
-        <line x1={cx} x2={cx} y1={y(active.p10)} y2={y(active.p90)} stroke={ink.primary} />
-        {#each LEVELS as l, i (l.id)}
-          <circle
-            {cx}
-            cy={y(active[l.id])}
-            r="5"
-            fill={active.kind === "nonmetro" ? ink.surface : color(active, i)}
-            stroke={active.kind === "nonmetro" ? ink.mixed : ink.surface}
+            stroke-width="5"
+            stroke-linecap="round"
+          />
+          <line
+            x1={x(lo)}
+            x2={x(hi)}
+            y1={y(fitted(f, lo))}
+            y2={y(fitted(f, hi))}
+            stroke={c}
             stroke-width="2"
+            stroke-linecap="round"
           />
         {/each}
-      {/if}
+
+        {#each brackets as b (b.jobs)}
+          {@const bx = x(b.jobs)}
+          <g stroke={ink.primary} stroke-width="1">
+            <line x1={bx} x2={bx} y1={y(b.top)} y2={y(b.bottom)} />
+            <line x1={bx - 3} x2={bx + 3} y1={y(b.top)} y2={y(b.top)} />
+            <line x1={bx - 3} x2={bx + 3} y1={y(b.bottom)} y2={y(b.bottom)} />
+          </g>
+          <text
+            x={bx + 6}
+            y={y(b.label)}
+            dy="0.32em"
+            class="fill-ink text-[12px] tabular-nums"
+            stroke={ink.surface}
+            stroke-width="3"
+            paint-order="stroke"
+            ><tspan class="font-semibold">{formatTimes(b.top / b.bottom)}</tspan>
+            {b.jobs === 30_000 ? "90th ÷ 10th" : ""}</text
+          >
+        {/each}
+
+        {#each NAMED as code (code)}
+          {@const a = size.areas.find((b) => b.code === code)}
+          {#if a !== undefined && a !== active}
+            <text
+              x={x(a.jobs)}
+              y={y(a.p90) - 7}
+              text-anchor={x(a.jobs) > width - pad.right - 60 ? "end" : "middle"}
+              class="fill-tinted text-[11px]"
+              stroke={ink.surface}
+              stroke-width="3"
+              paint-order="stroke">{firstCity(a.name)}{a.kind === "territory" ? ", PR" : ""}</text
+            >
+          {/if}
+        {/each}
+
+        {#if active !== undefined}
+          {@const cx = x(active.jobs)}
+          <line x1={cx} x2={cx} y1={y(active.p10)} y2={y(active.p90)} stroke={ink.primary} />
+          {#each LEVELS as l, i (l.id)}
+            <circle
+              {cx}
+              cy={y(active[l.id])}
+              r="5"
+              fill={active.kind === "nonmetro" ? ink.surface : color(active, i)}
+              stroke={active.kind === "nonmetro" ? ink.mixed : ink.surface}
+              stroke-width="2"
+            />
+          {/each}
+        {/if}
+      </g>
     </svg>
 
     {#if active !== undefined}
@@ -270,7 +280,9 @@
           <dd class="text-right tabular-nums">{formatCount(active.jobs)}</dd>
           {#each LEVELS as l (l.id)}
             <dt class="inline-flex items-center gap-1.5 text-secondary">
-              <span class="inline-block h-0.5 w-3" style:background-color={l.color}></span>{l.label}
+              <span class="on-black inline-block rounded-sm px-0.5 py-1"
+                ><span class="block h-0.5 w-3" style:background-color={l.color}></span></span
+              >{l.label}
             </dt>
             <dd class="text-right font-semibold tabular-nums">{formatDollars(active[l.id])}</dd>
           {/each}

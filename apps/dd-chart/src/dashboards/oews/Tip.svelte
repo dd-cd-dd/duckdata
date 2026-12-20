@@ -24,7 +24,7 @@
 </script>
 
 <div
-  class="font-chart pointer-events-none absolute z-10 rounded border border-hairline bg-page px-2.5 py-2 text-xs text-ink shadow-sm"
+  class="on-white font-chart pointer-events-none absolute z-10 rounded border border-hairline px-2.5 py-2 text-xs shadow-sm"
   style:width={px(width)}
   style:left={px(left)}
   style:right={px(right)}

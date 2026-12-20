@@ -4,15 +4,15 @@ import { palette } from "../../../palette";
 import { YEAR } from "../data";
 
 export type Level = "p10" | "median" | "p90";
-/** Three steps of the palette's sequential scale: lighter is higher pay. */
+/** Three even steps of the palette's sequential scale on black: lighter is higher pay. */
 export const LEVELS: readonly {
   readonly id: Level;
   readonly label: string;
   readonly color: string;
 }[] = [
-  { id: "p90", label: "90th percentile", color: palette.sequential.continuous(10) },
-  { id: "median", label: "Median", color: palette.sequential.continuous(7) },
-  { id: "p10", label: "10th percentile", color: palette.sequential.continuous(4) },
+  { id: "p90", label: "90th percentile", color: palette.sequential.discrete(13) },
+  { id: "median", label: "Median", color: palette.sequential.discrete(9) },
+  { id: "p10", label: "10th percentile", color: palette.sequential.discrete(5) },
 ];
 
 /**

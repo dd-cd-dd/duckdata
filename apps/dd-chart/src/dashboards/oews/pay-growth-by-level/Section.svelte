@@ -50,10 +50,10 @@
   {#snippet children(periods: readonly Period[])}
     {@const period = periods[chosen] ?? periods[0]}
     {#if period === undefined}
-      <p class="text-sm text-red-700">national_occupation has no occupations to compare.</p>
+      <p class="on-white rounded px-2 py-1 text-sm text-red-700">
+        national_occupation has no occupations to compare.
+      </p>
     {:else}
-      {@const topCoded = period.dropped.filter((d) => d.why === "top-coded").map((d) => d.name)}
-      {@const hourly = period.dropped.filter((d) => d.why === "hourly only").map((d) => d.name)}
       <p class="text-sm">{takeaway(period)}</p>
       <Choice
         label="Period"
@@ -100,6 +100,13 @@
           bind:pointed
         />
       </div>
+    {/if}
+  {/snippet}
+  {#snippet notes(periods: readonly Period[])}
+    {@const period = periods[chosen] ?? periods[0]}
+    {#if period !== undefined}
+      {@const topCoded = period.dropped.filter((d) => d.why === "top-coded").map((d) => d.name)}
+      {@const hourly = period.dropped.filter((d) => d.why === "hourly only").map((d) => d.name)}
       <p class="text-sm text-secondary">
         Read the two together: the left steps fall as starting pay rises, the right ones climb. The
         worst-paid work got the biggest raises; the new jobs went mostly to the best-paid.{halves(

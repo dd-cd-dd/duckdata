@@ -96,8 +96,8 @@
 <div class="font-chart space-y-2">
   <p class="inline-flex items-center gap-2 text-xs text-secondary">
     <svg width="44" height="14" aria-hidden="true">
-      <rect x="0" y="5" width="44" height="4" rx="2" fill={ink.secondary} fill-opacity="0.35" />
-      <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.secondary} />
+      <rect x="0" y="5" width="44" height="4" rx="2" fill={ink.mixed} />
+      <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.mixed} />
       <rect x="19" y="0" width="2" height="14" fill={ink.primary} />
     </svg>
     10th to 90th percentile, 25th to 75th, median. Right: the 90th percentile as a multiple of the 10th.
@@ -186,8 +186,7 @@
               width={x(o.p90) - x(o.p10)}
               height="4"
               rx="2"
-              fill={total ? ink.axis : color}
-              fill-opacity={total ? 1 : 0.35}
+              fill={total ? ink.mixed : color}
             />
             <rect
               x={x(o.p25)}

@@ -110,6 +110,8 @@
         : `; all jobs ${formatChange(at(data.total, year)?.index ?? 1)}`}
     </p>
     <Chart {data} bind:year={() => (year === 0 ? data.total.last.year : year), (v) => (year = v)} />
+  {/snippet}
+  {#snippet notes(data: Groups)}
     <p class="text-sm text-secondary">
       In May {PANDEMIC}, {pandemic(data)}. The dotted lines are the figures BLS published before May
       {MOVED_IN} reclassified about 2.2 million personal care aides as healthcare support and 2.1 million

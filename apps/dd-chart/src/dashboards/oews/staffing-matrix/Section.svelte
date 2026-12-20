@@ -64,9 +64,9 @@
 >
   {#snippet children(matrix: Matrix)}
     <p class="text-sm">{takeaway(matrix)}</p>
-    <div class="on-black">
-      <Chart {matrix} bind:open />
-    </div>
+    <Chart {matrix} bind:open />
+  {/snippet}
+  {#snippet notes()}
     <p class="text-sm text-secondary">
       The light cells run down a diagonal: most sectors are built around one signature group of
       work. The two columns set apart on the right are lit in every row. Click a dim, mixed row to

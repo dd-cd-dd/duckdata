@@ -49,6 +49,8 @@
       </p>
     </div>
     <Strips {premium} bind:pointed />
+  {/snippet}
+  {#snippet notes(premium: Premium)}
     <p class="text-sm text-secondary">
       {caption(premium)}
     </p>

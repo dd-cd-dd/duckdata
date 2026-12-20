@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { palette } from "../../../palette";
+  import { LESS, MORE } from "../data";
   import { formatChange } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
@@ -19,14 +19,11 @@
 
   /** How many states at each end of the last May's floor are drawn in colour and named. */
   const EDGE = 3;
-  // The page's blue for more and orange for less, as in the industry, public and state charts.
-  const HIGH = palette.categorical[0];
-  const LOW = palette.categorical[2];
 
   const edgesOf = (f: Floor): ReadonlyMap<string, string> =>
     new Map([
-      ...f.ranked.slice(0, EDGE).map((s) => [s.fips, LOW] as const),
-      ...f.ranked.slice(-EDGE).map((s) => [s.fips, HIGH] as const),
+      ...f.ranked.slice(0, EDGE).map((s) => [s.fips, LESS] as const),
+      ...f.ranked.slice(-EDGE).map((s) => [s.fips, MORE] as const),
     ]);
 
   /** Both panels' log domains, padded, spanning the same ratio from bottom to top. */
@@ -92,11 +89,11 @@
     <p class="text-sm">{takeaway(f)}</p>
     <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
       <li class="inline-flex items-center gap-1.5">
-        <span class="inline-block h-0.5 w-4" style:background-color={HIGH}></span>
+        <span class="inline-block h-0.5 w-4" style:background-color={MORE}></span>
         Highest {EDGE} floors in {f.to}
       </li>
       <li class="inline-flex items-center gap-1.5">
-        <span class="inline-block h-0.5 w-4" style:background-color={LOW}></span>
+        <span class="inline-block h-0.5 w-4" style:background-color={LESS}></span>
         Lowest {EDGE} floors in {f.to}
       </li>
     </ul>
@@ -118,6 +115,8 @@
         bind:pointed
       />
     </div>
+  {/snippet}
+  {#snippet notes(f: Floor)}
     <p class="text-sm text-secondary">{caption(f)}</p>
     <p class="text-xs text-secondary">
       Nominal dollars, wage-and-salary jobs in all occupations; territories left out. The District

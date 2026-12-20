@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ink, palette } from "../../../palette";
+  import { labelInk, palette } from "../../../palette";
   import { formatJobs, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import type { Cell, Industry, Matrix, Sector } from "./load";
@@ -14,9 +14,8 @@
    */
   const EXPONENT = 0.7;
   const fill = (share: number): string => palette.sequential.continuous(10 * share ** EXPONENT);
-  /** Black text where the fill is light enough: from about 37% of an industry's jobs. */
-  const onLight = (share: number) => share ** EXPONENT >= 0.5;
-  const LEGEND = [0, 0.1, 0.25, 0.5, 0.75] as const;
+  /** The key: the ramp against the share itself, so the exponent shows. */
+  const RAMP = Array.from({ length: 21 }, (_, i) => fill(i / 20)).join(", ");
 
   const rows = $derived(
     matrix.sectors.flatMap((sector): { industry: Industry; sector: Sector; part: boolean }[] => [
@@ -115,18 +114,22 @@
   onpointerleave={() => (active = undefined)}
   onblur={() => (active = undefined)}
 >
+  <!-- The black field behind the cells: absolute, so it takes its grid area but no cell. -->
+  <div
+    class="on-black absolute -inset-0.5 rounded-none p-0"
+    style:grid-area="2 / 2 / auto / -1"
+    aria-hidden="true"
+  ></div>
   <div role="row" class="contents">
     <div role="columnheader" class="flex h-24 flex-col justify-end pb-1 sm:h-28">
       <p class="mb-1 text-[11px] leading-tight text-secondary">Share of the industry's jobs</p>
-      <div class="flex gap-[2px]" aria-hidden="true">
-        {#each LEGEND as v (v)}
-          <span
-            class="grid h-4 w-6 place-items-center rounded-[2px] text-[10px] tabular-nums"
-            style:background={fill(v)}
-            style:color={onLight(v) ? ink.surface : ink.primary}>{v * 100}</span
-          >
-        {/each}
-        <span class="self-center text-[10px] text-secondary">%</span>
+      <div
+        class="h-3 w-full max-w-36 border border-ink"
+        style:background="linear-gradient(to right, {RAMP})"
+        aria-hidden="true"
+      ></div>
+      <div class="flex w-full max-w-36 justify-between text-[10px] text-secondary tabular-nums">
+        <span>0%</span><span>50%</span><span>100%</span>
       </div>
     </div>
     {#each matrix.groups as g, col (g.code)}
@@ -158,7 +161,7 @@
         title={industry.name}
       >
         {#if !part}
-          <span class="w-3 shrink-0 text-[10px] text-mixed"
+          <span class="w-3 shrink-0 text-[10px] text-secondary"
             >{sector.parts.length === 0 ? "" : open === sector.code ? "▾" : "▸"}</span
           >
         {/if}
@@ -169,14 +172,14 @@
           role="gridcell"
           data-cell="{row}-{col}"
           class={[
-            "grid place-items-center rounded-[2px] text-[10px] tabular-nums sm:text-[11px]",
+            "on-black relative grid place-items-center rounded-[2px] p-0 text-[10px] tabular-nums sm:text-[11px]",
             part ? "h-5" : "h-6",
             col === split ? "ml-1.5" : "",
             here && active?.col === col ? "outline-2 outline-ink" : "",
             !part && sector.parts.length > 0 ? "cursor-pointer" : "",
           ]}
-          style:background={c.kind === "share" ? fill(c.share) : "transparent"}
-          style:color={c.kind === "share" && onLight(c.share) ? ink.surface : ink.primary}
+          style:background={c.kind === "share" ? fill(c.share) : undefined}
+          style:color={c.kind === "share" ? labelInk(fill(c.share)) : undefined}
         >
           {#if c.kind === "share"}
             {c.share >= PRINTED ? Math.round(c.share * 100) : ""}

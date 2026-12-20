@@ -118,7 +118,7 @@
         at(data.total, year)?.index ?? 1,
       )} on {firstYear}"
       aria-label="Jobs in each of the 22 major occupation groups, {firstYear} to {lastYear}, as a change from {firstYear}; left and right arrows pick the year"
-      class="touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-axis"
+      class="touch-none overflow-visible outline-none select-none focus-visible:ring-2 focus-visible:ring-axis"
       onpointermove={move}
       onpointerleave={leave}
       {onkeydown}
@@ -170,10 +170,9 @@
                 d={published(g)}
                 fill="none"
                 stroke={color}
-                stroke-width={1.5}
+                stroke-width={2}
                 stroke-dasharray="0.1 3.5"
                 stroke-linecap="round"
-                opacity={0.8}
               />
             {/if}
             <path
@@ -190,8 +189,7 @@
                 cy={ys(p.index)}
                 r={pointed === g ? 4.5 : 3}
                 fill={color}
-                stroke={ink.surface}
-                stroke-width={1.5}
+                stroke={ink.primary}
               />
             {/if}
             {#if below}
