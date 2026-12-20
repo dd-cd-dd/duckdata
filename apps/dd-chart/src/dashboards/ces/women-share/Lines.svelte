@@ -9,7 +9,7 @@
   let { lines }: { lines: Lines } = $props();
 
   // Both lines are the same measure, solid and dashed, so only the gap between them is coloured.
-  const YELLOW = palette.categorical[1];
+  const YELLOW = palette.categorical[5];
   let width = $state(0);
   const height = 400;
   const [top, bottom, left, right] = [32, 26, 36, 10];

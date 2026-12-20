@@ -23,7 +23,7 @@ export const GROUPS: readonly Group[] = [
     label: "Mortgage companies (HUD)",
     gloss: "Independent non-bank mortgage lenders, which file through HUD",
     agencies: ["hud"],
-    fill: palette.categorical[2],
+    fill: palette.categorical[4],
   },
   {
     key: "banks",
@@ -31,7 +31,7 @@ export const GROUPS: readonly Group[] = [
     gloss:
       "Banks and thrifts under $10 billion in assets, supervised by the FDIC, the OCC or the Federal Reserve",
     agencies: ["fdic", "occ", "frb"],
-    fill: palette.categorical[1],
+    fill: palette.categorical[5],
   },
   {
     key: "cfpb",
@@ -39,7 +39,7 @@ export const GROUPS: readonly Group[] = [
     gloss:
       "Banks and credit unions over $10 billion in assets, and a few large non-banks, which file through the CFPB",
     agencies: ["cfpb"],
-    fill: palette.categorical[3],
+    fill: palette.categorical[1],
   },
   {
     key: "ncua",

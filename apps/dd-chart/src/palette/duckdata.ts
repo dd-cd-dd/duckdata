@@ -16,7 +16,7 @@ export const duckdata: DashboardPalette = {
   figure_background: "#fbeeeb",
   marker_color: "#000000",
   font_color: "#000000",
-  categorical: ["#55adf2", "#f6f504", "#6dbb69", "#f5911c", "#2cf4f2", "#e96664", "#c58fe8"],
+  categorical: ["#55adf2", "#f5911c", "#c58fe8", "#e96664", "#6dbb69", "#f6f504", "#2cf4f2"],
   sequential: sequentials.lapaz,
   sequentials,
   diverging: diverging(crameri.cork, 2),

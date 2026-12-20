@@ -89,13 +89,13 @@ export const LENDER_KINDS: Readonly<
     plural: "Non-bank lenders",
     gloss:
       "Mortgage companies and other lenders that take no deposits, including those a bank owns",
-    fill: palette.categorical[2],
+    fill: palette.categorical[4],
   },
   bank: {
     label: "Bank",
     plural: "Banks",
     gloss: "Banks, savings banks and thrifts, of every size",
-    fill: palette.categorical[1],
+    fill: palette.categorical[5],
   },
   credit_union: {
     label: "Credit union",

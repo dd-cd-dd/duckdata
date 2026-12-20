@@ -37,21 +37,21 @@ export interface SectorGroup {
 export const SECTOR_GROUPS: readonly SectorGroup[] = [
   {
     name: "Mining, logging, construction",
-    colour: palette.categorical[6],
+    colour: palette.categorical[2],
     codes: ["10000000", "20000000"],
   },
-  { name: "Manufacturing", colour: palette.categorical[3], codes: [MANUFACTURING] },
-  { name: "Trade, transport, utilities", colour: palette.categorical[1], codes: ["40000000"] },
+  { name: "Manufacturing", colour: palette.categorical[1], codes: [MANUFACTURING] },
+  { name: "Trade, transport, utilities", colour: palette.categorical[5], codes: ["40000000"] },
   {
     name: "Information and finance",
-    colour: palette.categorical[4],
+    colour: palette.categorical[6],
     codes: ["50000000", "55000000"],
   },
-  { name: "Professional and business", colour: palette.categorical[5], codes: ["60000000"] },
+  { name: "Professional and business", colour: palette.categorical[3], codes: ["60000000"] },
   { name: "Education and health", colour: palette.categorical[0], codes: [EDUCATION_HEALTH] },
   {
     name: "Leisure and other services",
-    colour: palette.categorical[2],
+    colour: palette.categorical[4],
     codes: ["70000000", "80000000"],
   },
 ];

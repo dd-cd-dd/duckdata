@@ -91,7 +91,7 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     key: "originated",
     label: "Loans made",
     gloss: "Applications that became loans (originated)",
-    ...paint(palette.categorical[2]),
+    ...paint(palette.categorical[4]),
     codes: ["originated"],
   },
   {
@@ -105,7 +105,7 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     key: "denied",
     label: "Denied",
     gloss: "Applications and preapproval requests the lender turned down",
-    ...paint(palette.categorical[5]),
+    ...paint(palette.categorical[3]),
     codes: ["denied", "preapproval_denied"],
   },
   {
@@ -120,7 +120,7 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     label: "Loans bought",
     gloss:
       "Loans the filer bought from another lender: often the same loan as another filer's origination",
-    ...paint(palette.categorical[3]),
+    ...paint(palette.categorical[2]),
     codes: ["purchased"],
   },
 ];

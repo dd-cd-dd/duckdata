@@ -9,7 +9,7 @@
   // grey up to BASE, yellow after. Across is change inside an industry, up and down is the mix.
   let { lines }: { lines: Lines } = $props();
 
-  const YELLOW = palette.categorical[1];
+  const YELLOW = palette.categorical[5];
   const id = $props.id();
   let width = $state(0);
   const height = 400;

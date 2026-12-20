@@ -43,8 +43,8 @@ export const REGIONS: readonly {
   readonly colour: string;
 }[] = [
   { id: "Northeast", label: "Northeast", colour: palette.categorical[2] },
-  { id: "Midwest", label: "Midwest", colour: palette.categorical[1] },
-  { id: "South", label: "South", colour: palette.categorical[3] },
+  { id: "Midwest", label: "Midwest", colour: palette.categorical[3] },
+  { id: "South", label: "South", colour: palette.categorical[1] },
   { id: "West", label: "West", colour: palette.categorical[0] },
   { id: "Territory", label: "Puerto Rico and Virgin Islands", colour: ink.mixed },
 ];

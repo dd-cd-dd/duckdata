@@ -21,7 +21,7 @@
       .domain(RAMP.map((_, i) => first + ((last - first) * i) / (RAMP.length - 1)))
       .range(RAMP),
   );
-  const INVERTED = palette.categorical[5];
+  const INVERTED = palette.categorical[3];
 
   let width = $state(0);
   let height = $state(0);
