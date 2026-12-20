@@ -29,21 +29,22 @@
   const FONT = 11;
 
   let width = $state(0);
-  // Names on the left, group brackets on the right; the cells take what is left.
+  const CELL = 8;
+  // Names on the left, group brackets on the right; the cells take what is left, CELL at least.
+  const groupWidth = $derived(
+    groups.reduce((w, g) => (g.label === "" ? w : Math.max(w, textWidth(g.label, FONT) + 18)), 0),
+  );
   const labelWidth = $derived(
     Math.min(
-      Math.max(120, width * 0.45),
+      Math.max(120, Math.min(width * 0.45, width - groupWidth - CELL * columns.length)),
       groups.reduce(
         (w, g) => g.rows.reduce((v, r) => Math.max(v, textWidth(r.name, FONT) + 10), w),
         0,
       ),
     ),
   );
-  const groupWidth = $derived(
-    groups.reduce((w, g) => (g.label === "" ? w : Math.max(w, textWidth(g.label, FONT) + 18)), 0),
-  );
   const cell = $derived(
-    Math.max(8, Math.min(56, (width - labelWidth - groupWidth) / columns.length)),
+    Math.max(CELL, Math.min(56, (width - labelWidth - groupWidth) / columns.length)),
   );
   const header = $derived((name: string) =>
     cell >= 21 ? name.slice(0, 3) : cell >= 10 ? name.slice(0, 1) : "",
