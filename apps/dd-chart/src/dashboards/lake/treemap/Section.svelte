@@ -244,7 +244,8 @@
         />
       </div>
     </div>
-
+  </div>
+  {#snippet notes()}
     <p class={COPY.caption}>{spec.caption}</p>
     {#if inline > 0}
       <p class={COPY.note}>
@@ -260,5 +261,5 @@
           : `${formatCount(hidden)} tables are too thin to see at this level; ${view.data.kind === "schema" ? "find them in the list" : "open what holds them, or find them in the list"}.`}
       </p>
     {/if}
-  </div>
+  {/snippet}
 </Frame>

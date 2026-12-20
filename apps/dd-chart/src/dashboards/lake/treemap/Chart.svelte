@@ -118,7 +118,7 @@
               ? rove
               : (layout.targets[0]?.data.id ?? "")}
 
-            <!-- 1. Tables: fill, page-coloured hairline, hatch on raw, and their labels once settled. -->
+            <!-- 1. Tables: fill, ink hairline, hatch on raw, and their labels once settled. -->
             {#each layout.leaves as leaf (leaf.node.data.id)}
               {@const n = leaf.node}
               {@const w = n.x1 - n.x0}
@@ -148,7 +148,7 @@
                   width={w}
                   height={h}
                   fill={paint.fill}
-                  stroke={INK.surface}
+                  stroke={INK.primary}
                   strokeWidth={0.5}
                   motion={{ type: "tween", duration, easing: cubicOut }}
                 />
@@ -180,7 +180,7 @@
                     <text x={at.x} y={at.nameY} font-size={at.nameSize}>{leaf.name}</text>
                   </g>
                 {/if}
-                <!-- A light wash, not transparency, so a washed-out tile never passes for another
+                <!-- A wash of the ground, not transparency, so a washed-out tile never passes for another
                      source's colour. -->
                 <Rect
                   width={w}
@@ -259,7 +259,7 @@
                     width={chip.width}
                     height={chip.height}
                     rx="3"
-                    fill={INK.surface}
+                    fill={INK.light}
                     fill-opacity={chip.kind === "target" ? 0.9 : 0.8}
                   />
                   {#if chip.kind === "target"}

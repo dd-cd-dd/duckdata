@@ -49,7 +49,7 @@ export const COPY = {
   takeaway: "text-sm",
   caption: "text-sm text-secondary",
   note: "text-xs text-secondary",
-  failed: "text-sm text-red-700",
+  failed: "on-white rounded px-2 py-1 text-sm text-red-700",
 } as const;
 
 /** The one line a chart shows when its focus is a table with no parquet files. */

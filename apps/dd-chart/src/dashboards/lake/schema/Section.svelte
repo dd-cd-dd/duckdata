@@ -150,30 +150,32 @@
     />
   </div>
 
-  <p class={COPY.caption}>
-    Where tables are too thin to name, each dataset lists them and they shrink to a strip at the
-    right. In an open table, the line under each column is its size on disk against the table's
-    largest column. The catalog's own comments run alongside the chart.
-  </p>
-  <p class={COPY.note}>
-    Columns are the top-level ones: a list, struct or map counts once. Sizes and null shares of
-    columns are summed from the catalog's per-file column statistics; the {formatCount(
-      lake.tables.filter((t) => t.totals.files === 0).length,
-    )} tables stored inline in the catalog have none.
-    {#if storage.state === "failed"}
-      Could not read column storage: {storage.error}
-    {/if}
-  </p>
+  {#snippet notes()}
+    <p class={COPY.caption}>
+      Where tables are too thin to name, each dataset lists them and they shrink to a strip at the
+      right. In an open table, the line under each column is its size on disk against the table's
+      largest column. The catalog's own comments run alongside the chart.
+    </p>
+    <p class={COPY.note}>
+      Columns are the top-level ones: a list, struct or map counts once. Sizes and null shares of
+      columns are summed from the catalog's per-file column statistics; the {formatCount(
+        lake.tables.filter((t) => t.totals.files === 0).length,
+      )} tables stored inline in the catalog have none.
+      {#if storage.state === "failed"}
+        Could not read column storage: {storage.error}
+      {/if}
+    </p>
 
-  <Listing
-    focus={node}
-    {storage}
-    selectedColumn={selected?.id}
-    {subjectKey}
-    onopen={(id: string) => {
-      focus.set(id);
-    }}
-    onselect={select}
-    {onhighlight}
-  />
+    <Listing
+      focus={node}
+      {storage}
+      selectedColumn={selected?.id}
+      {subjectKey}
+      onopen={(id: string) => {
+        focus.set(id);
+      }}
+      onselect={select}
+      {onhighlight}
+    />
+  {/snippet}
 </Frame>

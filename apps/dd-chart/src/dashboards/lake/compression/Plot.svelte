@@ -290,7 +290,6 @@
         cy={c.y}
         r={c.r}
         fill={paint.fill}
-        fill-opacity="0.9"
         stroke={INK.primary}
         stroke-width="0.75"
       />

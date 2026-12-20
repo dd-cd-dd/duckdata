@@ -6,7 +6,6 @@
 
 import { ink, palette } from "../../palette";
 import type { CssColor } from "../../palette";
-import type { Level } from "./hierarchy";
 
 export { ink as INK } from "../../palette";
 
@@ -31,48 +30,33 @@ const SOURCE_FILLS: ReadonlyMap<string, CssColor> = new Map([
 /** For sources not named above, in alphabetical order; past these, neutral. */
 const SPARE_FILLS: readonly CssColor[] = [pink, cyan, yellow];
 
+/** Marks spanning sources: one light grey on every ground, so the key on the page matches the charts. */
+const NEUTRAL: CssColor = `color-mix(in srgb, ${ink.light} 70%, ${ink.primary})`;
+
 /** The paint of any schema path (`["raw", "bls", "qcew"]`), given every source in the lake. */
 export function paints(sources: readonly string[]): (path: readonly string[]) => Paint {
   const spare = sources.filter((source) => !SOURCE_FILLS.has(source)).sort();
   return ([layer, source]) => {
     const fill =
       source === undefined
-        ? ink.mixed
-        : (SOURCE_FILLS.get(source) ?? SPARE_FILLS[spare.indexOf(source)] ?? ink.mixed);
+        ? NEUTRAL
+        : (SOURCE_FILLS.get(source) ?? SPARE_FILLS[spare.indexOf(source)] ?? NEUTRAL);
     return {
       fill,
-      line: fill === yellow || fill === cyan ? ink.mixed : fill,
+      line: fill === yellow || fill === cyan || fill === NEUTRAL ? ink.mixed : fill,
       raw: layer === "raw",
     };
   };
 }
 
-export type TintLevel = Level | "column";
+/** A band under the pointer: its colour, paler, so black text on it only gains contrast. */
+export const hoverFill = (fill: CssColor): CssColor =>
+  `color-mix(in oklab, ${fill} 60%, ${ink.light})`;
 
-/** The percentage of the node's colour a tint keeps, by level. */
-const TINT_SHARE: Readonly<Record<TintLevel, number>> = {
-  lake: 50,
-  layer: 40,
-  source: 65,
-  dataset: 50,
-  table: 40,
-  column: 30,
-};
-
-/** A text-bearing surface: a node's colour mixed into the page, `hover` 10 points stronger. */
-export function tint(
-  fill: CssColor,
-  level: TintLevel,
-): { readonly fill: CssColor; readonly hover: CssColor } {
-  const mix = (share: number): CssColor =>
-    `color-mix(in oklab, ${fill} ${String(share)}%, ${ink.surface})`;
-  return { fill: mix(TINT_SHARE[level]), hover: mix(TINT_SHARE[level] + 10) };
-}
-
-const STRIPE = `color-mix(in srgb, ${ink.surface} 50%, transparent)`;
+const STRIPE = `color-mix(in srgb, ${ink.light} 50%, transparent)`;
 
 /**
- * The raw layer's texture: stripes of the page's colour, 2.5 px wide every 6 px at 45°, over the
+ * The raw layer's texture: half-white stripes, 2.5 px wide every 6 px at 45°, over the
  * mark's own fill. `url` is the SVG pattern the Dashboard defines once; `css` its twin for HTML.
  */
 export const HATCH = {

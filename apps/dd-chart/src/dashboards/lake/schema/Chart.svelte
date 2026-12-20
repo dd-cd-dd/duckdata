@@ -198,14 +198,14 @@
         )
       : 0;
   const labels = $derived(columnLabels(columnBands, storage, width, height));
-  /** Labels sit on a patch of the column tint, so they read across the lines and rings they cross */
-  const labelFill = $derived(columnBands[0]?.fill ?? INK.surface);
+  /** Labels sit on a patch of the column's colour, so they read across the lines and rings they cross */
+  const labelFill = $derived(columnBands[0]?.fill ?? INK.light);
   /** Bytes as a size, or where a table with no files keeps its rows */
   const sizeOf = (n: Node) =>
     n.data.totals.files === 0 ? "inline in the catalog" : formatBytes(n.data.totals.bytes);
 </script>
 
-<div style:height="{height}px" class="font-chart relative">
+<div style:height="{height}px" class="font-chart relative shadow-[-1px_-1px_0_var(--ink)]">
   <Chart>
     {#snippet children({ context })}
       <Layer type="html" clip>
@@ -240,8 +240,8 @@
             <!-- A column band of one short line: its name and storage line share 13 to 19 px, so the
                  name drops to 11 px on a 12 px line at the band's top, clear of a 1 px storage line. -->
             {@const tight = t.kind === "column" && band.h < 20}
-            <!-- A stripe a few pixels tall cannot show a stronger tint: it turns to ink instead. -->
-            {@const hover = thin ? INK.primary : band.hover}
+            <!-- A stripe a few pixels tall cannot show a paler colour: it turns white instead. -->
+            {@const hover = thin ? INK.light : band.hover}
             {@const selected = t.kind === "column" && t.column.id === selectedColumn}
             <button
               type="button"
@@ -265,6 +265,9 @@
               style:top="{band.y}px"
               style:width="{w}px"
               style:height="{h}px"
+              style:box-shadow={inset === 0
+                ? undefined
+                : `0 0 0 1px ${t.kind === "column" ? INK.axis : INK.primary}`}
               style:--fill={band.key === highlightKey ? hover : band.fill}
               style:--hover={hover}
               style:background-image={band.hatched ? HATCH.css : undefined}
@@ -288,13 +291,13 @@
                 <span
                   class={["absolute bottom-0 left-0", tight ? "h-px" : "h-0.5"]}
                   style:width="{((columnBytesOf(t) / maxColumnBytes) * 100).toFixed(2)}%"
-                  style:background-color={t.table.paint.line}
+                  style:background-color={INK.primary}
                 ></span>
               {/if}
               {#if labelled}
                 {#if t.kind === "column"}
                   {@const c = t.column}
-                  <!-- Over the storage line, haloed in the band's tint: a thin band's descenders cut it. -->
+                  <!-- Over the storage line, haloed in the band's colour: a thin band's descenders cut it. -->
                   <span
                     class={[
                       "relative flex min-w-0 flex-1 flex-col gap-1 [text-shadow:1px_0_var(--halo),-1px_0_var(--halo),0_1px_var(--halo),0_-1px_var(--halo)]",

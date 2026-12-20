@@ -1,8 +1,8 @@
 import { hierarchy, partition, type HierarchyRectangularNode } from "d3-hierarchy";
 import type { ColumnInfo, Stat } from "../catalog";
 import { formatBytes, formatCount, formatPercent, plural } from "../format";
-import { above, type Lake, type LakeNode, type TableNode } from "../hierarchy";
-import { tint, type TintLevel } from "../palette";
+import { above, type Lake, type LakeNode, type Level, type TableNode } from "../hierarchy";
+import { hoverFill } from "../palette";
 import { storageKey, type ColumnStorage, type Load, type Storage } from "./load";
 
 // The icicle over the shared lake tree: d3's partition gives every node its breadth (its columns),
@@ -40,8 +40,8 @@ export interface Band {
   readonly h: number;
   /** Depth of the band (a column's is its table's depth + 1): the keyboard moves along a lane */
   readonly lane: number;
-  readonly level: TintLevel;
-  /** The node's colour mixed into the page for its level; hover is a step stronger */
+  readonly level: Level | "column";
+  /** The node's colour, and that colour paler under the pointer */
   readonly fill: string;
   readonly hover: string;
   /** The raw layer's band: hatched */
@@ -203,7 +203,7 @@ export function layout(
           : summary
             ? Math.max(width - strip - x, lane(d))
             : lane(d);
-    const { fill, hover } = tint(n.data.paint.fill, n.data.level);
+    const { fill } = n.data.paint;
     return {
       key: n.data.id,
       target: nodeTarget(n),
@@ -214,7 +214,7 @@ export function layout(
       lane: d,
       level: n.data.level,
       fill,
-      hover,
+      hover: hoverFill(fill),
       hatched: n.data.level === "layer" && n.data.paint.raw,
       visible: onChart(x, y, w, h),
       isFocus: n === focus,
@@ -224,7 +224,7 @@ export function layout(
 
   if (focus.data.level === "table") {
     const columns = focus.data.table.columns;
-    const { fill, hover } = tint(focus.data.paint.fill, "column");
+    const { fill } = focus.data.paint;
     columns.forEach((_, i) => {
       const target = columnTarget(focus, i);
       if (target === undefined) return;
@@ -238,7 +238,7 @@ export function layout(
         lane: fd + 1,
         level: "column",
         fill,
-        hover,
+        hover: hoverFill(fill),
         hatched: false,
         visible: true,
         isFocus: false,
@@ -262,7 +262,7 @@ export interface ColumnLabel {
 
 /** Advance of an 11 px monospace glyph: the labels are mono, so width is length times this. */
 const MONO_ADVANCE = 11 * 0.61;
-/** The label's patch of tint around its text, both sides together */
+/** The label's patch of colour around its text, both sides together */
 const LABEL_PAD = 4;
 const LABEL_H = 14;
 

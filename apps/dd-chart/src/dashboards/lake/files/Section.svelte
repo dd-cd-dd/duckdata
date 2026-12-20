@@ -121,6 +121,10 @@
         <p class={COPY.caption}>{inlineNote(at.id)}</p>
       {/if}
       <Chart {view} choice={{ variable, level: shown, position, scope }} selected={at.id} />
+    {/if}
+  {/if}
+  {#snippet notes()}
+    {#if view !== undefined && view.rows.length > 0}
       <p class={COPY.caption}>
         Dots are files; the open dot is the median and the bar spans the 10th to 90th percentile.
         Rows with fewer than {MIN_VIOLIN} files show only their dots.
@@ -147,5 +151,5 @@
         <Table {view} {variable} selected={at.id} />
       </TableView>
     {/if}
-  {/if}
+  {/snippet}
 </Frame>

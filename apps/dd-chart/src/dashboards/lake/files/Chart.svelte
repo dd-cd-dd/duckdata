@@ -298,14 +298,7 @@
       <Layer type="svg">
         {#each view.rows as row (row.key)}
           {#if row.key === selected && row.kind === "table"}
-            <rect
-              x={0}
-              y={centre(row) - step / 2}
-              {width}
-              height={step}
-              fill={INK.primary}
-              opacity={0.06}
-            />
+            <rect x={0} y={centre(row) - step / 2} {width} height={step} fill={INK.track} />
           {/if}
         {/each}
 
@@ -346,7 +339,6 @@
                 <path
                   {d}
                   fill={row.paint.fill}
-                  fill-opacity={0.8}
                   stroke={INK.primary}
                   stroke-width={0.75}
                   stroke-linejoin="round"
@@ -376,7 +368,7 @@
                 cx={x(plot(row, row.stats.median))}
                 {cy}
                 r={4}
-                fill={INK.surface}
+                fill={INK.light}
                 stroke={INK.primary}
                 stroke-width={1.5}
               />
