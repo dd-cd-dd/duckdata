@@ -48,11 +48,28 @@ One anonymous GET returns the whole register as XML, rebuilt daily. Official his
 | [Accredited persons, current XML](https://transparency-register.europa.eu/odplastaccreditedxml_en) | 200, 3.4 MB, 9,157 rows | `.../ODP/download/ACCRED_XML/latest`. Name, organisation, start and end date (`DD/MM/YYYY`). No person key; joins on `orgIdentificationCode` (3,311 organisations, 1 absent from the organisations file). No expired passes: end dates from 2026-12-20; 4 rows start after the export |
 | Half-yearly archive, 2015 to 2024 | HEAD 200 on all 38 files, 38 to 86 MB per XML; 13 XML sampled | Direct links in the dataset record, such as [January 2015](https://data.europa.eu/euodp/en/data/storage/f/2023-05-11T111107/Organisations%20in%20Transparency%20Register%20-%202015%20-%20JANUARY.xml) (exported 2015-01-21, 7,526 rows by its own count). `ETag`, `Last-Modified` and ranges work; `If-None-Match` gave 304 |
 | Half-yearly archive, 2025 and 2026 | Range GET 206 on all 8 files, HEAD 401; 83 to 113 MB per XML; all 4 XML sampled | `https://data.europa.eu/api/hub/store/data/<id>` (2025) and `https://data.europa.eu/data-management/store/api/data/sg/<id>` (2026). Newest: [June 2026](https://data.europa.eu/data-management/store/api/data/sg/01M323JV693WY8VP2989DA0ZR2), exported 2026-06-30, 17,424 rows by its own count. No `ETag` or `Last-Modified` |
-| [Dataset record, JSON](https://data.europa.eu/api/hub/search/datasets/transparency-register) | 200, 60 KB | All 49 distributions: 3 current, 46 archived. [robots.txt](https://data.europa.eu/robots.txt) disallows `/api/hub/search/` |
-| [Register search](https://transparency-register.europa.eu/search-register_en) | 200, page shell only | Results come from a script on `ec.europa.eu/transparencyregister/`, which [robots.txt](https://ec.europa.eu/robots.txt) disallows: not called. No documented API found |
+| [Dataset record, JSON](https://data.europa.eu/api/hub/search/datasets/transparency-register) | 200, 60 KB | All 49 distributions: 3 current, 46 archived |
+| [Register search](https://transparency-register.europa.eu/search-register_en) | 200, page shell only | Results are HTML fragments from `ec.europa.eu/transparencyregister/public/snippets/`. `registrants?lang=en` returned 200: letter A, 10 rows a page, 210 pages. It ignored a `queryText` parameter; the keyword search call was not found. No documented API found |
 | [LobbyFacts search](https://www.lobbyfacts.eu/search-all) download | 200, CSV, 17,849 rows for 2026-12-19 (4.2 MB), 4,052 for 2012-03-01 (0.7 MB) | Form POST with any `cutoff_date` and `download=1`. 11 columns: cost, FTE, country, passes, meetings |
 | LobbyFacts datacard CSV | 200, 94 KB for [Apple](https://www.lobbyfacts.eu/csv_export/588327811384-96) | `/csv_export/<id>`: 64 columns, one row per revision (29, 2013-06-20 to 2026-09-15). `/csv_export_meetings/<id>`: Commission meetings |
 | [Wayback Machine index](https://web.archive.org/cdx/search/cdx?url=ec.europa.eu/transparencyregister/public/files/ODP/*&fl=timestamp,original,statuscode,mimetype,length) | 200 | Scattered 2026 captures of the daily files with status 200: 9 organisations XML, 1 XLS, 7 accredited persons. Some are labelled `text/html` at a similar size; none opened. Older captures, 2013 to 2020, sit under a `statistics.do?action=getLobbyistsXml` URL (not rechecked) |
+
+### Policy
+
+| Route | robots.txt | Policy found | Decision |
+|---|---|---|---|
+| Current files, `ec.europa.eu/transparencyregister/` | [Disallows](https://ec.europa.eu/robots.txt) | Dataset record: "European Commission reuse notice" ([Decision 2011/833/EU](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32011D0833)) | Use, with conditions |
+| Half-yearly archive, `data.europa.eu` | [Allows](https://data.europa.eu/robots.txt) | Same notice to 2024. None on 2025 and 2026 files: the [portal](https://data.europa.eu/en/copyright-notice) defers to the source site, which is [CC BY 4.0](https://european-union.europa.eu/legal-notice_en) | Use, with conditions |
+| Dataset record, `/api/hub/search/` | [Disallows](https://data.europa.eu/robots.txt) | Metadata is [CC0](https://data.europa.eu/en/copyright-notice); [API documented](https://data.europa.eu/api/hub/search/) | Use |
+| Register search, `ec.europa.eu/transparencyregister/` | [Disallows](https://ec.europa.eu/robots.txt) | [CC BY 4.0](https://european-union.europa.eu/legal-notice_en) | Use, with conditions; not needed, the daily files hold every entry |
+| LobbyFacts | [Allows](https://www.lobbyfacts.eu/robots.txt) | No data licence; [privacy page](https://www.lobbyfacts.eu/privacy), [disclaimer](https://www.lobbyfacts.eu/disclaimer) | Use, with conditions |
+| Wayback Machine | [404](https://web.archive.org/robots.txt) | [Terms](https://archive.org/about/terms) of 2014-12-31, still current ([text without JavaScript](https://archive.org/metadata/ia-page-terms)): "scholarship and research purposes only", "not to collect or store personal data about anyone". [Bot rules](https://archive.org/developers/bots.html) | Not by script: the files name people. Not needed, the official archive covers organisations |
+
+No EU policy on scripts or request rates was found.
+
+- **EU files:** commercial and non-commercial reuse is allowed. Credit the source, indicate changes, do not distort the meaning.
+- **Names of people:** data protection law applies to [our own processing](https://dataeuropa.gitlab.io/data-provider-manual/legal-notice/pers-data-protection/). Accredited persons are all names; organisation files can name self-employed registrants and donors ([notice](https://transparency-register.europa.eu/document/download/1cf9062f-8474-49d3-81f7-dad802819266_en?filename=PrivacyStatementConcerningRegistrant_en%20%284%29.pdf)).
+- **LobbyFacts:** 2 seconds between requests; check figures against the official files.
 
 ### Keys and accounts
 
@@ -66,7 +83,7 @@ None needed.
 - The three older layouts have a `status` element; `odp` has none.
 - Archive gaps and mislabels: no January 2015 XLS, no January 2019 XML; the January 2026 "XLS" link serves the XML; June 2017 XML is labelled E00. The January 2025 XML was exported on 2024-12-31, its XLS is named 31-01-2025.
 - No official archive of accredited persons.
-- The current-file links redirect to a path that `ec.europa.eu/robots.txt` disallows for all agents. They answered without a block. The organisations XML took 76 seconds and range requests were ignored; the dataset record warns that downloads may fail under load.
+- The organisations XML took 76 seconds and range requests were ignored; the dataset record warns that downloads may fail under load.
 - LobbyFacts has no bulk file of revisions. One CSV per registrant at its 2-second `Crawl-delay` is about 10 hours for the 17,849 current ones (inferred); past registrants add more. Its [disclaimer](https://www.lobbyfacts.eu/disclaimer) reports archive gaps.
 - A full official pull is 26 requests and about 1.9 GB: 23 archived XML files (1.7 GB), the January 2019 XLS and the two current XML files.
 

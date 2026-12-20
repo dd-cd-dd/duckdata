@@ -55,11 +55,27 @@ Easy for the metadata: four CSV ZIPs, 5.2 MB together, hold all 1942-2026 record
 | [Contributions report](https://efile.fara.gov/ords/fara/f?p=1381:2:0) as CSV: `/ords/fara/f?p=1381:2:0:CSV:NO::` | 200, 3.2 MB | Not in bulk. 30,040 rows, 161 active registrants, mostly 2021-2026: donor, recipient, amount. [Short-form version](https://efile.fara.gov/ords/fara/f?p=1381:3:0:CSV:NO::): 2,145 rows |
 | [Political activities report](https://efile.fara.gov/ords/fara/f?p=1381:133:0) as CSV: `/ords/fara/f?p=1381:133:0:CSV:NO::` | 200, 60 MB in about 30 s | Not in bulk. 291,977 rows, 253 active registrants, mostly 2021-2026: date, contact, method, purpose |
 | [Field search](https://efile.fara.gov/ords/fara/f?p=1235:10) | 200 | Form post with session fields, 200 results per page. Registrant 55: 232 results, as in bulk. The `CSV` request returned HTML |
-| [Full-text search](https://search.justice.gov/search?query=tourism&op=Search&affiliate=justice_fara) | 202, empty body | Separate host; cause unverified |
+| [Full-text search](https://search.justice.gov/search?query=tourism&op=Search&affiliate=justice_fara) | 202, empty body | Separate host behind an AWS bot challenge (`x-amzn-waf-action: challenge`), so browser only |
 | PDFs: `https://efile.fara.gov/docs/<number>-<type>-<YYYYMMDD>-<n>.pdf` | 200 | [1942](https://efile.fara.gov/docs/55-Exhibit-AB-19420701-CXMAYE01.pdf) and [2026-12-18](https://efile.fara.gov/docs/2244-Short-Form-20261218-25.pdf) opened; 36 of 36 random links answered. Take names from the `URL` column; the directory listing is 403 |
 | [`robots.txt`](https://efile.fara.gov/robots.txt) | 404 | None published |
 
 Bulk CSVs are comma-delimited, every field quoted, CRLF, with a header and `MM/DD/YYYY` dates. All eight ZIPs send `Last-Modified` and `ETag`; `If-Modified-Since` returned 304.
+
+### Policy
+
+| Route | robots.txt | Policy found | Decision |
+|---|---|---|---|
+| Bulk ZIPs, `efile.fara.gov/bulk/zip/` | 404 | [Bulk page](https://efile.fara.gov/ords/fara/f?p=107%3A21) offers them for download; DOJ's data.gov record for eFile is [labelled public domain](https://catalog.data.gov/dataset/foreign-agent-registration-act-efile-system) | Use, with conditions |
+| API, `efile.fara.gov/api/` | 404 | [Throttle](https://efile.fara.gov/ords/fara/r/fara_ws/api/endpoints); [built for unattended use](https://efile.fara.gov/ords/fara/r/fara_ws/api/fara-api) | Use, with conditions |
+| Report CSVs and field search, `efile.fara.gov/ords/fara/f?p=` | 404 | No access policy | Use, with conditions |
+| PDFs, `efile.fara.gov/docs/` | 404 | No access policy; [22 U.S.C. 616](https://www.law.cornell.edu/uscode/text/22/616) requires a free, downloadable public database | Use, with conditions |
+| Semi-annual reports, `www.justice.gov` | [Allows](https://www.justice.gov/robots.txt), `Crawl-delay: 10` | [DOJ legal policies](https://www.justice.gov/legalpolicies) | Use, with conditions |
+| Full-text search, `search.justice.gov` | Unreadable: bot challenge | [SearchGov terms](https://digital.gov/guides/search/about#terms-of-service), written for agency customers; no rule on scripted searches | Do not script: bot challenge. Not needed |
+
+- **API:** at most 5 requests per rolling 10 seconds, across all endpoints. Space calls 15 seconds apart, the pace that drew no 429.
+- **`www.justice.gov`:** 10 seconds between requests.
+- **Reuse:** DOJ's policy calls information on its websites public domain "unless otherwise indicated"; it does not say whether it covers `efile.fara.gov`, so we follow it there too. Cite DOJ ("appreciated"), do not use its seals, and get permission for material credited to others, which filings may contain.
+- **Filer sign-in:** stay out; its [notice](https://efile.fara.gov/ords/fara/f?p=2000:57) says "U.S. Government-authorized use only".
 
 ### Difficulties
 
@@ -68,7 +84,7 @@ Bulk CSVs are comma-delimited, every field quoted, CRLF, with a header and `MM/D
 - **Broken CSV quoting:** inner quotes are not escaped, which gives 15 foreign principal rows the wrong column count. The XML has those values intact. Some fields contain line breaks.
 - **Missing documents:** 27,814 rows, all 2008 or earlier, have `Available-FARA-Public-Office` instead of a URL: 25,682 short forms and 2,132 registration statements.
 - **Scans:** all seven PDFs opened are page images. Those from 2016 and 2026 carry OCR text; the four from 1942-2008 have only a metadata page as text and need OCR.
-- **PDF volume:** the 36 sampled average 0.8 MB (median 0.3 MB); the ten from 2017 on average 2.2 MB, or about 13 GB a year. At the API's documented rate a full pull is about 71 hours; whether PDFs are throttled is unverified.
+- **PDF volume:** the 36 sampled average 0.8 MB (median 0.3 MB); the ten from 2017 on average 2.2 MB, or about 13 GB a year, so the 100 GB total may be too low. At the API's documented rate a full pull is about 71 hours; whether PDFs are throttled is unverified.
 - **Bad dates and duplicates:** years such as 0200 in documents, 1900 in short forms, and 0018 and 3033 in the report exports. 442 document rows and 22,135 activity rows are exact repeats.
 
 Observed 2026-12-20. Column names differ between the bulk files, the API and the report exports, and some API calls return ISO dates. Keep cookies for the reports: they set a session cookie and redirect.

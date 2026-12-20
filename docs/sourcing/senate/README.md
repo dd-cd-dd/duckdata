@@ -2,7 +2,7 @@
 
 The Senate Office of Public Records publishes lobbying filings at <https://lda.gov/api/>, together with the Clerk of the House. We collect nothing from it yet.
 
-Access, observed 2026-12-20 with curl's default User-Agent: the API, search and document pages of `lda.gov` returned 200 without a key; its home page, `www.senate.gov` and `efdsearch.senate.gov` returned 403. Senate financial disclosures are covered under the [House](../house/FD_financial_disclosure_reports.md).
+Access, observed 2026-12-20 with curl's default User-Agent: the API, search and document pages of `lda.gov` returned 200 without a key; its home page, `www.senate.gov` and `efdsearch.senate.gov` returned 403. Senate financial disclosures are covered under the [House](../house/FD_financial_disclosure_reports.md). Conditions on use: [Policy](LDA_lobbying_disclosure.md#policy).
 
 ## Datasets researched, not collected
 

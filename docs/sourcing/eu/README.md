@@ -2,7 +2,7 @@
 
 The European Parliament, Council and Commission publish open data through <https://data.europa.eu/>. We collect nothing under this producer yet.
 
-Access, observed 2026-12-20: no account or key; curl's default User-Agent got 200. [`ec.europa.eu/robots.txt`](https://ec.europa.eu/robots.txt) disallows `/transparencyregister/`, where the register's daily files are served, and [`data.europa.eu/robots.txt`](https://data.europa.eu/robots.txt) disallows the metadata API under `/api/hub/search/`.
+Access, observed 2026-12-20: no account or key; curl's default User-Agent got 200. `robots.txt` disallows the register's daily files on `ec.europa.eu` and the metadata API on `data.europa.eu`, but the published reuse terms allow both: see [Policy](ETR_transparency_register.md#policy).
 
 ## Datasets researched, not collected
 

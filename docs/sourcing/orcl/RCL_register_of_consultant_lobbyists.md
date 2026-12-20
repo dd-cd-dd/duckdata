@@ -53,6 +53,21 @@ Scrape the register at [orcl.my.site.com](https://orcl.my.site.com/CLR_Search), 
 | Old register host: [registerofconsultantlobbyists.force.com](https://registerofconsultantlobbyists.force.com/CLR_Search) | 404 | Still linked from [GOV.UK](https://www.gov.uk/government/publications/register-of-consultant-lobbyists) |
 | [Wayback Machine index](https://web.archive.org/cdx/search/cdx?url=registrarofconsultantlobbyists.org.uk/wp-content/uploads/&matchType=prefix&collapse=urlkey&filter=original:.*(xlsx%7Ccsv%7Cxls).*&fl=timestamp,original,statuscode,mimetype,length&limit=1000) | 200 | Lists captures of all 40 XLSX files, and of main-site workbooks for 2024 Q2 to 2025 Q1. Copies not opened |
 
+### Policy
+
+| Route | robots.txt | Policy found | Decision |
+|---|---|---|---|
+| Register pages and current CSV, `orcl.my.site.com` | [Allows](https://orcl.my.site.com/robots.txt) all but a password page | [Page footer](https://orcl.my.site.com/CLR_Search): [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/), "except where otherwise stated" | Use, with conditions |
+| Bulk CSVs, `orcl.file.force.com` | Redirects to [one that disallows](https://orcl.my.salesforce.com/robots.txt) all but Googlebot | Same footer on the [index page](https://orcl.my.site.com/CLR_Annual_Returns_Downloads) | Use, with conditions |
+| 2015-2022 workbooks, main site | 403; [January 2026 copy](https://web.archive.org/web/20260103023637id_/https://registrarofconsultantlobbyists.org.uk/robots.txt) allows them | Same licence ([November 2025 copy](https://web.archive.org/web/20251124211549id_/https://registrarofconsultantlobbyists.org.uk/privacy/)) | Not by script: 403 |
+| Wayback Machine, yearly register workbooks | [404](https://web.archive.org/robots.txt) | [Terms](https://archive.org/about/terms), dated 31 December 2014 ([text without JavaScript](https://archive.org/metadata/ia-page-terms)); [bot rules](https://archive.org/developers/bots.html) | Not by script: likely to name individuals |
+| Wayback Machine, quarterly client workbooks | Same | Same | Unclear |
+
+No policy on scripts or request rates was found for the register.
+
+- **Register data:** state "Contains public sector information licensed under the Open Government Licence v3.0", link the licence, and imply no endorsement. The licence excludes personal data, and profiles name directors.
+- **Wayback Machine:** the terms allow "scholarship and research purposes only" and say "not to collect or store personal data about anyone". One individual in the yearly CSVs has been registered since March 2021, so the 2021 and 2022 workbooks probably name them too (inferred). The quarterly workbooks can be used only if our use counts as research and they name no individuals; neither is settled. Scripts must send a User-Agent naming tool, version and any AI model, add delays, and honour 429s.
+
 ### Keys and accounts
 
 None needed.
@@ -67,7 +82,7 @@ None needed.
 - The CSVs join to profiles on name only. Some profiles list a quarter twice, and some CSVs repeat rows (14 in 2025 Q4).
 - A full pull is about 7,000 requests through lobbyist profiles or 6,500 through client profiles: roughly 4 hours either way at one request every 2 seconds (inferred). About 90 requests to the register host met no rate limit or bot check.
 
-Observed 2026-12-20. [`robots.txt`](https://orcl.my.site.com/robots.txt) on the register host allows everything except a password page. Content is under the Open Government Licence v3.0 except where stated.
+Observed 2026-12-20.
 
 ## Updates and revisions
 

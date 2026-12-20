@@ -21,7 +21,7 @@ Researched 2026-12-20; sizes, counts and status codes observed that day.
 | Link | Why |
 |---|---|
 | [Search page](https://search.electoralcommission.org.uk/) | Official database; 403 with a Cloudflare challenge to curl |
-| [Commission website](https://www.electoralcommission.org.uk/political-registration-and-regulation) | Official guidance; same 403, so guidance and reuse terms were not read |
+| [Commission website](https://www.electoralcommission.org.uk/political-registration-and-regulation) | Official guidance; same 403. Its policies were read in web archives: see [Policy](#policy) |
 | [PPERA section 149](https://www.legislation.gov.uk/ukpga/2000/41/section/149) | The Commission must supply copies of its registers on request, for a reasonable fee |
 | [PPERA section 69](https://www.legislation.gov.uk/ukpga/2000/41/section/69), [section 71V](https://www.legislation.gov.uk/ukpga/2000/41/section/71V) | Required contents of the donations and loans registers; loans from 2006 |
 | [PPERA section 80](https://www.legislation.gov.uk/ukpga/2000/41/section/80), [section 45](https://www.legislation.gov.uk/ukpga/2000/41/section/45) | Campaign spending returns; filing deadlines for accounts |
@@ -39,7 +39,7 @@ Researched 2026-12-20; sizes, counts and status codes observed that day.
 
 ## Access
 
-Collectable without a key through the undocumented CSV and JSON endpoints behind the search site. Loans, accounts and registrations export whole in one request each; donations and spending exceed a 125-second cutoff and have to be split.
+Collectable without a key through the CSV and JSON endpoints that the search site's own [export link and results table](https://webarchive.nationalarchives.gov.uk/ukgwa/20260203130723mp_/https://search.electoralcommission.org.uk/Scripts/Application/pefsearch.js) call; they have no published documentation. Loans, accounts and registrations export whole in one request each; donations and spending exceed a 125-second cutoff and have to be split.
 
 | Channel | Result | Notes |
 |---|---|---|
@@ -58,6 +58,25 @@ Collectable without a key through the undocumented CSV and JSON endpoints behind
 
 CSV: UTF-8 with a byte order mark, one header row, dates `DD/MM/YYYY`, money as quoted text (`"£31,037.54"`), line breaks inside some quoted cells. JSON dates are `/Date(milliseconds)/`.
 
+### Policy
+
+Checked 2026-12-20. Archive copies are labelled with their date.
+
+| Route | robots.txt | Policy found | Decision |
+|---|---|---|---|
+| Search host, `/api/csv` and `/api/search` | [404](https://search.electoralcommission.org.uk/robots.txt) | No current one. The Commission's [2017 copyright page](https://webarchive.nationalarchives.gov.uk/ukgwa/20170803103000mp_/https://www.electoralcommission.org.uk/data-protection/copyright), since withdrawn, put "this website" under the [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/); whether that included the search host is unverified | Use, with conditions |
+| Search host, `/Api/.../Documents` and `/Invoices` PDFs | 404 | Same | Use, with conditions |
+| Search host, HTML pages | 404 | Same; bot challenge | Not by script |
+| `www.electoralcommission.org.uk` | [Allows most pages](https://webarchive.nationalarchives.gov.uk/ukgwa/20260720111752mp_/https://www.electoralcommission.org.uk/robots.txt) (July 2026 copy) | Same; bot challenge | Not by script |
+
+The [elections API licence](https://api.electoralcommission.org.uk/terms/) bars "screen scraping", but is for a different, registered service. It also says the Commission licenses information under the OGL "wherever possible". No terms or rate limit were found for the search host itself; some Internet Archive lookups for older terms pages failed.
+
+Conditions (the first is a precaution, from the 2017 page and the OGL):
+
+- Credit "Electoral Commission", the resource name and the access date; link the OGL. Do not imply endorsement.
+- The OGL excludes personal data and third-party rights, and UK data protection law applies to donor names. The Commission says returns may hold [special category data](https://webarchive.nationalarchives.gov.uk/ukgwa/20260205101320mp_/https://www.electoralcommission.org.uk/privacy-policy/regulated-entities) (February 2026 copy), so names and PDFs need care before republishing.
+- Stop if the API starts to challenge scripts.
+
 ### Keys and accounts
 
 None needed.
@@ -71,7 +90,7 @@ None needed.
 - One request tops out near 45,000 spending rows (inferred from about 400 rows/s).
 - JSON pages stop at 50 rows whatever `rows` says: 2,764 requests for all spending.
 - Some spending dates are wrong at source, such as 1899, 1900, 2104 and 2121.
-- The API answered curl's default User-Agent, with no rate limit met in about 300 sequential requests. The HTML pages are behind a bot challenge and the [robots.txt](https://search.electoralcommission.org.uk/robots.txt) is a 404, so the Commission's view of scripted use is unverified.
+- The API answered curl's default User-Agent, with no rate limit met in about 300 sequential requests.
 
 ## Updates and revisions
 
