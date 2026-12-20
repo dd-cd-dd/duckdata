@@ -229,14 +229,7 @@
       {/each}
 
       {#each dots as d (d.year)}
-        <circle
-          cx={d.x}
-          cy={d.y}
-          r="4"
-          fill={mix.manufacturing.color}
-          stroke={ink.surface}
-          stroke-width="2"
-        />
+        <circle cx={d.x} cy={d.y} r="4" fill={mix.manufacturing.color} stroke={ink.primary} />
       {/each}
       {#each marks as m (m.text)}
         <text
@@ -256,8 +249,7 @@
               cy={y(value(s, at))}
               r="4"
               fill={s.code === focused && !s.highlight ? ink.tinted : s.color}
-              stroke={ink.surface}
-              stroke-width="2"
+              stroke={ink.primary}
             />
           {/if}
         {/each}

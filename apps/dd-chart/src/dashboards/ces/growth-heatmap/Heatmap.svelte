@@ -36,6 +36,8 @@
     let y = top;
     let at = 0;
     const lines: Line[] = [];
+    // The black fields behind the cells: one for each run of rows, so headings stay on the ground.
+    const fields: { readonly y: number; height: number }[] = [];
     let group = "";
     for (const industry of ordered(growth.industries, order)) {
       if (order === "supersector" && industry.supersector !== group) {
@@ -44,10 +46,13 @@
         lines.push({ kind: "head", y, name: group });
         y += HEAD;
       }
+      if (lines.at(-1)?.kind !== "row") fields.push({ y, height: 0 });
       lines.push({ kind: "row", y, industry, at: at++ });
       y += ROW;
+      const field = fields.at(-1);
+      if (field !== undefined) field.height += ROW;
     }
-    return { lines, top, bottom: y, height: y + AXIS + 2 };
+    return { lines, fields, top, bottom: y, height: y + AXIS + 2 };
   });
   const rows = $derived(layout.lines.flatMap((line) => (line.kind === "row" ? [line] : [])));
 
@@ -161,22 +166,26 @@
           font-size={FONT}
           fill={ink.secondary}>50%</text
         >
-        <line x1={label} x2={label + plot} y1={STRIP / 2} y2={STRIP / 2} stroke={ink.hairline} />
-        <line x1={label} x2={label + plot} y1={STRIP} y2={STRIP} stroke={ink.axis} />
-        {#each growth.years as year, i (year)}
-          {@const b = growth.breadth.get(year)}
-          {#if b !== undefined && b.of > 0}
-            {@const h = (b.shrank / b.of) * STRIP}
-            <rect
-              x={label + i * col + 1}
-              y={STRIP - h}
-              width={Math.max(1, col - 2)}
-              height={h}
-              fill={SHRINK}
-              opacity={(bar ?? active?.col) === undefined || (bar ?? active?.col) === i ? 1 : 0.55}
-            />
-          {/if}
-        {/each}
+        <g class="on-black">
+          <rect x={label} y={0} width={plot} height={STRIP} fill={ink.surface} />
+          <line x1={label} x2={label + plot} y1={STRIP / 2} y2={STRIP / 2} stroke={ink.axis} />
+          {#each growth.years as year, i (year)}
+            {@const b = growth.breadth.get(year)}
+            {#if b !== undefined && b.of > 0}
+              {@const h = (b.shrank / b.of) * STRIP}
+              <rect
+                x={label + i * col + 1}
+                y={STRIP - h}
+                width={Math.max(1, col - 2)}
+                height={h}
+                fill={SHRINK}
+                opacity={(bar ?? active?.col) === undefined || (bar ?? active?.col) === i
+                  ? 1
+                  : 0.55}
+              />
+            {/if}
+          {/each}
+        </g>
 
         {#each ticks as year (year)}
           {@const x = label + (year - (growth.years[0] ?? 0) + 0.5) * col}
@@ -207,6 +216,16 @@
           fill={ink.secondary}>{growth.first}–{String(growth.last).slice(2)}</text
         >
 
+        {#each layout.fields as field (field.y)}
+          <rect
+            class="on-black"
+            x={label - 1}
+            y={field.y - 1}
+            width={plot + 1}
+            height={field.height + 1}
+            fill={ink.surface}
+          />
+        {/each}
         {#each layout.lines as line (line.kind === "head" ? `h${line.name}` : line.industry.code)}
           {#if line.kind === "head"}
             <text x={0} y={line.y + HEAD - 5} font-size={FONT} font-weight="600" fill={ink.primary}
@@ -249,6 +268,7 @@
         {/each}
         {#if cell !== undefined}
           <rect
+            class="on-black"
             x={cell.x - 0.5}
             y={cell.line.y - 0.5}
             width={col}

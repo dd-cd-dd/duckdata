@@ -26,25 +26,41 @@
 }
 
 @layer base {
-  /* The ground and the ink on it. main.ts sets the palette's two; the palette pages set their own. */
-  :root {
-    --page: var(--palette-page);
-    --ink: var(--palette-ink);
+  /* The web page, and a tooltip or a message on a chart: white, whatever the palette. */
+  :root,
+  .on-white {
+    --page: white;
+    --ink: black;
+    color-scheme: light;
     background: var(--page);
     color: var(--ink);
   }
-  /* A chart drawn in a scientific ramp: black, with the page's colour for text. */
+  /* A chart's card: the palette's two colours. main.ts sets them; the palette pages set their own. */
+  .chart-ground {
+    --page: var(--palette-ground);
+    --ink: var(--palette-ink);
+    border-radius: 0.25rem;
+    background: var(--page);
+    padding: clamp(0.75rem, 2vw, 1.25rem);
+    color: var(--ink);
+  }
+  /* The field behind marks in a scientific ramp: black, with white ink for what is drawn on it. On an
+     SVG group it only sets the ink, so the group draws the field itself, as a rect in ink.surface. */
   .on-black {
     --page: black;
-    --ink: var(--palette-page);
+    --ink: white;
     color-scheme: dark;
+    color: var(--ink);
+  }
+  .on-black:not(svg *) {
     border-radius: 0.25rem;
     background: var(--page);
     padding: clamp(0.5rem, 2vw, 1rem);
-    color: var(--ink);
   }
-  /* Mixed again on each ground, as a variable keeps the value it had where it was declared. */
+  /* Mixed again on each ground, as a variable keeps the value it had where it was declared. Text
+     (tinted, secondary) has 4.5:1 and a mark in mixed 3:1 everywhere; axis has some 2:1. */
   :root,
+  .on-white,
   .on-black {
     --ink-tinted: color-mix(in srgb, var(--ink) 80%, var(--page));
     --ink-secondary: color-mix(in srgb, var(--ink) 68%, var(--page));
@@ -53,6 +69,21 @@
     --ink-hairline: color-mix(in srgb, var(--ink) 14%, var(--page));
     --ink-track: color-mix(in srgb, var(--ink) 10%, var(--page));
     --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--page));
+  }
+  /* More ink for the same contrast: black on the mid-grey ground has 5.7:1 to spend, not 21:1. */
+  .chart-ground {
+    --ink-tinted: color-mix(in srgb, var(--ink) 90%, var(--page));
+    --ink-secondary: color-mix(in srgb, var(--ink) 80%, var(--page));
+    --ink-mixed: color-mix(in srgb, var(--ink) 58%, var(--page));
+    --ink-axis: color-mix(in srgb, var(--ink) 36%, var(--page));
+    --ink-hairline: color-mix(in srgb, var(--ink) 18%, var(--page));
+    --ink-track: color-mix(in srgb, var(--ink) 12%, var(--page));
+    --ink-wash: color-mix(in srgb, var(--ink) 7%, var(--page));
+  }
+  /* White boxes on the ground, as the browser draws its radios and checkboxes. */
+  .chart-ground :is(select, input:is([type="search"], [type="number"], [type="text"])) {
+    background-color: white;
+    color: black;
   }
 }
 

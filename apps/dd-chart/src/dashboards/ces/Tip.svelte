@@ -14,8 +14,9 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // The one tooltip body: a title, what it is, its facts, then a note. Given `at`, it is its own
-  // box placed in the chart's relative container; without, it fills a LayerChart Tooltip.Root.
+  // The one tooltip body, white on any ground: a title, what it is, its facts, then a note. Given
+  // `at`, it is its own box placed in the chart's relative container; without, it fills a LayerChart
+  // Tooltip.Root.
   let {
     title,
     swatch,
@@ -70,7 +71,7 @@
 {#if at}
   <div
     class={[
-      "pointer-events-none absolute z-10 rounded border border-hairline bg-page px-2.5 py-2 text-xs text-ink shadow-sm",
+      "on-white pointer-events-none absolute z-10 rounded border border-hairline px-2.5 py-2 text-xs shadow-sm",
       width,
     ]}
     style:left={at.left === undefined ? undefined : `${String(at.left)}px`}

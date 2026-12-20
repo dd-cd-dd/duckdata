@@ -68,14 +68,14 @@ export const SIZE_GROUPS: readonly Group<SizeBand>[] = [
     label: "100 to 499",
     gloss: "Lenders that filed 100 to 499 records that year",
     fill: palette.sequential.continuous(4.6),
-    text: palette.page_background,
+    text: ink.light,
   },
   {
     key: "under_100",
     label: "Fewer than 100",
     gloss: "Lenders that filed fewer than 100 records that year",
     fill: palette.sequential.continuous(2.8),
-    text: palette.page_background,
+    text: ink.light,
   },
 ];
 

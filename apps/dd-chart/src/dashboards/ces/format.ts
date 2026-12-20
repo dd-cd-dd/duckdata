@@ -92,5 +92,5 @@ export function formatYearRuns(years: readonly number[]): string {
 
 /** Where the heatmaps' diverging fill stops: ordinary changes are a few percent, 2020's tens. */
 export const CLAMP = 0.08;
-/** A fraction as a fill: red below zero and blue above, held beyond ±CLAMP, for `.on-black`. */
+/** A fraction as a fill: red below zero and blue above, held beyond ±CLAMP, for a black plot field. */
 export const diverging = (value: number): string => change((10 * value) / CLAMP);

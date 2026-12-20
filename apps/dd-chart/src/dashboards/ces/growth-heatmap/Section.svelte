@@ -80,9 +80,9 @@
     />
   {/snippet}
   {#snippet children(growth: Growth)}
-    <div class="on-black">
-      <Heatmap {growth} {order} />
-    </div>
+    <Heatmap {growth} {order} />
+  {/snippet}
+  {#snippet notes(growth: Growth)}
     <p class="text-sm text-secondary">
       {cycle(growth)} The column at the right is each industry's change from {growth.first} to {growth.last}.
     </p>

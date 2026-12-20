@@ -50,7 +50,8 @@ export interface MultiSequential {
 
 /** Everything a chart takes its colours from. Every palette has all of it. */
 export interface Palette {
-  readonly page_background: CssColor;
+  /** The ground of a chart and its titles, axes and key: behind them only, never a mark or text. */
+  readonly chart_background: CssColor;
   /** Marks that are no category: outlines, medians, reference lines. */
   readonly marker_color: CssColor;
   readonly font_color: CssColor;

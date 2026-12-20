@@ -2,8 +2,8 @@
   import { change } from "../../palette";
   import { CLAMP, formatChange } from "./format";
 
-  // The diverging scale's key: what a cell measures, its steps, and that the ends take the rest.
-  const STEPS = [-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10];
+  // The diverging scale's key: what a cell measures, its ramp, and that the ends take the rest.
+  const RAMP = Array.from({ length: 21 }, (_, i) => change(i - 10)).join(", ");
   let { label }: { label: string } = $props();
 </script>
 
@@ -11,11 +11,11 @@
   {label}
   <span class="inline-flex items-center gap-1 tabular-nums">
     {formatChange(-CLAMP, 0)}
-    <span class="inline-flex" aria-hidden="true">
-      {#each STEPS as step (step)}
-        <span class="h-2.5 w-3.5" style:background-color={change(step)}></span>
-      {/each}
-    </span>
+    <span
+      class="h-3 w-40 border border-ink"
+      style:background="linear-gradient(to right, {RAMP})"
+      aria-hidden="true"
+    ></span>
     {formatChange(CLAMP, 0)}
   </span>
   and beyond; hover a cell for its value.

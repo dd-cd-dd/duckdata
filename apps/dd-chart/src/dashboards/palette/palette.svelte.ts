@@ -66,14 +66,14 @@ function depthHere(): number {
 
 /** The charts' default palette, which both pages open on unless the address has another. */
 function opening(): Look {
-  const { page_background, marker_color, categorical } = getPalette();
+  const { chart_background, marker_color, categorical } = getPalette();
   const read = (colour: string): Hex => {
     const hex = parseHex(colour);
     if (hex === undefined) throw new Error(`The default palette has no colour ${colour}`);
     return hex;
   };
   return {
-    page: read(page_background),
+    page: read(chart_background),
     ink: read(marker_color),
     swatches: seven(categorical.map((colour, id) => ({ id, hex: read(colour), locked: false }))),
   };

@@ -17,7 +17,7 @@
   const RAMP = [2.5, 4, 5.5, 7, 8.5, 10].map(palette.sequential.continuous);
   /** A neutral on black as hex, since a canvas cannot read the CSS variables of `ink`. */
   const grey = (share: number): string =>
-    chroma.mix(palette.marker_color, palette.page_background, share, "rgb").hex();
+    chroma.mix(palette.marker_color, ink.light, share, "rgb").hex();
   const WALL = grey(0.28);
   // The margins are counts, not the colour scale: light grey for dated rows, the wall grey on top.
   const BAR = grey(0.6);
