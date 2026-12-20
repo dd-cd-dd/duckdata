@@ -76,10 +76,10 @@
   onpointerleave={() => (active = undefined)}
   onblur={() => (active = undefined)}
 >
-  <!-- A black field behind each block's cells: absolute, so it takes its grid area but no cell. -->
+  <!-- A white field behind each block's cells: absolute, so it takes its grid area but no cell. -->
   {#each fields as f (f.from)}
     <div
-      class="on-black absolute -inset-x-0.5 top-0 -bottom-0.5 rounded-none p-0"
+      class="on-white absolute -inset-x-0.5 top-0 -bottom-0.5"
       style:grid-area="{f.from} / 2 / {f.to} / {grid.groups.length + 2}"
       aria-hidden="true"
     ></div>
@@ -152,7 +152,7 @@
           tabindex="-1"
           data-cell="{row}-{col}"
           class={[
-            "on-black relative h-[15px] rounded-[2px] p-0",
+            "relative h-[15px] rounded-[2px]",
             "mt-[2px]",
             here && active?.col === col ? "outline-2 outline-ink" : "",
           ]}

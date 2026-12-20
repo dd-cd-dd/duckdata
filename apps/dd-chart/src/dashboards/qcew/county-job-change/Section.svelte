@@ -39,7 +39,7 @@
 
 <Section
   title="Where the jobs went: county job change on a map"
-  deck="Each county is coloured by the change in its average number of jobs between two years: red for fewer, blue for more, brighter for a bigger change. The bars below count the counties in each colour."
+  deck="Each county is coloured by the change in its average number of jobs between two years: blue for fewer, green for more, darker for a bigger change. The bars below count the counties in each colour."
   {load}
   what="two years of county job counts"
   height="1000px"

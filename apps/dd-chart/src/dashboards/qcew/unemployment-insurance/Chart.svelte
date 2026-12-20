@@ -23,12 +23,12 @@
   const pct = (v: number) => formatPercent(v, 1);
   const cents = (v: number) => formatDollars(v, 2);
 
-  // Slope: the kept share (latest / first), red where it fell and blue where it rose, as far each
-  // way: in doublings, stopped at one. The ramp starts where a line has 3:1 on black, without its
-  // dark middle, and stops short of its pale ends, which the white US line would be lost among.
+  // Slope: the kept share (latest / first), blue where it fell and green where it rose, as far
+  // each way: in doublings, stopped at one. The ramp starts where a line has 3:1 on white, without
+  // its pale middle, and stops short of its dark ends, which the black US line would be lost among.
   const tint = (doublings: number): string =>
-    change(Math.sign(doublings || 1) * (5 + 3.5 * Math.min(1, Math.abs(doublings))));
-  /** The black field's room around the slopes. */
+    change(Math.sign(doublings || 1) * (5.5 + 3 * Math.min(1, Math.abs(doublings))));
+  /** The white field's room around the slopes. */
   const PAD = 6;
 
   let slopeWidth = $state(0);
@@ -185,7 +185,7 @@
             >
           </g>
           <rect
-            class="on-black"
+            class="on-white"
             x={slopeLeft - PAD}
             y={top - PAD}
             width={slopeRight - slopeLeft + 2 * PAD}
@@ -208,7 +208,7 @@
             />
           {/each}
           <line
-            class="on-black"
+            class="on-white"
             x1={slopeLeft}
             x2={slopeRight}
             y1={sy(share(first))}
@@ -228,14 +228,17 @@
           </g>
           {#if markedState !== undefined}
             {@const { s, y } = markedState}
-            <line
-              x1={slopeLeft}
-              x2={slopeRight}
-              y1={sy(share(s.first))}
-              y2={sy(share(s.last))}
-              stroke={MARKED}
-              stroke-width={2.5}
-            />
+            <!-- Yellow has too little contrast on white, so it is edged in black. -->
+            {#each [{ stroke: ink.primary, w: 4.5 }, { stroke: MARKED, w: 2.5 }] as line (line.w)}
+              <line
+                x1={slopeLeft}
+                x2={slopeRight}
+                y1={sy(share(s.first))}
+                y2={sy(share(s.last))}
+                stroke={line.stroke}
+                stroke-width={line.w}
+              />
+            {/each}
             <text
               x={slopeRight + PAD + 5}
               y={y + 4}
@@ -250,7 +253,7 @@
           {#if pickedState !== undefined}
             {@const s = pickedState}
             <line
-              class="on-black"
+              class="on-white"
               x1={slopeLeft}
               x2={slopeRight}
               y1={sy(share(s.first))}
@@ -260,7 +263,7 @@
             />
             {#each [{ cx: slopeLeft, v: share(s.first) }, { cx: slopeRight, v: share(s.last) }] as { cx, v } (cx)}
               <circle
-                class="on-black"
+                class="on-white"
                 {cx}
                 cy={sy(v)}
                 r={4}

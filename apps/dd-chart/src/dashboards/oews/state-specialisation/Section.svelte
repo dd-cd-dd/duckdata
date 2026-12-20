@@ -28,7 +28,7 @@
 
 <Frame
   title="What each state does more of than the nation"
-  deck="Each row is a state in May {YEAR}, each column one of the 22 major occupation groups: blue where the group holds a larger share of the state's jobs than of the nation's, red where a smaller one. Columns run from the most unevenly spread group to the most even; rows are ordered so that states with alike mixes of work sit together."
+  deck="Each row is a state in May {YEAR}, each column one of the 22 major occupation groups: green where the group holds a larger share of the state's jobs than of the nation's, blue where a smaller one. Columns run from the most unevenly spread group to the most even; rows are ordered so that states with alike mixes of work sit together."
   {load}
   reading="May {YEAR} occupations by state"
   height="h-[1490px] md:h-[1420px]"
@@ -41,7 +41,7 @@
     <p class="text-sm text-secondary">
       Like states fall into blocks that read as familiar economies: crops and forests in the West,
       factories from Ohio to Mississippi, oil, gas and mines from Wyoming to West Virginia, casinos
-      in Nevada, science and software around Boston, Washington and Denver. Columns fade to black on
+      in Nevada, science and software around Boston, Washington and Denver. Columns fade to white on
       the right: office, sales and food work take about the same share of jobs everywhere.
     </p>
     <p class="text-xs text-secondary">

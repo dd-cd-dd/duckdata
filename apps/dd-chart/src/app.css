@@ -44,8 +44,9 @@
     padding: clamp(0.75rem, 2vw, 1.25rem);
     color: var(--ink);
   }
-  /* The field behind marks in a scientific ramp: black, with white ink for what is drawn on it. On an
-     SVG group it only sets the ink, so the group draws the field itself, as a rect in ink.surface. */
+  /* The field behind marks in a scientific ramp, but for the diverging one, whose middle is white and
+     which sits on .on-white: black, with white ink for what is drawn on it. On an SVG group it only
+     sets the ink, so the group draws the field itself, as a rect in ink.surface. */
   .on-black {
     --page: black;
     --ink: white;

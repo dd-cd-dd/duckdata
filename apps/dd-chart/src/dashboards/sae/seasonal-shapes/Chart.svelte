@@ -148,7 +148,7 @@
   {@const h = 46}
   {@const scale = Math.max(CLAMP_TIP, ...metro.months.map(Math.abs))}
   <svg width={12 * bar} height={h + 12} class="mt-1.5 block" aria-hidden="true">
-    <g class="on-black">
+    <g class="on-white">
       <rect width={12 * bar} height={h} fill={ink.surface} />
       <line x1="0" x2={12 * bar} y1={h / 2} y2={h / 2} stroke={ink.axis} />
       {#each metro.months as v, i (i)}
@@ -256,7 +256,7 @@
           />
         {/each}
         <rect
-          class="on-black"
+          class="on-white"
           x={heatLeft - 1}
           y={top - 1}
           width={12 * col + 1}
@@ -297,8 +297,8 @@
 
       {#if at !== undefined}
         {@const y = rowY(at.row)}
-        <!-- On the field white with a black edge outside it, as the ramp's ends are nearly white. -->
-        {#each [{ x: heatLeft, width: 12 * col - 1, on: "on-black", stroke: ink.surface, out: 2.75, w: 1 }, { x: heatLeft, width: 12 * col - 1, on: "on-black", stroke: ink.primary, out: 1.5, w: 1.5 }, { x: stripLeft, width: stripWidth, on: "", stroke: ink.primary, out: 1.5, w: 1.5 }] as box, i (i)}
+        <!-- On the field black with a white edge outside it, as the ramp's ends are nearly black. -->
+        {#each [{ x: heatLeft, width: 12 * col - 1, on: "on-white", stroke: ink.surface, out: 2.75, w: 1 }, { x: heatLeft, width: 12 * col - 1, on: "on-white", stroke: ink.primary, out: 1.5, w: 1.5 }, { x: stripLeft, width: stripWidth, on: "", stroke: ink.primary, out: 1.5, w: 1.5 }] as box, i (i)}
           <rect
             class={box.on}
             x={box.x - box.out}

@@ -70,7 +70,7 @@
 </script>
 
 <div bind:clientWidth={width} bind:clientHeight={tall} class="font-chart relative">
-  <div class="on-black p-0">
+  <div class="on-white overflow-hidden rounded">
     <svg
       viewBox="0 0 {WIDTH} {HEIGHT}"
       class="block h-auto w-full"
@@ -105,15 +105,18 @@
         stroke-linejoin="round"
       />
       <path d={atlas.outline} fill="none" stroke={ink.axis} stroke-width="0.6" />
-      <path
-        d={atlas.states.get(mark) ?? ""}
-        fill="none"
-        stroke={MARKED}
-        vector-effect="non-scaling-stroke"
-        stroke-width="2"
-        stroke-linejoin="round"
-        pointer-events="none"
-      />
+      <!-- Yellow has too little contrast on white, so it is edged in black. -->
+      {#each [{ stroke: ink.primary, w: 4 }, { stroke: MARKED, w: 2 }] as line (line.w)}
+        <path
+          d={atlas.states.get(mark) ?? ""}
+          fill="none"
+          stroke={line.stroke}
+          vector-effect="non-scaling-stroke"
+          stroke-width={line.w}
+          stroke-linejoin="round"
+          pointer-events="none"
+        />
+      {/each}
       {#if pointed}
         <path
           d={pointed.county.d}
@@ -163,14 +166,14 @@
         )}) more</text
       >
       <line x1={zero} x2={zero} y1={2} y2={H.top - 4} stroke={ink.primary} />
-      <g class="on-black">
+      <g class="on-white">
         <rect y={H.top - 4} width={histWidth} height={H.plot + 4} fill={ink.surface} />
         <line x1={zero} x2={zero} y1={H.top - 4} y2={H.top + H.plot} stroke={ink.primary} />
       </g>
       {#each model.bins as n, i (i)}
         {@const x = xOfBar(i) + 1}
         <rect
-          class="on-black"
+          class="on-white"
           {x}
           y={yOf(n)}
           width={Math.max(1, unit - 2)}

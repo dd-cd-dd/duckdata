@@ -150,9 +150,9 @@
           >
         {/if}
         <g role="row" aria-label={state.name}>
-          <!-- The black field starts with the state's first year, so no figure is not no change. -->
+          <!-- The white field starts with the state's first year, so no figure is not no change. -->
           <rect
-            class="on-black"
+            class="on-white"
             x={x(Math.max(0, s)) - 1}
             y={y - 1}
             width={width - x(Math.max(0, s)) + 1}
@@ -177,8 +177,8 @@
         </g>
       {/each}
       {#if at !== undefined}
-        <!-- White with a black edge outside it, as the ramp's ends are nearly white; black alone where there is no cell. -->
-        <g class={at.cell === undefined ? undefined : "on-black"} fill="none" pointer-events="none">
+        <!-- Black with a white edge outside it, as the ramp's ends are nearly black; black alone where there is no cell. -->
+        <g class={at.cell === undefined ? undefined : "on-white"} fill="none" pointer-events="none">
           {#each at.cell === undefined ? [{ stroke: ink.primary, out: 0.5, w: 1.5 }] : [{ stroke: ink.surface, out: 1.75, w: 1 }, { stroke: ink.primary, out: 0.5, w: 1.5 }] as line (line.w)}
             <rect
               x={x(at.col) - line.out}

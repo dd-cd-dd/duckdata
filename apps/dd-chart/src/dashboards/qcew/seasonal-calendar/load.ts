@@ -56,7 +56,7 @@ export const SEASONAL = 5;
 /** Bin edges of the colour key, in points off the trend either way: each step doubles. */
 export const EDGES = [2.5, 5, 10, 20, 40] as const;
 
-/** The diverging fill of an index: red below the trend, blue above, near black within ±EDGES[0]. */
+/** The diverging fill of an index: blue below the trend, green above, near white within ±EDGES[0]. */
 export function fill(index: number): string {
   const off = index - 100;
   const step = EDGES.filter((edge) => Math.abs(off) >= edge).length;

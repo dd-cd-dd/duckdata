@@ -9,7 +9,7 @@
 
   /**
    * Colour is the change on a power scale stopped at ±CLAMP, so an ordinary ±2% year is
-   * plainly blue or red and construction's −18% in 2009 is as bright as arts' −48% in 2020.
+   * plainly green or blue and construction's −18% in 2009 is as dark as arts' −48% in 2020.
    */
   const CLAMP = 0.1;
   const POWER = 0.7;
@@ -139,7 +139,7 @@
       {/each}
     </svg>
     <span class="text-secondary"
-      >Beyond ±10% takes the brightest shade; hover a cell for its value.</span
+      >Beyond ±10% takes the darkest shade; hover a cell for its value.</span
     >
   </div>
 
@@ -190,7 +190,7 @@
           <text x={label - 8} y={y + 4} text-anchor="end" font-size={FONT} fill={ink.secondary}
             >{half}</text
           >
-          <g class="on-black">
+          <g class="on-white">
             <rect x={label} y={stripTop} width={plot} height={STRIP} fill={ink.surface} />
             <line x1={label} x2={label + plot} y1={y} y2={y} stroke={ink.axis} />
           </g>
@@ -209,10 +209,10 @@
           {/if}
         {/each}
 
-        <!-- Rows: all private, then each sector, each on a black field. -->
+        <!-- Rows: all private, then each sector, each on a white field. -->
         {#each [{ y: totalTop, count: 1 }, { y: sectorTop, count: data.sectors.length }] as field (field.y)}
           <rect
-            class="on-black"
+            class="on-white"
             x={label - GAP}
             y={field.y - GAP}
             width={plot + 2 * GAP}
@@ -236,9 +236,9 @@
             {#if c !== undefined}
               <rect x={label + i * col} {y} width={col + 0.3} height={ROW - GAP} fill={color(c)} />
             {:else}
-              <!-- No change is near black, so a cell with no figure is struck through. -->
+              <!-- No change is near white, so a cell with no figure is struck through. -->
               <line
-                class="on-black"
+                class="on-white"
                 x1={label + i * col}
                 x2={label + (i + 1) * col}
                 y1={y + (ROW - GAP) / 2}
@@ -266,7 +266,7 @@
 
         {#if cell !== undefined}
           <rect
-            class="on-black"
+            class="on-white"
             x={cell.x - 0.75}
             y={cell.y - 0.75}
             width={col + 1.5}

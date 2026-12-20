@@ -132,7 +132,7 @@
             >States, compared with 12, 6, 3 and 1 months earlier</text
           >
           <rect
-            class="on-black"
+            class="on-white"
             x={-cellW / 2 - 1}
             y={-1}
             width={n * cellW + 2}
@@ -178,7 +178,7 @@
             stroke-opacity={0.5}
           />
           <line
-            class="on-black"
+            class="on-white"
             x1={xs(hovered.t)}
             x2={xs(hovered.t)}
             y1={stripTop - 1}

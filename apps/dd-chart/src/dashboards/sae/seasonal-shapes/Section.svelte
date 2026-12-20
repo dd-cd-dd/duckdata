@@ -20,7 +20,7 @@
 
 <Section
   title="The shape of the year: seasonal patterns of every metro"
-  deck="One row per metro, one column per month. Colour is how far unadjusted total nonfarm jobs sit above (blue) or below (red) BLS's seasonally adjusted figure, averaged over {FIRST_YEAR} to {LAST_YEAR}: what seasonal adjustment takes out of each month. The grey bars are each metro's swing, its highest month less its lowest."
+  deck="One row per metro, one column per month. Colour is how far unadjusted total nonfarm jobs sit above (green) or below (blue) BLS's seasonally adjusted figure, averaged over {FIRST_YEAR} to {LAST_YEAR}: what seasonal adjustment takes out of each month. The grey bars are each metro's swing, its highest month less its lowest."
   load={loadSeasons()}
   reading="five years of metro employment"
   height="h-[1000px]"

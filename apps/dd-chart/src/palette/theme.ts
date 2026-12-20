@@ -8,8 +8,9 @@ export const palette: Palette = duckdata;
 /**
  * Text and structure inks, as CSS variables that app.css mixes for each ground: black on the white
  * page and on a chart's ground (`.chart-ground`), white on a black plot field (`.on-black`), where
- * marks in one of the scientific ramps sit. For the DOM and SVG only: a canvas cannot read them,
- * but for `light`, which is white on every ground.
+ * marks in one of the scientific ramps sit, and black on the white field (`.on-white`) of marks in
+ * the diverging one. For the DOM and SVG only: a canvas cannot read them, but for `light`, which is
+ * white on every ground.
  */
 export const ink = {
   primary: "var(--ink)",
@@ -27,10 +28,10 @@ export const ink = {
 } as const;
 
 /**
- * Rises and falls, −10 to 10, for a black plot field: blue above zero, red below, and near black at
- * zero. The palette's ramp runs the other way, from blue up to red, which reads as a gain in red.
+ * Rises and falls, −10 to 10, for a white plot field: green above zero, blue below, and near white
+ * at zero. Both ends are nearly black.
  */
-export const change: DivergingContinuous = (d) => palette.diverging.continuous(-d);
+export const change: DivergingContinuous = (d) => palette.diverging.continuous(d);
 
 /** Text ink on a "#rrggbb" fill: black or white, whichever has the higher contrast. */
 export function labelInk(fill: CssColor): CssColor {

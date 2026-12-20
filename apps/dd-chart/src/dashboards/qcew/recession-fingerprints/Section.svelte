@@ -76,7 +76,7 @@
 
 <Section
   title="Every downturn has its own fingerprint"
-  deck="Each row is a private industry sector, each column a quarter. Red is fewer jobs than in the same quarter a year before, blue more. The bars on top count the sectors shrinking."
+  deck="Each row is a private industry sector, each column a quarter. Blue is fewer jobs than in the same quarter a year before, green more. The bars on top count the sectors shrinking."
   {load}
   what="quarterly jobs by sector (every quarterly file, about 25 MB)"
   height="480px"

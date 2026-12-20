@@ -74,7 +74,7 @@
 
 <Section
   title="The calendar inside each industry"
-  deck="Each row is a private industry; each cell is its jobs in one month (left) or its pay per job in one quarter (right) against its own trend: blue above, red below."
+  deck="Each row is a private industry; each cell is its jobs in one month (left) or its pay per job in one quarter (right) against its own trend: green above, blue below."
   {load}
   what="the national quarterly figures since 2022"
   height="1000px"

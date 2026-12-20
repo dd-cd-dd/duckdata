@@ -3,8 +3,8 @@ import { quantile, stateOf, type Region } from "../data";
 import type { Comparison, County } from "./load";
 
 /**
- * Four colour classes each side of zero, without the ramp's dark middle: every county with
- * fewer jobs is plainly red and every other one plainly blue, however small the change.
+ * Four colour classes each side of zero, without the ramp's white middle: every county with
+ * fewer jobs is plainly blue and every other one plainly green, however small the change.
  */
 const COLORS: readonly string[] = [-10, -8, -6, -4, 4, 6, 8, 10].map(change);
 export const CLASSES = COLORS.length / 2;

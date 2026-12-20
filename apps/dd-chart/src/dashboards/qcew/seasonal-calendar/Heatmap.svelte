@@ -54,7 +54,7 @@
     let y = AXIS;
     const heads: { label: string; y: number; end: number }[] = [];
     const lines: { row: T; y: number }[] = [];
-    /** The black fields the cells sit on: one a group, so the gaps between stay on the ground. */
+    /** The white fields the cells sit on: one a group, so the gaps between stay on the ground. */
     const fields: { y: number; height: number }[] = [];
     for (const group of groups) {
       const top = y;
@@ -160,7 +160,7 @@
       {/each}
       {#each layout.fields as field (field.y)}
         <rect
-          class="on-black"
+          class="on-white"
           x={labelWidth - 1}
           y={field.y}
           width={cell * columns.length + 1}
@@ -191,7 +191,7 @@
       {/each}
       {#if active && picked}
         <rect
-          class="on-black"
+          class="on-white"
           x={labelWidth + active.col * cell - 0.5}
           y={picked.y - 0.5}
           width={cell}

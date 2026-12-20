@@ -49,7 +49,7 @@
     }
     return out;
   });
-  /** The black fields behind the cells: one for each run of rows, so headings stay on the ground. */
+  /** The white fields behind the cells: one for each run of rows, so headings stay on the ground. */
   const fields = $derived(
     lines.reduce<{ readonly y: number; readonly rows: number }[]>((runs, line, i) => {
       const run = runs.at(-1);
@@ -130,7 +130,7 @@
   <div class="relative" bind:clientWidth={width}>
     {#each fields as field (field.y)}
       <div
-        class="on-black absolute rounded-none p-0"
+        class="on-white absolute"
         style:left="{labelWidth}px"
         style:right="{swingWidth}px"
         style:top="{field.y - GAP}px"
@@ -278,7 +278,7 @@
                 aria-label="{MONTHS[c]}: {formatChange(m.gap)}"
                 class="h-[22px] rounded-[2px]"
                 style:background-color={diverging(m.gap)}
-                style:outline={on && active?.col === c ? `2px solid ${ink.light}` : "none"}
+                style:outline={on && active?.col === c ? `2px solid ${ink.primary}` : "none"}
                 onpointerenter={() => (active = { row: line.at, col: c })}
               ></span>
             {/each}

@@ -36,7 +36,7 @@
     let y = top;
     let at = 0;
     const lines: Line[] = [];
-    // The black fields behind the cells: one for each run of rows, so headings stay on the ground.
+    // The white fields behind the cells: one for each run of rows, so headings stay on the ground.
     const fields: { readonly y: number; height: number }[] = [];
     let group = "";
     for (const industry of ordered(growth.industries, order)) {
@@ -166,7 +166,7 @@
           font-size={FONT}
           fill={ink.secondary}>50%</text
         >
-        <g class="on-black">
+        <g class="on-white">
           <rect x={label} y={0} width={plot} height={STRIP} fill={ink.surface} />
           <line x1={label} x2={label + plot} y1={STRIP / 2} y2={STRIP / 2} stroke={ink.axis} />
           {#each growth.years as year, i (year)}
@@ -218,7 +218,7 @@
 
         {#each layout.fields as field (field.y)}
           <rect
-            class="on-black"
+            class="on-white"
             x={label - 1}
             y={field.y - 1}
             width={plot + 1}
@@ -268,7 +268,7 @@
         {/each}
         {#if cell !== undefined}
           <rect
-            class="on-black"
+            class="on-white"
             x={cell.x - 0.5}
             y={cell.line.y - 0.5}
             width={col}
