@@ -9,7 +9,7 @@
   let { lines }: { lines: Lines } = $props();
 
   // Both lines are the same measure, solid and dashed, so only the gap between them is coloured.
-  const YELLOW = palette.categorical[5];
+  const ORANGE = palette.categorical[1];
   let width = $state(0);
   const height = 400;
   const [top, bottom, left, right] = [32, 26, 36, 10];
@@ -102,7 +102,7 @@
       {/each}
     </g>
 
-    <path d={gap} fill={YELLOW} />
+    <path d={gap} fill={ORANGE} />
     <path
       d={path(lines.fixed)}
       fill="none"

@@ -19,15 +19,15 @@ export interface Paint {
 
 const [blue, orange, purple, red, green, yellow, cyan] = palette.categorical;
 
-/** The sources the lake holds today, on blue, yellow, orange and green. Name a new one here to fix its colour. */
+/** The sources the lake holds today, on blue, purple, orange and green. Name a new one here to fix its colour. */
 const SOURCE_FILLS: ReadonlyMap<string, CssColor> = new Map([
   ["bls", blue],
-  ["fanniemae", yellow],
+  ["fanniemae", purple],
   ["ffiec", orange],
   ["fred", green],
 ]);
 /** The rest of the palette, for sources not named above in alphabetical order; past these, neutral. */
-const SPARE_FILLS: readonly CssColor[] = [cyan, red, purple];
+const SPARE_FILLS: readonly CssColor[] = [red, yellow, cyan];
 
 /** Marks spanning sources: one light grey everywhere, so the key matches the charts. */
 const NEUTRAL: CssColor = `color-mix(in srgb, ${ink.light} 70%, ${ink.primary})`;

@@ -35,7 +35,7 @@
     ),
   );
   const colour = (e: Episode): string | undefined =>
-    e === lowest ? palette.categorical[0] : e === slowest ? palette.categorical[5] : undefined;
+    e === lowest ? palette.categorical[0] : e === slowest ? palette.categorical[1] : undefined;
 
   let width = $state(0);
   const pad = { left: 44, right: 16, bottom: 44 };

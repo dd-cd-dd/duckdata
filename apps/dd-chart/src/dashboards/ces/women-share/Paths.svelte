@@ -6,10 +6,10 @@
   import { BASE, type Lines, type Sector } from "./model";
 
   // Each supersector's path through (women's share inside it, its share of all jobs), year by year:
-  // grey up to BASE, yellow after. Across is change inside an industry, up and down is the mix.
+  // grey up to BASE, orange after. Across is change inside an industry, up and down is the mix.
   let { lines }: { lines: Lines } = $props();
 
-  const YELLOW = palette.categorical[5];
+  const ORANGE = palette.categorical[1];
   const id = $props.id();
   let width = $state(0);
   const height = 400;
@@ -153,11 +153,11 @@
     >
     <span class="inline-flex items-center gap-1.5"
       ><svg width="22" height="8"
-        ><line x1="1" x2="21" y1="4" y2="4" stroke={YELLOW} stroke-width="2.5" /><circle
+        ><line x1="1" x2="21" y1="4" y2="4" stroke={ORANGE} stroke-width="2.5" /><circle
           cx="18"
           cy="4"
           r="3.5"
-          fill={YELLOW}
+          fill={ORANGE}
         /></svg
       >{BASE} to {lines.years[last]}</span
     >
@@ -215,7 +215,7 @@
         <path
           d={path(s, lines.base, last)}
           fill="none"
-          stroke={YELLOW}
+          stroke={ORANGE}
           stroke-width={2.5}
           stroke-linejoin="round"
         />
@@ -233,7 +233,7 @@
           r={3}
           fill={ink.mixed}
         />
-        <circle cx={end(s)[0]} cy={end(s)[1]} r={4} fill={YELLOW} />
+        <circle cx={end(s)[0]} cy={end(s)[1]} r={4} fill={ORANGE} />
       </g>
     {/each}
     <g class="mark-label" fill={ink.primary}>

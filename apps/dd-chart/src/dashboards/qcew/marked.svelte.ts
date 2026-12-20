@@ -6,5 +6,5 @@ import { palette } from "../../palette";
  */
 export const marked = $state({ state: "" });
 
-/** Its colour in every chart that draws it in one: yellow, clear of both arms of the change ramp. */
-export const MARKED = palette.categorical[5];
+/** Its colour in every chart that draws it in one: orange, clear of both arms of the change ramp. */
+export const MARKED = palette.categorical[1];
