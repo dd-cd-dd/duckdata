@@ -210,6 +210,10 @@ export const editor = {
       id,
     );
   },
+  /** Changes colours where they stand and the background with them, as one step. Locks stay as they are. */
+  recolour(page: Hex, colours: Seven<Hex>): void {
+    put({ page, swatches: seven(swatches.map((s, i) => ({ ...s, hex: colours[i] ?? s.hex }))) });
+  },
   get ink(): Hex {
     return look.ink;
   },

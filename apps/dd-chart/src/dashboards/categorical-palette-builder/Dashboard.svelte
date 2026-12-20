@@ -2,6 +2,7 @@
   import Page from "../palette/Page.svelte";
   import Builder from "./builder/Section.svelte";
   import Comparisons from "./comparisons/Section.svelte";
+  import Tuning from "./tuning/Section.svelte";
 </script>
 
 <Page
@@ -10,5 +11,6 @@
   other={{ route: "categorical-palette-examples", link: "See the palette on real charts" }}
 >
   <Builder />
+  <Tuning />
   <Comparisons />
 </Page>

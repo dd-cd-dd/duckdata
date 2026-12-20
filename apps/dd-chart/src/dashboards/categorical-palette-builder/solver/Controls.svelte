@@ -1,5 +1,6 @@
 <script lang="ts">
   import chroma from "chroma-js";
+  import Amount from "./Amount.svelte";
   import AxisRange from "../builder/AxisRange.svelte";
   import { LIMIT, type Axis, type Space } from "../../palette/space";
   import type { Hex } from "../../palette/colour";
@@ -50,63 +51,7 @@
 
   /** The most that one colour can count; all start at 1. */
   const HEAVIEST = 10;
-
-  /** What a slider needs to know; the number beside it takes the same range. */
-  interface Amount {
-    readonly name: string;
-    readonly unit: "°" | "ΔE";
-    /** Undefined while there is none, as for the hue of a grey. */
-    readonly value: number | undefined;
-    readonly min?: number;
-    readonly max: number;
-    readonly step?: number;
-    readonly strip?: string;
-    readonly set: (value: number) => void;
-  }
 </script>
-
-{#snippet amount({ name, unit, value, min = 0, max, step = 1, strip, set }: Amount)}
-  {@const digits = step < 1 ? 1 : 0}
-  {@const shown = value?.toFixed(digits) ?? ""}
-  <div class="space-y-1">
-    <div class="flex items-center justify-between gap-3">
-      <span>{name}</span>
-      <span class="flex shrink-0 items-center gap-1">
-        <input
-          type="number"
-          class="w-14 border border-axis bg-transparent px-1 py-0.5 text-right tabular-nums"
-          aria-label="{name}, {unit}"
-          {min}
-          {max}
-          {step}
-          value={shown}
-          onchange={(event) => {
-            // Rounded first: what is solved for is the number shown.
-            const typed = Number(event.currentTarget.valueAsNumber.toFixed(digits));
-            if (!Number.isNaN(typed)) set(Math.min(max, Math.max(min, typed)));
-            // Cleared, or cut back to what it already was: neither redraws anything.
-            event.currentTarget.value = shown;
-          }}
-        />
-        <span class="w-5">{unit}</span>
-      </span>
-    </div>
-    {#if strip !== undefined}<div class="mx-2 h-2" style:background={strip}></div>{/if}
-    <input
-      type="range"
-      class="block w-full cursor-pointer accent-ink"
-      aria-label={name}
-      aria-valuetext={shown === "" ? "none" : `${shown} ${unit}`}
-      {min}
-      {max}
-      {step}
-      value={value ?? min}
-      oninput={(event) => {
-        set(event.currentTarget.valueAsNumber);
-      }}
-    />
-  </div>
-{/snippet}
 
 <div class="space-y-4">
   <fieldset>
@@ -182,16 +127,16 @@
 
   {#if countsHue(parameters)}
     <div>
-      {@render amount({
-        name: "Closest to hue",
-        unit: "°",
-        value: parameters.hue === "none" ? undefined : parameters.hue,
-        max: 360,
-        strip: hueStrip,
-        set: (hue) => {
+      <Amount
+        name="Closest to hue"
+        unit="°"
+        value={parameters.hue === "none" ? undefined : parameters.hue}
+        max={360}
+        strip={hueStrip}
+        set={(hue: number) => {
           onchange({ hue });
-        },
-      })}
+        }}
+      />
       <p class="text-xs">
         {#if parameters.hue === "none"}
           The colour taken out is a grey and has no hue, so only greys are close to it. Move the
@@ -205,16 +150,16 @@
     </div>
   {/if}
 
-  {@render amount({
-    name: NAMES.apart,
-    unit: "ΔE",
-    step: 0.1,
-    value: parameters.apart,
-    max: 60,
-    set: (apart) => {
+  <Amount
+    name={NAMES.apart}
+    unit="ΔE"
+    step={0.1}
+    value={parameters.apart}
+    max={60}
+    set={(apart: number) => {
       onchange({ apart });
-    },
-  })}
+    }}
+  />
 
   <p class="text-xs">Also: {also}.</p>
 
@@ -247,70 +192,70 @@
         {/each}
       </fieldset>
       {#if parameters.priority.kind === "hue first"}
-        {@render amount({
-          name: "Count the hue in steps of",
-          unit: "°",
-          value: parameters.priority.step,
-          min: 1,
-          max: 60,
-          set: (step) => {
+        <Amount
+          name="Count the hue in steps of"
+          unit="°"
+          value={parameters.priority.step}
+          min={1}
+          max={60}
+          set={(step: number) => {
             onchange({ priority: { kind: "hue first", step } });
-          },
-        })}
+          }}
+        />
       {:else if parameters.priority.kind === "weighed"}
-        {@render amount({
-          name: "One degree of hue is worth",
-          unit: "ΔE",
-          value: parameters.priority.perDegree,
-          max: 3,
-          step: 0.1,
-          set: (perDegree) => {
+        <Amount
+          name="One degree of hue is worth"
+          unit="ΔE"
+          value={parameters.priority.perDegree}
+          max={3}
+          step={0.1}
+          set={(perDegree: number) => {
             onchange({ priority: { kind: "weighed", perDegree } });
-          },
-        })}
+          }}
+        />
       {/if}
-      {@render amount({
-        name: NAMES.hueWithin,
-        unit: "°",
-        value: parameters.hueWithin,
-        min: 1,
-        max: 180,
-        set: (hueWithin) => {
+      <Amount
+        name={NAMES.hueWithin}
+        unit="°"
+        value={parameters.hueWithin}
+        min={1}
+        max={180}
+        set={(hueWithin: number) => {
           onchange({ hueWithin });
-        },
-      })}
+        }}
+      />
       {#if missing === "colour"}
-        {@render amount({
-          name: NAMES.fromPage,
-          unit: "ΔE",
-          step: 0.1,
-          value: parameters.fromPage,
-          max: 80,
-          set: (fromPage) => {
+        <Amount
+          name={NAMES.fromPage}
+          unit="ΔE"
+          step={0.1}
+          value={parameters.fromPage}
+          max={80}
+          set={(fromPage: number) => {
             onchange({ fromPage });
-          },
-        })}
+          }}
+        />
       {/if}
-      {@render amount({
-        name: NAMES.fromInk,
-        unit: "ΔE",
-        step: 0.1,
-        value: parameters.fromInk,
-        max: 80,
-        set: (fromInk) => {
+      <Amount
+        name={NAMES.fromInk}
+        unit="ΔE"
+        step={0.1}
+        value={parameters.fromInk}
+        max={80}
+        set={(fromInk: number) => {
           onchange({ fromInk });
-        },
-      })}
-      {@render amount({
-        name: "Candidates at least this far apart",
-        unit: "ΔE",
-        value: parameters.between,
-        min: 2,
-        max: 40,
-        set: (between) => {
+        }}
+      />
+      <Amount
+        name="Candidates at least this far apart"
+        unit="ΔE"
+        value={parameters.between}
+        min={2}
+        max={40}
+        set={(between: number) => {
           onchange({ between });
-        },
-      })}
+        }}
+      />
       <div class="space-y-2">
         <p>Colour space</p>
         {#each ["h", "c", "l"] as const as axis (axis)}
