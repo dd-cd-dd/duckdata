@@ -57,7 +57,8 @@ def test_sink_adds_to_its_partition_only_and_rolls_back_whole(
     year or with a field too few or too many (polars alone would pad a short row with ``""``) is
     refused by the line pass; a failed cast or a count mismatch rolls back the insert: the
     partitions and the snapshot count stay as they were. A new upload lands beside the old, which
-    stays; readers take the new; one run cannot land a file twice."""
+    stays; readers take the new; an upload held lands nothing again, and one run cannot land a
+    file twice."""
     dynamic: str = "hmda.dynamic_2025_lar"
     assert sink(tmp_path, dynamic, lar({}, {}, {})) == 3
     assert sink(tmp_path, LAR_2025, lar({}, {})) == 2
@@ -85,8 +86,10 @@ def test_sink_adds_to_its_partition_only_and_rolls_back_whole(
     assert lake("from lake.raw.ffiec.hmda.lar order by filename").equals(held)
     assert hmda.held_uploads(TS_2025) == {MODIFIED}
     assert sink(tmp_path, LAR_2025, lar({"lei": "new"}), LATER) == 1
-    with pytest.raises(ValueError, match="landed it already"):
-        sink(tmp_path, LAR_2025, lar({"lei": "again"}), LATER)
+    assert sink(tmp_path, LAR_2025, lar({"lei": "again"}), LATER) == 0  # that upload is held
+    (src := tmp_path / "again.gz").write_bytes(gzip.compress(lar({"lei": "again"}).encode()))
+    with pytest.raises(ValueError, match="landed it already"):  # another upload, the same run
+        hmda.sink_file(LAR_2025, src, as_at=datetime(2026, 11, 10, 9, tzinfo=UTC), sourced_at=LATER)
     assert hmda.held_uploads(LAR_2025) == {MODIFIED, LATER}
     assert lake(
         f"select filename, lei, {', '.join(LINEAGE)}, count(*) "  # noqa: S608
