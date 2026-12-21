@@ -29,10 +29,10 @@ from dd_scrape.ukec.pef._source import (
     SourceFile,
     download,
     emblem,
+    exports,
     fetch,
+    period_lists,
     search_page,
-    spending,
-    static_files,
 )
 from duckdata import SOURCED_AT, open_lake, table
 
@@ -44,12 +44,12 @@ __all__ = [
     "app",
     "download",
     "emblem",
+    "exports",
     "fetch",
     "land",
     "pef_fetch",
+    "period_lists",
     "search_page",
-    "spending",
-    "static_files",
 ]
 
 app: Final = App(

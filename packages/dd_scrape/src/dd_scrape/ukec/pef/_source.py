@@ -7,22 +7,21 @@ big for one export (the edge ends a request at 125 s with a 524) is split: donat
 year, spending by reporting period. The JSON search carries what the CSVs lack (loan ``History``,
 itemised accounts, registration officers and emblems, invoice IDs, ``PublishedDate``, the donations
 with no accepted date), so every register is also crawled through it, 50 rows a page, in ``ECRef``
-order: a unique key, so pages do not shift between requests. The party emblem images follow, named
-by the registrations pages. See ``docs/sourcing/ukec/PEF_political_finance.md``.
+order: a unique key, so pages do not shift between requests. The party emblem images are named by
+the registrations pages. See ``docs/sourcing/ukec/PEF_political_finance.md``.
 
 Nothing here parses a CSV: the only JSON read is what names the next request (the spending
-periods, a register's ``Total``, the emblem IDs). ``fetch`` schedules on the calling thread and
-``WORKERS`` threads download, every attempt paced by ``PACE``, which the source's pushback slows.
-Self-contained: its own session, pace and retry, nothing from another source.
+periods, a register's ``Total``, the emblem IDs). ``fetch`` asks for one batch of files after
+another on the calling thread and ``WORKERS`` threads download, every attempt paced by ``PACE``,
+which the source's pushback slows. Self-contained: its own session, pace and retry, nothing from
+another source.
 """
 
 import gzip
 import importlib.metadata
-import math
 import os
 import time
-from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -37,7 +36,6 @@ from loguru import logger
 
 from dd_scrape._run import RUN_STAMP, RawFile
 
-type Format = Literal["csv", "json", "image"]
 type Register = Literal[
     "Assetsandliabilities", "Registrations", "Loans", "Accounts", "Donations", "Spending"
 ]
@@ -70,17 +68,6 @@ CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "")
 USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')}" + (
     f" ({CONTACT})" if CONTACT else ""
 )
-_STAMP_GLOB: Final = "[0-9]" * 8 + "T" + "[0-9]" * 6 + "Z"
-"""``RUN_STAMP`` as a glob: ``csv_Registrations_*`` alone would match the descriptions file."""
-_PERIODS: Final = pl.Schema({"ReportingPeriodId": pl.Int64})
-_TOTAL: Final = pl.Schema({"Total": pl.Int64})
-_EMBLEMS: Final = pl.Schema(
-    {
-        "Result": pl.List(
-            pl.Struct({"PartyEmblems": pl.List(pl.Struct({"PartyEmblemId": pl.Int64}))})
-        )
-    }
-)
 REGISTERS: Final[tuple[Register, ...]] = (
     "Assetsandliabilities",
     "Registrations",
@@ -92,6 +79,16 @@ REGISTERS: Final[tuple[Register, ...]] = (
 """Crawl order, smallest first: 1, 47, 24, 395, 1,916 and 2,764 pages (2026-12-21)."""
 RESTARTS: Final = 3
 """How often one run crawls a register again from its first page when its ``Total`` moves."""
+TOTAL: Final = pl.Schema({"Total": pl.Int64})
+PERIODS: Final = pl.Schema({"ReportingPeriodId": pl.Int64})
+EMBLEMS: Final = pl.Schema(
+    {
+        "Result": pl.List(
+            pl.Struct({"PartyEmblems": pl.List(pl.Struct({"PartyEmblemId": pl.Int64}))})
+        )
+    }
+)
+"""What ``numbers`` reads of a search page, the spending period list and a registrations page."""
 
 
 class SourceFile(NamedTuple):
@@ -101,44 +98,61 @@ class SourceFile(NamedTuple):
     """``<api path>_<split>``, as the source spells it: ``csv_Donations_accepted_2025``,
     ``search_Loans_000050``, ``Emblems_52``."""
     url: str
-    format: Format
+    kind: Literal["text/csv", "application/json", "image/"]
+    """What the response's ``Content-Type`` must start with."""
 
 
-def static_files(year: int) -> list[SourceFile]:
-    """Every file whose URL is known before a request: all but spending and undated donations.
+def period_lists() -> list[SourceFile]:
+    """The reporting periods of the four registers that have them, as the search page's filters."""
+    return [
+        SourceFile(f"ReportingPeriods_{r}", f"{BASE}/api/ReportingPeriods/{r}", "application/json")
+        for r in ("Donations", "Loans", "Accounts", "Spending")
+    ]
 
-    The registers that export whole in one request go first (the largest, accounts, about 35 s),
-    then donations by accepted year from ``FIRST_YEAR`` to ``year``: the first is open at its
-    start, the last at its end, so a mistyped accepted date outside them is still fetched.
-    ``prePoll=true`` is not the default and without it 581 donations go missing.
+
+def exports(year: int, periods: Iterable[int]) -> list[SourceFile]:
+    """Every CSV export: the registers that export whole, then donations and spending in parts.
+
+    The whole registers go first (the largest, accounts, about 35 s). Donations are split by
+    accepted year from ``FIRST_YEAR`` to ``year``: the first file is open at its start, the last
+    at its end, so a mistyped accepted date outside them is still fetched, and ``prePoll=true`` is
+    not the default: without it 581 donations go missing. Spending is split by ``periods``, its
+    ``ReportingPeriodId``s, which partition it (``from`` and ``to`` are ignored for it);
+    ``includeOutsideSection75`` is already true by default and is sent so the rows flagged
+    ``IsOutsideSection75`` stay in if the default changes.
     """
     polls: str = "prePoll=true&postPoll=true"
     by_name: str = "sort=RegulatedEntityName&order=asc"
     return [
-        *(
-            SourceFile(f"ReportingPeriods_{t}", f"{BASE}/api/ReportingPeriods/{t}", "json")
-            for t in ("Donations", "Loans", "Accounts", "Spending")
-        ),
         SourceFile(
-            "csv_Assetsandliabilities", f"{BASE}/api/csv/Assetsandliabilities?{by_name}", "csv"
+            "csv_Assetsandliabilities", f"{BASE}/api/csv/Assetsandliabilities?{by_name}", "text/csv"
         ),
-        SourceFile("csv_Registrations", f"{BASE}/api/csv/Registrations?{by_name}", "csv"),
+        SourceFile("csv_Registrations", f"{BASE}/api/csv/Registrations?{by_name}", "text/csv"),
         SourceFile(
             "csv_Registrations_descriptions",
             f"{BASE}/api/csv/Registrations?{by_name}&getDescriptions=true",
-            "csv",
+            "text/csv",
         ),
-        SourceFile("csv_Loans", f"{BASE}/api/csv/Loans?{by_name}&{polls}", "csv"),
-        SourceFile("csv_Accounts", f"{BASE}/api/csv/Accounts?{by_name}", "csv"),
+        SourceFile("csv_Loans", f"{BASE}/api/csv/Loans?{by_name}&{polls}", "text/csv"),
+        SourceFile("csv_Accounts", f"{BASE}/api/csv/Accounts?{by_name}", "text/csv"),
         *(
             SourceFile(
                 f"csv_Donations_accepted_{y}",
                 f"{BASE}/api/csv/Donations?sort=AcceptedDate&order=asc&{polls}&date=Accepted"
                 f"&from={'' if y == FIRST_YEAR else f'{y}-01-01'}"
                 f"&to={'' if y == year else f'{y}-12-31'}",
-                "csv",
+                "text/csv",
             )
             for y in range(FIRST_YEAR, year + 1)
+        ),
+        *(
+            SourceFile(
+                f"csv_Spending_period_{p}",
+                f"{BASE}/api/csv/Spending?sort=DateIncurred&order=asc&period={p}"
+                "&includeOutsideSection75=true",
+                "text/csv",
+            )
+            for p in periods
         ),
     ]
 
@@ -153,7 +167,7 @@ def search_page(register: Register, start: int) -> SourceFile:
         f"search_{register}_{start:06d}",
         f"{BASE}/api/search/{register}?start={start}&rows={PAGE_ROWS}&sort=ECRef&order=asc"
         "&prePoll=true&postPoll=true",
-        "json",
+        "application/json",
     )
 
 
@@ -164,22 +178,7 @@ def emblem(emblem_id: int) -> SourceFile:
     BMP 5. The type is not kept in the name: the bytes say it.
     """
     return SourceFile(
-        f"Emblems_{emblem_id}", f"{BASE}/Api/Registrations/Emblems/{emblem_id}", "image"
-    )
-
-
-def spending(period: int) -> SourceFile:
-    """One spending reporting period's CSV.
-
-    ``period`` partitions spending; ``from`` and ``to`` are ignored for it.
-    ``includeOutsideSection75`` is already true by default; it is sent so the rows flagged
-    ``IsOutsideSection75`` stay in if the default changes.
-    """
-    return SourceFile(
-        f"csv_Spending_period_{period}",
-        f"{BASE}/api/csv/Spending?sort=DateIncurred&order=asc&period={period}"
-        "&includeOutsideSection75=true",
-        "csv",
+        f"Emblems_{emblem_id}", f"{BASE}/Api/Registrations/Emblems/{emblem_id}", "image/"
     )
 
 
@@ -191,7 +190,7 @@ class Pace:
     a stall). Each pushback holds every start until the failed request's back-off has passed and
     doubles ``gap_s`` (from ``MIN_GAP_S`` to at most ``MAX_GAP_S``); each 200 takes a tenth off it,
     to 0 below half ``MIN_GAP_S``, so one pushback spaces the next 7 starts. ``stop`` cuts every
-    wait short once a run has failed.
+    wait short once a run has ended.
     """
 
     gap_s: float = 0.0
@@ -201,16 +200,14 @@ class Pace:
     stop: Event = attrs.field(factory=Event)
 
     def start(self) -> None:
-        while (left := self.reserve()) > 0:  # several woken at once take the slots in turn
+        """Wait for the next start and take it; several woken at once take theirs in turn."""
+        while True:
+            with self.lock:
+                if (left := self.next_at - (now := time.monotonic())) <= 0:
+                    self.next_at = now + self.gap_s
+                    return
             if self.stop.wait(left):
                 raise OSError("the run stopped")
-
-    def reserve(self) -> float:
-        """Take the next start if it is due, else how long until it is."""
-        with self.lock:
-            if (left := self.next_at - (now := time.monotonic())) <= 0:
-                self.next_at = now + self.gap_s
-            return left
 
     def pushed_back(self, wait_s: float) -> None:
         with self.lock:
@@ -224,7 +221,7 @@ class Pace:
 
 PACE: Final = Pace()
 SESSION: Final = niquests.Session(
-    headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
+    headers={"User-Agent": USER_AGENT},
     timeout=TIMEOUT_S,
     hooks={"pre_request": [lambda req: logger.info(f"{req.method} {req.url}")]},
 )
@@ -236,15 +233,14 @@ def download(file: SourceFile, run_dir: Path) -> RawFile:
     """GET ``file`` and gzip its body as sent into ``run_dir / <name>_<as_at>.gz``.
 
     Each attempt starts when ``PACE`` allows. A status of ``PUSHBACK``, a connection failure, a
-    body broken mid-stream or one stalled ``TIMEOUT_S`` (niquests raises that as a
-    ``ConnectionError``) is pushback: ``PACE`` slows every worker and the request is sent again
-    after its back-off, ``ATTEMPTS`` times in all. Anything else but a 200 with the expected
-    ``Content-Type`` (``text/csv``, ``application/json``, ``image/*``) raises at once: a challenge
-    page or an error page never lands as data. The API sends no ``Last-Modified`` or ``ETag``, so
-    ``as_at`` is the response's ``Date``. The body is streamed into ``.part`` beside the
-    destination, checked against ``Content-Length`` when there is one, fsynced and renamed, so a
-    file in the run directory is always whole, a power loss included. Gzip level 1, the header
-    stamped with ``as_at``.
+    body that ends short of its ``Content-Length`` or breaks mid-stream, and one stalled
+    ``TIMEOUT_S`` (niquests raises each as one of the three errors caught) are pushback: ``PACE``
+    slows every worker and the request is sent again after its back-off, ``ATTEMPTS`` times in
+    all. Anything else but a 200 whose ``Content-Type`` is ``file.kind`` raises at once: a
+    challenge page or an error page never lands as data. The API sends no ``Last-Modified`` or
+    ``ETag``, so ``as_at`` is the response's ``Date``. The body is streamed into ``.part`` beside
+    the destination, fsynced and renamed, so a file in the run directory is always whole, a power
+    loss included. Gzip level 1, the header stamped with ``as_at``.
     """
     attempt: int = 0
     while True:
@@ -264,13 +260,9 @@ def download(file: SourceFile, run_dir: Path) -> RawFile:
                     raise ValueError(f"{file.name}: HTTP {resp.status_code} from {file.url}")
                 kind: str = resp.headers.get("Content-Type") or ""
                 date: str | None = resp.headers.get("Date")
-                length: str | None = resp.headers.get("Content-Length")
-                expected: str = {"csv": "text/csv", "json": "application/json", "image": "image/"}[
-                    file.format
-                ]
-                if not kind.startswith(expected) or date is None:
+                if not kind.startswith(file.kind) or date is None:
                     raise ValueError(
-                        f"{file.name}: Content-Type {kind!r}, Date {date!r}; want {expected}"
+                        f"{file.name}: Content-Type {kind!r}, Date {date!r}; want {file.kind}"
                     )
                 as_at: datetime = parsedate_to_datetime(date).astimezone(UTC)
                 dest: Path = run_dir / f"{file.name}_{as_at:{RUN_STAMP}}.gz"
@@ -278,7 +270,7 @@ def download(file: SourceFile, run_dir: Path) -> RawFile:
                 try:
                     with part.open("wb") as raw:
                         with gzip.GzipFile("", "wb", 1, raw, mtime=int(as_at.timestamp())) as gz:
-                            received: int = sum(gz.write(c) for c in resp.iter_content(CHUNK_BYTES))
+                            gz.writelines(resp.iter_content(CHUNK_BYTES))
                         raw.flush()
                         os.fsync(raw.fileno())
                 except BaseException:
@@ -294,27 +286,25 @@ def download(file: SourceFile, run_dir: Path) -> RawFile:
             PACE.pushed_back(wait_s)
             logger.warning(f"{file.name}: {e!r}; every request held {wait_s:.0f} s")
             continue
-        if length is not None and received != int(length):
-            part.unlink()
-            raise ValueError(f"{file.name}: body {received:,} B, Content-Length {length} B")
         part.rename(dest)
         PACE.answered()
         return RawFile(dest, as_at)
 
 
-def read_json(path: Path, schema: pl.Schema) -> pl.DataFrame:
-    """The held JSON file ``path`` under ``schema``, every column stated.
+def numbers(path: Path, schema: pl.Schema, of: pl.Expr) -> list[int]:
+    """The integers ``of`` selects from the held JSON file ``path`` read under ``schema``.
 
-    A file that cannot be (cut short, not JSON, a column null or missing, no row at all) is
-    deleted before the ``ValueError``, so ``--resume`` asks for it again rather than failing on
-    it each time.
+    Nulls are left out. A file that cannot be read (cut short, not JSON, a column of ``schema``
+    null or missing, no row at all) is deleted before the ``ValueError``, so ``--resume`` asks for
+    it again rather than failing on it each time.
     """
     try:
         with gzip.open(path, "rb") as fh:  # read here: polars panics on a file's EOFError
             body: bytes = fh.read()
         frame: pl.DataFrame = pl.read_json(body, schema=schema)
         if frame.height and not any(frame.null_count().row(0)):
-            return frame
+            found: list[object] = frame.select(of.drop_nulls()).to_series().to_list()
+            return [n for n in found if isinstance(n, int)]
         problem: str = f"no {', '.join(schema)}"
     except (OSError, EOFError, pl.exceptions.PolarsError) as e:
         problem = repr(e)
@@ -322,151 +312,101 @@ def read_json(path: Path, schema: pl.Schema) -> pl.DataFrame:
     raise ValueError(f"{path.name}: {problem}; deleted, so --resume asks for it again")
 
 
-def ints(frame: pl.DataFrame, name: str) -> list[int]:
-    """The distinct IDs of ``frame``'s one column, in order, nulls left out."""
-    values: list[object] = frame.to_series().drop_nulls().unique(maintain_order=True).to_list()
-    if len(out := [v for v in values if isinstance(v, int)]) != len(values):
-        raise TypeError(f"{name}: non-integer IDs")
-    return out
-
-
-@attrs.define
-class Crawl:
-    """One ``fetch``'s bookkeeping: the register of each page, and what each file leads to.
-
-    A register's first page sets its ``Total``; a later page that states another puts the register
-    in ``moved``, and ``again`` starts its crawl over once its pages in flight are in.
-    """
-
-    run_dir: Path
-    held: dict[str, Path]
-    """The files already in ``run_dir`` by name: what is not asked for again."""
-    page_of: dict[str, Register] = attrs.field(
-        factory=lambda: {search_page(r, 0).name: r for r in REGISTERS}
-    )
-    totals: dict[Register, int] = attrs.field(factory=dict)
-    landed: dict[Register, int] = attrs.field(factory=lambda: dict.fromkeys(REGISTERS, 0))
-    restarts: dict[Register, int] = attrs.field(factory=lambda: dict.fromkeys(REGISTERS, 0))
-    moved: dict[Register, str] = attrs.field(factory=dict)
-    """The registers whose ``Total`` moved, and how: crawled again once none of their pages is in
-    flight."""
-    emblems: dict[str, list[int]] = attrs.field(factory=dict)
-    """Each registrations page's ``PartyEmblemId``s."""
-
-    def leads(self, file: SourceFile, path: Path) -> list[SourceFile]:
-        """What the landed ``file`` names next, its register's ``Total`` checked."""
-        if file.name == "ReportingPeriods_Spending":
-            return [spending(p) for p in ints(read_json(path, _PERIODS), file.name)]
-        if (register := self.page_of.get(file.name)) is None or register in self.moved:
-            return []
-        match read_json(path, _TOTAL)["Total"].to_list():
-            case [int(total)]:
-                pass
-            case other:
-                raise TypeError(f"{path.name}: Total {other!r}")
-        if (first := self.totals.setdefault(register, total)) != total:
-            self.moved[register] = f"{first:,} to {total:,} at {file.name}"
-            return []
-        if register == "Registrations":
-            self.emblems[file.name] = ints(
-                read_json(path, _EMBLEMS).select(
-                    pl.col("Result")
-                    .explode()
-                    .struct.field("PartyEmblems")
-                    .explode()
-                    .struct.field("PartyEmblemId")
-                ),
-                path.name,
-            )
-        self.landed[register] += 1
-        pages: list[SourceFile] = (
-            [search_page(register, s) for s in range(PAGE_ROWS, total, PAGE_ROWS)]
-            if file.name == search_page(register, 0).name
-            else []
-        )
-        self.page_of.update((p.name, register) for p in pages)
-        if register == "Registrations" and self.landed[register] == max(
-            math.ceil(total / PAGE_ROWS), 1
-        ):
-            pages += [
-                emblem(i)
-                for i in dict.fromkeys(i for n in sorted(self.emblems) for i in self.emblems[n])
-            ]
-        return pages
-
-    def again(self, register: Register) -> SourceFile:
-        """Delete the moved ``register``'s pages: its first page, to crawl it again."""
-        if self.restarts[register] == RESTARTS:
-            raise ValueError(
-                f"{register}: Total moved from {self.moved[register]} on each of "
-                f"{RESTARTS + 1} crawls: run again with --resume once it settles"
-            )
-        self.restarts[register] += 1
-        logger.warning(
-            f"{register}: Total moved from {self.moved.pop(register)}; its pages deleted, "
-            f"crawling it again ({self.restarts[register]} of {RESTARTS})"
-        )
-        for page in self.run_dir.glob(f"search_{register}_{'[0-9]' * 6}_{_STAMP_GLOB}.gz"):
-            self.held.pop(page.name.rsplit("_", 1)[0], None)
-            page.unlink()
-        del self.totals[register]
-        self.landed[register] = 0
-        if register == "Registrations":
-            self.emblems.clear()
-        return search_page(register, 0)
-
-
 def fetch(run_dir: Path, year: int) -> Iterator[tuple[SourceFile, Path, Status]]:
     """Get every file into ``run_dir``, ``WORKERS`` at a time, yielding each as it lands.
 
-    A held file (``<name>_<stamp>.gz`` already in ``run_dir``: a resumed run) is not asked for
-    again, and is read back where it names the next request; a ``.part`` a killed run left is
-    deleted. Only this thread schedules: ``static_files(year)`` and the first page of each of
-    ``REGISTERS`` first, then what each landed file leads to (``Crawl.leads``), at the back of the
-    queue: from ``ReportingPeriods_Spending`` one CSV per spending period, from a register's first
-    page its other pages up to the ``Total`` it states, and once every registrations page is in,
-    one image per ``PartyEmblemId`` they name. A register's pages are queued together, so its
-    crawl takes minutes. The first failure raises and stops the run: no further request starts,
-    and the ones in flight finish and stay. A JSON file that cannot be read (cut short, not JSON,
-    no ``Total``) is deleted before the ``ValueError``, so ``--resume`` asks for it again. A page
-    whose ``Total`` differs from its register's first page (a publication mid-crawl: rows may then
-    repeat or be missed, which ``_lake.land`` refuses) stops that register: once its pages in
-    flight are in, they are deleted and it is crawled again from its first page, at most
-    ``RESTARTS`` times. The directory is listed once, not once per file: a glob per file took 40 s
-    over the 6,764 of a whole run.
+    One batch after another, each named by the one before: the four period lists; the CSV exports
+    (``exports``, spending by the periods of its list); then each of ``REGISTERS`` in turn, its
+    first page and then its other pages up to the ``Total`` that states, in minutes; and after the
+    registrations pages, one image per ``PartyEmblemId`` they name. A held file
+    (``<name>_<stamp>.gz`` already in ``run_dir``: a resumed run) is not asked for again, and is
+    read back where it names the next request; a ``.part`` a killed run left is deleted. The
+    directory is listed once, not once per file: a glob per file took 40 s over the 6,764 of a
+    whole run.
+
+    The first failure raises and stops the run: no further request starts, and the ones in flight
+    finish and stay. A JSON file that cannot be read (``numbers``) is deleted first, so
+    ``--resume`` asks for it again. A page whose ``Total`` differs from its register's first page
+    (a publication mid-crawl: rows may then repeat or be missed, which ``_lake.land`` refuses)
+    ends that register's crawl: no further page of it starts, and once the pages in flight are
+    in, all of them are deleted and it is crawled again from its first page, at most ``RESTARTS``
+    times. Such a page was yielded before it was deleted: the run's files are the last yielded
+    under each name that still exist.
     """
     for part in run_dir.glob("*.gz.part"):
         logger.warning(f"{part.name}: left half written by a killed run, deleted")
         part.unlink()
     held: dict[str, Path] = {}
-    for path in run_dir.glob(f"*_{_STAMP_GLOB}.gz"):
+    for path in run_dir.glob("*.gz"):
         if (name := path.name.rsplit("_", 1)[0]) in held:
             raise ValueError(f"{name}: 2 copies in {run_dir}")
         held[name] = path
-    crawl: Crawl = Crawl(run_dir, held)
-    todo: deque[SourceFile] = deque([*static_files(year), *(search_page(r, 0) for r in REGISTERS)])
-    running: dict[Future[RawFile], SourceFile] = {}
     PACE.stop.clear()
     pool: ThreadPoolExecutor = ThreadPoolExecutor(WORKERS)
-    try:
-        while todo or running or crawl.moved:
-            while todo and len(running) < WORKERS:
-                if crawl.page_of.get((file := todo.popleft()).name) in crawl.moved:
-                    continue  # its register is crawled again from its first page
-                if (path := held.get(file.name)) is None:
-                    running[pool.submit(download, file, run_dir)] = file
+
+    def get(files: Iterable[SourceFile]) -> Iterator[tuple[SourceFile, Path, Status]]:
+        """Each of ``files`` as it lands in ``held``, asked for only once a worker is free."""
+        todo: Iterator[SourceFile] = iter(files)
+        running: dict[Future[RawFile], SourceFile] = {}
+        while True:
+            while len(running) < WORKERS and (file := next(todo, None)) is not None:
+                if file.name in held:
+                    yield file, held[file.name], "held"
                 else:
-                    yield file, path, "held"
-                    todo.extend(crawl.leads(file, path))
+                    running[pool.submit(download, file, run_dir)] = file
+            if not running:
+                return
             # the timeout lets Ctrl-C in while every worker waits
-            for future in (
-                wait(running, timeout=1, return_when=FIRST_COMPLETED)[0] if running else ()
-            ):
+            for future in wait(running, timeout=1, return_when=FIRST_COMPLETED)[0]:
                 file = running.pop(future)
-                yield file, (path := future.result().path), "downloaded"
-                todo.extend(crawl.leads(file, path))
-            in_flight: set[Register | None] = {crawl.page_of.get(f.name) for f in running.values()}
-            todo.extend(crawl.again(r) for r in list(crawl.moved) if r not in in_flight)
+                held[file.name] = future.result().path
+                yield file, held[file.name], "downloaded"
+
+    try:
+        yield from get(period_lists())
+        periods: list[int] = numbers(
+            held["ReportingPeriods_Spending"], PERIODS, pl.col("ReportingPeriodId")
+        )
+        yield from get(exports(year, periods))
+        for register in REGISTERS:
+            first: SourceFile = search_page(register, 0)
+            for _ in range(RESTARTS + 1):
+                yield from get([first])
+                total: int = numbers(held[first.name], TOTAL, pl.col("Total"))[0]
+                pages: list[Path] = [held[first.name]]
+                moved: list[str] = []  # once a page states another Total, no further page starts
+                for file, path, status in get(
+                    search_page(register, start)
+                    for start in range(PAGE_ROWS, total, PAGE_ROWS)
+                    if not moved
+                ):
+                    yield file, path, status
+                    pages.append(path)
+                    if (stated := numbers(path, TOTAL, pl.col("Total"))[0]) != total:
+                        moved.append(f"{total:,} to {stated:,} at {file.name}")
+                if not moved:
+                    break
+                logger.warning(
+                    f"{register}: Total moved from {moved[0]}; its pages deleted, crawling it again"
+                )
+                for name in [n for n in held if n.startswith(f"search_{register}_")]:
+                    held.pop(name).unlink()
+            else:
+                raise ValueError(
+                    f"{register}: Total moved on each of {RESTARTS + 1} crawls: run again with "
+                    "--resume once it settles"
+                )
+            if register == "Registrations":
+                ids: pl.Expr = (
+                    pl.col("Result")
+                    .explode()
+                    .struct.field("PartyEmblems")
+                    .explode()
+                    .struct.field("PartyEmblemId")
+                )
+                yield from get(
+                    emblem(i) for i in sorted({i for p in pages for i in numbers(p, EMBLEMS, ids)})
+                )
     finally:
         PACE.stop.set()
         pool.shutdown(wait=False, cancel_futures=True)

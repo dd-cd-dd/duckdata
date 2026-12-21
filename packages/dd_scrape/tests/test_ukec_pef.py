@@ -11,16 +11,16 @@ import polars as pl
 import pytest
 
 from dd_scrape.bls import _common
-from dd_scrape.ukec.pef import SESSION, download, search_page, static_files
+from dd_scrape.ukec.pef import SESSION, download, exports, search_page
 from dd_scrape.ukec.pef._lake import london, unexpected, usable
 from dd_scrape.ukec.pef._schemas import ROW
-from dd_scrape.ukec.pef._source import read_json
+from dd_scrape.ukec.pef._source import TOTAL, numbers
 
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 
 
 def test_the_yearly_donation_files_leave_no_accepted_date_out() -> None:
-    urls = [f.url for f in static_files(2026) if f.name.startswith("csv_Donations_accepted_")]
+    urls = [f.url for f in exports(2026, []) if f.name.startswith("csv_Donations_accepted_")]
     assert len(urls) == 26
     assert urls[0].endswith("&from=&to=2001-12-31")  # open at the start
     assert urls[1].endswith("&from=2002-01-01&to=2002-12-31")
@@ -30,7 +30,7 @@ def test_the_yearly_donation_files_leave_no_accepted_date_out() -> None:
 def test_a_challenge_page_never_lands_and_a_csv_lands_as_sent(
     serve: Serve, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    file = search_page("Donations", 0)._replace(format="csv")
+    file = search_page("Donations", 0)._replace(kind="text/csv")
     date = {"Date": "Mon, 21 Dec 2026 01:04:31 GMT"}
 
     def answer(content_type: str, body: bytes) -> list[tuple[str, str, dict[str, str]]]:
@@ -78,7 +78,7 @@ def test_a_held_page_that_cannot_be_read_is_deleted_for_resume_to_ask_again(tmp_
         held = tmp_path / "search_Loans_000050_20261221T010431Z.gz"
         held.write_bytes(body)
         with pytest.raises(ValueError, match="deleted, so --resume asks for it again"):
-            read_json(held, pl.Schema({"Total": pl.Int64}))
+            numbers(held, TOTAL, pl.col("Total"))
         assert not held.exists()
     held.write_bytes(whole)
-    assert read_json(held, pl.Schema({"Total": pl.Int64}))["Total"].to_list() == [1189]
+    assert numbers(held, TOTAL, pl.col("Total")) == [1189]
