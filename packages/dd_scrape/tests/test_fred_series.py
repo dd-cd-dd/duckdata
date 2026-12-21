@@ -12,11 +12,14 @@ import http
 import io
 import json
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import ModuleType
 from typing import Final, override
 from urllib.parse import parse_qsl
 
+import duckdb
 import niquests
 import polars as pl
 import pytest
@@ -29,6 +32,7 @@ from dd_scrape.fred import _api, series
 from duckdata import SOURCED_AT, current
 
 type Lake = Callable[[str], pl.DataFrame]
+type Overlap = Callable[[ModuleType], None]
 type Item = dict[str, object]
 type Held = set[tuple[str, str, str | None, str]]
 """``(series_id, date, realtime_start, value)`` of every row of ``observations``."""
@@ -307,3 +311,31 @@ def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
     assert pull(fourth, force=True) == {**ROWS, "observations": 0, "tags": 3}
     assert read("series").select(SOURCED_AT).unique().item() == fourth.sourced_at
     assert read("tags").height == 3
+
+
+def test_two_landings_of_one_run_at_once_commit_once(
+    fred: Fred, lake: Lake, tmp_path: Path, overlapping: Overlap
+) -> None:
+    """Two landings of one run (``--resume`` twice, or once beside the run it continues) share its
+    ``dd_sourced_at``: both find nothing of the run held and land it, unless the landing makes its
+    own conflict. Then each series' pull is two copies ``current`` reads as one, and
+    ``observations`` holds each new value twice in one run."""
+    run = Run(datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
+    run.dir("fred.series").mkdir(parents=True)
+    ids = ["REVISED", "SNAP"]
+    _api.crawl(KEY, run.dir("fred.series"), [series.Request("vintagedates", i) for i in ids], series.fetch)  # fmt: skip  # noqa: E501
+    overlapping(series)
+    with ThreadPoolExecutor(2) as pool:
+        raced: list[Future[dict[series.Table, int]]] = [
+            pool.submit(series.land, run, ids) for _ in range(2)
+        ]
+    failed: list[BaseException] = [e for f in raced if (e := f.exception()) is not None]
+    assert len(failed) == 1, failed
+    assert isinstance(failed[0], duckdb.TransactionException), failed
+    assert landed(lake) == ROWS
+    observations(lake)  # no row twice
+    for name in ("series", "release", "tags"):
+        target: str = f"lake.raw.fred.series.{name}"
+        assert lake(f"select count(*) from {target} where {current(target)}").item() == ROWS[name]  # noqa: S608
+    # the run that failed is resumed: it finds the run landed and adds nothing
+    assert series.land(run, ids) == dict.fromkeys(ROWS, 0)

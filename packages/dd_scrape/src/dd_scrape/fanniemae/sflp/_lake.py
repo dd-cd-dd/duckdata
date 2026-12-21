@@ -17,7 +17,7 @@ import polars as pl
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import FetchResult, RawFile, Run
 from dd_scrape.fanniemae.sflp._source import Served, download
-from duckdata import open_lake, table, transaction
+from duckdata import exclusive, open_lake, table, transaction
 
 COLUMNS: Final[tuple[str, ...]] = (
     "reference_pool_id",
@@ -171,7 +171,9 @@ def partitions() -> dict[str, frozenset[datetime]]:
     return {name: frozenset(stamps) for name, stamps in held.items()}
 
 
-def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
+def sink_file(
+    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, force: bool = False
+) -> int:
     """Insert ``src`` into the ``filename = name`` partition of ``TABLE``; count it.
 
     ``src`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its physical
@@ -181,10 +183,13 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
     stamp.
 
     polars then streams the ``.gz`` (``|``, no header, no quoting, everything ``String``, empty kept
-    as ``""``, strict UTF-8, CR of a CRLF stripped) into one transaction: refuse (``ValueError``,
-    nothing written) a partition holding rows of this run already (``sourced_at``), since one run
-    lands a quarter at most once and two landings of one run would read as one; register the batch
-    stream; insert by name; and commit only if the insert's count equals the line count. Nothing is
+    as ``""``, strict UTF-8, CR of a CRLF stripped) into one transaction: make it exclusive
+    (``duckdata.exclusive``: of two landings in the table at once, one fails its commit); land
+    nothing and return 0 if the partition holds the upload ``as_at`` already, unless ``force``
+    (another run landed it since ``fetch`` looked); refuse (``ValueError``, nothing written) a
+    partition holding rows of this run already (``sourced_at``), since one run lands a quarter at
+    most once and two landings of one run would read as one; register the batch stream; insert by
+    name; and commit only if the insert's count equals the line count. Nothing is
     deleted: the uploads the partition held stay, and readers take the current one
     (``duckdata.current``: the latest ``dd_as_at_date``, then the latest ``dd_sourced_at``). Every
     row gets ``dd_effective_date`` = the first day of the fourth month after its reporting period's
@@ -238,15 +243,20 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
         con.execute("set threads = 2")
         con.execute("set partitioned_write_flush_threshold = 65536")
         with transaction(con):
-            match con.execute(
-                "select count(*) from lake.raw.fanniemae.sflp.performance "
-                "where filename = ? and dd_sourced_at = ?",
-                [name, sourced_at],
+            exclusive(con, TABLE)
+            match con.execute(  # (holds the upload, holds this run's rows); null when empty
+                "select bool_or(dd_as_at_date = $as_at), bool_or(dd_sourced_at = $run) "
+                "from lake.raw.fanniemae.sflp.performance where filename = $name",
+                {"as_at": as_at, "run": sourced_at, "name": name},
             ).fetchall():
-                case [(0,)]:
+                case [(True, _)] if not force:
+                    return 0
+                case [(_, True)]:
+                    raise ValueError(f"{name}: the run of {sourced_at} landed it already")
+                case [(bool() | None, False | None)]:
                     pass
-                case landed:
-                    raise ValueError(f"{name}: the run of {sourced_at} landed it already: {landed}")
+                case got:
+                    raise ValueError(f"{name}: the lake answered {got!r} for its landings")
             con.register("sflp_src", frame.collect_batches(engine="streaming", lazy=True))
             wrote: list[tuple[object, ...]] = con.execute(
                 "insert into lake.raw.fanniemae.sflp.performance by name from sflp_src"
@@ -265,7 +275,8 @@ def fetch(
     ``held`` is the stamps of the partition's uploads (``partitions()``), empty if absent. The
     tail GET reads the ``Last-Modified`` served now: one of ``held`` (the latest or an older one)
     is ``unchanged``, nothing downloaded or written; else, or under ``force``, the member is
-    downloaded and sunk (under ``force`` a second copy of a held upload, which readers then take).
+    downloaded and sunk (under ``force`` a second copy of a held upload, which readers then take);
+    ``downloaded`` with 0 rows when another run landed the upload since ``held`` was read.
     ``None`` when the API lists no file for the quarter.
     """
     match download(name, run.dir("fanniemae.sflp"), held=frozenset() if force else held):
@@ -274,5 +285,5 @@ def fetch(
         case Served(modified=modified):
             return FetchResult(name, "unchanged", modified, 0, 0, TABLE)
         case RawFile(path=path, as_at=as_at):
-            rows: int = sink_file(name, path, as_at=as_at, sourced_at=run.sourced_at)
+            rows: int = sink_file(name, path, as_at=as_at, sourced_at=run.sourced_at, force=force)
             return FetchResult(name, "downloaded", as_at, path.stat().st_size, rows, TABLE)

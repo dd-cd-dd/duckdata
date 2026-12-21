@@ -203,7 +203,13 @@ def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
         raw.as_at,
         raw.path.stat().st_size,
         sink_raw_table(
-            db, name, raw.path, quoted=False, as_at=raw.as_at, sourced_at=run.sourced_at
+            db,
+            name,
+            raw.path,
+            quoted=False,
+            as_at=raw.as_at,
+            sourced_at=run.sourced_at,
+            force=args.force,
         ),
         bls_table(name),
     )

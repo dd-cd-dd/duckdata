@@ -53,7 +53,8 @@ class FetchResult(NamedTuple):
 
     name: str
     status: Literal["downloaded", "unchanged"]
-    """``downloaded`` (a fresh raw file in the run's directory, sunk), or ``unchanged`` (the lake
+    """``downloaded`` (a fresh raw file in the run's directory, sunk: ``rows`` is 0 where another
+    run landed the same upload between the lookup and the sink), or ``unchanged`` (the lake
     already holds the file's rows from the very upload the source serves now, so nothing was
     downloaded or sunk: ``bytes`` and ``rows`` are 0)."""
     as_at: datetime

@@ -11,13 +11,16 @@ import http
 import importlib.abc
 import io
 import sys
+import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
 from typing import override
 
+import duckdb
 import niquests
 import polars as pl
 import pytest
@@ -27,12 +30,14 @@ from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
 from dd_scrape.bls import _common
-from duckdata import open_lake
+from duckdata import open_lake, transaction
 
 type Sent = list[tuple[str, str, dict[str, str]]]
 """Every attempt the adapter saw: ``(method, url, request headers)``."""
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` runs one query with the lake attached as ``lake``."""
+type Overlap = Callable[[ModuleType], None]
+"""The ``overlapping`` fixture: ``overlapping(module)`` overlaps two transactions of ``module``."""
 
 
 class Canned(HTTPAdapter):
@@ -161,3 +166,35 @@ def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lake_db: tuple[Path, s
             return pl.DataFrame(con.sql(sql))
 
     return _query
+
+
+@pytest.fixture
+def overlapping(monkeypatch: pytest.MonkeyPatch) -> Overlap:
+    """``overlapping(module)``: the next two ``transaction`` blocks of ``module`` overlap whole.
+
+    ``module`` is one that calls ``duckdata.transaction`` by that name (a sink's module). Each
+    block runs its statements, then waits for the other's to have run theirs too before it
+    commits: two writers in two threads (two processes, as far as the lake can tell) that each
+    read the lake in their transaction before either commits. A block that raises releases the
+    other at once, which then fails too (``threading.BrokenBarrierError``). Later blocks do not
+    wait.
+    """
+    both = threading.Barrier(2, timeout=60)
+    opened: list[duckdb.DuckDBPyConnection] = []
+
+    @contextmanager
+    def overlapped(con: duckdb.DuckDBPyConnection) -> Generator[duckdb.DuckDBPyConnection]:
+        opened.append(con)
+        with transaction(con):
+            try:
+                yield con
+            except BaseException:
+                both.abort()
+                raise
+            if len(opened) <= 2:  # later blocks run as they would unpatched
+                both.wait()
+
+    def _overlap(module: ModuleType) -> None:
+        monkeypatch.setattr(module, "transaction", overlapped)
+
+    return _overlap

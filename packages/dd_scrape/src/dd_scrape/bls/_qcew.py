@@ -33,7 +33,7 @@ from dd_scrape.bls._common import (
     store_raw,
     unzipped,
 )
-from duckdata import AS_AT_DATE, SOURCED_AT, open_lake, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, transaction
 
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
@@ -382,7 +382,9 @@ def sink_file(
     the current one (``duckdata.current``: the latest ``dd_as_at_date``, then the latest
     ``dd_sourced_at``). The table is shared by every yearly file of a kind (a title has its own)
     and is never created here: ``incubator/V5__raw_bls_qcew.sql`` partitions it by ``filename``.
-    Which quarters of the upload land, read in the sink's own transaction: those the partition
+    The sink's transaction is
+    exclusive (``duckdata.exclusive``: of two landings in the table at once, one fails its
+    commit). Which quarters of the upload land, read in that transaction: those the partition
     holds no row of this upload (``as_at``) of, or with ``force`` every one; with ``qtr`` only
     that quarter (a quarter the file has no rows of, not yet published, is a ``ValueError``
     before any write) and those of the file's quarters the partition holds no row of at all, so
@@ -441,6 +443,7 @@ def sink_file(
 
     stamped(lf)  # a naive stamp raises here, before the lake
     with open_lake("write") as con, transaction(con):
+        exclusive(con, table)
         # per quarter held: (a row of this upload, a row of this run, a row of this run's other)
         held: dict[str, tuple[bool, bool, bool]] = {}
         for row in con.execute(

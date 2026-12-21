@@ -41,6 +41,7 @@ from duckdata import (
     LINEAGE,
     SOURCED_AT,
     DataSet,
+    exclusive,
     open_lake,
     table,
     tables,
@@ -335,13 +336,15 @@ def sink_raw_table(
     quoted: bool,
     as_at: datetime,
     sourced_at: datetime,
+    force: bool = False,
 ) -> int:
     """Land the ``time.series`` file ``src`` in the lake table ``bls_table(name)``; count it.
 
     Headers are space-padded too. ``quoted`` is for ``oe.occupation`` alone; anywhere else a ``"``
     is data. The cast is strict: a bad token raises (``duckdb.InvalidInputException``, when DuckDB
     pulls the stream) instead of becoming null, so only ``value`` and ``footnote_codes`` can be
-    null. The count is taken apart from the stream, for ``sink_table``.
+    null. The count is taken apart from the stream, for ``sink_table``, which lands nothing and
+    returns 0 when the table holds the upload ``as_at`` already, unless ``force``.
     """
     schema: pl.Schema = file_schema(db, name)
     lf: pl.LazyFrame = pl.scan_csv(
@@ -367,7 +370,7 @@ def sink_raw_table(
         if dtype == pl.Boolean:
             e = e.replace_strict({"T": True, "F": False}, return_dtype=pl.Boolean)
         exprs.append(e.cast(dtype).alias(col))
-    return sink_table(name, lf.select(exprs), rows, as_at=as_at, sourced_at=sourced_at)
+    return sink_table(name, lf.select(exprs), rows, as_at=as_at, sourced_at=sourced_at, force=force)
 
 
 def effective_date(name: str, as_at: datetime) -> pl.Expr:
@@ -416,21 +419,31 @@ def effective_date(name: str, as_at: datetime) -> pl.Expr:
 
 
 def sink_table(
-    name: str, frame: pl.LazyFrame, rows: int, *, as_at: datetime, sourced_at: datetime
+    name: str,
+    frame: pl.LazyFrame,
+    rows: int,
+    *,
+    as_at: datetime,
+    sourced_at: datetime,
+    force: bool = False,
 ) -> int:
     """Insert ``frame`` plus the three lineage columns into the lake table ``bls_table(name)``.
 
     ``frame`` is cast already: ``stamp`` appends ``effective_date(name, as_at)``, ``as_at`` and
     ``sourced_at`` (a naive stamp is its ``ValueError``). Returns ``rows``, the caller's own count
-    of ``frame``. Nothing is deleted: the rows land beside every earlier upload of the file the
-    table holds, and readers take the current one (``duckdata.current``: the latest
-    ``dd_as_at_date``, then the latest ``dd_sourced_at``). The first landing creates the table
-    (``create table ... as``) and sets the lineage columns ``not null`` in the same transaction,
-    which every later insert then meets: a null (a row with no ``year`` or period) fails it and
-    rolls the sink back. In the transaction, before the insert, each is a ``ValueError`` that
-    writes nothing: a table whose columns or dtypes are not ``frame``'s stamped (a table holds one
-    schema), and a table holding rows of this run already (``sourced_at``), since one run lands a
-    file at most once and two landings of one run would read as one. One transaction, streamed,
+    of ``frame``, or 0 when nothing landed. Nothing is deleted: the rows land beside every earlier
+    upload of the file the table holds, and readers take the current one (``duckdata.current``:
+    the latest ``dd_as_at_date``, then the latest ``dd_sourced_at``). The first landing creates
+    the table (``create table ... as``: of two at once, DuckLake fails the second commit) and sets
+    the lineage columns ``not null`` in the same transaction, which every later insert then meets:
+    a null (a row with no ``year`` or period) fails it and rolls the sink back. A later landing
+    makes its transaction exclusive (``duckdata.exclusive``: of two landings in the table at once,
+    one fails its commit), then reads the table in it, before the insert: one that holds the
+    upload ``as_at`` already lands nothing and returns 0, unless ``force`` (another run landed it
+    since ``fetch`` looked); and each is a ``ValueError`` that writes nothing: a table whose
+    columns or dtypes are not ``frame``'s stamped (a table holds one schema), and a table holding
+    rows of this run already (``sourced_at``), since one run lands a file at most once and two
+    landings of one run would read as one. One transaction, streamed,
     committed only when the rows written equal ``rows``: an Arrow stream can be read only once, so
     a short one would otherwise commit (``docs/dev/lake-patterns.md``). ``name`` goes into SQL
     through ``bls_table``, so the caller must have passed it through its dataset's
@@ -444,18 +457,24 @@ def sink_table(
     with open_lake("write") as con, transaction(con):
         held: bool = table.rpartition(".")[2] in tables(con, "raw", bls_dataset(name))
         if held:
+            exclusive(con, table)
             if (got := pl.DataFrame(con.table(table).limit(0)).schema) != (
                 want := stamped.collect_schema()
             ):
                 raise ValueError(f"{name}: {table} holds {dict(got)}, the file is {dict(want)}")
-            match con.execute(
-                f"select count(*) from {table} where {SOURCED_AT} = ?",  # noqa: S608
-                [sourced_at],
+            match con.execute(  # (holds the upload, holds this run's rows); null when empty
+                f"select bool_or({AS_AT_DATE} = $as_at), bool_or({SOURCED_AT} = $run) "  # noqa: S608
+                f"from {table}",
+                {"as_at": as_at, "run": sourced_at},
             ).fetchall():
-                case [(0,)]:
+                case [(True, _)] if not force:
+                    return 0
+                case [(_, True)]:
+                    raise ValueError(f"{name}: the run of {sourced_at} landed it already")
+                case [(bool() | None, False | None)]:
                     pass
-                case landed:
-                    raise ValueError(f"{name}: the run of {sourced_at} landed it already: {landed}")
+                case got:
+                    raise ValueError(f"{name}: the lake answered {got!r} for its landings")
         con.register("bls_src", stamped.collect_batches(engine="streaming", lazy=True))
         wrote: list[tuple[object, ...]] = con.execute(
             f"insert into {table} by name from bls_src"

@@ -21,10 +21,12 @@ from dd_scrape.ffiec.hmda._schemas import (
     LAR_2018_COLUMNS,
     TYPED,
 )
-from duckdata import AS_AT_DATE, SOURCED_AT, open_lake, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, transaction
 
 
-def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
+def sink_file(
+    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, force: bool = False
+) -> int:
     """Insert ``src`` into the ``filename = name`` partition of ``name``'s table; count it.
 
     ``src`` is the gzipped member ``download`` wrote. Every row is stamped by ``stamp``:
@@ -47,10 +49,13 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
     polars then streams the ``.gz`` (pipe-separated, ``"`` quoting so the 2018/2019 snapshots'
     ``""`` reads as the empty string, everything String, empty strings kept, strict UTF-8):
     ``activity_year`` strict to Int16, TS ``lar_count`` strict to Int64, every other column
-    verbatim, so no value can become null. In one transaction: refuse (``ValueError``, nothing
-    written) a partition holding rows of this run already (``sourced_at``), since one run lands a
-    file at most once and two landings of one run would read as one; register the batch stream;
-    insert by name; and commit only if the insert's count equals the line count. Nothing is
+    verbatim, so no value can become null. In one transaction: make it exclusive
+    (``duckdata.exclusive``: of two landings in the table at once, one fails its commit); land
+    nothing and return 0 if the partition holds the upload ``as_at`` already, unless ``force``
+    (another run landed it since ``fetch`` looked); refuse (``ValueError``, nothing written) a
+    partition holding rows of this run already (``sourced_at``), since one run lands a file at
+    most once and two landings of one run would read as one; register the batch stream; insert by
+    name; and commit only if the insert's count equals the line count. Nothing is
     deleted: the uploads the partition held stay, and readers take the current one
     (``duckdata.current``: the latest ``dd_as_at_date``, then the latest ``dd_sourced_at``). A
     failed cast arrives as ``duckdb.InvalidInputException`` and rolls back, leaving the partition
@@ -116,14 +121,20 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
         con.execute("set threads = 2")
         con.execute("set partitioned_write_flush_threshold = 65536")
         with transaction(con):
-            match con.execute(
-                f"select count(*) from {table} where {FILENAME} = ? and {SOURCED_AT} = ?",  # noqa: S608
-                [name, sourced_at],
+            exclusive(con, table)
+            match con.execute(  # (holds the upload, holds this run's rows); null when empty
+                f"select bool_or({AS_AT_DATE} = $as_at), bool_or({SOURCED_AT} = $run) "  # noqa: S608
+                f"from {table} where {FILENAME} = $name",
+                {"as_at": as_at, "run": sourced_at, "name": name},
             ).fetchall():
-                case [(0,)]:
+                case [(True, _)] if not force:
+                    return 0
+                case [(_, True)]:
+                    raise ValueError(f"{name}: the run of {sourced_at} landed it already")
+                case [(bool() | None, False | None)]:
                     pass
-                case landed:
-                    raise ValueError(f"{name}: the run of {sourced_at} landed it already: {landed}")
+                case got:
+                    raise ValueError(f"{name}: the lake answered {got!r} for its landings")
             con.register("hmda_src", frame.collect_batches(engine="streaming", lazy=True))
             wrote: list[tuple[object, ...]] = con.execute(
                 f"insert into {table} by name from hmda_src"
@@ -169,8 +180,9 @@ def fetch(run: Run, name: str, *, force: bool = False) -> FetchResult:
     The upload served is held when its ``Last-Modified`` is any held upload's, the latest or an
     older one (so a rollback to it lands nothing). A HEAD that is a 404 for a file the lake holds
     is a ``FileNotFoundError``. The lake is read first even under ``force``, so a lake not
-    migrated through V6 fails before any request. The sink is one transaction, so a run that
-    died needs only rerunning.
+    migrated through V6 fails before any request. ``downloaded`` with 0 rows: another run landed
+    the upload between the HEAD and the sink. The sink is one transaction, so a run that died
+    needs only rerunning.
     """
     table: str = HmdaFile.parse(name).table
     held: frozenset[datetime] = held_uploads(name)
@@ -185,6 +197,6 @@ def fetch(run: Run, name: str, *, force: bool = False) -> FetchResult:
         "downloaded",
         raw.as_at,
         raw.path.stat().st_size,
-        sink_file(name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at),
+        sink_file(name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at, force=force),
         table,
     )

@@ -24,7 +24,7 @@ from dd_scrape._run import CACHE_ROOT, Run
 from dd_scrape.fred import _api
 from dd_scrape.fred.catalog import RELEASE, SERIES
 from dd_scrape.fred.included import INCLUDED
-from duckdata import AS_AT_DATE, SOURCED_AT, open_lake, table, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, table, transaction
 from duckify import App
 
 type Table = Literal["observations", "series", "release", "tags"]
@@ -172,7 +172,10 @@ def land(run: Run, ids: list[str], *, force: bool = False) -> dict[Table, int]:
     the table holds a pull of the series stamped with the fetched rows' latest ``dd_as_at_date``
     (``force`` lands them anyway, a second copy readers then take), and never twice from one run:
     a series the table holds rows of this run (``dd_sourced_at``) of is left out, so landing a run
-    twice adds nothing.
+    twice adds nothing. Each table's part of the transaction is exclusive (``duckdata.exclusive``)
+    and comes before its reads, so two landings at once, of one run (two ``--resume`` of it, or one
+    beside the run it continues) or of two, cannot both commit: the other fails, nothing landed,
+    and its rerun finds what this one landed.
 
     A response to a request over one realtime day states no vintage (FRED echoes a request or
     cache date), so its realtime fields land null. ``dd_as_at_date`` is the ``Last-Modified`` of
@@ -183,6 +186,7 @@ def land(run: Run, ids: list[str], *, force: bool = False) -> dict[Table, int]:
     with open_lake("write") as con, transaction(con):
         for name, columns in COLUMNS.items():
             e, target = ENDPOINTS[name], table("raw", "fred.series", name)
+            exclusive(con, target)  # before the reads below: a landing beside it fails a commit
             items = (
                 pl.scan_ndjson(run.dir("fred.series") / name / "*.json.gz", schema=e.page)
                 .filter(pl.col("id").is_in(ids))

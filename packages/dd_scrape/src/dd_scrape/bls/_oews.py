@@ -307,7 +307,9 @@ def download(name: str, run: Run) -> RawFile:
         return RawFile(store_raw(run, name, as_at, chunks, level=0 if history else 1), as_at)
 
 
-def sink_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
+def sink_history_table(
+    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, force: bool = False
+) -> int:
     """Land the history workbook ``src`` in the lake table ``bls_table(name)``; count it.
 
     ``src`` is the gzipped ``.xlsx`` ``download`` stored. Its first sheet (by position: the name
@@ -319,7 +321,8 @@ def sink_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: dat
     empty one is null (BLS writes "unset" as a space, an empty string or nothing, by year);
     everything else is kept as published, the sentinels ``*``, ``**``, ``#`` and ``~`` included, so
     nothing is cast and every column is nullable. The strip streams off the parsed sheet into
-    ``sink_table``, which commits only when the rows written equal the sheet's and stamps every row
+    ``sink_table`` (0 when the table holds the upload already, unless ``force``), which commits only
+    when the rows written equal the sheet's and stamps every row
     with April of the year after the workbook's (``effective_date``: the sheet has no year column,
     so the file name is the source's label). About 8 s and 1.3 GB per workbook, nearly all of it
     the parse.
@@ -343,6 +346,7 @@ def sink_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: dat
         df.height,
         as_at=as_at,
         sourced_at=sourced_at,
+        force=force,
     )
 
 
@@ -390,7 +394,9 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
         "downloaded",
         raw.as_at,
         raw.path.stat().st_size,
-        sink_history_table(name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at)
+        sink_history_table(
+            name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at, force=args.force
+        )
         if history
         else sink_raw_table(
             OE,
@@ -400,6 +406,7 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
             quoted=name == "oe.occupation",
             as_at=raw.as_at,
             sourced_at=run.sourced_at,
+            force=args.force,
         ),
         bls_table(name),
     )
