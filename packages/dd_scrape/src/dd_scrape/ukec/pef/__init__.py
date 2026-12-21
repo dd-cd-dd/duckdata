@@ -3,7 +3,7 @@
 Donations, loans, spending, accounts, registrations and assets and liabilities, as the search
 site's CSV export and JSON search serve them (``_source``). ``fetch`` fills a run directory,
 ``.cache/raw/ukec/pef/<run>/``, which ``--resume`` continues, then ``_lake.land`` replaces the
-sixteen tables with it in one transaction (``_schemas`` is what it reads).
+sixteen tables with it in one transaction, reading each file under the lake's own columns.
 See ``docs/sourcing/ukec/PEF_political_finance.md``.
 
 ``app`` is the ``dd-scrape ukec pef`` cyclopts sub-app, which ``dd_scrape.ukec`` registers. As in
@@ -122,7 +122,6 @@ def pef_fetch(*, cache: Path = CACHE_ROOT, resume: bool = False) -> None:
         OSError,
         EOFError,  # a held gzip cut short
         ValueError,
-        TypeError,
         duckdb.Error,
         pl.exceptions.PolarsError,
         KeyboardInterrupt,

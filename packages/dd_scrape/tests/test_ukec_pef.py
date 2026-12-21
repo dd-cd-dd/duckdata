@@ -12,8 +12,7 @@ import pytest
 
 from dd_scrape.bls import _common
 from dd_scrape.ukec.pef import SESSION, download, exports, search_page
-from dd_scrape.ukec.pef._lake import london, unexpected, usable
-from dd_scrape.ukec.pef._schemas import ROW
+from dd_scrape.ukec.pef._lake import london, spelled, usable
 from dd_scrape.ukec.pef._source import TOTAL, numbers
 
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
@@ -60,16 +59,25 @@ def test_a_published_date_is_a_london_day_and_a_placeholder_none() -> None:
         pl.DataFrame({"d": ["2026-07-01"]}).select(london(pl.col("d")))
 
 
-def test_a_key_the_source_adds_is_named() -> None:
+def test_a_response_is_read_in_the_lakes_types_and_a_key_the_source_adds_is_named() -> None:
+    history = pl.Struct({"changetype": pl.String, "loanvalue": pl.Float64})
+    declared = pl.Struct({"ecref": pl.String, "value": pl.Float64, "history": pl.List(history)})
     sent = pl.Struct(
         {
-            **ROW["Loans"].to_schema(),
-            "New": pl.String,
-            "History": pl.List(pl.Struct({"ChangeType": pl.String, "Also": pl.Int64})),
+            "New": pl.Null,
+            "History": pl.List(pl.Struct({"Also": pl.Int64, "ChangeType": pl.String})),
+            "ECRef": pl.String,
         }
     )
-    assert sorted(unexpected(sent, ROW["Loans"])) == ["History.Also", "New"]
-    assert unexpected(ROW["Loans"], ROW["Loans"]) == []
+    read, extra = spelled(declared, sent)
+    assert extra == ["New", "History.Also"]
+    assert read == pl.Struct(  # the lake's order and types, the source's spelling
+        {
+            "ECRef": pl.String,
+            "value": pl.Float64,  # not sent: reads null
+            "History": pl.List(pl.Struct({"ChangeType": pl.String, "loanvalue": pl.Float64})),
+        }
+    )
 
 
 def test_a_held_page_that_cannot_be_read_is_deleted_for_resume_to_ask_again(tmp_path: Path) -> None:

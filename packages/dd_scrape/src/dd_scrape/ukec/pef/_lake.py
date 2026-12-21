@@ -1,98 +1,54 @@
 """One run's downloads into ``lake.raw.ukec.pef``: sixteen tables replaced in one transaction.
 
-``land`` reads exactly the files ``fetch`` yielded, with polars, under ``_schemas``: the JSON search
-pages by key name (the server's key order moves), the CSVs as text, the period lists and the emblem
-bytes as sent. Every table of ``incubator/V27__raw_ukec_pef.sql`` is replaced whole, so the lake
-holds one crawl, and only after every check has passed; a failure leaves the lake as it was. The
-source sends no ``Last-Modified``, so nothing is skipped as unchanged: each run lands all of it.
-The lineage rules are the sourcing page's (``docs/sourcing/ukec/PEF_political_finance.md``,
-Lineage columns): ``dd_as_at_date`` is the stamp in the cache file's name (the response's
-``Date``), ``dd_sourced_at`` the run's start.
+``land`` reads exactly the files ``fetch`` yielded, with polars: the JSON under the types of the
+lake's own columns, the CSVs as text, the emblem bytes as sent. The tables are those of
+``incubator/V27__raw_ukec_pef.sql``, the one place their columns are declared: a column is a key
+or a header of the source in lowercase, so a frame keeps the source's spelling and
+``insert ... by name`` finds its columns, nested keys included, whatever the case and order. Every
+table is replaced whole, so the lake holds one crawl, and only after every check has passed; a
+failure leaves the lake as it was. The source sends no ``Last-Modified``, so nothing is skipped as
+unchanged: each run lands all of it. The lineage rules are the sourcing page's
+(``docs/sourcing/ukec/PEF_political_finance.md``, Lineage columns): ``dd_as_at_date`` is the stamp
+in the cache file's name (the response's ``Date``), ``dd_sourced_at`` the run's start.
 """
 
 import gzip
-from collections.abc import Mapping, Sequence
+import re
+from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
-from typing import Final, Literal, NamedTuple
+from typing import Final
 
-import duckdb
 import polars as pl
 from loguru import logger
 
 from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, Run
-from dd_scrape.ukec.pef._schemas import HEADER, PAGE, PERIOD, ROW, CsvTable
-from dd_scrape.ukec.pef._source import FIRST_YEAR, PAGE_ROWS, REGISTERS, Register
+from dd_scrape.ukec.pef._source import (
+    FIRST_YEAR,
+    PAGE_ROWS,
+    REGISTERS,
+    Register,
+    period_lists,
+)
 from duckdata import EFFECTIVE_DATE, LINEAGE, open_lake, table, transaction
 
-type SearchTable = Literal[
-    "search_assetsandliabilities",
-    "search_registrations",
-    "search_loans",
-    "search_accounts",
-    "search_donations",
-    "search_spending",
-]
-type Table = Literal["reportingperiods", "search", "registrations_emblems"] | SearchTable | CsvTable
-
-SEARCH: Final[Mapping[Register, SearchTable]] = {
-    "Assetsandliabilities": "search_assetsandliabilities",
-    "Registrations": "search_registrations",
-    "Loans": "search_loans",
-    "Accounts": "search_accounts",
-    "Donations": "search_donations",
-    "Spending": "search_spending",
-}
-
-
-class CsvFiles(NamedTuple):
-    """A CSV table's files and the search table it is checked against."""
-
-    pattern: str
-    """The files: a regex of the cache name without its stamp."""
-    glob: str
-    """The same files as a glob in the run directory, for the message that says to delete them."""
-    twin: SearchTable | None
-    """The search table whose ``ECRef``s the files hold, exactly: on 2026-12-21 every CSV row was
-    in the run's pages and every page row in a CSV, but the 2,211 donations with no
-    ``AcceptedDate``, which no yearly file holds. None for the descriptions, one row per party
-    description."""
-    dated: bool
-    """Whether the rows take ``twin``'s ``dd_effective_date`` by ``ecref``; else the CSV dates its
-    own rows."""
-
-
-CSV: Final[Mapping[CsvTable, CsvFiles]] = {
-    "csv_assetsandliabilities": CsvFiles(
-        r"csv_Assetsandliabilities",
-        "csv_Assetsandliabilities_2*",
-        "search_assetsandliabilities",
-        dated=False,
-    ),
-    "csv_registrations": CsvFiles(
-        r"csv_Registrations", "csv_Registrations_2*", "search_registrations", dated=False
-    ),
-    "csv_registrations_descriptions": CsvFiles(
-        r"csv_Registrations_descriptions", "csv_Registrations_descriptions_*", None, dated=False
-    ),
-    "csv_loans": CsvFiles(r"csv_Loans", "csv_Loans_*", "search_loans", dated=True),
-    "csv_accounts": CsvFiles(r"csv_Accounts", "csv_Accounts_*", "search_accounts", dated=True),
-    "csv_donations": CsvFiles(
-        r"csv_Donations_accepted_\d{4}", "csv_Donations_accepted_*", "search_donations", dated=True
-    ),
-    "csv_spending": CsvFiles(
-        r"csv_Spending_period_\d+", "csv_Spending_period_*", "search_spending", dated=True
-    ),
-}
-PARTITIONED: Final = frozenset({"csv_donations", "csv_spending"})
-"""The CSV tables of one file per period, which carry the file's name in ``filename``."""
+KIND: Final = re.compile(r"csv_[a-z]+(_descriptions)?|search_[a-z]+|reportingperiods|emblems")
+"""What a cache file holds, from the start of its name in lowercase: the CSV or search table it
+lands in (``csv_Donations_accepted_2025`` in ``csv_donations``, ``search_Loans_000050`` in
+``search_loans``), a period list or an emblem."""
+OURS: Final = frozenset({"searchtype", "start", "filename", *LINEAGE})
+"""The columns that are no key or header of the source: the request's own values and the lineage."""
 STAMPED: Final = r"_(\d{8}T\d{6}Z)\.gz$"
 """The cache stamp that ends a path: the response's ``Date``."""
 AS_AT: Final = pl.col("path").str.extract(STAMPED).str.to_datetime(RUN_STAMP, time_zone="UTC")
 """A row's ``dd_as_at_date``, from the ``path`` of the file that held it."""
 NAME: Final = pl.col("path").str.extract(r"([^/]+)" + STAMPED)
 """The cache name without its stamp: ``search_Loans_000050``, ``csv_Spending_period_3863``."""
+LAST: Final = NAME.str.extract(r"_([^_]+)$")
+"""The request's own value, which ends the name: a page's ``start``, an emblem's ID, a period
+list's register."""
 FIRST_DAY: Final = date(FIRST_YEAR, 1, 1)
 """A date before PPERA's first year is a placeholder (``0001-01-01``, ``1900-01-01``)."""
 
@@ -113,91 +69,73 @@ def usable(day: pl.Expr) -> pl.Expr:
     return pl.when(day >= FIRST_DAY).then(day)
 
 
-def lowercase(row: pl.Struct) -> list[pl.Expr]:
-    """``row``'s keys as the lake's columns: each key, and each key of a nested list, lowercased."""
-    return [
-        (
-            pl.col(f.name).list.eval(
-                pl.element().struct.rename_fields([g.name.lower() for g in inner.fields])
-            )
-            if isinstance(f.dtype, pl.List) and isinstance(inner := f.dtype.inner, pl.Struct)
-            else pl.col(f.name)
-        ).alias(f.name.lower())
-        for f in row.fields
-    ]
+def spelled(declared: pl.Struct, sent: pl.Struct, at: str = "") -> tuple[pl.Struct, list[str]]:
+    """``declared`` with each key as ``sent`` spells it, and the keys of ``sent`` it lacks.
 
-
-def unexpected(read: object, declared: object, at: str = "") -> list[str]:
-    """The keys of ``read``, a type polars inferred from a response, that ``declared`` lacks."""
-    match read, declared:
-        case pl.Struct(), pl.Struct():
-            known: dict[str, object] = {f.name: f.dtype for f in declared.fields}
-            return [
-                miss
-                for f in read.fields
-                for miss in (
-                    unexpected(f.dtype, known[f.name], f"{at}{f.name}.")
-                    if f.name in known
-                    else [f"{at}{f.name}"]
-                )
-            ]
-        case pl.List(inner=pl.Struct() as r), pl.List(inner=pl.Struct() as d):
-            return unexpected(r, d, at)
-        case _:
-            return []
-
-
-def read_periods(lists: Mapping[Register, str]) -> pl.DataFrame:
-    """The period lists as sent, one row per period, with ``searchtype``, ``path`` and ``end``.
-
-    ``end`` is ``ReportingPeriodEndDate`` as a London date, the last fallback of a row's
-    ``dd_effective_date``. A key no column declares raises.
+    ``declared`` is a row of the lake, its keys lowercase; ``sent`` is the type polars inferred
+    from the responses, which gives the source's spelling of each key and no type worth keeping (a
+    key null on every row is ``Null``). The result reads a response strictly, in the lake's types
+    and order. A key declared and not sent keeps its lowercase name and reads null; the keys of a
+    nested list are matched the same way, a missing one named ``<list>.<key>``.
     """
-    frames: list[pl.DataFrame] = []
-    for register, path in lists.items():
-        with gzip.open(path, "rb") as fh:
-            body: bytes = fh.read()
-        if extra := unexpected(
-            pl.read_json(body, infer_schema_length=None).to_struct().dtype, PERIOD
-        ):
-            raise ValueError(f"{path}: keys {extra} are in no column: declare them first")
-        frames.append(
-            pl.read_json(body, schema=PERIOD.to_schema()).with_columns(
-                searchtype=pl.lit(register), path=pl.lit(path)
-            )
+    spelling: dict[str, pl.Field] = {f.name.lower(): f for f in sent.fields}
+    known: set[str] = {column.name for column in declared.fields}
+    extra: list[str] = [f"{at}{f.name}" for f in sent.fields if f.name.lower() not in known]
+    fields: dict[str, pl.DataType | pl.datatypes.DataTypeClass] = {}
+    for column in declared.fields:
+        key: pl.Field = spelling.get(column.name, column)
+        match column.dtype, key.dtype:
+            case pl.List(inner=pl.Struct() as row), pl.List(inner=pl.Struct() as got):
+                inner, more = spelled(row, got, f"{at}{key.name}.")
+                fields[key.name] = pl.List(inner)
+                extra += more
+            case dtype, _:
+                fields[key.name] = dtype
+    return pl.Struct(fields), extra
+
+
+def read_json(paths: Sequence[str], declared: pl.Struct, wrap: bytes = b"%b") -> pl.DataFrame:
+    """The JSON files ``paths``, one row each, read as ``declared`` and with their ``path``.
+
+    Every body goes through ``wrap`` (a period list is a bare array, which it makes an object's
+    ``Result``) and they are read together, one a line, twice: once inferred, for the keys they
+    send, then under ``spelled``. Inferred from every file, not the first: a nested list empty on
+    one page shows its keys on another. A key that ``declared`` lacks is a ``ValueError``, a value
+    that is not its declared type a ``pl.exceptions.PolarsError``, and so is a body that is not
+    one line.
+    """
+    bodies: bytes = b"\n".join(wrap % gzip.decompress(Path(p).read_bytes()) for p in paths)
+    sent: pl.Schema = pl.scan_ndjson(bodies, infer_schema_length=None).collect_schema()
+    schema, extra = spelled(declared, pl.Struct(sent))
+    if extra:
+        raise ValueError(
+            f"{paths[0]} and the {len(paths) - 1:,} files after it: keys {extra} are no column of "
+            "the lake: declare them first"
         )
-    return pl.concat(frames).with_columns(end=london(pl.col("ReportingPeriodEndDate")))
+    return pl.read_ndjson(bodies, schema=schema.to_schema()).with_columns(
+        path=pl.Series(paths, dtype=pl.String)
+    )
 
 
 def read_register(
-    register: Register, pages: Sequence[str], periods: pl.DataFrame, sourced_at: datetime
+    register: Register,
+    pages: Sequence[str],
+    page: pl.Struct,
+    periods: pl.DataFrame,
+    sourced_at: datetime,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """A register's search pages: its table, stamped, and each page's wrapper as sent.
 
-    The pages must be one crawl: every page states the same ``Total``, a page starts at every
-    multiple of ``PAGE_ROWS`` below it, and they hold exactly ``Total`` rows of distinct
-    ``ECRef``. Else a ``ValueError`` names the pages to delete before ``--resume`` asks for them
-    again. ``dd_effective_date`` is the London date of the first usable one of ``PublishedDate``,
-    the day the report reached the Commission and the end of the row's reporting period; a
-    registration's ``ApprovedDate``.
+    ``page`` is a response as the lake declares it: the wrapper's keys, ``result`` a list of the
+    register's row. The pages must be one crawl: every page states the same ``Total``, a page
+    starts at every multiple of ``PAGE_ROWS`` below it, and they hold exactly ``Total`` rows of
+    distinct ``ECRef``. Else a ``ValueError`` names the pages to delete before ``--resume`` asks
+    for them again. ``dd_effective_date`` is the London date of the first usable one of
+    ``PublishedDate``, the day the report reached the Commission and the end of the row's
+    reporting period (``periods``' ``end``); a registration's ``ApprovedDate``.
     """
-    if not pages:
-        raise ValueError(f"{register}: no search page in the run")
-    page: pl.Struct = pl.Struct({**PAGE.to_schema(), "Result": pl.List(ROW[register])})
-    bodies: list[bytes] = []
-    for path in pages:  # every page: a nested list empty on one page shows its keys on another
-        with gzip.open(path, "rb") as fh:
-            bodies.append(fh.read())
-    sent: pl.Schema = pl.scan_ndjson(b"\n".join(bodies), infer_schema_length=None).collect_schema()
-    if extra := unexpected(pl.Struct(sent), page):
-        raise ValueError(f"{register}: keys {extra} are in no column: declare them first")
-    del bodies
-    read: pl.DataFrame = (
-        pl.scan_ndjson(list(pages), schema=page.to_schema(), include_file_paths="path")
-        .with_columns(
-            searchtype=pl.lit(register), start=NAME.str.extract(r"_(\d+)$").cast(pl.Int64)
-        )
-        .collect()
+    read: pl.DataFrame = read_json(pages, page).with_columns(
+        searchtype=pl.lit(register), start=LAST.cast(pl.Int64)
     )
     match read.select(
         pl.col("Total").unique().sort().implode(),
@@ -215,107 +153,84 @@ def read_register(
                 f"{unique:,} ECRefs, not one crawl: delete {Path(pages[0]).parent}/search_"
                 f"{register}_*.gz, then run again with --resume"
             )
-    published: pl.Expr = usable(london(pl.col("publisheddate")))
-    on: str | None = "reportingperiodid"
+    published: pl.Expr = usable(london(pl.col("PublishedDate")))
+    on: str | None = "ReportingPeriodId"
     match register:
         case "Donations":
-            day: pl.Expr = pl.coalesce(
-                published, usable(london(pl.col("reporteddate"))), pl.col("end")
-            )
+            day: pl.Expr = pl.coalesce(published, usable(london(pl.col("ReportedDate"))), "end")
         case "Loans":
-            day = pl.coalesce(published, pl.col("end"))
+            day = pl.coalesce(published, "end")
         case "Spending":
-            day = pl.coalesce(
-                published, usable(london(pl.col("returnsubmitteddate"))), pl.col("end")
-            )
+            day = pl.coalesce(published, usable(london(pl.col("ReturnSubmittedDate"))), "end")
         case "Accounts":  # no period id: the period by its description, unique in the list
-            day = pl.coalesce(published, usable(london(pl.col("submitteddate"))), pl.col("end"))
-            on = "reportingperioddescription"
+            day = pl.coalesce(published, usable(london(pl.col("SubmittedDate"))), "end")
+            on = "ReportingPeriodDescription"
         case "Registrations" | "Assetsandliabilities":
-            day = london(pl.col("approveddate"))
+            day = london(pl.col("ApprovedDate"))
             on = None
-    found: pl.LazyFrame = (
-        read.lazy()
-        .select("path", "start", "Result")
-        .explode("Result")
-        .unnest("Result")
-        .select(*lowercase(ROW[register]), "start", "path")
-    )
+    found: pl.LazyFrame = read.lazy().select("path", "start", "Result").explode("Result")
+    found = found.unnest("Result")
     if on is not None:
         found = found.join(
-            periods.lazy()
-            .filter(pl.col("searchtype") == register)
-            .select(
-                reportingperiodid="ReportingPeriodId",
-                reportingperioddescription="ReportingPeriodDescription",
-                end="end",
-            )
-            .select(on, "end"),
+            periods.lazy().filter(pl.col("searchtype") == register).select(on, "end"),
             on=on,
             how="left",
             validate="m:1",
         )
-    rows: pl.DataFrame = (
-        stamp(found, effective_date=day, as_at=AS_AT, sourced_at=sourced_at)
-        .select(*(f.name.lower() for f in ROW[register].fields), "start", *LINEAGE)
-        .collect()
-    )
-    return rows, read.drop("Result")
+    rows: pl.LazyFrame = stamp(found, effective_date=day, as_at=AS_AT, sourced_at=sourced_at)
+    return rows.drop("path", "end", strict=False).collect(), read.drop("Result")
 
 
 def read_csv(
-    name: CsvTable, paths: Sequence[str], twin: pl.DataFrame | None, sourced_at: datetime
+    paths: Sequence[str],
+    header: Sequence[str],
+    twin: pl.DataFrame | None,
+    sourced_at: datetime,
+    *,
+    filename: bool,
 ) -> pl.DataFrame:
     """A CSV table's files, every cell text as sent, stamped.
 
-    ``twin`` is ``CSV[name].twin``'s ``ecref``, ``dd_effective_date`` and ``incsv`` (whether a
-    CSV holds the row). ``dd_effective_date`` is the date ``twin`` holds for the row's ``ecref``
-    where ``CSV[name].dated``; else the row's own ``ApprovedDate``, or
-    ``DateDescriptionFirstApproved`` where a description has one. A header that is not
-    ``HEADER[name]``, an ``ecref`` that repeats (but in the descriptions file), and ``ecref``s
-    that are not those of ``twin``'s ``incsv`` rows raise ``ValueError``: the source changed
-    between the CSVs and the pages (or a file is short), and the message names the files to
-    delete before ``--resume``.
+    ``header`` is the lake's columns of the table, which every file's header must be but for
+    case. ``twin`` is the ``ECRef``, ``dd_effective_date`` and ``incsv`` (whether a CSV holds the
+    row) of the register's search table, which dates the rows: ``dd_effective_date`` is the date
+    it holds for the row's ``ECRef``. The files must hold each ``incsv`` ``ECRef`` once and no
+    other, else a ``ValueError`` (the source changed between the CSVs and the pages, or a file is
+    short) names the files to delete before ``--resume``. With no ``twin``, the descriptions
+    file, a row's date is its ``DateDescriptionFirstApproved``, or ``ApprovedDate`` where an
+    entity has no description. ``filename`` adds the column of that name, the cache name of the
+    row's file.
     """
     parts: list[pl.LazyFrame] = []
     for path in paths:
         scan: pl.LazyFrame = pl.scan_csv(path, infer_schema=False, encoding="utf8")
-        if (got := tuple(scan.collect_schema().names())) != HEADER[name]:
-            raise ValueError(f"{path}: header {list(got)} is not {list(HEADER[name])}")
+        got: list[str] = scan.collect_schema().names()
+        if [h.lower() for h in got] != list(header):
+            raise ValueError(f"{path}: header {got} is not the lake's columns {list(header)}")
         parts.append(scan.with_columns(path=pl.lit(path)))
-    if not parts:
-        raise ValueError(f"{name}: no file in the run")
-    text: pl.LazyFrame = pl.concat(parts).select(
-        *(pl.col(h).alias(h.lower()) for h in HEADER[name]),
-        *((NAME.alias("filename"),) if name in PARTITIONED else ()),
-        "path",
-    )
-    approved: pl.Expr = pl.col("approveddate").str.to_date("%d/%m/%Y")
-    if twin is not None and CSV[name].dated:
-        text = text.join(twin.lazy().drop("incsv"), on="ecref", how="left", validate="m:1")
-        day: pl.Expr = pl.col(EFFECTIVE_DATE)
-    elif name == "csv_registrations_descriptions":
-        first: pl.Expr = pl.col("datedescriptionfirstapproved").str.to_datetime("%d/%m/%Y %H:%M:%S")
-        day = pl.coalesce(first.dt.date(), approved)
+    text: pl.LazyFrame = pl.concat(parts)
+    if filename:
+        text = text.with_columns(filename=NAME)
+    if twin is None:
+        first: pl.Expr = pl.col("DateDescriptionFirstApproved").str.to_date("%d/%m/%Y %H:%M:%S")
+        day: pl.Expr = pl.coalesce(first, pl.col("ApprovedDate").str.to_date("%d/%m/%Y"))
     else:
-        day = approved
+        text = text.join(twin.lazy().drop("incsv"), on="ECRef", how="left", validate="m:1")
+        day = pl.col(EFFECTIVE_DATE)
     rows: pl.DataFrame = stamp(
         text, effective_date=day, as_at=AS_AT, sourced_at=sourced_at
     ).collect()
-    if name != "csv_registrations_descriptions" and rows["ecref"].is_duplicated().any():
-        raise ValueError(f"{name}: an ECRef repeats")
     if twin is not None:
-        paged: pl.Series = twin.filter("incsv")["ecref"]
-        strays: pl.Series = rows.filter(~pl.col("ecref").is_in(paged.implode()))["ecref"]
-        unsent: pl.Series = paged.filter(~paged.is_in(rows["ecref"].implode()))
-        if strays.len() or unsent.len():
-            run_dir: Path = Path(paths[0]).parent
+        refs: pl.DataFrame = pl.concat(
+            [rows["ECRef"], twin.filter("incsv")["ECRef"]]
+        ).value_counts()
+        if (odd := refs.filter(pl.col("count") != 2)["ECRef"]).len():
             raise ValueError(
-                f"{name}: {strays.len():,} ECRefs in no search page of the run "
-                f"{strays.head(3).to_list()}, {unsent.len():,} in the pages and no file "
-                f"{unsent.head(3).to_list()}: the source changed between them. Delete "
-                f"{run_dir}/{CSV[name].glob}.gz and run again with --resume, which asks for them "
-                f"again; if they still differ, delete the register's search_*.gz pages too"
+                f"{odd.len():,} ECRefs are not once in the CSV and once in the search pages of "
+                f"the run, {odd.head(3).to_list()}: the source changed between them. Delete "
+                f"{re.sub(r'(_[0-9]+)?' + STAMPED, '_*.gz', paths[0])} and run again with "
+                "--resume, which asks for them again; if they still differ, delete the register's "
+                "search_*.gz pages too"
             )
     return rows.drop("path")
 
@@ -324,145 +239,139 @@ def read_emblems(
     paths: Sequence[str], registrations: pl.DataFrame, sourced_at: datetime
 ) -> pl.DataFrame:
     """The emblem images as sent, stamped with their first approval, else their party's."""
-    bodies: list[bytes] = []
-    for path in paths:
-        with gzip.open(path, "rb") as fh:
-            bodies.append(fh.read())
     approvals: pl.LazyFrame = (
         registrations.lazy()
-        .select("approveddate", "partyemblems")
-        .explode("partyemblems")
-        .unnest("partyemblems")
-        .drop_nulls("partyemblemid")
-        .group_by("partyemblemid")
+        .select("ApprovedDate", "PartyEmblems")
+        .explode("PartyEmblems")
+        .unnest("PartyEmblems")
+        .drop_nulls("PartyEmblemId")
+        .group_by("PartyEmblemId")
         .agg(
-            pl.coalesce(london(pl.col("dateemblemfirstapproved")), london(pl.col("approveddate")))
+            pl.coalesce(london(pl.col("DateEmblemFirstApproved")), london(pl.col("ApprovedDate")))
             .min()
             .alias("day")
         )
     )
+    images: pl.LazyFrame = pl.LazyFrame(
+        {"path": paths, "content": [gzip.decompress(Path(p).read_bytes()) for p in paths]},
+        schema={"path": pl.String, "content": pl.Binary},
+    ).with_columns(PartyEmblemId=LAST.cast(pl.Int64))
     return (
         stamp(
-            pl.LazyFrame(
-                {"path": list(paths), "content": bodies},
-                schema={"path": pl.String, "content": pl.Binary},
-            )
-            .with_columns(partyemblemid=NAME.str.extract(r"_(\d+)$").cast(pl.Int64))
-            .join(approvals, on="partyemblemid", how="left", validate="1:1"),
+            images.join(approvals, on="PartyEmblemId", how="left", validate="1:1"),
             effective_date=pl.col("day"),
             as_at=AS_AT,
             sourced_at=sourced_at,
         )
-        .select("partyemblemid", "content", *LINEAGE)
+        .drop("path", "day")
         .collect()
     )
 
 
-def write(con: duckdb.DuckDBPyConnection, name: Table, rows: pl.DataFrame) -> int:
-    """Replace ``name``'s rows with ``rows`` inside the caller's transaction; how many.
-
-    A row without a ``dd_effective_date`` raises ``ValueError`` before the lake is touched, and
-    so does the lake writing another number of rows than ``rows`` holds.
-    """
-    if missing := rows[EFFECTIVE_DATE].null_count():
-        first: tuple[object, ...] = rows.filter(pl.col(EFFECTIVE_DATE).is_null()).row(0)
-        raise ValueError(
-            f"{name}: {missing:,} rows have no {EFFECTIVE_DATE}, the first {first[:2]}"
-        )
-    con.register(name, rows.lazy().collect_batches(lazy=True))
-    target: str = table("raw", "ukec.pef", name)
-    con.execute(f"delete from {target}")  # noqa: S608
-    wrote: list[tuple[object, ...]] = con.execute(
-        f"insert into {target} by name from {name}"
-    ).fetchall()
-    con.unregister(name)
-    if wrote != [(rows.height,)]:
-        raise ValueError(f"{name}: the lake wrote {wrote}, the files hold {rows.height:,}")
-    logger.info(f"{target}: {rows.height:,} rows")
-    return rows.height
-
-
-def land(run: Run, paths: Sequence[Path]) -> dict[Table, int]:
+def land(run: Run, paths: Sequence[Path]) -> dict[str, int]:
     """Replace every table of ``lake.raw.ukec.pef`` with ``paths``; the rows written to each.
 
     ``paths`` are the files ``fetch`` yielded for ``run``. Nothing lands unless all of them do,
-    in one transaction: a ``ValueError`` where the run is not one consistent crawl (a register's
-    pages, a CSV's ``ecref``s against them), where a response holds a key no column declares or
-    a CSV another header, or where a row has no ``dd_effective_date``; a
-    ``pl.exceptions.PolarsError`` for a value that is not its declared type or a date that is not
-    ``/Date(ms)/``; a ``duckdb.Error`` for a null in a ``not null`` column or a lake not migrated
-    through V27.
+    in one transaction: a ``ValueError`` where the run is not one whole, consistent crawl (a
+    register with no file, its pages, a CSV's ``ECRef``s against them), where a response holds a
+    key no column declares or a CSV another header, or where the lake wrote another number of
+    rows than the files hold; a ``pl.exceptions.PolarsError`` for a value that is not its declared
+    type or a date that is not ``/Date(ms)/``; a ``duckdb.Error`` for a null in a ``not null``
+    column (a row with no ``dd_effective_date`` among them) or a lake not migrated through V27.
     """
-    held: pl.DataFrame = pl.DataFrame({"path": [str(p) for p in paths]}, schema={"path": pl.String})
-    if (unnamed := held.filter(NAME.is_null())).height:
-        raise ValueError(f"not cache files of a run: {unnamed['path'].head(3).to_list()}")
-
-    def files(pattern: str) -> list[str]:
-        return held.filter(NAME.str.contains(f"^{pattern}$"))["path"].sort().to_list()
-
-    def one(pattern: str) -> str:
-        match files(pattern):
-            case [path]:
-                return path
-            case many:
-                raise ValueError(f"{pattern}: {len(many)} files in the run, not one")
-
-    rows: dict[Table, int] = {}
-    twins: dict[SearchTable, pl.DataFrame] = {}
-    wrappers: list[pl.DataFrame] = []
-    registrations: pl.DataFrame = pl.DataFrame()
-    periods: pl.DataFrame = read_periods(
-        {r: one(f"ReportingPeriods_{r}") for r in ("Donations", "Loans", "Accounts", "Spending")}
-    )
+    files: defaultdict[str, list[str]] = defaultdict(list)
+    for path in sorted(paths):
+        if (kind := KIND.match(path.name.lower())) is None:
+            raise ValueError(f"not a cache file of a run: {path}")
+        files[kind[0]].append(str(path))
+    least: dict[str, int] = {
+        "reportingperiods": len(period_lists()),
+        "csv_registrations_descriptions": 1,
+        **{f"{kind}_{r.lower()}": 1 for kind in ("search", "csv") for r in REGISTERS},
+    }
+    if short := [kind for kind, n in least.items() if len(files[kind]) < n]:
+        raise ValueError(f"not a whole run, {short} is short of files: run again with --resume")
+    rows: dict[str, int] = {}
     with open_lake("write") as con, transaction(con):
-        rows["reportingperiods"] = write(
-            con,
-            "reportingperiods",
-            stamp(
-                periods.lazy().select("searchtype", *lowercase(PERIOD), "path"),
-                effective_date=AS_AT.dt.date(),
-                as_at=AS_AT,
-                sourced_at=run.sourced_at,
-            )
-            .drop("path")
-            .collect(),
+
+        def declared(name: str) -> pl.Struct:
+            """The source's keys or headers in the lake table ``name``, as polars types them."""
+            columns: pl.Schema = pl.DataFrame(
+                con.table(table("raw", "ukec.pef", name)).limit(0)
+            ).schema
+            return pl.Struct({c: dtype for c, dtype in columns.items() if c not in OURS})
+
+        def write(name: str, frame: pl.DataFrame) -> None:
+            """Replace the table ``name`` with ``frame``, its columns found by name."""
+            con.register(name, frame.lazy().collect_batches(lazy=True))
+            target: str = table("raw", "ukec.pef", name)
+            con.execute(f"delete from {target}")  # noqa: S608
+            wrote: list[tuple[object, ...]] = con.execute(
+                f"insert into {target} by name from {name}"
+            ).fetchall()
+            con.unregister(name)
+            if wrote != [(frame.height,)]:
+                raise ValueError(f"{name}: the lake wrote {wrote}, the files hold {frame.height:,}")
+            logger.info(f"{target}: {frame.height:,} rows")
+            rows[name] = frame.height
+
+        lists: pl.DataFrame = read_json(
+            files["reportingperiods"],
+            pl.Struct({"result": pl.List(declared("reportingperiods"))}),
+            b'{"Result":%b}',
         )
+        periods: pl.DataFrame = (
+            lists.explode("Result")
+            .unnest("Result")
+            .with_columns(searchtype=LAST, end=london(pl.col("ReportingPeriodEndDate")))
+        )
+        dated: pl.LazyFrame = stamp(
+            periods.lazy().drop("end"),
+            effective_date=AS_AT.dt.date(),
+            as_at=AS_AT,
+            sourced_at=run.sourced_at,
+        )
+        write("reportingperiods", dated.drop("path").collect())
+        wrapper: pl.Struct = declared("search")
+        wrappers: list[pl.DataFrame] = []
+        found: dict[Register, pl.DataFrame] = {}
         for register in REGISTERS:
-            found, wrapper = read_register(
-                register, files(f"search_{register}_\\d{{6}}"), periods, run.sourced_at
+            name: str = f"search_{register.lower()}"
+            page: pl.Struct = pl.Struct({**wrapper.to_schema(), "result": pl.List(declared(name))})
+            found[register], sent = read_register(
+                register, files[name], page, periods, run.sourced_at
             )
-            rows[SEARCH[register]] = write(con, SEARCH[register], found)
-            twins[SEARCH[register]] = found.select(
-                "ecref",
-                EFFECTIVE_DATE,
-                incsv=pl.col("accepteddate").is_not_null() if register == "Donations" else True,
-            )
-            wrappers.append(wrapper)
-            if register == "Registrations":
-                registrations = found
-        rows["search"] = write(
-            con,
-            "search",
-            stamp(
-                pl.concat(wrappers).lazy().select("searchtype", "start", *lowercase(PAGE), "path"),
-                effective_date=AS_AT.dt.date(),
-                as_at=AS_AT,
-                sourced_at=run.sourced_at,
-            )
-            .drop("path")
-            .collect(),
+            write(name, found[register])
+            wrappers.append(sent)
+        dated = stamp(
+            pl.concat(wrappers).lazy(),
+            effective_date=AS_AT.dt.date(),
+            as_at=AS_AT,
+            sourced_at=run.sourced_at,
         )
-        for csv, (pattern, _, twin, _) in CSV.items():
-            rows[csv] = write(
-                con,
-                csv,
+        write("search", dated.drop("path").collect())
+        for register in REGISTERS:
+            name = f"csv_{register.lower()}"
+            twin: pl.DataFrame = found[register].select(
+                "ECRef",
+                EFFECTIVE_DATE,
+                incsv=pl.col("AcceptedDate").is_not_null() if register == "Donations" else True,
+            )
+            write(
+                name,
                 read_csv(
-                    csv, files(pattern), None if twin is None else twins[twin], run.sourced_at
+                    files[name],
+                    [f.name for f in declared(name).fields],
+                    twin,
+                    run.sourced_at,
+                    filename=register in ("Donations", "Spending"),
                 ),
             )
-        rows["registrations_emblems"] = write(
-            con,
+        name = "csv_registrations_descriptions"
+        header: list[str] = [f.name for f in declared(name).fields]
+        write(name, read_csv(files[name], header, None, run.sourced_at, filename=False))
+        write(
             "registrations_emblems",
-            read_emblems(files(r"Emblems_\d+"), registrations, run.sourced_at),
+            read_emblems(files["emblems"], found["Registrations"], run.sourced_at),
         )
     return rows
