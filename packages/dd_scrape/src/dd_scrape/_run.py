@@ -3,8 +3,9 @@
 A run's raw downloads land in ``.cache/raw/<source>/<dataset>/<sourced_at>/<name>_<as_at>.gz``:
 the cache mirrors the lake path of what it feeds (``lake.raw.<source>.<dataset>``), the directory
 stamp is the rows' ``dd_sourced_at`` and the file stamp their ``dd_as_at_date``. It is lineage
-only: nothing reads an earlier run, change detection compares against the lake. The exception is
-``dd_scrape.fred``, whose ``--resume`` continues a run from the responses it holds.
+only: nothing reads an earlier run, change detection compares against the lake. The exceptions
+are ``dd_scrape.fred``, ``dd_scrape.orcl.rcl`` and ``dd_scrape.ukec.pef``, whose ``--resume``
+continues a run from the responses it holds.
 """
 
 from datetime import datetime

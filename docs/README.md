@@ -25,7 +25,7 @@
 | [Sourcing: FHFA](sourcing/fhfa/README.md) | Researched, not collected: the House Price Index files FRED lacks |
 | [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
 | [Sourcing: GSA](sourcing/gsa/README.md) | Researched, not collected: the FACA advisory committee database |
-| [Sourcing: ORCL](sourcing/orcl/README.md) | Researched, not collected: the UK Register of Consultant Lobbyists |
+| [Sourcing: ORCL](sourcing/orcl/README.md) | Extracting the UK Register of Consultant Lobbyists into `duckdata.raw.orcl.rcl` |
 | [Sourcing: US House](sourcing/house/README.md) | Researched, not collected: disbursements, gift travel and financial disclosures |
 | [Sourcing: US Senate](sourcing/senate/README.md) | Researched, not collected: Lobbying Disclosure Act filings |
 | [Sourcing: politics](sourcing/POLITICS.md) | Candidate lobbying, political finance and ethics datasets, with access findings |

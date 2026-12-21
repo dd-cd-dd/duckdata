@@ -41,18 +41,20 @@ migrate:
 # files, raw only, opt-in: hours and ~100 GB) stops at its first failure, and after a 4xx must not
 # be rerun until the cause is fixed. ukec-pef (the Electoral Commission's political finance
 # database, raw only: about 10 min, 4 requests at a time) also stops at its first failure, and a dead
-# run continues with --resume, which lands it once every file is held.
-[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae and ukec-pef are raw only), in order')]
+# run continues with --resume, which lands it once every file is held. rcl (the UK lobbying register,
+# raw only: a half-hour crawl) stops at its first failure; unless a 403 or 429, continue it with
+# --resume, which also lands a run that downloaded everything.
+[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef rcl) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae, ukec-pef and rcl are raw only), in order')]
 [group('lake')]
 refresh +datasets:
     #!/usr/bin/env bash
     set -euo pipefail
     for dataset in "$@"; do
       case "$dataset" in
-        oews|ces|sae|qcew|hmda|ukec-pef) ;;
+        oews|ces|sae|qcew|hmda|ukec-pef|rcl) ;;
         fred-series|fred-catalog) [[ -n "${FRED_API_KEY:-}" ]] || { echo "$dataset needs FRED_API_KEY in .env" >&2; exit 2; } ;;
         fanniemae) [[ -n "${FANNIE_MAE_CLIENT_ID:-}" && -n "${FANNIE_MAE_CLIENT_SECRET:-}" ]] || { echo "fanniemae needs FANNIE_MAE_CLIENT_ID and FANNIE_MAE_CLIENT_SECRET in .env" >&2; exit 2; } ;;
-        *) echo "unknown dataset '$dataset': one of oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef" >&2; exit 2 ;;
+        *) echo "unknown dataset '$dataset': one of oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef rcl" >&2; exit 2 ;;
       esac
     done
     for dataset in "$@"; do
@@ -67,6 +69,7 @@ refresh +datasets:
         fred-catalog) uv run dd-scrape fred catalog fetch ;;
         fanniemae) uv run dd-scrape fanniemae sflp fetch ;;
         ukec-pef) uv run dd-scrape ukec pef fetch ;;
+        rcl) uv run dd-scrape orcl rcl fetch ;;
       esac || {
         status=$?
         case "$dataset:$step" in
@@ -79,6 +82,8 @@ refresh +datasets:
                     "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           ukec-pef:*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
                     "uv run --env-file .env dd-scrape ukec pef fetch --resume" >&2 ;;
+          rcl:*) echo "$dataset failed (exit $status): unless a 403 or 429, continue it with" \
+                    "uv run --env-file .env dd-scrape orcl rcl fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
                "after 30 s, then 60 s, then 120 s" >&2 ;;
         esac

@@ -43,7 +43,8 @@ flowchart LR
 The same shape for every dataset; OEWS is the example. The datasets that exist are the members of
 `duckdata.DataSet`, and each producer's sourcing README
 ([bls](../sourcing/bls/README.md), [fanniemae](../sourcing/fanniemae/README.md),
-[ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md), [ukec](../sourcing/ukec/README.md)) lists their tables.
+[ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md), [orcl](../sourcing/orcl/README.md),
+[ukec](../sourcing/ukec/README.md)) lists their tables.
 
 ```mermaid
 flowchart LR
@@ -187,7 +188,8 @@ deleted freely. The one exception is a crawl of API responses (`dd-scrape fred c
 `dd-scrape fred series fetch`): its run directory holds one file per response,
 `<endpoint>/<request>.json.gz` (the response's `Last-Modified` is a key in the file, not a stamp in
 its name), and `--resume` re-enters the latest one, reading what it holds instead of fetching it
-again. A new run still refuses an existing directory.
+again. The crawl of the UK lobbying register (`dd-scrape orcl rcl fetch`) works the same way, one
+file per page named `<kind>/<id>_<stamp>.gz`. A new run still refuses an existing directory.
 
 ## Lineage
 
@@ -274,12 +276,17 @@ What follows is the same for every dataset:
   `raw.fred.series` and `data.fred.series`: a FRED run, and
   a `--resume` of it, keeps its start as `dd_sourced_at` for responses fetched hours or days
   later, which carry a later `Last-Modified` or vintage, and raw never restamps a held value;
-  and in `raw.ukec.pef`, whose `dd_as_at_date` is the time of each download, after the run's start;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
-  raw snapshot it read);
+  raw snapshot it read; in `raw.ukec.pef`, whose `dd_as_at_date` is the time of each download,
+  after the run's start; and in `raw.orcl.rcl` but its two GOV.UK-dated tables: the register renders
+  each page on request and its other hosts send only `Date`, so a stamp falls near its download,
+  mostly after the run's start
+  ([lineage](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#lineage-columns)));
   on a no-period table
   `dd_effective_date = (dd_as_at_date at time zone 'UTC')::date` (always spelled with `at time zone
-  'UTC'`: a bare `::date` uses the session zone); on period rows `day(dd_effective_date) = 1` (but in
+  'UTC'`: a bare `::date` uses the session zone; but `raw.orcl.rcl.accounts_content` and
+  `accounts_media`, dated by GOV.UK's `first_published_at`); on period rows
+  `day(dd_effective_date) = 1` (but in
   `raw.fred.series.observations` and `data.fred.series.observations`, dated by FRED's own day: day
   1 for a month, quarter, half or year, the last day of a month for a fiscal year, which FRED dates
   at its end, any day of a daily, weekly or biweekly series; and so in `data.fred.series.series`,
@@ -353,7 +360,9 @@ What "the lake holds for it" means depends on how the file is stored:
 The FRED crawls test nothing before they ask: a run requests its whole plan again. What changed is
 settled at landing: `raw.fred.catalog` is replaced whole, and `raw.fred.series.observations` gains
 only the rows whose value the lake does not hold for their key
-([extraction-patterns.md](extraction-patterns.md#crawling-an-api)).
+([extraction-patterns.md](extraction-patterns.md#crawling-an-api)). The RCL crawl is the same: its
+pages state no change date, so each run asks for everything and replaces every table but the two
+partitioned by `filename`, whose run files replace their own partitions.
 
 ## Patterns
 
