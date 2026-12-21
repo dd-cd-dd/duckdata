@@ -356,7 +356,13 @@ given, and a reader takes the current one. `duckdata.file_key` says which rows a
   SFLP) the key `filename`; a QCEW singlefile `filename`, `year`, `qtr`, since its quarters land
   apart (below); FRED's series metadata the series (`id` or `series_id`).
 - **A landing**: the file's rows of one `dd_sourced_at`. A sink refuses a file that already holds
-  rows of its run, so one run lands a file once and no two landings share a stamp.
+  rows of its run, so one run lands a file once and no two landings share a stamp. It looks in its
+  own transaction, which `duckdata.exclusive` makes conflict with any other landing in the table
+  ([concurrency.md](concurrency.md)): a run that started in the same second elsewhere, or a FRED
+  `--resume` beside the run it continues, either sees the other's rows or fails its commit. The
+  same lookup lands nothing (0 rows) when another run landed the upload since the fetch looked, so
+  an upload lands twice only under `--force`. A QCEW data file is refused if a row is of another
+  year than its name's, as `year` stands for the file in a period's read.
 - **The current landing**: the one with the latest `dd_as_at_date`, ties (a `--force` copy) to the
   latest `dd_sourced_at`. A landing's `dd_as_at_date` is its rows' latest, since a FRED pull's
   pages carry each their own. An older upload landed after a newer one is held but not current.
