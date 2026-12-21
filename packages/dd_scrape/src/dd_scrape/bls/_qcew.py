@@ -380,9 +380,11 @@ def sink_file(
     Nothing is deleted: a quarter (a title or an annual file is one quarter) lands beside the
     uploads of it the partition holds, and readers take, per ``filename``, ``year`` and ``qtr``,
     the current one (``duckdata.current``: the latest ``dd_as_at_date``, then the latest
-    ``dd_sourced_at``). The table is shared by every yearly file of a kind (a title has its own)
-    and is never created here: ``incubator/V5__raw_bls_qcew.sql`` partitions it by ``filename``.
-    The sink's transaction is
+    ``dd_sourced_at``). A data file with a row of another year than its name's is a
+    ``ValueError`` before the lake is opened: a period's read narrows ``current`` by ``year``
+    alone, so that row would be read beside its year's own file. The table is shared by every
+    yearly file of a kind (a title has its own) and is never created here:
+    ``incubator/V5__raw_bls_qcew.sql`` partitions it by ``filename``. The sink's transaction is
     exclusive (``duckdata.exclusive``: of two landings in the table at once, one fails its
     commit). Which quarters of the upload land, read in that transaction: those the partition
     holds no row of this upload (``as_at``) of, or with ``force`` every one; with ``qtr`` only
@@ -416,12 +418,25 @@ def sink_file(
     )
     if (got := lf.collect_schema().names()) != schema.names():
         raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
-    quarter: pl.Expr = pl.lit("") if name in QCEW_SCHEMAS else pl.col("qtr").str.strip_chars()
-    per_quarter: dict[str, int] = {
-        q: n
-        for q, n in lf.group_by(quarter.alias("q")).len().collect().rows()
-        if isinstance(q, str) and isinstance(n, int)
-    }
+    title: bool = name in QCEW_SCHEMAS
+    quarter: pl.Expr = pl.lit("") if title else pl.col("qtr").str.strip_chars()
+    # a data file's rows are all of its name's year: the file key's ``year`` stands for the file
+    year: str = "" if title else name.removeprefix("qcew.").partition("_")[0]
+    per_quarter: dict[str, int] = {}
+    for q, y, n in (
+        lf.group_by(
+            quarter.alias("q"),
+            (pl.lit("") if title else pl.col("year").str.strip_chars()).alias("y"),
+        )
+        .len()
+        .collect()
+        .rows()
+    ):
+        match q, y, n:
+            case str(), str(), int() if y == year:
+                per_quarter[q] = per_quarter.get(q, 0) + n
+            case _:
+                raise ValueError(f"{name}: {n} rows of year {y!r} quarter {q!r}, not of {year}")
     if qtr is not None and qtr not in per_quarter:
         raise ValueError(f"{name}: no rows of quarter {qtr}")
     exprs: list[pl.Expr] = []

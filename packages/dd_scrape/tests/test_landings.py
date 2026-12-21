@@ -183,3 +183,13 @@ def test_a_landing_of_an_upload_the_lake_took_meanwhile_writes_nothing_unless_fo
     assert lake(f"select distinct {SOURCED_AT} from {table} where {current(table)}").rows() == [  # noqa: S608
         (LATER,)
     ]
+
+
+def test_a_qcew_file_holding_another_years_rows_lands_nothing(lake: Lake, tmp_path: Path) -> None:
+    """The singlefile tables' file key holds ``year`` so that a period's read can narrow
+    ``current`` without the file's name: a file with a row of another year would put that row in
+    the other year's period beside its own file's, read twice."""
+    (src := tmp_path / "other.gz").write_bytes(gzip.compress(qcew_csv("2023").encode()))
+    with pytest.raises(ValueError, match="2023"):
+        qcew.sink_file(QCEW, src, as_at=MODIFIED, sourced_at=AT)
+    assert lake("select count(*) from lake.raw.bls.qcew.qtrly_singlefile").item() == 0
