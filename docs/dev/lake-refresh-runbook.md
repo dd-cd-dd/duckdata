@@ -68,7 +68,7 @@ fetch exiting 0 runs regardless, and the QCEW, HMDA and OEWS builds replace ever
 | `fred-catalog` | 1 h 43 min | About 12,000 requests at 115-125 a minute | No such state: the crawl asks for its whole plan and replaces the six tables whole. Compare counts with the baseline |
 | `fred-series` | 3 h 30 min | About 22,500 requests for 4,904 series; the build under a minute | No `unchanged` lines: the crawl asks for everything again. The raw lines count only the rows the lake lacked (`lake.raw.fred.series.observations 56,729 rows`) |
 | `fanniemae` | 64.5 min | One API request per 36 s: 106 quarters plus the two after the last held | Every quarter `unchanged`, ending `lake holds 106 quarters 2000Q1..2026Q2, uploads <first> to <last>` |
-| `rcl` | About 25 min, estimated (5.3 h one request at a time, 2026-12-21, not part of that refresh) | 13,893 requests at up to 10 a second, then 33 s to read the run and replace the 18 tables on a test lake | No such state: no page states when it changed, so the crawl asks for everything and the 18 table lines print every run. Compare counts with the baseline ([landing](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#landing)) |
+| `rcl` | About 25 min, estimated (5.3 h one request at a time, 2026-12-21, not part of that refresh) | 13,577 requests at up to 10 a second, then 33 s to read the run and replace the 18 tables on a test lake | No such state: no page states when it changed, so the crawl asks for everything and the 18 table lines print every run. Compare counts with the baseline ([landing](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#landing)) |
 
 ## Failures
 

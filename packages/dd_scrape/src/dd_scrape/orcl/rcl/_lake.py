@@ -22,14 +22,14 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal
 
 import duckdb
 import polars as pl
 from loguru import logger
 
 from dd_scrape._lineage import stamp
-from dd_scrape._run import RUN_STAMP, Run
+from dd_scrape._run import RUN_STAMP, RawFile, Run
 from dd_scrape.orcl.rcl import _pages
 from dd_scrape.orcl.rcl._source import INDEX
 from duckdata import open_lake, table, tables, transaction
@@ -186,22 +186,17 @@ def due(quarter: str) -> date:
             raise ValueError(f"{quarter!r} is not a quarter")
 
 
-class Held(NamedTuple):
-    """A cache file: its name without the stamp, and the stamp, its ``dd_as_at_date``."""
+def held(directory: Path) -> dict[str, RawFile]:
+    """Every ``<name>_<stamp>.gz`` in ``directory``, by name; two files of one name is an error.
 
-    path: Path
-    name: str
-    as_at: datetime
-
-
-def held(directory: Path) -> dict[str, Held]:
-    """Every ``<name>_<stamp>.gz`` in ``directory``, by name; two files of one name is an error."""
-    found: dict[str, Held] = {}
+    The stamp is the file's ``as_at``, its rows' ``dd_as_at_date``.
+    """
+    found: dict[str, RawFile] = {}
     for path in sorted(directory.glob("*.gz")):
         name, _, stamped = path.name.removesuffix(".gz").rpartition("_")
         if name in found:
             raise ValueError(f"{directory}: {name} is held twice")
-        found[name] = Held(path, name, datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC))
+        found[name] = RawFile(path, datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC))
     return found
 
 
@@ -248,7 +243,7 @@ def csvs(into: Path) -> dict[Table, pl.DataFrame]:
     one nulls that the ``not null`` columns refuse.
     """
     parts: dict[Table, list[pl.DataFrame]] = defaultdict(list)
-    for name, (path, _, as_at) in held(into).items():
+    for name, (path, as_at) in held(into).items():
         if name == INDEX:
             continue
         kind: Table
@@ -293,34 +288,20 @@ def csvs(into: Path) -> dict[Table, pl.DataFrame]:
 
 
 def downloads(into: Path) -> pl.DataFrame:
-    """``annual_returns_downloads``: every link of the index page's ``details`` blocks."""
-    page: Held = held(into)[INDEX]
-    rows: list[tuple[int, str, str, str, date, datetime]] = []
-    for block in [
-        e
-        for e in _pages.parse(gzip.decompress(page.path.read_bytes())).walk()
-        if e.tag == "details"
-    ]:
-        register: str = _pages.one(block.kids("summary"), "index headings").words()
-        for a in [e for e in block.walk() if e.tag == "a"]:
-            rows.append(
-                (
-                    len(rows) + 1,
-                    register,
-                    a.words(),
-                    _pages.need(a.attrs.get("href") or None, "an index link"),
-                    page.as_at.date(),
-                    page.as_at,
-                )
-            )
+    """``annual_returns_downloads``: every link of the index page, in page order."""
+    page: RawFile = held(into)[INDEX]
+    rows: list[tuple[object, ...]] = [
+        (n, *link, page.as_at.date(), page.as_at)
+        for n, link in enumerate(_pages.downloads(gzip.decompress(page.path.read_bytes())), 1)
+    ]
     if not rows:
         raise ValueError(f"{page.path.name}: no links")
     return rows_frame("annual_returns_downloads", rows)
 
 
-type Take = Callable[[str, str], tuple[bytes, Held]]
+type Take = Callable[[str, str], tuple[bytes, RawFile]]
 """Reads one cache file of the run by directory and name, marking it read: ``register``'s."""
-type Page[T] = tuple[int, str | None, list[T], Held]
+type Page[T] = tuple[int, str | None, list[T], RawFile]
 """One page of a paged list: its number from 1, its counter, its rows and the file it came from."""
 
 
@@ -330,8 +311,8 @@ def lobbyist(
     """The rows of lobbyist ``i``: its profile, officers, current list and each earlier list.
 
     ``later`` names the later pages of its officers and current list in ``postbacks/``. Each
-    earlier list's quarter is the label of its link on ``quarters/<i>_000``, the page its
-    postbacks were sent from; each list's pages must chain from its first row to its total.
+    earlier list's quarter is the label of its link on the profile, the page its postbacks were
+    sent from; each list's pages must chain from its first row to its total.
     """
     rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
     body, page = take("lobbyists", i)
@@ -357,8 +338,7 @@ def lobbyist(
             lists[0][2].append((n, answer.displaying, answer.clients, held_as))
         else:
             raise ValueError(f"postbacks/{name}: a current list page, and {i} has no current list")
-    body, again = take("quarters", f"{i}_000")
-    for n, quarter in enumerate(_pages.lobbyist(body).earlier, 1):
+    for n, quarter in enumerate(profile.earlier, 1):
         pages: list[Page[_pages.Client]] = []
         while (name := f"{i}_{n:03}_{len(pages) + 1:03}") in quarters:
             body, held_as = take("quarters", name)
@@ -377,7 +357,7 @@ def lobbyist(
                     )
                 )
         if not pages:
-            raise ValueError(f"quarters/: no {i}_{n:03}_001, {quarter} on {again.path.name}")
+            raise ValueError(f"quarters/: no {i}_{n:03}_001, {quarter} on {page.path.name}")
         lists.append((n, quarter, pages))
     if [o[0] for o in officers] != list(range(1, len(officers) + 1)):
         raise ValueError(f"{i}: officer pages {[o[0] for o in officers]}")
@@ -402,21 +382,21 @@ def register(into: Path) -> dict[Table, pl.DataFrame]:
     The search listings give the ids; every id must have its files, every paged list must chain,
     and every file under the register's directories must be read, or it is a ``ValueError``.
     """
-    files: dict[str, dict[str, Held]] = {
+    files: dict[str, dict[str, RawFile]] = {
         d: held(into / d)
         for d in ("search", "lobbyists", "postbacks", "quarters", "clients", "withheld")
     }
     read: set[Path] = set()
 
-    def take(directory: str, name: str) -> tuple[bytes, Held]:
+    def take(directory: str, name: str) -> tuple[bytes, RawFile]:
         if (found := files[directory].get(name)) is None:
             raise ValueError(f"{into / directory}: no {name}_*.gz")
         read.add(found.path)
         return gzip.decompress(found.path.read_bytes()), found
 
     rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
-    ids: dict[Literal["lobbyists", "clients"], list[str]] = {}
-    listings: dict[Literal["lobbyists", "clients"], Table] = {
+    ids: dict[_pages.Listing, list[str]] = {}
+    listings: dict[_pages.Listing, Table] = {
         "lobbyists": "search_lobbyists",
         "clients": "search_clients",
     }
@@ -478,11 +458,10 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
     is a ``ValueError``. A PDF's effective date is its statement's, through ``asset_manager_id``.
     The session is in UTC, so a ``timestamptz`` reads back as ``Datetime("us", "UTC")``.
     """
-    files: dict[str, Held] = held(into / "accounts")
-    search: Held = files.pop("search")
-    pdfs: dict[str, Held] = {
-        k: f for k, f in files.items() if gzip.decompress(f.path.read_bytes())[:5] == b"%PDF-"
-    }
+    files: dict[str, RawFile] = held(into / "accounts")
+    search: RawFile = files.pop("search")
+    bodies: dict[str, bytes] = {k: gzip.decompress(f.path.read_bytes()) for k, f in files.items()}
+    pdfs: list[str] = [k for k, body in bodies.items() if body.startswith(b"%PDF-")]
     items: list[str] = [str(f.path) for k, f in files.items() if k not in pdfs]
     with duckdb.connect(config={"TimeZone": "UTC"}) as con:
         keys: set[tuple[str, ...]] = {
@@ -519,11 +498,13 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
             )
         )
     media: pl.DataFrame = pl.DataFrame(
-        [(k, gzip.decompress(f.path.read_bytes()), f.as_at) for k, f in pdfs.items()],
+        [(k, bodies[k], files[k].as_at) for k in pdfs],
         schema=[("id", pl.String()), ("content", pl.Binary()), ("as_at", DTYPES["as_at"])],
         orient="row",
     )
-    joined: pl.DataFrame = media.join(dated.unique(), on="id", how="inner", validate="1:1")
+    joined: pl.DataFrame = media.join(
+        dated.unique(), on="id", how="inner", validate="1:1", maintain_order="left"
+    )
     if joined.height != len(pdfs) or content.height != len(items) or not items:
         raise ValueError(
             f"{into / 'accounts'}: {len(items)} statements; {joined.height} of {len(pdfs)} PDFs "

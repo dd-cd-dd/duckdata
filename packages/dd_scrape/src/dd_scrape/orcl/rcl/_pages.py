@@ -46,6 +46,37 @@ FIXED: Final = frozenset(
 COUNTER: Final = re.compile(r"Displaying ([0-9]+)-([0-9]+) of ([0-9]+)\.|No records to display")
 """A list's counter as written: ``Displaying 21-33 of 33.``, or the empty list's sentence."""
 
+type Listing = Literal["lobbyists", "clients"]
+
+
+class Listed(NamedTuple):
+    """What tells one of the search's two listings, and its profiles, from the other's."""
+
+    tab: int
+    """``CLR_Search?tab=``."""
+    counter: str
+    """The search page counter's element id, after its form's."""
+    profile: str
+    """A profile's path and query on the site, before the 18-character id."""
+    title: bytes
+    """A profile's page title, as served."""
+
+
+LISTINGS: Final[dict[Listing, Listed]] = {
+    "lobbyists": Listed(
+        1,
+        "consultancySearchRecordCountTop",
+        "CLR_Public_Profile?id=",
+        b"<title>Office of the Registrar of Consultant Lobbyists -  Public Profile<",  # two spaces
+    ),
+    "clients": Listed(
+        2,
+        "clientSearchRecordCountTop",
+        "CLR_Client_Profile?Id=",
+        b"<title>Office of the Registrar of Consultant Lobbyists - Client Profile<",
+    ),
+}
+
 
 class Element(NamedTuple):
     """One element of a parsed page: its children are elements and text, in page order."""
@@ -213,6 +244,31 @@ def halves(scope: Element, stem: str) -> list[list[Element]]:
     return rows
 
 
+class Download(NamedTuple):
+    """One link of the index page ``CLR_Annual_Returns_Downloads``."""
+
+    register: str
+    """The heading of the link's block: ``The 2023 Register``."""
+    download: str
+    """``Whole year download`` or ``Quarter One (January-March 2023)``: the link's text."""
+    href: str
+
+
+def downloads(body: bytes) -> list[Download]:
+    """Every link of the index page's ``<details>`` blocks, in page order: a block is a year."""
+    return [
+        Download(
+            one(block.kids("summary"), "index headings").words(),
+            a.words(),
+            need(a.attrs.get("href") or None, "an index link"),
+        )
+        for block in parse(body).walk()
+        if block.tag == "details"
+        for a in block.walk()
+        if a.tag == "a"
+    ]
+
+
 class Officer(NamedTuple):
     row_no: int
     person: str
@@ -254,17 +310,14 @@ class SearchRow(NamedTuple):
     id: str
 
 
-def search(body: bytes, listing: Literal["lobbyists", "clients"]) -> tuple[str, list[SearchRow]]:
+def search(body: bytes, listing: Listing) -> tuple[str, list[SearchRow]]:
     """A search page of ``listing``: its top counter as written, and the rows it draws.
 
     Page 1 draws both listings; only ``listing``'s panel is read. A row is a name cell (wrapped in
     ``span.deactivated-account`` for a lobbyist that has ceased, an ``APPGDetails`` block for some
     clients) and a ``See Profile for <name>...`` link to the profile and its 18-character id.
     """
-    name, profile = {
-        "lobbyists": ("consultancySearchRecordCountTop", "/CLR_Public_Profile?id="),
-        "clients": ("clientSearchRecordCountTop", "/CLR_Client_Profile?Id="),
-    }[listing]
+    name, profile = LISTINGS[listing].counter, f"/{LISTINGS[listing].profile}"
     panel: Element = one(
         [
             e

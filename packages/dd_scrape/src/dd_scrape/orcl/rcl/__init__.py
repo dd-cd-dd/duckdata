@@ -1,17 +1,17 @@
 """The Register of Consultant Lobbyists into ``.cache/raw/orcl/rcl/<run>/``, then the lake.
 
-Through ``_source``: up to ``WORKERS`` requests in flight, each thread on its own session, the
-starts at least ``GAP_S`` apart across them all:
+Through ``_source``: up to ``WORKERS`` requests in flight, their starts at least ``GAP_S`` apart:
 
 - the bulk files: the index page ``CLR_Annual_Returns_Downloads``, every CSV it links on
   ``orcl.file.force.com`` (quarterly returns and yearly register files, 2023 on) and the current
-  register, at the top of the run directory;
+  register, at the top of the run directory. The 2015-2022 workbooks it links sit on
+  ``registrarofconsultantlobbyists.org.uk``, which answers 403: counted, never requested;
 - the Registrar's statements of accounts from GOV.UK, in ``accounts/`` (``_accounts``);
 - the search directory's pages of lobbyists and clients, in ``search/`` (``_register``);
 - every lobbyist profile and every client profile it links, in ``lobbyists/`` and ``clients/``,
-  the later pages of their paged tables in ``postbacks/`` and the ids that answer with the login
-  page in ``withheld/``;
-- every lobbyist's earlier client lists, one postback a quarter, in ``quarters/``.
+  the later pages of their paged tables in ``postbacks/``, each lobbyist's earlier client lists,
+  one postback a quarter, in ``quarters/`` and the ids that answer with the login page in
+  ``withheld/``.
 
 Once the run holds everything, ``_lake.land`` reads it whole into the 18 tables of
 ``incubator/V28__raw_orcl_rcl.sql`` and replaces them in one transaction. See
@@ -36,22 +36,21 @@ from loguru import logger
 from dd_scrape._run import CACHE_ROOT, RUN_STAMP, RawFile, Run
 from dd_scrape.orcl.rcl._accounts import accounts
 from dd_scrape.orcl.rcl._lake import land, migrated
-from dd_scrape.orcl.rcl._register import LISTINGS, Listing, profiles, quarters, search
+from dd_scrape.orcl.rcl._pages import LISTINGS, Download, Listing, downloads
+from dd_scrape.orcl.rcl._register import profiles, search
 from dd_scrape.orcl.rcl._source import (
     CURRENT,
     FILE_HOST,
     INDEX,
     SITE,
-    Link,
     Response,
     csv,
     each,
     hold,
-    links,
     request,
 )
 
-__all__ = ["app", "fetch", "links"]
+__all__ = ["app", "fetch"]
 
 app: Final = App(
     name="rcl",
@@ -59,6 +58,37 @@ app: Final = App(
     "directory, every lobbyist and client profile, and the Registrar's statements of accounts, "
     "into the cache and then lake.raw.orcl.rcl.",
 )
+
+
+def bulk(into: Path) -> None:
+    """Hold the index page, the current register and every CSV the index links on ``FILE_HOST``.
+
+    Each is one line on stdout. What a run that died among them left is deleted first, so the index
+    and its CSVs are of one moment. An index that links no ``FILE_HOST`` file, or names
+    ``FILE_HOST`` anywhere but in a link read, is a ``ValueError`` before anything is held: an
+    error page served with a 200, or a layout this would read as fewer files.
+    """
+    for stale in into.glob("*.gz"):
+        stale.unlink()
+    index: Response = request(f"{SITE}/{INDEX}")
+    found: list[Download] = downloads(index.body)
+    todo: list[Download] = [
+        Download("", "current register", f"{SITE}/{CURRENT}"),
+        *(link for link in found if link.href.startswith(FILE_HOST)),
+    ]
+    if len(todo) == 1 or len(todo) - 1 != index.body.count(FILE_HOST.encode()):
+        raise ValueError(
+            f"{INDEX}: {len(todo) - 1} links to {FILE_HOST} of "
+            f"{index.body.count(FILE_HOST.encode())} mentions: not the page this reads"
+        )
+    raw: RawFile = hold(into, INDEX, index)
+    print(f"{raw.path.name:<55} {raw.path.stat().st_size:>10,} B  index page", flush=True)
+    logger.info(
+        f"{len(found)} file links, {len(todo) - 1} on {FILE_HOST}; the rest are on a host that "
+        "answers 403, not requested"
+    )
+    for text, raw in each(todo, lambda link: (link.download, csv(link.href, into))):
+        print(f"{raw.path.name:<55} {raw.path.stat().st_size:>10,} B  {text}", flush=True)
 
 
 @app.command(name="fetch")
@@ -69,10 +99,10 @@ def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     replaced in one transaction.
 
     Up to 8 requests in flight, at most 10 started a second: about 25 minutes, estimated (5.3 hours
-    one at a time). On 2026-12-21 13,893 requests, 575 MB gzipped, nearly all of it the 6,237
-    client profiles and the lobbyists' 6,716 earlier client list pages. The 2015-2022 workbooks
-    the index links are on a host that answers 403: counted, never requested. Every run asks for
-    everything again: no page states when it last changed.
+    one at a time). On 2026-12-21 the register took 13,577 requests, 562 MB gzipped, nearly all of
+    it the 6,237 client profiles and the lobbyists' 6,716 earlier client list pages. The 2015-2022
+    workbooks the index links are on a host that answers 403: counted, never requested. Every run
+    asks for everything again: no page states when it last changed.
 
     The lake must be migrated through V28; that is checked before the first request. Once the run
     holds everything it is read whole (about 30 s) and its 18 tables written in one transaction:
@@ -110,53 +140,23 @@ def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
         run = Run(datetime.strptime(latest, RUN_STAMP).replace(tzinfo=UTC), cache)
     into: Path = run.dir("orcl.rcl")
     logger.info(f"run directory {into}")
-    step: str = "the lake"
     try:
         migrated()
-        step = "index page"
         into.mkdir(parents=True, exist_ok=resume)  # two new runs in one second must not share it
         if not (into / "search").exists():
-            for stale in into.glob("*.gz"):
-                stale.unlink()  # the bulk files of a run that died among them
-            resp: Response = request(f"{SITE}/{INDEX}")
-            found: list[Link] = links(resp.body.decode())
-            raw: RawFile = hold(into, INDEX, resp)
-            print(f"{raw.path.name:<55} {raw.path.stat().st_size:>10,} B  {step}", flush=True)
-            todo: list[Link] = [Link("current register", f"{SITE}/{CURRENT}")] + [
-                link for link in found if link.href.startswith(FILE_HOST)
-            ]
-            logger.info(
-                f"{len(found)} file links, {len(todo) - 1} on {FILE_HOST}; the rest are "
-                "on a host that answers 403, not requested"
-            )
-            step = "bulk CSVs"
-            for text, raw in each(todo, lambda link: (link.text, csv(link.href, into))):
-                print(f"{raw.path.name:<55} {raw.path.stat().st_size:>10,} B  {text}", flush=True)
+            bulk(into)
             (into / "search").mkdir()  # the bulk files are complete: --resume keeps them
-        step = "statements of accounts"
         print(f"{len(accounts(into)):>6} statements of accounts in {into / 'accounts'}", flush=True)
-        step = "search"
-        found_ids: dict[Listing, list[str]] = dict(
+        ids: dict[Listing, list[str]] = dict(
             each(LISTINGS, lambda listing: (listing, search(listing, into)))
         )
         for listing in LISTINGS:
-            ids: list[str] = found_ids[listing]
-            step = f"{listing}' profiles"
-            asked, withheld = profiles(listing, ids, into)
+            asked, withheld = profiles(listing, ids[listing], into)
             print(
-                f"{len(ids):>6} {listing}' profiles in {into / listing} ({asked:,} asked now, "
-                f"{withheld:,} of them withheld)",
+                f"{len(ids[listing]):>6} {listing}' profiles in {into / listing} ({asked:,} asked "
+                f"now, {withheld:,} of them withheld)",
                 flush=True,
             )
-            if listing == "lobbyists":
-                step = "lobbyists' earlier client lists"
-                asked = quarters(ids, into)
-                print(
-                    f"{len(ids):>6} lobbyists' earlier client lists in {into / 'quarters'} "
-                    f"({asked:,} asked now)",
-                    flush=True,
-                )
-        step = "landing"
         logger.info(f"{sum(1 for _ in into.rglob('*.gz')):,} files in {into}: landing them")
         for name, rows in land(run).items():
             print(f"{'lake.raw.orcl.rcl.' + name:<50}{rows:>10,} rows", flush=True)
@@ -167,7 +167,4 @@ def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
         pl.exceptions.PolarsError,
         KeyboardInterrupt,
     ) as e:  # niquests' errors are OSErrors
-        sys.exit(
-            f"stopped at {step}: {e!r}\nnothing landed: continue {into} with --resume once the "
-            "cause is known"
-        )
+        sys.exit(f"{e!r}\nnothing landed: continue {into} with --resume once the cause is known")

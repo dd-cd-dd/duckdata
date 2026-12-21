@@ -66,9 +66,7 @@ def test_request_retries_a_cut_page_and_any_5xx(
         {"Content-Type": "text/html;charset=UTF-8", "Date": "Mon, 21 Dec 2026 08:00:00 GMT"},
         body,
     )
-    monkeypatch.setitem(
-        _source.SESSIONS.session.adapters, "https://", _common.SESSION.adapters["https://"]
-    )
+    monkeypatch.setitem(_source.SESSION.adapters, "https://", _common.SESSION.adapters["https://"])
     pace: _source.Pace = _source.Pace()
     held: list[float] = []
 

@@ -1,15 +1,11 @@
 """The requests every part of the RCL fetch makes, and the one way a response is held in the cache.
 
-``request`` sends one GET or POST through the calling thread's session, when ``PACE`` lets it
-start, retried by ``RETRY``, and returns only a 200. ``each`` runs work on ``WORKERS`` threads, so
-that many requests are in flight at once. ``hold`` writes a body gzipped to
-``<dir>/<name>_<as-at>.gz``. ``csv`` is the pair for a bulk CSV, named by the response; ``take`` for
-a page a rerun must not ask for twice: the body held under its name, else requested, checked, held.
-
-The bulk files come from the index page ``CLR_Annual_Returns_Downloads``: every link on
-``orcl.file.force.com`` (2023 on, CSVs) is fetched; the 2015-2022 workbooks sit on
-``registrarofconsultantlobbyists.org.uk``, which answers 403, so they are counted, never requested.
-See ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
+``request`` sends one GET or POST through ``SESSION``, when ``PACE`` lets it start, retried by
+``RETRY``, and returns only a 200. ``each`` runs work on ``WORKERS`` threads, so that many requests
+are in flight at once. ``hold`` writes a body gzipped to ``<dir>/<name>_<as-at>.gz``. ``csv`` is
+the pair for a bulk CSV, named by the response; ``take`` for a page a rerun must not ask for twice:
+the body held under its name, else requested, checked, held. See
+``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
 """
 
 import glob
@@ -47,27 +43,18 @@ CURRENT: Final = "bg_CurrentYearsRegister"
 FILE_HOST: Final = "https://orcl.file.force.com/"
 """The host of the bulk CSVs: the only index links fetched."""
 WORKERS: Final = 8
-"""Threads ``each`` runs work on, each with its own session: at most this many requests in flight.
-The source states no limit (``robots.txt`` allows all, no ``Crawl-delay``)."""
+"""Threads ``each`` runs work on: at most this many requests in flight, within ``SESSION``'s pool
+of 10 connections a host. The source states no limit (``robots.txt`` allows all, no
+``Crawl-delay``)."""
 GAP_S: Final = 0.1
 MAX_GAP_S: Final = 4.0
 """Seconds between two request starts, at least, across every thread, retries included: at most 10
 a second, whatever the source's speed. ``PACE`` doubles the gap each time the source pushes back,
 up to ``MAX_GAP_S``."""
 
-_LINK: Final = re.compile(r'<a href="(?P<href>[^"]*)">(?P<text>[^<]*)</a>')
 CSV_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*\.csv")
 """A ``Content-Disposition`` file name, percent-decoded, safe as a path component: ``Quarter One
 2026.csv``, ``2025 yearly report.csv``, ``ORCL-CurrentRegister2026.csv``."""
-
-
-class Link(NamedTuple):
-    """One file link of the index page, as written there."""
-
-    text: str
-    """``Whole year download`` or ``Quarter One (January-March 2023)``: the page's own label."""
-    href: str
-    """The ``href`` verbatim (the page writes ``&`` bare, never ``&amp;``)."""
 
 
 class Response(NamedTuple):
@@ -84,45 +71,16 @@ class Response(NamedTuple):
     """The ``Content-Disposition`` file name, percent-decoded, ``""`` where none is sent."""
 
 
-def links(page: str) -> list[Link]:
-    """Every file link of the index page, in page order: what is on ``FILE_HOST`` and what is not.
-
-    A file link is one whose text is ``Whole year download`` or starts ``Quarter``. A page that does
-    not end in ``</html>``, links no ``FILE_HOST`` file, or names ``FILE_HOST`` anywhere but in such
-    a link is a ``ValueError``: cut short, an error page served with a 200, or a layout this would
-    read as fewer files.
-    """
-    found: list[Link] = [
-        Link(m["text"], m["href"])
-        for m in _LINK.finditer(page)
-        if m["text"] == "Whole year download" or m["text"].startswith("Quarter ")
-    ]
-    fetched: int = sum(link.href.startswith(FILE_HOST) for link in found)
-    if not fetched or fetched != page.count(FILE_HOST) or not page.rstrip().endswith("</html>"):
-        raise ValueError(
-            f"{INDEX}: {fetched} file links on {FILE_HOST} of {page.count(FILE_HOST)} mentions, "
-            f"ends {page[-40:]!r}: not the page this reads"
-        )
-    return found
-
-
-class Sessions(threading.local):
-    """One keep-alive session per thread for every host, with niquests' own User-Agent.
-
-    Nothing names us. Its cookie jar carries the register's cookies from a page to its postbacks,
-    which the thread that fetched the page sends. niquests' default of no retries is kept, as its
-    first would be immediate and skip ``PACE``: ``RETRY`` repeats the whole ``request`` instead.
-    """
-
-    def __init__(self) -> None:
-        self.session: niquests.Session = niquests.Session(
-            headers={"Accept-Encoding": "identity"},
-            timeout=90.0,
-            hooks={"pre_request": [lambda req: logger.debug(f"{req.method} {req.url}")]},
-        )
-
-
-SESSIONS: Final = Sessions()
+SESSION: Final = niquests.Session(
+    headers={"Accept-Encoding": "identity"},
+    timeout=90.0,
+    hooks={"pre_request": [lambda req: logger.debug(f"{req.method} {req.url}")]},
+)
+"""One keep-alive session for every host and thread (a niquests session is thread-safe), with
+niquests' own User-Agent: nothing names us. A postback needs no session of its own: the page's
+state travels in its ``ViewState`` fields, and the register's cookies (a consent policy and a
+``BrowserId``) are the same for every page. niquests' default of no retries is kept, as its first
+would be immediate and skip ``PACE``: ``RETRY`` repeats the whole ``request`` instead."""
 
 
 @attrs.define
@@ -141,7 +99,7 @@ class Pace:
     stop: threading.Event = attrs.field(factory=threading.Event)
 
     def start(self, url: str) -> None:
-        """Return when a request to ``url`` may start; a ``StoppedError`` once ``stop`` is set."""
+        """Return when a request to ``url`` may start; an ``OSError`` once ``stop`` is set."""
         while True:
             with self.lock:
                 now: float = time.monotonic()
@@ -150,7 +108,7 @@ class Pace:
                     return
                 at: float = self.next
             if self.stop.wait(max(at - now, 0.0)):
-                raise StoppedError(f"{url}: not asked, the run stopped")
+                raise OSError(f"{url}: not asked, the run stopped")
 
     def slow(self, pause: float, why: str) -> None:
         """Double ``gap`` and hold every request ``pause`` seconds from now, logging ``why``."""
@@ -163,41 +121,21 @@ class Pace:
 PACE: Final = Pace()
 
 
-class StoppedError(OSError):
-    """A request not sent because the run stopped: another failed, or Ctrl-C."""
-
-
 def each[T, R](items: Iterable[T], work: Callable[[T], R]) -> Iterator[R]:
     """``work`` on every item, ``WORKERS`` threads at once; each result as it is done.
 
-    The first exception, Ctrl-C among them, sets ``PACE.stop``: no further request starts, the work
-    not begun is dropped, what is in flight finishes or fails, and that first exception is raised,
-    not the ``StoppedError`` of a request it kept from starting.
+    The first exception, Ctrl-C among them, sets ``PACE.stop`` and is raised: no further request
+    starts, the work not begun is dropped and what is in flight ends at its next request.
     """
-    failed: list[BaseException] = []
-
-    def guarded(item: T) -> R:
-        try:
-            return work(item)
-        except StoppedError:
-            raise
-        except BaseException as e:
-            failed.append(e)
-            PACE.stop.set()
-            raise
-
     with ThreadPoolExecutor(WORKERS) as pool:
-        running: set[Future[R]] = {pool.submit(guarded, item) for item in items}
+        running: set[Future[R]] = {pool.submit(work, item) for item in items}
         try:
             while running:  # the timeout lets Ctrl-C in while every worker is busy
                 done, running = wait(running, timeout=1, return_when=FIRST_COMPLETED)
                 yield from (f.result() for f in done)
-        except BaseException as e:
+        except BaseException:
             PACE.stop.set()
-            for f in running:
-                f.cancel()
-            if isinstance(e, StoppedError) and failed:
-                raise failed[0] from None
+            pool.shutdown(cancel_futures=True)
             raise
 
 
@@ -272,11 +210,10 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     repeated by ``RETRY``.
     """
     PACE.start(url)
-    session: niquests.Session = SESSIONS.session
     resp: niquests.Response = (
-        session.get(url, allow_redirects=False)
+        SESSION.get(url, allow_redirects=False)
         if form is None
-        else session.post(url, data=dict(form), allow_redirects=False)
+        else SESSION.post(url, data=dict(form), allow_redirects=False)
     )
     match resp.headers.get("Last-Modified") or resp.headers.get("Date"):
         case None:
@@ -296,29 +233,20 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     named: re.Match[str] | None = re.search(
         r'filename="?([^";]+)"?', resp.headers.get("Content-Disposition") or ""
     )
-    return Response(
-        body,
-        as_at,
-        kind,
-        unquote(named[1]) if named else "",
-    )
+    return Response(body, as_at, kind, unquote(named[1]) if named else "")
 
 
 def hold(into: Path, name: str, resp: Response) -> RawFile:
-    """Write ``resp.body`` gzipped (level 1, mtime ``as_at``) to ``into/<name>_<as_at stamp>.gz``.
+    """Write ``resp.body`` gzipped (level 1) to ``into/<name>_<as_at stamp>.gz``.
 
-    Written as ``.part`` and linked to its name once whole, never over an existing file, so a file
-    that exists is complete. ``name`` may hold one ``/``: the sub-directory is made.
+    Written as ``.part`` and renamed once whole, so a file that exists is complete. ``name`` may
+    hold one ``/``: the sub-directory is made.
     """
     dest: Path = into / f"{name}_{resp.as_at:{RUN_STAMP}}.gz"
     dest.parent.mkdir(exist_ok=True)
     part: Path = dest.with_name(f"{dest.name}.part")
-    try:
-        with part.open("xb") as raw, gzip.GzipFile("", "wb", 1, raw, resp.as_at.timestamp()) as gz:
-            gz.write(resp.body)
-        dest.hardlink_to(part)
-    finally:
-        part.unlink(missing_ok=True)
+    part.write_bytes(gzip.compress(resp.body, 1))
+    part.replace(dest)
     return RawFile(dest, resp.as_at)
 
 
