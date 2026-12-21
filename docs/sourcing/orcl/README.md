@@ -1,14 +1,14 @@
 # ORCL: Office of the Registrar of Consultant Lobbyists
 
-The Registrar (<https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists>) keeps the United Kingdom's statutory register of consultant lobbyists. We collect nothing from it yet.
+The Registrar (<https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists>) keeps the United Kingdom's statutory register of consultant lobbyists. `dd-scrape orcl rcl fetch` downloads the register into the cache; nothing is in the lake yet.
 
-Access, observed 2026-12-20: no account or key. The register on `orcl.my.site.com` returned 200 to curl; the main site, `registrarofconsultantlobbyists.org.uk`, returned 403 on every path tried.
+Access, observed 2026-12-20 and rechecked 2026-12-21: no account or key. The register on `orcl.my.site.com` returned 200 to curl; the main site, `registrarofconsultantlobbyists.org.uk`, returned 403 on every path tried.
 
-## Datasets researched, not collected
+## Datasets cached, not in the lake
 
 | Dataset | Sourcing file | Lake tables |
 |---|---|---|
-| Register of Consultant Lobbyists | [RCL_register_of_consultant_lobbyists.md](RCL_register_of_consultant_lobbyists.md) | None |
+| Register of Consultant Lobbyists | [RCL_register_of_consultant_lobbyists.md](RCL_register_of_consultant_lobbyists.md) | None yet (`duckdata.raw.orcl.rcl`) |
 
 ## Discovering more
 

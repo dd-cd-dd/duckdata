@@ -4,7 +4,7 @@ from typing import Final
 
 from cyclopts import App, Parameter
 
-from dd_scrape import bls, fanniemae, ffiec, fred
+from dd_scrape import bls, fanniemae, ffiec, fred, orcl
 
 app: Final = App(
     name="dd-scrape",
@@ -13,10 +13,12 @@ app: Final = App(
     "into lake.raw.ffiec.hmda, Fannie Mae's Single-Family Loan Performance quarter files "
     "(fanniemae sflp) into lake.raw.fanniemae.sflp, and FRED's catalog of releases, sources, "
     "categories and series (fred catalog) into lake.raw.fred.catalog and its series with every "
-    "revision (fred series) into lake.raw.fred.series.",
+    "revision (fred series) into lake.raw.fred.series; the UK Register of Consultant Lobbyists "
+    "(orcl rcl: bulk files, search directory and profiles) into the cache only, for now.",
     default_parameter=Parameter(negative_iterable=(), negative_bool=()),
 )
 app.command(bls.app)
 app.command(fanniemae.app)
 app.command(ffiec.app)
 app.command(fred.app)
+app.command(orcl.app)

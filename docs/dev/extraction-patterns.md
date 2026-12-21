@@ -84,6 +84,20 @@ scraper where a row says `fred.series`); the measurements are in [requests.md](.
 | Skipping a series FRED has not updated (`If-Modified-Since`, or `Last-Modified` against the lake's `dd_as_at_date`) | Not done (`fred.series`) | `Last-Modified` of `series` and `series/observations` equalled the series' `last_updated` on 9 of 11 series compared, and `If-Modified-Since` gave a 304 with no body (one series; whether a 304 counts against the budget is unverified). |
 | A polars `DataFrame` registered with DuckDB as such | Rejected | DuckDB reads it through pyarrow, which production does not install: register `frame.lazy().collect_batches(lazy=True)` |
 
+## Crawling a server-rendered site
+
+For a site with no export or API, only HTML pages (`dd_scrape.orcl.rcl`: the Register of Consultant Lobbyists, a
+Salesforce Visualforce site); the measurements are in its [sourcing file](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md).
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| A paged table walked by replaying its own postback: the page's `ViewState` fields, `AJAXREQUEST=_viewRoot`, the form id and the id of its `Next` link, POSTed in the session that fetched the page | Used | The site's only route to page 2 on. Each answer is that table's panel with a fresh `ViewState` (about 210 KB each way on the search) |
+| Each walk checked to chain on the table's counter (`Displaying 51-100 of 6400.`: each page starts where the last ended, the last ends at the total) | Used | A regex that matched the `Previous` link replayed page 1 with a 200 and no error (live, the second postback) |
+| Ids taken from the site's own listing, never counted out | Used | An unknown Salesforce id answers 200 with the login page; a listed one can redirect to it, and is held as such (`withheld/`) |
+| One file per page, held under its id; the pages of a profile's cut tables held before the profile itself, so a profile held is complete; a file that exists is never fetched again (`--resume`) | Used | A crawl of hours must survive a crash, as FRED's does. A listing (the search) is walked whole before any page is held |
+| One request at a time, 1 s before each | Used | No stated limit. About 1.5 s a request in all; no limit or challenge met |
+| A lobbyist's earlier quarters through its profile, one postback each, on top of one GET per client profile | Used | Each client profile holds every quarter in one GET, but only for clients the search links: 116 of the 1,341 names on the lobbyists' July-September 2026 lists had no client profile of that name |
+
 ## Reading
 
 | Pattern | Status | Why, and what was observed |
