@@ -8,9 +8,10 @@ migration creates, and caches its downloads under ``.cache/raw/<source>/<dataset
 ``dd_scrape.fanniemae`` for Fannie Mae's Single-Family Loan Performance files,
 ``dd_scrape.fanniemae.sflp``; ``dd_scrape.ffiec`` for HMDA's national LAR and TS files,
 ``dd_scrape.ffiec.hmda``; ``dd_scrape.fred`` for FRED's catalog, ``dd_scrape.fred.catalog``, and
-all it holds about a series, ``dd_scrape.fred.series``) that also defines its own cyclopts sub-app
-(``bls.app``, ``fanniemae.app``, ``ffiec.app``, ``fred.app``); ``dd_scrape.cli`` is the thin root
-app they are registered on.
+all it holds about a series, ``dd_scrape.fred.series``; ``dd_scrape.ukec`` for the Electoral
+Commission's political finance database, ``dd_scrape.ukec.pef``) that
+also defines its own cyclopts sub-app (``bls.app``, ``fanniemae.app``, ``ffiec.app``,
+``fred.app``, ``ukec.app``); ``dd_scrape.cli`` is the thin root app they are registered on.
 """
 
 from dd_scrape.cli import app

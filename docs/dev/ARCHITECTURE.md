@@ -43,7 +43,7 @@ flowchart LR
 The same shape for every dataset; OEWS is the example. The datasets that exist are the members of
 `duckdata.DataSet`, and each producer's sourcing README
 ([bls](../sourcing/bls/README.md), [fanniemae](../sourcing/fanniemae/README.md),
-[ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md)) lists their tables.
+[ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md), [ukec](../sourcing/ukec/README.md)) lists their tables.
 
 ```mermaid
 flowchart LR
@@ -212,6 +212,8 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
   America/Chicago stored as UTC, or FRED's `Last-Modified` where ALFRED holds none (the row's
   `as_at_basis` says which). The raw table keeps the API's timestamp; the clean table dates each
   value by its own vintage ([clean_tables.md](../knowledge-base/fred/series/clean_tables.md)).
+  The fallback, where a source sends no `Last-Modified` and states no modification time in the
+  data (`raw.ukec.pef`): the response's `Date`, the time of the download.
 - **`dd_sourced_at`**: when we started to fetch the batch: the start of the run that downloaded
   the row, whole UTC seconds, which is also the stamp of the run's cache directories (see
   "Cache"). A file skipped as unchanged keeps the `dd_sourced_at` of the run that downloaded it. It
@@ -242,7 +244,7 @@ observation by and its availability is the `realtime_start` column
 ([as_at_dates.md](../knowledge-base/fred/series/as_at_dates.md)).
 
 Each dataset has exactly one rule, cited in the final table of its sourcing file. The rules take
-four shapes:
+five shapes:
 
 | Kind of row | Rule | Example |
 |---|---|---|
@@ -250,6 +252,7 @@ four shapes:
 | a yearly file whose name carries the period (an OEWS workbook) | a constant per file, from its name | `oe.oesm24all` -> `2025-04-01` |
 | any file with no period | the UTC date of `dd_as_at_date` | `ce.period` -> `2019-11-01` |
 | an observation of a source that keeps its own vintages (`raw.fred.series.observations`, and `data.fred.series.observations` unchanged: `= date`) | the observation's own date: the period, with no lag | `GDP` `2026-07-01` -> `2026-07-01`; `SP500` `2026-12-03` -> `2026-12-03` |
+| a row the source stamps with its own publication date (`raw.ukec.pef`) | that date in the source's time zone, with no lag; where the stamp is null or a placeholder, the date the row was reported to the source, then the end of its reporting period; a registration's approval date. Not nominal: the source restamps some old rows, which moves them | `/Date(1782860400000)/`, 2026-06-30 23:00 UTC -> `2026-07-01` |
 
 `dd_scrape.bls.effective_date(name, as_at)` derives it for every BLS file from the shape of the
 file name; a source with one rule for all its files (HMDA) passes the constant in its own sink.
@@ -271,6 +274,7 @@ What follows is the same for every dataset:
   `raw.fred.series` and `data.fred.series`: a FRED run, and
   a `--resume` of it, keeps its start as `dd_sourced_at` for responses fetched hours or days
   later, which carry a later `Last-Modified` or vintage, and raw never restamps a held value;
+  and in `raw.ukec.pef`, whose `dd_as_at_date` is the time of each download, after the run's start;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
   raw snapshot it read);
   on a no-period table
@@ -279,7 +283,8 @@ What follows is the same for every dataset:
   `raw.fred.series.observations` and `data.fred.series.observations`, dated by FRED's own day: day
   1 for a month, quarter, half or year, the last day of a month for a fiscal year, which FRED dates
   at its end, any day of a daily, weekly or biweekly series; and so in `data.fred.series.series`,
-  whose `dd_effective_date` is the max over the series' observations).
+  whose `dd_effective_date` is the max over the series' observations; nor in `raw.ukec.pef`, dated
+  by the day of publication, report or registration).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
   its release, and old files are restamped years later.
 
