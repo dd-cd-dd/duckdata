@@ -26,6 +26,7 @@ from urllib3.response import HTTPResponse
 
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, series
+from duckdata import SOURCED_AT, current
 
 type Lake = Callable[[str], pl.DataFrame]
 type Item = dict[str, object]
@@ -122,6 +123,9 @@ class Fred(HTTPAdapter):
         self.revised: dict[str, list[Version]] = {"REVISED": REVISED.copy()}
         self.snap: dict[str, list[tuple[str, str]]] = {"SNAP": SNAP.copy()}
         self.tags: dict[str, list[Item]] = {sid: tags.copy() for sid, tags in TAGS.items()}
+        self.generated: str = "Fri, 04 Dec 2026 23:59:59"
+        """The ``Last-Modified`` of a response with no ``last_updated`` behind it (release, tags,
+        vintage dates): about when FRED generated it, so it moves from pull to pull."""
 
     def answer(self, endpoint: str, sid: str, start: str, end: str) -> tuple[str, list[object]]:
         """The name and the whole list of a 200; ``BadRequestError`` for a 400."""
@@ -182,7 +186,7 @@ class Fred(HTTPAdapter):
         asked = dict(parse_qsl(query))
         start, end = asked.get("realtime_start", ""), asked.get("realtime_end", "")
         updated = endpoint in ("series", "series/observations")
-        modified = f"{'Thu, 03 Dec 2026 21:16:36' if updated else 'Fri, 04 Dec 2026 23:59:59'} GMT"
+        modified = f"{'Thu, 03 Dec 2026 21:16:36' if updated else self.generated} GMT"
         status, headers = 200, {"Last-Modified": modified}
         doc: Item = {"realtime_start": start or TODAY, "realtime_end": end or TODAY}
         try:
@@ -248,39 +252,58 @@ def served(fred: Fred) -> Held:
 def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
     fred: Fred, lake: Lake, tmp_path: Path
 ) -> None:
+    """observations gains the rows it lacks; series, release and tags gain a series' pull unless
+    they hold one with its Last-Modified, and readers take the latest pull."""
     ids = ["REVISED", "SNAP"]
-    first, second, third = (Run(datetime(2026, 12, s, tzinfo=UTC), tmp_path) for s in (4, 5, 6))
+    first, second, third, fourth = (
+        Run(datetime(2026, 12, s, tzinfo=UTC), tmp_path) for s in (4, 5, 6, 7)
+    )
 
-    def pull(run: Run) -> dict[series.Table, int]:
+    def pull(run: Run, *, force: bool = False) -> dict[series.Table, int]:
         run.dir("fred.series").mkdir(parents=True, exist_ok=True)
         roots = [series.Request("vintagedates", i) for i in ids]
         _api.crawl(KEY, run.dir("fred.series"), roots, series.fetch)
-        return series.land(run, ids)
+        return series.land(run, ids, force=force)
+
+    def read(name: str) -> pl.DataFrame:
+        target: str = f"lake.raw.fred.series.{name}"
+        return lake(f"from {target} where {current(target)}")
 
     assert pull(first) == ROWS
     everything = served(fred)
     # FRED revises one month in a new vintage and publishes the next; where it keeps no vintage
-    # it corrects a day, adds one and stops serving the oldest; and it drops a tag
+    # it corrects a day, adds one and stops serving the oldest; and it drops a tag. The series'
+    # metadata is not updated (its Last-Modified stays); release and tags are generated anew
     fred.revised["REVISED"] += [
         ("2020-04-01", "2020-06-10", "5.5"),
         ("2020-05-01", "2020-06-10", "6"),
     ]
     fred.snap["SNAP"] = [("2026-12-01", "."), ("2026-12-02", "11.5"), *SNAP[3:], (TODAY, "12")]
     del fred.tags["REVISED"][0]
-    assert pull(second) == {**ROWS, "observations": 4, "tags": 3}
+    fred.generated = "Sat, 05 Dec 2026 23:59:59"
+    assert pull(second) == {**ROWS, "observations": 4, "series": 0, "tags": 3}
     assert observations(lake) == everything | served(fred)
-    assert pull(second) == {**ROWS, "observations": 0, "tags": 3}  # landing twice adds nothing
-    assert landed(lake) == {**ROWS, "observations": 17, "tags": 3}
-    stamps = lake("select distinct dd_sourced_at from lake.raw.fred.series.tags")
-    assert stamps.item() == second.sourced_at
+    assert pull(second) == dict.fromkeys(ROWS, 0)  # landing a run twice adds nothing
+    assert landed(lake) == {"observations": 17, "series": 3, "release": 6, "tags": 7}
+    # nothing deleted: readers take each series' latest pull
+    assert read("tags").select("series_id", "name", SOURCED_AT).sort("name").rows() == [
+        ("SNAP", "copyrighted: pre-approval required", second.sourced_at),
+        ("REVISED", "public domain: citation requested", second.sourced_at),
+        ("REVISED", "usa", second.sourced_at),
+    ]
+    assert read("series").select(SOURCED_AT).unique().item() == first.sourced_at
     assert lake(
         "select value, dd_sourced_at from lake.raw.fred.series.observations "
         "where series_id = 'SNAP' and date = '2026-12-02' order by all"
     ).rows() == [("11", first.sourced_at), ("11.5", second.sourced_at)]
     # a value that goes back to one it held is a row again: the latest sourced is the one to read
     fred.snap["SNAP"][1] = ("2026-12-02", "11")
-    assert pull(third) == {**ROWS, "observations": 1, "tags": 3}
+    assert pull(third) == {"observations": 1, "series": 0, "release": 0, "tags": 0}
     assert lake(
         "select arg_max(value, dd_sourced_at), count(*) from lake.raw.fred.series.observations "
         "where series_id = 'SNAP' and date = '2026-12-02'"
     ).rows() == [("11", 3)]
+    # forced: a second copy of every series' pull the lake holds, the one readers then take
+    assert pull(fourth, force=True) == {**ROWS, "observations": 0, "tags": 3}
+    assert read("series").select(SOURCED_AT).unique().item() == fourth.sourced_at
+    assert read("tags").height == 3
