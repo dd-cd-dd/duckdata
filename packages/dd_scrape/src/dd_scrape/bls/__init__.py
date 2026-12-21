@@ -42,11 +42,11 @@ from dd_scrape.bls._common import (
     file_schema,
     file_url,
     is_data_file,
-    raw_table_as_at,
-    replace_raw_table,
+    raw_table_uploads,
     served_modified,
+    sink_raw_table,
     store_raw,
-    table_as_at,
+    table_uploads,
 )
 from dd_scrape.bls._oews import OE
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
@@ -86,12 +86,12 @@ __all__ = [
     "is_data_file",
     "oews",
     "qcew",
-    "raw_table_as_at",
-    "replace_raw_table",
+    "raw_table_uploads",
     "served_modified",
+    "sink_raw_table",
     "stamp",
     "store_raw",
-    "table_as_at",
+    "table_uploads",
 ]
 
 app: Final = App(
@@ -215,21 +215,24 @@ def fetch(
 
     Files are fetched one at a time. Each database has its own schema: oe -> lake.raw.bls.oews, ce
     -> lake.raw.bls.ces, sm -> lake.raw.bls.sae, qcew -> lake.raw.bls.qcew. An oe, ce or sm file
-    replaces its own table, named by the file name after its first dot (oe.data.1.AllData ->
+    lands in its own table, named by the file name after its first dot (oe.data.1.AllData ->
     lake.raw.bls.oews.data_1_alldata; an OEWS history workbook, every cell as text, oe.oesm19all
-    -> lake.raw.bls.oews.oesm19all); a qcew file replaces its own rows of the table its schema
-    shares (qcew.2024_qtrly_singlefile -> lake.raw.bls.qcew.qtrly_singlefile, partitioned by
-    filename). Every row ends with three lineage columns, never null:
+    -> lake.raw.bls.oews.oesm19all); a qcew file lands in the table its schema shares
+    (qcew.2024_qtrly_singlefile -> lake.raw.bls.qcew.qtrly_singlefile, partitioned by
+    filename). Nothing is deleted: a new upload of a file lands beside the ones the table holds,
+    and readers take the current one (the latest dd_as_at_date, then the latest dd_sourced_at;
+    duckdata.current). Every row ends with three lineage columns, never null:
     dd_effective_date, the first day of the month BLS schedules the row's first release in (a CES
     month the month after, an OEWS May the next April, a QCEW quarter five to six months after it
     ends; the date of the file's Last-Modified for a file with no period, such as a code list);
-    dd_as_at_date, the file's Last-Modified; and dd_sourced_at, the run's start. A file whose rows
-    in the lake already carry the Last-Modified BLS serves now is unchanged: one HEAD, no download,
-    no sink (--force downloads it anyway), so a rerun after a run that died fetches only what the
-    lake lacks. Each file is one line on stdout as it lands (name, downloaded | unchanged, its
-    dd_as_at_date, bytes, rows, table); the run directories and each request are logged (stderr). A
-    file that fails (HTTP, network, parse, lake) is logged and skipped; the exit status is 1 if
-    any failed.
+    dd_as_at_date, the file's Last-Modified; and dd_sourced_at, the run's start. A file the lake
+    already holds an upload of with the Last-Modified BLS serves now is unchanged: one HEAD, no
+    download, no sink (--force downloads and lands it anyway, a second copy of that upload that
+    readers then take), so a rerun after a run that died fetches only what the lake lacks. A run
+    lands a file at most once, so a name given twice is fetched once. Each file is one line on
+    stdout as it lands (name, downloaded | unchanged, its dd_as_at_date, bytes, rows, table); the
+    run directories and each request are logged (stderr). A file that fails (HTTP, network, parse,
+    lake) is logged and skipped; the exit status is 1 if any failed.
 
     Run from the repo root: the lake is ducklake:postgres: with its data under
     duckdata/, and must already be migrated (`incubate init && incubate migrate`): V1 creates
@@ -253,13 +256,13 @@ def fetch(
     year
         Fetch only this year of qcew: its data files the download page lists
         (qcew.YYYY_annual_singlefile then qcew.YYYY_qtrly_singlefile; the current year has no
-        annual until its Q4 lands), each replacing its own rows as usual. Repeat for several
-        years. Instead of names and --db, not with names.
+        annual until its Q4 lands), each landed as usual. Repeat for several years. Instead of
+        names and --db, not with names.
     quarter
         Fetch only this quarter of qcew, YYYY-Q1 .. YYYY-Q4. BLS publishes no file smaller than the
         year's qcew.YYYY_qtrly_singlefile, so that zip is downloaded whole, but only the quarter's
-        rows are compared with the lake, sunk and replaced; the file's other quarters keep the
-        rows the lake holds, and those it holds no row of are sunk too. A quarter the file has no
+        rows are compared with the lake and landed; the file's other quarters stay at the uploads
+        the lake holds, and those it holds no row of are landed too. A quarter the file has no
         rows of yet fails. Repeat for several quarters. Instead of names and --db, not with names.
     cache
         Where run directories go: this run's raw files land gzipped in
@@ -280,11 +283,14 @@ def fetch(
             for q in dict.fromkeys(quarter)
         )
         # only a bare fetch reads the defaults: oe's and qcew's each cost a page read
-        for name in names or (
-            []
-            if year or quarter
-            else [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]
-        ):
+        for name in dict.fromkeys(
+            names
+            or (
+                []
+                if year or quarter
+                else [n for p in dict.fromkeys(db) for n in DATASETS[p].defaults()]
+            )
+        ):  # once each: a run lands a file at most once
             match name.partition(".")[0]:  # each database rejects a name it does not have
                 case "oe":
                     oews.file_schema(name)

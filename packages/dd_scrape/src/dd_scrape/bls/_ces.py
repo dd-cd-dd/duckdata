@@ -25,10 +25,10 @@ from dd_scrape.bls._common import (
     file_url,
     is_data_file,
     page,
-    replace_raw_table,
     served_modified,
+    sink_raw_table,
     store_raw,
-    table_as_at,
+    table_uploads,
 )
 from dd_scrape.bls._schemas import BlsDatabase
 
@@ -183,25 +183,26 @@ def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
 
 
 def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
-    """Download ``name`` and replace its table, unless the lake holds the upload BLS serves.
+    """Download ``name`` and land it beside the uploads its table holds, unless it holds this one.
 
-    Equality, not "newer": a file BLS rolled back is re-sunk too. ``args.force`` skips the lookup
-    and the HEAD.
+    ``unchanged`` (one HEAD, nothing downloaded or written) when the ``Last-Modified`` BLS serves
+    is the stamp of an upload the table holds, the latest or an older one. ``args.force`` skips
+    the lookup and the HEAD, and lands a second copy of a held upload, which readers then take.
     """
     db: BlsDatabase = DATABASES[args.dataset]
     if (
         not args.force
-        and (held := table_as_at(db, name)) is not None
-        and served_modified(db, name) == held
+        and (held := table_uploads(db, name))
+        and (served := served_modified(db, name)) in held
     ):
-        return FetchResult(name, "unchanged", held, 0, 0, bls_table(name))
+        return FetchResult(name, "unchanged", served, 0, 0, bls_table(name))
     raw: RawFile = download(db, name, run)
     return FetchResult(
         name,
         "downloaded",
         raw.as_at,
         raw.path.stat().st_size,
-        replace_raw_table(
+        sink_raw_table(
             db, name, raw.path, quoted=False, as_at=raw.as_at, sourced_at=run.sourced_at
         ),
         bls_table(name),
