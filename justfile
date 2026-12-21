@@ -32,11 +32,11 @@ migrate:
 # never split a dataset across processes, but different datasets may run in parallel shells
 # (`just refresh qcew` beside `just refresh hmda`). A dataset's build starts only after its own
 # fetch exited 0. A failure stops the run and says how to retry: BLS and HMDA rerun the same
-# refresh (a fetch downloads only what the lake lacks, a build is idempotent), but a FRED fetch
-# rerun starts over, so a dead FRED fetch continues with --resume, and a failed FRED build is
-# rerun alone (the fetch landed). Stop on a 403. Never --force. fred-series builds
-# series.observations and the six metadata tables beside it; series, _catalog, _categories and
-# _sources need fred-catalog landed once (and again for a series added since, or once a check
+# refresh (a fetch downloads only uploads the lake lacks and deletes nothing, a build is
+# idempotent), but a FRED fetch rerun starts over, so a dead FRED fetch continues with --resume,
+# and a failed FRED build is rerun alone (the fetch landed). Stop on a 403. Never --force: it
+# lands a second copy of an upload the lake holds. fred-series builds series.observations and the
+# six metadata tables beside it; series, _catalog, _categories and _sources need fred-catalog landed once (and again for a series added since, or once a check
 # names it): run `just refresh fred-catalog fred-series` the first time. fanniemae (Fannie Mae's loan performance
 # files, raw only, opt-in: hours and ~100 GB) stops at its first failure, and after a 4xx must not
 # be rerun until the cause is fixed. ukec-pef (the Electoral Commission's political finance

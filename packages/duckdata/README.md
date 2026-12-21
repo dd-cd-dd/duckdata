@@ -23,6 +23,18 @@ analysis. For now that is the lake, the paths of its tables and the names of its
   workspace's source: `duckdb_schemas().parent_schema` names only the immediate parent and
   `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
   there, and leaf table names repeat (`series` six times, `industry` three times).
+- `file_key(name)` and `current(name, /, *, version="latest", **files)`: which rows of a raw table
+  are one source file's (`file_key`: `()` for a BLS `time.series` table, the whole table one file;
+  `("filename", "year", "qtr")` for a QCEW singlefile; `("filename",)` for a QCEW title, HMDA and
+  Fannie Mae; `("id",)` and `("series_id",)` for FRED's series metadata; `None` for a table without
+  vintages: a data table, FRED observations, the FRED catalog, PEF and RCL), and the DuckDB
+  predicate that keeps each file's current upload (`current`). Those sinks insert: a table keeps
+  every upload it landed, one per `dd_sourced_at`, and the current one is the latest
+  `dd_as_at_date`, ties to the latest `dd_sourced_at`. `current` is `(<key>, dd_sourced_at) in
+  (<that upload per file>)`, to `and` into a `where` on the table at the same `version`; `files`
+  (equalities on key columns, such as `filename="hmda.snapshot_2024_lar"`) narrows it to some
+  files, which keeps the choice to their partitions' scan. A table without vintages is `"true"`.
+  Every clean build reads raw through it (`dd_clean._polars.read`, `verified`, `_lake.scan`).
 - `EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT` and `LINEAGE` (the three, in order): the names of
   the last three columns of every raw and data table, all never null. Nothing else in the workspace
   spells the strings.
