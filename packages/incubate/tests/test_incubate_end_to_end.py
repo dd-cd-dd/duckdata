@@ -22,7 +22,8 @@ def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
     ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three ``time.series`` raw schemas
     empty (their sinks create the tables), ``raw.bls.qcew`` holding V5's seven tables,
     ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
-    ``raw.fanniemae.sflp`` V25's one, and a ``data`` schema per cleaned dataset.
+    ``raw.fanniemae.sflp`` V25's one, ``raw.orcl.rcl`` V28's eighteen, and a ``data`` schema per
+    cleaned dataset.
 
     The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``.
     ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is
@@ -97,4 +98,23 @@ def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
             ("raw.fred.series", "release"),
             ("raw.fred.series", "series"),
             ("raw.fred.series", "tags"),
+            ("raw.orcl", None),
+            ("raw.orcl.rcl", "accounts_content"),
+            ("raw.orcl.rcl", "accounts_media"),
+            ("raw.orcl.rcl", "accounts_search"),
+            ("raw.orcl.rcl", "annual_returns_downloads"),
+            ("raw.orcl.rcl", "client_profile"),
+            ("raw.orcl.rcl", "client_profile_lobbyists"),
+            ("raw.orcl.rcl", "client_profile_quarters"),
+            ("raw.orcl.rcl", "client_profile_withheld"),
+            ("raw.orcl.rcl", "currentregister"),
+            ("raw.orcl.rcl", "public_profile"),
+            ("raw.orcl.rcl", "public_profile_clients"),
+            ("raw.orcl.rcl", "public_profile_officers"),
+            ("raw.orcl.rcl", "public_profile_returns"),
+            ("raw.orcl.rcl", "quarter"),
+            ("raw.orcl.rcl", "search"),
+            ("raw.orcl.rcl", "search_clients"),
+            ("raw.orcl.rcl", "search_lobbyists"),
+            ("raw.orcl.rcl", "yearly_report"),
         ]
