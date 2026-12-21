@@ -100,10 +100,14 @@ class Element(NamedTuple):
 
 
 class _Tree(HTMLParser):
-    """``html.parser`` into ``Element``s. An end tag closes back to its own element, or nothing."""
+    """``html.parser`` into ``Element``s. An end tag closes back to its own element, or nothing.
+
+    ``html.parser``'s defaults do the rest: entities decoded (``convert_charrefs``), and ``<x/>``
+    read as ``<x></x>``, so a self-closed element is a leaf as a void one is.
+    """
 
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
+        super().__init__()
         self.open: list[Element] = [Element("#root", {}, [])]
 
     @override
@@ -112,10 +116,6 @@ class _Tree(HTMLParser):
         self.open[-1].children.append(element)
         if tag not in VOID:
             self.open.append(element)
-
-    @override
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.open[-1].children.append(Element(tag, {k: v or "" for k, v in attrs}, []))
 
     @override
     def handle_endtag(self, tag: str) -> None:

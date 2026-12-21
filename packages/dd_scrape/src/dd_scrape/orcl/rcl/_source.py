@@ -100,7 +100,6 @@ def links(page: str) -> list[Link]:
 SESSION: Final = niquests.Session(
     headers={"Accept-Encoding": "identity"},
     timeout=90.0,
-    retries=0,
     hooks={
         "pre_request": [
             lambda _: time.sleep(POLITE_DELAY_S),
@@ -109,9 +108,9 @@ SESSION: Final = niquests.Session(
     },
 )
 """One keep-alive session for every host, with niquests' own User-Agent: nothing names us. Its
-cookie jar carries the register's cookies from a search page to its postbacks. No retries of its
-own, whose first is immediate and skips ``POLITE_DELAY_S``: ``RETRY`` repeats the whole ``request``
-instead, through the hook."""
+cookie jar carries the register's cookies from a search page to its postbacks. niquests' default
+of no retries is kept, as its first would be immediate and skip ``POLITE_DELAY_S``: ``RETRY``
+repeats the whole ``request`` instead, through the hook."""
 
 
 class CutError(OSError):

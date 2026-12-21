@@ -242,10 +242,10 @@ def rows_frame(name: Table, rows: Sequence[tuple[object, ...]]) -> pl.DataFrame:
 def csvs(into: Path) -> dict[Table, pl.DataFrame]:
     """The bulk CSVs at the top of the run: ``quarter``, ``yearly_report`` and ``currentregister``.
 
-    Every cell text as written (polars, strict UTF-8, ``"`` quoting). The header must be the file
-    kind's exactly; the current register's leading empty line and indented header are checked
-    and skipped. A row with more fields than its header is an error, a short one nulls that the
-    ``not null`` columns refuse.
+    Every cell text as written (polars' defaults: the header row, strict UTF-8, ``"`` quoting; the
+    current register's leading empty line skipped). The header must be the file kind's exactly,
+    the current register's indented. A row with more fields than its header is an error, a short
+    one nulls that the ``not null`` columns refuse.
     """
     parts: dict[Table, list[pl.DataFrame]] = defaultdict(list)
     for name, (path, _, as_at) in held(into).items():
@@ -253,36 +253,30 @@ def csvs(into: Path) -> dict[Table, pl.DataFrame]:
             continue
         kind: Table
         header: tuple[str, ...]
-        body: list[bytes]
         effective: pl.Expr
-        match _CSV.fullmatch(name), gzip.decompress(path.read_bytes()).split(b"\n", 2):
-            case re.Match() as m, [b"Consultancy Name,Client name", first, *rest] if m[1]:
-                kind, header, body = "quarter", ("consultancy_name", "client_name"), [first, *rest]
+        read: pl.DataFrame = pl.read_csv(gzip.decompress(path.read_bytes()), infer_schema=False)
+        match _CSV.fullmatch(name), tuple(read.columns):
+            case re.Match() as m, ("Consultancy Name", "Client name") if m[1]:
+                kind, header = "quarter", ("consultancy_name", "client_name")
                 effective = pl.lit(due(m[1]), pl.Date)
-            case re.Match() as m, [b"Name,Type,CreatedDate", first, *rest] if m[2]:
-                kind, header, body = (
-                    "yearly_report",
-                    ("name", "type", "created_date"),
-                    [first, *rest],
-                )
+            case re.Match() as m, ("Name", "Type", "CreatedDate") if m[2]:
+                kind, header = "yearly_report", ("name", "type", "created_date")
                 effective = (
                     pl.col("created_date")
-                    .str.to_datetime("%Y-%m-%d %H:%M:%S", strict=True)
+                    .str.to_datetime("%Y-%m-%d %H:%M:%S")
                     .max()
                     .dt.truncate("1mo")
                     .dt.date()
                 )
-            case re.Match(), [b"", b"    Name,Type,CreatedDate", *rest]:
-                kind, header, body = "currentregister", ("name", "type", "created_date"), rest
+            case re.Match(), ("    Name", "Type", "CreatedDate"):
+                kind, header = "currentregister", ("name", "type", "created_date")
                 effective = pl.lit(as_at.date(), pl.Date)
-            case found, lines:
+            case found, columns:
                 raise ValueError(
-                    f"{path.name}: {'named' if found else 'unnamed'}, opens {lines[:2]!r}"
+                    f"{path.name}: {'named' if found else 'unnamed'}, header {columns!r}"
                 )
         parts[kind].append(
-            pl.read_csv(
-                b"\n".join(body), has_header=False, new_columns=list(header), infer_schema=False
-            ).select(
+            read.rename(dict(zip(read.columns, header, strict=True))).select(
                 pl.lit(name).alias("filename"),
                 pl.int_range(1, pl.len() + 1, dtype=pl.Int32).alias("row_no"),
                 *header,
@@ -482,6 +476,7 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
     The JSON is read by DuckDB with every column typed as V28 declares it, so a nested value
     keeps its text as sent; a file whose keys are not ``_CONTENT`` (or the listing's) in that order
     is a ``ValueError``. A PDF's effective date is its statement's, through ``asset_manager_id``.
+    The session is in UTC, so a ``timestamptz`` reads back as ``Datetime("us", "UTC")``.
     """
     files: dict[str, Held] = held(into / "accounts")
     search: Held = files.pop("search")
@@ -493,9 +488,9 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
         keys: set[tuple[str, ...]] = {
             tuple(str(k) for k in found)
             for (found,) in con.execute(
-                "select json_keys(json) from read_json_objects(?, format = 'auto') union all "
+                "select json_keys(json) from read_json_objects(?) union all "
                 "select json_keys(r) from (select unnest(json_extract(json, '$.results[*]')) as r "
-                "from read_json_objects(?, format = 'auto'))",
+                "from read_json_objects(?))",
                 [items, str(search.path)],
             ).fetchall()
             if isinstance(found, list)
@@ -506,7 +501,7 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
         con.execute(
             "create table content as select *, (first_published_at::timestamptz at time zone "  # noqa: S608
             "'UTC')::date as effective, updated_at::timestamptz as as_at "
-            f"from read_json(?, columns = {{{typed}}}, format = 'auto')",
+            f"from read_json(?, columns = {{{typed}}})",
             [items],
         )
         content: pl.DataFrame = pl.DataFrame(con.sql("from content"))
@@ -519,7 +514,7 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
         listing: pl.DataFrame = pl.DataFrame(
             con.sql(
                 "select *, ?::date as effective, ?::timestamptz as as_at "  # noqa: S608
-                f"from read_json(?, columns = {{{_LISTING}}}, format = 'auto')",
+                f"from read_json(?, columns = {{{_LISTING}}})",
                 params=[search.as_at.date(), search.as_at, str(search.path)],
             )
         )
@@ -535,8 +530,8 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
             "are attached to one"
         )
     return {
-        "accounts_search": listing.with_columns(pl.col("as_at").dt.convert_time_zone("UTC")),
-        "accounts_content": content.with_columns(pl.col("as_at").dt.convert_time_zone("UTC")),
+        "accounts_search": listing,
+        "accounts_content": content,
         "accounts_media": joined.select("id", "content", "effective", "as_at"),
     }
 
@@ -590,7 +585,6 @@ def land(run: Run) -> dict[Table, int]:
             wrote: list[tuple[object, ...]] = con.execute(
                 f"insert into {target} by name from rcl_{name}"
             ).fetchall()
-            con.unregister(f"rcl_{name}")
             if wrote != [(frame.height,)]:
                 raise ValueError(f"{name}: the lake wrote {wrote}, the run holds {frame.height}")
     return {name: frame.height for name, frame in built.items()}

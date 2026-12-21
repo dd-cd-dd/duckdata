@@ -6,7 +6,6 @@ GOV.UK's search API lists the office's corporate reports (11 statements, 2014-15
 the PDF and are not fetched.
 """
 
-import io
 import re
 from pathlib import Path
 from typing import Final
@@ -42,7 +41,7 @@ def accounts(into: Path) -> list[str]:
     """
     found: pl.DataFrame = (
         pl.read_json(
-            io.BytesIO(take(SEARCH, into, "accounts/search", whole_json)),
+            take(SEARCH, into, "accounts/search", whole_json),
             schema={"results": pl.List(pl.Struct({"link": pl.String, "title": pl.String}))},
         )
         .explode("results")
@@ -56,14 +55,7 @@ def accounts(into: Path) -> list[str]:
         slug: str = link.rsplit("/", 1)[-1]
         slugs.append(slug)
         item: pl.DataFrame = pl.read_json(
-            io.BytesIO(
-                take(
-                    f"{CONTENT}{link}",
-                    into,
-                    f"accounts/{slug}",
-                    whole_json,
-                )
-            ),
+            take(f"{CONTENT}{link}", into, f"accounts/{slug}", whole_json),
             schema={"details": pl.Struct({"attachments": pl.List(pl.Struct({"url": pl.String}))})},
         )
         for url in (
