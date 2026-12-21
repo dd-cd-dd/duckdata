@@ -1,6 +1,7 @@
 """The Register of Consultant Lobbyists into ``.cache/raw/orcl/rcl/<run>/``, then the lake.
 
-Through ``_source``'s one session, one request at a time:
+Through ``_source``: up to ``WORKERS`` requests in flight, each thread on its own session, the
+starts at least ``GAP_S`` apart across them all:
 
 - the bulk files: the index page ``CLR_Annual_Returns_Downloads``, every CSV it links on
   ``orcl.file.force.com`` (quarterly returns and yearly register files, 2023 on) and the current
@@ -35,7 +36,7 @@ from loguru import logger
 from dd_scrape._run import CACHE_ROOT, RUN_STAMP, RawFile, Run
 from dd_scrape.orcl.rcl._accounts import accounts
 from dd_scrape.orcl.rcl._lake import land, migrated
-from dd_scrape.orcl.rcl._register import profiles, quarters, search
+from dd_scrape.orcl.rcl._register import LISTINGS, Listing, profiles, quarters, search
 from dd_scrape.orcl.rcl._source import (
     CURRENT,
     FILE_HOST,
@@ -44,6 +45,7 @@ from dd_scrape.orcl.rcl._source import (
     Link,
     Response,
     csv,
+    each,
     hold,
     links,
     request,
@@ -66,21 +68,23 @@ def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
     The bulk files, the statements, the search and every profile and list, then every table
     replaced in one transaction.
 
-    One request at a time, 1 s apart: on 2026-12-21 13,893 requests over 5.3 hours, 575 MB
-    gzipped, nearly all of it the 6,237 client profiles and the lobbyists' 6,716 earlier client
-    list pages. The 2015-2022 workbooks the index links are on a host that answers 403: counted,
-    never requested. Every run asks for everything again: no page states when it last changed.
+    Up to 8 requests in flight, at most 10 started a second: about 25 minutes, estimated (5.3 hours
+    one at a time). On 2026-12-21 13,893 requests, 575 MB gzipped, nearly all of it the 6,237
+    client profiles and the lobbyists' 6,716 earlier client list pages. The 2015-2022 workbooks
+    the index links are on a host that answers 403: counted, never requested. Every run asks for
+    everything again: no page states when it last changed.
 
     The lake must be migrated through V28; that is checked before the first request. Once the run
     holds everything it is read whole (about 30 s) and its 18 tables written in one transaction:
     a file missing, unreadable or left over, a paged list that does not chain to its total or a
     key that repeats lands nothing. Each table is one line on stdout.
 
-    A dropped connection, a body cut short, a timeout, a 408 or any 5xx is retried, up to 4
-    attempts with back-off. Any other failure, Ctrl-C among them, stops the run with exit status 1
-    before another request; the files already written stay. After a 403 or 429, do not rerun until
-    the cause is known. A run that downloaded everything but did not land is landed by --resume,
-    with no request.
+    A dropped connection, a body cut short, a timeout, a 408, a 429 or any 5xx is retried, up to
+    4 attempts with back-off, every request held meanwhile and the starts twice as far apart from
+    then on. Any other failure, Ctrl-C among them, stops the run with exit status 1 before another
+    request starts; the requests in flight finish and the files already written stay. After a 403,
+    or a 429 that outlasted its retries, do not rerun until the cause is known. A run that
+    downloaded everything but did not land is landed by --resume, with no request.
 
     Parameters
     ----------
@@ -125,15 +129,18 @@ def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
                 f"{len(found)} file links, {len(todo) - 1} on {FILE_HOST}; the rest are "
                 "on a host that answers 403, not requested"
             )
-            for step, url in todo:
-                raw = csv(url, into)
-                print(f"{raw.path.name:<55} {raw.path.stat().st_size:>10,} B  {step}", flush=True)
+            step = "bulk CSVs"
+            for text, raw in each(todo, lambda link: (link.text, csv(link.href, into))):
+                print(f"{raw.path.name:<55} {raw.path.stat().st_size:>10,} B  {text}", flush=True)
             (into / "search").mkdir()  # the bulk files are complete: --resume keeps them
         step = "statements of accounts"
         print(f"{len(accounts(into)):>6} statements of accounts in {into / 'accounts'}", flush=True)
-        for listing in ("lobbyists", "clients"):
-            step = f"search: {listing}"
-            ids: list[str] = search(listing, into)
+        step = "search"
+        found_ids: dict[Listing, list[str]] = dict(
+            each(LISTINGS, lambda listing: (listing, search(listing, into)))
+        )
+        for listing in LISTINGS:
+            ids: list[str] = found_ids[listing]
             step = f"{listing}' profiles"
             asked, withheld = profiles(listing, ids, into)
             print(

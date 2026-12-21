@@ -593,7 +593,7 @@ def land(run: Run) -> dict[Table, int]:
 def migrated() -> None:
     """Raise a ``ValueError`` unless the lake holds every table ``land`` writes (V28).
 
-    Checked before a crawl of hours, which could not land otherwise.
+    Checked before a crawl of half an hour, which could not land otherwise.
     """
     with open_lake("read") as con:
         if missing := set(KEYS) - set(tables(con, "raw", "orcl.rcl")):

@@ -39,7 +39,7 @@ migrate:
 # _sources need fred-catalog landed once (and again for a series added since, or once a check
 # names it): run `just refresh fred-catalog fred-series` the first time. fanniemae (Fannie Mae's loan performance
 # files, raw only, opt-in: hours and ~100 GB) stops at its first failure, and after a 4xx must not
-# be rerun until the cause is fixed. rcl (the UK lobbying register, raw only: a 5 h crawl) stops at
+# be rerun until the cause is fixed. rcl (the UK lobbying register, raw only: a half-hour crawl) stops at
 # its first failure; unless a 403 or 429, continue it with --resume, which also lands a run that
 # downloaded everything.
 [doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae rcl) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae and rcl are raw only), in order')]

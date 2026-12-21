@@ -1,6 +1,7 @@
 """RCL (``dd_scrape.orcl.rcl``): a Visualforce table's counter and its next-page postback, and
-which failed responses are retried."""
+which failed responses are retried, every request held meanwhile."""
 
+import time
 from collections.abc import Callable, Mapping
 from typing import Final
 
@@ -65,7 +66,21 @@ def test_request_retries_a_cut_page_and_any_5xx(
         {"Content-Type": "text/html;charset=UTF-8", "Date": "Mon, 21 Dec 2026 08:00:00 GMT"},
         body,
     )
-    monkeypatch.setitem(_source.SESSION.adapters, "https://", _common.SESSION.adapters["https://"])
+    monkeypatch.setitem(
+        _source.SESSIONS.session.adapters, "https://", _common.SESSION.adapters["https://"]
+    )
+    pace: _source.Pace = _source.Pace()
+    held: list[float] = []
+
+    def wait(seconds: float) -> bool:  # a clock that moves only while a request is held
+        held.append(seconds)
+        return False
+
+    monkeypatch.setattr(time, "monotonic", lambda: sum(held))
+    monkeypatch.setattr(pace.stop, "wait", wait)
+    monkeypatch.setattr(_source, "PACE", pace)
     with pytest.raises(error):
         _source.request(f"{_source.SITE}/CLR_Search")
     assert len(sent) == 4
+    assert [int(s) for s in held if s > 1] == [5, 10, 20]  # every request held, jitter < 1 s
+    assert pace.gap == 8 * _source.GAP_S

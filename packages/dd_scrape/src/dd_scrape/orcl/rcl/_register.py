@@ -14,6 +14,9 @@ search is walked to its end; on a profile every table cut short is walked, its p
 ``postbacks/``. Each of a lobbyist's earlier client lists is one more postback (``quarters``): the
 client profiles alone miss clients the search does not link (116 of the 1,341 names on the
 lobbyists' July-September 2026 lists had no client profile of that name, 2026-12-21).
+
+A walk is one chain of requests on one thread, whose session holds the page's cookies; the
+profiles, and the lobbyists' earlier lists, are fetched ``WORKERS`` ids at once (``each``).
 """
 
 import gzip
@@ -25,7 +28,7 @@ from typing import Final, Literal, NamedTuple
 
 from loguru import logger
 
-from dd_scrape.orcl.rcl._source import SITE, Response, WithheldError, hold, request
+from dd_scrape.orcl.rcl._source import SITE, Response, WithheldError, each, hold, request
 
 type Listing = Literal["lobbyists", "clients"]
 
@@ -172,37 +175,37 @@ def profiles(listing: Listing, ids: list[str], into: Path) -> tuple[int, int]:
     page that is not ``listing``'s profile is a ``ValueError``.
     """
     _, _, profile, title = LISTINGS[listing]
-    asked: int = 0
-    withheld: int = 0
     done: set[str] = {  # listed once: a glob per id is quadratic, 25 s over 6,237 clients
         p.name.split("_", 1)[0]
         for p in itertools.chain((into / listing).glob("*.gz"), (into / "withheld").glob("*.gz"))
     }
-    for n, i in enumerate(ids, 1):
-        if i not in done:
-            asked += 1
-            url: str = f"{SITE}/{profile}{i}"
-            for stale in (into / "postbacks").glob(f"{i}_*"):
-                stale.unlink()  # left by a run that died before this profile was held
-            try:
-                page: Response = request(url)
-            except WithheldError as e:
-                withheld += 1
-                logger.warning(f"withheld: {e}")
-                hold(into, f"withheld/{i}", e.resp)
-                continue
-            if title not in page.body:
-                raise ValueError(
-                    f"{url}: {page.type}, {len(page.body):,} B: not a {listing} profile"
-                )
-            for t, pager in enumerate(pagers(page.body)):
-                if pager.following:
-                    for p, r in enumerate(walk(url, page, pager.form), 2):
-                        hold(into, f"postbacks/{i}_{t}_{p:03}", r)
-            hold(into, f"{listing}/{i}", page)
-        if n % 250 == 0 and asked:
-            logger.info(f"{listing}: {n:,} of {len(ids):,} profiles held, {asked:,} asked now")
-    return asked, withheld
+    todo: list[str] = [i for i in ids if i not in done]
+
+    def one(i: str) -> bool:
+        url: str = f"{SITE}/{profile}{i}"
+        for stale in (into / "postbacks").glob(f"{i}_*"):
+            stale.unlink()  # left by a run that died before this profile was held
+        try:
+            page: Response = request(url)
+        except WithheldError as e:
+            logger.warning(f"withheld: {e}")
+            hold(into, f"withheld/{i}", e.resp)
+            return True
+        if title not in page.body:
+            raise ValueError(f"{url}: {page.type}, {len(page.body):,} B: not a {listing} profile")
+        for t, pager in enumerate(pagers(page.body)):
+            if pager.following:
+                for p, r in enumerate(walk(url, page, pager.form), 2):
+                    hold(into, f"postbacks/{i}_{t}_{p:03}", r)
+        hold(into, f"{listing}/{i}", page)
+        return False
+
+    withheld: int = 0
+    for n, was_withheld in enumerate(each(todo, one), 1):
+        withheld += was_withheld
+        if n % 250 == 0:
+            logger.info(f"{listing}: {n:,} of {len(todo):,} profiles asked now")
+    return len(todo), withheld
 
 
 def quarters(ids: list[str], into: Path) -> int:
@@ -216,12 +219,10 @@ def quarters(ids: list[str], into: Path) -> int:
     a nil statement (``No clients listed``) nor ``No records to display`` is a ``ValueError``.
     """
     _, _, profile, title = LISTINGS["lobbyists"]
-    asked: int = 0
     done: set[str] = {p.name.split("_", 1)[0] for p in (into / "quarters").glob("*_000_*.gz")}
-    for n, i in enumerate(ids, 1):
-        if i in done:
-            continue
-        asked += 1
+    todo: list[str] = [i for i in ids if i not in done]
+
+    def one(i: str) -> None:
         url: str = f"{SITE}/{profile}{i}"
         page: Response = request(url)
         if title not in page.body:
@@ -254,6 +255,8 @@ def quarters(ids: list[str], into: Path) -> int:
             for p, r in enumerate(pages, 1):
                 hold(into, f"quarters/{i}_{q:03}_{p:03}", r)
         hold(into, f"quarters/{i}_000", page)
+
+    for n, _ in enumerate(each(todo, one), 1):
         if n % 25 == 0:
-            logger.info(f"quarters: {n:,} of {len(ids):,} lobbyists held, {asked:,} asked now")
-    return asked
+            logger.info(f"quarters: {n:,} of {len(todo):,} lobbyists asked now")
+    return len(todo)
