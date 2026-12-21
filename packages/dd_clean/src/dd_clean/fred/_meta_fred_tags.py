@@ -5,8 +5,9 @@ of tag (``freq`` frequency, ``geo`` place, ``src`` source, ``cc`` the licence cl
 ``TAG_GROUPS``) and ``name`` is the tag, which FRED keys by name alone (the tag has no id, and
 ``group_id`` is a function of ``name``). Find a series by filtering the tags wanted before joining
 on ``series_id``; a series with no ``cc`` row has no licence stated. FRED keeps no history of a
-series' tags: each pull of ``lake.raw.fred.series.tags`` replaces them, so the rows are the latest
-pull's, and the tag's own notes, creation time and popularity are not read.
+series' tags: ``lake.raw.fred.series.tags`` keeps every pull, and the build reads each series'
+current one (``duckdata.current``), so the rows are the latest pull's, and the tag's own notes,
+creation time and popularity are not read.
 
 The build is row-preserving, so each row keeps the lineage of the raw tag row it states:
 ``dd_as_at_date`` is when FRED generated the tags response (never a vintage), ``dd_effective_date``
@@ -144,8 +145,8 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
     refuse(
         target,
         "one_pull",
-        f"a series' rows share one {AS_AT_DATE} and one dd_sourced_at: each pull replaces a "
-        "series' tags, so a row of an earlier pull is stale (fetch the series again).",
+        f"a series' rows share one {AS_AT_DATE} and one dd_sourced_at: the build reads one pull "
+        "of a series' tags, so a row of an earlier pull is stale.",
         lf.group_by("series_id")
         .agg(pulls=pl.struct(LINEAGE).n_unique())
         .filter(pl.col("pulls") > 1)
