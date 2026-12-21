@@ -99,9 +99,16 @@ where date > latest_date_before
 order by date;
 ```
 
-5. Every version of one observation with its interval and the units it was published in: `.` under `Percent Change from Year Ago` until 2021-02-09, then `-1.5` under `Percent Change from Feb 01, 2020`. Raw `series` keeps every pull of a series: while it holds more than one, filter `s` to the current pull as in [clean_tables.md query 10](clean_tables.md#querying-the-tables).
+5. Every version of one observation with its interval and the units it was published in: `.` under `Percent Change from Year Ago` until 2021-02-09, then `-1.5` under `Percent Change from Feb 01, 2020`. Raw `series` keeps every pull of a series, so `s` keeps only its current pull, as in [clean_tables.md query 10](clean_tables.md#querying-the-tables).
 
 ```sql
+with s as (
+    from duckdata.raw.fred.series.series
+    where id = 'IHLCHGUS' and dd_sourced_at = (
+        select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+        from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+              from duckdata.raw.fred.series.series where id = 'IHLCHGUS' group by all))
+)
 select
     o.realtime_start,
     coalesce(
@@ -111,7 +118,7 @@ select
     o.value,
     s.units
 from duckdata.raw.fred.series.observations as o
-inner join duckdata.raw.fred.series.series as s
+inner join s
     on o.series_id = s.id and o.realtime_start between s.realtime_start and s.realtime_end
 where o.series_id = 'IHLCHGUS' and o.date = '2020-02-29'
 order by o.realtime_start, o.dd_sourced_at;

@@ -18,7 +18,7 @@ One row per loan per monthly reporting period, the 114 pipe fields as text, part
 - Quarterly releases with a four-month lag; every release restates every file.
 - Missing values are empty strings, never SQL null; several sentinels are in band ([quirks](sflp/README.md#quirks)).
 - Always filter on `filename`: a quarter's partition holds every loan acquired that quarter, and one partition is tens of millions of rows.
-- A partition keeps every upload fetched (one each as of the 2026-08-06 upload). Once a quarter holds more than one, keep only its current upload, the last `dd_sourced_at` holding the latest `dd_as_at_date`: add `and dd_sourced_at = (select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at)) from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date from lake.raw.fanniemae.sflp.performance where filename = '2020Q1' group by all))` to the queries below.
+- A partition keeps every upload fetched (one each as of the 2026-08-06 upload). The queries below keep only each quarter's current upload, the last `dd_sourced_at` holding the latest `dd_as_at_date`.
 
 ### Usage
 Loans acquired in 2020Q1 and how many have ever been 90 or more days delinquent:
@@ -29,7 +29,10 @@ select count(distinct loan_identifier) as loans,
            where try_cast(current_loan_delinquency_status as integer) >= 3
        ) as ever_90_days
 from lake.raw.fanniemae.sflp.performance
-where filename = '2020Q1';
+where filename = '2020Q1' and dd_sourced_at = (
+    select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+    from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+          from lake.raw.fanniemae.sflp.performance where filename = '2020Q1' group by all));
 ```
 
 How 2020Q1's loans left the book, by zero balance code:
@@ -37,7 +40,10 @@ How 2020Q1's loans left the book, by zero balance code:
 ```sql
 select zero_balance_code, count(*) as loans
 from lake.raw.fanniemae.sflp.performance
-where filename = '2020Q1' and zero_balance_code <> ''
+where filename = '2020Q1' and zero_balance_code <> '' and dd_sourced_at = (
+    select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+    from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+          from lake.raw.fanniemae.sflp.performance where filename = '2020Q1' group by all))
 group by all
 order by loans desc;
 ```
@@ -51,7 +57,11 @@ from (
            any_value(try_cast(original_interest_rate as double)) as rate,
            any_value(try_cast(borrower_credit_score_at_origination as integer)) as fico
     from lake.raw.fanniemae.sflp.performance
-    where filename like '2020Q%'
+    where filename like '2020Q%' and (filename, dd_sourced_at) in (
+        select filename, arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+        from (select filename, dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+              from lake.raw.fanniemae.sflp.performance where filename like '2020Q%' group by all)
+        group by all)
     group by all
 )
 group by all
