@@ -46,6 +46,7 @@ its merge) are the critical paths.
 | HMDA | `just refresh hmda`, then the merge of `filers` | About an hour, gigabytes of downloads |
 | FRED | `just refresh fred-catalog fred-series`, in that order | Both spend one key's 120 requests a minute, and each process paces itself to 118 ([requests.md](../sourcing/fred/requests.md)): two at once would exceed it together. `fred-series`' build reads `raw.fred.catalog` for `series`, `_catalog`, `_categories` and `_sources` |
 | Fannie Mae | `just refresh fanniemae` | An hour of API pacing even with nothing new |
+| Electoral Commission | `just refresh ukec-pef` | 2.5 h at one request a second, all of it every run: the source sends no `Last-Modified` ([PEF](../sourcing/ukec/PEF_political_finance.md#raw-tables)) |
 
 Never two writers on one dataset: no dataset twice at once, none split across processes, no merge of a table while
 its dataset's build runs. A merge of one dataset beside another dataset's build is fine (both merges ran so).
@@ -67,6 +68,7 @@ fetch exiting 0 runs regardless, and the QCEW, HMDA and OEWS builds replace ever
 | `fred-catalog` | 1 h 43 min | About 12,000 requests at 115-125 a minute | No such state: the crawl asks for its whole plan and replaces the six tables whole. Compare counts with the baseline |
 | `fred-series` | 3 h 30 min | About 22,500 requests for 4,904 series; the build under a minute | No `unchanged` lines: the crawl asks for everything again. The raw lines count only the rows the lake lacked (`lake.raw.fred.series.observations 56,729 rows`) |
 | `fanniemae` | 64.5 min | One API request per 36 s: 106 quarters plus the two after the last held | Every quarter `unchanged`, ending `lake holds 106 quarters 2000Q1..2026Q2, uploads <first> to <last>` |
+| `ukec-pef` | about 2 h 30 min (2026-12-21, not part of the run of 2026-12-18) | 6,764 requests a second apart; the landing of all sixteen tables about 6 s | No such state: every file downloads and the sixteen tables are replaced whole in one snapshot. Compare counts with the baseline |
 
 ## Failures
 

@@ -1,13 +1,20 @@
-"""``dd_scrape.ukec.pef``: the yearly donation splits cover every date, and only data lands."""
+"""``dd_scrape.ukec.pef``: the yearly donation splits cover every date, only data lands, a held
+page that cannot be read is deleted, and a row's effective date and an undeclared key are read as
+the landing reads them."""
 
 import gzip
 from collections.abc import Callable, Mapping
+from datetime import date
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from dd_scrape.bls import _common
 from dd_scrape.ukec.pef import SESSION, download, search_page, static_files
+from dd_scrape.ukec.pef._lake import london, unexpected, usable
+from dd_scrape.ukec.pef._schemas import ROW
+from dd_scrape.ukec.pef._source import read_json
 
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 
@@ -42,3 +49,36 @@ def test_a_challenge_page_never_lands_and_a_csv_lands_as_sent(
     assert gzip.decompress(got.path.read_bytes()) == body
     assert [p.name for p in tmp_path.iterdir()] == [got.path.name]
     assert sent[0][2]["User-Agent"].startswith("dd-scrape/")
+
+
+def test_a_published_date_is_a_london_day_and_a_placeholder_none() -> None:
+    days = pl.DataFrame(
+        {"d": ["/Date(1782860400000)/", "/Date(-62135596800000)/", "/Date(-2208988800000)/", None]}
+    ).select(usable(london(pl.col("d"))))
+    assert days.to_series().to_list() == [date(2026, 7, 1), None, None, None]  # 23:00 UTC in BST
+    with pytest.raises(pl.exceptions.ComputeError):
+        pl.DataFrame({"d": ["2026-07-01"]}).select(london(pl.col("d")))
+
+
+def test_a_key_the_source_adds_is_named() -> None:
+    sent = pl.Struct(
+        {
+            **ROW["Loans"].to_schema(),
+            "New": pl.String,
+            "History": pl.List(pl.Struct({"ChangeType": pl.String, "Also": pl.Int64})),
+        }
+    )
+    assert sorted(unexpected(sent, ROW["Loans"])) == ["History.Also", "New"]
+    assert unexpected(ROW["Loans"], ROW["Loans"]) == []
+
+
+def test_a_held_page_that_cannot_be_read_is_deleted_for_resume_to_ask_again(tmp_path: Path) -> None:
+    whole = gzip.compress(b'{"Total":1189,"Result":[]}')
+    for body in (whole[:-9], gzip.compress(b'{"Message":"An error has occurred."}'), b"<html>"):
+        held = tmp_path / "search_Loans_000050_20261221T010431Z.gz"
+        held.write_bytes(body)
+        with pytest.raises(ValueError, match="deleted, so --resume asks for it again"):
+            read_json(held, pl.Schema({"Total": pl.Int64}))
+        assert not held.exists()
+    held.write_bytes(whole)
+    assert read_json(held, pl.Schema({"Total": pl.Int64}))["Total"].to_list() == [1189]

@@ -14,7 +14,7 @@ app: Final = App(
     "(fanniemae sflp) into lake.raw.fanniemae.sflp, FRED's catalog of releases, sources, "
     "categories and series (fred catalog) into lake.raw.fred.catalog and its series with every "
     "revision (fred series) into lake.raw.fred.series, and the Electoral Commission's political "
-    "finance database (ukec pef) into the cache.",
+    "finance database (ukec pef) into lake.raw.ukec.pef.",
     default_parameter=Parameter(negative_iterable=(), negative_bool=()),
 )
 app.command(bls.app)

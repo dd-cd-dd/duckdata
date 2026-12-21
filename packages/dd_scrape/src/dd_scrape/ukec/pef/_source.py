@@ -23,7 +23,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal, NamedTuple, override
 
 import niquests
 import polars as pl
@@ -75,6 +75,8 @@ REGISTERS: Final[tuple[Register, ...]] = (
     "Spending",
 )
 """Crawl order, smallest first: 1, 47, 24, 395, 1,916 and 2,764 pages (2026-12-21)."""
+RESTARTS: Final = 3
+"""How often one run crawls a register again from its first page when its ``Total`` moves."""
 
 
 class SourceFile(NamedTuple):
@@ -166,10 +168,23 @@ def spending(period: int) -> SourceFile:
     )
 
 
+class Backoff(Retry):
+    """urllib3's ``Retry``, but the first retry waits ``backoff_factor`` seconds too.
+
+    urllib3 sends the first retry of a 5xx at once (its back-off counts from the second), and
+    a ``Retry-After`` still takes precedence. Against a local server answering 503 twice, the
+    retries went 5 and 10 s after the failures, where ``Retry`` sent the first at once.
+    """
+
+    @override
+    def get_backoff_time(self) -> float:
+        return min(self.backoff_max, self.backoff_factor * 2 ** max(len(self.history) - 1, 0))
+
+
 SESSION: Final = niquests.Session(
     headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
     timeout=TIMEOUT_S,
-    retries=Retry(
+    retries=Backoff(
         total=3, backoff_factor=5, backoff_max=120, status_forcelist=(408, 429, 500, 502, 503, 504)
     ),
     hooks={
@@ -179,9 +194,10 @@ SESSION: Final = niquests.Session(
         ]
     },
 )
-"""One keep-alive session. urllib3's ``Retry`` repeats connection failures and 408/429/5xx with
-back-off, honouring ``Retry-After``; a 524 (the edge gave up on a slow export) is not in the list:
-asking again costs the origin another 125 s, so it fails the file, which needs a finer split."""
+"""One keep-alive session. ``Backoff`` repeats connection failures, a timeout before the headers
+and 408/429/5xx, honouring ``Retry-After``; a 524 (the edge gave up on a slow export) is not in the
+list: asking again costs the origin another 125 s, so it fails the file, which needs a finer
+split."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(3),
@@ -191,7 +207,8 @@ RETRY: Final = retry(
     ),
     reraise=True,
 )
-"""Repeats a whole request whose body broke mid-stream, up to 3 attempts."""
+"""Repeats a whole request whose body broke mid-stream or stalled ``TIMEOUT_S`` (niquests raises
+that as a ``ConnectionError``), up to 3 attempts."""
 
 
 @RETRY
@@ -202,8 +219,8 @@ def download(file: SourceFile, run_dir: Path) -> RawFile:
     ``image/*``) raises: a challenge page or an error page never lands as data. The API sends no
     ``Last-Modified`` or ``ETag``, so ``as_at`` is the response's ``Date``. The body is streamed
     into ``.part`` beside the destination, checked against ``Content-Length`` when there is one,
-    and renamed, so a file in the run directory is always whole. Gzip level 1, the header stamped
-    with ``as_at``.
+    fsynced and renamed, so a file in the run directory is always whole, a power loss included.
+    Gzip level 1, the header stamped with ``as_at``.
     """
     with SESSION.get(file.url, stream=True) as resp:
         if resp.status_code != 200:
@@ -220,11 +237,11 @@ def download(file: SourceFile, run_dir: Path) -> RawFile:
         dest: Path = run_dir / f"{file.name}_{as_at:{RUN_STAMP}}.gz"
         part: Path = dest.with_name(f"{dest.name}.part")
         try:
-            with (
-                part.open("wb") as raw,
-                gzip.GzipFile("", "wb", 1, raw, mtime=int(as_at.timestamp())) as gz,
-            ):
-                received: int = sum(gz.write(c) for c in resp.iter_content(CHUNK_BYTES))
+            with part.open("wb") as raw:
+                with gzip.GzipFile("", "wb", 1, raw, mtime=int(as_at.timestamp())) as gz:
+                    received: int = sum(gz.write(c) for c in resp.iter_content(CHUNK_BYTES))
+                raw.flush()
+                os.fsync(raw.fileno())
         except BaseException:
             part.unlink(missing_ok=True)
             raise
@@ -235,30 +252,54 @@ def download(file: SourceFile, run_dir: Path) -> RawFile:
     return RawFile(dest, as_at)
 
 
+def read_json(path: Path, schema: pl.Schema) -> pl.DataFrame:
+    """The held JSON file ``path`` under ``schema``, every column stated.
+
+    A file that cannot be (cut short, not JSON, a column null or missing, no row at all) is
+    deleted before the ``ValueError``, so ``--resume`` asks for it again rather than failing on
+    it each time.
+    """
+    try:
+        with gzip.open(path, "rb") as fh:  # read here: polars panics on a file's EOFError
+            body: bytes = fh.read()
+        frame: pl.DataFrame = pl.read_json(body, schema=schema)
+        if frame.height and not any(frame.null_count().row(0)):
+            return frame
+        problem: str = f"no {', '.join(schema)}"
+    except (OSError, EOFError, pl.exceptions.PolarsError) as e:
+        problem = repr(e)
+    path.unlink()
+    raise ValueError(f"{path.name}: {problem}; deleted, so --resume asks for it again")
+
+
 def fetch(run_dir: Path, year: int) -> Iterator[tuple[SourceFile, Path, Status]]:
     """Get every file into ``run_dir``, yielding each as it lands; a file already there is held.
 
     A held file (``<name>_<stamp>.gz`` already in ``run_dir``: a resumed run) is not asked for
-    again, and is read back where it names the next request. Order: ``static_files(year)``, then
-    spending, one CSV per period of ``ReportingPeriods_Spending``, then every page of each of
-    ``REGISTERS`` until the latest page's ``Total``, then one image per ``PartyEmblemId`` in the
-    registrations pages. The first failure raises and stops the run. A ``Total`` that moves
-    during a crawl (a publication mid-run) is logged: rows may then repeat or be missed, which the
-    parse stage sees by deduplicating on ``ECRef`` against ``Total``.
+    again, and is read back where it names the next request; a ``.part`` a killed run left is
+    deleted. Order: ``static_files(year)``, then spending, one CSV per period of
+    ``ReportingPeriods_Spending``, then every page of each of ``REGISTERS`` until the latest
+    page's ``Total``, then one image per ``PartyEmblemId`` in the registrations pages. The first
+    failure raises and stops the run. A JSON file that cannot be read (cut short, not JSON, no
+    ``Total``) is deleted before the ``ValueError``, so ``--resume`` asks for it again. A ``Total``
+    that moves during a register's crawl (a publication mid-run: rows may then repeat or be
+    missed, which ``_lake.land`` refuses) deletes the register's pages and crawls it again from
+    its first page, at most ``RESTARTS`` times. The directory is listed once, not once per file:
+    a glob per file took 40 s over the 6,764 of a whole run.
     """
+    for part in run_dir.glob("*.gz.part"):
+        logger.warning(f"{part.name}: left half written by a killed run, deleted")
+        part.unlink()
+    held: dict[str, Path] = {}
+    for path in run_dir.glob(f"*_{_STAMP_GLOB}.gz"):
+        if (name := path.name.rsplit("_", 1)[0]) in held:
+            raise ValueError(f"{name}: 2 copies in {run_dir}")
+        held[name] = path
 
     def get(file: SourceFile) -> tuple[SourceFile, Path, Status]:
-        match sorted(run_dir.glob(f"{file.name}_{_STAMP_GLOB}.gz")):
-            case [held]:
-                return file, held, "held"
-            case []:
-                return file, download(file, run_dir).path, "downloaded"
-            case many:
-                raise ValueError(f"{file.name}: {len(many)} copies in {run_dir}")
-
-    def read(path: Path, schema: pl.Schema) -> pl.DataFrame:
-        with gzip.open(path, "rb") as fh:
-            return pl.read_json(fh, schema=schema)
+        if (path := held.get(file.name)) is not None:
+            return file, path, "held"
+        return file, download(file, run_dir).path, "downloaded"
 
     def ints(frame: pl.DataFrame, name: str) -> list[int]:
         values: list[object] = frame.to_series().drop_nulls().unique(maintain_order=True).to_list()
@@ -273,16 +314,17 @@ def fetch(run_dir: Path, year: int) -> Iterator[tuple[SourceFile, Path, Status]]
             periods = got[1]
     if periods is None:
         raise ValueError("ReportingPeriods_Spending was not fetched")
-    for period in ints(read(periods, _PERIODS), "ReportingPeriods_Spending"):
+    for period in ints(read_json(periods, _PERIODS), "ReportingPeriods_Spending"):
         yield get(spending(period))
     emblems: list[int] = []
     for register in REGISTERS:
         start: int = 0
         first: int | None = None
         total: int = 1
+        restarts: int = 0
         while start < total:
             yield (got := get(search_page(register, start)))
-            match read(got[1], _TOTAL)["Total"].to_list():
+            match read_json(got[1], _TOTAL)["Total"].to_list():
                 case [int(total)]:
                     pass
                 case other:
@@ -290,10 +332,26 @@ def fetch(run_dir: Path, year: int) -> Iterator[tuple[SourceFile, Path, Status]]
             if first is None:
                 first = total
             elif total != first:
-                logger.warning(f"{register}: Total moved from {first:,} to {total:,} mid-crawl")
+                if restarts == RESTARTS:
+                    raise ValueError(
+                        f"{register}: Total moved from {first:,} to {total:,} on each of "
+                        f"{RESTARTS + 1} crawls: run again with --resume once it settles"
+                    )
+                restarts += 1
+                logger.warning(
+                    f"{register}: Total moved from {first:,} to {total:,} at row {start:,}; "
+                    f"its pages deleted, crawling it again ({restarts} of {RESTARTS})"
+                )
+                for page in run_dir.glob(f"search_{register}_{'[0-9]' * 6}_{_STAMP_GLOB}.gz"):
+                    held.pop(page.name.rsplit("_", 1)[0], None)
+                    page.unlink()
+                start, first, total = 0, None, 1
+                if register == "Registrations":
+                    emblems.clear()
+                continue
             if register == "Registrations":
                 emblems += ints(
-                    read(got[1], _EMBLEMS).select(
+                    read_json(got[1], _EMBLEMS).select(
                         pl.col("Result")
                         .explode()
                         .struct.field("PartyEmblems")

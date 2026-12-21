@@ -14,7 +14,7 @@ __all__ = ["app", "pef"]
 
 app: Final = App(
     name="ukec",
-    help="UK Electoral Commission data: the political finance database (pef), fetched into the "
-    "cache for lake.raw.ukec.pef.",
+    help="UK Electoral Commission data: the political finance database (pef) into "
+    "lake.raw.ukec.pef.",
 )
 app.command(pef.app)

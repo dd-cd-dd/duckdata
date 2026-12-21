@@ -22,7 +22,8 @@ def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
     ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three ``time.series`` raw schemas
     empty (their sinks create the tables), ``raw.bls.qcew`` holding V5's seven tables,
     ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
-    ``raw.fanniemae.sflp`` V25's one, and a ``data`` schema per cleaned dataset.
+    ``raw.fanniemae.sflp`` V25's one, ``raw.ukec.pef`` V27's sixteen, and a ``data`` schema per
+    cleaned dataset.
 
     The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``.
     ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is
@@ -97,4 +98,21 @@ def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
             ("raw.fred.series", "release"),
             ("raw.fred.series", "series"),
             ("raw.fred.series", "tags"),
+            ("raw.ukec", None),
+            ("raw.ukec.pef", "csv_accounts"),
+            ("raw.ukec.pef", "csv_assetsandliabilities"),
+            ("raw.ukec.pef", "csv_donations"),
+            ("raw.ukec.pef", "csv_loans"),
+            ("raw.ukec.pef", "csv_registrations"),
+            ("raw.ukec.pef", "csv_registrations_descriptions"),
+            ("raw.ukec.pef", "csv_spending"),
+            ("raw.ukec.pef", "registrations_emblems"),
+            ("raw.ukec.pef", "reportingperiods"),
+            ("raw.ukec.pef", "search"),
+            ("raw.ukec.pef", "search_accounts"),
+            ("raw.ukec.pef", "search_assetsandliabilities"),
+            ("raw.ukec.pef", "search_donations"),
+            ("raw.ukec.pef", "search_loans"),
+            ("raw.ukec.pef", "search_registrations"),
+            ("raw.ukec.pef", "search_spending"),
         ]

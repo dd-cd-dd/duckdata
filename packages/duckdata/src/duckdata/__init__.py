@@ -32,15 +32,18 @@ name. ``incubator.lake_database()`` must return the same string."""
 EFFECTIVE_DATE: Final = "dd_effective_date"
 """``date``, never null: the first day of the month the source schedules the row's first release
 in (reference period + the dataset's documented lag); the UTC date of ``dd_as_at_date`` for a row
-with no period; a FRED observation's own date, FRED's sources sharing no lag. Nominal: a late
-release or a revision never moves it."""
+with no period; a FRED observation's own date, FRED's sources sharing no lag; in ``raw.ukec.pef``
+the London date of the row's ``PublishedDate``, else of its report or reporting period's end, and a
+registration's approval date. Nominal: a late release or a revision never moves it, except a
+``PublishedDate`` the Electoral Commission restamps."""
 AS_AT_DATE: Final = "dd_as_at_date"
 """``timestamptz``, never null: the server's ``Last-Modified`` of the file that delivered the row,
 except in ``data.fred.series.observations``: the value's ALFRED vintage at 00:00 America/Chicago,
 or FRED's ``Last-Modified`` where ALFRED holds none (``as_at_basis``); in
 ``data.fred.series.series`` the max of its series' observations; in ``data.fred.series._sources``
 the later of the two files it joins, the catalog's ``release_series`` and ``source_releases``
-pages.
+pages; in ``raw.ukec.pef``, whose source sends no ``Last-Modified``, the response's ``Date``, the
+time of the download.
 An upper bound on when the row last changed, not a per-row revision date: sources restamp files
 whose content did not change (BLS re-posts every older OEWS workbook at each release, so 2011 data
 reads as modified in 2026). A timestamp despite its name: change detection compares it for

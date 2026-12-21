@@ -17,7 +17,7 @@
 | [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
 | [Sourcing: CFPB](sourcing/cfpb/README.md) | Researched, not collected: the Consumer Complaint Database |
 | [Sourcing: DOJ](sourcing/doj/README.md) | Researched, not collected: the FARA foreign agent filings |
-| [Sourcing: Electoral Commission](sourcing/ukec/README.md) | Researched, not collected: UK political donations, loans, spending and accounts |
+| [Sourcing: Electoral Commission](sourcing/ukec/README.md) | Extracting the political finance database: UK donations, loans, spending and accounts |
 | [Sourcing: EU](sourcing/eu/README.md) | Researched, not collected: the Transparency Register of lobbyists |
 | [Sourcing: Fannie Mae](sourcing/fanniemae/README.md) | Extracting the Single-Family Loan Performance files |
 | [Sourcing: FEC](sourcing/fec/README.md) | Researched, not collected: US campaign finance |
