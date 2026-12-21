@@ -1,27 +1,28 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink } from "../../../palette";
   import { formatChange, formatCount, formatDollars, formatRatio } from "../format";
+  import { MARKED } from "../marked.svelte";
   import Tip from "../Tip.svelte";
   import type { Cell, Row, Spread } from "./load";
 
   // Selected state: pinned by click or the picker, shown while nothing is hovered.
   let { spread, pinned = $bindable("") }: { spread: Spread; pinned?: string } = $props();
 
-  const HUE = plotly.categorical[0];
   const ROW = 24;
   const HEAD = 30;
-  const GROUP_GAP = 14;
-  const AXIS = 22;
+  const GROUP_GAP = 10;
+  /** The axis title and its ticks, over the rows. */
+  const AXIS = 40;
 
   let width = $state(0);
   const narrow = $derived(width < 640);
   const left = $derived(narrow ? 128 : 176);
-  const right = 30;
+  const right = 12;
 
   const groups = $derived([
-    { title: "Private sectors, widest spread first", rows: spread.sectors },
-    { title: "All private pay, and where its gap comes from", rows: spread.summary },
+    { title: "Sectors, widest first", rows: spread.sectors },
+    { title: "All sectors together", rows: spread.summary },
   ]);
   // Every row's top edge, the groups stacked with a heading over each.
   const laid = $derived.by(() => {
@@ -37,7 +38,7 @@
     });
   });
   const lines = $derived(laid.flatMap((g) => g.rows));
-  const height = $derived((lines.at(-1)?.mid ?? 0) + ROW / 2 + AXIS);
+  const height = $derived((lines.at(-1)?.mid ?? 0) + ROW / 2 + 4);
 
   const all = $derived(lines.flatMap((l) => l.row.cells.map((c) => c.ratio)));
   const domain = $derived.by((): [number, number] => [
@@ -47,11 +48,10 @@
   const x = $derived(
     scaleLog()
       .domain(domain)
-      .range([left + 22, Math.max(left + 23, width - right)]),
+      .range([left + 8, Math.max(left + 9, width - right)]),
   );
-  const TICKS = [0.4, 0.5, 0.67, 1, 1.5, 2, 3];
+  const TICKS = [0.5, 1, 1.5, 2, 2.5, 3];
   const ticks = $derived(TICKS.filter((t) => t >= domain[0] && t <= domain[1]));
-  const tickLabel = (t: number): string => (t === 0.67 ? "⅔×" : t === 0.5 ? "½×" : `${String(t)}×`);
 
   const groupOf = (n: number): number => (n < spread.sectors.length ? 0 : 1);
   // What the pointer is on: a row and one of its cells.
@@ -129,37 +129,30 @@
   });
 </script>
 
-<div class="relative" style:height="{height}px" bind:clientWidth={width}>
+<div class="font-chart relative" style:height="{height}px" bind:clientWidth={width}>
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
+      <text x={0} y={12} class="axis-title">Pay per job against the national average</text>
       {#each ticks as t (t)}
         <line
           x1={x(t)}
           x2={x(t)}
           y1={AXIS - 4}
-          y2={height - AXIS + 4}
+          y2={height}
           stroke={t === 1 ? ink.axis : ink.hairline}
         />
-        {#each [AXIS - 8, height - AXIS + 16] as ty, n (ty)}
-          <text x={x(t)} y={ty} text-anchor="middle" class="fill-[#666] text-[11px] tabular-nums"
-            >{tickLabel(t)}{t === 1 && n === 0 ? " national" : ""}</text
-          >
-        {/each}
+        <text x={x(t)} y={AXIS - 9} text-anchor="middle" class="tick">{t}×</text>
       {/each}
 
       {#each laid as g (g.title)}
-        <text x={0} y={g.head} class="fill-[#191919] text-[12px] font-medium">{g.title}</text>
+        <text x={0} y={g.head} class="axis-title">{g.title}</text>
         {#each g.rows as l (l.row.code)}
-          {@const first = l.row.cells[0]}
-          {@const last = l.row.cells.at(-1)}
           <text
             x={0}
             y={l.mid}
             dy="0.34em"
-            class={[
-              "text-[12px]",
-              lines[at?.line ?? -1] === l ? "fill-[#191919] font-medium" : "fill-[#4d4d4d]",
-            ]}>{l.row.label}</text
+            class={["tick fill-ink", lines[at?.line ?? -1] === l && "font-semibold"]}
+            >{l.row.label}</text
           >
           <rect
             x={x(l.row.p10)}
@@ -167,7 +160,7 @@
             width={Math.max(1, x(l.row.p90) - x(l.row.p10))}
             height={14}
             rx={3}
-            fill={ink.track}
+            fill={ink.hairline}
           />
           {#each l.row.cells as c (c.state.fips)}
             <line
@@ -177,28 +170,16 @@
               y2={l.mid + 6}
               stroke={ink.mixed}
               stroke-width="1.25"
-              opacity={shown === "" ? 0.75 : 0.45}
+              opacity={shown === "" ? 1 : 0.6}
             />
           {/each}
-          {#if first && last}
-            <text
-              x={x(first.ratio) - 4}
-              y={l.mid}
-              dy="0.34em"
-              text-anchor="end"
-              class="fill-[#666] text-[10px]">{first.state.abbr}</text
-            >
-            <text x={x(last.ratio) + 4} y={l.mid} dy="0.34em" class="fill-[#666] text-[10px]"
-              >{last.state.abbr}</text
-            >
-          {/if}
         {/each}
       {/each}
 
       {#if marks.length > 0}
-        <path d={profile} fill="none" stroke={HUE} stroke-width="1" opacity="0.5" />
+        <path d={profile} fill="none" stroke={MARKED} stroke-width="2" stroke-linejoin="round" />
         {#each marks as m (m.n)}
-          <circle cx={m.x} cy={m.y} r={4} fill={HUE} stroke={ink.surface} stroke-width="1.5" />
+          <circle cx={m.x} cy={m.y} r={4} fill={MARKED} />
         {/each}
       {/if}
 
@@ -221,7 +202,7 @@
     {#if tip}
       <Tip
         title={tip.cell.state.name}
-        swatch={HUE}
+        swatch={MARKED}
         sub={tip.row.kind === "sector" ? tip.row.label : tip.row.title}
         note={pinned === tip.cell.state.fips
           ? "Click to let go"
@@ -231,7 +212,7 @@
         width="w-72"
       >
         <p class="mt-1 tabular-nums">{tip.lead}</p>
-        <p class="text-[#666] tabular-nums">{tip.detail}</p>
+        <p class="text-secondary tabular-nums">{tip.detail}</p>
       </Tip>
     {/if}
   {/if}

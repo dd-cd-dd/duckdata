@@ -156,25 +156,5 @@ of a non-empty line (measured: `\b` on `# Concurrency` gives the boundary at 2 a
 pattern that can match the empty string at a line's end (`$`, `\b`, `x*`) prints fewer `path:N:`
 lines than rg. Matching lines, counts and paths are unaffected.
 
-**Tests.** `grep.test.ts` runs the tool on `toolContext({ lake: false })` (the real `kb/` served
-from the test, no DuckDB) and compares it byte for byte with real rg over the repo's `docs/`. `RG`
-names the binary (default `rg`): `RG=/path/to/rg14 pnpm exec vp test src/tools/netgrep-kb`; with
-an older rg or none, the suite says so in one warning line. The rg flags come from the call's own
-arguments, so each case is written once. The cases are a corpus of 60 searches an agent would
-write over these docs: names and identifiers, SQL, URLs, markdown headings, tables, links and
-fences, dates, non-ASCII text (which checks `-o`'s UTF-16 offsets), POSIX and Unicode classes,
-class intersection, `(?x)`, `(?P<name>)`, each case setting, an inline `(?i)` under `-s`, `-F`
-with regex characters, a backslash and a dash, `-F` with `-w`, `-w` around non-word characters,
-with alternation and with `-o`, `-C`, `-A` alone, `-B` with `-A`, `-A` in place of `-C`'s,
-`-o` with context, a context wider than a file, `-l`, `--files-without-match`, `-c`, context
-with `-l` and `-c`, `-o` of `^` and of `\B`, `-m` alone and with `-c`, `-C`, `-B`, `-o` and
-`--files-without-match`, a whole file read with `^`, and paths out of path order. Then globs as
-the shell expands them (bash with globstar, C locale) and as `rg -g` reads a name with no `/`;
-overlapping paths, against rg over the same files named once; and the pages of `the` joined.
-Under rg 14 it also compares six searches only rg 14 reads this way (five in rg-14-only syntax,
-and `-C 2 -B 0`), and seven refusals message for message. Without rg those comparisons are
-skipped. The rest need no rg: the `--pcre2` and `-U` hints, `.` and `./`, a path that selects
-nothing, no match, an offset past the end, an unknown flag, a file served as a 404 page or cut off
-mid-fetch (from a stand-in site), and progress reaching 100. Last run (2026-12-13): rg 14.1.1, 87
-pass; rg 13.0.0, 74 pass and 13 skipped; no rg, 6 pass. `netgrep.test.ts` checks netgrep itself
-against the served site.
+**Tests.** None in the repository since 2026-12-18, when the repo's tests were cut to a handful; git
+history has them.

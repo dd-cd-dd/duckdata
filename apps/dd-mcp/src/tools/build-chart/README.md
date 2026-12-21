@@ -212,24 +212,8 @@ asks for aggregation in SQL.
 
 ## Tests
 
-- `chart.test.ts` (Node, `vp test`): the compile and its refusals (legacy mode included), runtime
-  and link errors placed in Chart.svelte through the source map, the value conversion, `chartRows`
-  past one page on the Node engine, the module list against the description, the sRGB conversion,
-  and `answer()`: long parts counted so every answer fits, an SVG too long to inline, and a hidden
-  view told from a chart with no height.
-- `chart.e2e.ts` (Playwright, `vp run dd-mcp#e2e`): the view framed as Claude frames it
-  (`tests/e2e/claude.ts`): a server call charting `ces.annual` from the lake through the relay,
-  answered as model context and drawn in the view; `svg` output rendered alone on a page with none
-  of the view's CSS; the Download SVG button; a dark view's light SVG; an SVG saved and read back
-  by SQL; compile, runtime, link and SQL errors; and `duckdata`, `d3` and the palette from chart
-  code; an `import()` from a click after the answer; a 20,000-row HTML table whose answer stays
-  under 100,000 characters; the host cancelling a call while the chart's own slow read runs, and
-  the next call answering within seconds (with the old wiring it was stopped at 40 s, as the
-  review found; checked by reverting the fix); two charts drawn at once, one throwing from a
-  timer, each answering for itself; a hidden view, said to be hidden, drawn once shown; and a
-  click reading more rows after the answer, with a wide padded wrapper fitting the view. These
-  also exercise the data layer in a browser: the worker started from a `blob:` under Claude's
-  policy, the lake through `lake/`, a page `write` to OPFS and a saved file read by name.
+None in the repository since 2026-12-18, when the repo's tests were cut to a handful; git
+history has them.
 
 ## Not done
 

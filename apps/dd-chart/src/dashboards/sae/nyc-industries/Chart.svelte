@@ -1,13 +1,8 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
-  import {
-    formatChange,
-    formatCompact,
-    formatCount,
-    formatMultiple,
-    formatSignedCount,
-  } from "../format";
+  import { formatCompact, formatCount, formatMultiple, formatSignedCount } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
   import { formatGrowth, type NycIndustries, type Part } from "./model";
@@ -15,21 +10,20 @@
   let {
     data,
     pointed = $bindable(""),
-    supersector,
+    group,
   }: {
     data: NycIndustries;
     /** The key of the part under the pointer, here or in the table view. */
     pointed?: string;
-    /** A supersector code to pick out, or "". */
-    supersector: string;
+    /** The name of a group to pick out, or "". */
+    group: string;
   } = $props();
 
-  const M = { top: 22, right: 40, bottom: 40, left: 50 } as const;
+  const M = { top: 50, right: 34, bottom: 44, left: 42 } as const;
   const R = 4.5;
   /** Guide lines at these multiples of the first year's jobs. */
-  const GUIDES = [0.1, 0.25, 0.5, 1, 2, 4, 10] as const;
-  const FONT = 11;
-  const CHAR = 5.9;
+  const GUIDES = [0.1, 1, 10] as const;
+  const CHAR = 6;
 
   let width = $state(0);
   // Square, so equal multiples are parallel 45° lines.
@@ -41,8 +35,11 @@
   });
   const xs = $derived(scaleLog().domain([lo, hi]).range([0, side]));
   const ys = $derived(scaleLog().domain([lo, hi]).range([side, 0]));
+  // Each tick double the last, or four times it on a phone.
   const ticks = $derived(
-    [2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6].filter((t) => t >= lo && t <= hi),
+    (side < 400 ? [5e3, 2e4, 8e4, 3.2e5] : [5e3, 1e4, 2e4, 4e4, 8e4, 1.6e5, 3.2e5]).filter(
+      (t) => t >= lo && t <= hi,
+    ),
   );
   const city = $derived.by(() => {
     const at = (year: number) => data.totals.find((t) => t.year === year)?.jobs ?? 0;
@@ -56,26 +53,21 @@
   }
 
   const cityLine = $derived(guide(city));
-  const cityText = $derived(`whole city ${formatChange(city - 1, 0)}`);
-  /** Where the city line's label sits: on the line, 70 px in from where it leaves the plot. */
-  const cityAt = $derived({ x: cityLine.x2 - 70, y: cityLine.y2 + 70 });
   const dots = $derived(data.parts.map((p) => ({ p, x: xs(p.before), y: ys(p.after) })));
 
-  // Labels, most telling first: the furthest from no change either way, then the biggest changes in
-  // jobs. Remainders are not industries, so they go unlabelled. Each label takes the first side of
-  // its dot clear of the plot's edge, other labels and other dots, or is left off.
+  // Names for the title's two groups, the furthest from no change either way first. Remainders are
+  // not industries, so they go unlabelled. Each label takes the first side of its dot clear of the
+  // plot's edge, other labels and other dots, or is left off.
   const labels = $derived.by(() => {
-    const named = data.parts.filter((p) => !p.rest);
-    const wanted = [
-      ...named
-        .toSorted(
-          (a, b) => Math.abs(Math.log(b.after / b.before)) - Math.abs(Math.log(a.after / a.before)),
-        )
-        .slice(0, 12),
-      ...named
-        .toSorted((a, b) => Math.abs(b.after - b.before) - Math.abs(a.after - a.before))
-        .slice(0, 6),
-    ].filter((p, i, all) => all.indexOf(p) === i);
+    const wanted = data.parts
+      .filter(
+        ({ rest, supersector: { group } }) =>
+          !rest && (group.name === "Education and health" || group.name === "Manufacturing"),
+      )
+      .toSorted(
+        (a, b) => Math.abs(Math.log(b.after / b.before)) - Math.abs(Math.log(a.after / a.before)),
+      )
+      .slice(0, 6);
     interface Box {
       x: number;
       y: number;
@@ -88,16 +80,9 @@
       tx: number;
       ty: number;
     })[] = [];
-    // The city line's label runs up the line at 45°: a chain of small boxes along it stands in.
-    const half = (cityText.length * CHAR) / 2;
-    const cityBoxes: Box[] = Array.from({ length: Math.ceil(half / 4) + 1 }, (_, i) => {
-      const t = -half + i * 8;
-      const [cx, cy] = [cityAt.x + t / Math.SQRT2 - 6, cityAt.y - t / Math.SQRT2 - 6];
-      return { x: cx - 5, y: cy - 5, w: 10, h: 10 };
-    });
     const hit = (a: Box, b: Box) =>
       a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-    const h = FONT + 2;
+    const h = TEXT.markLabel + 2;
     for (const p of wanted) {
       const d = dots.find((q) => q.p === p);
       if (!d) continue;
@@ -126,7 +111,7 @@
           s.x + w <= side - 2 &&
           s.y >= 2 &&
           s.y + h <= side - 2 &&
-          ![...placed, ...cityBoxes].some((b) => hit(b, { ...s, w, h })) &&
+          !placed.some((b) => hit(b, { ...s, w, h })) &&
           !dots.some(
             (q) => q !== d && hit({ x: q.x - R, y: q.y - R, w: 2 * R, h: 2 * R }, { ...s, w, h }),
           ),
@@ -152,7 +137,7 @@
   }
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       width={M.left + side + M.right}
@@ -165,35 +150,14 @@
     >
       <g transform="translate({M.left},{M.top})">
         {#each ticks as t (t)}
-          <text
-            x={-6}
-            y={ys(t)}
-            dy="0.32em"
-            text-anchor="end"
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{formatCompact(t)}</text
+          <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text
           >
-          <text
-            x={xs(t)}
-            y={side + 16}
-            text-anchor="middle"
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{formatCompact(t)}</text
-          >
+          <text x={xs(t)} y={side + 16} text-anchor="middle" class="tick">{formatCompact(t)}</text>
         {/each}
-        <text
-          x={side / 2}
-          y={side + 34}
-          text-anchor="middle"
-          class="text-[11px]"
-          fill={ink.secondary}>Jobs in {data.first} →</text
+        <text x={side / 2} y={side + 40} text-anchor="middle" class="axis-title"
+          >Jobs in {data.first}</text
         >
-        <text
-          transform="translate({-40},{side / 2}) rotate(-90)"
-          text-anchor="middle"
-          class="text-[11px]"
-          fill={ink.secondary}>Jobs in {data.last} →</text
-        >
+        <text x={-M.left} y={12 - M.top} class="axis-title">Jobs in {data.last}</text>
 
         {#each GUIDES as k (k)}
           {@const g = guide(k)}
@@ -208,44 +172,35 @@
             y={k >= 1 ? -6 : g.y2}
             dy={k >= 1 ? 0 : "0.32em"}
             text-anchor={k > 1 ? "middle" : "start"}
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{formatMultiple(k)}</text
+            class="tick">{formatMultiple(k)}</text
           >
         {/each}
         <line {...cityLine} stroke={ink.primary} stroke-width={1.25} stroke-dasharray="6 3" />
-        <text
-          transform="translate({cityAt.x},{cityAt.y}) rotate(-45)"
-          dy="-0.7em"
-          text-anchor="middle"
-          class="text-[11px]"
-          fill={ink.primary}
-          stroke={ink.surface}
-          stroke-width={3}
-          paint-order="stroke">{cityText}</text
-        >
 
         {#each dots as { p, x, y } (p.key)}
-          {@const out = supersector !== "" && p.supersector.code !== supersector}
-          {@const colour = out ? ink.axis : p.supersector.colour}
+          {@const out = group !== "" && p.supersector.group.name !== group}
+          {@const colour = out ? ink.axis : p.supersector.group.colour}
           <circle
             cx={x}
             cy={y}
             r={R}
-            fill={p.rest ? ink.surface : colour}
-            stroke={p.rest ? colour : ink.surface}
-            stroke-width={p.rest ? 1.5 : 1}
+            fill={colour}
+            stroke={out ? "none" : ink.surface}
             opacity={out ? 0.6 : 1}
           />
+          {#if p.rest}
+            <circle cx={x} cy={y} r={2} fill={ink.light} opacity={out ? 0.6 : 1} />
+          {/if}
         {/each}
 
         {#each labels as l (l.p.key)}
           <text
-            opacity={supersector !== "" && l.p.supersector.code !== supersector ? 0.45 : 1}
+            opacity={group !== "" && l.p.supersector.group.name !== group ? 0.45 : 1}
             x={l.tx}
             y={l.ty}
             dy="0.32em"
             text-anchor={l.anchor}
-            class="text-[11px]"
+            class="mark-label"
             fill={ink.primary}
             stroke={ink.surface}
             stroke-width={3}

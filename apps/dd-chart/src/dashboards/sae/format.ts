@@ -24,8 +24,6 @@ export function formatChange(f: number, digits = 1): string {
 export const formatDollars = (usd: number): string => `$${usd.toFixed(2)}`;
 /** "38.2": average weekly hours. */
 export const formatHours = (hours: number): string => hours.toFixed(1);
-/** "0.63", "−0.01": a correlation. */
-export const formatR = (r: number): string => minus(r.toFixed(2));
 /** "1st", "2nd", "53rd", "11th". */
 export function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -39,7 +37,3 @@ export const MONTHS = [
 /** "Jul 2009", or with `long` "July 2009"; `month` is 1-12. */
 export const formatMonth = (m: { readonly year: number; readonly month: number }, long = false) =>
   `${(MONTHS[m.month - 1] ?? "").slice(0, long ? undefined : 3)} ${String(m.year)}`;
-
-/** "a", "a and b", "a, b and c". */
-export const listing = (items: readonly string[]): string =>
-  items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;

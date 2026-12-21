@@ -1,47 +1,43 @@
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { loadNational } from "../data";
 
 /**
  * Four families of private NAICS sectors, by the two-digit sector an industry code starts with
  * (manufacturing is 31-33, retail 44-45, transportation 48-49): each holds 26M to 37M jobs. Listed
- * from the lowest paid family to the highest, the order the legend reads along the pay axis. Four
- * of plotly's hues, not its first four: its purple and blue are one colour to a protanope.
+ * from the lowest paid family to the highest, the order the legend reads along the pay axis.
  */
 export const FAMILIES = [
   {
     id: "consumer",
     label: "Shops, restaurants, leisure and personal services",
     sectors: ["44", "45", "71", "72", "81"],
-    color: plotly.categorical[4],
-    /** In-circle label ink: white or near-black by the fill's luminance. */
-    text: "#191919",
+    color: palette.categorical[1],
+    /** In-circle label ink: black, which clears 5:1 on all four. */
+    text: palette.marker_color,
   },
   {
     id: "care",
     label: "Health care, social assistance and education",
     sectors: ["61", "62"],
-    color: plotly.categorical[1],
-    text: "#ffffff",
+    color: palette.categorical[2],
+    text: palette.marker_color,
   },
   {
     id: "goods",
     label: "Making, building and moving goods",
     sectors: ["11", "21", "22", "23", "31", "32", "33", "42", "48", "49"],
-    color: plotly.categorical[2],
-    text: "#191919",
+    color: palette.categorical[3],
+    text: palette.marker_color,
   },
   {
     id: "office",
     label: "Information, finance, professional and business services",
     sectors: ["51", "52", "53", "54", "55", "56"],
-    color: plotly.categorical[0],
-    text: "#ffffff",
+    color: palette.categorical[0],
+    text: palette.marker_color,
   },
 ] as const;
 type Family = (typeof FAMILIES)[number];
-
-/** "High pay": at least this much a job. */
-export const HIGH = 150_000;
 
 export interface Industry {
   /** Four-digit NAICS code. */
@@ -91,14 +87,11 @@ const SHORT: ReadonlyMap<string, string> = new Map([
 
 export interface Ladder {
   readonly year: number;
-  readonly preliminary: boolean;
   /** Every private NAICS4 industry but 9999 Unclassified, lowest paid first. */
   readonly industries: readonly Industry[];
   /** All private jobs and their pay, from the private ownership-total row itself. */
   readonly jobs: number;
   readonly pay: number;
-  /** Jobs in 9999 Unclassified, left out. */
-  readonly unclassified: number;
 }
 
 /** The latest year's private total and private NAICS4 rows of the shared national read. */
@@ -127,10 +120,8 @@ export async function loadLadder(): Promise<Ladder> {
   if (industries.length === 0) throw new Error("national_annual has no private NAICS4 pay");
   return {
     year: latest,
-    preliminary: total.preliminary,
     industries,
     jobs: total.jobs,
     pay: total.pay,
-    unclassified: here.find((r) => r.level === "naics4" && r.code === "9999")?.jobs ?? 0,
   };
 }

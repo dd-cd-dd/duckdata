@@ -1,34 +1,36 @@
 <script lang="ts">
+  import { chartFont, TEXT } from "../../../font";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
-  import { AGENCIES } from "../data";
+  import { AGENCIES, LENDER_KINDS } from "../data";
   import { formatCount, ordinal } from "../format";
   import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
-  import { KINDS, formatShare, type Filing, type Lender, type Ranks } from "./load";
+  import { formatShare, type Filing, type Lender, type Ranks } from "./load";
 
   let { ranks }: { ranks: Ranks } = $props();
 
   let width = $state(0);
   const narrow = $derived(width < 560);
   const height = $derived(narrow ? 400 : 470);
-  const LABEL = { size: 12, gap: 13 };
+  /** The least distance between two names' baselines. */
+  const GAP = 14;
 
   const first = $derived(ranks.years[0]?.year ?? 0);
   const last = $derived(ranks.years.at(-1)?.year ?? 1);
   const deepest = $derived(Math.max(...ranks.lenders.flatMap((l) => l.filings.map((f) => f.rank))));
 
+  /** The lenders in colour, which are the ones named; hovering names the others. */
+  const leads = $derived(ranks.lenders.filter((l) => l.lead));
+
   // Right-hand labels need their measured width; the plot takes what is left.
   const canvas = document.createElement("canvas").getContext("2d");
   const labelWidth = $derived.by(() => {
-    if (canvas)
-      canvas.font = `${String(LABEL.size)}px ${getComputedStyle(document.body).fontFamily}`;
-    return Math.max(
-      ...ranks.lenders.map((l) => canvas?.measureText(l.label).width ?? l.label.length * 7),
-    );
+    if (canvas) canvas.font = `${String(TEXT.markLabel)}px ${chartFont()}`;
+    return Math.max(...leads.map((l) => canvas?.measureText(l.label).width ?? l.label.length * 7));
   });
-  const pad = $derived({ top: 22, right: labelWidth + 18, bottom: 26, left: 30 });
+  const pad = $derived({ top: 26, right: labelWidth + 18, bottom: 26, left: 30 });
 
   const x = $derived(
     scaleLinear()
@@ -42,7 +44,7 @@
       .domain([0.85, deepest * 1.12])
       .range([pad.top, height - pad.bottom]),
   );
-  const yTicks = $derived([1, 2, 3, 5, 10, 20, 50, 100].filter((t) => t <= deepest * 1.12));
+  const yTicks = $derived([1, 2, 5, 10, 20, 50, 100].filter((t) => t <= deepest * 1.12));
   const years = $derived(ranks.years.map((yr) => yr.year));
 
   /** A lender's line, broken at any year it did not file. */
@@ -56,10 +58,10 @@
     return d;
   }
 
-  // Each line's name at its last point, nudged apart where ranks crowd: pushed down to a gap, then
+  // Each coloured line's name at its last point, nudged apart where ranks crowd: pushed down to a gap, then
   // back up from the bottom.
   const labels = $derived.by(() => {
-    const placed = ranks.lenders
+    const placed = leads
       .map((lender) => ({ lender, x: x(lender.latest.year) + 9, at: y(lender.latest.rank), y: 0 }))
       .toSorted((a, b) => a.at - b.at);
     const bottom = height - pad.bottom + 10;
@@ -67,9 +69,9 @@
     for (const column of new Set(placed.map((p) => p.lender.latest.year))) {
       const group = placed.filter((p) => p.lender.latest.year === column);
       let floor = -Infinity;
-      for (const p of group) floor = p.y = Math.max(p.at, floor + LABEL.gap);
-      let ceiling = bottom + LABEL.gap;
-      for (const p of group.toReversed()) ceiling = p.y = Math.min(p.y, ceiling - LABEL.gap);
+      for (const p of group) floor = p.y = Math.max(p.at, floor + GAP);
+      let ceiling = bottom + GAP;
+      for (const p of group.toReversed()) ceiling = p.y = Math.min(p.y, ceiling - GAP);
     }
     return placed;
   });
@@ -117,7 +119,8 @@
     e.preventDefault();
   }
 
-  const stroke = (lender: Lender): string => (lender.lead ? KINDS[lender.kind].stroke : ink.axis);
+  const stroke = (lender: Lender): string =>
+    lender.lead ? LENDER_KINDS[lender.kind].fill : ink.axis;
   const said = $derived(
     picked && pickedFiling
       ? `${picked.label}, ${String(pickedFiling.year)}: ${ordinal(pickedFiling.rank)}, ${formatCount(pickedFiling.records)} records`
@@ -140,7 +143,7 @@
   }
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -158,61 +161,42 @@
       onblur={() => (pick = undefined)}
       {onkeydown}
     >
-      <text x={4} y={10} class="fill-[#666] text-[11px]">Rank</text>
+      <text x="0" y="12" class="axis-title">Rank</text>
       {#each yTicks as t (t)}
         <line x1={pad.left} x2={x(last)} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{t}</text
-        >
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
       {/each}
       {#each years as yr (yr)}
-        <text
-          x={x(yr)}
-          y={height - pad.bottom + 18}
-          text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums"
-          >{narrow && yr !== first && yr !== last ? `’${String(yr).slice(2)}` : yr}</text
+        <text x={x(yr)} y={height - pad.bottom + 18} text-anchor="middle" class="tick"
+          >{narrow ? `’${String(yr).slice(2)}` : yr}</text
         >
       {/each}
       <!-- Context lines first, in grey; the first and last years' top five over them, in colour. -->
       {#each ranks.lenders.toSorted((a, b) => Number(a.lead) - Number(b.lead)) as lender (lender.lei)}
         {@const dim = picked !== undefined && picked !== lender}
-        <path
-          d={path(lender)}
-          fill="none"
-          stroke={stroke(lender)}
-          stroke-width={lender.lead ? 2 : 1.5}
-          stroke-linejoin="round"
-          stroke-linecap="round"
-          opacity={dim ? 0.18 : 1}
-        />
-        <circle
-          cx={x(lender.latest.year)}
-          cy={y(lender.latest.rank)}
-          r={lender.lead ? 4 : 3}
-          fill={stroke(lender)}
-          stroke={ink.surface}
-          stroke-width="2"
-          opacity={dim ? 0.18 : 1}
-        />
+        <g opacity={dim ? 0.18 : 1}>
+          <path
+            d={path(lender)}
+            fill="none"
+            stroke={stroke(lender)}
+            stroke-width={lender.lead ? 2 : 1.5}
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          <circle
+            cx={x(lender.latest.year)}
+            cy={y(lender.latest.rank)}
+            r={lender.lead ? 4 : 3}
+            fill={stroke(lender)}
+          />
+        </g>
       {/each}
       {#each labels as label (label.lender.lei)}
         <text
           x={label.x}
           y={label.y}
           dy="0.32em"
-          class={[
-            "text-[12px]",
-            picked === label.lender
-              ? "fill-[#191919] font-semibold"
-              : label.lender.lead
-                ? "fill-[#191919]"
-                : "fill-[#8c8c8c]",
-          ]}
+          class={["mark-label fill-ink", picked === label.lender && "font-semibold"]}
           opacity={picked === undefined || picked === label.lender ? 1 : 0.35}
           >{label.lender.label}</text
         >
@@ -222,7 +206,7 @@
         <path
           d={path(picked)}
           fill="none"
-          stroke={KINDS[picked.kind].stroke}
+          stroke={LENDER_KINDS[picked.kind].fill}
           stroke-width="3"
           stroke-linejoin="round"
           stroke-linecap="round"
@@ -232,15 +216,13 @@
             cx={x(f.year)}
             cy={y(f.rank)}
             r={f.year === pick?.year ? 5.5 : 4}
-            fill={KINDS[picked.kind].stroke}
-            stroke={ink.surface}
-            stroke-width="2"
+            fill={LENDER_KINDS[picked.kind].fill}
           />
           <text
             x={x(f.year)}
             y={y(f.rank) - 10}
             text-anchor="middle"
-            class="fill-[#191919] text-[11px] font-semibold tabular-nums"
+            class="mark-label fill-ink font-semibold tabular-nums"
             stroke={ink.surface}
             stroke-width="3"
             paint-order="stroke">{f.rank}</text
@@ -258,12 +240,10 @@
       top={py < height / 2 ? py + 16 : undefined}
       bottom={py < height / 2 ? undefined : height - py + 16}
       title={picked.label}
-      sub="{picked.kind === 'bank'
-        ? 'Bank or credit union'
-        : 'Non-bank lender'} · supervised by {AGENCIES[pickedFiling.agency]}"
+      sub="{LENDER_KINDS[picked.kind].label} · supervised by {AGENCIES[pickedFiling.agency]}"
     >
       <table>
-        <thead class="text-[#666]">
+        <thead class="text-secondary">
           <tr>
             <th class="pr-3 text-left font-normal">Year</th>
             <th class="pr-3 text-right font-normal">Rank</th>
@@ -281,14 +261,14 @@
                 <td class="pr-3 text-right">{formatCount(f.records)}</td>
                 <td class="text-right">{formatShare(f.records / yr.records)}</td>
               {:else}
-                <td class="text-right text-[#666]" colspan="3">did not file</td>
+                <td class="text-right text-secondary" colspan="3">did not file</td>
               {/if}
             </tr>
           {/each}
         </tbody>
       </table>
       {#if others.length > 0}
-        <p class="mt-1.5 max-w-72 whitespace-normal text-[#666]">Filed as {others.join(", ")}</p>
+        <p class="mt-1.5 max-w-72 whitespace-normal text-secondary">Filed as {others.join(", ")}</p>
       {/if}
     </Tip>
   {/if}

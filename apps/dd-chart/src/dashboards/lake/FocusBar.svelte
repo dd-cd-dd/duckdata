@@ -78,7 +78,7 @@
      long) and its facts, then the search, the key and the section jumps. -->
 <div
   data-focus-bar
-  class="sticky top-0 z-40 -mx-4 space-y-1.5 border-b border-[#e7e7e7] bg-white/95 px-4 py-2 backdrop-blur"
+  class="sticky top-0 z-40 -mx-4 space-y-1.5 border-b border-hairline bg-surface/95 px-4 py-2 backdrop-blur"
 >
   <div class="flex items-baseline gap-x-4 text-sm whitespace-nowrap">
     <!-- rtl only to push overflow off the left edge, so the focused end of the path stays. -->
@@ -90,12 +90,12 @@
           {:else}
             <button
               type="button"
-              class="cursor-pointer rounded px-0.5 font-mono text-[13px] hover:bg-[#f5f5f5] hover:underline"
+              class="cursor-pointer rounded px-0.5 font-mono text-[13px] hover:bg-wash hover:underline"
               onclick={() => {
                 focus.set(id);
               }}>{name}</button
             >
-            <span aria-hidden="true" class="text-[#666]">›</span>
+            <span aria-hidden="true" class="text-secondary">›</span>
           {/if}
         {/snippet}
         {@render crumb("lake", "", crumbs.length === 0 && column === "")}
@@ -107,7 +107,7 @@
         {/if}
       </nav>
     </div>
-    <span class="shrink-0 text-xs text-[#666]">{nodeLine(at)}</span>
+    <span class="shrink-0 text-xs text-secondary">{nodeLine(at)}</span>
   </div>
   <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
     <div class="relative">
@@ -117,7 +117,7 @@
         placeholder="Find a dataset, table or column"
         aria-label="Find a dataset, table or column"
         aria-describedby={miss === "" ? undefined : `${listId}-miss`}
-        class="w-64 rounded border border-[#c2c2c2] px-2 py-1 text-[13px] placeholder:text-[#666]"
+        class="w-64 rounded border border-axis px-2 py-1 text-[13px] placeholder:text-secondary"
         onkeydown={(e) => {
           if (e.key === "Enter") void go(e.currentTarget);
         }}
@@ -134,7 +134,7 @@
         id="{listId}-miss"
         role="status"
         class={[
-          "absolute top-full left-0 mt-1 rounded border border-[#e7e7e7] bg-white px-2 py-1 text-xs whitespace-nowrap text-[#666] shadow-sm",
+          "absolute top-full left-0 mt-1 rounded border border-hairline bg-surface px-2 py-1 text-xs whitespace-nowrap text-secondary shadow-sm",
           miss === "" && "hidden",
         ]}
       >
@@ -154,7 +154,7 @@
       {#each SECTIONS as [id, label] (id)}
         <button
           type="button"
-          class="cursor-pointer rounded px-2 py-0.5 hover:bg-[#f5f5f5]"
+          class="cursor-pointer rounded px-2 py-0.5 hover:bg-wash"
           onclick={() => {
             scrollTo(id);
           }}>{label}</button

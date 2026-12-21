@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLog, scaleSqrt, scaleSymlog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatCount, textWidth } from "../format";
   import Tip from "../Tip.svelte";
@@ -18,7 +19,7 @@
   let width = $state(0);
   const narrow = $derived(width < 640);
   const height = $derived(narrow ? 380 : 460);
-  const M = { top: 22, right: 18, bottom: 40, left: 52 } as const;
+  const M = { top: 30, right: 18, bottom: 46, left: 56 } as const;
 
   const lags = $derived(timing.groups.map((g) => g.lag));
   const rates = $derived(timing.groups.map((g) => g.perPeriod));
@@ -40,41 +41,18 @@
   );
   const radius = (g: Group): number => Math.max(3.5, r(g.series));
 
-  const X_TICKS: readonly (readonly [number, string, boolean])[] = [
-    [-91, "−3 mo", true],
-    [-30, "−1 mo", true],
-    [-7, "−1 wk", false],
-    [-1, "−1 d", false],
-    [0, "0", true],
-    [1, "1 d", true],
-    [7, "1 wk", true],
-    [30, "1 mo", true],
-    [91, "3 mo", true],
-    [365, "1 yr", true],
-    [730, "2 yr", false],
-  ];
-  const Y_TICKS: readonly (readonly [number, string])[] = [
-    [1 / 90, "1 in 90"],
-    [1 / 30, "1 in 30"],
-    [1 / 7, "1 in 7"],
-    [1 / 2, "1 in 2"],
-    [1, "once"],
-    [2, "2×"],
-    [4, "4×"],
-    [8, "8×"],
-  ];
-  const xTicks = $derived(
-    X_TICKS.filter(([v, , wide]) => {
-      const [a, b] = x.domain();
-      return v >= (a ?? 0) && v <= (b ?? 0) && (wide || !narrow);
-    }),
-  );
-  const yTicks = $derived(
-    Y_TICKS.filter(([v]) => {
-      const [a, b] = y.domain();
-      return v >= (a ?? 0) && v <= (b ?? 0);
-    }),
-  );
+  // Both scales are read in steps of ten: days before and after the period's end, and publications
+  // per period.
+  const X_TICKS = [-100, -10, -1, 0, 1, 10, 100, 1000] as const;
+  const Y_TICKS = [
+    [0.01, "1 in 100"],
+    [0.1, "1 in 10"],
+    [1, "1"],
+    [10, "10"],
+  ] as const;
+  const within = (v: number, [a = 0, b = 0]: readonly number[]): boolean => v >= a && v <= b;
+  const xTicks = $derived(X_TICKS.filter((v) => within(v, x.domain())));
+  const yTicks = $derived(Y_TICKS.filter(([v]) => within(v, y.domain())));
 
   interface Dot {
     readonly g: Group;
@@ -93,52 +71,32 @@
 
   interface Label {
     readonly key: string;
-    /** One or two lines. */
-    readonly lines: readonly string[];
+    readonly text: string;
     readonly x: number;
-    /** The first line's middle. */
     readonly y: number;
     readonly anchor: "start" | "end" | "middle";
   }
-  const LINE = 13;
+  const LINE = TEXT.markLabel + 2;
   /**
-   * Direct labels, placed greedily in order of interest: right of the bubble, else left, above,
-   * below, then above or below running off to either side; a label that would cross another label,
-   * any bubble or the plot's edge is dropped (the tooltip still names it). A group off the
-   * once-a-period line says how often it is published on a second line; a small one is left
-   * unlabelled where its release already has a label.
+   * The releases with most series, and the ones at the ends of the axes: the latest, the earliest
+   * and the least often published. Each is named once, at its largest bubble: right of it, else
+   * left, above, below, then above or below running off to either side. A label that would cross
+   * another label, a gridline, any bubble or the plot's edge is dropped (the tooltip still names it).
    */
   const labels = $derived.by((): Label[] => {
     if (width === 0) return [];
-    const maxLag = Math.max(...lags);
-    const off = (g: Group): boolean => g.perPeriod >= 1.5 || g.perPeriod <= 0.67;
-    // Big and off the line, then published early, the latest, big, and small and off the line.
-    const rank = (g: Group): number =>
-      off(g) && g.series >= 40
-        ? 0
-        : g.lag < 0
-          ? 1
-          : g.lag === maxLag
-            ? 2
-            : g.series >= 40
-              ? 3
-              : off(g)
-                ? 4
-                : 5;
+    const ends = [Math.max(...lags), Math.min(...lags)];
+    const rarest = Math.min(...rates);
     const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
     const out: Label[] = [];
     const named: string[] = [];
-    for (const d of dots
-      .filter((d) => rank(d.g) < 5)
-      .toSorted((a, b) => rank(a.g) - rank(b.g) || b.g.series - a.g.series)) {
+    for (const d of dots.filter(
+      ({ g }) => g.series >= 60 || ends.includes(g.lag) || g.perPeriod === rarest,
+    )) {
       const { g } = d;
-      // A small group is not labelled where its release already is: the tooltip tells them apart.
-      if (rank(g) === 4 && named.includes(g.release)) continue;
-      const lines = off(g)
-        ? [g.short, `${g.frequency.label.toLowerCase()}, published ${CADENCE_WORDS[g.cadence]}`]
-        : [g.short];
-      const w = Math.max(...lines.map((l) => textWidth(l)));
-      const h = LINE * lines.length;
+      if (named.includes(g.release)) continue;
+      const w = textWidth(g.short);
+      const h = LINE;
       // Each candidate as the box's left edge and top, and where its text starts.
       const up = d.cy - d.r - 3 - h;
       const down = d.cy + d.r + 3;
@@ -158,10 +116,17 @@
       ];
       const fit = options.find((o) => {
         const box = { x0: o.x0, x1: o.x0 + w, y0: o.y0, y1: o.y0 + h };
-        if (box.x0 < M.left || box.x1 > width - 2 || box.y0 < 0 || box.y1 > height - M.bottom)
+        if (
+          box.x0 < M.left ||
+          box.x1 > width - M.right ||
+          box.y0 < M.top ||
+          box.y1 > height - M.bottom
+        )
           return false;
         if (placed.some((p) => p.x0 < box.x1 && box.x0 < p.x1 && p.y0 < box.y1 && box.y0 < p.y1))
           return false;
+        // A gridline would run through it.
+        if (yTicks.some(([v]) => y(v) > box.y0 && y(v) < box.y1)) return false;
         // A bubble is in the way when the nearest point of the box is inside it.
         return !dots.some(
           (o2) =>
@@ -177,7 +142,7 @@
       placed.push({ x0: fit.x0, x1: fit.x0 + w, y0: fit.y0, y1: fit.y0 + h });
       out.push({
         key: g.key,
-        lines,
+        text: g.short,
         x: fit.anchor === "start" ? fit.x0 : fit.anchor === "end" ? fit.x0 + w : fit.x0 + w / 2,
         y: fit.y0 + LINE / 2,
         anchor: fit.anchor,
@@ -235,19 +200,22 @@
   );
 </script>
 
-<ul class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" aria-label="Frequencies">
-  <li class="text-[#666]">Stated frequency</li>
+<ul
+  class="font-chart mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+  aria-label="Frequencies"
+>
+  <li class="text-secondary">Stated frequency</li>
   {#each FREQUENCIES as f (f.id)}
     <li class="inline-flex items-center gap-1.5">
       <span class="inline-block size-2.5 rounded-full" style:background-color={f.color}></span>
       {f.label}
     </li>
   {/each}
-  <li class="text-[#666]">· bubble area: number of series</li>
+  <li class="text-secondary">· bubble area: number of series</li>
 </ul>
 
 <div
-  class="relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -264,101 +232,74 @@
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
-      <!-- Before the period ends: shaded. -->
-      <rect
-        x={M.left}
-        y={M.top}
-        width={Math.max(0, x(0) - M.left)}
-        height={height - M.top - M.bottom}
-        fill={ink.wash}
-      />
       {#each yTicks as [v, label] (v)}
-        <line
-          x1={M.left}
-          x2={width - M.right}
-          y1={y(v)}
-          y2={y(v)}
-          stroke={v === 1 ? ink.axis : ink.hairline}
-          stroke-width={v === 1 ? 1.5 : 1}
-        />
-        <text
-          x={M.left - 6}
-          y={y(v)}
-          dy="0.32em"
-          text-anchor="end"
-          class="text-[11px] tabular-nums"
-          fill={v === 1 ? ink.primary : ink.secondary}>{label}</text
+        <text x={M.left - 6} y={y(v)} dy="0.32em" text-anchor="end" class="tick">{label}</text>
+      {/each}
+      {#each xTicks as v (v)}
+        <text x={x(v)} y={height - M.bottom + 18} text-anchor="middle" class="tick"
+          >{v < 0 ? `−${String(-v)}` : v}</text
         >
       {/each}
-      <line
-        x1={x(0)}
-        x2={x(0)}
-        y1={M.top}
-        y2={height - M.bottom}
-        stroke={ink.axis}
-        stroke-width="1.5"
-      />
-      {#each xTicks as [v, label] (v)}
-        <text
-          x={x(v)}
-          y={height - M.bottom + 14}
-          text-anchor="middle"
-          class="text-[11px] tabular-nums"
-          fill={v === 0 ? ink.primary : ink.secondary}>{label}</text
-        >
-      {/each}
-      <text x={x(0) - 6} y={M.top - 8} text-anchor="end" class="text-[11px]" fill={ink.secondary}
-        >before the period ends</text
-      >
-      <text x={x(0) + 6} y={M.top - 8} class="text-[11px]" fill={ink.secondary}>after</text>
+      <text x={0} y={14} class="axis-title">Publications per period</text>
       <text
-        x={width - M.right}
-        y={height - 6}
-        text-anchor="end"
-        class="text-[11px]"
-        fill={ink.secondary}>a period's first figure, from the period's last day →</text
+        x={(M.left + width - M.right) / 2}
+        y={height - 5}
+        text-anchor="middle"
+        class="axis-title">Days from period end to first figure</text
       >
-      <text x={M.left + 6} y={M.top + 14} class="text-[11px]" fill={ink.secondary}
-        >↑ publications per period</text
-      >
-
-      {#each dots as d (d.g.key)}
-        <circle
-          cx={d.cx}
-          cy={d.cy}
-          r={d.r}
-          fill={d.g.frequency.color}
-          fill-opacity={at === undefined || onKeys.has(d.g.key) ? 0.8 : 0.25}
-          stroke={ink.surface}
+      <g>
+        {#each yTicks as [v] (v)}
+          <line
+            x1={M.left}
+            x2={width - M.right}
+            y1={y(v)}
+            y2={y(v)}
+            stroke={v === 1 ? ink.axis : ink.hairline}
+            stroke-width={v === 1 ? 1.5 : 1}
+          />
+        {/each}
+        <line
+          x1={x(0)}
+          x2={x(0)}
+          y1={M.top}
+          y2={height - M.bottom}
+          stroke={ink.axis}
           stroke-width="1.5"
         />
-      {/each}
-      {#each labels as l (l.key)}
-        <text
-          x={l.x}
-          y={l.y}
-          dy="0.32em"
-          text-anchor={l.anchor}
-          class="pointer-events-none stroke-white stroke-[3px] text-[11px] [paint-order:stroke]"
-          fill={ink.primary}
-          opacity={at === undefined || onKeys.has(l.key) ? 1 : 0.35}
-          >{#each l.lines as line, i (i)}<tspan
-              x={l.x}
-              dy={i === 0 ? 0 : LINE}
-              fill={i === 0 ? ink.primary : ink.secondary}>{line}</tspan
-            >{/each}</text
-        >
-      {/each}
-      {#if at !== undefined}
-        <circle
-          cx={at.cx}
-          cy={at.cy}
-          r={at.r + 2}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width="1.5"
-        />
-      {/if}
+        {#each dots as d (d.g.key)}
+          <circle
+            cx={d.cx}
+            cy={d.cy}
+            r={d.r}
+            fill={d.g.frequency.color}
+            fill-opacity={at === undefined || onKeys.has(d.g.key) ? 1 : 0.3}
+            stroke={ink.surface}
+            stroke-width="0.75"
+            stroke-opacity={at === undefined || onKeys.has(d.g.key) ? 1 : 0.3}
+          />
+        {/each}
+        {#each labels as l (l.key)}
+          <text
+            x={l.x}
+            y={l.y}
+            dy="0.32em"
+            text-anchor={l.anchor}
+            class="mark-label pointer-events-none stroke-surface stroke-[3px] [paint-order:stroke]"
+            fill={ink.primary}
+            opacity={at === undefined || onKeys.has(l.key) ? 1 : 0.35}>{l.text}</text
+          >
+        {/each}
+        {#if at !== undefined}
+          <circle
+            cx={at.cx}
+            cy={at.cy}
+            r={at.r + 2}
+            fill="none"
+            stroke={ink.primary}
+            stroke-width="1.5"
+          />
+        {/if}
+      </g>
     </svg>
 
     {#if at !== undefined}
@@ -368,12 +309,12 @@
             <div>
               <p class="flex items-start gap-1.5 font-semibold whitespace-normal">
                 <span
-                  class="mt-1 inline-block size-2 shrink-0 rounded-full"
+                  class="mt-1 inline-block size-2.5 shrink-0 rounded-full"
                   style:background-color={g.frequency.color}
                 ></span>
                 {g.release}
               </p>
-              <p class="text-[#666]">
+              <p class="text-secondary">
                 {formatCount(g.series)}
                 {g.frequency.label.toLowerCase()}
                 series, published {CADENCE_WORDS[g.cadence]}
@@ -384,8 +325,8 @@
                   g.frequency.period,
                 )}.
               </p>
-              <p class="mt-1 text-[#666]">
-                e.g. <span class="font-mono text-[#191919]">{g.example.id}</span>
+              <p class="mt-1 text-secondary">
+                e.g. <span class="font-mono text-ink">{g.example.id}</span>
                 {g.example.title}
               </p>
             </div>

@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends { readonly code: string; readonly name: string }">
   import type { Snippet } from "svelte";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { fit, textWidth } from "../text";
   import Tip from "../Tip.svelte";
@@ -23,46 +24,57 @@
     tip: Snippet<[T, number]>;
   } = $props();
 
-  const ROW = 12;
+  const ROW = 14;
   const GAP = 7;
-  const AXIS = 18;
-  const FONT = 11;
+  const AXIS = 20;
+  const FONT = TEXT.tick;
 
   let width = $state(0);
-  // Names on the left, group brackets on the right; the cells take what is left.
+  const CELL = 8;
+  // Names on the left, group brackets on the right; the cells take what is left, CELL at least. A
+  // narrow chart gives the brackets' room to the names.
+  const groupWidth = $derived(
+    width < 360
+      ? 0
+      : groups.reduce(
+          (w, g) => (g.label === "" ? w : Math.max(w, textWidth(g.label, FONT) + 18)),
+          0,
+        ),
+  );
   const labelWidth = $derived(
     Math.min(
-      Math.max(120, width * 0.45),
+      Math.max(120, Math.min(width * 0.45, width - groupWidth - CELL * columns.length)),
       groups.reduce(
         (w, g) => g.rows.reduce((v, r) => Math.max(v, textWidth(r.name, FONT) + 10), w),
         0,
       ),
     ),
   );
-  const groupWidth = $derived(
-    groups.reduce((w, g) => (g.label === "" ? w : Math.max(w, textWidth(g.label, FONT) + 18)), 0),
-  );
   const cell = $derived(
-    Math.max(8, Math.min(56, (width - labelWidth - groupWidth) / columns.length)),
+    Math.max(CELL, Math.min(56, (width - labelWidth - groupWidth) / columns.length)),
   );
   const header = $derived((name: string) =>
-    cell >= 21 ? name.slice(0, 3) : cell >= 10 ? name.slice(0, 1) : "",
+    cell >= 26 ? name.slice(0, 3) : cell >= 10 ? name.slice(0, 1) : "",
   );
 
   const layout = $derived.by(() => {
     let y = AXIS;
     const heads: { label: string; y: number; end: number }[] = [];
     const lines: { row: T; y: number }[] = [];
+    /** The white fields the cells sit on: one a group, so the gaps between keep the background. */
+    const fields: { y: number; height: number }[] = [];
     for (const group of groups) {
       const top = y;
       for (const row of group.rows) {
         lines.push({ row, y });
         y += ROW;
       }
-      if (group.label !== "") heads.push({ label: group.label, y: top, end: y - 1 });
+      fields.push({ y: top - 1, height: y - top + 1 });
+      if (groupWidth > 0 && group.label !== "")
+        heads.push({ label: group.label, y: top, end: y - 1 });
       y += GAP;
     }
-    return { heads, lines, height: y - GAP + 2 };
+    return { heads, lines, fields, height: y - GAP + 2 };
   });
 
   /** The picked cell: an index into layout.lines and a column. */
@@ -113,7 +125,7 @@
   );
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -122,7 +134,7 @@
       aria-roledescription="heatmap"
       aria-label="{label}. Arrow keys move between cells."
       tabindex="0"
-      class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       onpointermove={pick}
       onpointerleave={() => (active = undefined)}
       onblur={() => (active = undefined)}
@@ -133,9 +145,7 @@
           x={labelWidth + (c + 0.5) * cell}
           y={AXIS - 6}
           text-anchor="middle"
-          font-size={FONT}
-          fill={active?.col === c ? ink.primary : ink.secondary}
-          font-weight={active?.col === c ? 600 : 400}>{header(name)}</text
+          class={["tick", active?.col === c && "fill-ink font-semibold"]}>{header(name)}</text
         >
       {/each}
       {#each layout.heads as head (head.label)}
@@ -150,9 +160,19 @@
           x={x + 8}
           y={head.y + Math.min(ROW, head.end - head.y) / 2}
           dominant-baseline="central"
-          font-size={FONT}
+          class="mark-label"
           fill={ink.secondary}>{head.label}</text
         >
+      {/each}
+      {#each layout.fields as field (field.y)}
+        <rect
+          class="on-white"
+          x={labelWidth - 1}
+          y={field.y}
+          width={cell * columns.length + 1}
+          height={field.height}
+          fill={ink.surface}
+        />
       {/each}
       {#each layout.lines as line, l (line.row.code)}
         <text
@@ -160,9 +180,7 @@
           y={line.y + ROW / 2}
           dominant-baseline="central"
           text-anchor="end"
-          font-size={FONT}
-          font-weight={active?.line === l ? 600 : 400}
-          fill={active?.line === l ? ink.primary : ink.tinted}
+          class={["tick fill-ink", active?.line === l && "font-semibold"]}
           >{fit(line.row.name, labelWidth - 10, FONT)}</text
         >
         {#each values(line.row) as value, c (c)}
@@ -177,6 +195,7 @@
       {/each}
       {#if active && picked}
         <rect
+          class="on-white"
           x={labelWidth + active.col * cell - 0.5}
           y={picked.y - 0.5}
           width={cell}

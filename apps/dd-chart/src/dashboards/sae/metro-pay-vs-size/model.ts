@@ -1,7 +1,7 @@
 import { ink } from "../../../palette";
 import { firstState, regionColour, regionOf, shortName, type Region } from "../areas";
 import { TOTAL, TOTAL_PRIVATE, loadMetros } from "../data";
-import { fit, groupBy, median, type Fit } from "../stats";
+import { fit, groupBy, type Fit } from "../stats";
 
 export type View = "size" | "trend";
 
@@ -13,8 +13,8 @@ export const regionName = (region: Region): string =>
 
 /**
  * West and South, mostly above and mostly below the trend, in their colours from the page's region
- * key; Northeast and Midwest, which sit either side of it, in light grey; Puerto Rico in a darker
- * one.
+ * key; Northeast and Midwest, which sit either side of it, in pale grey;
+ * Puerto Rico in a darker one.
  */
 export const KEY: readonly {
   readonly label: string;
@@ -24,11 +24,26 @@ export const KEY: readonly {
   readonly order: number;
 }[] = [
   { label: "West", regions: ["West"], fill: regionColour("West"), order: 1 },
-  { label: "South", regions: ["South"], fill: regionColour("South"), order: 1 },
-  { label: "Northeast and Midwest", regions: ["Northeast", "Midwest"], fill: ink.axis, order: 0 },
-  { label: "Puerto Rico", regions: ["Territory"], fill: regionColour("Territory"), order: 0 },
+  {
+    label: "South",
+    regions: ["South"],
+    fill: regionColour("South"),
+    order: 1,
+  },
+  {
+    label: "Northeast and Midwest",
+    regions: ["Northeast", "Midwest"],
+    fill: ink.hairline,
+    order: 0,
+  },
+  {
+    label: "Puerto Rico",
+    regions: ["Territory"],
+    fill: regionColour("Territory"),
+    order: 0,
+  },
 ];
-export const paint = (region: Region): { readonly fill: string; readonly order: number } =>
+export const paint = (region: Region): Omit<(typeof KEY)[number], "label" | "regions"> =>
   KEY.find((k) => k.regions.includes(region)) ?? { fill: ink.mixed, order: 0 };
 
 /** One metro in the latest annual year. */
@@ -57,10 +72,6 @@ export interface PayVsSize {
   readonly metros: readonly Metro[];
   /** ln(pay) on ln(jobs), least squares over the U.S. metros (Puerto Rico left out). */
   readonly fit: Fit;
-  /** How much more the trend pays for each doubling of jobs: 0.054 is 5.4%. */
-  readonly perDoubling: number;
-  readonly usCount: number;
-  readonly medianPay: number;
 }
 
 export async function loadPayVsSize(): Promise<PayVsSize> {
@@ -87,8 +98,5 @@ export async function loadPayVsSize(): Promise<PayVsSize> {
       })
       .toSorted((p, q) => q.jobs - p.jobs),
     fit: line,
-    perDoubling: 2 ** line.slope - 1,
-    usCount: us.length,
-    medianPay: median(us.map((m) => m.pay)),
   };
 }

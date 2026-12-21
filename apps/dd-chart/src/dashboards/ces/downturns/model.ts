@@ -2,7 +2,7 @@ import { NONFARM, loadMonthly } from "../data";
 import { formatYears } from "../format";
 
 /** A run shorter than this many months below the running peak is a wobble, not a downturn. */
-export const MIN_MONTHS_BELOW = 6;
+const MIN_MONTHS_BELOW = 6;
 
 /** One month of total nonfarm jobs, seasonally adjusted. */
 export interface Month {

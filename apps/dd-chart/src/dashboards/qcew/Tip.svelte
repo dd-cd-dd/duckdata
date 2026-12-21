@@ -42,7 +42,8 @@
 
 <div
   class={[
-    "pointer-events-none absolute z-10 rounded border border-[#e7e7e7] bg-white px-2.5 py-2 text-xs whitespace-normal text-[#191919] shadow-sm",
+    "font-chart",
+    "on-white pointer-events-none absolute z-10 rounded border border-hairline px-2.5 py-2 text-xs whitespace-normal shadow-sm",
     width,
   ]}
   style:left={px(left)}
@@ -54,15 +55,15 @@
     {#if swatch}<span class="size-2.5 shrink-0 rounded-[2px]" style:background-color={swatch}
       ></span>{/if}{title}
   </p>
-  {#if sub}<p class="text-[#666]">{sub}</p>{/if}
+  {#if sub}<p class="text-secondary">{sub}</p>{/if}
   {#if facts.length > 0}
     <dl class="mt-1 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 tabular-nums">
       {#each facts as fact (fact.label)}
-        <dt class={fact.strong ? "font-semibold" : "text-[#666]"}>{fact.label}</dt>
+        <dt class={fact.strong ? "font-semibold" : "text-secondary"}>{fact.label}</dt>
         <dd class={["text-right", fact.strong && "font-semibold"]}>{fact.value}</dd>
       {/each}
     </dl>
   {/if}
   {@render children?.()}
-  {#if note}<p class="mt-1 text-[#666]">{note}</p>{/if}
+  {#if note}<p class="mt-1 text-secondary">{note}</p>{/if}
 </div>

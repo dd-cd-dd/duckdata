@@ -25,14 +25,21 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // Every section's frame: its title and a deck saying how to read it. Nothing is read until the
-  // section comes within 200px of the screen, when `start` is called, once.
+  // Every section's frame: one figure, with its title, a deck saying what data it shows, its
+  // chart with its controls and key, and the table. Nothing is read until the section comes within 200px of the screen, when `start` is called, once.
   let {
     title,
     deck,
     start,
     children,
-  }: { title: string; deck: string; start: () => void; children: Snippet } = $props();
+    table,
+  }: {
+    title: string;
+    deck: string;
+    start: () => void;
+    children: Snippet;
+    table: Snippet;
+  } = $props();
 
   let section = $state.raw<HTMLElement>();
   $effect(() => {
@@ -47,10 +54,11 @@
   });
 </script>
 
-<section class="space-y-3" bind:this={section}>
+<section class="figure space-y-3" bind:this={section}>
   <header>
     <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-[#666]">{deck}</p>
+    <p class="text-sm text-secondary">{deck}</p>
   </header>
   {@render children()}
+  {@render table()}
 </section>

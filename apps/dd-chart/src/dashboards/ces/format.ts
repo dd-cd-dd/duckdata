@@ -1,5 +1,4 @@
-import { scaleLinear } from "d3-scale";
-import { plotly } from "../../palette";
+import { change } from "../../palette";
 
 // The dashboard's one set of formatters. Fractions in, true minus signs out.
 
@@ -67,34 +66,22 @@ export const formatDollars = (v: number, withCents = true): string =>
 /** "36.9 hours". */
 export const formatHours = (h: number): string => `${h.toFixed(1)} hours`;
 
-/** "a", "a and b", "a, b and c"; `sep` between all but the last pair. */
-export function formatList(items: readonly string[], sep = ", "): string {
-  return items.length <= 1
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(sep)} and ${items.at(-1) ?? ""}`;
-}
-
 /** A span of years: "2007–14", "1999–2001", "2020". */
 export const formatYears = (from: number, to: number): string =>
   from === to
     ? String(from)
     : `${String(from)}–${String(to).slice(Math.floor(from / 100) === Math.floor(to / 100) ? 2 : 0)}`;
 
-/** Years with runs as spans: "1991, 2001–03 and 2008–10". */
-export function formatYearRuns(years: readonly number[]): string {
-  const runs: [number, number][] = [];
-  for (const y of years) {
-    const run = runs.at(-1);
-    if (run?.[1] === y - 1) run[1] = y;
-    else runs.push([y, y]);
-  }
-  return formatList(runs.map(([a, b]) => formatYears(a, b)));
+/** A heatmap's diverging scale, in fractions: its clearest colours are at ±`clearest`, an ordinary
+ * large value; it runs on into its dark ends as far as ±`clamp`, and holds there. */
+export interface HeatScale {
+  readonly clearest: number;
+  readonly clamp: number;
 }
-
-/** Where the heatmaps' diverging fill stops: ordinary changes are a few percent, 2020's tens. */
-export const CLAMP = 0.08;
-/** A fraction as a fill: plotly's PiYG, pink below zero and green above, clamped at ±CLAMP. */
-export const diverging = scaleLinear<string>()
-  .domain(plotly.diverging.map((_, i, all) => -CLAMP + (2 * CLAMP * i) / (all.length - 1)))
-  .range(plotly.diverging)
-  .clamp(true);
+/** Yearly changes in jobs: a severe year stands out from a bad one, though 2020's run to tens of percent. */
+export const GROWTH: HeatScale = { clearest: 0.08, clamp: 0.12 };
+/** Seasonal gaps: most are within 2%, and about one in twenty is past 5%. */
+export const SEASON: HeatScale = { clearest: 0.05, clamp: 0.08 };
+/** A fraction as a fill: blue below zero and green above, for a white plot field. */
+export const diverging = (value: number, { clearest, clamp }: HeatScale): string =>
+  change(Math.max(-clamp, Math.min(clamp, value)) / clearest);

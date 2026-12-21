@@ -25,19 +25,19 @@
 
 <div
   role="status"
-  class="pointer-events-none absolute z-10 w-max max-w-80 rounded border border-[#e7e7e7] bg-white px-2.5 py-1.5 text-xs text-[#191919] shadow-sm"
+  class="font-chart on-white pointer-events-none absolute z-10 w-max max-w-80 rounded border border-hairline px-2.5 py-1.5 text-xs shadow-sm"
   style:left={left === undefined ? undefined : `${String(left)}px`}
   style:right={right === undefined ? undefined : `${String(right)}px`}
   style:top="{top}px"
 >
   <p class="text-[13px] font-semibold">{title}</p>
   {#if sub !== ""}
-    <p class="text-[#666]">{sub}</p>
+    <p class="text-secondary">{sub}</p>
   {/if}
   {#if facts.length > 0}
     <dl class="mt-1 grid grid-cols-[auto_auto] gap-x-3">
       {#each facts as fact (fact.label)}
-        <dt class={fact.strong ? "font-semibold" : "text-[#666]"}>{fact.label}</dt>
+        <dt class={fact.strong ? "font-semibold" : "text-secondary"}>{fact.label}</dt>
         <dd class="text-right tabular-nums {fact.strong ? 'font-semibold' : ''}">{fact.value}</dd>
       {/each}
     </dl>

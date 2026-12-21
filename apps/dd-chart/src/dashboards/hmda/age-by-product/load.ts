@@ -1,6 +1,6 @@
 import type { Int64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { ink, palette } from "../../../palette";
 import { loadLatestYear } from "../data";
 
 /** The public age bands of the first applicant, youngest first (sort by this list, never as text). */
@@ -45,22 +45,20 @@ export interface Product {
  * oldest reads against the baseline; the three ways of drawing on a home's equity hang from the
  * top, so their growth reads against the 100% line; plain refinancing and the small purposes in
  * between. Purchase, refinance and cash-out keep the hues the dashboard's volume chart gives them.
- * Validated on white: every adjacent pair clears ΔE 15 for normal vision and 8 under CVD (worst:
- * grey to red, 11.7 protan); orange and green are under 3:1 against white, so every segment is
- * named in the key and the table.
+ * Some are nearly as light as the background, so every segment is named in the key and the table.
  */
 export const PRODUCTS: readonly Product[] = [
   {
     key: "purchase",
     label: "Home purchase",
     gloss: "Closed-end loans to buy a home",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
   {
     key: "refinance",
     label: "Refinance",
     gloss: "Closed-end refinancing that takes out no more than is owed",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
   },
   {
     key: "other",
@@ -72,24 +70,21 @@ export const PRODUCTS: readonly Product[] = [
     key: "cashout",
     label: "Cash-out refinance",
     gloss: "Closed-end refinancing that takes out cash; where it starts is each lender's own rule",
-    fill: plotly.categorical[4],
+    fill: palette.categorical[1],
   },
   {
     key: "line",
     label: "Home-equity line",
     gloss: "Open-end lines of credit secured by the home, whatever they are drawn for",
-    fill: plotly.categorical[3],
+    fill: palette.categorical[4],
   },
   {
     key: "reverse",
     label: "Reverse mortgage",
     gloss: "Loans paid out to the owner, repaid when the home is sold; for owners of 62 and over",
-    fill: plotly.categorical[2],
+    fill: palette.categorical[3],
   },
 ];
-
-/** The products that borrow against a home already owned: the top of each column. */
-export const EQUITY: readonly ProductKey[] = ["cashout", "line", "reverse"];
 
 /** One age band's originations by product, in PRODUCTS order. */
 export interface Band {
@@ -102,17 +97,14 @@ export interface Band {
 export interface AgeProduct {
   readonly year: number;
   readonly bands: readonly Band[];
-  /** Originations whose first applicant has no age (a business or trust; purchased-in loans). */
-  readonly noAge: number;
-  /** Originations with an age band whose lender was exempt from reporting the product flags. */
-  readonly unknownProduct: number;
 }
 
 /**
  * The latest year's originations by the first applicant's age band and product: a join of loans to
  * applicants on (activity_year, loan_id), with the year on both sides, as only that year's files
  * of each table are read. Both loan_id columns are most of its ≈ 120 MiB. A product flag is
- * null where the filer was exempt: unknown, not closed-end, so such loans are counted apart.
+ * null where the filer was exempt: unknown, not closed-end, so such loans are left out, as are
+ * those whose first applicant has no age (a business or trust).
  */
 export async function loadAgeProduct(): Promise<AgeProduct> {
   const year = await loadLatestYear();
@@ -137,23 +129,18 @@ group by all`,
     { by: "activity_year", values: [year] },
   );
   const counts = new Map<Age, number[]>(AGES.map((age) => [age, PRODUCTS.map(() => 0)]));
-  let noAge = 0;
-  let unknownProduct = 0;
   for (const row of rows) {
     const n = Number(row.n);
     const band = AGES.find((age) => age === row.age);
-    if (band === undefined) noAge += n;
-    else if (row.product === "unknown") unknownProduct += n;
-    else {
-      const p = PRODUCTS.findIndex((product) => product.key === row.product);
-      const list = counts.get(band);
-      if (p < 0 || list === undefined) throw new Error(`unexpected product ${row.product}`);
-      list[p] = (list[p] ?? 0) + n;
-    }
+    if (band === undefined || row.product === "unknown") continue;
+    const p = PRODUCTS.findIndex((product) => product.key === row.product);
+    const list = counts.get(band);
+    if (p < 0 || list === undefined) throw new Error(`unexpected product ${row.product}`);
+    list[p] = (list[p] ?? 0) + n;
   }
   const bands = AGES.map((age) => {
     const list = counts.get(age) ?? [];
     return { age, counts: list, total: list.reduce((a, b) => a + b, 0) };
   });
-  return { year, bands, noAge, unknownProduct };
+  return { year, bands };
 }

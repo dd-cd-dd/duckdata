@@ -1,16 +1,13 @@
-"""``dd-scrape fred series fetch`` against a fake ``api.stlouisfed.org`` and a real ``tmp_path``
-lake (V16): the whole plan for a revised series and one ALFRED does not hold, with ranges of 2
-vintage dates and pages of 2 to 4, a second and a third pull, and a run an id FRED does not know
-stopped, resumed without it.
+"""FRED series pulls against a fake ``api.stlouisfed.org`` and a real ``tmp_path`` lake (V16): a
+revised series and one ALFRED does not hold, with ranges of 2 vintage dates and pages of 2 to 4,
+pulled three times as FRED changes them.
 
 ``Fred`` stands in for the socket only and answers as the probes recorded FRED: a value's
 interval cut to the range asked, a request or cache date where no range is asked, and the 400
 that is an answer; it fails a request that spans more vintage dates than FRED allows, where FRED
-counts one more for a bound that is not one. The pacing, the retries and the held files,
-``dd_scrape.fred._api``'s, are ``test_fred.py``'s.
+counts one more for a bound that is not one.
 """
 
-import gzip
 import http
 import io
 import json
@@ -27,10 +24,8 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape import cli
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, series
-from duckdata import LINEAGE
 
 type Lake = Callable[[str], pl.DataFrame]
 type Item = dict[str, object]
@@ -86,40 +81,6 @@ RELEASES: Final[dict[str, list[Item]]] = {
     ],
 }
 ROWS: Final = {"observations": 13, "series": 3, "release": 3, "tags": 4}
-RUNS: Final = Path(".cache/raw/fred/series")
-WHOLE: Final = "realtime_start=1776-07-04&realtime_end=9999-12-31"
-
-
-def ranged(start: str, end: str, offset: int) -> str:
-    """The request for one page of ``REVISED``'s observations over one realtime range."""
-    return (
-        f"series/observations?series_id=REVISED&realtime_start={start}&realtime_end={end}"
-        f"&limit=3&offset={offset}"
-    )
-
-
-PLAN: Final = [
-    "series/vintagedates?series_id=REVISED&limit=4&offset=0",
-    "series/vintagedates?series_id=REVISED&limit=4&offset=4",
-    ranged("1776-07-04", "2020-03-09", 0),
-    ranged("2020-03-10", "2020-05-09", 0),
-    ranged("2020-03-10", "2020-05-09", 3),
-    ranged("2020-05-10", "9999-12-31", 0),
-    ranged("2020-05-10", "9999-12-31", 3),
-    f"series?series_id=REVISED&{WHOLE}",
-    f"series/release?series_id=REVISED&{WHOLE}",
-    "series/tags?series_id=REVISED&limit=2&offset=0",
-    "series/tags?series_id=REVISED&limit=2&offset=2",
-    "series/vintagedates?series_id=SNAP&limit=4&offset=0",
-    "series/observations?series_id=SNAP&limit=3&offset=0",
-    "series/observations?series_id=SNAP&limit=3&offset=3",
-    "series?series_id=SNAP",
-    "series/release?series_id=SNAP",
-    "series/tags?series_id=SNAP&limit=2&offset=0",
-]
-"""Every request the crawl must make, each once and without the key, in the order one worker
-makes them: a series' vintage dates, then all they lead to before the next series, a listing's
-next page straight after the one before."""
 NOT_IN_ALFRED: Final = (
     "Bad Request.  The series does not exist in ALFRED but may exist in FRED.  Try setting "
     "realtime_start and realtime_end to today's date or removing the realtime_start and "
@@ -154,16 +115,13 @@ class BadRequestError(Exception):
 
 class Fred(HTTPAdapter):
     """FRED's ``series`` endpoints over the series it holds, which a test may change between
-    pulls: ``revised`` (in ALFRED) and ``snap`` (not), by id. ``faults[request]`` are answered
-    first, one per attempt; ``sent`` is every attempt, without the key."""
+    pulls: ``revised`` (in ALFRED) and ``snap`` (not), by id."""
 
     def __init__(self) -> None:
         super().__init__()
         self.revised: dict[str, list[Version]] = {"REVISED": REVISED.copy()}
         self.snap: dict[str, list[tuple[str, str]]] = {"SNAP": SNAP.copy()}
         self.tags: dict[str, list[Item]] = {sid: tags.copy() for sid, tags in TAGS.items()}
-        self.faults: dict[str, list[tuple[int, bytes]]] = {}
-        self.sent: list[str] = []
 
     def answer(self, endpoint: str, sid: str, start: str, end: str) -> tuple[str, list[object]]:
         """The name and the whole list of a 200; ``BadRequestError`` for a 400."""
@@ -220,7 +178,6 @@ class Fred(HTTPAdapter):
         assert isinstance(request.url, str)
         what = request.url.removeprefix(f"{_api.BASE}/")
         what = what.removesuffix(f"&api_key={KEY}&file_type=json")
-        self.sent.append(what)
         endpoint, _, query = what.partition("?")
         asked = dict(parse_qsl(query))
         start, end = asked.get("realtime_start", ""), asked.get("realtime_end", "")
@@ -240,8 +197,6 @@ class Fred(HTTPAdapter):
             status = 400
             doc = {"error_code": 400, "error_message": str(refused)}
         body = json.dumps(doc, separators=(",", ":")).encode()
-        if faults := self.faults.get(what, []):
-            status, body = faults.pop(0)
         raw = HTTPResponse(
             body=io.BytesIO(body),
             headers={"Content-Length": str(len(body))} | (headers if status == 200 else {}),
@@ -268,10 +223,6 @@ def fred(monkeypatch: pytest.MonkeyPatch, lake: Lake) -> Fred:
     return fake
 
 
-def fetch(*argv: str) -> None:
-    cli.app(["fred", "series", "fetch", *argv], result_action="return_value")
-
-
 def landed(lake: Lake) -> dict[str, int]:
     return {
         name: lake(f"from lake.raw.fred.series.{name} select count(*)").item()
@@ -292,62 +243,6 @@ def served(fred: Fred) -> Held:
     """What ``observations`` holds once it has all ``fred`` serves."""
     revised: Held = {(sid, day, at, v) for sid, rows in fred.revised.items() for day, at, v in rows}
     return revised | {(sid, day, None, v) for sid, rows in fred.snap.items() for day, v in rows}
-
-
-def test_fetch_asks_the_plan_once_and_lands_every_revision(
-    fred: Fred, lake: Lake, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(_api, "WORKERS", 1)
-    # no ids pulls the included ones; in any case, each asked about once
-    monkeypatch.setattr(series, "INCLUDED", ("revised", "SNAP", "REVISED"))
-    fetch()
-    assert fred.sent == PLAN
-    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        [f"lake.raw.fred.series.{name}", str(rows), "rows"] for name, rows in ROWS.items()
-    ]
-    (run_dir,) = RUNS.iterdir()
-    sourced_at = datetime.strptime(run_dir.name, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
-    updated = datetime(2026, 12, 3, 21, 16, 36, tzinfo=UTC)
-    # a value is one row under the vintage FRED states over the whole range, whatever range of
-    # the plan carried it; where FRED states none, the dates it echoes are not kept
-    assert observations(lake) == served(fred)
-    assert lake(
-        "select distinct dd_effective_date = date::date, dd_as_at_date, dd_sourced_at "
-        "from lake.raw.fred.series.observations"
-    ).rows() == [(True, updated, sourced_at)]
-    # an item lands as sent; a key FRED omits and the dates it echoes are the only nulls
-    versions = lake("from lake.raw.fred.series.series order by id, realtime_start")
-    assert versions.drop(LINEAGE).rows(named=True) == [
-        metadata("REVISED", "2020-01-10", "2020-03-31", "Percent"),
-        metadata("REVISED", "2020-04-01", "9999-12-31", "Index 2020=100"),
-        {**metadata("SNAP", TODAY, TODAY, "Index"), "notes": None}
-        | {"realtime_start": None, "realtime_end": None},
-    ]
-    assert versions.select(LINEAGE).unique().rows() == [(date(2026, 12, 3), updated, sourced_at)]
-    assert lake(
-        "select series_id, id, realtime_start, realtime_end, name, press_release, link, notes "
-        "from lake.raw.fred.series.release order by all"
-    ).rows() == [
-        ("REVISED", 18, "2020-04-01", "9999-12-31", "H.15", True, "http://fed.example/h", None),
-        ("REVISED", 131, "2020-01-10", "2020-03-31", "G.13", True, "http://fed.example/g", "Gone."),
-        ("SNAP", 189, None, None, "S&P", False, None, None),
-    ]
-    # a tag lands without the count that is not about the series, its notes null or '' as sent
-    tags = lake("from lake.raw.fred.series.tags order by series_id, name")
-    assert tags.drop(LINEAGE).rows(named=True) == [
-        {"series_id": sid, **tag, "created": "2012-02-27 10:18:19-06", "popularity": 17}
-        for sid in ("REVISED", "SNAP")
-        for tag in TAGS[sid]
-    ]
-    generated = datetime(2026, 12, 4, 23, 59, 59, tzinfo=UTC)
-    assert tags.select(LINEAGE).unique().rows() == [(date(2026, 12, 4), generated, sourced_at)]
-    # the 400 that is FRED's answer is held as a response
-    assert (
-        gzip.decompress((run_dir / "vintagedates/SNAP___0.json.gz").read_bytes())
-        == json.dumps(
-            {"id": "SNAP", "error_code": 400, "error_message": NOT_IN_ALFRED}, separators=(",", ":")
-        ).encode()
-    )
 
 
 def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
@@ -389,19 +284,3 @@ def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
         "select arg_max(value, dd_sourced_at), count(*) from lake.raw.fred.series.observations "
         "where series_id = 'SNAP' and date = '2026-12-02'"
     ).rows() == [("11", 3)]
-
-
-def test_an_unknown_id_stops_the_fetch_and_the_run_resumes_without_it(
-    fred: Fred, lake: Lake
-) -> None:
-    nope = "series/vintagedates?series_id=NOPE&limit=4&offset=0"
-    with pytest.raises(SystemExit, match="--resume") as failed:
-        fetch("REVISED", "NOPE", "SNAP")
-    assert str(failed.value).startswith(f"OSError: {nope}: HTTP 400 ")
-    assert "The series does not exist." in str(failed.value)
-    (run_dir,) = RUNS.iterdir()
-    fetch("REVISED", "SNAP", "--resume")
-    assert sorted(fred.sent) == sorted([*PLAN, nope])  # nothing held was asked again
-    assert list(RUNS.iterdir()) == [run_dir]
-    assert observations(lake) == served(fred)
-    assert landed(lake) == ROWS

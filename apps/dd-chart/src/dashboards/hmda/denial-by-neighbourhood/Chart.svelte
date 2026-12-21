@@ -14,8 +14,8 @@
 
   let width = $state(0);
   const narrow = $derived(width < 640);
-  const pad = $derived({ left: narrow ? 84 : 100, right: 40, top: 12, bottom: 44 });
-  const height = $derived(narrow ? 300 : 340);
+  const pad = $derived({ left: narrow ? 84 : 100, right: 40, top: 30, bottom: 50 });
+  const height = $derived(narrow ? 320 : 360);
   const inner = $derived(Math.max(0, width - pad.left - pad.right));
   const tall = $derived(height - pad.top - pad.bottom);
   const x = $derived(scaleLinear().domain([0, 100]).range([0, inner]));
@@ -66,7 +66,7 @@
   }
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -91,68 +91,62 @@
       onblur={() => (active = undefined)}
     >
       <g transform="translate({pad.left},{pad.top})">
+        <text x={inner + pad.right} y={12 - pad.top} text-anchor="end" class="axis-title"
+          >Share denied</text
+        >
         {#each yTicks as t (t)}
-          <line x1={0} x2={inner} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
-          <text x={inner + 6} y={y(t)} dy="0.32em" font-size="11" fill={ink.secondary}
-            >{Math.round(t * 100)}%</text
-          >
+          <text x={inner + 6} y={y(t)} dy="0.32em" class="tick">{Math.round(t * 100)}%</text>
         {/each}
         {#each [0, 20, 40, 60, 80, 100] as t (t)}
-          <text x={x(t)} y={tall + 16} text-anchor="middle" font-size="11" fill={ink.secondary}
-            >{t}%</text
-          >
+          <text x={x(t)} y={tall + 18} text-anchor="middle" class="tick">{t}%</text>
         {/each}
-        <text x={inner / 2} y={tall + 36} text-anchor="middle" font-size="12" fill={ink.secondary}
+        <text x={inner / 2} y={tall + 44} text-anchor="middle" class="axis-title"
           >Minority share of the tract's residents</text
         >
-        {#if active !== undefined}
-          <rect x={x(active * 10)} width={x(10)} y={0} height={tall} fill={ink.wash} />
-          <line x1={mid(active)} x2={mid(active)} y1={0} y2={tall} stroke={ink.axis} />
-        {/if}
-        {#each lines as line (line.level.key)}
-          <path
-            d={line.d}
-            fill="none"
-            stroke={line.level.stroke}
-            stroke-width="2"
-            stroke-linejoin="round"
-            stroke-linecap="round"
-          />
-          {#each line.points as p (p.bin)}
-            <circle
-              cx={mid(p.bin)}
-              cy={y(p.r)}
-              r={active === p.bin ? 5 : 4}
-              fill={line.level.stroke}
-              stroke={ink.surface}
-              stroke-width="2"
+        <g>
+          {#each yTicks as t (t)}
+            <line
+              x1={0}
+              x2={inner}
+              y1={y(t)}
+              y2={y(t)}
+              stroke={t === 0 ? ink.axis : ink.hairline}
             />
           {/each}
-          {@const ringed = line.level.key === "low" ? 0 : line.level.key === "upper" ? 9 : -1}
-          {@const ring = line.points.find((p) => p.bin === ringed)}
-          {#if ring !== undefined}
-            <!-- The two ends the takeaway compares: the poorest tracts' start, the richest tracts' end. -->
-            <circle
-              cx={mid(ring.bin)}
-              cy={y(ring.r)}
-              r={9}
+          {#if active !== undefined}
+            <rect x={x(active * 10)} width={x(10)} y={0} height={tall} fill={ink.wash} />
+            <line x1={mid(active)} x2={mid(active)} y1={0} y2={tall} stroke={ink.axis} />
+          {/if}
+          {#each lines as line (line.level.key)}
+            <path
+              d={line.d}
               fill="none"
-              stroke={ink.primary}
-              stroke-width="1.5"
+              stroke={line.level.stroke}
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
             />
-          {/if}
-          {@const first = line.points[0]}
-          {#if first !== undefined}
-            <text
-              x={mid(first.bin) - 15}
-              y={y(first.r)}
-              dy="0.32em"
-              text-anchor="end"
-              font-size="12"
-              fill={ink.primary}>{line.level.label}</text
-            >
-          {/if}
-        {/each}
+            {#each line.points as p (p.bin)}
+              <circle
+                cx={mid(p.bin)}
+                cy={y(p.r)}
+                r={active === p.bin ? 5 : 4}
+                fill={line.level.stroke}
+              />
+            {/each}
+            {@const first = line.points[0]}
+            {#if first !== undefined}
+              <text
+                x={mid(first.bin) - 10}
+                y={y(first.r)}
+                dy="0.32em"
+                text-anchor="end"
+                class="mark-label"
+                fill={ink.primary}>{line.level.label}</text
+              >
+            {/if}
+          {/each}
+        </g>
       </g>
     </svg>
   {/if}
@@ -169,14 +163,16 @@
           {#each at as { level, cell } (level.key)}
             <tr>
               <td class="pr-2">
-                <span class="inline-block h-0.5 w-3 align-middle" style:background={level.stroke}
+                <span
+                  class="inline-block size-2.5 rounded-[2px] align-[-1px]"
+                  style:background-color={level.stroke}
                 ></span>
               </td>
               <td class="pr-3">{level.label}</td>
               <td class="pr-3 text-right font-semibold"
                 >{cell ? formatDenialRate(cell[who]) : "–"}</td
               >
-              <td class="text-right text-[#666]">{formatCompact(cell?.[who].decided ?? 0)}</td>
+              <td class="text-right text-secondary">{formatCompact(cell?.[who].decided ?? 0)}</td>
             </tr>
           {/each}
         </tbody>

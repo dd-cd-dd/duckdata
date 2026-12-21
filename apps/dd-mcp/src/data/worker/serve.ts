@@ -1,7 +1,7 @@
 // What the data worker does with each request, apart from how it gets DuckDB and storage: the
 // queue on DuckDB's one connection, kept results and their pages, saves, and drops. worker.ts
 // boots the browser engine with OPFS and wires this to the worker's messages; the Node tests boot
-// the Node build of the same engine, so all of this runs under vitest (serve.test.ts).
+// the Node build of the same engine (src/test/fixtures.ts), so all of this runs under vitest.
 
 import type { DuckDBBindings } from "@duckdb/duckdb-wasm/blocking";
 import { execute, Failed, failure, Kept, memoryStore, save, type Store } from "../engine";

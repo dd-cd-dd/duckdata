@@ -1,19 +1,19 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { BASE, type Lines, type Sector } from "./model";
 
   // Each supersector's path through (women's share inside it, its share of all jobs), year by year:
-  // grey up to BASE, red after. Across is change inside an industry, up and down is the mix.
+  // grey up to BASE, orange after. Across is change inside an industry, up and down is the mix.
   let { lines }: { lines: Lines } = $props();
 
-  const RED = plotly.categorical[1];
+  const ORANGE = palette.categorical[1];
   const id = $props.id();
   let width = $state(0);
   const height = 400;
-  const [top, bottom, left, right] = [12, 40, 44, 12];
+  const [top, bottom, left, right] = [32, 44, 36, 12];
   const last = $derived(lines.years.length - 1);
   const xEnd = $derived(Math.max(left + 1, width - right));
   const x = $derived(
@@ -71,7 +71,7 @@
     for (const s of [...lines.sectors].sort((a, b) => moved(b) - moved(a))) {
       const [cx, cy] = end(s);
       const own = lines.sectors.indexOf(s);
-      const w = s.short.length * 6.2;
+      const w = s.short.length * 5.7;
       const spots: readonly { anchor: "start" | "end"; x: number; y: number; box: Box }[] = [
         { anchor: "start", x: cx + 8, y: cy + 4, box: [cx + 7, cy - 7, cx + 9 + w, cy + 6] },
         { anchor: "end", x: cx - 8, y: cy + 4, box: [cx - 9 - w, cy - 7, cx - 7, cy + 6] },
@@ -134,9 +134,9 @@
   const tip = $derived(active === undefined ? undefined : end(active));
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   <div
-    class="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#666]"
+    class="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary"
     aria-hidden="true"
   >
     <span class="inline-flex items-center gap-1.5"
@@ -145,7 +145,7 @@
           cx="4"
           cy="4"
           r="2.5"
-          fill={ink.surface}
+          fill={ink.light}
           stroke={ink.mixed}
           stroke-width="1.5"
         /></svg
@@ -153,11 +153,11 @@
     >
     <span class="inline-flex items-center gap-1.5"
       ><svg width="22" height="8"
-        ><line x1="1" x2="21" y1="4" y2="4" stroke={RED} stroke-width="2" /><circle
+        ><line x1="1" x2="21" y1="4" y2="4" stroke={ORANGE} stroke-width="2.5" /><circle
           cx="18"
           cy="4"
           r="3.5"
-          fill={RED}
+          fill={ORANGE}
         /></svg
       >{BASE} to {lines.years[last]}</span
     >
@@ -169,7 +169,7 @@
     aria-activedescendant={active === undefined ? undefined : `${id}-${active.code}`}
     aria-label="Each supersector's women's share against its share of all jobs, {lines
       .years[0]} to {lines.years[last]}; arrow keys step through the supersectors"
-    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     tabindex="0"
     onpointermove={point}
     onpointerleave={() => (active = undefined)}
@@ -177,23 +177,19 @@
     onfocus={() => (active ??= byShare.at(-1))}
     onblur={() => (active = undefined)}
   >
-    <g font-size={11} fill={ink.secondary} class="tabular-nums">
-      {#each y.ticks(5) as t (t)}
+    <g class="tick">
+      {#each y.ticks(3) as t (t)}
         <line x1={left} x2={xEnd} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
         <text x={left - 6} y={y(t) + 4} text-anchor="end">{Math.round(t * 100)}%</text>
       {/each}
-      {#each x.ticks(8) as t (t)}
+      {#each x.ticks(width < 520 ? 4 : 8) as t (t)}
         <text x={x(t)} y={height - bottom + 16} text-anchor="middle">{Math.round(t * 100)}%</text>
       {/each}
-      <text x={(left + xEnd) / 2} y={height - 4} text-anchor="middle"
-        >Women's share of the supersector's jobs</text
-      >
-      <text transform="translate(11 {(top + height - bottom) / 2}) rotate(-90)" text-anchor="middle"
-        >Share of all jobs</text
-      >
     </g>
-    <line x1={x(0.5)} x2={x(0.5)} y1={top} y2={y.range()[0]} stroke={ink.secondary} />
-    <text x={x(0.5) + 4} y={top + 10} font-size={11} fill={ink.secondary}>half</text>
+    <text x={(left + xEnd) / 2} y={height - 4} text-anchor="middle" class="axis-title"
+      >Women's share of the sector's jobs</text
+    >
+    <text x="0" y="12" class="axis-title">Sector's share of all jobs</text>
 
     {#each lines.sectors as s (s.code)}
       {@const faded = active !== undefined && active !== s}
@@ -219,15 +215,15 @@
         <path
           d={path(s, lines.base, last)}
           fill="none"
-          stroke={RED}
-          stroke-width={2}
+          stroke={ORANGE}
+          stroke-width={2.5}
           stroke-linejoin="round"
         />
         <circle
           cx={x(s.shares[0] ?? 0)}
           cy={y(s.weights[0] ?? 0)}
           r={2.5}
-          fill={ink.surface}
+          fill={ink.light}
           stroke={ink.mixed}
           stroke-width={1.5}
         />
@@ -236,20 +232,11 @@
           cy={y(s.weights[lines.base] ?? 0)}
           r={3}
           fill={ink.mixed}
-          stroke={ink.surface}
-          stroke-width={1}
         />
-        <circle
-          cx={end(s)[0]}
-          cy={end(s)[1]}
-          r={4}
-          fill={RED}
-          stroke={ink.surface}
-          stroke-width={2}
-        />
+        <circle cx={end(s)[0]} cy={end(s)[1]} r={4} fill={ORANGE} />
       </g>
     {/each}
-    <g font-size={11} fill={ink.primary}>
+    <g class="mark-label" fill={ink.primary}>
       {#each labels as l (l.code)}
         <text
           x={l.x}

@@ -1,4 +1,5 @@
 ---
+import "@fontsource-variable/lexend";
 import { getCollection } from "astro:content";
 import Nav from "../components/Nav.astro";
 
@@ -39,9 +40,13 @@ const ids = (await getCollection("docs")).map((doc) => doc.id);
     --link: light-dark(#0b5cad, #7db7f0);
     --rule: light-dark(#d4d4d8, #3f3f46);
     --tint: light-dark(#f4f4f5, #232326);
+    --sans: "Lexend Variable", system-ui, sans-serif;
   }
   /* Pagefind's search UI is light-only by default and resets color-scheme, so light-dark() can't
      reach inside it. The doubled :root outranks its own :root defaults. */
+  :root:root {
+    --pf-font: var(--sans);
+  }
   @media (prefers-color-scheme: dark) {
     :root:root {
       --pf-text: #e4e4e7;
@@ -58,7 +63,7 @@ const ids = (await getCollection("docs")).map((doc) => doc.id);
     max-width: 74rem;
     margin: 0 auto;
     padding: 0 1rem 4rem;
-    font: 1rem/1.6 system-ui, sans-serif;
+    font: 1rem/1.6 var(--sans);
   }
   header {
     display: flex;

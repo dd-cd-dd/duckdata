@@ -18,15 +18,6 @@
   const load = loadGroups();
   let year = $state(0);
 
-  function takeaway(d: Groups): string {
-    const [a, b, c] = d.groups;
-    const shrank = d.groups.filter((g) => g.last.index < 1);
-    const names = (list: readonly { short: string; last: { index: number } }[]) =>
-      list.map((g) => `${g.short.toLowerCase()} (${formatChange(g.last.index)})`);
-    const top = a && b && c ? names([a, b, c]) : [];
-    const low = names(shrank.toReversed());
-    return `From May ${String(d.total.first.year)} to May ${String(d.total.last.year)} jobs grew ${formatChange(d.total.last.index)}, to ${formatJobs(d.total.last.jobs)}. The fastest growing groups were ${top.slice(0, -1).join(", ")} and ${top.at(-1) ?? ""}${low.length > 0 ? `; only ${low.join(" and ")} ${low.length === 1 ? "has" : "have"} fewer jobs than in ${String(d.total.first.year)}` : ""}.`;
-  }
   /** The table view's columns after the group's name. */
   function columns(d: Groups): { label: string; value: (g: Group) => string }[] {
     const jobs = (y: number) => (g: Group) => {
@@ -57,27 +48,18 @@
       },
     ];
   }
-  function pandemic(d: Groups): string {
-    const change = (g: Group) => {
-      const [then, now] = [at(g, PANDEMIC - 1), at(g, PANDEMIC)];
-      return then && now ? now.jobs / then.jobs : 1;
-    };
-    const worst = d.groups.toSorted((x, y) => change(x) - change(y)).slice(0, 2);
-    return `${worst.map((g) => `${g.short.toLowerCase()} ${formatChange(change(g))}`).join(", ")}, against ${formatChange(change(d.total))} for all jobs`;
-  }
 </script>
 
 <Frame
-  title="Fifteen Mays: how the mix of work changed"
-  deck="Wage-and-salary jobs in each of the 22 major occupation groups, as a change from May 2011, all on one scale. Fastest growing first; the grey line in every panel is all jobs."
+  title="Office and sales jobs shrank while management boomed"
+  deck="Jobs in each of the 22 major occupation groups, as a change from May 2011; the grey line is all jobs. Jobs reclassified in {MOVED_IN} count in their new group throughout."
   {load}
   reading="fifteen years of national occupation totals"
-  height="h-[1370px] md:h-[750px]"
+  height="h-[1690px] md:h-[673px]"
 >
   {#snippet children(data: Groups)}
-    <p class="text-sm">{takeaway(data)}</p>
     <FamilyKey />
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+    <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
       <span class="inline-flex items-center gap-1.5">
         <svg width="16" height="4" aria-hidden="true"
           ><line
@@ -102,22 +84,12 @@
         New estimator, May {NEW_ESTIMATOR}
       </span>
     </div>
-    <p class="text-xs text-[#666]">
-      Change in jobs from May {data.total.first.year} to May {year === 0
-        ? data.total.last.year
-        : year}{year === 0 || year === data.total.last.year
-        ? ""
-        : `; all jobs ${formatChange(at(data.total, year)?.index ?? 1)}`}
+    <p class="font-chart axis-title">
+      Change in jobs, {data.total.first.year}–{year === 0 ? data.total.last.year : year}
     </p>
     <Chart {data} bind:year={() => (year === 0 ? data.total.last.year : year), (v) => (year = v)} />
-    <p class="text-sm text-[#666]">
-      In May {PANDEMIC}, {pandemic(data)}. The dotted lines are the figures BLS published before May
-      {MOVED_IN} reclassified about 2.2 million personal care aides as healthcare support and 2.1 million
-      stock clerks as transportation: read naively they show a boom and a collapse that never happened,
-      so the solid lines count those jobs in their new group in every year. The rule at May
-      {NEW_ESTIMATOR} is a new estimator: part of management's jump that year is general and operations
-      managers coded differently, not new managers. Hover a panel to read every group in that May.
-    </p>
+  {/snippet}
+  {#snippet table(data: Groups)}
     <TableView count={data.groups.length} noun="groups">
       <thead>
         <tr>

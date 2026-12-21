@@ -6,10 +6,10 @@
   let { year }: { year: Year } = $props();
 </script>
 
-<p class="font-semibold">{yearLabel(year)}</p>
-<table class="mt-1 tabular-nums">
+<p class="font-chart font-semibold">{yearLabel(year)}</p>
+<table class="font-chart mt-1 tabular-nums">
   <thead>
-    <tr class="text-[#666]">
+    <tr class="text-secondary">
       <th></th>
       <th class="pl-3 text-right font-normal">Delinquent</th>
       <th class="pl-3 text-right font-normal">Charged off</th>
@@ -20,7 +20,7 @@
       <tr>
         <td class="whitespace-nowrap"
           ><span
-            class="mr-1.5 inline-block size-2 rounded-full align-middle"
+            class="mr-1.5 inline-block size-2.5 rounded-full align-middle"
             style:background={COLORS[g]}
           ></span>{NAMES[g]}</td
         >

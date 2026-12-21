@@ -61,9 +61,9 @@ export function formatChange(change: number): string {
   const pct = Math.abs(change * 100);
   return `${formatSigned(change * 100, pct >= 10 ? 0 : pct >= 1 ? 1 : 2)}%`;
 }
-/** An axis tick: "1,500", "6M", "250K". */
+/** An axis tick: "1,500", "10,000", "6M". */
 export const formatTick = (v: number): string =>
-  Math.abs(v) >= 10_000 ? formatCompact(v) : formatCount(v);
+  Math.abs(v) >= 100_000 ? formatCompact(v) : formatCount(v);
 /** A value at a precision that separates close vintages: "465.9", "6,012", "218,000". */
 export function formatValue(v: number): string {
   const abs = Math.abs(v);

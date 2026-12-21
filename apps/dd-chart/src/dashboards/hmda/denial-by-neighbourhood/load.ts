@@ -1,6 +1,6 @@
 import type { Float64, Int8, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
 /** A tract income level: the tract's median family income as a share of its area's median. */
@@ -13,21 +13,35 @@ export interface Level {
 }
 
 /**
- * Lowest income first. Four steps of Plotly's Plasma, darkest for the poorest tracts; validated on
- * white as an ordered ramp (monotone lightness, every step visibly apart, the lightest at 2.8:1) and
- * as categories (adjacent ΔE 19 for normal vision, 8.1 under protanopia). Plasma turns from violet
- * to orange, so it is not one hue: every line is also named at its start.
+ * Lowest income first. Four steps of the sequential ramp, darkest for the richest tracts: the first is
+ * dark enough for a line on the background, and the last stops short of black. Every line is also named at
+ * its start.
  */
 export const LEVELS: readonly Level[] = [
   {
     key: "low",
     label: "Low income",
     band: "under 50% of the area median",
-    stroke: plotly.sequential[0],
+    stroke: palette.sequential.continuous(0.65),
   },
-  { key: "moderate", label: "Moderate", band: "50% to under 80%", stroke: plotly.sequential[2] },
-  { key: "middle", label: "Middle", band: "80% to under 120%", stroke: plotly.sequential[4] },
-  { key: "upper", label: "Upper income", band: "120% or more", stroke: plotly.sequential[6] },
+  {
+    key: "moderate",
+    label: "Moderate",
+    band: "50% to under 80%",
+    stroke: palette.sequential.continuous(0.9),
+  },
+  {
+    key: "middle",
+    label: "Middle",
+    band: "80% to under 120%",
+    stroke: palette.sequential.continuous(1.15),
+  },
+  {
+    key: "upper",
+    label: "Upper income",
+    band: "120% or more",
+    stroke: palette.sequential.continuous(1.4),
+  },
 ];
 export type LevelKey = Level["key"];
 
@@ -51,12 +65,6 @@ export interface Neighbourhoods {
   readonly year: number;
   /** Every level × bin, in LEVELS then BINS order; a cell no application fell in is zero. */
   readonly cells: readonly Cell[];
-  /** Every decided application of the year, placed or not. */
-  readonly decided: number;
-  /** Decided applications with no census tract given. */
-  readonly noTract: Decisions;
-  /** Decided applications whose tract has no income figure or no minority share (or is not listed). */
-  readonly noFigure: Decisions;
 }
 
 /**
@@ -65,8 +73,7 @@ export interface Neighbourhoods {
  * census tract. Reads loans (loan_id, action_taken, derived_race), subject_properties (loan_id,
  * census_tract) and census_tracts for that year: about 190 MB, the two loan_id columns most of it.
  * Counted per tract before the tracts' figures are joined on, so that join is of one row a tract,
- * not one an application. Records with no tract, or whose tract lacks either figure, come back as
- * their own rows.
+ * not one an application. Records with no tract, or whose tract lacks either figure, are left out.
  */
 export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   const year = await loadLatestYear();
@@ -90,46 +97,32 @@ export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   where l.activity_year = ${y} and ${DECIDED}
   group by all
 )
-select case when b.census_tract is null then 'no_tract'
-            when t.tract_to_msa_income_percent is null or t.minority_population_percent is null then 'no_figure'
-            when t.tract_to_msa_income_percent < 50 then 'low'
+select case when t.tract_to_msa_income_percent < 50 then 'low'
             when t.tract_to_msa_income_percent < 80 then 'moderate'
             when t.tract_to_msa_income_percent < 120 then 'middle'
             else 'upper' end as level,
-       coalesce(least(floor(t.minority_population_percent / 10), 9), 0)::tinyint as bin,
+       least(floor(t.minority_population_percent / 10), 9)::tinyint as bin,
        sum(b.decided) as decided, sum(b.denied) as denied,
        sum(b.white_decided) as white_decided, sum(b.white_denied) as white_denied
 from by_tract b
-left join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = b.census_tract
+join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = b.census_tract
+where t.tract_to_msa_income_percent is not null and t.minority_population_percent is not null
 group by all`,
     { by: "activity_year", values: [year] },
   );
   const empty: Decisions = { decided: 0, denied: 0 };
-  const add = (a: Decisions, b: Decisions): Decisions => ({
-    decided: a.decided + b.decided,
-    denied: a.denied + b.denied,
-  });
   const grid = new Map<string, Cell>();
-  let noTract = empty;
-  let noFigure = empty;
-  let decided = 0;
   for (const row of rows) {
-    const all = { decided: row.decided, denied: row.denied };
-    decided += all.decided;
-    if (row.level === "no_tract") noTract = add(noTract, all);
-    else if (row.level === "no_figure") noFigure = add(noFigure, all);
-    else {
-      const level = LEVELS.find((l) => l.key === row.level);
-      if (level === undefined) throw new Error(`unexpected tract income level ${row.level}`);
-      grid.set(`${level.key}/${String(row.bin)}`, {
-        level: level.key,
-        bin: row.bin,
-        all,
-        white: { decided: row.white_decided, denied: row.white_denied },
-      });
-    }
+    const level = LEVELS.find((l) => l.key === row.level);
+    if (level === undefined) throw new Error(`unexpected tract income level ${row.level}`);
+    grid.set(`${level.key}/${String(row.bin)}`, {
+      level: level.key,
+      bin: row.bin,
+      all: { decided: row.decided, denied: row.denied },
+      white: { decided: row.white_decided, denied: row.white_denied },
+    });
   }
-  if (decided === 0) throw new Error(`no decided applications in ${y}`);
+  if (grid.size === 0) throw new Error(`no decided applications in ${y}`);
   const cells = LEVELS.flatMap((level) =>
     BINS.map(
       (bin): Cell =>
@@ -141,5 +134,5 @@ group by all`,
         },
     ),
   );
-  return { year, cells, decided, noTract, noFigure };
+  return { year, cells };
 }

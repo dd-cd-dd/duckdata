@@ -1,4 +1,4 @@
-import { plotly } from "../../../palette";
+import { change } from "../../../palette";
 import { NAICS_2022, SECTORS, loadQuarterly, quantile, type QuarterRow } from "../data";
 import { MONTHS, formatChange } from "../format";
 
@@ -37,30 +37,26 @@ export interface Group<T> {
 }
 
 export interface Calendar {
-  /** First and last month (months since January of year 0) whose ratio to trend is averaged. */
-  readonly from: number;
-  readonly to: number;
-  /** Every industry measured, Unclassified excluded. */
-  readonly industries: readonly Industry[];
   /** The industries reaching SEASONAL or more, grouped by their most extreme month. */
   readonly seasonal: readonly Group<Industry>[];
   /** All private industries first, then the sectors grouped by their highest-paid quarter. */
   readonly pay: readonly Group<Sector>[];
-  /** Industries left out because a quarter was suppressed or missing, or a value was not positive. */
-  readonly incomplete: number;
 }
 
 /** An industry is seasonal when some month sits at least this many points off its trend. */
 export const SEASONAL = 5;
 
-/** Bin edges of the colour key, in points off the trend either way: each step doubles. */
-export const EDGES = [2.5, 5, 10, 20, 40] as const;
+/**
+ * Bin edges of the colour key, in points off the trend either way: each step doubles, from the
+ * departure that makes an industry seasonal, so every coloured cell is one.
+ */
+export const EDGES = [SEASONAL, 10, 20] as const;
 
-/** The diverging fill of an index: pink below the trend, green above, grey (step 5 of 11) within ±EDGES[0]. */
+/** The diverging fill of an index: blue below the trend, green above, near white within ±EDGES[0]. */
 export function fill(index: number): string {
   const off = index - 100;
   const step = EDGES.filter((edge) => Math.abs(off) >= edge).length;
-  return plotly.diverging[off < 0 ? 5 - step : 5 + step] ?? plotly.diverging[5];
+  return change((1.5 * Math.sign(off) * step) / EDGES.length);
 }
 
 /** An index as its departure from the trend: "+84%", "−37%", "0%". */
@@ -137,10 +133,6 @@ export async function loadCalendar(): Promise<Calendar> {
   const whole = [...series.values()].filter(
     (qs) => qs.length === span && qs.every((q) => q.wages > 0 && q.jobs.every((jobs) => jobs > 0)),
   );
-  const incomplete = [...series.values()].filter(
-    (qs) => qs[0]?.level === "naics4" && !whole.includes(qs),
-  ).length;
-
   const sectorRows = whole.filter((qs) => qs[0]?.level === "sector" && qs[0].code !== "99");
   const sectorCodes = sectorRows.map((qs) => qs[0]?.code ?? "");
   const pay = (qs: readonly QuarterRow[]) =>
@@ -219,12 +211,5 @@ export async function loadCalendar(): Promise<Calendar> {
           },
         ];
 
-  return {
-    from: first * 3 + 6,
-    to: (last + 1) * 3 - 7,
-    industries,
-    seasonal: seasonalGroups,
-    pay: [...all, ...byQuarter],
-    incomplete,
-  };
+  return { seasonal: seasonalGroups, pay: [...all, ...byQuarter] };
 }

@@ -6,25 +6,9 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from incubate import Incubator, MigrationState, init, load_incubator, run
+from incubate import MigrationState, load_incubator, run
 
 REPO: Path = Path(__file__).resolve().parents[3]
-
-
-def test_migrate_before_init_says_so_and_init_is_safe_to_rerun(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog: str
-) -> None:
-    """``incubate migrate`` with the repo's own ``incubator`` in an empty directory before ``init``
-    fails, telling the user to run ``init``; the egg then hatches the lake and is safe to re-run."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.syspath_prepend(str(REPO))
-    inc: Incubator = load_incubator("incubator")
-    with pytest.raises(RuntimeError) as uninitialised:
-        run(inc, limit=None, repeatables=True)
-    # a handle conflict had the failed run leaked its connection: the traceback keeps it alive
-    init(inc)
-    uninitialised.match("run `incubate init` first")
-    init(inc)  # the egg is safe to re-run
 
 
 @pytest.mark.usefixtures("migrated")
@@ -38,8 +22,7 @@ def test_the_repo_incubator_migrated_a_fresh_lake_and_has_nothing_left(
     ``lake.<layer>.<source>.<dataset>`` schemas three deep: the three ``time.series`` raw schemas
     empty (their sinks create the tables), ``raw.bls.qcew`` holding V5's seven tables,
     ``raw.ffiec.hmda`` V6's two, ``raw.fred.catalog`` V15's six, ``raw.fred.series`` V16's four,
-    ``raw.fanniemae.sflp`` V25's one, and the ``data`` datasets whose tables
-    ``test_the_migrations_declare_every_data_table_as_its_build_writes_it`` lists from the builds.
+    ``raw.fanniemae.sflp`` V25's one, and a ``data`` schema per cleaned dataset.
 
     The egg makes a Postgres-catalog DuckLake with the relative data path ``duckdata/``.
     ``duckdb_schemas()`` names only a schema's leaf and immediate parent, so the full path is

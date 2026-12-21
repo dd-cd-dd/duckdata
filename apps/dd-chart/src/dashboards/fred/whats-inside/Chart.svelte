@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { palette } from "../../../palette";
   import { formatCount, formatShare, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import { MEASURES, type Band, type Inside } from "./load";
@@ -6,34 +7,22 @@
   let { inside }: { inside: Inside } = $props();
 
   let width = $state(0);
-  const LABEL = 22;
+  const LABEL = 24;
   const BAR = 34;
   const RIBBON = 44;
   const height = MEASURES.length * (LABEL + BAR) + (MEASURES.length - 1) * RIBBON;
   const barTop = (i: number): number => i * (LABEL + BAR + RIBBON) + LABEL;
-
-  /** `s` whole, or cut to fit `room` px with an ellipsis, or "" if under ten letters would show. */
-  function fit(s: string, room: number): string {
-    if (textWidth(s) <= room) return s;
-    for (let n = s.length - 1; n >= 10; n--) {
-      const cut = `${s.slice(0, n).trimEnd()}…`;
-      if (textWidth(cut) <= room) return cut;
-    }
-    return "";
-  }
 
   interface Segment {
     readonly band: Band;
     readonly x0: number;
     readonly x1: number;
     readonly share: number;
-    /** The name inside, cut with an ellipsis to fit, or "" when too little of it fits. */
-    readonly name: string;
-    /** The share under the name, or "" when it does not fit. */
+    /** The share, or "" when it does not fit inside. */
     readonly pct: string;
   }
 
-  // Each bar lays the bands end to end at their share of the measure's total; a 2px gap of surface
+  // Each bar lays the bands end to end at their share of the measure's total; a 2px gap of page
   // parts neighbours, so a segment draws from x0 to x1 - 2.
   const bars = $derived(
     MEASURES.map((m, i) => {
@@ -45,14 +34,12 @@
         at += share;
         const x1 = at * width;
         const pct = formatShare(band.counts[m.id], total);
-        const room = x1 - x0 - 2 - 8;
         return {
           band,
           x0,
           x1,
           share,
-          name: fit(band.short, room),
-          pct: textWidth(pct) <= room ? pct : "",
+          pct: textWidth(pct) <= x1 - x0 - 10 ? pct : "",
         };
       });
       return { m, i, top: barTop(i), total, segments };
@@ -103,7 +90,7 @@
   );
 </script>
 
-<ul class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Releases">
+<ul class="font-chart mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Releases">
   {#each inside.bands as b, k (b.key)}
     <li
       class="inline-flex cursor-default items-center gap-1.5 transition-opacity"
@@ -119,7 +106,7 @@
 </ul>
 
 <div
-  class="relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -145,7 +132,7 @@
               <path
                 d={ribbon(s, t, bar.top + BAR, next.top)}
                 fill={s.band.color}
-                fill-opacity={on === undefined ? 0.18 : on === k ? 0.55 : 0.06}
+                fill-opacity={on === undefined ? 0.45 : on === k ? 0.75 : 0.1}
                 data-band={k}
               />
             {/if}
@@ -154,13 +141,13 @@
         <text
           x={0}
           y={bar.top - 7}
-          class="fill-[#191919] stroke-white stroke-[3px] text-[13px] [paint-order:stroke]"
+          class="axis-title stroke-surface stroke-[3px] [paint-order:stroke]"
         >
-          <tspan class="font-semibold">{bar.m.label}</tspan>
-          <tspan class="fill-[#666]" dx="6">{formatCount(bar.total)} {bar.m.unit}</tspan>
+          {bar.m.label}
+          <tspan class="tick" dx="4">{formatCount(bar.total)} {bar.m.note}</tspan>
         </text>
         {#each bar.segments as s, k (s.band.key)}
-          {#if s.x1 - s.x0 > 2}
+          {#if s.x1 - s.x0 > 4}
             <rect
               x={s.x0}
               y={bar.top}
@@ -174,21 +161,24 @@
             {#if s.pct !== ""}
               <text
                 x={s.x0 + 4}
-                y={bar.top + (s.name === "" ? BAR / 2 : 12)}
+                y={bar.top + BAR / 2}
                 dy="0.34em"
-                fill={s.band.text}
-                class="pointer-events-none text-[11px]"
-                opacity={on === undefined || on === k ? 1 : 0.4}
-                >{#if s.name !== ""}<tspan>{s.name}</tspan><tspan
-                    x={s.x0 + 4}
-                    dy="1.15em"
-                    class="font-semibold tabular-nums">{s.pct}</tspan
-                  >{:else}<tspan class="font-semibold tabular-nums">{s.pct}</tspan>{/if}</text
+                fill={palette.marker_color}
+                class="mark-label pointer-events-none tabular-nums"
+                opacity={on === undefined || on === k ? 1 : 0.4}>{s.pct}</text
               >
             {/if}
           {:else if s.share > 0}
-            <!-- A sliver under 2px: drawn as a hairline so it is still there to hover. -->
-            <rect x={s.x0} y={bar.top} width={1} height={BAR} fill={s.band.color} data-band={k} />
+            <!-- A sliver, never under 1 px, so it is still there to hover. -->
+            <rect
+              x={s.x0}
+              y={bar.top}
+              width={Math.max(1, s.x1 - s.x0 - 2)}
+              height={BAR}
+              fill={s.band.color}
+              opacity={on === undefined || on === k ? 1 : 0.3}
+              data-band={k}
+            />
           {/if}
         {/each}
       {/each}
@@ -198,13 +188,13 @@
       <Tip x={at.x} y={at.y} {width} {height}>
         <p class="flex items-start gap-1.5 font-semibold whitespace-normal">
           <span
-            class="mt-1 inline-block size-2 shrink-0 rounded-sm"
+            class="mt-1 inline-block size-2.5 shrink-0 rounded-sm"
             style:background-color={band.color}
           ></span>
           {band.name}
         </p>
         {#if band.releases.length > 1}
-          <p class="text-[#666]">
+          <p class="text-secondary">
             None holds more than {formatShare(band.peak, 1)} of any count; the table view lists them.
           </p>
         {/if}
@@ -212,7 +202,7 @@
           <tbody>
             {#each MEASURES as m (m.id)}
               <tr>
-                <td class="pr-2 text-[#666]">{m.label}</td>
+                <td class="pr-2 text-secondary">{m.label}</td>
                 <td class="pr-2 text-right">{formatCount(band.counts[m.id])}</td>
                 <td class="w-10 text-right font-semibold"
                   >{formatShare(band.counts[m.id], inside.totals[m.id])}</td
@@ -220,8 +210,8 @@
               </tr>
             {/each}
             {#if band.counts.values > 0}
-              <tr class="border-t border-[#e7e7e7]">
-                <td class="pt-0.5 pr-2 text-[#666]">Versions per value</td>
+              <tr class="border-t border-hairline">
+                <td class="pt-0.5 pr-2 text-secondary">Versions per value</td>
                 <td class="pt-0.5 pr-2 text-right"
                   >{(band.counts.versions / band.counts.values).toFixed(1)}</td
                 >
@@ -232,8 +222,8 @@
         </table>
         {#if band.releases.length === 1 && band.releases[0]}
           {@const top = band.releases[0].top}
-          <p class="mt-1.5 text-[#666]">
-            Most viewed: <span class="font-mono text-[#191919]">{top.id}</span>, popularity {top.popularity},
+          <p class="mt-1.5 text-secondary">
+            Most viewed: <span class="font-mono text-ink">{top.id}</span>, popularity {top.popularity},
             {top.title}.
           </p>
         {/if}

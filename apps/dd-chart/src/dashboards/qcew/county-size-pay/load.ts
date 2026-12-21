@@ -1,13 +1,18 @@
-import { plotly } from "../../../palette";
-import { loadCounties, loadNational, quantile, stateOf } from "../data";
+import { palette } from "../../../palette";
+import { loadCounties, loadNational, stateOf } from "../data";
 
-/** The half of the jobs in the fewest, largest counties, and the half spread over all the rest. */
-export const COLOURS = { big: plotly.categorical[1], rest: plotly.categorical[0] } as const;
+/**
+ * The half of the jobs in the fewest, largest counties, and the half spread over all the rest. The
+ * two are bins of a county's size, so they take two steps of the sequential scale: dark is larger.
+ */
+export const COLOURS = {
+  big: palette.sequential.discrete(5),
+  rest: palette.sequential.discrete(2),
+} as const;
 
 /**
  * What the small places far above the line are: QCEW withholds their main employer (the mine, the
- * terminal, the laboratory) to protect it, so the published rows cannot say. In the order they are
- * offered a label.
+ * terminal, the laboratory) to protect it, so the published rows cannot say.
  */
 export const NOTES: ReadonlyMap<string, string> = new Map([
   ["32011", "gold mines"],
@@ -40,32 +45,17 @@ export interface Places {
   /** Every in-US county except each state's "Unknown or undefined" row, most jobs first. */
   readonly counties: readonly County[];
   /** The national total row: every covered job, including those not assigned to a county. */
-  readonly us: { readonly jobs: number; readonly pay: number };
+  readonly us: { readonly pay: number };
   /** Σ jobs over `counties`. */
   readonly placed: number;
   /** The fewest largest counties that together hold at least half of `placed`. */
   readonly half: number;
-  /** ln(pay) = intercept + slope · ln(jobs), least squares over the counties; r is its correlation. */
-  readonly fit: { readonly slope: number; readonly intercept: number; readonly r: number };
-  /** Counties paying more than the US average, and their share of `placed`. */
-  readonly above: { readonly count: number; readonly share: number };
-  /** The middle county by jobs and by pay. */
-  readonly median: { readonly jobs: number; readonly pay: number };
-  /** The county the middle job is in, by size and by its county's pay: each splits `placed` in two. */
-  readonly jobMedian: { readonly jobs: number; readonly pay: number };
+  /** ln(pay) = intercept + slope · ln(jobs), least squares over the counties. */
+  readonly fit: { readonly slope: number; readonly intercept: number };
 }
 
 const SUFFIX =
   / (County|Parish|Borough|Census Area|City and Borough|Municipality|Planning Region)$/;
-
-/** The value at which the running sum of `weight`, in `value` order, first reaches half its total. */
-function weightedMedian(rows: readonly County[], value: (c: County) => number): number {
-  const sorted = rows.toSorted((a, b) => value(a) - value(b));
-  const total = sorted.reduce((sum, c) => sum + c.jobs, 0);
-  let sum = 0;
-  for (const c of sorted) if ((sum += c.jobs) >= total / 2) return value(c);
-  return Number.NaN;
-}
 
 /** The latest year's published county totals, and the national total row of the same year. */
 export async function loadPlaces(): Promise<Places> {
@@ -88,15 +78,12 @@ export async function loadPlaces(): Promise<Places> {
   const my = ys.reduce((a, b) => a + b, 0) / n;
   let sxy = 0;
   let sxx = 0;
-  let syy = 0;
   xs.forEach((x, i) => {
-    const dy = (ys[i] ?? my) - my;
-    sxy += (x - mx) * dy;
+    sxy += (x - mx) * ((ys[i] ?? my) - my);
     sxx += (x - mx) ** 2;
-    syy += dy ** 2;
   });
   const slope = sxy / sxx;
-  const fit = { slope, intercept: my - slope * mx, r: sxy / Math.sqrt(sxx * syy) };
+  const fit = { slope, intercept: my - slope * mx };
 
   const counties = rows.map((r, i): County => {
     return {
@@ -112,32 +99,13 @@ export async function loadPlaces(): Promise<Places> {
   const placed = counties.reduce((sum, c) => sum + c.jobs, 0);
   let half = 0;
   for (let sum = 0; sum < placed / 2; half++) sum += counties[half]?.jobs ?? placed;
-  const richer = counties.filter((c) => c.pay > nation.pay);
   return {
     year: nation.year,
     counties,
-    us: { jobs: nation.jobs, pay: nation.pay },
+    us: { pay: nation.pay },
     placed,
     half,
     fit,
-    above: {
-      count: richer.length,
-      share: richer.reduce((sum, c) => sum + c.jobs, 0) / placed,
-    },
-    median: {
-      jobs: quantile(
-        counties.map((c) => c.jobs),
-        0.5,
-      ),
-      pay: quantile(
-        counties.map((c) => c.pay),
-        0.5,
-      ),
-    },
-    jobMedian: {
-      jobs: weightedMedian(counties, (c) => c.jobs),
-      pay: weightedMedian(counties, (c) => c.pay),
-    },
   };
 }
 

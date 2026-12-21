@@ -3,8 +3,9 @@
   // about up the side, colour the number of rows (log). First-vintage rows, whose date is only
   // when the archive began tracking a series, are grey underneath. Margins count rows by month
   // (top) and by quarter (right). Hover or arrow keys read one square.
+  import chroma from "chroma-js";
   import { scaleLinear, scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatCount, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
   import { FIRST_MONTH, FIRST_QUARTER, type Release } from "./load";
@@ -12,21 +13,22 @@
 
   let { grid, show }: { grid: Grid; show: Show } = $props();
 
-  // Few rows light orange, many deep blue-purple: plasma from its eighth step down to its first.
-  const RAMP = plotly.sequential.slice(0, 8).toReversed();
-  const WALL = ink.axis;
-  // The margins are counts, not the colour scale: dark grey for dated rows, the wall grey on top.
-  const BAR = ink.mixed;
+  // Few rows pale, many dark blue: from where the ramp clears the background to short of its black end.
+  const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
+  /** A neutral as hex, since a canvas cannot read the CSS variables of `ink`. */
+  const WALL = chroma.mix(palette.figure_background, palette.marker_color, 0.25, "rgb").hex();
+  // The margins are counts, not the colour scale: black for dated rows, the wall grey on top.
+  const BAR = palette.marker_color;
 
   let width = $state(0);
   const narrow = $derived(width < 720);
-  const pad = $derived({ left: 36, right: narrow ? 44 : 76, top: 56, bottom: 34 });
+  const pad = $derived({ left: 36, right: narrow ? 44 : 76, top: 76, bottom: 46 });
   const plotW = $derived(Math.max(0, width - pad.left - pad.right));
   const plotH = $derived(Math.round(Math.min(540, Math.max(360, plotW * 0.48))));
   const height = $derived(pad.top + plotH + pad.bottom);
   /** Height of the top margin's bars and width of the side margin's. */
-  const TOP = $derived(pad.top - 14);
-  const SIDE = $derived(pad.right - 8);
+  const TOP = 42;
+  const SIDE = $derived(pad.right - 18);
 
   // Square edges: month m spans x(m) to x(m + 1); quarter q spans y(q + 1) to y(q).
   const x = $derived(
@@ -65,6 +67,11 @@
       ? undefined
       : [...grid.months].find(([, c]) => total(c) === monthScale.broken)?.[0],
   );
+  /** The margins' one tick: the largest 1, 2 or 5 times a power of ten that fits. */
+  function round(peak: number): number {
+    const unit = 10 ** Math.floor(Math.log10(peak));
+    return unit * (peak >= 5 * unit ? 5 : peak >= 2 * unit ? 2 : 1);
+  }
   const peakQuarter = $derived(Math.max(1, ...[...grid.quarters.values()].map(total)));
 
   let canvas = $state.raw<HTMLCanvasElement>();
@@ -112,16 +119,19 @@
       ctx.fillStyle = WALL;
       rect(plotW + 4 + wd, y(quarter + 1), plotW + 4 + wd + ww, y(quarter));
     }
-    // The broken bar: a white notch two thirds of the way up.
-    if (brokenMonth !== undefined) {
-      ctx.fillStyle = ink.surface;
-      ctx.fillRect(x(brokenMonth) - 1, -4 - TOP * 0.66, x(brokenMonth + 1) - x(brokenMonth) + 2, 3);
-    }
+    // The broken bar: a notch two thirds of the way up.
+    if (brokenMonth !== undefined)
+      ctx.clearRect(
+        x(brokenMonth) - 1,
+        -4 - TOP * 0.66,
+        x(brokenMonth + 1) - x(brokenMonth) + 2,
+        3,
+      );
   });
 
   const yearTicks = $derived.by(() => {
     const [first, last] = [FIRST_MONTH / 12, Math.floor(grid.lastMonth / 12)];
-    const step = plotW < 560 ? 4 : 2;
+    const step = plotW < 560 ? 5 : 2;
     return Array.from(
       { length: Math.floor((last - first) / step) + 1 },
       (_, i) => first + i * step,
@@ -177,7 +187,7 @@
 
 <div
   bind:clientWidth={width}
-  class="relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
   role="grid"
   aria-roledescription="heatmap"
   aria-label="Rows of FRED observations by publication month and the quarter they describe. Arrow keys move between squares, with Shift a year at a time."
@@ -199,67 +209,80 @@
       }}
       onpointerleave={() => (cursor = undefined)}
     >
-      <g transform="translate({pad.left},{pad.top})" font-size="11" fill={ink.secondary}>
+      <g transform="translate({pad.left},{pad.top})">
         <line x1="0" x2={plotW} y1={plotH + 0.5} y2={plotH + 0.5} stroke={ink.axis} />
         <line x1="0" x2={plotW} y1="-3.5" y2="-3.5" stroke={ink.axis} />
         <line x1={plotW + 3.5} x2={plotW + 3.5} y1="0" y2={plotH} stroke={ink.axis} />
         {#each yearTicks as t (t)}
           <line x1={x(t * 12)} x2={x(t * 12)} y1={plotH} y2={plotH + 4} stroke={ink.axis} />
-          <text x={x(t * 12)} y={plotH + 16} text-anchor="middle">{t}</text>
+          <text x={x(t * 12)} y={plotH + 18} text-anchor="middle" class="tick">{t}</text>
         {/each}
         {#each periodTicks as t (t)}
           <line x1="-4" x2="0" y1={y(t * 4)} y2={y(t * 4)} stroke={ink.axis} />
-          <text x="-7" y={y(t * 4)} dy="0.32em" text-anchor="end">{t}</text>
+          <text x="-7" y={y(t * 4)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
         {/each}
-        <text x={plotW} y={plotH + 30} text-anchor="end">month published →</text>
-        <text x="-7" y={-TOP - 6} dy="0.71em" text-anchor="end">rows</text>
-        <text x="-7" y={-TOP - 6} dy="1.81em" text-anchor="end"
-          >{formatCompact(monthScale.peak)}</text
+        <text x={plotW / 2} y={plotH + 41} text-anchor="middle" class="axis-title"
+          >Month published</text
         >
-        <text x={plotW + 6} y={plotH + 16}>{formatCompact(peakQuarter)}</text>
-        <text x={plotW + 6} y={plotH + 30}>rows</text>
-        <text x="6" y="6" dy="0.71em" paint-order="stroke" stroke={ink.surface} stroke-width="3"
-          >↑ quarter the row describes</text
-        >
+        <text x="8" y="18" class="axis-title">Quarter described</text>
+        <!-- Each margin's scale: one round count, at its height and its width. -->
+        {#each [round(monthScale.peak)] as t (t)}
+          {@const ty = -4 - (TOP * t) / monthScale.peak}
+          <line x1="-4" x2="0" y1={ty} y2={ty} stroke={ink.axis} />
+          <text x="-7" y={ty} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text>
+        {/each}
+        <text x={-pad.left} y={14 - pad.top} class="axis-title">Rows</text>
+        {#each [round(peakQuarter)] as t (t)}
+          {@const tx = plotW + 4 + (SIDE * t) / peakQuarter}
+          <line x1={tx} x2={tx} y1={plotH} y2={plotH + 4} stroke={ink.axis} />
+          <text x={tx} y={plotH + 18} text-anchor="middle" class="tick">{formatCompact(t)}</text>
+        {/each}
+        <text x={plotW + pad.right} y={plotH + 41} text-anchor="end" class="axis-title">Rows</text>
         {#if brokenMonth !== undefined}
           {@const bx = x(brokenMonth + 1) + 4}
           <text
-            x={bx > plotW - 120 ? x(brokenMonth) - 4 : bx}
-            y={-TOP - 4}
+            x={bx > plotW - 40 ? x(brokenMonth) - 4 : bx}
+            y={-TOP - 6}
             dy="0.71em"
-            text-anchor={bx > plotW - 120 ? "end" : "start"}
-            font-size="10"
+            text-anchor={bx > plotW - 40 ? "end" : "start"}
+            class="tick"
             paint-order="stroke"
             stroke={ink.surface}
-            stroke-width="3">{formatMonth(brokenMonth)}: {formatCompact(monthScale.broken)}</text
+            stroke-width="3">{formatCompact(monthScale.broken)}</text
           >
         {/if}
         {#if cursor}
-          <rect
-            x={x(cursor.month) - 1}
-            y={y(cursor.quarter + 1) - 1}
-            width={x(cursor.month + 1) - x(cursor.month) + 2}
-            height={y(cursor.quarter) - y(cursor.quarter + 1) + 2}
-            fill="none"
-            stroke={ink.primary}
-            stroke-width="1.5"
-          />
-          <line
-            x1={x(cursor.month)}
-            x2={x(cursor.month + 1)}
-            y1="-2"
-            y2="-2"
-            stroke={ink.primary}
-            stroke-width="3"
-          />
-          <line
-            x1={plotW + 2}
-            x2={plotW + 2}
-            y1={y(cursor.quarter + 1)}
-            y2={y(cursor.quarter)}
-            stroke={ink.primary}
-            stroke-width="3"
-          />
+          <!-- Black with a pale edge inside it, to show on every square. -->
+          {#each [{ out: 1, stroke: ink.surface }, { out: 2.25, stroke: ink.primary }] as ring (ring.out)}
+            <rect
+              x={x(cursor.month) - ring.out}
+              y={y(cursor.quarter + 1) - ring.out}
+              width={x(cursor.month + 1) - x(cursor.month) + 2 * ring.out}
+              height={y(cursor.quarter) - y(cursor.quarter + 1) + 2 * ring.out}
+              fill="none"
+              stroke={ring.stroke}
+              stroke-width="1.5"
+            />
+          {/each}
+          <!-- Its month and quarter at the margins, each tick cut clear of the black bars. -->
+          {#each [{ at: 4, size: 8, stroke: ink.surface }, { at: 2, size: 3, stroke: ink.primary }] as tick (tick.at)}
+            <line
+              x1={x(cursor.month)}
+              x2={x(cursor.month + 1)}
+              y1={-tick.at}
+              y2={-tick.at}
+              stroke={tick.stroke}
+              stroke-width={tick.size}
+            />
+            <line
+              x1={plotW + tick.at}
+              x2={plotW + tick.at}
+              y1={y(cursor.quarter + 1) - 1}
+              y2={y(cursor.quarter) + 1}
+              stroke={tick.stroke}
+              stroke-width={tick.size}
+            />
+          {/each}
         {/if}
       </g>
     </svg>
@@ -273,7 +296,7 @@
         <p class="font-semibold">
           {formatQuarter(cursor.quarter)}, as published in {formatMonth(cursor.month)}
         </p>
-        <p class="text-[#666]">{lag(cursor.month, cursor.quarter)}</p>
+        <p class="text-secondary">{lag(cursor.month, cursor.quarter)}</p>
         {#if spot && (sum(spot.dated, show) > 0 || sum(spot.walls, show) > 0)}
           <table class="mt-1 w-full tabular-nums">
             <tbody>
@@ -281,21 +304,21 @@
                 <tr><td>{r.release} rows</td><td class="text-right">{formatCount(r.n)}</td></tr>
               {/each}
               {#each listed(spot.walls) as r (r.release)}
-                <tr class="text-[#666]">
+                <tr class="text-secondary">
                   <td>{r.release}, first vintage</td><td class="text-right">{formatCount(r.n)}</td>
                 </tr>
               {/each}
             </tbody>
           </table>
         {:else}
-          <p class="mt-1 text-[#666]">No rows.</p>
+          <p class="mt-1 text-secondary">No rows.</p>
         {/if}
       </Tip>
     {/if}
-    <div class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 pl-9 text-xs text-[#666]">
+    <div class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 pl-9 text-xs text-secondary">
       <span class="inline-flex items-center gap-1.5">
         rows per square
-        <svg width="132" height="22" aria-hidden="true">
+        <svg width="140" height="24" aria-hidden="true">
           <defs>
             <linearGradient id="fred-vintage-map-ramp">
               {#each RAMP as c, i (c)}
@@ -303,20 +326,19 @@
               {/each}
             </linearGradient>
           </defs>
-          <rect x="4" width="124" height="8" rx="2" fill="url(#fred-vintage-map-ramp)" />
+          <rect x="4" y="0.5" width="124" height="8" fill="url(#fred-vintage-map-ramp)" />
           {#each legendTicks as t (t)}
             <text
               x={4 + (124 * Math.log(t)) / Math.log(most)}
-              y="20"
-              font-size="10"
+              y="21"
               text-anchor="middle"
-              fill={ink.secondary}>{formatCompact(t)}</text
+              class="tick">{formatCompact(t)}</text
             >
           {/each}
         </svg>
       </span>
       <span class="inline-flex items-center gap-1.5">
-        <span class="inline-block size-2.5 rounded-sm" style:background={WALL}></span>
+        <span class="inline-block size-2.5 shrink-0 rounded-sm" style:background={WALL}></span>
         first vintage: dated only by when the archive began tracking the series
       </span>
     </div>

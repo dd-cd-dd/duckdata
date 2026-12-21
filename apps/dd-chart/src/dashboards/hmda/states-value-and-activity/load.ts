@@ -3,7 +3,7 @@ import { fetched } from "../../../access";
 import { loadYears } from "../data";
 
 /** An area needs this many records in each year to be drawn: it leaves out only the territories. */
-export const MIN_RECORDS = 5000;
+const MIN_RECORDS = 5000;
 
 /** Postal codes to names, for the 50 states, DC and Puerto Rico; the schema holds no names. */
 const NAMES: Readonly<Record<string, string>> = {
@@ -68,13 +68,6 @@ interface Tally {
   readonly value: number;
 }
 
-/** One of the two years compared: every record of it, and those with no state_code. */
-export interface Total {
-  readonly year: number;
-  readonly records: number;
-  readonly unlocated: number;
-}
-
 /** A drawn area: both years side by side. */
 export interface State {
   readonly code: string;
@@ -89,14 +82,12 @@ export interface State {
 
 export interface Comparison {
   /** The first HMDA year in this form, and the latest. */
-  readonly from: Total;
-  readonly to: Total;
+  readonly from: number;
+  readonly to: number;
   /** Ascending by the first year's median value, then by code. */
   readonly states: readonly State[];
-  /** Codes with a state_code but too few records to draw (the territories). */
-  readonly left: readonly string[];
   /** Least-squares line of change on log10(first year's value), each area weighted equally. */
-  readonly fit: { readonly slope: number; readonly intercept: number; readonly r: number };
+  readonly fit: { readonly slope: number; readonly intercept: number };
 }
 
 /**
@@ -123,18 +114,12 @@ group by all`,
       .join("\nunion all\n"),
     { by: "activity_year", values: [first, last] },
   );
-  const total = (year: number): Total => {
-    const of = rows.filter((r) => r.year === year);
-    const sum = (list: typeof rows) => list.reduce((t, r) => t + r.records, 0);
-    return { year, records: sum(of), unlocated: sum(of.filter((r) => r.state === "")) };
-  };
   const tally = (year: number, code: string): Tally | undefined => {
     const row = rows.find((r) => r.year === year && r.state === code && r.value > 0);
     return row && { records: row.records, value: row.value };
   };
 
   const states: State[] = [];
-  const left: string[] = [];
   for (const code of new Set(rows.flatMap((r) => (r.state === "" ? [] : [r.state])))) {
     const [a, b] = [tally(first, code), tally(last, code)];
     const name = NAMES[code];
@@ -147,7 +132,6 @@ group by all`,
         change: b.records / a.records - 1,
         valueChange: b.value / a.value - 1,
       });
-    else left.push(code);
   }
   states.sort((p, q) => p.from.value - q.from.value || p.code.localeCompare(q.code));
 
@@ -155,23 +139,17 @@ group by all`,
   const ys = states.map((s) => s.change);
   const mean = (v: readonly number[]) => v.reduce((t, x) => t + x, 0) / Math.max(1, v.length);
   const [mx, my] = [mean(xs), mean(ys)];
-  let [sxx, syy, sxy] = [0, 0, 0];
+  let [sxx, sxy] = [0, 0];
   for (let i = 0; i < states.length; i++) {
     const [dx, dy] = [(xs[i] ?? mx) - mx, (ys[i] ?? my) - my];
     sxx += dx * dx;
-    syy += dy * dy;
     sxy += dx * dy;
   }
   const slope = sxx > 0 ? sxy / sxx : 0;
   return {
-    from: total(first),
-    to: total(last),
+    from: first,
+    to: last,
     states,
-    left: left.toSorted(),
-    fit: {
-      slope,
-      intercept: my - slope * mx,
-      r: sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0,
-    },
+    fit: { slope, intercept: my - slope * mx },
   };
 }

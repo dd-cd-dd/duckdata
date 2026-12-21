@@ -2,7 +2,7 @@ import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { YEAR, median } from "../data";
 /** Fewer jobs than this on either side makes a ratio of two noisy medians. */
-export const MIN_JOBS = 1_000;
+const MIN_JOBS = 1_000;
 
 /**
  * The ratios the chart's frame shows, −55% to +125%; the dozen occupations beyond (none with more
@@ -21,23 +21,14 @@ export const SIDES: readonly { readonly value: Side; readonly label: string }[] 
 
 /**
  * Occupations named on the chart when present on the side and clear of other labels, in priority
- * order: big public employers and the far ends of the gap, the same set on every side so a label
- * can be followed from one to the next.
+ * order: big public employers, the same set on every side so a label can be followed from one to
+ * the next.
  */
 export const NAMED: ReadonlyMap<string, string> = new Map([
   ["33-2011", "Firefighters"],
-  ["25-2011", "Preschool teachers"],
   ["33-3051", "Police officers"],
   ["25-2021", "Elementary teachers"],
-  ["53-2021", "Air traffic controllers"],
-  ["33-9093", "Airport screeners"],
-  ["33-3012", "Correctional officers"],
   ["29-1141", "Registered nurses"],
-  ["15-1252", "Software developers"],
-  ["23-1011", "Lawyers"],
-  ["11-1011", "Chief executives"],
-  ["29-1216", "General internists"],
-  ["29-1224", "Radiologists"],
 ]);
 
 export interface Occupation {
@@ -62,13 +53,7 @@ export interface Sector {
   readonly side: Side;
   /** Paired detailed occupations with MIN_JOBS or more on both sides, by private median. */
   readonly occupations: readonly Occupation[];
-  /** Paired occupations left out for having fewer than MIN_JOBS on a side. */
-  readonly dropped: number;
   readonly trend: readonly TrendPoint[];
-  /** The private pay above which the trend stays below 1; undefined when it never gets there. */
-  readonly crossover: number | undefined;
-  /** The whole sector's all-occupations median pay, public and private. */
-  readonly total: { readonly median: number; readonly privateMedian: number };
 }
 
 /**
@@ -97,7 +82,7 @@ export async function loadSectors(): Promise<Readonly<Record<Side, Sector>>> {
   }>(`with o as (
   select ownership, occupation_code, occupation_name, employment, annual_median_wage
   from lake.data.bls.oews.national_ownership
-  where year = ${String(YEAR)} and naics_code = '000000' and occupation_group in ('total', 'detailed')
+  where year = ${String(YEAR)} and naics_code = '000000' and occupation_group = 'detailed'
     and employment is not null and annual_median_wage is not null
 )
 select pub.ownership as side, occupation_code as code, pub.occupation_name as name,
@@ -108,10 +93,7 @@ where pri.ownership = 'private' and pub.ownership <> 'private'`);
 
   const sector = (side: Side): Sector => {
     const mine = rows.filter((r) => r.side === side);
-    const total = mine.find((r) => r.code === "00-0000");
-    if (total === undefined) throw new Error(`No all-occupations row for ${side} government`);
-    const paired = mine.filter((r) => r.code !== "00-0000");
-    const occupations = paired
+    const occupations = mine
       .filter((r) => r.publicJobs >= MIN_JOBS && r.privateJobs >= MIN_JOBS)
       .map((r): Occupation => ({
         code: r.code,
@@ -133,25 +115,10 @@ where pri.ownership = 'private' and pub.ownership <> 'private'`);
       if (near.length >= MIN_IN_WINDOW)
         trend.push({ pay: Math.exp(x), ratio: Math.exp(median(near)) });
     }
-    // The last place the trend falls through 1, interpolated in log pay; none if it ends above 1.
-    let crossover: number | undefined;
-    const end = trend.at(-1);
-    if (end !== undefined && end.ratio < 1)
-      for (let i = trend.length - 1; i > 0; i--) {
-        const [a, b] = [trend[i - 1], trend[i]];
-        if (a === undefined || b === undefined || a.ratio < 1) continue;
-        const t = Math.log(a.ratio) / (Math.log(a.ratio) - Math.log(b.ratio));
-        crossover = Math.exp(Math.log(a.pay) + t * (Math.log(b.pay) - Math.log(a.pay)));
-        break;
-      }
-
     return {
       side,
       occupations,
-      dropped: paired.length - occupations.length,
       trend,
-      crossover,
-      total: { median: total.publicMedian, privateMedian: total.privateMedian },
     };
   };
   return {

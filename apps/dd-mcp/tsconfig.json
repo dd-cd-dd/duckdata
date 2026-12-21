@@ -4,6 +4,6 @@
     "lib": ["es2023", "dom", "dom.iterable", "dom.asynciterable"],
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "tests/**/*.ts", "*.config.ts"],
+  "include": ["src/**/*.ts", "src/**/*.svelte", "*.config.ts"],
   "exclude": ["src/data/worker/**/*"]
 }

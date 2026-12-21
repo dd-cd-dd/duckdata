@@ -11,32 +11,26 @@ export const EXEMPLARS = [
   {
     id: "CRLLCBW027SBOG",
     label: "Large banks' home loans",
-    note: "The Fed's H.8 release sorts banks into large and small by size and restates the whole history on today's sorting, so as banks grew into the large group, the large group's past grew with them. Compare small banks' and all banks'.",
   },
   {
     id: "CRLSCBW027SBOG",
     label: "Small banks' home loans",
-    note: "The mirror image of large banks': each bank that grew out of the small group took its whole history with it, so the small group's past shrank.",
   },
   {
     id: "CRLACBW027SBOG",
     label: "All banks' home loans",
-    note: "Large and small banks together: the reshuffling between them cancels out, and what is left is ordinary correction.",
   },
   {
     id: "JTSJOL",
     label: "Job openings",
-    note: "Ordinary revision: each year's benchmark and new seasonal factors nudge recent months either way, and no publication moved the whole history.",
   },
   {
     id: "MDSP",
     label: "Mortgage debt service",
-    note: "A redefinition: one publication replaced the series with a new measure, higher in every quarter, starting in 2005 and dropping the years before. A change of method, not of data.",
   },
   {
     id: "ICSA",
     label: "Jobless claims",
-    note: "Ordinary revision: each week's first count is corrected the next week, and new seasonal factors each spring move the last few years; older history stays put.",
   },
 ] as const;
 export type SeriesId = (typeof EXEMPLARS)[number]["id"];
@@ -60,17 +54,6 @@ export interface History {
   readonly title: string;
   /** Today's units: every rung is expressed in them. */
   readonly units: string;
-  /** Distinct publication days in ALFRED's record of the series. */
-  readonly vintages: number;
-  /** Stored versions: one per value per publication that changed it. */
-  readonly versions: number;
-  /**
-   * ALFRED's first record of the series, days since 1970-01-01. Values it already held then are
-   * dated to this day (`first_vintage`): published no later than it, perhaps long before.
-   */
-  readonly firstArchived: number;
-  /** Values an older vintage stated in another unit label (billions, say), rescaled to `units`. */
-  readonly relabelled: number;
   /** Oldest first; the last is today's series. Never empty. */
   readonly rungs: readonly [Rung, ...Rung[]];
 }
@@ -96,7 +79,7 @@ export function loadHistory(id: SeriesId): Promise<History> {
   if (cached !== undefined) return cached;
   const load = (async (): Promise<History> => {
     const [rows, meta] = await Promise.all([
-      query<{ rung: Int32; day: Int32; value: Float64; relabelled: Int32 }>(
+      query<{ rung: Int32; day: Int32; value: Float64 }>(
         `with o as (
   select date, dd_as_at_date::date as vintage, value, units
   from lake.data.fred.series.observations
@@ -111,21 +94,15 @@ ladder as (select max(vintage) as rung from o group by year(vintage)),
 today as (select units from lake.data.fred.series.series where series_id = '${id}')
 select datediff('day', DATE '1970-01-01', l.rung)::int as rung,
   datediff('day', DATE '1970-01-01', s.date)::int as day,
-  s.value * (${magnitude("s.units")}) / (${magnitude("t.units")}) as value,
-  (s.units <> t.units)::int as relabelled
+  s.value * (${magnitude("s.units")}) / (${magnitude("t.units")}) as value
 from ladder l
 join spans s on s.vintage <= l.rung and l.rung < s.until
 cross join today t
 where s.value is not null
 order by l.rung, s.date`,
       ),
-      query<{ title: Utf8; units: Utf8; vintages: Int32; versions: Int32; first: Int32 }>(
-        `select s.title, s.units, count(distinct o.dd_as_at_date)::int as vintages, count(*)::int as versions,
-  datediff('day', DATE '1970-01-01', min(o.dd_as_at_date)::date)::int as first
-from lake.data.fred.series.series s
-join lake.data.fred.series.observations o using (series_id)
-where s.series_id = '${id}' and o.as_at_basis <> 'last_modified'
-group by all`,
+      query<{ title: Utf8; units: Utf8 }>(
+        `select title, units from lake.data.fred.series.series where series_id = '${id}'`,
       ),
     ]);
     const head = meta[0];
@@ -144,10 +121,6 @@ group by all`,
       id,
       title: head.title,
       units: head.units,
-      vintages: head.vintages,
-      versions: head.versions,
-      firstArchived: head.first,
-      relabelled: rows.reduce((n, r) => n + r.relabelled, 0),
       rungs: [first, ...rest],
     };
   })();

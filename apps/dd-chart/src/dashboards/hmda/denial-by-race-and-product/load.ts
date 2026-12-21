@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
 /** What was applied for: a row of the chart. */
@@ -84,26 +84,24 @@ export interface Plotted extends Group {
 }
 
 /**
- * The groups drawn: Hispanic or Latino of any race, then race among the non-Hispanic. White
- * applicants, whom every gap is read against, are near-black; the three largest minority groups take
- * plotly's first three hues, which validate on white for every pair (worst ΔE 11.8 deutan, 33 for
- * normal vision). The green sits under 3:1 against white, so each dot is named in one row and in the
- * tooltip, and the table view holds every value.
+ * The groups drawn, a hue each: Hispanic or Latino of any race, then race among the non-Hispanic.
+ * White applicants, whom every gap is read against, come first. Some colours are nearly as light as
+ * the background, so each dot is named in one row, the tooltip and the table view.
  */
 export const GROUPS: readonly Plotted[] = [
-  { key: "White", label: "White", long: "White, not Hispanic", fill: ink.primary },
-  { key: "Asian", label: "Asian", long: "Asian, not Hispanic", fill: plotly.categorical[2] },
+  { key: "White", label: "White", long: "White, not Hispanic", fill: palette.categorical[1] },
+  { key: "Asian", label: "Asian", long: "Asian, not Hispanic", fill: palette.categorical[3] },
   {
     key: "Hispanic or Latino",
     label: "Hispanic",
     long: "Hispanic or Latino, any race",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[2],
   },
   {
     key: "Black or African American",
     label: "Black",
     long: "Black, not Hispanic",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
 ];
 

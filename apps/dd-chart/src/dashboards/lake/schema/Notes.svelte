@@ -126,14 +126,14 @@
 </script>
 
 {#snippet fact(label: string, value: string, mono = false)}
-  <dt class="text-[#666]">{label}</dt>
+  <dt class="text-secondary">{label}</dt>
   <dd class={["min-w-0 tabular-nums", mono && "font-mono break-all"]}>{value}</dd>
 {/snippet}
 
 {#snippet statFact(label: string, s: Stat)}
-  <dt class="text-[#666]">{label}</dt>
+  <dt class="text-secondary">{label}</dt>
   <dd
-    class={["line-clamp-2 min-w-0 font-mono break-all", s.kind === "none" && "text-[#666]"]}
+    class={["line-clamp-2 min-w-0 font-mono break-all", s.kind === "none" && "text-secondary"]}
     title={statTitle(s)}
   >
     {stat(s)}
@@ -153,7 +153,7 @@
   {#if c.notes.length > 0}
     <ul
       class={[
-        "list-disc space-y-1 pl-4 leading-[1.45] marker:text-[#c2c2c2]",
+        "list-disc space-y-1 pl-4 leading-[1.45] marker:text-axis",
         size === "header" ? "mt-2 text-[12.5px]" : "mt-1 text-[12px]",
       ]}
     >
@@ -168,10 +168,10 @@
   bind:this={rail}
   aria-label="Catalog notes"
   style:--rail-h="{height}px"
-  class="relative border-t border-[#e7e7e7] pt-3 lg:h-(--rail-h) lg:overflow-y-auto lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4"
+  class="relative border-t border-hairline pt-3 lg:h-(--rail-h) lg:overflow-y-auto lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4"
 >
   <header class="space-y-1 pt-1">
-    <p class="flex items-center gap-1.5 text-[11px] tracking-wide text-[#666] uppercase">
+    <p class="flex items-center gap-1.5 text-[11px] tracking-wide text-secondary uppercase">
       {#if at.level !== "lake"}
         <Swatch paint={at.paint} />
       {/if}
@@ -184,7 +184,7 @@
     {#if at.comment.headline !== "" || at.comment.notes.length > 0}
       <div>{@render commentBlock(at.comment, "header")}</div>
     {:else if at.level === "table"}
-      <p class="text-[13px] text-[#666]">No comment on this table in the catalog.</p>
+      <p class="text-[13px] text-secondary">No comment on this table in the catalog.</p>
     {/if}
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12px]">
       {#if at.level === "table"}
@@ -218,7 +218,7 @@
 
   <div class="max-lg:hidden">
     <h4
-      class="mt-4 mb-1 flex items-baseline gap-2 border-t border-[#e7e7e7] pt-2 text-[11px] tracking-wide text-[#666] uppercase"
+      class="mt-4 mb-1 flex items-baseline gap-2 border-t border-hairline pt-2 text-[11px] tracking-wide text-secondary uppercase"
     >
       {at.level === "table"
         ? "Columns"
@@ -231,7 +231,7 @@
     </h4>
 
     {#if silent && entries.length > 0}
-      <p class="mb-1 text-[12px] text-[#666]">
+      <p class="mb-1 text-[12px] text-secondary">
         The catalog has no comment on any of {at.level === "table"
           ? "these columns"
           : "these tables"}.
@@ -241,19 +241,18 @@
       {#each entries as e (e.key)}
         {@const open = e.key === active}
         {@const selected = e.kind === "column" && e.column.id === selectedColumn}
-        {@const paint = e.node.data.paint}
         <li
           data-entry={e.key}
           class={[
             "border-l-2 py-1.5 pr-1 pl-2",
-            (open || e.key === highlightKey) && "bg-[#f5f5f5]",
-            !open && e.key !== highlightKey && "hover:bg-[#f5f5f5]",
+            (open || e.key === highlightKey) && "bg-wash",
+            !open && e.key !== highlightKey && "hover:bg-wash",
             selected && "font-medium",
           ]}
           style:border-color={selected
             ? INK.primary
             : open || lit.has(e.key) || e.key === highlightKey
-              ? paint.fill
+              ? INK.mixed
               : "transparent"}
           onpointerenter={() => {
             onhighlight(e.key);
@@ -284,19 +283,20 @@
                 >{c.name}</span
               >
               {#if c.partitionKey}
-                <span
-                  class="shrink-0 rounded bg-[#efefef] px-1 text-[10px] text-[#4d4d4d] uppercase"
+                <span class="shrink-0 rounded bg-track px-1 text-[10px] text-tinted uppercase"
                   >partition</span
                 >
               {/if}
-              <span class="ml-auto shrink-0 font-mono text-[11px] font-normal text-[#666]"
+              <span class="ml-auto shrink-0 font-mono text-[11px] font-normal text-secondary"
                 >{c.type}</span
               >
             </button>
             {#if c.comment !== ""}
               <p class="mt-0.5 text-[12px] leading-snug font-normal">{c.comment}</p>
             {:else if !silent}
-              <p class="mt-0.5 text-[12px] font-normal text-[#666]">No comment in the catalog.</p>
+              <p class="mt-0.5 text-[12px] font-normal text-secondary">
+                No comment in the catalog.
+              </p>
             {/if}
             {#if open}
               <dl
@@ -331,9 +331,9 @@
             >
               <span
                 class="min-w-0 font-mono text-[12px] font-semibold wrap-break-word hover:underline"
-                ><span class="font-normal text-[#666]">{relativePath(n, at)}</span>{n.name}</span
+                ><span class="font-normal text-secondary">{relativePath(n, at)}</span>{n.name}</span
               >
-              <span class="ml-auto shrink-0 text-[11px] text-[#666] tabular-nums">
+              <span class="ml-auto shrink-0 text-[11px] text-secondary tabular-nums">
                 {plural(n.totals.columns, "column")} · {sizeOf(e.node)}
               </span>
             </button>
@@ -345,10 +345,10 @@
                 )}
               </div>
             {:else if !silent}
-              <p class="mt-0.5 text-[12px] text-[#666]">No comment in the catalog.</p>
+              <p class="mt-0.5 text-[12px] text-secondary">No comment in the catalog.</p>
             {/if}
             {#if open}
-              <p class="mt-1 text-[11.5px] text-[#666] tabular-nums">
+              <p class="mt-1 text-[11.5px] text-secondary tabular-nums">
                 {plural(n.totals.rows, "row")} · {plural(n.totals.files, "file")}
               </p>
             {/if}
@@ -370,11 +370,11 @@
                 class="min-w-0 font-mono text-[12px] font-semibold wrap-break-word hover:underline"
                 >{n.path.slice(at.path.length).join(".")}</span
               >
-              <span class="ml-auto shrink-0 text-[11px] text-[#666] tabular-nums">
+              <span class="ml-auto shrink-0 text-[11px] text-secondary tabular-nums">
                 {plural(n.totals.tables, "table")} · {sizeOf(e.node)}
               </span>
             </button>
-            <p class="mt-0.5 text-[11.5px] text-[#666] tabular-nums">
+            <p class="mt-0.5 text-[11.5px] text-secondary tabular-nums">
               {formatCompact(n.totals.rows)} rows · {plural(n.totals.columns, "column")} ·
               <span class="whitespace-nowrap"
                 >comments on {formatCount(n.totals.commented)} of {plural(
@@ -384,12 +384,12 @@
               >
             </p>
             {#if open && inner?.level === "table"}
-              <div class="mt-1.5 rounded bg-white px-2 py-1.5 ring-1 ring-[#e7e7e7]">
+              <div class="mt-1.5 rounded bg-surface px-2 py-1.5 ring-1 ring-hairline">
                 <p class="flex flex-wrap items-baseline gap-x-2">
                   <span class="min-w-0 font-mono text-[12px] font-semibold wrap-break-word"
                     >{inner.name}</span
                   >
-                  <span class="ml-auto shrink-0 text-[11px] text-[#666] tabular-nums"
+                  <span class="ml-auto shrink-0 text-[11px] text-secondary tabular-nums"
                     >{plural(inner.totals.columns, "column")} · {inner.totals.files === 0
                       ? "inline in the catalog"
                       : formatBytes(inner.totals.bytes)}</span
@@ -398,7 +398,7 @@
                 {#if inner.comment.headline !== ""}
                   <div class="mt-0.5">{@render commentBlock(inner.comment, "entry")}</div>
                 {:else}
-                  <p class="mt-0.5 text-[12px] text-[#666]">
+                  <p class="mt-0.5 text-[12px] text-secondary">
                     No comment on this table in the catalog.
                   </p>
                 {/if}

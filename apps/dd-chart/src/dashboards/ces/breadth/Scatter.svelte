@@ -1,6 +1,6 @@
 <script lang="ts">
   // Each month as a dot: the jobs change (x) against the index (y) over the same span. Months of the
-  // 2020-21 swing beyond every other month's change sit in an off-scale band at that edge.
+  // 2020-21 swing beyond every other month's change sit past a break in the axis at that edge.
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatJobsChange, formatMonth } from "../format";
@@ -24,8 +24,8 @@
 
   let width = $state(0);
   const { top, bottom, height } = PLOT;
-  const BAND = 30;
-  const GAP = 6;
+  const BAND = 34;
+  const GAP = 10;
   const left = 30;
   const right = 8;
   const below = $derived(months.filter((m) => m.change[span] < scale.lo));
@@ -36,10 +36,18 @@
   const y = scaleLinear()
     .domain([0, 100])
     .range([height - bottom, top]);
-  // Ticks clear of the off-scale bands, whose own label is the farthest change in them.
-  const ticks = $derived(
-    x.ticks(width < 360 ? 3 : 5).filter((t) => x(t) - x0 >= 26 && x1 - x(t) >= 26),
-  );
+  /** The plot and the off-scale bands beside it, as stretches of the x axis: the gaps are its breaks. */
+  const stretches = $derived<(readonly [number, number])[]>([
+    ...(below.length > 0 ? [[left, left + BAND] as const] : []),
+    [x0, x1],
+    ...(beyond.length > 0 ? [[x1 + GAP, width - right] as const] : []),
+  ]);
+  // Ticks clear of the off-scale bands' own labels; on a phone every second one, counted from 0.
+  const ticks = $derived.by(() => {
+    const all = x.ticks(5);
+    const step = ((all[1] ?? 1) - (all[0] ?? 0)) * (width < 360 ? 2 : 1);
+    return all.filter((t) => Math.abs(t % step) < step / 4 && x(t) - x0 >= 22 && x1 - x(t) >= 22);
+  });
   const px = (m: Month) => {
     const c = m.change[span];
     return c < scale.lo ? left + BAND / 2 : c > scale.hi ? x1 + GAP + BAND / 2 : x(c);
@@ -61,7 +69,7 @@
 </script>
 
 <div
-  class="relative"
+  class="font-chart relative"
   style:height="{height}px"
   bind:clientWidth={width}
   role="presentation"
@@ -69,49 +77,44 @@
   onpointerleave={() => (hovered = undefined)}
 >
   <svg {width} {height} class="block" aria-hidden="true">
-    <g font-size={11} fill={ink.secondary} class="tabular-nums">
-      {#if x0 < x(0) && x(0) < x1}
-        <!-- Jobs rose, yet fewer than half of industries added: the quadrant the question is about. -->
-        <rect x={x(0)} y={y(50)} width={x1 - x(0)} height={y(0) - y(50)} fill={ink.wash} />
-      {/if}
+    <g class="tick">
       {#each [0, 25, 50, 75, 100] as v (v)}
-        <line
-          x1={left}
-          x2={width - right}
-          y1={y(v)}
-          y2={y(v)}
-          stroke={v === 50 ? ink.secondary : ink.hairline}
-          stroke-dasharray={v === 50 ? "4 3" : undefined}
-        />
+        {#each stretches as [from, to] (from)}
+          <line
+            x1={from}
+            x2={to}
+            y1={y(v)}
+            y2={y(v)}
+            stroke={v === 50 ? ink.secondary : ink.hairline}
+          />
+        {/each}
         <text x={left - 6} y={y(v)} dy="0.32em" text-anchor="end">{v}</text>
       {/each}
       {#each ticks as t (t)}
         {#if t === 0}
           <line x1={x(t)} x2={x(t)} y1={top} y2={height - bottom} stroke={ink.secondary} />
         {/if}
-        <text x={x(t)} y={height - bottom + 16} text-anchor="middle">{formatJobsChange(t)}</text>
-      {/each}
-      <!-- Each band is labelled with the farthest change in it, so the reader sees how far off. -->
-      {#each [{ at: left, set: below }, { at: x1 + GAP, set: beyond }].filter((b) => b.set.length > 0) as band (band.at)}
-        {@const far = band.set
-          .map((m) => m.change[span])
-          .reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a))}
-        <rect x={band.at} y={top} width={BAND} height={height - top - bottom} fill={ink.track} />
-        <text x={band.at + BAND / 2} y={height - bottom + 16} text-anchor="middle" font-size={10}
-          >{formatJobsChange(far)}</text
+        <text x={x(t)} y={height - bottom + 16} text-anchor="middle"
+          >{formatJobsChange(t).replace(/\.0+(?=[KM])/, "")}</text
         >
       {/each}
+      {#each [{ at: left, set: below }, { at: x1 + GAP, set: beyond }].filter((b) => b.set.length > 0) as band (band.at)}
+        <text x={band.at + BAND / 2} y={height - bottom + 16} text-anchor="middle">off scale</text>
+      {/each}
     </g>
+    <text x={left + (width - left) / 2} y={height - 4} text-anchor="middle" class="axis-title"
+      >{noun.charAt(0).toUpperCase() + noun.slice(1)} added a month</text
+    >
     {#each drawn as m (m.month)}
       {@const paint = PAINT[m.period]}
       <circle
         cx={px(m)}
         cy={y(m.index[span])}
         r={m.period === "other" ? 3 : 3.5}
-        fill={m.preliminary ? ink.surface : paint}
+        fill={m.preliminary ? ink.light : paint}
         fill-opacity={m.period === "other" && !m.preliminary ? 0.45 : 1}
-        stroke={m.preliminary ? paint : ink.surface}
-        stroke-width={m.preliminary ? 1.5 : 0.75}
+        stroke={m.preliminary ? ink.primary : m.period === "other" ? "none" : ink.surface}
+        stroke-width={m.preliminary ? 1.25 : 0.75}
       />
     {/each}
     {#if at}

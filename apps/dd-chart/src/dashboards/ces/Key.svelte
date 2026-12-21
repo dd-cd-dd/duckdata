@@ -1,21 +1,16 @@
 <script lang="ts">
-  import { plotly } from "../../palette";
-  import { CLAMP, formatChange } from "./format";
+  import { diverging, formatChange, type HeatScale } from "./format";
 
-  // The diverging scale's key: what a cell measures, its steps, and that the ends take the rest.
-  let { label }: { label: string } = $props();
+  // The diverging scale's key: its ramp, whose ends take the rest.
+  let { scale }: { scale: HeatScale } = $props();
+  const ramp = $derived(
+    Array.from({ length: 21 }, (_, i) => diverging((i / 10 - 1) * scale.clamp, scale)).join(", "),
+  );
 </script>
 
-<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#666]">
-  {label}
-  <span class="inline-flex items-center gap-1 tabular-nums">
-    {formatChange(-CLAMP, 0)}
-    <span class="inline-flex" aria-hidden="true">
-      {#each plotly.diverging as fill (fill)}
-        <span class="h-2.5 w-3.5" style:background-color={fill}></span>
-      {/each}
-    </span>
-    {formatChange(CLAMP, 0)}
-  </span>
-  and beyond; hover a cell for its value.
+<p class="tick font-chart flex items-center gap-1.5">
+  {formatChange(-scale.clamp, 0)} or less
+  <span class="h-3 w-32" style:background="linear-gradient(to right, {ramp})" aria-hidden="true"
+  ></span>
+  {formatChange(scale.clamp, 0)} or more
 </p>

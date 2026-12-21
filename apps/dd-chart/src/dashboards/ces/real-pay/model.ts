@@ -30,9 +30,7 @@ export interface RealPay {
   readonly sectors: readonly Series[];
   /** The year total private's real weekly pay peaked: every index here is 100 there. */
   readonly base: Year;
-  /** Total private's lowest real hourly pay. */
-  readonly trough: Year;
-  /** The first year after the trough whose real hourly pay is above the base year's, if any. */
+  /** The first year after real hourly pay's lowest whose real hourly pay is above the base year's, if any. */
   readonly regained: Year | undefined;
   readonly first: Year;
   readonly last: Year;
@@ -47,12 +45,6 @@ export const at = (series: Series, year: number): Year | undefined =>
 
 /** A share as a whole percent, to a tenth under 1%: "22%", "0.4%". */
 export const formatShare = (share: number): string => formatPercent(share, share < 0.0095 ? 1 : 0);
-
-/** A change as a whole percent with "more" or "less": "7% more", "2% less". */
-export const formatMoreLess = (to: number, from: number): string => {
-  const pct = Math.round(100 * (to / from - 1));
-  return pct === 0 ? "the same" : `${String(Math.abs(pct))}% ${pct > 0 ? "more" : "less"}`;
-};
 
 /** Total private and the ten private supersectors, every year all their production pay exists (1964 on). */
 export async function loadRealPay(): Promise<RealPay> {
@@ -97,5 +89,5 @@ export async function loadRealPay(): Promise<RealPay> {
   const sectors = all
     .filter((s) => s.code !== PRIVATE && at(s, base.year) !== undefined)
     .toSorted((a, b) => change(b) - change(a));
-  return { total, sectors, base, trough, regained, first, last };
+  return { total, sectors, base, regained, first, last };
 }

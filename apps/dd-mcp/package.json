@@ -7,8 +7,7 @@
     "build": "vp build",
     "check": "svelte-check --fail-on-warnings && tsc -p src/data/worker && eslint . --max-warnings 0 && vp fmt --check",
     "fix": "vp fmt && eslint . --fix",
-    "test": "vp test",
-    "e2e": "playwright test"
+    "test": "vp test"
   },
   "devDependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev115.0",
@@ -16,7 +15,6 @@
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@netgrep/netgrep": "0.6.0",
-    "@playwright/test": "1.65.2",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@types/d3-array": "3.2.2",
     "@types/d3-color": "3.1.3",

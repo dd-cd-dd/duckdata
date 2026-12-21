@@ -114,8 +114,8 @@
       class={[
         "block w-full cursor-pointer rounded px-1 text-left",
         nested ? "py-px text-xs" : "py-0.5",
-        chosen ? "bg-[#ececec] font-medium" : active(node.data.id) && "bg-[#f5f5f5]",
-        value === 0 && "text-[#666]",
+        chosen ? "bg-track font-medium" : active(node.data.id) && "bg-wash",
+        value === 0 && "text-secondary",
       ]}
       aria-pressed={node.data.kind === "table" && isHeader ? chosen : undefined}
       data-row={node.data.id}
@@ -151,18 +151,15 @@
         <span class="shrink-0 whitespace-nowrap tabular-nums">
           {value > 0 ? spec.format(value) : "—"}
         </span>
-        <span class="w-9 shrink-0 text-right text-xs whitespace-nowrap text-[#666] tabular-nums">
+        <span class="w-9 shrink-0 text-right text-xs whitespace-nowrap text-secondary tabular-nums">
           {value > 0 ? formatShare(value, whole) : ""}
         </span>
       </span>
       <span
-        class={[
-          "mt-0.5 block w-full bg-[#efefef]",
-          isHeader ? "h-[3px]" : nested ? "h-px" : "h-[2px]",
-        ]}
+        class={["mt-0.5 block w-full bg-track", isHeader ? "h-[3px]" : nested ? "h-px" : "h-[2px]"]}
       >
         <span
-          class="block h-full bg-[#8c8c8c]"
+          class="block h-full bg-mixed"
           style:width="{whole > 0 ? String((value / whole) * 100) : '0'}%"
         ></span>
       </span>
@@ -171,7 +168,7 @@
 {/snippet}
 
 <div class="space-y-2" bind:this={list}>
-  <p class="text-xs text-[#666]">In {viewLabel(view)}, by {spec.label.toLowerCase()}</p>
+  <p class="text-xs text-secondary">In {viewLabel(view)}, by {spec.label.toLowerCase()}</p>
   {#each sections as { header, rows } (header.data.id)}
     <ul class="space-y-0.5">
       {@render row(header, header, header.data.id)}

@@ -1,7 +1,7 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { ink, plotly } from "../../../palette";
-import { MANUFACTURING, PRIVATE, loadMonthly, pearson } from "../data";
+import { ink, palette } from "../../../palette";
+import { MANUFACTURING, PRIVATE, loadMonthly } from "../data";
 
 /** The months a diffusion index compares: 1, 3 and 6 are seasonally adjusted, 12 is not. */
 export type Span = 1 | 3 | 6 | 12;
@@ -16,14 +16,14 @@ export const INDUSTRY_NAMES: Readonly<Record<Industry, string>> = {
 export type Period = "pandemic" | "recent" | "other";
 export const RECENT_FROM = 2024;
 
-/** Colour is the period, the same in both panels; plotly blue and red clear CVD ΔE 29 on white. */
+/** Colour is the period, the same in both panels. 2020-21 is blue as in the downturns above, where orange is 2007-14. */
 export const PAINT: Readonly<Record<Period, string>> = {
-  pandemic: plotly.categorical[0],
-  recent: plotly.categorical[1],
+  pandemic: palette.categorical[0],
+  recent: palette.categorical[2],
   other: ink.mixed,
 };
 /** Both panels share the index's vertical scale, so a month sits at one height in each. */
-export const PLOT = { top: 8, bottom: 24, height: 300 } as const;
+export const PLOT = { top: 8, bottom: 44, height: 320 } as const;
 
 export interface Month {
   /** Months since January of year 0. */
@@ -111,11 +111,9 @@ export interface Scale {
   /** The x domain: every month outside the pandemic swing, padded. */
   readonly lo: number;
   readonly hi: number;
-  /** r of index against change over the months outside 2020-21. */
-  readonly r: number;
 }
 
-/** The scatter's x range and fit for one industry and span. */
+/** The scatter's x range for one industry and span. */
 export function scaleOf(months: readonly Month[], span: Span): Scale {
   const steady = months.filter((m) => m.period !== "pandemic");
   const xs = steady.map((m) => m.change[span]);
@@ -124,6 +122,5 @@ export function scaleOf(months: readonly Month[], span: Span): Scale {
   return {
     lo: min - pad,
     hi: max + pad,
-    r: pearson(steady.map((m) => [m.change[span], m.index[span], 1] as const)),
   };
 }

@@ -1,6 +1,5 @@
 import type { DataFile } from "../catalog";
 import {
-  decades,
   formatBytes,
   formatBytesShort,
   formatCompactShort,
@@ -45,12 +44,12 @@ export const below = (depth: number): Level =>
 /** Rows with fewer files than this draw their dots only: a density of four points is noise. */
 export const MIN_VIOLIN = 5;
 /** Past this many table rows, each dataset's tables under MIN_VIOLIN files fold into one row. */
-export const MAX_TABLE_ROWS = 24;
+const MAX_TABLE_ROWS = 24;
 /**
  * The kernel's bandwidth and the density grid's coarsest step, in decades: one bandwidth for every
  * row, and a step fine enough that a tight row still gets RESOLUTION points across its outline.
  */
-export const BANDWIDTH = 0.08;
+const BANDWIDTH = 0.08;
 const [STEP, RESOLUTION] = [0.02, 40];
 /** Below this share of its row's peak the outline breaks, so a gap between clusters reads as one. */
 const FLOOR = 0.01;
@@ -59,12 +58,6 @@ const FLOOR = 0.01;
  * pixels thick it reads as a dash, a third kind of mark, and the row's dots already show its files.
  */
 const RUN_MIN = 0.1;
-/**
- * In relative mode the axis reaches as far as this share of each violin row's files lie from its
- * median, so the rows' bulk sets the scale and a lone extreme file is pinned to the axis's edge.
- */
-const REACH_QUANTILE = 0.95;
-
 /** What the reader chose: the plotted value, the grouping level, the position and the scope. */
 export interface Choice {
   readonly variable: Variable;
@@ -146,20 +139,12 @@ export interface Row {
 export interface View {
   readonly rows: readonly Row[];
   readonly domain: readonly [number, number];
-  readonly ticks: readonly number[];
-  /** The reference line: the target file size, or 1× in relative mode; none for rows per file. */
+  /**
+   * The reference line: the target file size, or in relative mode 1×, unlabelled as its tick and
+   * the axis title say what it is; none for rows per file.
+   */
   readonly rules: readonly { readonly x: number; readonly label: string }[];
   readonly axisLabel: string;
-  /** How many files lie beyond the axis (relative mode only): drawn as arrowheads at its edge. */
-  readonly pinned: number;
-  readonly summary: {
-    readonly files: number;
-    readonly tables: number;
-    readonly bytes: number;
-    readonly small: number;
-    /** Tables in the scope stored inline in the catalog: they have no files to plot. */
-    readonly inline: number;
-  };
 }
 
 /** A value of the chosen variable in real units: "1.86 MB", "12,345". */
@@ -304,14 +289,13 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
       const a = raw[i] ?? 0;
       return (a + ((raw[i + 1] ?? a) - a) * (t - i)) / peak;
     };
-    // Sina: a file's dot spreads as far as the outline is thick at its value, but at least a quarter
-    // of the band, and never onto the centre line: a lone file in a thin tail stands clear of the
-    // outline and of the p10–p90 bar.
+    // Sina: a file's dot spreads as far as the outline is thick at its value, but at least 0.45
+    // of the band, and never near the centre line: every dot stands clear of the p10–p90 bar.
     const placed = points.map((p, i) => {
       const local = violin ? at(logs[i] ?? 0) : 0;
       const j = jitter(p.file.id);
-      const reach = Math.max(0.9 * local, 0.25);
-      const dy = violin ? (j < 0 ? -1 : 1) * (0.1 + Math.abs(j) * (reach - 0.1)) : j * 0.35;
+      const reach = Math.max(0.9 * local, 0.45);
+      const dy = violin ? (j < 0 ? -1 : 1) * (0.3 + Math.abs(j) * (reach - 0.3)) : j * 0.35;
       return { ...p, local, dy };
     });
 
@@ -376,62 +360,27 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
   rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
   // Actual values share one domain over the whole lake, so a change of focus never moves the axis.
-  // Relative values centre on 1× and reach as far as REACH_QUANTILE of every violin row's files
-  // lie from its median, and every file of a dot-only row (a handful per table, each its own dot,
-  // folded rows included as each file sits against its own table's median): a violin's lone
-  // extreme file never squeezes the rest into slivers. At least 2× either way, so the axis always
-  // has 1/2×, 1× and 2× to read by.
+  // Relative values reach as far as the rows' files do, and at least 2× either way.
   const all = files.map(valueOf);
   const [min, max] = [Math.min(...all), Math.max(...all)];
-  const far = (p: Placed) => Math.abs(Math.log10(p.x));
-  const reach = Math.max(
-    Math.log10(2),
-    ...rows.map((row) =>
-      quantile(
-        row.placed.map(far).sort((a, b) => a - b),
-        row.violin ? REACH_QUANTILE : 1,
-      ),
-    ),
-  );
+  const ratios = rows.flatMap((row) => row.placed.map((p) => p.x));
   const target = lake.targetFileSize;
   const domain: readonly [number, number] =
     position === "relative"
-      ? [10 ** -(reach + 0.15), 10 ** (reach + 0.15)]
+      ? [Math.min(1 / 2, ...ratios) / 1.4, Math.max(2, ...ratios) * 1.4]
       : variable === "bytes"
         ? [min / 2, Math.max(max * 2, target * 1.25)]
         : [min / 2, max * 2];
-  // Decades, or 1-2-5 steps when fewer than four decades fit: a narrow relative axis still gets a
-  // scale to read distances from 1× by.
-  const inside = (t: number) => t >= domain[0] && t <= domain[1];
-  const tens = decades(...domain).filter(inside);
-  const ticks =
-    tens.length >= 4
-      ? tens
-      : decades(domain[0] / 10, domain[1] * 10)
-          .flatMap((t) => [t, 2 * t, 5 * t])
-          .filter(inside);
 
   return {
     rows,
     domain,
-    ticks,
     rules:
       position === "relative"
-        ? [{ x: 1, label: "median" }]
+        ? [{ x: 1, label: "" }]
         : variable === "bytes"
           ? [{ x: target, label: `target ${formatBytesShort(target)}` }]
           : [],
     axisLabel: `${variable === "bytes" ? "File size" : "Rows per file"}${position === "relative" ? " ÷ row median" : ""} (log scale)`,
-    pinned: rows.reduce(
-      (n, row) => n + (row.kind === "small" ? 0 : row.placed.filter((p) => !inside(p.x)).length),
-      0,
-    ),
-    summary: {
-      files: scoped.length,
-      tables: perTable.size,
-      bytes: scoped.reduce((sum, file) => sum + file.bytes, 0),
-      small: scoped.filter((file) => file.bytes < target / 10).length,
-      inline: lake.tables.filter((t) => t.totals.files === 0 && within(t.id, scope.id)).length,
-    },
   };
 }

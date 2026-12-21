@@ -1,8 +1,9 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatPercent, formatTick } from "../format";
-  import { FOCUS } from "../ui";
+  import Tip from "../Tip.svelte";
+  import { FOCUS, beside, type Fact } from "../ui";
   import { formatRatio, type Bin, type Distribution, type Limit } from "./load";
 
   // One ratio's two rows on one x scale: applications per percentage point above, the share of
@@ -20,12 +21,12 @@
     limits: readonly Limit[];
     /** What one bin holds: "decided applications". */
     noun: string;
-    /** The ratio's name, for the chart's accessible label. */
+    /** The ratio's name: the x axis's title, and in the chart's accessible label. */
     label: string;
   } = $props();
 
-  // The share denied is the page's black step line, as in the lenders' scatter.
-  const BLUE = plotly.categorical[0];
+  // The share denied is a black step line, as in the lenders' scatter.
+  const BLUE = palette.categorical[0];
   const DENIED = ink.primary;
   const OPEN = 44;
 
@@ -33,7 +34,7 @@
   const bins = $derived(data.bins.filter((b) => b.lo >= domain[0] && b.hi <= domain[1]));
   const open = $derived(data.open);
   const pad = $derived({ left: 44, right: open ? OPEN + 10 : 10 });
-  const rows = { top: 34, volume: 170, gap: 26, rate: 110, axis: 22 };
+  const rows = { top: 54, volume: 170, gap: 42, rate: 110, axis: 46 };
   const volumeBase = rows.top + rows.volume;
   const rateTop = volumeBase + rows.gap;
   const rateBase = rateTop + rows.rate;
@@ -45,6 +46,7 @@
       .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
   );
   const density = (b: Bin): number => b.applications / (b.hi - b.lo);
+  const capital = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
   const rate = (b: { applications: number; denied: number }): number =>
     b.applications > 0 ? b.denied / b.applications : 0;
   const yVolume = $derived(
@@ -54,17 +56,17 @@
       .range([volumeBase, rows.top]),
   );
   const yRate = scaleLinear().domain([0, 1]).range([rateBase, rateTop]);
-  // Each line's label on the lower of two rows unless it would touch the one before it there.
+  // Each line's label on the lower of two rows, else the upper; none where it would touch on both.
   const labelled = $derived.by(() => {
     const ends = [-Infinity, -Infinity];
     return limits.map((l) => {
-      const half = (l.label.length * 6.5) / 2 + 3;
-      const row = x(l.at) - half > (ends[0] ?? 0) ? 0 : 1;
-      ends[row] = x(l.at) + half;
-      return { ...l, y: rows.top - 8 - row * 13 };
+      const half = (l.label.length * 6.5) / 2 + 2;
+      const row = ends.findIndex((end) => x(l.at) - half > end);
+      if (row >= 0) ends[row] = x(l.at) + half;
+      return { ...l, named: row >= 0, y: rows.top - 8 - Math.max(0, row) * 13 };
     });
   });
-  const xTicks = $derived(x.ticks(Math.max(2, Math.floor((width - pad.left - pad.right) / 70))));
+  const xTicks = $derived(x.ticks(5));
 
   /** The denial rate as steps, one flat run per bin; a gap between bins breaks the line. */
   const steps = $derived.by(() => {
@@ -89,6 +91,20 @@
   const limit = $derived.by(() => {
     const b = at === undefined ? undefined : bins[at];
     return b && limits.find((l) => l.at === b.hi);
+  });
+
+  /** The band's figures: how many applications, what share of all, and what share of them denied. */
+  const facts = $derived.by((): Fact[] => {
+    if (pointed === undefined) return [];
+    const b = at === undefined ? undefined : bins[at];
+    return [
+      { label: capital(noun), value: formatCompact(pointed.applications) },
+      { label: "Share of all", value: formatPercent(pointed.applications / data.total, 1) },
+      ...(b && b.exact > 0
+        ? [{ label: `At exactly ${formatRatio(b.hi)}`, value: formatCompact(b.exact) }]
+        : []),
+      { label: "Denied", value: formatPercent(rate(pointed), 1), strong: true },
+    ];
   });
 
   function onpointermove(e: PointerEvent) {
@@ -118,35 +134,12 @@
   }
 </script>
 
-<!-- The readout: the band under the pointer or the keyboard, above the chart so it covers nothing. -->
-<div class="min-h-10 text-xs" aria-live="polite">
-  {#if pointed}
-    {@const b = at === undefined ? undefined : bins[at]}
-    <p>
-      <span class="font-semibold">{pointed.name}</span>:
-      <span class="font-semibold tabular-nums">{formatCompact(pointed.applications)}</span>
-      {noun}<span class="text-[#666]"
-        >, {formatPercent(pointed.applications / data.total, 1)} of all{#if b && b.exact > 0}, {formatCompact(
-            b.exact,
-          )} of them exactly {formatRatio(b.hi)}{/if};</span
-      >
-      <span class="font-semibold tabular-nums"
-        >{formatPercent(pointed.denied / pointed.applications, 1)}</span
-      >
-      denied.
-    </p>
-    {#if limit}
-      <p class="text-[#666]">The line at {limit.label}: {limit.gloss}.</p>
-    {/if}
-  {:else}
-    <p class="text-[#666]">
-      Hover a band, or focus the chart and use the arrow keys, for its numbers.
-    </p>
-  {/if}
-</div>
-<div class="relative" bind:clientWidth={width}>
+<p class="sr-only" aria-live="polite">
+  {#if pointed}{pointed.name}: {facts.map((f) => `${f.label} ${f.value}`).join(", ")}{/if}
+</p>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
-    <!-- A slider over the bands: arrow keys step, the readout above says where. -->
+    <!-- A slider over the bands: arrow keys step, the tooltip says where. -->
     <svg
       {width}
       {height}
@@ -174,8 +167,16 @@
         />
       {/if}
 
+      <text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 6}
+        text-anchor="middle"
+        class="axis-title">{label}</text
+      >
+
       <!-- Volume row: gridlines, ticks, columns. -->
-      {#each yVolume.ticks(4) as t (t)}
+      <text x="0" y="12" class="axis-title">Applications per percentage point</text>
+      {#each yVolume.ticks(2) as t (t)}
         <line
           x1={pad.left}
           x2={width - pad.right}
@@ -183,13 +184,8 @@
           y2={yVolume(t)}
           stroke={t === 0 ? ink.axis : ink.hairline}
         />
-        <text
-          x={pad.left - 6}
-          y={yVolume(t)}
-          dy="0.32em"
-          text-anchor="end"
-          font-size="11"
-          fill={ink.secondary}>{formatTick(t)}</text
+        <text x={pad.left - 6} y={yVolume(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{formatTick(t)}</text
         >
       {/each}
       {#each bins as b (b.lo)}
@@ -207,7 +203,8 @@
       {/each}
 
       <!-- Rate row. -->
-      {#each [0, 0.25, 0.5, 0.75, 1] as t (t)}
+      <text x="0" y={rateTop - 14} class="axis-title">Share denied</text>
+      {#each [0, 0.5, 1] as t (t)}
         <line
           x1={pad.left}
           x2={width - pad.right}
@@ -215,13 +212,8 @@
           y2={yRate(t)}
           stroke={t === 0 ? ink.axis : ink.hairline}
         />
-        <text
-          x={pad.left - 6}
-          y={yRate(t)}
-          dy="0.32em"
-          text-anchor="end"
-          font-size="11"
-          fill={ink.secondary}>{t * 100}%</text
+        <text x={pad.left - 6} y={yRate(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{t * 100}%</text
         >
       {/each}
       <path
@@ -240,8 +232,8 @@
           x={x0 + OPEN / 2}
           y={volumeBase - 6}
           text-anchor="middle"
-          font-size="11"
-          fill={ink.secondary}>{formatCompact(open.applications)}</text
+          class="mark-label tabular-nums"
+          fill={ink.primary}>{formatCompact(open.applications)}</text
         >
         <line x1={x0} x2={x0 + OPEN} y1={volumeBase} y2={volumeBase} stroke={ink.axis} />
         <line x1={x0} x2={x0 + OPEN} y1={rateBase} y2={rateBase} stroke={ink.axis} />
@@ -254,13 +246,7 @@
           stroke-width="2"
           stroke-linecap="round"
         />
-        <text
-          x={x0 + OPEN / 2}
-          y={height - 6}
-          text-anchor="middle"
-          font-size="11"
-          fill={ink.secondary}>&gt;60</text
-        >
+        <text x={x0 + OPEN / 2} y={rateBase + 18} text-anchor="middle" class="tick">&gt;60</text>
       {/if}
 
       <!-- The programs' lines, over both rows. -->
@@ -273,15 +259,15 @@
           stroke={ink.primary}
           stroke-opacity="0.35"
         />
-        <text x={x(l.at)} y={l.y} text-anchor="middle" font-size="11" fill={ink.primary}
-          >{l.label}</text
-        >
+        {#if l.named}
+          <text x={x(l.at)} y={l.y} text-anchor="middle" class="mark-label" fill={ink.primary}
+            >{l.label}</text
+          >
+        {/if}
       {/each}
 
       {#each xTicks as t (t)}
-        <text x={x(t)} y={height - 6} text-anchor="middle" font-size="11" fill={ink.secondary}
-          >{t}</text
-        >
+        <text x={x(t)} y={rateBase + 18} text-anchor="middle" class="tick">{t}</text>
       {/each}
 
       {#if at !== undefined && pointed}
@@ -290,11 +276,21 @@
           cx={b ? x((b.lo + b.hi) / 2) : width - pad.right + 10 + OPEN / 2}
           cy={yRate(rate(pointed))}
           r="4"
-          fill={DENIED}
-          stroke={ink.surface}
+          fill={ink.light}
+          stroke={DENIED}
           stroke-width="2"
         />
       {/if}
     </svg>
+    {#if at !== undefined && pointed}
+      {@const b = bins[at]}
+      <Tip
+        {...beside(b ? x((b.lo + b.hi) / 2) : width - pad.right + 10 + OPEN / 2, width, 16)}
+        top={rows.top}
+        title={pointed.name}
+        sub={limit ? `The line at ${limit.label}: ${limit.gloss}` : ""}
+        {facts}
+      />
+    {/if}
   {/if}
 </div>

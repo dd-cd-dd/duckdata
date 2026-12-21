@@ -1,11 +1,4 @@
-import {
-  FAMILIES,
-  familyOf,
-  loadOccupations,
-  type Family,
-  type Occupation,
-  type Occupations,
-} from "../data";
+import { FAMILIES, familyOf, loadOccupations, type Family, type Occupation } from "../data";
 import { formatK, sentenceCase } from "../format";
 
 /** Bands are $5K wide; every median at or above this falls in one last band. */
@@ -34,8 +27,6 @@ export interface Pay {
   readonly bands: readonly Band[];
   /** Every placed occupation, highest median first. */
   readonly occupations: readonly Block[];
-  /** Detailed occupations with no annual median, left out. */
-  readonly hourly: Occupations["hourly"];
 }
 
 const SHORT: ReadonlyMap<string, string> = new Map([
@@ -75,10 +66,10 @@ const SHORT: ReadonlyMap<string, string> = new Map([
 /**
  * The detailed occupations placed in bands by their annual median. The hourly-only ones (actors,
  * musicians) have no annual median, and hourly x 2,080 would overstate what part-year performers
- * earn, so they are listed as left out.
+ * earn, so they are left out.
  */
 export async function loadPay(): Promise<Pay> {
-  const { all, detailed, hourly } = await loadOccupations();
+  const { all, detailed } = await loadOccupations();
   const occupations = detailed
     .map((o): Block => ({
       ...o,
@@ -98,7 +89,7 @@ export async function loadPay(): Promise<Pay> {
       );
     return { lo, hi, occupations: inside, jobs: inside.reduce((sum, o) => sum + o.jobs, 0) };
   }).toReversed();
-  return { all, bands, occupations, hourly };
+  return { all, bands, occupations };
 }
 
 /** "$35k–40k", "$200k and over". */

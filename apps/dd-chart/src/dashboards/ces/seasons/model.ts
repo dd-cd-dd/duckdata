@@ -54,8 +54,6 @@ export interface Seasons {
   /** A partition of nonfarm jobs, ordered by when the year peaks; the swingers first. */
   readonly bigger: readonly Sector[];
   readonly smaller: readonly Sector[];
-  /** The median size of the adjusted total's month-to-month change over the window, in jobs. */
-  readonly typicalChange: number;
 }
 
 /**
@@ -104,8 +102,7 @@ function sql(from: number, to: number | undefined): string {
 select code, any_value(name) as name, bool_or(rest) as rest, month(date)::int as month,
   avg(nsa / sa - 1) as gap, avg(nsa - sa) as jobs,
   coalesce(avg(nsa_change), 0) as raw_change, coalesce(avg(sa_change), 0) as adjusted_change,
-  (select min(year) from full_years)::int as first, (select max(year) from full_years)::int as last,
-  (select median(abs(sa_change)) from inside where code = '${NONFARM}')::double as typical
+  (select min(year) from full_years)::int as first, (select max(year) from full_years)::int as last
 from inside
 group by code, month
 having count(*) = (select count(*) from full_years) and min(abs(nsa) / outer_nsa) > 0.001
@@ -140,7 +137,6 @@ async function build(from: number, to: number | undefined): Promise<Seasons> {
     adjusted_change: Float64;
     first: Int32;
     last: Int32;
-    typical: Float64;
   }>(sql(from, to));
   const head = rows[0];
   if (head === undefined) throw new Error("lake.data.bls.ces.monthly returned no full years");
@@ -192,7 +188,6 @@ async function build(from: number, to: number | undefined): Promise<Seasons> {
     total,
     bigger: rest.filter((s) => s.swing > total.swing).toSorted((a, b) => phase(a) - phase(b)),
     smaller: rest.filter((s) => s.swing <= total.swing).toSorted((a, b) => b.swing - a.swing),
-    typicalChange: head.typical,
   };
 }
 

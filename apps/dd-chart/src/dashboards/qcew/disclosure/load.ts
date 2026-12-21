@@ -6,7 +6,7 @@ import { loadNational } from "../data";
 export type Geography = "national" | "state" | "county";
 export const GEOGRAPHIES: readonly Geography[] = ["national", "state", "county"];
 export const GEOGRAPHY_NAMES: Readonly<Record<Geography, string>> = {
-  national: "The nation",
+  national: "Nation",
   state: "States",
   county: "Counties",
 };

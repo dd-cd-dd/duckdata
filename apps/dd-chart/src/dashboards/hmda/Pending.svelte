@@ -4,10 +4,10 @@
   let { height, label, error = "" }: { height: string; label: string; error?: string } = $props();
 </script>
 
-<div class="grid place-items-center rounded bg-[#f7f7f7] px-4 {height}">
+<div class="grid place-items-center rounded bg-wash px-4 {height}">
   {#if error === ""}
-    <p class="text-center text-sm text-[#666]">{label}</p>
+    <p class="text-center text-sm text-secondary">{label}</p>
   {:else}
-    <p class="text-sm break-words text-red-700">{error}</p>
+    <p class="on-white rounded px-2 py-1 text-sm break-words text-red-700">{error}</p>
   {/if}
 </div>

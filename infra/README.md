@@ -5,7 +5,7 @@ OpenTofu for duckdata's Cloudflare zone (`cf.tf`) and its Postgres (`postgres.tf
 
 ```sh
 set -a; . ./.env; set +a
-pnpm exec tsc -p infra      # us-proxy.ts to us-proxy.js, which every plan reads
+pnpm exec tsc -p infra      # us-proxy.ts and mcp-sidebar.ts to .js, which every plan reads
 tofu -chdir=infra init
 tofu -chdir=infra plan
 ```
@@ -23,6 +23,27 @@ Seven Pages sites on `mallard.fish`, one [`modules/pages_site`](modules/pages_si
 (`tofu output sites`), the zone rules that make the lake cacheable and readable cross-origin, and
 `us-proxy`, a Worker placed in the US that fetches `https://<host>/<path>` for a request of
 `<tofu output -raw us_proxy><host>/<path>`.
+
+`mcp-sidebar`, the duckdata sidebar's MCP server, is a Worker on the zone route
+`mcp.mallard.fish/`, the root path alone, in front of the `mcp` Pages site, which serves every
+other path (`tofu output mcp_sidebar` is the connector URL). It lists `open-duckdata`, which opens the sidebar, and serves its `ui://` page,
+which it imports as `./sidebar.html`: apps/mcp-sidebar's one-file build, uploaded beside it as a
+text module. The sidebar offers the lake's tools itself and draws their answers, charts included.
+To deploy it alone and try it locally (wrangler reads the page from a copy beside the script,
+which git ignores):
+
+```sh
+pnpm exec vp run mcp-sidebar#build && pnpm exec tsc -p infra
+tofu -chdir=infra apply -target=cloudflare_workers_script.mcp_sidebar -target=cloudflare_workers_route.mcp_sidebar
+cp apps/mcp-sidebar/dist/sidebar.html infra/ && cd infra && pnpm exec wrangler dev mcp-sidebar.js --compatibility-date 2026-10-01
+```
+
+The `mcp` Pages site behind it now serves only static files the sidebar fetches: DuckDB's engine
+and extensions under `/duckdb/` and the docs' markdown under `/kb/`. The old connectors
+(`/mcp/`, `/mcp-inline/`, `/mcp-nocsp/` and their siblings) were taken down on 2026-12-18 by
+deploying just those two folders of apps/dd-mcp's build, plus `404.html` and a `_headers` without
+the MCP entries, to the project's `main` branch. All earlier deployments, previews included,
+were deleted at the same time. A full apps/dd-mcp deploy would bring the old connectors back.
 
 ## Postgres
 

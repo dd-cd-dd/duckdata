@@ -1,15 +1,38 @@
 <script lang="ts">
-  import { plotly } from "../../palette";
+  import { change } from "../../palette";
+  import type { Ends } from "./ui";
 
-  // The key to a diverging() colour scale: its two ends' labels either side of the ramp.
-  let { low, high }: { low: string; high: string } = $props();
+  // The key to a diverging() colour scale: its two ends' labels either side of the ramp, and the
+  // value it diverges from on the ramp's palest point.
+  let {
+    low,
+    centre = "0",
+    high,
+    ends = [-1, 1],
+  }: {
+    low: string;
+    centre?: string;
+    high: string;
+    /** As the scale's own. */
+    ends?: Ends;
+  } = $props();
+  const stops = $derived(
+    Array.from({ length: 31 }, (_, i) => change(ends[0] + (i / 30) * (ends[1] - ends[0]))),
+  );
+  const middle = $derived((-100 * ends[0]) / (ends[1] - ends[0]));
 </script>
 
-<div class="flex flex-wrap items-center gap-x-2 text-xs text-[#666]" aria-hidden="true">
+<div
+  class="font-chart flex flex-wrap items-center gap-x-2 text-xs text-secondary"
+  aria-hidden="true"
+>
   <span>{low}</span>
   <span
-    class="inline-block h-2.5 w-40"
-    style:background-image="linear-gradient(to right, {plotly.diverging.join(', ')})"
-  ></span>
+    class="relative inline-block h-4 w-28 sm:w-40"
+    style:background-image="linear-gradient(to right, {stops.join(', ')})"
+    ><span class="absolute -translate-x-1/2 mark-label leading-4 text-ink" style:left="{middle}%"
+      >{centre}</span
+    ></span
+  >
   <span>{high}</span>
 </div>

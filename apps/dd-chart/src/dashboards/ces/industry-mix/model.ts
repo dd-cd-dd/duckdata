@@ -37,7 +37,7 @@ export interface Mix {
   readonly overtakes: readonly Overtake[];
 }
 
-/** The factory and the clinic, in their page-wide colours; red and blue pass the CVD checks as a pair on white. */
+/** The factory and the clinic, in their page-wide colours. */
 const HIGHLIGHT: readonly string[] = [MANUFACTURING, EDUCATION_HEALTH];
 
 /**
@@ -87,7 +87,3 @@ export async function loadMix(): Promise<Mix> {
 /** "30.8%" or "27.3M". */
 export const formatValue = (value: number, measure: Measure): string =>
   measure === "share" ? formatPercent(value) : formatJobs(value);
-
-const ORDINALS = ["", "largest", "second", "third", "fourth", "fifth", "sixth", "seventh"];
-/** "largest", "sixth", "11th". */
-export const ordinal = (rank: number): string => ORDINALS[rank] ?? `${String(rank)}th`;

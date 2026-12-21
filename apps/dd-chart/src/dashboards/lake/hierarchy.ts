@@ -30,7 +30,7 @@ interface Base {
   readonly totals: Totals;
   /** The table's catalog comment, or the schema's; NO_COMMENT when there is none */
   readonly comment: Comment;
-  /** The node's colour: a table takes its dataset's */
+  /** The node's colour: its source's, or neutral above the sources */
   readonly paint: Paint;
 }
 
@@ -53,11 +53,9 @@ export interface Lake {
   readonly datasets: readonly SchemaNode[];
   /** The source names (second segment), sorted */
   readonly sources: readonly string[];
-  /** The paint of any schema path (a table takes its dataset's path) */
+  /** The paint of any schema path */
   readonly paint: (path: readonly string[]) => Paint;
   readonly targetFileSize: number;
-  /** The latest snapshot's ISO time, or "" */
-  readonly snapshot: string;
 }
 
 const ZERO: Totals = { tables: 0, columns: 0, rows: 0, bytes: 0, files: 0, commented: 0 };
@@ -82,9 +80,8 @@ export function buildLake(catalog: Catalog): Lake {
     }
   }
   const schemaIds = [...totals.keys()].sort();
-  const paint = paints(
-    schemaIds.filter((id) => id.split(".").length >= 3).map((id) => id.split(".")),
-  );
+  const sources = [...new Set(schemaIds.flatMap((id) => id.split(".").slice(1, 2)))].sort();
+  const paint = paints(sources);
   const tablesIn = new Map<string, CatalogTable[]>();
   for (const t of catalog.tables.toSorted((a, b) => a.name.localeCompare(b.name)))
     tablesIn.set(t.schema, (tablesIn.get(t.schema) ?? []).concat(t));
@@ -160,10 +157,9 @@ export function buildLake(catalog: Catalog): Lake {
     byId,
     tables,
     datasets: datasets.toSorted((a, b) => a.id.localeCompare(b.id)),
-    sources: [...new Set(schemaIds.flatMap((id) => id.split(".").slice(1, 2)))].sort(),
+    sources,
     paint,
     targetFileSize: catalog.targetFileSize,
-    snapshot: catalog.snapshot,
   };
 }
 

@@ -2,10 +2,12 @@
   // One series drawn once per year-end vintage, in two panels on one time axis. Above, each line
   // is the whole history as it was published at the end of that year, ending where that vintage's
   // data ended; below, the same lines as their difference from today's value of the same date, so
-  // today is the zero rule and a restated past is a line held off it. The oldest vintage and
-  // today's are the two accents; the years between are greys, darker as they near today.
+  // today is the zero rule and a restated past is a line held off it. The vintages are in
+  // date order, and no axis shows it, so they take the sequential scale, the later the darker. The
+  // oldest and today's are drawn thicker.
   import { scaleLinear, scaleUtc } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
+  import { formatSigned } from "../format";
   import Tip from "../Tip.svelte";
   import type { History, Point } from "./load";
   import {
@@ -20,18 +22,13 @@
 
   let { history, moves }: { history: History; moves: readonly Shift[] } = $props();
 
-  const TODAY = plotly.categorical[0];
-  const OLDEST = plotly.categorical[1];
   const rungs = $derived(history.rungs);
   const last = $derived(rungs.length - 1);
   const today = $derived(rungs.at(-1) ?? rungs[0]);
-  const tint = $derived(
-    scaleLinear<string>()
-      .domain([1, Math.max(2, last - 1)])
-      .range([ink.axis, ink.secondary]),
-  );
-  const color = (i: number): string => (i === last ? TODAY : i === 0 ? OLDEST : tint(i));
-  /** Greys first, then the oldest, then today's, so the accents sit on top. */
+  // The thin lines start where the scale has 2:1 on the background; the oldest, thicker, is paler.
+  const color = (i: number): string =>
+    palette.sequential.continuous(i === last ? 1.25 : i === 0 ? 0.25 : 0.45 + (0.8 * i) / last);
+  /** The years between first, then the oldest, then today's, so the two thick lines sit on top. */
   const order = $derived(
     [...rungs.keys()].sort(
       (a, b) => (a === 0 ? 1 : a === last ? 2 : 0) - (b === 0 ? 1 : b === last ? 2 : 0),
@@ -39,14 +36,14 @@
   );
 
   let width = $state(0);
-  const pad = { left: 56, right: 12, top: 20 };
+  const pad = { left: 56, right: 12, top: 30 };
   const LEVEL_H = 200;
   /**
    * The difference panel always spans at least ±10%, so corrections of a percent or two read as
    * small beside a restatement of a quarter or more, whichever series is shown.
    */
   const FLOOR = 0.1;
-  const GAP_TOP = LEVEL_H + 44;
+  const GAP_TOP = LEVEL_H + 54;
   const GAP_H = 170;
   const height = pad.top + GAP_TOP + GAP_H + 26;
   const inner = $derived(Math.max(0, width - pad.left - pad.right));
@@ -59,7 +56,7 @@
       .domain([toDate(days[0] ?? 0), toDate(days.at(-1) ?? 0)])
       .range([0, inner]),
   );
-  const xTicks = $derived(x.ticks(Math.max(2, Math.floor(inner / 80))));
+  const xTicks = $derived(x.ticks(Math.max(3, Math.floor(inner / 140))));
   const values = $derived(rungs.flatMap((r) => r.points.map((p) => p.value)));
   const y = $derived(
     scaleLinear()
@@ -127,26 +124,33 @@
   );
 </script>
 
-<div class="space-y-2">
-  <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#666]">
+<div class="font-chart space-y-2">
+  <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-secondary">
     <li class="flex items-center gap-1.5">
-      <span class="inline-block h-0.5 w-4" style:background-color={OLDEST}></span>
+      <span class="inline-block h-0.5 w-4" style:background-color={color(0)}></span>
       as published at the end of {year(rungs[0].day)}
     </li>
     {#if between !== ""}
       <li class="flex items-center gap-1.5">
-        <span class="inline-block h-0.5 w-4" style:background-color={ink.mixed}></span>
+        <span
+          class="inline-block h-1 w-10"
+          style:background="linear-gradient(to right, {rungs
+            .slice(1, -1)
+            .map((_, i) => color(i + 1))
+            .concat(last === 2 ? color(1) : [])
+            .join(', ')})"
+        ></span>
         {between}, darker as they near today
       </li>
     {/if}
     <li class="flex items-center gap-1.5">
-      <span class="inline-block h-0.5 w-4" style:background-color={TODAY}></span>
+      <span class="inline-block h-[3px] w-4" style:background-color={color(last)}></span>
       today, as published {formatDay(today.day)}
     </li>
   </ul>
   <div
     bind:clientWidth={width}
-    class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919]"
+    class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink"
   >
     {#if width > 0}
       <svg
@@ -168,7 +172,7 @@
         }}
       >
         <g transform="translate({pad.left},{pad.top})">
-          <text x="0" y="-8" font-size="11" fill={ink.secondary}>{history.units}</text>
+          <text x={-pad.left} y="-16" class="axis-title">{history.units}</text>
           {#each y.ticks(4) as v (v)}
             <line
               x1="0"
@@ -177,37 +181,28 @@
               y2={y(v)}
               stroke={v === 0 ? ink.axis : ink.hairline}
             />
-            <text x="-6" y={y(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
-              >{formatTick(v)}</text
-            >
+            <text x="-6" y={y(v)} dy="0.32em" text-anchor="end" class="tick">{formatTick(v)}</text>
           {/each}
           {#each order as i (rungs[i]?.day)}
             <path
               d={path(rungs[i]?.points ?? [], y)}
               fill="none"
               stroke={color(i)}
-              stroke-width={i === last || i === 0 ? 1.75 : 1}
+              stroke-width={i === last ? 2.5 : i === 0 ? 2 : 1.25}
               stroke-linejoin="round"
             />
           {/each}
 
           <g transform="translate(0,{GAP_TOP})">
-            <text x="0" y="-8" font-size="11" fill={ink.secondary}
-              >Difference from today's value</text
-            >
+            <text x={-pad.left} y="-16" class="axis-title">Difference from today's value</text>
             {#each g.ticks(4) as v (v)}
               <line x1="0" x2={inner} y1={g(v)} y2={g(v)} stroke={ink.hairline} />
-              <text
-                x="-6"
-                y={g(v)}
-                dy="0.32em"
-                text-anchor="end"
-                font-size="11"
-                fill={ink.secondary}>{v === 0 ? "0" : formatChange(v)}</text
+              <text x="-6" y={g(v)} dy="0.32em" text-anchor="end" class="tick"
+                >{v === 0 ? "0" : `${formatSigned(v * 100)}%`}</text
               >
             {/each}
             {#each xTicks as t (t.getTime())}
-              <text x={x(t)} y={GAP_H + 16} text-anchor="middle" font-size="11" fill={ink.secondary}
+              <text x={x(t)} y={GAP_H + 18} text-anchor="middle" class="tick"
                 >{t.getUTCFullYear()}</text
               >
             {/each}
@@ -221,7 +216,7 @@
                 d={path(pts, g)}
                 fill="none"
                 stroke={color(i)}
-                stroke-width={i === last || i === 0 ? 1.75 : 1}
+                stroke-width={i === last ? 2.5 : i === 0 ? 2 : 1.25}
                 stroke-linejoin="round"
               />
             {/each}
@@ -239,23 +234,13 @@
               pointer-events="none"
             />
             {#each readout as r (r.rung.day)}
-              <circle
-                cx={sx}
-                cy={y(r.value)}
-                r="3"
-                fill={color(r.i)}
-                stroke={ink.surface}
-                stroke-width="1.5"
-                pointer-events="none"
-              />
+              <circle cx={sx} cy={y(r.value)} r="3" fill={color(r.i)} pointer-events="none" />
               {#if r.change !== undefined}
                 <circle
                   cx={sx}
                   cy={GAP_TOP + g(r.change)}
                   r="3"
                   fill={color(r.i)}
-                  stroke={ink.surface}
-                  stroke-width="1.5"
                   pointer-events="none"
                 />
               {/if}
@@ -291,19 +276,22 @@
           {height}
         >
           <p class="font-semibold">{formatDay(shown)}</p>
-          <p class="text-[#666]">as published at the end of</p>
+          <p class="text-secondary">as published at the end of</p>
           <dl
             class="mt-1 grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-0.5 tabular-nums"
           >
             {#each readout as r (r.rung.day)}
-              <dt class="flex items-center gap-1.5 text-[#666]">
-                <span class="inline-block h-0.5 w-3" style:background-color={color(r.i)}></span>
+              <dt class="flex items-center gap-1.5 text-secondary">
+                <span
+                  class={["inline-block w-3", r.i === last ? "h-[3px]" : "h-0.5"]}
+                  style:background-color={color(r.i)}
+                ></span>
                 {r.i === last ? "today" : year(r.rung.day)}
               </dt>
               <dd class={["text-right", (r.i === last || r.i === 0) && "font-semibold"]}>
                 {formatValue(r.value)}
               </dd>
-              <dd class="text-right text-[#666]">
+              <dd class="text-right text-secondary">
                 {r.change === undefined || r.i === last ? "" : formatChange(r.change)}
               </dd>
             {/each}

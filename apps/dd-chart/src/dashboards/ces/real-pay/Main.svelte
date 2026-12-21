@@ -3,8 +3,8 @@
   // weekly hours and real weekly pay, which is the product of the other two.
   import { Axis, Chart, Svg, Tooltip } from "layerchart";
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
-  import { formatChange, formatDollars, formatHours } from "../format";
+  import { ink, palette } from "../../../palette";
+  import { formatDollars, formatHours } from "../format";
   import Tip, { ROOT } from "../Tip.svelte";
   import { index, type RealPay, type Year } from "./model";
 
@@ -12,9 +12,9 @@
 
   type Measure = "weekly" | "hourly" | "hours";
   const COLOR: Readonly<Record<Measure, string>> = {
-    weekly: plotly.categorical[0],
-    hourly: plotly.categorical[1],
-    hours: plotly.categorical[2],
+    weekly: palette.categorical[0],
+    hourly: palette.categorical[1],
+    hours: palette.categorical[2],
   };
   const SERIES: readonly { readonly key: Measure; readonly label: string }[] = [
     { key: "weekly", label: "Weekly pay" },
@@ -27,20 +27,15 @@
   const value = (y: Year, key: Measure): number => index(y[key], base[key]);
   const values = $derived(years.flatMap((y) => SERIES.map((s) => value(y, s.key))));
   const yDomain = $derived<[number, number]>([
-    Math.floor(Math.min(...values) / 5) * 5 - 2,
-    Math.ceil(Math.max(...values) / 5) * 5,
+    Math.floor(Math.min(...values) / 10) * 10,
+    Math.ceil(Math.max(...values) / 10) * 10,
   ]);
   const xDomain = $derived<[number, number]>([pay.first.year, pay.last.year]);
-  const yTicks = $derived(
-    Array.from(
-      { length: Math.floor((yDomain[1] - yDomain[0]) / 5) + 1 },
-      (_, i) => Math.ceil(yDomain[0] / 5) * 5 + 5 * i,
-    ).filter((t) => t <= yDomain[1]),
-  );
-  const padding = { left: 36, right: 128, top: 24, bottom: 28 };
+  const yTicks = $derived(scaleLinear().domain(yDomain).ticks(5));
+  const padding = { left: 36, right: 92, top: 30, bottom: 28 };
 </script>
 
-<div class="h-[340px] sm:h-[380px]">
+<div class="font-chart h-[340px] sm:h-[380px]">
   <Chart
     data={[...years]}
     x="year"
@@ -61,71 +56,52 @@
           )
           .join("")}
       {@const hovered = years.find((y) => y === context.tooltip.data)}
-      {@const trough = pay.trough}
       {@const regained = pay.regained}
       <Svg>
-        <Axis placement="left" grid ticks={yTicks} format={(t: number) => String(t)} />
+        <Axis
+          placement="left"
+          grid
+          tickMarks={false}
+          ticks={yTicks}
+          format={(t: number) => String(t)}
+          classes={{ tickLabel: "tick" }}
+        />
         <Axis
           placement="bottom"
           rule
-          ticks={context.width < 520 ? 5 : 10}
+          ticks={context.width < 520 ? 3 : 6}
           format={(t: number) => String(t)}
+          classes={{ tickLabel: "tick" }}
         />
         <line x1={0} x2={context.width} y1={ys(100)} y2={ys(100)} stroke={ink.axis} />
-        <line
-          x1={xs(base.year)}
-          x2={xs(base.year)}
-          y1={-8}
-          y2={context.height}
-          stroke={ink.secondary}
-          stroke-dasharray="3 3"
-        />
-        <text x={xs(base.year) + 4} y={-12} dy="0.7em" font-size="12" fill={ink.secondary}
-          >{base.year} = 100</text
-        >
+        <text x={-padding.left} y="-18" class="axis-title">Index, {base.year} = 100</text>
         {#each SERIES as s (s.key)}
           <path
             d={path(s.key)}
             fill="none"
             stroke={COLOR[s.key]}
-            stroke-width="2"
+            stroke-width="2.5"
             stroke-linejoin="round"
             stroke-linecap="round"
           />
         {/each}
-        <!-- The trough and the year the base year's hourly pay came back. -->
-        {#each [trough, ...(regained ? [regained] : [])] as mark, i (mark.year)}
-          {@const cx = xs(mark.year)}
-          {@const cy = ys(value(mark, "hourly"))}
-          <circle {cx} {cy} r="4" fill={COLOR.hourly} stroke={ink.surface} stroke-width="2" />
-          <text
-            x={i === 0 ? cx : cx - 8}
-            y={i === 0 ? cy + 16 : cy - 8}
-            dy={i === 0 ? "0.7em" : "0"}
-            text-anchor={i === 0 ? "middle" : "end"}
-            font-size="12"
-            fill={ink.primary}
-            paint-order="stroke"
-            stroke={ink.surface}
-            stroke-width="3"
-            stroke-linejoin="round"
-            >{i === 0
-              ? `${String(mark.year)}: hourly pay ${formatChange(mark.hourly / base.hourly - 1, 0)}`
-              : `${String(mark.year)}: back above ${String(base.year)}`}</text
+        <!-- The year the base year's hourly pay came back. -->
+        {#if regained}
+          {@const cx = xs(regained.year)}
+          {@const cy = ys(value(regained, "hourly"))}
+          <circle {cx} {cy} r="4" fill={COLOR.hourly} />
+          <text x={cx - 8} y={cy - 6} text-anchor="end" class="mark-label" fill={ink.primary}
+            >{regained.year}</text
           >
-        {/each}
+        {/if}
         {#each SERIES as s (s.key)}
-          {@const end = pay.last}
           <text
             x={context.width + 8}
-            y={ys(value(end, s.key))}
+            y={ys(value(pay.last, s.key))}
             dy="0.32em"
-            font-size="12"
-            fill={ink.primary}
+            class="mark-label"
+            fill={ink.primary}>{s.label}</text
           >
-            <tspan font-weight="600">{s.label}</tspan>
-            <tspan fill={ink.secondary}> {formatChange(end[s.key] / base[s.key] - 1, 0)}</tspan>
-          </text>
         {/each}
         {#if hovered}
           <line
@@ -143,8 +119,6 @@
               cy={ys(value(hovered, s.key))}
               r="4"
               fill={COLOR[s.key]}
-              stroke={ink.surface}
-              stroke-width="2"
               pointer-events="none"
             />
           {/each}

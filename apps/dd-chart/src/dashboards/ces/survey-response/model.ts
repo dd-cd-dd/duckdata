@@ -40,19 +40,6 @@ export interface Survey {
   readonly months: readonly Month[];
   /** The highest 12-month first-closing average, at the month that ends it. */
   readonly peak: Mark;
-  /** The lowest 12-month final-closing average. */
-  readonly sag: Mark;
-  /** The 12-month first-closing average at its last published month. */
-  readonly recent: Mark;
-  /** The 12-month final-closing average at its last published month. */
-  readonly recentFinal: number;
-  /** The highest 12-month response-rate average, and the latest. */
-  readonly responsePeak: Mark;
-  readonly responseRecent: Mark;
-  /** Mean absolute change in the first-closing rate between consecutive months, last 5 years. */
-  readonly jitter: number;
-  /** Months inside the first-closing run with no first-closing rate: the first print never came. */
-  readonly unprinted: readonly number[];
 }
 
 export const yearOf = (index: number): number => Math.floor(index / 12);
@@ -118,42 +105,21 @@ order by month`,
       },
     };
   });
-  /** The month whose 12-month mean of `m` is highest (sign 1) or lowest (sign −1). */
-  const extreme = (m: Measure, sign: 1 | -1): Mark => {
+  /** The month whose 12-month mean of `m` is highest. */
+  const highest = (m: Measure): Mark => {
     let best: Mark | undefined;
     for (const month of months) {
       // A full year's window only, so the survey's first months cannot win on a few.
       const v =
         month.smooth[m] === undefined ? undefined : mean(m, month.index - 11, month.index, 11);
-      if (v !== undefined && (best === undefined || sign * (v - best.pct) > 0))
+      if (v !== undefined && (best === undefined || v > best.pct))
         best = { index: month.index, pct: v };
     }
     if (best === undefined) throw new Error(`collection_rates: no full year of ${m}`);
     return best;
   };
-  /** The 12-month mean of `m` at its last published month. */
-  const latest = (m: Measure): Mark => {
-    const month = months.findLast((mo) => mo.smooth[m] !== undefined);
-    const v = month?.smooth[m];
-    if (month === undefined || v === undefined) throw new Error(`collection_rates: no ${m}`);
-    return { index: month.index, pct: v };
-  };
-  const [c1First, c1Last] = spans.get("c1") ?? [start, end];
-  const steps = months.slice(-60).flatMap((m) => {
-    const [a, b] = [published.get("c1")?.get(m.index - 1), published.get("c1")?.get(m.index)];
-    return a === undefined || b === undefined ? [] : [Math.abs(b - a)];
-  });
   return {
     months,
-    peak: extreme("c1", 1),
-    sag: extreme("c3", -1),
-    recent: latest("c1"),
-    recentFinal: latest("c3").pct,
-    responsePeak: extreme("rr", 1),
-    responseRecent: latest("rr"),
-    jitter: steps.reduce((a, b) => a + b, 0) / Math.max(1, steps.length),
-    unprinted: months
-      .filter((m) => m.rates.c1 === "missing" && m.index > c1First && m.index < c1Last)
-      .map((m) => m.index),
+    peak: highest("c1"),
   };
 }

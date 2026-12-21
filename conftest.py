@@ -73,14 +73,6 @@ def database() -> Iterator[Callable[[str], str]]:
             yield _database
 
 
-@pytest.fixture
-def catalog(monkeypatch: pytest.MonkeyPatch, database: Callable[[str], str]) -> str:
-    """An empty database of the test's own, with ``PGDATABASE`` naming it."""
-    name: str = database("template1")
-    monkeypatch.setenv("PGDATABASE", name)
-    return name
-
-
 @pytest.fixture(scope="session")
 def clone(database: Callable[[str], str]) -> Callable[[tuple[Path, str], Path], str]:
     """``clone((root, name), into)``: a copy of the lake ``(root, name)`` in ``into``.

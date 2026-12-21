@@ -1,19 +1,11 @@
 <script lang="ts">
-  // Everything drawn inside the Chart: axes, weekly-pay curves, bubbles, labels and the tooltip.
+  // Everything drawn inside the Chart: axes, bubbles, labels and the tooltip.
   import { Axis, Svg, Tooltip, getChartContext } from "layerchart";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatDollars, formatJobs } from "../format";
   import Tip, { ROOT } from "../Tip.svelte";
-  import {
-    BASE_YEAR,
-    FONT_SIZE,
-    MEASURES,
-    placeLabels,
-    type Measure,
-    type Point,
-    type Sector,
-  } from "./model";
+  import { BASE_YEAR, MEASURES, placeLabels, type Measure, type Point } from "./model";
 
   let {
     points,
@@ -21,10 +13,8 @@
     y,
     xDomain,
     yDomain,
-    colour,
     names,
-    total,
-    sector,
+    group,
     maxJobs,
   }: {
     /** Largest first, so small bubbles are drawn over big ones. */
@@ -33,13 +23,10 @@
     y: Measure;
     xDomain: [number, number];
     yDomain: [number, number];
-    colour: ReadonlyMap<string, Sector>;
     /** Plot labels by industry code. */
     names: ReadonlyMap<string, string>;
-    /** Total private, drawn as a cross where it has both values. */
-    total: Point | undefined;
-    /** The supersector the legend points at, or "". */
-    sector: string;
+    /** The name of the group pointed at in the key, or "". */
+    group: string;
     maxJobs: number;
   } = $props();
 
@@ -70,30 +57,6 @@
     })),
   );
   const hovered = $derived(circles.find((c) => c.point === context.tooltip.data));
-
-  // Weekly pay is hours times hourly pay: on these axes each level is a curve.
-  const weekly = $derived(
-    x === "hours" && y === "pay"
-      ? [1000, 1500, 2000, 2500].flatMap((w) => {
-          const steps = Array.from(
-            { length: 41 },
-            (_, k) => xDomain[0] + ((xDomain[1] - xDomain[0]) * k) / 40,
-          ).filter((h) => w / h >= yDomain[0] && w / h <= yDomain[1]);
-          const last = steps.at(-1);
-          if (steps.length < 2 || last === undefined) return [];
-          return [
-            {
-              w,
-              d: steps
-                .map((h, k) => `${k === 0 ? "M" : "L"}${String(xs(h))},${String(ys(w / h))}`)
-                .join(""),
-              end: { x: xs(last), y: ys(w / last) },
-            },
-          ];
-        })
-      : [],
-  );
-  const cross = $derived(total && { x: xs(total.x), y: ys(total.y) });
 
   // Label priority: the two largest industries, the extremes on each axis and diagonal, then more
   // of the largest and the runners-up at each extreme.
@@ -126,15 +89,14 @@
     context.width > 0
       ? placeLabels(
           circles,
-          order.slice(0, context.width < 500 ? 8 : 18),
+          order.slice(0, context.width < 500 ? 5 : 10),
           context.width,
           context.height,
-          cross ? [{ x: cross.x - 7, y: cross.y - 18, w: 80, h: 25 }] : [],
         )
       : [],
   );
   const dim = (c: (typeof circles)[number]) =>
-    sector !== "" && c.point.industry.sectorCode !== sector;
+    group !== "" && c.point.industry.group.name !== group;
 </script>
 
 <Svg>
@@ -142,58 +104,38 @@
     placement="bottom"
     grid
     rule
+    tickMarks={false}
     ticks={ticksOf(sx.log, sx.ticks, xDomain)}
     format={sx.tick}
-    label={sx.axis}
+    classes={{ tickLabel: "tick" }}
   />
   <Axis
     placement="left"
     grid
     rule
+    tickMarks={false}
     ticks={ticksOf(sy.log, sy.ticks, yDomain)}
     format={sy.tick}
-    label={sy.axis}
+    classes={{ tickLabel: "tick" }}
   />
-  {#each weekly as curve (curve.w)}
-    <path d={curve.d} fill="none" stroke={ink.axis} stroke-width="1" stroke-dasharray="3 3" />
-    <text
-      x={curve.end.x - 4}
-      y={curve.end.y - 4}
-      text-anchor="end"
-      font-size="10"
-      fill={ink.secondary}
-      paint-order="stroke"
-      stroke={ink.surface}
-      stroke-width="3"
-      pointer-events="none">{formatDollars(curve.w, false)} a week</text
-    >
-  {/each}
+  <text x={context.width / 2} y={context.height + 40} text-anchor="middle" class="axis-title"
+    >{sx.axis}</text
+  >
+  <text x={-context.padding.left} y="-16" class="axis-title">{sy.axis}</text>
   {#each circles as c (c.key)}
-    {@const paint = colour.get(c.point.industry.sectorCode)?.colour ?? ink.mixed}
     <g
       style:transform="translate({c.x}px, {c.y}px)"
       opacity={dim(c) ? 0.12 : 1}
       class="motion-safe:transition-[transform,opacity] motion-safe:duration-500"
     >
-      <circle r={c.r} fill={paint} fill-opacity="0.85" stroke={ink.surface} stroke-width="1" />
+      <circle
+        r={c.r}
+        fill={c.point.industry.group.colour}
+        stroke={ink.surface}
+        stroke-width="0.75"
+      />
     </g>
   {/each}
-  {#if cross}
-    <g stroke={ink.primary} stroke-width="1.5" pointer-events="none">
-      <line x1={cross.x - 6} x2={cross.x + 6} y1={cross.y} y2={cross.y} />
-      <line x1={cross.x} x2={cross.x} y1={cross.y - 6} y2={cross.y + 6} />
-    </g>
-    <text
-      x={cross.x + 8}
-      y={cross.y - 6}
-      font-size={FONT_SIZE}
-      fill={ink.primary}
-      paint-order="stroke"
-      stroke={ink.surface}
-      stroke-width="3"
-      pointer-events="none">All private</text
-    >
-  {/if}
   {#if hovered}
     <circle
       cx={hovered.x}
@@ -211,10 +153,10 @@
       y={l.y}
       dy="0.35em"
       text-anchor={l.anchor}
-      font-size={FONT_SIZE}
+      class="mark-label"
       fill={ink.primary}
-      opacity={sector === "" ||
-      circles.find((c) => c.key === l.key)?.point.industry.sectorCode === sector
+      opacity={group === "" ||
+      circles.find((c) => c.key === l.key)?.point.industry.group.name === group
         ? 1
         : 0.15}
       paint-order="stroke"
@@ -248,7 +190,7 @@
     ]}
     <Tip
       title={i.name}
-      swatch={colour.get(i.sectorCode)?.colour ?? ink.mixed}
+      swatch={i.group.colour}
       sub={i.sector}
       facts={facts.map((f) => ({ ...f, strong: f.key === x || f.key === y }))}
       width="w-72"

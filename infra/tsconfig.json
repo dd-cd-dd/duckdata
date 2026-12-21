@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "lib": ["es2023", "webworker"], "noEmit": false },
-  "include": ["us-proxy.ts"]
+  "include": ["us-proxy.ts", "mcp-sidebar.ts", "sidebar.d.ts"]
 }

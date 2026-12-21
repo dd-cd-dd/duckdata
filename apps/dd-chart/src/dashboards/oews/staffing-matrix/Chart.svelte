@@ -1,24 +1,36 @@
 <script lang="ts">
-  import { scalePow } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { labelInk, palette } from "../../../palette";
   import { formatJobs, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import type { Cell, Industry, Matrix, Sector } from "./load";
 
   let { matrix, open = $bindable() }: { matrix: Matrix; open: string } = $props();
 
+  /** Sector names short enough for a phone's row labels, where the shared ones are not. */
+  const PHONE: ReadonlyMap<string, string> = new Map([
+    ["11", "Agriculture"],
+    ["21", "Mining"],
+    ["42", "Wholesale"],
+    ["48-49", "Transport"],
+    ["52", "Finance"],
+    ["53", "Real estate"],
+    ["54", "Professional"],
+    ["55", "Head offices"],
+    ["56", "Admin"],
+    ["62", "Health"],
+    ["71", "Arts"],
+    ["72", "Hotels, food"],
+  ]);
   /** Shares at or above this are printed in their cell. */
   const PRINTED = 0.1;
-  const DARK = plotly.sequential[1];
   /**
    * Between linear and square root: a linear ramp leaves everything but the 79% cell pale, while a
-   * square root lights the 1-4% cells nearly as much as the 10-20% ones.
+   * square root darkens the 1-4% cells nearly as much as the 10-20% ones.
    */
   const EXPONENT = 0.7;
-  const fill = scalePow<string>().exponent(EXPONENT).domain([0, 1]).range([ink.wash, DARK]);
-  /** White text where the fill is dark enough: from about 37% of an industry's jobs. */
-  const onDark = (share: number) => share ** EXPONENT >= 0.5;
-  const LEGEND = [0, 0.1, 0.25, 0.5, 0.75] as const;
+  const fill = (share: number): string => palette.sequential.continuous(1.5 * share ** EXPONENT);
+  /** The key: the ramp against the share itself, so the exponent shows. */
+  const RAMP = Array.from({ length: 21 }, (_, i) => fill(i / 20)).join(", ");
 
   const rows = $derived(
     matrix.sectors.flatMap((sector): { industry: Industry; sector: Sector; part: boolean }[] => [
@@ -32,6 +44,9 @@
   let active = $state.raw<{ readonly row: number; readonly col: number }>();
   let tip = $state.raw<{ readonly x: number; readonly top?: number; readonly bottom?: number }>();
   let box = $state<HTMLElement>();
+  let width = $state(0);
+  /** A phone: names upright over the columns, sectors in a word or two, and colour without numbers. */
+  const narrow = $derived(width < 640);
   const pointed = $derived(active && rows[active.row]);
   const group = $derived(active && matrix.groups[active.col]);
   const cell = $derived<Cell | undefined>(
@@ -53,7 +68,7 @@
   /** The first of the groups found in every sector, set apart by a wider gap. */
   const split = $derived(matrix.groups.findIndex((g) => g.everywhere));
   const columns = $derived(
-    `minmax(0, clamp(8.5rem, 22%, 14rem)) repeat(${String(matrix.groups.length)}, minmax(0, 1fr))`,
+    `${narrow ? "5.75rem" : "minmax(0, clamp(8.5rem, 22%, 14rem))"} repeat(${String(matrix.groups.length)}, minmax(0, 1fr))`,
   );
   /** The value of `attribute` on the element under the event, or on its nearest holder of it. */
   const under = (e: Event, attribute: string): string | undefined =>
@@ -95,9 +110,25 @@
   }
 </script>
 
+{#snippet key()}
+  <p class="axis-title mb-1 leading-tight">Share of the sector's jobs</p>
+  <div
+    class="h-3 w-full max-w-40"
+    style:background="linear-gradient(to right, {RAMP})"
+    aria-hidden="true"
+  ></div>
+  <div class="tick flex w-full max-w-40 justify-between">
+    <span>0%</span><span>50%</span><span>100%</span>
+  </div>
+{/snippet}
+
+{#if narrow}
+  <div class="font-chart">{@render key()}</div>
+{/if}
 <div
   bind:this={box}
-  class="relative grid gap-[2px] pr-16 outline-offset-4 sm:pr-20"
+  bind:clientWidth={width}
+  class={["font-chart relative grid gap-[2px] outline-offset-4", narrow ? "" : "pr-20"]}
   style:grid-template-columns={columns}
   role="grid"
   tabindex="0"
@@ -118,29 +149,24 @@
   onblur={() => (active = undefined)}
 >
   <div role="row" class="contents">
-    <div role="columnheader" class="flex h-24 flex-col justify-end pb-1 sm:h-28">
-      <p class="mb-1 text-[11px] leading-tight text-[#666]">Share of the industry's jobs</p>
-      <div class="flex gap-[2px]" aria-hidden="true">
-        {#each LEGEND as v (v)}
-          <span
-            class="grid h-4 w-6 place-items-center rounded-[2px] text-[10px] tabular-nums"
-            style:background={fill(v)}
-            style:color={onDark(v) ? ink.surface : ink.primary}>{v * 100}</span
-          >
-        {/each}
-        <span class="self-center text-[10px] text-[#666]">%</span>
-      </div>
+    <div role="columnheader" class="flex h-30 flex-col justify-end pb-1">
+      {#if !narrow}
+        {@render key()}
+      {/if}
     </div>
     {#each matrix.groups as g, col (g.code)}
       <div
         role="columnheader"
-        class={["relative h-24 sm:h-28", col === split ? "ml-1.5" : ""]}
+        class={["relative h-30", !narrow && col === split && "ml-1.5"]}
         title={g.name}
       >
         <span
           class={[
-            "absolute bottom-1 left-1/2 origin-bottom-left -rotate-45 text-[11px] whitespace-nowrap sm:text-xs",
-            active?.col === col ? "font-semibold text-[#191919]" : "text-[#4d4d4d]",
+            "tick absolute bottom-1 left-1/2 whitespace-nowrap",
+            narrow
+              ? "-translate-x-1/2 rotate-180 [writing-mode:vertical-rl]"
+              : "origin-bottom-left -rotate-45",
+            active?.col === col && "font-semibold text-ink",
           ]}>{g.short}</span
         >
       </div>
@@ -152,38 +178,42 @@
       <div
         role="rowheader"
         class={[
-          "flex min-w-0 items-center text-xs sm:text-[13px]",
-          part ? "pl-4 text-[#666]" : "",
-          here ? "font-semibold" : "",
+          "tick flex min-w-0 items-center",
+          part ? "pl-4" : "text-ink",
+          // Its name runs to a few words, so on a phone it takes a line of its own above the cells.
+          part && narrow && "col-span-full",
+          here && "font-semibold",
           !part && sector.parts.length > 0 ? "cursor-pointer" : "",
         ]}
         title={industry.name}
       >
         {#if !part}
-          <span class="w-3 shrink-0 text-[10px] text-[#8c8c8c]"
+          <span class="w-3 shrink-0"
             >{sector.parts.length === 0 ? "" : open === sector.code ? "▾" : "▸"}</span
           >
         {/if}
-        <span class="truncate">{industry.short}</span>
+        <span class="truncate"
+          >{narrow && !part ? (PHONE.get(sector.code) ?? industry.short) : industry.short}</span
+        >
       </div>
       {#each industry.cells as c, col (matrix.groups[col]?.code ?? col)}
         <div
           role="gridcell"
           data-cell="{row}-{col}"
           class={[
-            "grid place-items-center rounded-[2px] text-[10px] tabular-nums sm:text-[11px]",
+            "mark-label grid place-items-center rounded-[2px] tabular-nums",
             part ? "h-5" : "h-6",
-            col === split ? "ml-1.5" : "",
-            here && active?.col === col ? "outline-2 outline-[#191919]" : "",
+            narrow ? part && col === 0 && "col-start-2" : col === split && "ml-1.5",
+            here && active?.col === col ? "outline-2 outline-ink" : "",
             !part && sector.parts.length > 0 ? "cursor-pointer" : "",
           ]}
-          style:background={c.kind === "share" ? fill(c.share) : "transparent"}
-          style:color={c.kind === "share" && onDark(c.share) ? ink.surface : ink.primary}
+          style:background={c.kind === "share" ? fill(c.share) : undefined}
+          style:color={c.kind === "share" ? labelInk(fill(c.share)) : undefined}
         >
           {#if c.kind === "share"}
-            {c.share >= PRINTED ? Math.round(c.share * 100) : ""}
+            {!narrow && c.share >= PRINTED ? Math.round(c.share * 100) : ""}
           {:else}
-            <span class="block h-px w-2 bg-[#c2c2c2]"></span>
+            <span class="block h-px w-full max-w-2 bg-axis"></span>
           {/if}
         </div>
       {/each}
@@ -193,7 +223,7 @@
   {#if pointed && group && cell && tip}
     <Tip left={tip.x} top={tip.top} bottom={tip.bottom}>
       <p class="font-semibold">{group.name}</p>
-      <p class="text-[#666]">in {pointed.industry.name}</p>
+      <p class="text-secondary">in {pointed.industry.name}</p>
       {#if cell.kind === "share"}
         <p class="mt-1.5">
           <span class="font-semibold tabular-nums">{formatPercent(cell.share)}</span> of the
@@ -201,7 +231,7 @@
           {formatJobs(pointed.industry.jobs)} jobs: {formatJobs(cell.jobs)}
         </p>
         {#if cell.top}
-          <p class="mt-1 text-[#4d4d4d]">
+          <p class="mt-1 text-tinted">
             Largest occupation: {cell.top.name}, {formatJobs(cell.top.jobs)}
           </p>
         {/if}
@@ -211,7 +241,7 @@
         <p class="mt-1.5">No estimate: BLS published no jobs in this group for this industry.</p>
       {/if}
       {#if !pointed.part && pointed.sector.parts.length > 0}
-        <p class="mt-1 text-[#666]">
+        <p class="mt-1 text-secondary">
           Click to {open === pointed.sector.code ? "close" : "open"} its {pointed.sector.parts
             .length} industries.
         </p>

@@ -77,12 +77,5 @@ DuckDB is started.
 a view took 7 ms and later ones 1 ms in Chromium (vp dev, 2026-12-13), and its view loads no wasm
 (netgrep is imported by `grep_docs` only on its first search).
 
-**Tests.** `ls.test.ts`: 21 listings compared line for line with real GNU ls (`LC_ALL=C ls -p`,
-bash with `globstar`) over the repo's `docs/`, the one `docs/CLAUDE.md` line removed, as the
-knowledge base leaves it out: a directory with and without a trailing `/`, `docs/*`, `docs/*/`,
-`docs/**`, `docs/**/`, `docs/**/*.md`, `docs/**/README.md`, `docs/dev/*.md`, braces, a bracket
-class and a negated one, `?`, files named in reverse order, a file with a directory, globs of files
-with globs of directories, a missing operand, and the default. Then the long format's columns, a
-glob with no `/`, `.` and `./`, operands that name nothing, a glob `globMatcher` refuses, an unknown flag, and a
-listing too long for one answer. They run on `toolContext({ lake: false })`: the real `kb/` served
-from the test, no DuckDB.
+**Tests.** None in the repository since 2026-12-18, when the repo's tests were cut to a handful; git
+history has them.

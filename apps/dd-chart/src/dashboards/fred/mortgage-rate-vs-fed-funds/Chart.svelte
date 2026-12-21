@@ -1,39 +1,43 @@
 <script lang="ts">
   // Two views of the same months on the same rate scale: the mortgage rate against the policy rate
-  // (a connected scatter, its trail coloured by date), and both rates over time. Hovering either,
+  // (a connected scatter, its dots coloured by date, which has no axis there), and both rates over time. Hovering either,
   // or stepping with the arrow keys, picks out one month in both.
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatMonth, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import type { Month } from "./load";
-  import { formatGap, formatRuns, formatYears, gap, year, type Summary } from "./model";
+  import { formatGap, gap, year } from "./model";
 
-  let { months, summary }: { months: readonly Month[]; summary: Summary } = $props();
+  let { months }: { months: readonly [Month, ...Month[]] } = $props();
 
-  // Time is colour: plasma from its darkest step to its seventh, the last still 2.8:1 on white.
-  const RAMP = plotly.sequential.slice(0, 7);
-  const first = $derived(summary.first.month);
-  const last = $derived(summary.last.month);
+  // In the scatter, time is colour: the later the darker.
+  const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
+  const first = $derived(months[0].month);
+  const latest = $derived(months.at(-1) ?? months[0]);
+  const last = $derived(latest.month);
   const tint = $derived(
     scaleLinear<string>()
       .domain(RAMP.map((_, i) => first + ((last - first) * i) / (RAMP.length - 1)))
       .range(RAMP),
   );
-  const INVERTED = plotly.diverging[1];
+  const INVERTED = palette.categorical[3];
 
   let width = $state(0);
   let height = $state(0);
+  let panels = $state<HTMLDivElement>();
   const wide = $derived(width >= 900);
   const GAP = 32;
-  const pad = { left: 40, right: 14, top: 10, bottom: 34 };
+  const pad = { left: 40, right: 14, top: 30, bottom: 44 };
+  // The timeline has no axis titles, so below the scatter it needs no room for them.
+  const linePad = $derived(wide ? pad : { ...pad, top: 8, bottom: 24 });
   // Side by side, the scatter is square and the timeline shares its height, so a rate sits at the
   // same height in both; stacked, each takes the full width.
   const side = $derived(wide ? Math.min(560, Math.round(width * 0.44)) : Math.min(width, 600));
   const plot = $derived(Math.max(0, side - pad.left - pad.right));
   const lineW = $derived(wide ? width - side - GAP : width);
   const lineH = $derived(wide ? plot : Math.min(280, plot * 0.6));
-  const lineInner = $derived(Math.max(0, lineW - pad.left - 120));
+  const lineInner = $derived(Math.max(0, lineW - pad.left - 108));
 
   const top = $derived(
     Math.ceil(Math.max(...months.map((m) => Math.max(m.mortgage, m.funds))) / 5) * 5,
@@ -43,12 +47,15 @@
   const sy = $derived(scaleLinear().domain([0, top]).range([plot, 0]));
   const tx = $derived(scaleLinear().domain([first, last]).range([0, lineInner]));
   const ty = $derived(scaleLinear().domain([0, top]).range([lineH, 0]));
-  const decades = $derived(
-    Array.from(
-      { length: Math.floor(last / 120) - Math.ceil(first / 120) + 1 },
-      (_, i) => (Math.ceil(first / 120) + i) * 120,
-    ),
-  );
+  // Every ten years, or twenty where those would touch.
+  const years = $derived.by(() => {
+    const step = lineInner < 280 ? 20 : 10;
+    const from = Math.ceil(first / 12 / step);
+    return Array.from(
+      { length: Math.floor(last / 12 / step) - from + 1 },
+      (_, i) => (from + i) * step,
+    );
+  });
 
   const segments = $derived(
     months.slice(1).map((m, i) => {
@@ -59,7 +66,6 @@
         y1: sy(p.mortgage),
         x2: sx(m.funds),
         y2: sy(m.mortgage),
-        stroke: tint(m.month),
       };
     }),
   );
@@ -84,31 +90,6 @@
       (m) => m.mortgage,
     ),
   );
-  const fitEnd = $derived(Math.max(...months.map((m) => m.funds)));
-  // Name the runs the reader should find: each inverted run under its middle month, inside the pink
-  // corner; the zero-rate runs together, under the column they stack at the left edge.
-  const runs = $derived([
-    ...summary.invertedRuns.map((run) => {
-      const mid = run.months.toSorted((a, b) => a.funds - b.funds)[run.months.length >> 1];
-      return {
-        text: formatYears(run),
-        x: sx(mid?.funds ?? 0) + 6,
-        y: sy(mid?.mortgage ?? 0) + 22,
-        anchor: "start" as const,
-      };
-    }),
-    ...(summary.zeroLow === undefined
-      ? []
-      : [
-          {
-            text: `policy near zero, ${formatRuns(summary.zeroRuns)}`,
-            x: sx(0) + 4,
-            y: sy(summary.zeroLow.mortgage) + 16,
-            anchor: "start" as const,
-          },
-        ]),
-  ]);
-
   let active = $state<number>(-1);
   let pointer = $state<{ x: number; y: number; panel: "scatter" | "line" }>();
   const shown = $derived(months[active]);
@@ -131,23 +112,28 @@
     });
     return best;
   }
-
-  const LABEL = {
-    "font-size": 11,
-    "paint-order": "stroke",
-    stroke: ink.surface,
-    "stroke-width": 3,
-    "stroke-linejoin": "round",
-  } as const;
 </script>
 
 <div
   bind:clientWidth={width}
   bind:clientHeight={height}
-  class="relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919]"
+  class="font-chart relative outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink"
 >
+  <p class="mb-2 flex flex-wrap items-center gap-x-2 text-xs text-secondary">
+    Colour is the month: {year(first)}
+    <span
+      class="h-3 w-28 sm:w-40"
+      style:background="linear-gradient(to right, {RAMP.join(', ')})"
+      aria-hidden="true"
+    ></span>
+    {year(last)}
+  </p>
   {#if width > 0}
-    <div class={["flex", wide ? "flex-row items-start" : "flex-col"]} style:gap="{GAP}px">
+    <div
+      bind:this={panels}
+      class={["flex", wide ? "flex-row items-start" : "flex-col"]}
+      style:gap="{GAP}px"
+    >
       <svg
         width={side}
         height={plot + pad.top + pad.bottom}
@@ -166,111 +152,59 @@
           pointer = undefined;
         }}
       >
-        <defs>
-          <linearGradient id="fred-mortgage-key">
-            {#each RAMP as c, i (c)}
-              <stop offset={i / (RAMP.length - 1)} stop-color={c} />
-            {/each}
-          </linearGradient>
-        </defs>
         <g transform="translate({pad.left},{pad.top})">
-          <path d="M0,{plot}L{plot},{plot}L{plot},0Z" fill={INVERTED} fill-opacity="0.08" />
-          <line x1="0" x2="0" y1="0" y2={plot} stroke={ink.axis} />
           {#each ticks as v (v)}
-            <line
-              x1="0"
-              x2={plot}
-              y1={sy(v)}
-              y2={sy(v)}
-              stroke={v === 0 ? ink.axis : ink.hairline}
-            />
-            <text x="-6" y={sy(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
-              >{v}%</text
-            >
-            <text x={sx(v)} y={plot + 15} text-anchor="middle" font-size="11" fill={ink.secondary}
-              >{v}%</text
-            >
+            <text x="-9" y={sy(v)} dy="0.32em" text-anchor="end" class="tick">{v}%</text>
+            <text x={sx(v)} y={plot + 17} text-anchor="middle" class="tick">{v}%</text>
           {/each}
-          <text x={plot} y={plot + 30} text-anchor="end" font-size="11" fill={ink.secondary}
-            >federal funds rate →</text
+          <text x={-pad.left} y="-16" class="axis-title">30-year mortgage rate</text>
+          <text x={plot / 2} y={plot + 40} text-anchor="middle" class="axis-title"
+            >Federal funds rate</text
           >
-          <text x="4" y="4" dy="0.71em" {...LABEL} fill={ink.secondary}
-            >↑ 30-year mortgage rate</text
-          >
-          <g transform="translate(4,24)">
-            <text y="8" font-size="11" fill={ink.secondary}>{year(first)}</text>
-            <rect x="30" width="64" height="8" rx="2" fill="url(#fred-mortgage-key)" />
-            <text x="100" y="8" font-size="11" fill={ink.secondary}>{year(last)}</text>
+          <g>
+            <path d="M0,{plot}L{plot},{plot}L{plot},0Z" fill={INVERTED} fill-opacity="0.25" />
+            <line x1="0" x2="0" y1="0" y2={plot} stroke={ink.axis} />
+            {#each ticks as v (v)}
+              <line
+                x1="0"
+                x2={plot}
+                y1={sy(v)}
+                y2={sy(v)}
+                stroke={v === 0 ? ink.axis : ink.hairline}
+              />
+            {/each}
+            <line x1="0" y1={plot} x2={plot} y2="0" stroke={ink.axis} stroke-width="1" />
+            {#each segments as s (s.key)}
+              <line x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={ink.axis} stroke-width="0.75" />
+            {/each}
+            {#each months as m (m.month)}
+              <circle
+                cx={sx(m.funds)}
+                cy={sy(m.mortgage)}
+                r="2.5"
+                fill={tint(m.month)}
+                stroke={ink.surface}
+                stroke-width="0.5"
+              />
+            {/each}
+            {#if shown}
+              <circle
+                cx={sx(shown.funds)}
+                cy={sy(shown.mortgage)}
+                r="5"
+                fill={tint(shown.month)}
+                stroke={ink.primary}
+                stroke-width="1.5"
+                pointer-events="none"
+              />
+            {/if}
           </g>
-          <line x1="0" y1={plot} x2={plot} y2="0" stroke={ink.axis} stroke-width="1" />
-          <text
-            transform="translate({sx(top * 0.25)},{sy(top * 0.25)}) rotate(-45)"
-            dy="-5"
-            text-anchor="middle"
-            {...LABEL}
-            fill={ink.secondary}>equal rates</text
-          >
-          <text x={plot - 6} y={plot - 8} text-anchor="end" {...LABEL} fill={ink.secondary}
-            >mortgage below the Fed's rate</text
-          >
-          {#each segments as s (s.key)}
-            <line
-              x1={s.x1}
-              y1={s.y1}
-              x2={s.x2}
-              y2={s.y2}
-              stroke={s.stroke}
-              stroke-width="1"
-              stroke-opacity="0.35"
-            />
-          {/each}
-          <line
-            x1={sx(0)}
-            y1={sy(summary.intercept)}
-            x2={sx(fitEnd)}
-            y2={sy(summary.intercept + summary.slope * fitEnd)}
-            stroke={ink.primary}
-            stroke-width="1.5"
-            stroke-dasharray="5 4"
-          />
-          {#each months as m (m.month)}
-            <circle cx={sx(m.funds)} cy={sy(m.mortgage)} r="2.25" fill={tint(m.month)} />
-          {/each}
-          <text
-            x={sx(fitEnd)}
-            y={sy(summary.intercept + summary.slope * fitEnd)}
-            dy="-8"
-            text-anchor="end"
-            {...LABEL}
-            fill={ink.primary}>fitted line, slope {summary.slope.toFixed(2)}</text
-          >
-          {#each runs as run (run.text)}
-            <text
-              x={run.x}
-              y={run.y}
-              text-anchor={run.anchor}
-              {...LABEL}
-              font-weight="600"
-              fill={ink.primary}>{run.text}</text
-            >
-          {/each}
-          {#if shown}
-            <circle
-              cx={sx(shown.funds)}
-              cy={sy(shown.mortgage)}
-              r="5"
-              fill={tint(shown.month)}
-              stroke={ink.primary}
-              stroke-width="1.5"
-              pointer-events="none"
-            />
-          {/if}
         </g>
       </svg>
 
       <svg
         width={lineW}
-        height={lineH + pad.top + pad.bottom}
+        height={lineH + linePad.top + linePad.bottom}
         role="img"
         aria-label="30-year mortgage rate and federal funds rate over time"
         onpointermove={(ev) => {
@@ -284,107 +218,83 @@
           pointer = undefined;
         }}
       >
-        <defs>
-          <linearGradient
-            id="fred-mortgage-time"
-            gradientUnits="userSpaceOnUse"
-            x1="0"
-            x2={lineInner}
-            y1="0"
-            y2="0"
-          >
-            {#each RAMP as c, i (c)}
-              <stop offset={i / (RAMP.length - 1)} stop-color={c} />
-            {/each}
-          </linearGradient>
-        </defs>
-        <g transform="translate({pad.left},{pad.top})">
+        <g transform="translate({pad.left},{linePad.top})">
           {#each ticks as v (v)}
-            <line
-              x1="0"
-              x2={lineInner}
-              y1={ty(v)}
-              y2={ty(v)}
-              stroke={v === 0 ? ink.axis : ink.hairline}
-            />
-            <text x="-6" y={ty(v)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
-              >{v}%</text
-            >
+            <text x="-9" y={ty(v)} dy="0.32em" text-anchor="end" class="tick">{v}%</text>
           {/each}
-          {#each decades as m (m)}
-            <text x={tx(m)} y={lineH + 15} text-anchor="middle" font-size="11" fill={ink.secondary}
-              >{m / 12}</text
-            >
+          {#each years as t (t)}
+            <text x={tx(t * 12)} y={lineH + 17} text-anchor="middle" class="tick">{t}</text>
           {/each}
-          <path d={above} fill={ink.track} />
-          <path d={below} fill={INVERTED} />
-          {#each summary.inverted as m (m.month)}
-            <line
-              x1={tx(m.month)}
-              x2={tx(m.month)}
-              y1={lineH - 7}
-              y2={lineH}
-              stroke={INVERTED}
-              stroke-width="1.5"
-            />
-          {/each}
-          <path
-            d={line((m) => m.funds)}
-            fill="none"
-            stroke={ink.secondary}
-            stroke-width="1.25"
-            stroke-linejoin="round"
-          />
-          <path
-            d={line((m) => m.mortgage)}
-            fill="none"
-            stroke="url(#fred-mortgage-time)"
-            stroke-width="2"
-            stroke-linejoin="round"
-          />
           <text
-            x={lineInner + 6}
-            y={ty(summary.last.mortgage)}
+            x={lineInner + 8}
+            y={ty(latest.mortgage)}
             dy="0.32em"
-            {...LABEL}
+            class="mark-label"
             fill={ink.primary}>30-year mortgage</text
           >
           <text
-            x={lineInner + 6}
-            y={ty(summary.last.funds)}
+            x={lineInner + 8}
+            y={ty(latest.funds)}
             dy="0.32em"
-            {...LABEL}
+            class="mark-label"
             fill={ink.secondary}>Fed funds</text
           >
-          {#if shown}
-            <line
-              x1={tx(shown.month)}
-              x2={tx(shown.month)}
-              y1="0"
-              y2={lineH}
+          <g>
+            {#each ticks as v (v)}
+              <line
+                x1="0"
+                x2={lineInner}
+                y1={ty(v)}
+                y2={ty(v)}
+                stroke={v === 0 ? ink.axis : ink.hairline}
+              />
+            {/each}
+            <path d={above} fill={ink.track} />
+            <path d={below} fill={INVERTED} />
+            <path
+              d={line((m) => m.funds)}
+              fill="none"
+              stroke={ink.mixed}
+              stroke-width="1.5"
+              stroke-linejoin="round"
+            />
+            <path
+              d={line((m) => m.mortgage)}
+              fill="none"
               stroke={ink.primary}
-              stroke-width="1"
-              pointer-events="none"
-            />
-            <circle
-              cx={tx(shown.month)}
-              cy={ty(shown.mortgage)}
-              r="4"
-              fill={tint(shown.month)}
-              stroke={ink.surface}
               stroke-width="2"
-              pointer-events="none"
+              stroke-linejoin="round"
             />
-            <circle
-              cx={tx(shown.month)}
-              cy={ty(shown.funds)}
-              r="3.5"
-              fill={ink.secondary}
-              stroke={ink.surface}
-              stroke-width="2"
-              pointer-events="none"
-            />
-          {/if}
+            {#if shown}
+              <line
+                x1={tx(shown.month)}
+                x2={tx(shown.month)}
+                y1="0"
+                y2={lineH}
+                stroke={ink.primary}
+                stroke-width="1"
+                pointer-events="none"
+              />
+              <circle
+                cx={tx(shown.month)}
+                cy={ty(shown.mortgage)}
+                r="4"
+                fill={ink.primary}
+                stroke={ink.surface}
+                stroke-width="2"
+                pointer-events="none"
+              />
+              <circle
+                cx={tx(shown.month)}
+                cy={ty(shown.funds)}
+                r="3.5"
+                fill={ink.mixed}
+                stroke={ink.surface}
+                stroke-width="2"
+                pointer-events="none"
+              />
+            {/if}
+          </g>
         </g>
       </svg>
     </div>
@@ -410,11 +320,13 @@
 
     {#if shown}
       {@const ox = wide ? side + GAP : 0}
-      {@const oy = wide ? 0 : plot + pad.top + pad.bottom + GAP}
+      {@const oy = (panels?.offsetTop ?? 0) + (wide ? 0 : plot + pad.top + pad.bottom + GAP)}
       {@const x =
         pointer?.panel === "line" ? ox + pointer.x : (pointer?.x ?? pad.left + sx(shown.funds))}
       {@const y =
-        pointer?.panel === "line" ? oy + pointer.y : (pointer?.y ?? pad.top + sy(shown.mortgage))}
+        pointer?.panel === "line"
+          ? oy + pointer.y
+          : (panels?.offsetTop ?? 0) + (pointer?.y ?? pad.top + sy(shown.mortgage))}
       <Tip {x} {y} {width} {height}>
         <p class="flex items-center gap-1.5 font-semibold">
           <span
@@ -424,15 +336,15 @@
           {formatMonth(shown.month)}
         </p>
         <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
-          <dt class="text-[#666]">30-year mortgage</dt>
+          <dt class="text-secondary">30-year mortgage</dt>
           <dd class="text-right">{formatPercent(shown.mortgage)}</dd>
-          <dt class="text-[#666]">Federal funds</dt>
+          <dt class="text-secondary">Federal funds</dt>
           <dd class="text-right">{formatPercent(shown.funds)}</dd>
           <dt class="font-semibold">Gap</dt>
           <dd class="text-right font-semibold whitespace-nowrap">{formatGap(gap(shown))}</dd>
         </dl>
         {#if gap(shown) < 0}
-          <p class="mt-1 text-[#666]">A mortgage cost less than the Fed's overnight rate.</p>
+          <p class="mt-1 text-secondary">A mortgage cost less than the Fed's overnight rate.</p>
         {/if}
       </Tip>
     {/if}

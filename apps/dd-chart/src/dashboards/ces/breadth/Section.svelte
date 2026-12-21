@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { ink } from "../../../palette";
   import { MANUFACTURING, PRIVATE } from "../data";
-  import { formatJobsChange, formatPercent } from "../format";
+  import { formatJobsChange } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
@@ -36,27 +37,6 @@
   ];
   const mean = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 
-  function takeaway(breadth: Breadth): string {
-    const months = breadth[industry];
-    const up = months.filter((m) => m.change[span] > 0);
-    const narrow = up.filter((m) => m.index[span] < 50);
-    const recent = narrow.filter((m) => m.period === "recent").length;
-    const over = span === 1 ? "in a month" : `over ${String(span)} months`;
-    return `Breadth follows the jobs number closely (r = ${scaleOf(months, span).r.toFixed(2)} outside 2020–21). Of the ${String(up.length)} months ${noun} rose ${over}, ${String(narrow.length)} had fewer than half of industries adding, ${String(recent)} of them since ${String(RECENT_FROM)}.`;
-  }
-
-  function caption(breadth: Breadth): string {
-    const below = (code: Industry) => {
-      const ms = breadth[code];
-      return formatPercent(ms.filter((m) => m.index[span] < 50).length / ms.length, 0);
-    };
-    const tail =
-      industry === PRIVATE
-        ? `Since ${String(RECENT_FROM)} (red) the index has hugged 50, a level otherwise seen only around recessions.`
-        : `Manufacturing's index is under 50 in ${below(MANUFACTURING)} of months, total private's in ${below(PRIVATE)}: the sector shrank over these years.`;
-    return `The dots climb from lower left to upper right: a big month is a broad one. The shaded corner holds the months jobs rose while most industries cut. 2020 breaks the scale: the swing runs off both edges. ${tail}`;
-  }
-
   /** Per year: the mean index and change, and how many months rose on narrow breadth. */
   function years(months: readonly Month[]) {
     const first = months[0]?.year ?? 0;
@@ -80,12 +60,11 @@
 </script>
 
 <Frame
-  title="How broad is job growth? The diffusion index against the jobs number"
-  deck="The diffusion index is the share of industries adding jobs (plus half of those unchanged): above 50, more industries are hiring than cutting. The line follows the index month by month; the dots set each month's index against the change in jobs over the same span."
+  title="Big gains in jobs are broad ones"
+  deck="The diffusion index is the share of industries adding jobs, plus half of those unchanged: above 50, more are adding than cutting."
   {load}
   what="the diffusion indexes and private employment"
   height="{PLOT.height + 58}px"
-  {takeaway}
 >
   {#snippet controls()}
     <div class="flex flex-wrap items-center gap-x-6 gap-y-1">
@@ -109,37 +88,30 @@
   {/snippet}
   {#snippet children(breadth: Breadth)}
     {@const months = breadth[industry]}
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+    <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
       {#each LEGEND as { period, label } (period)}
         <span class="inline-flex items-center gap-1.5">
           <span class="size-2 rounded-full" style:background-color={PAINT[period]}></span>{label}
         </span>
       {/each}
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full border-[1.5px]" style:border-color={PAINT.recent}></span>
-        preliminary
+        <span class="size-2 rounded-full border border-ink" style:background-color={ink.light}
+        ></span>
+        Preliminary
       </span>
     </div>
-    <div class="grid gap-x-8 gap-y-6 lg:grid-cols-2">
+    <div class="font-chart grid gap-x-8 gap-y-6 lg:grid-cols-2">
       <div>
-        <p class="mb-1 text-xs text-[#666]">
-          {spanLabel(span)} diffusion index, {INDUSTRY_NAMES[industry].toLowerCase()}
-        </p>
+        <p class="axis-title mb-1">Diffusion index</p>
         <Timeline {months} {span} bind:hovered />
       </div>
       <div>
-        <p class="mb-1 text-xs text-[#666]">
-          Index (up) by {noun} added a month{span === 1 ? "" : `, ${String(span)}-month average`} (across)
-        </p>
+        <p class="axis-title mb-1">Diffusion index</p>
         <Scatter {months} {span} scale={scaleOf(months, span)} {noun} bind:hovered />
       </div>
     </div>
-    <p class="text-sm text-[#666]">{caption(breadth)}</p>
-    <p class="text-xs text-[#666]">
-      The 1-, 3- and 6-month indexes are seasonally adjusted; BLS publishes the 12-month one
-      unadjusted only, so its jobs change is unadjusted too. Manufacturing's industries are among
-      total private's. The two newest months are preliminary.
-    </p>
+  {/snippet}
+  {#snippet table(breadth: Breadth)}
     <TableView
       summary="by year"
       columns={[
@@ -149,7 +121,7 @@
         "Months jobs rose",
         "… with index under 50",
       ]}
-      rows={years(months)}
+      rows={years(breadth[industry])}
     />
   {/snippet}
 </Frame>

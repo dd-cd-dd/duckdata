@@ -24,8 +24,6 @@ export interface Metro {
 export interface Dot {
   readonly metro: Metro;
   readonly share: number;
-  /** Its share over the strip's median metro share: 2 is twice the typical metro's. */
-  readonly ratio: number;
 }
 
 export interface Strip {
@@ -100,13 +98,12 @@ export async function loadSpecialisation(): Promise<Specialisation> {
     const ranged = states.filter((s) => s.sector === sector).toSorted((a, b) => a.share - b.share);
     const [low, high] = [ranged[0], ranged.at(-1)];
     if (published.length === 0 || low === undefined || high === undefined) return [];
-    const mid = median(published.map((d) => d.share));
     return [
       {
         sector,
         label,
-        median: mid,
-        dots: published.map((d) => ({ ...d, ratio: d.share / mid })),
+        median: median(published.map((d) => d.share)),
+        dots: published,
         states: { low, high },
       },
     ];

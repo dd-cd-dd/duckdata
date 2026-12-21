@@ -1,23 +1,24 @@
 <script lang="ts">
-  import { ink, plotly } from "../../../palette";
-  import { diverging, formatJobs, formatJobsChange, formatPercent } from "../format";
+  import { TEXT, chartFont } from "../../../font";
+  import { change, ink } from "../../../palette";
+  import { GROWTH, diverging, formatJobs, formatJobsChange, formatPercent } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import { formatGrowth, ordered, type Growth, type Industry, type Order } from "./model";
 
   let { growth, order }: { growth: Growth; order: Order } = $props();
 
-  const SHRINK = plotly.diverging[1];
+  const SHRINK = change(-1);
 
-  const ROW = 10;
-  const HEAD = 16;
-  const STRIP = 40;
-  const AXIS = 16;
-  const FONT = 10;
+  const ROW = 13;
+  const HEAD = 18;
+  const STRIP = 48;
+  const AXIS = 18;
+  const FONT = TEXT.tick;
 
   let width = $state(0);
-  const label = $derived(width < 760 ? 132 : 210);
-  const right = $derived(width < 760 ? 38 : 46);
+  const label = $derived(width < 760 ? 132 : 240);
+  const right = $derived(width < 760 ? 70 : 80);
   const plot = $derived(Math.max(0, width - label - right));
   const col = $derived(plot / growth.years.length);
 
@@ -35,6 +36,8 @@
     let y = top;
     let at = 0;
     const lines: Line[] = [];
+    // The white fields behind the cells: one for each run of rows, so headings keep the background.
+    const fields: { readonly y: number; height: number }[] = [];
     let group = "";
     for (const industry of ordered(growth.industries, order)) {
       if (order === "supersector" && industry.supersector !== group) {
@@ -43,19 +46,22 @@
         lines.push({ kind: "head", y, name: group });
         y += HEAD;
       }
+      if (lines.at(-1)?.kind !== "row") fields.push({ y, height: 0 });
       lines.push({ kind: "row", y, industry, at: at++ });
       y += ROW;
+      const field = fields.at(-1);
+      if (field !== undefined) field.height += ROW;
     }
-    return { lines, top, bottom: y, height: y + AXIS + 2 };
+    return { lines, fields, top, bottom: y, height: y + AXIS + 2 };
   });
   const rows = $derived(layout.lines.flatMap((line) => (line.kind === "row" ? [line] : [])));
 
-  // Labels are cut to the room they have, measured in the page's own font.
+  // Labels are cut to the room they have, measured in the chart font.
   let measure: CanvasRenderingContext2D | null | undefined;
   function fit(text: string, room: number, weight = 400): string {
     measure ??= document.createElement("canvas").getContext("2d");
     if (measure === null) return text;
-    measure.font = `${String(weight)} ${String(FONT)}px ${getComputedStyle(document.body).fontFamily}`;
+    measure.font = `${String(weight)} ${String(FONT)}px ${chartFont()}`;
     if (measure.measureText(text).width <= room) return text;
     let cut = text.length;
     while (cut > 1 && measure.measureText(`${text.slice(0, cut).trimEnd()}…`).width > room) cut--;
@@ -120,14 +126,12 @@
   /** Round years, or only the hovered one while a column is pointed at. */
   const ticks = $derived.by(() => {
     const on = growth.years[bar ?? active?.col ?? -1];
-    return on !== undefined
-      ? [on]
-      : growth.years.filter((y) => y % (col < 16 ? 10 : 5) === 0 || y === growth.years[0]);
+    return on !== undefined ? [on] : growth.years.filter((y) => y % (col < 16 ? 10 : 5) === 0);
   });
 </script>
 
-<div class="space-y-2">
-  <Key label="Change in jobs from the year before:" />
+<div class="font-chart space-y-2">
+  <Key scale={GROWTH} />
 
   <div class="relative" bind:clientWidth={width}>
     {#if width > 0}
@@ -138,7 +142,7 @@
         aria-roledescription="heatmap"
         aria-label="Change in jobs from the year before, for each industry and year. Arrow keys move between cells."
         tabindex="0"
-        class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+        class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
         {onpointermove}
         onpointerleave={() => {
           active = undefined;
@@ -147,65 +151,50 @@
         {onkeydown}
         onblur={() => (active = undefined)}
       >
-        <text x={label - 8} y={12} text-anchor="end" font-size={FONT} fill={ink.secondary}
-          >{fit("Industries shrinking", label - 12)}</text
+        <text x={label - 8} y={12} text-anchor="end" class="axis-title"
+          >{width < 760 ? "Share shrinking" : "Share of industries shrinking"}</text
         >
-        <text x={label - 8} y={STRIP - 1} text-anchor="end" font-size={FONT} fill={ink.secondary}
-          >0</text
-        >
-        <text
-          x={label - 8}
-          y={STRIP / 2 + 3}
-          text-anchor="end"
-          font-size={FONT}
-          fill={ink.secondary}>50%</text
-        >
-        <line x1={label} x2={label + plot} y1={STRIP / 2} y2={STRIP / 2} stroke={ink.hairline} />
-        <line x1={label} x2={label + plot} y1={STRIP} y2={STRIP} stroke={ink.axis} />
-        {#each growth.years as year, i (year)}
-          {@const b = growth.breadth.get(year)}
-          {#if b !== undefined && b.of > 0}
-            {@const h = (b.shrank / b.of) * STRIP}
-            <rect
-              x={label + i * col + 1}
-              y={STRIP - h}
-              width={Math.max(1, col - 2)}
-              height={h}
-              fill={SHRINK}
-              opacity={(bar ?? active?.col) === undefined || (bar ?? active?.col) === i ? 1 : 0.55}
-            />
-          {/if}
-        {/each}
+        <text x={label - 8} y={STRIP / 2 + 4} text-anchor="end" class="tick">50%</text>
+        <g>
+          <line x1={label} x2={label + plot} y1={STRIP / 2} y2={STRIP / 2} stroke={ink.axis} />
+          {#each growth.years as year, i (year)}
+            {@const b = growth.breadth.get(year)}
+            {#if b !== undefined && b.of > 0}
+              {@const h = (b.shrank / b.of) * STRIP}
+              <rect
+                x={label + i * col + 1}
+                y={STRIP - h}
+                width={Math.max(1, col - 2)}
+                height={h}
+                fill={SHRINK}
+                opacity={(bar ?? active?.col) === undefined || (bar ?? active?.col) === i
+                  ? 1
+                  : 0.55}
+              />
+            {/if}
+          {/each}
+        </g>
 
         {#each ticks as year (year)}
           {@const x = label + (year - (growth.years[0] ?? 0) + 0.5) * col}
-          {@const weight = ticks.length === 1 ? 600 : 400}
-          {@const fill = ticks.length === 1 ? ink.primary : ink.secondary}
-          <text
-            {x}
-            y={STRIP + AXIS - 4}
-            text-anchor="middle"
-            font-size={FONT}
-            font-weight={weight}
-            {fill}>{year}</text
-          >
-          <text
-            {x}
-            y={layout.bottom + AXIS - 2}
-            text-anchor="middle"
-            font-size={FONT}
-            font-weight={weight}
-            {fill}>{year}</text
-          >
+          {@const face = ["tick", ticks.length === 1 && "fill-ink font-semibold"]}
+          <text {x} y={STRIP + AXIS - 4} text-anchor="middle" class={face}>{year}</text>
+          <text {x} y={layout.bottom + AXIS - 2} text-anchor="middle" class={face}>{year}</text>
         {/each}
-        <text
-          x={label + plot + right}
-          y={STRIP + AXIS - 4}
-          text-anchor="end"
-          font-size={FONT}
-          fill={ink.secondary}>{growth.first}–{String(growth.last).slice(2)}</text
+        <text x={label + plot + right} y={STRIP + AXIS - 4} text-anchor="end" class="axis-title"
+          >Since {growth.first}</text
         >
 
+        {#each layout.fields as field (field.y)}
+          <rect
+            class="on-white"
+            x={label - 1}
+            y={field.y - 1}
+            width={plot + 1}
+            height={field.height + 1}
+            fill={ink.surface}
+          />
+        {/each}
         {#each layout.lines as line (line.kind === "head" ? `h${line.name}` : line.industry.code)}
           {#if line.kind === "head"}
             <text x={0} y={line.y + HEAD - 5} font-size={FONT} font-weight="600" fill={ink.primary}
@@ -215,7 +204,7 @@
             {@const on = cell?.line === line}
             <text
               x={label - 6}
-              y={line.y + ROW - 2}
+              y={line.y + ROW - 3}
               text-anchor="end"
               font-size={FONT}
               font-weight={on ? 600 : 400}
@@ -229,14 +218,14 @@
                   y={line.y}
                   width={Math.max(1, col - 1)}
                   height={ROW - 1}
-                  fill={diverging(c)}
+                  fill={diverging(c, GROWTH)}
                 />
               {/if}
             {/each}
             {#if line.industry.longRun !== undefined}
               <text
                 x={label + plot + right}
-                y={line.y + ROW - 2}
+                y={line.y + ROW - 3}
                 text-anchor="end"
                 font-size={FONT}
                 font-weight={on ? 600 : 400}
@@ -248,6 +237,7 @@
         {/each}
         {#if cell !== undefined}
           <rect
+            class="on-white"
             x={cell.x - 0.5}
             y={cell.line.y - 0.5}
             width={col}

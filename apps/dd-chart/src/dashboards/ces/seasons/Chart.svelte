@@ -3,6 +3,7 @@
   import { ink } from "../../../palette";
   import {
     MONTHS,
+    SEASON,
     diverging,
     formatChange,
     formatJobs,
@@ -30,7 +31,7 @@
   const lines = $derived.by((): Line[] => {
     const groups: readonly (readonly [string, readonly Sector[]])[] = [
       ["", [seasons.total]],
-      ["Swing more than the total, in order of when they peak", seasons.bigger],
+      ["Swing more than the total, by when they peak", seasons.bigger],
       ["Swing less than the total", seasons.smaller],
     ];
     const out: Line[] = [];
@@ -49,13 +50,23 @@
     }
     return out;
   });
+  /** The white fields behind the cells: one for each run of rows, so headings keep the background. */
+  const fields = $derived(
+    lines.reduce<{ readonly y: number; readonly rows: number }[]>((runs, line, i) => {
+      const run = runs.at(-1);
+      if (line.kind === "head") return runs;
+      return run === undefined || lines[i - 1]?.kind === "head"
+        ? [...runs, { y: line.y, rows: 1 }]
+        : [...runs.slice(0, -1), { y: run.y, rows: run.rows + 1 }];
+    }, []),
+  );
   const rows = $derived(lines.flatMap((l) => (l.kind === "row" ? [l] : [])));
   const widest = $derived(Math.max(...rows.map((l) => l.sector.swingJobs)));
 
   let width = $state(0);
   const narrow = $derived(width < 760);
-  const labelWidth = $derived(narrow ? 150 : 270);
-  const swingWidth = $derived(narrow ? 100 : 170);
+  const labelWidth = $derived(narrow ? 128 : 270);
+  const swingWidth = $derived(narrow ? 84 : 170);
   /** The longest swing bar; the rest of its column holds the label. */
   const barMax = $derived(swingWidth - 48);
 
@@ -66,10 +77,10 @@
   const y = $derived(
     scaleLinear()
       .domain([Math.min(0, ...changes), Math.max(0, ...changes)])
-      .range([STRIP - 14, 12]),
+      .range([STRIP - 15, 14]),
   );
   const col = $derived(stripWidth / 12);
-  const bar = $derived(Math.min(14, (col - 6) / 2));
+  const bar = $derived(Math.max(0, Math.min(14, (col - (col < 14 ? 2 : 6)) / 2)));
   /** The month whose unadjusted change is largest: both its bars are labelled. */
   const marked = $derived.by(() => {
     const raw = seasons.total.months.map((m) => Math.abs(m.rawChange));
@@ -114,10 +125,19 @@
   });
 </script>
 
-<div class="space-y-2">
-  <Key label="Unadjusted against adjusted jobs:" />
+<div class="font-chart space-y-2">
+  <Key scale={SEASON} />
 
   <div class="relative" bind:clientWidth={width}>
+    {#each fields as field (field.y)}
+      <div
+        class="on-white absolute"
+        style:left="{labelWidth}px"
+        style:right="{swingWidth}px"
+        style:top="{field.y - GAP}px"
+        style:height="{field.rows * (ROW + GAP) + GAP}px"
+      ></div>
+    {/each}
     <!-- An ARIA grid: rows are display: contents, so their cells sit in the one CSS grid. -->
     <div
       role="grid"
@@ -127,7 +147,7 @@
         ? undefined
         : `${uid}-${String(active.row)}-${String(active.col)}`}
       tabindex="0"
-      class="grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="relative grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       style:grid-template-columns="{labelWidth}px repeat(12, minmax(0, 1fr)) {swingWidth}px"
       onpointerleave={() => (active = undefined)}
       {onkeydown}
@@ -139,17 +159,17 @@
     >
       <div class="contents" aria-hidden="true">
         <span class="h-[96px] pr-2 leading-snug">
-          <span class="font-semibold">{label(seasons.total)}</span>, change from the month before
-          <span class="mt-1 flex flex-wrap gap-x-3 text-[#666]">
+          <span class="axis-title block">Monthly change in nonfarm jobs</span>
+          <span class="mt-1 flex flex-wrap gap-x-3 text-secondary">
             <span class="inline-flex items-center gap-1"
-              ><span class="inline-block size-2.5 rounded-[2px]" style:background-color={ink.mixed}
+              ><span
+                class="inline-block size-2.5 border border-ink"
+                style:background-color={ink.light}
               ></span>unadjusted</span
             >
             <span class="inline-flex items-center gap-1"
-              ><span
-                class="inline-block size-2.5 rounded-[2px]"
-                style:background-color={ink.primary}
-              ></span>adjusted, as in the news</span
+              ><span class="inline-block size-2.5" style:background-color={ink.primary}
+              ></span>adjusted</span
             >
           </span>
         </span>
@@ -173,7 +193,7 @@
                   fill={on ? ink.wash : "transparent"}
                   onpointerenter={() => (active = { row: 0, col: c })}
                 />
-                {#each [{ v: m.rawChange, fill: ink.mixed, dx: -bar - 1 }, { v: m.adjustedChange, fill: ink.primary, dx: 1 }] as b (b.fill)}
+                {#each [{ v: m.rawChange, fill: ink.light, dx: -bar - 1 }, { v: m.adjustedChange, fill: ink.primary, dx: 1 }] as b (b.fill)}
                   <rect
                     class="pointer-events-none"
                     x={x + b.dx}
@@ -181,6 +201,8 @@
                     width={bar}
                     height={Math.max(1, Math.abs(y(b.v) - y(0)))}
                     fill={b.fill}
+                    stroke={ink.primary}
+                    stroke-width={bar < 4 ? 0.5 : 1}
                   />
                 {/each}
                 {#if marked === c}
@@ -190,15 +212,14 @@
                      from its own small bar when the two point opposite ways. -->
                   {@const side = Math.sign(adjusted) === Math.sign(raw) ? adjusted : raw}
                   <text
-                    class="pointer-events-none tabular-nums"
+                    class="mark-label pointer-events-none tabular-nums"
                     x={x - 1}
-                    y={raw < 0 ? y(raw) + 11 : y(raw) - 3}
+                    y={raw < 0 ? y(raw) + 12 : y(raw) - 3}
                     text-anchor="end"
-                    font-size="10"
                     fill={ink.primary}>{formatJobsChange(raw)}</text
                   >
                   <text
-                    class="pointer-events-none tabular-nums"
+                    class="mark-label pointer-events-none tabular-nums"
                     x={x + 1}
                     y={side === raw
                       ? raw < 0
@@ -207,7 +228,6 @@
                       : adjusted < 0
                         ? y(adjusted) + 11
                         : y(adjusted) - 3}
-                    font-size="10"
                     fill={ink.primary}>{formatJobsChange(adjusted)}</text
                   >
                 {/if}
@@ -219,19 +239,20 @@
       </div>
       <div role="row" class="contents">
         <span role="columnheader"></span>
-        {#each MONTHS as month (month)}
-          <span role="columnheader" aria-label={month} class="h-4 text-center leading-4 text-[#666]"
-            >{narrow ? month.slice(0, 1) : month.slice(0, 3)}</span
+        {#each MONTHS as month, c (month)}
+          <span role="columnheader" aria-label={month} class="tick h-4 text-center leading-4"
+            >{!narrow ? month.slice(0, 3) : c % 3 === 0 ? month.slice(0, 1) : ""}</span
           >
         {/each}
-        <span role="columnheader" class="h-4 truncate pl-2 leading-4 text-[#666]"
-          >Swing in jobs</span
+        <span role="columnheader" class="axis-title h-4 pl-2 leading-4" aria-label="Swing in jobs"
+          >{narrow ? "Swing" : "Swing in jobs"}</span
         >
       </div>
       {#each lines as line (line.kind === "row" ? line.sector.code : line.text)}
         {#if line.kind === "head"}
-          <span class="col-span-full flex h-[30px] items-end pb-0.5 text-[#666]" aria-hidden="true"
-            >{line.text}</span
+          <span
+            class="col-span-full flex h-[30px] items-end pb-0.5 text-secondary"
+            aria-hidden="true">{line.text}</span
           >
         {:else}
           {@const s = line.sector}
@@ -253,7 +274,7 @@
                 id="{uid}-{line.at}-{c}"
                 aria-label="{MONTHS[c]}: {formatChange(m.gap)}"
                 class="h-[22px] rounded-[2px]"
-                style:background-color={diverging(m.gap)}
+                style:background-color={diverging(m.gap, SEASON)}
                 style:outline={on && active?.col === c ? `2px solid ${ink.primary}` : "none"}
                 onpointerenter={() => (active = { row: line.at, col: c })}
               ></span>

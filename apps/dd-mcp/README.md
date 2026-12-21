@@ -74,24 +74,22 @@ What every tool keeps to:
 
 ## Layout
 
-| Path                         | What it is                                                                                                                                                                                                         |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/tools/<slug>/`          | One tool each, and everything it is: `tool.ts` (what the agent sees), `view.ts` and its Svelte (how it runs and draws in the browser), its tests, and a `README.md` with its contract. See "For tool authors"      |
-| `src/tool.ts`                | `defineTool`, `inputSchemaOf` (the JSON Schema both listings show) and the shape a tool definition must have, strict input included. Read by the build in Node, so no DOM or Svelte                                |
-| `src/answer.ts`              | How every answer reads: `ANSWER_CHARS` and `ONE_ANSWER`, `count` and `counted`, `next`, `cell` and `textParts`, and `told` for each `OutcomeKind`. No DOM: the server, the view and the tools' Node code import it |
-| `src/catalog/`               | What both catalog tools share: `path.ts` (the `LakePath` grammar and its matching; no data layer, as `tool.ts` files import it) and `catalog.ts` (the catalog read, `quoted` names, `count(*)` rows, `missed`)     |
-| `src/server/mcp.ts`          | The whole function: the MCP endpoint, the lake relay, and the static files. `worker.ts` is its entry; the build bundles it into `dist/_worker.js` with every tool definition                                       |
-| `src/view/`                  | The one page every tool opens: finds which tool was called, runs it, sends the answer back, and offers every tool as an app tool. `Shell.svelte` frames a tool's `View`                                            |
-| `src/data/`                  | The data layer every tool reads the lake through (`context.lake`): `protocol.ts`, `engine.ts`, `worker/`, `client.ts`. See "The data layer"                                                                        |
-| `src/kb/`                    | The knowledge base: `kb.ts` (the index's zod schema, `loadKb`, `kbFileUrl`, `globMatcher`, `kbSelect`; no DOM or Node) for the tools, `build.ts` (Node) for the build. See "The knowledge base"                    |
-| `src/site.ts`                | Where everything is: the site's paths, the resource URI, the DuckDB extensions, and what a server result tells its view (`OpenedBy`)                                                                               |
-| `src/files.ts`               | The files served beside the view (the docs, DuckDB's engine and pinned extensions), made in Node for the build, `vp dev` and the tests                                                                             |
-| `src/test/`                  | The Node test harness every tool's tests use (`fixtures.ts`): the site served from the test, a Lake with the published lake attached, a ToolContext                                                                |
-| `vite.config.ts`             | The build: the view, the files served beside it (docs, DuckDB), the function, and a refusal of any `dist/` Pages would refuse                                                                                      |
-| `pages/`                     | Pages' own `_headers`, `_routes.json` and `404.html`, copied into `dist/`                                                                                                                                          |
-| `wrangler.jsonc`             | The Pages project for every wrangler run, local or deploy: its name, `dist/`, and the Workers compatibility date the function runs on                                                                              |
-| `tests/site/`                | A served site checked with the official MCP client and plain HTTP, no browser (`DD_MCP_SITE=<url> vp test tests/site`)                                                                                             |
-| `tests/e2e/`, `playwright.*` | The view framed as Claude frames it, driven by the official client and `AppBridge`. Run only by the build-chart stream (see "Testing")                                                                             |
+| Path                | What it is                                                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/tools/<slug>/` | One tool each, and everything it is: `tool.ts` (what the agent sees), `view.ts` and its Svelte (how it runs and draws in the browser), its tests, and a `README.md` with its contract. See "For tool authors"      |
+| `src/tool.ts`       | `defineTool`, `inputSchemaOf` (the JSON Schema both listings show) and the shape a tool definition must have, strict input included. Read by the build in Node, so no DOM or Svelte                                |
+| `src/answer.ts`     | How every answer reads: `ANSWER_CHARS` and `ONE_ANSWER`, `count` and `counted`, `next`, `cell` and `textParts`, and `told` for each `OutcomeKind`. No DOM: the server, the view and the tools' Node code import it |
+| `src/catalog/`      | What both catalog tools share: `path.ts` (the `LakePath` grammar and its matching; no data layer, as `tool.ts` files import it) and `catalog.ts` (the catalog read, `quoted` names, `count(*)` rows, `missed`)     |
+| `src/server/mcp.ts` | The whole function: the MCP endpoint, the lake relay, and the static files. `worker.ts` is its entry; the build bundles it into `dist/_worker.js` with every tool definition                                       |
+| `src/view/`         | The one page every tool opens: finds which tool was called, runs it, sends the answer back, and offers every tool as an app tool. `Shell.svelte` frames a tool's `View`                                            |
+| `src/data/`         | The data layer every tool reads the lake through (`context.lake`): `protocol.ts`, `engine.ts`, `worker/`, `client.ts`. See "The data layer"                                                                        |
+| `src/kb/`           | The knowledge base: `kb.ts` (the index's zod schema, `loadKb`, `kbFileUrl`, `globMatcher`, `kbSelect`; no DOM or Node) for the tools, `build.ts` (Node) for the build. See "The knowledge base"                    |
+| `src/site.ts`       | Where everything is: the site's paths, the resource URI, the DuckDB extensions, and what a server result tells its view (`OpenedBy`)                                                                               |
+| `src/files.ts`      | The files served beside the view (the docs, DuckDB's engine and pinned extensions), made in Node for the build and `vp dev`                                                                                        |
+| `src/test/`         | The Node test harness a tool's tests use (`fixtures.ts`): a Lake on the Node engine and a ToolContext                                                                                                              |
+| `vite.config.ts`    | The build: the view, the files served beside it (docs, DuckDB), the function, and a refusal of any `dist/` Pages would refuse                                                                                      |
+| `pages/`            | Pages' own `_headers`, `_routes.json` and `404.html`, copied into `dist/`                                                                                                                                          |
+| `wrangler.jsonc`    | The Pages project for every wrangler run, local or deploy: its name, `dist/`, and the Workers compatibility date the function runs on                                                                              |
 
 ## The server: static files and one function
 
@@ -496,7 +494,7 @@ duckdata/workers/<worker id>/  one live worker's scratch: kept rows, saves in pr
   `files()` reports the names whose lock is held anywhere in the origin as `changing`. A save takes
   its file's lock before it queues for the connection, so a save waiting for another view's
   write holds up none of this view's queries; it stops waiting when it is dropped, and fails
-  `cancelled` (both checked in `serve.test.ts` with a stand-in lock).
+  `cancelled`.
 - **Names have no length set by the layer.** OPFS refuses a name too long for it, as a `storage`
   failure in its own words.
 - **Only saved files are listed.** While a write is open, Chromium lists its swap file,
@@ -719,7 +717,7 @@ passes `KB_LINE_BYTES`, which the build guarantees no line exceeds, so nothing i
 its wasm (1.17 MB, 500 kB gzipped) into `assets/`. Importing netgrep starts that download, so
 `grep_docs` imports it on its first search, into a chunk of its own: the view of any other tool
 never fetches it (checked in Chromium: `ls_docs`'s view loads no wasm). In Node it loads its wasm
-from disk, so `src/tools/netgrep-kb/netgrep.test.ts` runs it without a browser. `grep_docs` runs it
+from disk, so it also runs without a browser. `grep_docs` runs it
 on the page, not in a worker: a search of all 88 docs is 31 to 58 ms on an open view in Chromium,
 in short synchronous passes between awaits, and the DuckDB worker would make a grep wait behind
 queries. netgrep has no flags of its own beyond smart case; `grep_docs` builds rg's `-F`, `-w`, `-s` and
@@ -819,35 +817,20 @@ longest line the build lets through, which netgrep must be told. None of it need
 Unit tests run in Node under `vp test` with no browser; `src/test/fixtures.ts` gives a tool's
 tests what the view gives its run:
 
-- `toolContext({ lake?, stop? })`: a whole `ToolContext`. `site` is `servedSite()`; `lake` a
-  `nodeLake` with the published lake attached (unless `lake: false`, which needs no network);
-  `signal` fires if the test aborts `stop`; `progress` records into `percents`; no host. A tool's
-  test is then `await tool.call(args, await toolContext())` with `view.ts`'s default export.
+- `toolContext()`: a whole `ToolContext` with no lake attached, so it needs no network: `lake` a
+  Lake as the view makes one, whose worker is the real request handling (`serve.ts`) on the Node
+  build of the same duckdb-wasm, each message structured-cloned as `postMessage` would, with saved
+  files in a temporary directory that SQL reads by name; a signal that never fires; `progress`
+  recorded into `percents`; no host. A tool's test is then
+  `await tool.call(args, await toolContext())` with `view.ts`'s default export.
 - `nextCalls(text)`: every `Next:` line of an answer as `{ tool, args }`, each checked as the agent
   would send it (its own line, a real tool, arguments that tool's input takes). Pass every answer
   a tool's tests get through it.
-- `servedSite()`: the site served from the test's own process on a free port: the real function
-  (`/mcp`, the `lake/` relay) in front of the files a build serves (`src/files.ts`: `kb/`, DuckDB's
-  engine and pinned extensions). For readers that wait asynchronously: `fetch`, netgrep, the MCP
-  client.
-- `nodeLake(boot?)`: a Lake as the view makes one, whose worker is the real request handling
-  (`serve.ts`) on the Node build of the same duckdb-wasm, each message structured-cloned as
-  `postMessage` would. `nodeBoot({ lake, files })` boots it as the browser worker does (UTC,
-  progress on, the five pinned extensions, the lake attached as `lake`), with saved files in a
-  temporary directory that SQL reads by name; Lakes given one directory share it, as a
-  conversation's views do. It reads the catalog from a copy kept in
-  `node_modules/.cache/dd-mcp/lake` by its ETag: it cannot attach the catalog read-only, from a
-  URL or a file ("database does not exist"), and attaches a writable copy. **It cannot read the
-  lake's data files.** duckdb-wasm's Node runtime reads only local files, and answers every HTTP
-  URL as a failed HEAD, "HTTP 404 Not Found", whether the lake, the site's `lake/` relay or any
-  other host (measured 2026-12-13 against files that answer 200 to curl). So the unit tests reach
-  what DuckLake answers from its catalog (tables, columns, comments, `count(*)`) and SQL that reads
-  no lake data; a query that scans a lake table is checked only in a browser (build_chart's specs
-  read `ces.annual`) or with native DuckDB through the relay. The page's own file calls (`files`,
-  `open`, `write`, `remove`) need OPFS and fail `storage` in Node.
 
-A first test against the lake takes about 3 s (the catalog cached); `src/test/fixtures.test.ts`
-checks the fixtures themselves.
+duckdb-wasm's Node runtime reads only local files, and answers every HTTP URL as a failed HEAD,
+"HTTP 404 Not Found" (measured 2026-12-13), so a query of the lake is checked only in a browser.
+The page's own file calls (`files`, `open`, `write`, `remove`) need OPFS and fail `storage` in
+Node.
 
 The tools by directory; each one's details are in its own `README.md`:
 
@@ -866,67 +849,25 @@ From anywhere in the repo:
 
 ```sh
 pnpm exec vp run dd-mcp#dev   # the view alone, with reload and the lake relayed: ?tool=<name>&args=<JSON> runs a tool with no host
-pnpm exec vp run dd-mcp#test  # unit tests in Node: the function's protocol over every tool, the tool directories, the knowledge base, netgrep, the data layer
-pnpm exec vp run dd-mcp#e2e   # Playwright: the view in Claude's frame (build-chart's stream only)
+pnpm exec vp run dd-mcp#test  # unit tests in Node: the knowledge base's index, the data layer, run_sql
 pnpm exec vp run dd-mcp#check # svelte-check, eslint, oxfmt
 ```
 
 The app does not work yet, so the justfile no longer has recipes to serve a build under
-`wrangler pages dev`, to check a served site (`tests/site/`, which needs `DD_MCP_SITE` set to the
-site's URL) or to deploy; git history has them (`mcp-dev`, `mcp-site`, `publish-mcp`, removed
-2026-12-15). Playwright takes its port from `DD_MCP_E2E_PORT` (8845), with wrangler's inspector on
-the next port, so worktrees side by side do not collide.
-Every wrangler run starts in `apps/dd-mcp`, so it reads `wrangler.jsonc` and the function runs on
-the same compatibility date (2026-12-01) in dev, in the tests and deployed. `grep_docs`'s tests
-compare with the rg that `RG` names (default `rg` on the PATH); netgrep reads patterns as rg 14
-does, so with rg 13 the comparisons in rg-14-only syntax are skipped.
+`wrangler pages dev` or to deploy; git history has them (`mcp-dev`, `mcp-site`, `publish-mcp`,
+removed 2026-12-15). Every wrangler run starts in `apps/dd-mcp`, so it reads `wrangler.jsonc` and
+the function runs on the same compatibility date (2026-12-01) in dev and deployed.
 
-Playwright is slow, so only the build-chart stream writes and runs it. Its harness
-(`tests/e2e/claude.ts`) serves `dist/` behind the real function in wrangler, answers Claude's
-host page and the view's sandbox page itself (three origins, all loopback), frames the view in an
-iframe sandboxed as Claude's under Claude's measured policy (or, for a test, that policy without
-the declared origins, or the MCP Apps specification's), and drives it with the official MCP client
-and `AppBridge`. `playwright.config.ts` runs `tests/e2e/*.spec.ts` and
-`src/tools/build-chart/*.e2e.ts` only. Chromium runs with Local Network Access checks off
-(`playwright.config.ts`): the host and view pages are answered by Playwright, so Chromium gives
-them no address and treats them as public, and would refuse every request they make to the
-loopback site; in Claude both ends are public. A view the host's policy keeps from starting never
-initializes, so `open()` waits for either its initialization or its inline refusal note. Its host
-offers `downloadFile`, as Claude does, and records what a view asks it to download. All specs
-pass: `tests/e2e/view.spec.ts` (3) and build_chart's (13), on 2026-12-13. On the tree with all
-five tool streams merged, build_chart's 13 pass again. The specs have not been run since the
-tools were given one contract, so their pinned wording (the model-context heading, build_chart's
-failure and SVG lines) is unverified. On the tree as deployed to the preview, the 265 unit tests
-pass (252, and 13 of grep_docs's comparisons skipped under rg 13; all 91 of grep_docs's pass with
-`RG` naming rg 14.1.1), as do the 4 site tests, locally and against the preview.
-
-**Testing the data layer.** Two suites run in Node, on the Node build of the same duckdb-wasm:
-
-- `src/data/engine.test.ts`: every type's wire value and name (dates checked against DuckDB's own
-  text for every 997th day of years 1 to 9999, and the extremes), pages across chunks and pages
-  that wait for rows still coming, cancelling while DuckDB runs and while rows stream, DuckDB's
-  messages verbatim and which failures are DuckDB's, the `COPY` a save runs, and the protocol's
-  checks.
-- `src/data/serve.test.ts`: the client and the worker's request handling together, through
-  `nodeLake` (above). It covers paging to the end, `rows()` over several pages, failures, the first
-  page of a still-running query, a queued request whose signal fires, a signal after the columns
-  came back, DuckDB's progress, saves of SQL and of a kept result (and of one with no rows), a
-  call's results released at its end, a save waiting for its file's lock while the view's queries
-  run (and dropped as `cancelled`), and a worker that failed to start being replaced.
+**Testing the data layer.** `src/data/engine.test.ts` runs in Node, on the Node build of the
+same duckdb-wasm: every type's wire value and name, pages across DuckDB's chunks, and DuckDB's
+messages verbatim.
 
 **What needs a browser** (the worker's boot from a `blob:`, OPFS, Web Locks across views, the lake
-through the relay, a host's policy) had no test in the repository, as Playwright is left to the
-build-chart stream. It was checked by hand in headless Chromium driven over the DevTools protocol,
+through the relay, a host's policy) has no test in the repository. It was checked by hand in headless Chromium driven over the DevTools protocol,
 through `vp dev` with the lake through the dev relay: on 2026-12-13 by the data layer's implementer
 and reviewer (the measurements in "Time" and "Start-up"), and again here (a kept `ces.annual`
 result saved as Parquet and read back by name, `files()`, the extension hint, the Shell drawn).
-build_chart's specs (`src/tools/build-chart/chart.e2e.ts`) now cover part of this in the framed
-view: the worker started from a `blob:` under Claude's measured policy (every spec with SQL), a
-query of the lake through `lake/` (`ces.annual`), a page `write` to OPFS (an SVG too long for an
-answer) and that file read back by name from SQL, and a host's cancel stopping a chart's own
-running query so the next call is not held behind it (a local scan, not the lake). The checks
-still to write as specs of the view
-framed as Claude frames it:
+The checks still to write as specs of the view framed as Claude frames it:
 
 1. The view names what a policy narrower than Claude's refuses (the table in "Start-up").
 2. A signal stops a long scan of the lake within a second.
@@ -956,11 +897,10 @@ without the custom domain or its DNS record, so nothing answers at `mcp.mallard.
 pnpm exec tsc -p infra && tofu -chdir=infra apply -target=module.mcp.cloudflare_pages_project.this
 cd apps/dd-mcp && VITE_SITE_URL=https://mcp-app.duckdata-mcp.pages.dev/ pnpm exec vp build
 pnpm exec wrangler pages deploy --branch=mcp-app --env-file ../../.env
-DD_MCP_SITE=https://mcp-app.duckdata-mcp.pages.dev/ pnpm exec vp test tests/site
 ```
 
 The connector URL to add in Claude is https://mcp-app.duckdata-mcp.pages.dev/mcp. Against the
-deployed preview the site tests pass (4 of 4), and the official MCP client, with and without the
+deployed preview the official MCP client, with and without the
 MCP Apps extension declared, initializes, lists the six tools, reads the resource (its CSP
 declares the preview's origin alone), gets each tool's "running in the view" answer and a refusal
 for an argument a tool does not take. The page names only files of the site; the built files'

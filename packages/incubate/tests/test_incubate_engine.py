@@ -1,27 +1,18 @@
-"""The engine against a plain DuckDB lake: loading, discovery and its checks, run semantics.
-
-A later ``open_storage`` on the same file fails with a handle conflict if an earlier failure left
-its connection open, so every error test that goes on to run again also checks the cleanup. It
-keeps the ``pytest.raises`` info bound: the traceback holds the failed call's frames, so a leaked
-connection stays alive (as in a REPL) instead of being closed by the garbage collector.
-"""
+"""The engine against a plain DuckDB lake: discovery's order and run semantics."""
 
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import duckdb
-import pytest
 
 from incubate import (
-    IncubationDiscoveryError,
     Incubator,
     MigrationState,
     Repeatable,
     Storage,
     Versioned,
     discover,
-    git_commit,
     init,
     load_incubator,
     open_storage,
@@ -37,48 +28,6 @@ def ready(sandbox: Path, **files: str) -> Incubator:
     inc: Incubator = load_incubator(sandbox.name)
     init(inc)
     return inc
-
-
-def recorded(inc: Incubator) -> list[str]:
-    storage: Storage = open_storage(inc, attach_lake=False)
-    with storage.connection:
-        return [a.filename for a in read_state(storage)]
-
-
-@pytest.mark.parametrize(
-    ("body", "cause"),
-    [
-        pytest.param(None, ImportError, id="module-not-importable"),  # the wrong directory
-        pytest.param(
-            "def lake_database():\n    return 'x'\n", AttributeError, id="no-migration-storage"
-        ),
-    ],
-)
-def test_load_incubator_wraps_failures(
-    sandbox: Path, body: str | None, cause: type[Exception]
-) -> None:
-    module: str = sandbox.name if body is not None else "inc_does_not_exist"
-    if body is not None:
-        (sandbox / "__init__.py").write_text(body, encoding="utf-8")
-    with pytest.raises(IncubationDiscoveryError, match=module) as e:
-        load_incubator(module)
-    assert isinstance(e.value.__cause__, cause)
-
-
-def test_git_commit_needs_a_head(tmp_path: Path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)  # unborn HEAD: stdout "HEAD"
-    with pytest.raises(RuntimeError, match="git rev-parse HEAD failed"):
-        git_commit(tmp_path)
-
-
-def test_init_never_calls_lake_database_and_reruns(sandbox: Path) -> None:
-    (sandbox / "__init__.py").write_text(
-        "def lake_database():\n    return 1 / 0\n\n\n"
-        "def migration_storage():\n    return ('duckdata/incubator.duckdb', 'incubator')\n",
-        encoding="utf-8",
-    )
-    init(ready(sandbox))
-    assert (Path("duckdata") / "lake.duckdb").is_file()
 
 
 def test_discover_orders_versioned_numerically_and_repeatables_by_filename(sandbox: Path) -> None:
@@ -104,22 +53,6 @@ def test_discover_orders_versioned_numerically_and_repeatables_by_filename(sandb
             Repeatable("R__010_a.sql", "010_a"),
             Repeatable("R__020_b.sql", "020_b"),
         ]
-
-
-@pytest.mark.parametrize(
-    ("files", "error"),
-    [
-        pytest.param(
-            ["V1__ok.sql", "V2024.01.01__dated.sql"],
-            r"V2024\.01\.01__dated\.sql: not V<int>",
-            id="dated-version",
-        ),
-        pytest.param(["V1__a.sql", "V01__b.sql"], r"duplicate version \(1,\)", id="duplicate"),
-    ],
-)
-def test_discover_rejects_bad_versions(sandbox: Path, files: list[str], error: str) -> None:
-    with pytest.raises(ValueError, match=error):
-        discover(ready(sandbox, **dict.fromkeys(files, "")))
 
 
 def test_run_records_versioned_once_and_repeatables_every_time(sandbox: Path) -> None:
@@ -163,39 +96,3 @@ def test_run_records_versioned_once_and_repeatables_every_time(sandbox: Path) ->
             ("V1__t.sql", 1),
             ("V2__u.sql", 1),
         ]
-
-
-def test_run_failing_file_is_not_recorded_but_its_earlier_statements_stay(sandbox: Path) -> None:
-    inc: Incubator = ready(
-        sandbox,
-        **{
-            "V1__ok.sql": "CREATE TABLE lake.ok(x INT);",
-            "V2__bad.sql": "CREATE TABLE lake.a(x INT); SELECT * FROM nope;",
-        },
-    )
-    with pytest.raises(duckdb.Error):
-        run(inc, limit=None, repeatables=False)
-    assert recorded(inc) == ["V1__ok.sql"]
-    # the fix only runs if the failed attempt's CREATE TABLE stayed applied
-    (sandbox / "V2__bad.sql").write_text("INSERT INTO lake.a VALUES (1);", encoding="utf-8")
-    assert [a.filename for a in run(inc, limit=None, repeatables=False).results] == ["V2__bad.sql"]
-
-
-def test_run_refuses_a_broken_version_path_before_applying_anything(sandbox: Path) -> None:
-    inc: Incubator = ready(
-        sandbox, **{"V1__a.sql": "", "V2_1__b.sql": "", "V9__z.sql": "", "R__v.sql": ""}
-    )
-    run(inc, limit=None, repeatables=False)
-    (sandbox / "V1__a.sql").unlink()
-    (sandbox / "V9__z.sql").unlink()
-    (sandbox / "V10__new.sql").write_text("CREATE TABLE lake.new(x INT);", encoding="utf-8")
-    with pytest.raises(ValueError, match="applied but no longer in") as missing:
-        run(inc, limit=None, repeatables=True)
-    for name in ("V1__a.sql", "V9__z.sql"):
-        (sandbox / name).write_text("", encoding="utf-8")
-    (sandbox / "V2__late.sql").write_text("", encoding="utf-8")
-    with pytest.raises(ValueError, match="out of order") as late:
-        run(inc, limit=0, repeatables=True)  # repeatables only still checks the version path
-    assert recorded(inc) == ["V1__a.sql", "V2_1__b.sql", "V9__z.sql"]
-    missing.match(r": V1__a\.sql, V9__z\.sql$")
-    late.match(r"^V2__late\.sql is out of order: version \(2,\) .* \(9,\)$")

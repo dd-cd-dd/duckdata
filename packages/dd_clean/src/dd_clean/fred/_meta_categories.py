@@ -1,16 +1,18 @@
 """``lake.data.fred.series._categories``: where FRED files each series in its category tree.
 
-One row per ``lake.raw.fred.catalog.category_series`` row of a cleaned series: the series and a
-category FRED files it in directly (``id``, a series can have several), with that category's path
-from the root spread over nine level columns: ``major`` the root's child, ``minor`` its child, then
-``detail_1`` to ``detail_7``, the deepest FRED's tree goes. The names are FRED's, as sent; a path
-shorter than nine leaves the deeper levels null, so the leaf is the last non-null one and ``id``
-is the leaf only. FRED keeps no filing history: the rows are the latest catalog crawl's.
+One row per ``lake.raw.fred.catalog.category_series`` row, so for every series of FRED's catalog:
+the series and a category FRED files it in directly (``id``, a series can have several),
+``scraped`` where ``lake.data.fred.series.observations`` holds the series (as in ``_catalog``),
+and that category's path from the root spread over nine level columns: ``major`` the root's
+child, ``minor`` its child, then ``detail_1`` to ``detail_7``, the deepest FRED's tree goes. The
+names are FRED's, as sent; a path shorter than nine leaves the deeper levels null, so the leaf is
+the last non-null one and ``id`` is the leaf only. FRED keeps no filing history: the rows are the
+latest catalog crawl's.
 
 The build is row-preserving, so each row keeps the lineage of the ``category_series`` row it
 states: ``dd_as_at_date`` is when FRED generated that catalog page, ``dd_effective_date`` its UTC
 day (a catalog states no period), ``dd_sourced_at`` the crawl. The names of the path are joined
-labels and contribute none. The columns: ``incubator/V19__data_fred_series_metadata.sql``.
+labels and contribute none. The columns: ``incubator/V26__data_fred_series_catalog.sql``.
 
 DuckDB runs the build (``dd_clean._lake``): a lazy narwhals expression over relations pinned to one
 lake snapshot, collected once. The checks restate it in DuckDB SQL over the same snapshot.
@@ -39,6 +41,7 @@ class Categories(TypedDict, closed=True):
 
     series_id: nw.String
     id: nw.Int64
+    scraped: nw.Boolean
     major: nw.String
     minor: nw.String
     detail_1: nw.String
@@ -62,6 +65,7 @@ CATEGORIES: Final = Table[Categories, CategoriesLake, CategoriesRows](
     {
         "series_id": nw.String(),
         "id": nw.Int64(),
+        "scraped": nw.Boolean(),
         "major": nw.String(),
         "minor": nw.String(),
         "detail_1": nw.String(),
@@ -81,11 +85,12 @@ below the leaf."""
 
 
 def build_categories(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
-    """One row per filing of a series of ``OBSERVATIONS`` at lake snapshot ``version``, lazy.
+    """One row per filing of a catalog series at lake snapshot ``version``, lazy.
 
-    Sorted by ``CATEGORIES.key``. Each ``raw.fred.catalog.category_series`` row whose series
-    ``observations`` holds becomes one row: the series, the category, the names on the category's
-    path from the root over ``_LEVELS`` and the filing row's lineage unchanged. The tree of
+    Sorted by ``CATEGORIES.key``. Each ``raw.fred.catalog.category_series`` row becomes one row:
+    the series, the category, ``scraped`` where ``OBSERVATIONS`` holds the series (a left join on
+    its distinct series, never null), the names on the category's path from the root over
+    ``_LEVELS`` and the filing row's lineage unchanged. The tree of
     ``category_children`` is walked top-down in ``len(_LEVELS) - 1`` bounded joins (the children of
     ``parent_id`` 0, then theirs, to the ninth level) whose levels are stacked, one row per category
     reached; a category the walk never reaches (below the ninth level, under a parent the catalog
@@ -121,11 +126,15 @@ def build_categories(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
         scan(con, CATALOG["category_series"], version=version)
         .select(*LINEAGE, series_id="id", id="category_id")
         .join(
-            scan(con, OBSERVATIONS, version=version).select("series_id").unique(),
+            scan(con, OBSERVATIONS, version=version)
+            .select("series_id")
+            .unique()
+            .with_columns(scraped=nw.lit(value=True)),
             on="series_id",
-            how="semi",
+            how="left",
         )
         .join(tree, on="id", how="left")
+        .with_columns(scraped=nw.col("scraped").fill_null(value=False))
         .select(*CATEGORIES.schema)
         .sort(*CATEGORIES.key)
     )
@@ -135,8 +144,10 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, ver
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a
-    ``category_series`` row: crawl the catalog) and ``path_found`` (every category has a path:
+    ``category_series`` row: crawl the catalog), ``catalog_complete`` (the series filed are
+    exactly those ``release_series`` lists) and ``path_found`` (every category has a path:
     ``major`` is never null and a level is null only below a non-null one). Then the build:
+    ``scraped_exact`` (``scraped`` is true exactly on the series of ``observations``),
     ``unique_key``, ``nulls_where_documented`` (no null but in ``CATEGORIES_NULLABLE``, no text is
     ``''``) and ``effective_matches_period`` (``dd_effective_date`` is the UTC day of
     ``dd_as_at_date``). Last, against DuckDB SQL restating the build, ``rows_reconcile``.
@@ -144,16 +155,39 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, ver
     """
     target, _, key = CATEGORIES
     lf: CategoriesLazy = built.lazy()
+    observed: pl.LazyFrame = read(
+        con, OBSERVATIONS, columns=["series_id"], version=version
+    ).unique()
+    filed: pl.LazyFrame = lf.select("series_id").unique()
     refuse(
         target,
         "series_found",
         "each series of lake.data.fred.series.observations is filed in a category of "
         "lake.raw.fred.catalog.category_series. Crawl it: uv run --env-file .env dd-scrape fred "
         "catalog fetch.",
-        read(con, OBSERVATIONS, columns=["series_id"], version=version)
+        observed.join(filed, on="series_id", how="anti").sort("series_id"),
+    )
+    listed: pl.LazyFrame = (
+        read(con, CATALOG["release_series"], columns=["id"], version=version)
+        .select(series_id="id")
         .unique()
-        .join(lf.select("series_id").unique(), on="series_id", how="anti")
-        .sort("series_id"),
+    )
+    refuse(
+        target,
+        "catalog_complete",
+        "the series filed are exactly those lake.raw.fred.catalog.release_series lists: every "
+        "catalog series is filed in a category and no filing names an unlisted series (a crawl "
+        "cut short; crawl the catalog again) (side: where the series is).",
+        pl.concat(
+            [
+                listed.join(filed, on="series_id", how="anti").with_columns(
+                    side=pl.lit("release_series")
+                ),
+                filed.join(listed, on="series_id", how="anti").with_columns(
+                    side=pl.lit("category_series")
+                ),
+            ]
+        ).sort("series_id"),
     )
     refuse(
         target,
@@ -173,6 +207,19 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, ver
             )
         )
         .select(*key, *_LEVELS)
+        .sort(key),
+    )
+    refuse(
+        target,
+        "scraped_exact",
+        "scraped is true exactly where lake.data.fred.series.observations holds the series.",
+        pl.concat(
+            [
+                lf.filter("scraped").join(observed, on="series_id", how="anti"),
+                lf.filter(~pl.col("scraped")).join(observed, on="series_id", how="semi"),
+            ]
+        )
+        .select(*key, "scraped")
         .sort(key),
     )
     refuse(
@@ -206,21 +253,21 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, ver
             f"{CATALOG['category_children'].name} {at} where parent_id = 0 union all select c.id, "
             f"list_append(w.path, c.name) from {CATALOG['category_children'].name} as c {at} join "
             f"walk as w on c.parent_id = w.id where len(w.path) < {len(_LEVELS)}) select f.id as "
-            "series_id, f.category_id as id, "
+            "series_id, f.category_id as id, f.id in (select series_id from "
+            f"{OBSERVATIONS.name} {at}) as scraped, "
             + ", ".join(f"w.path[{n}] as {c}" for n, c in enumerate(_LEVELS, start=1))
-            + f", f.{EFFECTIVE_DATE}, f.{AS_AT_DATE}, f.{SOURCED_AT} from "  # noqa: S608
+            + f", f.{EFFECTIVE_DATE}, f.{AS_AT_DATE}, f.{SOURCED_AT} from "
             f"{CATALOG['category_series'].name} as f {at} left join walk as w "
-            "on w.id = f.category_id "
-            f"where f.id in (select series_id from {OBSERVATIONS.name} {at})"
+            "on w.id = f.category_id"
         )
     ).lazy()
     compared: list[str] = restated.collect_schema().names()
     refuse(
         target,
         "rows_reconcile",
-        "the rows are those of lake.raw.fred.catalog.category_series for the series of "
-        "observations, one for one, each with the names of its category's path through "
-        f"category_children, joined on {key} (side: where the row is).",
+        "the rows are those of lake.raw.fred.catalog.category_series, one for one, each with "
+        "scraped where observations holds the series and the names of its category's path "
+        f"through category_children, joined on {key} (side: where the row is).",
         lf.select(compared)
         .join(restated, on=key, how="full", nulls_equal=True, suffix="_restated")
         .filter(pl.any_horizontal(pl.col(c).ne_missing(pl.col(f"{c}_restated")) for c in compared))

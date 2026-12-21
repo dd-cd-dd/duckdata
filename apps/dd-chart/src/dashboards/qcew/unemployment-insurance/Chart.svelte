@@ -1,12 +1,15 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { TEXT } from "../../../font";
+  import { ink } from "../../../palette";
   import { formatDollars, formatPercent } from "../format";
+  import { MARKED } from "../marked.svelte";
+  import { textWidth } from "../text";
   import Tip from "../Tip.svelte";
-  import { kept, peaks, rate, share, taxablePerJob, type Insurance, type State } from "./load";
+  import { CAMPS, campOf, rate, share, taxablePerJob, type Insurance, type State } from "./load";
 
   // Left: each state's taxable share of private wages in the first and the latest year, one line
-  // per state, coloured by how much of its share it kept. Right: what employers paid per $100 of
+  // per state, darker the more of its share it lost. Right: what employers paid per $100 of
   // wages, nationally, every year, with the years private jobs fell shaded.
   let {
     data,
@@ -16,24 +19,19 @@
     /** The two-digit FIPS code of a state to keep marked on the slope, "" for none. */
     mark?: string;
   } = $props();
-  const MARK = plotly.categorical[0];
 
   const first = $derived(data.nation[0]);
   const last = $derived(data.nation.at(-1));
   const pct = (v: number) => formatPercent(v, 1);
   const cents = (v: number) => formatDollars(v, 2);
 
-  // Slope: kept share (latest / first) on a log scale, magenta where it fell, grey where it held.
-  const tint = scaleLinear<string>()
-    .domain([Math.log(0.4), Math.log(0.95), Math.log(1.25)])
-    .range([plotly.diverging[0], ink.mixed, plotly.diverging[9]])
-    .clamp(true);
+  /** Room around the slopes, before their labels. */
+  const PAD = 6;
 
   let slopeWidth = $state(0);
   const SLOPE_H = 360;
   const [top, bottom] = [28, 12];
   const slopeLeft = 40;
-  const slopeRight = $derived(Math.max(slopeLeft + 80, slopeWidth - 150));
   const sy = $derived(
     scaleLinear()
       .domain([
@@ -47,8 +45,15 @@
     const s = mark === "" ? undefined : data.states.find((t) => t.code.startsWith(mark));
     if (s === undefined || last === undefined) return undefined;
     const [own, us] = [sy(share(s.last)), sy(share(last))];
-    return { s, y: Math.abs(own - us) < 12 ? us + (own >= us ? 12 : -12) : own };
+    return { s, y: Math.abs(own - us) < 14 ? us + (own >= us ? 14 : -14) : own };
   });
+  /** The right margin holds the labels: the US, and the marked state's name. */
+  const slopeRight = $derived(
+    Math.max(
+      slopeLeft + 80,
+      slopeWidth - 2 * PAD - 8 - textWidth(markedState?.s.name ?? "US", TEXT.markLabel, 600),
+    ),
+  );
   let picked = $state<string | undefined>(undefined);
   const pickedState = $derived(data.states.find((s) => s.code === picked));
   function pointSlope(e: PointerEvent) {
@@ -78,16 +83,10 @@
     e.preventDefault();
     picked = data.states[Math.max(0, Math.min(data.states.length - 1, to))]?.code;
   }
-  /** Named at the right end: the top and bottom state and the steepest fall. */
-  const named = $derived.by(() => {
-    const steepest = [...data.states].sort((a, b) => kept(a) - kept(b))[0];
-    return new Set([data.states[0]?.code, data.states.at(-1)?.code, steepest?.code]);
-  });
-
   // Rate: contributions per $100 of private wages, US, every year.
   let rateWidth = $state(0);
   const RATE_H = 360;
-  const rateLeft = 40;
+  const rateLeft = 46;
   const rateRight = $derived(Math.max(rateLeft + 80, rateWidth - 16));
   const rx = $derived(
     scaleLinear()
@@ -96,11 +95,10 @@
   );
   const ry = $derived(
     scaleLinear()
-      .domain([0, Math.max(...data.nation.map(rate)) * 1.15])
+      .domain([0, Math.max(...data.nation.map(rate))])
       .range([RATE_H - 24, top])
-      .nice(),
+      .nice(5),
   );
-  const peaked = $derived(peaks(data.nation));
   /** Runs of consecutive years in which private jobs fell, as first and last year. */
   const spells = $derived(
     data.fell.reduce<[number, number][]>((runs, y) => {
@@ -134,20 +132,18 @@
   );
 </script>
 
-<div class="grid gap-6 md:grid-cols-[3fr_2fr]">
+<div class="font-chart grid gap-6 md:grid-cols-[3fr_2fr]">
   <figure class="min-w-0">
     <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <span class="text-sm font-semibold">Taxable share of private wages, by state</span>
-      <span class="flex items-center gap-2 text-xs text-[#666]">
-        <span>fell by half</span>
-        <span
-          class="h-1.5 w-24 rounded-full"
-          style:background="linear-gradient(to right, {[0.4, 0.55, 0.7, 0.85, 0.95, 1.1, 1.25]
-            .map((k) => tint(Math.log(k)))
-            .join(', ')})"
-        ></span>
-        <span>held</span>
-        <span class="-ml-1">or rose</span>
+      <span class="axis-title">Taxable share of private wages, by state</span>
+      <span class="flex flex-wrap items-center gap-x-3 gap-y-1 mark-label text-secondary">
+        Kept of its {first?.year} share:
+        {#each CAMPS as c (c.label)}
+          <span class="inline-flex items-center gap-1.5">
+            <span class="h-0.5 w-5" style:background={c.color} aria-hidden="true"></span>
+            {c.label}
+          </span>
+        {/each}
       </span>
     </figcaption>
     <div bind:clientWidth={slopeWidth} class="relative">
@@ -159,24 +155,20 @@
           aria-label="States: taxable share of private wages in {first.year} and {last.year}"
           aria-activedescendant={picked === undefined ? undefined : `ui-${picked}`}
           tabindex="0"
-          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
           onpointermove={pointSlope}
           onpointerleave={() => (picked = undefined)}
           onkeydown={keySlope}
           onfocus={() => (picked ??= data.states[0]?.code)}
           onblur={() => (picked = undefined)}
         >
-          <g font-size={11} fill={ink.secondary} class="tabular-nums">
-            {#each sy.ticks(4) as t (t)}
-              <text x={slopeLeft - 8} y={sy(t) + 4} text-anchor="end">{formatPercent(t)}</text>
-            {/each}
-            <text x={slopeLeft} y={14} text-anchor="middle" font-weight={600} fill={ink.primary}
-              >{first.year}</text
+          {#each sy.ticks(4) as t (t)}
+            <text x={slopeLeft - PAD - 5} y={sy(t) + 4} text-anchor="end" class="tick"
+              >{formatPercent(t)}</text
             >
-            <text x={slopeRight} y={14} text-anchor="middle" font-weight={600} fill={ink.primary}
-              >{last.year}</text
-            >
-          </g>
+          {/each}
+          <text x={slopeLeft} y={14} text-anchor="middle" class="tick">{first.year}</text>
+          <text x={slopeRight} y={14} text-anchor="middle" class="tick">{last.year}</text>
           {#each data.states as s (s.code)}
             <line
               id="ui-{s.code}"
@@ -187,9 +179,9 @@
               x2={slopeRight}
               y1={sy(share(s.first))}
               y2={sy(share(s.last))}
-              stroke={tint(Math.log(kept(s)))}
+              stroke={campOf(s).color}
               stroke-width={1.5}
-              stroke-opacity={picked === undefined || picked === s.code ? 0.9 : 0.25}
+              stroke-opacity={picked === undefined || picked === s.code ? 1 : 0.25}
             />
           {/each}
           <line
@@ -200,15 +192,12 @@
             stroke={ink.primary}
             stroke-width={2.5}
           />
-          <g font-size={11} fill={ink.primary}>
-            <text x={slopeRight + 8} y={sy(share(last)) + 4} font-weight={600}
-              >US {pct(share(last))}</text
-            >
-            {#each data.states.filter((s) => named.has(s.code) && (markedState === undefined || Math.abs(sy(share(s.last)) - markedState.y) >= 12)) as s (s.code)}
-              <text x={slopeRight + 8} y={sy(share(s.last)) + 4}>{s.name} {pct(share(s.last))}</text
-              >
-            {/each}
-          </g>
+          <text
+            x={slopeRight + PAD + 5}
+            y={sy(share(last)) + 4}
+            class="mark-label font-semibold"
+            fill={ink.primary}>US</text
+          >
           {#if markedState !== undefined}
             {@const { s, y } = markedState}
             <line
@@ -216,18 +205,14 @@
               x2={slopeRight}
               y1={sy(share(s.first))}
               y2={sy(share(s.last))}
-              stroke={MARK}
-              stroke-width={2.5}
+              stroke={MARKED}
+              stroke-width="2.5"
             />
             <text
-              x={slopeRight + 8}
+              x={slopeRight + PAD + 5}
               y={y + 4}
-              font-size={11}
-              font-weight={600}
-              fill={MARK}
-              stroke={ink.surface}
-              stroke-width={3}
-              paint-order="stroke">{s.name} {pct(share(s.last))}</text
+              class="mark-label font-semibold"
+              fill={ink.primary}>{s.name}</text
             >
           {/if}
           {#if pickedState !== undefined}
@@ -262,15 +247,15 @@
           >
             <div class="mt-1 grid grid-cols-[1fr_auto_auto] gap-x-3 tabular-nums">
               <span></span>
-              <span class="text-right text-[#666]">{s.first.year}</span>
-              <span class="text-right text-[#666]">{s.last.year}</span>
-              <span class="text-[#666]">Taxable share</span>
+              <span class="text-right text-secondary">{s.first.year}</span>
+              <span class="text-right text-secondary">{s.last.year}</span>
+              <span class="text-secondary">Taxable share</span>
               <span class="text-right">{pct(share(s.first))}</span>
               <span class="text-right font-semibold">{pct(share(s.last))}</span>
-              <span class="text-[#666]">Taxable wages per job</span>
+              <span class="text-secondary">Taxable wages per job</span>
               <span class="text-right">{formatDollars(taxablePerJob(s.first))}</span>
               <span class="text-right font-semibold">{formatDollars(taxablePerJob(s.last))}</span>
-              <span class="text-[#666]">Paid per $100 of wages</span>
+              <span class="text-secondary">Paid per $100 of wages</span>
               <span class="text-right">{cents(rate(s.first))}</span>
               <span class="text-right font-semibold">{cents(rate(s.last))}</span>
             </div>
@@ -281,7 +266,7 @@
   </figure>
 
   <figure class="min-w-0">
-    <figcaption class="text-sm font-semibold">
+    <figcaption class="axis-title">
       US employers' UI contributions per $100 of private wages
     </figcaption>
     <div bind:clientWidth={rateWidth} class="relative">
@@ -296,7 +281,7 @@
           aria-valuenow={year ?? last.year}
           aria-valuetext="{year ?? last.year}: {cents(rate(yearTax ?? last))}"
           tabindex="0"
-          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
           onpointermove={pointRate}
           onpointerleave={() => (year = undefined)}
           onkeydown={keyRate}
@@ -316,18 +301,16 @@
             <text
               x={Math.max(rateLeft, rx(data.fell[0] - 0.5)) + 4}
               y={top + 12}
-              font-size={11}
+              class="mark-label"
               fill={ink.secondary}>private jobs fell</text
             >
           {/if}
-          <g font-size={11} fill={ink.secondary} class="tabular-nums">
-            {#each ry.ticks(4) as t (t)}
-              <text x={rateLeft - 8} y={ry(t) + 4} text-anchor="end">{cents(t)}</text>
-            {/each}
-            {#each rx.ticks(rateWidth > 420 ? 6 : 3) as t (t)}
-              <text x={rx(t)} y={RATE_H - 6} text-anchor="middle">{t}</text>
-            {/each}
-          </g>
+          {#each ry.ticks(5) as t (t)}
+            <text x={rateLeft - 8} y={ry(t) + 4} text-anchor="end" class="tick">{cents(t)}</text>
+          {/each}
+          {#each rx.ticks(rateWidth > 420 ? 6 : 3) as t (t)}
+            <text x={rx(t)} y={RATE_H - 6} text-anchor="middle" class="tick">{t}</text>
+          {/each}
           <path
             d={ratePath}
             fill="none"
@@ -335,32 +318,6 @@
             stroke-width={2}
             stroke-linejoin="round"
           />
-          <g font-size={11} fill={ink.primary}>
-            {#each peaked as p (p.year)}
-              <circle
-                cx={rx(p.year)}
-                cy={ry(rate(p))}
-                r={4}
-                fill={ink.primary}
-                stroke={ink.surface}
-                stroke-width={2}
-              />
-              <text x={rx(p.year)} y={ry(rate(p)) - 10} text-anchor="middle"
-                >{cents(rate(p))} in {p.year}</text
-              >
-            {/each}
-            <circle
-              cx={rx(last.year)}
-              cy={ry(rate(last))}
-              r={4}
-              fill={ink.primary}
-              stroke={ink.surface}
-              stroke-width={2}
-            />
-            <text x={rx(last.year)} y={ry(rate(last)) - 10} text-anchor="end"
-              >{cents(rate(last))}</text
-            >
-          </g>
           {#if yearTax !== undefined}
             <line
               x1={rx(yearTax.year)}
@@ -370,14 +327,7 @@
               stroke={ink.primary}
               stroke-opacity={0.35}
             />
-            <circle
-              cx={rx(yearTax.year)}
-              cy={ry(rate(yearTax))}
-              r={4}
-              fill={ink.primary}
-              stroke={ink.surface}
-              stroke-width={2}
-            />
+            <circle cx={rx(yearTax.year)} cy={ry(rate(yearTax))} r={4} fill={ink.primary} />
           {/if}
         </svg>
         {#if yearTax !== undefined}

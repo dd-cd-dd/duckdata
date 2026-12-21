@@ -1,4 +1,4 @@
-import { ink, plotly } from "../../../palette";
+import { labelInk, palette, type CssColor } from "../../../palette";
 import { LENDER_KINDS, LENDER_KIND_ORDER, type LenderKind } from "../data";
 
 // The contract of the filings chart, shared by its loader, its section and its chart: what is read,
@@ -23,68 +23,66 @@ export interface Group<K extends string = string> {
   readonly label: string;
   readonly gloss: string;
   readonly fill: string;
-  /** Ink for a figure drawn on the fill. */
+  /** Ink for a figure, or the pointed-at mark, drawn on the fill. */
   readonly text: string;
 }
+
+/** A fill and the ink that reads on it. */
+const paint = (fill: CssColor): Pick<Group, "fill" | "text"> => ({ fill, text: labelInk(fill) });
 
 /** Lender types, top to bottom, from the dashboard's shared LENDER_KINDS. */
 const KIND_GROUPS: readonly Group<LenderKind>[] = LENDER_KIND_ORDER.map((key) => ({
   key,
   label: LENDER_KINDS[key].plural,
   gloss: LENDER_KINDS[key].gloss,
-  fill: LENDER_KINDS[key].fill,
-  text: ink.surface,
+  ...paint(LENDER_KINDS[key].fill),
 }));
 
 /**
- * Size bands, largest at the top, as a light-to-dark run of Plasma: the darker, the bigger. The
- * reporting thresholds count closed-end loans made, not records, so the under-100 band is the
- * nearest the filers table comes to the lenders the 2020-2022 threshold of 100 let off.
+ * Size bands, largest at the top, on the sequential ramp in five bins: the darker, the
+ * bigger. The reporting thresholds count closed-end loans made, not records, so the under-100
+ * band is the nearest the filers table comes to the lenders the 2020-2022 threshold of 100 let off.
  */
 export const SIZE_GROUPS: readonly Group<SizeBand>[] = [
   {
     key: "50000_up",
     label: "50,000 records or more",
     gloss: "Lenders that filed 50,000 records or more that year",
-    fill: plotly.sequential[0],
-    text: ink.surface,
+    ...paint(palette.sequential.discrete(5)),
   },
   {
     key: "5000_49999",
     label: "5,000 to 49,999",
     gloss: "Lenders that filed 5,000 to 49,999 records that year",
-    fill: plotly.sequential[3],
-    text: ink.surface,
+    ...paint(palette.sequential.discrete(4)),
   },
   {
     key: "500_4999",
     label: "500 to 4,999",
     gloss: "Lenders that filed 500 to 4,999 records that year",
-    fill: plotly.sequential[5],
-    text: ink.primary,
+    ...paint(palette.sequential.discrete(3)),
   },
   {
     key: "100_499",
     label: "100 to 499",
     gloss: "Lenders that filed 100 to 499 records that year",
-    fill: plotly.sequential[7],
-    text: ink.primary,
+    ...paint(palette.sequential.discrete(2)),
   },
   {
     key: "under_100",
     label: "Fewer than 100",
     gloss: "Lenders that filed fewer than 100 records that year",
-    fill: plotly.sequential[8],
-    text: ink.primary,
+    ...paint(palette.sequential.discrete(1)),
   },
 ];
 
 /**
  * Record kinds, top to bottom: loans made at the top, then the applications that did not become
- * loans darkest to lightest, then loans bought from another lender apart in orange, since one can
- * be the same loan as another filer's origination. A preapproval request is a record only when it
- * is denied or approved and not taken up (one that becomes a loan is a loan made), and goes with
- * the applications of that outcome.
+ * loans, then loans bought from another lender, as one can be the same loan as another filer's
+ * origination. They are outcomes in no order, so each has a hue of its own: green for a loan made and
+ * red for one denied, as a reader expects, and the first colours left for the rest. A preapproval
+ * request is a record only when it is denied or approved and not taken up (one that becomes a loan is
+ * a loan made), and goes with the applications of that outcome.
  */
 export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
   readonly codes: readonly string[];
@@ -93,32 +91,28 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     key: "originated",
     label: "Loans made",
     gloss: "Applications that became loans (originated)",
-    fill: ink.primary,
-    text: ink.surface,
+    ...paint(palette.categorical[4]),
     codes: ["originated"],
   },
   {
     key: "approved",
     label: "Approved, not taken up",
     gloss: "Applications and preapproval requests approved that the applicant did not take up",
-    fill: ink.tinted,
-    text: ink.surface,
+    ...paint(palette.categorical[1]),
     codes: ["approved_not_accepted", "preapproval_approved_not_accepted"],
   },
   {
     key: "denied",
     label: "Denied",
     gloss: "Applications and preapproval requests the lender turned down",
-    fill: ink.mixed,
-    text: ink.surface,
+    ...paint(palette.categorical[3]),
     codes: ["denied", "preapproval_denied"],
   },
   {
     key: "withdrawn",
     label: "Withdrawn or incomplete",
     gloss: "Applications withdrawn by the applicant, or closed for incompleteness",
-    fill: ink.axis,
-    text: ink.primary,
+    ...paint(palette.categorical[0]),
     codes: ["withdrawn", "closed_incomplete"],
   },
   {
@@ -126,8 +120,7 @@ export const ACTION_GROUPS: readonly (Group<ActionGroup> & {
     label: "Loans bought",
     gloss:
       "Loans the filer bought from another lender: often the same loan as another filer's origination",
-    fill: plotly.categorical[4],
-    text: ink.primary,
+    ...paint(palette.categorical[2]),
     codes: ["purchased"],
   },
 ];
@@ -139,19 +132,6 @@ export const SPLITS: Readonly<
   size: { label: "Lender size", groups: SIZE_GROUPS },
   action: { label: "What the records are", groups: ACTION_GROUPS },
 };
-
-/**
- * The years the closed-end reporting threshold stood at 100 loans instead of 25 (the 2020 rule,
- * vacated in 2022 but not enforced for 2020-2022 data): the filers it let off were nearly all
- * small, so the lender count dips for these three years and the record count barely notices.
- */
-export const THRESHOLD = {
-  from: 2020,
-  to: 2022,
-  label: "Threshold 100 loans",
-  gloss:
-    "For 2020 to 2022 data, lenders that made fewer than 100 closed-end loans in either of the two years before need not report (25 before and since); some reported anyway",
-} as const;
 
 /** Lenders of one type and size band in one year, from the filers table. */
 export interface FilerCell {

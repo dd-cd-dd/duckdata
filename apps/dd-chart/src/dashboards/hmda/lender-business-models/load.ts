@@ -1,15 +1,12 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { ink, plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { DECIDED, isAgency, loadYears, tidyName, type Agency, type Decisions } from "../data";
 
 /**
  * The dot colours: supervisors folded into four groups. The three bank regulators (FDIC, OCC, the
- * Fed) are one grey group, since their lenders' medians are within a few points of each other on
- * both axes; the two arms of the U get the strong hues, the ones the ranks chart gives them: red
- * for the non-bank mortgage companies, blue for the depositors' side. Plotly's blue, red and green
- * with ink.mixed, validated on white over all pairs: worst CVD ΔE 11.2 (grey to green, deutan),
- * normal 19.1.
+ * Fed) are one group, since their lenders' medians are within a few points of each other on both
+ * axes. The colours are those LENDER_KINDS gives each type, and purple for the CFPB's mixed lot.
  */
 export interface Group {
   readonly key: "hud" | "ncua" | "banks" | "cfpb";
@@ -26,7 +23,7 @@ export const GROUPS: readonly Group[] = [
     label: "Mortgage companies (HUD)",
     gloss: "Independent non-bank mortgage lenders, which file through HUD",
     agencies: ["hud"],
-    fill: plotly.categorical[1],
+    fill: palette.categorical[4],
   },
   {
     key: "banks",
@@ -34,7 +31,7 @@ export const GROUPS: readonly Group[] = [
     gloss:
       "Banks and thrifts under $10 billion in assets, supervised by the FDIC, the OCC or the Federal Reserve",
     agencies: ["fdic", "occ", "frb"],
-    fill: ink.mixed,
+    fill: palette.categorical[1],
   },
   {
     key: "cfpb",
@@ -42,14 +39,14 @@ export const GROUPS: readonly Group[] = [
     gloss:
       "Banks and credit unions over $10 billion in assets, and a few large non-banks, which file through the CFPB",
     agencies: ["cfpb"],
-    fill: plotly.categorical[2],
+    fill: palette.categorical[2],
   },
   {
     key: "ncua",
     label: "Credit unions (NCUA)",
     gloss: "Credit unions under $10 billion in assets, supervised by the NCUA",
     agencies: ["ncua"],
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
 ];
 
@@ -79,8 +76,6 @@ export interface Lenders {
   readonly year: number;
   /** Lenders with at least MIN_ORIGINATIONS originations, largest first. */
   readonly lenders: readonly Lender[];
-  /** Every lender that filed that year, including those left out. */
-  readonly filed: number;
 }
 
 /**
@@ -146,7 +141,7 @@ order by originated desc`,
       purchase: { decided: r.purchase_decided, denied: r.purchase_denied },
     };
   });
-  return { year: latest.year, lenders, filed: latest.filers };
+  return { year: latest.year, lenders };
 }
 
 /** The middle value of a list (0 for none). */

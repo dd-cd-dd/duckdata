@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatPercent, formatSigned } from "../format";
   import Tip from "../Tip.svelte";
@@ -19,14 +20,14 @@
     active?: number | undefined;
   } = $props();
 
-  const M = { top: 8, right: 78, bottom: 22, left: 46 } as const;
+  const M = { top: 30, right: 84, bottom: 24, left: 34 } as const;
   // Every panel draws a basis point the same height, so a shorter range makes a shorter panel.
   const PX_PER_BP = 1.8;
-  const LABEL_GAP = 12;
-  const DRAW: Readonly<Record<Role, { width: number; opacity: number; order: number }>> = {
-    quiet: { width: 1.25, opacity: 0.5, order: 0 },
-    reference: { width: 1.75, opacity: 1, order: 1 },
-    lead: { width: 2, opacity: 1, order: 2 },
+  const LABEL_GAP = TEXT.markLabel + 2;
+  const DRAW: Readonly<Record<Role, { width: number; order: number }>> = {
+    quiet: { width: 2, order: 0 },
+    reference: { width: 1.5, order: 1 },
+    lead: { width: 2, order: 2 },
   };
   let width = $state(0);
   // Whether this panel holds the pointer or focus, so it alone shows the tooltip.
@@ -41,14 +42,12 @@
   );
   const ys = $derived(scaleLinear().domain(domain).range([plotH, 0]));
   const yTicks = $derived(
-    Array.from(
-      { length: Math.floor(domain[1] / 20) - Math.ceil(domain[0] / 20) + 1 },
-      (_, i) => (Math.ceil(domain[0] / 20) + i) * 20,
-    ),
+    Array.from({ length: (domain[1] - domain[0]) / 20 + 1 }, (_, i) => domain[0] + i * 20),
   );
+  // Every year, or every other where those would touch.
   const xTicks = $derived(
     quarters.flatMap((p, i) =>
-      p.quarter === 1 && (plotW >= 360 || p.year % 2 === 0) ? [{ year: p.year, i }] : [],
+      p.quarter === 1 && (plotW >= 360 || p.year % 2 === 1) ? [{ year: p.year, i }] : [],
     ),
   );
 
@@ -65,8 +64,8 @@
     return d;
   }
 
-  // Right-edge names at each line's last quarter, pushed apart to LABEL_GAP, then back up from the
-  // bottom.
+  // Right-edge names, each with its line's colour, at the line's last quarter, pushed apart to
+  // LABEL_GAP, then back up from the bottom.
   const labels = $derived.by(() => {
     const placed = panel.lines
       .map((line) => {
@@ -144,7 +143,7 @@
           ? undefined
           : `${formatQuarter(at.quarter)}: ${at.rows.map((r) => `${r.line.label} ${formatBp(r.spread)}`).join(", ")}`}
         tabindex="0"
-        class="block touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+        class="block touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         onpointermove={move}
         onpointerleave={() => {
           here = false;
@@ -157,63 +156,55 @@
         }}
       >
         <g transform="translate({M.left},{M.top})">
+          <text x={-M.left} y="-14" class="axis-title">Basis points</text>
           {#each yTicks as t (t)}
-            <line
-              x1={0}
-              x2={plotW}
-              y1={ys(t)}
-              y2={ys(t)}
-              stroke={t === 0 ? ink.axis : ink.hairline}
-            />
-            <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" font-size="11" fill={ink.secondary}
-              >{formatSigned(t)}{t === yTicks.at(-1) ? " bp" : ""}</text
+            <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+              >{formatSigned(t)}</text
             >
           {/each}
           {#each xTicks as t (t.year)}
-            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 4} stroke={ink.axis} />
-            <text
-              x={xs(t.i)}
-              y={plotH + 16}
-              text-anchor="middle"
-              font-size="11"
-              fill={ink.secondary}>{t.year}</text
-            >
+            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 6} stroke={ink.axis} />
+            <text x={xs(t.i)} y={plotH + 20} text-anchor="middle" class="tick">{t.year}</text>
           {/each}
-          {#if at !== undefined}
-            <line
-              x1={xs(at.i)}
-              x2={xs(at.i)}
-              y1={0}
-              y2={plotH}
-              stroke={ink.mixed}
-              stroke-dasharray={here ? undefined : "2 3"}
-            />
-          {/if}
-          <!-- Quiet lines underneath, lead lines on top. -->
-          {#each panel.lines.toSorted((a, b) => DRAW[a.role].order - DRAW[b.role].order) as line (line.id)}
-            <path
-              d={path(line.values)}
-              fill="none"
-              stroke={line.colour}
-              stroke-width={DRAW[line.role].width}
-              stroke-opacity={DRAW[line.role].opacity}
-              stroke-linejoin="round"
-            />
-          {/each}
-          {#if at !== undefined}
-            {#each at.rows as r (r.line.id)}
-              <circle
-                cx={xs(at.i)}
-                cy={ys(r.spread)}
-                r="3.5"
-                fill={r.line.colour}
-                stroke={ink.surface}
-                stroke-width="1.5"
+          <g>
+            {#each yTicks as t (t)}
+              <line
+                x1={0}
+                x2={plotW}
+                y1={ys(t)}
+                y2={ys(t)}
+                stroke={t === 0 ? ink.axis : ink.hairline}
               />
             {/each}
-          {/if}
+            {#if at !== undefined}
+              <line
+                x1={xs(at.i)}
+                x2={xs(at.i)}
+                y1={0}
+                y2={plotH}
+                stroke={ink.mixed}
+                stroke-dasharray={here ? undefined : "2 3"}
+              />
+            {/if}
+            <!-- Quiet lines underneath, lead lines on top. -->
+            {#each panel.lines.toSorted((a, b) => DRAW[a.role].order - DRAW[b.role].order) as line (line.id)}
+              <path
+                d={path(line.values)}
+                fill="none"
+                stroke={line.colour}
+                stroke-width={DRAW[line.role].width}
+                stroke-linejoin="round"
+              />
+            {/each}
+            {#if at !== undefined}
+              {#each at.rows as r (r.line.id)}
+                <circle cx={xs(at.i)} cy={ys(r.spread)} r="3.5" fill={r.line.colour} />
+              {/each}
+            {/if}
+          </g>
           {#each labels as l (l.line.id)}
-            <text x={plotW + 6} y={l.y} dy="0.32em" font-size="11" fill={ink.primary}
+            <circle cx={plotW + 10} cy={l.y} r="3.5" fill={l.line.colour} />
+            <text x={plotW + 18} y={l.y} dy="0.32em" class="mark-label" fill={ink.primary}
               >{l.line.label}</text
             >
           {/each}
@@ -222,7 +213,7 @@
       {#if at !== undefined && here}
         <Tip x={M.left + xs(at.i)} y={M.top + plotH / 2} {width} {height}>
           <p class="font-semibold">{formatQuarter(at.quarter)}</p>
-          <p class="text-[#666]">
+          <p class="text-secondary">
             Best-priced borrower {formatPercent(at.quarter.base)}
           </p>
           <table class="mt-1 w-full">
@@ -231,14 +222,14 @@
                 <tr>
                   <td class="pr-2 whitespace-nowrap">
                     <span class="inline-flex items-center gap-1.5">
-                      <span class="size-2 rounded-full" style:background={r.line.colour}></span>
+                      <span class="size-2.5 rounded-full" style:background={r.line.colour}></span>
                       {r.line.label}
                     </span>
                   </td>
                   <td class="text-right font-semibold whitespace-nowrap tabular-nums"
                     >{formatBp(r.spread)}</td
                   >
-                  <td class="pl-2 text-right whitespace-nowrap text-[#666] tabular-nums"
+                  <td class="pl-2 text-right whitespace-nowrap text-secondary tabular-nums"
                     >{formatPercent(r.rate)}</td
                   >
                 </tr>

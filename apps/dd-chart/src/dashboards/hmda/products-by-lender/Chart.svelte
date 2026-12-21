@@ -20,7 +20,6 @@
   const wide = $derived(width >= 640);
   const height = $derived(wide ? 480 : 420);
   const flows = $derived(layout(products, preset, { width, height, wide }));
-  const font = $derived(wide ? 12 : 11);
 
   // The pointer's or keyboard's mark, held as the key of a node or ribbon and looked up in the
   // current layout, so a change of cut never leaves a stale tooltip.
@@ -30,13 +29,13 @@
   const ribbon = (l: Link): number =>
     link !== undefined
       ? l === link
-        ? 0.85
-        : 0.12
+        ? 0.95
+        : 0.15
       : node !== undefined
         ? l.source === node || l.target === node
-          ? 0.85
-          : 0.12
-        : 0.5;
+          ? 0.95
+          : 0.15
+        : 0.75;
 
   const fill = (n: Node): string =>
     n.unknown
@@ -103,7 +102,7 @@
   const tipTop = (y: number): number => Math.max(4, Math.min(y - 24, height - 210));
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -137,8 +136,8 @@
           patternUnits="userSpaceOnUse"
           patternTransform="rotate(45)"
         >
-          <rect width="4" height="4" fill={ink.surface} />
-          <line x1="0" y1="0" x2="0" y2="4" stroke={ink.mixed} stroke-width="1.6" />
+          <rect width="4" height="4" fill={ink.light} />
+          <line x1="0" y1="0" x2="0" y2="4" stroke={ink.primary} stroke-width="1.6" />
         </pattern>
       </defs>
       {#key preset.key}
@@ -146,19 +145,22 @@
           {#each flows.heads as head (head.text)}
             <text
               x={head.x}
-              y={16}
+              y={12}
               text-anchor={head.anchor}
-              font-size="11"
-              fill={ink.secondary}
+              class="axis-title"
               pointer-events="none">{head.text}</text
             >
           {/each}
+          <!-- A thin gap parts the ribbons, but for those so thin that it would hide their colour. -->
           {#each flows.links as l (l.key)}
             <path
               role="presentation"
               d={l.d}
               fill={LENDER_KINDS[l.kind].fill}
               fill-opacity={ribbon(l)}
+              stroke={l.h < 2 ? LENDER_KINDS[l.kind].fill : ink.surface}
+              stroke-width="0.5"
+              stroke-opacity={ribbon(l)}
               onpointerenter={() => (at = l.key)}
             />
           {/each}
@@ -169,8 +171,8 @@
               width={BAR}
               height={Math.max(n.h, 1.5)}
               fill={fill(n)}
-              stroke={n.key === at ? ink.primary : n.unknown ? ink.secondary : "none"}
-              stroke-width={n.key === at ? 2 : 1}
+              stroke={n.key === at ? ink.primary : "none"}
+              stroke-width="2"
               pointer-events="none"
             />
             <rect
@@ -189,12 +191,8 @@
               y={l.y - ((l.rows - 1) * LINE) / 2}
               dy="0.32em"
               text-anchor={l.anchor}
-              font-size={font}
+              class="mark-label"
               fill={ink.primary}
-              paint-order="stroke"
-              stroke={ink.surface}
-              stroke-width="3"
-              stroke-linejoin="round"
               pointer-events="none"
             >
               {#each l.lines as line, i (i)}
@@ -202,7 +200,7 @@
               {/each}
               {#if l.count !== ""}
                 {#if l.inline}
-                  <tspan fill={ink.secondary} dx="6">{l.count}</tspan>
+                  <tspan fill={ink.tinted} dx="6">{l.count}</tspan>
                 {:else}
                   <tspan x={l.x} dy={LINE} fill={ink.secondary}>{l.count}</tspan>
                 {/if}
@@ -232,7 +230,7 @@
           { label: "Of all loans", value: pct(n.loans / products.loans) },
         ]}
       >
-        <p class="mb-1 max-w-72 whitespace-normal text-[#666]">{n.gloss}</p>
+        <p class="mb-1 max-w-72 whitespace-normal text-secondary">{n.gloss}</p>
         {#if n.column !== 0}
           <table>
             <tbody>
@@ -245,7 +243,7 @@
                     ></span>{LENDER_KINDS[kind].plural}
                   </td>
                   <td class="pr-2 text-right">{formatCompact(n.byKind[kind])}</td>
-                  <td class="text-right text-[#666]">{pct(n.byKind[kind] / n.loans)}</td>
+                  <td class="text-right text-secondary">{pct(n.byKind[kind] / n.loans)}</td>
                 </tr>
               {/each}
             </tbody>

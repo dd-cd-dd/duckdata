@@ -38,18 +38,8 @@ export interface Jobs {
   readonly series: Readonly<Record<Employer, Series>>;
   /** Spells of two months or more in which private employers had fewer jobs than a year before. */
   readonly downturns: readonly Spell[];
-  /** Private employers' steepest two-month fall. */
-  readonly cliff: Spell;
-  /** Local government's May-to-July change every year. */
-  readonly summers: readonly {
-    readonly may: number;
-    readonly jul: number;
-    readonly change: number;
-  }[];
   /** Federal government's highest month in each census year (years ending in 0). */
   readonly census: readonly number[];
-  /** Federal government's highest month in the last two years. */
-  readonly recent: number;
 }
 
 /** The total and the four ownership totals of the shared quarterly read, month by month. */
@@ -80,7 +70,6 @@ export async function loadJobs(): Promise<Jobs> {
   };
   const first = start * 3;
   const months = Array.from({ length }, (_, i) => first + i);
-  const at = (v: readonly number[], i: number) => v[i] ?? 0;
 
   const downturns: Spell[] = [];
   s.private.jobs.forEach((v, i) => {
@@ -89,27 +78,12 @@ export async function loadJobs(): Promise<Jobs> {
     if (last?.to === i - 1) downturns[downturns.length - 1] = { from: last.from, to: i };
     else downturns.push({ from: i, to: i });
   });
-  const cliff = s.private.jobs.reduce(
-    (best, v, i) =>
-      i >= 2 &&
-      at(s.private.jobs, i - 2) - v > at(s.private.jobs, best.from) - at(s.private.jobs, best.to)
-        ? { from: i - 2, to: i }
-        : best,
-    { from: 0, to: 0 },
-  );
-  const summers = months.flatMap((m, may) =>
-    m % 12 === 4 && may + 2 < length
-      ? [{ may, jul: may + 2, change: at(s.local.jobs, may + 2) / at(s.local.jobs, may) - 1 }]
-      : [],
-  );
   const census = months.flatMap((m, jan) => {
     if (m % 12 !== 0 || Math.floor(m / 12) % 10 !== 0 || jan + 11 >= length) return [];
     const year = s.federal.jobs.slice(jan, jan + 12);
     return [jan + year.indexOf(Math.max(...year))];
   });
-  if (summers.length === 0 || census.length === 0)
-    throw new Error("The series are too short to hold a May-to-July summer or a census year");
-  const tail = s.federal.jobs.slice(Math.max(0, length - 24));
+  if (census.length === 0) throw new Error("The series are too short to hold a census year");
   const preliminary = rows.filter((r) => r.preliminary).map((r) => (r.quarter - start) * 3);
   return {
     first,
@@ -117,9 +91,6 @@ export async function loadJobs(): Promise<Jobs> {
     preliminary: Math.min(length, ...preliminary),
     series: s,
     downturns: downturns.filter((d) => d.to > d.from),
-    cliff,
-    summers,
     census,
-    recent: length - tail.length + tail.indexOf(Math.max(...tail)),
   };
 }

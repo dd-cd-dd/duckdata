@@ -25,18 +25,10 @@ export interface Metro {
 export type Against = "fall" | "before";
 
 /**
- * Why a metro is named: the deepest fall; the one in the deepest-falling tenth now furthest ahead;
- * furthest ahead and furthest behind now; fastest growth before; the largest; and of the 20 largest,
+ * Why a metro is named: furthest ahead and furthest behind now; the largest; and of the 20 largest,
  * the one furthest below the line fitted on growth before.
  */
-export type Role =
-  | "deepest"
-  | "rebounded"
-  | "ahead"
-  | "behind"
-  | "fastest"
-  | "largest"
-  | "offTrend";
+export type Role = "ahead" | "behind" | "largest" | "offTrend";
 
 export interface Shock {
   /** The 387 U.S. metros, largest first (so the small ones draw on top). */
@@ -45,7 +37,7 @@ export interface Shock {
   readonly latest: Month;
   /** Least-squares lines of `since` on each x measure. */
   readonly fits: Readonly<Record<Against, Fit>>;
-  /** Metros named on the plot and in the caption, one for each role. */
+  /** Metros named on the plot, one for each role. */
   readonly named: Readonly<Record<Role, Metro>>;
 }
 
@@ -104,14 +96,10 @@ order by feb desc, code`,
   // `metros` is not empty, so neither is any slice of it and reduce always has a first element.
   const top = (key: (m: Metro) => number, among: readonly Metro[] = metros): Metro =>
     among.reduce((a, b) => (key(b) > key(a) ? b : a));
-  const deep = metros.toSorted((a, b) => a.fall - b.fall).slice(0, Math.ceil(metros.length / 10));
   const { slope, intercept } = fits.before;
   const named: Readonly<Record<Role, Metro>> = {
-    deepest: top((m) => -m.fall),
-    rebounded: top((m) => m.since, deep),
     ahead: top((m) => m.since),
     behind: top((m) => -m.since),
-    fastest: top((m) => m.before),
     largest: top((m) => m.jobs),
     offTrend: top((m) => intercept + slope * m.before - m.since, metros.slice(0, 20)),
   };

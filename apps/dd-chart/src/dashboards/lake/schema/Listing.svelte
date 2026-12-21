@@ -178,7 +178,7 @@
     active ? (dir === 1 ? "ascending" : "descending") : undefined;
   const glyph = (active: boolean, dir: 1 | -1) => (active ? (dir === 1 ? "▲" : "▼") : "");
   const rowTint = (key: string, selected: boolean) =>
-    selected ? "bg-[#ececec] font-medium" : key === subjectKey ? "bg-[#f5f5f5]" : "";
+    selected ? "bg-track font-medium" : key === subjectKey ? "bg-wash" : "";
 </script>
 
 <!-- Phones drop the bars, Files and Type so the rest fits without scrolling sideways. -->
@@ -204,12 +204,15 @@
       ]}
       {onclick}
     >
-      {label}<span class="w-2 text-[9px] text-[#666]" aria-hidden="true">{glyph(active, dir)}</span>
+      {label}<span class="w-2 text-[9px] text-secondary" aria-hidden="true"
+        >{glyph(active, dir)}</span
+      >
     </button>
   </th>
 {/snippet}
 
-{#snippet bar(value: number, max: number, fill: string)}
+<!-- Neutral: the source's colour is on the row's swatch, and one open table has only one source. -->
+{#snippet bar(value: number, max: number)}
   <span
     class="inline-block h-1 w-12 shrink-0 overflow-hidden rounded-full max-sm:hidden"
     style:background-color={INK.track}
@@ -217,7 +220,7 @@
     <span
       class="block h-full rounded-full"
       style:width="{max > 0 ? (value / max) * 100 : 0}%"
-      style:background-color={fill}
+      style:background-color={INK.mixed}
     ></span>
   </span>
 {/snippet}
@@ -230,7 +233,7 @@
     scope="col"
     class={[
       "py-1.5 text-left font-medium",
-      !silent && "lg:border-l lg:border-[#e7e7e7] lg:pr-2 lg:pl-4",
+      !silent && "lg:border-l lg:border-hairline lg:pr-2 lg:pl-4",
     ]}><span class={silent ? "sr-only" : "max-lg:hidden"}>Notes</span></th
   >
 {/snippet}
@@ -238,7 +241,7 @@
   <td
     class={[
       "py-1.5 align-top leading-snug",
-      !silent && "lg:border-l lg:border-[#e7e7e7] lg:pr-2 lg:pl-4",
+      !silent && "lg:border-l lg:border-hairline lg:pr-2 lg:pl-4",
     ]}
   >
     <span class="max-lg:hidden">{note}</span>
@@ -246,14 +249,14 @@
 {/snippet}
 {#snippet noteRow(note: string, span: number, tint: string)}
   {#if note !== ""}
-    <tr class={["border-b border-[#e7e7e7] lg:hidden", tint]}>
+    <tr class={["border-b border-hairline lg:hidden", tint]}>
       <td colspan={span} class="px-2 pb-1.5 text-[12.5px] leading-snug font-normal">{note}</td>
     </tr>
   {/if}
 {/snippet}
 {#snippet range(min: Stat, max: Stat)}
   {#each stat(min) === stat(max) ? [min] : [min, max] as s, i (i)}
-    <span class={["block truncate", s.kind === "none" && "text-[#666]"]} title={statTitle(s)}
+    <span class={["block truncate", s.kind === "none" && "text-secondary"]} title={statTitle(s)}
       >{stat(s)}</span
     >
   {/each}
@@ -269,12 +272,12 @@
             ? `Columns of ${at.id}`
             : `Tables in ${named(at)}`}
       </h3>
-      <span class="text-sm text-[#666]">
+      <span class="text-sm text-secondary">
         {at.level === "table" ? plural(count, "column") : plural(count, "table")}
       </span>
     </div>
     {#if silent && count > 0}
-      <p class="text-sm text-[#666]">
+      <p class="text-sm text-secondary">
         The catalog has no comments on {at.level === "table" ? "these columns" : "these tables"}.
       </p>
     {/if}
@@ -284,7 +287,6 @@
     <table class={[TABLE.table, "min-w-[26rem] table-fixed lg:min-w-0"]}>
       {#if at.level === "table"}
         {@const sort = columnSort}
-        {@const fill = at.paint.fill}
         <colgroup>
           <col class="w-10" />
           <col />
@@ -340,8 +342,8 @@
             {@const tint = rowTint(row.key, selected)}
             <tr
               class={[
-                "hover:bg-[#f5f5f5]",
-                c.comment === "" ? TABLE.row : "lg:border-b lg:border-[#e7e7e7]",
+                "hover:bg-wash",
+                c.comment === "" ? TABLE.row : "lg:border-b lg:border-hairline",
                 tint,
               ]}
               onpointerenter={() => {
@@ -351,7 +353,7 @@
                 onhighlight(undefined);
               }}
             >
-              <td class={[TABLE.num, "align-top text-[#666]"]}>{c.ordinal}</td>
+              <td class={[TABLE.num, "align-top text-secondary"]}>{c.ordinal}</td>
               <td class={[TABLE.td, "align-top"]}>
                 <span class="flex min-w-0 items-baseline gap-1.5">
                   <button
@@ -371,7 +373,7 @@
                   >
                   {#if c.partitionKey}
                     <span
-                      class="shrink-0 rounded bg-[#efefef] px-1 text-[10px] font-normal text-[#4d4d4d] uppercase"
+                      class="shrink-0 rounded bg-track px-1 text-[10px] font-normal text-tinted uppercase"
                       >partition</span
                     >
                   {/if}
@@ -380,11 +382,11 @@
               <td
                 class={[
                   TABLE.td,
-                  "truncate align-top font-mono text-[12px] text-[#666] max-sm:px-0",
+                  "truncate align-top font-mono text-[12px] text-secondary max-sm:px-0",
                 ]}
                 title={c.type}><span class="max-sm:hidden">{c.type}</span></td
               >
-              <td class={[TABLE.num, "align-top", !c.nullable && "text-[#666]"]}
+              <td class={[TABLE.num, "align-top", !c.nullable && "text-secondary"]}
                 >{nullShare(c, row.storage, storage, inlined)}</td
               >
               <td class={[TABLE.td, "align-top font-mono text-[12px]"]}
@@ -392,15 +394,15 @@
               >
               <td class={[TABLE.num, "align-top"]}>
                 {#if inlined}
-                  <span class="text-[#666]">inline in the catalog</span>
+                  <span class="text-secondary">inline in the catalog</span>
                 {:else if storage.state === "loading"}
                   …
                 {:else if row.storage === undefined}
-                  <span class="text-[#666]">—</span>
+                  <span class="text-secondary">—</span>
                 {:else}
                   <span class="inline-flex items-center gap-2">
                     {formatBytes(row.storage.bytes)}
-                    {@render bar(row.storage.bytes, maxColumnBytes, fill)}
+                    {@render bar(row.storage.bytes, maxColumnBytes)}
                   </span>
                 {/if}
               </td>
@@ -470,8 +472,8 @@
             {@const tint = rowTint(row.key, false)}
             <tr
               class={[
-                "hover:bg-[#f5f5f5]",
-                t.comment.headline === "" ? TABLE.row : "lg:border-b lg:border-[#e7e7e7]",
+                "hover:bg-wash",
+                t.comment.headline === "" ? TABLE.row : "lg:border-b lg:border-hairline",
                 tint,
               ]}
               onpointerenter={() => {
@@ -496,7 +498,7 @@
                     }}
                     onblur={() => {
                       onhighlight(undefined);
-                    }}><span class="text-[#666]">{row.rel}</span>{t.name}</button
+                    }}><span class="text-secondary">{row.rel}</span>{t.name}</button
                   >
                 </span>
               </td>
@@ -504,11 +506,11 @@
               <td class={[TABLE.num, "align-top"]}>{formatCount(t.totals.rows)}</td>
               <td class={[TABLE.num, "align-top"]}>
                 {#if t.totals.files === 0}
-                  <span class="text-[#666]">inline in the catalog</span>
+                  <span class="text-secondary">inline in the catalog</span>
                 {:else if tableBars}
                   <span class="inline-flex items-center gap-2">
                     {formatBytes(t.totals.bytes)}
-                    {@render bar(t.totals.bytes, maxTableBytes, t.paint.fill)}
+                    {@render bar(t.totals.bytes, maxTableBytes)}
                   </span>
                 {:else}
                   {formatBytes(t.totals.bytes)}
@@ -527,15 +529,15 @@
   </div>
 
   {#if pages > 1}
-    <nav aria-label="Listing pages" class="flex items-center justify-end gap-2 text-sm">
-      <span class="mr-2 text-[#666] tabular-nums">
+    <nav aria-label="Listing pages" class="flex flex-wrap items-center justify-end gap-2 text-sm">
+      <span class="mr-2 text-secondary tabular-nums">
         {formatCount(page * PAGE + 1)}–{formatCount(Math.min(count, page * PAGE + PAGE))} of {formatCount(
           count,
         )}
       </span>
       <button
         type="button"
-        class="cursor-pointer rounded border border-[#c2c2c2] px-2 py-0.5 hover:bg-[#f5f5f5] disabled:cursor-default disabled:border-[#e7e7e7] disabled:text-[#c2c2c2] disabled:hover:bg-transparent"
+        class="cursor-pointer rounded border border-axis px-2 py-0.5 hover:bg-wash disabled:cursor-default disabled:border-hairline disabled:text-axis disabled:hover:bg-transparent"
         disabled={page === 0}
         onclick={() => {
           turn(page - 1);
@@ -547,7 +549,7 @@
             type="button"
             class={[
               "min-w-7 cursor-pointer rounded px-1.5 py-0.5 tabular-nums",
-              i === page ? "bg-[#191919] text-white" : "hover:bg-[#f5f5f5]",
+              i === page ? "bg-ink text-surface" : "hover:bg-wash",
             ]}
             aria-current={i === page ? "page" : undefined}
             onclick={() => {
@@ -558,7 +560,7 @@
       {/if}
       <button
         type="button"
-        class="cursor-pointer rounded border border-[#c2c2c2] px-2 py-0.5 hover:bg-[#f5f5f5] disabled:cursor-default disabled:border-[#e7e7e7] disabled:text-[#c2c2c2] disabled:hover:bg-transparent"
+        class="cursor-pointer rounded border border-axis px-2 py-0.5 hover:bg-wash disabled:cursor-default disabled:border-hairline disabled:text-axis disabled:hover:bg-transparent"
         disabled={page >= pages - 1}
         onclick={() => {
           turn(page + 1);

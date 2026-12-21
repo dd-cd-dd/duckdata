@@ -21,12 +21,12 @@
   }
 </script>
 
-<div class="flex flex-wrap gap-0.5 text-xs {layout}" role="group" aria-label={label}>
+<div class="font-chart flex flex-wrap gap-0.5 text-xs {layout}" role="group" aria-label={label}>
   {#each items as item (item.id)}
     <button
       type="button"
       aria-pressed={pinned === item.id}
-      class="inline-flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-0.5 text-left hover:bg-[#f5f5f5] aria-pressed:bg-[#ececec]"
+      class="inline-flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-0.5 text-left hover:bg-wash aria-pressed:bg-track"
       onclick={() => {
         set(pinned === item.id ? "" : item.id, peeked);
       }}

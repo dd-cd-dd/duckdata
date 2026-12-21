@@ -1,6 +1,6 @@
 import type { Float64, Int32 } from "apache-arrow";
 import { fetched } from "../../access";
-import { ink, plotly } from "../../palette";
+import { palette } from "../../palette";
 import { formatPercent } from "./format";
 
 // What more than one chart shares: the years the lake holds, read once per page from the filers
@@ -67,9 +67,9 @@ export const isAgency = (value: string): value is Agency => value in AGENCIES;
 
 /**
  * What a lender is, as far as the filing can tell: filers carry no bank or non-bank flag, so it is
- * derived from the supervisor and the name (kindSql). Colours as the business-models chart gives
- * its supervisor groups: red for the non-bank mortgage companies, blue for credit unions, grey for
- * banks. In LENDER_KINDS order everywhere: the order the two context charts stack them in.
+ * derived from the supervisor and the name (kindSql). One colour each in every chart that names
+ * them: green for the non-banks, orange for banks, blue for credit unions. In LENDER_KINDS order
+ * everywhere: the order the two context charts stack them in.
  */
 export type LenderKind = "nonbank" | "bank" | "credit_union";
 
@@ -89,27 +89,23 @@ export const LENDER_KINDS: Readonly<
     plural: "Non-bank lenders",
     gloss:
       "Mortgage companies and other lenders that take no deposits, including those a bank owns",
-    fill: plotly.categorical[1],
+    fill: palette.categorical[4],
   },
   bank: {
     label: "Bank",
     plural: "Banks",
     gloss: "Banks, savings banks and thrifts, of every size",
-    fill: ink.mixed,
+    fill: palette.categorical[1],
   },
   credit_union: {
     label: "Credit union",
     plural: "Credit unions",
     gloss: "Credit unions, of every size",
-    fill: plotly.categorical[0],
+    fill: palette.categorical[0],
   },
 };
 export const LENDER_KIND_ORDER: readonly LenderKind[] = ["nonbank", "bank", "credit_union"];
 export const isLenderKind = (value: string): value is LenderKind => value in LENDER_KINDS;
-
-/** How the lender type is derived, for a chart's small print. */
-export const LENDER_KIND_NOTE =
-  "Lender type is derived from the filer's federal supervisor and its name: the NCUA supervises credit unions and HUD mostly non-bank mortgage companies, but the CFPB supervises the largest lenders of every kind, so for those, for the few bank-owned mortgage companies under a bank regulator and for the few dozen small credit unions under HUD, the name decides.";
 
 /**
  * The SQL for a filer's LenderKind from its agency and respondent_name columns (pass them as the

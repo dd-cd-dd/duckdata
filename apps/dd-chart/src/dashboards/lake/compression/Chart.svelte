@@ -3,7 +3,7 @@
   import { Chart } from "layerchart";
   import { scaleLog } from "d3-scale";
   import { focus } from "../focus.svelte";
-  import { decades, formatBytesShort } from "../format";
+  import { formatBytesShort, logTicks } from "../format";
   import { relative, type SchemaNode } from "../hierarchy";
   import { INK } from "../palette";
   import { labelWidth } from "./layout";
@@ -12,7 +12,6 @@
     MIN_RADIUS,
     bubbleRadius,
     floorBytes,
-    labelDetail,
     type CompressionPoint,
     type LakeTotals,
     type Mode,
@@ -41,7 +40,7 @@
   const drawn = $derived(points.toSorted((a, b) => b.bytes - a.bytes));
   const maxBytes = $derived(drawn[0]?.bytes ?? 1);
   const minBytes = $derived(drawn.at(-1)?.bytes ?? 1);
-  const padding = { left: 84, right: 16, top: 16, bottom: 44 };
+  const padding = { left: 44, right: 16, top: 36, bottom: 48 };
   let frameWidth = $state(0);
   const plotWidth = $derived(frameWidth - padding.left - padding.right);
   // The x domain leaves room right of the largest bubble (at most a quarter of the plot) for the
@@ -54,7 +53,7 @@
         ? 0
         : bubbleRadius(p.bytes, maxBytes, plotWidth) +
           8 +
-          Math.max(labelWidth(relative(p.key, scope.id), 600), labelWidth(labelDetail(p), 400));
+          labelWidth(relative(p.key, scope.id), 600);
     const right = Math.min(plotWidth / 4, Math.max(room(drawn[0]), room(drawn[1])));
     const left = mode === "dataset" ? Math.min(plotWidth / 4, room(drawn.at(-1))) : 0;
     const [lo, hi] = [Math.log10(minBytes), Math.log10(maxBytes)];
@@ -66,8 +65,15 @@
       : [10 ** from, 10 ** (from + ((hi - from) * plotWidth) / (plotWidth - right))];
   });
   const yDomain = $derived<[number, number]>([Math.min(0, ...points.map((p) => p.saved)), 1]);
-  // Decades up to the largest size: none out in the labels' headroom, where no bubble can be.
-  const xTicks = $derived(decades(...xDomain).filter((t) => t >= xDomain[0] && t <= maxBytes));
+  // Up to the largest size: none out in the labels' headroom, where no bubble can be.
+  const xTicks = $derived(
+    logTicks(
+      [xDomain[0], maxBytes],
+      (plotWidth * Math.log10(maxBytes / xDomain[0])) / Math.log10(xDomain[1] / xDomain[0]),
+      [10, 100, 1000],
+      [1, 10, 100],
+    ),
+  );
   const radius = (bytes: number) => bubbleRadius(bytes, maxBytes, plotWidth);
   // Everything at or under `floor` is drawn at the smallest size, so the key shows that dot with
   // its threshold, then whichever of 1 GB and 10 GB are drawn larger than it.
@@ -76,7 +82,7 @@
 </script>
 
 <!-- At least as tall as its 10 GB size circle, so the loading placeholder can reserve its height. -->
-<div class="flex min-h-[58px] flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+<div class="font-chart flex min-h-[58px] flex-wrap items-center gap-x-2 gap-y-1 tick">
   <svg width={2 * MIN_RADIUS + 2} height={2 * MIN_RADIUS + 2} aria-hidden="true">
     <circle
       cx={MIN_RADIUS + 1}
@@ -106,12 +112,12 @@
     </svg>
     <span>{formatBytesShort(bytes)}</span>
   {/each}
-  <span class="ml-2 text-[#666]">area = on-disk size</span>
+  <span class="ml-2">area = on-disk size</span>
 </div>
 
 <div
   bind:clientWidth={frameWidth}
-  class="relative h-[400px] cursor-pointer outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[#191919] sm:h-[480px]"
+  class="font-chart relative h-[400px] cursor-pointer outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink sm:h-[480px]"
 >
   <!-- Kept across focus changes, so the keyboard slider keeps its focus through a drill-down; Plot
        moves the step and tooltip to the new bubbles. -->

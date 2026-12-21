@@ -2,7 +2,7 @@
   // One supersector: every unit's change in share since the first year, the 50 states and DC in
   // black, the chosen unit in blue. The pointer picks the nearest line at its year.
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
@@ -34,8 +34,8 @@
   } = $props();
 
   const HEIGHT = 170;
-  const pad = { top: 6, right: 24, bottom: 18, left: 46 };
-  const BLUE = plotly.categorical[0];
+  const pad = { top: 6, right: 24, bottom: 20, left: 30 };
+  const BLUE = palette.categorical[0];
   let width = $state(0);
   const xs = $derived(
     scaleLinear()
@@ -47,17 +47,18 @@
       .domain([domain[0], domain[1]])
       .range([HEIGHT - pad.bottom, pad.top]),
   );
+  /** Every 10 points. */
   const yTicks = $derived(
     Array.from(
-      { length: Math.floor(domain[1] * 20) - Math.ceil(domain[0] * 20) + 1 },
-      (_, i) => (Math.ceil(domain[0] * 20) + i) / 20,
+      { length: Math.floor(domain[1] * 10) - Math.ceil(domain[0] * 10) + 1 },
+      (_, i) => (Math.ceil(domain[0] * 10) + i) / 10,
     ),
   );
+  /** Every 10 years, or 20 where the panel is too narrow to tell 10 apart. */
   const xTicks = $derived(
-    [
-      firstYear,
-      ...Array.from({ length: 10 }, (_, i) => Math.ceil(firstYear / 10) * 10 + 10 * i),
-    ].filter((y, i, all) => y <= lastYear - 4 && all.indexOf(y) === i),
+    Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i).filter(
+      (y) => (y - 1990) % (width < 200 ? 20 : 10) === 0,
+    ),
   );
   const path = (l: Line): string =>
     l.points
@@ -66,9 +67,6 @@
           `${i === 0 ? "M" : "L"}${xs(p.year).toFixed(1)},${ys(p.share - l.first).toFixed(1)}`,
       )
       .join("");
-  const byChange = $derived(panel.lines.toSorted((a, b) => b.last - b.first - (a.last - a.first)));
-  // The two units that went furthest each way are labelled without asking.
-  const extremes = $derived([byChange[0], byChange.at(-1)].filter((l) => l !== undefined));
   const traced = $derived(
     chosen === undefined
       ? undefined
@@ -105,15 +103,7 @@
 </script>
 
 <figure class="m-0 min-w-0">
-  <figcaption class="mb-0.5 pl-[46px]">
-    <span class="block truncate text-[13px] font-medium">{panel.name}</span>
-    <span class="block text-xs text-[#666] tabular-nums"
-      >{formatPercent(panel.nation.first)} → {formatPercent(panel.nation.last)} · {panel.nation
-        .last >= panel.nation.first
-        ? `rose in ${String(panel.rose)}`
-        : `fell in ${String(panel.lines.length - panel.rose)}`} of {panel.lines.length}</span
-    >
-  </figcaption>
+  <figcaption class="axis-title mb-0.5 pl-[30px] leading-tight">{panel.name}</figcaption>
   <!-- The pointer traces and a click pins; the state menu above is the keyboard's way in. -->
   <div
     bind:clientWidth={width}
@@ -146,27 +136,13 @@
             stroke={t === 0 ? ink.mixed : ink.hairline}
           />
           {#if yLabels}
-            <text
-              x={pad.left - 4}
-              y={ys(t)}
-              dy="0.32em"
-              text-anchor="end"
-              font-size="10"
-              fill={ink.secondary}
-              >{t > 0 ? "+" : t < 0 ? "−" : ""}{Math.abs(Math.round(t * 100))}{t === yTicks.at(-1)
-                ? " pts"
-                : ""}</text
+            <text x={pad.left - 4} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+              >{t > 0 ? "+" : t < 0 ? "−" : ""}{Math.abs(Math.round(t * 100))}</text
             >
           {/if}
         {/each}
         {#each xTicks as t (t)}
-          <text
-            x={xs(t)}
-            y={HEIGHT - 4}
-            text-anchor={t === firstYear ? "start" : "middle"}
-            font-size="10"
-            fill={ink.secondary}>{t}</text
-          >
+          <text x={xs(t)} y={HEIGHT - 4} text-anchor="middle" class="tick">{t}</text>
         {/each}
         {#if pointer}
           <line
@@ -181,31 +157,18 @@
           {#each panel.lines as l (l.unit.fips)}
             <path d={path(l)} stroke={ink.axis} stroke-width="1" opacity="0.7" />
           {/each}
-          {#each extremes as l (l.unit.fips)}
-            <path d={path(l)} stroke={ink.mixed} stroke-width="1.25" />
-          {/each}
           <path d={path(panel.nation)} stroke={ink.primary} stroke-width="2" />
           {#if traced && traced !== panel.nation}
-            <path d={path(traced)} stroke={ink.surface} stroke-width="4" />
-            <path d={path(traced)} stroke={BLUE} stroke-width="2" />
+            <path d={path(traced)} stroke={BLUE} stroke-width="2.5" />
           {/if}
         </g>
-        {#each extremes.filter((l) => traced === undefined || (l !== traced && Math.abs(ys(l.last - l.first) - ys(traced.last - traced.first)) > 10)) as l (l.unit.fips)}
-          <text
-            x={width - pad.right + 3}
-            y={ys(l.last - l.first)}
-            dy="0.32em"
-            font-size="10"
-            fill={ink.secondary}>{l.unit.postal}</text
-          >
-        {/each}
         {#if traced}
           {@const p = pointer ? at(traced, pointer.year) : undefined}
           <text
             x={width - pad.right + 3}
             y={ys(traced.last - traced.first)}
             dy="0.32em"
-            font-size="10"
+            class="mark-label"
             font-weight="600"
             fill={ink.primary}>{traced.unit.postal}</text
           >
@@ -215,8 +178,6 @@
               cy={ys(p.share - traced.first)}
               r="3.5"
               fill={traced === panel.nation ? ink.primary : BLUE}
-              stroke={ink.surface}
-              stroke-width="1.5"
             />
           {/if}
         {/if}
@@ -251,7 +212,7 @@
         ]}
       >
         {#if tipLine.filled}
-          <p class="mt-1 text-[#666]">Early years are the total less the other nine sectors.</p>
+          <p class="mt-1 text-secondary">Early years are the total less the other nine sectors.</p>
         {/if}
       </Tip>
     {/if}

@@ -2,7 +2,8 @@
   import type { Snippet } from "svelte";
   import Loaded from "./Loaded.svelte";
 
-  // Every section: a title, a deck saying how to read it, its controls, then what its read draws.
+  // Every section: one figure, with a title, a deck saying what data it shows, its controls, the
+  // chart its read draws, then the table.
   let {
     title,
     deck,
@@ -11,6 +12,7 @@
     height,
     controls,
     children,
+    table,
   }: {
     title: string;
     deck: string;
@@ -19,14 +21,18 @@
     height: string;
     controls?: Snippet;
     children: Snippet<[T]>;
+    table?: Snippet<[T]>;
   } = $props();
 </script>
 
-<section class="space-y-3">
-  <header>
-    <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-[#666]">{deck}</p>
-  </header>
-  {@render controls?.()}
-  <Loaded {load} {what} {height} {children} />
+<section class="figure space-y-3">
+  <Loaded {load} {what} {height} {children} {table}>
+    {#snippet head()}
+      <header>
+        <h2 class="text-lg font-semibold">{title}</h2>
+        <p class="text-sm text-secondary">{deck}</p>
+      </header>
+      {@render controls?.()}
+    {/snippet}
+  </Loaded>
 </section>

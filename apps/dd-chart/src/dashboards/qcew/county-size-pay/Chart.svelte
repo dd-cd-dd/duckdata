@@ -9,7 +9,6 @@
     formatDollarsShort,
     formatPercent,
   } from "../format";
-  import { textWidth } from "../text";
   import Tip from "../Tip.svelte";
   import { COLOURS, NOTES, histogram, type Bin, type County, type Places } from "./load";
 
@@ -28,8 +27,7 @@
   const M = 56;
   const MS = 72;
   const G = 6;
-  const pad = { top: 4, right: 8, bottom: 40, left: 52 } as const;
-  const FONT = 12;
+  const pad = { top: 4, right: 8, bottom: 44, left: 48 } as const;
   const plot = $derived({
     left: pad.left,
     right: Math.max(pad.left + 1, width - pad.right - MS - G),
@@ -53,26 +51,19 @@
   const within = (ticks: readonly number[], [a, b]: number[]) =>
     ticks.filter((t) => t >= (a ?? 0) && t <= (b ?? 0));
   const xTicks = $derived(within([100, 1e3, 1e4, 1e5, 1e6], x.domain()));
-  const yTicks = $derived(within([30e3, 40e3, 50e3, 60e3, 80e3, 100e3, 150e3, 200e3], y.domain()));
+  const yTicks = $derived(within([25e3, 50e3, 100e3, 200e3], y.domain()));
   const big = (c: County): boolean => c.rank <= places.half;
   const dots = $derived(counties.map((c) => ({ c, cx: x(c.jobs), cy: y(c.pay), big: big(c) })));
   const fitAt = (jobs: number): number =>
     Math.exp(places.fit.intercept + places.fit.slope * Math.log(jobs));
   const usY = $derived(y(places.us.pay));
-  // The trend's label sits under the line, starting at three times the smallest county's jobs.
-  const trend = $derived({
-    x: x(lo * 3),
-    y: y(fitAt(lo * 3)) + 18,
-    text: `trend: ${formatChange(2 ** places.fit.slope - 1)} pay per doubling of jobs`,
-  });
-
   // The margins: a quarter decade of jobs and a sixteenth of a decade of pay (15%) per bin.
   const top = $derived(histogram(places, (c) => c.jobs, 0.25));
   const side = $derived(histogram(places, (c) => c.pay, 1 / 16));
   /** A margin bar's depth in px. */
   const depth = (share: number, max: number, room = M): number => (share / max) * (room - 4);
-  /** The counties' outline along the top margin, as a step path over the bins. */
-  const topOutline = $derived(
+  /** The counties' line along the top margin, as a step path over the bins. */
+  const topLine = $derived(
     top.bins
       .map((b, i) => {
         const yy = pad.top + M - depth(b.counties, top.max);
@@ -80,7 +71,7 @@
       })
       .join("") + `V${String(pad.top + M)}`,
   );
-  const sideOutline = $derived(
+  const sideLine = $derived(
     side.bins
       .map((b, i) => {
         const xx = plot.right + G + depth(b.counties, side.max, MS);
@@ -88,71 +79,6 @@
       })
       .join("") + `H${String(plot.right + G)}`,
   );
-  // The busiest bin of each series in the top margin, for its direct label.
-  const peak = (key: (b: Bin) => number) => top.bins.reduce((a, b) => (key(b) > key(a) ? b : a));
-
-  /**
-   * The labelled counties: the most jobs, the highest and lowest pay, the big county furthest
-   * below the line, then the noted outliers. Each takes the first of four spots beside its dot
-   * that stays in the plot and clear of the labels already placed.
-   */
-  const labels = $derived.by(() => {
-    const byPay = counties.toSorted((a, b) => b.pay - a.pay);
-    const cheapBig = counties
-      .slice(0, places.half)
-      .toSorted((a, b) => a.vsFit - b.vsFit)
-      .at(0);
-    const picks = [
-      counties[0],
-      byPay[0],
-      byPay.at(-1),
-      cheapBig,
-      ...[...NOTES.keys()].map((code) => counties.find((c) => c.code === code)),
-    ].filter((c, i, all): c is County => c !== undefined && all.indexOf(c) === i);
-    // The reference labels are placed first.
-    const taken: { x0: number; y0: number; x1: number; y1: number }[] = [
-      { x0: plot.left, y0: usY - 18, x1: plot.left + 150, y1: usY },
-      { x0: plot.left, y0: plot.top, x1: plot.left + 190, y1: plot.top + 16 },
-      {
-        x0: trend.x - 2,
-        y0: trend.y - FONT,
-        x1: trend.x + textWidth(trend.text, FONT) + 2,
-        y1: trend.y + 3,
-      },
-    ];
-    const clear = (b: (typeof taken)[number]) =>
-      b.x0 >= plot.left &&
-      b.x1 <= plot.right &&
-      b.y0 >= plot.top &&
-      b.y1 <= plot.bottom &&
-      taken.every((t) => b.x1 < t.x0 || b.x0 > t.x1 || b.y1 < t.y0 || b.y0 > t.y1);
-    return picks.flatMap((c) => {
-      const note = NOTES.get(c.code);
-      const text = note === undefined ? c.short : `${c.short} · ${note}`;
-      const w = textWidth(text, FONT);
-      const [cx, cy] = [x(c.jobs), y(c.pay)];
-      const spots = [
-        { x: cx + 6, y: cy + 4, anchor: "start" },
-        { x: cx - 6, y: cy + 4, anchor: "end" },
-        { x: cx, y: cy - 9, anchor: "middle" },
-        { x: cx, y: cy + 17, anchor: "middle" },
-        { x: cx + 4, y: cy - 8, anchor: "start" },
-        { x: cx - 4, y: cy - 8, anchor: "end" },
-        { x: cx + 4, y: cy + 16, anchor: "start" },
-        { x: cx - 4, y: cy + 16, anchor: "end" },
-      ] as const;
-      for (const s of spots) {
-        const x0 = s.anchor === "start" ? s.x : s.anchor === "end" ? s.x - w : s.x - w / 2;
-        const box = { x0: x0 - 2, y0: s.y - FONT, x1: x0 + w + 2, y1: s.y + 3 };
-        if (clear(box)) {
-          taken.push(box);
-          return [{ c, text, ...s }];
-        }
-      }
-      return [];
-    });
-  });
-
   let svg = $state<SVGSVGElement>();
   /** What the pointer or keyboard is on: a county's dot, or a bin of the jobs or the pay margin. */
   let active = $state<
@@ -206,22 +132,8 @@
   }
 </script>
 
-{#snippet halo(tx: number, ty: number, text: string, anchor: "start" | "middle" | "end" = "start")}
-  <text
-    x={tx}
-    y={ty}
-    text-anchor={anchor}
-    paint-order="stroke"
-    stroke={ink.surface}
-    stroke-width="3"
-    stroke-linejoin="round">{text}</text
-  >
-{/snippet}
-
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
-    {@const jobsPeak = peak((b) => b.big + b.rest)}
-    {@const countyPeak = peak((b) => b.counties)}
     <svg
       bind:this={svg}
       {width}
@@ -237,27 +149,30 @@
       aria-valuetext={at
         ? `${at.c.name}: ${formatCount(at.c.jobs)} jobs, ${formatDollars(at.c.pay)} average pay`
         : "none selected"}
-      class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+      class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       onpointermove={pick}
       onpointerleave={() => (active = undefined)}
       onkeydown={step}
       onblur={() => (active = undefined)}
     >
-      <g font-size="11" fill={ink.secondary}>
-        {#each xTicks as t (t)}
-          <line x1={x(t)} x2={x(t)} y1={plot.top} y2={plot.bottom} stroke={ink.hairline} />
-          <text x={x(t)} y={plot.bottom + 16} text-anchor="middle">{formatCompactShort(t)}</text>
-        {/each}
-        {#each yTicks as t (t)}
-          <line x1={plot.left} x2={plot.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
-          <text x={plot.left - 6} y={y(t) + 4} text-anchor="end">{formatDollarsShort(t)}</text>
-        {/each}
-        <line x1={plot.left} x2={plot.right} y1={plot.bottom} y2={plot.bottom} stroke={ink.axis} />
-        <text x={plot.right} y={height - 6} text-anchor="end">Jobs in the county (log scale) →</text
+      {#each xTicks as t (t)}
+        <line x1={x(t)} x2={x(t)} y1={plot.top} y2={plot.bottom} stroke={ink.hairline} />
+        <text x={x(t)} y={plot.bottom + 16} text-anchor="middle" class="tick"
+          >{formatCompactShort(t)}</text
         >
-      </g>
+      {/each}
+      {#each yTicks as t (t)}
+        <line x1={plot.left} x2={plot.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
+        <text x={plot.left - 6} y={y(t) + 4} text-anchor="end" class="tick"
+          >{formatDollarsShort(t)}</text
+        >
+      {/each}
+      <line x1={plot.left} x2={plot.right} y1={plot.bottom} y2={plot.bottom} stroke={ink.axis} />
+      <text x={plot.right} y={height - 6} text-anchor="end" class="axis-title"
+        >Jobs in the county</text
+      >
 
-      <!-- Margins: jobs as bars, counties as a grey outline over them. -->
+      <!-- Margins: jobs as bars, counties as a black line over them. -->
       <g pointer-events="none">
         {#each top.bins as b (b.lo)}
           {@const w = Math.max(0, x(b.hi) - x(b.lo) - 1)}
@@ -267,7 +182,6 @@
             width={w}
             height={depth(b.rest, top.max)}
             fill={COLOURS.rest}
-            fill-opacity="0.85"
           />
           <rect
             x={x(b.lo) + 0.5}
@@ -275,7 +189,6 @@
             width={w}
             height={depth(b.big, top.max)}
             fill={COLOURS.big}
-            fill-opacity="0.85"
           />
         {/each}
         {#each side.bins as b (b.lo)}
@@ -286,7 +199,6 @@
             width={depth(b.rest, side.max, MS)}
             height={h}
             fill={COLOURS.rest}
-            fill-opacity="0.85"
           />
           <rect
             x={plot.right + G + depth(b.rest, side.max, MS)}
@@ -294,11 +206,10 @@
             width={depth(b.big, side.max, MS)}
             height={h}
             fill={COLOURS.big}
-            fill-opacity="0.85"
           />
         {/each}
-        <path d={topOutline} fill="none" stroke={ink.tinted} stroke-width="1.5" />
-        <path d={sideOutline} fill="none" stroke={ink.tinted} stroke-width="1.5" />
+        <path d={topLine} fill="none" stroke={ink.tinted} stroke-width="1.5" />
+        <path d={sideLine} fill="none" stroke={ink.tinted} stroke-width="1.5" />
         {#if active?.kind === "jobs"}
           <rect
             x={x(active.bin.lo)}
@@ -326,19 +237,6 @@
           y2={plot.bottom}
           stroke={ink.axis}
         />
-        <g font-size="11" fill={ink.secondary}>
-          {@render halo(
-            x(countyPeak.lo) - 4,
-            pad.top + M - depth(countyPeak.counties, top.max) + 10,
-            "counties",
-            "end",
-          )}
-          {@render halo(
-            x(jobsPeak.hi) + 4,
-            pad.top + M - depth(jobsPeak.big + jobsPeak.rest, top.max) + 10,
-            "jobs",
-          )}
-        </g>
       </g>
 
       <line x1={plot.left} x2={plot.right} y1={usY} y2={usY} stroke={ink.mixed} stroke-width="1" />
@@ -349,7 +247,8 @@
             cy={d.cy}
             r={d.big ? 3.5 : 2.5}
             fill={d.big ? COLOURS.big : COLOURS.rest}
-            fill-opacity={d.big ? 0.85 : 0.5}
+            stroke={ink.surface}
+            stroke-width={d.big ? 0.5 : 0.3}
           />
         {/each}
       </g>
@@ -367,15 +266,15 @@
         stroke-width="2"
         stroke-linecap="round"
       />
-      <g font-size={FONT} fill={ink.primary} pointer-events="none">
-        {@render halo(plot.left + 4, usY - 5, `US average ${formatDollars(places.us.pay)}`)}
-        <g fill={ink.secondary} font-size="11">
-          {@render halo(plot.left + 4, plot.top + 11, "↑ Average pay per job (log scale)")}
-        </g>
-        {@render halo(trend.x, trend.y, trend.text)}
-        {#each labels as l (l.c.code)}
-          {@render halo(l.x, l.y, l.text, l.anchor)}
-        {/each}
+      <g
+        stroke={ink.surface}
+        stroke-width="3"
+        stroke-linejoin="round"
+        paint-order="stroke"
+        pointer-events="none"
+      >
+        <text x={plot.left + 6} y={usY - 5} class="mark-label" fill={ink.primary}>US average</text>
+        <text x={plot.left + 6} y={plot.top + 14} class="axis-title">Average pay per job</text>
       </g>
       {#if at}
         <circle

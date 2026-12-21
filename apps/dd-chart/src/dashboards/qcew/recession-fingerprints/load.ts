@@ -2,7 +2,7 @@ import { SECTORS, loadQuarterly } from "../data";
 import { formatQuarter, formatYears } from "../format";
 
 /** Changes that are bookkeeping, not jobs, left undrawn: a sector's quarters, and why. */
-export const ARTIFACTS: readonly {
+const ARTIFACTS: readonly {
   readonly codes: readonly string[];
   readonly quarters: readonly string[];
   readonly why: string;
@@ -60,12 +60,6 @@ export interface Fingerprints {
   readonly breadth: readonly { readonly shrank: number; readonly of: number }[];
   /** Runs of two quarters or more in which private jobs were below the same quarter a year before. */
   readonly downturns: readonly Run[];
-  /**
-   * When private jobs are growing now yet a third of sectors or more shrink: the run of growing
-   * quarters, ending with the latest, with at least as many shrinking, and the last growing quarter
-   * before it that had as many (undefined if none).
-   */
-  readonly split: { readonly run: Run; readonly since: number | undefined } | undefined;
 }
 
 /** The private total and private sectors of the shared quarterly read, quarter on quarter. */
@@ -148,23 +142,12 @@ export async function loadFingerprints(): Promise<Fingerprints> {
     else runs.push({ from: i, to: i });
   });
   const year = (i: number) => Math.floor((quarters[i] ?? 0) / 4);
-  const last = quarters.length - 1;
-  const now = breadth[last]?.shrank ?? 0;
-  const broad = (i: number) => falling[i] === false && (breadth[i]?.shrank ?? 0) >= now;
-  let from = last;
-  while (from > 0 && broad(from - 1)) from--;
-  let since = from - 1;
-  while (since >= 0 && !broad(since)) since--;
   return {
     quarters,
     preliminary,
     sectors,
     total,
     breadth,
-    split:
-      broad(last) && 3 * now >= sectors.length
-        ? { run: { from, to: last, label: "now" }, since: since < 0 ? undefined : since }
-        : undefined,
     downturns: runs
       .filter((d) => d.to > d.from)
       .map((d) => ({ ...d, label: formatYears(year(d.from), year(d.to)) })),

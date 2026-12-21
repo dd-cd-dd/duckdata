@@ -9,9 +9,9 @@ import type { Lake, TableNode } from "../hierarchy";
  * against all 3,741 footers: 583 footers put every table within 0.9% and every dataset within
  * 0.34% of the all-footer ratio, and each rounds to the same one decimal (raw.bls.qcew 2.4×).
  */
-export const SAMPLE_FILES_PER_TABLE = 8;
-export const SAMPLE_FILES_LARGE = 32;
-export const LARGE_TABLE_BYTES = 1e9;
+const SAMPLE_FILES_PER_TABLE = 8;
+const SAMPLE_FILES_LARGE = 32;
+const LARGE_TABLE_BYTES = 1e9;
 const FETCH_CONCURRENCY = 16;
 const PAR1 = new Uint8Array([0x50, 0x41, 0x52, 0x31]);
 
@@ -26,11 +26,6 @@ export interface TableCompression {
 
 export interface FooterSample {
   readonly tables: readonly TableCompression[];
-  /** Tables with data files but no column chunk bytes in their sampled footers. */
-  readonly skipped: number;
-  readonly filesRead: number;
-  readonly totalFiles: number;
-  readonly footerBytes: number;
 }
 
 /** `k` of a table's files, evenly spaced over its files in id order; all of them when n ≤ k. */
@@ -90,7 +85,6 @@ export async function loadFooterSample(
   let failure: Error | undefined;
   let next = 0;
   let done = 0;
-  let footerBytes = 0;
   onProgress(done, picks.length);
   try {
     await Promise.all(
@@ -108,7 +102,6 @@ export async function loadFooterSample(
             file.set(end, PAR1.length);
             await db.registerFileBuffer(name(id), file);
             registered.push(name(id));
-            footerBytes += footer;
             onProgress(++done, picks.length);
           }
         } catch (error) {
@@ -140,14 +133,7 @@ group by file_name`,
         sampledFiles: acc.sampledFiles + 1,
       });
     }
-    const tables = [...measured.values()].filter((t) => t.compressed > 0);
-    return {
-      tables,
-      skipped: stored.length - tables.length,
-      filesRead: picks.length,
-      totalFiles: lake.root.totals.files,
-      footerBytes,
-    };
+    return { tables: [...measured.values()].filter((t) => t.compressed > 0) };
   } finally {
     await db.dropFiles(registered);
   }

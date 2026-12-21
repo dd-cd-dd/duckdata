@@ -4,3 +4,5 @@
 crash.log
 .env
 us-proxy.js
+mcp-sidebar.js
+sidebar.html

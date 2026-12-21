@@ -31,7 +31,7 @@ Each task is a script of `package.json`, run from anywhere in the repo as
 | `lake`   | Publishes the local lake into `apps/dd-console/.lake` with `dd-flock build` (catalog copy + hardlinked parquet; `.lake` must be on the lake's filesystem); needs `just postgres` |
 | `dev`    | Serves the console and the published `.lake` on http://localhost:5173/                                                                                                           |
 | `test`   | `vp test` (Vite+'s Vitest) unit tests against real duckdb-wasm in Node (part of a bare `just test`); extra args go to vitest                                                     |
-| `e2e`    | Playwright in headless Chromium against the published `.lake`; refuses to start while port 5173 is taken (Playwright serves its own Vite)                                        |
+| `e2e`    | Playwright in headless Chromium against lakes it builds and serves itself; refuses to start while port 5173 is taken (Playwright serves its own Vite)                            |
 | `deploy` | Builds against https://lake.mallard.fish/ and deploys `dist/` to https://console.mallard.fish (wrangler, with the root `.env`)                                                   |
 
 Rerun `lake` after the lake changes: the console then reports the lake was republished.
@@ -47,8 +47,8 @@ Which lake the console reads, first match wins (`chooseLakeUrl` in `src/shared/p
 2. `VITE_LAKE_URL` in the environment of the build, when set and not empty.
    The `deploy` script builds with `VITE_LAKE_URL=https://lake.mallard.fish/`.
 3. The directory the page is served from. Vite's dev server serves `.lake` as its `publicDir`, so
-   `/catalog.duckdb` and `/duckdata/**` sit beside the page: the `dev` script, the unit tests and
-   the e2e suite all run this way, with the variable unset.
+   `/catalog.duckdb` and `/duckdata/**` sit beside the page: the `dev` script runs this way, with
+   the variable unset.
 
 The URL in use is always on the ENGINE line.
 
@@ -157,8 +157,8 @@ A result is reused only when it is safe to:
   apache-arrow's `RecordBatchReader` over `file.stream()`: whole record batches before the page
   are skipped, the page's rows are taken, and the stream is cancelled. Only the page on screen and
   the batch being read are in memory, so the main thread never holds a result, however big. The
-  cost is a sequential read up to the page: the last page of a 1.6 GB result reads the whole file
-  (see the e2e timings). There is no byte-offset index. The total row count comes from the
+  cost is a sequential read up to the page: the last page of a 1.6 GB result reads the whole file.
+  There is no byte-offset index. The total row count comes from the
   manifest.
 - **Housekeeping.** Each worker deletes its own previous non-reusable run at its next submit. At
   boot, a worker sweeps the runs of workers whose lock is no longer held (crashed, terminated,
@@ -242,18 +242,12 @@ a dev-server middleware:
 It does nothing against production's lake, which is on another origin and exposes no ETag, so
 httpfs never sends If-Match there (next section).
 
-Two tests guard it. `tests/unit/engine.test.ts` fails when the bundled runtime stops URI-encoding
-header values, so the fix can then be removed. `tests/e2e/engine.spec.ts` (the worker alone)
-attaches through `tests/e2e/strict-server.ts` with its `exposing` headers, which answers 412 to a
-wrong If-Match, and checks that httpfs really sent If-Match, unencoded. Without the fix it fails
-at ATTACH.
-
 ### A lake on another origin
 
 Production's console reads its lake from another origin, so the browser applies CORS to every
 request the page and the engine make. What that changes, and what the lake has to send
-(`infra/cf.tf` sets it for https://lake.mallard.fish/; `tests/e2e/strict-server.ts production`
-sends the same):
+(`infra/cf.tf` sets it for https://lake.mallard.fish/; `tests/e2e/lake-server.ts` sends the
+same):
 
 - **Reading at all** needs `Access-Control-Allow-Origin` on `catalog.duckdb` and every file under
   `duckdata/`. Without it the browser reports only `Failed to fetch`, the same as for a lake that
@@ -271,14 +265,13 @@ sends the same):
   with duckdb-wasm#2306 it would also be malformed. So from another origin httpfs sends no
   `If-Match`, the fix above has nothing to do, and httpfs itself cannot notice a catalog replaced
   under it. The republish check below is then the only guard, which is why it reads the file
-  rather than its headers. A lake that does expose `ETag` (strict-server's `exposing` set) must
-  also answer `OPTIONS` and allow `If-Match`.
-- **Preflights.** The console sends none. Measured in the e2e suite against the production header
-  set: the engine's `HEAD`s and ranged `GET`s (`Range: bytes=a-b`, a CORS-safelisted form) and the
+  rather than its headers. A lake that does expose `ETag` must also answer `OPTIONS` and allow
+  `If-Match`.
+- **Preflights.** The console sends none. Measured against the production header set: the engine's `HEAD`s and ranged `GET`s (`Range: bytes=a-b`, a CORS-safelisted form) and the
   republish check's ranged `GET` with `cache: "no-store"` (which adds only headers the browser sets
   itself) reach the lake with no `OPTIONS` before them.
 - **The write-ahead log.** DuckDB asks for `catalog.duckdb.wal` at attach and gets a 404, the
-  only request the lake refuses in the e2e run. The lake's deployment keeps a `404.html` so that
+  only request the lake refuses. The lake's deployment keeps a `404.html` so that
   Cloudflare Pages answers a missing path with a 404 and never with a page and status 200.
 - **Nothing else moves.** The wasm and the extensions come from jsDelivr and
   extensions.duckdb.org either way, the console's own files and its worker stay on the page's
@@ -317,44 +310,19 @@ The worker fingerprints `catalog.duckdb` when it attaches and again before every
 
 ## Tests
 
-- **Unit (`tests/unit`, vitest in Node).** `protocol` and `sql`: the contract, keys, which lake
-  URL a page reads, the catalog fingerprint (two builds with no header to tell them apart, a
-  validator alone, bytes that are not a DuckDB file), quoting and the catalog builder. `status`: every engine and run state gives a distinct, non-empty line.
-  `cells` and `engine` run real duckdb-wasm (the Node blocking build): exact cell strings for every
-  type, and the engine behaviour the worker relies on (classifier verdicts, synchronous binder
-  errors, the cancel message, last-statement results, all 250,000 rows of `range(250000)` streamed,
-  the memory limit, the drain that frees a connection after an abandoned stream, the If-Match
-  encoding), and `store.ts`'s page reader on a real stored stream (first page, a page across two
-  batches, the short last page, no rows, and that it stops reading after the page).
-- **End to end (`tests/e2e`, Playwright, headless Chromium, against `.lake`).**
-  `console.spec.ts` drives the UI on one shared page, in order: boot and tree, tree insertion and
-  Ctrl+Enter, cache hit and [Run fresh] of the cached SQL after the editor changed, a verbatim
-  Catalog Error, all 250,000 rows of `range(250000)` stored and paged (Next, Last, Prev, First,
-  with the pager line on screen at 1280x720) then a cached run, a volatile SELECT, cancelling a
-  remote scan of `lake.raw.ffiec.hmda.lar`, cache-off after `create temp table` and the header of a
-  two-statement run, the OPFS invariants, a reload (sweep, cache hit, [Clear cache]), and cells
-  whose rendered text keeps spaces and marks control characters; then, each in a context of its
-  own, boot failures (the wasm blocked, a lake URL that answers with an HTML page), a result
-  bigger than the storage quota, `select * from lake.raw.bls.oews.series` (about 6M rows), whose
-  stored row count must match native DuckDB's `count(*)` (through `uv run`), paged to its last
-  page and back with the main thread's memory (JS heap plus ArrayBuffers, via CDP) checked to
-  stay flat; then a republish of a served copy of the catalog, [Reattach], and a RUN line that no
-  longer says to reattach. Three tests pin the production shape, a lake on another origin with
-  production's CORS headers: a parquet scan whose answer matches native DuckDB's, with no
-  preflight, no If-Match and no refused request but the WAL probe; a lake swapped for another of
-  the same size, which no header the page can read shows, caught by the republish check and run
-  fresh after [Reattach]; and an unreachable lake, whose error says the origin may not be allowed.
-  `engine.spec.ts` drives the worker alone through `tests/e2e/engine-harness.html`, including the
-  classifier on clock functions, `repeat` and comment-only text, and two lakes built with the same
-  snapshot ids served one after the other at one URL (the second must run fresh).
-  `playwright.config.ts` starts Vite on 5173 and the strict server on 127.0.0.1:8841, with its
-  `exposing` headers; the tests that build, copy or re-serve a lake (`tests/e2e/lakes.ts`, through
-  `uv run`) serve it on 8842 and 8843, with `exposing` or `production` headers. All of these are
-  other origins than the page's `localhost:5173`.
+- **Unit (`tests/unit`, vitest in Node, real duckdb-wasm's Node blocking build).** The result
+  cache's key (stable, and changed by anything that could change a stored result), the
+  classifier's verdicts (which SQL is a cacheable SELECT, and that it never runs what it
+  classifies), and every cell formatted as DuckDB's own `::varchar`.
+- **End to end (`tests/e2e`, Playwright, headless Chromium).** `console.spec.ts` builds two tiny
+  lakes (through `uv run`) and serves one on 127.0.0.1:8843 with production's headers
+  (`lake-server.ts`), another origin than the page's `localhost:5173`: boot and tree, a fresh run,
+  the same SQL from the cache, then the other lake swapped in at the same URL, caught by the
+  republish check and run fresh after [Reattach].
 
 ## Manual checks
 
-The e2e suite cannot reach these reliably, because no single step of a real query blocks long
+The tests cannot reach these reliably, because no single step of a real query blocks long
 enough on its own. Check them by hand after changes to the worker, the polling loop or `status.ts`,
 with the `dev` script and Chrome DevTools. Pausing the engine worker (Sources → Threads → the
 `engine.ts` worker → pause) stands in for a step that never returns.

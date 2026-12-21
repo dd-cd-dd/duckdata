@@ -1,23 +1,23 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import type { Month, Universe } from "../data";
   import { formatMonth } from "../format";
   import Tip from "../Tip.svelte";
   import { beside } from "../ui";
-  import { SPANS, UNIVERSES, colourOf, formatIndex, formatYears, type Diffusion } from "./model";
+  import { SPANS, UNIVERSES, colourOf, formatIndex, type Diffusion } from "./model";
 
   let { data }: { data: Diffusion } = $props();
 
   const LINE: Readonly<Record<Universe, string>> = {
     states: ink.primary,
-    msas: plotly.categorical[0],
+    msas: palette.categorical[0],
   };
-  const ROW = 13;
-  const M = { top: 34, right: 62, bottom: 22, left: 34 } as const;
+  const ROW = 15;
+  const M = { top: 34, right: 50, bottom: 24, left: 30 } as const;
   let width = $state(0);
   const lineH = $derived(width < 640 ? 200 : 260);
-  const stripTop = $derived(lineH + 34);
+  const stripTop = $derived(lineH + 44);
   const stripH = SPANS.length * ROW;
   const height = $derived(M.top + stripTop + stripH + M.bottom);
   const plotW = $derived(Math.max(0, width - M.left - M.right));
@@ -54,7 +54,7 @@
   }
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -71,6 +71,7 @@
           <rect x={0} y={ys(50)} width={plotW} height={lineH - ys(50)} />
         </clipPath>
       </defs>
+      <text x="0" y="12" class="axis-title">Diffusion index</text>
       <g transform="translate({M.left},{M.top})">
         {#each [0, 25, 50, 75, 100] as t (t)}
           <line
@@ -80,62 +81,32 @@
             y2={ys(t)}
             stroke={t === 50 ? ink.axis : ink.hairline}
           />
-          <text
-            x={-6}
-            y={ys(t)}
-            dy="0.32em"
-            text-anchor="end"
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{t}</text
-          >
+          <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
         {/each}
-        <path
-          d={area}
-          fill={plotly.diverging[2]}
-          fill-opacity={0.55}
-          clip-path="url(#sae-diffusion-below)"
-        />
-        {#each [...UNIVERSES].reverse() as { universe } (universe)}
-          <path
-            d={line(universe)}
-            fill="none"
-            stroke={LINE[universe]}
-            stroke-width={1.5}
-            stroke-linejoin="round"
-          />
+        <path d={area} fill={ink.axis} clip-path="url(#sae-diffusion-below)" />
+        {#each ["msas", "states"] as const as u (u)}
+          <path d={line(u)} fill="none" stroke={LINE[u]} stroke-width="2" stroke-linejoin="round" />
         {/each}
         {#each UNIVERSES as { universe, name } (universe)}
           <text
             x={plotW + 6}
             y={ys(data.latest.index[universe][12]) + (universe === "states" ? -6 : 6)}
             dy="0.32em"
-            class="text-[11px]"
+            class="mark-label"
             fill={ink.primary}>{name}</text
           >
         {/each}
 
-        {#each data.spells as s (s.from.t)}
-          {@const x = xs((s.from.t + s.to.t) / 2)}
-          <text
-            {x}
-            y={-20}
-            text-anchor="middle"
-            class="text-[11px] font-semibold tabular-nums"
-            fill={ink.primary}>{formatYears(s)}</text
-          >
-          <text
-            {x}
-            y={-7}
-            text-anchor="middle"
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{s.below} months</text
-          >
-        {/each}
-
         <g transform="translate(0,{stripTop})">
-          <text x={0} y={-7} class="text-[11px]" fill={ink.secondary}
-            >States, compared with 12, 6, 3 and 1 months earlier</text
-          >
+          <text x={-M.left} y={-9} class="axis-title">States index, by months compared</text>
+          <rect
+            class="on-white"
+            x={-cellW / 2 - 1}
+            y={-1}
+            width={n * cellW + 2}
+            height={stripH}
+            fill={ink.surface}
+          />
           {#each SPANS as span, s (span)}
             {#each data.months as m (m.t)}
               <rect
@@ -146,22 +117,10 @@
                 fill={colourOf(m.index.states[span])}
               />
             {/each}
-            <text
-              x={plotW + 6}
-              y={s * ROW + ROW / 2 - 1}
-              dy="0.32em"
-              class="text-[11px]"
-              fill={ink.secondary}>{span} mo.</text
-            >
+            <text x={plotW + 6} y={s * ROW + ROW / 2 - 1} dy="0.32em" class="tick">{span} mo.</text>
           {/each}
           {#each xTicks as y (y)}
-            <text
-              x={xs(tOf(y))}
-              y={stripH + 16}
-              text-anchor="middle"
-              class="text-[11px] tabular-nums"
-              fill={ink.secondary}>{y}</text
-            >
+            <text x={xs(tOf(y))} y={stripH + 16} text-anchor="middle" class="tick">{y}</text>
           {/each}
         </g>
 
@@ -170,9 +129,17 @@
             x1={xs(hovered.t)}
             x2={xs(hovered.t)}
             y1={0}
-            y2={stripTop + stripH}
+            y2={lineH}
             stroke={ink.primary}
             stroke-opacity={0.5}
+          />
+          <line
+            class="on-white"
+            x1={xs(hovered.t)}
+            x2={xs(hovered.t)}
+            y1={stripTop - 1}
+            y2={stripTop + stripH - 1}
+            stroke={ink.primary}
           />
           {#each UNIVERSES as { universe } (universe)}
             <circle
@@ -180,8 +147,6 @@
               cy={ys(hovered.index[universe][12])}
               r={4}
               fill={LINE[universe]}
-              stroke={ink.surface}
-              stroke-width={2}
             />
           {/each}
         {/if}
@@ -196,7 +161,7 @@
       >
         <table class="mt-1 tabular-nums">
           <thead>
-            <tr class="text-[#666]">
+            <tr class="text-secondary">
               <th class="pr-3 text-left font-normal">Over</th>
               {#each UNIVERSES as { universe, name } (universe)}
                 <th class="pl-3 text-right font-normal">{name}</th>

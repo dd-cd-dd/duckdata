@@ -1,3 +1,4 @@
+import { TEXT } from "../../../font";
 import { textWidth } from "../text";
 
 /** A bubble in plot pixels (origin at the top-left of the plot area, inside the chart padding). */
@@ -11,7 +12,6 @@ export interface Placed {
 /** A label to place: for one bubble, or for a tight group drawn as the circle enclosing it. */
 export type Candidate = Placed & {
   name: string;
-  detail: string;
   /** The keys of the bubbles the label speaks for (its own key alone for a single bubble). */
   members: readonly string[];
   /**
@@ -30,16 +30,15 @@ export interface Segment {
   y2: number;
 }
 
-/** A label's two lines, placed in a box LINE_HEIGHT × 2 tall. */
+/** A label, placed in a box LINE_HEIGHT tall. */
 export interface PlacedLabel {
   key: string;
-  /** Where the lines start (anchor "start", a box right of or over its bubble) or end ("end", a box left of it). */
+  /** Where the text starts (anchor "start", a box right of or over its bubble) or end ("end", a box left of it). */
   x: number;
   /** The top of the box. */
   y: number;
   anchor: "start" | "end";
   name: string;
-  detail: string;
   /** From the bubble's edge to the box, when the label had to stand off from its bubble. */
   leader: Segment | undefined;
 }
@@ -52,9 +51,7 @@ export interface Box {
   height: number;
 }
 
-export const LINE_HEIGHT = 14;
-/** Label text size in px. */
-export const FONT_SIZE = 11;
+export const LINE_HEIGHT = 15;
 /** Gap between a bubble's edge and a label set right beside it. */
 const GAP = 4;
 /** Clearance between labels, leaders and boxes. */
@@ -74,8 +71,8 @@ const CLEAR = 8;
 const FAR_CLEAR = 12;
 /**
  * The least room a label must leave a faded bubble (one outside the scope). Faded bubbles are still
- * hovered and clicked, so no text may sit on one, but at FADE opacity nobody reads a label as naming
- * one, so they keep a smaller berth than the bubbles in scope.
+ * hovered and clicked, so no text may sit on one, but they are grey and nobody reads a label as
+ * naming one, so they keep a smaller berth than the bubbles in scope.
  */
 const FADED_CLEAR = 4;
 /**
@@ -99,9 +96,9 @@ const DIRECTIONS: readonly [number, number][] = Array.from(
  */
 const REACH = 48;
 
-/** Rendered width of a label line at the given weight. */
+/** Rendered width of a label at the given weight. */
 export const labelWidth = (text: string, weight: 400 | 600): number =>
-  textWidth(text, weight, FONT_SIZE);
+  textWidth(text, weight, TEXT.markLabel);
 
 /** Whether a bubble is level with a box: its vertical extent overlaps the box's rows. */
 const level = (b: Box, o: Placed): boolean => o.y + o.r > b.y && o.y - o.r < b.y + b.height;
@@ -177,7 +174,7 @@ function pointToSegment(s: Segment, x: number, y: number): number {
  * keep FAR_CLEAR from every other bubble, and the leader must not pass over one.
  *
  * Near or far, no other bubble may be level with a box and as near across as its own bubble
- * (within REACH when its own is not level with the name line): a reader pairs a name with the
+ * (within REACH when its own is not level with the box): a reader pairs a name with the
  * bubble level with it, so a diagonal box in a neighbour's row is refused.
  *
  * Faded bubbles are obstacles only: every box keeps FADED_CLEAR from each, and no leader passes
@@ -214,7 +211,7 @@ export function placeLabels(
   width: number,
   height: number,
 ): PlacedLabel[] {
-  const h = 2 * LINE_HEIGHT;
+  const h = LINE_HEIGHT;
   const grouped = new Set(groups.flatMap((g) => g.members));
   const selected = candidates.filter((c) => c.need === "selected");
   const must = candidates.filter((c) => c.need === "must");
@@ -233,7 +230,7 @@ export function placeLabels(
       const far = pass !== "near";
       const last = pass === "last";
       const fadedClear = last ? 0 : FADED_CLEAR;
-      const w = Math.max(labelWidth(c.name, 600), labelWidth(c.detail, 400));
+      const w = labelWidth(c.name, 600);
       const mine = visible.filter((o) => c.members.includes(o.key));
       // Bubbles overlapping one of its own: as a last resort they count as its own.
       const own = last
@@ -306,11 +303,10 @@ export function placeLabels(
         if (own.some((o) => room(o) < GAP - 0.5)) return [];
         // Read across, a label names the nearest bubble level with it, leader or not: no other bubble
         // may be level with the box and as near across as its own, which counts only when it is level
-        // with the name line (else no other may be level within REACH).
-        const name = { ...box, height: LINE_HEIGHT };
+        // with the box (else no other may be level within REACH).
         const reach = Math.min(
           REACH,
-          ...own.filter((o) => level(name, o)).map((o) => across(box, o)),
+          ...own.filter((o) => level(box, o)).map((o) => across(box, o)),
         );
         if (others.some((o) => level(box, o) && across(box, o) <= reach)) return [];
         if (edge <= GAP + 3) return [{ box, leader: undefined }];
@@ -353,7 +349,6 @@ export function placeLabels(
         y: take.box.y,
         anchor: left ? "end" : "start",
         name: c.name,
-        detail: c.detail,
         leader: take.leader,
       });
     };

@@ -1,8 +1,9 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section: its title and a deck saying how to read it, then a grey box the chart's height
-  // while `load` runs, the chart once it resolves, or what could not be read.
+  // Every section: one figure, with its title, a deck saying what data it shows, then a grey box
+  // the chart's height while `load` runs, the chart once it resolves, or what could not be read,
+  // and the table.
   let {
     title,
     deck,
@@ -10,6 +11,7 @@
     reading,
     height,
     children,
+    table,
   }: {
     title: string;
     deck: string;
@@ -18,22 +20,32 @@
     reading: string;
     /** Tailwind height classes for the placeholder. */
     height: string;
+    /** The controls, the key and the chart. */
     children: Snippet<[T]>;
+    /** Below the chart: the table view. */
+    table: Snippet<[T]>;
   } = $props();
 </script>
 
-<section class="space-y-3">
+<section class="figure space-y-3">
   <header>
     <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-[#666]">{deck}</p>
+    <p class="text-sm text-secondary">{deck}</p>
   </header>
   {#await load}
-    <div class="grid place-items-center rounded bg-[#f7f7f7] {height}">
-      <p class="text-sm text-[#666]">Reading {reading}…</p>
+    <div class="grid place-items-center rounded bg-wash {height}">
+      <p class="text-sm text-secondary">Reading {reading}…</p>
     </div>
   {:then data}
     {@render children(data)}
   {:catch error}
-    <p class="text-sm text-red-700">Could not read {reading}: {String(error)}</p>
+    <p class="on-white rounded px-2 py-1 text-sm text-red-700">
+      Could not read {reading}: {String(error)}
+    </p>
+  {/await}
+  {#await load then data}
+    {@render table(data)}
+  {:catch}
+    <!-- The message above says what failed. -->
   {/await}
 </section>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { scaleLinear, scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import {
     formatCompact,
@@ -11,15 +12,13 @@
   } from "../format";
   import { textWidth } from "../text";
   import Tip from "../Tip.svelte";
-  import { HIGH, type Industry, type Ladder } from "./load";
+  import { type Industry, type Ladder } from "./load";
 
   let { ladder }: { ladder: Ladder } = $props();
 
-  const FONT = 11;
-
   let width = $state(0);
   // The histogram's job counts sit in the gutter left of its first bar.
-  const pad = { top: 22, right: 14, left: 4, bottom: 24 } as const;
+  const pad = { top: 26, right: 16, left: 0, bottom: 44 } as const;
   const GUTTER = 34;
   const HIST = 110;
   const GAP = 22;
@@ -61,7 +60,7 @@
   const y = $derived(
     scaleLinear()
       .domain([0, Math.max(...bins.map((b) => b.jobs))])
-      .nice(4)
+      .nice(2)
       .range([pad.top + HIST, pad.top]),
   );
 
@@ -95,102 +94,11 @@
   const top = $derived(Math.min(0, ...dots.map((d) => d.dy - d.r)));
   const bottom = $derived(Math.max(0, ...dots.map((d) => d.dy + d.r)));
 
-  // Labels, in the swarm's own coordinates (y from its middle line): inside every circle its short
-  // name fits in; for the ten largest industries, the four best paid and the three largest paying
-  // $200k or more that do not, beside, above or below the circle where that covers no circle or
-  // label, else in a lane of rows above or below the swarm (the nearer side first) with a leader
-  // line down or up to the circle.
-  interface Label {
-    readonly d: Dot;
-    readonly x: number;
-    readonly y: number;
-    readonly inside: boolean;
-    /** An in-circle label's second line, its jobs, where that fits too; else "". */
-    readonly jobs: string;
-    /** A lane label's row: negative above the swarm, positive below; 0 for any other label. */
-    readonly row: number;
-  }
-  const ROW = FONT + 3;
-  const labels = $derived.by((): Label[] => {
-    const byJobs = ladder.industries.toSorted((a, b) => b.jobs - a.jobs);
-    const named = new Set([
-      ...byJobs.slice(0, 10),
-      ...ladder.industries.slice(-4),
-      ...byJobs.filter((i) => i.pay >= 200_000).slice(0, 3),
-    ]);
-    const H = FONT + 2;
-    interface Box {
-      readonly x0: number;
-      readonly y0: number;
-      readonly x1: number;
-      readonly y1: number;
-    }
-    const boxes: Box[] = [];
-    const clear = (b: Box): boolean =>
-      boxes.every((o) => b.x1 + 2 < o.x0 || b.x0 > o.x1 + 2 || b.y1 < o.y0 || b.y0 > o.y1);
-    const out: Label[] = [];
-    const lane: { d: Dot; w: number; side: -1 | 1 }[] = [];
-    for (const d of dots) {
-      const w = textWidth(d.i.short, FONT);
-      if (w + 4 <= 2 * d.r) {
-        const jobs = `${formatCompact(d.i.jobs)} jobs`;
-        const two = Math.max(w, textWidth(jobs, FONT)) + 4 <= 2 * Math.sqrt(d.r * d.r - H * H);
-        out.push({ d, x: d.x, y: d.dy, inside: true, jobs: two ? jobs : "", row: 0 });
-        boxes.push({ x0: d.x - w / 2, y0: d.dy - H / 2, x1: d.x + w / 2, y1: d.dy + H / 2 });
-        continue;
-      }
-      if (!named.has(d.i)) continue;
-      const spot = [
-        { x0: d.x + d.r + 3, y0: d.dy - H / 2 },
-        { x0: d.x - d.r - 3 - w, y0: d.dy - H / 2 },
-        { x0: d.x - w / 2, y0: d.dy - d.r - 2 - H },
-        { x0: d.x - w / 2, y0: d.dy + d.r + 2 },
-      ]
-        .map((s) => ({ ...s, x1: s.x0 + w, y1: s.y0 + H }))
-        .find(
-          (b) =>
-            b.x0 >= 0 &&
-            b.x1 <= width &&
-            b.y0 >= top &&
-            b.y1 <= bottom &&
-            clear(b) &&
-            dots.every((o) => {
-              const nx = Math.min(Math.max(o.x, b.x0), b.x1);
-              const ny = Math.min(Math.max(o.dy, b.y0), b.y1);
-              return Math.hypot(o.x - nx, o.dy - ny) >= o.r + 1;
-            }),
-        );
-      if (spot === undefined) lane.push({ d, w, side: d.dy > 0 ? 1 : -1 });
-      else {
-        out.push({ d, x: spot.x0, y: spot.y0 + H / 2, inside: false, jobs: "", row: 0 });
-        boxes.push(spot);
-      }
-    }
-    for (const { d, w, side } of lane.toSorted((a, b) => a.d.x - b.d.x)) {
-      const x0 = Math.min(Math.max(0, d.x - w / 2), width - w);
-      for (let row = 1; row <= 6; row++) {
-        const [s, other] = row % 2 === 1 ? [side, -side] : [-side, side];
-        const r = Math.ceil(row / 2) * (row % 2 === 1 ? s : other);
-        const y = r < 0 ? top - 4 - (-r - 0.5) * ROW : bottom + 4 + (r - 0.5) * ROW;
-        const box = { x0, y0: y - H / 2, x1: x0 + w, y1: y + H / 2 };
-        if (!clear(box)) continue;
-        out.push({ d, x: x0, y, inside: false, jobs: "", row: r });
-        boxes.push(box);
-        break;
-      }
-    }
-    return out;
-  });
-  const above = $derived(Math.max(0, ...labels.map((l) => -l.row)));
-  const under = $derived(Math.max(0, ...labels.map((l) => l.row)));
-  const mid = $derived(pad.top + HIST + GAP + above * ROW - top);
-  const height = $derived(mid + bottom + under * ROW + 8 + pad.bottom);
+  /** The circles their own short name fits in. */
+  const named = $derived(dots.filter((d) => textWidth(d.i.short, TEXT.markLabel) + 4 <= 2 * d.r));
+  const mid = $derived(pad.top + HIST + GAP - top);
+  const height = $derived(mid + bottom + 8 + pad.bottom);
 
-  const below = $derived(
-    ladder.industries.filter((i) => i.pay < ladder.pay).reduce((s, i) => s + i.jobs, 0),
-  );
-  const high = $derived(ladder.industries.filter((i) => i.pay >= HIGH));
-  const highJobs = $derived(high.reduce((s, i) => s + i.jobs, 0));
   const sizeKey = $derived([100_000, 1_000_000].filter((j) => j <= most));
 
   // What the pointer or keyboard is on: an industry (index in pay order) or a histogram bin.
@@ -263,7 +171,7 @@
   const tipFlip = $derived(hoveredDot !== undefined && tipY > height - 140);
 </script>
 
-<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#666]">
+<div class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1 mark-label text-secondary">
   {#each sizeKey as jobs (jobs)}
     <svg width={2 * radius(jobs) + 2} height={2 * radius(jobs) + 2} aria-hidden="true">
       <circle
@@ -276,11 +184,10 @@
     </svg>
     <span class="mr-2">{formatCompactShort(jobs)} jobs</span>
   {/each}
-  <span>circle area is jobs</span>
 </div>
 
 <div
-  class="relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -295,36 +202,16 @@
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
-      <rect
-        x={x(HIGH)}
-        y={pad.top}
-        width={Math.max(0, width - pad.right - x(HIGH))}
-        height={height - pad.bottom - pad.top}
-        fill={ink.wash}
-      />
-      <text x={x(HIGH) + 6} y={pad.top + 14} class="fill-[#191919] text-[11px]"
-        >{formatDollarsShort(HIGH)} and up: {high.length} industries, {formatShare(
-          highJobs,
-          ladder.jobs,
-        )} of jobs</text
-      >
       {#each ticks as t (t)}
         <line x1={x(t)} x2={x(t)} y1={pad.top} y2={height - pad.bottom} stroke={ink.hairline} />
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 16}
-          text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatDollarsShort(t)}</text
+        <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
+          >{formatDollarsShort(t)}</text
         >
       {/each}
       <line x1={pad.left + GUTTER} x2={width - pad.right} y1={y(0)} y2={y(0)} stroke={ink.axis} />
-      {#each y.ticks(3) as t (t)}
-        <text
-          x={pad.left + GUTTER - 4}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{formatCompactShort(t)}</text
+      {#each y.ticks(2) as t (t)}
+        <text x={pad.left + GUTTER - 4} y={y(t)} dy="0.32em" text-anchor="end" class="tick"
+          >{formatCompactShort(t)}</text
         >
       {/each}
       {#each bins as b, n (b.lo)}
@@ -338,11 +225,9 @@
           />
         {/if}
       {/each}
-      <text
-        x={pad.left + GUTTER - 4}
-        y={pad.top - 10}
-        text-anchor="end"
-        class="fill-[#666] text-[11px]">jobs</text
+      <text x={pad.left} y={12} class="axis-title">Jobs</text>
+      <text x={width - pad.right} y={height - 6} text-anchor="end" class="axis-title"
+        >Average pay per job</text
       >
 
       <line
@@ -356,9 +241,8 @@
         x={x(ladder.pay)}
         y={pad.top - 10}
         text-anchor="middle"
-        class="fill-[#191919] text-[11px]"
-        >Private average {formatDollars(ladder.pay)}: {formatShare(below, ladder.jobs)} of jobs are below
-        it</text
+        class="mark-label"
+        fill={ink.primary}>Private average</text
       >
 
       {#each dots as d (d.i.code)}
@@ -368,41 +252,19 @@
           r={d.r}
           fill={d.i.family.color}
           stroke={ink.surface}
-          stroke-width="0.75"
+          stroke-width="0.5"
           opacity={bin === undefined || (d.i.pay >= bin.lo && d.i.pay < bin.hi) ? 1 : 0.2}
         />
       {/each}
-      {#each labels.filter((l) => l.row !== 0) as l (l.d.i.code)}
-        <line
-          x1={l.d.x}
-          x2={l.d.x}
-          y1={mid + l.d.dy + (l.row < 0 ? -l.d.r : l.d.r)}
-          y2={mid + l.y + (l.row < 0 ? FONT / 2 : -FONT / 2)}
-          stroke={ink.tinted}
-          stroke-width="0.75"
-        />
-      {/each}
-      {#each labels as l (l.d.i.code)}
-        {#if l.inside}
-          <text
-            x={l.x}
-            y={mid + l.y - (l.jobs === "" ? 0 : FONT / 2 + 1)}
-            dy="0.34em"
-            text-anchor="middle"
-            fill={l.d.i.family.text}
-            class="pointer-events-none text-[11px]"
-            >{l.d.i.short}<tspan x={l.x} dy="1.2em">{l.jobs}</tspan></text
-          >
-        {:else}
-          <text
-            x={l.x}
-            y={mid + l.y}
-            dy="0.34em"
-            fill={ink.primary}
-            class="pointer-events-none stroke-white stroke-[3px] text-[11px] [paint-order:stroke]"
-            >{l.d.i.short}</text
-          >
-        {/if}
+      {#each named as d (d.i.code)}
+        <text
+          x={d.x}
+          y={mid + d.dy}
+          dy="0.34em"
+          text-anchor="middle"
+          fill={d.i.family.text}
+          class="pointer-events-none mark-label">{d.i.short}</text
+        >
       {/each}
 
       {#if hoveredDot}

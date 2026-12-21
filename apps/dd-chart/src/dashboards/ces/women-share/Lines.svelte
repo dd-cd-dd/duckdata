@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatPercent, formatPoints } from "../format";
   import Tip from "../Tip.svelte";
   import { BASE, type Lines } from "./model";
@@ -8,10 +8,11 @@
   // The country's line and the same with the 1990 industry mix, on a scale that shows their gap.
   let { lines }: { lines: Lines } = $props();
 
-  const [BLUE, RED] = [plotly.categorical[0], plotly.categorical[1]];
+  // Both lines are the same measure, solid and dashed, so only the gap between them is coloured.
+  const ORANGE = palette.categorical[1];
   let width = $state(0);
   const height = 400;
-  const [top, bottom, left, right] = [12, 26, 36, 10];
+  const [top, bottom, left, right] = [32, 26, 36, 10];
   const last = $derived(lines.years.length - 1);
   const xEnd = $derived(Math.max(left + 1, width - right));
   const x = $derived(
@@ -69,7 +70,7 @@
   }
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   <svg
     {width}
     {height}
@@ -81,7 +82,7 @@
     aria-valuetext="{lines.years[at ?? last]}: {formatPercent(
       lines.total[at ?? last] ?? 0,
     )} of all jobs, {formatPercent(lines.fixed[at ?? last] ?? 0)} with the {BASE} mix"
-    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     tabindex="0"
     onpointermove={point}
     onpointerleave={() => (at = undefined)}
@@ -89,7 +90,8 @@
     onfocus={() => (at ??= last)}
     onblur={() => (at = undefined)}
   >
-    <g font-size={11} fill={ink.secondary} class="tabular-nums">
+    <text x="0" y="12" class="axis-title">Women's share of jobs</text>
+    <g class="tick">
       {#each y.ticks(6) as t (t)}
         <line x1={left} x2={xEnd} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
         <text x={left - 6} y={y(t) + 4} text-anchor="end">{Math.round(t * 100)}%</text>
@@ -99,15 +101,12 @@
         <text x={x(year)} y={height - 8} text-anchor="middle">{year}</text>
       {/each}
     </g>
-    <line x1={left} x2={xEnd} y1={y(0.5)} y2={y(0.5)} stroke={ink.secondary} />
-    <text x={left + 4} y={y(0.5) - 5} font-size={11} fill={ink.secondary}>half</text>
-    <line x1={x(BASE)} x2={x(BASE)} y1={top} y2={y.range()[0]} stroke={ink.axis} />
 
-    <path d={gap} fill={RED} fill-opacity={0.14} />
+    <path d={gap} fill={ORANGE} />
     <path
       d={path(lines.fixed)}
       fill="none"
-      stroke={BLUE}
+      stroke={ink.primary}
       stroke-width={2}
       stroke-dasharray="5 4"
       stroke-linejoin="round"
@@ -115,43 +114,22 @@
     <path
       d={path(lines.total)}
       fill="none"
-      stroke={BLUE}
+      stroke={ink.primary}
       stroke-width={2.5}
       stroke-linejoin="round"
     />
-    <circle
-      cx={x(BASE)}
-      cy={y(lines.total[lines.base] ?? 0)}
-      r={4}
-      fill={BLUE}
-      stroke={ink.surface}
-      stroke-width={2}
-    />
+    <circle cx={x(BASE)} cy={y(lines.total[lines.base] ?? 0)} r={4} fill={ink.primary} />
 
-    {#if width >= 420}
-      {@const mid = lines.base + Math.round((last - lines.base) * 0.62)}
-      <text
-        x={xs[mid] ?? 0}
-        y={(y(lines.total[mid] ?? 0) + y(lines.fixed[mid] ?? 0)) / 2 + 4}
-        text-anchor="middle"
-        font-size={11}
-        fill={ink.primary}>the moving mix</text
-      >
-    {/if}
-    <g font-size={12} fill={ink.primary} text-anchor="end">
-      <text x={xEnd} y={y(lines.total[last] ?? 0) - 9} font-weight={600}
-        >All payroll jobs {formatPercent(lines.total[last] ?? 0)}</text
-      >
-      <text x={xEnd} y={y(lines.fixed[last] ?? 0) + 18}
-        >With the {BASE} industry mix {formatPercent(lines.fixed[last] ?? 0)}</text
-      >
+    <g class="mark-label" fill={ink.primary} text-anchor="end">
+      <text x={xEnd} y={y(lines.total[last] ?? 0) - 9} font-weight={600}>All payroll jobs</text>
+      <text x={xEnd} y={y(lines.fixed[last] ?? 0) + 18}>With the {BASE} industry mix</text>
     </g>
 
     {#if at !== undefined}
       {@const cx = xs[at] ?? 0}
       <line x1={cx} x2={cx} y1={top} y2={y.range()[0]} stroke={ink.primary} stroke-opacity={0.35} />
       {#each [lines.total[at] ?? 0, lines.fixed[at] ?? 0] as v, k (k)}
-        <circle {cx} cy={y(v)} r={4} fill={BLUE} stroke={ink.surface} stroke-width={2} />
+        <circle {cx} cy={y(v)} r={4} fill={ink.primary} />
       {/each}
     {/if}
   </svg>

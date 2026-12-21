@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatChange, formatCount, formatSignedCount, ordinal } from "../format";
   import Tip from "../Tip.svelte";
@@ -12,29 +13,24 @@
   // The cell under the pointer or the keyboard's cursor, as row and column indexes.
   let active = $state.raw<{ readonly row: number; readonly col: number }>();
 
-  const ROW = 11;
+  const ROW = 13;
   const GAP = 6;
   const TOP = 20;
   const wide = $derived(width >= 640);
-  const font = $derived(wide ? 11 : 10);
-  // Proportional names at about 0.55 em a character, then 8 px before the first column.
+  const font = TEXT.tick;
+  // Proportional names at about 0.46 em a character, then 8 px before the first column.
   const left = $derived(
-    Math.ceil(8 + font * 0.55 * Math.max(...heatmap.states.map((s) => s.name.length))),
+    Math.ceil(8 + font * 0.46 * Math.max(...heatmap.states.map((s) => s.name.length))),
   );
   const col = $derived(Math.max(1, (width - left) / heatmap.years.length));
   const tops = $derived(heatmap.states.map((s, i) => TOP + i * ROW + s.group * GAP));
   const height = $derived((tops.at(-1) ?? TOP) + ROW + 2);
   const x = (i: number) => left + i * col;
-  // Decades centred on their column, and the latest year flush with the right edge where it clears
-  // the last decade's label (labels are four digits, about 2.4 em).
+  // Decades, every second one on a phone, centred on their column.
   const ticks = $derived(
-    heatmap.years.flatMap((y, i) => {
-      const last = i === heatmap.years.length - 1;
-      if (y.year % 10 === 0) return [{ year: y.year, at: x(i) + col / 2, anchor: "middle" }];
-      if (last && (y.year % 10) * col + col / 2 >= font * 3.6 + 4)
-        return [{ year: y.year, at: x(i) + col, anchor: "end" }];
-      return [];
-    }),
+    heatmap.years.flatMap((y, i) =>
+      y.year % (wide ? 10 : 20) === 0 ? [{ year: y.year, at: x(i) + col / 2 }] : [],
+    ),
   );
 
   /** Where a state's published years start, if after the chart's first year: its blank run. */
@@ -82,7 +78,7 @@
   }
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -93,7 +89,7 @@
         ? undefined
         : `${id}-${String(at.row)}-${String(at.col)}`}
       tabindex="0"
-      class="block outline-none focus-visible:ring-2 focus-visible:ring-[#191919]/30"
+      class="block outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
       onpointermove={point}
       onpointerleave={() => (active = undefined)}
       onkeydown={key}
@@ -107,9 +103,8 @@
             aria-hidden="true"
             x={t.at}
             y={TOP - 6}
-            text-anchor={t.anchor}
-            font-size={font}
-            fill={ink.secondary}
+            text-anchor="middle"
+            class="tick"
             opacity={near ? 0 : at === undefined ? 1 : 0.4}>{t.year}</text
           >
         {/if}
@@ -120,7 +115,7 @@
           x={Math.min(x(at.col) + col / 2, width - font * 1.2)}
           y={TOP - 6}
           text-anchor="middle"
-          font-size={font}
+          class="mark-label"
           font-weight="600"
           fill={ink.primary}>{at.year.year}</text
         >
@@ -134,22 +129,20 @@
           y={y + ROW / 2}
           dy="0.35em"
           text-anchor="end"
-          font-size={font}
+          class="mark-label"
           font-weight={at?.row === r ? 600 : 400}
           fill={ink.primary}>{state.name}</text
         >
-        {#if s > 0 && s * col >= font * 5}
-          <text
-            aria-hidden="true"
-            x={x(s) - 4}
-            y={y + ROW / 2}
-            dy="0.35em"
-            text-anchor="end"
-            font-size={font - 1}
-            fill={ink.secondary}>from {heatmap.years[s]?.year}</text
-          >
-        {/if}
         <g role="row" aria-label={state.name}>
+          <!-- The white field starts with the state's first year, so no figure is not no change. -->
+          <rect
+            class="on-white"
+            x={x(Math.max(0, s)) - 1}
+            y={y - 1}
+            width={width - x(Math.max(0, s)) + 1}
+            height={ROW + 1}
+            fill={ink.surface}
+          />
           {#each heatmap.years as year, c (year.year)}
             {@const cell = state.cells.get(year.year)}
             {#if cell !== undefined}
@@ -159,7 +152,7 @@
                 aria-label="{state.name}, {year.year}: {formatChange(cell.growth)}"
                 x={x(c)}
                 {y}
-                width={Math.max(0.5, col - 1)}
+                width={col < 6 ? col : col - 1}
                 height={ROW - 1}
                 fill={fill(cell.growth)}
               />
@@ -168,16 +161,19 @@
         </g>
       {/each}
       {#if at !== undefined}
-        <rect
-          x={x(at.col) - 0.5}
-          y={(tops[at.row] ?? 0) - 0.5}
-          width={col}
-          height={ROW}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width="1.5"
-          pointer-events="none"
-        />
+        <!-- Black with a white edge outside it, to show on every cell; black alone where there is no cell. -->
+        <g class={at.cell === undefined ? undefined : "on-white"} fill="none" pointer-events="none">
+          {#each at.cell === undefined ? [{ stroke: ink.primary, out: 0.5, w: 1.5 }] : [{ stroke: ink.surface, out: 1.75, w: 1 }, { stroke: ink.primary, out: 0.5, w: 1.5 }] as line (line.w)}
+            <rect
+              x={x(at.col) - line.out}
+              y={(tops[at.row] ?? 0) - line.out}
+              width={col - 1 + 2 * line.out}
+              height={ROW - 1 + 2 * line.out}
+              stroke={line.stroke}
+              stroke-width={line.w}
+            />
+          {/each}
+        </g>
       {/if}
     </svg>
     {#if at !== undefined}

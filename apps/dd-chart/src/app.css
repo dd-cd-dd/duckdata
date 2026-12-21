@@ -1,4 +1,131 @@
 /* LayerChart's examples size charts with Tailwind classes (class="h-[300px]"); its colours fall back to currentColor. */
 @import "tailwindcss";
 @import "layerchart/core.css";
+@import "@fontsource-variable/lexend";
+@import "@fontsource-variable/cabin";
 @source "./dashboards";
+
+@theme {
+  /* The page's font: Tailwind puts --font-sans on <html>. */
+  --font-sans: "Lexend Variable", ui-sans-serif, system-ui, sans-serif;
+  /* The charts' font. src/font.ts reads it to measure labels. */
+  --font-chart: "Cabin Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* text-secondary, bg-surface, border-hairline and so on: the inks of palette/theme.ts as utilities. */
+@theme inline {
+  --color-ink: var(--ink);
+  --color-tinted: var(--ink-tinted);
+  --color-secondary: var(--ink-secondary);
+  --color-mixed: var(--ink-mixed);
+  --color-axis: var(--ink-axis);
+  --color-hairline: var(--ink-hairline);
+  --color-track: var(--ink-track);
+  --color-wash: var(--ink-wash);
+  --color-surface: var(--surface);
+}
+
+@layer base {
+  /* The page has its own background, and each figure on it has the palette's, in the palette's ink:
+     main.ts sets those two, and the palette pages set their own. .on-figure gives them back inside
+     .on-white, for a tooltip's swatch to match its mark. --surface is whichever of the backgrounds an
+     element is on. LayerChart rings its axis labels in surface-100. */
+  :root {
+    --surface: #feffb8;
+  }
+  .figure,
+  .on-figure {
+    --surface: var(--figure-background);
+  }
+  :root,
+  .figure,
+  .on-figure {
+    --ink: var(--palette-ink);
+    --color-surface-100: var(--surface);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  :root {
+    color-scheme: light;
+  }
+  /* A tooltip or a message, and the field behind marks in the diverging ramp, whose middle is near
+     white. On an SVG group it only sets the ink, so the group draws the field itself, as a rect in
+     ink.surface. */
+  .on-white {
+    --surface: white;
+    --ink: black;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  /* Mixed again on each, as a variable keeps the value it had where it was declared. Text (tinted,
+     secondary) has 4.5:1 and a mark in mixed 3:1 everywhere; axis has some 2:1. A figure takes more
+     ink than white does, for the same contrast on a mid-grey background too: black has 5.7:1 to spend
+     on v0.1's. */
+  :root,
+  .figure,
+  .on-figure {
+    --ink-tinted: color-mix(in srgb, var(--ink) 90%, var(--surface));
+    --ink-secondary: color-mix(in srgb, var(--ink) 80%, var(--surface));
+    --ink-mixed: color-mix(in srgb, var(--ink) 58%, var(--surface));
+    --ink-axis: color-mix(in srgb, var(--ink) 36%, var(--surface));
+    --ink-hairline: color-mix(in srgb, var(--ink) 18%, var(--surface));
+    --ink-track: color-mix(in srgb, var(--ink) 12%, var(--surface));
+    --ink-wash: color-mix(in srgb, var(--ink) 7%, var(--surface));
+  }
+  .on-white {
+    --ink-tinted: color-mix(in srgb, var(--ink) 80%, var(--surface));
+    --ink-secondary: color-mix(in srgb, var(--ink) 68%, var(--surface));
+    --ink-mixed: color-mix(in srgb, var(--ink) 48%, var(--surface));
+    --ink-axis: color-mix(in srgb, var(--ink) 28%, var(--surface));
+    --ink-hairline: color-mix(in srgb, var(--ink) 14%, var(--surface));
+    --ink-track: color-mix(in srgb, var(--ink) 10%, var(--surface));
+    --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  }
+  /* White boxes, as the browser draws its radios and checkboxes. */
+  :is(select, input:is([type="search"], [type="number"], [type="text"])) {
+    background-color: white;
+    color: black;
+  }
+  /* A whole figure, on the palette's background: one dashed border around its title, chart, key,
+     notes and table view. */
+  .figure {
+    border: 1px dashed var(--ink-mixed);
+    border-radius: 0.25rem;
+    padding: clamp(0.75rem, 2vw, 1.25rem);
+  }
+}
+
+/* Chart titles, and whatever LayerChart or an SVG draws (its tooltips hang off <body>). A chart's
+   own HTML (its root, a key) takes the font-chart class. */
+@layer base {
+  h2,
+  h3,
+  figure,
+  svg,
+  .lc-root-container,
+  .lc-tooltip-root {
+    font-family: var(--font-chart);
+  }
+}
+
+/* The text inside a chart, SVG or HTML, in the sizes of font.ts: what an axis measures, its ticks (and
+   a heatmap's row and column names), and the names and values beside marks. Utilities override them;
+   SVG presentation attributes do not, so a mark label alone takes its fill from the chart. */
+@layer components {
+  .axis-title {
+    font-size: var(--axis-title-size);
+    font-weight: 600;
+    fill: var(--ink);
+    color: var(--ink);
+  }
+  .tick {
+    font-size: var(--tick-size);
+    font-weight: 400;
+    fill: var(--ink-secondary);
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .mark-label {
+    font-size: var(--mark-label-size);
+  }
+}

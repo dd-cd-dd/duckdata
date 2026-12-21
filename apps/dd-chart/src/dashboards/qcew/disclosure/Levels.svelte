@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import { formatCompact, formatCount, formatShare } from "../format";
   import Tip from "../Tip.svelte";
   import {
@@ -22,15 +22,16 @@
     onselect,
   }: { latest: Latest; selected: Level; onselect: (level: Level) => void } = $props();
 
-  const CELLS = plotly.categorical[1];
-  const JOBS = plotly.categorical[0];
+  const CELLS = palette.categorical[2];
+  const JOBS = palette.categorical[0];
   const ROW = 30;
-  const [head, bottom, gap] = [28, 26, 18];
+  const [head, bottom] = [28, 26];
   let width = $state(0);
   const narrow = $derived(width < 640);
   const labelW = $derived(narrow ? 92 : 128);
-  /** Right of each plot: the level's cell count. */
-  const countW = $derived(narrow ? 34 : 46);
+  const gap = $derived(narrow ? 12 : 24);
+  /** Room at a plot's ends: for its marks, and for the tick labels centred under them. */
+  const ends = $derived(narrow ? 6 : 16);
   const panelW = $derived(Math.max(60, (width - labelW - gap * 2) / 3));
   const height = head + ROW * LEVELS.length + bottom;
   const panels = $derived(
@@ -41,7 +42,7 @@
         x0,
         x: scaleLinear()
           .domain([0, 1])
-          .range([x0 + 6, x0 + panelW - countW - 6]),
+          .range([x0 + ends, x0 + panelW - ends]),
       };
     }),
   );
@@ -50,7 +51,7 @@
   let at = $state<{ geography: Geography; level: Level } | undefined>(undefined);
 </script>
 
-<div bind:clientWidth={width} class="relative">
+<div bind:clientWidth={width} class="font-chart relative">
   {#if width > 0}
     <svg
       {width}
@@ -68,66 +69,35 @@
         fill={ink.wash}
       />
       {#each LEVELS as level, i (level)}
-        <text
-          x={0}
-          y={rowY(i) + 4}
-          font-size={narrow ? 11 : 12}
-          fill={ink.primary}
-          font-weight={level === selected ? 600 : 400}>{LEVEL_NAMES[level].name}</text
+        <text x={0} y={rowY(i) + 4} class={["tick fill-ink", level === selected && "font-semibold"]}
+          >{LEVEL_NAMES[level].name}</text
         >
       {/each}
       {#each panels as p (p.geography)}
         {@const levels = latest.geographies[p.geography]}
-        <text x={p.x0 + 6} y={14} font-size={12} font-weight={600} fill={ink.primary}
-          >{GEOGRAPHY_NAMES[p.geography]}</text
-        >
-        <text x={p.x0 + panelW} y={14} font-size={11} fill={ink.secondary} text-anchor="end"
-          >cells</text
-        >
-        <g font-size={11} fill={ink.secondary} class="tabular-nums">
-          {#each [0, 0.5, 1] as t (t)}
-            <line
-              x1={p.x(t)}
-              x2={p.x(t)}
-              y1={head}
-              y2={height - bottom}
-              stroke={t === 0 ? ink.axis : ink.hairline}
-            />
-            <text
-              x={p.x(t)}
-              y={height - 8}
-              text-anchor={t === 0 ? "start" : t === 1 ? "end" : "middle"}>{String(t * 100)}%</text
-            >
-          {/each}
-        </g>
+        <text x={p.x(0)} y={14} class="axis-title">{GEOGRAPHY_NAMES[p.geography]}</text>
+        {#each narrow ? [0, 1] : [0, 0.5, 1] as t (t)}
+          <line
+            x1={p.x(t)}
+            x2={p.x(t)}
+            y1={head}
+            y2={height - bottom}
+            stroke={t === 0 ? ink.axis : ink.hairline}
+          />
+          <text
+            x={p.x(t)}
+            y={height - 8}
+            text-anchor={!narrow ? "middle" : t === 0 ? "start" : "end"}
+            class="tick">{t * 100}%</text
+          >
+        {/each}
         {#each LEVELS as level, i (level)}
           {@const c = levels[level]}
           {@const [xc, xj] = [p.x(c.published / c.cells), p.x(c.jobs / c.total)]}
           {@const y = rowY(i)}
           <line x1={xc} x2={xj} y1={y} y2={y} stroke={ink.axis} stroke-width={2} />
-          <circle cx={xc} cy={y} r={4.5} fill={ink.surface} stroke={CELLS} stroke-width={2} />
-          <circle cx={xj} cy={y} r={4.5} fill={JOBS} stroke={ink.surface} stroke-width={1.5} />
-          {#if level === "naics6"}
-            <!-- The finest level's two shares, beside their marks where they fit. -->
-            <g font-size={11} fill={ink.primary} class="tabular-nums" pointer-events="none">
-              {#if xc - 36 > p.x0}
-                <text x={xc - 9} y={y + 4} text-anchor="end"
-                  >{formatShare(c.published, c.cells)}</text
-                >
-              {/if}
-              {#if xj + 38 < p.x0 + panelW - countW}
-                <text x={xj + 9} y={y + 4}>{formatShare(c.jobs, c.total)}</text>
-              {/if}
-            </g>
-          {/if}
-          <text
-            x={p.x0 + panelW}
-            y={y + 4}
-            font-size={11}
-            fill={ink.secondary}
-            text-anchor="end"
-            class="tabular-nums">{formatCompact(c.cells)}</text
-          >
+          <circle cx={xc} cy={y} r={4.5} fill={ink.light} stroke={CELLS} stroke-width={2} />
+          <circle cx={xj} cy={y} r={4.5} fill={JOBS} />
           <!-- The hit target: the whole row of the panel. -->
           <rect
             role="button"

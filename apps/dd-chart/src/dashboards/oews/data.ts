@@ -1,16 +1,13 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../access";
-import { ink, plotly } from "../../palette";
+import { change, palette } from "../../palette";
 
 /**
  * May 2025, the dashboard's cross-section: the first May in which BLS publishes the top of every
- * wage distribution. Through May 2024 a wage above a ceiling (CEILING in 2022-24) is a null
+ * wage distribution. Through May 2024 a wage above a ceiling ($239,200 in 2022-24) is a null
  * flagged as top-coded, which hides the best-paid occupations' medians and percentiles.
  */
 export const YEAR = 2025;
-/** The annual wage BLS published nothing above in May 2022 to 2024: $115 an hour for 2,080 hours. */
-export const CEILING = 239_200;
-
 /** One of Census's four summary groups of the 22 SOC major groups. */
 export interface Family {
   readonly label: string;
@@ -19,32 +16,46 @@ export interface Family {
   readonly to: number;
   /** The family's colour in every chart whose marks are occupations or major groups. */
   readonly color: string;
-  /** Label ink on that colour, by its luminance. */
+  /** Label ink on that colour. */
   readonly text: string;
 }
 
 /**
  * Census's four summary groups (natural resources, construction and maintenance merged with
- * production and transport), in the order the pay ladder stacks them.
+ * production and transport), in the order the pay ladder stacks them. They take the palette's first
+ * four colours.
  */
 export const FAMILIES: readonly [Family, Family, Family, Family] = [
-  { label: "Service", from: 31, to: 39, color: plotly.categorical[3], text: ink.surface },
-  { label: "Sales and office", from: 41, to: 43, color: plotly.categorical[2], text: ink.primary },
+  { label: "Service", from: 31, to: 39, color: palette.categorical[1], text: palette.marker_color },
+  {
+    label: "Sales and office",
+    from: 41,
+    to: 43,
+    color: palette.categorical[0],
+    text: palette.marker_color,
+  },
   {
     label: "Construction, production and transport",
     from: 45,
     to: 53,
-    color: plotly.categorical[1],
-    text: ink.surface,
+    color: palette.categorical[2],
+    text: palette.marker_color,
   },
   {
     label: "Management and professional",
     from: 11,
     to: 29,
-    color: plotly.categorical[0],
-    text: ink.surface,
+    color: palette.categorical[3],
+    text: palette.marker_color,
   },
 ];
+
+/**
+ * Above and below a benchmark, in every chart that has one: national pay, private pay, the states.
+ * The clear ends of the diverging scale, so they mean the same as in the states' heatmap.
+ */
+export const MORE = change(1);
+export const LESS = change(-1);
 
 /** The family of an occupation or major group by its SOC code; every published code is in one. */
 export function familyOf(code: string): Family {
@@ -123,8 +134,6 @@ export interface Occupations {
   readonly majors: ReadonlyMap<string, string>;
   /** The 825 detailed occupations with published annual wages. */
   readonly detailed: readonly Occupation[];
-  /** The detailed occupations paid by the hour with no annual figure (actors, dancers), most jobs first. */
-  readonly hourly: readonly { readonly name: string; readonly jobs: number }[];
 }
 
 /** The median of `values`. */
@@ -138,40 +147,31 @@ let occupations: Promise<Occupations> | undefined;
 
 /**
  * Every occupation's May YEAR jobs and annual wage percentiles, read once for the charts that
- * share them: one ~0.1 MB file of national_occupation, two reads of it. A detailed occupation
+ * share them: one ~0.1 MB file of national_occupation. A detailed occupation
  * either has all its annual wages or none (it is paid by the hour only).
  */
 export function loadOccupations(): Promise<Occupations> {
   occupations ??= (async () => {
     const from = `from lake.data.bls.oews.national_occupation where year = ${String(YEAR)}`;
-    const [rows, hourly] = await Promise.all([
-      query<{
-        code: Utf8;
-        name: Utf8;
-        level: Utf8;
-        jobs: Float64;
-        p10: Float64;
-        p25: Float64;
-        median: Float64;
-        p75: Float64;
-        p90: Float64;
-        mean: Float64;
-      }>(`select occupation_code as code, occupation_name as name, occupation_group as level,
+    const rows = await query<{
+      code: Utf8;
+      name: Utf8;
+      level: Utf8;
+      jobs: Float64;
+      p10: Float64;
+      p25: Float64;
+      median: Float64;
+      p75: Float64;
+      p90: Float64;
+      mean: Float64;
+    }>(`select occupation_code as code, occupation_name as name, occupation_group as level,
   employment::double as jobs, annual_p10_wage as p10, annual_p25_wage as p25,
   annual_median_wage as median, annual_p75_wage as p75, annual_p90_wage as p90,
   annual_mean_wage as mean
 ${from} and occupation_group in ('total', 'major', 'detailed') and employment is not null
   and annual_p10_wage is not null and annual_p25_wage is not null
   and annual_median_wage is not null and annual_p75_wage is not null
-  and annual_p90_wage is not null and annual_mean_wage is not null`),
-      query<{
-        name: Utf8;
-        jobs: Float64;
-      }>(`select occupation_name as name, employment::double as jobs
-${from} and occupation_group = 'detailed' and annual_median_wage is null
-  and employment is not null
-order by employment desc`),
-    ]);
+  and annual_p90_wage is not null and annual_mean_wage is not null`);
     const all = rows.find((r) => r.level === "total");
     const detailed = rows.filter((r) => r.level === "detailed");
     if (all === undefined || detailed.length === 0)
@@ -181,7 +181,7 @@ order by employment desc`),
         .filter((r) => r.level === "major")
         .map((r) => [r.code.slice(0, 2), r.name.replace(/ Occupations$/, "")]),
     );
-    return { all, majors, detailed, hourly };
+    return { all, majors, detailed };
   })();
   return occupations;
 }

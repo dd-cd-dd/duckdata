@@ -3,7 +3,7 @@
 // the view (one instance of each), served from the site under assets/, and a module is fetched
 // only when a chart imports it. `duckdata`, the call's own lake and host, is made by chart.ts.
 
-import { ink, plotly } from "../../../../dd-chart/src/palette";
+import { plotlyInk as ink, plotly } from "../../../../dd-chart/src/palette";
 
 /** A module as a chart sees it: its exports by name, `default` included. */
 export type Namespace = Readonly<Record<string, unknown>>;

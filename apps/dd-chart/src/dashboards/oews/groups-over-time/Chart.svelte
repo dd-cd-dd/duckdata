@@ -1,8 +1,9 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { familyOf } from "../data";
-  import { formatChange, formatJobs } from "../format";
+  import { formatChange, formatJobs, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import { MOVED_IN, NEW_ESTIMATOR, PANDEMIC, at, type Group, type Groups } from "./model";
 
@@ -10,11 +11,11 @@
   // jobs in the first May). The pointer picks a year for every panel and a group for the tooltip.
   let { data, year = $bindable() }: { data: Groups; year: number } = $props();
 
-  const GUTTER = 34;
+  const GUTTER = 36;
   const GAP = { x: 14, y: 8 } as const;
   const HEAD = 18;
   const PLOT_H = 96;
-  const FOOT = 14;
+  const FOOT = 16;
 
   let width = $state(0);
   // As many columns as fit panels of at least MIN_W (the longest header), up to six.
@@ -46,6 +47,12 @@
     }),
   );
   const step = $derived(panelW / Math.max(1, lastYear - firstYear));
+
+  /** The group's name, or its first part where the whole would run into the change beside it. */
+  const heading = (g: Group, change: string): string =>
+    textWidth(g.short, TEXT.markLabel, 600) + textWidth(change, TEXT.markLabel, 600) + 6 <= panelW
+      ? g.short
+      : (g.short.split(/,| and /)[0] ?? g.short);
 
   const origin = (i: number) => ({
     x: GUTTER + (i % cols) * (panelW + GAP.x),
@@ -103,7 +110,7 @@
   });
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <!-- The arrow keys move the year every panel reads, so the chart is a slider over the years. -->
     <svg
@@ -118,7 +125,7 @@
         at(data.total, year)?.index ?? 1,
       )} on {firstYear}"
       aria-label="Jobs in each of the 22 major occupation groups, {firstYear} to {lastYear}, as a change from {firstYear}; left and right arrows pick the year"
-      class="touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-[#c2c2c2]"
+      class="touch-none overflow-visible outline-none select-none focus-visible:ring-2 focus-visible:ring-axis"
       onpointermove={move}
       onpointerleave={leave}
       {onkeydown}
@@ -126,16 +133,19 @@
       {#each data.groups as g, i (g.code)}
         {@const o = origin(i)}
         {@const p = at(g, year)}
+        {@const change = p ? formatChange(p.index) : ""}
         {@const below = i + cols >= data.groups.length}
         {@const color = familyOf(g.code).color}
         <g transform="translate({o.x},{o.y})">
-          <text x={0} y={12} class="text-[12px] font-medium" fill={ink.primary}>{g.short}</text>
+          <text x={0} y={12} class="mark-label font-semibold" fill={ink.primary}
+            >{heading(g, change)}</text
+          >
           <text
             x={panelW}
             y={12}
             text-anchor="end"
-            class="text-[12px] font-semibold tabular-nums"
-            fill={ink.primary}>{p ? formatChange(p.index) : ""}</text
+            class="mark-label font-semibold tabular-nums"
+            fill={ink.primary}>{change}</text
           >
           <g transform="translate(0,{HEAD})">
             <rect
@@ -170,51 +180,37 @@
                 d={published(g)}
                 fill="none"
                 stroke={color}
-                stroke-width={1.5}
-                stroke-dasharray="0.1 3.5"
+                stroke-width="2"
+                stroke-dasharray="0.1 4.5"
                 stroke-linecap="round"
-                opacity={0.8}
               />
             {/if}
             <path
               d={comparable(g)}
               fill="none"
               stroke={color}
-              stroke-width={2}
+              stroke-width="2"
               stroke-linejoin="round"
               stroke-linecap="round"
             />
             {#if p}
-              <circle
-                cx={xs(p.year)}
-                cy={ys(p.index)}
-                r={pointed === g ? 4.5 : 3}
-                fill={color}
-                stroke={ink.surface}
-                stroke-width={1.5}
-              />
+              <circle cx={xs(p.year)} cy={ys(p.index)} r={pointed === g ? 4.5 : 3} fill={color} />
             {/if}
             {#if below}
               {#each [firstYear, lastYear] as y (y)}
                 <text
                   x={xs(y)}
-                  y={PLOT_H + 13}
+                  y={PLOT_H + 15}
                   text-anchor={y === firstYear ? "start" : "end"}
-                  class="text-[10px] tabular-nums"
-                  fill={ink.secondary}>{y}</text
+                  class="tick">{y}</text
                 >
               {/each}
             {/if}
           </g>
           {#if i % cols === 0}
             {#each yTicks as t (t)}
-              <text
-                x={-5}
-                y={HEAD + ys(t)}
-                dy="0.32em"
-                text-anchor="end"
-                class="text-[10px] tabular-nums"
-                fill={ink.secondary}>{formatChange(t)}</text
+              <text x={-5} y={HEAD + ys(t)} dy="0.32em" text-anchor="end" class="tick"
+                >{formatChange(t)}</text
               >
             {/each}
           {/if}
@@ -237,12 +233,12 @@
           )} on {firstYear}
         </p>
         {#if tip.prev}
-          <p class="text-[#666] tabular-nums">
+          <p class="text-secondary tabular-nums">
             {formatChange(tip.p.jobs / tip.prev.jobs)} on May {tip.prev.year}
           </p>
         {/if}
         {#if tip.p.published !== tip.p.jobs && tip.g.moved}
-          <p class="mt-1 text-[#666]">
+          <p class="mt-1 text-secondary">
             Published as {formatJobs(tip.p.published)}: {tip.g.moved.what} were counted in {tip.g
               .moved.jobs > 0
               ? "another group"
@@ -250,9 +246,9 @@
           </p>
         {/if}
         {#if tip.p.year === PANDEMIC}
-          <p class="mt-1 text-[#666]">May 2020: two months into the pandemic.</p>
+          <p class="mt-1 text-secondary">May 2020: two months into the pandemic.</p>
         {:else if tip.p.year === NEW_ESTIMATOR}
-          <p class="mt-1 text-[#666]">
+          <p class="mt-1 text-secondary">
             May 2021: a new estimator and the full 2018 classification.
           </p>
         {/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
-  import { formatShare, labelInk, textWidth } from "../format";
+  import { formatShare } from "../format";
   import Tip from "../Tip.svelte";
   import { BANDS, formatDollars, type Holdings, type Measure } from "./load";
 
@@ -10,7 +10,6 @@
   let width = $state(0);
   const height = $derived(width < 560 ? 340 : 420);
   const pad = { top: 8, right: 12, bottom: 26, left: 44 };
-  const LABEL = { size: 12, height: 16 };
 
   const quarters = $derived(holdings.quarters);
   const first = $derived(quarters[0]?.t ?? 0);
@@ -27,9 +26,7 @@
       .range([height - pad.bottom, pad.top]),
   );
   const yTicks = $derived(y.ticks(5));
-  const xTicks = $derived(
-    x.ticks(width < 560 ? 4 : 9).filter((t) => Number.isInteger(t) && t % 5 === 0),
-  );
+  const xTicks = $derived(x.ticks(width < 560 ? 4 : 9));
   const tick = (v: number): string =>
     measure === "share"
       ? `${String(Math.round(v * 100))}%`
@@ -52,30 +49,6 @@
       .toReversed()
       .map((p) => `${p.x.toFixed(1)},${p.lo.toFixed(1)}`)
       .join("L")}Z`;
-  const ceiling = (edge: readonly { x: number; hi: number }[]): string =>
-    `M${edge.map((p) => `${p.x.toFixed(1)},${p.hi.toFixed(1)}`).join("L")}`;
-
-  // A band's name sits inside it where its whole box clears the band's edges by the most;
-  // a band never that thick goes unlabelled (the legend and the tooltip name it).
-  const labels = $derived(
-    BANDS.flatMap((band, b) => {
-      const edge = stack[b] ?? [];
-      const w = Math.max(...band.lines.map((l) => textWidth(l, `600 ${String(LABEL.size)}px`))) + 8;
-      const h = band.lines.length * LABEL.height;
-      let best = { margin: 2, x: 0, y: 0 };
-      for (const p of edge) {
-        const [left, right] = [p.x - w / 2, p.x + w / 2];
-        if (left < pad.left || right > width - pad.right) continue;
-        // The box's room is the lowest ceiling and highest floor anywhere under it.
-        const span = edge.filter((e) => e.x >= left && e.x <= right);
-        const top = Math.max(...span.map((e) => e.hi));
-        const bottom = Math.min(...span.map((e) => e.lo));
-        const [margin, cy] = [(bottom - top - h) / 2, (top + bottom) / 2];
-        if (margin > best.margin) best = { margin, x: p.x, y: cy - h / 2 + LABEL.height / 2 };
-      }
-      return best.x === 0 ? [] : [{ band, x: best.x, y: best.y }];
-    }),
-  );
 
   // The quarter the pointer or keyboard is on; unset shows no crosshair.
   let at = $state<number>();
@@ -116,7 +89,7 @@
   });
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -128,55 +101,23 @@
       aria-valuemax={quarters.length - 1}
       aria-valuenow={at ?? quarters.length - 1}
       aria-valuetext={valueText}
-      class="block touch-pan-y outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#191919]"
+      class="block touch-pan-y outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       onpointermove={(e) => (at = nearest(e.offsetX))}
       onpointerleave={() => (at = undefined)}
       onblur={() => (at = undefined)}
       {onkeydown}
     >
       {#each yTicks as t (t)}
-        <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
-        <text
-          x={pad.left - 6}
-          y={y(t)}
-          dy="0.32em"
-          text-anchor="end"
-          class="fill-[#666] text-[11px] tabular-nums">{tick(t)}</text
-        >
+        {#if measure === "dollars"}
+          <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
+        {/if}
+        <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{tick(t)}</text>
       {/each}
       {#each BANDS as band, b (band.key)}
-        <path d={area(stack[b] ?? [])} fill={band.fill} fill-opacity="0.85" />
-      {/each}
-      <!-- The 2 px surface gap between bands: each band's ceiling, in white, over the fills. -->
-      {#each BANDS.slice(0, -1) as band, b (band.key)}
-        <path
-          d={ceiling(stack[b] ?? [])}
-          fill="none"
-          stroke={ink.surface}
-          stroke-width="1.5"
-          stroke-linejoin="round"
-        />
-      {/each}
-      {#each labels as label (label.band.key)}
-        <text
-          x={label.x}
-          y={label.y}
-          text-anchor="middle"
-          fill={labelInk(label.band.fill)}
-          class="pointer-events-none text-[12px] font-semibold"
-          >{#each label.band.lines as line, i (i)}<tspan
-              x={label.x}
-              dy={i === 0 ? "0.35em" : `${String(LABEL.height)}px`}>{line}</tspan
-            >{/each}</text
-        >
+        <path d={area(stack[b] ?? [])} fill={band.fill} />
       {/each}
       {#each xTicks as t (t)}
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 16}
-          text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{t}</text
-        >
+        <text x={x(t)} y={height - pad.bottom + 18} text-anchor="middle" class="tick">{t}</text>
       {/each}
       <line
         x1={pad.left}
@@ -209,21 +150,21 @@
           {@const value = hovered.bands[BANDS.indexOf(band)] ?? 0}
           <li class="flex items-center gap-1.5">
             <span
-              class="inline-block h-0.5 w-3 shrink-0 rounded-full"
+              class="inline-block size-2.5 shrink-0 rounded-[2px]"
               style:background-color={band.fill}
             ></span>
             <span class="w-12 shrink-0 text-right font-semibold tabular-nums"
               >{formatShare(value, hovered.total)}</span
             >
-            <span class="min-w-0 flex-1 text-[#666]">{band.label}</span>
-            <span class="shrink-0 text-[#666] tabular-nums">{formatDollars(value)}</span>
+            <span class="min-w-0 flex-1 text-secondary">{band.label}</span>
+            <span class="shrink-0 text-secondary tabular-nums">{formatDollars(value)}</span>
           </li>
           {#if band === others}
             {#each band.holders
               .map((h) => ({ h, v: hovered.holders.get(h.id) ?? 0 }))
               .filter((m) => m.v > 0)
               .toSorted((a, b) => b.v - a.v) as m (m.h.id)}
-              <li class="flex gap-1.5 pl-[4.5rem] text-[11px] text-[#666]">
+              <li class="flex gap-1.5 pl-[4.5rem] text-secondary">
                 <span class="min-w-0 flex-1 truncate">{m.h.name}</span>
                 <span class="shrink-0 tabular-nums">{formatDollars(m.v)}</span>
               </li>

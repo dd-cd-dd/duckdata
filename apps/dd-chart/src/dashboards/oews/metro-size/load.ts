@@ -1,18 +1,21 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { plotly } from "../../../palette";
+import { palette } from "../../../palette";
 import { YEAR } from "../data";
 
 export type Level = "p10" | "median" | "p90";
-/** Three steps of the palette's sequential scale: lighter is lower pay. */
+/**
+ * Three even steps of the palette's sequential scale around its clearest colour: darker is higher
+ * pay. They start where it shows on the background, and stop short of the tail's end, which looks like ink.
+ */
 export const LEVELS: readonly {
   readonly id: Level;
   readonly label: string;
   readonly color: string;
 }[] = [
-  { id: "p90", label: "90th percentile", color: plotly.sequential[2] },
-  { id: "median", label: "Median", color: plotly.sequential[5] },
-  { id: "p10", label: "10th percentile", color: plotly.sequential[7] },
+  { id: "p90", label: "90th percentile", color: palette.sequential.continuous(1.3) },
+  { id: "median", label: "Median", color: palette.sequential.continuous(1) },
+  { id: "p10", label: "10th percentile", color: palette.sequential.continuous(0.7) },
 ];
 
 /**
@@ -102,9 +105,6 @@ from lake.data.bls.oews.nonmetro where ${where}`);
 /** The fitted pay at a number of jobs. */
 export const fitted = (f: Fit, jobs: number): number =>
   Math.exp(f.intercept + f.slope * Math.log(jobs));
-
-/** What ten times the jobs goes with: "+20%". */
-export const perTenfold = (f: Fit): string => `+${String(Math.round((10 ** f.slope - 1) * 100))}%`;
 
 /** A metro's first city: "New York-Newark-Jersey City, NY-NJ" -> "New York". */
 export const firstCity = (name: string): string =>

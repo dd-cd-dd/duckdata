@@ -1,14 +1,21 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // Every section's frame: the static title and a deck saying how to read the marks.
-  let { title, deck, children }: { title: string; deck: string; children: Snippet } = $props();
+  // Every section's frame: one figure, with the title, a deck saying what the marks are, the
+  // chart, then its table.
+  let {
+    title,
+    deck,
+    children,
+    table,
+  }: { title: string; deck: string; children: Snippet; table?: Snippet } = $props();
 </script>
 
-<section class="space-y-3">
+<section class="figure space-y-3">
   <header>
     <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-[#666]">{deck}</p>
+    <p class="text-sm text-secondary">{deck}</p>
   </header>
   {@render children()}
+  {@render table?.()}
 </section>

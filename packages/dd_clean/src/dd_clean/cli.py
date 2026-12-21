@@ -314,16 +314,26 @@ def fred_build(*tables: fred.FredTable) -> None:
     current on today's row. Each row keeps the lineage of the raw row it states: dd_as_at_date is
     when FRED generated the release response, never a vintage.
 
+    series._catalog, series._categories and series._sources hold every series of FRED's catalog,
+    not only those of observations, and flag scraped (true exactly where observations holds the
+    series): filter scraped for the series the lake holds values of. They need
+    lake.raw.fred.catalog and fail series_found, naming dd-scrape fred catalog fetch, without it.
+
+    series._catalog has a row per catalog series: its labels as of the crawl (title, units,
+    frequency, seasonal adjustment, observation dates, last_updated, popularity, notes) and the
+    release carrying it today (release_id, release_name). series.series has the fresher pull's
+    labels of a scraped series. It fails release_agrees, naming just refresh fred-catalog, where
+    the crawl and the series pull disagree on a scraped series' release.
+
     series._categories has a row per series and category FRED files it in directly (a series can
     have several), with the category's path from the root over major, minor and detail_1 to
-    detail_7 (null below the leaf). It needs lake.raw.fred.catalog too and fails series_found,
-    naming dd-scrape fred catalog fetch, without it. Each row keeps the lineage of the catalog
-    row it states: dd_as_at_date is when FRED generated that page, dd_sourced_at the crawl.
+    detail_7 (null below the leaf). Each row keeps the lineage of the catalog row it states:
+    dd_as_at_date is when FRED generated that page, dd_sourced_at the crawl.
 
-    series._sources has a row per series and source of the release the series is on today (a
-    release can have several), with the source's name and link. It needs lake.raw.fred.catalog
-    too and fails series_found, naming dd-scrape fred catalog fetch, without it. Each row keeps
-    the later lineage of the release row and the catalog's source_releases row it joins.
+    series._sources has a row per series and source of the release the catalog puts the series
+    on today (a release can have several), with the source's name and link. It fails
+    release_agrees as series._catalog does. Each row keeps the later lineage of the catalog's
+    release_series and source_releases rows it joins.
 
     series._fred_tags has a row per FRED tag of each series (its licence class, frequency, place,
     source and so on, by group_id; FRED keeps no tag history). Each row keeps the lineage of the
@@ -333,7 +343,8 @@ def fred_build(*tables: fred.FredTable) -> None:
     ----------
     tables
         Each is its table's path under lake.data.fred: series.observations, series.series,
-        series._releases, series._categories, series._sources, series._fred_tags. Built in that
+        series._releases, series._catalog, series._categories, series._sources,
+        series._fred_tags. Built in that
         order whatever order they are named in (the series tables are checked against
         observations). Defaults to all.
     """
@@ -349,6 +360,11 @@ def fred_build(*tables: fred.FredTable) -> None:
                 print(f"{fred.SERIES.name:<40} {fred.write_series(con):>12,} rows", flush=True)
             case "series._releases":
                 print(f"{fred.RELEASES.name:<40} {fred.write_releases(con):>12,} rows", flush=True)
+            case "series._catalog":
+                print(
+                    f"{fred.SERIES_CATALOG.name:<40} {fred.write_series_catalog(con):>12,} rows",
+                    flush=True,
+                )
             case "series._categories":
                 print(
                     f"{fred.CATEGORIES.name:<40} {fred.write_categories(con):>12,} rows",
@@ -366,6 +382,7 @@ def fred_build(*tables: fred.FredTable) -> None:
         "series.observations",
         "series.series",
         "series._releases",
+        "series._catalog",
         "series._categories",
         "series._sources",
         "series._fred_tags",

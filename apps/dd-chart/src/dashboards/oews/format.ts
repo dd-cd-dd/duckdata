@@ -36,10 +36,12 @@ export const formatTimes = (r: number, decimals = 1): string =>
 export const sentenceCase = (title: string): string =>
   title.charAt(0) + title.slice(1).toLowerCase();
 
+import { chartFont } from "../../font";
+
 let canvas: CanvasRenderingContext2D | null | undefined;
 const widths = new Map<string, number>();
 
-/** The rendered width in px of `text` in the page's font at `size` px and `weight`, memoised. */
+/** The rendered width in px of `text` in the chart font at `size` px and `weight`, memoised. */
 export function textWidth(text: string, size: number, weight = 400): number {
   const key = `${String(weight)} ${String(size)} ${text}`;
   const known = widths.get(key);
@@ -47,7 +49,7 @@ export function textWidth(text: string, size: number, weight = 400): number {
   canvas ??= document.createElement("canvas").getContext("2d");
   let width = text.length * size * 0.6;
   if (canvas) {
-    canvas.font = `${String(weight)} ${String(size)}px ${getComputedStyle(document.body).fontFamily}`;
+    canvas.font = `${String(weight)} ${String(size)}px ${chartFont()}`;
     width = canvas.measureText(text).width;
   }
   widths.set(key, width);

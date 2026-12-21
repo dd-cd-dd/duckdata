@@ -1,6 +1,8 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { ink, plotly } from "../../../palette";
+  import { TEXT } from "../../../font";
+  import { ink } from "../../../palette";
+  import { LESS, MORE } from "../data";
   import {
     formatChange,
     formatDollars,
@@ -14,22 +16,18 @@
 
   let { premium, pointed = $bindable("") }: { premium: Premium; pointed: string } = $props();
 
-  /** Premium and discount: the two poles of the palette's diverging scale. */
-  const UP = plotly.diverging[9];
-  const DOWN = plotly.diverging[1];
-
   let width = $state(0);
   const narrow = $derived(width < 760);
   const ROW = 26;
   // The row labels' column is as wide as the longest name at the size it is drawn, and on a wide
   // screen no narrower than the strips' below, so the two plots line up.
   const labels = $derived(
-    Math.ceil(Math.max(...premium.sectors.map((s) => textWidth(s.name, narrow ? 11 : 12)))),
+    Math.ceil(Math.max(...premium.sectors.map((s) => textWidth(s.name, TEXT.tick, 600)))),
   );
   const pad = $derived({
-    top: 22,
+    top: 24,
     right: 48,
-    bottom: 28,
+    bottom: 44,
     left: narrow ? labels + 16 : Math.max(236, labels + 20),
   });
   const height = $derived(pad.top + premium.sectors.length * ROW + pad.bottom);
@@ -41,10 +39,9 @@
       .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
   );
   const ticks = $derived(
-    [30, 40, 50, 60, 70, 80, 90, 100, 120]
+    (narrow ? [40, 80] : [40, 60, 80, 100, 120])
       .map((k) => k * 1000)
-      .filter((t) => t >= premium.domains.pay[0] && t <= premium.domains.pay[1])
-      .filter((t) => !narrow || t <= 60_000 || t % 20_000 === 0),
+      .filter((t) => t >= premium.domains.pay[0] && t <= premium.domains.pay[1]),
   );
 
   const at = $derived(premium.sectors.findIndex((s) => s.code === pointed));
@@ -81,7 +78,7 @@
 </script>
 
 <div
-  class="relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#191919]"
+  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -98,20 +95,22 @@
     <svg {width} {height} class="block select-none" aria-hidden="true">
       {#each ticks as t (t)}
         <line x1={x(t)} x2={x(t)} y1={pad.top - 4} y2={height - pad.bottom} stroke={ink.hairline} />
-        <text
-          x={x(t)}
-          y={height - pad.bottom + 16}
-          text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatK(t)}</text
+        <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
+          >{formatK(t)}</text
         >
       {/each}
-      <text x={width - 4} y={pad.top - 11} text-anchor="end" class="fill-[#666] text-[11px]"
-        >Premium</text
+      <text x={width - 4} y="12" text-anchor="end" class="axis-title">Premium</text>
+      <text
+        x={(pad.left + width - pad.right) / 2}
+        y={height - 5}
+        text-anchor="middle"
+        class="axis-title">Typical annual pay</text
       >
 
       {#each premium.sectors as s, i (s.code)}
         {@const y = rowY(i)}
-        {@const color = s.premium >= 1 ? UP : DOWN}
+        <!-- Neutral where the printed premium is 0%: neither more nor less. -->
+        {@const color = formatChange(s.premium) === "0%" ? ink.mixed : s.premium > 1 ? MORE : LESS}
         {#if i === at}
           <rect x={0} y={y - ROW / 2} {width} height={ROW} fill={ink.wash} />
         {/if}
@@ -120,27 +119,24 @@
           {y}
           dy="0.32em"
           text-anchor="end"
-          class={[
-            narrow ? "text-[11px]" : "text-[12px]",
-            i === at ? "fill-[#191919] font-medium" : "fill-[#4d4d4d]",
-          ]}>{s.name}</text
+          class={["tick", i === at && "fill-ink font-semibold"]}>{s.name}</text
         >
         <line x1={x(s.mix)} x2={x(s.paid)} y1={y} y2={y} stroke={color} stroke-width="2" />
         <circle
           cx={x(s.mix)}
           cy={y}
           r="4"
-          fill={ink.surface}
-          stroke={ink.secondary}
+          fill={ink.light}
+          stroke={ink.primary}
           stroke-width="1.5"
         />
-        <circle cx={x(s.paid)} cy={y} r="5" fill={color} stroke={ink.surface} stroke-width="2" />
+        <circle cx={x(s.paid)} cy={y} r="5" fill={color} />
         <text
           x={width - 4}
           {y}
           dy="0.32em"
           text-anchor="end"
-          class="fill-[#191919] text-[12px] tabular-nums">{formatChange(s.premium)}</text
+          class="mark-label fill-ink tabular-nums">{formatChange(s.premium)}</text
         >
       {/each}
 
@@ -165,18 +161,18 @@
           : Math.max(0, width - pad.right - 256)}
       >
         <p class="font-semibold">{hovered.name}</p>
-        <p class="text-[#666]">
+        <p class="text-secondary">
           {formatJobs(hovered.jobs)} jobs in {hovered.occupations} occupations
         </p>
         <dl class="mt-1 grid grid-cols-[1fr_auto] gap-x-3 tabular-nums">
-          <dt class="text-[#666]">Its occupations nationally</dt>
+          <dt class="text-secondary">Its occupations nationally</dt>
           <dd class="text-right">{formatDollars(hovered.mix)}</dd>
-          <dt class="text-[#666]">What it pays them</dt>
+          <dt class="text-secondary">What it pays them</dt>
           <dd class="text-right">{formatDollars(hovered.paid)}</dd>
-          <dt class="text-[#666]">Premium, same occupation</dt>
+          <dt class="text-secondary">Premium, same occupation</dt>
           <dd class="text-right font-semibold">{formatChange(hovered.premium)}</dd>
         </dl>
-        <p class="mt-1.5 text-[#666]">
+        <p class="mt-1.5 text-secondary">
           {formatPercent(hovered.above)} of its jobs are paid above their occupation's national median.
         </p>
       </Tip>

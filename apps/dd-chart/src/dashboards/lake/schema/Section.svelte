@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { focus } from "../focus.svelte";
-  import { formatCount, plural } from "../format";
   import Frame from "../Frame.svelte";
   import { above, resolve, type Lake } from "../hierarchy";
   import { COPY } from "../ui";
@@ -12,7 +11,6 @@
     buildIcicle,
     chartHeight,
     columnKey,
-    commentLine,
     isCompact,
     nodeTarget,
     railEntries,
@@ -82,23 +80,14 @@
   const onhighlight = (key: string | undefined) => {
     highlight = key === undefined ? undefined : { focus: at.id, key };
   };
-
-  const takeaway = $derived.by(() => {
-    const t = at.totals;
-    if (at.level === "table") {
-      const commented = at.table.columns.filter((c) => c.comment !== "").length;
-      return `${at.id} has ${plural(t.columns, "column")} and ${plural(t.rows, "row")}; ${commentLine(commented, t.columns, "its columns", "its one column")}.`;
-    }
-    return `${at.id === "" ? "The lake" : at.id} holds ${plural(t.tables, "table")} with ${plural(t.columns, "column")}; ${commentLine(t.commented, t.tables, "the tables", "the table")}.`;
-  });
 </script>
 
 <Frame
-  title="Schemas, tables and columns"
-  deck="Everything in the lake as the catalog describes it: layers, sources, datasets, tables and, in an open table, its columns. Band height is the number of columns."
+  title="What is in the lake, and how is it organised?"
+  deck="Layers, sources, datasets and tables{at.level === 'table'
+    ? ", then this table's columns, with a line for each one's size on disk"
+    : ''}. A band is as tall as its number of columns."
 >
-  <p class={COPY.takeaway}>{takeaway}</p>
-
   <div class="grid gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <div bind:clientWidth={width} style:height="{height}px">
       {#if width > 0}
@@ -150,30 +139,20 @@
     />
   </div>
 
-  <p class={COPY.caption}>
-    Where tables are too thin to name, each dataset lists them and they shrink to a strip at the
-    right. In an open table, the line under each column is its size on disk against the table's
-    largest column. The catalog's own comments run alongside the chart.
-  </p>
-  <p class={COPY.note}>
-    Columns are the top-level ones: a list, struct or map counts once. Sizes and null shares of
-    columns are summed from the catalog's per-file column statistics; the {formatCount(
-      lake.tables.filter((t) => t.totals.files === 0).length,
-    )} tables stored inline in the catalog have none.
+  {#snippet table()}
     {#if storage.state === "failed"}
-      Could not read column storage: {storage.error}
+      <p class={COPY.failed}>Could not read column storage: {storage.error}</p>
     {/if}
-  </p>
-
-  <Listing
-    focus={node}
-    {storage}
-    selectedColumn={selected?.id}
-    {subjectKey}
-    onopen={(id: string) => {
-      focus.set(id);
-    }}
-    onselect={select}
-    {onhighlight}
-  />
+    <Listing
+      focus={node}
+      {storage}
+      selectedColumn={selected?.id}
+      {subjectKey}
+      onopen={(id: string) => {
+        focus.set(id);
+      }}
+      onselect={select}
+      {onhighlight}
+    />
+  {/snippet}
 </Frame>

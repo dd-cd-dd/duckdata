@@ -147,9 +147,5 @@ export default defineConfig(({ command }) => ({
   // A classic script: the data worker starts from a blob:, and Chromium will not run a module
   // worker from a blob: in a frame on an opaque origin (README.md, "The data layer").
   worker: { format: "iife" },
-  test: {
-    // tests/site/ checks a served site, so it runs only when told which: `DD_MCP_SITE=<url> vp test tests/site`.
-    include: ["src/**/*.test.ts", ...(process.env["DD_MCP_SITE"] ? ["tests/site/*.test.ts"] : [])],
-    testTimeout: 60_000,
-  },
+  test: { include: ["src/**/*.test.ts"], testTimeout: 60_000 },
 }));

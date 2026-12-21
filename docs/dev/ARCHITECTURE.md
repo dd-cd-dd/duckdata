@@ -353,8 +353,9 @@ only the rows whose value the lake does not hold for their key
 ## Patterns
 
 The rest of `dev/` is an index of the patterns investigated, one file per stage, each row marked used, rejected
-or not done with the reason and what was measured. They hold what is general; what is specific to one dataset is
-in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/) directory.
+or not done with the reason and what was measured, and a runbook for the one procedure run again and again. They
+hold what is general; what is specific to one dataset is in its [sourcing file](../sourcing/) or its
+[knowledge-base](../knowledge-base/) directory.
 
 | File | Holds |
 |---|---|
@@ -363,3 +364,4 @@ in its [sourcing file](../sourcing/) or its [knowledge-base](../knowledge-base/)
 | [notebook-patterns.md](notebook-patterns.md) | The JupyterLite site at `notebook.mallard.fish`: hosting, build, visitors' saved copies, notebook conventions |
 | [concurrency.md](concurrency.md) | No cross-process locking of our own: what DuckLake and the Postgres catalog guarantee, and what still conflicts |
 | [clean-table-patterns.md](clean-table-patterns.md) | `duckdata.raw` -> `duckdata.data`: table shape, columns, nulls and flags, build and write, checks |
+| [lake-refresh-runbook.md](lake-refresh-runbook.md) | Refreshing every dataset: preconditions, parallel lanes, wall times, failures, the merge after QCEW and HMDA, verification, known issues |

@@ -73,57 +73,12 @@ function buildLines(counts: readonly Count[]): Lines {
   };
 }
 
-/** The same split at finer grain, BASE against the latest year, over the detailed industries. */
-interface Check {
-  readonly year: number;
-  readonly industries: number;
-  readonly missing: number;
-  /** Women's share of the covered jobs, actual, in the latest year. */
-  readonly actual: number;
-  /** The latest year's jobs with each industry's BASE share of women: the mix alone. */
-  readonly mixOnly: number;
-  /** BASE jobs with each industry's latest share of women: the within-industry change alone. */
-  readonly withinOnly: number;
-  /** Women's share of the covered jobs in BASE. */
-  readonly start: number;
-}
-
-export interface Women {
-  readonly lines: Lines;
-  readonly check: Check;
-}
-
 /** A row with a count of women: the only rows this section can use. */
 type Count = AnnualRow & { readonly women: number };
 const counted = (r: AnnualRow): r is Count => r.women !== null && r.jobs > 0;
 
-/**
- * Total nonfarm and the 11 supersectors (the only level that sums to it), and the 82 industries
- * that partition it in BASE and the latest year.
- */
-export async function loadWomen(): Promise<Women> {
+/** Total nonfarm and the 11 supersectors, the only level that sums to it. */
+export async function loadLines(): Promise<Lines> {
   const rows = await loadAnnual();
-  const latest = Math.max(...rows.map((r) => r.year));
-  const detail = rows.filter((r) => r.partition && (r.year === BASE || r.year === latest));
-  const pairs = [...new Set(detail.map((r) => r.code))].flatMap((code) => {
-    const [from, to] = [BASE, latest].map((y) =>
-      detail.find((r) => r.code === code && r.year === y),
-    );
-    return from !== undefined && to !== undefined && counted(from) && counted(to)
-      ? [{ from, to }]
-      : [];
-  });
-  const sum = (f: (p: (typeof pairs)[number]) => number) => pairs.reduce((a, p) => a + f(p), 0);
-  return {
-    lines: buildLines(rows.filter((r) => r.level === 0 || r.level === 2).filter(counted)),
-    check: {
-      year: latest,
-      industries: pairs.length,
-      missing: new Set(detail.map((r) => r.code)).size - pairs.length,
-      actual: sum((p) => p.to.women) / sum((p) => p.to.jobs),
-      mixOnly: sum((p) => (p.to.jobs * p.from.women) / p.from.jobs) / sum((p) => p.to.jobs),
-      withinOnly: sum((p) => (p.from.jobs * p.to.women) / p.to.jobs) / sum((p) => p.from.jobs),
-      start: sum((p) => p.from.women) / sum((p) => p.from.jobs),
-    },
-  };
+  return buildLines(rows.filter((r) => r.level === 0 || r.level === 2).filter(counted));
 }

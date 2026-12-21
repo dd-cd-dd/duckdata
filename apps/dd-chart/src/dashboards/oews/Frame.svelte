@@ -1,8 +1,8 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section's frame: its title, a deck saying how to read the marks, then what its read
-  // returns, a placeholder of the chart's height while it reads, or the error it failed with.
+  // Every section: one figure, with a title, a deck saying what data it shows, then the
+  // chart, a placeholder while it reads, or the error it failed with, and the table.
   let {
     title,
     deck,
@@ -10,30 +10,41 @@
     reading,
     height,
     children,
+    table,
   }: {
     title: string;
     deck: string;
     load: Promise<T>;
     /** What the read fetches, for "Reading …" and "Could not read …". */
     reading: string;
-    /** The placeholder's Tailwind height classes, about the height of what replaces it. */
+    /** The placeholder's Tailwind height classes, about the height of the chart and its key. */
     height: string;
+    /** The controls and the chart, with its key. */
     children: Snippet<[T]>;
+    /** Below the chart: the table view. */
+    table?: Snippet<[T]>;
   } = $props();
 </script>
 
-<section class="space-y-3">
+<section class="figure space-y-3">
   <header>
     <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-[#666]">{deck}</p>
+    <p class="text-sm text-secondary">{deck}</p>
   </header>
   {#await load}
-    <div class={["grid place-items-center rounded bg-[#f7f7f7]", height]}>
-      <p class="text-sm text-[#666]">Reading {reading}…</p>
+    <div class={["grid place-items-center rounded bg-wash", height]}>
+      <p class="text-sm text-secondary">Reading {reading}…</p>
     </div>
   {:then data}
     {@render children(data)}
   {:catch error}
-    <p class="text-sm text-red-700">Could not read {reading}: {String(error)}</p>
+    <p class="on-white rounded px-2 py-1 text-sm text-red-700">
+      Could not read {reading}: {String(error)}
+    </p>
+  {/await}
+  {#await load then data}
+    {@render table?.(data)}
+  {:catch}
+    <!-- The message above says why. -->
   {/await}
 </section>

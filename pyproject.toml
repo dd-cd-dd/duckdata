@@ -21,7 +21,6 @@ dependencies = [
 [dependency-groups]
 dev = [
     "harlequin>=2.18.0",
-    "hypothesis>=6.173.0",
     # The JupyterLite site (just publish-notebooks). Exact: a kernel release hard-codes its
     # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2 and polars 1.33.1 in the browser; the site ships
     # its own duckdb), so an upgrade is a decision, not a side effect of `uv lock --upgrade`.
@@ -39,7 +38,6 @@ dev = [
     "sqlfluff>=4.6.0",
     "testcontainers[postgres]>=4.15.0",
     "types-tzdata>=2026.0.0.20260408",
-    "xlsxwriter>=3.3.5",
 ]
 
 [tool.uv.workspace]

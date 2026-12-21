@@ -6,10 +6,10 @@
   import { beside } from "../ui";
   import type { NycIndustries } from "./model";
 
-  // The city's total nonfarm jobs since 1950, with the two years the scatter compares marked.
+  // The city's total nonfarm jobs since 1950.
   let { data }: { data: NycIndustries } = $props();
 
-  const M = { top: 18, right: 12, bottom: 20, left: 34 } as const;
+  const M = { top: 8, right: 12, bottom: 22, left: 28 } as const;
   const H = 120;
   let width = $state(0);
   const plotW = $derived(Math.max(0, width - M.left - M.right));
@@ -22,7 +22,6 @@
       .map((t, i) => `${i === 0 ? "M" : "L"}${xs(t.year).toFixed(1)},${ys(t.jobs).toFixed(1)}`)
       .join(""),
   );
-  const marks = $derived(data.totals.filter((t) => t.year === data.first || t.year === data.last));
   let hovered = $state<{ readonly year: number; readonly jobs: number }>();
   function move(e: PointerEvent) {
     const box = (
@@ -34,7 +33,7 @@
   }
 </script>
 
-<div class="relative" bind:clientWidth={width}>
+<div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
@@ -46,7 +45,7 @@
       onpointerleave={() => (hovered = undefined)}
     >
       <g transform="translate({M.left},{M.top})">
-        {#each ys.ticks(4) as t (t)}
+        {#each ys.ticks(3) as t (t)}
           <line
             x1={0}
             x2={plotW}
@@ -54,42 +53,13 @@
             y2={ys(t)}
             stroke={t === 0 ? ink.axis : ink.hairline}
           />
-          <text
-            x={-5}
-            y={ys(t)}
-            dy="0.32em"
-            text-anchor="end"
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{formatCompact(t)}</text
+          <text x={-5} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text
           >
         {/each}
-        {#each [start, 1970, 1990, 2010, data.last].filter((y, i, all) => all.indexOf(y) === i && (y === start || y === data.last || (y - start >= 12 && data.last - y >= 12))) as y (y)}
-          <text
-            x={xs(y)}
-            y={H + 15}
-            text-anchor={y === start ? "start" : y === data.last ? "end" : "middle"}
-            class="text-[11px] tabular-nums"
-            fill={ink.secondary}>{y}</text
-          >
+        {#each [1950, 1970, 1990, 2010].filter((y) => y >= start) as y (y)}
+          <text x={xs(y)} y={H + 18} text-anchor="middle" class="tick">{y}</text>
         {/each}
         <path d={path} fill="none" stroke={ink.primary} stroke-width={2} stroke-linejoin="round" />
-        {#each marks as m (m.year)}
-          <circle
-            cx={xs(m.year)}
-            cy={ys(m.jobs)}
-            r={4}
-            fill={ink.primary}
-            stroke={ink.surface}
-            stroke-width={2}
-          />
-          <text
-            x={xs(m.year)}
-            y={ys(m.jobs) - 8}
-            text-anchor={m.year === data.last ? "end" : "middle"}
-            class="text-[11px] tabular-nums"
-            fill={ink.primary}>{formatCompact(m.jobs)}</text
-          >
-        {/each}
         {#if hovered}
           <line x1={xs(hovered.year)} x2={xs(hovered.year)} y1={0} y2={H} stroke={ink.axis} />
           <circle cx={xs(hovered.year)} cy={ys(hovered.jobs)} r={3.5} fill={ink.primary} />

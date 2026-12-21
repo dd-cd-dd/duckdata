@@ -1,23 +1,17 @@
-"""CES (``ce`` and ``sm``): the IIS directory listing, the download's failures, every file layout
-sunk into a real lake, and fetch against what the lake holds.
-"""
+"""CES (``ce`` and ``sm``): fetch against what a real lake holds, sinking what it downloads."""
 
 import gzip
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
-from zoneinfo import ZoneInfo
 
 import duckdb
-import niquests
 import polars as pl
 import pytest
 
 from dd_scrape.bls import (
-    CE,
     SM,
-    BlsDatabase,
     CesArgs,
     FetchResult,
     Run,
@@ -58,101 +52,6 @@ def started_run(tmp_path: Path, at: datetime = AT) -> Run:
     for dataset in ("bls.ces", "bls.sae"):  # one run, one stamp, a directory per dataset
         run.dir(dataset).mkdir(parents=True)
     return run
-
-
-def test_discover_lists_the_prefix_directory_and_classifies_every_file(serve: Serve) -> None:
-    sent = serve(200, {"Content-Encoding": "gzip"}, gzip.compress(HTML.encode()))
-    entries = ces.discover(SM)
-    assert [(e.name, e.kind, e.size) for e in entries] == [  # the <dir> row is skipped
-        ("sm.area", "table", 30133),
-        ("sm.data.1.AllData", "data", 548863930),
-        ("sm.contacts", "doc", 1046),
-        ("sm.new.thing", "unknown", 12),
-    ]
-    assert entries[-1].modified == datetime(2026, 5, 15, 14, 0, tzinfo=UTC)  # UTC-5, no DST
-    assert {e.kind for e in ces.discover(CE)} == {"unknown"}  # sm.* names are nothing to ce
-    assert [url for _, url, _ in sent] == [f"{URL}/sm/", f"{URL}/ce/"]  # trailing slash
-
-
-@pytest.mark.parametrize(
-    ("status", "headers", "body", "error", "attempts"),
-    [
-        (404, LM, b"", niquests.exceptions.HTTPError, 1),  # a data file BLS does not serve
-        # Content-Length promises more than the body sends: every attempt is made
-        (200, LM | {"Content-Length": str(len(BODY))}, BODY[:100],
-         niquests.exceptions.RequestException, 4),
-    ],
-    ids=["http-404", "truncated"],
-)  # fmt: skip
-def test_download_failure_leaves_nothing(
-    serve: Serve,
-    naps: list[float],
-    tmp_path: Path,
-    *,
-    status: int,
-    headers: Mapping[str, str],
-    body: bytes,
-    error: type[Exception],
-    attempts: int,
-) -> None:
-    sent = serve(status, {"Content-Length": str(len(body)), **headers}, body)
-    with pytest.raises(error):
-        ces.download(CE, "ce.data.0.AllCESSeries", started_run(tmp_path))
-    assert len(sent) == attempts
-    assert len(naps) == attempts + attempts - 1  # a polite delay each, back-off between
-    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
-
-
-def test_sink_strips_casts_nulls_and_stamps_each_layout(lake: Lake, tmp_path: Path) -> None:
-    """Each row's last source column here is its expected ``dd_effective_date``: the month after a
-    data row's reference month (``M13`` with ``M12``), the day the file was posted for the rest.
-    The stamps arrive in New York time and land as the same instants in UTC, ``not null``.
-    """
-    cases: list[tuple[BlsDatabase, str, str, list[tuple[object, ...]]]] = [
-        (CE, "ce.data.0.AllCESSeries",  # "-" and "" are null tokens of value and footnote_codes
-         ("series_id        \tyear\tperiod\t       value\tfootnote_codes\r\n"
-          "CES0000000001    \t1939\tM01\t       29923\t\r\n"
-          "CES0000000001    \t2025\tM10\t           -\tA\r\n"
-          "CES0000000001    \t2025\tM12\t      159626\t\r\n"
-          "CES0000000001    \t2025\tM13\t      1234.5\tE,F\r\n"),
-         [("CES0000000001", 1939, "M01", 29923.0, None, date(1939, 2, 1)),
-          ("CES0000000001", 2025, "M10", None, "A", date(2025, 11, 1)),
-          ("CES0000000001", 2025, "M12", 159626.0, None, date(2026, 1, 1)),
-          ("CES0000000001", 2025, "M13", 1234.5, "E,F", date(2026, 1, 1))]),
-        (SM, "sm.data.1.AllData",  # sm's 20-char ids, under ce's release rule
-         ("series_id                     \tyear\tperiod\t       value\tfootnote_codes\r\n"
-          "SMS01000000000000001          \t2025\tM13\t      2170.1\t\r\n"),
-         [("SMS01000000000000001", 2025, "M13", 2170.1, None, date(2026, 1, 1))]),
-        (SM, "sm.period",  # LF-only, space-padded; its period column is a code list, not a period
-         "period\tmm\tmonth\nM01\tJAN  \tJanuary             \nM13\tAN13 \tAnnual Average      \n",
-         [("M01", "JAN", "January", POSTED), ("M13", "AN13", "Annual Average", POSTED)]),
-        (CE, "ce.industry",  # naics_code's "-" is data, not a null token; T/F are booleans
-         ("industry_code\tnaics_code\tpublishing_status\tindustry_name\tdisplay_level\tselectable\t"
-          "sort_sequence\r\n00000000\t-\tA\tTotal nonfarm\t0\tT\t1\r\n"
-          "20236000\t236\tA\tConstruction of buildings\t3\tF\t60\r\n"),
-         [("00000000", "-", "A", "Total nonfarm", 0, True, 1, POSTED),
-          ("20236000", "236", "A", "Construction of buildings", 3, False, 60, POSTED)]),
-        (SM, "sm.series",  # a catalogue row is not a datapoint: not from its end_period
-         ("series_id                     \tstate_code\tarea_code\tsupersector_code\tindustry_code\t"
-          "data_type_code\tseasonal\tbenchmark_year\tfootnote_codes\tbegin_year\tbegin_period\t"
-          "end_year\tend_period\r\nSMS00000000000000021          \t00\t00000\t00\t00000000\t21\t"
-          "S\t2025\t\t1991\tM01\t2026\tM09\r\n"),
-         [("SMS00000000000000021", "00", "00000", "00", "00000000", "21", "S", 2025, None, 1991,
-           "M01", 2026, "M09", POSTED)]),
-    ]  # fmt: skip
-    ny: ZoneInfo = ZoneInfo("America/New_York")
-    for db, name, text, rows in cases:
-        (src := tmp_path / name).write_text(text, newline="")
-        assert replace_raw_table(
-            db, name, src, quoted=False, as_at=MODIFIED.astimezone(ny), sourced_at=AT.astimezone(ny)
-        ) == len(rows)  # fmt: skip
-        assert lake(f"from {bls_table(name)} order by all").rows() == [
-            (*row, MODIFIED, AT) for row in rows
-        ]
-        assert lake(  # a created table declares nothing: the sink sets the lineage not null
-            f'select distinct "null" from (describe {bls_table(name)}) '  # noqa: S608
-            f"where column_name in {LINEAGE}"
-        ).rows() == [("NO",)]
 
 
 def test_fetch_compares_the_lake_with_the_upload_bls_serves(

@@ -18,7 +18,7 @@
   } = $props();
 
   const ROW = 20;
-  const AXIS = 30;
+  const AXIS = 40;
   /** Highest median first. */
   const listed = $derived([...rows, all].toSorted((a, b) => b.median - a.median));
 
@@ -30,12 +30,13 @@
       .domain([lo / 1.08, hi * 1.08])
       .range([4, Math.max(5, width - 4)]);
   });
-  // $10k, $20k, $30k, $50k, $100k …, the 3s dropped when they would crowd.
+  // Doublings either side of $100K, or every other one where they would crowd.
   const ticks = $derived.by(() => {
     const [lo = 0, hi = 0] = x.domain();
-    const steps = [1, 2, 3, 5].flatMap((m) => [1e4, 1e5, 1e6].map((d) => m * d));
-    const inside = steps.filter((t) => t >= lo && t <= hi).toSorted((a, b) => a - b);
-    return inside.length * 60 > width ? inside.filter((t) => !String(t).startsWith("3")) : inside;
+    const inside = (by: number) =>
+      [-2, -1, 0, 1, 2, 3].map((n) => 1e5 * by ** n).filter((t) => t >= lo && t <= hi);
+    const doublings = inside(2);
+    return doublings.length * 60 > width ? inside(4) : doublings;
   });
 
   // The row under the pointer or the keyboard: its 10th-90th range is washed down the whole chart,
@@ -68,43 +69,18 @@
   const TIP_WIDTH = 256;
 </script>
 
-{#snippet axis(bottom: boolean)}
-  <div style:height="{AXIS}px"></div>
-  <div bind:clientWidth={width}>
-    <svg {width} height={AXIS} class="block overflow-visible" aria-hidden="true">
-      {#each ticks as t (t)}
-        <text
-          x={x(t)}
-          y={bottom ? 16 : AXIS - 8}
-          text-anchor="middle"
-          class="fill-[#666] text-[11px] tabular-nums">{formatK(t)}</text
-        >
-      {/each}
-    </svg>
-  </div>
-  <div
-    class={[
-      "flex text-right text-[11px] leading-tight text-[#666]",
-      bottom ? "items-start pt-1" : "items-end pb-1",
-    ]}
-    style:height="{AXIS}px"
-  >
-    90th ÷<br />10th
-  </div>
-{/snippet}
-
-<div class="space-y-2">
-  <p class="inline-flex items-center gap-2 text-xs text-[#666]">
+<div class="font-chart space-y-2">
+  <p class="inline-flex items-center gap-2 text-[13px]">
     <svg width="44" height="14" aria-hidden="true">
-      <rect x="0" y="5" width="44" height="4" rx="2" fill={ink.secondary} fill-opacity="0.35" />
-      <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.secondary} />
+      <rect x="1" y="5" width="42" height="4" rx="2" fill={ink.mixed} />
+      <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.mixed} />
       <rect x="19" y="0" width="2" height="14" fill={ink.primary} />
     </svg>
-    10th to 90th percentile, 25th to 75th, median. Right: the 90th percentile as a multiple of the 10th.
+    10th to 90th percentile, 25th to 75th, median
   </p>
   <div
     bind:this={box}
-    class="relative grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.75rem] rounded outline-offset-4 outline-[#191919] has-[input:focus-visible]:outline-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_3rem]"
+    class="relative grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3rem] rounded outline-offset-4 outline-ink has-[input:focus-visible]:outline-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_3.25rem]"
     role="list"
     aria-label="Occupations by median pay"
     onpointerleave={() => {
@@ -133,7 +109,16 @@
         show(undefined);
       }}
     />
-    {@render axis(false)}
+    <div style:height="{AXIS}px"></div>
+    <div bind:clientWidth={width}>
+      <svg {width} height={AXIS} class="block overflow-visible" aria-hidden="true">
+        <text x="0" y="12" class="axis-title">Annual pay</text>
+        {#each ticks as t (t)}
+          <text x={x(t)} y={AXIS - 7} text-anchor="middle" class="tick">{formatK(t)}</text>
+        {/each}
+      </svg>
+    </div>
+    <p class="axis-title text-right leading-4" style:height="{AXIS}px">90th ÷<br />10th</p>
     {#each listed as o (o.code)}
       {@const total = o === all}
       {@const color = familyOf(o.code).color}
@@ -148,10 +133,10 @@
       >
         <div
           class={[
-            "truncate pr-2 text-xs leading-5",
-            total && "font-semibold",
-            active === o && "bg-[#f5f5f5]",
-            dim && "text-[#191919]/35",
+            "tick truncate pr-2 leading-5",
+            total && "font-semibold text-ink",
+            active === o && "bg-wash",
+            dim && "text-ink/35",
           ]}
           style:height="{ROW}px"
           title={o.name}
@@ -186,8 +171,7 @@
               width={x(o.p90) - x(o.p10)}
               height="4"
               rx="2"
-              fill={total ? ink.axis : color}
-              fill-opacity={total ? 1 : 0.35}
+              fill={total ? ink.mixed : color}
             />
             <rect
               x={x(o.p25)}
@@ -202,9 +186,9 @@
         </svg>
         <div
           class={[
-            "text-right text-xs leading-5 tabular-nums",
-            dim ? "text-[#666]/40" : "text-[#666]",
-            total && "font-semibold",
+            "tick text-right leading-5",
+            total && "font-semibold text-ink",
+            dim && "text-ink/35",
           ]}
           style:height="{ROW}px"
         >
@@ -212,7 +196,6 @@
         </div>
       </div>
     {/each}
-    {@render axis(true)}
     {#if active !== undefined && at !== undefined}
       {@const a = active}
       <Tip
@@ -221,7 +204,7 @@
         top={at.y + 16}
       >
         <p class="font-semibold">{a.name}</p>
-        <p class="text-[#666]">
+        <p class="text-secondary">
           {a === all
             ? "Every wage-and-salary job in the US"
             : `${groups.get(a.code.slice(0, 2)) ?? ""} · ${formatJobs(a.jobs)} jobs`}
@@ -241,7 +224,7 @@
           <dd class="text-right">{formatDollars(a.mean)}</dd>
         </dl>
         {#if a !== all}
-          <p class="mt-1.5 text-[#666]">
+          <p class="mt-1.5 text-secondary">
             Its 10th to 90th range reaches into {overlapping} of the other {others.length} occupations'
             ranges; the rest are faded.
           </p>

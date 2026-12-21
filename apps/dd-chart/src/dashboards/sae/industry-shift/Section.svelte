@@ -1,6 +1,6 @@
 <script lang="ts">
   import { follow } from "../follow.svelte";
-  import { formatPercent, listing } from "../format";
+  import { formatPercent } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
@@ -25,53 +25,29 @@
       (m, l) => (m && !pick(change(l), change(m)) ? m : l),
       undefined,
     );
-
-  /**
-   * The most nearly unanimous gainer and loser (ties to the larger national change), naming the few
-   * units that went the other way.
-   */
-  function takeaway(s: Shift): string {
-    const rank = (p: Panel) => p.rose + change(p.nation);
-    const gainer = s.panels.toSorted((a, b) => rank(b) - rank(a))[0];
-    const loser = s.panels.toSorted((a, b) => rank(a) - rank(b))[0];
-    const where = (p: Panel, up: boolean) => {
-      const against = p.lines.filter((l) => l.last > l.first !== up).map((l) => l.unit.name);
-      return against.length === 0
-        ? "every state, DC, Puerto Rico and the Virgin Islands"
-        : against.length <= 3
-          ? `every state but ${listing(against)}`
-          : `${String(p.lines.length - against.length)} of ${String(p.lines.length)}`;
-    };
-    return gainer && loser
-      ? `From ${String(s.firstYear)} to ${String(s.lastYear)}, ${gainer.name.toLowerCase()} took a larger share of jobs in ${where(gainer, true)}, and ${loser.name.toLowerCase()} a smaller one in ${where(loser, false)}.`
-      : "";
-  }
 </script>
 
 <Section
-  title="How every state's job mix has changed since 1990"
-  deck="Each panel is a supersector. Each grey line is how much that sector's share of a state's jobs has risen or fallen since 1990, in percentage points, on one scale in every panel; the black line pools the 50 states and DC. Panels run from the largest national gain to the largest loss."
+  title="Nearly every state moved from factories to education and health"
+  deck="Change since 1990 in each industry group's share of a state's jobs, in percentage points. The black line is the 50 states and DC together."
   load={loadShift()}
   reading="state jobs by sector"
-  height="h-[1000px] lg:h-[540px]"
+  height="h-[1150px] lg:h-[490px]"
 >
   {#snippet children(shift: Shift)}
-    <p class="text-sm">{takeaway(shift)}</p>
     <label class="flex items-center gap-2 text-sm">
-      <span class="text-[#666]">Follow a state</span>
-      <select
-        class="rounded border border-[#c2c2c2] bg-white px-1.5 py-0.5"
-        bind:value={follow.fips}
-      >
+      <span class="text-secondary">Follow a state here and in the hours and pay chart</span>
+      <select class="rounded border border-axis px-1.5 py-0.5" bind:value={follow.fips}>
         <option value="">none</option>
         {#each shift.units as u (u.fips)}
           <option value={u.fips}>{u.name}</option>
         {/each}
       </select>
     </label>
+    <p class="font-chart axis-title">Change in share of jobs, percentage points</p>
     <div
       bind:clientWidth={width}
-      class="grid gap-x-2 gap-y-4"
+      class="font-chart grid items-end gap-x-2 gap-y-4"
       style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
     >
       {#each shift.panels as panel, i (panel.code)}
@@ -92,18 +68,8 @@
         />
       {/each}
     </div>
-    <p class="text-sm text-[#666]">
-      Nearly every state moved the same way at once: manufacturing fell hardest from 2000 to 2010,
-      education and health climbed throughout, and leisure dropped everywhere in 2020 and came back.
-      The labelled lines went furthest each way; hover a line, click it or pick a state to follow it
-      through every panel, and into the hours and pay chart further down.
-    </p>
-    <p class="text-xs text-[#666]">
-      Share is a sector's annual average jobs over the state's total nonfarm jobs. The pooled line
-      weighs large states more; Puerto Rico and the Virgin Islands are drawn but not pooled.
-      Florida's and Puerto Rico's mining, logging and construction were not published before 2002
-      and 2001; those years are the total less the other nine sectors.
-    </p>
+  {/snippet}
+  {#snippet table(shift: Shift)}
     <TableView summary="{shift.panels.length} sectors">
       <thead class={TABLE.head}>
         <tr>

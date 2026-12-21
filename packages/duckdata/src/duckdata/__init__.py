@@ -39,8 +39,8 @@ AS_AT_DATE: Final = "dd_as_at_date"
 except in ``data.fred.series.observations``: the value's ALFRED vintage at 00:00 America/Chicago,
 or FRED's ``Last-Modified`` where ALFRED holds none (``as_at_basis``); in
 ``data.fred.series.series`` the max of its series' observations; in ``data.fred.series._sources``
-the later of the two files it joins, the series' release pull and the catalog's
-``source_releases`` page.
+the later of the two files it joins, the catalog's ``release_series`` and ``source_releases``
+pages.
 An upper bound on when the row last changed, not a per-row revision date: sources restamp files
 whose content did not change (BLS re-posts every older OEWS workbook at each release, so 2011 data
 reads as modified in 2026). A timestamp despite its name: change detection compares it for

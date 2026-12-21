@@ -5,6 +5,7 @@
   // is all occupations together. Both axes and the dot scale hold across periods, so switching
   // period moves the dots and nothing else.
   import { scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { familyOf } from "../data";
   import { formatChange, formatDollars, formatJobs, formatK, textWidth } from "../format";
@@ -34,27 +35,22 @@
     pointed: Pointed | undefined;
   } = $props();
 
-  // Named on the chart where there is room: the biggest occupations and some that ran far from
-  // their tenth, in short.
+  // Named on the chart where there is room, in short: four of the biggest occupations and one that
+  // ran far from its tenth.
   const NAMED: Readonly<Record<string, string>> = {
     "35-3031": "Waiters",
-    "41-2011": "Cashiers",
     "41-2031": "Retail salespersons",
     "53-2011": "Airline pilots",
     "11-1021": "General managers",
     "29-1141": "Registered nurses",
-    "25-2021": "Elementary teachers",
-    "43-5052": "Mail carriers",
-    "29-1051": "Pharmacists",
   };
 
-  const FONT = 11;
-  const X_TICKS = [20e3, 30e3, 50e3, 70e3, 100e3, 150e3];
+  const X_TICKS = [20e3, 40e3, 80e3, 160e3];
   const Y_TICKS: Readonly<Record<Measure, readonly number[]>> = {
-    pay: [1, 1.25, 1.5, 2, 2.5],
+    pay: [1, 1.5, 2, 2.5],
     jobs: [0.25, 0.5, 1, 2, 4],
   };
-  const padding = { left: 50, right: 12, top: 8, bottom: 36 };
+  const padding = { left: 50, right: 12, top: 8, bottom: 44 };
 
   let width = $state(0);
   const height = $derived(width < 520 ? 340 : 400);
@@ -114,12 +110,11 @@
     readonly x: number;
     readonly y: number;
     readonly anchor: "start" | "end";
-    readonly kind: "step" | "all" | "name";
+    readonly kind: "all" | "name";
   }
-  // Labels go in order: the end values of the steps, the all-occupations line, then the named
-  // occupations, largest first. Each takes the spot among its candidates that stays in the plot and
+  // Labels go in order: the all-occupations line, then the named occupations, largest first. Each takes the spot among its candidates that stays in the plot and
   // clear of the step line and every label already placed, preferring the one over the fewest dots;
-  // a name with no such spot goes unnamed, the others take their least crowded spot regardless.
+  // a name with no such spot goes unnamed, the line takes its least crowded spot regardless.
   const labels = $derived.by((): Label[] => {
     if (plotW === 0) return [];
     const placed: Box[] = [];
@@ -141,7 +136,7 @@
     const place = (spots: readonly Label[], must: boolean) => {
       const fits = spots
         .map((label) => {
-          const w = textWidth(label.text, FONT, label.kind === "name" ? 400 : 600);
+          const w = textWidth(label.text, TEXT.markLabel);
           const x0 = label.anchor === "start" ? label.x : label.x - w;
           const box: Box = [x0, label.y - 6, x0 + w, label.y + 6];
           return { label, box, covered: covered(box) };
@@ -155,26 +150,7 @@
       placed.push(best.box);
       out.push(best.label);
     };
-    const [head, tail] = [segments[0], segments.at(-1)];
-    if (head && tail)
-      for (const [s, x, anchor] of [
-        [head, head.x0, "start"],
-        [tail, tail.x1, "end"],
-      ] as const) {
-        const text = formatChange(value(s.tenth));
-        place(
-          [-10, 10].map((dy) => ({
-            key: `step-${anchor}`,
-            text,
-            x,
-            y: s.y + dy,
-            anchor,
-            kind: "step",
-          })),
-          true,
-        );
-      }
-    const allText = `${measure === "pay" ? "median job" : "all jobs"} ${formatChange(all)}`;
+    const allText = measure === "pay" ? "Median job" : "All jobs";
     place(
       [plotW, 0].flatMap((x) =>
         [-9, 9].map((dy) => ({
@@ -227,7 +203,7 @@
 </script>
 
 <figure class="min-w-0 space-y-1">
-  <figcaption class="text-sm font-medium">{title}</figcaption>
+  <figcaption class="axis-title">{title}</figcaption>
   <div bind:clientWidth={width} style:height="{height}px" class="relative">
     {#if width > 0}
       <svg
@@ -242,16 +218,10 @@
         <g transform="translate({padding.left},{padding.top})">
           {#each X_TICKS as t (t)}
             <line x1={xs(t)} x2={xs(t)} y1={0} y2={plotH} stroke={ink.hairline} />
-            <text
-              x={xs(t)}
-              y={plotH + 16}
-              text-anchor="middle"
-              font-size={FONT}
-              fill={ink.secondary}>{formatK(t)}</text
-            >
+            <text x={xs(t)} y={plotH + 16} text-anchor="middle" class="tick">{formatK(t)}</text>
           {/each}
-          <text x={plotW} y={plotH + 32} text-anchor="end" font-size={FONT} fill={ink.secondary}
-            >Median annual pay in {period.from} (log scale) →</text
+          <text x={plotW / 2} y={plotH + 38} text-anchor="middle" class="axis-title"
+            >Median annual pay in {period.from}</text
           >
           {#each yTicks as t (t)}
             <line
@@ -261,13 +231,8 @@
               y2={ys(t)}
               stroke={t === 1 ? ink.axis : ink.hairline}
             />
-            <text
-              x={-8}
-              y={ys(t)}
-              dy="0.32em"
-              text-anchor="end"
-              font-size={FONT}
-              fill={ink.secondary}>{formatChange(t)}</text
+            <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+              >{formatChange(t)}</text
             >
           {/each}
           <line
@@ -284,18 +249,10 @@
               cy={d.y}
               r={d.r}
               fill={familyOf(d.o.code).color}
-              fill-opacity={NAMED[d.o.code] === undefined ? 0.45 : 0.85}
               stroke={ink.surface}
-              stroke-width="1"
+              stroke-width={d.r < 2.5 ? 0.5 : 0.75}
             />
           {/each}
-          <path
-            d={path}
-            fill="none"
-            stroke={ink.surface}
-            stroke-width="5"
-            stroke-linejoin="round"
-          />
           <path
             d={path}
             fill="none"
@@ -319,8 +276,7 @@
               y={l.y}
               dy="0.32em"
               text-anchor={l.anchor}
-              font-size={FONT}
-              font-weight={l.kind === "step" ? 600 : 400}
+              class="mark-label"
               fill={l.kind === "all" ? ink.secondary : ink.primary}
               paint-order="stroke"
               stroke={ink.surface}
@@ -344,14 +300,14 @@
           <table class="mt-1 w-full tabular-nums">
             <tbody>
               <tr>
-                <td class="text-[#666]">Median pay</td>
+                <td class="text-secondary">Median pay</td>
                 <td class="text-right">{formatDollars(o.pay0)} → {formatDollars(o.pay1)}</td>
                 <td class={["pl-2 text-right", measure === "pay" && "font-semibold"]}
                   >{formatChange(o.payRatio)}</td
                 >
               </tr>
               <tr>
-                <td class="text-[#666]">Jobs</td>
+                <td class="text-secondary">Jobs</td>
                 <td class="text-right">{formatJobs(o.jobs0)} → {formatJobs(o.jobs1)}</td>
                 <td class={["pl-2 text-right", measure === "jobs" && "font-semibold"]}
                   >{formatChange(o.jobsRatio)}</td
@@ -359,7 +315,7 @@
               </tr>
             </tbody>
           </table>
-          <p class="mt-1 text-[#666]">
+          <p class="mt-1 text-secondary">
             {period.from}–{period.to} · {tenthName(o.tenth)} tenth by {period.from} pay
           </p>
         </Tip>
