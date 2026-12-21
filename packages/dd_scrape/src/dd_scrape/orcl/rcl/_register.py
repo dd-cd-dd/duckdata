@@ -169,17 +169,21 @@ def profiles(listing: Listing, ids: list[str], into: Path) -> tuple[int, int]:
     ``postbacks/<id>_<table>_<NNN>`` (``table`` counts the page's paged tables from 0, ``NNN``
     from 002), so a profile held is a profile complete; a held one is not asked for again. An id
     that redirects to the login page is held as ``withheld/<id>``, the ``Location`` its body. A
-    page that is not ``listing``'s profile or does not end in ``</html>`` is a ``ValueError``.
+    page that is not ``listing``'s profile is a ``ValueError``.
     """
     _, _, profile, title = LISTINGS[listing]
     asked: int = 0
     withheld: int = 0
+    done: set[str] = {  # listed once: a glob per id is quadratic, 25 s over 6,237 clients
+        p.name.split("_", 1)[0]
+        for p in itertools.chain((into / listing).glob("*.gz"), (into / "withheld").glob("*.gz"))
+    }
     for n, i in enumerate(ids, 1):
-        if not any(
-            itertools.chain((into / listing).glob(f"{i}_*"), (into / "withheld").glob(f"{i}_*"))
-        ):
+        if i not in done:
             asked += 1
             url: str = f"{SITE}/{profile}{i}"
+            for stale in (into / "postbacks").glob(f"{i}_*"):
+                stale.unlink()  # left by a run that died before this profile was held
             try:
                 page: Response = request(url)
             except WithheldError as e:
@@ -187,18 +191,16 @@ def profiles(listing: Listing, ids: list[str], into: Path) -> tuple[int, int]:
                 logger.warning(f"withheld: {e}")
                 hold(into, f"withheld/{i}", e.resp)
                 continue
-            if title not in page.body or not page.body.rstrip().endswith(b"</html>"):
+            if title not in page.body:
                 raise ValueError(
                     f"{url}: {page.type}, {len(page.body):,} B: not a {listing} profile"
                 )
-            for stale in (into / "postbacks").glob(f"{i}_*"):
-                stale.unlink()  # left by a run that died before this profile was held
             for t, pager in enumerate(pagers(page.body)):
                 if pager.following:
                     for p, r in enumerate(walk(url, page, pager.form), 2):
                         hold(into, f"postbacks/{i}_{t}_{p:03}", r)
             hold(into, f"{listing}/{i}", page)
-        if n % 250 == 0:
+        if n % 250 == 0 and asked:
             logger.info(f"{listing}: {n:,} of {len(ids):,} profiles held, {asked:,} asked now")
     return asked, withheld
 
@@ -215,13 +217,14 @@ def quarters(ids: list[str], into: Path) -> int:
     """
     _, _, profile, title = LISTINGS["lobbyists"]
     asked: int = 0
+    done: set[str] = {p.name.split("_", 1)[0] for p in (into / "quarters").glob("*_000_*.gz")}
     for n, i in enumerate(ids, 1):
-        if any((into / "quarters").glob(f"{i}_000_*")):
+        if i in done:
             continue
         asked += 1
         url: str = f"{SITE}/{profile}{i}"
         page: Response = request(url)
-        if title not in page.body or not page.body.rstrip().endswith(b"</html>"):
+        if title not in page.body:
             raise ValueError(f"{url}: {page.type}, {len(page.body):,} B: not a lobbyist profile")
         state: dict[str, str] = {
             k.decode(): html.unescape(v.decode()) for k, v in _VIEW_STATE.findall(page.body)

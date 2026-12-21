@@ -13,7 +13,7 @@ from typing import Final
 
 import polars as pl
 
-from dd_scrape.orcl.rcl._source import take
+from dd_scrape.orcl.rcl._source import Response, take
 
 SEARCH: Final = (
     "https://www.gov.uk/api/search.json?filter_organisations=office-of-the-registrar-of-consultant"
@@ -24,21 +24,25 @@ ASSETS: Final = re.compile(r"https://assets\.publishing\.service\.gov\.uk/media/
 """An attachment fetched: a PDF on GOV.UK's asset host, named by its media id."""
 
 
+def whole_json(r: Response) -> bool:
+    """Whether ``r`` is JSON to its closing brace: one cut short must not be held.
+
+    A held body is read again on ``--resume``, never asked for.
+    """
+    return r.type.startswith("application/json") and r.body.rstrip().endswith(b"}")
+
+
 def accounts(into: Path) -> list[str]:
     """Hold the search listing, each statement's content item and its PDFs under ``accounts/``.
 
     Named ``accounts/search``, ``accounts/<slug>`` (the content item's JSON) and
     ``accounts/<media id>`` (a PDF); what is held is read instead of asked for. Returns the
-    statements' slugs. A listing with no statement, or a body that is not JSON or a PDF, is a
-    ``ValueError``.
+    statements' slugs. A listing with no statement, or a body that is not whole JSON or a whole PDF
+    (``%%EOF`` in its last 1 KB, as all 12 end), is a ``ValueError``.
     """
     found: pl.DataFrame = (
         pl.read_json(
-            io.BytesIO(
-                take(
-                    SEARCH, into, "accounts/search", lambda r: r.type.startswith("application/json")
-                )
-            ),
+            io.BytesIO(take(SEARCH, into, "accounts/search", whole_json)),
             schema={"results": pl.List(pl.Struct({"link": pl.String, "title": pl.String}))},
         )
         .explode("results")
@@ -57,7 +61,7 @@ def accounts(into: Path) -> list[str]:
                     f"{CONTENT}{link}",
                     into,
                     f"accounts/{slug}",
-                    lambda r: r.type.startswith("application/json"),
+                    whole_json,
                 )
             ),
             schema={"details": pl.Struct({"attachments": pl.List(pl.Struct({"url": pl.String}))})},
@@ -71,5 +75,10 @@ def accounts(into: Path) -> list[str]:
             .to_list()
         ):
             if media := ASSETS.fullmatch(url):
-                take(url, into, f"accounts/{media[1]}", lambda r: r.body.startswith(b"%PDF-"))
+                take(
+                    url,
+                    into,
+                    f"accounts/{media[1]}",
+                    lambda r: r.body.startswith(b"%PDF-") and b"%%EOF" in r.body[-1024:],
+                )
     return slugs

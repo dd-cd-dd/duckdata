@@ -1,9 +1,14 @@
-"""RCL (``dd_scrape.orcl.rcl``): a Visualforce table's counter and its next-page postback."""
+"""RCL (``dd_scrape.orcl.rcl``): a Visualforce table's counter and its next-page postback, and
+which failed responses are retried."""
 
+from collections.abc import Callable, Mapping
 from typing import Final
 
+import niquests
 import pytest
 
+from dd_scrape.bls import _common
+from dd_scrape.orcl.rcl import _source
 from dd_scrape.orcl.rcl._register import pagers
 
 FORM: Final = "j_id0:j_id1:j_id76:j_id77:j_id78"
@@ -39,3 +44,28 @@ def test_pagers_refuses_a_cut_table_it_cannot_page() -> None:
     with pytest.raises(ValueError, match="no Next link"):
         pagers(PAGE.replace(">Next Page</a>", ">Next Page</span>").encode())
     assert pagers(PAGE.replace("51-100 of 317", "301-317 of 317").encode())[0].following == {}
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error"),
+    [
+        (200, b"<html><body>cut short", _source.CutError),
+        (507, b"<html></html>", niquests.exceptions.HTTPError),  # not in the 500-504 once retried
+    ],
+)
+def test_request_retries_a_cut_page_and_any_5xx(
+    monkeypatch: pytest.MonkeyPatch,
+    serve: Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]],
+    status: int,
+    body: bytes,
+    error: type[Exception],
+) -> None:
+    sent = serve(
+        status,
+        {"Content-Type": "text/html;charset=UTF-8", "Date": "Mon, 21 Dec 2026 08:00:00 GMT"},
+        body,
+    )
+    monkeypatch.setitem(_source.SESSION.adapters, "https://", _common.SESSION.adapters["https://"])
+    with pytest.raises(error):
+        _source.request(f"{_source.SITE}/CLR_Search")
+    assert len(sent) == 4

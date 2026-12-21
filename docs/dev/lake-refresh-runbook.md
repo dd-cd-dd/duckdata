@@ -46,6 +46,7 @@ its merge) are the critical paths.
 | HMDA | `just refresh hmda`, then the merge of `filers` | About an hour, gigabytes of downloads |
 | FRED | `just refresh fred-catalog fred-series`, in that order | Both spend one key's 120 requests a minute, and each process paces itself to 118 ([requests.md](../sourcing/fred/requests.md)): two at once would exceed it together. `fred-series`' build reads `raw.fred.catalog` for `series`, `_catalog`, `_categories` and `_sources` |
 | Fannie Mae | `just refresh fanniemae` | An hour of API pacing even with nothing new |
+| RCL | `just refresh rcl` | A 5.3 h crawl of the UK lobbying register, one request a second, on a host of its own |
 
 Never two writers on one dataset: no dataset twice at once, none split across processes, no merge of a table while
 its dataset's build runs. A merge of one dataset beside another dataset's build is fine (both merges ran so).
@@ -67,6 +68,7 @@ fetch exiting 0 runs regardless, and the QCEW, HMDA and OEWS builds replace ever
 | `fred-catalog` | 1 h 43 min | About 12,000 requests at 115-125 a minute | No such state: the crawl asks for its whole plan and replaces the six tables whole. Compare counts with the baseline |
 | `fred-series` | 3 h 30 min | About 22,500 requests for 4,904 series; the build under a minute | No `unchanged` lines: the crawl asks for everything again. The raw lines count only the rows the lake lacked (`lake.raw.fred.series.observations 56,729 rows`) |
 | `fanniemae` | 64.5 min | One API request per 36 s: 106 quarters plus the two after the last held | Every quarter `unchanged`, ending `lake holds 106 quarters 2000Q1..2026Q2, uploads <first> to <last>` |
+| `rcl` | 5.3 h (2026-12-21, not part of that refresh) | 13,893 requests, then 33 s to read the run and replace the 18 tables on a test lake | No such state: no page states when it changed, so the crawl asks for everything and the 18 table lines print every run. Compare counts with the baseline ([landing](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#landing)) |
 
 ## Failures
 
@@ -82,6 +84,11 @@ logs held instead.
   (429s at 21:01:59, 21:31:59 and 22:01:59; 502s at 21:30, 22:00-22:01 and 22:30). The catalog logged 9 429s, 1
   500 and 8 502s; the series 14 429s, 13 5xxs, an HTTP/3 `ConnectionError` and an `SSLError`, all held on retry.
   `--resume` is needed only once the process has exited non-zero.
+- **rcl stops at its first final failure and continues with `--resume`.** A cut page, a reset, a timeout, a 408 or
+  any 5xx is retried 4 times, about 5, 10 and 20 s apart, in-process; a 403 or 429 ends the run, and it is not
+  resumed until the cause is known. `--resume` always takes the latest run directory, so start no other rcl run
+  in between: a run that died among its bulk files asks for them again, any other continues where it stopped.
+  A Ctrl-C prints the same `continue ... with --resume` line.
 - **Grep `HTTP 403`, not `403`.** A bare `403` matches millisecond timestamps (`21:55:11.403`); every match in the
   Fannie Mae log was one. For real failures: `grep -E 'HTTP 403|ERROR|Traceback| failed' <lane>.log`.
 - **A 502's body is multi-line HTML.** The `WARNING ... HTTP 502 <html>` line continues as unprefixed lines

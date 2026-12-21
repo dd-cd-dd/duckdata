@@ -1,4 +1,4 @@
-"""The Register of Consultant Lobbyists into the cache: ``.cache/raw/orcl/rcl/<run>/``.
+"""The Register of Consultant Lobbyists into ``.cache/raw/orcl/rcl/<run>/``, then the lake.
 
 Through ``_source``'s one session, one request at a time:
 
@@ -12,23 +12,29 @@ Through ``_source``'s one session, one request at a time:
   page in ``withheld/``;
 - every lobbyist's earlier client lists, one postback a quarter, in ``quarters/``.
 
-Nothing is parsed or sunk yet. See ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
+Once the run holds everything, ``_lake.land`` reads it whole into the 18 tables of
+``incubator/V28__raw_orcl_rcl.sql`` and replaces them in one transaction. See
+``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
 
 ``app`` is the ``dd-scrape orcl rcl`` cyclopts sub-app (``fetch``), which ``dd_scrape.orcl``
-registers. It prints one line per bulk file and per part on stdout; requests and failures are
-loguru's, on stderr.
+registers. It prints one line per bulk file, per part and per table landed on stdout; requests and
+failures are loguru's, on stderr.
 """
 
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+import duckdb
+import polars as pl
 from cyclopts import App
 from loguru import logger
 
 from dd_scrape._run import CACHE_ROOT, RUN_STAMP, RawFile, Run
 from dd_scrape.orcl.rcl._accounts import accounts
+from dd_scrape.orcl.rcl._lake import land, migrated
 from dd_scrape.orcl.rcl._register import profiles, quarters, search
 from dd_scrape.orcl.rcl._source import (
     CURRENT,
@@ -49,46 +55,65 @@ app: Final = App(
     name="rcl",
     help="The Register of Consultant Lobbyists: its bulk CSVs (2023 on), current register, search "
     "directory, every lobbyist and client profile, and the Registrar's statements of accounts, "
-    "into the cache.",
+    "into the cache and then lake.raw.orcl.rcl.",
 )
 
 
 @app.command(name="fetch")
 def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
-    """Download the bulk files, the statements of accounts, the search and every profile and list.
+    """Download the register and the statements of accounts, then land them in lake.raw.orcl.rcl.
+
+    The bulk files, the statements, the search and every profile and list, then every table
+    replaced in one transaction.
 
     One request at a time, 1 s apart: on 2026-12-21 13,893 requests over 5.3 hours, 575 MB
     gzipped, nearly all of it the 6,237 client profiles and the lobbyists' 6,716 earlier client
     list pages. The 2015-2022 workbooks the index links are on a host that answers 403: counted,
-    never requested. Nothing is compared with an earlier run or the lake yet.
+    never requested. Every run asks for everything again: no page states when it last changed.
 
-    A dropped connection, a broken body, a timeout, a 408 or a 5xx is retried, up to 4 attempts
-    with back-off. Any other failure stops the run with exit status 1 before another request; the
-    files already written stay. After a 403 or 429, do not rerun until the cause is known.
+    The lake must be migrated through V28; that is checked before the first request. Once the run
+    holds everything it is read whole (about 30 s) and its 18 tables written in one transaction:
+    a file missing, unreadable or left over, a paged list that does not chain to its total or a
+    key that repeats lands nothing. Each table is one line on stdout.
+
+    A dropped connection, a body cut short, a timeout, a 408 or any 5xx is retried, up to 4
+    attempts with back-off. Any other failure, Ctrl-C among them, stops the run with exit status 1
+    before another request; the files already written stay. After a 403 or 429, do not rerun until
+    the cause is known. A run that downloaded everything but did not land is landed by --resume,
+    with no request.
 
     Parameters
     ----------
     resume
-        Continue the latest run whose bulk files are complete (its directory holds ``search/``)
-        instead of starting one: what it holds is not asked for again. A run that died in the bulk
-        files has nothing to resume: start a new one.
+        Continue the latest run instead of starting one: what it holds is not asked for again. Its
+        bulk files are kept only once all are held (the directory holds ``search/``); a run that
+        died among them asks for them all again, so the index and its CSVs are of one moment.
     cache
         Where run directories go: the files land gzipped in CACHE/raw/orcl/rcl/TIMESTAMP/
         (TIMESTAMP is this run's start), each named after what it is and its as-at, the
         response's Last-Modified where sent, else its Date.
     """
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
-    if resume:
+    if resume:  # the latest run, wherever it stopped: an older one would land stale and exit 0
         runs: Path = run.dir("orcl.rcl").parent
-        if not (latest := max((p.parent.name for p in runs.glob("*/search")), default="")):
-            sys.exit(f"--resume: no run under {runs} got past its bulk files")
+        if not (
+            latest := max(
+                (p.name for p in runs.glob("*") if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", p.name)),
+                default="",
+            )
+        ):
+            sys.exit(f"--resume: no run under {runs}")
         run = Run(datetime.strptime(latest, RUN_STAMP).replace(tzinfo=UTC), cache)
     into: Path = run.dir("orcl.rcl")
     logger.info(f"run directory {into}")
-    step: str = "index page"
+    step: str = "the lake"
     try:
-        if not resume:
-            into.mkdir(parents=True)  # no exist_ok: two runs in one second must not share it
+        migrated()
+        step = "index page"
+        into.mkdir(parents=True, exist_ok=resume)  # two new runs in one second must not share it
+        if not (into / "search").exists():
+            for stale in into.glob("*.gz"):
+                stale.unlink()  # the bulk files of a run that died among them
             resp: Response = request(f"{SITE}/{INDEX}")
             found: list[Link] = links(resp.body.decode())
             raw: RawFile = hold(into, INDEX, resp)
@@ -96,12 +121,14 @@ def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
             todo: list[Link] = [Link("current register", f"{SITE}/{CURRENT}")] + [
                 link for link in found if link.href.startswith(FILE_HOST)
             ]
-            logger.info(f"{len(found)} file links, {len(todo) - 1} on {FILE_HOST}; the rest are "
-                        "on a host that answers 403, not requested")  # fmt: skip
+            logger.info(
+                f"{len(found)} file links, {len(todo) - 1} on {FILE_HOST}; the rest are "
+                "on a host that answers 403, not requested"
+            )
             for step, url in todo:
                 raw = csv(url, into)
                 print(f"{raw.path.name:<55} {raw.path.stat().st_size:>10,} B  {step}", flush=True)
-            (into / "search").mkdir()  # the bulk files are complete: --resume may pick this run
+            (into / "search").mkdir()  # the bulk files are complete: --resume keeps them
         step = "statements of accounts"
         print(f"{len(accounts(into)):>6} statements of accounts in {into / 'accounts'}", flush=True)
         for listing in ("lobbyists", "clients"):
@@ -117,9 +144,23 @@ def fetch(*, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
             if listing == "lobbyists":
                 step = "lobbyists' earlier client lists"
                 asked = quarters(ids, into)
-                print(f"{len(ids):>6} lobbyists' earlier client lists in {into / 'quarters'} "
-                      f"({asked:,} asked now)", flush=True)  # fmt: skip
-    except (OSError, ValueError) as e:  # niquests' errors are OSErrors
-        then: str = "--resume" if (into / "search").exists() else "a new run, not --resume,"
-        sys.exit(f"stopped at {step}: {e!r}\ncontinue {into} with {then} once the cause is known")
-    logger.info(f"done: {sum(1 for _ in into.rglob('*.gz')):,} files in {into}")
+                print(
+                    f"{len(ids):>6} lobbyists' earlier client lists in {into / 'quarters'} "
+                    f"({asked:,} asked now)",
+                    flush=True,
+                )
+        step = "landing"
+        logger.info(f"{sum(1 for _ in into.rglob('*.gz')):,} files in {into}: landing them")
+        for name, rows in land(run).items():
+            print(f"{'lake.raw.orcl.rcl.' + name:<50}{rows:>10,} rows", flush=True)
+    except (
+        OSError,
+        ValueError,
+        duckdb.Error,
+        pl.exceptions.PolarsError,
+        KeyboardInterrupt,
+    ) as e:  # niquests' errors are OSErrors
+        sys.exit(
+            f"stopped at {step}: {e!r}\nnothing landed: continue {into} with --resume once the "
+            "cause is known"
+        )

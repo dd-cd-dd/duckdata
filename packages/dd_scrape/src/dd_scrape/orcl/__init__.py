@@ -15,6 +15,6 @@ __all__ = ["app", "rcl"]
 app: Final = App(
     name="orcl",
     help="The UK Registrar of Consultant Lobbyists' register (rcl): its bulk files, search "
-    "directory and profiles, into .cache/raw/orcl/rcl.",
+    "directory and profiles, into lake.raw.orcl.rcl.",
 )
 app.command(rcl.app)

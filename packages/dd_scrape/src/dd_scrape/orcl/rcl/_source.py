@@ -113,11 +113,20 @@ cookie jar carries the register's cookies from a search page to its postbacks. N
 own, whose first is immediate and skips ``POLITE_DELAY_S``: ``RETRY`` repeats the whole ``request``
 instead, through the hook."""
 
+
+class CutError(OSError):
+    """A 200 typed ``text/html`` whose body does not end in ``</html>``: cut short.
+
+    No ``Content-Length`` would say so: the register's pages come over HTTP/2 and 3 without one.
+    """
+
+
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
     wait=wait_exponential_jitter(multiplier=5, max=120),
     retry=retry_if_exception_type(
         (
+            CutError,
             niquests.exceptions.ChunkedEncodingError,
             niquests.exceptions.ConnectionError,
             niquests.exceptions.Timeout,
@@ -127,7 +136,7 @@ RETRY: Final = retry(
         lambda e: (
             isinstance(e, niquests.exceptions.HTTPError)
             and e.response is not None
-            and e.response.status_code in (408, 500, 502, 503, 504)
+            and e.response.status_code in (408, *range(500, 600))
         )
     ),
     before_sleep=lambda state: logger.warning(
@@ -137,8 +146,10 @@ RETRY: Final = retry(
     reraise=True,
 )
 """Repeats a whole ``request`` whose connection or body broke, that timed out, or that met a 408 or
-5xx: up to 4 attempts, about 5, 10 and 20 s apart. Any other status, 403 and 429 among them, is
-final: the caller stops the run before another request."""
+any 5xx (Cloudflare, in front of the register, answers 520-530 for its origin): up to 4 attempts,
+about 5, 10 and 20 s apart. Any other status, 403 and 429 among them, is final: the caller stops
+the run before another request. A body that trickles in is not bounded: the 90 s timeout is per
+read, and niquests' ``total`` does not cover the body (checked against a local server)."""
 
 
 class WithheldError(ValueError):
@@ -156,8 +167,9 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
 
     Never across a redirect: a redirect to ``CLR_Login_Page`` (a listed client whose profile is
     not public) is a ``WithheldError``. Any other status but 200 is an ``HTTPError`` or
-    ``ValueError``. A body shorter than its ``Content-Length`` is niquests'
-    ``ChunkedEncodingError``, which ``RETRY`` repeats.
+    ``ValueError``. A body shorter than its ``Content-Length`` (niquests'
+    ``ChunkedEncodingError``) and an HTML page that does not end in ``</html>`` (``CutError``) are
+    repeated by ``RETRY``.
     """
     resp: niquests.Response = (
         SESSION.get(url, allow_redirects=False)
@@ -175,13 +187,17 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     if resp.status_code != 200:
         resp.raise_for_status()
         raise ValueError(f"{url}: HTTP {resp.status_code} {location}")
+    body: bytes = resp.content or b""
+    kind: str = resp.headers.get("Content-Type") or ""
+    if kind.startswith("text/html") and not body.rstrip().endswith(b"</html>"):
+        raise CutError(f"{url}: {len(body):,} B of HTML that does not end in </html>")
     named: re.Match[str] | None = re.search(
         r'filename="?([^";]+)"?', resp.headers.get("Content-Disposition") or ""
     )
     return Response(
-        resp.content or b"",
+        body,
         as_at,
-        resp.headers.get("Content-Type") or "",
+        kind,
         unquote(named[1]) if named else "",
     )
 

@@ -13,8 +13,8 @@ app: Final = App(
     "into lake.raw.ffiec.hmda, Fannie Mae's Single-Family Loan Performance quarter files "
     "(fanniemae sflp) into lake.raw.fanniemae.sflp, and FRED's catalog of releases, sources, "
     "categories and series (fred catalog) into lake.raw.fred.catalog and its series with every "
-    "revision (fred series) into lake.raw.fred.series; the UK Register of Consultant Lobbyists "
-    "(orcl rcl: bulk files, search directory and profiles) into the cache only, for now.",
+    "revision (fred series) into lake.raw.fred.series; and the UK Register of Consultant "
+    "Lobbyists (orcl rcl: bulk files, search directory and profiles) into lake.raw.orcl.rcl.",
     default_parameter=Parameter(negative_iterable=(), negative_bool=()),
 )
 app.command(bls.app)
