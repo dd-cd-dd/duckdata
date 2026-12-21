@@ -6,9 +6,8 @@ registers its own sub-app on it (``dd-scrape orcl rcl fetch``).
 
 from typing import Final
 
-from cyclopts import App
-
 from dd_scrape.orcl import rcl
+from duckify import App
 
 __all__ = ["app", "rcl"]
 

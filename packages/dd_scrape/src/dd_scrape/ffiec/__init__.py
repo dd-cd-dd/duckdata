@@ -6,9 +6,8 @@ dataset registers its own sub-app on it (``dd-scrape ffiec hmda discover | fetch
 
 from typing import Final
 
-from cyclopts import App
-
 from dd_scrape.ffiec import hmda
+from duckify import App
 
 __all__ = ["app", "hmda"]
 

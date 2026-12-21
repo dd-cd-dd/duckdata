@@ -2,9 +2,8 @@
 
 from typing import Final
 
-from cyclopts import App, Parameter
-
 from dd_scrape import bls, fanniemae, ffiec, fred, orcl, ukec
+from duckify import App, Parameter
 
 app: Final = App(
     name="dd-scrape",

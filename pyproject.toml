@@ -4,12 +4,13 @@ version = "0.1.0"
 requires-python = ">=3.15"
 dependencies = [
     "attrs>=26.1.0",
-    "cyclopts>=5.7.5",
     "dd-clean",
     "dd-flock",
     "dd-scrape",
     "duckdata",
     "duckdb>=2.0.1",
+    "duckflow",
+    "duckify",
     "incubate",
     "loguru>=0.8.0",
     "narwhals>=2.31.0",
@@ -19,7 +20,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "cyclopts>=5.7.5",
     "harlequin>=2.18.0",
     # The JupyterLite site (just publish-notebooks). Exact: a kernel release hard-codes its
     # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2 and polars 1.33.1 in the browser; the site ships
@@ -46,6 +46,8 @@ members = [
     "packages/dd_flock",
     "packages/dd_scrape",
     "packages/duckdata",
+    "packages/duckflow",
+    "packages/duckify",
     "packages/incubate",
 ]
 
@@ -54,12 +56,15 @@ dd-clean = { workspace = true }
 dd-flock = { workspace = true }
 dd-scrape = { workspace = true }
 duckdata = { workspace = true }
+duckflow = { workspace = true }
+duckify = { workspace = true }
 incubate = { workspace = true }
 
 [tool.pyrefly]
 preset = "strict"
 # scripts/ are run as `python scripts/x.py`, which puts scripts/ on sys.path: layout_bench imports layout_eval.
-search-path = ["scripts"]
+# pytest puts each tests/ directory on sys.path, so a test imports a sibling module by its name.
+search-path = ["scripts", "packages/duckify/tests"]
 project-includes = [
     "**/*.py*",
     "**/*.ipynb",
@@ -104,10 +109,10 @@ extend-immutable-calls = ["dd_scrape.bls._common.FetchArgs"]  # frozen attrs: a 
 "**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/dd_clean/tests", "packages/dd_flock/tests", "packages/dd_scrape/tests", "packages/duckdata/tests", "packages/incubate/tests"]
+testpaths = ["packages/dd_clean/tests", "packages/dd_flock/tests", "packages/dd_scrape/tests", "packages/duckdata/tests", "packages/duckflow/tests", "packages/duckify/tests", "packages/incubate/tests"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["dd_clean", "dd_flock", "dd_scrape", "duckdata", "incubate"]
+known-first-party = ["dd_clean", "dd_flock", "dd_scrape", "duckdata", "duckflow", "duckify", "incubate"]
 
 [tool.sqlfluff]
 core.dialect = "duckdb"

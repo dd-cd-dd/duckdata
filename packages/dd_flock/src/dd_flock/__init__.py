@@ -26,13 +26,13 @@ from pathlib import Path
 from typing import Final, NamedTuple
 
 import blake3
-import cyclopts
 import duckdb
 import niquests
 
 import duckdata
+import duckify
 
-app = cyclopts.App(
+app = duckify.App(
     name="dd-flock",
     help="Publish the duckdata lake over HTTPS and verify the copy against the local one.",
 )

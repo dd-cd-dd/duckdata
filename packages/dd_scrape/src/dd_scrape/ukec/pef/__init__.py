@@ -18,7 +18,6 @@ from typing import Final
 
 import duckdb
 import polars as pl
-from cyclopts import App
 
 from dd_scrape._run import CACHE_ROOT, RUN_STAMP, Run
 from dd_scrape.ukec.pef._lake import land
@@ -35,6 +34,7 @@ from dd_scrape.ukec.pef._source import (
     search_page,
 )
 from duckdata import SOURCED_AT, open_lake, table
+from duckify import App
 
 __all__ = [
     "BASE",

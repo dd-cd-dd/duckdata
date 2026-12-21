@@ -8,8 +8,8 @@ authors = [
 ]
 requires-python = ">=3.15"
 dependencies = [
-    "cyclopts>=5.7.5",
     "duckdb>=2.0.1",
+    "duckify",
     "loguru>=0.8.0",
 ]
 

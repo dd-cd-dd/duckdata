@@ -6,12 +6,12 @@ from typing import Annotated, Final, Literal
 
 import duckdb
 import polars as pl
-from cyclopts import App, Parameter
 from loguru import logger
 
 from dd_clean import bls, fred
 from dd_clean.ffiec import hmda
 from duckdata import LAKE, open_lake
+from duckify import App, Parameter
 
 app: Final = App(
     name="dd-clean",

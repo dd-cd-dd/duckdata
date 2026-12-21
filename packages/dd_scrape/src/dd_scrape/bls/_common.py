@@ -22,7 +22,6 @@ from typing import Final, Literal, NamedTuple
 import attrs
 import niquests
 import polars as pl
-from cyclopts import Parameter
 from loguru import logger
 from tenacity import (
     retry,
@@ -36,6 +35,7 @@ from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, Run
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
 from duckdata import AS_AT_DATE, LINEAGE, DataSet, open_lake, table, tables, transaction
+from duckify import Parameter
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is

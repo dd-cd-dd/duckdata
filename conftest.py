@@ -37,9 +37,10 @@ def database() -> Iterator[Callable[[str], str]]:
     ``template`` is Postgres's empty ``template1``, or a database no connection is open on. Autouse,
     so the container is up and libpq points at it before any other fixture runs, and no test or
     session fixture can reach another Postgres: ``PGDATABASE`` names a database that does not exist,
-    so ``duckdata.LAKE`` fails to attach unless the test asks for a lake. Durability is off
-    (fsync, full-page writes, synchronous commit) and the data directory is on tmpfs, as nothing on
-    the container outlives the session.
+    so ``duckdata.LAKE`` fails to attach unless the test asks for a lake, and
+    ``DBOS_SYSTEM_DATABASE_URL``, which ``duckflow`` reads, names the same missing database.
+    Durability is off (fsync, full-page writes, synchronous commit) and the data directory is on
+    tmpfs, as nothing on the container outlives the session.
     """
     with (
         PostgresContainer("postgres:19", password=secrets.token_hex(16), driver=None)
@@ -55,6 +56,7 @@ def database() -> Iterator[Callable[[str], str]]:
             "PGUSER": postgres.username,
             "PGPASSWORD": postgres.password,
             "PGDATABASE": "no_lake_here",
+            "DBOS_SYSTEM_DATABASE_URL": "postgresql:///no_lake_here",
         }.items():
             m.setenv(name, value)
         with duckdb.connect() as con:

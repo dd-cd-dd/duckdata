@@ -30,7 +30,6 @@ from typing import Final
 
 import duckdb
 import polars as pl
-from cyclopts import App
 from loguru import logger
 
 from dd_scrape._run import CACHE_ROOT, RUN_STAMP, RawFile, Run
@@ -49,6 +48,7 @@ from dd_scrape.orcl.rcl._source import (
     hold,
     request,
 )
+from duckify import App
 
 __all__ = ["app", "fetch"]
 

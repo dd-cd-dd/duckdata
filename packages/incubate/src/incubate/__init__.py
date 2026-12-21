@@ -35,8 +35,9 @@ from pathlib import Path
 from typing import Final, Literal, NamedTuple, Protocol
 
 import duckdb
-from cyclopts import App
 from loguru import logger
+
+from duckify import App
 
 type Version = tuple[int, ...]
 """``V1`` -> ``(1,)``; ``V2_1`` -> ``(2, 1)``: one or more ints joined by ``_`` (no dots).

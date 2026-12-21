@@ -7,9 +7,8 @@ fetch``). Both ask ``api.stlouisfed.org`` through ``dd_scrape.fred._api``.
 
 from typing import Final
 
-from cyclopts import App
-
 from dd_scrape.fred import catalog, series
+from duckify import App
 
 __all__ = ["app", "catalog", "series"]
 

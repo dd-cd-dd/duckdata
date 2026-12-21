@@ -6,9 +6,8 @@ dataset registers its own sub-app on it (``dd-scrape ukec pef fetch``).
 
 from typing import Final
 
-from cyclopts import App
-
 from dd_scrape.ukec import pef
+from duckify import App
 
 __all__ = ["app", "pef"]
 

@@ -20,7 +20,6 @@ from typing import Annotated, Final, NamedTuple, TypedDict
 import attrs
 import duckdb
 import polars as pl
-from cyclopts import App, Parameter, Token
 from loguru import logger
 
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
@@ -51,6 +50,7 @@ from dd_scrape.bls._common import (
 )
 from dd_scrape.bls._oews import OE
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
+from duckify import App, Parameter, Token
 
 __all__ = [
     "BLS_DATASETS",
