@@ -394,7 +394,7 @@ def _rewrap(uri: str, member: zipfile.ZipInfo, served: Served, dest: Path) -> No
 
 
 @RETRY
-def download(name: str, into: Path | None, *, held: datetime | None) -> RawFile | Served | None:
+def download(name: str, into: Path | None, *, held: frozenset[datetime]) -> RawFile | Served | None:
     """Link, tail and, unless ``into`` is ``None`` or the upload is ``held``, the member as a gzip.
 
     1. The link (``_link``): ``None`` when the quarter is not published.
@@ -403,7 +403,8 @@ def download(name: str, into: Path | None, *, held: datetime | None) -> RawFile 
        not a directory or under ``__MACOSX/``; it must be deflated, unencrypted and named after the
        quarter, else ``ValueError``. This GET is the HEAD of the repo's change detection: a
        presigned GET URL cannot be HEADed.
-    3. ``Served`` if ``into`` is ``None`` (a listing) or the ``Last-Modified`` equals ``held``.
+    3. ``Served`` if ``into`` is ``None`` (a listing) or the ``Last-Modified`` is in ``held``
+       (the stamps of the uploads the lake holds of the quarter).
     4. Else the body (``_rewrap``) into ``into/<name>_<as_at>.gz``, deleted again on any
        exception. No inflate, no spool: only compressed bytes reach the disk, and a corrupt stream
        fails the sink's line pass.
@@ -442,7 +443,7 @@ def download(name: str, into: Path | None, *, held: datetime | None) -> RawFile 
         f"{name}: {member.filename}, {member.compress_size:,} B deflated of "
         f"{member.file_size:,} B, zip {total:,} B uploaded {modified:%Y-%m-%dT%H:%M:%SZ}"
     )
-    if into is None or modified == held:
+    if into is None or modified in held:
         return served
     dest: Path = into / f"{name}_{modified:{RUN_STAMP}}.gz"
     try:

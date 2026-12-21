@@ -31,7 +31,7 @@ from dd_scrape.fanniemae.sflp._lake import (
     TABLE,
     fetch,
     partitions,
-    replace_file_partition,
+    sink_file,
 )
 from dd_scrape.fanniemae.sflp._source import (
     API,
@@ -66,7 +66,7 @@ __all__ = [
     "download",
     "fetch",
     "partitions",
-    "replace_file_partition",
+    "sink_file",
     "walk",
 ]
 
@@ -148,7 +148,7 @@ def sflp_discover() -> None:
     published: list[Quarter] = []
     for i, quarter in enumerate(walked):
         try:
-            served: RawFile | Served | None = download(quarter.name, None, held=None)
+            served: RawFile | Served | None = download(quarter.name, None, held=frozenset())
         except _FAILURES as e:
             sys.exit(_stopped(quarter, len(walked) - i - 1, e))
         match served:
@@ -176,11 +176,12 @@ def sflp_fetch(*names: str, cache: Path = CACHE_ROOT, force: bool = False) -> No
     after one every quarter downloads again.
 
     Each quarter's member is copied out of its zip into a gzip (compressed bytes only reach the
-    disk) and replaces its own filename partition, every row stamped with dd_effective_date (the
-    first day of the fourth month after its reporting period's quarter), dd_as_at_date (the zip's
-    Last-Modified) and dd_sourced_at (this run's start). A quarter whose partition holds the
-    Last-Modified served now is unchanged: one link request and one 128 KiB tail GET, nothing
-    written. At most one API request per 36 s.
+    disk) and lands in its own filename partition beside the uploads it holds (nothing is deleted;
+    readers take the current upload: the latest dd_as_at_date, then the latest dd_sourced_at), every
+    row stamped with dd_effective_date (the first day of the fourth month after its reporting
+    period's quarter), dd_as_at_date (the zip's Last-Modified) and dd_sourced_at (this run's start).
+    A quarter whose partition holds an upload with the Last-Modified served now is unchanged: one
+    link request and one 128 KiB tail GET, nothing written. At most one API request per 36 s.
 
     The first failure stops the run with exit status 1 and names the quarter; nothing after it is
     attempted. Rerun once its cause is fixed, but after a 429, 403 or 401 only once Fannie Mae's
@@ -198,14 +199,15 @@ def sflp_fetch(*names: str, cache: Path = CACHE_ROOT, force: bool = False) -> No
         (TIMESTAMP is this run's start, the rows' dd_sourced_at), each named after its
         Last-Modified. Lineage only: nothing reads them again.
     force
-        Download and sink even a quarter whose partition holds the upload served now.
+        Download and sink even a quarter whose partition holds the upload served now: a second
+        copy, with the same dd_as_at_date and this run's dd_sourced_at, that readers then take.
     """
     try:
         todo: list[Quarter] = list(dict.fromkeys(Quarter.parse(n) for n in names)) or walk(
             Quarter.of(datetime.now(UTC))
         )
         credentials()
-        held: dict[str, datetime] = partitions()
+        held: dict[str, frozenset[datetime]] = partitions()
     except (ValueError, duckdb.Error) as e:
         sys.exit(str(e))
     run: Run = Run(datetime.now(UTC).replace(microsecond=0), cache)
@@ -216,7 +218,7 @@ def sflp_fetch(*names: str, cache: Path = CACHE_ROOT, force: bool = False) -> No
     for i, quarter in enumerate(todo):
         try:
             r: FetchResult | None = fetch(
-                run, quarter.name, held=held.get(quarter.name), force=force
+                run, quarter.name, held=held.get(quarter.name, frozenset()), force=force
             )
         except _FAILURES as e:
             sys.exit(_stopped(quarter, len(todo) - i - 1, e))
@@ -233,7 +235,7 @@ def sflp_fetch(*names: str, cache: Path = CACHE_ROOT, force: bool = False) -> No
     if names:
         return
     try:
-        lake: dict[str, datetime] = partitions()
+        lake: dict[str, frozenset[datetime]] = partitions()
     except duckdb.Error as e:
         sys.exit(str(e))
     problems: list[str] = [
@@ -244,9 +246,9 @@ def sflp_fetch(*names: str, cache: Path = CACHE_ROOT, force: bool = False) -> No
             for n in sorted(lake.keys() - {q.name for q in landed})
         ),
         *(
-            f"{q.name}: the lake holds {lake.get(q.name)}, not the upload of {at}"
+            f"{q.name}: the lake holds uploads {sorted(lake.get(q.name, frozenset()))}, not {at}"
             for q, at in landed.items()
-            if lake.get(q.name) != at
+            if at not in lake.get(q.name, frozenset())
         ),
     ]
     if problems:
