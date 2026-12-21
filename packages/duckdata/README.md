@@ -13,7 +13,7 @@ analysis. For now that is the lake, the paths of its tables and the names of its
 - `transaction(con)`: a context manager that `begin`s on `con`, commits when the block finishes and
   rolls back (re-raising) when it raises.
 - `Layer` (`"raw" | "data"`) and `DataSet` (`"bls.oews" | "bls.ces" | "bls.sae" | "bls.qcew" |
-  "fanniemae.sflp" | "ffiec.hmda" | "fred.catalog" | "fred.series"`): every table lives at
+  "fanniemae.sflp" | "ffiec.hmda" | "fred.catalog" | "fred.series" | "ukec.pef"`): every table lives at
   `lake.<layer>.<source>.<dataset>.<table>`, DuckLake schemas nested three deep, and
   `<source>.<dataset>` is one literal so an invalid pair cannot be spelled.
 - `table(layer, dataset, name)`: that path, `table("raw", "bls.oews", "series")` ->

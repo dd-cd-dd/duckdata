@@ -1,14 +1,14 @@
 # UK Electoral Commission
 
-The Electoral Commission (<https://www.electoralcommission.org.uk/>) regulates party and election finance in the United Kingdom and publishes what parties, donees and campaigners report. We collect nothing from it yet.
+The Electoral Commission (<https://www.electoralcommission.org.uk/>) regulates party and election finance in the United Kingdom and publishes what parties, donees and campaigners report. `dd-scrape ukec pef fetch` downloads its political finance database into the cache; nothing is in the lake yet.
 
-Access, observed 2026-12-20: no account or key. HTML pages on both its hosts returned a 403 Cloudflare challenge to curl; the undocumented `/api/` paths on `search.electoralcommission.org.uk` returned 200.
+Access, observed 2026-12-20 and 2026-12-21: no account or key. HTML pages on both its hosts returned a 403 Cloudflare challenge to curl; the undocumented `/api/` paths on `search.electoralcommission.org.uk` returned 200. That host has no robots.txt (404); [www's](https://www.electoralcommission.org.uk/robots.txt) disallows its own `/search` paths.
 
-## Datasets researched, not collected
+## Datasets
 
 | Dataset | Sourcing file | Lake tables |
 |---|---|---|
-| Political finance database | [PEF_political_finance.md](PEF_political_finance.md) | None |
+| Political finance database | [PEF_political_finance.md](PEF_political_finance.md) | None yet: cached only, for `duckdata.raw.ukec.pef` |
 
 ## Discovering more
 

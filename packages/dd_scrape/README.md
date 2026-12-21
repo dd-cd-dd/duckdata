@@ -4,8 +4,8 @@
 
 What each source publishes, how its files and endpoints are fetched, and what was measured along the way is
 documented in [docs/sourcing](../../docs/sourcing/): [BLS](../../docs/sourcing/bls/),
-[Fannie Mae](../../docs/sourcing/fanniemae/), [FFIEC](../../docs/sourcing/ffiec/) and
-[FRED](../../docs/sourcing/fred/). This README covers only how the package
+[Fannie Mae](../../docs/sourcing/fanniemae/), [FFIEC](../../docs/sourcing/ffiec/),
+[FRED](../../docs/sourcing/fred/) and the [UK Electoral Commission](../../docs/sourcing/ukec/). This README covers only how the package
 behaves towards the hosts it fetches from.
 
 ## Polite scraping
@@ -75,3 +75,16 @@ numbers below come from [docs/sourcing/fred/requests.md](../../docs/sourcing/fre
   member's bytes.
 - **Identified.** `User-Agent: dd-scrape/<version>`, plus `(<DD_SCRAPE_CONTACT>)` only when that is set: the client
   id already identifies us.
+
+**UK Electoral Commission** (`search.electoralcommission.org.uk`), in `src/dd_scrape/ukec/pef/_source.py`. No limit is
+published or was met ([docs/sourcing/ukec/PEF_political_finance.md](../../docs/sourcing/ukec/PEF_political_finance.md)).
+
+- **One request at a time, a second apart.** `SESSION`'s `pre_request` hook sleeps `POLITE_DELAY_S` (1 s); a full
+  run is 6,764 requests, about 2.5 h (2026-12-21), nearly all of them JSON search pages and emblems.
+- **Bounded retries.** urllib3's `Retry` repeats connection failures and 408/429/5xx 3 times with back-off, honouring
+  `Retry-After`; tenacity repeats a broken body up to 3 attempts. A 524 (the edge's 125 s cutoff) is not retried:
+  asking again costs the origin another 125 s.
+- **The first failure stops the run.** Anything but a 200 of the expected `Content-Type` (a 403 challenge, a 524, an
+  HTML page) ends it; `--resume` continues the same run directory.
+- **Nothing is downloaded twice.** With `--resume`, a file already in the run directory is not asked for again.
+- **Identified.** `User-Agent: dd-scrape/<version>`, plus `(<DD_SCRAPE_CONTACT>)` only when that is set.
