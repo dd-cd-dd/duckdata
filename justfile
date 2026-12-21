@@ -155,8 +155,8 @@ test *args:
       pnpm exec vp run -r test
     fi
 
-# Production: one Pages project and host per site (infra/cf.tf), deployed by wrangler with the
-# CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake goes first, as the console
+# Production: one Pages project and host per site (infra/cf.tf), deployed by wrangler (the lake by
+# dd-flock) with the CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake goes first, as the console
 # reads it; the charts deploy alone (`pnpm exec vp run dd-chart#deploy`). After a failure, rerun
 # the failed site's own step.
 [doc('Deploy the lake, the landing page, the console and the docs (Cloudflare Pages); --verify diffs the published lake against the local one')]
@@ -166,37 +166,16 @@ publish *args: (publish-lake args)
     pnpm exec vp run dd-console#deploy
     pnpm exec vp run dd-docs#deploy
 
-# wrangler uploads only the files Cloudflare lacks, but one `pages deploy` cannot upload a whole
-# lake (docs/dev/lake-patterns.md), so upload in batches of at most 2 GiB first: each batch is a
-# directory of hardlinks with an upload token of its own, and a rerun resumes at the first batch
-# that is not up. The deploy then finds every file present.
-[doc('Stage the local lake into apps/lake-site/ and deploy it to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
+# Only the files written since the last publish are read and uploaded, so the whole lake need not be
+# on this machine (docs/dev/lake-patterns.md). append deploys nothing and keeps what it sent, so
+# after a failure rerun the recipe.
+[doc('Upload the lake files written since the last publish and deploy the catalog to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
 publish-lake *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    uv run dd-flock build https://lake.mallard.fish/duckdata/ --out apps/lake-site
-    stage=$PWD/.tmp/lake-upload
-    trap 'rm -rf "$stage" "$stage.batches"' EXIT
-    mkdir -p .tmp
-    find apps/lake-site -type f ! -name _headers -printf '%s\t%P\n' | sort -t $'\t' -k 2 |
-      awk -F '\t' -v OFS='\t' 'BEGIN {batch = 1}
-        size > 0 && size + $1 > 2147483648 {batch++; size = 0}
-        {size += $1; print batch, $2}' > "$stage.batches"
-    batches=$(tail -n 1 "$stage.batches" | cut -f 1)
-    for ((batch = 1; batch <= batches; batch++)); do
-      rm -rf "$stage"
-      mkdir -p "$stage"
-      awk -F '\t' -v batch="$batch" '$1 == batch {print $2}' "$stage.batches" |
-        (cd apps/lake-site && xargs -d '\n' cp -l --parents -t "$stage")
-      echo "batch $batch of $batches"
-      jwt=$(curl -fsS -H @<(printf 'Authorization: Bearer %s' "$CLOUDFLARE_API_TOKEN") \
-        "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/duckdata-lake/upload-token" |
-        jq -er .result.jwt)
-      CF_PAGES_UPLOAD_JWT=$jwt timeout 29m pnpm exec wrangler pages project upload "$stage"
-    done
-    pnpm exec wrangler pages deploy apps/lake-site \
-      --project-name=duckdata-lake --branch=main --commit-dirty=true
+    uv run dd-flock append
+    uv run dd-flock catalog
     if [[ "${1:-}" == --verify ]]; then
       uv run dd-flock verify ducklake:https://lake.mallard.fish/catalog.duckdb
     fi

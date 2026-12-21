@@ -191,7 +191,7 @@ bytes, on the ten merged QCEW tables (`msa_quarterly` 40, `state_quarterly` 22, 
 one each on the six `national_*`, `csa_*` and `microsa_*`) and HMDA `filers` (1), against 0 at the start of the run.
 They change no query result: counts and hashes are right. `ducklake_list_files` lists only live data files, so it
 shows none of them and `ducklake_rewrite_data_files` has nothing to rewrite; the query above finds them.
-`dd_flock`'s build selects every delete file with no `end_snapshot` after expiring its copy, so they may be
+`dd_flock.lakes.prune` selects every delete file with no `end_snapshot` after expiring its copy, so they may be
 published (not tested). Not established: whether this is a DuckLake bug (a delete file should end with its data
 file) or intended, and how `ducklake_expire_snapshots` and `ducklake_cleanup_old_files` treat these files. Both
 need settling before the process changes.
