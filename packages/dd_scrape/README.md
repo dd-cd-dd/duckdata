@@ -21,11 +21,13 @@ behaves towards the hosts it fetches from.
 - **Identified.** Every request carries `User-Agent: dd-scrape/<version> (<contact>)`. The contact comes from
   `DD_SCRAPE_CONTACT` and defaults to the author, so set it to your own address when you run the scraper. BLS's
   Akamai edge returns a 403 to generic agents.
-- **Nothing is downloaded twice.** Before a GET, `fetch` reads the `Last-Modified` that the file's rows in the lake
-  already carry (`dd_as_at_date`). If the lake has the file, one HEAD asks for the `Last-Modified` served now, and
-  when the two match the file is `unchanged`: no GET. If the lake doesn't have it, there's no HEAD, just the GET.
-  `--force` skips the check. This is a HEAD and an equality test, not an `If-Modified-Since` GET, because
-  `download.bls.gov` answers 304 to any date at or after the file's, so a conditional GET would miss a rollback. The
+- **Nothing is downloaded twice.** Before a GET, `fetch` reads the `Last-Modified` of every upload of the file the
+  lake holds (`dd_as_at_date`: raw keeps each upload landed, and readers take the current one). If the lake has the
+  file, one HEAD asks for the `Last-Modified` served now, and when it is any held upload's, the latest or an older
+  one, the file is `unchanged`: no GET, so a rollback to a held upload lands nothing. If the lake doesn't have it,
+  there's no HEAD, just the GET. `--force` skips the check and lands a second copy, which readers then take. This is a
+  HEAD and a lookup, not an `If-Modified-Since` GET, because `download.bls.gov` answers 304 to any date at or after
+  the file's, so a conditional GET would miss a rollback to an upload the lake lacks. The
   check lives in `fetch` in `bls/_ces.py`, `bls/_oews.py`, `bls/_qcew.py` and `ffiec/hmda/_lake.py`.
 - **Small listings.** A listing is one GET of an index page (a `time.series` directory, the QCEW download page or
   the OEWS tables page). HMDA has no index, so `discover` sends a HEAD for each year's TS and LAR from 2018 and stops
@@ -71,8 +73,8 @@ numbers below come from [docs/sourcing/fred/requests.md](../../docs/sourcing/fre
   connection or body, a timeout or a 5xx repeats the whole quarter's attempt (a fresh link) up to 4 times with
   jittered back-off.
 - **Nothing is downloaded twice.** A ranged GET of the zip's last 128 KiB plays the HEAD's part: when its
-  `Last-Modified` equals the partition's `dd_as_at_date`, no body is fetched. A body is one ranged GET of exactly the
-  member's bytes.
+  `Last-Modified` equals the `dd_as_at_date` of an upload the partition holds, no body is fetched. A body is one
+  ranged GET of exactly the member's bytes.
 - **Identified.** `User-Agent: dd-scrape/<version>`, plus `(<DD_SCRAPE_CONTACT>)` only when that is set: the client
   id already identifies us.
 

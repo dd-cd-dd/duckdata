@@ -18,6 +18,7 @@ One row per loan per monthly reporting period, the 114 pipe fields as text, part
 - Quarterly releases with a four-month lag; every release restates every file.
 - Missing values are empty strings, never SQL null; several sentinels are in band ([quirks](sflp/README.md#quirks)).
 - Always filter on `filename`: a quarter's partition holds every loan acquired that quarter, and one partition is tens of millions of rows.
+- A partition keeps every upload fetched (one each as of the 2026-08-06 upload). Once a quarter holds more than one, keep only its current upload, the last `dd_sourced_at` holding the latest `dd_as_at_date`: add `and dd_sourced_at = (select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at)) from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date from lake.raw.fanniemae.sflp.performance where filename = '2020Q1' group by all))` to the queries below.
 
 ### Usage
 Loans acquired in 2020Q1 and how many have ever been 90 or more days delinquent:

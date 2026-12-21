@@ -99,7 +99,7 @@ where date > latest_date_before
 order by date;
 ```
 
-5. Every version of one observation with its interval and the units it was published in: `.` under `Percent Change from Year Ago` until 2021-02-09, then `-1.5` under `Percent Change from Feb 01, 2020`.
+5. Every version of one observation with its interval and the units it was published in: `.` under `Percent Change from Year Ago` until 2021-02-09, then `-1.5` under `Percent Change from Feb 01, 2020`. Raw `series` keeps every pull of a series: while it holds more than one, filter `s` to the current pull as in [clean_tables.md query 10](clean_tables.md#querying-the-tables).
 
 ```sql
 select

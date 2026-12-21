@@ -47,19 +47,19 @@ Any other file in the directory can be fetched by name (`dd-scrape bls fetch sm.
 
 Per file, sequentially:
 
-1. Read `max(dd_as_at_date)` from the file's lake table. If the table exists and is non-empty, send one `HEAD` and compare its `Last-Modified` for equality. Equal means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`.
+1. Read the `dd_as_at_date` of every upload the file's lake table holds. If there is one, send one `HEAD`; a `Last-Modified` equal to any of them means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`, and lands a second copy of a held upload (same `dd_as_at_date`, newer `dd_sourced_at`) that readers then take.
 2. Otherwise `GET` the file, stream it in 1 MiB chunks into `.cache/raw/bls/sae/<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
-3. Scan the cached file with polars and `create or replace table` in one DuckLake transaction. The row count written must equal the count of the file, otherwise the transaction rolls back.
+3. Scan the cached file with polars and, in one DuckLake transaction, `create table ... as` on the first landing or `insert into ... by name` beside the uploads held on every later one; nothing is deleted. The row count written must equal the count of the file, otherwise the transaction rolls back. A table already holding rows of this run's `dd_sourced_at` is refused, so a run lands a file at most once.
 
-The comparison is equality rather than "newer", so a file BLS rolls back to an older upload is fetched again. `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
+The comparison is membership rather than "newer": a file BLS rolls back to an older upload the lake holds lands nothing, and the newer upload stays current; one it does not hold is fetched. `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
 
-Every table ends with three lineage columns, in this order, never null (the sink sets each `not null` inside its transaction, straight after the `create or replace table`, so a null rolls the sink back):
+Every table ends with three lineage columns, in this order, never null (the first landing sets each `not null` inside its transaction, straight after the `create table`, and every later insert meets it, so a null rolls the sink back):
 
 | Column | Type | Definition | In `duckdata.raw.bls.sae.*` |
 |---|---|---|---|
 | `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `sm.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M09)` -> `2026-10-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `sm.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`sm.period` `2020-05-29`, `sm.seasonal` `2018-10-12`) |
-| `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per table. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `sm.series` and six mapping files at each monthly publish, whether or not their content changed |
-| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache/raw/bls/sae/` run directory) | One value per table: the run that actually downloaded it. A file skipped as `unchanged` keeps the value of the earlier run |
+| `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per landing. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `sm.series` and six mapping files at each monthly publish, whether or not their content changed |
+| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache/raw/bls/sae/` run directory) | One value per landing: the run that actually downloaded it. A file skipped as `unchanged` gains no rows, so its current upload keeps the value of the earlier run |
 
 `dd_as_at_date <= dd_sourced_at` on every row. Nothing relates a data row's `dd_effective_date` to its `dd_as_at_date`: the 1939 rows and the latest month share one `dd_as_at_date`.
 
@@ -99,7 +99,7 @@ series_id                     ^Iyear^Iperiod^I       value^Ifootnote_codes^M$
 SMS00000000000000021          ^I1991^IM01^I        38.2^I^M$
 ```
 
-How the reader lands it (`_common.replace_raw_table`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the fetch), every value is trimmed of surrounding whitespace, then cast strictly.
+How the reader lands it (`_common.sink_raw_table`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the fetch), every value is trimmed of surrounding whitespace, then cast strictly.
 
 | Column(s) | Landed type | Null |
 |---|---|---|
@@ -172,5 +172,5 @@ No account or key; User-Agent, pacing, retries, robots and change detection are 
 | What a publish touches | All 86 data files, `sm.series` and six mapping files get a new `Last-Modified`, whether or not their content changed |
 | What gets revised | The latest month once, adjusted series every month, about 21 months (unadjusted) or 5 years (adjusted) at the annual benchmark with January data; ad hoc corrections and deletions of whole series: [knowledge base](../../knowledge-base/bls/sae/methodology_and_comparability.md#revisions). The next benchmark is scheduled for March 2027 ([preliminary benchmark release](https://www.bls.gov/news.release/presae.nr0.htm)). Whether a correction reaches the flat files on its announcement date or at the next monthly publish is unverified |
 | How revisions are shipped | In place. Each publish replaces every file in full with the latest values; there is no delta file, no vintage column and no archive of earlier uploads |
-| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_as_at_date`, downloads the file and replaces the whole table, which then carries the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped are skipped after one `HEAD` |
-| History kept in the lake | Only the latest upload, identified by `dd_as_at_date`. Earlier uploads survive only as DuckLake snapshots of the replaced table (until expired) and as the gzipped downloads under `.cache/raw/bls/sae/`. A publish that is never fetched is not recoverable from BLS |
+| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` the table holds no upload of, downloads the file and lands it beside the uploads held as the current one, with the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped are skipped after one `HEAD` |
+| History kept in the lake | Every upload fetched, each identified by `dd_as_at_date`; readers take the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([query](README.md#which-upload-is-current)). The gzipped downloads under `.cache/raw/bls/sae/` keep them too. A publish that is never fetched is not recoverable from BLS |

@@ -109,8 +109,9 @@ What it is not:
 - Not a loan number. It says nothing about the loan, and two rows of one loan (an origination and its purchase) share
   nothing.
 - Not stable across a reload of raw. A partition that is fetched again (a re-posted snapshot, a forced refetch, a
-  lake rebuilt from nothing, a rewrite of the partition) gets new row ids, even for byte-identical content. All
-  tables of that year must then be rebuilt. Row ids are never reused within a lake, so a table left stale joins to
+  lake rebuilt from nothing, a rewrite of the partition) gets new row ids, even for byte-identical content; the
+  earlier upload's rows stay in raw under their old ids, but builds read only the current upload. All tables of
+  that year must then be rebuilt. Row ids are never reused within a lake, so a table left stale joins to
   nothing rather than to the wrong loan, and its build check (`keys_in_loans`) refuses to pass.
 - Not comparable across years or products, and never the same between the local lake before and after such a reload.
   Do not store it outside the lake.

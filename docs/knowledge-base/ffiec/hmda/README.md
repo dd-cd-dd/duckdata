@@ -41,7 +41,7 @@ where l.activity_year = 2025
 group by all;
 ```
 
-The same from raw, which also holds the dynamic product and the columns the clean tables leave out: fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)). Both queries return the same eight rows (run 2026-12-09: 3,766,901 conventional first-lien originations at a median rate of 6.625, 15.1% of such applications denied):
+The same from raw, which also holds the dynamic product and the columns the clean tables leave out: fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)). A raw partition keeps every upload of its file fetched, so once one holds more than one, also keep only its current upload ([how](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). Both queries return the same eight rows (run 2026-12-09: 3,766,901 conventional first-lien originations at a median rate of 6.625, 15.1% of such applications denied):
 
 ```sql
 select derived_loan_product_type,

@@ -214,7 +214,8 @@ gives 4,191,899); Puerto Rico total private 2013 annual hours and earnings null 
   months earlier, 50 if unchanged, 0 if it fell, and average over the units with both months: `states` over
   `state_monthly` without `72` and `78`; `msas` over `metro_monthly` without the six `%, PR` metros; round to one
   decimal. Over all 431 metro areas only 15 of 429 one-month values match.
-- **Partial-year `M13`**: the 40 published values stay in raw:
+- **Partial-year `M13`**: the 40 published values stay in raw (a raw table keeps every upload fetched: filter to
+  the [current one](../../../sourcing/bls/README.md#which-upload-is-current) once it holds more than one):
   `select series_id, year, value from duckdata.raw.bls.sae.data_1_alldata where period = 'M13' and (series_id, year) in
   (select series_id, year from duckdata.raw.bls.sae.data_1_alldata where period <> 'M13' and value is not null group by
   all having count(*) < 12)`.

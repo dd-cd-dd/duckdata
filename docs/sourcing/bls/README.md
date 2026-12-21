@@ -12,7 +12,7 @@ Checked 2026-11-09 unless stated otherwise.
 | Robot policy | [BLS robot policy](https://www.bls.gov/bls/pss.htm): excessive robot activity is prohibited; robots that download "multiple times per second", or that carry no information to contact the owner, may be blocked, possibly in real time. Use host names, not IP addresses. No numeric rate limit is published |
 | Our pacing | One keep-alive session, files fetched sequentially, 1 s pause before every request, 120 s timeout (`_common.SESSION`) |
 | Retries | Up to 5 with back-off on connection failures and 408/429/5xx, honouring `Retry-After`; a body broken mid-stream is re-requested up to 4 times. A 403 is never retried: it means a User-Agent or policy block |
-| Change detection | One `HEAD` per file; its `Last-Modified` is compared for equality with the `dd_as_at_date` stored on the file's rows in the lake. `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
+| Change detection | One `HEAD` per file; a `Last-Modified` equal to the `dd_as_at_date` of any upload of the file the lake holds, the latest or an older one, is `unchanged`: nothing downloaded or written (`--force` downloads it and lands a second copy). `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
 | robots.txt | `download.bls.gov` has none (404). [`www.bls.gov/robots.txt`](https://www.bls.gov/robots.txt) has no crawl delay and no rule for the paths we use. [`data.bls.gov/robots.txt`](https://data.bls.gov/robots.txt) is `Disallow: /`, although BLS links the QCEW download URLs itself |
 | Publication | Files are overwritten in place at release time under the same name. BLS keeps no vintages, so a release we never fetch is not recoverable from these files |
 
@@ -32,6 +32,20 @@ Every raw row ends with three lineage columns, never null (the model and its rea
 
 The date is nominal: a late release, a revision or a re-upload never moves a period row's `dd_effective_date`. Each dataset's sourcing file cites its rule. Raw downloads are kept gzipped under `.cache/raw/bls/<dataset>/<run stamp>/` (`<dataset>` is `oews`, `ces`, `sae` or `qcew`, mirroring the lake path), each named `<file name>_<Last-Modified stamp>.gz`: the run stamp is `dd_sourced_at` and the file stamp `dd_as_at_date`, both as `%Y%m%dT%H%M%SZ` (`.cache/raw/bls/ces/20261111T180000Z/ce.data.0.AllCESSeries_20261110T133000Z.gz`).
 
+### Which upload is current
+
+A sink inserts and never deletes: a raw table keeps every upload (landing) of its file that was fetched, each with its own `dd_sourced_at`. Per file, the current upload is the rows of the last `dd_sourced_at` holding the latest `dd_as_at_date`; every clean build reads only that one, and a direct query of a raw table should too. For a `time.series` table (the whole table is one file):
+
+```sql
+from duckdata.raw.bls.ces.series
+where dd_sourced_at = (
+    select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+    from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+          from duckdata.raw.bls.ces.series group by all))
+```
+
+QCEW tables hold many files, so group by the file key as well: `filename, year, qtr` in `qtrly_singlefile` and `annual_singlefile`, `filename` in a titles table ([QCEW](QCEW_quarterly_census_of_employment_and_wages.md#source-location-and-discovery)).
+
 ## `time.series` flat-file conventions
 
 LABSTAT is one directory per survey under <https://download.bls.gov/pub/time.series/>, named by a two-letter prefix (`oe`, `ce`, `sm`, ...). [`overview.txt`](https://download.bls.gov/pub/time.series/overview.txt) describes the layout; each directory has its own `<xx>.txt` with the survey's file structure and update schedule. OEWS, CES and SAE are sourced this way; QCEW is not (it has no `time.series` directory).
@@ -49,7 +63,7 @@ LABSTAT is one directory per survey under <https://download.bls.gov/pub/time.ser
 - `period`: `M01`-`M12` monthly, `M13` annual average, `A01` annual. Other surveys use further codes (e.g. `Q`, `S`), unverified for the ones we do not collect.
 - Series ID: the survey prefix followed by fixed-width codes; the width and layout are survey-specific and documented in each `<xx>.txt` and in our knowledge-base entries.
 - Directory listing: an IIS `<pre>` index giving name, size and a timestamp in fixed UTC-5 all year (no DST). `discover` parses it. Request the directory with its trailing slash.
-- Lake mapping: one table per file in its database's schema (`oe` -> `duckdata.raw.bls.oews`, `ce` -> `duckdata.raw.bls.ces`, `sm` -> `duckdata.raw.bls.sae`), named by the file name after its first dot, lowercased, `.` -> `_` (`oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` -> `duckdata.raw.bls.ces.data_0_allcesseries`, `sm.data_type` -> `duckdata.raw.bls.sae.data_type`), replaced whole on each fetch.
+- Lake mapping: one table per file in its database's schema (`oe` -> `duckdata.raw.bls.oews`, `ce` -> `duckdata.raw.bls.ces`, `sm` -> `duckdata.raw.bls.sae`), named by the file name after its first dot, lowercased, `.` -> `_` (`oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` -> `duckdata.raw.bls.ces.data_0_allcesseries`, `sm.data_type` -> `duckdata.raw.bls.sae.data_type`), each upload fetched landing beside the ones held ([current upload](#which-upload-is-current)).
 
 ## Public Data API (alternative channel, not used)
 

@@ -54,8 +54,10 @@ its dataset's build runs. A merge of one dataset beside another dataset's build 
 
 ## What each dataset takes
 
-A BLS, HMDA or Fannie Mae file whose upload the lake already holds is `unchanged`: one HEAD (or a ranged GET),
-nothing written, logged as `<file>  unchanged  <Last-Modified>  0 B  0 rows -> lake.raw...`. The build that follows a
+A BLS, HMDA or Fannie Mae file whose upload the lake already holds, the latest or an older one, is `unchanged`: one
+HEAD (or a ranged GET), nothing written, logged as `<file>  unchanged  <Last-Modified>  0 B  0 rows -> lake.raw...`. A
+file that downloads lands beside the uploads raw holds and deletes none, so raw grows by a whole copy of it each time
+(HMDA's weekly `dynamic_*`, a CES or SAE restamp, a Fannie Mae release). The build that follows a
 fetch exiting 0 runs regardless, and the QCEW, HMDA and OEWS builds replace every period raw holds
 ([known issues](#known-issues)), so for them a refresh with nothing new costs nearly as much as one with something.
 
@@ -67,7 +69,7 @@ fetch exiting 0 runs regardless, and the QCEW, HMDA and OEWS builds replace ever
 | `qcew` | 4 h 54 min | Fetch 5.5 min (78 files, all `unchanged`), then the build replaces all 1,092 periods (146 quarters and 36 years, six tables each), one transaction each | 78 `unchanged`, then every period printed. `preliminary reset` and `deleted` lines appear only when rows change |
 | `hmda` | 55 min | Fetch 5 min, then the build replaces 8 tables x 8 years | Every `snapshot_*` file `unchanged`. The `dynamic_*` files are republished weekly, so they download (2 GB) whatever the clean tables, built from the snapshot only ([clean_tables.md](../knowledge-base/ffiec/hmda/clean_tables.md#snapshot-and-dynamic)) |
 | `fred-catalog` | 1 h 43 min | About 12,000 requests at 115-125 a minute | No such state: the crawl asks for its whole plan and replaces the six tables whole. Compare counts with the baseline |
-| `fred-series` | 3 h 30 min | About 22,500 requests for 4,904 series; the build under a minute | No `unchanged` lines: the crawl asks for everything again. The raw lines count only the rows the lake lacked (`lake.raw.fred.series.observations 56,729 rows`) |
+| `fred-series` | 3 h 30 min | About 22,500 requests for 4,904 series; the build under a minute | No `unchanged` lines: the crawl asks for everything again. The `observations` line counts only the rows the lake lacked (`lake.raw.fred.series.observations 56,729 rows`); `series` counts the pulls of series updated since, and `release` and `tags` a new pull of nearly every series, as their `Last-Modified` is when FRED answered |
 | `fanniemae` | 64.5 min | One API request per 36 s: 106 quarters plus the two after the last held | Every quarter `unchanged`, ending `lake holds 106 quarters 2000Q1..2026Q2, uploads <first> to <last>` |
 | `ukec-pef` | about 10 min, estimated from live samples (2026-12-21, not part of the run of 2026-12-18; 2 h 46 min when requests went a second apart) | 6,764 requests, 4 at a time; the landing of all sixteen tables about 6 s | No such state: every file downloads and the sixteen tables are replaced whole in one snapshot. Compare counts with the baseline |
 | `rcl` | About 25 min, estimated (5.3 h one request at a time, 2026-12-21, not part of that refresh) | 13,577 requests at up to 10 a second, then 33 s to read the run and replace the 18 tables on a test lake | No such state: no page states when it changed, so the crawl asks for everything and the 18 table lines print every run. Compare counts with the baseline ([landing](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#landing)) |

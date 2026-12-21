@@ -112,7 +112,7 @@ The row for month *t* is the rate when month *t* was first published (`C1`), rev
 
 ## Revisions
 
-BLS overwrites the whole database at each release and keeps no earlier values in it ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)). Every lake table is replaced whole, so `dd_as_at_date` is the only vintage marker and nothing in a row says whether or when it was revised ([lineage columns](../../../dev/ARCHITECTURE.md#lineage)). Three overlapping cycles apply, plus unscheduled corrections announced on the [CES notices page](https://www.bls.gov/ces/notices/):
+BLS overwrites the whole database at each release and keeps no earlier values in it ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)). A lake table keeps each upload fetched beside the others ([current upload](../../../sourcing/bls/README.md#which-upload-is-current)), so `dd_as_at_date` is the only vintage marker and nothing in a row says whether or when it was revised ([lineage columns](../../../dev/ARCHITECTURE.md#lineage)). Three overlapping cycles apply, plus unscheduled corrections announced on the [CES notices page](https://www.bls.gov/ces/notices/):
 
 | Cycle | When | What changes | Marker in the data |
 |---|---|---|---|

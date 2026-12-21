@@ -279,12 +279,15 @@ order by day desc
 limit 12;
 ```
 
-10. A series' notes over time, which no clean table keeps: read raw. DFF has 4 versions, 2005-06-28 to `9999-12-31`.
+10. A series' notes over time, which no clean table keeps: read raw. DFF has 4 versions, 2005-06-28 to `9999-12-31`. Raw `series` keeps every pull of a series, so take the current one: the last `dd_sourced_at` holding the latest `dd_as_at_date`.
 
 ```sql
 select realtime_start, realtime_end, notes
 from duckdata.raw.fred.series.series
-where id = 'DFF'
+where id = 'DFF' and dd_sourced_at = (
+    select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+    from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+          from duckdata.raw.fred.series.series where id = 'DFF' group by all))
 order by realtime_start;
 ```
 

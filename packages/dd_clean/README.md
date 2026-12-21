@@ -24,8 +24,9 @@ builds as Arrow, never as Python objects.
   narwhals expressions over those frames, compiled to SQL and run by DuckDB, collected once.
 - **[polars](https://pola.rs/) does the rest of the wrangling** (`dd_clean/_polars.py`): the BLS, FRED observations
   and HMDA builds are lazy polars expressions, and every check is polars too. `read` pushes a build's projection and
-  row filter into DuckDB's scan of the lake and hands the rows over as an Arrow stream; `replace` streams the built rows
-  back as Arrow batches and swaps them for the rows they supersede in one transaction.
+  row filter, and only each raw file's current upload (`duckdata.current`), into DuckDB's scan of the lake and hands
+  the rows over as an Arrow stream; `replace` streams the built rows back as Arrow batches and swaps them for the
+  rows they supersede in one transaction.
 - **One submodule per source**, split into private modules by table:
   - `bls/`: `_oews.py`, `_oews_series.py`, `_ces.py`, `_sae.py`, `_qcew.py`.
   - `fred/`: `_raw.py` (the raw tables' schemas), `_series.py` (`series.observations`), `_meta_series.py`,

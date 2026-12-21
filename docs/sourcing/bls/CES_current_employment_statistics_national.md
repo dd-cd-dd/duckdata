@@ -53,19 +53,19 @@ Listing timestamps are a fixed UTC-5 all year, with no daylight saving: `11/6/20
 
 Per file, sequentially:
 
-1. Read `max(dd_as_at_date)` from the file's lake table. If the table exists and is non-empty, send one `HEAD` and compare its `Last-Modified` for equality. Equal means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`.
+1. Read the `dd_as_at_date` of every upload the file's lake table holds. If there is one, send one `HEAD`; a `Last-Modified` equal to any of them means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`, and lands a second copy of a held upload (same `dd_as_at_date`, newer `dd_sourced_at`) that readers then take.
 2. Otherwise `GET` the file and stream it in 1 MiB chunks into `.cache/raw/bls/ces/<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
-3. Scan the cached file with polars and `create or replace table` in one DuckLake transaction. The row count written must equal an independent count of the file, otherwise the transaction rolls back.
+3. Scan the cached file with polars and, in one DuckLake transaction, `create table ... as` on the first landing or `insert into ... by name` beside the uploads held on every later one; nothing is deleted. The row count written must equal an independent count of the file, otherwise the transaction rolls back. A table already holding rows of this run's `dd_sourced_at` is refused, so a run lands a file at most once (a name given twice is fetched once).
 
-The comparison is equality rather than "newer", so a file BLS rolls back to an older upload is fetched again. `If-Modified-Since` is not used because the server answers 304 for any date at or after `Last-Modified` (checked 2026-11-08 on `oe.release`), so a 304 only means "not newer". `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
+The comparison is membership rather than "newer": a file BLS rolls back to an older upload the lake holds lands nothing, and the newer upload stays current; one it does not hold is fetched. `If-Modified-Since` is not used because the server answers 304 for any date at or after `Last-Modified` (checked 2026-11-08 on `oe.release`), so a 304 only means "not newer". `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
 
 Every table ends with the three lineage columns, never null ([model](../../dev/ARCHITECTURE.md#lineage), [BLS rules](README.md)):
 
 | Column | In `duckdata.raw.bls.ces.*` |
 |---|---|
 | `dd_effective_date` | `ce.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M10)` -> `2026-11-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `ce.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` |
-| `dd_as_at_date` | The file's `Last-Modified`; one value per table |
-| `dd_sourced_at` | Start of the run that downloaded the file; one value per table. A file skipped as `unchanged` keeps the value of the earlier run |
+| `dd_as_at_date` | The file's `Last-Modified`; one value per landing |
+| `dd_sourced_at` | Start of the run that downloaded the file; one value per landing. A file skipped as `unchanged` gains no rows, so its current upload keeps the value of the earlier run |
 
 The schema `duckdata.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its parents `duckdata.raw` and `duckdata.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL. Fetching into a lake without that schema fails with a `CatalogException` asking for `incubate migrate`. The `.cache/raw/bls/ces/` run directories are lineage only; nothing reads them back.
 
@@ -110,7 +110,7 @@ series_id        ^Iyear^Iperiod^I       value^Ifootnote_codes^M$
 CES0000000001    ^I1939^IM01^I       29923^I^M$
 ```
 
-How the reader lands it (`_common.replace_raw_table`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the fetch), every value is trimmed of surrounding whitespace, then cast strictly.
+How the reader lands it (`_common.sink_raw_table`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the fetch), every value is trimmed of surrounding whitespace, then cast strictly.
 
 | Column(s) | Landed type | Null |
 |---|---|---|
@@ -195,5 +195,5 @@ What the revisions mean for analysis is in the [knowledge base](../../knowledge-
 | Annual benchmark | With January data in February: 21 months of unadjusted and 5 years of adjusted data are revised ([benchmark article](https://www.bls.gov/web/empsit/cesbmart.htm)) |
 | Corrections and series changes | Ad hoc, announced on the [CES notices page](https://www.bls.gov/ces/notices/). Series are added or dropped with a release. Whether a correction reaches the flat files on its announcement date or at the next publish is unverified |
 | How revisions are shipped | In place. Each publish replaces every file in full; there is no delta file, no vintage column and no archive of earlier uploads ([CES FAQ](https://www.bls.gov/web/empsit/cesfaq.htm)) |
-| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` different from the lake's `dd_as_at_date`, downloads the file and replaces the whole table. Files not restamped (`ce.period`, `ce.seasonal`) are skipped after one `HEAD`. Capturing both monthly uploads requires a fetch after each release |
-| History kept in the lake | The raw tables hold only the latest upload; `dd_as_at_date` identifies which. Earlier uploads survive only as DuckLake snapshots of the replaced table (until those are expired) and as the gzipped downloads under `.cache/raw/bls/ces/`. A publish that is never fetched is not recoverable from BLS, except for the series covered by the vintage data files |
+| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` the table holds no upload of, downloads the file and lands it beside the uploads held, as the current one. Files not restamped (`ce.period`, `ce.seasonal`) are skipped after one `HEAD`. Capturing both monthly uploads requires a fetch after each release |
+| History kept in the lake | Every upload fetched: a table keeps each landing, and readers take the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([query](README.md#which-upload-is-current)). The gzipped downloads under `.cache/raw/bls/ces/` keep them too. A publish that is never fetched is not recoverable from BLS, except for the series covered by the vintage data files |
