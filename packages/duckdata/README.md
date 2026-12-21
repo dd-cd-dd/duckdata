@@ -35,6 +35,12 @@ analysis. For now that is the lake, the paths of its tables and the names of its
   (equalities on key columns, such as `filename="hmda.snapshot_2024_lar"`) narrows it to some
   files, which keeps the choice to their partitions' scan. A table without vintages is `"true"`.
   Every clean build reads raw through it (`dd_clean._polars.read`, `verified`, `_lake.scan`).
+- `exclusive(con, name)`: called first in a landing's transaction, it fails that transaction's
+  commit (`duckdb.TransactionException`, nothing written) if another landing in `name` commits
+  while it is open. DuckLake commits two transactions that only insert into one table both, so
+  without it two sinks that each found an upload missing would both land it. It is a `delete ...
+  where false`: DuckLake checks a deleting transaction against the inserts since it began, and a
+  delete of no rows leaves no delete file and no snapshot change.
 - `EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT` and `LINEAGE` (the three, in order): the names of
   the last three columns of every raw and data table, all never null. Nothing else in the workspace
   spells the strings.

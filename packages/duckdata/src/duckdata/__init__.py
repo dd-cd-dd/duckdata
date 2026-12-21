@@ -8,8 +8,8 @@ and ``tables`` lists one schema's tables, the only catalog query in the workspac
 ``LINEAGE`` names the three lineage columns every raw and data table ends with
 (``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``): this module is the only place that spells
 those strings. A raw table can hold several uploads of one source file: ``file_key`` says which
-columns tell its files apart and ``current`` is the one rule for reading the current upload of each.
-Nothing else in
+columns tell its files apart and ``current`` is the one rule for reading the current upload of each;
+``exclusive`` keeps two landings in one table from committing at once. Nothing else in
 the workspace spells the target or calls ``attach`` on the lake itself, except ``incubate``: it is
 data-agnostic and reads the target from the repo's ``incubator`` module, whose
 ``lake_database()`` must return exactly ``LAKE`` (``incubate`` does not depend on this package).
@@ -140,7 +140,8 @@ def current(
     dd_sourced_at))`` over the file's landings, a landing's ``dd_as_at_date`` being the latest of
     its rows' (one value but where a file came in several responses). A tie is a ``--force``
     landing of an upload the lake held already. One landing per file, so no row of a file is read
-    twice; a sink never lands one file twice in one run. ``"true"`` for a table without vintages.
+    twice: a sink never lands one file twice in one run, nor beside another landing in the table
+    committing at once (``exclusive``). ``"true"`` for a table without vintages.
 
     AND it into the ``where`` of a query of ``name`` alone (``from <name> at (version => n) where
     ...``): its columns are unqualified, so an alias is fine but a join is not. It reads ``name``
@@ -175,6 +176,25 @@ def current(
         f"max({AS_AT_DATE}) as {AS_AT_DATE} from {name}{at} where {scope} group by all) "
         "group by all))"
     )
+
+
+def exclusive(con: duckdb.DuckDBPyConnection, name: str) -> None:
+    """Make the transaction open on ``con`` fail its commit if another writes ``name`` meanwhile.
+
+    DuckLake lets two transactions that only insert into one table both commit, whatever they
+    read first, so two sinks that each found a file's upload missing in their own transaction
+    would both land it: two landings of one upload, or, from two processes started in the same
+    second, two that ``current`` reads as one. A ``delete`` makes DuckLake check, at commit, that
+    nothing was inserted into the table since the transaction began, and one that deletes nothing
+    does (``where false``): it writes no delete file and leaves no trace in the snapshot. So a
+    sink that appends to a table with vintages calls this in the transaction of its landing,
+    before looking up what the table holds: a landing that committed before the transaction
+    began is in what it reads, and one that commits after it began fails this commit with a
+    ``duckdb.TransactionException``, nothing written. Two such writers of one table, of one file
+    or not, cannot both commit; rerun the one that failed. ``name`` must exist and is put into
+    SQL as is: a table the caller names from constants.
+    """
+    con.execute(f"delete from {name} where false")  # noqa: S608
 
 
 def tables(con: duckdb.DuckDBPyConnection, layer: Layer, dataset: DataSet) -> list[str]:

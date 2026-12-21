@@ -1,11 +1,14 @@
-"""``current``: the one landing of each file a raw table's readers take, on one real lake."""
+"""``current``: the one landing of each file a raw table's readers take, and ``exclusive``, which
+keeps two landings from committing at once; on one real lake."""
 
+import re
 from datetime import UTC, datetime
 from typing import Final
 
+import duckdb
 import pytest
 
-from duckdata import current, file_key, open_lake
+from duckdata import current, exclusive, file_key, open_lake, transaction
 
 AT: Final = [datetime(2026, 12, d, 14, 0, tzinfo=UTC) for d in range(1, 4)]
 """Three ``Last-Modified`` stamps, oldest first."""
@@ -80,3 +83,55 @@ def test_current_reads_one_landing_per_file_latest_as_at_then_latest_run() -> No
         current("lake.data.bls.ces.monthly", filename="f1")
     with pytest.raises(ValueError, match="whose vintages are known"):
         file_key("lake.raw.bls.newdataset.table")
+
+
+@pytest.mark.usefixtures("lake")
+def test_exclusive_lets_one_of_two_landings_at_once_commit() -> None:
+    """DuckLake commits two transactions that only insert into one table, whatever each read
+    first; with ``exclusive`` in both, the second commit fails and writes nothing. Of two that do
+    not overlap, both commit; ``exclusive`` alone writes no delete file and no snapshot."""
+    name: str = "lake.raw.ffiec.hmda.ts"
+    with open_lake("write") as con:
+        for schema in ("raw", "raw.ffiec", "raw.ffiec.hmda"):
+            con.execute(f"create schema lake.{schema}")
+        con.execute(f"create table {name} (filename varchar not null, x int not null)")
+
+    def race(*, guarded: bool) -> list[str]:
+        with open_lake("write") as one, open_lake("write") as two:
+            for con in (one, two):
+                con.begin()
+                if guarded:
+                    exclusive(con, name)
+                con.execute(
+                    "select count(*) from lake.raw.ffiec.hmda.ts where filename = 'f'"
+                ).fetchall()
+                con.execute("insert into lake.raw.ffiec.hmda.ts values ('f', 1)")
+            outcomes: list[str] = []
+            for con in (one, two):
+                try:
+                    con.commit()
+                    outcomes.append("committed")
+                except duckdb.TransactionException as e:
+                    outcomes.append(re.sub(r'index "[0-9]+"', "index n", str(e).split(" - ")[1]))
+            return outcomes
+
+    assert race(guarded=False) == ["committed", "committed"]
+    assert race(guarded=True) == ["committed", "attempting to delete from table with index n"]
+    with open_lake("write") as con:
+        ((snapshots,),) = con.sql("select count(*) from lake.snapshots()").fetchall()
+        with transaction(con):
+            exclusive(con, name)
+        assert con.sql("select count(*) from lake.snapshots()").fetchall() == [(snapshots,)]
+        for _ in range(2):  # one after the other: each sees the other's rows, both commit
+            with transaction(con):
+                exclusive(con, name)
+                con.execute("insert into lake.raw.ffiec.hmda.ts values ('f', 2)")
+        assert con.sql(
+            "select x, count(*) from lake.raw.ffiec.hmda.ts group by all order by all"
+        ).fetchall() == [
+            (1, 3),
+            (2, 2),
+        ]
+        assert con.sql(
+            "select count(*) from __ducklake_metadata_lake.ducklake_delete_file"
+        ).fetchall() == [(0,)]
