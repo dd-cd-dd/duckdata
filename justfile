@@ -40,7 +40,7 @@ migrate:
 # names it): run `just refresh fred-catalog fred-series` the first time. fanniemae (Fannie Mae's loan performance
 # files, raw only, opt-in: hours and ~100 GB) stops at its first failure, and after a 4xx must not
 # be rerun until the cause is fixed. ukec-pef (the Electoral Commission's political finance
-# database, raw only: 2.5 h at a request a second) also stops at its first failure, and a dead
+# database, raw only: about 10 min, 4 requests at a time) also stops at its first failure, and a dead
 # run continues with --resume, which lands it once every file is held.
 [doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae and ukec-pef are raw only), in order')]
 [group('lake')]

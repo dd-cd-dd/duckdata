@@ -67,7 +67,7 @@ Counts are from run `20261221T010659Z` (2026-12-21) unless dated otherwise; the 
 
 ## Access
 
-Collectable without a key through the CSV and JSON endpoints that the search site's own [export link and results table](https://search.electoralcommission.org.uk/Scripts/Application/pefsearch.js) call; they have no published documentation. The search host has no robots.txt (404); its HTML pages return a 403 Cloudflare challenge, its `/api/` paths 200. `dd-scrape ukec pef fetch` gets into `.cache/raw/ukec/pef/<run>/`, gzipped: the CSV exports (loans, accounts, registrations and assets and liabilities whole, donations by accepted year, spending by reporting period), four reporting-period lists, every page of the six registers' JSON search, and the party emblems. On 2026-12-21 that was 6,764 requests and about 2.5 h at one request a second, 5,147 of them JSON pages. The whole donations and spending exports timed out on 2026-12-20 and took 10 to 18 s on 2026-12-21, so the scraper splits them. Not fetched: the accounts and invoice PDFs, and the Commons register; the last rows say why.
+Collectable without a key through the CSV and JSON endpoints that the search site's own [export link and results table](https://search.electoralcommission.org.uk/Scripts/Application/pefsearch.js) call; they have no published documentation. The search host has no robots.txt (404); its HTML pages return a 403 Cloudflare challenge, its `/api/` paths 200. `dd-scrape ukec pef fetch` gets into `.cache/raw/ukec/pef/<run>/`, gzipped: the CSV exports (loans, accounts, registrations and assets and liabilities whole, donations by accepted year, spending by reporting period), four reporting-period lists, every page of the six registers' JSON search, and the party emblems. On 2026-12-21 that was 6,764 requests, 5,147 of them JSON pages: 2 h 46 min one at a time a second apart, and about 10 min now that four go at once with no pause (estimated from a live sample: 700 files in 64 s, then 200 emblems in 4.3 s). The whole donations and spending exports timed out on 2026-12-20 and took 10 to 18 s on 2026-12-21, so the scraper splits them. Not fetched: the accounts and invoice PDFs, and the Commons register; the last rows say why.
 
 | Channel | Result | Notes |
 |---|---|---|
@@ -110,7 +110,7 @@ None needed.
 - Export times vary about tenfold between days: see the unfiltered rows above. A request still running at 125 s ends in a 524.
 - No response carries `Last-Modified` or `ETag`; the scraper stamps each file with the response's `Date`.
 - JSON pages stop at 50 rows whatever `rows` says: 2,764 requests for all spending. They page to the last row (`start=138150`) with no window cap. The scraper sorts by `ECRef`, which is unique, so an unchanged register pages with no repeats or gaps; a sort with ties (`AcceptedDate`) promises no stable order.
-- The API answered curl's default User-Agent and `dd-scrape/0.1.0`, with no rate limit met: about 300 sequential requests on 2026-12-20, about 6,900 at one a second on 2026-12-21. Deep JSON pages are slower: about 0.15 s a page near the start, 0.3 to 0.55 s past row 60,000.
+- The API answered curl's default User-Agent and `dd-scrape/0.1.0`, with no rate limit met: about 300 sequential requests on 2026-12-20, about 6,900 at one a second on 2026-12-21, and about 2,000 more 4 at a time with no pause, no status but 200. Deep JSON pages are slower: about 0.15 s a page near the start, 0.3 to 0.55 s past row 60,000. Concurrency beyond 4 queues at the origin: deep spending pages, 2026-12-21, came 2.9 a second at 0.33 s each one at a time, 10.4 at 0.37 s with 4 at once, 12.1 at 0.62 s with 8 and 12.0 at 1.24 s with 16.
 
 ## Format
 
@@ -206,9 +206,11 @@ Sixteen tables in `duckdata.raw.ukec.pef`, declared by `incubator/V27__raw_ukec_
   - A held `Total` that differs from the live one (loans pages edited to 1,190, then 1,239 with an extra page) recrawled the 24 loans pages and landed.
   - A held page cut short, or a JSON error body with no `Total`, is deleted with a message, and the next `--resume` fetches it again.
   - A loans CSV one row short landed before this check. It now stops with the message above, and following it fetched one file.
-  - On a local server: a 503 is retried 5 s and then 10 s later (urllib3 retried the first at once), a 429 after its `Retry-After`, and a body cut short or stalled is fetched again. A 524 fails on the first request.
+  - On a local server: a 503 is retried 5 s and then 10 s later, a 429 after its `Retry-After`, and a body cut short or stalled is fetched again. A 524 fails on the first request. Four at a time, two 503s held every worker 5.2 s, after which requests started 0.40, 0.36, 0.33 and 0.30 s apart before going back to four at once; a 429 with `Retry-After: 3` held every worker 3.2 s.
+  - Four at a time, live: a held loans page edited to state 1,190, with six other loans pages missing, stopped the loans crawl; once the six in flight were in, all 24 loans pages were fetched again, each stating 1,189, and every other file stayed held. Ctrl-C ended a run 1.2 s after the signal, the 4 requests in flight finished and no `.part` left. A resume of a complete run sends no request: 6,764 files held in 1.7 s.
+  - A live sample four at a time (700 files in 64 s, then 200 emblems in 4.3 s): every CSV, emblem and search page equal to run `20261221T044819Z`'s but for `Generated`.
   - Live, the slowest exports answered within 6 s (accounts, spending period 3863).
-- **Cost**: about 6 s and 2.4 GB peak RSS for the 6,764 files of a run, after 1.7 s to list them. The 2.5 h is the download.
+- **Cost**: about 6 s and 2.4 GB peak RSS for the 6,764 files of a run, after 1.7 s to list them. The rest, about 10 min, is the download.
 - **Live, 2026-12-21**: run `20261221T044819Z` downloaded all 6,764 files (stopped once on purpose and resumed: 5,821 requests in 2 h 6 min, no warning) and landed as one snapshot in 5.5 s. Every row read back equal to its source file, and outside the lineage columns every table equal to run `20261221T010659Z` of three hours before, the 1,546 emblems byte for byte.
 
 ### Lineage columns

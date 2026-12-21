@@ -64,11 +64,12 @@ app: Final = App(
 def pef_fetch(*, cache: Path = CACHE_ROOT, resume: bool = False) -> None:
     """Download the whole political finance database and replace lake.raw.ukec.pef with it.
 
-    6,764 requests in about 2.5 hours (2026-12-21): four reporting-period lists, the
-    whole-register CSVs, donations by accepted year and spending by reporting period (71 files,
-    2 minutes), every page of the six registers' JSON search in ``ECRef`` order (5,147 pages,
-    1 h 56 min) and the 1,546 party emblems. Requests go one at a time, a second apart. Each file
-    is one line on stdout (downloaded | held, bytes, name). The source sends no Last-Modified, so
+    6,764 requests in about 10 minutes (2026-12-21): four reporting-period lists, the
+    whole-register CSVs, donations by accepted year and spending by reporting period (71 files),
+    every page of the six registers' JSON search in ``ECRef`` order (5,147 pages) and the 1,546
+    party emblems. Four requests go at once, with no pause unless the source pushes back (a 429,
+    a 5xx, a reset), which slows them all. Each file is one line on stdout (downloaded | held,
+    bytes, name), in the order they land. The source sends no Last-Modified, so
     every run asks for everything. Once every file is held, the sixteen tables are replaced
     together in one transaction, each one line on stdout, if the pages of each register add up
     to the Total they state and the CSVs hold the pages' ECRefs. The first failure stops the run
