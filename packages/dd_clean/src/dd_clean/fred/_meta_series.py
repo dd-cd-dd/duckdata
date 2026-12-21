@@ -36,7 +36,7 @@ from dd_clean.fred._series import (
     write_built,
 )
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current, table
 
 type PublicationPeriodicity = Literal[
     "none",
@@ -401,6 +401,9 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
     for raw in (RAW["series"], CATALOG["release_series"]):
         verified(con, raw, version=version)
     at: str = f"at (version => {version:d})"
+    held: str = (  # the current landing of each series: one pull's rows
+        f"(from {RAW['series'].name} {at} where {current(RAW['series'].name, version=version)})"
+    )
     restated = pl.DataFrame(
         con.sql(
             "select s.id as series_id, s.title, s.units, s.units_short, s.frequency, "  # noqa: S608
@@ -408,7 +411,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
             "s.observation_start::date as observation_start, s.observation_end::date as "
             "observation_end, strptime(s.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, "
             "s.popularity, c.group_popularity, nullif(s.notes, '') as notes "
-            f"from {RAW['series'].name} as s {at} "
+            f"from {held} as s "
             f"left join {CATALOG['release_series'].name} as c {at} on "
             f"c.id = s.id where coalesce(s.realtime_end, '{series.LAST}') = '{series.LAST}'"
         )

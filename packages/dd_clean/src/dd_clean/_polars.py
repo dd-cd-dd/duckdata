@@ -4,8 +4,9 @@ DuckDB reads the lake (it applies DuckLake's snapshots, delete files, inlined ro
 mapping, which ``pl.scan_parquet`` over the data files would not) and hands the rows over as an
 Arrow C stream, which polars reads without pyarrow (``relation.pl()``, lazy or not, needs
 pyarrow). ``read`` pushes the projection and the row filter into DuckDB's scan of the lake, so
-only the cells a build uses cross; everything after is polars. ``replace`` streams a frame back
-and swaps it for the rows it supersedes, in one transaction.
+only the cells a build uses cross; everything after is polars. A raw table holding several uploads
+of a file is read at its current one (``duckdata.current``), the same rule in every build.
+``replace`` streams a frame back and swaps it for the rows it supersedes, in one transaction.
 
 Memory, measured on the lake (2026-11-12, read-only): ``data_1_alldata``'s 6,023,970 rows x 7
 columns read in 0.5 s into a 317 MB frame at a peak RSS of 0.96 GB, 2.0 GB with ``series``'s
@@ -13,7 +14,7 @@ columns read in 0.5 s into a 317 MB frame at a peak RSS of 0.96 GB, 2.0 GB with 
 rows are materialised, not batched: every build joins or groups them whole anyway.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 
 import duckdb
@@ -21,7 +22,7 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import Declared
-from duckdata import transaction
+from duckdata import current, transaction
 
 
 def refuse(target: str, check: str, invariant: str, offending: pl.LazyFrame) -> None:
@@ -38,20 +39,23 @@ def verified(
     table: Declared,
     *,
     version: int | Literal["latest"] = "latest",
+    files: Mapping[str, str | int] = frozendict(),
 ) -> duckdb.DuckDBPyRelation:
-    """``table`` as a relation; ``ValueError`` unless its schema, order included, is the table's.
+    """``table``'s current rows as a relation; ``ValueError`` unless its schema is the table's.
 
-    Only the catalog is read. ``version`` is the lake snapshot (``snapshot``) the relation reads
-    ``table`` at, its latest unless given. ``con`` must come from ``duckdata.open_lake``: its UTC
-    session is what makes ``timestamptz`` columns (the lineage stamps) read as
-    ``Datetime("us", "UTC")``. ``duckdb.CatalogException`` for a table that does not exist.
+    The schema's column order counts too. Only the catalog is read. ``version`` is the lake
+    snapshot (``snapshot``) the relation reads ``table`` at, its latest unless given. A raw table
+    with vintages (``duckdata.file_key``) is read at the current landing of each file
+    (``duckdata.current``), narrowed to the files ``files`` names; any other table whole. ``con``
+    must come from ``duckdata.open_lake``: its UTC session is what makes ``timestamptz`` columns
+    (the lineage stamps) read as ``Datetime("us", "UTC")``. ``duckdb.CatalogException`` for a
+    table that does not exist.
     """
     name: str = table.name
     schema: pl.Schema = nw.Schema(table.schema).to_polars()
-    relation: duckdb.DuckDBPyRelation = (
-        con.table(name)
-        if version == "latest"
-        else con.sql(f"from {name} at (version => {version:d})")
+    at: str = "" if version == "latest" else f" at (version => {version:d})"
+    relation: duckdb.DuckDBPyRelation = con.sql(
+        f"from {name}{at} where {current(name, version=version, **files)}"
     )
     got: pl.Schema = pl.DataFrame(relation.limit(0)).schema
     if got != schema:
@@ -71,27 +75,37 @@ def read(
     columns: Sequence[str],
     where: str = "true",
     version: int | Literal["latest"] = "latest",
+    files: Mapping[str, str | int] = frozendict(),
     rowid: str | None = None,
 ) -> pl.LazyFrame:
-    """The ``columns`` of the rows of ``table`` that pass ``where``, as a lazy polars frame.
+    """The ``columns`` of the current rows of ``table`` that pass ``where``, as a lazy polars frame.
 
     ``table`` must have exactly its declared schema (``verified``), and the frame has its dtypes,
-    in the order of ``columns``. ``where`` is a DuckDB SQL predicate over the table's columns: it
-    and the projection run inside DuckDB's scan of the lake (its plan shows both on the ``Ducklake
-    Scan``), so the rows are read once, here, and what is returned is lazy over them in memory.
-    Write ``where`` from literals only, never from input. ``version`` reads ``table`` at that lake
-    snapshot (``snapshot``), so that several reads see one state of the lake whatever another
-    process commits between them. ``rowid`` names a first ``Int64`` column holding each row's
-    DuckLake ``rowid`` (the same for a stored row at every snapshot, new when the row is written
-    again), which ``where`` may test under that name: a range on it is pushed into the scan too.
-    ``ValueError`` for a column the table's schema does not hold.
+    in the order of ``columns``. A raw table with vintages is read at the current landing of each
+    file (``duckdata.current``): of each file, the upload with the latest ``dd_as_at_date``, ties
+    broken by the latest ``dd_sourced_at``. ``files`` narrows the read to the files whose key
+    columns (``duckdata.file_key``) hold the values given, and so the scan that picks their
+    landings too, which a ``where`` cannot: ``{"filename": "hmda.snapshot_2024_lar"}``. ``where``
+    is a DuckDB SQL predicate over the table's columns: it, ``files`` and the projection run
+    inside DuckDB's scan of the lake (its plan shows them on the ``Ducklake Scan``), so the rows
+    are read once, here, and what is returned is lazy over them in memory. Write ``where`` from
+    literals only, never from input. ``version`` reads ``table`` at that lake snapshot
+    (``snapshot``), so that several reads see one state of the lake whatever another process
+    commits between them. ``rowid`` names a first ``Int64`` column holding each row's DuckLake
+    ``rowid`` (the same for a stored row at every snapshot, new when the row is written again),
+    which ``where`` may test under that name: a range on it is pushed into the scan too.
+    ``ValueError`` for a column the table's schema does not hold, or a ``files`` key that is not
+    of the table's file key.
     """
-    relation: duckdb.DuckDBPyRelation = verified(con, table, version=version)
+    relation: duckdb.DuckDBPyRelation = verified(con, table, version=version, files=files)
     if unknown := [c for c in columns if c not in table.schema]:
         raise ValueError(f"{table.name} has no column {unknown}")
     if rowid is not None:  # a virtual column: only a select names it, `from` does not carry it
         at: str = "" if version == "latest" else f" at (version => {version:d})"
-        relation = con.sql(f"select rowid as {rowid}, * from {table.name}{at}")  # noqa: S608
+        relation = con.sql(
+            f"select rowid as {rowid}, * from {table.name}{at} "  # noqa: S608
+            f"where {current(table.name, version=version, **files)}"
+        )
     return pl.DataFrame(
         relation.filter(where).select(
             *(duckdb.ColumnExpression(c) for c in ([rowid] if rowid else []) + list(columns))

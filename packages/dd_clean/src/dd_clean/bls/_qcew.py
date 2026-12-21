@@ -355,8 +355,10 @@ def _cells(
 ) -> pl.LazyFrame:
     """The ``columns`` of ``period``'s raw rows at ``table``'s ``agglvl_code``s that pass ``where``.
 
-    The period, the levels and ``where`` (a DuckDB predicate written from literals only) are
-    pushed into the lake's scan, so only those rows cross: a county quarter is 2.9M of the 2025
+    Of each yearly file, its current landing of the period (``duckdata.current``, narrowed by
+    the period's ``year`` and ``qtr``, both of the file key). The period, the levels and ``where``
+    (a DuckDB predicate written from literals only) are pushed into the lake's scan, so only
+    those rows cross: a county quarter is 2.9M of the 2025
     quarterly file's 14.6M rows, an MSA quarter with industry detail 0.6M, the others 0.14M or
     fewer.
     """
@@ -366,8 +368,8 @@ def _cells(
         con,
         source,
         columns=columns,
-        where=f"year = {period.year} and qtr = '{period.qtr}' and agglvl_code in ({levels}) "
-        f"and {where}",
+        where=f"agglvl_code in ({levels}) and {where}",
+        files={"year": period.year, "qtr": period.qtr},
     )
 
 
@@ -648,7 +650,8 @@ def qcew_checks(
             con,
             source,
             columns=["agglvl_code"],
-            where=f"year = {period.year} and qtr = '{period.qtr}' and agglvl_code not in ({every})",
+            where=f"agglvl_code not in ({every})",
+            files={"year": period.year, "qtr": period.qtr},
         ).unique(),
     )
     refuse(

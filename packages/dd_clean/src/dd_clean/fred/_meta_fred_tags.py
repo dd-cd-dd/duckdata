@@ -27,7 +27,7 @@ from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
 from dd_clean.fred._raw import RAW
 from dd_clean.fred._series import OBSERVATIONS, write_built
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, current, table
 
 type TagGroup = Literal["cc", "freq", "gen", "geo", "geot", "rls", "seas", "src"]
 """The kinds FRED groups its tags in: ``cc`` the licence class, ``freq`` the frequency, ``gen``
@@ -160,11 +160,14 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
         ),
     )
     at: str = f"at (version => {version:d})"
+    held: str = (  # the current landing of each series: one pull's rows
+        f"(from {RAW['tags'].name} {at} where {current(RAW['tags'].name, version=version)})"
+    )
     verified(con, RAW["tags"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
             "select t.series_id, t.group_id, t.name, "  # noqa: S608
-            f"{', '.join(f't.{c}' for c in LINEAGE)} from {RAW['tags'].name} as t {at} "
+            f"{', '.join(f't.{c}' for c in LINEAGE)} from {held} as t "
             f"where t.series_id in (select series_id from {OBSERVATIONS.name} {at})"
         )
     ).lazy()

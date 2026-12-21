@@ -29,7 +29,7 @@ from dd_clean._polars import read, refuse, verified
 from dd_clean.fred._raw import RAW
 from dd_clean.fred._series import OBSERVATIONS, write_built
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, current, table
 
 
 class Releases(TypedDict, closed=True):
@@ -205,6 +205,9 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
         ),
     )
     at: str = f"at (version => {version:d})"
+    held: str = (  # the current landing of each series: one pull's rows
+        f"(from {RAW['release'].name} {at} where {current(RAW['release'].name, version=version)})"
+    )
     verified(con, RAW["release"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
@@ -212,7 +215,7 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
             f"as realtime_end, coalesce(r.realtime_end, '{series.LAST}') = '{series.LAST}' as "
             "current, r.id as release_id, r.name as release_name, nullif(r.link, '') as "
             "release_link, nullif(r.notes, '') as release_notes, "
-            f"{', '.join(f'r.{c}' for c in LINEAGE)} from {RAW['release'].name} as r {at} "
+            f"{', '.join(f'r.{c}' for c in LINEAGE)} from {held} as r "
             f"where r.series_id in (select series_id from {OBSERVATIONS.name} {at})"
         )
     ).lazy()
