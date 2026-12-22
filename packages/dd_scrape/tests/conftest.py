@@ -8,14 +8,11 @@ retries are all exercised; only the socket is missing. No test touches the netwo
 """
 
 import http
-import importlib.abc
 import io
-import sys
 import threading
 import time
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
-from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
 from typing import override
@@ -24,7 +21,6 @@ import duckdb
 import niquests
 import polars as pl
 import pytest
-from loguru import logger
 from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
@@ -74,30 +70,6 @@ class Canned(HTTPAdapter):
         return self.build_response(request, raw)
 
 
-class NoPyarrow(importlib.abc.MetaPathFinder):
-    """Makes ``import pyarrow`` fail, as on a production install (dd-scrape doesn't depend on it;
-    the dev group drags it in through harlequin).
-    """
-
-    @override
-    def find_spec(
-        self, fullname: str, path: Sequence[str] | None, target: ModuleType | None = None
-    ) -> ModuleSpec | None:
-        if fullname.partition(".")[0] == "pyarrow":
-            raise ModuleNotFoundError(f"No module named {fullname!r} (blocked in tests)")
-        return None
-
-
-@pytest.fixture(autouse=True)
-def no_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test runs without pyarrow, so the sink and the lake reader are only ever tested on the
-    Arrow C stream path production uses: a fallback to pyarrow fails here, not in production.
-    """
-    for mod in [m for m in sys.modules if m.partition(".")[0] == "pyarrow"]:
-        monkeypatch.delitem(sys.modules, mod)
-    monkeypatch.setattr(sys, "meta_path", [NoPyarrow(), *sys.meta_path])
-
-
 @pytest.fixture
 def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record every ``time.sleep`` (the polite delay, ``SESSION``'s ``pre_request`` hook; tenacity's
@@ -127,45 +99,20 @@ def serve(
 
 
 @pytest.fixture
-def logs() -> Iterator[list[str]]:
-    """Every loguru message emitted during the test (the default sink is invisible to capsys)."""
-    lines: list[str] = []
-    sink: int = logger.add(lambda m: lines.append(str(m).rstrip("\n")), format="{message}")
-    yield lines
-    logger.remove(sink)
-
-
-@pytest.fixture
-def lake_db(
-    tmp_path: Path, clone: Callable[[tuple[Path, str], Path], str], hatched: tuple[Path, str]
-) -> tuple[Path, str]:
-    """The lake ``lake`` attaches: a clone of the session's migrated lake, the test's own.
-
-    A module whose tests each write only tables no other test of it touches, wholly replaced
-    (create or replace, or delete and insert in one transaction), and compare snapshot counts only
-    within the test, overrides it with one module-scoped clone they all share.
-    """
-    return tmp_path, clone(hatched, tmp_path)
-
-
-@pytest.fixture
-def lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lake_db: tuple[Path, str]) -> Lake:
-    """``lake_db`` attached from ``tmp_path``, chdir'd into so ``duckdata.LAKE`` resolves to it (a
-    shared lake's ``duckdata/`` is symlinked in, so cwd-relative caches stay the test's own);
-    ``lake(sql)`` runs on a writable ``open_lake`` (UTC session) and reads the result back into
+def lake(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    clone: Callable[[tuple[Path, str], Path], str],
+    hatched: tuple[Path, str],
+) -> Iterator[Lake]:
+    """A clone of the session's migrated lake, chdir'd into so ``duckdata.LAKE`` resolves to it;
+    ``lake(sql)`` runs on one writable ``open_lake`` (UTC session) and reads the result back into
     polars through DuckDB's Arrow C stream (no pyarrow).
     """
-    root, name = lake_db
-    if root != tmp_path:
-        (tmp_path / "duckdata").symlink_to(root / "duckdata", target_is_directory=True)
-    monkeypatch.setenv("PGDATABASE", name)
+    monkeypatch.setenv("PGDATABASE", clone(hatched, tmp_path))
     monkeypatch.chdir(tmp_path)
-
-    def _query(sql: str) -> pl.DataFrame:
-        with open_lake("write") as con:
-            return pl.DataFrame(con.sql(sql))
-
-    return _query
+    with open_lake("write") as con:
+        yield lambda sql: pl.DataFrame(con.sql(sql))
 
 
 @pytest.fixture

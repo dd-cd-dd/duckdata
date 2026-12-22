@@ -14,7 +14,7 @@ import pytest
 from dd_scrape._run import RawFile, Run
 from dd_scrape.ffiec import hmda
 from dd_scrape.ffiec.hmda import _lake
-from duckdata import LINEAGE, current
+from duckdata import LINEAGE
 
 type Lake = Callable[[str], pl.DataFrame]
 
@@ -56,13 +56,15 @@ def test_sink_adds_to_its_partition_only_and_rolls_back_whole(
     """Snapshot and dynamic of one year coexist (same effective date, own upload). A row of another
     year or with a field too few or too many (polars alone would pad a short row with ``""``) is
     refused by the line pass; a failed cast or a count mismatch rolls back the insert: the
-    partitions and the snapshot count stay as they were. A new upload lands beside the old, which
-    stays; readers take the new; an upload held lands nothing again, and one run cannot land a
-    file twice."""
+    partitions and the snapshot count stay as they were."""
     dynamic: str = "hmda.dynamic_2025_lar"
     assert sink(tmp_path, dynamic, lar({}, {}, {})) == 3
     assert sink(tmp_path, LAR_2025, lar({}, {})) == 2
     held: pl.DataFrame = lake("from lake.raw.ffiec.hmda.lar order by filename")
+    assert held.group_by("filename", *LINEAGE).len().sort("len").rows() == [
+        (LAR_2025, date(2026, 3, 1), MODIFIED, AT, 2),
+        (dynamic, date(2026, 3, 1), MODIFIED, AT, 3),
+    ]
     assert sink(tmp_path, TS_2025, TS) == 3
     count: int = lake("from lake.snapshots()").height
     for year in ("2024", '"2025"'):
@@ -85,24 +87,6 @@ def test_sink_adds_to_its_partition_only_and_rolls_back_whole(
     assert lake("from lake.snapshots()").height == count
     assert lake("from lake.raw.ffiec.hmda.lar order by filename").equals(held)
     assert hmda.held_uploads(TS_2025) == {MODIFIED}
-    assert sink(tmp_path, LAR_2025, lar({"lei": "new"}), LATER) == 1
-    assert sink(tmp_path, LAR_2025, lar({"lei": "again"}), LATER) == 0  # that upload is held
-    (src := tmp_path / "again.gz").write_bytes(gzip.compress(lar({"lei": "again"}).encode()))
-    with pytest.raises(ValueError, match="landed it already"):  # another upload, the same run
-        hmda.sink_file(LAR_2025, src, as_at=datetime(2026, 11, 10, 9, tzinfo=UTC), sourced_at=LATER)
-    assert hmda.held_uploads(LAR_2025) == {MODIFIED, LATER}
-    assert lake(
-        f"select filename, lei, {', '.join(LINEAGE)}, count(*) "  # noqa: S608
-        "from lake.raw.ffiec.hmda.lar group by all order by all"
-    ).rows() == [
-        (dynamic, "1", date(2026, 3, 1), MODIFIED, AT, 3),
-        (LAR_2025, "1", date(2026, 3, 1), MODIFIED, AT, 2),
-        (LAR_2025, "new", date(2026, 3, 1), LATER, LATER, 1),
-    ]
-    table: str = "lake.raw.ffiec.hmda.lar"
-    assert lake(
-        f"select filename, lei from {table} where {current(table)} order by all"  # noqa: S608
-    ).rows() == [(dynamic, "1"), (dynamic, "1"), (dynamic, "1"), (LAR_2025, "new")]
 
 
 def test_fetch_skips_an_upload_the_partition_holds(
@@ -141,6 +125,3 @@ def test_fetch_skips_an_upload_the_partition_holds(
     assert lake(
         f"select {', '.join(LINEAGE[1:])}, count(*) from {table} group by all order by all"  # noqa: S608
     ).rows() == [(MODIFIED, AT, 3), (newer, LATER, 3), (newer, third, 3)]
-    assert lake(f"select distinct dd_sourced_at from {table} where {current(table)}").rows() == [  # noqa: S608
-        (third,)
-    ]

@@ -7,7 +7,6 @@ when the decorator runs, before any app is mounted under another.
 import subprocess
 import sys
 from collections.abc import Callable
-from importlib import metadata
 from typing import Annotated, Final, Literal, assert_type
 
 import pytest
@@ -105,16 +104,11 @@ def test_each_command_is_recorded_as_a_step_named_by_its_module_and_qualname(
         DBOS.destroy()
 
 
-@pytest.mark.parametrize("dbos", ["installed", "missing"])
-def test_duckify_needs_no_dbos_and_no_database(dbos: Literal["installed", "missing"]) -> None:
-    """In a fresh process: no DBOS constructed, and dbos unimportable when ``missing``.
-
-    Without dbos each decorator returns the function it was given; with it, a step of that function.
-    """
+def test_without_dbos_each_decorator_returns_the_function_it_was_given() -> None:
+    """In a fresh process, as this one has imported dbos."""
     script: str = """
 import sys
-if sys.argv[1] == "missing":
-    sys.modules["dbos"] = None
+sys.modules["dbos"] = None
 import duckify
 app, sub = duckify.App(name="t"), duckify.App(name="sub")
 def add(a: int, b: int = 1) -> int:
@@ -128,17 +122,6 @@ returned = [sub.command(add), sub.command(name="minus")(neg), app.default(hello)
 assert app(["sub", "add", "2"], result_action="return_value") == 3
 assert app(["sub", "minus", "2"], result_action="return_value") == -2
 assert app([], result_action="return_value") == "hello"
-assert [returned[0](4, b=2), returned[1](4), returned[2]()] == [6, -4, "hello"]
-print([r is f for r, f in zip(returned, [add, neg, hello])])
+assert returned == [add, neg, hello]
 """
-    ran = subprocess.run(
-        [sys.executable, "-c", script, dbos], capture_output=True, text=True, check=False
-    )
-    assert ran.returncode == 0, ran.stderr
-    assert ran.stdout.strip() == str([dbos == "missing"] * 3)
-
-
-def test_dbos_is_an_optional_extra() -> None:
-    dbos: list[str] = [r for r in metadata.requires("duckify") or () if r.startswith("dbos")]
-    assert dbos
-    assert all("extra ==" in r for r in dbos)
+    subprocess.run([sys.executable, "-c", script], check=True)

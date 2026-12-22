@@ -64,7 +64,7 @@ incubate = { workspace = true }
 preset = "strict"
 # scripts/ are run as `python scripts/x.py`, which puts scripts/ on sys.path: layout_bench imports layout_eval.
 # pytest puts each tests/ directory on sys.path, so a test imports a sibling module by its name.
-search-path = ["scripts", "packages/duckify/tests"]
+search-path = ["scripts", "packages/dd_scrape/tests", "packages/duckify/tests"]
 project-includes = [
     "**/*.py*",
     "**/*.ipynb",

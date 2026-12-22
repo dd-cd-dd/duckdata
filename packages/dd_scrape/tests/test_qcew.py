@@ -24,18 +24,19 @@ SECOND: Final = datetime(2025, 6, 4, 13, 0, 0, tzinfo=UTC)
 THIRD: Final = datetime(2025, 9, 3, 13, 0, 0, tzinfo=UTC)
 
 
-def upload(*quarters: str) -> bytes:
-    """A ``2024_qtrly_singlefile.zip`` of one row per quarter, every cell of its column's type."""
-    cols: list[tuple[str, pl.DataType]] = [
-        (c, t) for c, t in qcew.QCEW_QTRLY_SCHEMA.items() if c != qcew.FILENAME
-    ]
+def singlefile(*quarters: str, year: str = "2024", named: bool = False) -> bytes:
+    """The CSV of one row per quarter, every cell of its column's type; ``named`` as ``download``
+    stores it, with ``NAME`` in each row."""
+    cols: list[str] = [c for c in qcew.QCEW_QTRLY_SCHEMA if named or c != qcew.FILENAME]
 
-    def cell(c: str, t: pl.DataType, q: str) -> str:
-        match c, t:
+    def cell(c: str, q: str) -> str:
+        match c, qcew.QCEW_QTRLY_SCHEMA[c]:
             case ("qtr", _):
                 return f'"{q}"'
             case ("year", _):
-                return "2024"
+                return year
+            case (qcew.FILENAME, _):
+                return f'"{NAME}"'
             case (_, pl.String):
                 return '""' if c.endswith("disclosure_code") else '"x"'
             case (_, pl.Float64):
@@ -43,11 +44,16 @@ def upload(*quarters: str) -> bytes:
             case _:
                 return "1"
 
-    csv: str = ",".join(f'"{c}"' for c, _ in cols) + "\r\n"
-    csv += "".join(",".join(cell(c, t, q) for c, t in cols) + "\r\n" for q in quarters)
+    lines: list[str] = [",".join(f'"{c}"' for c in cols)]
+    lines += [",".join(cell(c, q) for c in cols) for q in quarters]
+    return ("\r\n".join(lines) + "\r\n").encode()
+
+
+def upload(*quarters: str) -> bytes:
+    """A ``2024_qtrly_singlefile.zip`` of ``singlefile``."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("2024.q1-q4.singlefile.csv", csv)
+        zf.writestr("2024.q1-q4.singlefile.csv", singlefile(*quarters))
     return buf.getvalue()
 
 

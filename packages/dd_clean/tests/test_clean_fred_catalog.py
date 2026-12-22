@@ -13,7 +13,7 @@ from dd_clean import fred
 from dd_clean.fred._raw import RAW
 from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
 
-type Execute = Callable[[str], None]
+type Execute = Callable[[str], object]
 
 _CRAWL: Final = datetime(2026, 12, 1, 19, 12, 0, tzinfo=UTC)
 """The seeded catalog crawl (``conftest.FRED_CRAWL``): the lineage of every catalog row."""
@@ -30,8 +30,9 @@ def _held() -> dict[str, pl.DataFrame]:
         return {name: pl.DataFrame(con.sql(f"from {name} order by all")) for name in _TABLES}
 
 
-@pytest.mark.usefixtures("lake")
-def test_write_holds_every_catalog_series_and_flags_the_scraped() -> None:
+def test_write_flags_the_scraped_and_refuses_a_release_the_crawl_and_the_pull_disagree_on(
+    lake: Execute,
+) -> None:
     with open_lake("write") as con:
         fred.write_observations(con)
         # UNRATE is filed twice; Z.1 (REITMIQ027S) has two sources
@@ -53,16 +54,6 @@ def test_write_holds_every_catalog_series_and_flags_the_scraped() -> None:
     assert held[fred.SOURCES.name].filter(series_id="SP500").select(
         "source_id", "source_link"
     ).rows() == [(57, None)]  # FRED's empty link reads as null
-
-
-def test_a_release_the_crawl_and_the_pull_disagree_on_fails_until_a_recrawl(
-    lake: Execute,
-) -> None:
-    with open_lake("write") as con:
-        fred.write_observations(con)
-        fred.write_series_catalog(con)
-        fred.write_sources(con)
-    before: dict[str, pl.DataFrame] = _held()
     # FRED moved PAYEMS to release 53 after the crawl listed it on 50
     lake(f"update {RAW['release'].name} set id = 53 where series_id = 'PAYEMS'")  # noqa: S608
     with open_lake("write") as con:
@@ -72,5 +63,4 @@ def test_a_release_the_crawl_and_the_pull_disagree_on_fails_until_a_recrawl(
             ):
                 write(con)
     after: dict[str, pl.DataFrame] = _held()
-    for name in (fred.SERIES_CATALOG.name, fred.SOURCES.name):
-        assert after[name].equals(before[name]), name
+    assert all(after[name].equals(rows) for name, rows in held.items())
