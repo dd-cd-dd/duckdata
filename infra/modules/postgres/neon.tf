@@ -1,7 +1,7 @@
 resource "neon_project" "this" {
   count = var.backend == "neon" ? 1 : 0
 
-  name                      = "duckdata"
+  name                      = "duckdata-local"
   org_id                    = "org-flat-water-01106698"
   region_id                 = "aws-eu-west-2"
   pg_version                = 18
