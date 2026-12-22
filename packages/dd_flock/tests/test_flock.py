@@ -1,6 +1,5 @@
-"""``build``, ``plan`` and ``verify`` on a real DuckLake: a clone of the egg, local data path."""
+"""The stages of a publish on a real DuckLake: a clone of the egg, local data path."""
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -8,7 +7,8 @@ import duckdb
 import pytest
 
 import dd_flock
-from duckdata import open_lake
+from dd_flock import pages
+from duckdata import LAKE, open_lake
 
 
 @pytest.fixture(scope="module")
@@ -44,36 +44,47 @@ def flock_lake(
 def published(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, flock_lake: tuple[Path, str]
 ) -> Path:
-    """``flock_lake`` itself, chdir'd into: ``build`` and ``verify`` attach it read-only, so every
-    test shares it. Returns the test's own directory to publish to."""
+    """``flock_lake`` itself, chdir'd into: every stage attaches it read-only, so every test shares
+    it. Returns the test's own directory to publish to."""
     monkeypatch.chdir(flock_lake[0])
     monkeypatch.setenv("PGDATABASE", flock_lake[1])
     return tmp_path / "published"
 
 
-def test_build_publishes_a_lake_verify_matches_and_flags_a_remote_change(
+def test_a_mirror_verifies_and_a_remote_change_is_flagged(
     published: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    dd_flock.build(
-        str(published / "duckdata"), out=published, previous=str(published / "manifest.json")
-    )
+    dd_flock.mirror(str(published / "duckdata"), out=published)
     assert list((published / "duckdata").rglob("*-delete.parquet"))
-    manifest: dict[str, str] = json.loads((published / "manifest.json").read_text())
-    staged = sorted(
-        f"/duckdata/{f.relative_to(published / 'duckdata').as_posix()}"
-        for f in (published / "duckdata").rglob("*")
-        if f.is_file()
-    )
-    assert sorted(manifest) == staged  # the manifest it deploys names every file, hashed
-    assert all(manifest[k] == dd_flock.asset_hash(published / k[1:]) for k in staged)
     remote: str = f"ducklake:{published / 'catalog.duckdb'}"
     assert dd_flock.verify(remote) is True
     out = capsys.readouterr().out
     assert "ok   other.t local 1 remote 1" in out
     assert "ok   main.parts local 3 remote 3" in out
     assert "DIFF" not in out
+    assert "counts only" not in out
     # same count and the same 'a' and 'b': only the null slice's hash sees it
     with duckdb.connect() as con:
         con.execute("attach ? as remote", [remote])
         con.execute("update remote.main.parts set x = 5 where filename is null")
     assert dd_flock.verify(remote) is False
+
+
+def test_a_publish_reads_only_the_files_the_last_manifest_lacks(
+    published: Path, flock_lake: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    url, previous = str(flock_lake[0] / "duckdata"), str(published / "manifest.json")
+    first = dd_flock.stage(url, published, LAKE, previous)  # nothing published: every file is new
+    assert first.new
+    assert first.served == {k: pages.asset_hash(f) for k, f in first.new.items()}
+    held = next(f for k, f in first.new.items() if "delete" not in k)
+    held.rename(published / "elsewhere")  # a published file this machine no longer holds
+    try:
+        again = dd_flock.stage(url, published, LAKE, previous)
+        assert (again.served, again.new) == (first.served, {})
+        with pytest.raises(ValueError, match="neither in"):
+            dd_flock.stage(url, published, LAKE, str(published / "nothing.json"))
+        assert dd_flock.verify(f"ducklake:{published / 'catalog.duckdb'}") is True
+        assert "(counts only: 1 files not local)" in capsys.readouterr().out
+    finally:
+        (published / "elsewhere").rename(held)

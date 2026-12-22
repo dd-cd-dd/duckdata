@@ -67,7 +67,7 @@ A data schema may be named for what it holds rather than mirror its raw path: HM
 
 ## Publishing
 
-The lake (its catalog on Neon, its parquet under `duckdata/`) is canonical. `just publish-lake` rebuilds `apps/lake-site/` from it and deploys that to
+The lake (its catalog on Neon, its parquet under `duckdata/`) is canonical. `just publish-lake` uploads the files written since the last publish and deploys a new catalog to
 Cloudflare Pages, where a DuckDB (2.0.1 or newer) reads it at `https://lake.mallard.fish`. The lake has a host and
 a Pages project to itself, and five more sites each have their own: the landing page that explains the project
 (`site/`, `https://mallard.fish`), the lake console (`apps/dd-console`, `https://console.mallard.fish`), the chart
@@ -87,9 +87,9 @@ flowchart LR
         parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>live and ended files"/]
     end
 
-    subgraph site["apps/lake-site/ · the lake's Pages deploy directory"]
+    subgraph site["apps/lake-site/ · what each publish writes"]
         catalog[("catalog.duckdb<br/>DuckDB-file copy, latest snapshot only<br/>data_path https://lake.mallard.fish/duckdata/")]
-        site_parquet[/"duckdata/&lt;uuid&gt;/.../*.parquet<br/>hardlinks to the live files only"/]
+        manifest["manifest.json<br/>each live file to its asset hash"]
         static["_headers · 404.html<br/>checked in"]
     end
 
@@ -103,10 +103,11 @@ flowchart LR
     notebook(["notebook.mallard.fish<br/>JupyterLite, Pages project duckdata-notebook"])
     landing(["mallard.fish<br/>the landing page, Pages project duckdata-site"])
 
-    sqlite -- "dd-flock build" --> catalog
-    parquet -- "dd-flock build" --> site_parquet
-    catalog -- "wrangler pages deploy<br/>uploads only new content" --> pages
-    site_parquet --> pages
+    sqlite -- "copy, prune" --> catalog
+    pages -. "/manifest.json as published:<br/>the hashes of the files already up" .-> manifest
+    parquet -- "dd-flock append<br/>only the files that manifest lacks" --> pages
+    catalog -- "dd-flock catalog<br/>deploys the full manifest" --> pages
+    manifest --> pages
     static --> pages
     pages -- "miss: whole file<br/>catalog: revalidated every request" --> cache
     rule -. "makes cacheable" .-> cache
@@ -117,13 +118,16 @@ flowchart LR
     landing -. "links" .-> notebook
 ```
 
-- **Build** (`dd-flock build`): the Postgres catalog is copied into a DuckDB file, because a browser reads
-  only a file over HTTPS. The copy's data path is the lake's URL and it is expired to the
-  latest snapshot, so it names exactly the live data and delete files; those are hardlinked into
-  `apps/lake-site/duckdata/` at the same relative paths. The published lake has no time travel.
-- **Deploy** (`wrangler pages deploy apps/lake-site`): every deployment lists the whole lake, but only files
-  Cloudflare does not hold yet are uploaded. A publish with no lake change sends just the catalog.
-  The other five sites are deployed the same way, each to its own project, so none restages the lake.
+- **Copy and prune** (`dd_flock.lakes`): the Postgres catalog is copied into a DuckDB file, because a browser
+  reads only a file over HTTPS. The copy's data path is the lake's URL and it is expired to the
+  latest snapshot, so it names exactly the live data and delete files. The published lake has no time travel.
+- **Manifest** (`dd_flock.pages`): every deployment lists the whole lake, each file by the hash of its content.
+  A live file's hash comes from the `manifest.json` the last publish served; only the files that does not list
+  are read and hashed, so only the files written since the last publish need be on the publishing machine.
+- **Upload and deploy** (`dd-flock append`, then `dd-flock catalog`): `append` sends the new files and deploys
+  nothing; `catalog` deploys the catalog and the manifest over them, and is refused while Cloudflare lacks a file
+  the catalog names. A publish with no lake change sends just the catalog. The other five sites are deployed by
+  wrangler, each to its own project, so none touches the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not
   cacheable by default, so without the Cache Rule Pages answers every ranged GET with the whole
   file. DuckDB HEADs a file for its length, then GETs one byte range at a time, each answered 206.
@@ -132,7 +136,8 @@ flowchart LR
   publish is visible at once with no purge. Zone rules are keyed to the host, so the lake is read at
   `lake.mallard.fish` and never at the project's `pages.dev` name.
 - **Check** (`just publish-lake --verify`): `dd-flock verify` compares every table of the
-  published lake with the local one.
+  published lake with the local one: columns and row count always, and a hash of the rows where every
+  file of the table is on this machine.
 
 ## Schema hierarchy
 

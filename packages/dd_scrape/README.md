@@ -81,23 +81,16 @@ numbers below come from [docs/sourcing/fred/requests.md](../../docs/sourcing/fre
 **UK Electoral Commission** (`search.electoralcommission.org.uk`), in `src/dd_scrape/ukec/pef/_source.py`. No limit is
 published or was met ([docs/sourcing/ukec/PEF_political_finance.md](../../docs/sourcing/ukec/PEF_political_finance.md)).
 
-- **Four requests at a time, no pause.** `fetch` schedules on the main thread and `WORKERS` (4) threads download on
-  one kept-alive session: past 4 the origin queues requests (deep pages took 0.37 s each at 4 workers, 0.62 s at 8,
-  for 10.4 and 12.1 a second). A full run is 6,764 requests, about 10 min, where one at a time a second apart took
-  2 h 46 min (2026-12-21).
-- **Pushback slows every worker.** `PACE`, shared by the workers, holds every request start for a retried
-  request's back-off and then spaces the starts, from 0.25 s doubling to 8 s with each further pushback and easing
-  back to none over the 200s that follow.
-- **Bounded retries, all through `PACE`.** `download` sends a request 4 times at most: after a 408/429/5xx, a
-  connection failure or a broken or stalled body, 5, 10 and 20 s apart, or after `Retry-After` seconds. The session
-  has no retries of its own, so every attempt waits on `PACE`. A 524 (the edge's 125 s cutoff) is not retried:
-  asking again costs the origin another 125 s.
+- **Four requests at a time, no pause.** `WORKERS` (4) threads download on one kept-alive session: past 4 the origin
+  queues requests (deep pages took 0.37 s each at 4 workers, 0.62 s at 8, for 10.4 and 12.1 a second). A full run is
+  6,764 requests, about 10 min (2026-12-21).
+- **Bounded retries.** The session repeats a 408, 429, 500 or 502-504 up to 3 times, at once, then after 10 and 20 s,
+  or after `Retry-After` seconds; `download` repeats a broken connection or body up to 3 times, 5, 10 and 20 s apart.
+  A 524 (the edge's 125 s cutoff) is not retried: asking again costs the origin another 125 s.
 - **The first failure stops the run.** Anything but a 200 of the expected `Content-Type` (a 403 challenge, a 524, an
-  HTML page) ends it: no further request starts, the ones in flight finish; `--resume` continues the same run
-  directory. A held JSON file that cannot be read is deleted
-  first, so the resume asks for it again.
+  HTML page) ends it once the few requests already queued are in; `--resume` continues the same run directory.
 - **Nothing is downloaded twice in a run.** With `--resume`, a file already in the run directory is not asked for
-  again, and a run the lake already holds is neither fetched nor landed. A register whose `Total` moves mid-crawl is
-  crawled again from its first page once its pages in flight are in. A new run asks for everything: the host sends no `Last-Modified`, so nothing
-  can be found `unchanged`.
+  again. A register whose pages and CSVs disagree when they are landed (the source changed during the run) has its
+  files deleted, so the resume asks for those again. A new run asks for everything: the host sends no
+  `Last-Modified`, so nothing can be found `unchanged`.
 - **Identified.** `User-Agent: dd-scrape/<version>`, plus `(<DD_SCRAPE_CONTACT>)` only when that is set.

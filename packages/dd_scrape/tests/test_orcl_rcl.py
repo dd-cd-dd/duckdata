@@ -1,11 +1,9 @@
 """RCL (``dd_scrape.orcl.rcl``): a Visualforce table's counter and its next-page postback, and
-which failed responses are retried, every request held meanwhile."""
+which failed responses are asked for again."""
 
-import time
 from collections.abc import Callable, Mapping
 from typing import Final
 
-import niquests
 import pytest
 
 from dd_scrape.bls import _common
@@ -48,37 +46,36 @@ def test_pagers_refuses_a_cut_table_it_cannot_page() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "body", "error"),
+    ("status", "headers", "body", "form", "waits"),
     [
-        (200, b"<html><body>cut short", _source.CutError),
-        (507, b"<html></html>", niquests.exceptions.HTTPError),  # not in the 500-504 once retried
+        (200, {}, b"<html><body>cut short", None, [5, 10, 20]),
+        (507, {}, b"<html></html>", {"link": "link"}, [5, 10, 20]),  # a postback, and any 5xx
+        (429, {"Retry-After": "60"}, b"", None, [65, 70, 80]),
+        (403, {}, b"", None, []),
     ],
 )
-def test_request_retries_a_cut_page_and_any_5xx(
+def test_request_repeats_what_may_pass_and_stops_at_a_403(
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    naps: list[float],
     serve: Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]],
     status: int,
+    headers: dict[str, str],
     body: bytes,
-    error: type[Exception],
+    form: dict[str, str] | None,
+    waits: list[int],
 ) -> None:
     sent = serve(
         status,
-        {"Content-Type": "text/html;charset=UTF-8", "Date": "Mon, 21 Dec 2026 08:00:00 GMT"},
+        {
+            "Content-Type": "text/html;charset=UTF-8",
+            "Date": "Mon, 21 Dec 2026 08:00:00 GMT",
+            **headers,
+        },
         body,
     )
     monkeypatch.setitem(_source.SESSION.adapters, "https://", _common.SESSION.adapters["https://"])
-    pace: _source.Pace = _source.Pace()
-    held: list[float] = []
-
-    def wait(seconds: float) -> bool:  # a clock that moves only while a request is held
-        held.append(seconds)
-        return False
-
-    monkeypatch.setattr(time, "monotonic", lambda: sum(held))
-    monkeypatch.setattr(pace.stop, "wait", wait)
-    monkeypatch.setattr(_source, "PACE", pace)
-    with pytest.raises(error):
-        _source.request(f"{_source.SITE}/CLR_Search")
-    assert len(sent) == 4
-    assert [int(s) for s in held if s > 1] == [5, 10, 20]  # every request held, jitter < 1 s
-    assert pace.gap == 8 * _source.GAP_S
+    with pytest.raises(_source.TransientError if waits else ValueError):
+        _source.request(f"{_source.SITE}/CLR_Search", form)
+    assert [method for method, _, _ in sent] == ["POST" if form else "GET"] * (len(waits) + 1)
+    assert [int(s) for s in naps] == waits  # the jitter is under 1 s
