@@ -1,29 +1,24 @@
 """The register's pages read into the rows they hold: one function per kind of cached page.
 
 The pages are server-rendered Visualforce HTML with no field names, so a value is found by the
-heading or label over it and by the few named element ids (``companyNumberOutput``,
-``clientRecordCount``); generated ids (``j_id77``) shift between page types and are never relied
-on. ``parse`` builds a small element tree with the standard library's ``html.parser``; each reader
-walks it and raises a ``ValueError`` on a heading, label or table it does not know, so a changed
-layout stops the landing instead of losing a field.
-
-Text is read as ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md`` (Raw tables) sets
-out: entities decoded, ``<script>`` and ``<style>`` dropped, a ``<br>`` a line break, each line
-trimmed of HTML whitespace (U+00A0 and U+2060 kept), empty or absent ``None``. A list is drawn as
-a left and a right half table; ``row_no`` counts the left half's rows then the right's, from 1.
+heading or label over it and by the few named element ids (``companyNumberOutput``); generated ids
+(``j_id77``) shift between page types. A heading, label or table not known is a ``ValueError``, so
+a changed layout stops the landing instead of losing a field. How text is read is set out in
+``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md`` (Raw tables).
 """
 
+import itertools
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from html.parser import HTMLParser
-from typing import Final, Literal, NamedTuple, override
+from typing import Final, Literal, NamedTuple, TypedDict, override
 
 VOID: Final = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"}
 )
 """Elements with no end tag: never a parent."""
 BR: Final = "\x00"
-"""Stands for a ``<br>`` in raw text; refused in the page itself."""
+"""Stands for a ``<br>`` in raw text."""
 TRIM: Final = " \t\n\r\f"
 """HTML whitespace: trimmed from each line. U+00A0 and U+2060 are text."""
 QUARTER: Final = (
@@ -45,6 +40,29 @@ FIXED: Final = frozenset(
 """A lobbyist profile's fixed headings: no column holds them (the values are read by id)."""
 COUNTER: Final = re.compile(r"Displaying ([0-9]+)-([0-9]+) of ([0-9]+)\.|No records to display")
 """A list's counter as written: ``Displaying 21-33 of 33.``, or the empty list's sentence."""
+
+
+def chained(what: str, shown: Sequence[str | None]) -> None:
+    """Check that a list's page counters run from row 1 to their total, page after page.
+
+    A list with no row shows ``No records to display`` on one page, a nil return no counter.
+    """
+    if len(shown) == 1 and shown[0] in (None, "No records to display"):
+        return
+    spans: list[tuple[int, int, int]] = [
+        (int(m[1]), int(m[2]), int(m[3]))
+        for s in shown
+        if (m := COUNTER.fullmatch(s or "")) and m[1]
+    ]
+    if (
+        len(spans) != len(shown)
+        or not spans
+        or spans[0][0] != 1
+        or spans[-1][1] != spans[-1][2]
+        or any(b[0] != a[1] + 1 or b[2] != a[2] for a, b in itertools.pairwise(spans))
+    ):
+        raise ValueError(f"{what}: counters {list(shown)} do not chain from 1 to their total")
+
 
 type Listing = Literal["lobbyists", "clients"]
 
@@ -98,7 +116,7 @@ class Element(NamedTuple):
                 yield from child.walk()
 
     def kids(self, *tags: str) -> list[Element]:
-        """The direct children that are elements of one of ``tags``, in page order."""
+        """The direct children that are elements of one of ``tags``."""
         return [c for c in self.children if isinstance(c, Element) and c.tag in tags]
 
     def raw(self, without: Element | None = None) -> str:
@@ -131,11 +149,7 @@ class Element(NamedTuple):
 
 
 class _Tree(HTMLParser):
-    """``html.parser`` into ``Element``s. An end tag closes back to its own element, or nothing.
-
-    ``html.parser``'s defaults do the rest: entities decoded (``convert_charrefs``), and ``<x/>``
-    read as ``<x></x>``, so a self-closed element is a leaf as a void one is.
-    """
+    """``html.parser`` into ``Element``s. An end tag closes back to its own element, or nothing."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -157,13 +171,11 @@ class _Tree(HTMLParser):
 
     @override
     def handle_data(self, data: str) -> None:
-        if BR in data:
-            raise ValueError("a page holds U+0000, which stands for <br> here")
         self.open[-1].children.append(data)
 
 
 def parse(body: bytes) -> Element:
-    """The page's element tree, read as strict UTF-8: its root holds the top-level nodes."""
+    """The page's element tree: its root holds the top-level nodes."""
     tree: _Tree = _Tree()
     tree.feed(body.decode())
     tree.close()
@@ -172,11 +184,9 @@ def parse(body: bytes) -> Element:
 
 def one(found: list[Element], what: str) -> Element:
     """The only element of ``found``; a ``ValueError`` naming ``what`` where there are 0 or 2+."""
-    match found:
-        case [element]:
-            return element
-        case _:
-            raise ValueError(f"{len(found)} {what}, expected 1")
+    if len(found) != 1:
+        raise ValueError(f"{len(found)} {what}, expected 1")
+    return found[0]
 
 
 def need(value: str | None, what: str) -> str:
@@ -197,51 +207,37 @@ def counter(scope: Element, name: str) -> str | None:
             raise ValueError(f"{name}: {[e.line() for e in found]} is not one counter")
 
 
-class Cell(NamedTuple):
-    """A name cell: the name, and where it is drawn as a ``Funded by`` block, its funders."""
+def cell(td: Element) -> tuple[str, str | None]:
+    """A name cell: the name and, where it is an ``APPGDetails`` block, its funders.
 
-    name: str
-    funded_by: str | None
-    """``None`` on a plain cell, ``""`` where the block is drawn empty."""
-
-
-def cell(td: Element) -> Cell:
-    """A name cell: its text, or an ``APPGDetails`` block of name and funders.
-
-    A block holding any text but its summary, ``Funded by`` and the funders, or a cell with text
-    beside its block, is a ``ValueError``.
+    ``None`` on a plain cell, ``""`` where the block is drawn empty. Any other text in the cell is
+    a ``ValueError``.
     """
-    match [e for e in td.walk() if e.tag == "details"]:
-        case []:
-            return Cell(need(td.line(), f"<td id={td.id!r}>"), None)
-        case [block] if block.attrs.get("class") == "APPGDetails":
-            summary: Element = one(block.kids("summary"), "summaries in an APPG block")
-            funders: Element = one(
-                [e for e in block.walk() if e.attrs.get("class") == "APPGDetailsText"],
-                "APPGDetailsText spans",
-            )
-            rest: str = " ".join(block.raw(summary).replace(funders.raw(), "", 1).split(BR))
-            if " ".join(rest.split()) != "Funded by" or td.words(block):
-                raise ValueError(f"an APPG block reads {rest!r} beside its funders")
-            return Cell(need(summary.line(), "an APPG name"), funders.text() or "")
-        case found:
-            raise ValueError(f"{len(found)} <details> in <td id={td.id!r}>")
+    blocks: list[Element] = [e for e in td.walk() if e.tag == "details"]
+    if not blocks:
+        return need(td.line(), f"<td id={td.id!r}>"), None
+    block: Element = one(blocks, "APPG blocks in a cell")
+    summary: Element = one(block.kids("summary"), "summaries in an APPG block")
+    funders: Element = one(
+        [e for e in block.walk() if e.attrs.get("class") == "APPGDetailsText"],
+        "APPGDetailsText spans",
+    )
+    if "".join(td.words().split()) != "".join(
+        f"{summary.words()}Funded by{funders.words()}".split()
+    ):
+        raise ValueError(f"an APPG cell reads {td.words()!r}")
+    return need(summary.line(), "an APPG name"), funders.text() or ""
 
 
 def halves(scope: Element, stem: str) -> list[list[Element]]:
-    """The cells of each row of the ``<stem>TableLeft`` then the ``<stem>TableRight`` table below.
-
-    Each half's row indexes (in its first cell's id) must run 0, 1, ... in page order.
-    """
-    rows: list[list[Element]] = []
-    for side in ("Left", "Right"):
-        for body in [e for e in scope.walk() if e.id.endswith(f"{stem}Table{side}:tb")]:
-            for index, tr in enumerate(body.kids("tr")):
-                tds: list[Element] = tr.kids("td")
-                if not tds or f"{stem}Table{side}:{index}:" not in tds[0].id:
-                    raise ValueError(f"{stem}Table{side}: row {index} is not drawn as row {index}")
-                rows.append(tds)
-    return rows
+    """The cells of each row of ``<stem>TableLeft`` then ``<stem>TableRight`` below ``scope``."""
+    return [
+        tr.kids("td")
+        for side in ("Left", "Right")
+        for body in scope.walk()
+        if body.id.endswith(f"{stem}Table{side}:tb")
+        for tr in body.kids("tr")
+    ]
 
 
 class Download(NamedTuple):
@@ -275,31 +271,50 @@ class Officer(NamedTuple):
     role: str | None
 
 
+class OfficerList(NamedTuple):
+    """One page of a lobbyist's officers: the counter, if there is one, and the rows drawn."""
+
+    displaying: str | None
+    officers: list[Officer]
+
+
 class Client(NamedTuple):
     row_no: int
     client: str
     funded_by: str | None
 
 
-def officers(scope: Element) -> list[Officer]:
-    """The officer rows (``Person``, ``Role``) drawn below ``scope``."""
+class ClientList(NamedTuple):
+    """One page of a lobbyist's client list: the counter, or a nil return's sentence, and rows."""
+
+    statement: str | None
+    """A nil return's sentence, whitespace runs single spaces; ``None`` where there is a counter."""
+    displaying: str | None
+    clients: list[Client]
+
+
+def officer_list(scope: Element) -> OfficerList:
+    """The officers (``Person``, ``Role``) drawn below ``scope``."""
     found: list[Officer] = []
-    for n, tds in enumerate(halves(scope, "affiliates"), 1):
-        match tds:
-            case [person, role]:
-                found.append(Officer(n, need(person.line(), f"officer {n}"), role.line()))
-            case _:
-                raise ValueError(f"officer row {n} has {len(tds)} cells")
-    return found
+    for n, (person, role) in enumerate(halves(scope, "affiliates"), 1):
+        found.append(Officer(n, need(person.line(), f"officer {n}"), role.line()))
+    return OfficerList(counter(scope, "affiliateRecordCount"), found)
 
 
-def clients(scope: Element) -> list[Client]:
-    """The client rows drawn below ``scope``: a name and, for an APPG, its funders."""
-    found: list[Client] = []
-    for n, tds in enumerate(halves(scope, "clients"), 1):
-        drawn: Cell = cell(one(tds, f"cells in client row {n}"))
-        found.append(Client(n, drawn.name, drawn.funded_by))
-    return found
+def client_list(scope: Element, without: Element | None = None) -> ClientList:
+    """The client list below ``scope``: rows and counter, or with neither, the text as a statement.
+
+    ``without`` (a heading) is left out of the statement.
+    """
+    drawn: list[Client] = [
+        Client(n, *cell(one(tds, f"cells in client row {n}")))
+        for n, tds in enumerate(halves(scope, "clients"), 1)
+    ]
+    shown: str | None = counter(scope, "clientRecordCount")
+    statement: str | None = scope.words(without) if shown is None else None
+    if shown is None and (drawn or not statement):
+        raise ValueError(f"a client list of {len(drawn)} rows with no counter")
+    return ClientList(statement, shown, drawn)
 
 
 class SearchRow(NamedTuple):
@@ -314,8 +329,7 @@ def search(body: bytes, listing: Listing) -> tuple[str, list[SearchRow]]:
     """A search page of ``listing``: its top counter as written, and the rows it draws.
 
     Page 1 draws both listings; only ``listing``'s panel is read. A row is a name cell (wrapped in
-    ``span.deactivated-account`` for a lobbyist that has ceased, an ``APPGDetails`` block for some
-    clients) and a ``See Profile for <name>...`` link to the profile and its 18-character id.
+    ``span.deactivated-account`` for a lobbyist that has ceased) and a link to the profile.
     """
     name, profile = LISTINGS[listing].counter, f"/{LISTINGS[listing].profile}"
     panel: Element = one(
@@ -326,72 +340,35 @@ def search(body: bytes, listing: Listing) -> tuple[str, list[SearchRow]]:
         ],
         f"{listing} panels",
     )
+    table: Element = one([e for e in panel.walk() if e.tag == "tbody"], "tbodies")
     rows: list[SearchRow] = []
-    for n, tr in enumerate(
-        one([e for e in panel.walk() if e.tag == "tbody"], "tbodies").kids("tr"), 1
-    ):
-        match tr.kids("td"):
-            case [named, linked] if re.search(rf":{n - 1}:j_id[0-9]+$", named.id):
-                href: str = one([e for e in linked.walk() if e.tag == "a"], "links").attrs.get(
-                    "href", ""
-                )
-                drawn: Cell = cell(named)
-                ceased: bool = any(
-                    e.attrs.get("class") == "deactivated-account" for e in named.walk()
-                )
-                if (
-                    not re.fullmatch(rf"{re.escape(profile)}[A-Za-z0-9]{{18}}", href)
-                    or (listing == "lobbyists" and drawn.funded_by is not None)
-                    or (listing == "clients" and ceased)
-                ):
-                    raise ValueError(
-                        f"{listing} row {n}: {href!r}, {drawn!r}, deactivated {ceased}"
-                    )
-                rows.append(
-                    SearchRow(n, drawn.name, drawn.funded_by, ceased, href.removeprefix(profile))
-                )
-            case tds:
-                raise ValueError(f"{listing} row {n}: cells {[td.id for td in tds]}")
+    for n, tr in enumerate(table.kids("tr"), 1):
+        named, linked = tr.kids("td")
+        href: str = one([e for e in linked.walk() if e.tag == "a"], "links").attrs.get("href", "")
+        ceased: bool = any(e.attrs.get("class") == "deactivated-account" for e in named.walk())
+        who, funded_by = cell(named)
+        if (
+            not re.fullmatch(rf"{re.escape(profile)}[A-Za-z0-9]{{18}}", href)
+            or (funded_by is not None and listing == "lobbyists")
+            or (ceased and listing == "clients")
+        ):  # the last two: no column would hold it
+            raise ValueError(f"{listing} row {n}: {href!r}, {funded_by=}, {ceased=}")
+        rows.append(SearchRow(n, who, funded_by, ceased, href.removeprefix(profile)))
     return need(counter(panel, name), f"{listing} counter"), rows
 
 
-class ClientList(NamedTuple):
-    """One page of a lobbyist's client list: the counter, or a nil return's sentence, and rows."""
+class Profile(TypedDict, total=False):
+    """A lobbyist profile's own fields, as ``public_profile`` holds them: absent if not drawn."""
 
-    statement: str | None
-    """A nil return's sentence, whitespace runs single spaces; ``None`` where there is a counter."""
-    displaying: str | None
-    clients: list[Client]
-
-
-def client_list(scope: Element, without: Element | None = None) -> ClientList:
-    """The client list below ``scope``: rows and counter, or with neither, the text as a statement.
-
-    ``without`` (a heading) is left out of the statement. Rows without a counter, or neither rows,
-    counter nor text, is a ``ValueError``.
-    """
-    drawn: list[Client] = clients(scope)
-    match counter(scope, "clientRecordCount"), drawn, scope.words(without):
-        case None, [], str(statement) if statement:
-            return ClientList(statement, None, [])
-        case str(shown), _, _:
-            return ClientList(None, shown, drawn)
-        case _:
-            raise ValueError(f"a client list of {len(drawn)} rows with no counter")
-
-
-class Profile(NamedTuple):
-    """A lobbyist profile's own fields, as ``public_profile`` holds them."""
-
-    name: str
+    name: str | None
     ceased: str | None
     alternative_trading_names: str | None
-    registered_since: str
-    address_street: str
+    registered_since: str | None
+    address_street: str | None
     address_lines: list[str]
     company_number: str | None
     website: str | None
-    code_of_conduct: str
+    code_of_conduct: str | None
     code_of_conduct_details: str | None
     code_of_conduct_adheres: str | None
     officers_heading: str | None
@@ -400,8 +377,8 @@ class Profile(NamedTuple):
 
 
 class LobbyistPage(NamedTuple):
-    profile: Profile
-    officers: list[Officer]
+    fields: Profile
+    officers: OfficerList
     current: tuple[str, ClientList] | None
     """The current list's quarter and first page; ``None`` with no published return."""
     earlier: list[str]
@@ -417,10 +394,13 @@ def lobbyist(body: bytes) -> LobbyistPage:
     """
     root: Element = parse(body)
     home: Element = one([e for e in root.walk() if e.attrs.get("class") == "home"], "div.home")
-    found: dict[str, str | None] = {}
-    address: tuple[str, list[str]] | None = None
+    officers: OfficerList = officer_list(home)
+    found: Profile = {
+        "name": one([e for e in root.walk() if e.tag == "h1"], "h1").line(),
+        "officers_displaying": officers.displaying,
+    }
     current: tuple[str, ClientList] | None = None
-    earlier: dict[int, str] = {}
+    earlier: list[str] = []
     for e in home.walk():
         for h in e.kids("h2", "h3", "h4", "label"):
             match e.tag, h.tag, h.words():
@@ -435,11 +415,11 @@ def lobbyist(body: bytes) -> LobbyistPage:
                 case "span", "h3", "Address":
                     p: Element = one(e.kids("p"), "address paragraphs")
                     street: Element = one(p.kids("span"), "address streets")
-                    match [line.strip(TRIM) for line in p.raw(street).split(BR)]:
-                        case ["", *lines]:
-                            address = (need(street.text(), "address street"), lines)
-                        case other:
-                            raise ValueError(f"address lines {other!r}")
+                    found["address_street"] = street.text()
+                    blank, *lines = [line.strip(TRIM) for line in p.raw(street).split(BR)]
+                    if blank:
+                        raise ValueError(f"{blank!r} beside the address street")
+                    found["address_lines"] = lines
                 case "span", "h3", label if m := re.fullmatch(
                     rf"Current client list \(({QUARTER})\)", label
                 ):
@@ -447,13 +427,10 @@ def lobbyist(body: bytes) -> LobbyistPage:
                 case "span", "h4", label if label.startswith("Is there in place an undertaking"):
                     found["code_of_conduct"] = e.line(h)
                 case "span", "h4", "Details of where the code of conduct could be inspected:":
-                    details: list[str | None] = [span.text() for span in e.kids("span")]
-                    if not 1 <= len(details) <= 2:
-                        raise ValueError(f"{len(details)} spans of code of conduct details")
-                    found["code_of_conduct_details"], found["code_of_conduct_adheres"] = [
-                        *details,
-                        None,
-                    ][:2]
+                    spans: list[str | None] = [span.text() for span in e.kids("span")]
+                    found["code_of_conduct_details"], found["code_of_conduct_adheres"] = (
+                        spans if len(spans) == 2 else (*spans, None)
+                    )
                 case "span", "h2", "Notes":
                     found["notes"] = e.text(h)
                 case _, tag, label if (tag, label) in FIXED:
@@ -463,66 +440,28 @@ def lobbyist(body: bytes) -> LobbyistPage:
                 case _, tag, label:
                     raise ValueError(f"<{tag}> {label!r} under <{e.tag}>")
         if e.tag == "a" and (m := re.search(r":previousReturns:([0-9]+):", e.id)):
-            if not re.fullmatch(QUARTER, quarter := e.words()) or int(m[1]) in earlier:
+            if not re.fullmatch(QUARTER, quarter := e.words()) or int(m[1]) != len(earlier):
                 raise ValueError(f"previous client list {m[1]}: {quarter!r}")
-            earlier[int(m[1])] = quarter
-        for key, output in (
-            ("company_number", ":companyNumberOutput"),
-            ("website", ":websiteOutput"),
-        ):
-            if e.id.endswith(output):
-                found[key] = e.line()
-    if sorted(earlier) != list(range(len(earlier))) or address is None:
-        raise ValueError(f"previous client lists numbered {sorted(earlier)}, address {address!r}")
-    return LobbyistPage(
-        Profile(
-            name=need(one([e for e in root.walk() if e.tag == "h1"], "h1").line(), "name"),
-            ceased=found.get("ceased"),
-            alternative_trading_names=found.get("alternative_trading_names"),
-            registered_since=need(found.get("registered_since"), "Registered since"),
-            address_street=address[0],
-            address_lines=address[1],
-            company_number=found.get("company_number"),
-            website=found.get("website"),
-            code_of_conduct=need(found.get("code_of_conduct"), "code of conduct"),
-            code_of_conduct_details=found.get("code_of_conduct_details"),
-            code_of_conduct_adheres=found.get("code_of_conduct_adheres"),
-            officers_heading=found.get("officers_heading"),
-            officers_displaying=counter(home, "affiliateRecordCount"),
-            notes=found.get("notes"),
-        ),
-        officers(home),
-        current,
-        [earlier[n] for n in range(len(earlier))],
-    )
+            earlier.append(quarter)
+        if e.id.endswith(":companyNumberOutput"):
+            found["company_number"] = e.line()
+        if e.id.endswith(":websiteOutput"):
+            found["website"] = e.line()
+    return LobbyistPage(found, officers, current, earlier)
 
 
-class Postback(NamedTuple):
-    """A later page of a profile's officers or current clients (``postbacks/``)."""
-
-    table: Literal["officers", "clients"]
-    displaying: str
-    officers: list[Officer]
-    clients: list[Client]
-
-
-def postback(body: bytes) -> Postback:
+def postback(body: bytes) -> OfficerList | ClientList:
     """A postback answer holding one later page of the officers or of the current client list."""
     root: Element = parse(body)
-    match counter(root, "affiliateRecordCount"), counter(root, "clientRecordCount"):
-        case str(shown), None:
-            return Postback("officers", shown, officers(root), [])
-        case None, str(shown):
-            return Postback("clients", shown, [], clients(root))
-        case both:
-            raise ValueError(f"a postback with counters {both!r}")
+    if counter(root, "affiliateRecordCount"):
+        return officer_list(root)
+    return client_list(root)
 
 
 def earlier_list(body: bytes, index: int) -> ClientList:
     """A postback answer holding a page of the profile's earlier client list ``index`` (from 0).
 
-    Every ``previousReturns:<n>`` id in it must name ``index``: the answer names no quarter. A
-    first page with no counter is a nil return, its text the statement.
+    Every ``previousReturns:<n>`` id in it must name ``index``: the answer names no quarter.
     """
     root: Element = parse(body)
     named: set[str] = {
@@ -533,12 +472,6 @@ def earlier_list(body: bytes, index: int) -> ClientList:
     return client_list(one([e for e in root.walk() if e.tag == "body"], "bodies"))
 
 
-class ClientQuarter(NamedTuple):
-    quarter: str
-    displaying: str
-    lobbyists: list[str]
-
-
 class ClientPage(NamedTuple):
     """A client profile (``CLR_Client_Profile``): name, funders, Notes, and each quarter listed."""
 
@@ -546,7 +479,7 @@ class ClientPage(NamedTuple):
     funded_by: str | None
     """The ``h4`` under the name, as typed (often ``Funded by ...``); ``""`` where drawn empty."""
     notes: str | None
-    quarters: list[ClientQuarter]
+    quarters: list[tuple[str, ClientList]]
     """The latest quarter first (``list_no`` 0), then each earlier ``<details>`` in page order."""
 
 
@@ -566,7 +499,6 @@ def client(body: bytes) -> ClientPage:
     earlier: list[tuple[str, Element]] = []
     notes: str | None = None
     none_before: bool = False
-    previous: int = 0
     for e in home.walk():
         for h in e.kids("h3", "h4"):
             match h.words():
@@ -577,7 +509,7 @@ def client(body: bytes) -> ClientPage:
                 ):
                     latest.append((m[1], e))
                 case "Previous consultant lobbyists engaged":
-                    previous += 1
+                    pass
                 case label if label.startswith("This client has not appeared on any previous"):
                     none_before = True
                 case label:
@@ -586,7 +518,7 @@ def client(body: bytes) -> ClientPage:
             if not re.fullmatch(QUARTER, quarter := one(e.kids("summary"), "summaries").words()):
                 raise ValueError(f"an earlier quarter labelled {quarter!r}")
             earlier.append((quarter, e))
-    if len(latest) != 1 or previous != 1 or none_before == bool(earlier):
+    if len(latest) != 1 or none_before == bool(earlier):
         raise ValueError(f"{len(latest)} latest lists, {len(earlier)} earlier, {none_before=}")
     funded: list[Element] = [
         h
@@ -598,12 +530,5 @@ def client(body: bytes) -> ClientPage:
         need(one([e for e in wrapper.walk() if e.tag == "h1"], "h1").line(), "name"),
         (one(funded, "funder headings").text() or "") if funded else None,
         notes,
-        [
-            ClientQuarter(
-                quarter,
-                need(counter(scope, "clientRecordCount"), f"{quarter} counter"),
-                [c.client for c in clients(scope)],
-            )
-            for quarter, scope in latest + earlier
-        ],
+        [(quarter, client_list(scope)) for quarter, scope in latest + earlier],
     )

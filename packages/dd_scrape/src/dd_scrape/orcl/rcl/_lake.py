@@ -1,37 +1,24 @@
 """One RCL cache run into ``lake.raw.orcl.rcl``: every table read, checked, then written at once.
 
-``frames`` reads a run directory whole into one frame per table of ``incubator/V28``, the
-lineage helper columns ``effective`` and ``as_at`` last: the bulk CSVs with polars, the register's
-pages with ``_pages``, GOV.UK's JSON with DuckDB (which keeps a nested value's text as sent). It
-is a ``ValueError`` before the lake is opened where a file is missing, left over or unreadable, a
-paged list does not chain from its first row to its last, or a table's key repeats. ``land`` then
-replaces the tables in one DuckLake transaction: each ``quarter`` and ``yearly_report`` partition
-the run holds, every other table whole (each is a snapshot of the register or of GOV.UK's list).
-
-The rules for the three lineage columns are the sourcing page's (Lineage columns): a quarter's rows
-are due the first day of the month after it; the yearly files the first of the month of their
-latest ``CreatedDate``; the statements their ``first_published_at``; every other row the UTC date
-of its ``dd_as_at_date``, the stamp of the file it came from (a statement's: its ``updated_at``).
+``frames`` reads a run directory whole into one frame per table of ``incubator/V28``, the lineage
+helper columns ``effective`` and ``as_at`` last. ``land`` then replaces the tables in one DuckLake
+transaction. The rules for the lineage columns are the sourcing page's
+(``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``, Lineage columns).
 """
 
 import gzip
-import itertools
-import re
-import time
 from collections import defaultdict
-from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final, Literal
 
 import duckdb
 import polars as pl
-from loguru import logger
 
 from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, RawFile, Run
 from dd_scrape.orcl.rcl import _pages
-from dd_scrape.orcl.rcl._source import INDEX
+from dd_scrape.orcl.rcl._source import CSV_NAME, FILE_HOST, INDEX
 from duckdata import open_lake, table, tables, transaction
 
 type Table = Literal[
@@ -55,36 +42,10 @@ type Table = Literal[
     "accounts_media",
 ]
 
-KEYS: Final[dict[Table, tuple[str, ...]]] = {
-    "annual_returns_downloads": ("row_no",),
-    "quarter": ("filename", "row_no"),
-    "yearly_report": ("filename", "row_no"),
-    "currentregister": ("row_no",),
-    "search": ("listing", "page_no"),
-    "search_lobbyists": ("page_no", "row_no"),
-    "search_clients": ("page_no", "row_no"),
-    "public_profile": ("id",),
-    "public_profile_officers": ("id", "page_no", "row_no"),
-    "public_profile_returns": ("id", "list_no"),
-    "public_profile_clients": ("id", "list_no", "page_no", "row_no"),
-    "client_profile": ("id",),
-    "client_profile_quarters": ("id", "list_no"),
-    "client_profile_lobbyists": ("id", "list_no", "row_no"),
-    "client_profile_withheld": ("id",),
-    "accounts_search": ("start",),
-    "accounts_content": ("base_path",),
-    "accounts_media": ("id",),
-}
-"""Each table's key, unique in a run (checked), in V28's table order: the order ``land`` writes."""
 PARTITIONED: Final[frozenset[Table]] = frozenset({"quarter", "yearly_report"})
 """Tables partitioned by ``filename``: the run's files replace their own partitions only."""
 
 DTYPES: Final[dict[str, pl.DataType]] = {
-    "id": pl.String(),
-    "listing": pl.String(),
-    "register": pl.String(),
-    "download": pl.String(),
-    "href": pl.String(),
     "page_no": pl.Int32(),
     "row_no": pl.Int32(),
     "list_no": pl.Int32(),
@@ -93,23 +54,31 @@ DTYPES: Final[dict[str, pl.DataType]] = {
     "effective": pl.Date(),
     "as_at": pl.Datetime("us", "UTC"),
 }
-"""The dtype of every page-table column that is not ``pl.String``, by name; ``as_at`` and
-``effective`` are the lineage helpers ``stamp`` reads and the frame then drops."""
+"""The dtype of every page-table column that is not ``pl.String``, by name."""
 COLUMNS: Final[dict[Table, tuple[str, ...]]] = {
     "annual_returns_downloads": ("row_no", "register", "download", "href"),
     "search": ("listing", "page_no", "displaying"),
     "search_lobbyists": ("page_no", "row_no", "name", "deactivated", "id"),
     "search_clients": ("page_no", "row_no", "name", "funded_by", "id"),
-    "public_profile": ("id", *_pages.Profile._fields),
+    "public_profile": ("id", *_pages.Profile.__annotations__),
     "public_profile_officers": ("id", "page_no", "row_no", "person", "role"),
-    "public_profile_returns": ("id", "list_no", "quarter", "statement", "displaying"),
-    "public_profile_clients": ("id", "list_no", "page_no", "row_no", "client", "funded_by"),
+    "public_profile_returns": ("id", "list_no", "quarter", "statement", "displaying", "effective"),
+    "public_profile_clients": (
+        "id",
+        "list_no",
+        "page_no",
+        "row_no",
+        "client",
+        "funded_by",
+        "effective",
+    ),
     "client_profile": ("id", "name", "funded_by", "notes"),
-    "client_profile_quarters": ("id", "list_no", "quarter", "displaying"),
-    "client_profile_lobbyists": ("id", "list_no", "row_no", "lobbyist"),
+    "client_profile_quarters": ("id", "list_no", "quarter", "displaying", "effective"),
+    "client_profile_lobbyists": ("id", "list_no", "row_no", "lobbyist", "effective"),
     "client_profile_withheld": ("id", "location"),
 }
-"""The columns of the tables built from rows (the pages), before ``effective`` and ``as_at``."""
+"""The columns of the tables built from the pages, before ``as_at``. ``effective`` is the date of
+``as_at`` where it is not one of them."""
 
 _DUE: Final = {
     "January to March": 4,
@@ -121,57 +90,48 @@ _DUE: Final = {
     "Quarter Three": 10,
     "Quarter Four": 1,
 }
-_CSV: Final = re.compile(
-    r"(Quarter (?:One|Two|Three|Four) [0-9]{4})|([0-9]{4}) yearly report"
-    r"|ORCL-CurrentRegister[0-9]{4}"
-)
-"""A bulk CSV's cache name: a quarter's returns, a yearly register file or the current register."""
-_CONTENT: Final = (
-    "analytics_identifier",
-    "base_path",
-    "content_id",
-    "description",
-    "details",
-    "document_type",
-    "first_published_at",
-    "links",
-    "locale",
-    "phase",
-    "public_updated_at",
-    "publishing_app",
-    "publishing_request_id",
-    "publishing_scheduled_at",
-    "rendering_app",
-    "scheduled_publishing_delay_seconds",
-    "schema_name",
-    "title",
-    "updated_at",
-    "withdrawn_notice",
-)
-"""A GOV.UK content item's keys, in the order sent: ``accounts_content``'s columns."""
-_TYPED: Final = {
+_CONTENT: Final = {
+    "analytics_identifier": "VARCHAR",
+    "base_path": "VARCHAR",
+    "content_id": "VARCHAR",
+    "description": "VARCHAR",
     "details": "JSON",
+    "document_type": "VARCHAR",
+    "first_published_at": "VARCHAR",
     "links": "JSON",
-    "withdrawn_notice": "JSON",
+    "locale": "VARCHAR",
+    "phase": "VARCHAR",
+    "public_updated_at": "VARCHAR",
+    "publishing_app": "VARCHAR",
+    "publishing_request_id": "VARCHAR",
+    "publishing_scheduled_at": "VARCHAR",
+    "rendering_app": "VARCHAR",
     "scheduled_publishing_delay_seconds": "BIGINT",
+    "schema_name": "VARCHAR",
+    "title": "VARCHAR",
+    "updated_at": "VARCHAR",
+    "withdrawn_notice": "JSON",
 }
-"""The DuckDB type of each ``_CONTENT`` key that is not ``VARCHAR``, as V28 declares it."""
-_LISTING: Final = (
-    'results: \'STRUCT(link VARCHAR, title VARCHAR, "index" VARCHAR, es_score DOUBLE, '
-    "_id VARCHAR, elasticsearch_type VARCHAR, document_type VARCHAR)[]', total: 'BIGINT', "
-    "start: 'BIGINT', aggregates: 'JSON', suggested_queries: 'JSON', "
-    "suggested_autocomplete: 'JSON', es_cluster: 'VARCHAR'"
-)
-"""GOV.UK's search response as ``read_json`` columns, in the order sent: ``accounts_search``."""
-_RESULT: Final = (
-    "link",
-    "title",
-    "index",
-    "es_score",
-    "_id",
-    "elasticsearch_type",
-    "document_type",
-)
+"""A GOV.UK content item's keys in the order sent, typed as V28 declares ``accounts_content``."""
+_RESULT: Final = {
+    "link": "VARCHAR",
+    "title": "VARCHAR",
+    "index": "VARCHAR",
+    "es_score": "DOUBLE",
+    "_id": "VARCHAR",
+    "elasticsearch_type": "VARCHAR",
+    "document_type": "VARCHAR",
+}
+_LISTING: Final = {
+    "results": f"STRUCT({', '.join(f'"{k}" {v}' for k, v in _RESULT.items())})[]",
+    "total": "BIGINT",
+    "start": "BIGINT",
+    "aggregates": "JSON",
+    "suggested_queries": "JSON",
+    "suggested_autocomplete": "JSON",
+    "es_cluster": "VARCHAR",
+}
+"""GOV.UK's search response, likewise: ``accounts_search``."""
 
 
 def due(quarter: str) -> date:
@@ -179,321 +139,85 @@ def due(quarter: str) -> date:
 
     ``quarter`` is a profile's ``July to September 2026`` or a CSV's ``Quarter Three 2026``.
     """
-    match re.fullmatch(rf"({'|'.join(_DUE)}) ([0-9]{{4}})", quarter):
-        case re.Match() as m:
-            return date(int(m[2]) + (_DUE[m[1]] == 1), _DUE[m[1]], 1)
-        case None:
-            raise ValueError(f"{quarter!r} is not a quarter")
+    name, year = quarter.rsplit(" ", 1)
+    return date(int(year) + (_DUE[name] == 1), _DUE[name], 1)
 
 
-def held(directory: Path) -> dict[str, RawFile]:
-    """Every ``<name>_<stamp>.gz`` in ``directory``, by name; two files of one name is an error.
+def csvs(files: dict[str, RawFile]) -> dict[Table, pl.DataFrame]:
+    """The bulk CSVs: ``quarter``, ``yearly_report`` and ``currentregister``, every cell text.
 
-    The stamp is the file's ``as_at``, its rows' ``dd_as_at_date``.
-    """
-    found: dict[str, RawFile] = {}
-    for path in sorted(directory.glob("*.gz")):
-        name, _, stamped = path.name.removesuffix(".gz").rpartition("_")
-        if name in found:
-            raise ValueError(f"{directory}: {name} is held twice")
-        found[name] = RawFile(path, datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC))
-    return found
-
-
-def chained(what: str, shown: Sequence[str | None]) -> None:
-    """Check that a list's page counters run from row 1 to their total, page after page.
-
-    A list read whole shows ``Displaying 1-20 of 33.`` then ``21-33 of 33.``; a list with no row
-    shows ``No records to display`` on one page, and a nil return no counter on one page.
-    """
-    match shown:
-        case [None] | ["No records to display"]:
-            return
-        case _:
-            pass
-    spans: list[tuple[int, int, int]] = []
-    for s in shown:
-        match _pages.COUNTER.fullmatch(s or ""):
-            case re.Match() as m if m[1] is not None:
-                spans.append((int(m[1]), int(m[2]), int(m[3])))
-            case _:
-                raise ValueError(f"{what}: counters {list(shown)}")
-    if (
-        spans[0][0] != 1
-        or spans[-1][1] != spans[-1][2]
-        or any(b[0] != a[1] + 1 or b[2] != a[2] for a, b in itertools.pairwise(spans))
-    ):
-        raise ValueError(f"{what}: pages {spans} do not chain from 1 to their total")
-
-
-def rows_frame(name: Table, rows: Sequence[tuple[object, ...]]) -> pl.DataFrame:
-    """``rows`` (each ``COLUMNS[name]`` then ``effective`` and ``as_at``) as a typed frame."""
-    columns: tuple[str, ...] = (*COLUMNS[name], "effective", "as_at")
-    return pl.DataFrame(
-        rows, schema=[(c, DTYPES.get(c, pl.String())) for c in columns], orient="row"
-    )
-
-
-def csvs(into: Path) -> dict[Table, pl.DataFrame]:
-    """The bulk CSVs at the top of the run: ``quarter``, ``yearly_report`` and ``currentregister``.
-
-    Every cell text as written (polars' defaults: the header row, strict UTF-8, ``"`` quoting; the
-    current register's leading empty line skipped). The header must be the file kind's exactly,
-    the current register's indented. A row with more fields than its header is an error, a short
-    one nulls that the ``not null`` columns refuse.
+    The header must be the file kind's exactly, the current register's indented.
     """
     parts: dict[Table, list[pl.DataFrame]] = defaultdict(list)
-    for name, (path, as_at) in held(into).items():
-        if name == INDEX:
-            continue
-        kind: Table
-        header: tuple[str, ...]
-        effective: pl.Expr
+    for name, (path, as_at) in files.items():
         read: pl.DataFrame = pl.read_csv(gzip.decompress(path.read_bytes()), infer_schema=False)
-        match _CSV.fullmatch(name), tuple(read.columns):
-            case re.Match() as m, ("Consultancy Name", "Client name") if m[1]:
-                kind, header = "quarter", ("consultancy_name", "client_name")
-                effective = pl.lit(due(m[1]), pl.Date)
-            case re.Match() as m, ("Name", "Type", "CreatedDate") if m[2]:
-                kind, header = "yearly_report", ("name", "type", "created_date")
-                effective = (
-                    pl.col("created_date")
-                    .str.to_datetime("%Y-%m-%d %H:%M:%S")
-                    .max()
-                    .dt.truncate("1mo")
-                    .dt.date()
-                )
-            case re.Match(), ("    Name", "Type", "CreatedDate"):
-                kind, header = "currentregister", ("name", "type", "created_date")
+        kind: Table
+        match CSV_NAME.fullmatch(name), read.columns:
+            case found, ["Consultancy Name", "Client name"] if found and found[1]:
+                kind, read.columns = "quarter", ["consultancy_name", "client_name"]
+                effective = pl.lit(due(name), pl.Date)
+            case found, ["Name", "Type", "CreatedDate"] if found and found[2]:
+                kind, read.columns = "yearly_report", ["name", "type", "created_date"]
+                created: pl.Expr = pl.col("created_date").str.to_datetime("%Y-%m-%d %H:%M:%S")
+                effective = created.max().dt.truncate("1mo").dt.date()
+            case found, ["    Name", "Type", "CreatedDate"] if found:
+                kind, read.columns = "currentregister", ["name", "type", "created_date"]
                 effective = pl.lit(as_at.date(), pl.Date)
-            case found, columns:
-                raise ValueError(
-                    f"{path.name}: {'named' if found else 'unnamed'}, header {columns!r}"
-                )
+            case _, columns:
+                raise ValueError(f"{path.name}: header {columns}")
         parts[kind].append(
-            read.rename(dict(zip(read.columns, header, strict=True))).select(
+            read.select(
                 pl.lit(name).alias("filename"),
                 pl.int_range(1, pl.len() + 1, dtype=pl.Int32).alias("row_no"),
-                *header,
+                pl.all(),
                 effective.alias("effective"),
                 pl.lit(as_at, DTYPES["as_at"]).alias("as_at"),
             )
         )
-    if len(parts["currentregister"]) != 1 or not parts["quarter"]:
-        raise ValueError(
-            f"{into}: {len(parts['currentregister'])} current registers, "
-            f"{len(parts['quarter'])} quarter files"
-        )
     return {kind: pl.concat(frames) for kind, frames in parts.items()}
 
 
-def downloads(into: Path) -> pl.DataFrame:
-    """``annual_returns_downloads``: every link of the index page, in page order."""
-    page: RawFile = held(into)[INDEX]
-    rows: list[tuple[object, ...]] = [
-        (n, *link, page.as_at.date(), page.as_at)
-        for n, link in enumerate(_pages.downloads(gzip.decompress(page.path.read_bytes())), 1)
-    ]
-    if not rows:
-        raise ValueError(f"{page.path.name}: no links")
-    return rows_frame("annual_returns_downloads", rows)
+def accounts(files: dict[str, RawFile]) -> dict[Table, pl.DataFrame]:
+    """GOV.UK's search listing, each statement's content item and its PDFs.
 
-
-type Take = Callable[[str, str], tuple[bytes, RawFile]]
-"""Reads one cache file of the run by directory and name, marking it read: ``register``'s."""
-type Page[T] = tuple[int, str | None, list[T], RawFile]
-"""One page of a paged list: its number from 1, its counter, its rows and the file it came from."""
-
-
-def lobbyist(
-    i: str, take: Take, later: list[str], quarters: set[str]
-) -> dict[Table, list[tuple[object, ...]]]:
-    """The rows of lobbyist ``i``: its profile, officers, current list and each earlier list.
-
-    ``later`` names the later pages of its officers and current list in ``postbacks/``. Each
-    earlier list's quarter is the label of its link on the profile, the page its postbacks were
-    sent from; each list's pages must chain from its first row to its total.
+    The JSON is read by DuckDB, so a nested value keeps its text as sent; DuckDB ignores a key no
+    column names, so the keys are compared first. A PDF's effective date is its statement's. The
+    session is in UTC, so a ``timestamptz`` reads back as ``Datetime("us", "UTC")``.
     """
-    rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
-    body, page = take("lobbyists", i)
-    profile: _pages.LobbyistPage = _pages.lobbyist(body)
-    rows["public_profile"].append((i, *profile.profile, page.as_at.date(), page.as_at))
-    officers: list[Page[_pages.Officer]] = [
-        (1, profile.profile.officers_displaying, profile.officers, page)
-    ]
-    lists: list[tuple[int, str, list[Page[_pages.Client]]]] = []
-    if profile.current is not None:
-        quarter, first = profile.current
-        rows["public_profile_returns"].append(
-            (i, 0, quarter, first.statement, first.displaying, due(quarter), page.as_at)
-        )
-        lists.append((0, quarter, [(1, first.displaying, first.clients, page)]))
-    for name in later:
-        body, held_as = take("postbacks", name)
-        answer: _pages.Postback = _pages.postback(body)
-        n: int = int(name.rsplit("_", 1)[1])
-        if answer.table == "officers":
-            officers.append((n, answer.displaying, answer.officers, held_as))
-        elif lists and lists[0][0] == 0:
-            lists[0][2].append((n, answer.displaying, answer.clients, held_as))
-        else:
-            raise ValueError(f"postbacks/{name}: a current list page, and {i} has no current list")
-    for n, quarter in enumerate(profile.earlier, 1):
-        pages: list[Page[_pages.Client]] = []
-        while (name := f"{i}_{n:03}_{len(pages) + 1:03}") in quarters:
-            body, held_as = take("quarters", name)
-            answered: _pages.ClientList = _pages.earlier_list(body, n - 1)
-            pages.append((len(pages) + 1, answered.displaying, answered.clients, held_as))
-            if len(pages) == 1:
-                rows["public_profile_returns"].append(
-                    (
-                        i,
-                        n,
-                        quarter,
-                        answered.statement,
-                        answered.displaying,
-                        due(quarter),
-                        held_as.as_at,
-                    )
-                )
-        if not pages:
-            raise ValueError(f"quarters/: no {i}_{n:03}_001, {quarter} on {page.path.name}")
-        lists.append((n, quarter, pages))
-    if [o[0] for o in officers] != list(range(1, len(officers) + 1)):
-        raise ValueError(f"{i}: officer pages {[o[0] for o in officers]}")
-    if profile.profile.officers_displaying is not None or len(officers) > 1:
-        chained(f"{i} officers", [o[1] for o in officers])
-    for p, _, drawn, held_as in officers:
-        for o in drawn:
-            rows["public_profile_officers"].append((i, p, *o, held_as.as_at.date(), held_as.as_at))
-    for n, quarter, pages in lists:
-        if [q[0] for q in pages] != list(range(1, len(pages) + 1)):
-            raise ValueError(f"{i} list {n}: pages {[q[0] for q in pages]}")
-        chained(f"{i} list {n} ({quarter})", [q[1] for q in pages])
-        for p, _, drawn_clients, held_as in pages:
-            for c in drawn_clients:
-                rows["public_profile_clients"].append((i, n, p, *c, due(quarter), held_as.as_at))
-    return rows
-
-
-def register(into: Path) -> dict[Table, pl.DataFrame]:
-    """The search, every lobbyist profile with its later pages and earlier lists, every client.
-
-    The search listings give the ids; every id must have its files, every paged list must chain,
-    and every file under the register's directories must be read, or it is a ``ValueError``.
-    """
-    files: dict[str, dict[str, RawFile]] = {
-        d: held(into / d)
-        for d in ("search", "lobbyists", "postbacks", "quarters", "clients", "withheld")
-    }
-    read: set[Path] = set()
-
-    def take(directory: str, name: str) -> tuple[bytes, RawFile]:
-        if (found := files[directory].get(name)) is None:
-            raise ValueError(f"{into / directory}: no {name}_*.gz")
-        read.add(found.path)
-        return gzip.decompress(found.path.read_bytes()), found
-
-    rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
-    ids: dict[_pages.Listing, list[str]] = {}
-    listings: dict[_pages.Listing, Table] = {
-        "lobbyists": "search_lobbyists",
-        "clients": "search_clients",
-    }
-    for listing, into_table in listings.items():
-        shown: list[str] = []
-        for n in range(1, sum(1 for k in files["search"] if k.startswith(f"{listing}_")) + 1):
-            body, page = take("search", f"{listing}_{n:03}")
-            counted, drawn = _pages.search(body, listing)
-            shown.append(counted)
-            rows["search"].append((listing, n, counted, page.as_at.date(), page.as_at))
-            for r in drawn:
-                flag: object = r.deactivated if listing == "lobbyists" else r.funded_by
-                rows[into_table].append(
-                    (n, r.row_no, r.name, flag, r.id, page.as_at.date(), page.as_at)
-                )
-        chained(f"search {listing}", shown)
-        ids[listing] = [str(r[4]) for r in rows[into_table]]
-        if len(set(ids[listing])) != len(ids[listing]):
-            raise ValueError(f"search {listing}: an id is listed twice")
-    later: dict[str, list[str]] = defaultdict(list)
-    for name in sorted(files["postbacks"]):
-        later[name.split("_", 1)[0]].append(name)
-    for i in ids["lobbyists"]:
-        for name, found in lobbyist(i, take, later[i], set(files["quarters"])).items():
-            rows[name].extend(found)
-    for i in ids["clients"]:
-        if i in files["withheld"]:
-            body, page = take("withheld", i)
-            rows["client_profile_withheld"].append(
-                (i, body.decode(), page.as_at.date(), page.as_at)
-            )
-            continue
-        body, page = take("clients", i)
-        client: _pages.ClientPage = _pages.client(body)
-        rows["client_profile"].append(
-            (i, client.name, client.funded_by, client.notes, page.as_at.date(), page.as_at)
-        )
-        for n, q in enumerate(client.quarters):
-            chained(f"client {i} {q.quarter}", [q.displaying])
-            rows["client_profile_quarters"].append(
-                (i, n, q.quarter, q.displaying, due(q.quarter), page.as_at)
-            )
-            for r, name in enumerate(q.lobbyists, 1):
-                rows["client_profile_lobbyists"].append((i, n, r, name, due(q.quarter), page.as_at))
-    if left := sorted(
-        f.path.name for d in files.values() for f in d.values() if f.path not in read
-    ):
-        raise ValueError(f"{into}: {len(left)} files no list reaches, e.g. {left[:3]}")
-    return {
-        name: rows_frame(name, rows[name]) for name in COLUMNS if name != "annual_returns_downloads"
-    }
-
-
-def accounts(into: Path) -> dict[Table, pl.DataFrame]:
-    """GOV.UK's search listing, each statement's content item and its PDFs (``accounts/``).
-
-    The JSON is read by DuckDB with every column typed as V28 declares it, so a nested value
-    keeps its text as sent; a file whose keys are not ``_CONTENT`` (or the listing's) in that order
-    is a ``ValueError``. A PDF's effective date is its statement's, through ``asset_manager_id``.
-    The session is in UTC, so a ``timestamptz`` reads back as ``Datetime("us", "UTC")``.
-    """
-    files: dict[str, RawFile] = held(into / "accounts")
-    search: RawFile = files.pop("search")
+    search: RawFile = files["search"]
     bodies: dict[str, bytes] = {k: gzip.decompress(f.path.read_bytes()) for k, f in files.items()}
     pdfs: list[str] = [k for k, body in bodies.items() if body.startswith(b"%PDF-")]
-    items: list[str] = [str(f.path) for k, f in files.items() if k not in pdfs]
+    items: list[str] = [str(f.path) for k, f in files.items() if k not in (*pdfs, "search")]
     with duckdb.connect(config={"TimeZone": "UTC"}) as con:
-        keys: set[tuple[str, ...]] = {
-            tuple(str(k) for k in found)
-            for (found,) in con.execute(
-                "select json_keys(json) from read_json_objects(?) union all "
-                "select json_keys(r) from (select unnest(json_extract(json, '$.results[*]')) as r "
-                "from read_json_objects(?))",
-                [items, str(search.path)],
-            ).fetchall()
-            if isinstance(found, list)
-        }
-        if keys != {_CONTENT, _RESULT}:
-            raise ValueError(f"{into / 'accounts'}: keys {sorted(keys)}")
-        typed: str = ", ".join(f"{k}: '{_TYPED.get(k, 'VARCHAR')}'" for k in _CONTENT)
+        if unknown := con.execute(
+            "select json_keys(json) as keys from read_json_objects($items) where keys <> $content "
+            "union all select json_keys(r) as keys from (select unnest(json_extract(json, "
+            "'$.results[*]')) as r from read_json_objects($search)) where keys <> $result",
+            {
+                "items": items,
+                "content": [*_CONTENT],
+                "search": str(search.path),
+                "result": [*_RESULT],
+            },
+        ).fetchall():
+            raise ValueError(f"accounts/: keys {unknown[0]}")
         con.execute(
             "create table content as select *, (first_published_at::timestamptz at time zone "  # noqa: S608
             "'UTC')::date as effective, updated_at::timestamptz as as_at "
-            f"from read_json(?, columns = {{{typed}}})",
+            f"from read_json(?, columns = {_CONTENT})",
             [items],
         )
         content: pl.DataFrame = pl.DataFrame(con.sql("from content"))
         dated: pl.DataFrame = pl.DataFrame(
             con.sql(
-                "select unnest(json_extract_string(details, "
+                "select distinct unnest(json_extract_string(details, "
                 "'$.attachments[*].assets[*].asset_manager_id')) as id, effective from content"
             )
         )
         listing: pl.DataFrame = pl.DataFrame(
             con.sql(
                 "select *, ?::date as effective, ?::timestamptz as as_at "  # noqa: S608
-                f"from read_json(?, columns = {{{_LISTING}}})",
+                f"from read_json(?, columns = {_LISTING})",
                 params=[search.as_at.date(), search.as_at, str(search.path)],
             )
         )
@@ -501,36 +225,154 @@ def accounts(into: Path) -> dict[Table, pl.DataFrame]:
         [(k, bodies[k], files[k].as_at) for k in pdfs],
         schema=[("id", pl.String()), ("content", pl.Binary()), ("as_at", DTYPES["as_at"])],
         orient="row",
-    )
-    joined: pl.DataFrame = media.join(
-        dated.unique(), on="id", how="inner", validate="1:1", maintain_order="left"
-    )
-    if joined.height != len(pdfs) or content.height != len(items) or not items:
-        raise ValueError(
-            f"{into / 'accounts'}: {len(items)} statements; {joined.height} of {len(pdfs)} PDFs "
-            "are attached to one"
-        )
+    ).join(dated, on="id", validate="1:1", maintain_order="left")
+    if media.height != len(pdfs):
+        raise ValueError(f"accounts/: {media.height} of {len(pdfs)} PDFs are a statement's")
     return {
         "accounts_search": listing,
         "accounts_content": content,
-        "accounts_media": joined.select("id", "content", "effective", "as_at"),
+        "accounts_media": media.select("id", "content", "effective", "as_at"),
     }
+
+
+def take(files: dict[str, RawFile], name: str) -> tuple[bytes, datetime]:
+    """The body held as ``name`` and its as-at, taken out of ``files``."""
+    if name not in files:
+        raise ValueError(f"no {name}_*.gz in the run")
+    path, as_at = files.pop(name)
+    return gzip.decompress(path.read_bytes()), as_at
+
+
+def lobbyists(ids: list[str], files: dict[str, RawFile]) -> dict[Table, list[tuple[object, ...]]]:
+    """The rows of every lobbyist: its profile, officers, current client list and earlier ones.
+
+    An earlier list's quarter is the label of its link on the profile.
+    """
+    rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
+    later: dict[str, list[str]] = defaultdict(list)
+    for name in files:
+        if name.startswith("postbacks/"):
+            later[name.removeprefix("postbacks/").split("_")[0]].append(name)
+    for i in ids:
+        body, as_at = take(files, f"lobbyists/{i}")
+        page: _pages.LobbyistPage = _pages.lobbyist(body)
+        fields: dict[str, object] = {"id": i, **page.fields, "as_at": as_at}
+        rows["public_profile"].append(
+            tuple(fields.get(c) for c in (*COLUMNS["public_profile"], "as_at"))
+        )
+        officers: list[tuple[_pages.OfficerList, datetime]] = [(page.officers, as_at)]
+        lists: list[tuple[int, str, list[tuple[_pages.ClientList, datetime]]]] = []
+        if page.current is not None:
+            lists.append((0, page.current[0], [(page.current[1], as_at)]))
+        for name in later[i]:
+            body, as_at = take(files, name)
+            match _pages.postback(body):
+                case _pages.OfficerList() as answer:
+                    officers.append((answer, as_at))
+                case _pages.ClientList() as answer:
+                    lists[0][2].append((answer, as_at))
+        for list_no, quarter in enumerate(page.earlier, 1):
+            answers: list[tuple[_pages.ClientList, datetime]] = []
+            while not answers or f"quarters/{i}_{list_no:03}_{len(answers) + 1:03}" in files:
+                body, as_at = take(files, f"quarters/{i}_{list_no:03}_{len(answers) + 1:03}")
+                answers.append((_pages.earlier_list(body, list_no - 1), as_at))
+            lists.append((list_no, quarter, answers))
+        _pages.chained(f"{i} officers", [o.displaying for o, _ in officers])
+        for page_no, (listed, as_at) in enumerate(officers, 1):
+            for o in listed.officers:
+                rows["public_profile_officers"].append((i, page_no, *o, as_at))
+        for list_no, quarter, answers in lists:
+            _pages.chained(f"{i} {quarter}", [a.displaying for a, _ in answers])
+            first, as_at = answers[0]
+            rows["public_profile_returns"].append(
+                (i, list_no, quarter, first.statement, first.displaying, due(quarter), as_at)
+            )
+            for page_no, (answer, as_at) in enumerate(answers, 1):
+                for c in answer.clients:
+                    rows["public_profile_clients"].append(
+                        (i, list_no, page_no, *c, due(quarter), as_at)
+                    )
+    return rows
 
 
 def frames(into: Path) -> dict[Table, pl.DataFrame]:
-    """Every table of the run directory ``into``, checked, in ``KEYS`` order."""
-    started: float = time.perf_counter()
-    built: dict[Table, pl.DataFrame] = {
-        "annual_returns_downloads": downloads(into),
-        **csvs(into),
-        **register(into),
-        **accounts(into),
-    }
-    for name, keys in KEYS.items():
-        if (repeated := built[name].select(pl.struct(keys).is_duplicated().sum()).item()) != 0:
-            raise ValueError(f"{name}: {repeated} rows share their key {keys}")
-    logger.info(f"read {into} in {time.perf_counter() - started:.0f} s")
-    return {name: built[name] for name in KEYS}
+    """Every table of the run directory ``into``.
+
+    The search listings give the ids. Every id must have its files, every paged list must chain,
+    and every file must be read, or it is a ``ValueError``.
+    """
+    files: dict[str, RawFile] = {}
+    for path in sorted(into.rglob("*.gz")):
+        name, _, stamped = str(path.relative_to(into)).removesuffix(".gz").rpartition("_")
+        if name in files:
+            raise ValueError(f"{into}: {name} is held twice")
+        files[name] = RawFile(path, datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC))
+
+    rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
+    body, as_at = take(files, INDEX)
+    links: list[_pages.Download] = _pages.downloads(body)
+    for n, link in enumerate(links, 1):
+        rows["annual_returns_downloads"].append((n, *link, as_at))
+    bulk: dict[str, RawFile] = {k: files.pop(k) for k in [*files] if "/" not in k}
+    if len(bulk) != 1 + sum(link.href.startswith(FILE_HOST) for link in links):
+        raise ValueError(f"{into}: {len(bulk)} CSVs, not the current register and each one linked")
+
+    ids: dict[_pages.Listing, list[str]] = {"lobbyists": [], "clients": []}
+    for listing, found in ids.items():
+        shown: list[str] = []
+        while (name := f"search/{listing}_{len(shown) + 1:03}") in files:
+            body, as_at = take(files, name)
+            counted, drawn = _pages.search(body, listing)
+            shown.append(counted)
+            page_no: int = len(shown)
+            rows["search"].append((listing, page_no, counted, as_at))
+            for r in drawn:
+                found.append(r.id)
+                if listing == "lobbyists":
+                    rows["search_lobbyists"].append(
+                        (page_no, r.row_no, r.name, r.deactivated, r.id, as_at)
+                    )
+                else:
+                    rows["search_clients"].append(
+                        (page_no, r.row_no, r.name, r.funded_by, r.id, as_at)
+                    )
+        _pages.chained(f"search {listing}", shown)
+
+    rows |= lobbyists(ids["lobbyists"], files)
+    for i in ids["clients"]:
+        if f"withheld/{i}" in files:
+            body, as_at = take(files, f"withheld/{i}")
+            rows["client_profile_withheld"].append((i, body.decode(), as_at))
+            continue
+        body, as_at = take(files, f"clients/{i}")
+        client: _pages.ClientPage = _pages.client(body)
+        rows["client_profile"].append((i, client.name, client.funded_by, client.notes, as_at))
+        for list_no, (quarter, drawn_list) in enumerate(client.quarters):
+            _pages.chained(f"client {i} {quarter}", [drawn_list.displaying])
+            rows["client_profile_quarters"].append(
+                (i, list_no, quarter, drawn_list.displaying, due(quarter), as_at)
+            )
+            for c in drawn_list.clients:
+                rows["client_profile_lobbyists"].append(
+                    (i, list_no, c.row_no, c.client, due(quarter), as_at)
+                )
+
+    built: dict[Table, pl.DataFrame] = csvs(bulk)
+    for table_name, columns in COLUMNS.items():
+        frame: pl.DataFrame = pl.DataFrame(
+            rows[table_name],
+            schema=[(c, DTYPES.get(c, pl.String())) for c in (*columns, "as_at")],
+            orient="row",
+        )
+        if "effective" not in columns:
+            frame = frame.insert_column(-1, frame.get_column("as_at").dt.date().alias("effective"))
+        built[table_name] = frame
+    built |= accounts(
+        {k.removeprefix("accounts/"): files.pop(k) for k in [*files] if k.startswith("accounts/")}
+    )
+    if files:
+        raise ValueError(f"{into}: {len(files)} files no list reaches, e.g. {[*files][:3]}")
+    return built
 
 
 def land(run: Run) -> dict[Table, int]:
@@ -572,10 +414,7 @@ def land(run: Run) -> dict[Table, int]:
 
 
 def migrated() -> None:
-    """Raise a ``ValueError`` unless the lake holds every table ``land`` writes (V28).
-
-    Checked before a crawl of half an hour, which could not land otherwise.
-    """
+    """Raise a ``ValueError`` unless the lake has V28, without which a crawl could not land."""
     with open_lake("read") as con:
-        if missing := set(KEYS) - set(tables(con, "raw", "orcl.rcl")):
-            raise ValueError(f"lake.raw.orcl.rcl lacks {sorted(missing)}: run `just migrate`")
+        if "accounts_media" not in tables(con, "raw", "orcl.rcl"):
+            raise ValueError("lake.raw.orcl.rcl is missing: run `just migrate`")
