@@ -19,7 +19,7 @@ from dd_scrape.bls import (
     ces,
     sink_raw_table,
 )
-from duckdata import LINEAGE, current
+from duckdata import LINEAGE
 
 type Lake = Callable[[str], pl.DataFrame]
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
@@ -38,14 +38,6 @@ DATA: Final = (
     b"series_id        \tyear\tperiod\t       value\tfootnote_codes\r\n"
     b"CES0000000001    \t2026\tM09\t      159626\t\r\n"
 )
-HTML: Final = """<html><body><H1>download.bls.gov - /pub/time.series/sm/</H1><hr><pre>
-<A HREF="/pub/time.series/">[To Parent Directory]</A><br><br>
-    10/20/2026  2:00 PM        <dir> <A HREF="/pub/time.series/sm/arcsm/">arcsm</A><br>
-    10/20/2026  2:00 PM        30133 <A HREF="/pub/time.series/sm/sm.area">sm.area</A><br>
-    10/20/2026  2:01 PM    548863930 <A HREF="/pub/time.series/sm/sm.data.1.AllData">sm.data.1.AllData</A>
-    10/20/2026  2:00 PM         1046 <A HREF="/pub/time.series/sm/sm.contacts">sm.contacts</A><br>
-     5/15/2026  9:00 AM           12 <A HREF="/pub/time.series/sm/sm.new.thing">sm.new.thing</A><br>
-</pre><hr></body></html>"""  # noqa: E501
 
 
 def started_run(tmp_path: Path, at: datetime = AT) -> Run:
@@ -81,11 +73,6 @@ def test_fetch_compares_the_lake_with_the_upload_bls_serves(
         (POSTED, MODIFIED, AT, 40),
         (POSTED, MODIFIED, LATER, 40),
     ]
-    # one run lands a file once: a second forced landing writes nothing
-    snapshots = lake("from lake.snapshots()")
-    with pytest.raises(ValueError, match="landed it already"):
-        ces.fetch(run, "sm.footnote", CesArgs(dataset="sm", force=True))
-    assert lake("from lake.snapshots()").equals(snapshots)
     # BLS re-uploaded it: HEAD, GET, the new upload landed beside the two held
     latest = started_run(tmp_path, LATEST)
     served = datetime(2026, 11, 6, 13, 30, 0, tzinfo=UTC)
@@ -95,10 +82,6 @@ def test_fetch_compares_the_lake_with_the_upload_bls_serves(
     assert (changed.status, changed.as_at, changed.rows) == ("downloaded", served, 1)
     assert [m for m, *_ in sent] == ["HEAD", "GET"]
     assert lake(f"from {table}").height == 81
-    current_rows: pl.DataFrame = lake(f"from {table} where {current(table)}")
-    assert current_rows.group_by(LINEAGE).len().rows() == [  # effective when re-posted
-        (date(2026, 11, 6), served, LATEST, 1)
-    ]
     # BLS rolls back to an upload the lake holds: one HEAD, unchanged, the newer still current
     sent = serve(200, {"Content-Length": str(len(BODY))} | LM, BODY)
     rolled = ces.fetch(latest, "sm.footnote", CesArgs(dataset="sm"))

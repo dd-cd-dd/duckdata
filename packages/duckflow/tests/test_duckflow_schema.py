@@ -12,8 +12,6 @@ import duckdb
 import pytest
 from dbos import DBOS
 
-INCUBATOR: Final = Path(__file__).resolve().parents[3] / "incubator"
-
 OBJECTS: Final = """
     select 'relation', relname::text, relkind::text
     from pg_class where relnamespace = 'dbos'::regnamespace
@@ -47,34 +45,17 @@ OBJECTS: Final = """
 """Every object of schema ``dbos`` as (kind, name, definition), in Postgres's own words."""
 
 
-@pytest.fixture(scope="session")
-def template(database: Callable[[str], str], tmp_path_factory: pytest.TempPathFactory) -> str:
-    """A catalog database holding a hatched lake and V29's schema, which ``catalog`` copies.
-
-    Applied as ``incubate`` applies every migration (one ``execute`` of the whole file on the
-    connection ``egg.sql`` attached the lake on), but V29 alone: it needs nothing of V1 to V28,
-    which ``hatched`` takes most of a minute over.
-    """
-    name: str = database("template1")
-    root: Path = tmp_path_factory.mktemp("hatched")
-    (root / "duckdata").mkdir()
-    with pytest.MonkeyPatch.context() as mp, duckdb.connect() as con:
-        mp.chdir(root)
-        mp.setenv("PGDATABASE", name)
-        for migration in ("egg.sql", "V29__dbos_system_tables.sql"):
-            con.execute((INCUBATOR / migration).read_text(encoding="utf-8"))
-    return name
-
-
 @pytest.fixture
-def catalog(monkeypatch: pytest.MonkeyPatch, database: Callable[[str], str], template: str) -> str:
-    """A copy of ``template`` of the test's own, with ``PGDATABASE`` naming it."""
-    name: str = database(template)
+def catalog(
+    monkeypatch: pytest.MonkeyPatch, database: Callable[[str], str], hatched: tuple[Path, str]
+) -> str:
+    """A copy of the migrated lake's catalog of the test's own, with ``PGDATABASE`` naming it."""
+    name: str = database(hatched[1])
     monkeypatch.setenv("PGDATABASE", name)
     return name
 
 
-def test_v26_makes_the_schema_dbos_makes(catalog: str, database: Callable[[str], str]) -> None:
+def test_v29_makes_the_schema_dbos_makes(catalog: str, database: Callable[[str], str]) -> None:
     """A dbos release that changes its schema fails here until a new migration catches up."""
     reference: str = database("template1")
     DBOS.migrate(f"postgresql:///{reference}")

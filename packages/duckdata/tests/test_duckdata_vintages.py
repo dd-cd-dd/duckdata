@@ -55,14 +55,14 @@ def test_current_reads_one_landing_per_file_latest_as_at_then_latest_run() -> No
 
         ts: str = "lake.raw.ffiec.hmda.ts"
         assert isinstance(pinned, int)
-        assert read(ts, current(ts, version=pinned)) == [
+        pinned_rows = read(ts, current(ts, version=pinned))
+        assert pinned_rows == [
             ("f1", "new"),
             ("f2", "forced"),
             ("f3", "latest"),
             ("f4", "page 1"),
             ("f4", "page 2"),
         ]
-        pinned_rows = read(ts, current(ts, version=pinned))
         assert read(f"{ts} at (version => {pinned})", current(ts, version=pinned)) == pinned_rows
         # at the latest snapshot f1 has a newer landing; narrowed to f1 only its rows are read
         assert read(ts, current(ts))[0] == ("f1", "newest")

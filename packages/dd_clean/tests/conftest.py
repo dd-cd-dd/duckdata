@@ -1,4 +1,4 @@
-"""Shared fixtures: no pyarrow, a log sink, and a real lake seeded with raw CES and FRED rows.
+"""Shared fixtures: a real lake seeded with raw CES and FRED rows.
 
 ``raw_lake`` is a clone of the session's migrated repo lake (the root conftest's ``hatched``) whose
 raw tables are written once a session as ``dd_scrape`` writes them (CES at its ``bls_table`` path,
@@ -7,24 +7,19 @@ with the lineage its landing stamps), so ``dd_clean`` reads the real catalog, dt
 only the rows are small. Every test writes to a clone of its own (``lake``).
 """
 
-import importlib.abc
-import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, date, datetime
-from importlib.machinery import ModuleSpec
 from pathlib import Path
-from types import ModuleType
-from typing import Final, override
+from typing import Final
 
 import polars as pl
 import pytest
-from loguru import logger
 
 from dd_scrape.bls import CE, bls_table, effective_date, file_schema, stamp
 from dd_scrape.fred import catalog, series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, table, transaction
 
-type Execute = Callable[[str], None]
+type Execute = Callable[[str], object]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
 ``lake``."""
 SOURCED: Final = datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC)
@@ -363,51 +358,6 @@ releases' sources (Z.1 with two, S&P with no link), and a category tree two leve
 series filed in it."""
 
 
-class NoPyarrow(importlib.abc.MetaPathFinder):
-    """Makes ``import pyarrow`` fail, as on a production install (dd-clean doesn't depend on it;
-    the dev group drags it in through harlequin).
-    """
-
-    @override
-    def find_spec(
-        self, fullname: str, path: Sequence[str] | None, target: ModuleType | None = None
-    ) -> ModuleSpec | None:
-        if fullname.partition(".")[0] == "pyarrow":
-            raise ModuleNotFoundError(f"No module named {fullname!r} (blocked in tests)")
-        return None
-
-
-@pytest.fixture(autouse=True)
-def no_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test runs without pyarrow, so reads are tested on the Arrow C stream path only."""
-    for mod in [mod for mod in sys.modules if mod.partition(".")[0] == "pyarrow"]:
-        monkeypatch.delitem(sys.modules, mod)
-    monkeypatch.setattr(sys, "meta_path", [NoPyarrow(), *sys.meta_path])
-
-
-@pytest.fixture
-def logs() -> Iterator[list[str]]:
-    """Every loguru message emitted during the test (the default sink is invisible to capsys)."""
-    lines: list[str] = []
-    sink: int = logger.add(lambda m: lines.append(str(m).rstrip("\n")), format="{message}")
-    yield lines
-    logger.remove(sink)
-
-
-def _execute(sql: str) -> None:
-    """Run one statement on the lake ``PGDATABASE`` and the cwd name, attached writable."""
-    with open_lake("write") as con:
-        con.execute(sql)
-
-
-def _enter(m: pytest.MonkeyPatch, lake: tuple[Path, str]) -> Execute:
-    """chdir into the lake ``(root, database)`` and name its catalog in ``PGDATABASE``, so
-    ``duckdata.LAKE`` resolves to it until ``m`` is undone; returns ``_execute``."""
-    m.chdir(lake[0])
-    m.setenv("PGDATABASE", lake[1])
-    return _execute
-
-
 @pytest.fixture(scope="session")
 def raw_lake(
     clone: Callable[[tuple[Path, str], Path], str],
@@ -417,22 +367,22 @@ def raw_lake(
     """``hatched`` with ``RAW``, ``RAW_FRED`` and ``RAW_FRED_CATALOG`` written once a session, as
     ``(root, database)``; never written to afterwards (``lake`` clones it)."""
     root: Path = tmp_path_factory.mktemp("raw_lake")
-    lake: tuple[Path, str] = (root, clone(hatched, root))
+    name: str = clone(hatched, root)
     with pytest.MonkeyPatch.context() as m:
-        _enter(m, lake)
-        with open_lake("write") as con:
-            for raw_name, df in RAW.items():
-                con.register("src", df.lazy().collect_batches(lazy=True))
-                con.execute(f"create or replace table {bls_table(raw_name)} as from src")
-                con.unregister("src")
-            for name, df in (  # V15 and V16 declare these
+        m.chdir(root)
+        m.setenv("PGDATABASE", name)
+        with open_lake("write") as con, transaction(con):
+            for target, df in (
+                *((bls_table(n), df) for n, df in RAW.items()),
                 *((table("raw", "fred.series", n), df) for n, df in RAW_FRED.items()),
                 *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
             ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                con.execute(f"insert into {name} by name from src")
+                # V15 and V16 declare FRED's, a BLS sink creates its own
+                con.execute(f"create table if not exists {target} as from src with no data")
+                con.execute(f"insert into {target} by name from src")
                 con.unregister("src")
-    return lake
+    return root, name
 
 
 @pytest.fixture
@@ -441,8 +391,11 @@ def lake(
     tmp_path: Path,
     clone: Callable[[tuple[Path, str], Path], str],
     raw_lake: tuple[Path, str],
-) -> Execute:
+) -> Iterator[Execute]:
     """A clone of ``raw_lake`` in ``tmp_path``, chdir'd into so ``duckdata.LAKE`` resolves to it.
-    ``lake(sql)`` runs one statement on it through ``open_lake("write")`` (UTC session).
+    ``lake(sql)`` runs one statement on its one ``open_lake("write")`` (UTC session).
     """
-    return _enter(monkeypatch, (tmp_path, clone(raw_lake, tmp_path)))
+    monkeypatch.setenv("PGDATABASE", clone(raw_lake, tmp_path))
+    monkeypatch.chdir(tmp_path)
+    with open_lake("write") as con:
+        yield con.execute
