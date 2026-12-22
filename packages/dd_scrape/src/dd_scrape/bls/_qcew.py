@@ -3,9 +3,9 @@
 Not a ``time.series`` database: BLS retired ``time.series/en/`` (404), so its names, URLs and sink
 are its own. From 1990, one ``<year>_qtrly_singlefile`` and one ``<year>_annual_singlefile`` per
 year, each that year's superset. The yearly files of one kind share one lake table partitioned by
-``filename`` (declared by ``incubator/V5__raw_bls_qcew.sql``); a fetch replaces only that file's
-partition. Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as
-published. Opt-in: not in the CLI's default ``--db``. See
+``filename`` (declared by ``incubator/V5__raw_bls_qcew.sql``); a fetch adds to that file's partition
+the quarters of the upload it lacks, deleting nothing. Suppression is ``disclosure_code = "N"`` with
+every measure written as ``0``, kept as published. Opt-in: not in the CLI's default ``--db``. See
 ``docs/sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md``.
 """
 
@@ -33,7 +33,7 @@ from dd_scrape.bls._common import (
     store_raw,
     unzipped,
 )
-from duckdata import AS_AT_DATE, open_lake, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, transaction
 
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS
@@ -347,55 +347,65 @@ def qcew_table(name: str) -> str:
     ``qcew.1990_annual_singlefile`` -> ``lake.raw.bls.qcew.annual_singlefile``. A title keeps its
     own, ``bls_table(name)``: ``qcew.area_titles`` -> ``lake.raw.bls.qcew.area_titles``. All
     seven are declared, each partitioned by ``filename``, by ``incubator/V5__raw_bls_qcew.sql``, so
-    a file's rows are a partition of their own, which ``replace_file_partition`` replaces. A name
+    a file's rows, every upload of it ``sink_file`` landed, are a partition of their own. A name
     that is not a QCEW file is a ``ValueError``.
     """
     file_schema(name)
     return bls_table(name if name in QCEW_SCHEMAS else f"qcew.{name.partition('_')[2]}")
 
 
-def file_rows(name: str, qtr: Qtr | None) -> tuple[str, list[str]]:
-    """The SQL predicate and parameters for the rows of ``name`` in ``qcew_table(name)``.
+def quarter_of(name: str, qtr: Qtr | None) -> str:
+    """The SQL expression of a row's quarter in ``qcew_table(name)``: ``qtr``, ``''`` for a title.
 
-    Its whole ``filename`` partition, or one quarter of it when ``qtr`` is given. The one gate a
-    quarter passes before the lake or the network: a quarter of anything but a
+    The one gate a quarter passes before the lake or the network: a quarter of anything but a
     ``qcew.<year>_qtrly_singlefile`` (a title, an annual file whose ``qtr`` is ``A``) is a
     ``ValueError``, as is a name that is not a QCEW file (``file_schema``).
     """
-    if qtr is None or file_schema(name) is QCEW_QTRLY_SCHEMA:
-        return (
-            f"{FILENAME} = ?" if qtr is None else f"{FILENAME} = ? and qtr = ?",
-            [name] if qtr is None else [name, qtr],
-        )
-    raise ValueError(f"{name}: a quarter ({qtr}) is only of a qcew.<year>_qtrly_singlefile")
+    if qtr is not None and file_schema(name) is not QCEW_QTRLY_SCHEMA:
+        raise ValueError(f"{name}: a quarter ({qtr}) is only of a qcew.<year>_qtrly_singlefile")
+    return "''" if name in QCEW_SCHEMAS else "qtr"
 
 
-def replace_file_partition(
-    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, qtr: Qtr | None = None
+def sink_file(
+    name: str,
+    src: Path,
+    *,
+    as_at: datetime,
+    sourced_at: datetime,
+    qtr: Qtr | None = None,
+    force: bool = False,
 ) -> int:
-    """Replace the rows of ``name`` (or of its quarter ``qtr``) in ``qcew_table(name)``.
+    """Land the quarters of the upload ``src`` of ``name`` that ``qcew_table(name)`` lacks; count.
 
-    Returns the count. The table is shared by every yearly file of a kind (a title has its own)
-    and is never created here: ``incubator/V5__raw_bls_qcew.sql`` partitions it by ``filename``,
-    so a whole file's ``delete`` drops whole parquet files and rewrites no rows. With ``qtr`` the
-    file is read whole (it is the year's) but only the rows of that quarter are deleted and
-    replaced, the rows the partition holds of other quarters untouched; a quarter the file has no
-    rows of (not yet published) is a ``ValueError`` before any write. The file's quarters the
-    partition holds no row of are inserted with it and counted, so after any sink the partition
-    holds every quarter of the upload sunk: one whose rows all carry one ``dd_as_at_date`` is
-    that upload whole, which is what ``fetch`` reads ``partition_as_at`` for (a quarter sunk into
-    an empty partition would otherwise pass for the whole file). The rows are cast, then
-    ``stamp`` appends the three lineage columns: ``effective_date(name, as_at)`` (per row from
-    ``year`` and ``qtr`` for a data file, the UTC date of ``as_at`` for a title), ``as_at`` (the
-    zip's or the CSV's ``Last-Modified``) and ``sourced_at`` (the run's start); a naive stamp is
-    its ``ValueError``, before the lake is attached. A bad token, or a ``qtr`` the file's kind
-    does not publish, raises when DuckDB pulls the stream instead of becoming null. Commits only
-    when the insert's count equals an independent count, because an Arrow stream can be read only
-    once and a short one would otherwise commit. A cast failure or a mismatch rolls back. The lake
-    (``duckdata.LAKE``) must be migrated through V5, else the ``delete`` is a
+    Nothing is deleted: a quarter (a title or an annual file is one quarter) lands beside the
+    uploads of it the partition holds, and readers take, per ``filename``, ``year`` and ``qtr``,
+    the current one (``duckdata.current``: the latest ``dd_as_at_date``, then the latest
+    ``dd_sourced_at``). A data file with a row of another year than its name's is a
+    ``ValueError`` before the lake is opened: a period's read narrows ``current`` by ``year``
+    alone, so that row would be read beside its year's own file. The table is shared by every
+    yearly file of a kind (a title has its own) and is never created here:
+    ``incubator/V5__raw_bls_qcew.sql`` partitions it by ``filename``. The sink's transaction is
+    exclusive (``duckdata.exclusive``: of two landings in the table at once, one fails its
+    commit). Which quarters of the upload land, read in that transaction: those the partition
+    holds no row of this upload (``as_at``) of, or with ``force`` every one; with ``qtr`` only
+    that quarter (a quarter the file has no rows of, not yet published, is a ``ValueError``
+    before any write) and those of the file's quarters the partition holds no row of at all, so
+    a quarter is never held short of the upload its file was sunk from. A quarter this run
+    (``sourced_at``) landed already from this upload is left out even with ``force``, so a file
+    named by ``--year`` and ``--quarter`` in one run lands once; one it landed from another
+    upload (BLS re-posted mid-run) is a ``ValueError`` that writes nothing, since two landings of
+    one run would read as one. No quarter to land writes nothing and returns 0. The rows are
+    cast, then ``stamp`` appends the three lineage columns: ``effective_date(name, as_at)`` (per
+    row from ``year`` and ``qtr`` for a data file, the UTC date of ``as_at`` for a title),
+    ``as_at`` (the zip's or the CSV's ``Last-Modified``) and ``sourced_at`` (the run's start); a
+    naive stamp is its ``ValueError``, before the lake is attached. A bad token, or a ``qtr`` the
+    file's kind does not publish, raises when DuckDB pulls the stream instead of becoming null.
+    Commits only when the insert's count equals an independent count, because an Arrow stream
+    can be read only once and a short one would otherwise commit. A cast failure or a mismatch
+    rolls back. The lake (``duckdata.LAKE``) must be migrated through V5, else the lookup is a
     ``duckdb.CatalogException``.
     """
-    where, params = file_rows(name, qtr)
+    quarter_sql: str = quarter_of(name, qtr)
     table: str = qcew_table(name)
     schema: pl.Schema = file_schema(name)
     lf: pl.LazyFrame = pl.scan_csv(
@@ -408,18 +418,25 @@ def replace_file_partition(
     )
     if (got := lf.collect_schema().names()) != schema.names():
         raise ValueError(f"{name}: columns {got} != expected {schema.names()}")
-    if not isinstance(rows := lf.select(pl.len()).collect().item(), int):
-        raise TypeError(f"{name}: counting the file's rows gave {rows!r}")
-    quarter: pl.Expr = pl.col("qtr").str.strip_chars()
-    per_quarter: dict[str, int] = (
-        {}
-        if qtr is None
-        else {
-            q: n
-            for q, n in lf.group_by(quarter).len().collect().rows()
-            if isinstance(q, str) and isinstance(n, int)
-        }
-    )
+    title: bool = name in QCEW_SCHEMAS
+    quarter: pl.Expr = pl.lit("") if title else pl.col("qtr").str.strip_chars()
+    # a data file's rows are all of its name's year: the file key's ``year`` stands for the file
+    year: str = "" if title else name.removeprefix("qcew.").partition("_")[0]
+    per_quarter: dict[str, int] = {}
+    for q, y, n in (
+        lf.group_by(
+            quarter.alias("q"),
+            (pl.lit("") if title else pl.col("year").str.strip_chars()).alias("y"),
+        )
+        .len()
+        .collect()
+        .rows()
+    ):
+        match q, y, n:
+            case str(), str(), int() if y == year:
+                per_quarter[q] = per_quarter.get(q, 0) + n
+            case _:
+                raise ValueError(f"{name}: {n} rows of year {y!r} quarter {q!r}, not of {year}")
     if qtr is not None and qtr not in per_quarter:
         raise ValueError(f"{name}: no rows of quarter {qtr}")
     exprs: list[pl.Expr] = []
@@ -439,86 +456,107 @@ def replace_file_partition(
             sourced_at=sourced_at,
         )
 
-    frame: pl.LazyFrame = stamped(lf)  # a naive stamp raises here, before the lake
+    stamped(lf)  # a naive stamp raises here, before the lake
     with open_lake("write") as con, transaction(con):
-        if qtr is not None:
-            # read in the sink's own transaction: what it adds is what the partition lacks now
-            held: set[object] = {
-                q
-                for (q,) in con.execute(
-                    f"select distinct qtr from {table} where {FILENAME} = ?",  # noqa: S608
-                    [name],
-                ).fetchall()
-            }
-            sunk: list[str] = sorted(q for q in per_quarter if q == qtr or q not in held)
-            frame, rows = stamped(lf.filter(quarter.is_in(sunk))), sum(per_quarter[q] for q in sunk)
-        con.register("bls_src", frame.collect_batches(engine="streaming", lazy=True))
-        con.execute(f"delete from {table} where {where}", params)  # noqa: S608
+        exclusive(con, table)
+        # per quarter held: (a row of this upload, a row of this run, a row of this run's other)
+        held: dict[str, tuple[bool, bool, bool]] = {}
+        for row in con.execute(
+            f"select {quarter_sql}, bool_or({AS_AT_DATE} = $as_at), "  # noqa: S608
+            f"bool_or({SOURCED_AT} = $run and {AS_AT_DATE} = $as_at), "
+            f"bool_or({SOURCED_AT} = $run and {AS_AT_DATE} <> $as_at) "
+            f"from {table} where {FILENAME} = $name group by all",
+            {"as_at": as_at, "run": sourced_at, "name": name},
+        ).fetchall():
+            match row:
+                case (str(q), bool(upload), bool(ran), bool(ran_other)):
+                    held[q] = (upload, ran, ran_other)
+                case got:
+                    raise ValueError(f"{name}: the lake answered {got!r} for its quarters")
+        sunk: list[str] = []
+        for q in sorted(per_quarter):
+            upload, ran, ran_other = held.get(q, (False, False, False))
+            if (qtr is None or q == qtr or q not in held) and (force or not upload) and not ran:
+                if ran_other:
+                    raise ValueError(
+                        f"{name}: the run of {sourced_at} landed quarter {q!r} from another upload"
+                    )
+                sunk.append(q)
+        if not sunk:
+            return 0
+        rows: int = sum(per_quarter[q] for q in sunk)
+        con.register(
+            "bls_src",
+            stamped(lf.filter(quarter.is_in(sunk))).collect_batches(engine="streaming", lazy=True),
+        )
         wrote: list[tuple[object, ...]] = con.execute(
             f"insert into {table} by name from bls_src"
         ).fetchall()
-        # raising inside the transaction rolls back the delete too
+        # raising inside the transaction rolls it back
         if wrote != [(rows,)]:
             raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
     return rows
 
 
-def partition_as_at(name: str, qtr: Qtr | None = None) -> datetime | None:
-    """The one ``dd_as_at_date`` of ``name``'s partition, or of its quarter ``qtr``.
+def held_uploads(name: str) -> dict[str, frozenset[datetime]]:
+    """The ``dd_as_at_date`` of every upload of ``name`` its partition holds, per quarter.
 
-    ``None`` if never sunk, or if its rows came from several uploads. One sink writes a whole
-    file, or whole quarters of one, from one upload, so a file sunk whole has one stamp and so
-    has each quarter; but a file some quarter of which was later re-sunk from a newer upload
-    (``fetch --quarter``) has two, and then no one upload is what the lake holds, which ``fetch``
-    must treat as changed. One stamp does mean the whole of that upload: a quarter's sink also
-    adds every quarter of its file the partition lacks (``replace_file_partition``), so no sink
-    leaves a partition of one upload short of a quarter. Read as ``epoch_us``, as in
-    ``_common.raw_table_as_at``.
+    Keyed by ``qtr`` (``''`` for a title, whose file is one quarter); empty if never sunk. A sink
+    lands an upload's quarters (``sink_file``), so a quarter holds a stamp once some sink landed
+    it from that upload. Read as ``epoch_us``, as in ``_common.raw_table_uploads``.
     """
-    where, params = file_rows(name, qtr)
-    table: str = qcew_table(name)
+    quarter_sql: str = quarter_of(name, None)
+    held: dict[str, set[datetime]] = {}
     with open_lake("read") as con:
-        match con.execute(
-            f"select epoch_us(min({AS_AT_DATE})), epoch_us(max({AS_AT_DATE})) "  # noqa: S608
-            f"from {table} where {where}",
-            params,
+        for row in con.execute(
+            f"select distinct {quarter_sql}, epoch_us({AS_AT_DATE}) from {qcew_table(name)} "  # noqa: S608
+            f"where {FILENAME} = ?",
+            [name],
         ).fetchall():
-            case [(int(first), int(last))]:
-                return (
-                    datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=last)
-                    if first == last
-                    else None
-                )
-            case [(None, None)]:
-                return None
-            case got:
-                raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")
+            match row:
+                case (str(q), int(us)):
+                    held.setdefault(q, set()).add(
+                        datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
+                    )
+                case got:
+                    raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")
+    return {q: frozenset(stamps) for q, stamps in held.items()}
 
 
 def fetch(run: Run, name: str, args: QcewArgs) -> FetchResult:
-    """Download ``name`` and replace its partition, unless the lake holds the upload BLS serves.
+    """Download ``name`` and land the quarters of it the lake lacks, unless it lacks none.
 
-    With ``args.qtr`` only that quarter's rows of the partition are compared and replaced: the
-    whole yearly zip is still downloaded (there is no smaller one) and ``rows`` counts that
-    quarter's, plus those of the file's quarters the partition held no row of, which the sink
-    adds. Equality, not "newer": a file BLS rolled back is re-sunk too, and the two stamps are
-    the same ``Last-Modified`` header of the same URL. ``args.force`` skips the lookup and the
-    HEAD. The sink is one transaction, so a run that died needs no resuming, only rerunning.
+    ``unchanged`` (one HEAD, nothing downloaded or written) when every quarter the partition
+    holds (with ``args.qtr``, that quarter) holds rows of the upload BLS serves, its
+    ``Last-Modified`` being the latest stamp held or an older one; the two stamps are the same
+    header of the same URL. Else the zip is downloaded whole (there is no smaller one) and
+    ``sink_file`` lands what the partition lacks of it: ``rows`` counts those, which is 0 when the
+    only quarters lacking the upload are ones it no longer has. ``args.force`` skips the lookup
+    and the HEAD and lands every quarter of the upload again (with ``args.qtr``, that one), a
+    second copy that readers then take. The sink is one transaction, so a run that died needs no
+    resuming, only rerunning.
     """
-    file_rows(name, args.qtr)  # a quarter of a title or an annual file fails before any request
+    quarter_of(name, args.qtr)  # a quarter of a title or an annual file fails before any request
     table: str = qcew_table(name)
-    if not args.force and (held := partition_as_at(name, args.qtr)) is not None:
+    if not args.force and (held := held_uploads(name)):
         _, served = head(name)
-        if served == held:
-            return FetchResult(name, "unchanged", held, 0, 0, table)
+        if all(
+            served in stamps for q, stamps in held.items() if args.qtr is None or q == args.qtr
+        ) and (args.qtr is None or args.qtr in held):
+            return FetchResult(name, "unchanged", served, 0, 0, table)
     raw: RawFile = download(name, run)
     return FetchResult(
         name,
         "downloaded",
         raw.as_at,
         raw.path.stat().st_size,
-        replace_file_partition(
-            name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at, qtr=args.qtr
+        sink_file(
+            name,
+            raw.path,
+            as_at=raw.as_at,
+            sourced_at=run.sourced_at,
+            qtr=args.qtr,
+            force=args.force,
         ),
         table,
     )

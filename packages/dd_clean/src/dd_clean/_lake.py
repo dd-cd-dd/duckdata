@@ -16,6 +16,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
+from duckdata import current
+
 type LakeFrame = nw.LazyFrame[duckdb.DuckDBPyRelation]
 type Columns = Mapping[str, nw.dtypes.DType]
 """A table's columns in order, each with its narwhals dtype: any ``nw.Schema``, and any closed
@@ -82,17 +84,18 @@ def scan[S: Columns, F: LakeFrame, D: pl.DataFrame](
 ) -> F:
     """``table`` as a lazy frame of its columns; ``ValueError`` unless the lake's are its schema.
 
-    Only the catalog is read. ``version`` is the lake snapshot (``dd_clean._polars.snapshot``) the
-    frame reads ``table`` at, its latest unless given, so that several scans see one state of the
-    lake whatever another process commits between them. ``con`` must come from
+    Only the catalog is read. A raw table with vintages is its current rows, the landing of each
+    file that ``duckdata.current`` picks; any other table whole. ``version`` is the lake snapshot
+    (``dd_clean._polars.snapshot``) the frame reads ``table`` at, its latest unless given, so that
+    several scans see one state of the lake whatever another process commits between them.
+    ``con`` must come from
     ``duckdata.open_lake``: its UTC session is what makes ``timestamptz`` columns (the lineage
     stamps ``dd_as_at_date`` and ``dd_sourced_at``) read as ``Datetime("us", "UTC")`` on every
     machine.
     """
+    at: str = "" if version == "latest" else f" at (version => {version:d})"
     lf: LakeFrame = nw.from_native(
-        con.table(table.name)
-        if version == "latest"
-        else con.sql(f"from {table.name} at (version => {version:d})")
+        con.sql(f"from {table.name}{at} where {current(table.name, version=version)}")
     )
     if not table.holds(lf):
         got: nw.Schema = lf.collect_schema()

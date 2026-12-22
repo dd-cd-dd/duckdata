@@ -75,7 +75,7 @@ Flat tables keyed `series_id` first: the release that carried each series over e
 One row per value an observation has held: `series_id`, `date` (the period), `realtime_start` (the vintage the value was published in) and `value`. A revised observation has one row per revision; the current value is the row of the latest vintage. 9,697,465 rows for the 4,904 series, 1 to 331 per date (2026-12-10).
 
 ### Raw Data: `duckdata.raw.fred.series.series`
-One row per version of a series' metadata (title, units, seasonal adjustment, notes), each with the interval it held over, `realtime_start` to `realtime_end`; the current one ends `9999-12-31`.
+One row per version of a series' metadata (title, units, seasonal adjustment, notes) per pull of the series, each with the interval it held over, `realtime_start` to `realtime_end`; the current one ends `9999-12-31`.
 
 ### Raw Data: `duckdata.raw.fred.series.release`, `tags`
 The release that carried the series over each interval, and the series' tags today; the tag of group `cc` is its licence class.

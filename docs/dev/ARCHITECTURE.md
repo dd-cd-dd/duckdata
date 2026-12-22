@@ -200,7 +200,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 | Order | Column | DuckDB type | polars dtype | Grain |
 |---|---|---|---|---|
 | 1 | `dd_effective_date` | `date` | `pl.Date` | per row |
-| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per source file: per table, or per `filename` partition where files share a table; per value version in `data.fred.series.observations`; per series (the max over its observations) in `data.fred.series.series`; per raw response its row states in the other FRED series metadata tables (the later of two in `_sources`) |
+| 2 | `dd_as_at_date` | `timestamptz` | `pl.Datetime("us", "UTC")` | per upload of a source file: of a table, or of a `filename` partition where files share a table; per value version in `data.fred.series.observations`; per series (the max over its observations) in `data.fred.series.series`; per raw response its row states in the other FRED series metadata tables (the later of two in `_sources`) |
 | 3 | `dd_sourced_at` | `timestamptz` | `pl.Datetime("us", "UTC")` | per run that actually downloaded the rows |
 
 - **`dd_effective_date`**: according to the source, when the datapoint was meant to be available.
@@ -227,11 +227,11 @@ appends the columns (`stamp`) are in `dd_scrape._lineage`. Every sink calls `sta
 else spells the strings.
 
 Never null is a constraint, not a convention. Tables declared in a migration (every data table,
-and the raw tables partitioned by `filename`) declare the three `not null`. Tables the sink creates with
-`create or replace table ... as` (one raw table per BLS `time.series` file or OEWS workbook) get
+and the raw tables partitioned by `filename`) declare the three `not null`. A table its first sink
+creates with `create table ... as` (one raw table per BLS `time.series` file or OEWS workbook) gets
 `alter table ... alter column ... set not null` for each of the three in the same transaction,
-straight after the CTAS, on every sink (the constraint does not survive the next replace). A null in any of them fails the sink and rolls it
-back.
+straight after the CTAS; every later sink inserts into it and meets the constraint. A null in any
+of them fails the sink and rolls it back.
 
 ### Effective date
 
@@ -336,33 +336,54 @@ date") are not used.
 
 ### Change detection
 
-Only `dd_as_at_date` takes part. Before downloading a file, `fetch` reads the `dd_as_at_date` the
-lake holds for it and issues one HEAD. If the two are the same instant the file is `unchanged`: no
-download, no sink. It is an equality test, not "newer", so a rolled-back upload is sunk again.
+Only `dd_as_at_date` takes part. Before downloading a file, `fetch` reads the `dd_as_at_date` of
+every upload the lake holds of it and issues one HEAD. If the served `Last-Modified` is one of them
+the file is `unchanged`: no download, no sink. It is a membership test, not "newer": the upload
+served is one the lake holds, the latest or an older one, so a rollback to an upload held lands
+nothing and the newer stays current (see below). `--force` skips the lookup and the HEAD and lands
+the file again: a second copy of the upload, the same `dd_as_at_date` and a later `dd_sourced_at`.
 Where the file's URL is presigned for GET only (a HEAD would be refused), a ranged GET of the
 file's last bytes plays the HEAD's part: one request, the same `Last-Modified`.
 Because the no-period effective date is a pure function of `dd_as_at_date`, a file skipped as
 unchanged can never hold a stale effective date. The cache directory is never consulted.
 
-What "the lake holds for it" means depends on how the file is stored:
+A sink inserts and never deletes: a raw table keeps every upload ("landing") of a file it was
+given, and a reader takes the current one. `duckdata.file_key` says which rows are one file's,
+`duckdata.current` which landing of each is current, and every clean build reads raw through it:
 
-- **One table per file** (the BLS `time.series` files, the OEWS workbooks): the table's
-  `max(dd_as_at_date)`. A sink replaces the table whole, so it holds one value.
-- **One `filename` partition per file** (QCEW, HMDA, Fannie Mae SFLP): the partition's `dd_as_at_date` if it holds
-  exactly one, otherwise nothing, and the file is fetched. A sink replaces the partition whole, so
-  one value means that upload, whole.
-- **Part of a partition** (`dd-scrape bls fetch --quarter`, QCEW only): the sink replaces its
-  quarter's rows and also inserts every quarter of the file the partition holds no row of, so a
-  partition is never one upload short of a quarter; `--quarter` on an empty partition sinks the
-  whole file. A partition whose quarters came from different uploads holds two values, and a
-  whole-file fetch treats it as changed.
+- **The file**: the rows agreeing on its key. One table per file (the BLS `time.series` files, the
+  OEWS workbooks) has the empty key; a `filename` partition per file (QCEW titles, HMDA, Fannie Mae
+  SFLP) the key `filename`; a QCEW singlefile `filename`, `year`, `qtr`, since its quarters land
+  apart (below); FRED's series metadata the series (`id` or `series_id`).
+- **A landing**: the file's rows of one `dd_sourced_at`. A sink refuses a file that already holds
+  rows of its run, so one run lands a file once and no two landings share a stamp. It looks in its
+  own transaction, which `duckdata.exclusive` makes conflict with any other landing in the table
+  ([concurrency.md](concurrency.md)): a run that started in the same second elsewhere, or a FRED
+  `--resume` beside the run it continues, either sees the other's rows or fails its commit. The
+  same lookup lands nothing (0 rows) when another run landed the upload since the fetch looked, so
+  an upload lands twice only under `--force`. A QCEW data file is refused if a row is of another
+  year than its name's, as `year` stands for the file in a period's read.
+- **The current landing**: the one with the latest `dd_as_at_date`, ties (a `--force` copy) to the
+  latest `dd_sourced_at`. A landing's `dd_as_at_date` is its rows' latest, since a FRED pull's
+  pages carry each their own. An older upload landed after a newer one is held but not current.
+- **Part of a partition** (`dd-scrape bls fetch --quarter`, QCEW only): the sink lands that
+  quarter's rows and every quarter of the file the partition holds no row of, so a quarter is never
+  without rows of an upload its file was sunk from. A whole-file fetch is `unchanged` only when
+  every quarter held has rows of the upload served, else it lands the quarters lacking it. A
+  quarter a newer upload no longer has stays current from the older one.
+
+A table holding one landing per file, as every raw table did before these sinks inserted, reads the
+same under `duckdata.current` as without it.
 
 The FRED crawls test nothing before they ask: a run requests its whole plan again. What changed is
-settled at landing: `raw.fred.catalog` is replaced whole, and `raw.fred.series.observations` gains
-only the rows whose value the lake does not hold for their key
-([extraction-patterns.md](extraction-patterns.md#crawling-an-api)). The RCL crawl is the same: its
-pages state no change date, so each run asks for everything and replaces every table but the two
-partitioned by `filename`, whose run files replace their own partitions.
+settled at landing: `raw.fred.catalog` is replaced whole; `raw.fred.series.observations` gains only
+the rows whose value the lake does not hold for their key
+([extraction-patterns.md](extraction-patterns.md#crawling-an-api)); `series`, `release` and `tags`
+gain a series' pull unless they hold one of the same latest `dd_as_at_date` (`--force` lands it
+anyway). The RCL crawl is the same: its pages state no change date, so each run asks for everything
+and replaces every table but the two partitioned by `filename`, whose run files replace their own
+partitions. PEF, RCL and the FRED catalog keep replacing: their stamps are when a response was
+generated, not when a file changed, so equal stamps would never mark an unchanged file.
 
 ## Patterns
 

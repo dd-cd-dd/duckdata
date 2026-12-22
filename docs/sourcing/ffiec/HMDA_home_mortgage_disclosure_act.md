@@ -2,7 +2,7 @@
 
 Index: <https://ffiec.cfpb.gov/data-publication/> (the HMDA Data Publication page; a JavaScript app, so the file URLs are not in its HTML, and the file host has no directory listing).
 
-Raw lake tables: `duckdata.raw.ffiec.hmda.lar` (the 99 public LAR columns) and `duckdata.raw.ffiec.hmda.ts` (the 10 transmittal sheet columns), each plus `filename` and the three [lineage columns](#lineage-columns). One `filename` partition per source file (`hmda.<snapshot|dynamic>_<year>_<lar|ts>`). The clean tables, built from the snapshot partitions only, are the eight of `duckdata.data.ffiec.hmda` ([how they are derived](../../knowledge-base/ffiec/hmda/clean_tables.md), [every column](../../knowledge-base/ffiec/hmda/hmda_clean_data_dictionary.md)).
+Raw lake tables: `duckdata.raw.ffiec.hmda.lar` (the 99 public LAR columns) and `duckdata.raw.ffiec.hmda.ts` (the 10 transmittal sheet columns), each plus `filename` and the three [lineage columns](#lineage-columns). One `filename` partition per source file (`hmda.<snapshot|dynamic>_<year>_<lar|ts>`), which keeps every upload of it fetched; readers take the current one, the rows of the last `dd_sourced_at` holding the latest `dd_as_at_date` ([query](#lineage-columns)). The clean tables, built from the snapshot partitions only, are the eight of `duckdata.data.ffiec.hmda` ([how they are derived](../../knowledge-base/ffiec/hmda/clean_tables.md), [every column](../../knowledge-base/ffiec/hmda/hmda_clean_data_dictionary.md)).
 
 HMDA data is the loan-level record of US mortgage applications and purchased loans that covered institutions report each calendar year under Regulation C. Each filer submits a Loan/Application Register (LAR) and a Transmittal Sheet (TS); the CFPB publishes a privacy-modified public LAR and the TS for the FFIEC as national zip files. We extract the 2018+ schema only, from two of the four national products: the frozen yearly **Snapshot** and the weekly rebuilt **Dynamic** dataset, LAR and TS, pipe-delimited. That is 2018-2025: 32 zips, about 15.4 GB, about 275 million LAR rows, all loaded (observed 2026-12-03). Access is anonymous HTTPS with no account. Snapshot and dynamic rows of one year coexist in a table and are told apart by `filename`. Meaning of the columns, codes, sentinels and comparability caveats: [knowledge base](../../knowledge-base/ffiec/hmda/README.md). Producer overview: [FFIEC](README.md).
 
@@ -23,9 +23,9 @@ File names (`packages/dd_scrape/src/dd_scrape/ffiec/hmda/_files.py`) follow the 
 
 - Discovery (`dd-scrape ffiec hmda discover [--product snapshot|dynamic]`): per product, from 2018, `HEAD` the year's TS then LAR URL and stop at the first year where both are 404.
 - Fetch (`dd-scrape ffiec hmda fetch [names] [--product] [--year] [--cache DIR] [--force]`): explicit names, or every discovered file passing the filters.
-- Change check, unless `--force`: a file whose lake partition exists is re-downloaded only when a `HEAD` shows a `Last-Modified` different from the partition's `dd_as_at_date`.
+- Change check, unless `--force`: a file whose lake partition exists is re-downloaded only when a `HEAD` shows a `Last-Modified` equal to none of the `dd_as_at_date`s of the uploads the partition holds, so a rollback to a held upload lands nothing and the newer upload stays current. `--force` lands a second copy of a held upload (same `dd_as_at_date`, newer `dd_sourced_at`), which readers then take.
 - Download: the zip's single data member is rewrapped, without inflating, as `<cache>/raw/ffiec/hmda/<run start>/<name>_<Last-Modified stamp>.gz`.
-- Sink: after validation (see [Text format](#text-format)), one DuckLake transaction deletes the `filename` partition and inserts the file, committing only if the inserted row count equals the physical line count. A failure leaves the previous partition, skips the file and exits 1.
+- Sink: after validation (see [Text format](#text-format)), one DuckLake transaction inserts the file into its `filename` partition beside the uploads held (nothing is deleted), committing only if the inserted row count equals the physical line count. A partition already holding rows of this run is refused, so a run lands a file at most once. A failure leaves the partition as it was, skips the file and exits 1.
 - The tables are created by the migration `incubator/V6__raw_ffiec_hmda.sql`, never by the sink.
 
 ## Format
@@ -67,13 +67,22 @@ Checks before the lake is opened, each fatal for the file:
 
 ### Lineage columns
 
-The last three columns of both tables, constant within a `filename` partition. Project-wide definitions: [ARCHITECTURE.md](../../dev/ARCHITECTURE.md).
+The last three columns of both tables, constant within one upload of a `filename` partition (its rows of one `dd_sourced_at`). Project-wide definitions: [ARCHITECTURE.md](../../dev/ARCHITECTURE.md). A partition can hold several uploads; to read only the current one, as every clean build does:
+
+```sql
+from duckdata.raw.ffiec.hmda.lar
+where (filename, dd_sourced_at) in (
+    select filename, arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+    from (select filename, dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+          from duckdata.raw.ffiec.hmda.lar group by all)
+    group by all)
+```
 
 | Column | Definition | HMDA value | Example |
 |---|---|---|---|
 | `dd_effective_date` | When the row was meant to be available. Nominal: a late release or a revision never moves it | March 1 of the year after the file's activity year, the annual filing deadline ([12 CFR 1003.5(a)](https://www.consumerfinance.gov/rules-policy/regulations/1003/5/)), derived from the year in the file name. The snapshot and the dynamic file of one year share it | `hmda.snapshot_2025_lar` and `hmda.dynamic_2025_lar`: `2026-03-01` |
 | `dd_as_at_date` | When, according to the source, the data was last modified. A `timestamptz`: change detection compares it to the second | The zip's HTTP `Last-Modified`. An upload time, so an upper bound on when a row last changed, not a revision or publication date: the source restamps files without changing them (see [Quirks](#quirks)) | `hmda.snapshot_2025_lar`: `2026-06-23 13:29:40+00`; `hmda.dynamic_2025_lar`: `2026-11-08 12:00:30+00` |
-| `dd_sourced_at` | When we started to fetch this batch of data | Start of the `dd-scrape ffiec hmda fetch` run that downloaded the file, whole UTC seconds. A file skipped as unchanged keeps it | `2026-11-11 18:00:00+00` |
+| `dd_sourced_at` | When we started to fetch this batch of data | Start of the `dd-scrape ffiec hmda fetch` run that downloaded the file, whole UTC seconds. A file skipped as unchanged gains no rows, so its current upload keeps it | `2026-11-11 18:00:00+00` |
 
 `dd_as_at_date <= dd_sourced_at` on every row. Nothing relates `dd_effective_date` to `dd_as_at_date`: the files are first posted months after March 1 and are re-uploaded for years.
 
@@ -87,7 +96,7 @@ The last three columns of both tables, constant within a `filename` partition. P
 | Case drift in sentinels | 4 `census_tract` values in the 2025 snapshot are `na` / `Na`, not `NA` | Kept verbatim |
 | TS `calendar_quarter` | `4` everywhere except the 2022 files ([TS dictionary](../../knowledge-base/ffiec/hmda/hmda_ts_data_dictionary.md)) | Kept verbatim |
 | `Last-Modified` is upload time | A bulk re-upload set every 2018-2024 snapshot file to 2025-11-21 18:27 GMT while the zip members kept their original timestamps. Whether any rows changed is unverified | A restamp costs one redundant download and moves `dd_as_at_date` (never `dd_effective_date`); accepted. A content change that kept `Last-Modified` would be missed; none known |
-| Other validators unusable | LAR ETags are S3 multipart ETags, not content hashes; `If-None-Match` is ignored (full 200) | Change detection is `HEAD` plus equality on `Last-Modified` |
+| Other validators unusable | LAR ETags are S3 multipart ETags, not content hashes; `If-None-Match` is ignored (full 200) | Change detection is `HEAD` plus `Last-Modified` equal to a held upload's `dd_as_at_date` |
 | Snapshot vs dynamic rows | Different captures of the same filings with different filer sets and row counts ([Sizes](#sizes-and-row-counts)) | Both kept, separate partitions; never union them without filtering on `filename` |
 | TS vs LAR row count | TS `sum(lar_count)` equals the LAR partition's row count for 2020-2025 in both products and for the 2019 snapshot. Exceptions: 2018 snapshot LAR 15,119,651 rows (562 fewer than its TS sum), 2018 dynamic LAR 15,140,471 (1,412 more), 2019 dynamic LAR 17,573,984 (21 more) (observed 2026-12-03; cause not checked) | Not checked in code |
 
@@ -157,5 +166,5 @@ Member names of these products are as irregular as the snapshot's. Every 2018+ L
 | Reference period | Calendar year `activity_year`; filing is due March 1 of the following year ([12 CFR 1003.5(a)](https://www.consumerfinance.gov/rules-policy/regulations/1003/5/)), or the next Monday when that is a weekend ([filing FAQ](https://ffiec.cfpb.gov/documentation/faq/filing-faq)). `dd_effective_date` is that March 1 | Same |
 | Data cut | "Typically one month after" the deadline ([static dataset FAQ](https://ffiec.cfpb.gov/documentation/faq/static-dataset-faq)). Actual cuts ([`snapshot-dataset.jsx`](https://github.com/cfpb/hmda-frontend/blob/master/src/data-publication/constants/snapshot-dataset.jsx)): 2018 Aug 7 2019; 2019 Apr 27 2020; 2020 May 3 2021; 2021 Apr 30 2022; 2022 May 1 2023; 2023 May 1 2024; 2024 May 19 2025; 2025 Jun 2 2026 | "Updated on Mondays with HMDA submissions received through the previous Sunday night" ([`DynamicDataset.jsx`](https://github.com/cfpb/hmda-frontend/blob/master/src/data-publication/reports/DynamicDataset.jsx)) |
 | Release timing | Late June to mid July of the following year ([change log](https://raw.githubusercontent.com/cfpb/hmda-frontend/master/src/updates-notes/change-log.md)): 2019 data 2020-06-24; 2020 2021-06-17; 2021 2022-06-16; 2022 2023-06-29; 2023 2024-07-11; 2024 2025-06-24; 2025 2026-06-23. 2026 data is expected around late June 2027 (inference, unverified) | Observed `Last-Modified` of the 2023-2025 files: Sunday 2026-11-08, 10:00-12:00 GMT. Only one rebuild was observed; the weekly cadence is the publisher's statement |
-| Are entries revised? | Not by design: a snapshot excludes later resubmissions and late filings. It can be regenerated in place to correct an error (FAQ), as on 2025-08-14 for 2024. The whole zip is replaced at the same URL, announced only in the change log | Yes. Resubmissions overwrite the filer's LAR ([filing FAQ](https://ffiec.cfpb.gov/documentation/faq/filing-faq)) and late filings are added until December 31 of year + 3 (`timedGuards` in [`prod-config.json`](https://raw.githubusercontent.com/cfpb/hmda-frontend/master/src/common/constants/prod-config.json)). The whole zip is replaced each week; earlier weekly states are not retained in the lake |
+| Are entries revised? | Not by design: a snapshot excludes later resubmissions and late filings. It can be regenerated in place to correct an error (FAQ), as on 2025-08-14 for 2024. The whole zip is replaced at the same URL, announced only in the change log | Yes. Resubmissions overwrite the filer's LAR ([filing FAQ](https://ffiec.cfpb.gov/documentation/faq/filing-faq)) and late filings are added until December 31 of year + 3 (`timedGuards` in [`prod-config.json`](https://raw.githubusercontent.com/cfpb/hmda-frontend/master/src/common/constants/prod-config.json)). The whole zip is replaced each week; the lake keeps each weekly state it fetched beside the current one, and none it did not |
 | Years currently changing | None on a schedule | 2023, 2024, 2025. Frozen: 2018-2021 (`Last-Modified` 2025-10-29) and 2022 (2026-04-30) |

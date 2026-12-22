@@ -41,7 +41,7 @@ where l.activity_year = 2025
 group by all;
 ```
 
-The same from raw, which also holds the dynamic product and the columns the clean tables leave out: fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)). Both queries return the same eight rows (run 2026-12-09: 3,766,901 conventional first-lien originations at a median rate of 6.625, 15.1% of such applications denied):
+The same from raw, which also holds the dynamic product and the columns the clean tables leave out: fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)). A raw partition keeps every upload of its file fetched, so the query also keeps only its current upload ([how](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). Both queries return the same eight rows (run 2026-12-09: 3,766,901 conventional first-lien originations at a median rate of 6.625, 15.1% of such applications denied):
 
 ```sql
 select derived_loan_product_type,
@@ -51,6 +51,10 @@ select derived_loan_product_type,
 from duckdata.raw.ffiec.hmda.lar
 where filename = 'hmda.snapshot_2025_lar'
   and action_taken in ('1', '2', '3', '4', '5')
+  and dd_sourced_at = (
+      select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+      from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+            from duckdata.raw.ffiec.hmda.lar where filename = 'hmda.snapshot_2025_lar' group by all))
 group by all;
 ```
 

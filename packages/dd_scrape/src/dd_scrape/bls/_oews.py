@@ -30,9 +30,9 @@ from dd_scrape.bls._common import (
     bls_table,
     is_data_file,
     page,
-    raw_table_as_at,
-    replace_raw_table,
+    raw_table_uploads,
     served_modified,
+    sink_raw_table,
     sink_table,
     store_raw,
     unzipped,
@@ -307,8 +307,10 @@ def download(name: str, run: Run) -> RawFile:
         return RawFile(store_raw(run, name, as_at, chunks, level=0 if history else 1), as_at)
 
 
-def replace_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> int:
-    """Replace the lake table ``bls_table(name)`` with the history workbook ``src``; count it.
+def sink_history_table(
+    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, force: bool = False
+) -> int:
+    """Land the history workbook ``src`` in the lake table ``bls_table(name)``; count it.
 
     ``src`` is the gzipped ``.xlsx`` ``download`` stored. Its first sheet (by position: the name
     changes yearly) is read whole with every cell as text, header in row 0, by ``fastexcel``
@@ -319,7 +321,8 @@ def replace_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: 
     empty one is null (BLS writes "unset" as a space, an empty string or nothing, by year);
     everything else is kept as published, the sentinels ``*``, ``**``, ``#`` and ``~`` included, so
     nothing is cast and every column is nullable. The strip streams off the parsed sheet into
-    ``sink_table``, which commits only when the rows written equal the sheet's and stamps every row
+    ``sink_table`` (0 when the table holds the upload already, unless ``force``), which commits only
+    when the rows written equal the sheet's and stamps every row
     with April of the year after the workbook's (``effective_date``: the sheet has no year column,
     so the file name is the source's label). About 8 s and 1.3 GB per workbook, nearly all of it
     the parse.
@@ -343,27 +346,30 @@ def replace_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: 
         df.height,
         as_at=as_at,
         sourced_at=sourced_at,
+        force=force,
     )
 
 
 def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
-    """Download ``name`` and replace its table, unless the lake holds the upload BLS serves.
+    """Download ``name`` and land it beside the uploads its table holds, unless it holds this one.
 
-    Equality, not "newer": a file BLS rolled back is re-sunk too. ``args.force`` skips the lookup
-    and the HEAD. A history file differs only in its HEAD (``history_head``) and its sink
-    (``replace_history_table``); BLS re-posts every year's zip at each release, so all of them are
-    pulled again once a year. ``oe.release`` is checked before its sink: every ``description`` must
-    start with ``May ``, else ``ValueError``, because ``effective_date`` holds as a constant that
-    OEWS's one period ``A01`` is May (released the next April).
+    ``unchanged`` (one HEAD, nothing downloaded or written) when the ``Last-Modified`` BLS serves is
+    the stamp of an upload the table holds, the latest or an older one. ``args.force`` skips the
+    lookup and the HEAD, and lands a second copy of a held upload, which readers then take. A
+    history file differs only in its HEAD (``history_head``) and its sink (``sink_history_table``);
+    BLS re-posts every year's zip at each release, so all of them are pulled, and landed again, once
+    a year. ``oe.release`` is checked before its sink: every ``description`` must start with ``May
+    ``, else ``ValueError``, because ``effective_date`` holds as a constant that OEWS's one period
+    ``A01`` is May (released the next April).
     """
     history: bool = is_history_file(name)
-    file_schema(name)  # the gate raw_table_as_at needs: the name goes into SQL
+    file_schema(name)  # the gate raw_table_uploads needs: the name goes into SQL
     if (
         not args.force
-        and (held := raw_table_as_at(name)) is not None
-        and (history_head(name)[1] if history else served_modified(OE, name)) == held
+        and (held := raw_table_uploads(name))
+        and (served := history_head(name)[1] if history else served_modified(OE, name)) in held
     ):
-        return FetchResult(name, "unchanged", held, 0, 0, bls_table(name))
+        return FetchResult(name, "unchanged", served, 0, 0, bls_table(name))
     raw: RawFile = download(name, run)
     if name == "oe.release" and (
         drifted := pl.scan_csv(
@@ -388,9 +394,11 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
         "downloaded",
         raw.as_at,
         raw.path.stat().st_size,
-        replace_history_table(name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at)
+        sink_history_table(
+            name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at, force=args.force
+        )
         if history
-        else replace_raw_table(
+        else sink_raw_table(
             OE,
             name,
             raw.path,
@@ -398,6 +406,7 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
             quoted=name == "oe.occupation",
             as_at=raw.as_at,
             sourced_at=run.sourced_at,
+            force=args.force,
         ),
         bls_table(name),
     )

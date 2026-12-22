@@ -89,6 +89,6 @@
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `dd_effective_date` | DATE | Always. Per row in the data tables, one value per table elsewhere. | Data tables: the first day of the month after the reference month; `M13` of year Y is January 1 of Y+1. Elsewhere the UTC date of `dd_as_at_date` ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#fetch-and-change-detection)). |
-| `dd_as_at_date` | TIMESTAMP WITH TIME ZONE | Always; one value per table. | The file's HTTP `Last-Modified`: the BLS vintage the table holds. |
-| `dd_sourced_at` | TIMESTAMP WITH TIME ZONE | Always; one value per table. | UTC start of the `dd-scrape` run that downloaded the file. |
+| `dd_effective_date` | DATE | Always. Per row in the data tables, one value per upload elsewhere. | Data tables: the first day of the month after the reference month; `M13` of year Y is January 1 of Y+1. Elsewhere the UTC date of `dd_as_at_date` ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#fetch-and-change-detection)). |
+| `dd_as_at_date` | TIMESTAMP WITH TIME ZONE | Always; one value per upload. | The file's HTTP `Last-Modified`: the BLS vintage of the upload. A table keeps every upload fetched; read the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([query](../../../sourcing/bls/README.md#which-upload-is-current)). |
+| `dd_sourced_at` | TIMESTAMP WITH TIME ZONE | Always; one value per upload. | UTC start of the `dd-scrape` run that downloaded the file. |

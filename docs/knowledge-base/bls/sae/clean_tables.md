@@ -214,10 +214,13 @@ gives 4,191,899); Puerto Rico total private 2013 annual hours and earnings null 
   months earlier, 50 if unchanged, 0 if it fell, and average over the units with both months: `states` over
   `state_monthly` without `72` and `78`; `msas` over `metro_monthly` without the six `%, PR` metros; round to one
   decimal. Over all 431 metro areas only 15 of 429 one-month values match.
-- **Partial-year `M13`**: the 40 published values stay in raw:
-  `select series_id, year, value from duckdata.raw.bls.sae.data_1_alldata where period = 'M13' and (series_id, year) in
-  (select series_id, year from duckdata.raw.bls.sae.data_1_alldata where period <> 'M13' and value is not null group by
-  all having count(*) < 12)`.
+- **Partial-year `M13`**: the 40 published values stay in raw (a raw table keeps every upload fetched, so `sae` is
+  the [current one](../../../sourcing/bls/README.md#which-upload-is-current)):
+  `with sae as (from duckdata.raw.bls.sae.data_1_alldata where dd_sourced_at = (select arg_max(dd_sourced_at,
+  (dd_as_at_date, dd_sourced_at)) from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date from
+  duckdata.raw.bls.sae.data_1_alldata group by all))) select series_id, year, value from sae where period = 'M13' and
+  (series_id, year) in (select series_id, year from sae where period <> 'M13' and value is not null group by all
+  having count(*) < 12)`.
 - **Not carried**: a state column on metro tables (a metro's raw `state_code` is a filing key) and a division's MSA
   (no BLS file gives it); both are in [identifiers](identifiers_and_crosswalks.md#areas).
 - **Not in the files at all**: standard errors and significance tests; first-published values; series BLS

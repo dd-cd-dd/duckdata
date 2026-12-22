@@ -53,7 +53,7 @@ from dd_clean.ffiec.hmda._tables import (
     Target,
     number,
 )
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, current
 
 _TOKENS: Final = ", ".join(f"'{t}'" for t in TOKENS)
 """The free values' tokens as a DuckDB list."""
@@ -133,14 +133,18 @@ class _Partition(NamedTuple):
 
     @property
     def at(self) -> str:
-        """``<raw table> at (version => n) where filename = '<partition>'``, to extend in SQL."""
-        return (
-            f"{(LAR if self.source == 'lar' else TS).name} at (version => {self.version:d}) "
-            f"where filename = '{partition(self.source, self.year)}'"
+        """``<raw table> at (version => n) where <its current landing>``, to extend in SQL.
+
+        The partition's rows of its current landing (``duckdata.current``): the one upload of
+        the file the build reads.
+        """
+        name: str = (LAR if self.source == "lar" else TS).name
+        return f"{name} at (version => {self.version:d}) where " + current(
+            name, version=self.version, filename=partition(self.source, self.year)
         )
 
     def rows(self, columns: Sequence[str], where: str) -> pl.LazyFrame:
-        """The ``columns`` of the partition's rows that pass ``where``, LAR rows with ``loan_id``.
+        """The ``columns`` of the file's current rows passing ``where``, LAR's with ``loan_id``.
 
         ``where`` is DuckDB SQL written from literals only. Filter and projection run in the
         lake's scan, so only offending rows cross.
@@ -149,8 +153,9 @@ class _Partition(NamedTuple):
             self.con,
             LAR if self.source == "lar" else TS,
             columns=columns,
-            where=f"filename = '{partition(self.source, self.year)}' and ({where})",
+            where=where,
             version=self.version,
+            files={"filename": partition(self.source, self.year)},
             rowid=LOAN_ID if self.source == "lar" else None,
         )
 
@@ -160,10 +165,12 @@ class _Partition(NamedTuple):
 
 
 def raw_checks(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int, version: int) -> None:
-    """Assert what ``name``'s rules assume of raw, on ``year``'s snapshot partition at ``version``.
+    """Assert what ``name``'s rules assume of raw, on ``year``'s snapshot file at ``version``.
 
-    Every table: ``one_load`` (the partition holds one ``dd_as_at_date`` and one
-    ``dd_sourced_at``: one upload, so the lineage of a year is one value everywhere). Then by
+    Raw is the file's current landing (``duckdata.current``), as the build reads it.
+
+    Every table: ``one_load`` (the partition's current landing holds one ``dd_as_at_date`` and
+    one ``dd_sourced_at``: one upload, so the lineage of a year is one value everywhere). Then by
     table: ``values_numeric`` (every free value but its tokens parses as a finite number to the
     build's own cast, and is whole where the column is an integer; DuckDB passes over the plain
     decimals, the build's polars judges the rest), ``codes_formed`` (the identifiers kept verbatim
@@ -311,7 +318,7 @@ def _table_checks(p: _Partition, name: HmdaTable) -> None:
                 p.sql(
                     f"select distinct lei from {p.at} and lei not in (select upper(lei) from "  # noqa: S608
                     f"{TS.name} at (version => {version:d}) "
-                    f"where filename = '{partition('ts', year)}')",
+                    f"where {current(TS.name, version=version, filename=partition('ts', year))})",
                 ),
             )
             refuse(
@@ -666,10 +673,7 @@ def written_checks(
     (a ``loans`` built from an earlier load of raw fails here and names the fix).
     """
     target: Target = TABLES[name]
-    raw: str = (
-        f"{(LAR if target.source == 'lar' else TS).name} at (version => {version:d}) "
-        f"where filename = '{partition(target.source, year)}'"
-    )
+    raw: str = _Partition(con, target.source, year, version).at
     found: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = []
     match name:
         case "hmda.filers":

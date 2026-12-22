@@ -38,7 +38,7 @@ from dd_clean.ffiec.hmda._tables import (
     rows,
     tract_rows,
 )
-from duckdata import LINEAGE, open_lake, transaction
+from duckdata import LINEAGE, current, open_lake, transaction
 
 BAND: Final = 1_000_000
 """``rowid``\\s per band: 27 bands for 2021. Bands of 2M peaked at 5.0 GB on ``applicants`` 2021,
@@ -55,8 +55,9 @@ def years(con: duckdb.DuckDBPyConnection, name: HmdaTable) -> list[int]:
     """
     source: Source = TABLES[name].source
     found: list[int] = []
+    raw: str = LAR.name if source == "lar" else TS.name
     for (filename,) in con.sql(
-        f"select distinct filename from {LAR.name if source == 'lar' else TS.name} order by all"  # noqa: S608
+        f"select distinct filename from {raw} where {current(raw)} order by all"  # noqa: S608
     ).fetchall():
         if m := re.fullmatch(rf"hmda\.snapshot_([0-9]{{4}})_{source}", str(filename)):
             found.append(int(m.group(1)))
@@ -67,7 +68,7 @@ def _range(con: duckdb.DuckDBPyConnection, year: int, version: int) -> tuple[int
     """The first and last ``rowid`` of ``year``'s snapshot LAR at ``version``; ``None`` if empty."""
     match con.sql(
         f"select min(rowid), max(rowid) from {LAR.name} at (version => {version:d}) "  # noqa: S608
-        f"where filename = '{partition('lar', year)}'"
+        f"where {current(LAR.name, version=version, filename=partition('lar', year))}"
     ).fetchall():
         case [(int() as first, int() as last)]:
             return first, last
@@ -94,9 +95,9 @@ def _bands(
             con,
             LAR,
             columns=["activity_year", *target.reads, *LINEAGE],
-            where=f"filename = '{partition('lar', year)}' "
-            f"and {LOAN_ID} between {start:d} and {min(start + BAND - 1, last):d}",
+            where=f"{LOAN_ID} between {start:d} and {min(start + BAND - 1, last):d}",
             version=version,
+            files={"filename": partition("lar", year)},
             rowid=LOAN_ID,
         ).collect()
 
@@ -121,8 +122,8 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
             con,
             TS,
             columns=["activity_year", *target.reads, *LINEAGE],
-            where=f"filename = '{partition('ts', year)}'",
             version=version,
+            files={"filename": partition("ts", year)},
         ).collect()
         if ts.is_empty():
             raise ValueError(f"{target.name}: raw holds no {partition('ts', year)}")

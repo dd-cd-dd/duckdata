@@ -1,5 +1,5 @@
 """HMDA (``dd_scrape.ffiec.hmda``): the streaming sink into a real ``tmp_path`` lake (V6), which
-replaces one file's partition whole or not at all."""
+adds one upload to one file's partition whole or not at all, and ``fetch``'s skip."""
 
 import gzip
 from collections.abc import Callable
@@ -11,8 +11,10 @@ import duckdb
 import polars as pl
 import pytest
 
+from dd_scrape._run import RawFile, Run
 from dd_scrape.ffiec import hmda
-from duckdata import LINEAGE
+from dd_scrape.ffiec.hmda import _lake
+from duckdata import LINEAGE, current
 
 type Lake = Callable[[str], pl.DataFrame]
 
@@ -45,16 +47,18 @@ def sink(tmp_path: Path, name: str, text: str, at: datetime = AT) -> int:
     """Gzip ``text`` and sink it as ``name``, sourced ``at`` from upload ``MODIFIED`` (or ``at``
     when later, so a later run's rows are a later upload's)."""
     (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(text.encode()))
-    return hmda.replace_file_partition(name, src, as_at=MODIFIED if at == AT else at, sourced_at=at)
+    return hmda.sink_file(name, src, as_at=MODIFIED if at == AT else at, sourced_at=at)
 
 
-def test_sink_replaces_only_its_partition_and_rolls_back_whole(
+def test_sink_adds_to_its_partition_only_and_rolls_back_whole(
     lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Snapshot and dynamic of one year coexist (same effective date, own upload). A row of another
     year or with a field too few or too many (polars alone would pad a short row with ``""``) is
-    refused by the line pass; a failed cast or a count mismatch rolls back the delete and the
-    insert: the previous partitions and the snapshot count stay as they were."""
+    refused by the line pass; a failed cast or a count mismatch rolls back the insert: the
+    partitions and the snapshot count stay as they were. A new upload lands beside the old, which
+    stays; readers take the new; an upload held lands nothing again, and one run cannot land a
+    file twice."""
     dynamic: str = "hmda.dynamic_2025_lar"
     assert sink(tmp_path, dynamic, lar({}, {}, {})) == 3
     assert sink(tmp_path, LAR_2025, lar({}, {})) == 2
@@ -80,12 +84,63 @@ def test_sink_replaces_only_its_partition_and_rolls_back_whole(
             sink(tmp_path, LAR_2025, lar({}), LATER)
     assert lake("from lake.snapshots()").height == count
     assert lake("from lake.raw.ffiec.hmda.lar order by filename").equals(held)
-    assert hmda.partition_as_at(TS_2025) == MODIFIED
+    assert hmda.held_uploads(TS_2025) == {MODIFIED}
     assert sink(tmp_path, LAR_2025, lar({"lei": "new"}), LATER) == 1
+    assert sink(tmp_path, LAR_2025, lar({"lei": "again"}), LATER) == 0  # that upload is held
+    (src := tmp_path / "again.gz").write_bytes(gzip.compress(lar({"lei": "again"}).encode()))
+    with pytest.raises(ValueError, match="landed it already"):  # another upload, the same run
+        hmda.sink_file(LAR_2025, src, as_at=datetime(2026, 11, 10, 9, tzinfo=UTC), sourced_at=LATER)
+    assert hmda.held_uploads(LAR_2025) == {MODIFIED, LATER}
     assert lake(
         f"select filename, lei, {', '.join(LINEAGE)}, count(*) "  # noqa: S608
         "from lake.raw.ffiec.hmda.lar group by all order by all"
     ).rows() == [
         (dynamic, "1", date(2026, 3, 1), MODIFIED, AT, 3),
+        (LAR_2025, "1", date(2026, 3, 1), MODIFIED, AT, 2),
         (LAR_2025, "new", date(2026, 3, 1), LATER, LATER, 1),
+    ]
+    table: str = "lake.raw.ffiec.hmda.lar"
+    assert lake(
+        f"select filename, lei from {table} where {current(table)} order by all"  # noqa: S608
+    ).rows() == [(dynamic, "1"), (dynamic, "1"), (dynamic, "1"), (LAR_2025, "new")]
+
+
+def test_fetch_skips_an_upload_the_partition_holds(
+    lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Served the Last-Modified of any upload held, the latest or an older one: one HEAD, nothing
+    written. Another: downloaded and landed beside. ``force``: a second copy, no HEAD."""
+    served: list[datetime] = []
+    heads: list[str] = []
+
+    def head(name: str) -> hmda.ListingEntry:
+        heads.append(name)
+        return hmda.ListingEntry(name, 1, served[-1])
+
+    def download(name: str, run: Run) -> RawFile:
+        (src := tmp_path / f"{name}_{run.sourced_at:%d}.gz").write_bytes(gzip.compress(TS.encode()))
+        return RawFile(src, served[-1])
+
+    monkeypatch.setattr(_lake, "head", head)
+    monkeypatch.setattr(_lake, "download", download)
+    table: str = "lake.raw.ffiec.hmda.ts"
+
+    def fetch(at: datetime, modified: datetime, *, force: bool = False) -> hmda.FetchResult:
+        served.append(modified)
+        return hmda.fetch(Run(at, tmp_path), TS_2025, force=force)
+
+    assert fetch(AT, MODIFIED).rows == 3
+    assert heads == []  # nothing held: no HEAD
+    assert fetch(LATER, MODIFIED) == hmda.FetchResult(TS_2025, "unchanged", MODIFIED, 0, 0, table)
+    newer = datetime(2026, 7, 1, tzinfo=UTC)
+    third = datetime(2026, 11, 11, 8, 0, 0, tzinfo=UTC)
+    assert fetch(LATER, newer).rows == 3
+    assert fetch(third, MODIFIED).status == "unchanged"  # a rollback to an upload held
+    assert fetch(third, newer, force=True).rows == 3
+    assert heads == [TS_2025] * 3
+    assert lake(
+        f"select {', '.join(LINEAGE[1:])}, count(*) from {table} group by all order by all"  # noqa: S608
+    ).rows() == [(MODIFIED, AT, 3), (newer, LATER, 3), (newer, third, 3)]
+    assert lake(f"select distinct dd_sourced_at from {table} where {current(table)}").rows() == [  # noqa: S608
+        (third,)
     ]

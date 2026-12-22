@@ -75,7 +75,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `release_notes` | varchar | Nullable: null where FRED omits them (220); `''` reads as null. | The release's notes over the interval; a change starts a new row. |
 | `dd_effective_date` | date | Always. | UTC date of `dd_as_at_date`: the row dates no period; `realtime_start` says when it held. |
 | `dd_as_at_date` | timestamptz | Always. | `Last-Modified` of the series' release response. Never a vintage. |
-| `dd_sourced_at` | timestamptz | Always. | The series pull that wrote the rows; each pull replaces them. |
+| `dd_sourced_at` | timestamptz | Always. | The series pull that wrote the rows: raw's current pull of the series, the only one a build reads. |
 
 ## `duckdata.data.fred.series._catalog`
 
@@ -132,4 +132,4 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `name` | varchar | Always; unique per series. | The tag, lowercase, as FRED sends it (`public domain: citation requested`, `discontinued`, `usa`). Match whole names. |
 | `dd_effective_date` | date | Always. | UTC date of `dd_as_at_date`: tags name no period. |
 | `dd_as_at_date` | timestamptz | Always; one value per series. | `Last-Modified` of the series' tags response. FRED keeps no tag history. |
-| `dd_sourced_at` | timestamptz | Always; one value per series. | The series pull that fetched the tags; each pull replaces them. |
+| `dd_sourced_at` | timestamptz | Always; one value per series. | The series pull that fetched the tags: raw's current pull of the series, the only one a build reads. |

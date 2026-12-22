@@ -16,9 +16,9 @@ What FRED holds about one series: its values with every revision FRED kept, the 
 | Table | One row per | Key | Written | Endpoint |
 |---|---|---|---|---|
 | `duckdata.raw.fred.series.observations` | Value an observation has held | (`series_id`, `date`, `realtime_start`); the latest `dd_sourced_at` where FRED changed a value without a new vintage | Insert-only: a row is added when the latest row held for its key has another `value`. Nothing is updated or deleted | [`fred/series/observations`](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) over the whole realtime range |
-| `duckdata.raw.fred.series.series` | Version of a series' metadata | (`id`, `realtime_start`) | A pull replaces the series' rows | [`fred/series`](https://fred.stlouisfed.org/docs/api/fred/series.html) over the whole realtime range |
-| `duckdata.raw.fred.series.release` | Release that carried a series over an interval | (`series_id`, `realtime_start`) | A pull replaces the series' rows | [`fred/series/release`](https://fred.stlouisfed.org/docs/api/fred/series_release.html) over the whole realtime range |
-| `duckdata.raw.fred.series.tags` | Tag of a series, today | (`series_id`, `name`) | A pull replaces the series' rows | [`fred/series/tags`](https://fred.stlouisfed.org/docs/api/fred/series_tags.html) |
+| `duckdata.raw.fred.series.series` | Version of a series' metadata | (`id`, `realtime_start`) | Keeps every pull: a series' rows land beside the ones held unless a held pull has the same latest `dd_as_at_date`. A series' current pull is its last `dd_sourced_at` holding its latest `dd_as_at_date` | [`fred/series`](https://fred.stlouisfed.org/docs/api/fred/series.html) over the whole realtime range |
+| `duckdata.raw.fred.series.release` | Release that carried a series over an interval | (`series_id`, `realtime_start`) | As `series` | [`fred/series/release`](https://fred.stlouisfed.org/docs/api/fred/series_release.html) over the whole realtime range |
+| `duckdata.raw.fred.series.tags` | Tag of a series, today | (`series_id`, `name`) | As `series` | [`fred/series/tags`](https://fred.stlouisfed.org/docs/api/fred/series_tags.html) |
 
 Joins: `series.id` = `observations.series_id` = `release.series_id` = `tags.series_id` = `id` in `duckdata.raw.fred.catalog.release_series` and `category_series`; `release.id` = `duckdata.raw.fred.catalog.releases.id` for a release FRED still lists. The catalog's `release_series` row is the series' metadata as of the catalog crawl; the `series` row ending `9999-12-31` is the same item as of the series pull.
 

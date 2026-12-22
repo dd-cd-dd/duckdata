@@ -24,7 +24,7 @@ from dd_scrape._run import CACHE_ROOT, Run
 from dd_scrape.fred import _api
 from dd_scrape.fred.catalog import RELEASE, SERIES
 from dd_scrape.fred.included import INCLUDED
-from duckdata import SOURCED_AT, open_lake, table, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, table, transaction
 from duckify import App
 
 type Table = Literal["observations", "series", "release", "tags"]
@@ -158,14 +158,24 @@ def fetch(api: _api.Api, r: Request) -> list[Request]:
     ]
 
 
-def land(run: Run, ids: list[str]) -> dict[Table, int]:
+def land(run: Run, ids: list[str], *, force: bool = False) -> dict[Table, int]:
     """Land what ``run`` holds about ``ids`` in one transaction; the rows written per table.
 
     ``observations`` only gains rows: a held row is written unless the row most recently sourced
     for its (``series_id``, ``date``, ``realtime_start``) has its ``value``, so landing a run
     twice adds nothing and a value FRED stops serving stays. The rows FRED sent for one date over
     several ranges, each clipped to its range, are one row per change of value, under the start
-    of the earliest. In the other three tables the rows of ``ids`` are replaced.
+    of the earliest. The other three tables are vintaged by series (``duckdata.file_key``: ``id``
+    or ``series_id``): a series' fetched rows land beside the pulls the table holds of it, nothing
+    is deleted, and readers take the current pull (``duckdata.current``: the latest
+    ``dd_as_at_date``, then the latest ``dd_sourced_at``). A series' rows of a table land unless
+    the table holds a pull of the series stamped with the fetched rows' latest ``dd_as_at_date``
+    (``force`` lands them anyway, a second copy readers then take), and never twice from one run:
+    a series the table holds rows of this run (``dd_sourced_at``) of is left out, so landing a run
+    twice adds nothing. Each table's part of the transaction is exclusive (``duckdata.exclusive``)
+    and comes before its reads, so two landings at once, of one run (two ``--resume`` of it, or one
+    beside the run it continues) or of two, cannot both commit: the other fails, nothing landed,
+    and its rerun finds what this one landed.
 
     A response to a request over one realtime day states no vintage (FRED echoes a request or
     cache date), so its realtime fields land null. ``dd_as_at_date`` is the ``Last-Modified`` of
@@ -176,6 +186,7 @@ def land(run: Run, ids: list[str]) -> dict[Table, int]:
     with open_lake("write") as con, transaction(con):
         for name, columns in COLUMNS.items():
             e, target = ENDPOINTS[name], table("raw", "fred.series", name)
+            exclusive(con, target)  # before the reads below: a landing beside it fails a commit
             items = (
                 pl.scan_ndjson(run.dir("fred.series") / name / "*.json.gz", schema=e.page)
                 .filter(pl.col("id").is_in(ids))
@@ -190,12 +201,6 @@ def land(run: Run, ids: list[str]) -> dict[Table, int]:
                 .with_columns(pl.when(pl.col("ranged")).then(cs.starts_with("realtime_")))
             )
             effective_date = _api.AS_AT.dt.date()
-            # the series' rows the lake holds give way to the ones fetched
-            write = (
-                f"merge into {target} as held using {name} on false "
-                f"when not matched by source and list_contains(?, held.{columns.names()[0]}) "
-                "then delete when not matched then insert by name"
-            )
             if name == "observations":
                 effective_date, value = pl.col("date").str.to_date(), pl.col("value")
                 key = ["series_id", "date", "realtime_start"]
@@ -212,7 +217,6 @@ def land(run: Run, ids: list[str]) -> dict[Table, int]:
                     .join(latest.lazy(), on=key, how="left", nulls_equal=True)
                     .filter(value.ne_missing(pl.col("held")))
                 )
-                write = f"insert into {target} by name from {name}"
             fetched = (
                 stamp(
                     items,
@@ -223,9 +227,32 @@ def land(run: Run, ids: list[str]) -> dict[Table, int]:
                 .select(columns.names())
                 .collect()
             )
+            if name != "observations":
+                by: str = columns.names()[0]  # the series: id in series, series_id in the others
+                # each pull the table holds of a series: its latest stamp, and whether this run's
+                pulls = pl.DataFrame(
+                    con.sql(
+                        f"select {by}, max({AS_AT_DATE}) as {AS_AT_DATE}, "  # noqa: S608
+                        f"{SOURCED_AT} = $run as ran from {target} "
+                        f"where list_contains($ids, {by}) group by {by}, {SOURCED_AT}",
+                        params={"run": run.sourced_at, "ids": ids},
+                    )
+                )
+                held = pulls.filter("ran").select(by)
+                if not force:
+                    held = pl.concat(
+                        [
+                            held,
+                            fetched.group_by(by)
+                            .agg(pl.col(AS_AT_DATE).max())
+                            .join(pulls, on=[by, AS_AT_DATE])
+                            .select(by),
+                        ]
+                    )
+                fetched = fetched.join(held, on=by, how="anti")
             # registered as batches, not as the frame: DuckDB reads a polars frame through pyarrow
             con.register(name, fetched.lazy().collect_batches(lazy=True))
-            con.execute(write, [ids] * write.count("?"))
+            con.execute(f"insert into {target} by name from {name}")
             rows[name] = fetched.height
     return rows
 
@@ -239,7 +266,9 @@ app: Final = App(
 
 
 @app.command(name="fetch")
-def series_fetch(*ids: str, resume: bool = False, cache: Path = CACHE_ROOT) -> None:
+def series_fetch(
+    *ids: str, resume: bool = False, force: bool = False, cache: Path = CACHE_ROOT
+) -> None:
     """Pull everything FRED holds about each series id into lake.raw.fred.series.
 
     Per series: its vintage dates, then its observations over the whole realtime range (every
@@ -248,8 +277,9 @@ def series_fetch(*ids: str, resume: bool = False, cache: Path = CACHE_ROOT) -> N
     a series ALFRED does not hold (SP500). Four requests and one per 1,999 vintage dates, 8 at a
     time at the 120 a minute FRED allows. Each response is kept in CACHE/raw/fred/series/TIMESTAMP/
     as it arrives and all four tables are written in one transaction once every response is held:
-    observations gains the rows it lacks (nothing is ever deleted from it) and the series' rows in
-    the other three are replaced. An unknown id, a request that fails for good, an edge block
+    observations gains the rows it lacks and each of the other three a series' pull unless it
+    holds one with the same Last-Modified (--force lands it anyway); nothing is ever deleted, and
+    readers take a series' latest pull. An unknown id, a request that fails for good, an edge block
     (403) or Ctrl-C ends the run with a non-zero exit and the lake untouched: run it again with
     --resume.
 
@@ -265,6 +295,10 @@ def series_fetch(*ids: str, resume: bool = False, cache: Path = CACHE_ROOT) -> N
         Continue the latest run (never one still running) rather than start a new one: only the
         responses it does not hold are fetched, for the ids given now, and the rows keep that
         run's dd_sourced_at.
+    force
+        Land a series' series, release and tags rows even when the table holds a pull of the
+        series with the same Last-Modified: a second copy, with this run's dd_sourced_at, that
+        readers then take. observations keeps its own rule. Never twice from one run.
     cache
         Where run directories go.
     """
@@ -274,7 +308,7 @@ def series_fetch(*ids: str, resume: bool = False, cache: Path = CACHE_ROOT) -> N
         "vintagedates",
         [Request("vintagedates", i) for i in asked],
         fetch,
-        lambda run: land(run, asked),
+        lambda run: land(run, asked, force=force),
         resume=resume,
         cache=cache,
     )

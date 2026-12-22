@@ -123,8 +123,9 @@ From the [SAE seasonal adjustment page](https://www.bls.gov/sae/seasonal-adjustm
 | Annual benchmark | With January data, normally March | U: about 21 months replaced or re-estimated; S: five years | `benchmark_year` |
 | Later | Any time | Corrections, removals, reconstructions, deletion of a series | `C` for corrections only |
 
-- **Every release restates history in place**, so only a whole-table replace keeps one vintage, and the lake's
-  history is the latest vintage: BLS keeps no database of first-published values
+- **Every release restates history in place**, so only the whole of one upload is one vintage, and the lake's
+  history is the uploads it fetched (each raw table keeps them all; builds read the current one): BLS keeps no
+  database of first-published values
   ([Q&A](https://www.bls.gov/sae/questions-and-answers.htm)). Revision tables are published separately
   ([revisions](https://www.bls.gov/sae/tables/revisions/home.htm)); they are not in the lake. `dd_as_at_date`
   identifies the vintage

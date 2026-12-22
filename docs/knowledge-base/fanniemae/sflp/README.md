@@ -6,7 +6,7 @@ The monthly performance history of the fixed-rate, fully amortizing, full-docume
 
 - **The population** (FAQ Q2): fixed-rate, fully amortizing, full-documentation, 5 to under 35 years, acquired 2000-01-01 on. Excluded: ARMs, balloon, interest-only, prepayment-penalty, government-insured, HARP and Refi Plus, LTV over 97, Alt-A, negotiated bulk and recourse loans. It is not every loan Fannie Mae holds.
 - **HARP** loans leave this dataset with zero balance code `01` at their HARP refinance; their later history is in the separate HARP dataset, which the lake does not hold (FAQ Q67).
-- **Restated every quarter.** Each release replaces every file: acquisition data is corrected, loans can be added or removed (FAQ Q22), MSA codes are revised (FAQ Q36). The lake holds the latest release; `dd_as_at_date` says which upload a partition came from.
+- **Restated every quarter.** Each release replaces every file: acquisition data is corrected, loans can be added or removed (FAQ Q22), MSA codes are revised (FAQ Q36). A partition keeps every release fetched, and readers take the current one (the last `dd_sourced_at` holding the latest `dd_as_at_date`); `dd_as_at_date` says which upload a row came from.
 - **Four-month lag.** The October 2026 release carries reporting periods through June 2026.
 
 ## Quirks

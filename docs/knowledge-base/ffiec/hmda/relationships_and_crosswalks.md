@@ -5,16 +5,29 @@ How the two HMDA tables join to each other, to external reference data, and to t
 ## LAR to TS
 
 ```sql
+with l as (
+    from duckdata.raw.ffiec.hmda.lar
+    where filename = 'hmda.snapshot_2025_lar' and dd_sourced_at = (
+        select arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+        from (select dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+              from duckdata.raw.ffiec.hmda.lar where filename = 'hmda.snapshot_2025_lar' group by all))
+), t as (
+    from duckdata.raw.ffiec.hmda.ts
+    where (filename, dd_sourced_at) in (
+        select filename, arg_max(dd_sourced_at, (dd_as_at_date, dd_sourced_at))
+        from (select filename, dd_sourced_at, max(dd_as_at_date) as dd_as_at_date
+              from duckdata.raw.ffiec.hmda.ts group by all)
+        group by all)
+)
 select l.*, t.respondent_name, t.agency_code
-from duckdata.raw.ffiec.hmda.lar l
-join duckdata.raw.ffiec.hmda.ts t
+from l
+join t
   on  t.activity_year = l.activity_year
   and upper(t.lei) = l.lei
-  and t.filename = replace(l.filename, '_lar', '_ts')
-where l.filename = 'hmda.snapshot_2025_lar';
+  and t.filename = replace(l.filename, '_lar', '_ts');
 ```
 
-- One TS row per `lei` per file; the product must match because the snapshot and dynamic filer sets differ. `upper()` is needed: the snapshot TS holds 84 (2018) and 25 (2020) LEIs in lowercase while the LAR is uppercase, and an exact join drops 106,554 and 25,735 LAR rows there. With it, every LAR row finds its filer in every partition except the placeholder rows (`lei` = '') of the 2018 and 2019 dynamic files (observed).
+- One TS row per `lei` per upload of a file. A partition keeps every upload fetched, so both sides are filtered to the current upload ([how](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)): otherwise each LAR row joins once per TS upload. The product must match because the snapshot and dynamic filer sets differ. `upper()` is needed: the snapshot TS holds 84 (2018) and 25 (2020) LEIs in lowercase while the LAR is uppercase, and an exact join drops 106,554 and 25,735 LAR rows there. With it, every LAR row finds its filer in every partition except the placeholder rows (`lei` = '') of the 2018 and 2019 dynamic files (observed).
 - `sum(ts.lar_count)` against the LAR row count: see `lar_count` in the [TS dictionary](hmda_ts_data_dictionary.md).
 - Known bad filers, from the Philadelphia Fed's [Lender File methodology](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-methodology) and confirmed in the lake: Landings Credit Union files under two LEIs in the 2018 and 2019 dynamic files, its whole filing counted twice (107 and 70 rows; `894500SMOMUFH0UZXT46` is the one to drop, `984500DA79C1B97ACF16` the one used from 2020); a test filer `B90YWS6AFX2LGWOXJ111` ("Bank0", 2 rows) is in the 2021 dynamic file only; Chelsea State Bank is `254900FR7KYE3QFAIX50` in the 2023 snapshot and `254900QI30VK43QFSL75` in the 2023 dynamic file. The 23 duplicated records the Philadelphia Fed reports for 2023 concern the One Year file, which is not in the lake.
 

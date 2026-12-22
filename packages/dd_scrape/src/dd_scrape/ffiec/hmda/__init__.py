@@ -38,8 +38,8 @@ from dd_scrape.ffiec.hmda._files import (
 )
 from dd_scrape.ffiec.hmda._lake import (
     fetch,
-    partition_as_at,
-    replace_file_partition,
+    held_uploads,
+    sink_file,
 )
 from dd_scrape.ffiec.hmda._schemas import (
     COLUMNS,
@@ -79,8 +79,8 @@ __all__ = [
     "download",
     "fetch",
     "head",
-    "partition_as_at",
-    "replace_file_partition",
+    "held_uploads",
+    "sink_file",
 ]
 
 app: Final = App(
@@ -145,14 +145,17 @@ def hmda_fetch(
     products, TS and LAR (today 2018-2025: 32 zips, ~15.4 GB, ~275 million LAR rows). Narrow it
     with --product and --year, or name the files.
 
-    Each file replaces its own filename partition of lake.raw.ffiec.hmda.lar or
-    lake.raw.ffiec.hmda.ts, every row stamped with three lineage columns: dd_effective_date
+    Each file lands in its own filename partition of lake.raw.ffiec.hmda.lar or
+    lake.raw.ffiec.hmda.ts, beside the uploads of it the partition holds (nothing is deleted;
+    readers take the current upload: the latest dd_as_at_date, then the latest dd_sourced_at),
+    every row stamped with three lineage columns: dd_effective_date
     (March 1 of the year after the file's activity year, the filing deadline, the same for
     snapshot and dynamic), dd_as_at_date (the zip's Last-Modified) and dd_sourced_at (this run's
     start). Within a year the TS (~200 KB) goes before the LAR (0.6-1.5 GB zipped).
 
-    A file whose partition already carries the Last-Modified served now is unchanged: one HEAD, no
-    download, no sink (--force downloads it anyway). Each file is one line on stdout as it lands
+    A file whose partition already holds an upload with the Last-Modified served now is unchanged:
+    one HEAD, no download, no sink (--force downloads and lands it anyway, a second copy that
+    readers then take). Each file is one line on stdout as it lands
     (name, downloaded | unchanged, Last-Modified, bytes, rows, table); the run directory and each
     request are logged (stderr). A file that fails (HTTP, network, zip, parse, lake) is logged and
     skipped; the exit status is 1 if any failed.
@@ -178,7 +181,8 @@ def hmda_fetch(
         dd_sourced_at), each named after its Last-Modified.
     force
         Download and sink even when the lake already holds the file's rows from the upload served
-        now (without it such a file is unchanged: one HEAD, no download, no sink).
+        now (without it such a file is unchanged: one HEAD, no download, no sink). The copy lands
+        beside the one held, with the same dd_as_at_date and this run's dd_sourced_at.
     """
     try:
         if names and (product or year):

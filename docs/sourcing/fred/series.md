@@ -40,13 +40,14 @@ Per series the scraper asks for its vintage dates, then for every value each obs
 
 - **Held responses.** As the catalog crawl: one gzipped line per response under `.cache/raw/fred/series/<stamp>/<endpoint>/<id>_<realtime_start>_<realtime_end>_<offset>.json.gz` (the two dates empty where no range was asked), FRED's bytes behind `id` and `last_modified`. The 400 that is an answer ("does not exist in ALFRED" on 1) is held too, without `last_modified`.
 - **Resume.** `--resume` re-enters the latest run directory and fetches only what it does not hold, for the ids given on that command line. The ranges are cut from the vintage dates the run holds: resumed after a series' last range (1,999 vintage dates at most when cut) has grown past 2,000, FRED refuses that range and the run ends with its 400; start a new run.
-- **Landing**, one transaction once every response is held. `observations` only gains rows: a row is written unless the row most recently sourced for its (`series_id`, `date`, `realtime_start`) has the same `value`. So a second pull adds nothing, a value FRED stops serving stays (SP500 keeps a rolling ten years), and a value changed without a new vintage is a second row. In `series`, `release` and `tags` the series' rows are replaced.
+- **Landing**, one transaction once every response is held. `observations` only gains rows: a row is written unless the row most recently sourced for its (`series_id`, `date`, `realtime_start`) has the same `value`. So a second pull adds nothing, a value FRED stops serving stays (SP500 keeps a rolling ten years), and a value changed without a new vintage is a second row. `series`, `release` and `tags` keep every pull: a series' fetched rows (its pull) land beside the ones held, unless the table holds a pull of the series whose latest `dd_as_at_date` is the fetched rows' latest, and never twice from one run, so landing a run twice adds nothing. `--force` lands them anyway, a second copy with a newer `dd_sourced_at` (`observations` keeps its own rule). The `Last-Modified` of `release` and `tags` is about when FRED generated the response, so most of their pulls land a new copy. Readers take a series' current pull: the rows of its last `dd_sourced_at` holding its latest `dd_as_at_date`. A series whose `release` or `tags` answer comes back empty keeps its old pull current.
 - **Failures.** An unknown id, a request that fails for good, the edge's 403 or Ctrl-C end the run non-zero with nothing landed; fix the ids or wait, then `--resume`.
 
 ```bash
 uv run dd-scrape fred series fetch                             # the series of dd_scrape.fred.included
 uv run dd-scrape fred series fetch SP500 DFF PAYEMS            # these three instead: 17 requests, a few seconds
 uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the latest run after it died
+uv run dd-scrape fred series fetch SP500 DFF PAYEMS --force    # land series, release and tags even when unchanged
 ```
 
 ## Measured live
@@ -75,9 +76,9 @@ uv run dd-scrape fred series fetch SP500 DFF PAYEMS --resume   # continue the la
 | Update frequency | Per series, on its source's schedule: daily series each business day, monthly ones once a month. About 7,800 series update a day ([requests.md](requests.md#consistency-over-a-long-crawl)) |
 | Revised | Yes, and FRED keeps every revision it saw as a vintage (ALFRED), back to the day it began tracking the series. Not for the series ALFRED does not hold, where a revision is caught only between two pulls |
 | Dropped upstream | Licence-windowed series lose their oldest observations (SP500 and DJIA serve ten years, BAMLH0A0HYM2 three) |
-| Detecting a change | `Last-Modified` of `series` and `series/observations` is the series' last update; the scraper does not use it yet and pulls everything each run |
+| Detecting a change | `Last-Modified` of `series` and `series/observations` is the series' last update; the scraper pulls everything each run and uses it only to leave out a `series`, `release` or `tags` pull the lake holds |
 | `dd_effective_date` | An observation's own `date`, with no lag; in `series`, `release` and `tags`, whose rows state no period, the UTC date of `dd_as_at_date` ([lineage](../../dev/ARCHITECTURE.md#effective-date)). Carried unchanged into `duckdata.data.fred.series.observations`, whose `dd_as_at_date` is the vintage instead ([clean tables](../../knowledge-base/fred/series/clean_tables.md#lineage-dated-by-the-data-not-the-api)) |
-| History kept in the lake | `observations` keeps every row any pull has seen. `series`, `release` and `tags` hold FRED's answer at the last pull of the series; what they held before survives only as DuckLake snapshots |
+| History kept in the lake | `observations` keeps every row any pull has seen. `series`, `release` and `tags` keep every pull that landed (each a series' rows of one `dd_sourced_at`); the current one is the last `dd_sourced_at` holding the series' latest `dd_as_at_date` |
 
 [v1]: https://fred.stlouisfed.org/docs/api/fred/
 [rt]: https://fred.stlouisfed.org/docs/api/fred/realtime_period.html
