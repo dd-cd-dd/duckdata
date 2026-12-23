@@ -82,10 +82,10 @@ comment on table lake.data.orcl.rcl.registrants is
 'Look up a lobbying firm: its register entry as it reads now
 
 One row per register entry, not per company: a firm that rejoins can have two
-Filter status = ''current'' for today; most who left before 2025 have no profile
-no_profile does not say the Registrar removed the entry, only that none is shown
-Its id is ours, files:<name>, and what only a profile states is null
-Officers, returns and clients join on registrant_id';
+Filter status = ''current'' for today; officers and returns join on registrant_id
+Most firms gone before 2023 have no row: absence is not "never registered"
+no_profile = only bulk files name it, not that the Registrar removed the entry
+Its id is ours, files:<name>, and what only a profile states is null';
 
 create table lake.data.orcl.rcl.officers (
     registrant_id varchar not null,
@@ -98,7 +98,7 @@ create table lake.data.orcl.rcl.officers (
     dd_sourced_at timestamptz not null
 );
 comment on column lake.data.orcl.rcl.officers.registrant_id is
-'The entry; one with no row lists no officer, as individuals do not';
+'No row = no officer listed, as for individuals, or an entry with no profile';
 comment on column lake.data.orcl.rcl.officers.registrant_name is
 'The entry''s name now, so the list reads without a join';
 comment on column lake.data.orcl.rcl.officers.line_no is
@@ -146,7 +146,7 @@ comment on column lake.data.orcl.rcl.returns.year is
 comment on column lake.data.orcl.rcl.returns.quarter is
 'Calendar quarter, 1 to 4; a first return is often for the one before joining';
 comment on column lake.data.orcl.rcl.returns.return_no is
-'2 on the second return of a firm that shows one quarter twice; both are kept';
+'1, or its place on the page where a quarter shows twice; one may be misdated';
 comment on column lake.data.orcl.rcl.returns.outcome is
 'clients; nil = says no contact met the legal definition; blank = shows neither';
 comment on column lake.data.orcl.rcl.returns.clients_named is
@@ -186,7 +186,7 @@ create table lake.data.orcl.rcl.return_clients (
 comment on column lake.data.orcl.rcl.return_clients.registrant_id is
 'The firm that declared the client; joins returns and registrants';
 comment on column lake.data.orcl.rcl.return_clients.registrant_name is
-'The firm''s name now, also on old returns';
+'Entry''s name now, also on old rows; LEWIS holds returns Instinctif made';
 comment on column lake.data.orcl.rcl.return_clients.quarter_start is
 'First day of the quarter declared for, not of the lobbying or the filing';
 comment on column lake.data.orcl.rcl.return_clients.year is
@@ -202,9 +202,9 @@ comment on column lake.data.orcl.rcl.return_clients.client_name_as_listed is
 comment on column lake.data.orcl.rcl.return_clients.client_id is
 'Client record of this name, joins clients; null where no single record bears it';
 comment on column lake.data.orcl.rcl.return_clients.funders_shown is
-'True = the page draws a Funded by block; mostly party groups, but no APPG flag';
+'True = the page draws a Funded by block; mostly for APPGs, but no APPG flag';
 comment on column lake.data.orcl.rcl.return_clients.funded_by is
-'Funders as typed, no safe separator; may say No funders; null is not unfunded';
+'As typed, some added years later; may say No funders; null is not unfunded';
 comment on column lake.data.orcl.rcl.return_clients.times_listed is
 'Lines the return gives this client; over 1 is a repeat, no sign of more lobbying';
 comment on column lake.data.orcl.rcl.return_clients.dd_effective_date is
@@ -218,7 +218,7 @@ comment on table lake.data.orcl.rcl.return_clients is
 
 One row per client named on a return, as the register shows it today
 A row means lobbied for, or paid to lobby for; not whom, when or how much
-What no profile shows is in quarterly_file_clients: no_return and no_profile
+What it lacks since 2023 is in quarterly_file_clients: leave it out of a trend
 The 2017 Q3 jump is mostly one firm, Policy Connect, that began to list hundreds
 2023 Q2 is on no profile: do not read churn across it';
 
@@ -247,7 +247,7 @@ comment on column lake.data.orcl.rcl.clients.page_withheld is
 comment on column lake.data.orcl.rcl.clients.funders_shown is
 'True = a Funded by block is drawn, even an empty one; not an APPG flag';
 comment on column lake.data.orcl.rcl.clients.funded_by is
-'Funders today, not as at a past quarter: return_clients has each quarter''s';
+'Funders on the page today; return_clients has the text each return shows now';
 comment on column lake.data.orcl.rcl.clients.notes is
 'The Registrar''s remark on the record, such as a client credited to a wrong firm';
 comment on column lake.data.orcl.rcl.clients.dd_effective_date is
@@ -263,7 +263,7 @@ One row per client the register''s search lists; it announces more than it lists
 A record, not an organisation: Bayer, Bayer PLC and Bayer UK are three
 Some names on returns have no record here, so do not inner join to it
 Which firms acted for a client is client_page_registrants, on client_id
-Party groups and coalitions are clients too, their funders beside them';
+All-party groups (APPGs) and coalitions are clients too, funders beside them';
 
 create table lake.data.orcl.rcl.client_page_registrants (
     client_id varchar not null,
@@ -340,9 +340,9 @@ comment on column lake.data.orcl.rcl.quarterly_file_clients.quarter is
 comment on column lake.data.orcl.rcl.quarterly_file_clients.name_in_file is
 'The firm as the file names it, maybe a former name; Test CMS is a test row';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.registrant_id is
-'The entry, former names resolved; joins registrants; files:<name> if no profile';
+'The entry now, maybe passed on (Instinctif to LEWIS); files:<name> = no profile';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.registrant_match is
-'By name, record (same one, other name) or registration_date; none = no profile';
+'By name, record (its other name), registration_date, settled (by hand) or none';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.client_name is
 'One spelling whatever the case or spacing: count and join on it; may be a group';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.client_name_as_listed is
@@ -350,9 +350,9 @@ comment on column lake.data.orcl.rcl.quarterly_file_clients.client_name_as_liste
 comment on column lake.data.orcl.rcl.quarterly_file_clients.client_id is
 'Client record of this name, joins clients; null where no single record bears it';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.return_shows is
-'Its return: this_client, other_clients, nil, blank, no_return; or no_profile';
+'this_client, other_clients (often respelt), nil, blank, no_return or no_profile';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.partial_file is
-'True = it has under half the firms the profiles show: absence says nothing';
+'True = under half the firms the profiles show then, or last showed (2023 Q2)';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.times_listed is
 'Lines of the file with this pair; over 1 is a repeat, no sign of more lobbying';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.dd_effective_date is
@@ -366,9 +366,9 @@ comment on table lake.data.orcl.rcl.quarterly_file_clients is
 
 One row per firm and client of a file, 2023 Q1 on; the files hold no nil returns
 Another version of return_clients, not more of it: never add the two whole
-Add only rows with return_shows no_return or no_profile: no profile has them
-other_clients = its return has clients, none under this name: often a respelling
-Filter out partial_file before any count or trend: those files are fragments';
+Add only no_return and no_profile rows: the returns that no profile shows
+Files start in 2023, so that sum steps up there: for trends, return_clients only
+Filter out partial_file before any count: those files are fragments';
 
 create table lake.data.orcl.rcl.register_editions (
     edition varchar not null,
@@ -395,7 +395,7 @@ comment on column lake.data.orcl.rcl.register_editions.record_created_at is
 comment on column lake.data.orcl.rcl.register_editions.registrant_id is
 'The entry this record is; joins registrants; files:<name> if it has no profile';
 comment on column lake.data.orcl.rcl.register_editions.registrant_match is
-'By name, record (same one, other name) or registration_date; none = no profile';
+'By name, record (its other name), registration_date, settled (by hand) or none';
 comment on column lake.data.orcl.rcl.register_editions.dd_effective_date is
 'Month of the newest entry in a yearly file; the crawl day for the current one';
 comment on column lake.data.orcl.rcl.register_editions.dd_as_at_date is
@@ -408,7 +408,7 @@ comment on table lake.data.orcl.rcl.register_editions is
 One row per registrant of a register file: the yearly ones and the current one
 Pick one edition before counting: a firm is in every one it was listed in
 An edition is the register when made, not everyone who was on it that year
-Two names on one record are a rename, or a new firm: Instinctif became LEWIS
+Two names on one record: a rename, or it passed on, as from Instinctif to LEWIS
 Official head counts at each 31 March are in accounts_years';
 
 create table lake.data.orcl.rcl.bulk_files (
@@ -455,7 +455,7 @@ comment on table lake.data.orcl.rcl.bulk_files is
 One row per file the register''s index links, 2015 to now
 rows_held 0 marks a file not collected, as the workbooks of 2015 to 2022
 Held files are in quarterly_file_clients and register_editions
-Under half as many registrants_in_file as registrants_with_clients: a fragment
+Few registrants_in_file is a fragment: partial_file in quarterly_file_clients
 The current register is no bulk file: it is generated on request';
 
 -- The Registrar's statements of accounts.
@@ -470,7 +470,7 @@ create table lake.data.orcl.rcl.accounts_years (
     investigations_concluded bigint,
     investigations_active bigint,
     penalties_issued bigint,
-    penalties_collected_gbp bigint,
+    penalties_collected_gbp bigint not null,
     penalties_owed_gbp bigint,
     annual_registration_fee_gbp bigint not null,
     quarterly_return_fee_gbp double not null,
@@ -537,7 +537,7 @@ comment on table lake.data.orcl.rcl.accounts_years is
 One row per financial year to 31 March, from the statements of accounts
 registrants is the only full head count: profiles have lost early leavers
 Read by hand from prose and tables; the build finds each number on its page
-Null = no statement gives the figure, never zero
+Null = no statement gives the figure; a dash, nil or "there were no" is 0
 Do not add notices, investigations and penalties: one case can be in all';
 
 create table lake.data.orcl.rcl.civil_penalties (
@@ -562,7 +562,7 @@ comment on column lake.data.orcl.rcl.civil_penalties.firm_name is
 comment on column lake.data.orcl.rcl.civil_penalties.registrant_id is
 'The entry of that name, joins registrants; null where no entry''s name fits';
 comment on column lake.data.orcl.rcl.civil_penalties.registrant_match is
-'By name, record (its other name), short_name (less Ltd, LLP and so on) or none';
+'By name, record (its other name), settled (by hand), short_name (less Ltd), none';
 comment on column lake.data.orcl.rcl.civil_penalties.issued_on is
 'Day of the penalty notice; with firm_name the key';
 comment on column lake.data.orcl.rcl.civil_penalties.amount_gbp is
@@ -588,7 +588,7 @@ One row per penalty a statement of accounts names, the first in December 2015
 Not all penalties: from 2020-21 on, statements stop naming the firms
 Read by hand; quote is the statement''s sentence, checked against its page
 Fined firms are often gone from the register, so registrant_id can be null
-Yearly totals in pounds are in accounts_years';
+accounts_years has pounds collected and owed by year, not pounds imposed';
 
 create table lake.data.orcl.rcl.accounts_documents (
     financial_year varchar not null,
@@ -636,7 +636,7 @@ comment on column lake.data.orcl.rcl.accounts_documents.pages is
 comment on column lake.data.orcl.rcl.accounts_documents.commons_paper_number is
 'HC number, from the PDF''s cover where GOV.UK leaves it out; null if unstated';
 comment on column lake.data.orcl.rcl.accounts_documents.commons_session is
-'Parliamentary session GOV.UK prints beside the number; null where it does not';
+'Session as GOV.UK prints it beside the number, maybe wrong; null where absent';
 comment on column lake.data.orcl.rcl.accounts_documents.isbn is
 '13 digits, from the PDF where GOV.UK leaves it out; null if neither has one';
 comment on column lake.data.orcl.rcl.accounts_documents.unique_reference is
@@ -674,7 +674,7 @@ One row per file or web page attached to a statement on GOV.UK
 PDF, web page and data file of one year are the same statement: do not add them
 No statement for 2016-17 is on GOV.UK
 text_held marks the PDF of each year whose words are in accounts_pages
-Laid before the Commons: cite by commons_paper_number and session';
+Laid before the Commons: cite by commons_paper_number and financial_year';
 
 create table lake.data.orcl.rcl.accounts_pages (
     financial_year varchar not null,
