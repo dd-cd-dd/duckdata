@@ -348,6 +348,7 @@ dependencies = [
     { name = "loguru" },
     { name = "narwhals" },
     { name = "polars" },
+    { name = "pypdf" },
 ]
 
 [package.metadata]
@@ -359,6 +360,7 @@ requires-dist = [
     { name = "loguru", specifier = ">=0.8.0" },
     { name = "narwhals", specifier = ">=2.31.0" },
     { name = "polars", specifier = ">=2.2.0" },
+    { name = "pypdf", specifier = ">=7.4.2" },
 ]
 
 [[package]]
@@ -1431,6 +1433,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/21/58/76ff4706252e33a591a21e188a09bd2c663925939e354f3b5099bd87a85b/pyodide_py-314.0.8.tar.gz", hash = "sha256:63f371fa7db8f4caae4f25fe83faed9e969a5b8ad1ef25d7760ebba5127c6eb9", size = 63286, upload-time = "2026-11-13T21:28:25.465Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7c/2d/b579cc0e1192468f3cfc8251a4b3d8e3da88da943232c1428fa25b7f0467/pyodide_py-314.0.8-py3-none-any.whl", hash = "sha256:a1bfcbc2302aef67a1e5a34b2068f5c7e492fbd8613945ba5e901d451ab47e99", size = 70387, upload-time = "2026-11-13T21:28:24.27Z" },
+]
+
+[[package]]
+name = "pypdf"
+version = "7.4.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/eb/29d0fc2724ebf0d78be78e6d3f48b2eb3bb44440136b666a0becc2ce99b9/pypdf-7.4.2.tar.gz", hash = "sha256:f1051628b0743fbbb547b7d2a2cfac8a66dafd038605502b8a0f5fd815ce9f59", size = 7301874, upload-time = "2026-12-19T09:25:11.256Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", hash = "sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", size = 441183, upload-time = "2026-12-19T09:25:08.781Z" },
 ]
 
 [[package]]
