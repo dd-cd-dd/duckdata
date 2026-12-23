@@ -25,11 +25,13 @@ from dd_clean.orcl.rcl._shared import (
     QUARTER_PARTS,
     REGISTRANT_MATCHES,
     SETTLED_NAMES,
+    WITHOUT_PROFILE,
     Shared,
+    UndecidedError,
     column_checks,
+    day_check,
     fold,
     return_shows,
-    write_built,
 )
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, table
 
@@ -274,11 +276,8 @@ def quarterly_file_clients_checks(
         .join(lf, on=["quarter_start", "registrant_id"], how="anti")
         .join(
             shared.entries.lazy().filter(  # of two profiles of one name neither can be meant
-                ~pl.col("registrant_id").str.starts_with(NO_PROFILE),
-                pl.len().over(
-                    "registrant_name", pl.col("registrant_id").str.starts_with(NO_PROFILE)
-                )
-                == 1,
+                ~WITHOUT_PROFILE,
+                pl.len().over("registrant_name", WITHOUT_PROFILE) == 1,
             ),
             on="registrant_id",
         )
@@ -291,6 +290,7 @@ def quarterly_file_clients_checks(
         .group_by("name_in_file", "registrant_id", "registrant_name")
         .agg(quarters=pl.col("quarter_start").sort(), clients=pl.col("clients").sum())
         .sort("name_in_file", "registrant_id"),
+        raises=UndecidedError,
     )
     refuse(
         target,
@@ -306,6 +306,7 @@ def quarterly_file_clients_checks(
         )
         .filter(~pl.col("shared"))
         .sort("name_in_file"),
+        raises=UndecidedError,
     )
     refuse(
         target,
@@ -319,6 +320,7 @@ def quarterly_file_clients_checks(
         )
         .filter(pl.col("names") > 1)
         .sort("quarter_start", "registrant_id"),
+        raises=UndecidedError,
     )
     refuse(
         target,
@@ -333,6 +335,7 @@ def quarterly_file_clients_checks(
         .group_by("filename", "name_in_file")
         .agg(registrant_ids=pl.col("registrant_id").unique().sort())
         .sort("filename", "name_in_file"),
+        raises=UndecidedError,
     )
     refuse(
         target,
@@ -341,7 +344,7 @@ def quarterly_file_clients_checks(
         f"{NO_PROFILE} and exactly where return_shows is no_profile.",
         lf.filter(
             ~match.is_in(REGISTRANT_MATCHES)
-            | ((match == "none") != pl.col("registrant_id").str.starts_with(NO_PROFILE))
+            | ((match == "none") != WITHOUT_PROFILE)
             | ((match == "none") != (pl.col("return_shows") == "no_profile"))
         ).select(*QUARTERLY_FILE_CLIENTS.key, "registrant_id", "registrant_match", "return_shows"),
     )
@@ -420,6 +423,7 @@ def bulk_files_checks(con: duckdb.DuckDBPyConnection, built: BulkFilesRows, shar
         links.filter(
             ~pl.col("download").str.contains(f"^(Whole year download$|({'|'.join(_QUARTERS)}) )")
         ).select("register", "download", "href"),
+        raises=UndecidedError,
     )
     refuse(
         target,
@@ -439,6 +443,7 @@ def bulk_files_checks(con: duckdb.DuckDBPyConnection, built: BulkFilesRows, shar
         .filter(pl.col("rows").ne_missing(pl.col("rows_held")))
         .select("filename", "rows", "rows_held")
         .sort("filename"),
+        raises=UndecidedError,
     )
     refuse(
         target,
@@ -459,24 +464,5 @@ def bulk_files_checks(con: duckdb.DuckDBPyConnection, built: BulkFilesRows, shar
         )
         .select("url", "heading", "file_name", "register_year"),
     )
-    refuse(
-        target,
-        "effective = the day read or published",
-        f"{EFFECTIVE_DATE} is the UTC day of {AS_AT_DATE}: the index dates no file.",
-        lf.filter(pl.col(EFFECTIVE_DATE) != pl.col(AS_AT_DATE).dt.date()).select(
-            "file_name", EFFECTIVE_DATE, AS_AT_DATE
-        ),
-    )
+    day_check(BULK_FILES, built)
     column_checks(BULK_FILES, BULK_FILES_NULLABLE, built, shared)
-
-
-def write_quarterly_file_clients(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``QUARTERLY_FILE_CLIENTS``; the rows written."""
-    return write_built(
-        con, QUARTERLY_FILE_CLIENTS, build_quarterly_file_clients, quarterly_file_clients_checks
-    )
-
-
-def write_bulk_files(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``BULK_FILES``; the rows written."""
-    return write_built(con, BULK_FILES, build_bulk_files, bulk_files_checks)

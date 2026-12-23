@@ -16,10 +16,9 @@ from dd_clean.orcl.rcl._files import (
     build_quarterly_file_clients,
     bulk_files_checks,
     quarterly_file_clients_checks,
-    write_bulk_files,
-    write_quarterly_file_clients,
 )
 from dd_clean.orcl.rcl._shared import FILE_FIRMS, Shared, read_shared
+from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -33,14 +32,10 @@ def test_the_files_as_clean_tables(lake: Execute) -> None:
         "delete from lake.raw.orcl.rcl.quarter where filename = 'Quarter One 2023' "
         "and consultancy_name not in ('Alder Public Affairs Ltd', 'Hill Strategy Ltd')"
     )
-    with open_lake("write") as con:
-        assert (write_quarterly_file_clients(con), write_bulk_files(con)) == (5, 7)
-        clients: pl.DataFrame = pl.DataFrame(
-            con.sql("from lake.data.orcl.rcl.quarterly_file_clients order by all")
-        )
-        files: pl.DataFrame = pl.DataFrame(
-            con.sql("from lake.data.orcl.rcl.bulk_files order by file_name")
-        )
+    with open_lake() as con:
+        shared: Shared = read_shared(con, snapshot(con))
+        _, clients = REGISTER["rcl.quarterly_file_clients"](con, shared)
+        _, files = REGISTER["rcl.bulk_files"](con, shared)
     milltown, q1, q2, q3 = "0014J000008kw6XQAQ", *(date(2023, m, 1) for m in (1, 4, 7))
     assert clients.select(
         "quarter_start", "name_in_file", "registrant_id", "client_name", "client_name_as_listed",
@@ -73,7 +68,7 @@ def test_the_files_as_clean_tables(lake: Execute) -> None:
 
 def test_a_person_is_told_what_to_settle(lake: Execute) -> None:
     # each change adds to those before it, and breaks a check that comes before theirs
-    for change, write, refusal in (
+    for change, name, refusal in (
         (  # Birch has had two old names, and one file has both
             (
                 "update lake.raw.orcl.rcl.yearly_report set name = 'Hill Policy Ltd' "
@@ -81,7 +76,7 @@ def test_a_person_is_told_what_to_settle(lake: Execute) -> None:
                 "update lake.raw.orcl.rcl.quarter set consultancy_name = 'Hill Policy Ltd' "
                 "where consultancy_name = 'Birch & Hill LLP'"
             ),
-            write_quarterly_file_clients,
+            "rcl.quarterly_file_clients",
             "one firm per entry and file: .*Hill Policy Ltd.*Hill Strategy Ltd",
         ),
         (
@@ -89,12 +84,12 @@ def test_a_person_is_told_what_to_settle(lake: Execute) -> None:
                 "update lake.raw.orcl.rcl.quarter set client_name = 'Willow Homes' "
                 "where client_name = 'Yew Bank'"
             ),
-            write_quarterly_file_clients,
+            "rcl.quarterly_file_clients",
             "a dated link shares a client: .*Swan Global Services Limited.*001SWAN",
         ),
         (  # Birch's old names are on no register file now: only its clients tell
             "delete from lake.raw.orcl.rcl.yearly_report where name like 'Hill %'",
-            write_quarterly_file_clients,
+            "rcl.quarterly_file_clients",
             "a lost firm is no profile renamed: .*Hill Strategy Ltd.*001BIRCH.*2023-01-01",
         ),
         (
@@ -102,7 +97,7 @@ def test_a_person_is_told_what_to_settle(lake: Execute) -> None:
                 "delete from lake.raw.orcl.rcl.annual_returns_downloads "
                 "where download like 'Quarter Two%'"
             ),
-            write_bulk_files,
+            "rcl.bulk_files",
             "every file held is linked: .*Quarter Two 2023",
         ),
         (
@@ -110,16 +105,16 @@ def test_a_person_is_told_what_to_settle(lake: Execute) -> None:
                 "update lake.raw.orcl.rcl.annual_returns_downloads "
                 "set download = 'Q3 (July-September 2023)' where download like 'Quarter Three%'"
             ),
-            write_bulk_files,
+            "rcl.bulk_files",
             r"index links read: .*Q3 \(July-September 2023\)",
         ),
     ):
         lake(change)
         with (
-            open_lake("write") as con,
+            open_lake() as con,
             pytest.raises(AssertionError, match=f"(?s)failed check {refusal}"),
         ):
-            write(con)
+            REGISTER[name](con, read_shared(con, snapshot(con)))
 
 
 @pytest.mark.usefixtures("lake")

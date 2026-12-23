@@ -17,10 +17,9 @@ from dd_clean.orcl.rcl._clients import (
     build_clients,
     client_page_registrants_checks,
     clients_checks,
-    write_client_page_registrants,
-    write_clients,
 )
 from dd_clean.orcl.rcl._shared import Shared, read_shared
+from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -38,10 +37,11 @@ def test_a_record_is_its_page_and_a_pages_firms_stand_beside_their_returns(lake:
         "update lake.raw.orcl.rcl.client_profile set name = 'Oak Energy plc' || chr(8288) "
         "where id = 'a08OAK'"
     )
-    with open_lake("write") as con:
-        assert (write_clients(con), write_client_page_registrants(con)) == (6, 7)
-        clients: pl.DataFrame = pl.DataFrame(con.sql(f"from {CLIENTS.name}"))
-        firms: pl.DataFrame = pl.DataFrame(con.sql(f"from {CLIENT_PAGE_REGISTRANTS.name}"))
+    with open_lake() as con:
+        shared: Shared = read_shared(con, snapshot(con))
+        _, clients = REGISTER["rcl.clients"](con, shared)
+        _, firms = REGISTER["rcl.client_page_registrants"](con, shared)
+    assert (len(clients), len(firms)) == (6, 7)
     assert {i: row for i, *row in clients.drop("dd_as_at_date", "dd_sourced_at").iter_rows()} == {
         i: [name, listed, withheld, shown, funders, notes, date(2026, 12, 20 if withheld else 21)]
         for i, name, listed, withheld, shown, funders, notes in (
@@ -112,10 +112,10 @@ def test_a_row_that_is_not_raws_is_refused_by_name() -> None:
 
 def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
     raw: Final = "lake.raw.orcl.rcl"
-    with open_lake("write") as con:
+    with open_lake() as con:
         lake(f"update {raw}.search_clients set funded_by = 'Hedge Trust' where id = 'a08APPG'")  # noqa: S608
         with pytest.raises(AssertionError, match=r"listing funders = page funders: (?s:.*)a08APPG"):
-            write_clients(con)
+            REGISTER["rcl.clients"](con, read_shared(con, snapshot(con)))
         lake(  # the page has a second firm the crawl did not read
             f"update {raw}.client_profile_quarters set displaying = 'Displaying 1-1 of 2.' "  # noqa: S608
             "where id = 'a08OAK' and list_no = 0"
@@ -123,7 +123,7 @@ def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
         with pytest.raises(
             AssertionError, match=r"client_profile_quarters redundant: (?s:.*)a08OAK"
         ):
-            write_client_page_registrants(con)
+            REGISTER["rcl.client_page_registrants"](con, read_shared(con, snapshot(con)))
         # Kreab's old entry had this name, but it is no profile: a page cannot mean it
         lake(f"update {raw}.public_profile set name = 'Kreab UK' where id = '001KREAB'")  # noqa: S608
         lake(  # and a firm renamed while the crawl ran is told before what follows from it
@@ -133,4 +133,4 @@ def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
         with pytest.raises(
             AssertionError, match=r"a client page names has a profile: (?s:.*)Kreab Limited"
         ):
-            write_client_page_registrants(con)
+            REGISTER["rcl.client_page_registrants"](con, read_shared(con, snapshot(con)))

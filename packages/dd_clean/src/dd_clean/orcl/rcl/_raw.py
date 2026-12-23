@@ -2,7 +2,7 @@
 
 ``lake.raw.orcl.rcl`` holds 18 (``incubator/V28__raw_orcl_rcl.sql``). ``search``, the counters of
 the search pages, is in no table and no check, so it is not declared. ``read_raw`` reads one whole
-as a frame whose columns pyrefly checks.
+as a frame whose columns pyrefly checks, ``read_register_files`` the two of the register files.
 """
 
 from typing import Annotated, Final, TypedDict
@@ -535,3 +535,25 @@ def read_raw[S: Columns, F: LakeFrame, D: pl.DataFrame](
     if not raw.staged(rows):  # read refuses a drifted table first: this only narrows the type
         raise ValueError(f"{raw.name} has drifted from its expected schema: {dict(rows.schema)}")
     return rows
+
+
+def read_register_files(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
+    """Every line of the register files, the yearly ones and today's, at lake snapshot ``version``.
+
+    ``record_created_at`` is ``created_date`` as a timestamp, null for a text that is none: the
+    comparison of ``register_editions`` with raw names it.
+    """
+    return (
+        pl.concat(
+            [
+                read_raw(con, RAW["yearly_report"], version),
+                read_raw(con, RAW["currentregister"], version),
+            ]
+        )
+        .lazy()
+        .with_columns(
+            record_created_at=pl.col("created_date").str.to_datetime(
+                "%Y-%m-%d %H:%M:%S", strict=False
+            )
+        )
+    )

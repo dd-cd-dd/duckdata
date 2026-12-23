@@ -8,6 +8,7 @@ and both tables are refused unless each is on the page it is said to be on. The 
 """
 
 import io
+import logging
 from collections.abc import Mapping
 from functools import lru_cache
 from typing import Annotated, Final, Literal, TypedDict
@@ -16,13 +17,22 @@ import duckdb
 import narwhals as nw
 import polars as pl
 import pypdf
+from pypdf.errors import PyPdfError
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
 from dd_clean._polars import read, refuse, verified
 from dd_clean.orcl.rcl._accounts_figures import FIGURES, PENALTIES
 from dd_clean.orcl.rcl._raw import RAW, read_raw
-from dd_clean.orcl.rcl._shared import Shared, column_checks, fold, write_built
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
+from dd_clean.orcl.rcl._shared import (
+    Shared,
+    UndecidedError,
+    column_checks,
+    day_check,
+    fold,
+    short_name,
+    table_checks,
+)
+from duckdata import AS_AT_DATE, LINEAGE, SOURCED_AT, table
 
 type PenaltyMatch = Literal["name", "record", "settled", "short_name", "none"]
 """How the name of a fined firm led to its entry: as a ``RegistrantMatch``, or by ``short_name``,
@@ -282,10 +292,17 @@ _DETAILS: Final = pl.Struct(
 """What is read of ``accounts_content.details``, GOV.UK's JSON of a statement's page."""
 
 
+# two of the PDFs have a cross-reference pypdf ignores and logs: no text is lost by it
+logging.getLogger("pypdf").setLevel(logging.ERROR)
+
+
 @lru_cache(maxsize=64)
-def _page_texts(pdf: bytes) -> tuple[str, ...]:
+def _page_texts(asset: str, pdf: bytes) -> tuple[str, ...]:
     """The text of each page of ``pdf``. Kept, as four tables and their checks read every PDF."""
-    return tuple(page.extract_text() for page in pypdf.PdfReader(io.BytesIO(pdf)).pages)
+    try:
+        return tuple(page.extract_text() for page in pypdf.PdfReader(io.BytesIO(pdf)).pages)
+    except PyPdfError as e:
+        raise ValueError(f"accounts_media {asset}: pypdf cannot read the PDF: {e}") from e
 
 
 def _pages(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
@@ -295,7 +312,7 @@ def _pages(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
         [
             (asset, page_no, text)
             for asset, pdf in media.iter_rows()
-            for page_no, text in enumerate(_page_texts(pdf), 1)
+            for page_no, text in enumerate(_page_texts(asset, pdf), 1)
         ],
         schema={"asset_id": pl.String(), "page_no": pl.Int32(), "text": pl.String()},
         orient="row",
@@ -357,6 +374,7 @@ def _refuse_untold(target: str, attachments: pl.LazyFrame) -> None:
         )
         .filter(pl.col("texts") != 1)
         .sort("financial_year"),
+        raises=UndecidedError,
     )
 
 
@@ -405,7 +423,7 @@ def _lineage(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     )
 
 
-def build_accounts_years(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_accounts_years(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     """One row per financial year of ``FIGURES``, sorted by ``ACCOUNTS_YEARS.key``.
 
     ``stated_in``, whose PDF gives the lineage, is the first statement that ends no earlier than the
@@ -427,7 +445,7 @@ def build_accounts_years(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.L
         )
         .sort("year_end")
         .join_asof(
-            _attachments(con, shared.version)
+            _attachments(con, version)
             .filter("text_held")
             .select("covers_to", "asset_id", stated_in="financial_year")
             .sort("covers_to"),
@@ -435,18 +453,18 @@ def build_accounts_years(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.L
             right_on="covers_to",
             strategy="forward",
         )
-        .join(_lineage(con, shared.version), on="asset_id", how="left")
+        .join(_lineage(con, version), on="asset_id", how="left")
         .select(list(ACCOUNTS_YEARS.schema))
         .sort(ACCOUNTS_YEARS.key)
     )
 
 
 def accounts_years_checks(
-    con: duckdb.DuckDBPyConnection, built: AccountsYearsRows, shared: Shared
+    con: duckdb.DuckDBPyConnection, built: AccountsYearsRows, version: int
 ) -> None:
     """``AssertionError`` naming the first invariant ``FIGURES`` or ``built`` breaks, in order."""
     name: str = ACCOUNTS_YEARS.name
-    attachments: pl.LazyFrame = _attachments(con, shared.version)
+    attachments: pl.LazyFrame = _attachments(con, version)
     _refuse_untold(name, attachments)
     refuse(
         name,
@@ -456,6 +474,7 @@ def accounts_years_checks(
         attachments.select("financial_year", "statement_title", "url")
         .join(built.lazy(), on="financial_year", how="anti")
         .sort("financial_year"),
+        raises=UndecidedError,
     )
     figures: pl.LazyFrame = _figures()
     refuse(
@@ -463,7 +482,7 @@ def accounts_years_checks(
         "figure on its page",
         "each figure's page has its words or, from 100 up, its number. Read the page again and "
         "correct FIGURES (_accounts_figures).",
-        figures.join(_pages(con, shared.version), on=["asset_id", "page_no"], how="left")
+        figures.join(_pages(con, version), on=["asset_id", "page_no"], how="left")
         .filter(
             ~(
                 _quoted("text", "quote")
@@ -474,6 +493,7 @@ def accounts_years_checks(
             )
         )
         .drop("text", "number"),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -497,12 +517,7 @@ def accounts_years_checks(
         )
         .select("financial_year", "year_end", "previous"),
     )
-    column_checks(ACCOUNTS_YEARS, ACCOUNTS_YEARS_NULLABLE, built, shared)
-
-
-def write_accounts_years(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``ACCOUNTS_YEARS`` (``write_built``); the count."""
-    return write_built(con, ACCOUNTS_YEARS, build_accounts_years, accounts_years_checks)
+    table_checks(ACCOUNTS_YEARS, ACCOUNTS_YEARS_NULLABLE, built)
 
 
 def build_civil_penalties(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
@@ -566,7 +581,7 @@ def build_civil_penalties(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.
             ),
         ]
     )
-    short: pl.Expr = pl.col("name_key").str.replace(r",? (limited|ltd|llp|plc)\.?$", "")
+    short: pl.Expr = short_name(pl.col("name_key"))
     exact: pl.Expr = pl.col("name_key") == pl.col("name_key_entry")
     found: pl.LazyFrame = (
         penalties.with_columns(short=short)
@@ -612,6 +627,7 @@ def civil_penalties_checks(
         .join(_pages(con, shared.version), on=["asset_id", "page_no"], how="left")
         .filter(~_quoted("text", "quote"))
         .select(*CIVIL_PENALTIES.key, "financial_year", "page_no", "quote"),
+        raises=UndecidedError,
     )
     refuse(
         CIVIL_PENALTIES.name,
@@ -627,20 +643,15 @@ def civil_penalties_checks(
     column_checks(CIVIL_PENALTIES, CIVIL_PENALTIES_NULLABLE, built, shared)
 
 
-def write_civil_penalties(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``CIVIL_PENALTIES`` (``write_built``); the count."""
-    return write_built(con, CIVIL_PENALTIES, build_civil_penalties, civil_penalties_checks)
-
-
-def build_accounts_documents(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_accounts_documents(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     """One row per attachment of a statement, sorted by ``ACCOUNTS_DOCUMENTS.key``.
 
     A paper number or ISBN GOV.UK leaves blank is read from the PDF: the first ``HC`` number on its
     first page, the ISBN on any. The Commons session is only in the page's own listing of the
     document (``details.documents``), found there by its link.
     """
-    pages: pl.LazyFrame = _pages(con, shared.version)
-    attachments: pl.LazyFrame = _attachments(con, shared.version).filter("attached")
+    pages: pl.LazyFrame = _pages(con, version)
+    attachments: pl.LazyFrame = _attachments(con, version).filter("attached")
     space: str = r"[\t\n\f\r ]*"
     govuk: pl.Expr = pl.lit("https://www.gov.uk")
     return (
@@ -718,7 +729,7 @@ def build_accounts_documents(con: duckdb.DuckDBPyConnection, shared: Shared) -> 
 
 
 def accounts_documents_checks(
-    con: duckdb.DuckDBPyConnection, built: AccountsDocumentsRows, shared: Shared
+    con: duckdb.DuckDBPyConnection, built: AccountsDocumentsRows, version: int
 ) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order."""
     name: str = ACCOUNTS_DOCUMENTS.name
@@ -730,20 +741,21 @@ def accounts_documents_checks(
         f"document_format is one of {formats}. A new kind of attachment: name it in "
         "DOCUMENT_FORMATS (_accounts) and in the column's comment.",
         lf.filter(~pl.col("document_format").is_in(formats)).select("url", "document_format"),
+        raises=UndecidedError,
     )
-    _refuse_untold(name, _attachments(con, shared.version))
+    _refuse_untold(name, _attachments(con, version))
     refuse(
         name,
         "accounts_search redundant",
         "GOV.UK's search lists the statements accounts_content has, and no other (in: the one that "
         "has it).",
-        read_raw(con, RAW["accounts_search"], shared.version)
+        read_raw(con, RAW["accounts_search"], version)
         .lazy()
         .select("results")
         .explode("results")
         .select(base_path=pl.col("results").struct.field("link"), listed=pl.lit(value=True))
         .join(
-            read_raw(con, RAW["accounts_content"], shared.version)
+            read_raw(con, RAW["accounts_content"], version)
             .lazy()
             .select("base_path", held=pl.lit(value=True)),
             on="base_path",
@@ -752,9 +764,7 @@ def accounts_documents_checks(
         )
         .filter(pl.any_horizontal(pl.col("listed", "held").is_null())),
     )
-    content: duckdb.DuckDBPyRelation = verified(
-        con, RAW["accounts_content"], version=shared.version
-    )
+    content: duckdb.DuckDBPyRelation = verified(con, RAW["accounts_content"], version=version)
     refuse(
         name,
         "accounts attachments = accounts_documents",
@@ -780,7 +790,7 @@ def accounts_documents_checks(
         name,
         "accounts_media all described",
         "the PDFs of accounts_media are those of accounts_documents, each of file_bytes bytes.",
-        read_raw(con, RAW["accounts_media"], shared.version)
+        read_raw(con, RAW["accounts_media"], version)
         .lazy()
         .select(asset_id="id", bytes_held=pl.col("content").bin.size().cast(pl.Int64))
         .join(
@@ -796,47 +806,33 @@ def accounts_documents_checks(
         "a printed ISBN is read",
         "isbn is null for no PDF that prints the word ISBN: the build reads it in one form only.",
         lf.filter(pl.col("isbn").is_null())
-        .join(_pages(con, shared.version), on="asset_id")
+        .join(_pages(con, version), on="asset_id")
         .filter(pl.col("text").str.to_uppercase().str.contains("ISBN", literal=True))
         .select("url", "page_no"),
     )
-    refuse(
-        name,
-        "effective = the day read or published",
-        f"{EFFECTIVE_DATE} is the UTC day of published_at.",
-        lf.filter(pl.col(EFFECTIVE_DATE) != pl.col("published_at").dt.date()).select(
-            "url", EFFECTIVE_DATE, "published_at"
-        ),
-    )
+    day_check(ACCOUNTS_DOCUMENTS, built, "published_at")
     refuse(
         name,
         "as-at not after the crawl",
         f"{AS_AT_DATE} is not after {SOURCED_AT}.",
         lf.filter(pl.col(AS_AT_DATE) > pl.col(SOURCED_AT)).select("url", AS_AT_DATE, SOURCED_AT),
     )
-    column_checks(ACCOUNTS_DOCUMENTS, ACCOUNTS_DOCUMENTS_NULLABLE, built, shared)
+    table_checks(ACCOUNTS_DOCUMENTS, ACCOUNTS_DOCUMENTS_NULLABLE, built)
 
 
-def write_accounts_documents(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``ACCOUNTS_DOCUMENTS`` (``write_built``); the count."""
-    return write_built(con, ACCOUNTS_DOCUMENTS, build_accounts_documents, accounts_documents_checks)
-
-
-def build_accounts_pages(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_accounts_pages(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     """One row per page with text of each ``text_held`` PDF, sorted by ``ACCOUNTS_PAGES.key``.
 
     The text is pypdf's, but for the spaces and line ends around it and the bullets of the Symbol
     and Wingdings fonts, which it leaves as private characters.
     """
     return (
-        _pages(con, shared.version)
+        _pages(con, version)
         .join(
-            _attachments(con, shared.version)
-            .filter("text_held")
-            .select("asset_id", "financial_year"),
+            _attachments(con, version).filter("text_held").select("asset_id", "financial_year"),
             on="asset_id",
         )
-        .join(_lineage(con, shared.version), on="asset_id")
+        .join(_lineage(con, version), on="asset_id")
         .filter(pl.col("text").str.contains(r"[^\t\n\f\r ]"))
         .with_columns(
             page_text=pl.col("text")
@@ -849,12 +845,12 @@ def build_accounts_pages(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.L
 
 
 def accounts_pages_checks(
-    con: duckdb.DuckDBPyConnection, built: AccountsPagesRows, shared: Shared
+    con: duckdb.DuckDBPyConnection, built: AccountsPagesRows, version: int
 ) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order."""
     name: str = ACCOUNTS_PAGES.name
-    pages: pl.LazyFrame = _pages(con, shared.version)
-    attachments: pl.LazyFrame = _attachments(con, shared.version)
+    pages: pl.LazyFrame = _pages(con, version)
+    attachments: pl.LazyFrame = _attachments(con, version)
     _refuse_untold(name, attachments)
     pdfs: pl.LazyFrame = attachments.filter(pl.col("content_type") == "application/pdf")
     refuse(
@@ -911,9 +907,4 @@ def accounts_pages_checks(
         .filter(pl.col(AS_AT_DATE) > pl.col(SOURCED_AT))
         .select(*ACCOUNTS_PAGES.key, AS_AT_DATE, SOURCED_AT),
     )
-    column_checks(ACCOUNTS_PAGES, ACCOUNTS_PAGES_NULLABLE, built, shared)
-
-
-def write_accounts_pages(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``ACCOUNTS_PAGES`` (``write_built``); the count."""
-    return write_built(con, ACCOUNTS_PAGES, build_accounts_pages, accounts_pages_checks)
+    table_checks(ACCOUNTS_PAGES, ACCOUNTS_PAGES_NULLABLE, built)

@@ -21,17 +21,20 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
 from dd_clean._polars import refuse
-from dd_clean.orcl.rcl._raw import RAW, read_raw
+from dd_clean.orcl.rcl._raw import RAW, read_raw, read_register_files
 from dd_clean.orcl.rcl._shared import (
     NO_PROFILE,
     REGISTRANT_MATCHES,
     SETTLED_NAMES,
+    WITHOUT_PROFILE,
     Shared,
+    UndecidedError,
     column_checks,
+    day_check,
     fold,
-    write_built,
+    short_name,
 )
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, LINEAGE, table
 
 type RegistrantStatus = Literal["current", "ceased", "no_profile"]
 """Whether an entry's profile gives a day it ceased, or there is no profile."""
@@ -185,17 +188,7 @@ def build_register_editions(con: duckdb.DuckDBPyConnection, shared: Shared) -> p
     else how its record was tied to the profile.
     """
     return (
-        pl.concat(
-            [
-                read_raw(con, RAW["yearly_report"], shared.version).lazy(),
-                read_raw(con, RAW["currentregister"], shared.version).lazy(),
-            ]
-        )
-        .with_columns(
-            record_created_at=pl.col("created_date").str.to_datetime(
-                "%Y-%m-%d %H:%M:%S", strict=False
-            )
-        )
+        read_register_files(con, shared.version)
         .join(shared.records.lazy(), on="record_created_at", how="left")
         .join(shared.entries.lazy(), on="registrant_id", how="left")
         .select(
@@ -349,6 +342,7 @@ def registrants_checks(
         profiles.filter(pl.len().over("registrant_name") > 1)
         .select("registrant_name", "registrant_id", "registered_since", "ceased_on")
         .sort("registrant_name", "registrant_id"),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -358,6 +352,7 @@ def registrants_checks(
         lf.filter(~pl.col("registrant_type").is_in(REGISTRANT_TYPES)).select(
             "registrant_id", "registrant_name", "registrant_type"
         ),
+        raises=UndecidedError,
     )
     in_files: pl.LazyFrame = (  # each file's firms: its names, and their entries
         pl.concat(
@@ -407,8 +402,7 @@ def registrants_checks(
             pl.col("printed").str.contains(
                 pl.format(
                     " {} ",
-                    fold(pl.col("text"))
-                    .str.replace(r",? (limited|ltd|llp|plc)\.?$", "")
+                    short_name(fold(pl.col("text")))
                     .str.replace_all(words, " ")
                     .str.strip_chars(" "),
                 ),
@@ -423,6 +417,7 @@ def registrants_checks(
         )
         .select(name_in_files="text", registrant_name="name", registrant_id="id")
         .sort("name_in_files", "registrant_id"),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -438,6 +433,7 @@ def registrants_checks(
             | pl.col("deactivated").ne_missing(pl.col("status") == "ceased")
         )
         .select("listed_id", "name", "deactivated", "registrant_id", "registrant_name", "status"),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -452,6 +448,7 @@ def registrants_checks(
             "address",
             "code_of_conduct_declared",
         ).filter(pl.any_horizontal(pl.all().is_null())),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -462,7 +459,7 @@ def registrants_checks(
         lf.filter(
             (
                 pl.col("status")
-                != pl.when(pl.col("registrant_id").str.starts_with(NO_PROFILE))
+                != pl.when(WITHOUT_PROFILE)
                 .then(pl.lit("no_profile"))
                 .when(pl.col("ceased_on").is_null())
                 .then(pl.lit("current"))
@@ -549,14 +546,7 @@ def registrants_checks(
         )
         .filter(pl.col("file_id").is_null() | pl.col("registrant_id").is_null()),
     )
-    refuse(
-        name,
-        "effective = the day read or published",
-        f"{EFFECTIVE_DATE} is the UTC day of {AS_AT_DATE}.",
-        lf.filter(pl.col(EFFECTIVE_DATE) != pl.col(AS_AT_DATE).dt.date()).select(
-            "registrant_id", EFFECTIVE_DATE, AS_AT_DATE
-        ),
-    )
+    day_check(REGISTRANTS, built)
     column_checks(REGISTRANTS, REGISTRANTS_NULLABLE, built, shared)
 
 
@@ -574,9 +564,7 @@ def register_editions_checks(
     name: str = REGISTER_EDITIONS.name
     lf: pl.LazyFrame = built.lazy()
     current: pl.LazyFrame = read_raw(con, RAW["currentregister"], shared.version).lazy()
-    raw: pl.LazyFrame = pl.concat(
-        [read_raw(con, RAW["yearly_report"], shared.version).lazy(), current]
-    )
+    raw: pl.LazyFrame = read_register_files(con, shared.version)
     profiles: pl.LazyFrame = (
         build_registrants(con, shared).filter(pl.col("status") != "no_profile").collect().lazy()
     )
@@ -588,6 +576,7 @@ def register_editions_checks(
         lf.filter(~pl.col("registrant_type").is_in(REGISTRANT_TYPES)).select(
             "edition", "registrant_name", "registrant_type"
         ),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -618,6 +607,7 @@ def register_editions_checks(
             how="anti",
         )
         .sort("registrant_id"),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -634,10 +624,7 @@ def register_editions_checks(
         f"{NO_PROFILE!r}.",
         lf.filter(
             ~pl.col("registrant_match").is_in(REGISTRANT_MATCHES)
-            | (
-                (pl.col("registrant_match") == "none")
-                != pl.col("registrant_id").str.starts_with(NO_PROFILE)
-            )
+            | ((pl.col("registrant_match") == "none") != WITHOUT_PROFILE)
         ).select("edition", "registrant_name", "registrant_id", "registrant_match"),
     )
     written: list[str] = ["filename", "name", "type", "created_date"]
@@ -749,27 +736,5 @@ def officers_checks(con: duckdb.DuckDBPyConnection, built: OfficersRows, shared:
         )
         .filter(pl.col("officers_displaying").ne_missing(pl.col("expected"))),
     )
-    refuse(
-        name,
-        "effective = the day read or published",
-        f"{EFFECTIVE_DATE} is the UTC day of {AS_AT_DATE}.",
-        lf.filter(pl.col(EFFECTIVE_DATE) != pl.col(AS_AT_DATE).dt.date()).select(
-            *OFFICERS.key, EFFECTIVE_DATE, AS_AT_DATE
-        ),
-    )
+    day_check(OFFICERS, built)
     column_checks(OFFICERS, OFFICERS_NULLABLE, built, shared)
-
-
-def write_registrants(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``REGISTRANTS`` (``write_built``); the rows written."""
-    return write_built(con, REGISTRANTS, build_registrants, registrants_checks)
-
-
-def write_register_editions(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``REGISTER_EDITIONS``; the rows written."""
-    return write_built(con, REGISTER_EDITIONS, build_register_editions, register_editions_checks)
-
-
-def write_officers(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``OFFICERS`` (``write_built``); the rows written."""
-    return write_built(con, OFFICERS, build_officers, officers_checks)

@@ -12,13 +12,11 @@ import pytest
 from dd_clean._polars import snapshot
 from dd_clean.orcl.rcl._returns import (
     RETURN_CLIENTS,
-    RETURNS,
     build_return_clients,
     return_clients_checks,
-    write_return_clients,
-    write_returns,
 )
 from dd_clean.orcl.rcl._shared import read_shared
+from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -31,7 +29,7 @@ Q3_2026: Final = date(2026, 7, 1)
 LATER: Final = datetime(2026, 12, 21, 18, 0, 0, tzinfo=UTC)
 
 
-def test_write_keeps_every_return_and_merges_the_lines_of_one_client(lake: Execute) -> None:
+def test_every_return_is_kept_and_the_lines_of_one_client_merge(lake: Execute) -> None:
     # the second page of a list, served later: a name on both, its funders told otherwise there
     lake(
         "insert into lake.raw.orcl.rcl.public_profile_clients select * replace (2 as page_no, "
@@ -42,11 +40,11 @@ def test_write_keeps_every_return_and_merges_the_lines_of_one_client(lake: Execu
         "update lake.raw.orcl.rcl.public_profile_returns set displaying = 'Displaying 1-6 of 6.' "
         "where displaying = 'Displaying 1-5 of 5.'"
     )
-    with open_lake("write") as con:
-        assert write_returns(con) == 10
-        assert write_return_clients(con) == 11
-        returns: pl.DataFrame = pl.DataFrame(con.sql(f"from {RETURNS.name}"))
-        clients: pl.DataFrame = pl.DataFrame(con.sql(f"from {RETURN_CLIENTS.name}"))
+    with open_lake() as con:
+        shared = read_shared(con, snapshot(con))
+        _, returns = REGISTER["rcl.returns"](con, shared)
+        _, clients = REGISTER["rcl.return_clients"](con, shared)
+    assert (len(returns), len(clients)) == (10, 11)
     assert returns.select(
         "registrant_id", "quarter_start", "return_no", "outcome", "clients_named"
     ).sort("registrant_id", "quarter_start", "return_no").rows() == [
@@ -113,12 +111,10 @@ def test_a_page_that_reads_otherwise_is_refused_by_name_and_first_what_a_person_
     }.items():
         lake(broken)
         with (
-            open_lake("write") as con,
+            open_lake() as con,
             pytest.raises(AssertionError, match=f"failed check {check}: "),
         ):
-            write_returns(con)
-    with open_lake() as con:
-        assert con.sql(f"from {RETURNS.name}").fetchall() == []
+            REGISTER["rcl.returns"](con, read_shared(con, snapshot(con)))
 
 
 def test_return_clients_is_the_lines_of_raw_and_nothing_else(lake: Execute) -> None:
@@ -143,7 +139,7 @@ def test_return_clients_is_the_lines_of_raw_and_nothing_else(lake: Execute) -> N
     # a list whose return is not held: its client is on no row
     lake("delete from lake.raw.orcl.rcl.public_profile_returns where id = '001SWAN'")
     with (
-        open_lake("write") as con,
+        open_lake() as con,
         pytest.raises(AssertionError, match=rf"(?s){refused}.*Yew Bank"),
     ):
-        write_return_clients(con)
+        REGISTER["rcl.return_clients"](con, read_shared(con, snapshot(con)))

@@ -19,11 +19,9 @@ from dd_clean.orcl.rcl._registrants import (
     officers_checks,
     register_editions_checks,
     registrants_checks,
-    write_officers,
-    write_register_editions,
-    write_registrants,
 )
 from dd_clean.orcl.rcl._shared import Shared, read_shared
+from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -38,13 +36,12 @@ def test_every_entry_has_a_row_and_every_line_of_a_file_its_entry(lake: Execute)
             f"update lake.raw.orcl.rcl.{name} set dd_as_at_date = '2026-12-22 00:30:00+00' "  # noqa: S608
             "where filename in ('2024 yearly report', 'Quarter Two 2023')"
         )
-    with open_lake("write") as con:
-        assert write_registrants(con) == 11
-        assert write_register_editions(con) == 13
-        assert write_officers(con) == 3
-        rows: pl.DataFrame = pl.DataFrame(con.sql(f"from {REGISTRANTS.name} order by all"))
-        editions: pl.DataFrame = pl.DataFrame(con.sql(f"from {REGISTER_EDITIONS.name}"))
-        officers: pl.DataFrame = pl.DataFrame(con.sql(f"from {OFFICERS.name} order by line_no"))
+    with open_lake() as con:
+        shared: Shared = read_shared(con, snapshot(con))
+        _, rows = REGISTER["rcl.registrants"](con, shared)
+        _, editions = REGISTER["rcl.register_editions"](con, shared)
+        _, officers = REGISTER["rcl.officers"](con, shared)
+    assert (len(rows), len(editions)) == (11, 13)
     assert {
         (i, *facts)
         for i, *facts in rows.select(
@@ -113,36 +110,36 @@ def test_what_a_person_must_decide_is_refused_the_first_question_first(lake: Exe
     profile: str = "update lake.raw.orcl.rcl.public_profile set"
     # a file has Gorse beside Alder: two firms then, whatever Alder's notes say of it
     lake(f"{profile} notes = 'Not to be taken for Gorse Ltd.' where id = '001ALDER'")
-    with open_lake("write") as con:
-        assert write_registrants(con) == 11
+    with open_lake() as con:
+        REGISTER["rcl.registrants"](con, read_shared(con, snapshot(con)))
     # each question is asked before the ones still open from the lines above it
-    for write, statement, check, named in (
-        (write_officers,
+    for name, statement, check, named in (
+        ("rcl.officers",
          "delete from lake.raw.orcl.rcl.public_profile_officers where row_no = 3",
          "officers_displaying redundant", "Displaying 1-2 of 2."),
-        (write_registrants, f"{profile} code_of_conduct = 'Perhaps' where id = '001FIR'",
+        ("rcl.registrants", f"{profile} code_of_conduct = 'Perhaps' where id = '001FIR'",
          "a profile has its fixed facts", "001FIR"),
-        (write_registrants,
+        ("rcl.registrants",
          "delete from lake.raw.orcl.rcl.search_lobbyists where id = '001SWAN'",
          "search list = profiles", "001SWAN"),
-        (write_registrants, f"{profile} notes = 'Once gorse, limited' where id = '001FIR'",
+        ("rcl.registrants", f"{profile} notes = 'Once gorse, limited' where id = '001FIR'",
          "a lost firm is no trading name of a profile", "Gorse Limited"),
-        (write_registrants, f"{profile} officers_heading = 'Members' where id = '001BIRCH'",
+        ("rcl.registrants", f"{profile} officers_heading = 'Members' where id = '001BIRCH'",
          "registrant_type known", "Members"),
-        (write_register_editions, f"{profile} ceased = '1 July 2026' where id = '001FIR'",
+        ("rcl.register_editions", f"{profile} ceased = '1 July 2026' where id = '001FIR'",
          "current register = profiles not ceased", "Jane Fir"),
-        (write_register_editions,
+        ("rcl.register_editions",
          "update lake.raw.orcl.rcl.yearly_report set type = 'LLP' where row_no = 1",
          "registrant_type known", "LLP"),
-        (write_registrants, f"{profile} name = 'Jane Fir' where id = '001KREAB'",
+        ("rcl.registrants", f"{profile} name = 'Jane Fir' where id = '001KREAB'",
          "one profile per name", "001KREAB"),
     ):  # fmt: skip
         lake(statement)
         with (
-            open_lake("write") as con,
+            open_lake() as con,
             pytest.raises(AssertionError, match=f"failed check {check}: ") as refused,
         ):
-            write(con)
+            REGISTER[name](con, read_shared(con, snapshot(con)))
         assert named in str(refused.value), check
 
 

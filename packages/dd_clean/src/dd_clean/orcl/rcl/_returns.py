@@ -23,9 +23,9 @@ from dd_clean.orcl.rcl._shared import (
     OUTCOMES,
     QUARTER_PARTS,
     Shared,
+    UndecidedError,
     column_checks,
     fold,
-    write_built,
 )
 from duckdata import LINEAGE, table
 
@@ -210,6 +210,7 @@ def returns_checks(con: duckdb.DuckDBPyConnection, built: ReturnsRows, shared: S
         "are no records. This one does neither: read the page and name the outcome "
         "(dd_clean.orcl.rcl._shared.Outcome, and the column's comment).",
         lf.filter(~pl.col("outcome").is_in(OUTCOMES)).select(*key, "registrant_name", "outcome"),
+        raises=UndecidedError,
     )
     refuse(
         name,
@@ -220,6 +221,7 @@ def returns_checks(con: duckdb.DuckDBPyConnection, built: ReturnsRows, shared: S
         .filter(pl.col("statement") != pl.format(NIL_SENTENCE, "registrant_name"))
         .select("registrant_id", "registrant_name", "label", "statement")
         .sort("registrant_id", "label"),
+        raises=UndecidedError,
     )
     start: pl.Expr = pl.col("quarter_start")
     refuse(
@@ -377,13 +379,3 @@ def return_clients_checks(
         .sort(merged),
     )
     column_checks(RETURN_CLIENTS, RETURN_CLIENTS_NULLABLE, built, shared)
-
-
-def write_returns(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``RETURNS`` (``write_built``); the rows written."""
-    return write_built(con, RETURNS, build_returns, returns_checks)
-
-
-def write_return_clients(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace all of ``RETURN_CLIENTS`` (``write_built``); the rows written."""
-    return write_built(con, RETURN_CLIENTS, build_return_clients, return_clients_checks)

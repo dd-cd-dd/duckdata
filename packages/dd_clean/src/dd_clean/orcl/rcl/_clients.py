@@ -21,16 +21,17 @@ from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
 from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._raw import RAW, read_raw
 from dd_clean.orcl.rcl._shared import (
-    NO_PROFILE,
     QUARTER_PARTS,
     RETURN_SHOWS,
+    WITHOUT_PROFILE,
     Shared,
+    UndecidedError,
     column_checks,
+    day_check,
     fold,
     quarter_start,
     return_shows,
     tidy,
-    write_built,
 )
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
@@ -226,20 +227,8 @@ def clients_checks(con: duckdb.DuckDBPyConnection, built: ClientsRows, shared: S
         )
         .filter(pl.col("id").is_null() | pl.col("client_id").is_null()),
     )
-    refuse(
-        CLIENTS.name,
-        "effective = the day read or published",
-        f"{EFFECTIVE_DATE} is the UTC day of {AS_AT_DATE}: a client page states no date.",
-        lf.filter(pl.col(EFFECTIVE_DATE).ne_missing(pl.col(AS_AT_DATE).dt.date())).select(
-            "client_id", EFFECTIVE_DATE, AS_AT_DATE
-        ),
-    )
+    day_check(CLIENTS, built)
     column_checks(CLIENTS, CLIENTS_NULLABLE, built, shared)
-
-
-def write_clients(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``CLIENTS`` (``write_built``); the rows written."""
-    return write_built(con, CLIENTS, build_clients, clients_checks)
 
 
 def build_client_page_registrants(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
@@ -258,7 +247,7 @@ def build_client_page_registrants(con: duckdb.DuckDBPyConnection, shared: Shared
             on=["id", "list_no"],
         )
         .join(
-            shared.entries.lazy().filter(~pl.col("registrant_id").str.starts_with(NO_PROFILE)),
+            shared.entries.lazy().filter(~WITHOUT_PROFILE),
             left_on="lobbyist",
             right_on="registrant_name",
         )
@@ -298,7 +287,7 @@ def client_page_registrants_checks(
         "each firm on a client page is the name of a profile now. One that is not was renamed or "
         "removed while the crawl ran: crawl again.",
         lines.join(
-            shared.entries.lazy().filter(~pl.col("registrant_id").str.starts_with(NO_PROFILE)),
+            shared.entries.lazy().filter(~WITHOUT_PROFILE),
             left_on="lobbyist",
             right_on="registrant_name",
             how="anti",
@@ -306,6 +295,7 @@ def client_page_registrants_checks(
         .group_by("lobbyist")
         .agg(client_pages=pl.col("id").n_unique(), a_client_id=pl.col("id").min())
         .sort("lobbyist"),
+        raises=UndecidedError,
     )
     known: list[str] = [shows for shows in RETURN_SHOWS if shows != "no_profile"]
     refuse(
@@ -320,8 +310,8 @@ def client_page_registrants_checks(
         CLIENT_PAGE_REGISTRANTS.name,
         "client_profile_lobbyists = client_page_registrants",
         "every line of a client page is counted in times_listed of its client, quarter and firm, "
-        "and every row has its lines. A line with no quarter_start is under no quarter in raw; one "
-        "of a client the search does not list: crawl again.",
+        "and every row has its lines. A line with no quarter_start is under no quarter in raw, or "
+        "under a label that is none; one of a client the search does not list: crawl again.",
         lines.join(lists, on=["id", "list_no"], how="left")
         .group_by("id", "quarter_start", "lobbyist")
         .agg(lines=pl.len())
@@ -352,13 +342,3 @@ def client_page_registrants_checks(
         ),
     )
     column_checks(CLIENT_PAGE_REGISTRANTS, CLIENT_PAGE_REGISTRANTS_NULLABLE, built, shared)
-
-
-def write_client_page_registrants(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace ``CLIENT_PAGE_REGISTRANTS`` (``write_built``); the rows written."""
-    return write_built(
-        con,
-        CLIENT_PAGE_REGISTRANTS,
-        build_client_page_registrants,
-        client_page_registrants_checks,
-    )

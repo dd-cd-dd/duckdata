@@ -9,11 +9,11 @@ the result (``Shared``) instead of names of its own. Each frame of it is declare
 
 Names compare folded: case and whitespace, nothing else, so no Ltd is ever a Limited (``fold``).
 
-``column_checks`` holds the invariants a column carries into every table that has it, and
-``write_built`` is the body of each table's ``write_*``.
+``table_checks`` holds the invariants of every table, ``column_checks`` those a column carries into
+each that has it. A check only a person can settle raises ``UndecidedError``.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Annotated, Final, Literal, NamedTuple, TypedDict
 
 import duckdb
@@ -21,26 +21,10 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import Columns, LakeFrame, Table
-from dd_clean._polars import read, refuse, replace, snapshot, verified
-from dd_clean.orcl.rcl._raw import RAW, read_raw
-from duckdata import EFFECTIVE_DATE
+from dd_clean._polars import CheckError, read, refuse
+from dd_clean.orcl.rcl._raw import RAW, read_raw, read_register_files
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE
 
-type RclTable = Literal[
-    "registrants",
-    "register_editions",
-    "officers",
-    "returns",
-    "return_clients",
-    "clients",
-    "client_page_registrants",
-    "quarterly_file_clients",
-    "bulk_files",
-    "accounts_years",
-    "civil_penalties",
-    "accounts_documents",
-    "accounts_pages",
-]
-"""A table of ``lake.data.orcl.rcl``."""
 type RegistrantMatch = Literal["name", "record", "registration_date", "settled", "none"]
 """How a name in a file led to its entry: ``name``, it is the profile's own; ``record``, another
 name on the same register record; ``registration_date``, the record was tied to the profile by the
@@ -62,6 +46,8 @@ RETURN_SHOWS: Final[tuple[ReturnShows, ...]] = (
 
 NO_PROFILE: Final = "files:"
 """What the id of an entry with no profile starts with: ``files:<name>``, an id of ours."""
+WITHOUT_PROFILE: Final[pl.Expr] = pl.col("registrant_id").str.starts_with(NO_PROFILE)
+"""Whether a frame's ``registrant_id`` is of an entry with no profile."""
 SETTLED_NAMES: Final[Mapping[str, str | None]] = {
     # Milltown Partners GBR Limited: it prints Taso as its alternative trading name, and its return
     # for 2023 Q3 names the five clients that quarter's file, the only one with Taso, gives Taso
@@ -93,11 +79,19 @@ def fold(text: pl.Expr) -> pl.Expr:
     return tidy(text).str.to_lowercase()
 
 
+def short_name(key: pl.Expr) -> pl.Expr:
+    """A folded name less a closing Limited, Ltd, LLP or plc: a lead to a firm, never proof."""
+    return key.str.replace(r",? (limited|ltd|llp|plc)\.?$", "")
+
+
 def quarter_start(label: pl.Expr) -> pl.Expr:
-    """The first day of a quarter from its label on a page, ``October to December 2025``."""
+    """The first day of a quarter from its label on a page, ``October to December 2025``.
+
+    Null for a label that is none, for the table's comparison with raw to name.
+    """
     return pl.concat_str(
         pl.lit("1 "), label.str.extract(r"^(\w+) to "), pl.lit(" "), label.str.tail(4)
-    ).str.to_date("%d %B %Y")
+    ).str.to_date("%d %B %Y", strict=False)
 
 
 class Entries(TypedDict, closed=True):
@@ -296,7 +290,7 @@ class Shared(NamedTuple):
     Two records can share a ``client_name``."""
 
 
-def _held[S: Columns, F: LakeFrame, D: pl.DataFrame](
+def held[S: Columns, F: LakeFrame, D: pl.DataFrame](
     target: Table[S, F, D], built: pl.LazyFrame
 ) -> D:
     """``built`` collected, as the typed rows of ``target``; ``ValueError`` if it is another's."""
@@ -481,7 +475,7 @@ def _find_firms(
         .group_by("name_key")
         .agg(latest=pl.col("name_in_file").last())
     )
-    file_firms: FileFirmsRows = _held(
+    file_firms: FileFirmsRows = held(
         FILE_FIRMS,
         file_names.join(found, on=["filename", "name_in_file"], how="left")
         .join(unknown, on="name_key", how="left")
@@ -505,7 +499,7 @@ def _find_firms(
         ]
     ).unique("registrant_id", keep="first", maintain_order=True)
     return (
-        _held(
+        held(
             ENTRIES,
             pl.concat(
                 [
@@ -514,8 +508,8 @@ def _find_firms(
                 ]
             ).sort(ENTRIES.key),
         ),
-        _held(ENTRY_NAMES, names.select(list(ENTRY_NAMES.schema)).unique().sort(ENTRY_NAMES.key)),
-        _held(RECORDS, entered.select(list(RECORDS.schema)).sort(RECORDS.key)),
+        held(ENTRY_NAMES, names.select(list(ENTRY_NAMES.schema)).unique().sort(ENTRY_NAMES.key)),
+        held(RECORDS, entered.select(list(RECORDS.schema)).sort(RECORDS.key)),
         file_firms,
     )
 
@@ -536,7 +530,7 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
         )
         .select(
             pl.col("ceased").is_not_null(),
-            pl.col("registered_since").str.to_date("%d %B %Y"),
+            pl.col("registered_since").str.to_date("%d %B %Y", strict=False),
             registrant_id="id",
             registrant_name="name",
         )
@@ -546,24 +540,13 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
     quarter: pl.LazyFrame = read_raw(con, RAW["quarter"], version).lazy()
     listed: pl.LazyFrame = read_raw(con, RAW["public_profile_clients"], version).lazy()
     lines: pl.LazyFrame = (
-        pl.concat(
-            [
-                read_raw(con, RAW["yearly_report"], version).lazy(),
-                read_raw(con, RAW["currentregister"], version).lazy(),
-            ]
-        )
-        .select(
-            "filename",
-            "name",
-            "type",
-            record_created_at=pl.col("created_date").str.to_datetime("%Y-%m-%d %H:%M:%S"),
-            last_seen=EFFECTIVE_DATE,
-        )
+        read_register_files(con, version)
+        .select("filename", "name", "type", "record_created_at", last_seen=EFFECTIVE_DATE)
         .collect()
         .lazy()
     )
 
-    return_lists: ReturnListsRows = _held(
+    return_lists: ReturnListsRows = held(
         RETURN_LISTS,
         read_raw(con, RAW["public_profile_returns"], version)
         .lazy()
@@ -583,7 +566,7 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
         .select(list(RETURN_LISTS.schema))
         .sort(RETURN_LISTS.key),
     )
-    quarter_outcomes: QuarterOutcomesRows = _held(
+    quarter_outcomes: QuarterOutcomesRows = held(
         QUARTER_OUTCOMES,
         return_lists.lazy()
         .group_by("registrant_id", "quarter_start")
@@ -625,7 +608,7 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
         .agg(client_name=pl.col("spelling").first())
     )
     one: pl.Expr = pl.len() == 1
-    client_spellings: ClientSpellingsRows = _held(
+    client_spellings: ClientSpellingsRows = held(
         CLIENT_SPELLINGS,
         texts.select("text", "key")
         .unique()
@@ -653,7 +636,7 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
         .select(list(CLIENT_SPELLINGS.schema))
         .sort(CLIENT_SPELLINGS.key),
     )
-    client_records: ClientRecordsRows = _held(
+    client_records: ClientRecordsRows = held(
         CLIENT_RECORDS,
         listings.select("client_id", client_name_as_listed="text")
         .join(
@@ -663,7 +646,7 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
         .select(list(CLIENT_RECORDS.schema))
         .sort(CLIENT_RECORDS.key),
     )
-    quarter_clients: QuarterClientsRows = _held(
+    quarter_clients: QuarterClientsRows = held(
         QUARTER_CLIENTS,
         listed.select("list_no", registrant_id="id", client_name_as_listed="client")
         .join(return_lists.lazy(), on=["registrant_id", "list_no"])
@@ -720,7 +703,7 @@ def return_shows(rows: pl.LazyFrame, shared: Shared) -> pl.LazyFrame:
             how="left",
         )
         .with_columns(
-            return_shows=pl.when(pl.col("registrant_id").str.starts_with(NO_PROFILE))
+            return_shows=pl.when(WITHOUT_PROFILE)
             .then(pl.lit("no_profile"))
             .when("_named")
             .then(pl.lit("this_client"))
@@ -734,25 +717,23 @@ def return_shows(rows: pl.LazyFrame, shared: Shared) -> pl.LazyFrame:
     )
 
 
-def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
-    target: Table[S, F, D], nullable: frozenset[str], built: pl.DataFrame, shared: Shared
-) -> None:
-    """``AssertionError`` naming the first invariant a column of ``built`` breaks.
+class UndecidedError(CheckError):
+    """A failed check that asks a question of the source: what to do is a person's to decide.
 
-    What holds in every table of the dataset that has the column, whoever builds it; each check has
-    the name the contract gives it. Every table: ``unique_key <table>``, ``no null but where
-    documented`` and ``no blank text``. ``registrant_id``: ``ids join registrants`` and, where the
-    ``registrant_name`` beside it is the entry's (not a file's own, so not beside
-    ``registrant_match``), ``registrant_name is the entry's``. ``quarter``: ``effective = the day
-    after the quarter``. ``client_name``: ``one spelling per client name``, ``client_name folds from
-    client_name_as_listed``, and with a ``client_id`` ``client_id bears the name`` and ``a name with
-    one record has its id``. ``return_shows``: ``return_shows this_client if and only if on the
-    return``. What a person must decide comes before these: call this last.
+    The faults found beside it can be its consequences, so it is told first.
     """
-    name, schema, key = target
+
+
+def table_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
+    target: Table[S, F, D], nullable: frozenset[str], built: pl.DataFrame
+) -> None:
+    """``CheckError`` naming the first invariant of every table that ``built`` breaks.
+
+    ``unique_key <table>``, ``no null but where documented`` and ``no blank text``. What a person
+    must decide comes before these: call this last.
+    """
+    name, _, key = target
     lf: pl.LazyFrame = built.lazy()
-    entries: pl.LazyFrame = shared.entries.lazy()
-    records: pl.LazyFrame = shared.client_records.lazy()
     refuse(
         name,
         f"unique_key {name.rpartition('.')[2]}",
@@ -771,6 +752,44 @@ def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
         "no text is '': a blank at source is null, or its row is a fault of the parser.",
         lf.filter(pl.any_horizontal(pl.col(pl.String) == "")),
     )
+
+
+def day_check[S: Columns, F: LakeFrame, D: pl.DataFrame](
+    target: Table[S, F, D], built: pl.DataFrame, moment: str = AS_AT_DATE
+) -> None:
+    """``CheckError`` by ``effective = the day read or published``: for a source that dates no row.
+
+    ``moment`` is the column whose UTC day the effective date is.
+    """
+    refuse(
+        target.name,
+        "effective = the day read or published",
+        f"{EFFECTIVE_DATE} is the UTC day of {moment}.",
+        built.lazy()
+        .filter(pl.col(EFFECTIVE_DATE).ne_missing(pl.col(moment).dt.date()))
+        .select(*target.key, EFFECTIVE_DATE, moment),
+    )
+
+
+def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
+    target: Table[S, F, D], nullable: frozenset[str], built: pl.DataFrame, shared: Shared
+) -> None:
+    """``CheckError`` naming the first invariant a column of ``built`` breaks.
+
+    What holds in every table of the register that has the column, whoever builds it, under one name
+    in all of them. First ``table_checks``. ``registrant_id``: ``ids join registrants`` and, where
+    the ``registrant_name`` beside it is the entry's (not a file's own, so not beside
+    ``registrant_match``), ``registrant_name is the entry's``. ``quarter``: ``effective = the day
+    after the quarter``. ``client_name``: ``one spelling per client name``, ``client_name folds from
+    client_name_as_listed``, and with a ``client_id`` ``client_id bears the name`` and ``a name with
+    one record has its id``. ``return_shows``: ``return_shows this_client if and only if on the
+    return``. What a person must decide comes before these: call this last.
+    """
+    name, schema, key = target
+    lf: pl.LazyFrame = built.lazy()
+    entries: pl.LazyFrame = shared.entries.lazy()
+    records: pl.LazyFrame = shared.client_records.lazy()
+    table_checks(target, nullable, built)
     if "registrant_id" in schema:
         refuse(
             name,
@@ -861,23 +880,3 @@ def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
             )
             .select(*key, "return_shows", "named"),
         )
-
-
-def write_built[S: Columns, F: LakeFrame, D: pl.DataFrame](
-    con: duckdb.DuckDBPyConnection,
-    target: Table[S, F, D],
-    build: Callable[[duckdb.DuckDBPyConnection, Shared], pl.LazyFrame],
-    checks: Callable[[duckdb.DuckDBPyConnection, D, Shared], None],
-) -> int:
-    """Build, check and replace every row of ``target``; return the rows written.
-
-    The body of each table's ``write_*``, given its ``build`` and its ``checks``: one transaction,
-    from one lake snapshot every read is pinned to; a failure keeps the previous rows.
-    ``AssertionError`` is a failed invariant of ``checks``, ``ValueError`` a drifted schema or an
-    empty build.
-    """
-    shared: Shared = read_shared(con, snapshot(con))
-    verified(con, target)  # the migration is applied and agrees with schema: before work
-    staged: D = _held(target, build(con, shared))
-    checks(con, staged, shared)
-    return replace(con, target, staged)

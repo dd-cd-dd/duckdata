@@ -3,7 +3,7 @@ whatever a file calls it, one name per client, and checks that name the column t
 
 from collections.abc import Callable
 from datetime import date
-from typing import Final, get_args
+from typing import Final
 
 import narwhals as nw
 import polars as pl
@@ -13,13 +13,13 @@ from dd_clean._lake import Table
 from dd_clean._polars import snapshot
 from dd_clean.orcl.rcl._shared import (
     QUARTER_PARTS,
-    RclTable,
     Shared,
     column_checks,
     quarter_start,
     read_shared,
     return_shows,
 )
+from dd_clean.orcl.rcl._write import TABLES
 from duckdata import LINEAGE, open_lake, tables
 
 type Execute = Callable[[str], object]
@@ -154,7 +154,7 @@ def test_the_migration_says_what_every_table_and_column_is() -> None:
                 "from duckdb_columns() where database_name = 'lake' and schema_name = 'rcl'"
             )
         ).filter(pl.col("table_name").is_in(held))
-    assert set(held) == set(get_args(RclTable.__value__))
+    assert set(held) == {name.removeprefix("rcl.") for name in TABLES}
     columns: pl.DataFrame = said.filter(pl.col("kind") != "table").sort("place")
     assert columns.filter(pl.col("said").str.len_chars().fill_null(999) > 80).is_empty()
     for name in held:
