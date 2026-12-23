@@ -198,8 +198,7 @@ def observations_checks(
     ``as_at_not_after_snapshot`` (no value is published after the raw snapshot read was
     committed; not after ``dd_sourced_at``, which a long or resumed run keeps from its start). Last,
     against DuckDB SQL restating raw: ``rows_reconcile`` (the build's keys are exactly raw's) and
-    ``values_reconcile`` (each ``latest`` value is raw's last published value of its date). Being
-    ``assert``s, they need a Python that is not run with ``-O``.
+    ``values_reconcile`` (each ``latest`` value is raw's last published value of its date).
     """
     target, _, key = OBSERVATIONS
     lf: ObservationsLazy = built.lazy()

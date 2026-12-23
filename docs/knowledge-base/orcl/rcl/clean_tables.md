@@ -209,14 +209,23 @@ True where a quarterly file names fewer than half as many firms as name clients 
 
 All thirteen tables are built from one lake snapshot, checked, then replaced whole in one transaction. A failed check holds back what it could have spoiled:
 
-- If a register table fails, every register table stays as it was: they share `registrant_id`.
-- A check on the accounts alone holds back only the accounts tables it names: a new statement not yet read holds back `accounts_years`.
+- **The register's ten tables change together.** They share `registrant_id` and count each other's rows, so naming one builds all ten, and if one fails all ten stay as they were. Only `civil_penalties` fails alone: nothing hangs off it.
+- **`accounts_years`, `accounts_documents` and `accounts_pages` depend on nothing else.** Each is written whatever fails beside it: a new statement not yet read holds back `accounts_years` and no other.
+
+`just refresh rcl` crawls and builds. From a crawl already landed, run the build alone, at the repo root; it takes about 10 s:
+
+```sh
+uv run --env-file .env dd-clean orcl build                     # all thirteen
+uv run --env-file .env dd-clean orcl build rcl.accounts_years  # after reading a new statement
+```
+
+It prints the rows of each table written, logs each failed check and exits 1 with a line such as `1 of 13 tables failed: rcl.accounts_years` or `3 of 13 tables failed: ...; 7 held back, as the register's tables change together: ...`. A second build of the same crawl writes the same rows.
 
 The raw page tables are replaced by each crawl, so an entry the Registrar removes leaves these tables too.
 
 ## What a person does when a check refuses
 
-The message names the rows. These checks need a decision; everything else that fails is a fault to find in the build or in an assumption about raw.
+The message names the rows. These checks need a decision, and are logged as `UndecidedError`, first. A `CheckError` beside one probably follows from it, so it is only named; on its own it is a fault to find in the build or in an assumption about raw.
 
 | The check says | What to do |
 |---|---|

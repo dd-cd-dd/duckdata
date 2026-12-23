@@ -541,8 +541,7 @@ def qcew_checks(
     raw in the period: ``levels_known`` (every ``agglvl_code`` is in ``QCEW_LEVELS`` or
     ``QCEW_LEFT_OUT``), ``disclosure_domain`` (``disclosure_code`` is null, ``N`` or ``-``) and
     ``suppressed_zero`` (an ``N`` row holds 0 in every measure but its establishments, and in
-    those too before ``ESTABLISHMENTS_DISCLOSED_FROM``, where the build nulls them). Being
-    ``assert``s, they need a Python that is not run with ``-O``.
+    those too before ``ESTABLISHMENTS_DISCLOSED_FROM``, where the build nulls them).
 
     Memory: on a county quarter the checks add 0.4 GB RSS to the built frame; the raw keys of
     ``rows_reconcile`` are 4 columns, the fillers being dropped in the lake's scan.

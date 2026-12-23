@@ -25,7 +25,7 @@
 | [Sourcing: FHFA](sourcing/fhfa/README.md) | Researched, not collected: the House Price Index files FRED lacks |
 | [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
 | [Sourcing: GSA](sourcing/gsa/README.md) | Researched, not collected: the FACA advisory committee database |
-| [Sourcing: ORCL](sourcing/orcl/README.md) | Extracting the UK Register of Consultant Lobbyists into `duckdata.raw.orcl.rcl` |
+| [Sourcing: ORCL](sourcing/orcl/README.md) | Extracting the UK Register of Consultant Lobbyists |
 | [Sourcing: US House](sourcing/house/README.md) | Researched, not collected: disbursements, gift travel and financial disclosures |
 | [Sourcing: US Senate](sourcing/senate/README.md) | Researched, not collected: Lobbying Disclosure Act filings |
 | [Sourcing: politics](sourcing/POLITICS.md) | Candidate lobbying, political finance and ethics datasets, with access findings |
@@ -33,6 +33,7 @@
 | [Knowledge base: Fannie Mae](knowledge-base/fanniemae/README.md) | What the loan performance rows mean and how to query them |
 | [Knowledge base: FFIEC](knowledge-base/ffiec/README.md) | What the HMDA tables mean and how to query them |
 | [Knowledge base: FRED](knowledge-base/fred/README.md) | What the FRED tables mean and how to query them |
+| [Knowledge base: ORCL](knowledge-base/orcl/README.md) | What the tables of the UK lobbying register mean and how to query them |
 | [DuckLake specification](https://ducklake.select/docs/stable/specification/introduction) | The lakehouse format the lake is written in |
 | [DuckLake docs](https://ducklake.select/docs/stable/) | Using DuckLake from DuckDB |
 | [DuckDB](https://duckdb.org/) | In-process SQL engine behind every load and query |
@@ -60,3 +61,4 @@
 | [Fannie Mae](https://capitalmarkets.fanniemae.com/credit-risk-transfer/single-family-credit-risk-transfer/fannie-mae-single-family-loan-performance-data) | Fannie Mae Single-Family Loan Performance Data |
 | [FFIEC](https://www.ffiec.gov/) | Federal Financial Institutions Examination Council |
 | [FFIEC HMDA platform](https://ffiec.cfpb.gov/) | HMDA data, published by the CFPB for the FFIEC |
+| [ORCL](https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists) | Office of the Registrar of Consultant Lobbyists, UK |

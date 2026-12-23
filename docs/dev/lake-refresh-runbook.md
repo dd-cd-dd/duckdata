@@ -47,7 +47,7 @@ its merge) are the critical paths.
 | FRED | `just refresh fred-catalog fred-series`, in that order | Both spend one key's 120 requests a minute, and each process paces itself to 118 ([requests.md](../sourcing/fred/requests.md)): two at once would exceed it together. `fred-series`' build reads `raw.fred.catalog` for `series`, `_catalog`, `_categories` and `_sources` |
 | Fannie Mae | `just refresh fanniemae` | An hour of API pacing even with nothing new |
 | Electoral Commission | `just refresh ukec-pef` | About 10 min at 4 requests at a time, all of it every run: the source sends no `Last-Modified` ([PEF](../sourcing/ukec/PEF_political_finance.md#raw-tables)) |
-| RCL | `just refresh rcl` | A crawl of the UK lobbying register, 8 profiles at a time, on a host of its own |
+| RCL | `just refresh rcl` | A crawl of the UK lobbying register, 8 profiles at a time, on a host of its own, then a build of seconds |
 
 Never two writers on one dataset: no dataset twice at once, none split across processes, no merge of a table while
 its dataset's build runs. A merge of one dataset beside another dataset's build is fine (both merges ran so).
@@ -72,13 +72,13 @@ fetch exiting 0 runs regardless, and the QCEW, HMDA and OEWS builds replace ever
 | `fred-series` | 3 h 30 min | About 22,500 requests for 4,904 series; the build under a minute | No `unchanged` lines: the crawl asks for everything again. The `observations` line counts only the rows the lake lacked (`lake.raw.fred.series.observations 56,729 rows`); `series` counts the pulls of series updated since, and `release` and `tags` a new pull of nearly every series, as their `Last-Modified` is when FRED answered |
 | `fanniemae` | 64.5 min | One API request per 36 s: 106 quarters plus the two after the last held | Every quarter `unchanged`, ending `lake holds 106 quarters 2000Q1..2026Q2, uploads <first> to <last>` |
 | `ukec-pef` | about 10 min, estimated from live samples (2026-12-21, not part of the run of 2026-12-18; 2 h 46 min when requests went a second apart) | 6,764 requests, 4 at a time; the landing of all sixteen tables about 6 s | No such state: every file downloads and the sixteen tables are replaced whole in one snapshot. Compare counts with the baseline |
-| `rcl` | Not timed whole: 5.3 h one request at a time, about 25 min estimated for 8 at a time (2026-12-21, not part of that refresh) | 13,577 requests, then 33 s to read the run and replace the 18 tables on a test lake | No such state: no page states when it changed, so the crawl asks for everything and the 18 table lines print every run. Compare counts with the baseline ([landing](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#landing)) |
+| `rcl` | Not timed whole: 5.3 h one request at a time, about 25 min estimated for 8 at a time (2026-12-21, not part of that refresh) | 13,577 requests, then 33 s to read the run and replace the 18 tables, and 10.4 s to build the 13 clean ones (2026-12-23), both on a test lake | No such state: no page states when it changed, so the crawl asks for everything and the 18 raw and 13 clean table lines print every run. Compare counts with the baseline ([landing](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#landing)) |
 
 ## Failures
 
 The `refresh` recipe's comment in the `justfile` holds the retry rules, and the recipe prints the one that applies
 when a dataset fails: in short, BLS and HMDA rerun the same refresh after 30, 60 then 120 s, a dead FRED fetch
-continues with `--resume`, a failed FRED build is rerun alone, Fannie Mae is not rerun after a 4xx until the cause
+continues with `--resume`, a failed FRED or RCL build is rerun alone, Fannie Mae is not rerun after a 4xx until the cause
 is fixed, and a 403 is never retried. Never `--force`. No dataset failed on 2026-12-18; what follows is what the
 logs held instead.
 
@@ -93,6 +93,10 @@ logs held instead.
   run, and it is not resumed until the cause is known. `--resume` always takes the latest run directory, so start no other rcl run
   in between: a run that died among its bulk files asks for them again, any other continues where it stopped.
   A Ctrl-C prints the same `continue ... with --resume` line.
+- **An rcl build that fails may be asking, not broken.** `dd-clean orcl build` logs what a person should do and which
+  tables were not written, and a rerun alone changes nothing. A new statement of accounts, once a year, fails
+  `rcl.accounts_years` and no other table until its figures are read; a firm's name to settle holds back the ten register
+  tables, which keep their previous rows ([what to do](../knowledge-base/orcl/rcl/clean_tables.md#what-a-person-does-when-a-check-refuses)).
 - **Grep `HTTP 403`, not `403`.** A bare `403` matches millisecond timestamps (`21:55:11.403`); every match in the
   Fannie Mae log was one. For real failures: `grep -E 'HTTP 403|ERROR|Traceback| failed' <lane>.log`.
 - **A 502's body is multi-line HTML.** The `WARNING ... HTTP 502 <html>` line continues as unprefixed lines

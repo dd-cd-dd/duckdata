@@ -119,7 +119,6 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
     one ends and the last ends ``series.LAST``), ``one_current`` (one ``current`` row per series)
     and ``effective_matches_period`` (``dd_effective_date`` is the UTC day of ``dd_as_at_date``).
     Last, against DuckDB SQL restating the build, ``rows_reconcile``.
-    Being ``assert``s, they need a Python that is not run with ``-O``.
     """
     target, _, key = RELEASES
     lf: ReleasesLazy = built.lazy()

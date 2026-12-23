@@ -283,14 +283,15 @@ What follows is the same for every dataset:
   later, which carry a later `Last-Modified` or vintage, and raw never restamps a held value;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
   raw snapshot it read; in `raw.ukec.pef`, whose `dd_as_at_date` is the time of each download,
-  after the run's start; and in `raw.orcl.rcl` but its two GOV.UK-dated tables: the register renders
+  after the run's start; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
   each page on request and its other hosts send only `Date`, so a stamp falls near its download,
   mostly after the run's start
   ([lineage](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#lineage-columns)));
   on a no-period table
   `dd_effective_date = (dd_as_at_date at time zone 'UTC')::date` (always spelled with `at time zone
   'UTC'`: a bare `::date` uses the session zone; but `raw.orcl.rcl.accounts_content` and
-  `accounts_media`, dated by GOV.UK's `first_published_at`); on period rows
+  `accounts_media`, and the statements' tables of `data.orcl.rcl`, dated by GOV.UK's
+  `first_published_at`); on period rows
   `day(dd_effective_date) = 1` (but in
   `raw.fred.series.observations` and `data.fred.series.observations`, dated by FRED's own day: day
   1 for a month, quarter, half or year, the last day of a month for a fiscal year, which FRED dates
@@ -312,7 +313,7 @@ is undocumented before about 2021, and would be a hand-kept table.
   contribute none: a title re-upload must not mask the data's vintage.
 - A row-preserving build (one raw row in, one clean row out: QCEW, `oews.series`, the HMDA
   loan-grain tables, `applicants` two rows from one) carries the three through unchanged; an aggregating build (several raw rows merged into one: the OEWS
-  workbook tables, CES, SAE, HMDA `census_tracts`) takes the `max` of each over the rows it merges. FRED observations
+  workbook tables, CES, SAE, HMDA `census_tracts`, RCL's client lists) takes the `max` of each over the rows it merges. FRED observations
   are the exception: their `dd_as_at_date` is re-derived from the value's vintage (above), their
   `dd_effective_date` and `dd_sourced_at` carried from raw. `data.fred.series.series` is an
   aggregating build over them: one row per series, the `max` of each lineage column over its rows

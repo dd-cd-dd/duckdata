@@ -16,6 +16,7 @@ sae_tables := "sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_an
 qcew_tables := "qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual"
 fred_tables := "series.observations series.series series._releases series._catalog series._categories series._sources series._fred_tags"
 hmda_tables := "hmda.filers hmda.loans hmda.applicants hmda.underwriting hmda.repayment_terms hmda.origination_fees hmda.subject_properties hmda.census_tracts"
+rcl_tables := "rcl.registrants rcl.register_editions rcl.officers rcl.returns rcl.return_clients rcl.clients rcl.client_page_registrants rcl.quarterly_file_clients rcl.bulk_files rcl.civil_penalties rcl.accounts_years rcl.accounts_documents rcl.accounts_pages"
 
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
@@ -34,17 +35,19 @@ migrate:
 # fetch exited 0. A failure stops the run and says how to retry: BLS and HMDA rerun the same
 # refresh (a fetch downloads only uploads the lake lacks and deletes nothing, a build is
 # idempotent), but a FRED fetch rerun starts over, so a dead FRED fetch continues with --resume,
-# and a failed FRED build is rerun alone (the fetch landed). Stop on a 403. Never --force: it
+# and a failed FRED or rcl build is rerun alone (the fetch landed). Stop on a 403. Never --force: it
 # lands a second copy of an upload the lake holds. fred-series builds series.observations and the
 # six metadata tables beside it; series, _catalog, _categories and _sources need fred-catalog landed once (and again for a series added since, or once a check
 # names it): run `just refresh fred-catalog fred-series` the first time. fanniemae (Fannie Mae's loan performance
 # files, raw only, opt-in: hours and ~100 GB) stops at its first failure, and after a 4xx must not
 # be rerun until the cause is fixed. ukec-pef (the Electoral Commission's political finance
 # database, raw only: about 10 min, 4 requests at a time) also stops at its first failure, and a dead
-# run continues with --resume, which lands it once every file is held. rcl (the UK lobbying register,
-# raw only: a half-hour crawl) stops at its first failure; unless a 403 or 429, continue it with
-# --resume, which also lands a run that downloaded everything.
-[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef rcl) into lake.raw and build its lake.data tables (BLS, HMDA and FRED series; fred-series needs fred-catalog landed once; fanniemae, ukec-pef and rcl are raw only), in order')]
+# run continues with --resume, which lands it once every file is held. rcl (the UK lobbying register:
+# a half-hour crawl, then a build of seconds) stops at its first failure; unless a 403 or 429,
+# continue its fetch with --resume, which also lands a run that downloaded everything. Its build may
+# ask a person something no rerun answers: a new statement of accounts to read, a firm's name to
+# settle. The message says what, and the tables it does not touch are written.
+[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef rcl) into lake.raw and build its lake.data tables (BLS, HMDA, FRED series and rcl; fred-series needs fred-catalog landed once; fanniemae and ukec-pef are raw only), in order')]
 [group('lake')]
 refresh +datasets:
     #!/usr/bin/env bash
@@ -69,7 +72,7 @@ refresh +datasets:
         fred-catalog) uv run dd-scrape fred catalog fetch ;;
         fanniemae) uv run dd-scrape fanniemae sflp fetch ;;
         ukec-pef) uv run dd-scrape ukec pef fetch ;;
-        rcl) uv run dd-scrape orcl rcl fetch ;;
+        rcl) uv run dd-scrape orcl rcl fetch && step=build && uv run dd-clean orcl build {{ rcl_tables }} ;;
       esac || {
         status=$?
         case "$dataset:$step" in
@@ -82,6 +85,9 @@ refresh +datasets:
                     "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           ukec-pef:*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
                     "uv run --env-file .env dd-scrape ukec pef fetch --resume" >&2 ;;
+          rcl:build) echo "$dataset build failed (exit $status): its fetch landed; do what the failed check" \
+                    "asks (docs/knowledge-base/orcl/rcl/clean_tables.md), then rerun" \
+                    "uv run --env-file .env dd-clean orcl build {{ rcl_tables }}" >&2 ;;
           rcl:*) echo "$dataset failed (exit $status): unless a 403 or 429, continue it with" \
                     "uv run --env-file .env dd-scrape orcl rcl fetch --resume" >&2 ;;
           *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \

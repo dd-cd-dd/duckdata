@@ -8,8 +8,7 @@ asserts the year's rows are exactly raw's under the table's row rule (``rows_rec
 restated as a DuckDB predicate) and ``loans`` holds exactly this load of raw (``keys_in_loans``):
 in the write's transaction after the insert for a loan-grain table, on the built frame just before
 the ``replace`` for ``census_tracts`` and ``filers``. Each raises ``AssertionError`` naming the
-check, with up to five offending rows; being ``assert``s, they need a Python that is not run with
-``-O``.
+check, with up to five offending rows.
 """
 
 from collections.abc import Mapping, Sequence

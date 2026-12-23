@@ -491,8 +491,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
     ``90920000`` or ``90930000``), ``counts_whole`` (every jobs value is a whole number of jobs)
     and ``footnote_whole_row`` (no row mixes ``P`` and unfootnoted observations). Last
     ``one_vintage``: one ``dd_as_at_date`` over every observation read (each upload restates
-    every series, so two would mix revisions). Being ``assert``s, they need a Python that is not
-    run with ``-O``.
+    every series, so two would mix revisions).
     """
     target, schema, key = SAE_TABLES[name]
     route, grain = _SHAPES[name]
