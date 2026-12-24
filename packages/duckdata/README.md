@@ -1,15 +1,15 @@
 # duckdata
 
-The library of code every duckdata package wants that is not itself extraction, cleaning or
-analysis. For now that is the lake, the paths of its tables and the names of its lineage columns:
+What every duckdata package shares that is not extraction, cleaning or analysis: the lake, the paths
+of its tables, the names of its lineage columns and the rule for its current rows.
 
 - `LAKE`: the DuckDB `ATTACH` target, `ducklake:postgres:` (the catalog Postgres, from the service
   file `PGSERVICEFILE` and `PGSERVICE` of `.env` name, which `infra` writes; its data path is cwd-relative: run from the repo root). `incubator.lake_database()` must return the same string.
 - `open_lake(mode="read" | "write", *, target=LAKE)`: a context manager yielding a fresh in-memory
   DuckDB connection, session `TimeZone` `UTC`, with the lake attached as `lake` (read-only unless
-  `"write"`). It sets `ducklake_max_retry_count = 100` on every connection: concurrent writers of
-  different tables contend on the catalog, and on the SQLite catalog the lake first had,
-  DuckLake's default of 10 retries now and then lost a commit.
+  `"write"`). It sets `ducklake_max_retry_count = 100` on every connection, not DuckLake's 10:
+  concurrent writers of different tables contend on the catalog, and a commit that runs out of
+  retries is lost.
 - `transaction(con)`: a context manager that `begin`s on `con`, commits when the block finishes and
   rolls back (re-raising) when it raises.
 - `Layer` (`"raw" | "data"`) and `DataSet` (`"bls.oews" | "bls.ces" | "bls.sae" | "bls.qcew" |
@@ -19,28 +19,35 @@ analysis. For now that is the lake, the paths of its tables and the names of its
 - `table(layer, dataset, name)`: that path, `table("raw", "bls.oews", "series")` ->
   `lake.raw.bls.oews.series`. Always fully qualify: `use lake.raw.bls.oews` is a parser error.
 - `tables(con, layer, dataset)`: the sorted table names of one schema, `duckdb.CatalogException`
-  if the schema does not exist (the lake is not migrated). It is the only catalog query in the
-  workspace's source: `duckdb_schemas().parent_schema` names only the immediate parent and
-  `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
-  there, and leaf table names repeat (`series` six times, `industry` three times).
-- `file_key(name)` and `current(name, /, *, version="latest", **files)`: which rows of a raw table
-  are one source file's (`file_key`: `()` for a BLS `time.series` table, the whole table one file;
-  `("filename", "year", "qtr")` for a QCEW singlefile; `("filename",)` for a QCEW title, HMDA and
-  Fannie Mae; `("id",)` and `("series_id",)` for FRED's series metadata; `None` for a table without
-  vintages: a data table, FRED observations, the FRED catalog, PEF and RCL), and the DuckDB
-  predicate that keeps each file's current upload (`current`). Those sinks insert: a table keeps
-  every upload it landed, one per `dd_sourced_at`, and the current one is the latest
-  `dd_as_at_date`, ties to the latest `dd_sourced_at`. `current` is `(<key>, dd_sourced_at) in
-  (<that upload per file>)`, to `and` into a `where` on the table at the same `version`; `files`
-  (equalities on key columns, such as `filename="hmda.snapshot_2024_lar"`) narrows it to some
-  files, which keeps the choice to their partitions' scan. A table without vintages is `"true"`.
-  Every clean build reads raw through it (`dd_clean._polars.read`, `verified`, `_lake.scan`).
-- `exclusive(con, name)`: called first in a landing's transaction, it fails that transaction's
-  commit (`duckdb.TransactionException`, nothing written) if another landing in `name` commits
-  while it is open. DuckLake commits two transactions that only insert into one table both, so
-  without it two sinks that each found an upload missing would both land it. It is a `delete ...
-  where false`: DuckLake checks a deleting transaction against the inserts since it began, and a
-  delete of no rows leaves no delete file and no snapshot change.
+  if the schema does not exist (the lake is not migrated). `duckdb_schemas().parent_schema` names
+  only the immediate parent and `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and
+  `data.bls.oews` look the same there: it walks the schemas from the root.
+- `unit_key(name)`: the columns that tell the units of a raw table apart. A *unit* is what one
+  landing holds whole, a *landing* a unit's rows of one `dd_sourced_at`. Raw tables only gain rows,
+  so a unit has as many landings as runs that landed it.
+
+  | Raw tables | `unit_key` | The unit |
+  |---|---|---|
+  | `bls.oews`, `bls.ces`, `bls.sae` | `()` | the table: one file each |
+  | `bls.qcew`, `ffiec.hmda`, `fanniemae.sflp` | `("filename",)` | a file |
+  | `fred.catalog`, `orcl.rcl`, `ukec.pef` | `()` | the table: one crawl |
+  | `fred.series.series` | `("id",)` | a series |
+  | `fred.series.release`, `fred.series.tags` | `("series_id",)` | a series |
+  | `fred.series.observations` | `None` | every row counts: read the last `dd_sourced_at` per (`series_id`, `date`, `realtime_start`) |
+
+  `None` for a data table too, and a `ValueError` for a raw table with no place in the list.
+- `current(name, /, *, version="latest", **unit)`: the DuckDB predicate that keeps each unit's
+  current landing, whole. For a file that is the landing with the latest `dd_as_at_date`, ties to
+  the latest `dd_sourced_at`; for a crawl (`fred`, `orcl`, `ukec`), the latest `dd_sourced_at`. AND
+  it into the `where` of a query of that table alone, at the same `version`. `unit`
+  (`filename="hmda.snapshot_2024_lar"`) narrows it, and the scan, to one unit. Every clean build
+  reads raw through it.
+- `claim(con, name, sourced_at, /, **unit)`: called first in a landing's transaction, for each table
+  it inserts into. It calls `exclusive`, then raises `ValueError` if the lake holds rows of this run
+  for the unit. It opens no file of another landing, so none need be on this machine.
+- `exclusive(con, name)`: fails the open transaction's commit (`duckdb.TransactionException`,
+  nothing written) if another landing in `name` commits meanwhile; DuckLake would commit both. It is
+  a `delete ... where false`, which leaves no delete file and no snapshot.
 - `EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT` and `LINEAGE` (the three, in order): the names of
   the last three columns of every raw and data table, all never null. Nothing else in the workspace
   spells the strings.
@@ -55,13 +62,13 @@ analysis. For now that is the lake, the paths of its tables and the names of its
   `dd_scrape._lineage`: this package has no polars dependency.
 
 ```python
-from duckdata import open_lake, table, transaction
+from duckdata import claim, open_lake, table, transaction
 
+name = table("raw", "bls.qcew", "area_titles")
 with open_lake("write") as con, transaction(con):
+    claim(con, name, sourced_at, filename="qcew.area_titles")
     con.register("src", frame.collect_batches(engine="streaming", lazy=True))
-    wrote = con.execute(
-        f"insert into {table('raw', 'bls.qcew', 'area_titles')} by name from src"
-    ).fetchall()
+    wrote = con.execute(f"insert into {name} by name from src").fetchall()
     if wrote != [(rows,)]:
         raise ValueError(f"the lake wrote {wrote}, counted {rows}")  # rolls back
 ```

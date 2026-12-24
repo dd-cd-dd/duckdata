@@ -4,7 +4,7 @@
 ``transaction`` an explicit transaction on that connection. Every table lives at
 ``lake.<layer>.<source>.<dataset>.<table>`` (``Layer``, ``DataSet``): ``table`` spells that path
 and ``tables`` lists one schema's tables, the only catalog query in the workspace's source but
-``dd_flock``'s (which publishes the whole lake and compares it with the published copy).
+``dd_flock``'s (which publishes the lake's files, compares and downloads them).
 ``LINEAGE`` names the three lineage columns every raw and data table ends with
 (``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``): this module is the only place that spells
 those strings. Raw tables only gain rows: ``unit_key`` says which columns tell a table's units
@@ -84,10 +84,11 @@ def table(layer: Layer, dataset: DataSet, name: str) -> str:
 def unit_key(name: str, /) -> tuple[str, ...] | None:
     """The columns that tell the units of the raw table ``name`` apart; ``()``: the table is one.
 
-    A unit is what one landing holds whole and ``current`` picks whole. ``None``: every row counts
-    (a data table, and ``raw.fred.series.observations``, whose readers take the last sourced row of
-    each ``series_id``, ``date`` and ``realtime_start``). A ``ValueError`` for any other name, so a
-    raw table added later must be placed here.
+    A unit is a file, a whole crawled table or one FRED series; a landing is a unit's rows of one
+    ``dd_sourced_at``, added whole or not at all, and ``current`` picks it whole. ``None``: every
+    row counts (a data table, and ``raw.fred.series.observations``, whose readers take the last
+    sourced row of each ``series_id``, ``date`` and ``realtime_start``). A ``ValueError`` for any
+    other name, so every raw table must be placed here.
     """
     match name.split("."):
         case (
