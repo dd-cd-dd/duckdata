@@ -134,7 +134,7 @@ comment on column lake.data.fred.series._sources.dd_sourced_at is
 'The catalog crawl that listed both; never a series scrape or the build';
 
 comment on column lake.data.fred.series.series.dd_sourced_at is
-'Last scrape run that downloaded a value; not a later metadata scrape';
+'Last scrape that landed a value of it; a later one may have found none new';
 
 comment on column lake.raw.fred.catalog.category_children.dd_sourced_at is
 'Names the crawl: its start, on all its rows, kept on resume, not fetch time';
@@ -153,6 +153,9 @@ comment on column lake.raw.fred.catalog.source_releases.dd_sourced_at is
 
 comment on column lake.raw.fred.catalog.sources.dd_sourced_at is
 'Names the crawl: its start, on all its rows, kept on resume, not fetch time';
+
+comment on column lake.raw.fred.series.observations.dd_sourced_at is
+'The scrape that landed the value; the last one wins where a vintage repeats';
 
 comment on column lake.raw.fred.series.release.dd_sourced_at is
 'The scrape that landed these rows; read only a series'' last, others are older';
