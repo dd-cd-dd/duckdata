@@ -1,19 +1,8 @@
-"""dd_scrape: independent data collectors that pull external sources into the lake's raw layer.
+"""dd_scrape: external sources scraped into the lake's raw layer.
 
-Each dataset writes its own ``lake.raw.<source>.<dataset>`` schema, which an ``incubator``
-migration creates, and caches its downloads under ``.cache/raw/<source>/<dataset>/``
-(``dd_scrape._run``); it reaches the lake only through ``duckdata`` (``open_lake``,
-``transaction``, ``table``, ``tables``). Each source is a subpackage (``dd_scrape.bls`` for the BLS
-``time.series`` databases OEWS ``oe``, CES ``ce`` and SAE ``sm``, and the QCEW CSV files ``qcew``;
-``dd_scrape.fanniemae`` for Fannie Mae's Single-Family Loan Performance files,
-``dd_scrape.fanniemae.sflp``; ``dd_scrape.ffiec`` for HMDA's national LAR and TS files,
-``dd_scrape.ffiec.hmda``; ``dd_scrape.fred`` for FRED's catalog, ``dd_scrape.fred.catalog``, and
-all it holds about a series, ``dd_scrape.fred.series``; ``dd_scrape.ukec`` for the Electoral
-Commission's political finance database, ``dd_scrape.ukec.pef``) that
-also defines its own cyclopts sub-app (``bls.app``, ``fanniemae.app``, ``ffiec.app``,
-``fred.app``, ``ukec.app``); ``dd_scrape.cli`` is the thin root app they are registered on.
+``dd_scrape.cli`` is the command line and the list of datasets; ``dd_scrape._run`` is what a scrape
+is, the same for all of them. Each source is a subpackage (``bls``, ``fanniemae``, ``ffiec``,
+``fred``, ``orcl``, ``ukec``) and each of its datasets a module or subpackage there, whose
+``Dataset`` says how it is scraped into ``lake.raw.<source>.<dataset>``. ``docs/sourcing`` says what
+each source publishes.
 """
-
-from dd_scrape.cli import app
-
-__all__ = ["app"]

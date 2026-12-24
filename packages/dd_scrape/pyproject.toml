@@ -1,7 +1,7 @@
 [project]
 name = "dd-scrape"
 version = "0.1.0"
-description = "Discover and download BLS flat files (time.series OEWS, CES national, CES state and metro; OEWS history workbooks; QCEW zipped CSVs) into the duckdata lake (lake.raw.bls.*), FFIEC's HMDA national loan-level files (LAR and TS, snapshot and dynamic) into lake.raw.ffiec.hmda, Fannie Mae's Single-Family Loan Performance quarterly files into lake.raw.fanniemae.sflp, and from the FRED API its catalog into lake.raw.fred.catalog and the observations, revisions and metadata of the series asked for into lake.raw.fred.series, and the UK Electoral Commission's political finance registers into lake.raw.ukec.pef, and the UK Register of Consultant Lobbyists into lake.raw.orcl.rcl"
+description = "Scrape public data into the raw layer of the duckdata lake (lake.raw), and pull lake files already published: BLS (OEWS, CES, SAE, QCEW), Fannie Mae's SFLP, FFIEC's HMDA, FRED, the UK Register of Consultant Lobbyists and the UK Electoral Commission"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }

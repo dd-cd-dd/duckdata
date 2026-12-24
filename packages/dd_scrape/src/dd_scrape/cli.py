@@ -6,6 +6,7 @@ stops a run and what to type after a failure are here, the same for all.
 """
 
 import os
+import shlex
 import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -124,7 +125,7 @@ def checked(
     return runs
 
 
-@app.command
+@app.command(usage="Usage: dd-scrape pull (raw|clean) SOURCE [DATASET]")
 def pull(
     layer: Literal["raw", "clean"], source: Source, dataset: Annotated[str, _ALL] = "", /
 ) -> int:
@@ -158,13 +159,15 @@ def pull(
 
 
 @app.command(
+    usage="Usage: dd-scrape scrape (--from-scratch|--if-changed)\n"
+    "       SOURCE [DATASET [SUBSET...]] [--resume] [--cache PATH]",
     help_epilogue="Datasets:\n\n"
     + "\n".join(
         f"- **{key.replace('.', ' ')}** {' '.join(f'`--{mode}`' for mode in d.modes)}"
         f"{' `--resume`' * d.resumes}: {d.about}. Subset: "
         f"{d.subset.grammar if d.subset else 'none, scraped whole'}.{' Raw only.' * (not d.clean)}"
         for key, d in DATASETS.items()
-    )
+    ),
 )
 def scrape(
     source: Source,
@@ -214,11 +217,11 @@ def scrape(
     except (OSError, ValueError, duckdb.Error) as e:
         return usage(e)
     left: list[str] = []
-    halted = False
+    halt: BaseException | None = None  # the refusal or Ctrl-C that ended the whole run
     for key, d in datasets.items():
-        run, todo, failed, stopped = runs[key], list[Task](), list[str](), halted
+        run, todo, failed, stopped = runs[key], list[Task](), list[str](), halt is not None
         try:
-            if not halted:
+            if halt is None:
                 todo = list(d.tasks(subset))
                 run.dir(key).mkdir(parents=True, exist_ok=resume)  # no two runs in a second
                 logger.info(f"{key}: {len(todo)} to scrape into {run.dir(key)}")
@@ -239,23 +242,31 @@ def scrape(
                 todo.remove(task)
         except (*FAILURES, KeyboardInterrupt) as e:
             logger.error(f"{(todo[0].name if todo else '') or key}: {e!r}")
-            stopped, halted = True, refused(e) or isinstance(e, KeyboardInterrupt)
+            stopped = True
+            halt = e if refused(e) or isinstance(e, KeyboardInterrupt) else None
         if stopped or failed:
             rest = [n for n in (*failed, *(t.name for t in todo)) if n and mode == "from-scratch"]
             left.append(
-                f"just {'staged ' * bool(os.environ.get('DD_FLOCK_STAGE_PROJECT'))}scrape "
-                f"--{mode} {key.replace('.', ' ')}"
-                + "".join(f" {n}" for n in rest or subset)
-                + " --resume" * (d.resumes and run.dir(key).exists())
-                + f" --cache {cache}" * (cache != CACHE_ROOT)
+                shlex.join(
+                    [
+                        "just",
+                        *["staged"] * bool(os.environ.get("DD_FLOCK_STAGE_PROJECT")),
+                        "scrape",
+                        f"--{mode}",
+                        *key.split("."),
+                        *(rest or subset),
+                        *["--resume"] * (d.resumes and run.dir(key).exists()),
+                        *["--cache", str(cache)] * (cache != CACHE_ROOT),
+                    ]
+                )
             )
     if left:
-        when = "once its cause is fixed, " * halted
+        when = "once its cause is fixed, " * (halt is not None and refused(halt))
         print("\n  ".join([f"failed; {when}what is left:", *left]), file=sys.stderr)
     return int(bool(left))
 
 
-@app.command
+@app.command(usage="Usage: dd-scrape discover SOURCE [DATASET]")
 def discover(source: Source, dataset: Annotated[str, _ALL] = "", /) -> int:
     """List what a source publishes: each file's name, size and Last-Modified, and what it is.
 
@@ -286,4 +297,6 @@ def discover(source: Source, dataset: Annotated[str, _ALL] = "", /) -> int:
         except FAILURES as e:
             logger.error(f"{key}: {e!r}")
             failed = 1
+            if refused(e):
+                break
     return failed
