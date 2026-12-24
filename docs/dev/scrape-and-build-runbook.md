@@ -1,0 +1,165 @@
+# Scrape and build runbook
+
+How to bring datasets up to date with their sources, check the result and publish it. The words *unit*, *landing*,
+*crawl* and *current*, and the two modes, are defined in [ARCHITECTURE.md](ARCHITECTURE.md#landings).
+
+| Command | What it does |
+|---|---|
+| `just scrape --if-changed SOURCE [DATASET [SUBSET...]]` | Asks the source, and lands in `lake.raw` what the lake does not hold already. Needs the dataset's raw files here |
+| `just scrape --from-scratch SOURCE [DATASET [SUBSET...]]` | Lands everything asked for. Needs no lake file here |
+| `just build SOURCE [DATASET or TABLE...]` | Builds `lake.data` from the current landings. `--year YYYY` limits it for OEWS, QCEW and HMDA |
+| `just pull raw\|clean SOURCE [DATASET]` | Downloads the lake files this machine lacks |
+| `just publish-lake` | Puts the lake online ([publishing](ARCHITECTURE.md#publishing)) |
+
+`just scrape --help` lists the datasets, their modes and how a subset is spelled. With no DATASET a command takes all of
+the source's, QCEW included.
+
+A whole update of one dataset, and the same with every transaction staged on Cloudflare before it commits, so that any
+machine can publish what is committed even if this one dies:
+
+```
+just scrape --if-changed bls ces && just build bls ces && just publish-lake
+just staged scrape --if-changed bls ces && just staged build bls ces && just publish-lake
+```
+
+Skip the build when every line of the scrape reads `nothing new`: it would write the same rows again, which for QCEW
+takes hours.
+
+## Before
+
+1. **`.env` holds what the dataset needs.** A missing key is exit status 2 before any request.
+
+   | Key | Needed by |
+   |---|---|
+   | `PGSERVICEFILE`, `PGSERVICE` | Everything: the catalog on Neon |
+   | `FRED_API_KEY` | `fred` |
+   | `FANNIE_MAE_CLIENT_ID`, `FANNIE_MAE_CLIENT_SECRET` | `fanniemae` |
+   | `FANNIE_MAE_PROXY` | `fanniemae`, outside the US only ([sourcing](../sourcing/fanniemae/README.md)) |
+   | `CLOUDFLARE_API_TOKEN` | `just staged`, `just publish-lake` |
+   | `DD_SCRAPE_CONTACT` | Optional: the contact in the User-Agent sent to BLS and FFIEC, whose edge 403s a generic agent. The code has a default |
+
+2. **`just migrate`, alone.** It locks `duckdata/incubator.duckdb`. With nothing pending it takes 2 s.
+3. **The files are here.** `--if-changed` reads the dataset's raw files, and a build reads its raw and clean ones; each
+   names the `just pull` to run when some are missing. On a machine with no lake files, `just scrape --from-scratch X`
+   works as it is; a build then needs `just pull raw X` and `just pull clean X`.
+4. **A baseline, to verify against.** Note `select max(snapshot_id) from lake.snapshots()`.
+
+**In parallel.** Different datasets may be scraped and built side by side, in a shell each; five at once used at most
+11 GB of 31 GB. One process at a time scrapes, builds or merges a given dataset. `fred catalog` and `fred series` share
+one key's 120 requests a minute, so run them one after the other.
+
+## Datasets
+
+Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
+
+| Dataset | Modes | Scrape | Build |
+|---|---|---|---|
+| `bls oews` | both | 2 min for 26 files, nothing new | 11 min for every year |
+| `bls ces` | both | With the build, 1.6 min for 6 new files | Seconds |
+| `bls sae` | both | With the build, 4.3 min for 8 new files | 20 s |
+| `bls qcew` | both | 5.5 min for 78 files, nothing new; 11 GB of zips from scratch | 4 h 49 min for all 1,092 periods, so name the years that landed: `just build bls qcew --year 2026`. Then [merge](#merge-after-qcew-and-hmda) |
+| `ffiec hmda` | both | 5 min. The `dynamic` files are uploaded weekly, about 2 GB, and no clean table reads them: the subset `snapshot` leaves them out | 50 min for 8 tables of 8 years, only when a `snapshot` file landed. Then merge `filers` |
+| `fanniemae sflp` | both | 64.5 min with nothing new, at one request per 36 s; 65 GB of zips for a release. `just scrape --if-changed fanniemae sflp 2000Q1` tells quickly whether there is one, as a release uploads every quarter again | None: raw only |
+| `fred series` | both | From scratch 3 h 30 min, about 22,500 requests. If changed, about 209 requests for the listings (computed, 2026-12-24), then about 5 for each changed series | Under a minute. Reads the catalog too: scrape it once first, and again after adding a series or when a check names it |
+| `fred catalog` | from scratch | 1 h 43 min, about 12,000 requests | With `fred series` |
+| `orcl rcl` | from scratch | About 25 min, 13,577 requests (estimated, 2026-12-21) | 10 s (2026-12-23) |
+| `ukec pef` | from scratch | About 10 min, 6,764 requests (estimated, 2026-12-21) | None: raw only |
+
+A scrape prints a line per table it landed in, `ce.series   1,234 rows -> lake.raw.bls.ces.series`, or `ce.series
+nothing new`; the rest is a log on stderr. A crawl from scratch always lands: compare its counts with the baseline.
+
+**HMDA years are built whole.** A clean `loan_id` is the raw row's id, so a year that lands again is renumbered, and all
+its tables must be built, `loans` first, before anything is published. `just build ffiec hmda` does that and exits 1 if
+one fails: run it again until it exits 0.
+
+**Growth.** Every landing adds its full size, here and online, and none is deleted. One landing of all of SFLP is 1,788
+files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB; any other dataset is under 80 files and 0.4 GB. The
+published lake holds 8,068 files (2026-12-24) of the 20,000 a Pages deployment takes.
+
+## Failures
+
+A scrape exits 0 when everything landed or was nothing new, 1 when something failed, and 2 when it asked no source
+anything (a wrong argument, a missing key or file, a lake not migrated). What landed stays, whole. After a failure it
+prints the commands that scrape what is left:
+
+```
+failed; what is left:
+  just scrape --from-scratch bls ces ce.data.0.AllCESSeries
+```
+
+- **A file that failed** does not stop the others, except at Fannie Mae. For a passing fault run the printed command
+  after 30 s, then 60 s, then 120 s.
+- **A refusal** (401, 403, or a 429 that lasts) ends the whole run. Find the cause before asking that source again. The
+  same goes for any 4xx from Fannie Mae, whose first failure ends its run.
+- **A crawl** that dies has landed nothing, and its responses are kept: the printed command ends in `--resume`, which
+  asks only for the rest. `--resume` always continues the dataset's newest run, so resume a dead crawl before starting
+  any other scrape of that dataset.
+- **`Transaction conflict`**: another process landed in the same table meanwhile. Run it again.
+- **A build** that fails keeps the previous rows of what it could not write: run it again. An RCL build may be asking a
+  person something no rerun answers, such as a new statement of accounts to read or a firm's name to settle
+  ([what to do](../knowledge-base/orcl/rcl/clean_tables.md#what-a-person-does-when-a-check-refuses)).
+
+FRED's 429s and 5xxs in the log are retried and are not failures. They come in bursts about :00 and :30 past the hour,
+and a 502's body is several lines of HTML. To find real failures, grep `HTTP 403|ERROR|Traceback`: a bare `403` matches
+timestamps.
+
+## Merge after QCEW and HMDA
+
+These builds write small files, a period at a time. Once the build has exited 0, merge the QCEW tables other than
+`county_*` ([layout](../knowledge-base/bls/qcew/clean_tables.md#layout)) and HMDA's `filers`
+([layout](../knowledge-base/ffiec/hmda/clean_tables.md#layout)), about a minute in all:
+
+```python
+from duckdata import open_lake
+
+QCEW = [f"{g}_{p}" for g in ("national", "state", "msa", "microsa", "csa") for p in ("quarterly", "annual")]
+with open_lake("write") as con:
+    for schema, table in [*(("data.bls.qcew", t) for t in QCEW), ("data.ffiec.hmda", "filers")]:
+        con.execute("call ducklake_rewrite_data_files('lake', ?, schema => ?, delete_threshold => 0)", [table, schema])
+        while con.execute("call ducklake_merge_adjacent_files('lake', ?, schema => ?)", [table, schema]).fetchall():
+            pass
+```
+
+## Verification
+
+The builds check their own keys, labels and reconciliation with raw before they write. What follows checks a whole update
+from outside. SQL runs on a `duckdata.open_lake()` connection (`uv run --env-file .env python <script>`), so a table is
+`lake.<layer>.<source>.<dataset>.<table>`; `<before>` is the baseline snapshot. Set `enable_progress_bar = false`.
+
+What landed, for a table of files (leave `filename` out where the table is one file or a crawl):
+
+```sql
+select filename, dd_as_at_date, dd_sourced_at, count(*) from lake.raw.ffiec.hmda.lar group by all order by all;
+```
+
+| Check | How |
+|---|---|
+| Nothing lost | `count(*)` of each table against `at (version => <before>)`: raw only grows, and clean tables differ only where something landed |
+| A rebuild or merge changed nothing it should not | `select count(*), sum(hash(t)::hugeint) from lake.<table> t`, now and at `<before>`. Where only lineage moved, `select * exclude (dd_effective_date, dd_as_at_date, dd_sourced_at)` on both sides. 1 to 4 s a table |
+| The latest period is the source's | Against the release calendar: `https://www.bls.gov/schedule/news_release/<release>.htm` (`empsit`, `laus` for SAE), `https://www.bls.gov/cew/release-calendar.htm`; for FRED, `fred/series` against `data.fred.series.series` for a few series. SFLP's period is `MMYYYY` text: take `max(right(monthly_reporting_period, 4) \|\| left(monthly_reporting_period, 2))` |
+| The published lake is this one | `just publish-lake --verify` |
+
+Commits since the baseline, by dataset. The catalog's own tables are attached beside the lake with
+`attach '' as cat (type postgres, read_only)`. Anchor the table id: a plain `like '%:61%'` also matches 610.
+
+```sql
+select s.schema_name, count(distinct c.snapshot_id) commits
+from cat.ducklake_snapshot_changes c
+join cat.ducklake_table t on t.end_snapshot is null
+  and regexp_matches(c.changes_made, 'inserted_into_table:' || t.table_id || '(,|$)')
+join cat.ducklake_schema s on s.schema_id = t.schema_id and s.end_snapshot is null
+where c.snapshot_id > <before> group by 1 order by 1;
+```
+
+Time travel takes its alias first: `from lake.<table> t at (version => n)`.
+
+Rows that differ and should:
+
+- `data.fred.series.observations`: `latest` turns false on a row when a newer vintage arrives. Exactly one row per
+  `(series_id, date)` is `latest`.
+- `data.fred.series._releases.realtime_start` is null on the 57 series ALFRED holds no vintage for.
+- An observation can be dated after the run: on 2026-12-19 IORB had 2026-12-20 and 2026-12-21.
+- QCEW `msa_*` has 393 rows a period from 2025 Q3: MSA industry detail ends with 2025 Q2
+  ([comparability](../knowledge-base/bls/qcew/methodology_and_comparability.md)).
+- CES `monthly` can change values with no new month: a Real Earnings day upload fills `real_avg_hourly_earnings` for the
+  latest month ([dictionary](../knowledge-base/bls/ces/ces_clean_data_dictionary.md)).

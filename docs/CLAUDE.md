@@ -32,17 +32,17 @@ General information about how this project is built: nothing here is specific to
 point-in-time plan.
 
 - `ARCHITECTURE.md`: the source -> [cache, `duckdata.raw.<source>.<dataset>`] -> `duckdata.data.<source>.<dataset>` overview
-  and the lineage model (the three `dd_*` columns every table ends with). It lists the other files.
+  and the lineage model (the three `dd_*` columns every table ends with). It defines unit, landing, crawl, current and
+  the two modes of a scrape, once: link to it instead of defining them again. It lists the other files.
 - `<stage>-patterns.md` (`extraction-patterns.md`, `lake-patterns.md`, `clean-table-patterns.md`,
   `notebook-patterns.md`): an index of the patterns investigated for one stage. One table row per pattern: what it
   is, whether it is used, rejected or not done, and why, with the measurement that decided it. Record a rejected
   pattern too: it is what stops it being tried again. Keep rows current with the code.
-- `<procedure>-runbook.md` (`lake-refresh-runbook.md`): the steps of an operation that is run again and again, written
-  to be followed next time, not as the record of one run. Preconditions, order and what may run in parallel,
-  expected wall times and log output, failure handling (pointing to the `justfile` rather than restating it), the
-  checks that prove it worked and the known issues still open. It may name datasets where the operation treats them
-  differently; their facts stay in sourcing and the knowledge base, linked. Date its measurements, and update it when
-  a run contradicts it.
+- `<procedure>-runbook.md` (`scrape-and-build-runbook.md`): the steps of an operation that is run again and again,
+  written to be followed next time, not as the record of one run. Preconditions, order and what may run in parallel,
+  expected wall times and output, failure handling and the checks that prove it worked. It may name datasets where the
+  operation treats them differently; their facts stay in sourcing and the knowledge base, linked. Date its
+  measurements, and update it when a run contradicts it.
 - A plan may be committed while its work is in progress. Once carried out, remove it: general findings become
   pattern rows, dataset findings go to the knowledge base or the sourcing file, and the code and git history are
   the record of the rest.
@@ -93,6 +93,7 @@ One directory per dataset:
 - Every doc writes tables as `duckdata.<layer>.<source>.<dataset>.<table>`, the name after the documented
   `attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only)`. A local `duckdata.open_lake()`
   connection attaches the same catalog as `lake`, so locally either attach it `as duckdata` or swap the prefix.
+- A sample query of a raw table reads its [current landings](dev/ARCHITECTURE.md#landings) only.
 - Adding a dataset means: a sourcing file, a row in the producer's sourcing README, a section in the producer's
   knowledge-base README, and a knowledge-base directory with a README and a data dictionary. Adding a producer means a
   new directory in both `sourcing/` and `knowledge-base/`, each with its README.

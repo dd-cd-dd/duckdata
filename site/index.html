@@ -6,7 +6,7 @@
     <title>duckdata: a sample DuckLake, end to end</title>
     <meta
       name="description"
-      content="duckdata is a sample DuckLake project showing the end-to-end data lifecycle: public data fetched, cleaned and published as a read-only lake that DuckDB attaches over HTTPS."
+      content="duckdata is a sample DuckLake project showing the end-to-end data lifecycle: public data scraped, cleaned and published as a read-only lake that DuckDB attaches over HTTPS."
     />
     <meta name="color-scheme" content="light dark" />
     <!-- One file, no requests: the styles and the icon are inline, so nothing here has an unhashed
@@ -669,7 +669,7 @@
                 <dt>Tables</dt>
                 <dd>6 tables</dd>
                 <dt>Coverage</dt>
-                <dd>as of one crawl</dd>
+                <dd>as of each crawl</dd>
               </dl>
             </li>
           </ul>
@@ -710,18 +710,19 @@
               </p>
             </li>
             <li>
-              <h3>Fetch</h3>
+              <h3>Scrape</h3>
               <p>
                 <code>dd-scrape</code> downloads each publisher's files or API responses with
-                retries, keeps every download in a cache, and lands it in the <code>raw</code> layer
-                with polars and DuckDB, stamped with the three lineage columns.
+                retries, keeps every download in a cache, and adds it to the <code>raw</code> layer
+                with polars and DuckDB, stamped with the three lineage columns. Nothing in
+                <code>raw</code> is overwritten: each upload is kept beside the ones before it.
               </p>
             </li>
             <li>
               <h3>Clean</h3>
               <p>
-                <code>dd-clean</code> builds the <code>data</code> layer from raw, and checks every
-                read and write against an exact schema.
+                <code>dd-clean</code> builds the <code>data</code> layer from the current upload of
+                everything in raw, and checks every read and write against an exact schema.
               </p>
             </li>
             <li>
