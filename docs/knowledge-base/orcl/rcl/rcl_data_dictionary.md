@@ -105,9 +105,9 @@ Types from [V28](../../../../incubator/V28__raw_orcl_rcl.sql). How each table is
 |---|---|---|---|
 | `id` | varchar | Always. | 18-character id in the profile's url (`001...`), case-sensitive; `registrant_id` in the clean tables. |
 | `name` | varchar | Always. | Name now; former names are overwritten. |
-| `ceased` | varchar | Null on 256: current. | Day as text (`21 October 2016`): "Ceased the business of consultant lobbying on". |
+| `ceased` | varchar | Null on 256: current. | Day as text (`13 February 2025`): "Ceased the business of consultant lobbying on". |
 | `alternative_trading_names` | varchar | Null on 217: none on the page. | Free text. |
-| `registered_since` | varchar | Always. | Day as text. Can be backdated. |
+| `registered_since` | varchar | Always. | Day as text (`21 October 2016`). Can be backdated. |
 | `address_street` | varchar | Always. | First element of the address, 1 to 5 lines. |
 | `address_lines` | varchar[] | Always. | The lines after it: town, county on some, country, postcode. 3 or 4 elements; `''` for a blank line. |
 | `company_number` | varchar | Null on 12: none on the page. | As typed; 22 have lost leading zeros, 2 are no company numbers. |

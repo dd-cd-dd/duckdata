@@ -34,7 +34,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 |---|---|---|---|
 | `registrant_id` | varchar | Always. | The 18-character id in the profile's url, case-sensitive; `files:<name>` is an id made by the build, for a firm only the bulk files name. Every `registrant_id` of the other tables joins here. |
 | `registrant_name` | varchar | Always. | Name as the profile shows it now; for `no_profile`, the last name the files give. Former names are in `register_editions` and `quarterly_file_clients.name_in_file`. Two entries can share one (Kreab Limited, WPP Brands (UK) Limited: a profile and a lost firm). |
-| `status` | varchar | Always. | `current` 256, `ceased` 60, `no_profile` 36. `ceased`: the profile gives a ceasing day, even one ahead. `no_profile`: named in the bulk files, without a profile page; why is not published. |
+| `status` | varchar | Always. | `current` 256, `ceased` 60, `no_profile` 36. `ceased`: the profile gives a ceasing day, even one ahead. `no_profile`: named in the bulk files, without a profile page; why is not published. One of them, `Test CMS`, is a test row. |
 | `registrant_type` | varchar | Null on 18: a `no_profile` entry that only a quarterly file names; those files state no type. | `Company`, `Partnership`, `Individual` or `Other`, as declared; not the legal form: some `Partnership` entries carry a private company's number. Decides which particulars the law asks for ([names_and_identifiers.md](names_and_identifiers.md#registrant-type)). |
 | `registered_since` | date | Null on 36: `no_profile`. | Day of entry the Registrar holds. Can be backdated, can hide a gap, and is not when the record was made ([dates](names_and_identifiers.md#registered_since-and-record_created_at)). |
 | `ceased_on` | date | Null on 292: the entry is current, or `no_profile`. | Day the firm stopped being a consultant lobbyist, per the Registrar. 30 of 60 are the first day of a quarter, 17 are 2026-01-01, one lies ahead (2027-01-01). The earliest is 2025-02-13: earlier leavers have no profile. |
@@ -43,7 +43,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 | `alternative_trading_names` | varchar | Null on 254: `no_profile`, or none on the page. | Free text: brands, former firms, parents, even an address. Commas do not reliably part names. |
 | `address` | varchar | Null on 36: `no_profile`. | As printed, one line per line feed. In law a company's registered office, a partnership's main office, an individual's place of business or home. |
 | `town` | varchar | Null on 36: `no_profile`, or the line is blank. | The line after the street, as typed; now and then a street. |
-| `postcode` | varchar | Null on 36: `no_profile`, or the line is blank. | UK postcode with its space restored; one is Irish. |
+| `postcode` | varchar | Null on 36: `no_profile`, or the line is blank. | UK postcode in capitals with its space restored; one is Irish. |
 | `country` | varchar | Null on 39: `no_profile`, or the line is blank (3 profiles). | `United Kingdom` 312, `Ireland` 1. UK nations and misspellings read `United Kingdom`; anything else stays as typed. |
 | `website` | varchar | Null on 180: `no_profile`, or none given. | As typed; not checked to work. |
 | `code_of_conduct_declared` | boolean | Null on 36: `no_profile`. | True: undertakes to follow a code the Registrar accepts as relevant (108; 96 of the 256 current). False is lawful and ordinary ([codes](what_a_return_says.md#codes-of-conduct)). |
@@ -88,7 +88,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `registrant_id` | varchar | Always. | The firm that declared the client. Joins `registrants`, and `returns` with `quarter_start` and `return_no`. 266 entries. |
-| `registrant_name` | varchar | Always. | The entry's name now, also on rows of old quarters. LEWIS Communications Ltd stands on 201 rows Instinctif declared. |
+| `registrant_name` | varchar | Always. | The entry's name now, also on rows of old quarters. LEWIS Communications Ltd stands on 201 rows of 2015 Q1 to 2024 Q4 that Instinctif declared (2024 Q4 by inference). |
 | `quarter_start` | date | Always. | First day of the quarter declared for, 2015-01-01 to 2026-07-01, without 2023-04-01. |
 | `year` | smallint | Always. | Calendar year of `quarter_start`. A client of four quarters has four rows. |
 | `quarter` | tinyint | Always. | Calendar quarter of `quarter_start`, 1 to 4. |
@@ -149,7 +149,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 | `client_name_as_listed` | varchar | Always. | The file's own spelling; the first line's where lines merged. |
 | `client_id` | varchar | Null on 479: no client record bears the name, or two do and neither has exactly this spelling. | The client record of that name; joins `clients`. Matched on the name. |
 | `return_shows` | varchar | Always. | What the firm's own return for the quarter shows: `this_client` 9,692; `no_profile` 139; `other_clients` 107 (69 are respellings, by eye); `nil` 11; `no_return` 9; `blank` none today. |
-| `partial_file` | boolean | Always. | True where the file names under half the firms whose profiles name clients that quarter: 2023 Q2, 2023 Q3, 2024 Q4, 2025 Q1 (108 rows). Leave them out of any count. |
+| `partial_file` | boolean | Always. | True where the file names under half the firms whose profiles name clients that quarter, or a fuller one before it: 2023 Q2, 2023 Q3, 2024 Q4, 2025 Q1 (108 rows). Leave them out of any count. |
 | `times_listed` | integer | Always. | Lines of the file with this firm and client. |
 | `dd_effective_date` | date | Always. | First day after the quarter, as returns fall due in the two weeks that follow. Group by `quarter_start` instead. |
 | `dd_as_at_date` | timestamptz | Always. | When the file was downloaded; the host does not say when it was made. |
@@ -194,7 +194,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 | `financial_year` | varchar | Always. | `2014-15` to `2025-26`, from 1 April; the first starts on 23 May 2014. |
 | `year_end` | date | Always. | 31 March, the day `registrants` is counted at. |
 | `stated_in` | varchar | Always. | The statement most figures of the row are from: the year's own; `2017-18` for 2016-17, whose statement is not on GOV.UK. |
-| `registrants` | bigint | Always. | Firms on the register at `year_end`: the only complete head count. 2016-17's 123 rests on an ambiguous sentence. |
+| `registrants` | bigint | Always. | Firms on the register at `year_end`: the only head count of that day, and before 2023 the only complete one; for later dates see `register_editions`. 2016-17's 123 rests on an ambiguous sentence. |
 | `notices_of_intention` | bigint | Null on 3: no statement gives it. | Notices proposing a civil penalty: the step before one. |
 | `information_notices` | bigint | Null on 3: no statement gives it. | Formal demands for facts; not findings. 2025-26's 4 include one cancelled. |
 | `investigations_concluded` | bigint | Null on 4: no statement gives it. | Worded "conducted" (2019-20, 2020-21), "concluded" (2021-22, 2022-23), then "published summaries of findings". |
@@ -221,7 +221,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 |---|---|---|---|
 | `financial_year` | varchar | Always. | Year of the statement that names the penalty: 2015-16, 2017-18, 2018-19 or 2019-20. |
 | `firm_name` | varchar | Always. | As the statement names it. |
-| `registrant_id` | varchar | Null on 8: no entry, or more than one, has had the name. | Joins `registrants`. |
+| `registrant_id` | varchar | Null on 8: no entry, or more than one, has had the name. The firm can still be here [under another](statements_of_accounts.md#penalties-named). | Joins `registrants`. |
 | `registrant_match` | varchar | Always. | `name` 5, `short_name` 3 (equal once a closing Limited, Ltd, LLP or plc is dropped), `none` 8; `record` and `settled` are possible. |
 | `issued_on` | date | Always. | Day of the penalty notice. |
 | `amount_gbp` | bigint | Null on 1: the statement gives none (iNHouse, 2017). | 150 to 2,000; the law allows at most 7,500. |

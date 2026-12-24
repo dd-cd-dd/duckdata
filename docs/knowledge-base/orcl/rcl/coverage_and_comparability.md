@@ -28,7 +28,7 @@ A profile is the entry as it stands. The Registrar **may** publish former entrie
 
 ## What the bulk files add
 
-The quarterly files start with 2023 Q1. They hold 148 rows of 31 firms that no profile shows for the quarter: 139 of firms without a profile, 9 of firms whose profile lacks the return. The files of 2015 to 2022 exist as workbooks, which answer 403 (`bulk_files.rows_held = 0`).
+The quarterly files start with 2023 Q1. They hold 148 rows of 31 entries that no profile shows for the quarter: 139 of 28 entries without a profile, one of them the test row `Test CMS`, and 9 of 3 firms whose profile lacks the return. The files of 2015 to 2022 exist as workbooks, which answer 403 (`bulk_files.rows_held = 0`).
 
 They repair little, and only from 2023, so a series built on both **steps up at 2023 Q1**: from 118 firms naming a client in 2022 Q4 to 148, where the profiles alone go to 128. For a trend use `return_clients` alone. The query is in [clean_tables.md](clean_tables.md#every-declaration-the-lake-holds).
 
@@ -112,7 +112,7 @@ Besides 2023 Q2, 21 entries skip at least one quarter between their first and la
 
 ## When the rules or the form changed
 
-The Act has not changed; what firms were told to declare has. From the [statements of accounts](statements_of_accounts.md):
+What the Act asks a return to state has not changed; what firms were told to declare has. From the [statements of accounts](statements_of_accounts.md):
 
 | When | Change | Effect on the data |
 |---|---|---|

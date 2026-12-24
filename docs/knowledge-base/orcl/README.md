@@ -17,7 +17,7 @@ Who lobbied for whom: one row per client named on a return, as the register show
 Who filed: one row per return, with clients (4,604), nil (1,983) or blank (12). [Knowledge Base](rcl/rcl_clean_data_dictionary.md#duckdatadataorclrclreturns)
 
 ### Clean Data: `duckdata.data.orcl.rcl.registrants`
-One row per register entry: status, dates, company number, address, code of conduct, the Registrar's notes. 256 current, 60 ceased, and 36 firms that only the bulk files name. [Knowledge Base](rcl/rcl_clean_data_dictionary.md#duckdatadataorclrclregistrants)
+One row per register entry: status, dates, company number, address, code of conduct, the Registrar's notes. 256 current, 60 ceased, and 36 that only the bulk files name (one, `Test CMS`, is a test row). [Knowledge Base](rcl/rcl_clean_data_dictionary.md#duckdatadataorclrclregistrants)
 
 ### Clean Data: `duckdata.data.orcl.rcl.officers`
 The directors or partners each firm lists now; not the people who lobby. 7,344 rows. [Knowledge Base](rcl/rcl_clean_data_dictionary.md#duckdatadataorclrclofficers)

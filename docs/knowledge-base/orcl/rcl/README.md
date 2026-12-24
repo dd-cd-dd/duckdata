@@ -22,7 +22,7 @@ The UK register of firms that are paid to lobby ministers and permanent secretar
 5. **The past is edited.** Clients are removed, names changed, without a mark on the return. The quarterly files keep an earlier state from 2023 on. [Rewritten in place](coverage_and_comparability.md#returns-are-rewritten-in-place).
 6. **One firm makes the largest jump.** Policy Connect went from no clients to 239 in 2017 Q3. [Policy Connect](coverage_and_comparability.md#one-firm-policy-connect).
 7. **Three returns of 2015 Q4 look misdated** and hold clients of 2020-21 (inference). [Quarters listed twice](coverage_and_comparability.md#a-quarter-listed-twice).
-8. **A firm's name is today's, on old rows too.** LEWIS Communications Ltd stands on 201 client rows that Instinctif declared. [Names](names_and_identifiers.md#names-are-overwritten).
+8. **A firm's name is today's, on old rows too.** LEWIS Communications Ltd stands on 201 client rows up to 2024 that Instinctif declared (the last 9, of 2024 Q4, by inference). [Names](names_and_identifiers.md#names-are-overwritten).
 9. **Clients have no identifier.** Names are typed by each firm, so one organisation has several. [Client names](names_and_identifiers.md#client-names).
 10. **`funded_by` is free text,** is not only for all-party groups, and is not as at the quarter. [Funders](what_a_return_says.md#funded_by).
 11. **Company numbers can lead to the wrong company,** and partnerships owe none. [Company number](names_and_identifiers.md#company-number).

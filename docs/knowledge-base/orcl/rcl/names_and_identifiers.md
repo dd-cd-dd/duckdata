@@ -30,13 +30,13 @@ A profile shows today's name, on old returns too; a client page likewise. Former
 
 **One name can be two firms.** The files of 2023 and 2024 list `WPP Brands (UK) Limited` beside `Hill & Knowlton Limited`. Then the first left and the second took its name. Rows under WPP Brands in those files belong to `files:WPP Brands (UK) Limited`, not to today's WPP Brands.
 
-**One record can be two firms.** The record of `Instinctif Partners Holdings Limited` (2023 and 2024 yearly files) is now held by `LEWIS Communications Ltd`, another company, and with it 201 client rows for 2015 Q1 to 2024 Q4 that Instinctif declared. Quarterly rows under Instinctif lead to LEWIS as well.
+**One record can be two firms.** The record of `Instinctif Partners Holdings Limited` (2023 and 2024 yearly files) is now held by `LEWIS Communications Ltd`, another company, and with it 201 client rows for 2015 Q1 to 2024 Q4. Instinctif declared them; that it still did in 2024 Q4 (9 rows) is an inference, as the last whole file under its name is of 2024 Q3. Quarterly rows under Instinctif lead to LEWIS as well. Two more records stand under the name of another company: The Good Faith Partnership LLP is now Good Faith Solutions Ltd, and Hill & Knowlton Limited is now WPP Brands (UK) Limited ([their numbers](#company-number)).
 
 ## `registrant_id`
 
 - **18 characters, case-sensitive,** from the profile's url: `https://orcl.my.site.com/CLR_Public_Profile?id=<registrant_id>`. The host is Salesforce, whose ids mean nothing elsewhere. A client's page is `CLR_Client_Profile?Id=<client_id>`.
 - **It marks an entry, not a company.** A firm that rejoins can get a new one: Capital Public Relations (08799506) and Jefferson Communications JC (14338059) have two each. `Kreab Limited` has an entry of 3 September 2026 and a lost one in the files of 2023.
-- **`files:<name>`** is an id of ours for the 36 firms that only a bulk file names. It can change between builds if a profile is found for the name.
+- **`files:<name>`** is an id of ours for the 36 entries that only a bulk file names, one of them the Registrar's test row `Test CMS`. It can change between builds if a profile is found for the name.
 
 ## Company number
 

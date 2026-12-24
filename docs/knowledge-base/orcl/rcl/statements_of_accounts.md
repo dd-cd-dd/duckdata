@@ -1,6 +1,6 @@
 # Statements of accounts
 
-The Registrar's yearly statements of accounts, laid before the House of Commons and published on [GOV.UK](https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists): the only complete head counts of the register, and the only record of enforcement in the lake. Their figures are prose and tables, worded differently each year, so `duckdata.data.orcl.rcl.accounts_years` and `civil_penalties` were read by hand. This page gives every one of those figures with its page and quote. The words themselves are in `accounts_pages`. As of the crawl of 2026-12-21; "inference" marks a reading of ours.
+The Registrar's yearly statements of accounts, laid before the House of Commons and published on [GOV.UK](https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists): the only head counts of the register at each 31 March, before 2023 the only complete ones, and the only record of enforcement in the lake. Their figures are prose and tables, worded differently each year, so `duckdata.data.orcl.rcl.accounts_years` and `civil_penalties` were read by hand. This page gives every one of those figures with its page and quote. The words themselves are in `accounts_pages`. As of the crawl of 2026-12-21; "inference" marks a reading of ours.
 
 ## The statements
 
@@ -113,9 +113,14 @@ The 16 penalties a statement names. From 2020-21 on none names a firm; those to 
 
 iNHouse's penalty was probably £1,500 (inference): the statement calls it the only penalty of 2017-18, and £1,500 was collected that year.
 
+"none" means that no entry has exactly that name. Two of the eight are probably here under another (inference):
+
+- **Stratagem** is probably `Stratagem (NI) LTD`, registered since 2017, whose profile now shows a return for the quarter it was fined for.
+- **Kreab Gavin Anderson** is the company of today's `Kreab Limited`: [02560679](https://find-and-update.company-information.service.gov.uk/company/02560679) was Kreab Gavin Anderson Limited until 28 April 2016. Its entry is of 2026, so the one fined is gone.
+
 ## Every figure and its source
 
-The 150 figures of `accounts_years`, in the order of its columns. "Source" is the statement read, with the page of its PDF. The build checks that the page holds the quote or the number.
+The 150 figures of `accounts_years`, in the order of its columns. "Source" is the statement read, with the page of its PDF. The build checks that the quote prints the value and that the page holds the quote or the number.
 
 ### `registrants`
 

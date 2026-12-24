@@ -68,7 +68,7 @@ Text the page shows under `Funded by`, on 792 rows of `return_clients`.
 | No row for a quarter | Nothing: late, unpaid ([section 22(4)](https://www.legislation.gov.uk/ukpga/2014/4/section/22)), not registered then, never published (2023 Q2), or the entry is gone | Nil, or not registered |
 
 - **Long runs of nil are lawful.** The Registrar's office contacts firms after more than two in a row ([2025-26 statement](https://assets.publishing.service.gov.uk/media/6a58e5753ae256c99b702f48/Certificate_of_the_Comptroller_and_Auditor_General_on_Office_of_the_Registrar_of_Consultant_Lobbyists_Statement_of_Accounts_Annual_Report_and_Accounts_2025-26_HC_506.pdf), PDF page 8). The three latest returns of 60 entries are all nil.
-- **Lateness is not marked.** Returns are due within two weeks of the quarter's end ([section 5(6)](https://www.legislation.gov.uk/ukpga/2014/4/section/5)). Firms fined for a missing return now show one for that quarter.
+- **Lateness is not marked.** Returns are due within two weeks of the quarter's end ([section 5(6)](https://www.legislation.gov.uk/ukpga/2014/4/section/5)). Of the ten firms fined for a missing return, the four with a profile under that name now show one for the quarter, and so does Stratagem (NI) LTD if it is the Stratagem fined (inference); the other five are gone from the register or back under a new entry.
 
 ## The first return
 
