@@ -94,17 +94,16 @@ export interface Weekday {
 }
 
 /**
- * Every series of FRED's catalog by the weekday of its last update. `last_updated` is text in
- * FRED's own clock ("2026-11-27 12:59:21-06"), so its first ten characters are the day there. One
- * column, about 3 MB.
+ * Every series of FRED's catalog by the weekday of its last update, in FRED's own time zone, US
+ * Central.
  */
 export async function loadWeekdays(): Promise<readonly Weekday[]> {
   const rows = await query<{ weekday: Int32; n: Float64 }>(
-    `select isodow(left(last_updated, 10)::date)::int as weekday, count(*)::double as n
-from lake.raw.fred.catalog.release_series
+    `select isodow((last_updated at time zone 'America/Chicago')::date)::int as weekday, count(*)::double as n
+from lake.data.fred.series._catalog
 group by 1`,
   );
   const counts = new Map(rows.map((r) => [r.weekday, r.n]));
-  if (counts.size === 0) throw new Error("release_series holds no series");
+  if (counts.size === 0) throw new Error("_catalog holds no series");
   return WEEKDAYS.map((day, i) => ({ day, series: counts.get(i + 1) ?? 0 }));
 }
