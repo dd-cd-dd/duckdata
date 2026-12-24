@@ -213,7 +213,7 @@ def clients_checks(built: ClientsRows, shared: Shared) -> None:
         CLIENTS.name,
         "withheld = clients.page_withheld",
         "the rows without a page are the records whose page asked for a login. A row with neither: "
-        "its page was not fetched, crawl again.",
+        "its page was not read, crawl again.",
         read_raw(shared.crawl, RAW["client_profile_withheld"])
         .lazy()
         .select("id", "location")

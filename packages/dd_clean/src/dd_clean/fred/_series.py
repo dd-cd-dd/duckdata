@@ -44,8 +44,8 @@ type FredTable = Literal[
 type AsAtBasis = Literal["vintage", "first_vintage", "last_modified"]
 """What ``dd_as_at_date`` is: ``vintage``, the ALFRED vintage the value was published in;
 ``first_vintage``, the series' earliest ALFRED vintage, from when ALFRED tracked it, so the value
-was published no later; ``last_modified``, FRED's ``Last-Modified`` of the pull, ALFRED holding no
-vintage."""
+was published no later; ``last_modified``, FRED's ``Last-Modified`` of the response, ALFRED
+holding no vintage."""
 AS_AT_BASES: Final[tuple[AsAtBasis, ...]] = ("vintage", "first_vintage", "last_modified")
 
 VINTAGE_ZONE: Final = "America/Chicago"
@@ -130,8 +130,11 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
 
     ``dd_as_at_date`` is the vintage at 00:00 ``VINTAGE_ZONE`` as UTC, or raw's (FRED's
     ``Last-Modified``) where the series has no vintage; raw rows of one (``series_id``, ``date``,
-    ``dd_as_at_date``) collapse to those last sourced (a tie survives, for ``unique_key``). The
-    labels are those of the metadata version in force at the vintage (as-of join on its
+    ``dd_as_at_date``) collapse to those last sourced (a tie survives, for ``unique_key``). Where
+    there is no vintage, a value equal to the one before it is no new version: the first row of it
+    stays. A series is read as its current ``raw.fred.series.series`` landing states it, with
+    vintages or without: rows of the other kind, from before ALFRED took it up or dropped it, are
+    ignored. The labels are those of the metadata version in force at the vintage (as-of join on its
     ``realtime_start``; a series' earliest version also covers every older vintage), null for a
     series raw holds no metadata of, for ``labels_found``. ``value`` is null where FRED sent
     ``.``. The raw rows are read now; the rest runs when the frame is collected.
@@ -212,8 +215,8 @@ def observations_checks(
 
     First what the build relies on in raw: ``values_numeric`` (every value but ``.`` is a number
     to the build's own cast; DuckDB passes over only the plain decimals),
-    ``vintages_or_none`` (a series' rows in both raw tables all have a vintage or none do:
-    ``as_at_basis`` and the as-of join take it whole) and ``versions_contiguous`` (each metadata
+    ``vintages_or_none`` (a series' current metadata versions all have a vintage or none
+    do: ``as_at_basis`` and the as-of join take it whole) and ``versions_contiguous`` (each metadata
     version starts the day after the previous one ends, the last never ends: a gap would keep the
     previous units). Then the build: ``unique_key``, ``labels_found`` (only ``value`` is ever
     null, and every basis is an ``AsAtBasis``), ``effective_matches_period`` (``dd_effective_date``
@@ -411,7 +414,7 @@ def write_observations(con: duckdb.DuckDBPyConnection) -> int:
     """Build, check and replace every row of ``OBSERVATIONS``; return the rows written.
 
     The whole table in one transaction, from one lake snapshot that every read (the checks'
-    included) is pinned to, so a fetch landing meanwhile cannot make the checks' raw disagree with
+    included) is pinned to, so a scrape landing meanwhile cannot make the checks' raw disagree with
     the build's. A failure keeps the previous rows. ``AssertionError`` is a failed
     ``observations_checks`` invariant, ``ValueError`` a drifted schema or an empty build.
     """
@@ -441,7 +444,7 @@ def write_built[S: Columns, F: LakeFrame, D: pl.DataFrame](
     The body of the ``write_*`` of each table beside ``OBSERVATIONS``, given its ``build`` and its
     ``checks``. As ``write_observations``: one transaction, from one lake snapshot every read is
     pinned to; a failure keeps the previous rows. The checks run before the empty test, so a
-    missing raw or catalog input fails the check that names the fetch to run, and an empty build
+    missing raw or catalog input fails the check that names the scrape to run, and an empty build
     that passes them can only be an empty ``OBSERVATIONS``. ``AssertionError`` is a failed
     invariant of ``checks``, ``ValueError`` a drifted schema or an empty build (build
     ``series.observations`` first).

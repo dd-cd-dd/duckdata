@@ -4,7 +4,7 @@ One row per ``lake.raw.fred.catalog.release_series`` row: every series FRED list
 release that carries it today, with the catalog's labels typed as ``series``'s are and the release's
 name from ``lake.raw.fred.catalog.releases``. ``scraped`` is true exactly where
 ``lake.data.fred.series.observations`` holds the series at the build's snapshot: those rows join
-``series`` and ``observations``, whose labels come from the fresher per-series pull; the rest carry
+``series`` and ``observations``, whose labels come from the fresher series scrape; the rest carry
 the catalog's labels only. The crawl's ``realtime_start`` and ``realtime_end`` (always its own day)
 are dropped. FRED keeps no catalog history: the rows are the latest crawl's.
 
@@ -151,7 +151,7 @@ def series_catalog_checks(
     First what the build relies on: ``series_found`` (each series of ``observations`` has a
     ``release_series`` row: crawl the catalog). Then the build: ``scraped_exact`` (``scraped`` is
     true exactly on the series of ``observations``), ``release_agrees`` (a scraped series' release
-    is the one its current ``raw.fred.series.release`` row names: the crawl and the series pull
+    is the one its current ``raw.fred.series.release`` row names: the crawl and the series scrape
     agree on today's release, else crawl again), ``unique_key``, ``nulls_where_documented`` (no null
     but in ``SERIES_CATALOG_NULLABLE``, so every release is named in ``releases``; no text is
     ``''``) and ``effective_matches_period`` (``dd_effective_date`` is the UTC day of
@@ -166,8 +166,7 @@ def series_catalog_checks(
         target,
         "series_found",
         "each series of lake.data.fred.series.observations is listed in "
-        "lake.raw.fred.catalog.release_series. Crawl it: uv run --env-file .env dd-scrape fred "
-        "catalog fetch.",
+        "lake.raw.fred.catalog.release_series. Crawl it: just scrape --from-scratch fred catalog.",
         observed.join(lf.select("series_id"), on="series_id", how="anti").sort("series_id"),
     )
     refuse(
@@ -188,18 +187,18 @@ def series_catalog_checks(
         "release_agrees",
         "each scraped series' release_id is the id of its current row in "
         f"lake.raw.fred.series.release (realtime_end {series.LAST} or null): the catalog crawl "
-        "and the series pull disagree on today's release, as FRED moved the series between them. "
-        "Crawl the catalog again (just refresh fred-catalog), then rebuild: uv run --env-file "
-        ".env dd-clean fred build series._catalog series._sources.",
+        "and the series scrape disagree on today's release, as FRED moved the series between them. "
+        "Crawl the catalog again (just scrape --from-scratch fred catalog), then "
+        "rebuild: just build fred series._catalog series._sources.",
         lf.filter("scraped")
         .select("series_id", "release_id")
         .join(
             read(con, RAW["release"], columns=["series_id", "id", "realtime_end"], version=version)
             .filter(pl.col("realtime_end").fill_null(pl.lit(series.LAST)) == series.LAST)
-            .select("series_id", pulled_release_id="id"),
+            .select("series_id", scraped_release_id="id"),
             on="series_id",
         )
-        .filter(pl.col("release_id") != pl.col("pulled_release_id"))
+        .filter(pl.col("release_id") != pl.col("scraped_release_id"))
         .sort("series_id"),
     )
     refuse(

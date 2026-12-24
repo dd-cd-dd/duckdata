@@ -10,8 +10,8 @@ so", is kept as given). To read the release as of a day D take the row with ``re
 
 The build is row-preserving, so each row keeps the lineage of the raw row it states:
 ``dd_as_at_date`` is when FRED generated the release response (never a vintage: the realtime
-interval says when a row held), ``dd_effective_date`` its UTC day, ``dd_sourced_at`` the series
-pull's run. The columns: ``incubator/V19__data_fred_series_metadata.sql``.
+interval says when a row held), ``dd_effective_date`` its UTC day, ``dd_sourced_at`` the
+scrape's run. The columns: ``incubator/V19__data_fred_series_metadata.sql``.
 
 DuckDB runs the build (``dd_clean._lake``): a lazy narwhals expression over relations pinned to one
 lake snapshot, collected once. The checks restate it in DuckDB SQL over the same snapshot.
@@ -111,7 +111,7 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a
-    release row: fetch the series first). Then the build: ``unique_key``,
+    release row: scrape the series first). Then the build: ``unique_key``,
     ``nulls_where_documented`` (no null but in ``RELEASES_NULLABLE``; ``realtime_start`` and
     ``realtime_end`` null together, exactly on the series whose observations are all
     ``last_modified``; ``realtime_start`` is no later than ``realtime_end``; no text is ``''``),
@@ -129,8 +129,7 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
         target,
         "series_found",
         "each series of lake.data.fred.series.observations has a row in "
-        "lake.raw.fred.series.release. Fetch it: uv run --env-file .env dd-scrape fred series "
-        "fetch.",
+        "lake.raw.fred.series.release. Scrape it: just scrape --from-scratch fred series <id>.",
         observed.select("series_id")
         .unique()
         .join(lf.select("series_id").unique(), on="series_id", how="anti")

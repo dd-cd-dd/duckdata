@@ -4,7 +4,8 @@ Four tables, each one question, all built from ``lake.raw.bls.ces.data_0_allcess
 labelled from ``ce.industry``: ``ces.monthly`` (an industry's jobs, hours and earnings, month by
 month, both adjustments), ``ces.annual`` (BLS's annual averages), ``ces.diffusion`` (how
 broad-based job growth is) and ``ces.collection_rates`` (how complete the sample behind a month
-was). Each BLS upload restates every series, so every table is replaced whole from one vintage.
+was). Each BLS upload restates every series, so every table is replaced whole from the current
+landing of that file.
 The design: ``docs/knowledge-base/bls/ces/clean_tables.md``; the columns:
 ``incubator/V12__data_bls_ces_by_question.sql``.
 
@@ -40,9 +41,8 @@ type CesFile = Literal[
     "ce.series",
     "ce.data.0.AllCESSeries",
 ]
-"""A BLS CES national file ``dd-scrape bls fetch`` lands by default, one ``lake.raw.bls.ces``
-table each. The other 54 ``ce.data.*`` files are not: each is a subset of
-``ce.data.0.AllCESSeries``."""
+"""A BLS CES national file ``dd-scrape`` lands, one ``lake.raw.bls.ces`` table each. The other 54
+``ce.data.*`` files are not: each is a subset of ``ce.data.0.AllCESSeries``."""
 type CesTable = Literal["ces.monthly", "ces.annual", "ces.diffusion", "ces.collection_rates"]
 """A CES table of ``lake.data.bls``, as ``dd-clean bls build`` names it."""
 type _RawCheck = Literal[
@@ -75,7 +75,7 @@ CES_FILES: Final[Mapping[CesFile, Table]] = {
         "ce.data.0.AllCESSeries",
     )
 }
-"""Every ``CesFile``, in fetch order -> its ``lake.raw.bls.ces`` table, as ``dd-clean bls
+"""Every ``CesFile``, in landing order -> its ``lake.raw.bls.ces`` table, as ``dd-clean bls
 describe`` scans it."""
 CES_MEASURES: Final[Mapping[str, str]] = {
     # jobs
@@ -451,7 +451,7 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> CesBuild:
     """The rows of ``table``, lazily: its observations pivoted to one column per measure, labelled.
 
     Every read is of the lake's latest snapshot when this is called (``CesBuild.version``), so a
-    fetch that another process commits meanwhile cannot mix two uploads into the rows.
+    landing that another process commits meanwhile cannot mix two uploads into the rows.
 
     One row per ``group`` of observations (``_SOURCES``; in ``ces.monthly`` and ``ces.annual``
     one per raw ``(seasonal, industry, year, period)``), each measure the ``value`` of its data

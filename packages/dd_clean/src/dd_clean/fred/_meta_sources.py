@@ -144,8 +144,8 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
         target,
         "series_found",
         "the catalog release of each series of lake.data.fred.series.observations has a source "
-        "in lake.raw.fred.catalog.source_releases. Crawl it: uv run --env-file .env dd-scrape "
-        "fred catalog fetch.",
+        "in lake.raw.fred.catalog.source_releases. Crawl it: just scrape --from-scratch fred "
+        "catalog.",
         observed.join(sourced, on="series_id", how="anti").sort("series_id"),
     )
     listed: pl.LazyFrame = read(
@@ -171,17 +171,17 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
         "release_agrees",
         "each scraped series' release in lake.raw.fred.catalog.release_series is the id of its "
         f"current row in lake.raw.fred.series.release (realtime_end {series.LAST} or null): the "
-        "catalog crawl and the series pull disagree on today's release, as FRED moved the series "
-        "between them. Crawl the catalog again (just refresh fred-catalog), then rebuild: uv run "
-        "--env-file .env dd-clean fred build series._catalog series._sources.",
+        "catalog crawl and the series scrape disagree on today's release, as FRED moved the series "
+        "between them. Crawl the catalog again (just scrape --from-scratch fred catalog), then "
+        "rebuild: just build fred series._catalog series._sources.",
         listed.join(observed, on="series_id", how="semi")
         .join(
             read(con, RAW["release"], columns=["series_id", "id", "realtime_end"], version=version)
             .filter(pl.col("realtime_end").fill_null(pl.lit(series.LAST)) == series.LAST)
-            .select("series_id", pulled_release_id="id"),
+            .select("series_id", scraped_release_id="id"),
             on="series_id",
         )
-        .filter(pl.col("release_id") != pl.col("pulled_release_id"))
+        .filter(pl.col("release_id") != pl.col("scraped_release_id"))
         .sort("series_id"),
     )
     refuse(

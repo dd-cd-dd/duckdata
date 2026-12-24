@@ -162,8 +162,7 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, ver
         target,
         "series_found",
         "each series of lake.data.fred.series.observations is filed in a category of "
-        "lake.raw.fred.catalog.category_series. Crawl it: uv run --env-file .env dd-scrape fred "
-        "catalog fetch.",
+        "lake.raw.fred.catalog.category_series. Crawl it: just scrape --from-scratch fred catalog.",
         observed.join(filed, on="series_id", how="anti").sort("series_id"),
     )
     listed: pl.LazyFrame = (

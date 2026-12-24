@@ -1,6 +1,6 @@
 """``lake.data.fred.series._catalog``, ``_categories`` and ``_sources`` over a real seeded lake:
 every series of FRED's catalog, ``scraped`` exactly where ``observations`` holds it, and a release
-the crawl and the series pull disagree on refused until a recrawl."""
+the crawl and the series scrape disagree on refused until a recrawl."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -11,7 +11,7 @@ import pytest
 
 from dd_clean import fred
 from dd_clean.fred._raw import RAW
-from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
+from duckdata import AS_AT_DATE, SOURCED_AT, open_lake, table, tables
 
 type Execute = Callable[[str], object]
 
@@ -30,7 +30,7 @@ def _held() -> dict[str, pl.DataFrame]:
         return {name: pl.DataFrame(con.sql(f"from {name} order by all")) for name in _TABLES}
 
 
-def test_write_flags_the_scraped_and_refuses_a_release_the_crawl_and_the_pull_disagree_on(
+def test_write_flags_the_scraped_and_refuses_a_release_the_two_scrapes_disagree_on(
     lake: Execute,
 ) -> None:
     with open_lake("write") as con:
@@ -45,7 +45,7 @@ def test_write_flags_the_scraped_and_refuses_a_release_the_crawl_and_the_pull_di
         assert flags.filter(pl.col("scraped").list.len() > 1).is_empty(), name
         assert set(flags.filter(pl.col("scraped").list.first())["series_id"]) == _SCRAPED, name
         assert set(flags.filter(~pl.col("scraped").list.first())["series_id"]) == {"UNRATE"}, name
-        # each row keeps its catalog rows' lineage, scraped or not: never the series pull's
+        # each row keeps its catalog rows' lineage, scraped or not: never the series scrape's
         assert set(rows[AS_AT_DATE]) == set(rows[SOURCED_AT]) == {_CRAWL}, name
     catalog: pl.DataFrame = held[fred.SERIES_CATALOG.name]
     assert catalog.filter(series_id="UNRATE").select(
@@ -59,8 +59,33 @@ def test_write_flags_the_scraped_and_refuses_a_release_the_crawl_and_the_pull_di
     with open_lake("write") as con:
         for write in (fred.write_series_catalog, fred.write_sources):
             with pytest.raises(
-                AssertionError, match=r"failed check release_agrees: .*just refresh fred-catalog"
+                AssertionError,
+                match=r"failed check release_agrees: .*\(just scrape --from-scratch fred catalog\)",
             ):
                 write(con)
     after: dict[str, pl.DataFrame] = _held()
     assert all(after[name].equals(rows) for name, rows in held.items())
+
+
+def test_a_series_that_a_later_crawl_lacks_is_in_no_catalog_table(lake: Execute) -> None:
+    def build() -> dict[str, pl.DataFrame]:
+        with open_lake("write") as con:
+            for write in (fred.write_series_catalog, fred.write_categories, fred.write_sources):
+                write(con)
+        return {n: rows.drop(SOURCED_AT) for n, rows in _held().items()}
+
+    with open_lake("write") as con:
+        fred.write_observations(con)
+        names: list[str] = tables(con, "raw", "fred.catalog")
+    before: dict[str, pl.DataFrame] = build()
+    for name in names:
+        raw: str = table("raw", "fred.catalog", name)
+        lake(
+            f"insert into {raw} by name select * replace "  # noqa: S608
+            f"({SOURCED_AT} + interval 1 day as {SOURCED_AT}) from {raw}"
+            + (" where id <> 'UNRATE'" if name.endswith("_series") else "")
+        )
+    after: dict[str, pl.DataFrame] = build()
+    for name, rows in before.items():
+        assert not rows.filter(series_id="UNRATE").is_empty(), name
+        assert after[name].equals(rows.filter(pl.col("series_id") != "UNRATE")), name

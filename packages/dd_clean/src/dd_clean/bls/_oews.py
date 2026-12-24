@@ -41,7 +41,7 @@ type OewsFile = Literal[
     "oe.series",
     "oe.data.1.AllData",
 ]
-"""A ``time.series`` OEWS file ``dd-scrape bls fetch`` lands by default, one ``lake.raw.bls.oews``
+"""A ``time.series`` OEWS file ``dd-scrape`` lands, one ``lake.raw.bls.oews``
 table each: the current release, which ``dd-clean bls describe`` verifies and ``oews.series`` is
 built from. ``oe.data.0.Current`` is not one: it is a subset of ``oe.data.1.AllData``."""
 type OewsYearTable = Literal[
@@ -100,7 +100,7 @@ OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
         "oe.data.1.AllData",
     )
 }
-"""Every ``OewsFile``, in fetch order -> its ``lake.raw.bls.oews`` table."""
+"""Every ``OewsFile``, in landing order -> its ``lake.raw.bls.oews`` table."""
 OEWS_VINTAGES: Final[Mapping[int, Vintage]] = {
     2011: Vintage("D11", 2011),
     2012: Vintage("D12", 2011),
@@ -378,7 +378,7 @@ def oews_years(con: duckdb.DuckDBPyConnection, table: OewsYearTable) -> list[int
     if not years:
         raise ValueError(
             f"nothing to build: raw.bls.oews holds no oesm<YY>all table for {table} "
-            "(dd-scrape bls fetch)"
+            "(just scrape --from-scratch bls oews)"
         )
     return years
 

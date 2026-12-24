@@ -24,7 +24,7 @@ table is built one ``(year, quarter)`` at a time and an annual one a ``year`` at
 file restates all its quarters, so a year is built as its quarters in order. A code a rule does
 not know is left null, never guessed, and ``labels_found`` then refuses the build. What depends on
 more than one period is settled per table after its periods are written (``settle_qcew``):
-``preliminary`` of every table, and a period raw no longer holds.
+``preliminary`` of every table, and a period that raw's current landings lack.
 
 Memory is bounded by the largest period, a county quarter: 2.9M rows read as 18 raw columns
 (292 MB) and built as 25 (528 MB). A year of county rows from the quarterly file would be 11.6M
@@ -308,9 +308,8 @@ measures, and on every column of ``csa_*``."""
 def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewPeriod]:
     """The periods ``raw.bls.qcew`` holds of ``grain``'s single file, in order: what to build.
 
-    ``ValueError`` if there is none: QCEW is opt-in (``dd-scrape bls fetch --db qcew``). The
-    current year has quarterly rows before it has an annual file, so the grains differ. Only the
-    distinct ``(year, qtr)`` cross from DuckDB.
+    ``ValueError`` if there is none. The current year has quarterly rows before it has an annual
+    file, so the grains differ. Only the distinct ``(year, qtr)`` cross from DuckDB.
     """
     source: Table = QCEW_FILES[QCEW_SOURCES[grain]]
     periods: list[QcewPeriod] = []
@@ -329,7 +328,10 @@ def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewP
             case _:
                 raise ValueError(f"{source.name}: {year} has a qtr {qtr!r} that is not 1-4 or A")
     if not periods:
-        raise ValueError(f"qcew {grain}: nothing to build, {source.name} is empty")
+        raise ValueError(
+            f"qcew {grain}: nothing to build, {source.name} is empty: "
+            "just scrape --from-scratch bls qcew"
+        )
     return periods
 
 
@@ -361,12 +363,11 @@ def _cells(
 ) -> pl.LazyFrame:
     """The ``columns`` of ``period``'s raw rows at ``table``'s ``agglvl_code``s that pass ``where``.
 
-    Of each yearly file, its current landing of the period (``duckdata.current``, narrowed by
-    the period's ``year`` and ``qtr``, both of the file key). The period, the levels and ``where``
-    (a DuckDB predicate written from literals only) are pushed into the lake's scan, so only
-    those rows cross: a county quarter is 2.9M of the 2025
-    quarterly file's 14.6M rows, an MSA quarter with industry detail 0.6M, the others 0.14M or
-    fewer.
+    They are those of the current landing (``duckdata.current``) of the yearly file that holds the
+    period. The file, the quarter, the levels and ``where`` (a DuckDB predicate written from
+    literals only) are pushed into the lake's scan, so only those rows cross: a county quarter is
+    2.9M of the 2025 quarterly file's 14.6M rows, an MSA quarter with industry detail 0.6M, the
+    others 0.14M or fewer.
     """
     source: Table = QCEW_FILES[QCEW_SOURCES[table.grain]]
     levels: str = ", ".join(f"'{c}'" for c, (g, _) in QCEW_LEVELS.items() if g == table.geography)
@@ -726,10 +727,10 @@ def settle_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable) -> list[tuple[
     """Make what a period's build cannot see hold for ``table``, and ``preliminary`` for all 12.
 
     A build writes the periods raw holds and stamps each with ``preliminary`` as of that run. So
-    after them, in one transaction: delete the periods of ``table`` raw no longer holds (a yearly
-    file re-landed without a quarter), and set ``preliminary = year >= <the latest year of the
-    quarterly single file>`` on every row of every QCEW table where it is not, whichever periods
-    and tables the run rebuilt (``--year 2027`` turns 2026 final, in the annual tables too).
+    after them, in one transaction: delete the periods of ``table`` that raw's current landings
+    lack (a yearly file landed without a quarter), and set ``preliminary = year >= <the latest year
+    of the quarterly single file>`` on every row of every QCEW table where it is not, whichever
+    periods and tables the run rebuilt (``--year 2027`` turns 2026 final, in the annual tables too).
     Return what changed, as ``(what, rows)``: ``("lake.data.bls.qcew.county_quarterly 2025 Q2
     deleted", 2907824)``, ``("lake.data.bls.qcew.county_annual preliminary reset", 2947425)``;
     nothing when nothing was stale. ``ValueError`` when the quarterly single file is empty.

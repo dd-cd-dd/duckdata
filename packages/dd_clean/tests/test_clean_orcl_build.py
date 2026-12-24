@@ -115,5 +115,7 @@ def test_a_refused_table_holds_back_what_shares_its_ids_and_nothing_else(
     with pytest.raises(SystemExit, match=r"^1 of 10 tables failed: rcl\.registrants; 9 held back"):
         cli.app(["orcl", "build", "rcl.returns"])
     lake(f"delete from {RAW}.public_profile")  # noqa: S608
-    with pytest.raises(SystemExit, match=r"^nothing written: .*run dd-scrape orcl rcl fetch$"):
+    with pytest.raises(
+        SystemExit, match=r"^nothing written: .*run just scrape --from-scratch orcl rcl$"
+    ):
         cli.app(["orcl", "build"])

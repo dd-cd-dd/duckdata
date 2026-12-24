@@ -50,7 +50,7 @@ def test_replace_swaps_the_rows_passing_where_or_refuses_and_keeps_them_all() ->
         )
         assert replace(con, SCRATCH, seeded) == 2
         for rows, where, message in (
-            (_rows(), "true", r"nothing to write$"),  # an aborted fetch must not empty a table
+            (_rows(), "true", r"nothing to write$"),  # an aborted scrape must not empty a table
             (  # another year's row would land beside the rows it never deleted
                 _rows((2011, "c", 2.0), (2012, "d", 3.0)),
                 "year = 2011",

@@ -4,8 +4,8 @@ DuckDB reads the lake (it applies DuckLake's snapshots, delete files, inlined ro
 mapping, which ``pl.scan_parquet`` over the data files would not) and hands the rows over as an
 Arrow C stream, which polars reads without pyarrow (``relation.pl()``, lazy or not, needs
 pyarrow). ``read`` pushes the projection and the row filter into DuckDB's scan of the lake, so
-only the cells a build uses cross; everything after is polars. A raw table holding several uploads
-of a file is read at its current one (``duckdata.current``), the same rule in every build.
+only the cells a build uses cross; everything after is polars. A raw table is read at the current
+landing of each of its units (``duckdata.current``), the same rule in every build.
 ``replace`` streams a frame back and swaps it for the rows it supersedes, in one transaction.
 
 Memory, measured on the lake (2026-11-12, read-only): ``data_1_alldata``'s 6,023,970 rows x 7
@@ -62,12 +62,12 @@ def verified(
     """``table``'s current rows as a relation; ``ValueError`` unless its schema is the table's.
 
     The schema's column order counts too. Only the catalog is read. ``version`` is the lake
-    snapshot (``snapshot``) the relation reads ``table`` at, its latest unless given. A raw table
-    with vintages (``duckdata.file_key``) is read at the current landing of each file
-    (``duckdata.current``), narrowed to the files ``files`` names; any other table whole. ``con``
-    must come from ``duckdata.open_lake``: its UTC session is what makes ``timestamptz`` columns
-    (the lineage stamps) read as ``Datetime("us", "UTC")``. ``duckdb.CatalogException`` for a
-    table that does not exist.
+    snapshot (``snapshot``) the relation reads ``table`` at, its latest unless given. The rows are
+    those of each unit's current landing (``duckdata.current``), of the unit ``files`` names if it
+    names one; every row where a table has no units (``duckdata.unit_key``). ``con`` must come from
+    ``duckdata.open_lake``: its UTC session is what makes ``timestamptz`` columns (the lineage
+    stamps) read as ``Datetime("us", "UTC")``. ``duckdb.CatalogException`` for a table that does
+    not exist.
     """
     name: str = table.name
     schema: pl.Schema = nw.Schema(table.schema).to_polars()
@@ -99,11 +99,10 @@ def read(
     """The ``columns`` of the current rows of ``table`` that pass ``where``, as a lazy polars frame.
 
     ``table`` must have exactly its declared schema (``verified``), and the frame has its dtypes,
-    in the order of ``columns``. A raw table with vintages is read at the current landing of each
-    file (``duckdata.current``): of each file, the upload with the latest ``dd_as_at_date``, ties
-    broken by the latest ``dd_sourced_at``. ``files`` narrows the read to the files whose key
-    columns (``duckdata.file_key``) hold the values given, and so the scan that picks their
-    landings too, which a ``where`` cannot: ``{"filename": "hmda.snapshot_2024_lar"}``. ``where``
+    in the order of ``columns``. A raw table is read at the current landing of each of its units
+    (``duckdata.current``). ``files`` narrows the read to one unit by its key
+    (``duckdata.unit_key``), and so the scan that picks its landing too, which a ``where`` cannot:
+    ``{"filename": "hmda.snapshot_2024_lar"}``. ``where``
     is a DuckDB SQL predicate over the table's columns: it, ``files`` and the projection run
     inside DuckDB's scan of the lake (its plan shows them on the ``Ducklake Scan``), so the rows
     are read once, here, and what is returned is lazy over them in memory. Write ``where`` from
@@ -113,7 +112,7 @@ def read(
     ``rowid`` (the same for a stored row at every snapshot, new when the row is written again),
     which ``where`` may test under that name: a range on it is pushed into the scan too.
     ``ValueError`` for a column the table's schema does not hold, or a ``files`` key that is not
-    of the table's file key.
+    of the table's unit key.
     """
     relation: duckdb.DuckDBPyRelation = verified(con, table, version=version, files=files)
     if unknown := [c for c in columns if c not in table.schema]:
@@ -151,7 +150,7 @@ def replace(
     """Delete the rows of ``table`` that pass ``where``, insert ``rows``; return their count.
 
     One transaction, so a failure keeps the previous rows: ``ValueError`` when ``table`` or
-    ``rows`` does not have exactly the table's schema, when ``rows`` is empty (an aborted fetch
+    ``rows`` does not have exactly the table's schema, when ``rows`` is empty (an aborted scrape
     must not empty a table), when DuckDB inserted another number of rows than ``rows`` holds (an
     Arrow stream is read once, so a short one would otherwise commit) or when, after the insert,
     ``table`` holds another number of rows passing ``where`` than ``rows`` holds (a row that does
