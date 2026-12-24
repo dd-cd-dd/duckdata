@@ -23,6 +23,8 @@ no.  stage               lakes attached                what it does
 
 import json
 import os
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -40,14 +42,19 @@ OUT: Final = Path("apps/lake-site")
 writes."""
 
 
-def stage(url: str, out: Path, local: str, previous: str) -> tuple[lakes.Copy, pages.Manifest]:
+def stage(
+    url: str, out: Path, local: str, previous: str, beside: dict[str, str]
+) -> tuple[lakes.Copy, pages.Manifest]:
     """Stages 1 to 3, which every publish starts with.
 
-    Writes ``out/catalog.duckdb``, data path ``url``, and ``out/manifest.json``.
+    Writes ``out/catalog.duckdb``, data path ``url``, and ``out/manifest.json``. ``previous`` is
+    read after the copy, so a file another machine published before it is known; ``beside`` is the
+    manifest of a deployment that lost to an older one, empty for none.
     """
     copy = lakes.copy(local, out / "catalog.duckdb", url)
     live = lakes.prune(out / "catalog.duckdb")
-    manifest = pages.manifest(live, copy.root, copy.staged | pages.published(previous))
+    known = copy.staged | beside | pages.published(previous)
+    manifest = pages.manifest(live, copy.root, known)
     (out / "manifest.json").write_text(json.dumps(manifest.served, indent=0) + "\n")
     return copy, manifest
 
@@ -61,10 +68,10 @@ def append(
     previous: str = pages.PUBLISHED,
     project: str = pages.PROJECT,
 ) -> None:
-    """Upload the live files written since the last publish. Deploys nothing.
+    """Upload the live files Cloudflare lacks. Deploys nothing.
 
-    Stages 1 to 4. A file ``previous`` lists, or one staged with its snapshot, is never read, so it
-    need not be on this machine.
+    Stages 1 to 4. A file ``previous`` lists, or one staged with its snapshot, need not be on this
+    machine, and is read only if the asset store has lost it.
     Rerun after a failure: what went up stays up.
 
     Parameters
@@ -80,8 +87,8 @@ def append(
     project
         The Pages project.
     """
-    _, manifest = stage(url, out, local, previous)
-    sent = pages.upload(manifest.served, manifest.new, project)
+    _, manifest = stage(url, out, local, previous, {})
+    sent = pages.upload(manifest.served, manifest.held, project)
     print(
         f"{sent} files uploaded; {len(manifest.served) - len(manifest.new)} hashes taken "
         f"from {previous} and the staged snapshots"
@@ -104,8 +111,10 @@ def catalog(
     an error before anything is deployed: ``append`` it first.
 
     Two machines may deploy at once. Once this deployment is up, if the branch serves an older
-    snapshot than one already deployed to it, the lake is copied and deployed again. A production
-    deploy then deletes the staging previews it makes redundant.
+    snapshot than one deployed beside it, the lake is copied and deployed again, the other's
+    manifest read too. A lake that still holds only the older snapshot is an error: the two
+    machines publish different lakes. A production deploy then deletes the staging previews it
+    makes redundant.
 
     Parameters
     ----------
@@ -125,8 +134,15 @@ def catalog(
         ``https://<branch>.<project>.pages.dev``.
     """
     headers = out / "_headers"
+    beside, last = dict[str, str](), -1
     while True:
-        copy, manifest = stage(url, out, local, previous)
+        since = datetime.now(UTC)
+        copy, manifest = stage(url, out, local, previous, beside)
+        if copy.snapshot <= last:
+            raise ValueError(
+                f"{branch} serves snapshot {last} over a newer one deployed beside it, which "
+                f"{local} does not hold: another lake is published there"
+            )
         site = {f"/{f.name}": f for f in sorted(out.iterdir()) if f.is_file() and f != headers}
         served = manifest.served | {k: pages.asset_hash(f) for k, f in site.items()}
         pages.upload(served, site, project)
@@ -141,9 +157,16 @@ def catalog(
             f"{deployed}: snapshot {copy.snapshot}, {len(served)} files, branch {branch}, "
             f"data path {url}"
         )
-        if not pages.superseded(project, branch):
+        rival = pages.superseded(project, branch, since)
+        if rival is None:
             break
-        print(f"{branch} serves an older snapshot than one deployed beside it: deploying again")
+        print(f"{branch} serves an older snapshot than {rival.snapshot}, {rival.url}: again")
+        last = copy.snapshot
+        for _ in range(30):  # a new deployment answers 404 on and off for some seconds
+            beside = pages.published(f"{rival.url}/manifest.json")
+            if beside:
+                break
+            time.sleep(1)
     if branch == "main":
         print(f"{pages.sweep(project, copy.previews)} staging previews deleted")
 

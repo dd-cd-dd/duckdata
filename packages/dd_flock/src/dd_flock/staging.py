@@ -19,6 +19,8 @@ import json
 import os
 import secrets
 import shutil
+import sys
+import threading
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -34,6 +36,8 @@ from dd_flock import lakes, pages
 PROJECT: Final = "DD_FLOCK_STAGE"
 """The environment variable naming the Pages project to stage in. Unset or empty, nothing is staged
 and ``transaction`` is ``duckdata.transaction``."""
+BEAT_S: Final = 60
+"""How often a stage uses its transaction's Postgres session, in seconds."""
 
 
 def stage(con: duckdb.DuckDBPyConnection, root: str, project: str) -> tuple[str, list[Path]]:
@@ -64,12 +68,21 @@ def stage(con: duckdb.DuckDBPyConnection, root: str, project: str) -> tuple[str,
     with ThreadPoolExecutor(8) as pool:
         hashes = dict(zip(files, pool.map(pages.asset_hash, files.values()), strict=True))
 
+    up = threading.Event()
+
     def beat() -> None:
         """Ask Postgres something: Neon ends a session idle in a transaction for 5 minutes."""
-        con.execute("select count(*) from lake.snapshots()").fetchall()
+        while not up.wait(BEAT_S):
+            con.execute("select count(*) from lake.snapshots()").fetchall()
 
-    pages.upload(hashes, files, project, beat)
-    preview = pages.deploy(hashes, b"", project, pages.STAGE + secrets.token_hex(8), -1)
+    with ThreadPoolExecutor(1) as pool:  # the only user of con until up is set
+        beating = pool.submit(beat)
+        try:
+            pages.upload(hashes, files, project)
+            preview = pages.deploy(hashes, b"", project, pages.STAGE + secrets.token_hex(8), -1)
+        finally:
+            up.set()
+    beating.result()
     con.execute(
         "call lake.set_commit_message(?, ?, extra_info => ?)",
         [lakes.STAGER, preview, json.dumps(hashes)],
@@ -89,8 +102,9 @@ def transaction(con: duckdb.DuckDBPyConnection) -> Generator[duckdb.DuckDBPyConn
     DuckLake's own answer to the commit is not enough. It deletes the files of a commit whose reply
     was lost though Postgres kept it, and returns normally from one that kept nothing, after an
     error the block caught. So the lake is asked for the snapshot: there, a deleted file is put back
-    from a hardlink held under the data path; not there, the block raises. If the lake cannot be
-    asked, the links stay and the error names them.
+    from a hardlink held under the data path; not there, the block raises. The links stay, named on
+    stderr, where the answer is not final: the lake could not be asked, or it holds no snapshot but
+    the commit failed for something other than a conflict, as Postgres may yet finish it.
 
     One file can still escape: DuckLake renames a delete file that adds to an older one if another
     writer commits first. It is then local only, and the next ``dd-flock append`` here uploads it.
@@ -108,7 +122,7 @@ def transaction(con: duckdb.DuckDBPyConnection) -> Generator[duckdb.DuckDBPyConn
     links: Path = Path(root) / f".stage-{secrets.token_hex(8)}"
     files: list[Path] = []
     preview = ""
-    failed: duckdb.Error | None = None
+    failed: BaseException | None = None
     con.execute("call enable_logging('FileSystem')")
     try:
         with duckdata.transaction(con):
@@ -119,8 +133,9 @@ def transaction(con: duckdb.DuckDBPyConnection) -> Generator[duckdb.DuckDBPyConn
                 for n, file in enumerate(files):
                     os.link(file, links / str(n))
             preview = staged  # set last: from here on, only the commit can fail
-    except duckdb.Error as e:
+    except BaseException as e:  # a Ctrl-C in the commit too: Postgres may have kept it
         if not preview:
+            shutil.rmtree(links, ignore_errors=True)
             raise
         failed = e
     finally:
@@ -134,16 +149,25 @@ def transaction(con: duckdb.DuckDBPyConnection) -> Generator[duckdb.DuckDBPyConn
             [preview],
         ).fetchall()
     except duckdb.Error as e:
-        e.add_note(f"whether the lake kept {preview} is unknown: its files are in {links}")
-        raise
+        print(f"unknown if the lake kept {preview}: its files are in {links}", file=sys.stderr)
+        raise e from failed
     if failed is not None and kept:
         for n, file in enumerate(files):
             if not file.is_file():
                 file.parent.mkdir(parents=True, exist_ok=True)
                 os.link(links / str(n), file)
-    shutil.rmtree(links)
+    if kept or failed is None or "Transaction conflict" in str(failed):
+        shutil.rmtree(links)
+    else:
+        print(
+            f"the lake does not hold {preview}. If its connection dropped, Postgres may yet commit "
+            f"it: its files are in {links}, to delete once `dd-flock append` finds none missing",
+            file=sys.stderr,
+        )
     if not kept:
         raise failed or duckdb.TransactionException(
             f"the commit of {preview} kept nothing: the block caught an error of its own"
         )
     print(f"snapshot {kept[0][0]}: {len(files)} files staged at {preview}")
+    if failed is not None and not isinstance(failed, duckdb.Error):  # an interrupt still ends it
+        raise failed

@@ -42,6 +42,16 @@ orcl_app: Final = App(
 )
 app.command(orcl_app)
 
+_FAILURES: Final = (
+    ValueError,
+    AssertionError,
+    OSError,
+    duckdb.Error,
+    pl.exceptions.PolarsError,
+)
+"""What one table can fail with and the run still goes on. ``OSError`` is a write that could not be
+staged (``dd_flock.pages.CloudflareError``, niquests' own), which the lake then does not hold."""
+
 type BlsFile = bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile
 type BlsTable = (
     bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable
@@ -61,7 +71,7 @@ def _each[T: str](
             for name in todo:
                 try:
                     run(con, name)
-                except (ValueError, AssertionError, duckdb.Error, pl.exceptions.PolarsError) as e:
+                except _FAILURES as e:
                     logger.error(f"{name}: {type(e).__name__}: {e}")
                     failed.append(name)
     except duckdb.Error as e:
@@ -133,7 +143,7 @@ def _qcew(
                     f"{bls.QCEW_TABLES[table].name} {period.label}",
                     bls.write_qcew(con, table, period, bls.build_qcew(con, table, period)),
                 )
-            except (ValueError, AssertionError, duckdb.Error, pl.exceptions.PolarsError) as e:
+            except _FAILURES as e:
                 logger.error(f"{table} {period.label}: {type(e).__name__}: {e}")
                 failed.append(period.label)
         if failed:
@@ -219,7 +229,7 @@ def build(
             for y in years:
                 try:
                     write(y)
-                except (ValueError, AssertionError, duckdb.Error, pl.exceptions.PolarsError) as e:
+                except _FAILURES as e:
                     logger.error(f"{table} {y}: {type(e).__name__}: {e}")
                     failed.append(y)
             if failed:
@@ -451,7 +461,7 @@ def ffiec_build(
             try:
                 rows: int = hmda.write(con, table, y)
                 print(f"{hmda.TABLES[table].name + ' ' + str(y):<48} {rows:>12,} rows", flush=True)
-            except (ValueError, AssertionError, duckdb.Error, pl.exceptions.PolarsError) as e:
+            except _FAILURES as e:
                 logger.error(f"{table} {y}: {type(e).__name__}: {e}")
                 failed.append(y)
         if failed:
@@ -498,7 +508,7 @@ def orcl_build(*tables: rcl.RclTable) -> None:
         with open_lake("write") as con:
             try:
                 done: rcl.Written = rcl.write(con, tables or rcl.TABLES)
-            except (ValueError, duckdb.Error) as e:
+            except (ValueError, OSError, duckdb.Error) as e:
                 sys.exit(f"nothing written: {type(e).__name__}: {e}")
     except duckdb.Error as e:
         sys.exit(f"cannot open the lake {LAKE}: {e}")

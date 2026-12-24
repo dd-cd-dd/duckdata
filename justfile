@@ -75,22 +75,23 @@ refresh +datasets:
         rcl) uv run dd-scrape orcl rcl fetch && step=build && uv run dd-clean orcl build {{ rcl_tables }} ;;
       esac || {
         status=$?
+        stage="${DD_FLOCK_STAGE:+DD_FLOCK_STAGE=$DD_FLOCK_STAGE }"  # a rerun is staged as this was
         case "$dataset:$step" in
           fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
-                    "uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
+                    "${stage}uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
                     "(after just refresh fred-catalog if a check named dd-scrape fred catalog fetch)" >&2 ;;
           fanniemae:*) echo "$dataset failed (exit $status): if it stopped on a 4xx (429/403/401, or the edge's 400)" \
-                    "do not rerun until the cause is fixed; otherwise rerun just refresh fanniemae" >&2 ;;
+                    "do not rerun until the cause is fixed; otherwise rerun ${stage}just refresh fanniemae" >&2 ;;
           fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
-                    "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
+                    "${stage}uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
           ukec-pef:*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
-                    "uv run --env-file .env dd-scrape ukec pef fetch --resume" >&2 ;;
+                    "${stage}uv run --env-file .env dd-scrape ukec pef fetch --resume" >&2 ;;
           rcl:build) echo "$dataset build failed (exit $status): its fetch landed; do what the failed check" \
                     "asks (docs/knowledge-base/orcl/rcl/clean_tables.md), then rerun" \
-                    "uv run --env-file .env dd-clean orcl build {{ rcl_tables }}" >&2 ;;
+                    "${stage}uv run --env-file .env dd-clean orcl build {{ rcl_tables }}" >&2 ;;
           rcl:*) echo "$dataset failed (exit $status): unless a 403 or 429, continue it with" \
-                    "uv run --env-file .env dd-scrape orcl rcl fetch --resume" >&2 ;;
-          *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
+                    "${stage}uv run --env-file .env dd-scrape orcl rcl fetch --resume" >&2 ;;
+          *) echo "$dataset failed (exit $status): unless a 403, rerun ${stage}just refresh $dataset" \
                "after 30 s, then 60 s, then 120 s" >&2 ;;
         esac
         [[ "$dataset" == "${@: -1}" ]] || echo "the datasets after $dataset did not run" >&2

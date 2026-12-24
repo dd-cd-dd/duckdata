@@ -132,14 +132,16 @@ flowchart LR
   | Failure | What is left |
   |---|---|
   | Before the commit: the write, the upload, the preview | The lake as it was; a preview nothing names, deleted by the first production publish a day later |
-  | The commit is refused | The same |
+  | The commit is refused for a conflict | The same |
+  | The commit fails otherwise (the connection dropped, Ctrl-C) and the lake holds no snapshot | The same, and hardlinks of the files in `duckdata/.stage-<random>/`, named on stderr: Postgres may commit it yet |
   | The commit is kept but its reply is lost | The snapshot; the files DuckLake deleted are put back from hardlinks |
   | After the commit, before production is deployed | Production one snapshot behind, itself consistent: `just publish-lake` on any machine |
 
 - **Upload and deploy** (`dd-flock append`, then `dd-flock catalog`): `append` sends the new files and deploys
   nothing; `catalog` deploys the catalog and the manifest over them, and is refused while Cloudflare lacks a file
   the catalog names. Of two machines deploying at once Cloudflare serves the one that finishes last, so `catalog` then
-  checks that the branch serves the newest snapshot deployed to it, and deploys again if not. A production deploy
+  checks that no newer snapshot was deployed beside its own, and deploys again if one was, reading that deployment's
+  manifest for files it does not hold. A production deploy
   deletes the previews of the snapshots it serves. A publish with no lake change sends just the catalog. The other five sites are deployed by
   wrangler, each to its own project, so none touches the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not

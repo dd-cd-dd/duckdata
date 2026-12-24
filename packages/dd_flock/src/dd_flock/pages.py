@@ -14,7 +14,7 @@ import math
 import mimetypes
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -45,6 +45,7 @@ SESSION: Final = niquests.Session(
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=None,
         raise_on_status=False,
+        retry_after_max=300,  # how long Cloudflare blocks a caller over its rate limit
     ),
 )
 """Every method is retried, a POST too: an asset upload is keyed by its content, and a deployment
@@ -59,11 +60,21 @@ STAGE: Final = "stage-"
 ABANDONED: Final = timedelta(days=1)
 """How old a staging preview named by no snapshot must be before ``sweep`` takes its transaction for
 dead rather than still open."""
+SKEW: Final = timedelta(minutes=5)
+"""How far this machine's clock is allowed to be from Cloudflare's."""
 SWEEP: Final = 500
 """The most previews one ``sweep`` deletes: Cloudflare allows 1,200 requests in 5 minutes."""
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 """A parsed JSON value, which ``match`` takes apart."""
+
+
+class CloudflareError(OSError):
+    """Cloudflare refused, failed or answered nonsense.
+
+    An ``OSError``, as niquests' own are, so a writer that logs a failed table and carries on treats
+    a failed stage the same.
+    """
 
 
 class Manifest(NamedTuple):
@@ -72,8 +83,10 @@ class Manifest(NamedTuple):
     served: dict[str, str]
     """Every live data and delete file, ``/duckdata/<path>`` percent-decoded, to its asset hash."""
     new: dict[str, Path]
-    """The served paths the published manifest does not list, each to its local file: the only
-    files read, and all the data this machine uploads."""
+    """The served paths whose hash was not known, each to its local file: the only files read to
+    make the manifest."""
+    held: dict[str, Path]
+    """Every served path whose file is here: what this machine can upload, if the store lacks it."""
 
 
 class Deployment(NamedTuple):
@@ -153,11 +166,12 @@ def manifest(live: dict[str, int], root: Path, known: dict[str, str]) -> Manifes
         )
     with ThreadPoolExecutor(8) as pool:
         hashed = dict(zip(new, pool.map(asset_hash, new.values()), strict=True))
-    return Manifest({k: hashed[k] if k in hashed else known[k] for k in paths}, new)
+    held = {k: f for k, f in paths.items() if f.is_file()}
+    return Manifest({k: hashed[k] if k in hashed else known[k] for k in paths}, new, held)
 
 
 def cloudflare(resp: niquests.Response) -> Json:
-    """The ``result`` of a Cloudflare API answer; a ``RuntimeError`` naming its errors otherwise.
+    """The ``result`` of a Cloudflare API answer; a ``CloudflareError`` naming its errors otherwise.
 
     ``upsert-hashes`` answers ``{"success": true}`` alone: its result is ``None``.
     """
@@ -167,9 +181,9 @@ def cloudflare(resp: niquests.Response) -> Json:
         case {"success": True}:
             return None
         case {"errors": list(errors)}:
-            raise RuntimeError(f"{resp.url}: HTTP {resp.status_code}, errors {errors}")
+            raise CloudflareError(f"{resp.url}: HTTP {resp.status_code}, errors {errors}")
         case _:
-            raise RuntimeError(f"{resp.url}: HTTP {resp.status_code}, not a Cloudflare answer")
+            raise CloudflareError(f"{resp.url}: HTTP {resp.status_code}, not a Cloudflare answer")
 
 
 def mint(project: str) -> str:
@@ -184,15 +198,10 @@ def mint(project: str) -> str:
         case {"jwt": str(jwt)}:
             return jwt
         case _:
-            raise RuntimeError(f"{project}: an upload-token answer with no jwt")
+            raise CloudflareError(f"{project}: an upload-token answer with no jwt")
 
 
-def upload(
-    served: dict[str, str],
-    files: dict[str, Path],
-    project: str,
-    beat: Callable[[], None] = lambda: None,
-) -> int:
+def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
     """Stage 4: upload what ``project``'s asset store lacks of ``served``; how many files went up.
 
     ``files`` is the served paths this machine may send, each to its local file. A hash the store
@@ -200,7 +209,6 @@ def upload(
     of at most ``BUCKET_BYTES``, each registered (``upsert-hashes``) as soon as it lands:
     ``check-missing`` still reports an upload that was never registered, so a run that dies keeps
     only what it registered. Every hash of ``served`` is registered at the end, as wrangler does.
-    ``beat`` is called after each request of files, for a caller holding something open meanwhile.
     """
     jwt, minted = mint(project), time.monotonic()
 
@@ -250,7 +258,6 @@ def upload(
         )
         post("upsert-hashes", {"hashes": [h for h, _ in bucket]})
         print(f"bucket {i} of {len(buckets)}: {len(bucket)} files up")
-        beat()
     post("upsert-hashes", {"hashes": sorted(set(served.values()))})
     return len(todo)
 
@@ -263,7 +270,7 @@ def deploy(served: dict[str, str], headers: bytes, project: str, branch: str, sn
     file, empty for none, which goes with the deployment rather than into the store. ``snapshot``
     is the lake snapshot served, kept as the deployment's commit hash for ``superseded`` to read;
     -1 for none.
-    A deployment that fails, or is not up in 5 minutes, is a ``RuntimeError``.
+    A deployment that fails, or is not up in 5 minutes, is a ``CloudflareError``.
     """
     root = f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
     auth = {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"}
@@ -287,15 +294,15 @@ def deploy(served: dict[str, str], headers: bytes, project: str, branch: str, sn
                     case "deploy", "success":
                         return url
                     case _, "failure" | "canceled":
-                        raise RuntimeError(f"{url}: the deployment ended in {stage}")
+                        raise CloudflareError(f"{url}: the deployment ended in {stage}")
                     case _:
                         time.sleep(1)
                         answer = cloudflare(
                             SESSION.get(f"{root}/deployments/{ident}", headers=auth)
                         )
             case _:
-                raise RuntimeError(f"{project}: a deployment answer with no id, url or stage")
-    raise RuntimeError(f"{project}: a deployment to {branch} was not up after 5 minutes")
+                raise CloudflareError(f"{project}: a deployment answer with no id, url or stage")
+    raise CloudflareError(f"{project}: a deployment to {branch} was not up after 5 minutes")
 
 
 def deployments(project: str, env: Literal["production", "preview"]) -> Iterator[Deployment]:
@@ -310,7 +317,7 @@ def deployments(project: str, env: Literal["production", "preview"]) -> Iterator
             )
         )
         if not isinstance(listed, list):
-            raise TypeError(f"{project}: a deployment listing that is not a list")
+            raise CloudflareError(f"{project}: a deployment listing that is not a list")
         for item in listed:
             match item if isinstance(item, dict) else dict[str, Json]():
                 case {
@@ -325,25 +332,31 @@ def deployments(project: str, env: Literal["production", "preview"]) -> Iterator
                         case {"branch": str(branch), "commit_hash": str(commit)}:
                             snapshot = int(commit) if commit.isdecimal() else -1
                         case _:
-                            raise RuntimeError(f"{url}: a deployment with no branch")
+                            raise CloudflareError(f"{url}: a deployment with no branch")
                     made = datetime.fromisoformat(created)
                     yield Deployment(ident, url, branch, snapshot, made, bool(aliases))
                 case _:
-                    raise RuntimeError(f"{project}: a listed deployment of an unknown shape")
+                    raise CloudflareError(f"{project}: a listed deployment of an unknown shape")
         if len(listed) < 25:
             return
 
 
-def superseded(project: str, branch: str) -> bool:
-    """Whether ``branch`` serves an older snapshot than one already deployed to it.
+def superseded(project: str, branch: str, since: datetime) -> Deployment | None:
+    """The deployment ``branch`` should serve instead of the older snapshot it does, if any.
 
     Cloudflare compares nothing: of two deployments made at once, the one that finishes last is
     served, whichever lake snapshot it holds. So whoever deploys asks this once theirs is up, and
-    deploys the lake afresh on True. The last to finish always asks after every other is up.
+    deploys the lake afresh if there is one. The last to finish always asks after every other is up.
+
+    ``since`` is when the caller began to copy the lake: a snapshot newer than its copy was deployed
+    after that. An earlier deployment is no rival, and may hold a higher snapshot of a lake since
+    wiped. This machine's clock may be ``SKEW`` ahead of Cloudflare's.
     """
     env = "production" if branch == "main" else "preview"
     made = [d for d in deployments(project, env) if d.branch == branch]
-    return max(d.snapshot for d in made) > max((d.snapshot for d in made if d.serving), default=-1)
+    serving = max((d.snapshot for d in made if d.serving), default=-1)
+    rivals = [d for d in made if d.created >= since - SKEW and d.snapshot > serving]
+    return max(rivals, key=lambda d: d.snapshot, default=None)
 
 
 def sweep(project: str, taken: frozenset[str]) -> int:
@@ -361,11 +374,11 @@ def sweep(project: str, taken: frozenset[str]) -> int:
         if d.branch.startswith(STAGE) and (d.url in taken or d.created < before)
     ][:SWEEP]
     for d in done:
-        cloudflare(
-            SESSION.delete(
-                f"{root}/deployments/{d.id}",
-                params={"force": "true"},  # it holds its branch's alias
-                headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
-            )
+        resp: niquests.Response = SESSION.delete(
+            f"{root}/deployments/{d.id}",
+            params={"force": "true"},  # it holds its branch's alias
+            headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
         )
+        if resp.status_code != 404:  # another machine's sweep had it first
+            cloudflare(resp)
     return len(done)
