@@ -1,4 +1,4 @@
-"""The Cloudflare Pages half of a publish: steps 3 to 5. No lake is attached anywhere here.
+"""The Cloudflare Pages half of a publish, steps 3 to 5, and of a pull. No lake is attached here.
 
 The lake is one Pages project, and a Pages deployment is a full manifest: every path it serves, to
 the hash of that file in the project's asset store. Cloudflare never hands a manifest back, so each
@@ -158,7 +158,12 @@ class Wanted(NamedTuple):
 
 
 def download(files: Sequence[Wanted], root: Path) -> None:
-    """GET files, eight at a time, each checked and then renamed into place under root."""
+    """GET ``files``, eight at a time, each checked and then renamed into place under ``root``.
+
+    ``root`` exists. An ``OSError`` before the first request if its disk lacks room, and for a file
+    that cannot be had or is not the one wanted: the rest are then cancelled, and those already in
+    place stay.
+    """
     need, free = sum(f.size for f in files), shutil.disk_usage(root).free
     if need > free:
         raise OSError(f"{need:,} bytes to download, {free:,} free under {root}")
@@ -175,7 +180,9 @@ def download(files: Sequence[Wanted], root: Path) -> None:
             got = Path(aside, f.local.name)
             got.write_bytes(resp.content or b"")
             if got.stat().st_size != f.size or asset_hash(got) != f.digest:
-                raise OSError(f"{f.url}: {got.stat().st_size:,} bytes, not the {f.size:,} expected")
+                raise OSError(
+                    f"{f.url}: {got.stat().st_size:,} bytes that are not the {f.size:,} published"
+                )
             f.local.parent.mkdir(parents=True, exist_ok=True)
             got.replace(f.local)
 

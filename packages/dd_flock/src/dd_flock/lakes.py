@@ -1,7 +1,8 @@
-"""The steps of a publish that attach a lake. Nothing here talks to Cloudflare.
+"""The steps of a publish that attach a lake, and which of its files this machine holds.
 
-Each step has a connection of its own, so nothing stays attached from one to the next. Only
-``compare`` opens a data file, and only for a table whose files are all on this machine.
+Nothing here talks to Cloudflare. Each step has a connection of its own, so nothing stays attached
+from one to the next. Only ``compare`` opens a data file, and only for a table whose files are all
+on this machine.
 """
 
 from collections import Counter
@@ -44,7 +45,11 @@ class File(NamedTuple):
 
 
 def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
-    """Every live file of the tables under scopes."""
+    """Every live file of the tables under ``scopes``: ``raw.bls``, ``data.fred.series``, a table.
+
+    A data file is live in the latest snapshot, a delete file while its data file is too: DuckLake
+    can leave one open that belongs to a data file no longer in the lake.
+    """
     found: list[tuple[str, str, str, int]] = con.execute(
         """
         with recursive s(schema_id, name, path) as (
@@ -65,14 +70,15 @@ def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
             semi join d using (data_file_id)
             where x.end_snapshot is null
         )
-        select s.name || '.' || t.table_name as name, m.value, s.path || t.path || f.path,
+        select s.name || '.' || t.table_name, m.value, s.path || t.path || f.path,
                f.file_size_bytes
         from f
         join __ducklake_metadata_lake.ducklake_table t using (table_id)
         join s using (schema_id)
         join __ducklake_metadata_lake.ducklake_metadata m on m.key = 'data_path'
         where t.end_snapshot is null
-          and len(list_filter($scopes, lambda x: starts_with(name || '.', x || '.'))) > 0
+          and list_bool_or(list_transform($scopes, lambda x:
+              starts_with(s.name || '.' || t.table_name || '.', x || '.')))
         order by all
         """,
         {"scopes": list(scopes)},
@@ -81,12 +87,15 @@ def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
 
 
 def missing(files: Iterable[File]) -> list[File]:
-    """Those of files this machine lacks or holds at another size."""
+    """Those of ``files`` this machine lacks, or holds at another size than the catalog's."""
     return [f for f in files if not f.local.is_file() or f.local.stat().st_size != f.size]
 
 
 def require(con: duckdb.DuckDBPyConnection, *scopes: str) -> None:
-    """``FileNotFoundError`` naming each pull to run, unless all live files of scopes are here."""
+    """``FileNotFoundError`` unless every live file under ``scopes`` is on this machine.
+
+    One line per dataset, with the command that downloads its files. A scope with no file passes.
+    """
     lacking: dict[str, list[int]] = {}
     for f in missing(live(con, *scopes)):
         lacking.setdefault(f.table.rpartition(".")[0], []).append(f.size)
@@ -259,27 +268,7 @@ def compare(remote: str, local: str) -> bool:
         tables: dict[str, list[tuple[str, str]]] = {
             db: con.execute(listing, {"db": db}).fetchall() for db in ("lake", "remote")
         }
-        files: list[tuple[str, str, str]] = con.execute(
-            """
-            with recursive s(schema_id, name, path) as (
-                select schema_id, schema_name, path from __ducklake_metadata_lake.ducklake_schema
-                where end_snapshot is null and parent_schema_id is null
-                union all
-                select c.schema_id, s.name || '.' || c.schema_name, c.path
-                from __ducklake_metadata_lake.ducklake_schema c
-                join s on c.parent_schema_id = s.schema_id
-                where c.end_snapshot is null
-            )
-            select s.name || '.' || t.table_name, m.value, s.path || t.path || f.path
-            from (from __ducklake_metadata_lake.ducklake_data_file
-                  union all by name from __ducklake_metadata_lake.ducklake_delete_file) f
-            join __ducklake_metadata_lake.ducklake_table t using (table_id)
-            join s using (schema_id)
-            join __ducklake_metadata_lake.ducklake_metadata m on m.key = 'data_path'
-            where f.end_snapshot is null and t.end_snapshot is null
-            """
-        ).fetchall()
-        absent = Counter(name for name, root, path in files if not (Path(root) / path).is_file())
+        absent = Counter(f.table for f in missing(live(con, *(name for name, _ in tables["lake"]))))
         for name in sorted({n for rows in tables.values() for n, _ in rows}):
             columns = {db: [c for n, c in rows if n == name] for db, rows in tables.items()}
             if columns["lake"] != columns["remote"]:  # a table missing on one side is an empty list

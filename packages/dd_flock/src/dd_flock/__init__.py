@@ -1,4 +1,4 @@
-"""dd_flock: put the duckdata lake on the web, and check that the copy there matches.
+"""dd_flock: put the duckdata lake on the web, check that the copy matches, and pull files back.
 
 A writer may stage its files first: ``staging.transaction`` has them on Cloudflare, in a preview
 deployment, before its lake transaction commits, so any machine can publish the snapshot.
@@ -17,7 +17,8 @@ no.  step                lakes attached                what it does
 6    ``lakes.compare``   ``lake``, ``remote``          the published lake against the local one
 ===  ==================  ============================  ==========================================
 
-``mirror`` runs 1 and 2 for a local server and publishes nothing.
+``mirror`` runs 1 and 2 for a local server and publishes nothing. ``pull``, a function and not a
+command, brings the files a machine lacks back from the published copy and the staging previews.
 """
 
 import json
@@ -58,7 +59,16 @@ def prepare(
 
 
 def pull(scope: str, *, local: str = duckdata.LAKE, previous: str = pages.PUBLISHED) -> None:
-    """Download the live files under scope that this machine lacks."""
+    """Download the live files under ``scope`` that this machine lacks, or holds at another size.
+
+    ``scope`` is ``raw.bls``, ``data.fred.series`` or a table of ``local``; every landing it keeps
+    comes, current or not. Each file is taken from the site whose manifest is the URL ``previous``,
+    or from the preview it was staged at if that does not list it. It needs no Cloudflare token and
+    deletes nothing; after a failure, a rerun downloads the rest.
+
+    A ``ValueError``, before any download, if the lake holds no file under ``scope`` or one of them
+    is neither published nor staged; an ``OSError`` if the disk lacks room or a download fails.
+    """
     with duckdata.open_lake("read", target=local) as con:
         live = lakes.live(con, scope)
         staged: list[tuple[str, str, str]] = con.execute(

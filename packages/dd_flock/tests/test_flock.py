@@ -1,14 +1,20 @@
-"""The steps of a publish on a real DuckLake: a clone of the egg, local data path."""
+"""A publish, a stage and a pull of a real DuckLake: a clone of the egg, local data path."""
 
 import contextlib
 import json
+import re
+import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import NamedTuple, override
 from unittest.mock import Mock
+from urllib.parse import unquote
 
 import duckdb
 import niquests
@@ -16,7 +22,7 @@ import pytest
 
 import dd_flock
 import duckdata
-from dd_flock import pages, staging
+from dd_flock import lakes, pages, staging
 from duckdata import LAKE, open_lake
 
 
@@ -115,17 +121,22 @@ def test_a_partition_value_with_a_space_is_served_under_its_decoded_path(
 
 
 @pytest.fixture
-def cloud(
+def own(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     clone: Callable[[tuple[Path, str], Path], str],
     flock_lake: tuple[Path, str],
-) -> dict[str, dict[str, str]]:
-    """A lake of the test's own, chdir'd into, staging in a Cloudflare that is this dict: each
-    deployment's URL to what it serves."""
+) -> None:
+    """A lake of the test's own, a clone of ``flock_lake``, chdir'd into."""
     monkeypatch.setenv("PGDATABASE", clone(flock_lake, tmp_path))
-    monkeypatch.setenv(staging.PROJECT_ENV, "project")
     monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture
+def cloud(monkeypatch: pytest.MonkeyPatch, own: None) -> dict[str, dict[str, str]]:
+    """The lake ``own``, staging in a Cloudflare that is this dict: each deployment's URL to what it
+    serves."""
+    monkeypatch.setenv(staging.PROJECT_ENV, "project")
     previews: dict[str, dict[str, str]] = {}
 
     def upload(served: dict[str, str], files: dict[str, Path], _: str) -> int:
@@ -390,3 +401,155 @@ def test_only_the_previews_production_no_longer_needs_are_swept(
     assert pages.sweep("project", frozenset({"https://d"})) == 2
     # e may still be open, g is not a stage
     assert [call.args[0].rpartition("/")[2] for call in delete.call_args_list] == ["d", "f"]
+
+
+@pytest.mark.usefixtures("own")
+def test_a_dataset_whose_files_are_not_all_here_names_the_pull_that_brings_them() -> None:
+    with open_lake("write") as con:
+        for schema in ("raw", "raw.bls", "raw.bls.ces", "raw.bls.sae", "data", "data.bls"):
+            con.execute(f"create schema lake.{schema}")
+        con.execute("create schema lake.data.bls.ces")
+        con.execute("create table lake.raw.bls.ces.series as select range as x from range(3000)")
+        con.execute("insert into lake.raw.bls.ces.series select range from range(3000)")
+        con.execute("create table lake.data.bls.ces.monthly as from lake.raw.bls.ces.series")
+        con.execute("delete from lake.raw.bls.ces.series where x < 2000")  # a delete file each
+    with open_lake() as con:
+        series = lakes.live(con, "raw.bls.ces")
+        assert [f.table for f in series] == ["raw.bls.ces.series"] * 4
+        assert sorted("-delete" in f.path for f in series) == [False, False, True, True]
+        assert lakes.live(con, "raw.bls.ces.series") == lakes.live(con, "raw") == series
+        assert not lakes.live(con, "raw.bls.ce", "raw.bls.sae")  # a scope is whole names
+        assert not lakes.missing(series)
+        lakes.require(con, "raw.bls", "data")
+    with duckdb.connect() as con:  # one data file ends, and its delete file stays open
+        con.execute("attach '' as pg (type postgres)")
+        ended: list[tuple[int]] = con.execute(
+            "select max(data_file_id) from pg.ducklake_delete_file join pg.ducklake_table "
+            "using (table_id) where table_name = 'series'"
+        ).fetchall()
+        con.execute(
+            "update pg.ducklake_data_file set end_snapshot = begin_snapshot + 1 "
+            "where data_file_id = ?",
+            ended[0],
+        )
+    with open_lake() as con:
+        deletes, kept = sorted(lakes.live(con, "raw"), key=lambda f: "-delete" not in f.path)
+        [monthly] = lakes.live(con, "data")
+        monthly.local.unlink()
+        lakes.require(con, "raw")
+        kept.local.write_bytes(kept.local.read_bytes()[:-1])
+        assert lakes.missing([deletes, kept, monthly]) == [kept, monthly]
+        with pytest.raises(FileNotFoundError) as lacking:
+            lakes.require(con, "raw.bls", "data.bls", "raw.bls.sae")
+    assert str(lacking.value).splitlines() == [
+        "1 files (0 MB) of lake.data.bls.ces are not on this machine: just pull clean bls ces",
+        "1 files (0 MB) of lake.raw.bls.ces are not on this machine: just pull raw bls ces",
+    ]
+
+
+class Web(NamedTuple):
+    """Sites on this machine, each a directory of ``root``."""
+
+    root: Path
+    url: str
+    asked: list[str]
+    """The path of every request, as it was sent."""
+
+    def put(self, site: str, files: dict[str, Path]) -> None:
+        """Copy each file to where ``site`` serves its path."""
+        for path, file in files.items():
+            served = self.root / site / path[1:]
+            served.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, served)
+
+
+@pytest.fixture
+def web(tmp_path: Path) -> Generator[Web]:
+    """Serves a path percent-decoded, as Pages does."""
+    root, asked = tmp_path / "web", list[str]()
+
+    class Site(SimpleHTTPRequestHandler):
+        @override
+        def translate_path(self, path: str) -> str:
+            return str(root / unquote(path[1:]))
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        @override
+        def do_GET(self) -> None:
+            asked.append(self.path)
+            super().do_GET()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield Web(root, f"http://127.0.0.1:{server.server_port}", asked)
+        server.shutdown()
+        thread.join()
+
+
+@pytest.mark.usefixtures("own")
+def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], web: Web
+) -> None:
+    def upload(_: dict[str, str], files: dict[str, Path], project: str) -> int:
+        web.put(project, files)
+        return len(files)
+
+    def deploy(_: dict[str, str], project: str, _branch: str) -> str:
+        return f"{web.url}/{project}"
+
+    monkeypatch.setattr(pages, "upload", upload)
+    monkeypatch.setattr(pages, "deploy", deploy)
+    monkeypatch.setenv(staging.PROJECT_ENV, "preview")
+    with open_lake("write") as con, staging.transaction(con):
+        con.execute("insert into lake.main.big select range from range(9000, 14000)")
+        con.execute("create table lake.main.fresh as select range as y from range(3000)")
+    with open_lake() as con:
+        paths = {pages.served_path(f.path): f.path for f in lakes.live(con, "main")}
+    lake, origin = Path("duckdata"), tmp_path / "origin"
+    lake.rename(origin)  # this machine has the catalog and nothing else
+    [spaced] = [k for k in paths if "/filename=Q 1/" in k]
+    [fresh] = [k for k in paths if "/fresh/" in k]
+    [staged] = [k for k in paths if (web.root / "preview" / k[1:]).is_file() and k != fresh]
+    (web.root / "preview" / fresh[1:]).unlink()  # published since, which comes first
+    site = {k: origin / path for k, path in paths.items() if k != staged}
+    hashes = {k: pages.asset_hash(f) for k, f in site.items()}
+    web.put("site", site)
+
+    def pull(scope: str, manifest: dict[str, str]) -> None:
+        (web.root / "site/manifest.json").write_text(json.dumps(manifest))
+        web.asked.clear()
+        dd_flock.pull(scope, previous=f"{web.url}/site/manifest.json")
+
+    with pytest.raises(ValueError, match=r"1 files are neither .*/filename=Q%201/.* publish-lake"):
+        pull("main", {k: h for k, h in hashes.items() if k != spaced})
+    with pytest.raises(ValueError, match=r"the lake holds no file of lake\.other"):
+        pull("other", hashes)
+    assert not web.asked
+    assert not lake.exists()
+
+    # one file is gone from the site, one is of the right size and wrong: neither is put in place
+    (web.root / "site" / spaced[1:]).unlink()
+    (web.root / "site" / fresh[1:]).write_bytes(bytes((origin / paths[fresh]).stat().st_size))
+    with pytest.raises(OSError, match=re.escape(web.url)):
+        pull("main", hashes)
+    lacking = {k for k, path in paths.items() if not (lake / path).exists()}
+    assert {spaced, fresh} <= lacking
+    web.put("site", site)
+    capsys.readouterr()
+    pull("main", hashes)  # a rerun asks only for what is missing
+    asked = [unquote(path) for path in web.asked]
+    assert sorted(asked) == sorted(
+        ["/site/manifest.json", *(f"/{'preview' if k == staged else 'site'}{k}" for k in lacking)]
+    )
+    assert f"lake.main: {len(lacking)} of {len(paths)} files to download" in capsys.readouterr().out
+    assert data(tmp_path) == {tmp_path / lake / path for path in paths.values()}
+    assert all((lake / p).read_bytes() == (origin / p).read_bytes() for p in paths.values())
+    with open_lake() as con:
+        assert con.execute("select count(*) from lake.main.big").fetchall() == [(9000,)]
+    pull("main", hashes)
+    assert not web.asked
+    assert f"lake.main: 0 of {len(paths)} files to download, 0 MB" in capsys.readouterr().out

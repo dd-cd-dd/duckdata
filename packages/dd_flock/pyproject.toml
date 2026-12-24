@@ -1,7 +1,7 @@
 [project]
 name = "dd-flock"
 version = "0.1.0"
-description = "Publish the duckdata lake over HTTPS: a catalog whose data path is a URL, and a check that a local and a remote lake match"
+description = "Publish the duckdata lake over HTTPS: a catalog whose data path is a URL, a check that a local and a remote lake match, and the download of the files a machine lacks"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }
 ]
