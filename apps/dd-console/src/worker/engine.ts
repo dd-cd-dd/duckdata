@@ -1303,7 +1303,7 @@ async function submit(runId: string, sql: string, cache: CacheMode): Promise<voi
     const counted = await housekeep(ready.queries, "count");
     post({ type: "cache", stats: counted.stats, cleared: { kind: "no" } });
   } catch {
-    // Stats are refreshed again after the next run or clear.
+    // Stats are counted again after the next run or clear.
   }
 }
 
