@@ -347,6 +347,11 @@ def _latest(con: duckdb.DuckDBPyConnection, target: QcewDataTable) -> int:
         ) from e
 
 
+def _file(period: QcewPeriod) -> str:
+    """The yearly file that holds ``period``: ``qcew.2024_qtrly_singlefile``."""
+    return f"qcew.{period.year}_{'annual' if period.qtr == 'A' else 'qtrly'}_singlefile"
+
+
 def _cells(
     con: duckdb.DuckDBPyConnection,
     table: QcewDataTable,
@@ -369,8 +374,8 @@ def _cells(
         con,
         source,
         columns=columns,
-        where=f"agglvl_code in ({levels}) and {where}",
-        files={"year": period.year, "qtr": period.qtr},
+        where=f"qtr = '{period.qtr}' and agglvl_code in ({levels}) and {where}",
+        files={"filename": _file(period)},
     )
 
 
@@ -650,8 +655,8 @@ def qcew_checks(
             con,
             source,
             columns=["agglvl_code"],
-            where=f"agglvl_code not in ({every})",
-            files={"year": period.year, "qtr": period.qtr},
+            where=f"qtr = '{period.qtr}' and agglvl_code not in ({every})",
+            files={"filename": _file(period)},
         ).unique(),
     )
     refuse(

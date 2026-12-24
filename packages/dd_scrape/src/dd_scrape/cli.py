@@ -1,25 +1,289 @@
-"""``dd-scrape``: the root cyclopts app, with each data source's sub-app registered on it."""
+"""``dd-scrape``: every dataset it scrapes, and the commands that work over them.
 
-from typing import Final
+``DATASETS`` is the one list. A dataset's module says what its tasks are and how one is scraped;
+which are chosen, what is checked before the first request, the run directory, the output, what
+stops a run and what to type after a failure are here, the same for all.
+"""
 
-from dd_scrape import bls, fanniemae, ffiec, fred, orcl, ukec
+import os
+import sys
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Final, Literal
+
+import duckdb
+from loguru import logger
+
+import dd_flock
+from dd_flock import lakes
+from dd_scrape._run import CACHE_ROOT, FAILURES, Dataset, Mode, Run, Task, refused
+from dd_scrape.bls import ces, oews, qcew
+from dd_scrape.fanniemae import sflp
+from dd_scrape.ffiec import hmda
+from dd_scrape.fred import catalog, series
+from dd_scrape.orcl import rcl
+from dd_scrape.ukec import pef
+from duckdata import SOURCED_AT, DataSet, open_lake, table, tables
 from duckify import App, Parameter
+
+type Source = Literal["bls", "fanniemae", "ffiec", "fred", "orcl", "ukec"]
+
+DATASETS: Final[Mapping[DataSet, Dataset]] = {
+    "bls.oews": oews.DATASET,
+    "bls.ces": ces.NATIONAL,
+    "bls.sae": ces.STATE,
+    "bls.qcew": qcew.DATASET,
+    "fanniemae.sflp": sflp.DATASET,
+    "ffiec.hmda": hmda.DATASET,
+    "fred.catalog": catalog.DATASET,
+    "fred.series": series.DATASET,
+    "orcl.rcl": rcl.DATASET,
+    "ukec.pef": pef.DATASET,
+}
+"""Every dataset of the raw layer, in the order a source's are scraped."""
 
 app: Final = App(
     name="dd-scrape",
-    help="Pull external data into the lake's raw layer, typed close to how it is published: BLS "
-    "flat files (bls) into lake.raw.bls.*, FFIEC's HMDA national loan-level files (ffiec hmda) "
-    "into lake.raw.ffiec.hmda, Fannie Mae's Single-Family Loan Performance quarter files "
-    "(fanniemae sflp) into lake.raw.fanniemae.sflp, FRED's catalog of releases, sources, "
-    "categories and series (fred catalog) into lake.raw.fred.catalog and its series with every "
-    "revision (fred series) into lake.raw.fred.series, the Electoral Commission's political "
-    "finance database (ukec pef) into lake.raw.ukec.pef, and the UK Register of Consultant "
-    "Lobbyists (orcl rcl: bulk files, search directory and profiles) into lake.raw.orcl.rcl.",
+    help="Scrape external data into the lake's raw layer, lake.raw.SOURCE.DATASET, typed close to "
+    "how it is published, and download lake files already published. A landing is only ever added "
+    "beside what the lake holds; readers take the current one (duckdata.current). Run from the "
+    "repo root on a migrated lake.",
     default_parameter=Parameter(negative_iterable=(), negative_bool=()),
 )
-app.command(bls.app)
-app.command(fanniemae.app)
-app.command(ffiec.app)
-app.command(fred.app)
-app.command(orcl.app)
-app.command(ukec.app)
+_ONE_MODE: Final = Parameter(group="Mode: exactly one", show_default=False)
+_ALL: Final = Parameter(show_default=False)
+
+
+def usage(problem: object) -> int:
+    """Say what was wrong; the exit status of a command that asked nothing of any source."""
+    print(f"dd-scrape: {problem}", file=sys.stderr)
+    return 2
+
+
+def chosen(source: Source, dataset: str) -> dict[DataSet, Dataset]:
+    """``source``'s dataset of that name, or all of them for ``""``; else a ``ValueError``."""
+    of = {key: d for key, d in DATASETS.items() if key.startswith(f"{source}.")}
+    if one := {key: d for key, d in of.items() if dataset in ("", key.partition(".")[2])}:
+        return one
+    names = ", ".join(key.partition(".")[2] for key in of)
+    raise ValueError(f"{source} has no dataset {dataset!r}: {names}")
+
+
+def checked(
+    chosen: Mapping[DataSet, Dataset],
+    subset: tuple[str, ...],
+    mode: Mode,
+    cache: Path,
+    *,
+    resume: bool,
+) -> dict[DataSet, Run]:
+    """The run of each dataset, once nothing is left that a request would find out too late.
+
+    ``ValueError``, ``FileNotFoundError`` or ``duckdb.Error``, no source asked: a mode, a token or
+    ``--resume`` the dataset does not take, a key not set, a lake not migrated, lake files that
+    ``if-changed`` reads and this machine lacks, a run that has landed, or a clock behind the lake.
+    """
+    now: datetime = datetime.now(UTC).replace(microsecond=0)
+    runs: dict[DataSet, Run] = {}
+    for key, d in chosen.items():
+        if mode not in d.modes:
+            other = ", or name another dataset" * (len(chosen) > 1)
+            raise ValueError(f"{key} has no --{mode}: scrape it --{d.modes[0]}{other}")
+        for token in subset:
+            if d.subset is None:
+                raise ValueError(f"{key} is scraped whole: it takes no subset")
+            d.subset.check(token)
+        if resume and not d.resumes:
+            raise ValueError(f"{key} has no --resume: run it again without")
+        if unset := [name for name in d.env if not os.environ.get(name)]:
+            raise ValueError(f"{key} needs {' and '.join(unset)} (.env)")
+        runs[key] = Run.latest(key, cache) if resume else Run(now, cache)
+    with open_lake() as con:
+        for key, run in runs.items():
+            stamp = f"{run.sourced_at:%Y-%m-%dT%H:%M:%SZ}"
+            names = tables(con, "raw", key)  # its CatalogException: the lake is not migrated
+            for name in names if chosen[key].resumes else ():
+                # a crawl is current by its stamp alone; neither query opens the file of another run
+                target = table("raw", key, name)
+                clash, problem = (
+                    (
+                        f"from {target} where {SOURCED_AT} = ? limit 1",
+                        f"{key}: the latest run, {stamp}, has landed: scrape without --resume",
+                    )
+                    if resume
+                    else (
+                        f"from (select max({SOURCED_AT}) as last from {target}) where last >= ?",  # noqa: S608
+                        f"{target} holds a run later than {stamp}, this clock's now",
+                    )
+                )
+                if con.execute(clash, [run.sourced_at]).fetchall():
+                    raise ValueError(problem)
+        if mode == "if-changed":
+            lakes.require(con, *(f"raw.{key}" for key in runs))
+    return runs
+
+
+@app.command
+def pull(
+    layer: Literal["raw", "clean"], source: Source, dataset: Annotated[str, _ALL] = "", /
+) -> int:
+    """Download the lake files this machine lacks, as published: lake.raw, or lake.data for clean.
+
+    Exit status: 0 when every file is here; 1 when any is not, run it again for the rest; 2 for a
+    wrong argument.
+
+    Parameters
+    ----------
+    layer
+        raw, as scraped, or clean, the tables built from it.
+    source
+        Who publishes it.
+    dataset
+        One of the source's datasets. Default: all of them.
+    """
+    scope: str = f"{source}.{dataset}".rstrip(".")
+    try:
+        datasets = chosen(source, dataset)
+    except ValueError as e:
+        return usage(e)
+    if layer == "clean" and not any(d.clean for d in datasets.values()):
+        return usage(f"{scope} is raw only: it has no clean tables")
+    try:
+        dd_flock.pull(f"{'data' if layer == 'clean' else layer}.{scope}")
+    except (OSError, ValueError, duckdb.Error) as e:
+        print(f"dd-scrape: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+@app.command(
+    help_epilogue="Datasets:\n\n"
+    + "\n".join(
+        f"- **{key.replace('.', ' ')}** {' '.join(f'`--{mode}`' for mode in d.modes)}"
+        f"{' `--resume`' * d.resumes}: {d.about}. Subset: "
+        f"{d.subset.grammar if d.subset else 'none, scraped whole'}.{' Raw only.' * (not d.clean)}"
+        for key, d in DATASETS.items()
+    )
+)
+def scrape(
+    source: Source,
+    dataset: Annotated[str, _ALL] = "",
+    /,
+    *subset: str,
+    from_scratch: Annotated[bool, _ONE_MODE] = False,
+    if_changed: Annotated[bool, _ONE_MODE] = False,
+    resume: bool = False,
+    cache: Path = CACHE_ROOT,
+) -> int:
+    """Scrape a source, one of its datasets or a subset of one, and add it to the raw layer.
+
+    A file, or a whole crawl, lands in one transaction or not at all. One line on stdout per table
+    it landed in; progress and failures are on stderr. A file that fails does not keep the next
+    from running, unless the source refused us.
+
+    Exit status: 0 when everything landed or was nothing new; 1 when any failed, with the command
+    that scrapes what is left; 2 when nothing was asked of any source (a wrong argument, a key not
+    set, a lake not migrated, or files --if-changed must read and this machine lacks).
+
+    Parameters
+    ----------
+    source
+        Who publishes it.
+    dataset
+        One of the source's datasets, listed below. Default: all of them, in that order.
+    subset
+        Parts of the dataset, as its line below spells them. Default: all of it.
+    from_scratch
+        Land everything asked for. The lake's files need not be on this machine. What the lake
+        holds already lands again, as the newer landing that readers take.
+    if_changed
+        Leave out what the lake holds already, as well as the source lets it tell. Needs the
+        dataset's raw files on this machine (dd-scrape pull raw SOURCE DATASET).
+    resume
+        Continue a crawl's latest run rather than start one: what it holds is not asked for again.
+    cache
+        Where downloads are kept: CACHE/raw/SOURCE/DATASET/TIMESTAMP/, the run's dd_sourced_at.
+    """
+    if from_scratch == if_changed:
+        return usage("scrape needs exactly one of --from-scratch and --if-changed")
+    mode: Mode = "from-scratch" if from_scratch else "if-changed"
+    try:
+        datasets = chosen(source, dataset)
+        runs = checked(datasets, subset, mode, cache, resume=resume)
+    except (OSError, ValueError, duckdb.Error) as e:
+        return usage(e)
+    left: list[str] = []
+    halted = False
+    for key, d in datasets.items():
+        run, todo, failed, stopped = runs[key], list[Task](), list[str](), halted
+        try:
+            if not halted:
+                todo = list(d.tasks(subset))
+                run.dir(key).mkdir(parents=True, exist_ok=resume)  # no two runs in a second
+                logger.info(f"{key}: {len(todo)} to scrape into {run.dir(key)}")
+            for task in [*todo]:
+                label: str = task.name or key
+                try:
+                    landed = task.scrape(run, mode)
+                except FAILURES as e:
+                    if d.stops or refused(e):
+                        raise
+                    logger.error(f"{label}: {e!r}")
+                    failed.append(task.name)
+                else:
+                    for target, rows in landed:
+                        print(f"{label:<32} {rows:>13,} rows -> {target}", flush=True)
+                    if not landed:
+                        print(f"{label:<32} nothing new", flush=True)
+                todo.remove(task)
+        except (*FAILURES, KeyboardInterrupt) as e:
+            logger.error(f"{(todo[0].name if todo else '') or key}: {e!r}")
+            stopped, halted = True, refused(e) or isinstance(e, KeyboardInterrupt)
+        if stopped or failed:
+            rest = [n for n in (*failed, *(t.name for t in todo)) if n and mode == "from-scratch"]
+            left.append(
+                f"just {'staged ' * bool(os.environ.get('DD_FLOCK_STAGE_PROJECT'))}scrape "
+                f"--{mode} {key.replace('.', ' ')}"
+                + "".join(f" {n}" for n in rest or subset)
+                + " --resume" * (d.resumes and run.dir(key).exists())
+                + f" --cache {cache}" * (cache != CACHE_ROOT)
+            )
+    if left:
+        when = "once its cause is fixed, " * halted
+        print("\n  ".join([f"failed; {when}what is left:", *left]), file=sys.stderr)
+    return int(bool(left))
+
+
+@app.command
+def discover(source: Source, dataset: Annotated[str, _ALL] = "", /) -> int:
+    """List what a source publishes: each file's name, size and Last-Modified, and what it is.
+
+    Lands nothing. A name listed is a subset token of scrape.
+
+    Parameters
+    ----------
+    source
+        Who publishes it.
+    dataset
+        One of the source's datasets. Default: all of them that can be listed.
+    """
+    try:
+        datasets = chosen(source, dataset)
+    except ValueError as e:
+        return usage(e)
+    listed = {key: d.discover for key, d in datasets.items() if d.discover}
+    if not listed:
+        return usage(f"{', '.join(datasets)}: there is no list of files, only a crawl")
+    for key in listed:
+        if unset := [name for name in datasets[key].env if not os.environ.get(name)]:
+            return usage(f"{key} needs {' and '.join(unset)} (.env)")
+    failed = 0
+    for key, files in listed.items():
+        try:
+            for f in files():
+                print(f"{f.name:<45} {f.size:>15,} B  {f.modified:%Y-%m-%dT%H:%M:%SZ}  {f.note}")
+        except FAILURES as e:
+            logger.error(f"{key}: {e!r}")
+            failed = 1
+    return failed

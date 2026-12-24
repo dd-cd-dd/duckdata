@@ -27,16 +27,17 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import CATALOG, RAW
+from dd_clean.fred._raw import CATALOG, RAW, current_rows
 from dd_clean.fred._series import (
     AS_AT_BASES,
     OBSERVATIONS,
     VINTAGE_ZONE,
     ObservationsLake,
+    value_versions,
     write_built,
 )
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 type PublicationPeriodicity = Literal[
     "none",
@@ -319,7 +320,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
         lf.select(*key, *lineage)
         .join(
             pl.DataFrame(
-                verified(con, RAW["observations"], version=version).query(
+                con.sql(value_versions(version)).query(
                     "o",
                     "select series_id, case when count(realtime_start) = 0 then "  # noqa: S608
                     "'last_modified' when max(realtime_start) = min(realtime_start) then "
@@ -399,10 +400,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
         )
     for raw in (RAW["series"], CATALOG["release_series"]):
         verified(con, raw, version=version)
-    at: str = f"at (version => {version:d})"
-    held: str = (  # the current landing of each series: one pull's rows
-        f"(from {RAW['series'].name} {at} where {current(RAW['series'].name, version=version)})"
-    )
+    held: str = current_rows(RAW["series"], version)
     restated = pl.DataFrame(
         con.sql(
             "select s.id as series_id, s.title, s.units, s.units_short, s.frequency, "  # noqa: S608
@@ -411,7 +409,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
             "observation_end, strptime(s.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, "
             "s.popularity, c.group_popularity, nullif(s.notes, '') as notes "
             f"from {held} as s "
-            f"left join {CATALOG['release_series'].name} as c {at} on "
+            f"left join {current_rows(CATALOG['release_series'], version)} as c on "
             f"c.id = s.id where coalesce(s.realtime_end, '{series.LAST}') = '{series.LAST}'"
         )
     ).lazy()

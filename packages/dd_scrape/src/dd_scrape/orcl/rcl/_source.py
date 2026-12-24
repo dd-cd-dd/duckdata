@@ -85,8 +85,8 @@ class TransientError(OSError):
 def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     """GET ``url``, or POST ``form`` to it: a 200, or a redirect to ``LOGIN``.
 
-    Any other status, a 403 among them, is a ``ValueError`` and final. The register sends no
-    ``Content-Length``, so a page that does not end in ``</html>`` is how a cut one shows.
+    A 403 is a ``PermissionError``, any other status a ``ValueError``; both are final. The register
+    sends no ``Content-Length``, so a page that does not end in ``</html>`` is how a cut one shows.
     """
     resp: niquests.Response = SESSION.request(
         "GET" if form is None else "POST",
@@ -101,7 +101,9 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     if status != 200:
         body = (resp.headers.get("Location") or "").encode()
         if not body.startswith(LOGIN):
-            raise ValueError(f"{url}: HTTP {status} {body.decode()}")
+            raise (PermissionError if status == 403 else ValueError)(
+                f"{url}: HTTP {status} {body.decode()}"
+            )
     elif (resp.headers.get("Content-Type") or "").startswith(
         "text/html"
     ) and not body.rstrip().endswith(b"</html>"):

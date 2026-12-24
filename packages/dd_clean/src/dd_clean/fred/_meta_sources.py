@@ -27,7 +27,7 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import CATALOG, RAW
+from dd_clean.fred._raw import CATALOG, RAW, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
@@ -229,9 +229,9 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
             "select r.id as series_id, l.source_id, r.id in (select series_id from "  # noqa: S608
             f"{OBSERVATIONS.name} {at}) as scraped, s.name as source_name, nullif(s.link, '') as "
             f"source_link, {', '.join(f'greatest(r.{c}, l.{c}) as {c}' for c in LINEAGE)} "
-            f"from {CATALOG['release_series'].name} as r {at} "
-            f"join {CATALOG['source_releases'].name} as l {at} on l.id = r.release_id "
-            f"left join {CATALOG['sources'].name} as s {at} on s.id = l.source_id"
+            f"from {current_rows(CATALOG['release_series'], version)} as r "
+            f"join {current_rows(CATALOG['source_releases'], version)} as l on l.id = r.release_id "
+            f"left join {current_rows(CATALOG['sources'], version)} as s on s.id = l.source_id"
         )
     ).lazy()
     compared: list[str] = restated.collect_schema().names()

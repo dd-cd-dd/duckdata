@@ -13,8 +13,10 @@ import json
 import math
 import mimetypes
 import os
+import shutil
+import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -143,6 +145,46 @@ def published(previous: str) -> dict[str, str]:
             return {str(k): str(v) for k, v in entries.items()}
         case _:
             raise ValueError(f"{previous} is not a JSON object of path to hash")
+
+
+class Wanted(NamedTuple):
+    """One file ``download`` is to put on this machine."""
+
+    url: str
+    digest: str
+    """Its asset hash, as the manifest or its snapshot states it."""
+    size: int
+    local: Path
+
+
+def download(files: Sequence[Wanted], root: Path) -> None:
+    """GET files, eight at a time, each checked and then renamed into place under root."""
+    need, free = sum(f.size for f in files), shutil.disk_usage(root).free
+    if need > free:
+        raise OSError(f"{need:,} bytes to download, {free:,} free under {root}")
+    with (
+        niquests.Session(
+            timeout=60, pool_maxsize=8, disable_http3=True, retries=SESSION.retries
+        ) as http,
+        tempfile.TemporaryDirectory(prefix=".pull-", dir=root) as aside,
+        ThreadPoolExecutor(8) as pool,
+    ):
+
+        def one(f: Wanted) -> None:
+            resp: niquests.Response = http.get(f.url).raise_for_status()
+            got = Path(aside, f.local.name)
+            got.write_bytes(resp.content or b"")
+            if got.stat().st_size != f.size or asset_hash(got) != f.digest:
+                raise OSError(f"{f.url}: {got.stat().st_size:,} bytes, not the {f.size:,} expected")
+            f.local.parent.mkdir(parents=True, exist_ok=True)
+            got.replace(f.local)
+
+        try:
+            for done in [pool.submit(one, f) for f in files]:
+                done.result()
+        except BaseException:
+            pool.shutdown(cancel_futures=True)
+            raise
 
 
 def manifest(live: list[str], root: Path, known: dict[str, str]) -> Manifest:

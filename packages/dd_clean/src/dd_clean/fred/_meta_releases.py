@@ -26,10 +26,10 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import RAW
+from dd_clean.fred._raw import RAW, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, current, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
 
 class Releases(TypedDict, closed=True):
@@ -204,9 +204,7 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
         ),
     )
     at: str = f"at (version => {version:d})"
-    held: str = (  # the current landing of each series: one pull's rows
-        f"(from {RAW['release'].name} {at} where {current(RAW['release'].name, version=version)})"
-    )
+    held: str = current_rows(RAW["release"], version)
     verified(con, RAW["release"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(

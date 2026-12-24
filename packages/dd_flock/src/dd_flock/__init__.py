@@ -57,6 +57,47 @@ def prepare(
     return copy, manifest
 
 
+def pull(scope: str, *, local: str = duckdata.LAKE, previous: str = pages.PUBLISHED) -> None:
+    """Download the live files under scope that this machine lacks."""
+    with duckdata.open_lake("read", target=local) as con:
+        live = lakes.live(con, scope)
+        staged: list[tuple[str, str, str]] = con.execute(
+            "select c.commit_message, f.key, f.value->>'$' "
+            "from __ducklake_metadata_lake.ducklake_snapshot_changes c, "
+            "json_each(c.commit_extra_info) f where c.author = ?",
+            [lakes.STAGER],
+        ).fetchall()
+    if not live:
+        raise ValueError(f"the lake holds no file of lake.{scope}")
+    absent = lakes.missing(live)
+    print(
+        f"lake.{scope}: {len(absent)} of {len(live)} files to download, "
+        f"{sum(f.size for f in absent) / 1e6:,.0f} MB",
+        flush=True,
+    )
+    if not absent:
+        return
+    site = previous.removesuffix("/manifest.json")
+    held = {path: (preview, digest) for preview, path, digest in staged} | {
+        path: (site, digest) for path, digest in pages.published(previous).items()
+    }
+    if nowhere := [f.path for f in absent if pages.served_path(f.path) not in held]:
+        raise ValueError(
+            f"{len(nowhere)} files are neither published nor staged, e.g. {nowhere[0]}: run "
+            "`just publish-lake` on the machine that wrote them"
+        )
+    root = Path(str(absent[0].local).removesuffix(absent[0].path))
+    root.mkdir(parents=True, exist_ok=True)
+    pages.download(
+        [
+            pages.Wanted(f"{base}/duckdata/{f.path}", digest, f.size, f.local)
+            for f in absent
+            for base, digest in [held[pages.served_path(f.path)]]
+        ],
+        root,
+    )
+
+
 @app.command
 def publish(
     url: str = pages.DATA_URL,

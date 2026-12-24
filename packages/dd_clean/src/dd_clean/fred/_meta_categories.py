@@ -27,7 +27,7 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import CATALOG
+from dd_clean.fred._raw import CATALOG, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
@@ -246,17 +246,18 @@ def categories_checks(con: duckdb.DuckDBPyConnection, built: CategoriesRows, ver
     at: str = f"at (version => {version:d})"
     for raw in (CATALOG["category_children"], CATALOG["category_series"]):
         verified(con, raw, version=version)
+    children: str = current_rows(CATALOG["category_children"], version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(
             "with recursive walk(id, path) as (select id, [name] from "  # noqa: S608
-            f"{CATALOG['category_children'].name} {at} where parent_id = 0 union all select c.id, "
-            f"list_append(w.path, c.name) from {CATALOG['category_children'].name} as c {at} join "
+            f"{children} where parent_id = 0 union all select c.id, "
+            f"list_append(w.path, c.name) from {children} as c join "
             f"walk as w on c.parent_id = w.id where len(w.path) < {len(_LEVELS)}) select f.id as "
             "series_id, f.category_id as id, f.id in (select series_id from "
             f"{OBSERVATIONS.name} {at}) as scraped, "
             + ", ".join(f"w.path[{n}] as {c}" for n, c in enumerate(_LEVELS, start=1))
             + f", f.{EFFECTIVE_DATE}, f.{AS_AT_DATE}, f.{SOURCED_AT} from "
-            f"{CATALOG['category_series'].name} as f {at} left join walk as w "
+            f"{current_rows(CATALOG['category_series'], version)} as f left join walk as w "
             "on w.id = f.category_id"
         )
     ).lazy()

@@ -136,14 +136,17 @@ def search_page(register: Register, start: int) -> SourceFile:
 def download(file: SourceFile, run_dir: Path) -> Path:
     """GET ``file`` and hold its body as sent, gzipped, as ``run_dir / <name>_<Date>.gz``.
 
-    Anything but a 200 of ``file.kind`` is a ``ValueError``: a challenge page never lands as data.
+    A 403 is a ``PermissionError``, anything else but a 200 of ``file.kind`` a ``ValueError``: a
+    challenge page never lands as data.
     The API sends no ``Last-Modified``, so the stamp is the response's ``Date``. The file is
     fsynced and renamed into place, so one that exists is whole.
     """
     resp: niquests.Response = SESSION.get(file.url)
     kind: str = resp.headers.get("Content-Type") or ""
     if resp.status_code != 200 or not kind.startswith(file.kind):
-        raise ValueError(f"{file.url}: HTTP {resp.status_code}, {kind!r}: want {file.kind}")
+        raise (PermissionError if resp.status_code == 403 else ValueError)(
+            f"{file.url}: HTTP {resp.status_code}, {kind!r}: want {file.kind}"
+        )
     as_at: datetime = parsedate_to_datetime(resp.headers["Date"]).astimezone(UTC)
     dest: Path = run_dir / f"{file.name}_{as_at:{RUN_STAMP}}.gz"
     part: Path = dest.with_name(f"{dest.name}.part")
@@ -166,7 +169,7 @@ def read_pages(paths: Sequence[Path]) -> pl.DataFrame:
 
 
 def fetch(run_dir: Path, year: int) -> None:
-    """Hold every file in ``run_dir``, ``WORKERS`` at a time, one line on stdout for each.
+    """Hold every file in ``run_dir``, ``WORKERS`` at a time.
 
     The period lists, the CSV exports, then each register's pages up to the ``Total`` its first
     one states, and the emblems the registrations name. A file already held (a resumed run) is not
@@ -180,12 +183,8 @@ def fetch(run_dir: Path, year: int) -> None:
     with ThreadPoolExecutor(WORKERS) as pool:
 
         def get(files: Iterable[SourceFile]) -> list[Path]:
-            paths: list[Path] = []
             # the buffer bounds what still starts behind a failure
-            for path in pool.map(one, files, buffersize=2 * WORKERS):
-                print(f"{path.stat().st_size:>12,} B  {path.name}", flush=True)
-                paths.append(path)
-            return paths
+            return list(pool.map(one, files, buffersize=2 * WORKERS))
 
         periods: list[Path] = get(
             SourceFile(

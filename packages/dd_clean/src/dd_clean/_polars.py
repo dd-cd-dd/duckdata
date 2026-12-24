@@ -57,7 +57,7 @@ def verified(
     table: Declared,
     *,
     version: int | Literal["latest"] = "latest",
-    files: Mapping[str, str | int] = frozendict(),
+    files: Mapping[str, str] = frozendict(),
 ) -> duckdb.DuckDBPyRelation:
     """``table``'s current rows as a relation; ``ValueError`` unless its schema is the table's.
 
@@ -93,7 +93,7 @@ def read(
     columns: Sequence[str],
     where: str = "true",
     version: int | Literal["latest"] = "latest",
-    files: Mapping[str, str | int] = frozendict(),
+    files: Mapping[str, str] = frozendict(),
     rowid: str | None = None,
 ) -> pl.LazyFrame:
     """The ``columns`` of the current rows of ``table`` that pass ``where``, as a lazy polars frame.

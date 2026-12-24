@@ -7,12 +7,12 @@ and ``tables`` lists one schema's tables, the only catalog query in the workspac
 ``dd_flock``'s (which publishes the whole lake and compares it with the published copy).
 ``LINEAGE`` names the three lineage columns every raw and data table ends with
 (``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``): this module is the only place that spells
-those strings. A raw table can hold several uploads of one source file: ``file_key`` says which
-columns tell its files apart and ``current`` is the one rule for reading the current upload of each;
-``exclusive`` keeps two landings in one table from committing at once. Nothing else in
-the workspace spells the target or calls ``attach`` on the lake itself, except ``incubate``: it is
-data-agnostic and reads the target from the repo's ``incubator`` module, whose
-``lake_database()`` must return exactly ``LAKE`` (``incubate`` does not depend on this package).
+those strings. Raw tables only gain rows: ``unit_key`` says which columns tell a table's units
+apart, ``current`` is the one rule for reading the current landing of each and ``claim`` begins
+the transaction of a new one. Nothing else in the workspace spells the target or calls ``attach``
+on the lake itself, except ``incubate``: it is data-agnostic and reads the target from the
+repo's ``incubator`` module, whose ``lake_database()`` must return exactly ``LAKE`` (``incubate``
+does not depend on this package).
 
 The ``data_path`` (``duckdata/``) that ``incubate init`` records in the target is relative to the
 working directory, so run from the repo root; tests ``chdir`` into a temporary directory holding a
@@ -20,8 +20,9 @@ hatched ``duckdata/`` with ``PGDATABASE`` naming a database of their own, or pas
 ``target``.
 """
 
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Final, Literal
 
 import duckdb
@@ -80,34 +81,22 @@ def table(layer: Layer, dataset: DataSet, name: str) -> str:
     return f"lake.{layer}.{dataset}.{name}"
 
 
-def file_key(name: str) -> tuple[str, ...] | None:
-    """The columns that tell the source files apart in the lake table ``name``, if it has vintages.
+def unit_key(name: str, /) -> tuple[str, ...] | None:
+    """The columns that tell the units of the raw table ``name`` apart; ``()``: the table is one.
 
-    A raw table with vintages holds every upload of each of its files that a fetch landed: a sink
-    inserts a file whose ``Last-Modified`` is new beside the copies already held, and skips one the
-    lake holds an upload of, so nothing is deleted. Its rows of one file are those that agree on
-    this key; a landing is that file's rows of one ``dd_sourced_at``. ``current`` reads one landing
-    per file.
-
-    - ``()``: one table per file, every BLS ``time.series`` file and OEWS workbook.
-    - ``("filename", "year", "qtr")``: the QCEW single files, so that a quarter
-      (``dd-scrape bls fetch --quarter``) can be landed on its own; ``year`` is the file's year on
-      every row, there so that a read of one period can narrow ``current`` without naming the file.
-    - ``("filename",)``: the QCEW title files, HMDA, Fannie Mae SFLP.
-    - ``("id",)`` (``raw.fred.series.series``), ``("series_id",)`` (``release``, ``tags``): one
-      file is what one pull fetched about one series.
-
-    ``None``: every row is current. A data table; ``raw.fred.series.observations``, which keeps
-    every value it was ever served under a rule of its own (``dd_scrape.fred.series.land``); and
-    the raw tables a landing still replaces whole, ``raw.fred.catalog``, ``raw.ukec.pef`` and
-    ``raw.orcl.rcl``, whose sources state no change date to skip an unchanged file by. A
-    ``ValueError`` for any other name, so a raw table added later must be placed here.
+    A unit is what one landing holds whole and ``current`` picks whole. ``None``: every row counts
+    (a data table, and ``raw.fred.series.observations``, whose readers take the last sourced row of
+    each ``series_id``, ``date`` and ``realtime_start``). A ``ValueError`` for any other name, so a
+    raw table added later must be placed here.
     """
     match name.split("."):
-        case ["lake", "raw", "bls", "oews" | "ces" | "sae", _]:
+        case (
+            ["lake", "raw", "bls", "oews" | "ces" | "sae", _]
+            | ["lake", "raw", "fred", "catalog", _]
+            | ["lake", "raw", "orcl", "rcl", _]
+            | ["lake", "raw", "ukec", "pef", _]
+        ):
             return ()
-        case ["lake", "raw", "bls", "qcew", "qtrly_singlefile" | "annual_singlefile"]:
-            return ("filename", "year", "qtr")
         case (
             ["lake", "raw", "bls", "qcew", _]
             | ["lake", "raw", "ffiec", "hmda", _]
@@ -118,63 +107,46 @@ def file_key(name: str) -> tuple[str, ...] | None:
             return ("id",)
         case ["lake", "raw", "fred", "series", "release" | "tags"]:
             return ("series_id",)
-        case (
-            ["lake", "data", _, _, _]
-            | ["lake", "raw", "fred", "series", "observations"]
-            | ["lake", "raw", "fred", "catalog", _]
-            | ["lake", "raw", "ukec", "pef", _]
-            | ["lake", "raw", "orcl", "rcl", _]
-        ):
+        case ["lake", "data", _, _, _] | ["lake", "raw", "fred", "series", "observations"]:
             return None
         case _:
-            raise ValueError(f"{name}: not a lake table whose vintages are known")
+            raise ValueError(f"{name}: not a lake table whose unit is known")
 
 
-def current(
-    name: str, /, *, version: int | Literal["latest"] = "latest", **files: str | int
-) -> str:
-    """A DuckDB predicate on the lake table ``name``: its row is of a current landing.
+def _only(name: str, unit: Mapping[str, str]) -> str:
+    """``unit`` as SQL: the rows of ``name`` whose key columns equal the values given."""
+    key: tuple[str, ...] = unit_key(name) or ()
+    if stray := sorted(set(unit) - set(key)):
+        raise ValueError(f"{name}: {stray} are not of its unit's key {key}")
+    return " and ".join(f"{c} = '{v.replace("'", "''")}'" for c, v in unit.items()) or "true"
 
-    Of each file (``file_key``), the current landing is the one with the latest ``dd_as_at_date``,
-    ties broken by the latest ``dd_sourced_at``: ``arg_max(dd_sourced_at, (dd_as_at_date,
-    dd_sourced_at))`` over the file's landings, a landing's ``dd_as_at_date`` being the latest of
-    its rows' (one value but where a file came in several responses). A tie is a ``--force``
-    landing of an upload the lake held already. One landing per file, so no row of a file is read
-    twice: a sink never lands one file twice in one run, nor beside another landing in the table
-    committing at once (``exclusive``). ``"true"`` for a table without vintages.
+
+def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit: str) -> str:
+    """A DuckDB predicate on the lake table ``name``: its row is of its unit's current landing.
+
+    That is the unit's landing with the latest ``dd_as_at_date``, then the latest
+    ``dd_sourced_at``. Where a source is crawled (FRED, the Electoral Commission, ORCL), it is the
+    one with the latest ``dd_sourced_at``: its pages are stamped one by one, and the latest stamp
+    of a crawl can be earlier than that of the crawl before it. ``"true"`` where every row counts.
 
     AND it into the ``where`` of a query of ``name`` alone (``from <name> at (version => n) where
-    ...``): its columns are unqualified, so an alias is fine but a join is not. It reads ``name``
-    again in a subquery, at ``version`` (the lake snapshot of the outer query, ``"latest"`` or a
-    snapshot id), so it costs one scan of the key and lineage columns. ``files`` narrows both the
-    rows and that scan to the files whose key columns equal the values given, written as SQL
-    literals (``filename="hmda.snapshot_2024_lar"``; ``year=2025, qtr="1"``): only a key column
-    narrows correctly, as any other filter could hide a later landing of the file, so another
-    column is a ``ValueError``, as is any ``files`` for a table without vintages.
+    ...``): its columns are unqualified, so an alias is fine but a join is not. ``version`` is the
+    outer query's lake snapshot. ``unit`` narrows the rows and the scan to one unit
+    (``filename="hmda.snapshot_2024_lar"``); a column outside the key could hide a later landing,
+    so it is a ``ValueError``.
     """
-    key: tuple[str, ...] | None = file_key(name)
+    key: tuple[str, ...] | None = unit_key(name)
+    where: str = _only(name, unit)
     if key is None:
-        if files:
-            raise ValueError(f"{name} has no vintages: {sorted(files)} narrow nothing")
         return "true"
-    if stray := sorted(set(files) - set(key)):
-        raise ValueError(f"{name}: {stray} are not of its file key {key}")
     at: str = "" if version == "latest" else f" at (version => {version:d})"
-    scope: str = (
-        " and ".join(
-            f"{column} = {value:d}"
-            if isinstance(value, int)
-            else f"{column} = '{value.replace("'", "''")}'"
-            for column, value in files.items()
-        )
-        or "true"
-    )
     keyed: str = "".join(f"{column}, " for column in key)
-    return (  # name is a table file_key knows, the values quoted above
-        f"({scope} and ({keyed}{SOURCED_AT}) in (select {keyed}"  # noqa: S608
-        f"arg_max({SOURCED_AT}, ({AS_AT_DATE}, {SOURCED_AT})) from (select {keyed}{SOURCED_AT}, "
-        f"max({AS_AT_DATE}) as {AS_AT_DATE} from {name}{at} where {scope} group by all) "
-        "group by all))"
+    crawled: bool = name.split(".")[2] in ("fred", "orcl", "ukec")
+    return (  # name is a table unit_key knows, the values quoted above
+        f"({where} and ({keyed}{SOURCED_AT}) in (select {keyed}"  # noqa: S608
+        f"arg_max({SOURCED_AT}, (latest, {SOURCED_AT})) from (select {keyed}{SOURCED_AT}, "
+        f"max({SOURCED_AT if crawled else AS_AT_DATE}) as latest from {name}{at} where {where} "
+        "group by all) group by all))"
     )
 
 
@@ -182,19 +154,30 @@ def exclusive(con: duckdb.DuckDBPyConnection, name: str) -> None:
     """Make the transaction open on ``con`` fail its commit if another writes ``name`` meanwhile.
 
     DuckLake lets two transactions that only insert into one table both commit, whatever they
-    read first, so two sinks that each found a file's upload missing in their own transaction
-    would both land it: two landings of one upload, or, from two processes started in the same
-    second, two that ``current`` reads as one. A ``delete`` makes DuckLake check, at commit, that
-    nothing was inserted into the table since the transaction began, and one that deletes nothing
-    does (``where false``): it writes no delete file and leaves no trace in the snapshot. So a
-    sink that appends to a table with vintages calls this in the transaction of its landing,
-    before looking up what the table holds: a landing that committed before the transaction
-    began is in what it reads, and one that commits after it began fails this commit with a
-    ``duckdb.TransactionException``, nothing written. Two such writers of one table, of one file
-    or not, cannot both commit; rerun the one that failed. ``name`` must exist and is put into
-    SQL as is: a table the caller names from constants.
+    read first. A ``delete`` makes it check, at commit, that nothing was inserted into the table
+    since the transaction began, and one that deletes nothing does (``where false``): it writes no
+    delete file, opens no data file and leaves no trace in the snapshot. Two landings in one table
+    at once, of one unit or not, cannot both commit; rerun the one that failed.
     """
     con.execute(f"delete from {name} where false")  # noqa: S608
+
+
+def claim(con: duckdb.DuckDBPyConnection, name: str, sourced_at: datetime, /, **unit: str) -> None:
+    """Begin a landing of ``name`` in the open transaction: ``exclusive``, then once per run.
+
+    A ``ValueError`` if the lake holds rows of this run (``sourced_at``) for the unit named, all
+    of the table where none is: two landings of one run would read as one. The stamps of every
+    other landing prune its files, so none of them need be on this machine.
+    """
+    exclusive(con, name)
+    if con.execute(
+        f"from {name} where {SOURCED_AT} = ? and {_only(name, unit)} limit 1",
+        [sourced_at],
+    ).fetchall():
+        raise ValueError(
+            f"{', '.join([name, *unit.values()])}: the run of {sourced_at:%Y-%m-%dT%H:%M:%SZ} "
+            "has landed already"
+        )
 
 
 def tables(con: duckdb.DuckDBPyConnection, layer: Layer, dataset: DataSet) -> list[str]:
@@ -260,8 +243,7 @@ def open_lake(
     transaction still open on it. A lake that was never hatched fails here with a ``duckdb.Error``.
 
     ``ducklake_max_retry_count`` is 100 on every connection, not DuckLake's 10: concurrent writers
-    of different tables contend on the catalog, and on the SQLite catalog the lake first had, 10
-    retries now and then lost a commit.
+    of different tables contend on the catalog, and a commit that runs out of retries is lost.
 
     Parameters
     ----------

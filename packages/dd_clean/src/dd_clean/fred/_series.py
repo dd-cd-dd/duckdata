@@ -30,7 +30,7 @@ from dd_clean._lake import LINEAGE_COLUMNS, Columns, LakeFrame, Table, collect
 from dd_clean._polars import read, refuse, replace, snapshot, verified
 from dd_clean.fred._raw import RAW
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current, table
 
 type FredTable = Literal[
     "series.observations",
@@ -111,6 +111,20 @@ OBSERVATIONS_NULLABLE: Final[frozenset[str]] = frozenset({"value"})
 """The column where null is FRED's: a value withdrawn, sent as ``.``."""
 
 
+def value_versions(version: int) -> str:
+    """The rows of ``raw.observations`` that ``build_observations`` keeps, restated in SQL."""
+    o, s = RAW["observations"].name, RAW["series"].name
+    at = f"at (version => {version:d})"
+    return (  # the tables are RAW's
+        "from (select series_id, date, realtime_start, "  # noqa: S608
+        f"arg_max(value, {SOURCED_AT}) as value, max({SOURCED_AT}) as {SOURCED_AT}, {AS_AT_DATE} "
+        f"from {o} {at} where (series_id, realtime_start is not null) not in (select id, "
+        f"realtime_start is null from {s} {at} where {current(s, version=version)}) group by all) "
+        "qualify realtime_start is not null or value is distinct from "
+        f"lag(value) over (partition by series_id, date, realtime_start order by {AS_AT_DATE})"
+    )
+
+
 def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     """Every value version raw holds at lake snapshot ``version``, typed, labelled and dated.
 
@@ -141,6 +155,11 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
         .sort("series_id", "start")
     )
     as_at: pl.Expr = pl.col(AS_AT_DATE)
+    other: pl.LazyFrame = (  # the rows left from before ALFRED took a series up, or dropped it
+        read(con, RAW["series"], columns=["id", "realtime_start"], version=version)
+        .select(series_id="id", dated=pl.col("realtime_start").is_null())
+        .unique()
+    )
     return (
         read(
             con,
@@ -148,7 +167,8 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
             columns=["series_id", "realtime_start", "date", "value", *LINEAGE],
             version=version,
         )
-        .with_columns(vintage=vintage)
+        .with_columns(vintage=vintage, dated=pl.col("realtime_start").is_not_null())
+        .join(other, on=["series_id", "dated"], how="anti")
         .with_columns(
             pl.coalesce(
                 pl.col("vintage")
@@ -165,6 +185,12 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
             start=pl.col("vintage").fill_null(pl.lit(_BEFORE_ANY)),
         )
         .filter(pl.col(SOURCED_AT) == pl.col(SOURCED_AT).max().over("series_id", "date", as_at))
+        .filter(
+            pl.col("vintage").is_not_null()
+            | pl.col("value").ne_missing(
+                pl.col("value").shift().over("series_id", "date", order_by=as_at)
+            )
+        )
         .sort("series_id", "start")
         .join_asof(versions, on="start", by="series_id", strategy="backward")
         .with_columns(
@@ -215,21 +241,17 @@ def observations_checks(
             version=version,
         ).filter(pl.col("value").cast(pl.Float64, strict=False).is_null()),
     )
-    for name, columns in (
-        ("observations", ["series_id", "realtime_start"]),
-        ("series", ["id", "realtime_start"]),
-    ):
-        refuse(
-            target,
-            "vintages_or_none",
-            f"in raw.fred.series.{name}, a series' rows all have a realtime_start or none do "
-            "(as_at_basis and the labels' as-of join take a series whole).",
-            read(con, RAW[name], columns=columns, version=version)
-            .group_by(series_id=columns[0])
-            .agg(vintaged=pl.col("realtime_start").count(), rows=pl.len())
-            .filter(pl.col("vintaged").is_between(1, pl.col("rows") - 1))
-            .sort("series_id"),
-        )
+    refuse(
+        target,
+        "vintages_or_none",
+        "in the current landing of raw.fred.series.series, a series' rows all have a "
+        "realtime_start or none do (as_at_basis and the labels' as-of join take a series whole).",
+        read(con, RAW["series"], columns=["id", "realtime_start"], version=version)
+        .group_by(series_id="id")
+        .agg(vintaged=pl.col("realtime_start").count(), rows=pl.len())
+        .filter(pl.col("vintaged").is_between(1, pl.col("rows") - 1))
+        .sort("series_id"),
+    )
     start, end = pl.col("realtime_start").str.to_date(), pl.col("realtime_end").str.to_date()
     following: pl.Expr = start.shift(-1).over("id", order_by=start)
     refuse(
@@ -336,7 +358,8 @@ def observations_checks(
         "--resume of it, keeps its start for responses fetched hours later.",
         lf.filter(pl.col(AS_AT_DATE) > pl.lit(committed)).select(*key, SOURCED_AT, "as_at_basis"),
     )
-    observations: duckdb.DuckDBPyRelation = verified(con, RAW["observations"], version=version)
+    verified(con, RAW["observations"], version=version)
+    observations: duckdb.DuckDBPyRelation = con.sql(value_versions(version))
     restated: pl.LazyFrame = pl.DataFrame(
         observations.query(
             "o",

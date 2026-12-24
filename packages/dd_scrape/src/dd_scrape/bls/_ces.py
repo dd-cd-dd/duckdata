@@ -1,34 +1,31 @@
 """CES: ``CE`` (national) and ``SM`` (state and metro), in one module.
 
-They share mapping layouts and the series tail, so ``discover``, ``defaults`` and ``download`` take
-the database and ``fetch`` reads ``args.dataset``. See
+They share mapping layouts and the series tail, so every function takes the database. See
 ``docs/sourcing/bls/CES_current_employment_statistics_national.md`` and its SAE sibling.
 """
 
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from functools import partial
 from typing import Final, Literal
 
 import polars as pl
 
-from dd_scrape._run import FetchResult, RawFile, Run
+from dd_scrape._run import Dataset, Landed, Listed, Mode, RawFile, Run, Subset, Task, uploads
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
     LISTING_RE,
     LISTING_TZ,
     RETRY,
     SESSION,
-    CesArgs,
-    ListingEntry,
     bls_table,
+    file_schema,
     file_url,
     is_data_file,
     page,
     served_modified,
     sink_raw_table,
     store_raw,
-    table_uploads,
 )
 from dd_scrape.bls._schemas import BlsDatabase
 
@@ -133,20 +130,17 @@ SM: Final = BlsDatabase(
 
 The number in a state file name is an index, not the FIPS code (``40.PuertoRico`` is state ``72``).
 """
-DATABASES: Final[Mapping[Literal["ce", "sm"], BlsDatabase]] = {"ce": CE, "sm": SM}
-"""The two CES databases by prefix: what ``CesArgs.dataset`` selects."""
-
 # Both
 
 
-def discover(db: BlsDatabase) -> list[ListingEntry]:
+def discover(db: BlsDatabase) -> list[Listed]:
     """List every file of ``/pub/time.series/<prefix>/`` as table, data, doc or unknown.
 
     The listing is the IIS ``<pre>`` index of the directory (the trailing slash matters: without it
     the server redirects), parsed by ``LISTING_RE``; modified times are tz-aware, fixed
     ``LISTING_TZ``.
     """
-    entries: list[ListingEntry] = []
+    entries: list[Listed] = []
     for m in LISTING_RE.finditer(page(f"https://download.bls.gov/pub/time.series/{db.prefix}/")):
         match m.groups():
             case (str(day), str(clock), str(size), str(name)):
@@ -160,16 +154,8 @@ def discover(db: BlsDatabase) -> list[ListingEntry]:
                     kind = "data"
                 elif name in db.docs:
                     kind = "doc"
-                entries.append(ListingEntry(name, int(size), modified, kind))
+                entries.append(Listed(name, int(size), modified, kind))
     return entries
-
-
-def defaults(db: BlsDatabase) -> tuple[str, ...]:
-    """What a bare ``fetch`` of ``CE`` or ``SM`` pulls: every fixed table, then its ``All*`` file.
-
-    ``ce.data.0.AllCESSeries`` or ``sm.data.1.AllData``; offline.
-    """
-    return db.defaults
 
 
 @RETRY
@@ -182,34 +168,34 @@ def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
         return RawFile(store_raw(run, name, as_at, resp.iter_content(CHUNK_BYTES)), as_at)
 
 
-def fetch(run: Run, name: str, args: CesArgs) -> FetchResult:
-    """Download ``name`` and land it beside the uploads its table holds, unless it holds this one.
-
-    ``unchanged`` (one HEAD, nothing downloaded or written) when the ``Last-Modified`` BLS serves
-    is the stamp of an upload the table holds, the latest or an older one. ``args.force`` skips
-    the lookup and the HEAD, and lands a second copy of a held upload, which readers then take.
-    """
-    db: BlsDatabase = DATABASES[args.dataset]
+def scrape(db: BlsDatabase, name: str, run: Run, mode: Mode) -> list[Landed]:
+    """Download ``name`` and land it; nothing where ``if-changed`` finds the upload served held."""
     if (
-        not args.force
-        and (held := table_uploads(db, name))
-        and (served := served_modified(db, name)) in held
+        mode == "if-changed"
+        and (held := uploads(bls_table(name)))
+        and served_modified(db, name) in held
     ):
-        return FetchResult(name, "unchanged", served, 0, 0, bls_table(name))
+        return []
     raw: RawFile = download(db, name, run)
-    return FetchResult(
-        name,
-        "downloaded",
-        raw.as_at,
-        raw.path.stat().st_size,
-        sink_raw_table(
-            db,
-            name,
-            raw.path,
-            quoted=False,
-            as_at=raw.as_at,
-            sourced_at=run.sourced_at,
-            force=args.force,
-        ),
-        bls_table(name),
+    return [
+        sink_raw_table(db, name, raw.path, quoted=False, as_at=raw.as_at, sourced_at=run.sourced_at)
+    ]
+
+
+def tasks(db: BlsDatabase, subset: tuple[str, ...]) -> list[Task]:
+    """The files named, or every fixed table and then the ``All*`` file; offline."""
+    return [Task(n, partial(scrape, db, n)) for n in dict.fromkeys(subset or db.defaults)]
+
+
+NATIONAL, STATE = (
+    Dataset(
+        about,
+        partial(tasks, db),
+        Subset(f"file names, e.g. {db.prefix}.series {db.all_data[0]}", partial(file_schema, db)),
+        discover=partial(discover, db),
     )
+    for db, about in (
+        (CE, "CES national employment, hours and earnings (8 files)"),
+        (SM, "CES state and metro employment, hours and earnings (10 files)"),
+    )
+)

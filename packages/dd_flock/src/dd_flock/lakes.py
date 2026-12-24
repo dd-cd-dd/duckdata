@@ -5,6 +5,7 @@ Each step has a connection of its own, so nothing stays attached from one to the
 """
 
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -28,6 +29,76 @@ INLINED_TYPES: Final = {
 STAGER: Final = "dd-flock"
 """The author of every snapshot ``staging.transaction`` commits with files. Its message is the URL
 of their preview, its extra info a JSON object of their served paths to asset hashes."""
+
+
+class File(NamedTuple):
+    """One live file of the lake."""
+
+    table: str
+    """``raw.bls.ces.series``: its table, without ``lake.``."""
+    local: Path
+    """Where this machine holds it, or would."""
+    path: str
+    """Its path under the data path, as the catalog spells it: what a request asks for."""
+    size: int
+
+
+def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
+    """Every live file of the tables under scopes."""
+    found: list[tuple[str, str, str, int]] = con.execute(
+        """
+        with recursive s(schema_id, name, path) as (
+            select schema_id, schema_name, path from __ducklake_metadata_lake.ducklake_schema
+            where end_snapshot is null and parent_schema_id is null
+            union all
+            select c.schema_id, s.name || '.' || c.schema_name, c.path
+            from __ducklake_metadata_lake.ducklake_schema c
+            join s on c.parent_schema_id = s.schema_id
+            where c.end_snapshot is null
+        ),
+        d as (from __ducklake_metadata_lake.ducklake_data_file where end_snapshot is null),
+        f as (
+            select table_id, path, file_size_bytes from d
+            union all
+            select x.table_id, x.path, x.file_size_bytes
+            from __ducklake_metadata_lake.ducklake_delete_file x
+            semi join d using (data_file_id)
+            where x.end_snapshot is null
+        )
+        select s.name || '.' || t.table_name as name, m.value, s.path || t.path || f.path,
+               f.file_size_bytes
+        from f
+        join __ducklake_metadata_lake.ducklake_table t using (table_id)
+        join s using (schema_id)
+        join __ducklake_metadata_lake.ducklake_metadata m on m.key = 'data_path'
+        where t.end_snapshot is null
+          and len(list_filter($scopes, lambda x: starts_with(name || '.', x || '.'))) > 0
+        order by all
+        """,
+        {"scopes": list(scopes)},
+    ).fetchall()
+    return [File(name, Path(root, path), path, size) for name, root, path, size in found]
+
+
+def missing(files: Iterable[File]) -> list[File]:
+    """Those of files this machine lacks or holds at another size."""
+    return [f for f in files if not f.local.is_file() or f.local.stat().st_size != f.size]
+
+
+def require(con: duckdb.DuckDBPyConnection, *scopes: str) -> None:
+    """``FileNotFoundError`` naming each pull to run, unless all live files of scopes are here."""
+    lacking: dict[str, list[int]] = {}
+    for f in missing(live(con, *scopes)):
+        lacking.setdefault(f.table.rpartition(".")[0], []).append(f.size)
+    lines: list[str] = []
+    for dataset, sizes in lacking.items():
+        layer, _, rest = dataset.partition(".")
+        lines.append(
+            f"{len(sizes)} files ({sum(sizes) / 1e6:,.0f} MB) of lake.{dataset} are not on this "
+            f"machine: just pull {'clean' if layer == 'data' else layer} {rest.replace('.', ' ')}"
+        )
+    if lines:
+        raise FileNotFoundError("\n".join(lines))
 
 
 class Copy(NamedTuple):

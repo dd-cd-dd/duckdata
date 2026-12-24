@@ -26,7 +26,7 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import CATALOG, RAW
+from dd_clean.fred._raw import CATALOG, RAW, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
@@ -240,8 +240,8 @@ def series_catalog_checks(
             "observation_end, strptime(r.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, "
             "r.popularity, r.group_popularity, nullif(r.notes, '') as notes, r.release_id, "
             f"c.name as release_name, r.{EFFECTIVE_DATE}, r.{AS_AT_DATE}, r.{SOURCED_AT} "
-            f"from {CATALOG['release_series'].name} as r {at} "
-            f"left join {CATALOG['releases'].name} as c {at} on c.id = r.release_id"
+            f"from {current_rows(CATALOG['release_series'], version)} as r "
+            f"left join {current_rows(CATALOG['releases'], version)} as c on c.id = r.release_id"
         )
     ).lazy()
     compared: list[str] = restated.collect_schema().names()

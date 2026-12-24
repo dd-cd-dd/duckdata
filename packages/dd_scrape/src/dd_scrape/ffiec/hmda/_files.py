@@ -23,7 +23,7 @@ from loguru import logger
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 from urllib3 import Retry
 
-from dd_scrape._run import RUN_STAMP, RawFile, Run
+from dd_scrape._run import RUN_STAMP, Listed, RawFile, Run
 from dd_scrape.ffiec.hmda._schemas import Kind, Product
 from duckdata import table
 
@@ -38,7 +38,7 @@ LAST_YEAR: Final = 2099
 """The last year the name grammar admits (``20[0-9]{2}``): where discovery would give up."""
 PRODUCTS: Final[tuple[Product, ...]] = ("snapshot", "dynamic")
 KINDS: Final[tuple[Kind, ...]] = ("ts", "lar")
-"""Fetch order within a year: the ~200 KB TS before the ~0.7-1.5 GB LAR, so a broken setup fails
+"""Scraping order within a year: the ~200 KB TS before the ~0.7-1.5 GB LAR, so a broken setup fails
 in a second, not after a gigabyte."""
 POLITE_DELAY_S: Final = 0.25
 """Seconds ``SESSION`` waits before each request (no rate limit was observed in ~130 HEADs)."""
@@ -103,16 +103,6 @@ class HmdaFile(NamedTuple):
         return table("raw", "ffiec.hmda", self.kind)
 
 
-class ListingEntry(NamedTuple):
-    """One published file as its HEAD describes it."""
-
-    name: str
-    size: int
-    """``Content-Length`` of the zip."""
-    modified: datetime
-    """``Last-Modified`` in UTC: the upload, not the publication."""
-
-
 SESSION: Final = niquests.Session(
     headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
     timeout=120.0,
@@ -148,7 +138,7 @@ up to 4 times with jittered back-off. No Range resume: a file is about a minute.
 
 
 @RETRY
-def head(name: str) -> ListingEntry | None:
+def head(name: str) -> Listed | None:
     """One HEAD of the HMDA file ``name``: its size and ``Last-Modified``, or ``None`` on a 404.
 
     A 404 means "not published"; its own ``Last-Modified`` and ``ETag`` belong to the error page
@@ -164,19 +154,19 @@ def head(name: str) -> ListingEntry | None:
     modified: str | None = resp.headers.get("Last-Modified")
     if size is None or modified is None:
         raise ValueError(f"{name}: HEAD {resp.status_code} without Content-Length or Last-Modified")
-    return ListingEntry(name, int(size), parsedate_to_datetime(modified).astimezone(UTC))
+    return Listed(name, int(size), parsedate_to_datetime(modified).astimezone(UTC))
 
 
-def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[ListingEntry]:
+def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[Listed]:
     """Yield every published file of ``products`` as its HEAD answers, sized and dated; no GET.
 
     Per product, HEAD each year's TS then LAR from ``FIRST_YEAR`` up to the first year with
     neither. Today 2018-2025 for both products: 18 HEADs each (16 files plus the two 404s). The
-    order (product, year, TS before LAR) is the order ``ffiec hmda fetch`` works in.
+    order (product, year, TS before LAR) is the order ``scrape`` works in.
     """
     for product in dict.fromkeys(products):
         for year in range(FIRST_YEAR, LAST_YEAR + 1):
-            published: list[ListingEntry] = [
+            published: list[Listed] = [
                 entry
                 for kind in KINDS
                 if (entry := head(HmdaFile(product, year, kind).name)) is not None
