@@ -1,14 +1,14 @@
-"""The stages of a publish on a real DuckLake: a clone of the egg, local data path."""
+"""The steps of a publish on a real DuckLake: a clone of the egg, local data path."""
 
 import contextlib
 import json
+import subprocess
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock
-from urllib.parse import unquote
 
 import duckdb
 import niquests
@@ -56,7 +56,7 @@ def flock_lake(
 def published(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, flock_lake: tuple[Path, str]
 ) -> Path:
-    """``flock_lake`` itself, chdir'd into: every stage attaches it read-only, so every test shares
+    """``flock_lake`` itself, chdir'd into: every step attaches it read-only, so every test shares
     it. Returns the test's own directory to publish to."""
     monkeypatch.chdir(flock_lake[0])
     monkeypatch.setenv("PGDATABASE", flock_lake[1])
@@ -87,16 +87,16 @@ def test_a_publish_reads_only_the_files_the_last_manifest_lacks(
 ) -> None:
     url, previous = str(flock_lake[0] / "duckdata"), str(published / "manifest.json")
     # nothing published: every file is new
-    _, first = dd_flock.stage(url, published, LAKE, previous, {})
+    _, first = dd_flock.prepare(url, published, LAKE, previous, {})
     assert first.new
     assert first.served == {k: pages.asset_hash(f) for k, f in first.new.items()}
     held = next(f for k, f in first.new.items() if "delete" not in k)
     held.rename(published / "elsewhere")  # a published file this machine no longer holds
     try:
-        _, again = dd_flock.stage(url, published, LAKE, previous, {})
+        _, again = dd_flock.prepare(url, published, LAKE, previous, {})
         assert (again.served, again.new) == (first.served, {})
         with pytest.raises(ValueError, match="neither published"):
-            dd_flock.stage(url, published, LAKE, str(published / "nothing.json"), {})
+            dd_flock.prepare(url, published, LAKE, str(published / "nothing.json"), {})
         assert dd_flock.verify(f"ducklake:{published / 'catalog.duckdb'}") is True
         assert "(counts only: 1 files not local)" in capsys.readouterr().out
     finally:
@@ -107,7 +107,7 @@ def test_a_partition_value_with_a_space_is_served_under_its_decoded_path(
     published: Path, flock_lake: tuple[Path, str]
 ) -> None:
     url, previous = str(flock_lake[0] / "duckdata"), str(published / "manifest.json")
-    new = dd_flock.stage(url, published, LAKE, previous, {})[1].new
+    new = dd_flock.prepare(url, published, LAKE, previous, {})[1].new
     [(served, file)] = [(k, f) for k, f in new.items() if "/spaced/" in k]
     assert "/filename=Q 1/" in served  # what Pages looks up when asked for filename=Q%201
     assert "/filename=Q%201/" in file.as_posix()
@@ -124,7 +124,7 @@ def cloud(
     """A lake of the test's own, chdir'd into, staging in a Cloudflare that is this dict: each
     deployment's URL to what it serves."""
     monkeypatch.setenv("PGDATABASE", clone(flock_lake, tmp_path))
-    monkeypatch.setenv(staging.PROJECT, "project")
+    monkeypatch.setenv(staging.PROJECT_ENV, "project")
     monkeypatch.chdir(tmp_path)
     previews: dict[str, dict[str, str]] = {}
 
@@ -133,8 +133,7 @@ def cloud(
         time.sleep(0.2)  # the transaction's session is used meanwhile
         return len(files)
 
-    def deploy(served: dict[str, str], _: bytes, project: str, branch: str, snapshot: int) -> str:
-        assert snapshot == -1
+    def deploy(served: dict[str, str], project: str, branch: str) -> str:
         url = f"https://{branch}.{project}"
         previews[url] = served
         return url
@@ -166,13 +165,12 @@ def test_a_staged_snapshot_publishes_from_a_machine_without_its_files(
     published = tmp_path / "manifest.json"
     out = tmp_path / "out"
     known = {
-        f"/duckdata/{unquote(f.relative_to(tmp_path / 'duckdata').as_posix())}": "hash"
-        for f in before
+        pages.served_path(f.relative_to(tmp_path / "duckdata").as_posix()): "hash" for f in before
     }
     published.write_text(json.dumps(known))
     for f in written:
         f.unlink()
-    copy, manifest = dd_flock.stage("https://x/duckdata", out, LAKE, str(published), {})
+    copy, manifest = dd_flock.prepare("https://x/duckdata", out, LAKE, str(published), {})
     assert not manifest.new
     assert served.items() <= manifest.served.items()
     assert (copy.staged, copy.previews) == (served, {preview})
@@ -193,6 +191,9 @@ def test_a_stage_that_fails_leaves_the_lake_as_it_was(
     monkeypatch.setattr(pages, "deploy", refuse)
     with open_lake("write") as con:
         with pytest.raises(RuntimeError, match="no deployment"), staging.transaction(con):
+            con.execute("insert into lake.main.big select range from range(5000)")
+        monkeypatch.setattr(pages, "PAGES_ASSET_LIMIT", 100)
+        with pytest.raises(ValueError, match="exceeds the Pages limit"), staging.transaction(con):
             con.execute("insert into lake.main.big select range from range(5000)")
         assert con.execute("select count(*) from lake.main.big").fetchall() == [(4000,)]
     assert data(tmp_path) == before
@@ -237,7 +238,16 @@ def test_a_commit_that_reports_failure_is_settled_by_the_catalog(  # noqa: PLR09
     # one file either way: put back in its place, or a link kept in case Postgres is not done
     [left] = data(tmp_path) - before
     assert (".stage-" in left.as_posix()) is not committed
-    assert (left.parent.name in capsys.readouterr().err) is not committed
+    # what stderr says to run, where the answer is not final, is what puts it there
+    err = capsys.readouterr().err
+    assert ("cp -rln" in err) is not committed
+    if not committed:
+        [command] = [line.split("`")[1] for line in err.splitlines() if "cp -rln" in line]
+        subprocess.run(command.split(), check=True)
+        [back] = data(tmp_path) - before - {left}
+        assert back.samefile(left)
+        lake = tmp_path / "duckdata"
+        assert left.relative_to(lake).parts[1:] == back.relative_to(lake).parts
     assert len(cloud) == 1
 
 
@@ -275,52 +285,88 @@ def test_an_error_the_block_caught_is_not_a_silent_rollback(
         assert con.execute("select count(*) from lake.main.big").fetchall() == [(4000,)]
 
 
-def test_a_deploy_an_older_one_beat_is_made_again(
-    cloud: dict[str, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Another machine's file, unstaged, is known from the manifest of its beaten deployment."""
-    monkeypatch.delenv(staging.PROJECT)
-    out, old = tmp_path / "out", datetime.now(UTC) - pages.SKEW * 2
+@pytest.fixture
+def branch(
+    cloud: dict[str, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> tuple[list[pages.Deployment], list[Callable[[int], None]]]:
+    """A branch as Cloudflare keeps it: its deployments, the last to finish served, and what other
+    machines do while one of ours, of the given snapshot, is going up: one entry a deploy."""
+    monkeypatch.delenv(staging.PROJECT_ENV)
+    old = datetime.now(UTC) - pages.SKEW * 2
     made = [pages.Deployment("z", "https://z", "scratch", 3000, old, serving=False)]  # a wiped lake
-    beaten: dict[str, dict[str, str]] = {}
+    meanwhile: list[Callable[[int], None]] = []
+
+    def deploy(
+        served: dict[str, str], _: str, branch: str, *, headers: bytes, snapshot: int
+    ) -> str:
+        assert not headers
+        url, now = f"https://{len(cloud)}", datetime.now(UTC)
+        cloud[f"{url}/manifest.json"] = served
+        made.append(pages.Deployment(url, url, branch, snapshot, now, serving=False))
+        if meanwhile:
+            meanwhile.pop(0)(snapshot)
+        made[:] = [d._replace(serving=d is made[-1]) for d in made]
+        return url
 
     def published_(url: str) -> dict[str, str]:
-        return beaten.get(url, {})
-
-    def deploy(served: dict[str, str], _: bytes, __: str, branch: str, snapshot: int) -> str:
-        now = datetime.now(UTC)
-        if not beaten:  # another machine writes and deploys meanwhile, and finishes first
-            before = data(tmp_path)
-            with open_lake("write") as con:
-                con.execute("insert into lake.main.big select range from range(5000)")
-            [theirs] = data(tmp_path) - before
-            path = f"/duckdata/{theirs.relative_to(tmp_path / 'duckdata').as_posix()}"
-            beaten["https://b/manifest.json"] = {path: pages.asset_hash(theirs)}
-            theirs.unlink()
-            made.append(
-                pages.Deployment("b", "https://b", branch, snapshot + 1, now, serving=False)
-            )
-        made[:] = [d._replace(serving=False) for d in made]
-        made.append(pages.Deployment("a", "https://a", branch, snapshot, now, serving=True))
-        cloud[f"https://a/{snapshot}"] = served
-        return "https://a"
+        return cloud.get(url, {})
 
     monkeypatch.setattr(pages, "deploy", deploy)
     monkeypatch.setattr(pages, "deployments", Mock(return_value=made))
     monkeypatch.setattr(pages, "upload", Mock())
     monkeypatch.setattr(pages, "published", published_)
-    dd_flock.catalog("https://x/duckdata", out=out, branch="scratch")
-    first, second = cloud.values()
-    [theirs] = beaten.values()
+    return made, meanwhile
+
+
+def test_a_newer_deployment_ours_beat_is_made_again(
+    cloud: dict[str, dict[str, str]],
+    tmp_path: Path,
+    branch: tuple[list[pages.Deployment], list[Callable[[int], None]]],
+) -> None:
+    """The other machine's file, unstaged, is known from the manifest of its beaten deployment."""
+    made, meanwhile = branch
+    theirs: dict[str, str] = {}
+
+    def write_and_deploy(snapshot: int) -> None:
+        before = data(tmp_path)
+        with open_lake("write") as con:
+            con.execute("insert into lake.main.big select range from range(5000)")
+        [file] = data(tmp_path) - before
+        path = pages.served_path(file.relative_to(tmp_path / "duckdata").as_posix())
+        theirs[path] = pages.asset_hash(file)
+        cloud["https://b/manifest.json"] = theirs
+        file.unlink()
+        rival = pages.Deployment(
+            "b", "https://b", "scratch", snapshot + 1, datetime.now(UTC), serving=False
+        )
+        made.insert(-1, rival)  # finished before ours
+
+    meanwhile.append(write_and_deploy)
+    dd_flock.publish("https://x/duckdata", out=tmp_path / "out", branch="scratch")
+    first, _, second = cloud.values()
     assert theirs.items() <= second.items()
     assert not theirs.items() <= first.items()
-    # a lake that never gets there is refused, not deployed for ever
-    made.append(
-        pages.Deployment("c", "https://c", "scratch", 9000, datetime.now(UTC), serving=False)
-    )
-    beaten |= {"https://c/manifest.json": theirs, pages.PUBLISHED: theirs}
+
+
+def test_our_deployment_an_older_one_beat_is_made_again(
+    tmp_path: Path, branch: tuple[list[pages.Deployment], list[Callable[[int], None]]]
+) -> None:
+    made, meanwhile = branch
+    meanwhile.append(lambda snapshot: made.append(made[-1]._replace(id="b", snapshot=snapshot - 1)))
+    dd_flock.publish("https://x/duckdata", out=tmp_path / "out", branch="scratch")
+    _, ours, theirs, again = made
+    assert ours.snapshot == again.snapshot == theirs.snapshot + 1
+    assert again.serving
+
+
+def test_a_lake_without_the_snapshot_deployed_beside_it_is_refused(
+    tmp_path: Path, branch: tuple[list[pages.Deployment], list[Callable[[int], None]]]
+) -> None:
+    """Not deployed for ever: two lakes are published to one branch."""
+    made, meanwhile = branch
+    meanwhile.append(lambda _: made.insert(-1, made[-1]._replace(id="b", snapshot=9000)))
     with pytest.raises(ValueError, match="another lake"):
-        dd_flock.catalog("https://x/duckdata", out=out, branch="scratch")
+        dd_flock.publish("https://x/duckdata", out=tmp_path / "out", branch="scratch")
 
 
 def test_only_the_previews_production_no_longer_needs_are_swept(

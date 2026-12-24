@@ -75,7 +75,7 @@ refresh +datasets:
         rcl) uv run dd-scrape orcl rcl fetch && step=build && uv run dd-clean orcl build {{ rcl_tables }} ;;
       esac || {
         status=$?
-        stage="${DD_FLOCK_STAGE:+DD_FLOCK_STAGE=$DD_FLOCK_STAGE }"  # a rerun is staged as this was
+        stage="${DD_FLOCK_STAGE_PROJECT:+DD_FLOCK_STAGE_PROJECT=$DD_FLOCK_STAGE_PROJECT }"  # a rerun is staged as this was
         case "$dataset:$step" in
           fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
                     "${stage}uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
@@ -162,14 +162,15 @@ test *args:
       pnpm exec vp run -r test
     fi
 
-# DD_FLOCK_STAGE has every lake transaction upload its files to a Pages preview before it commits
+# DD_FLOCK_STAGE_PROJECT has every lake transaction upload its files to a Pages preview before it commits
 # (dd_flock.staging), about 5 s each: minutes for most datasets, but an hour and a half or more for
 # qcew's 1,092. If the refresh fails, what it committed is staged: `just publish-lake` publishes it,
 # from any machine.
 [doc('refresh, with each transaction staged on Cloudflare before it commits, then publish-lake')]
 [group('publish')]
 refresh-publish +datasets:
-    DD_FLOCK_STAGE=duckdata-lake "{{ just_executable() }}" refresh "$@"
+    : "${CLOUDFLARE_API_TOKEN:?needed to stage, in .env or the shell}"
+    DD_FLOCK_STAGE_PROJECT=duckdata-lake "{{ just_executable() }}" refresh "$@" || { echo "what was committed is staged: just publish-lake publishes it" >&2; exit 1; }
     "{{ just_executable() }}" publish-lake
 
 # Production: one Pages project and host per site (infra/cf.tf), deployed by wrangler (the lake by
@@ -184,15 +185,12 @@ publish *args: (publish-lake args)
     pnpm exec vp run dd-docs#deploy
 
 # Only the files written since the last publish are read and uploaded, so the whole lake need not be
-# on this machine (docs/dev/lake-patterns.md). append deploys nothing and keeps what it sent, so
-# after a failure rerun the recipe.
+# on this machine (docs/dev/lake-patterns.md). What was sent stays up, so after a failure rerun the recipe.
 [doc('Upload the lake files written since the last publish and deploy the catalog to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
 publish-lake *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    uv run dd-flock append
-    uv run dd-flock catalog
-    if [[ "${1:-}" == --verify ]]; then
-      uv run dd-flock verify ducklake:https://lake.mallard.fish/catalog.duckdb
-    fi
+    case "$*" in ""|--verify) ;; *) echo "publish-lake takes only --verify; for a preview see dd-flock publish --help" >&2; exit 2 ;; esac
+    uv run dd-flock publish
+    if [[ "${1:-}" == --verify ]]; then uv run dd-flock verify; fi

@@ -1,6 +1,6 @@
-"""The stages of a publish that attach a lake. Nothing here talks to Cloudflare.
+"""The steps of a publish that attach a lake. Nothing here talks to Cloudflare.
 
-Each stage has a connection of its own, so nothing stays attached from one to the next. Only
+Each step has a connection of its own, so nothing stays attached from one to the next. Only
 ``compare`` opens a data file, and only for a table whose files are all on this machine.
 """
 
@@ -44,7 +44,7 @@ class Copy(NamedTuple):
 
 
 def copy(local: str, catalog: Path, url: str) -> Copy:
-    """Stage 1: write ``catalog``, the lake ``local``'s catalog as a DuckDB file, data path ``url``.
+    """Step 1: write ``catalog``, the lake ``local``'s catalog as a DuckDB file, data path ``url``.
 
     Attached: ``lake`` (``local``, read-only: its catalog tables are ``__ducklake_metadata_lake``),
     then ``fresh`` (``catalog`` as a new DuckLake, detached once it has made the metadata tables),
@@ -125,21 +125,21 @@ def copy(local: str, catalog: Path, url: str) -> Copy:
     )
 
 
-def prune(catalog: Path) -> dict[str, int]:
-    """Stage 2: expire ``catalog`` to its latest snapshot; its live files, each to its size.
+def prune(catalog: Path) -> list[str]:
+    """Step 2: expire ``catalog`` to its latest snapshot; the paths of its live files.
 
     Attached: ``pub`` alone (``catalog`` as a DuckLake, written). No data file is opened.
 
     Once expired the catalog names exactly the live data and delete files, so the published lake
-    has no time travel. Each is keyed by its path under the data path; a file elsewhere (an
+    has no time travel. Each is given by its path under the data path; a file elsewhere (an
     absolute path) cannot be served from the data path's URL and is a ``ValueError``.
     """
     with duckdb.connect() as con:
         con.execute("attach ? as pub", [f"ducklake:{catalog}"])
         con.execute("call ducklake_expire_snapshots('pub', older_than => now())")
-        live: list[tuple[str, int, bool]] = con.execute(
+        live: list[tuple[str, bool]] = con.execute(
             """
-            select s.path || t.path || f.path, f.file_size_bytes,
+            select s.path || t.path || f.path,
                    f.path_is_relative and t.path_is_relative and s.path_is_relative
             from (from __ducklake_metadata_pub.ducklake_data_file
                   union all by name from __ducklake_metadata_pub.ducklake_delete_file) f
@@ -149,13 +149,13 @@ def prune(catalog: Path) -> dict[str, int]:
             order by 1
             """
         ).fetchall()
-    if not all(relative for _, _, relative in live):
+    if not all(relative for _, relative in live):
         raise ValueError("absolute file paths cannot be published")
-    return {path: size for path, size, _ in live}
+    return [path for path, _ in live]
 
 
 def compare(remote: str, local: str) -> bool:
-    """Stage 6: whether the lake ``remote`` holds the same data as the lake ``local``.
+    """Step 6: whether the lake ``remote`` holds the same data as the lake ``local``.
 
     Attached: ``lake`` (``local``, read-only) and ``remote`` (the published lake, read-only).
 

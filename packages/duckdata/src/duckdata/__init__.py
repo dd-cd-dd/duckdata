@@ -292,6 +292,8 @@ def transaction(con: duckdb.DuckDBPyConnection) -> Generator[duckdb.DuckDBPyConn
     rollback: a DuckLake commit that fails (another writer won) has already ended the transaction,
     so its ``duckdb.TransactionException`` propagates as is, nothing written.
 
+    A dataset's writer uses ``dd_flock.staging.transaction``: this, unless staging is on.
+
     Parameters
     ----------
     con

@@ -3,11 +3,11 @@
 A writer may stage its files first: ``staging.transaction`` has them on Cloudflare, in a preview
 deployment, before its lake transaction commits, so any machine can publish the snapshot.
 
-A publish is six stages. The machine running it reaches the lake's catalog but need not hold its
-files: only those written since the last publish are read.
+A publish is five steps, and ``verify`` a sixth. The machine running it reaches the lake's catalog
+but need not hold its files: only those neither published nor staged are read.
 
 ===  ==================  ============================  ==========================================
-no.  stage               lakes attached                what it does
+no.  step                lakes attached                what it does
 ===  ==================  ============================  ==========================================
 1    ``lakes.copy``      ``lake``, ``fresh``, ``cat``  the local catalog into ``catalog.duckdb``
 2    ``lakes.prune``     ``pub``                       expires that copy; lists its live files
@@ -17,8 +17,7 @@ no.  stage               lakes attached                what it does
 6    ``lakes.compare``   ``lake``, ``remote``          the published lake against the local one
 ===  ==================  ============================  ==========================================
 
-``append`` runs 1 to 4 and deploys nothing, ``catalog`` runs 1 to 5 but uploads no data file, and
-``verify`` is 6. ``mirror`` runs 1 and 2 for a local server and publishes nothing.
+``mirror`` runs 1 and 2 for a local server and publishes nothing.
 """
 
 import json
@@ -42,61 +41,24 @@ OUT: Final = Path("apps/lake-site")
 writes."""
 
 
-def stage(
-    url: str, out: Path, local: str, previous: str, beside: dict[str, str]
+def prepare(
+    url: str, out: Path, local: str, previous: str, rival: dict[str, str]
 ) -> tuple[lakes.Copy, pages.Manifest]:
-    """Stages 1 to 3, which every publish starts with.
+    """Steps 1 to 3: write ``out/catalog.duckdb``, data path ``url``, and ``out/manifest.json``.
 
-    Writes ``out/catalog.duckdb``, data path ``url``, and ``out/manifest.json``. ``previous`` is
-    read after the copy, so a file another machine published before it is known; ``beside`` is the
-    manifest of a deployment that lost to an older one, empty for none.
+    ``previous`` is read after the copy, so a file another machine published before it is known;
+    ``rival`` is the manifest of a deployment that lost to an older one, empty for none.
     """
     copy = lakes.copy(local, out / "catalog.duckdb", url)
     live = lakes.prune(out / "catalog.duckdb")
-    known = copy.staged | beside | pages.published(previous)
+    known = copy.staged | rival | pages.published(previous)
     manifest = pages.manifest(live, copy.root, known)
     (out / "manifest.json").write_text(json.dumps(manifest.served, indent=0) + "\n")
     return copy, manifest
 
 
 @app.command
-def append(
-    url: str = pages.DATA_URL,
-    *,
-    out: Path = OUT,
-    local: str = duckdata.LAKE,
-    previous: str = pages.PUBLISHED,
-    project: str = pages.PROJECT,
-) -> None:
-    """Upload the live files Cloudflare lacks. Deploys nothing.
-
-    Stages 1 to 4. A file ``previous`` lists, or one staged with its snapshot, need not be on this
-    machine, and is read only if the asset store has lost it.
-    Rerun after a failure: what went up stays up.
-
-    Parameters
-    ----------
-    url
-        The data path of the catalog written to ``out``.
-    out
-        Where ``catalog.duckdb`` and ``manifest.json`` are written.
-    local
-        The lake to publish.
-    previous
-        The manifest of the lake as published: a URL, or a local path.
-    project
-        The Pages project.
-    """
-    _, manifest = stage(url, out, local, previous, {})
-    sent = pages.upload(manifest.served, manifest.held, project)
-    print(
-        f"{sent} files uploaded; {len(manifest.served) - len(manifest.new)} hashes taken "
-        f"from {previous} and the staged snapshots"
-    )
-
-
-@app.command
-def catalog(
+def publish(
     url: str = pages.DATA_URL,
     *,
     out: Path = OUT,
@@ -105,16 +67,15 @@ def catalog(
     project: str = pages.PROJECT,
     branch: str = "main",
 ) -> None:
-    """Deploy a new catalog and manifest over the data files already in the asset store.
+    """Upload the live files Cloudflare lacks, then deploy the lake's latest snapshot.
 
-    Stages 1 to 5, uploading only the files directly in ``out``. A data file the store lacks is
-    an error before anything is deployed: ``append`` it first.
+    A file ``previous`` lists, or one staged with its snapshot, need not be on this machine. One
+    that Cloudflare lacks and this machine does not hold is an error before anything is sent.
+    Rerun after a failure: what went up stays up, and the deployed lake is whole until replaced.
 
-    Two machines may deploy at once. Once this deployment is up, if the branch serves an older
-    snapshot than one deployed beside it, the lake is copied and deployed again, the other's
-    manifest read too. A lake that still holds only the older snapshot is an error: the two
-    machines publish different lakes. A production deploy then deletes the staging previews it
-    makes redundant.
+    Two machines may publish at once. Once this deployment is up, if the branch serves an older
+    snapshot than one deployed beside it, the lake is copied and deployed again. A production
+    deploy then deletes the staging previews it makes redundant.
 
     Parameters
     ----------
@@ -122,7 +83,7 @@ def catalog(
         The data path of the deployed catalog: ``<site>/duckdata/`` of the site ``branch`` serves.
     out
         Where ``catalog.duckdb`` and ``manifest.json`` are written, beside ``404.html`` and
-        ``_headers``.
+        ``_headers``. One publish at a time may use it.
     local
         The lake to publish.
     previous
@@ -131,40 +92,40 @@ def catalog(
         The Pages project.
     branch
         ``main`` deploys production; any other branch a preview at
-        ``https://<branch>.<project>.pages.dev``.
+        ``https://<branch>.<project>.pages.dev``, which needs ``url`` to be that and ``/duckdata/``.
     """
     headers = out / "_headers"
-    beside, last = dict[str, str](), -1
+    rival, wanted = dict[str, str](), -1
     while True:
         since = datetime.now(UTC)
-        copy, manifest = stage(url, out, local, previous, beside)
-        if copy.snapshot <= last:
+        copy, manifest = prepare(url, out, local, previous, rival)
+        if copy.snapshot < wanted:
             raise ValueError(
-                f"{branch} serves snapshot {last} over a newer one deployed beside it, which "
-                f"{local} does not hold: another lake is published there"
+                f"snapshot {wanted} was deployed to {branch}, but {local} is only at "
+                f"{copy.snapshot}: another lake is published there"
             )
         site = {f"/{f.name}": f for f in sorted(out.iterdir()) if f.is_file() and f != headers}
         served = manifest.served | {k: pages.asset_hash(f) for k, f in site.items()}
-        pages.upload(served, site, project)
+        sent = pages.upload(served, manifest.held | site, project)
         deployed = pages.deploy(
             served,
-            headers.read_bytes() if headers.is_file() else b"",
             project,
             branch,
-            copy.snapshot,
+            headers=headers.read_bytes() if headers.is_file() else b"",
+            snapshot=copy.snapshot,
         )
         print(
-            f"{deployed}: snapshot {copy.snapshot}, {len(served)} files, branch {branch}, "
-            f"data path {url}"
+            f"{deployed}: snapshot {copy.snapshot}, {len(served)} files ({sent} uploaded), "
+            f"branch {branch}, data path {url}"
         )
-        rival = pages.superseded(project, branch, since)
-        if rival is None:
+        newer = pages.superseded(project, branch, since)
+        if newer is None:
             break
-        print(f"{branch} serves an older snapshot than {rival.snapshot}, {rival.url}: again")
-        last = copy.snapshot
-        for _ in range(30):  # a new deployment answers 404 on and off for some seconds
-            beside = pages.published(f"{rival.url}/manifest.json")
-            if beside:
+        print(f"{branch} serves an older snapshot than {newer.snapshot}, {newer.url}: again")
+        wanted = newer.snapshot
+        for _ in range(60):  # a new deployment answers 404 on and off, for 39 s at the longest seen
+            rival = pages.published(f"{newer.url}/manifest.json")
+            if rival:
                 break
             time.sleep(1)
     if branch == "main":
@@ -172,17 +133,17 @@ def catalog(
 
 
 @app.command
-def verify(remote: str, local: str = duckdata.LAKE) -> bool:
+def verify(remote: str = pages.CATALOG, local: str = duckdata.LAKE) -> bool:
     """Check that the remote lake holds the same data as the local one.
 
-    Stage 6. Every table must have the same columns and row count on both sides and, where all its
+    Every table must have the same columns and row count on both sides and, where all its
     files are on this machine, the same hash of its rows. Prints one line per table; the process
     exits non-zero unless every table matches.
 
     Parameters
     ----------
     remote
-        The published lake to attach, e.g. ``ducklake:https://lake.mallard.fish/catalog.duckdb``.
+        The published lake to attach.
     local
         The lake to compare it against.
     """
@@ -193,8 +154,8 @@ def verify(remote: str, local: str = duckdata.LAKE) -> bool:
 def mirror(url: str, *, out: Path, local: str = duckdata.LAKE) -> None:
     """Write ``out/catalog.duckdb`` and hardlink beside it the live files this machine holds.
 
-    Stages 1 and 2, for a local server; nothing is published. The links go under ``out/duckdata/``,
-    so ``out`` must be on the lake's filesystem. Links that are no longer live are removed.
+    For a local server; nothing is published. The links go under ``out/duckdata/``, so ``out`` must
+    be on the lake's filesystem. Links that are no longer live are removed.
 
     Parameters
     ----------
@@ -206,7 +167,7 @@ def mirror(url: str, *, out: Path, local: str = duckdata.LAKE) -> None:
         The lake to mirror.
     """
     root = lakes.copy(local, out / "catalog.duckdb", url).root
-    live = lakes.prune(out / "catalog.duckdb")
+    live = set(lakes.prune(out / "catalog.duckdb"))
     links = out / "duckdata"
     held = [path for path in live if (root / path).is_file()]
     for path in held:

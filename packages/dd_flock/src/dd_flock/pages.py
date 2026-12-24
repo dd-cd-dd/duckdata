@@ -1,4 +1,4 @@
-"""The Cloudflare Pages half of a publish: stages 3 to 5. No lake is attached anywhere here.
+"""The Cloudflare Pages half of a publish: steps 3 to 5. No lake is attached anywhere here.
 
 The lake is one Pages project, and a Pages deployment is a full manifest: every path it serves, to
 the hash of that file in the project's asset store. Cloudflare never hands a manifest back, so each
@@ -24,12 +24,10 @@ from urllib.parse import unquote
 import blake3
 import niquests
 
-PAGES_ASSET_LIMIT: Final = 25 * 1024 * 1024
-"""Cloudflare Pages refuses a deployment holding any file over 25 MiB."""
-PAGES_FILE_LIMIT: Final = 20_000
-"""The most files in one deployment, on the free plan. Cloudflare refuses more with no reason."""
 DATA_URL: Final = "https://lake.mallard.fish/duckdata/"
 """The production data path: the published catalog's ``data_path``."""
+CATALOG: Final = "ducklake:https://lake.mallard.fish/catalog.duckdb"
+"""The published lake, as DuckDB attaches it."""
 PUBLISHED: Final = "https://lake.mallard.fish/manifest.json"
 """The production manifest: each published data file, ``/duckdata/<path>`` percent-decoded, to its
 asset hash."""
@@ -51,19 +49,6 @@ SESSION: Final = niquests.Session(
 """Every method is retried, a POST too: an asset upload is keyed by its content, and a deployment
 made twice serves the same files. A stage that fails rolls back its writer's transaction, so a
 passing fault must not fail it."""
-BUCKET_BYTES: Final = 40 * 1024 * 1024
-"""At most this many bytes of files (before base64) in one ``/pages/assets/upload``, as wrangler."""
-TOKEN_S: Final = 20 * 60
-"""An upload token lasts 30 minutes: one older than this is replaced before the next request."""
-STAGE: Final = "stage-"
-"""What the branch of every staging preview starts with."""
-ABANDONED: Final = timedelta(days=1)
-"""How old a staging preview named by no snapshot must be before ``sweep`` takes its transaction for
-dead rather than still open."""
-SKEW: Final = timedelta(minutes=5)
-"""How far this machine's clock is allowed to be from Cloudflare's."""
-SWEEP: Final = 500
-"""The most previews one ``sweep`` deletes: Cloudflare allows 1,200 requests in 5 minutes."""
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 """A parsed JSON value, which ``match`` takes apart."""
@@ -103,11 +88,39 @@ class Deployment(NamedTuple):
     """Whether it is the one its branch's address serves."""
 
 
+def account(project: str) -> tuple[str, dict[str, str]]:
+    """The API's root for ``project``, and the headers every request under it needs."""
+    return (
+        f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}",
+        {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
+    )
+
+
+def served_path(path: str) -> str:
+    """Where the lake file at ``path``, relative to the data path, is served: its manifest key.
+
+    DuckLake percent-encodes a partition value in a file's name on disk and in the catalog
+    (``filename=Quarter%20One%202023/``), and DuckDB requests that path as it stands. Pages decodes
+    a request's path before it looks it up, so a file is served under its decoded path.
+    """
+    return f"/duckdata/{unquote(path)}"
+
+
+PAGES_ASSET_LIMIT: Final = 25 * 1024 * 1024
+"""Cloudflare Pages refuses a deployment holding any file over 25 MiB."""
+
+
 def asset_hash(path: Path) -> str:
     """``path``'s Pages asset hash, as wrangler's ``createFileHasher`` computes it.
 
-    BLAKE3 of the file's base64 then its extension without the dot, the first 32 hex digits.
+    BLAKE3 of the file's base64 then its extension without the dot, the first 32 hex digits. Every
+    file is hashed before it goes up, so one over ``PAGES_ASSET_LIMIT`` is a ``ValueError`` here.
     """
+    if path.stat().st_size > PAGES_ASSET_LIMIT:
+        raise ValueError(
+            f"{path} exceeds the Pages limit of {PAGES_ASSET_LIMIT} bytes: if a table's, lower its "
+            "target_file_size and rewrite it"
+        )
     content = base64.b64encode(path.read_bytes()) + path.suffix.removeprefix(".").encode()
     return blake3.blake3(content, max_threads=blake3.blake3.AUTO).hexdigest()[:32]
 
@@ -132,31 +145,15 @@ def published(previous: str) -> dict[str, str]:
             raise ValueError(f"{previous} is not a JSON object of path to hash")
 
 
-def manifest(live: dict[str, int], root: Path, known: dict[str, str]) -> Manifest:
-    """Stage 3: what the next deployment serves of the lake, and which of it is new.
+def manifest(live: list[str], root: Path, known: dict[str, str]) -> Manifest:
+    """Step 3: what the next deployment serves of the lake, and which of it is new.
 
-    ``live`` is each live file's path under the data path to its size, and ``root`` the data path
-    on this machine. ``known`` is the hashes held already, by served path: those of the published
-    manifest and those staged with their snapshots. Any other file must be under ``root``, and is
-    hashed. A live file over ``PAGES_ASSET_LIMIT``, one neither known nor local, or more than
-    ``PAGES_FILE_LIMIT`` of them, is a ``ValueError``.
-
-    DuckLake percent-encodes a partition value in a file's name on disk and in the catalog
-    (``filename=Quarter%20One%202023/``), and DuckDB requests that path as it stands. Pages decodes
-    a request's path before it looks it up, so a file is served under its decoded path.
+    ``live`` is each live file's path under the data path, and ``root`` the data path on this
+    machine. ``known`` is the hashes held already, by served path: those of the published manifest
+    and those staged with their snapshots. Any other file must be under ``root``, and is hashed; one
+    that is not there is a ``ValueError``.
     """
-    oversized = [path for path, size in live.items() if size > PAGES_ASSET_LIMIT]
-    if oversized:
-        raise ValueError(
-            f"{len(oversized)} live files exceed the Pages limit of {PAGES_ASSET_LIMIT} bytes, "
-            f"e.g. {oversized[0]}: lower target_file_size and rewrite the table"
-        )
-    if len(live) > PAGES_FILE_LIMIT:
-        raise ValueError(
-            f"{len(live)} live files exceed the Pages limit of {PAGES_FILE_LIMIT} a deployment: "
-            "merge the tables of many small ones"
-        )
-    paths = {f"/duckdata/{unquote(path)}": root / path for path in live}
+    paths = {served_path(path): root / path for path in live}
     new = {k: f for k, f in paths.items() if k not in known}
     absent = [k for k, f in new.items() if not f.is_file()]
     if absent:
@@ -188,21 +185,22 @@ def cloudflare(resp: niquests.Response) -> Json:
 
 def mint(project: str) -> str:
     """A fresh upload token (a JWT) for ``project``'s asset store."""
-    match cloudflare(
-        SESSION.get(
-            f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
-            "/upload-token",
-            headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
-        )
-    ):
+    root, auth = account(project)
+    match cloudflare(SESSION.get(f"{root}/upload-token", headers=auth)):
         case {"jwt": str(jwt)}:
             return jwt
         case _:
             raise CloudflareError(f"{project}: an upload-token answer with no jwt")
 
 
+BUCKET_BYTES: Final = 40 * 1024 * 1024
+"""At most this many bytes of files (before base64) in one ``/pages/assets/upload``, as wrangler."""
+TOKEN_S: Final = 20 * 60
+"""An upload token lasts 30 minutes: one older than this is replaced before the next request."""
+
+
 def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
-    """Stage 4: upload what ``project``'s asset store lacks of ``served``; how many files went up.
+    """Step 4: upload what ``project``'s asset store lacks of ``served``; how many files went up.
 
     ``files`` is the served paths this machine may send, each to its local file. A hash the store
     lacks with no file there is a ``ValueError``, before anything is sent. Files go up in requests
@@ -230,7 +228,7 @@ def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
     if stray:
         raise ValueError(
             f"{len(stray)} files are not in {project}'s asset store and not uploadable here, e.g. "
-            f"{stray[0]}: upload them with dd-flock append, from a machine holding them"
+            f"{stray[0]}: publish from a machine holding them"
         )
     todo = sorted({h: files[k] for k, h in served.items() if h in missing}.items())
     buckets: list[list[tuple[str, Path]]] = []
@@ -262,18 +260,34 @@ def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
     return len(todo)
 
 
-def deploy(served: dict[str, str], headers: bytes, project: str, branch: str, snapshot: int) -> str:
-    """Stage 5: deploy ``served`` to ``branch`` of ``project``, and wait until it is up; its URL.
+PAGES_FILE_LIMIT: Final = 20_000
+"""The most files in one deployment, on the free plan. Cloudflare refuses more with no reason."""
+
+
+def deploy(
+    served: dict[str, str],
+    project: str,
+    branch: str,
+    *,
+    headers: bytes = b"",
+    snapshot: int = -1,
+) -> str:
+    """Step 5: deploy ``served`` to ``branch`` of ``project``, and wait until it is up; its URL.
 
     ``served`` is the whole deployment, every path to a hash already in the asset store: Cloudflare
     does not check that, and answers 500 for a file it lacks. ``headers`` is the site's ``_headers``
     file, empty for none, which goes with the deployment rather than into the store. ``snapshot``
     is the lake snapshot served, kept as the deployment's commit hash for ``superseded`` to read;
     -1 for none.
-    A deployment that fails, or is not up in 5 minutes, is a ``CloudflareError``.
+    More than ``PAGES_FILE_LIMIT`` files is a ``ValueError``; a deployment that fails, or is not up
+    in 5 minutes, a ``CloudflareError``.
     """
-    root = f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
-    auth = {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"}
+    if len(served) > PAGES_FILE_LIMIT:
+        raise ValueError(
+            f"{len(served)} files exceed the Pages limit of {PAGES_FILE_LIMIT} a deployment: "
+            "merge the tables of many small ones"
+        )
+    root, auth = account(project)
     answer = cloudflare(
         SESSION.post(
             f"{root}/deployments",
@@ -307,13 +321,13 @@ def deploy(served: dict[str, str], headers: bytes, project: str, branch: str, sn
 
 def deployments(project: str, env: Literal["production", "preview"]) -> Iterator[Deployment]:
     """Every deployment of ``project`` to ``env``, the newest first, 25 to a request."""
-    root = f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
+    root, auth = account(project)
     for page in itertools.count(1):
         listed = cloudflare(
             SESSION.get(
                 f"{root}/deployments",
                 params={"env": env, "page": str(page), "per_page": "25"},
-                headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
+                headers=auth,
             )
         )
         if not isinstance(listed, list):
@@ -341,12 +355,18 @@ def deployments(project: str, env: Literal["production", "preview"]) -> Iterator
             return
 
 
+SKEW: Final = timedelta(minutes=5)
+"""How far this machine's clock is allowed to be from Cloudflare's."""
+
+
 def superseded(project: str, branch: str, since: datetime) -> Deployment | None:
     """The deployment ``branch`` should serve instead of the older snapshot it does, if any.
 
     Cloudflare compares nothing: of two deployments made at once, the one that finishes last is
     served, whichever lake snapshot it holds. So whoever deploys asks this once theirs is up, and
-    deploys the lake afresh if there is one. The last to finish always asks after every other is up.
+    deploys the lake afresh if there is one, their own included: an older one may have finished
+    after it. The last to finish always asks after every other is up; if its machine dies before it
+    asks, the older snapshot is served until the next publish.
 
     ``since`` is when the caller began to copy the lake: a snapshot newer than its copy was deployed
     after that. An earlier deployment is no rival, and may hold a higher snapshot of a lake since
@@ -359,6 +379,15 @@ def superseded(project: str, branch: str, since: datetime) -> Deployment | None:
     return max(rivals, key=lambda d: d.snapshot, default=None)
 
 
+STAGE: Final = "stage-"
+"""What the branch of every staging preview starts with."""
+ABANDONED: Final = timedelta(days=1)
+"""How old a staging preview named by no snapshot must be before ``sweep`` takes its transaction for
+dead rather than still open."""
+SWEEP: Final = 500
+"""The most previews one ``sweep`` deletes: Cloudflare allows 1,200 requests in 5 minutes."""
+
+
 def sweep(project: str, taken: frozenset[str]) -> int:
     """Delete the staging previews production no longer needs; how many.
 
@@ -366,7 +395,7 @@ def sweep(project: str, taken: frozenset[str]) -> int:
     older than ``ABANDONED``, whose transaction never committed. A file production also serves stays
     in the asset store. At most ``SWEEP`` go at once; the next publish takes the rest.
     """
-    root = f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
+    root, auth = account(project)
     before = datetime.now(UTC) - ABANDONED
     done = [
         d
@@ -377,7 +406,7 @@ def sweep(project: str, taken: frozenset[str]) -> int:
         resp: niquests.Response = SESSION.delete(
             f"{root}/deployments/{d.id}",
             params={"force": "true"},  # it holds its branch's alias
-            headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
+            headers=auth,
         )
         if resp.status_code != 404:  # another machine's sweep had it first
             cloudflare(resp)

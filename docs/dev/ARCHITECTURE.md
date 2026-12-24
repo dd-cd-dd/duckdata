@@ -105,8 +105,8 @@ flowchart LR
 
     sqlite -- "copy, prune" --> catalog
     pages -. "/manifest.json as published:<br/>the hashes of the files already up" .-> manifest
-    parquet -- "dd-flock append<br/>only the files that manifest lacks" --> pages
-    catalog -- "dd-flock catalog<br/>deploys the full manifest" --> pages
+    parquet -- "dd-flock publish<br/>only the files that manifest lacks" --> pages
+    catalog -- "dd-flock publish<br/>deploys the full manifest" --> pages
     manifest --> pages
     static --> pages
     pages -- "miss: whole file<br/>catalog: revalidated every request" --> cache
@@ -122,9 +122,9 @@ flowchart LR
   reads only a file over HTTPS. The copy's data path is the lake's URL and it is expired to the
   latest snapshot, so it names exactly the live data and delete files. The published lake has no time travel.
 - **Manifest** (`dd_flock.pages`): every deployment lists the whole lake, each file by the hash of its content.
-  A live file's hash comes from the `manifest.json` the last publish served; only the files that does not list
-  are read and hashed, so only the files written since the last publish need be on the publishing machine.
-- **Stage** (`dd_flock.staging.transaction`, used by every writer; on only where `DD_FLOCK_STAGE` names the Pages
+  A live file's hash comes from the `manifest.json` the last publish served, or from the snapshot it was
+  staged with; only the others are read and hashed, so only they need be on the publishing machine.
+- **Stage** (`dd_flock.staging.transaction`, used by every writer; on only where `DD_FLOCK_STAGE_PROJECT` names the Pages
   project, as `just refresh-publish` sets it): a transaction's files are uploaded and deployed to a preview of their
   own, `stage-<random>`, before it commits, and the snapshot it commits carries their asset hashes and the preview's
   URL. So a file the catalog names is already on Cloudflare, and any machine can publish it.
@@ -133,13 +133,13 @@ flowchart LR
   |---|---|
   | Before the commit: the write, the upload, the preview | The lake as it was; a preview nothing names, deleted by the first production publish a day later |
   | The commit is refused for a conflict | The same |
-  | The commit fails otherwise (the connection dropped, Ctrl-C) and the lake holds no snapshot | The same, and hardlinks of the files in `duckdata/.stage-<random>/`, named on stderr: Postgres may commit it yet |
+  | The commit fails otherwise (the connection dropped, Ctrl-C) and the lake holds no snapshot | The same, and hardlinks of the files in `duckdata/.stage-<random>/`, as Postgres may commit it yet: stderr says how to check, and put them back |
   | The commit is kept but its reply is lost | The snapshot; the files DuckLake deleted are put back from hardlinks |
   | After the commit, before production is deployed | Production one snapshot behind, itself consistent: `just publish-lake` on any machine |
 
-- **Upload and deploy** (`dd-flock append`, then `dd-flock catalog`): `append` sends the new files and deploys
-  nothing; `catalog` deploys the catalog and the manifest over them, and is refused while Cloudflare lacks a file
-  the catalog names. Of two machines deploying at once Cloudflare serves the one that finishes last, so `catalog` then
+- **Upload and deploy** (`dd-flock publish`): the new files go up, then the catalog and the manifest are deployed
+  over them; a live file neither here nor on Cloudflare is refused before anything is sent. Of two machines
+  deploying at once Cloudflare serves the one that finishes last, so `publish` then
   checks that no newer snapshot was deployed beside its own, and deploys again if one was, reading that deployment's
   manifest for files it does not hold. A production deploy
   deletes the previews of the snapshots it serves. A publish with no lake change sends just the catalog. The other five sites are deployed by
