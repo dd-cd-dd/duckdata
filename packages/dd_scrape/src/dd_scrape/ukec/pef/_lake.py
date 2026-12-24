@@ -14,10 +14,11 @@ from typing import Final
 import polars as pl
 from loguru import logger
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, Run
 from dd_scrape.ukec.pef._source import FIRST_YEAR, REGISTERS, Register, read_pages
-from duckdata import EFFECTIVE_DATE, open_lake, table, transaction
+from duckdata import EFFECTIVE_DATE, open_lake, table
 
 type Dtype = pl.DataType | pl.datatypes.DataTypeClass
 

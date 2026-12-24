@@ -8,14 +8,17 @@ the files written since.
 """
 
 import base64
+import itertools
 import json
 import math
 import mimetypes
 import os
 import time
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final, NamedTuple
+from typing import Final, Literal, NamedTuple
 from urllib.parse import unquote
 
 import blake3
@@ -23,6 +26,8 @@ import niquests
 
 PAGES_ASSET_LIMIT: Final = 25 * 1024 * 1024
 """Cloudflare Pages refuses a deployment holding any file over 25 MiB."""
+PAGES_FILE_LIMIT: Final = 20_000
+"""The most files in one deployment, on the free plan. Cloudflare refuses more with no reason."""
 DATA_URL: Final = "https://lake.mallard.fish/duckdata/"
 """The production data path: the published catalog's ``data_path``."""
 PUBLISHED: Final = "https://lake.mallard.fish/manifest.json"
@@ -32,11 +37,30 @@ PROJECT: Final = "duckdata-lake"
 """The lake's Pages project. Its production branch is ``main``; any other branch is a preview at
 ``https://<branch>.duckdata-lake.pages.dev``, sharing production's asset store."""
 API: Final = "https://api.cloudflare.com/client/v4"
-SESSION: Final = niquests.Session(timeout=300)
+SESSION: Final = niquests.Session(
+    timeout=300,
+    retries=niquests.RetryConfiguration(
+        total=6,
+        backoff_factor=1,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=None,
+        raise_on_status=False,
+    ),
+)
+"""Every method is retried, a POST too: an asset upload is keyed by its content, and a deployment
+made twice serves the same files. A stage that fails rolls back its writer's transaction, so a
+passing fault must not fail it."""
 BUCKET_BYTES: Final = 40 * 1024 * 1024
 """At most this many bytes of files (before base64) in one ``/pages/assets/upload``, as wrangler."""
 TOKEN_S: Final = 20 * 60
 """An upload token lasts 30 minutes: one older than this is replaced before the next request."""
+STAGE: Final = "stage-"
+"""What the branch of every staging preview starts with."""
+ABANDONED: Final = timedelta(days=1)
+"""How old a staging preview named by no snapshot must be before ``sweep`` takes its transaction for
+dead rather than still open."""
+SWEEP: Final = 500
+"""The most previews one ``sweep`` deletes: Cloudflare allows 1,200 requests in 5 minutes."""
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 """A parsed JSON value, which ``match`` takes apart."""
@@ -50,6 +74,20 @@ class Manifest(NamedTuple):
     new: dict[str, Path]
     """The served paths the published manifest does not list, each to its local file: the only
     files read, and all the data this machine uploads."""
+
+
+class Deployment(NamedTuple):
+    """One deployment of the project, as the API lists it."""
+
+    id: str
+    url: str
+    """Its own URL, which only ever serves this deployment."""
+    branch: str
+    snapshot: int
+    """The lake snapshot ``deploy`` was given; -1 for a deployment that names none."""
+    created: datetime
+    serving: bool
+    """Whether it is the one its branch's address serves."""
 
 
 def asset_hash(path: Path) -> str:
@@ -81,13 +119,14 @@ def published(previous: str) -> dict[str, str]:
             raise ValueError(f"{previous} is not a JSON object of path to hash")
 
 
-def manifest(live: dict[str, int], root: Path, previous: str) -> Manifest:
+def manifest(live: dict[str, int], root: Path, known: dict[str, str]) -> Manifest:
     """Stage 3: what the next deployment serves of the lake, and which of it is new.
 
     ``live`` is each live file's path under the data path to its size, and ``root`` the data path
-    on this machine. A file ``previous`` lists keeps the hash it has there; any other must be
-    under ``root``, and is hashed. A live file over ``PAGES_ASSET_LIMIT``, or one neither listed
-    nor local, is a ``ValueError``.
+    on this machine. ``known`` is the hashes held already, by served path: those of the published
+    manifest and those staged with their snapshots. Any other file must be under ``root``, and is
+    hashed. A live file over ``PAGES_ASSET_LIMIT``, one neither known nor local, or more than
+    ``PAGES_FILE_LIMIT`` of them, is a ``ValueError``.
 
     DuckLake percent-encodes a partition value in a file's name on disk and in the catalog
     (``filename=Quarter%20One%202023/``), and DuckDB requests that path as it stands. Pages decodes
@@ -99,13 +138,17 @@ def manifest(live: dict[str, int], root: Path, previous: str) -> Manifest:
             f"{len(oversized)} live files exceed the Pages limit of {PAGES_ASSET_LIMIT} bytes, "
             f"e.g. {oversized[0]}: lower target_file_size and rewrite the table"
         )
-    known = published(previous)
+    if len(live) > PAGES_FILE_LIMIT:
+        raise ValueError(
+            f"{len(live)} live files exceed the Pages limit of {PAGES_FILE_LIMIT} a deployment: "
+            "merge the tables of many small ones"
+        )
     paths = {f"/duckdata/{unquote(path)}": root / path for path in live}
     new = {k: f for k, f in paths.items() if k not in known}
     absent = [k for k, f in new.items() if not f.is_file()]
     if absent:
         raise ValueError(
-            f"{len(absent)} live files are neither in {previous} nor local, e.g. {absent[0]}: "
+            f"{len(absent)} live files are neither published, staged nor local, e.g. {absent[0]}: "
             "publish from a machine holding them, or name a manifest that lists them"
         )
     with ThreadPoolExecutor(8) as pool:
@@ -144,7 +187,12 @@ def mint(project: str) -> str:
             raise RuntimeError(f"{project}: an upload-token answer with no jwt")
 
 
-def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
+def upload(
+    served: dict[str, str],
+    files: dict[str, Path],
+    project: str,
+    beat: Callable[[], None] = lambda: None,
+) -> int:
     """Stage 4: upload what ``project``'s asset store lacks of ``served``; how many files went up.
 
     ``files`` is the served paths this machine may send, each to its local file. A hash the store
@@ -152,6 +200,7 @@ def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
     of at most ``BUCKET_BYTES``, each registered (``upsert-hashes``) as soon as it lands:
     ``check-missing`` still reports an upload that was never registered, so a run that dies keeps
     only what it registered. Every hash of ``served`` is registered at the end, as wrangler does.
+    ``beat`` is called after each request of files, for a caller holding something open meanwhile.
     """
     jwt, minted = mint(project), time.monotonic()
 
@@ -201,27 +250,122 @@ def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
         )
         post("upsert-hashes", {"hashes": [h for h, _ in bucket]})
         print(f"bucket {i} of {len(buckets)}: {len(bucket)} files up")
+        beat()
     post("upsert-hashes", {"hashes": sorted(set(served.values()))})
     return len(todo)
 
 
-def deploy(served: dict[str, str], headers: Path, project: str, branch: str) -> str:
-    """Stage 5: deploy ``served`` to ``branch`` of ``project``; the deployment's URL.
+def deploy(served: dict[str, str], headers: bytes, project: str, branch: str, snapshot: int) -> str:
+    """Stage 5: deploy ``served`` to ``branch`` of ``project``, and wait until it is up; its URL.
 
-    ``served`` is the whole deployment, every path to a hash already in the asset store.
-    ``headers`` is the site's ``_headers`` file, which goes with the deployment rather than into
-    the store, and is left out when there is no such file.
+    ``served`` is the whole deployment, every path to a hash already in the asset store: Cloudflare
+    does not check that, and answers 500 for a file it lacks. ``headers`` is the site's ``_headers``
+    file, empty for none, which goes with the deployment rather than into the store. ``snapshot``
+    is the lake snapshot served, kept as the deployment's commit hash for ``superseded`` to read;
+    -1 for none.
+    A deployment that fails, or is not up in 5 minutes, is a ``RuntimeError``.
     """
-    match cloudflare(
+    root = f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
+    auth = {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"}
+    answer = cloudflare(
         SESSION.post(
-            f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
-            "/deployments",
-            data={"manifest": json.dumps(served), "branch": branch},
-            files={"_headers": ("_headers", headers.read_bytes())} if headers.is_file() else {},
-            headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
+            f"{root}/deployments",
+            data={
+                "manifest": json.dumps(served),
+                "branch": branch,
+                "commit_hash": str(snapshot) if snapshot >= 0 else "",
+            },
+            files={"_headers": ("_headers", headers)},  # always a file: the API takes multipart
+            headers=auth,
         )
-    ):
-        case {"url": str(url)}:
-            return url
-        case _:
-            raise RuntimeError(f"{project}: a deployment answer with no url")
+    )
+    until = time.monotonic() + 300
+    while time.monotonic() < until:
+        match answer:
+            case {"id": str(ident), "url": str(url), "latest_stage": dict(stage)}:
+                match stage.get("name"), stage.get("status"):
+                    case "deploy", "success":
+                        return url
+                    case _, "failure" | "canceled":
+                        raise RuntimeError(f"{url}: the deployment ended in {stage}")
+                    case _:
+                        time.sleep(1)
+                        answer = cloudflare(
+                            SESSION.get(f"{root}/deployments/{ident}", headers=auth)
+                        )
+            case _:
+                raise RuntimeError(f"{project}: a deployment answer with no id, url or stage")
+    raise RuntimeError(f"{project}: a deployment to {branch} was not up after 5 minutes")
+
+
+def deployments(project: str, env: Literal["production", "preview"]) -> Iterator[Deployment]:
+    """Every deployment of ``project`` to ``env``, the newest first, 25 to a request."""
+    root = f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
+    for page in itertools.count(1):
+        listed = cloudflare(
+            SESSION.get(
+                f"{root}/deployments",
+                params={"env": env, "page": str(page), "per_page": "25"},
+                headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
+            )
+        )
+        if not isinstance(listed, list):
+            raise TypeError(f"{project}: a deployment listing that is not a list")
+        for item in listed:
+            match item if isinstance(item, dict) else dict[str, Json]():
+                case {
+                    "id": str(ident),
+                    "url": str(url),
+                    "created_on": str(created),
+                    "aliases": aliases,
+                    "deployment_trigger": dict(trigger),
+                }:
+                    source = trigger.get("metadata")
+                    match source if isinstance(source, dict) else dict[str, Json]():
+                        case {"branch": str(branch), "commit_hash": str(commit)}:
+                            snapshot = int(commit) if commit.isdecimal() else -1
+                        case _:
+                            raise RuntimeError(f"{url}: a deployment with no branch")
+                    made = datetime.fromisoformat(created)
+                    yield Deployment(ident, url, branch, snapshot, made, bool(aliases))
+                case _:
+                    raise RuntimeError(f"{project}: a listed deployment of an unknown shape")
+        if len(listed) < 25:
+            return
+
+
+def superseded(project: str, branch: str) -> bool:
+    """Whether ``branch`` serves an older snapshot than one already deployed to it.
+
+    Cloudflare compares nothing: of two deployments made at once, the one that finishes last is
+    served, whichever lake snapshot it holds. So whoever deploys asks this once theirs is up, and
+    deploys the lake afresh on True. The last to finish always asks after every other is up.
+    """
+    env = "production" if branch == "main" else "preview"
+    made = [d for d in deployments(project, env) if d.branch == branch]
+    return max(d.snapshot for d in made) > max((d.snapshot for d in made if d.serving), default=-1)
+
+
+def sweep(project: str, taken: frozenset[str]) -> int:
+    """Delete the staging previews production no longer needs; how many.
+
+    Those whose URL is in ``taken``, the previews of the snapshots production now serves, and those
+    older than ``ABANDONED``, whose transaction never committed. A file production also serves stays
+    in the asset store. At most ``SWEEP`` go at once; the next publish takes the rest.
+    """
+    root = f"{API}/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{project}"
+    before = datetime.now(UTC) - ABANDONED
+    done = [
+        d
+        for d in deployments(project, "preview")
+        if d.branch.startswith(STAGE) and (d.url in taken or d.created < before)
+    ][:SWEEP]
+    for d in done:
+        cloudflare(
+            SESSION.delete(
+                f"{root}/deployments/{d.id}",
+                params={"force": "true"},  # it holds its branch's alias
+                headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
+            )
+        )
+    return len(done)

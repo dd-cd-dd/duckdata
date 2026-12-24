@@ -18,6 +18,7 @@ from typing import Final, Literal, NamedTuple, Self
 import niquests
 import polars as pl
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import FetchResult, RawFile, Run
 from dd_scrape.bls._common import (
@@ -33,7 +34,7 @@ from dd_scrape.bls._common import (
     store_raw,
     unzipped,
 )
-from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake
 
 FILENAME: Final = "filename"
 """The trailing column ``download`` appends to every QCEW raw file (``with_filename``): the BLS

@@ -13,10 +13,11 @@ from typing import Final, Literal, NamedTuple
 
 import polars as pl
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import CACHE_ROOT, Run
 from dd_scrape.fred import _api
-from duckdata import open_lake, table, transaction
+from duckdata import open_lake, table
 from duckify import App
 
 type Table = Literal[

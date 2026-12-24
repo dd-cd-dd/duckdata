@@ -124,9 +124,23 @@ flowchart LR
 - **Manifest** (`dd_flock.pages`): every deployment lists the whole lake, each file by the hash of its content.
   A live file's hash comes from the `manifest.json` the last publish served; only the files that does not list
   are read and hashed, so only the files written since the last publish need be on the publishing machine.
+- **Stage** (`dd_flock.staging.transaction`, used by every writer; on only where `DD_FLOCK_STAGE` names the Pages
+  project, as `just refresh-publish` sets it): a transaction's files are uploaded and deployed to a preview of their
+  own, `stage-<random>`, before it commits, and the snapshot it commits carries their asset hashes and the preview's
+  URL. So a file the catalog names is already on Cloudflare, and any machine can publish it.
+
+  | Failure | What is left |
+  |---|---|
+  | Before the commit: the write, the upload, the preview | The lake as it was; a preview nothing names, deleted by the first production publish a day later |
+  | The commit is refused | The same |
+  | The commit is kept but its reply is lost | The snapshot; the files DuckLake deleted are put back from hardlinks |
+  | After the commit, before production is deployed | Production one snapshot behind, itself consistent: `just publish-lake` on any machine |
+
 - **Upload and deploy** (`dd-flock append`, then `dd-flock catalog`): `append` sends the new files and deploys
   nothing; `catalog` deploys the catalog and the manifest over them, and is refused while Cloudflare lacks a file
-  the catalog names. A publish with no lake change sends just the catalog. The other five sites are deployed by
+  the catalog names. Of two machines deploying at once Cloudflare serves the one that finishes last, so `catalog` then
+  checks that the branch serves the newest snapshot deployed to it, and deploys again if not. A production deploy
+  deletes the previews of the snapshots it serves. A publish with no lake change sends just the catalog. The other five sites are deployed by
   wrangler, each to its own project, so none touches the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not
   cacheable by default, so without the Cache Rule Pages answers every ranged GET with the whole

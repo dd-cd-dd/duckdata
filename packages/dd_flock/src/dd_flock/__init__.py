@@ -1,5 +1,8 @@
 """dd_flock: put the duckdata lake on the web, and check that the copy there matches.
 
+A writer may stage its files first: ``staging.transaction`` has them on Cloudflare, in a preview
+deployment, before its lake transaction commits, so any machine can publish the snapshot.
+
 A publish is six stages. The machine running it reaches the lake's catalog but need not hold its
 files: only those written since the last publish are read.
 
@@ -8,7 +11,7 @@ no.  stage               lakes attached                what it does
 ===  ==================  ============================  ==========================================
 1    ``lakes.copy``      ``lake``, ``fresh``, ``cat``  the local catalog into ``catalog.duckdb``
 2    ``lakes.prune``     ``pub``                       expires that copy; lists its live files
-3    ``pages.manifest``  none                          each live file's hash, borrowed or computed
+3    ``pages.manifest``  none                          each live file's hash, known or computed
 4    ``pages.upload``    none                          the files the asset store lacks
 5    ``pages.deploy``    none                          the manifest as a Pages deployment
 6    ``lakes.compare``   ``lake``, ``remote``          the published lake against the local one
@@ -37,16 +40,16 @@ OUT: Final = Path("apps/lake-site")
 writes."""
 
 
-def stage(url: str, out: Path, local: str, previous: str) -> pages.Manifest:
+def stage(url: str, out: Path, local: str, previous: str) -> tuple[lakes.Copy, pages.Manifest]:
     """Stages 1 to 3, which every publish starts with.
 
     Writes ``out/catalog.duckdb``, data path ``url``, and ``out/manifest.json``.
     """
-    root = lakes.copy(local, out / "catalog.duckdb", url)
+    copy = lakes.copy(local, out / "catalog.duckdb", url)
     live = lakes.prune(out / "catalog.duckdb")
-    manifest = pages.manifest(live, root, previous)
+    manifest = pages.manifest(live, copy.root, copy.staged | pages.published(previous))
     (out / "manifest.json").write_text(json.dumps(manifest.served, indent=0) + "\n")
-    return manifest
+    return copy, manifest
 
 
 @app.command
@@ -60,7 +63,8 @@ def append(
 ) -> None:
     """Upload the live files written since the last publish. Deploys nothing.
 
-    Stages 1 to 4. A file ``previous`` lists is never read, so it need not be on this machine.
+    Stages 1 to 4. A file ``previous`` lists, or one staged with its snapshot, is never read, so it
+    need not be on this machine.
     Rerun after a failure: what went up stays up.
 
     Parameters
@@ -76,11 +80,11 @@ def append(
     project
         The Pages project.
     """
-    manifest = stage(url, out, local, previous)
+    _, manifest = stage(url, out, local, previous)
     sent = pages.upload(manifest.served, manifest.new, project)
     print(
         f"{sent} files uploaded; {len(manifest.served) - len(manifest.new)} hashes taken "
-        f"from {previous}"
+        f"from {previous} and the staged snapshots"
     )
 
 
@@ -99,6 +103,10 @@ def catalog(
     Stages 1 to 5, uploading only the files directly in ``out``. A data file the store lacks is
     an error before anything is deployed: ``append`` it first.
 
+    Two machines may deploy at once. Once this deployment is up, if the branch serves an older
+    snapshot than one already deployed to it, the lake is copied and deployed again. A production
+    deploy then deletes the staging previews it makes redundant.
+
     Parameters
     ----------
     url
@@ -116,12 +124,28 @@ def catalog(
         ``main`` deploys production; any other branch a preview at
         ``https://<branch>.<project>.pages.dev``.
     """
-    manifest = stage(url, out, local, previous)
-    site = {f"/{f.name}": f for f in sorted(out.iterdir()) if f.is_file() and f.name != "_headers"}
-    served = manifest.served | {k: pages.asset_hash(f) for k, f in site.items()}
-    pages.upload(served, site, project)
-    deployed = pages.deploy(served, out / "_headers", project, branch)
-    print(f"{deployed}: {len(served)} files, branch {branch}, data path {url}")
+    headers = out / "_headers"
+    while True:
+        copy, manifest = stage(url, out, local, previous)
+        site = {f"/{f.name}": f for f in sorted(out.iterdir()) if f.is_file() and f != headers}
+        served = manifest.served | {k: pages.asset_hash(f) for k, f in site.items()}
+        pages.upload(served, site, project)
+        deployed = pages.deploy(
+            served,
+            headers.read_bytes() if headers.is_file() else b"",
+            project,
+            branch,
+            copy.snapshot,
+        )
+        print(
+            f"{deployed}: snapshot {copy.snapshot}, {len(served)} files, branch {branch}, "
+            f"data path {url}"
+        )
+        if not pages.superseded(project, branch):
+            break
+        print(f"{branch} serves an older snapshot than one deployed beside it: deploying again")
+    if branch == "main":
+        print(f"{pages.sweep(project, copy.previews)} staging previews deleted")
 
 
 @app.command
@@ -158,7 +182,7 @@ def mirror(url: str, *, out: Path, local: str = duckdata.LAKE) -> None:
     local
         The lake to mirror.
     """
-    root = lakes.copy(local, out / "catalog.duckdb", url)
+    root = lakes.copy(local, out / "catalog.duckdb", url).root
     live = lakes.prune(out / "catalog.duckdb")
     links = out / "duckdata"
     held = [path for path in live if (root / path).is_file()]

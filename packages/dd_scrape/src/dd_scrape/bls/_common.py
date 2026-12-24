@@ -33,20 +33,11 @@ from tenacity import (
 )
 from urllib3 import Retry
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, Run
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
-from duckdata import (
-    AS_AT_DATE,
-    LINEAGE,
-    SOURCED_AT,
-    DataSet,
-    exclusive,
-    open_lake,
-    table,
-    tables,
-    transaction,
-)
+from duckdata import AS_AT_DATE, LINEAGE, SOURCED_AT, DataSet, exclusive, open_lake, table, tables
 from duckify import Parameter
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")

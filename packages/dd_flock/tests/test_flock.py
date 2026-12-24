@@ -1,13 +1,21 @@
 """The stages of a publish on a real DuckLake: a clone of the egg, local data path."""
 
-from collections.abc import Callable
+import contextlib
+import json
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
+from urllib.parse import unquote
 
 import duckdb
+import niquests
 import pytest
 
 import dd_flock
-from dd_flock import pages
+import duckdata
+from dd_flock import pages, staging
 from duckdata import LAKE, open_lake
 
 
@@ -77,15 +85,17 @@ def test_a_publish_reads_only_the_files_the_last_manifest_lacks(
     published: Path, flock_lake: tuple[Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     url, previous = str(flock_lake[0] / "duckdata"), str(published / "manifest.json")
-    first = dd_flock.stage(url, published, LAKE, previous)  # nothing published: every file is new
+    _, first = dd_flock.stage(
+        url, published, LAKE, previous
+    )  # nothing published: every file is new
     assert first.new
     assert first.served == {k: pages.asset_hash(f) for k, f in first.new.items()}
     held = next(f for k, f in first.new.items() if "delete" not in k)
     held.rename(published / "elsewhere")  # a published file this machine no longer holds
     try:
-        again = dd_flock.stage(url, published, LAKE, previous)
+        _, again = dd_flock.stage(url, published, LAKE, previous)
         assert (again.served, again.new) == (first.served, {})
-        with pytest.raises(ValueError, match="neither in"):
+        with pytest.raises(ValueError, match="neither published"):
             dd_flock.stage(url, published, LAKE, str(published / "nothing.json"))
         assert dd_flock.verify(f"ducklake:{published / 'catalog.duckdb'}") is True
         assert "(counts only: 1 files not local)" in capsys.readouterr().out
@@ -97,8 +107,174 @@ def test_a_partition_value_with_a_space_is_served_under_its_decoded_path(
     published: Path, flock_lake: tuple[Path, str]
 ) -> None:
     url, previous = str(flock_lake[0] / "duckdata"), str(published / "manifest.json")
-    new = dd_flock.stage(url, published, LAKE, previous).new
+    new = dd_flock.stage(url, published, LAKE, previous)[1].new
     [(served, file)] = [(k, f) for k, f in new.items() if "/spaced/" in k]
     assert "/filename=Q 1/" in served  # what Pages looks up when asked for filename=Q%201
     assert "/filename=Q%201/" in file.as_posix()
     assert file.is_file()
+
+
+@pytest.fixture
+def cloud(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    clone: Callable[[tuple[Path, str], Path], str],
+    flock_lake: tuple[Path, str],
+) -> dict[str, dict[str, str]]:
+    """A lake of the test's own, chdir'd into, staging in a Cloudflare that is this dict: each
+    deployment's URL to what it serves."""
+    monkeypatch.setenv("PGDATABASE", clone(flock_lake, tmp_path))
+    monkeypatch.setenv(staging.PROJECT, "project")
+    monkeypatch.chdir(tmp_path)
+    previews: dict[str, dict[str, str]] = {}
+
+    def upload(
+        served: dict[str, str], files: dict[str, Path], _: str, beat: Callable[[], None]
+    ) -> int:
+        assert all(pages.asset_hash(files[k]) == h for k, h in served.items())
+        beat()
+        return len(files)
+
+    def deploy(served: dict[str, str], _: bytes, project: str, branch: str, snapshot: int) -> str:
+        assert snapshot == -1
+        url = f"https://{branch}.{project}"
+        previews[url] = served
+        return url
+
+    monkeypatch.setattr(pages, "upload", upload)
+    monkeypatch.setattr(pages, "deploy", deploy)
+    return previews
+
+
+def data(root: Path) -> set[Path]:
+    """Every file under the lake's data path, links held by a stage included."""
+    return {f for f in (root / "duckdata").rglob("*") if f.is_file() and f.suffix != ".duckdb"}
+
+
+def test_a_staged_snapshot_publishes_from_a_machine_without_its_files(
+    cloud: dict[str, dict[str, str]], tmp_path: Path
+) -> None:
+    before = data(tmp_path)
+    with open_lake("write") as con, staging.transaction(con):
+        con.execute("insert into lake.main.big select range from range(9000, 9100)")
+        con.execute("delete from lake.main.spaced where x < 2000")  # a delete file
+        con.execute("insert into lake.main.spaced select 'Q 2', range from range(3000)")
+        con.execute("create table lake.main.fresh as select range as y from range(3000)")
+    [(preview, served)] = cloud.items()
+    written = data(tmp_path) - before
+    assert len(served) == len(written) == 4
+    assert any("/filename=Q 2/" in path for path in served)
+    published = tmp_path / "manifest.json"
+    out = tmp_path / "out"
+    known = {
+        f"/duckdata/{unquote(f.relative_to(tmp_path / 'duckdata').as_posix())}": "hash"
+        for f in before
+    }
+    published.write_text(json.dumps(known))
+    for f in written:
+        f.unlink()
+    copy, manifest = dd_flock.stage("https://x/duckdata", out, LAKE, str(published))
+    assert not manifest.new
+    assert served.items() <= manifest.served.items()
+    assert (copy.staged, copy.previews) == (served, {preview})
+    with open_lake() as con:
+        assert con.execute("select max(snapshot_id) from lake.snapshots()").fetchall() == [
+            (copy.snapshot,)
+        ]
+
+
+def test_a_stage_that_fails_leaves_the_lake_as_it_was(
+    cloud: dict[str, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = data(tmp_path)
+
+    def refuse(*_: object) -> str:
+        raise RuntimeError("no deployment today")
+
+    monkeypatch.setattr(pages, "deploy", refuse)
+    with open_lake("write") as con:
+        with pytest.raises(RuntimeError, match="no deployment"), staging.transaction(con):
+            con.execute("insert into lake.main.big select range from range(5000)")
+        assert con.execute("select count(*) from lake.main.big").fetchall() == [(4000,)]
+    assert data(tmp_path) == before
+    assert not cloud
+
+
+@pytest.mark.parametrize("committed", [True, False])
+def test_a_commit_that_reports_failure_is_settled_by_the_catalog(
+    cloud: dict[str, dict[str, str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    committed: bool,
+) -> None:
+    """DuckLake deletes the files of a commit it thinks failed, whether or not Postgres kept it."""
+    before = data(tmp_path)
+    real = duckdata.transaction
+
+    @contextmanager
+    def lossy(con: duckdb.DuckDBPyConnection) -> Generator[duckdb.DuckDBPyConnection]:
+        try:
+            with real(con):
+                yield con
+                if not committed:
+                    raise RuntimeError  # noqa: TRY301
+        except RuntimeError:
+            raise duckdb.TransactionException("Failed to commit") from None
+        for f in data(tmp_path) - before:
+            if ".stage-" not in f.as_posix():
+                f.unlink()
+        raise duckdb.TransactionException("Failed to commit")
+
+    monkeypatch.setattr(duckdata, "transaction", lossy)
+    with open_lake("write") as con:
+        with (
+            contextlib.nullcontext() if committed else pytest.raises(duckdb.TransactionException),
+            staging.transaction(con),
+        ):
+            con.execute("insert into lake.main.big select range from range(5000)")
+        rows = con.execute("select count(*), count(x) from lake.main.big").fetchall()
+    assert rows == [(9000, 9000) if committed else (4000, 4000)]
+    assert len(data(tmp_path) - before) == int(committed)
+    assert len(cloud) == 1
+
+
+def test_an_error_the_block_caught_is_not_a_silent_rollback(
+    cloud: dict[str, dict[str, str]],
+) -> None:
+    with open_lake("write") as con:
+        with pytest.raises(duckdb.Error), staging.transaction(con):  # noqa: PT012
+            con.execute("insert into lake.main.big select range from range(5000)")
+            with contextlib.suppress(duckdb.Error):
+                con.execute("select * from lake.main.missing")
+        assert con.execute("select count(*) from lake.main.big").fetchall() == [(4000,)]
+
+
+def test_the_last_deployment_up_is_checked_against_every_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(UTC)
+    old = now - pages.ABANDONED * 2
+    listed = [
+        pages.Deployment("a", "https://a", "main", 7, now, serving=True),
+        pages.Deployment("b", "https://b", "main", 8, now, serving=False),
+        pages.Deployment("c", "https://c", "scratch", 9, now, serving=True),
+        pages.Deployment("d", "https://d", "stage-1", -1, now, serving=True),
+        pages.Deployment("e", "https://e", "stage-2", -1, now, serving=True),
+        pages.Deployment("f", "https://f", "stage-3", -1, old, serving=True),
+        pages.Deployment("g", "https://g", "decoded-paths", -1, old, serving=True),
+    ]
+    deleted: list[str] = []
+
+    def delete(url: str, **_: object) -> niquests.Response:
+        deleted.append(url.rpartition("/")[2])
+        return niquests.Response()
+
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "token")
+    monkeypatch.setattr(pages, "deployments", Mock(return_value=listed))
+    monkeypatch.setattr(pages, "cloudflare", Mock())
+    monkeypatch.setattr(pages.SESSION, "delete", delete)
+    assert pages.superseded("project", "main")  # 8 is deployed, 7 is served
+    assert not pages.superseded("project", "scratch")
+    assert pages.sweep("project", frozenset({"https://d"})) == 2
+    assert deleted == ["d", "f"]  # e may still be open, g is not a stage

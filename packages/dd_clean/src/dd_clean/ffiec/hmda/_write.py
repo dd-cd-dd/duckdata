@@ -38,7 +38,8 @@ from dd_clean.ffiec.hmda._tables import (
     rows,
     tract_rows,
 )
-from duckdata import LINEAGE, current, open_lake, transaction
+from dd_flock.staging import transaction
+from duckdata import LINEAGE, current, open_lake
 
 BAND: Final = 1_000_000
 """``rowid``\\s per band: 27 bands for 2021. Bands of 2M peaked at 5.0 GB on ``applicants`` 2021,

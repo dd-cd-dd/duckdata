@@ -14,10 +14,11 @@ from typing import Final
 
 import polars as pl
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import FetchResult, RawFile, Run
 from dd_scrape.fanniemae.sflp._source import Served, download
-from duckdata import exclusive, open_lake, table, transaction
+from duckdata import exclusive, open_lake, table
 
 COLUMNS: Final[tuple[str, ...]] = (
     "reference_pool_id",

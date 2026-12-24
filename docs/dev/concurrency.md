@@ -19,4 +19,8 @@ DuckLake and its Postgres catalog provide the atomicity of every write; the proj
   it, two runs landing one upload at once would both commit, and two started in the same second (the same
   `dd_sourced_at`, as a second host or a `--resume` beside the run it continues can be) would be one landing to
   `duckdata.current`, read twice. A clean build's write deletes the rows it replaces, so it conflicts by itself.
+- **A staged write is open for longer.** With `DD_FLOCK_STAGE` set a transaction also spans its upload
+  ([publishing](ARCHITECTURE.md#publishing)), so a writer of the same table is likelier to conflict. Never
+  `create or replace` a table others insert into: both commit, and the inserted rows are gone (scratch DuckLake,
+  2026-12-24). No writer here does.
 - **`incubate` runs alone.** It holds `duckdata/incubator.duckdb` exclusively while it migrates.

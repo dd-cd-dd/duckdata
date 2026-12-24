@@ -15,11 +15,12 @@ from typing import Final, Literal
 import duckdb
 import polars as pl
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, RawFile, Run
 from dd_scrape.orcl.rcl import _pages
 from dd_scrape.orcl.rcl._source import CSV_NAME, FILE_HOST, INDEX
-from duckdata import open_lake, table, tables, transaction
+from duckdata import open_lake, table, tables
 
 type Table = Literal[
     "annual_returns_downloads",

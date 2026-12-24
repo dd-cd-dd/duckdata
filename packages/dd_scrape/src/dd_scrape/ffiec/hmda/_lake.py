@@ -12,6 +12,7 @@ from pathlib import Path
 
 import polars as pl
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import FetchResult, RawFile, Run
 from dd_scrape.ffiec.hmda._files import HmdaFile, download, head
@@ -21,7 +22,7 @@ from dd_scrape.ffiec.hmda._schemas import (
     LAR_2018_COLUMNS,
     TYPED,
 )
-from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake
 
 
 def sink_file(

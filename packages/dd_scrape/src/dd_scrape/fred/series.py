@@ -19,12 +19,13 @@ from typing import Final, Literal, NamedTuple
 import polars as pl
 import polars.selectors as cs
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import CACHE_ROOT, Run
 from dd_scrape.fred import _api
 from dd_scrape.fred.catalog import RELEASE, SERIES
 from dd_scrape.fred.included import INCLUDED
-from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, table, transaction
+from duckdata import AS_AT_DATE, SOURCED_AT, exclusive, open_lake, table
 from duckify import App
 
 type Table = Literal["observations", "series", "release", "tags"]

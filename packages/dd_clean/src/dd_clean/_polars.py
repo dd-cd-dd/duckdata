@@ -22,7 +22,8 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import Declared
-from duckdata import current, transaction
+from dd_flock.staging import transaction
+from duckdata import current
 
 
 class CheckError(AssertionError):

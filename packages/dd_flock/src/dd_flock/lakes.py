@@ -4,10 +4,9 @@ Each stage has a connection of its own, so nothing stays attached from one to th
 ``compare`` opens a data file, and only for a table whose files are all on this machine.
 """
 
-import contextlib
 from collections import Counter
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 import duckdb
 
@@ -26,9 +25,25 @@ INLINED_TYPES: Final = {
 }
 """DuckLake column type to the DuckDB type of its inlined-data column. A type missing here is a
 ``KeyError`` in ``copy``, never a silent mis-cast."""
+STAGER: Final = "dd-flock"
+"""The author of every snapshot ``staging.transaction`` commits with files. Its message is the URL
+of their preview, its extra info a JSON object of their served paths to asset hashes."""
 
 
-def copy(local: str, catalog: Path, url: str) -> Path:
+class Copy(NamedTuple):
+    """What ``copy`` read of the local lake beside its catalog, all as of one snapshot."""
+
+    root: Path
+    """The local data path, under which a live file's relative path resolves."""
+    snapshot: int
+    """The latest snapshot: the one the copy publishes."""
+    staged: dict[str, str]
+    """Every file staged with its snapshot, live or not: its served path to its asset hash."""
+    previews: frozenset[str]
+    """The URLs of the previews those files were staged at."""
+
+
+def copy(local: str, catalog: Path, url: str) -> Copy:
     """Stage 1: write ``catalog``, the lake ``local``'s catalog as a DuckDB file, data path ``url``.
 
     Attached: ``lake`` (``local``, read-only: its catalog tables are ``__ducklake_metadata_lake``),
@@ -39,9 +54,10 @@ def copy(local: str, catalog: Path, url: str) -> Path:
     Postgres catalog holds an inlined string as BLOB and a date or timestamp as VARCHAR, which
     DuckLake rejects in a DuckDB file, so inlined-data tables are rebuilt with ``INLINED_TYPES``
     (a BLOB decoded as UTF-8: a cast would escape it). No metadata table lists
-    ``ducklake_inlined_delete_<table_id>``, so each table id is tried.
+    ``ducklake_inlined_delete_<table_id>``, so Postgres is asked for them.
 
-    Returns the local lake's data path, under which a live file's relative path resolves.
+    Everything is read in one transaction, which Postgres answers as of its start: a writer that
+    commits meanwhile is wholly absent from the copy, never half in it.
     """
     url = url.rstrip("/") + "/"
     catalog.unlink(missing_ok=True)
@@ -51,6 +67,7 @@ def copy(local: str, catalog: Path, url: str) -> Path:
         con.execute("attach ? as fresh (data_path ?)", [f"ducklake:{catalog}", url])
         con.execute("detach fresh")
         con.execute("attach ? as cat", [str(catalog)])
+        con.begin()
         copied: list[tuple[str]] = con.execute(
             "select table_name from duckdb_tables() where database_name = 'cat'"
         ).fetchall()
@@ -80,17 +97,32 @@ def copy(local: str, catalog: Path, url: str) -> Path:
                 for column, stored in described
             )
             con.execute(f"create table cat.{name} as select {columns} from {meta}.{name}")  # noqa: S608
-        table_ids: list[tuple[int]] = con.execute(
-            f"select distinct table_id from {meta}.ducklake_table"  # noqa: S608
+        deletes: list[tuple[str]] = con.execute(
+            "from postgres_query($meta, $$select tablename from pg_tables where schemaname = "
+            r"current_schema() and tablename ~ '^ducklake_inlined_delete_\d+$'$$)",
+            {"meta": meta},
         ).fetchall()
-        for (table_id,) in table_ids:
-            with contextlib.suppress(duckdb.CatalogException):
-                name = f"ducklake_inlined_delete_{table_id}"
-                con.execute(f"create table cat.{name} as select * from {meta}.{name}")  # noqa: S608
+        for (name,) in deletes:
+            con.execute(f"create table cat.{name} as select * from {meta}.{name}")  # noqa: S608
         roots: list[tuple[str]] = con.execute(
             f"select value from {meta}.ducklake_metadata where key = 'data_path'"  # noqa: S608
         ).fetchall()
-    return Path(roots[0][0])
+        latest: list[tuple[int]] = con.execute(
+            "select max(snapshot_id) from cat.ducklake_snapshot"
+        ).fetchall()
+        staged: list[tuple[str, str, str]] = con.execute(
+            "select c.commit_message, f.key, f.value->>'$' "
+            "from cat.ducklake_snapshot_changes c, json_each(c.commit_extra_info) f "
+            "where c.author = ?",
+            [STAGER],
+        ).fetchall()
+        con.commit()
+    return Copy(
+        Path(roots[0][0]),
+        latest[0][0],
+        {path: digest for _, path, digest in staged},
+        frozenset(preview for preview, _, _ in staged),
+    )
 
 
 def prune(catalog: Path) -> dict[str, int]:

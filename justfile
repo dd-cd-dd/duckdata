@@ -161,6 +161,16 @@ test *args:
       pnpm exec vp run -r test
     fi
 
+# DD_FLOCK_STAGE has every lake transaction upload its files to a Pages preview before it commits
+# (dd_flock.staging), about 5 s each: minutes for most datasets, but an hour and a half or more for
+# qcew's 1,092. If the refresh fails, what it committed is staged: `just publish-lake` publishes it,
+# from any machine.
+[doc('refresh, with each transaction staged on Cloudflare before it commits, then publish-lake')]
+[group('publish')]
+refresh-publish +datasets:
+    DD_FLOCK_STAGE=duckdata-lake "{{ just_executable() }}" refresh "$@"
+    "{{ just_executable() }}" publish-lake
+
 # Production: one Pages project and host per site (infra/cf.tf), deployed by wrangler (the lake by
 # dd-flock) with the CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake goes first, as the console
 # reads it; the charts deploy alone (`pnpm exec vp run dd-chart#deploy`). After a failure, rerun
