@@ -116,7 +116,7 @@ Corrections CFPB has announced for these files, from the site's [change log](htt
 | Rate limiting | None documented. About 130 sequential HEADs produced no 429 and no rate-limit headers |
 | User-Agent | No requirement documented or observed. We send `dd-scrape/<version>` plus the contact set in the environment variable `DD_SCRAPE_CONTACT` |
 | Politeness | 0.25 s sleep before every request, one connection, sequential |
-| Timeout and retries | 120 s timeout. Up to 5 retries with backoff on connection errors and 408/429/5xx, honouring `Retry-After`; the whole request is attempted up to 4 times when the body breaks mid-stream. No Range resume; 404 is never retried |
+| Timeout and retries | 120 s timeout. Up to 5 retries with backoff on connection errors and 408/429/5xx, honouring `Retry-After`; the whole request is attempted up to 4 times when the body breaks mid-stream. No Range resume; 404 is never retried. A 401, a 403 or a 429 that outlasts its retries ends the run |
 | robots.txt | `https://ffiec.cfpb.gov/robots.txt` allows everything; the file host has none (HTML 404) |
 | Licence / terms | Unverified. No licence or terms-of-use statement for the data was found on the publication, FAQ or [CFPB HMDA](https://www.consumerfinance.gov/data-research/hmda/) pages. The frontend's [TERMS.md](https://raw.githubusercontent.com/cfpb/hmda-frontend/master/TERMS.md) (public domain / CC0) covers the software only |
 

@@ -205,7 +205,7 @@ A run lands only once it holds every file (`dd_scrape/ukec/pef/_lake.py`). The m
 - **Checked 2026-12-22** in a throwaway local lake, on copies of run `20261221T172730Z`:
   - A `Total` moved on one loans page, a loans page missing and a loans CSV one row short each landed nothing and deleted only the loans files. A new key, a new nested key, an ID sent as text, a renamed CSV header and an empty period list each landed nothing and deleted nothing.
   - Live: with the `Total` of the assets and liabilities page edited, the run was refused, and `--resume` then sent 2 requests and landed. With four files removed, `--resume` sent 4 requests and landed; each body was the run's but for `Generated` and, in the search page, the order of the keys.
-  - On a local server: a 503 is retried at once, then after 10 and 20 s; a 429 after its `Retry-After`; a body cut short after 5 s. A 524, a 403 and an HTML page with a 200 fail on the first request.
+  - On a local server: a 503 is retried at once, then after 10 and 20 s; a 429 after its `Retry-After`, and one that lasts ends the run as a 403 does; a body cut short after 5 s. A 524, a 403 and an HTML page with a 200 fail on the first request.
 - **Cost**: about 8.5 s for the 6,764 files of a run. The rest is the download.
 
 ### Lineage columns

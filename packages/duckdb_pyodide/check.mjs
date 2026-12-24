@@ -1,5 +1,5 @@
 // The kernel-duckdb check: node packages/duckdb_pyodide/check.mjs [site dir, default notebook-site].
-// Serves a built notebook site (built by just notebooks-duckdb-check) on a local port, opens
+// Serves a built notebook site (docs/dev/notebook-patterns.md) on a local port, opens
 // its REPL in headless Chromium with check.py as the cell, and runs the same check.py under native
 // DuckDB. Passes when the kernel's own duckdb (the site's 2.0.1 wheel, platform wasm_eh_pyodide)
 // returned the rows native DuckDB did, and neither duckdb-wasm nor extensions.duckdb.org was

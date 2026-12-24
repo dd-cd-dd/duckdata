@@ -685,7 +685,7 @@ All eight tables of the eight years: about 11 minutes, 8.1 GB on disk in 549 fil
 2021), the largest file 17.6 MB (under the 25 MiB Pages limit). Every rebuild adds a full copy until snapshots are
 expired.
 
-The build on the live lake (2026-12-08, `dd-clean ffiec build` with no argument, Postgres catalog, commits included):
+The build on the live lake (2026-12-08, `just build ffiec`, Postgres catalog, commits included):
 all eight tables and eight years, exit 0, 15 min 27 s wall, 4.47 GB peak RSS. The tables it wrote, measured on the
 lake afterwards: 550 files, 8.14 GB (`subject_properties` 2.26 GB in 144 files, `origination_fees` 1.38 GB, `underwriting`
 1.30 GB, `applicants` 1.17 GB, `loans` 1.05 GB, `repayment_terms` 0.97 GB, `census_tracts` 9.9 MB, `filers` 2.2 MB), the

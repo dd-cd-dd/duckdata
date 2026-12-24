@@ -62,8 +62,8 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 | `fanniemae sflp` | both | 64.5 min with nothing new, at one request per 36 s; 65 GB of zips for a release. `just scrape --if-changed fanniemae sflp 2000Q1` tells quickly whether there is one, as a release uploads every quarter again | None: raw only |
 | `fred series` | both | From scratch 3 h 30 min, about 22,500 requests. If changed, about 209 requests for the listings (computed, 2026-12-24), then about 5 for each changed series | Under a minute. Reads the catalog too: scrape it once first, and again after adding a series or when a check names it |
 | `fred catalog` | from scratch | 1 h 43 min, about 12,000 requests | With `fred series` |
-| `orcl rcl` | from scratch | About 25 min, 13,577 requests (estimated, 2026-12-21) | 10 s (2026-12-23) |
-| `ukec pef` | from scratch | About 10 min, 6,764 requests (estimated, 2026-12-21) | None: raw only |
+| `orcl rcl` | from scratch | 24 min, 13,577 requests at no more than 10 starts a second (2026-12-21); the scraper sets no such cap | 10 s (2026-12-23) |
+| `ukec pef` | from scratch | 16 min, 6,764 requests (2026-12-21) | None: raw only |
 
 A scrape prints a line per table it landed in, `ce.series   1,234 rows -> lake.raw.bls.ces.series`, or `ce.series
 nothing new`; the rest is a log on stderr. A crawl from scratch always lands: compare its counts with the baseline.
