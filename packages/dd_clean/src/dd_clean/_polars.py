@@ -15,7 +15,7 @@ rows are materialised, not batched: every build joins or groups them whole anywa
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Final, Literal
 
 import duckdb
 import narwhals as nw
@@ -25,13 +25,30 @@ from dd_clean._lake import Declared
 from duckdata import current, transaction
 
 
-def refuse(target: str, check: str, invariant: str, offending: pl.LazyFrame) -> None:
-    """``AssertionError`` naming ``check`` and up to five ``offending`` rows, if there is any."""
+class CheckError(AssertionError):
+    """A failed check: ``check`` is its name, the message what it found."""
+
+    def __init__(self, check: str, message: str) -> None:
+        super().__init__(message)
+        self.check: Final = check
+
+
+def refuse(
+    target: str,
+    check: str,
+    invariant: str,
+    offending: pl.LazyFrame,
+    *,
+    raises: type[CheckError] = CheckError,
+) -> None:
+    """``CheckError`` naming ``check`` and up to five ``offending`` rows, if there is any."""
     sample: pl.DataFrame = offending.head(5).collect()
-    assert sample.is_empty(), (  # noqa: S101
-        f"{target} failed check {check}: {invariant} Offending rows (up to 5):\n"
-        f"{sample.write_ndjson()}"
-    )
+    if not sample.is_empty():
+        raise raises(
+            check,
+            f"{target} failed check {check}: {invariant} Offending rows (up to 5):\n"
+            f"{sample.write_ndjson()}",
+        )
 
 
 def verified(
@@ -141,40 +158,62 @@ def replace(
     deleted); ``duckdb.ConstraintException`` for a null in a ``not null`` column. ``where`` takes
     ``parameters`` for its ``?``; write it from literals only, never from input.
     """
-    name: str = table.name
-    schema: pl.Schema = nw.Schema(table.schema).to_polars()
-    verified(con, table)
-    if rows.schema != schema:
-        unexpected: dict[str, pl.DataType] = {
-            c: d for c, d in rows.schema.items() if schema.get(c) != d
-        }
-        raise ValueError(
-            f"{name}: the rows to write have drifted from its schema: they have {unexpected}, "
-            f"columns in order {rows.columns}"
-        )
-    if rows.is_empty():
-        raise ValueError(f"{name}: nothing to write")
-    # registered as batches, not as the frame: DuckDB reads a polars frame through pyarrow
-    con.register("dd_clean_rows", rows.lazy().collect_batches(lazy=True))
+    replace_together(con, [(table, rows)], where=where, parameters=parameters)
+    return len(rows)
+
+
+def replace_together(
+    con: duckdb.DuckDBPyConnection,
+    staged: Sequence[tuple[Declared, pl.DataFrame]],
+    *,
+    where: str = "true",
+    parameters: Sequence[int] = (),
+) -> None:
+    """``replace`` each table of ``staged`` by the rows beside it, all in one transaction or none.
+
+    For tables that must change as one, as those of ``lake.data.orcl.rcl`` that share an id of our
+    own making. What ``replace`` refuses of one table is refused of all.
+    """
+    for table, rows in staged:
+        schema: pl.Schema = nw.Schema(table.schema).to_polars()
+        verified(con, table)
+        if rows.schema != schema:
+            unexpected: dict[str, pl.DataType] = {
+                c: d for c, d in rows.schema.items() if schema.get(c) != d
+            }
+            raise ValueError(
+                f"{table.name}: the rows to write have drifted from its schema: they have "
+                f"{unexpected}, columns in order {rows.columns}"
+            )
+        if rows.is_empty():
+            raise ValueError(f"{table.name}: nothing to write")
+    # registered before the transaction, as an aborted one cannot unregister; and as batches, not as
+    # the frame: DuckDB reads a polars frame through pyarrow
+    views: list[str] = [f"dd_clean_rows_{n}" for n in range(len(staged))]
+    for view, (_, rows) in zip(views, staged, strict=True):
+        con.register(view, rows.lazy().collect_batches(lazy=True))
     try:
         with transaction(con):
-            con.execute(f"delete from {name} where {where}", list(parameters))  # noqa: S608
-            wrote: list[tuple[object, ...]] = con.execute(
-                f"insert into {name} by name from dd_clean_rows"
-            ).fetchall()
-            if wrote != [(len(rows),)]:
-                raise ValueError(
-                    f"{name}: the lake wrote {wrote}, the build holds {len(rows)} rows"
-                )
-            held: list[tuple[object, ...]] = con.execute(
-                f"select count(*) from {name} where {where}",  # noqa: S608
-                list(parameters),
-            ).fetchall()
-            if held != [(len(rows),)]:
-                raise ValueError(
-                    f"{name}: after the write, {held} rows pass `{where}` with "
-                    f"{list(parameters)}, the build holds {len(rows)}: it holds rows that do not"
-                )
+            for view, (table, rows) in zip(views, staged, strict=True):
+                name: str = table.name
+                con.execute(f"delete from {name} where {where}", list(parameters))  # noqa: S608
+                wrote: list[tuple[object, ...]] = con.execute(
+                    f"insert into {name} by name from {view}"
+                ).fetchall()
+                if wrote != [(len(rows),)]:
+                    raise ValueError(
+                        f"{name}: the lake wrote {wrote}, the build holds {len(rows)} rows"
+                    )
+                held: list[tuple[object, ...]] = con.execute(
+                    f"select count(*) from {name} where {where}",  # noqa: S608
+                    list(parameters),
+                ).fetchall()
+                if held != [(len(rows),)]:
+                    raise ValueError(
+                        f"{name}: after the write, {held} rows pass `{where}` with "
+                        f"{list(parameters)}, the build holds {len(rows)}: it holds rows that do "
+                        "not"
+                    )
     finally:
-        con.unregister("dd_clean_rows")
-    return len(rows)
+        for view in views:
+            con.unregister(view)

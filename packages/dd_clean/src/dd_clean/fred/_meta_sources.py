@@ -132,7 +132,7 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
     but in ``SOURCES_NULLABLE``, so every source the catalog lists for a release is named in
     ``sources``; no text is ``''``) and ``effective_matches_period`` (``dd_effective_date`` is the
     UTC day of ``dd_as_at_date``). Last, against DuckDB SQL restating the build,
-    ``rows_reconcile``. Being ``assert``s, they need a Python that is not run with ``-O``.
+    ``rows_reconcile``.
     """
     target, _, key = SOURCES
     lf: SourcesLazy = built.lazy()

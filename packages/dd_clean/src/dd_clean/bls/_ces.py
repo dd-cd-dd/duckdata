@@ -530,8 +530,7 @@ def ces_checks(
     observations again band by band (``_SOURCES``), each reduced to its offending rows (to its
     upload stamps for ``one_vintage``) before the next is read; no group they are checked on spans
     two bands, as each holds ``year``. ``fixed_adjustment`` runs early, as a stray series would
-    otherwise fail ``values_reconcile`` first, which names it less clearly. Being ``assert``s,
-    they need a Python that is not run with ``-O``.
+    otherwise fail ``values_reconcile`` first, which names it less clearly.
     """
     target, schema, key = CES_TABLES[table]
     lf: pl.LazyFrame = built.lazy()

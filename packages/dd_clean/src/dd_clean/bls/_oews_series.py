@@ -274,8 +274,7 @@ def oews_series_checks(con: duckdb.DuckDBPyConnection, built: OewsSeriesRows) ->
     (``dd_effective_date`` is April 1 of the year after the row's), ``single_period``
     (``data_1_alldata`` holds one ``(year, period)``, the annual ``A01``: one release) and
     ``rows_reconcile`` (the rows are exactly the series of ``raw.bls.oews.series`` and the
-    observations of ``data_1_alldata``, one to one). Being ``assert``s, they need a Python that is
-    not run with ``-O``.
+    observations of ``data_1_alldata``, one to one).
     """
     _, schema, key = OEWS_SERIES
     labels: list[str] = [c for c in schema if c != "value"]

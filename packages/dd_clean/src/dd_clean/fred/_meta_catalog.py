@@ -155,8 +155,7 @@ def series_catalog_checks(
     agree on today's release, else crawl again), ``unique_key``, ``nulls_where_documented`` (no null
     but in ``SERIES_CATALOG_NULLABLE``, so every release is named in ``releases``; no text is
     ``''``) and ``effective_matches_period`` (``dd_effective_date`` is the UTC day of
-    ``dd_as_at_date``). Last, against DuckDB SQL restating the build, ``rows_reconcile``. Being
-    ``assert``s, they need a Python that is not run with ``-O``.
+    ``dd_as_at_date``). Last, against DuckDB SQL restating the build, ``rows_reconcile``.
     """
     target, _, key = SERIES_CATALOG
     lf: SeriesCatalogLazy = built.lazy()

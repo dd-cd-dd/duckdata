@@ -96,7 +96,7 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
     licence never fans out), ``one_pull`` (a series' rows share one lineage triple: no stale tag
     of an earlier pull mixed in) and ``effective_matches_period`` (``dd_effective_date`` is the
     UTC day of ``dd_as_at_date``). Last, against DuckDB SQL restating the build,
-    ``rows_reconcile``. Being ``assert``s, they need a Python that is not run with ``-O``.
+    ``rows_reconcile``.
     """
     target, _, key = FRED_TAGS
     lf: FredTagsLazy = built.lazy()

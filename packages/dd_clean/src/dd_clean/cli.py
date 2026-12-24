@@ -10,6 +10,7 @@ from loguru import logger
 
 from dd_clean import bls, fred
 from dd_clean.ffiec import hmda
+from dd_clean.orcl import rcl
 from duckdata import LAKE, open_lake
 from duckify import App, Parameter
 
@@ -34,6 +35,12 @@ ffiec_app: Final = App(
     "lake.data.ffiec.hmda.",
 )
 app.command(ffiec_app)
+orcl_app: Final = App(
+    name="orcl",
+    help="The Registrar of Consultant Lobbyists: read the crawl in lake.raw.orcl.rcl (from "
+    "dd-scrape), write lake.data.orcl.rcl.",
+)
+app.command(orcl_app)
 
 type BlsFile = bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile
 type BlsTable = (
@@ -453,3 +460,60 @@ def ffiec_build(
             )
 
     _each("write", sorted(tables, key=order.index) if tables else order, one)
+
+
+@orcl_app.command(name="build")
+def orcl_build(*tables: rcl.RclTable) -> None:
+    """Build the tables of lake.data.orcl.rcl from the crawl in lake.raw.orcl.rcl.
+
+    Run from the repo root, after dd-scrape orcl rcl fetch and incubate migrate. Every table is
+    built from one lake snapshot and checked, then those that passed are replaced whole in one
+    transaction and print their rows (lake.data.orcl.rcl.returns N rows). A table that fails is
+    logged, with what a person should do where its check asks one, and keeps its previous rows;
+    exits 1 if any failed or was held back.
+
+    The ten tables tied to the register (registrants, register_editions, officers, returns,
+    return_clients, clients, client_page_registrants, quarterly_file_clients, bulk_files,
+    civil_penalties) share ids and counts, so they are built together, whichever is named, and if
+    one fails all ten keep their previous rows; only civil_penalties holds back no other. The three
+    of the statements of accounts (accounts_years, accounts_documents, accounts_pages) depend on no
+    other table and are written whatever fails beside them. A statement whose figures nobody has
+    read yet fails accounts_years alone: read it into dd_clean/orcl/rcl/_accounts_figures.py and
+    build again.
+
+    Every row ends with its raw rows' lineage, the latest where rows merge: dd_effective_date (the
+    first day after the quarter a return, a client's page or a quarterly file tells of; a register
+    file's own date; else the day the page was read or the statement published), dd_as_at_date (when
+    the page or file was served) and dd_sourced_at (the dd-scrape run that fetched it, never the
+    build's own clock).
+
+    Parameters
+    ----------
+    tables
+        Each is its table's path under lake.data.orcl: the ten above as rcl.registrants, ..., or
+        rcl.accounts_years, rcl.accounts_documents, rcl.accounts_pages. Defaults to all
+        thirteen.
+    """
+    try:
+        with open_lake("write") as con:
+            try:
+                done: rcl.Written = rcl.write(con, tables or rcl.TABLES)
+            except (ValueError, duckdb.Error) as e:
+                sys.exit(f"nothing written: {type(e).__name__}: {e}")
+    except duckdb.Error as e:
+        sys.exit(f"cannot open the lake {LAKE}: {e}")
+    for name, rows in done.rows.items():
+        print(f"{f'lake.data.orcl.{name}':<44} {rows:>12,} rows", flush=True)
+    for name, failure in done.failed.items():
+        logger.error(f"{name}: {type(failure).__name__}: {failure}")
+    if done.failed:
+        held: str = (
+            f"; {len(done.held_back)} held back, as the register's tables change together: "
+            f"{', '.join(done.held_back)}"
+            if done.held_back
+            else ""
+        )
+        sys.exit(
+            f"{len(done.failed)} of {len(done.rows) + len(done.failed) + len(done.held_back)} "
+            f"tables failed: {', '.join(done.failed)}{held}"
+        )

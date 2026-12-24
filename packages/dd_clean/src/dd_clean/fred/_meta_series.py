@@ -256,8 +256,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
     (``dd_effective_date``, the last period FRED dates, is no earlier than ``last_date``). Last,
     against DuckDB SQL restating the build: ``lineage_reconcile`` (each series' lineage and
     ``as_at_basis`` from raw observations, and exactly raw's series: a stale ``observations``
-    fails), ``coverage_reconcile``, ``publications_reconcile`` and ``labels_reconcile``. Being
-    ``assert``s, they need a Python that is not run with ``-O``.
+    fails), ``coverage_reconcile``, ``publications_reconcile`` and ``labels_reconcile``.
     """
     target, _, key = SERIES
     lf: SeriesLazy = built.lazy()

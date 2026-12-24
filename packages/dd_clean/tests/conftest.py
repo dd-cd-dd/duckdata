@@ -1,22 +1,28 @@
-"""Shared fixtures: a real lake seeded with raw CES and FRED rows.
+"""Shared fixtures: a real lake seeded with raw CES, FRED and RCL rows.
 
 ``raw_lake`` is a clone of the session's migrated repo lake (the root conftest's ``hatched``) whose
 raw tables are written once a session as ``dd_scrape`` writes them (CES at its ``bls_table`` path,
 stamped by its ``stamp`` with its ``effective_date``; FRED's into the tables V15 and V16 declare,
-with the lineage its landing stamps), so ``dd_clean`` reads the real catalog, dtypes and lineage;
-only the rows are small. Every test writes to a clone of its own (``lake``).
+with the lineage its landing stamps; RCL's into those V28 declares, likewise), so ``dd_clean``
+reads the real catalog, dtypes and lineage; only the rows are small. Every test writes to a clone
+of its own (``lake``).
 """
 
+import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
 
+import narwhals as nw
 import polars as pl
 import pytest
 
+from dd_clean._lake import Declared
+from dd_clean.orcl.rcl._raw import RAW as RCL
 from dd_scrape.bls import CE, bls_table, effective_date, file_schema, stamp
 from dd_scrape.fred import catalog, series
+from dd_scrape.orcl.rcl._lake import due
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, table, transaction
 
 type Execute = Callable[[str], object]
@@ -358,14 +364,434 @@ releases' sources (Z.1 with two, S&P with no link), and a category tree two leve
 series filed in it."""
 
 
+RCL_SOURCED: Final = datetime(2026, 12, 21, 17, 27, 31, tzinfo=UTC)
+"""The seeded RCL crawl: every row's ``dd_sourced_at``."""
+RCL_AS_AT: Final = datetime(2026, 12, 21, 17, 37, 32, tzinfo=UTC)
+"""When every page and file of the register was served."""
+ACCOUNTS_AS_AT: Final = datetime(2026, 7, 20, 11, 34, 56, tzinfo=UTC)
+"""When GOV.UK last changed each statement's page and PDFs."""
+MILLTOWN: Final = "0014J000008kw6XQAQ"
+"""The real id the hand-kept ``SETTLED_NAMES`` ties Taso Advisory Ltd to."""
+_NIL: Final = (
+    "No clients listed. During this quarter, {} made no communications which meet the definition "
+    "of consultant lobbying as defined by the Transparency of Lobbying, Non-Party Campaigning and "
+    "Trade Union Administration Act."
+)
+RCL_PROFILES: Final[Mapping[str, tuple[object, ...]]] = {
+    # a number short of its zeros, a comma after the town, a postcode with no space and a small
+    # letter, "none"s, "."
+    "001ALDER": (
+        "Alder Public Affairs Ltd", None, "none", "20 March 2015", "1 High Street\nMayfair",
+        ["London,", "England", "Sw1A1AA"], "123456", "http://none", "Yes", None,
+        "This organisation adheres to the PRCA Professional Charter.", "Directors",
+        "Displaying 1-3 of 3.", ".",
+    ),
+    # renamed: files call it Hill Strategy Ltd; no country
+    "001BIRCH": (
+        "Birch & Hill LLP", None, None, "01 February 2019", "2 Low Road",
+        ["Belfast", "", "BT1 1AA"],
+        "OC123456", "www.birch.example", "Yes", "https://birch.example/code", None, "Partners",
+        "No records to display", ". An earlier name is on old files.",
+    ),
+    # renamed, then ceased: only the day it registered ties it to its record
+    "001SWAN": (
+        "Swan FS Limited", "3 April 2025", None, "05 June 2018", "3 Lake View",
+        ["Leeds", "UK", "LS1 1AA"], "not known", None, "No", None, None, "Directors",
+        "No records to display", None,
+    ),
+    MILLTOWN: (
+        "Milltown Partners GBR Limited", None, "Taso Advisory Ltd", "10 January 2020", "4 Mill La",
+        ["Paris", "France", "75008"], "01234567", "https://milltown.example", "Yes", "Our own",
+        None, "Executives", "Displaying 1-50 of 51.", None,
+    ),
+    # registered again in 2026, after its old entry was removed; no return yet
+    "001KREAB": (
+        "Kreab Limited", None, None, "01 July 2026", "5 Cross Street",
+        ["Glasgow", "Scotland", "G1 1AA"], "SC123456", None, "No", None, None, "Directors",
+        "No records to display", None,
+    ),
+    # an individual: no officer list, no company number
+    "001FIR": (
+        "Jane Fir", None, None, "09 May 2021", "6 Quay", ["Dublin 2", "Ireland", "D02X285"], None,
+        None, "No", None, None, None, None, None,
+    ),
+}  # fmt: skip
+"""The seeded profiles by id: ``raw.orcl.rcl.public_profile``'s columns after ``id``."""
+RCL_RETURNS: Final[Mapping[str, Sequence[tuple[str, Sequence[tuple[str, str | None]] | None]]]] = {
+    "001ALDER": [
+        (
+            "July to September 2026",
+            [
+                ("Ticketmaster", None),  # two client records differ in case alone: one client_name
+                ("TicketMaster", None),
+                ("Oak\u00a0 Energy plc ", None),
+                ("APPG on Hedges", "Hedge Trust\r\nFence Co"),  # drawn again, its block empty
+                ("APPG on hedges", ""),
+            ],
+        ),
+        ("April to June 2026", None),
+        ("January to March 2023", [("Oak Energy PLC", None), ("Elder Foods", None)]),
+        ("October to December 2015", [("Elder Foods", None)]),  # the quarter twice
+        ("October to December 2015", [("Rowan Group\u2060", None)]),
+    ],
+    "001BIRCH": [
+        ("January to March 2023", [("Elder Foods", None)]),
+        ("October to December 2022", []),
+    ],
+    "001SWAN": [("January to March 2023", [("Yew Bank", None)])],
+    MILLTOWN: [
+        ("July to September 2023", [("Elder Foods", None), ("Adobe Systems Eurrope Ltd", None)])
+    ],
+    "001FIR": [("July to September 2026", None)],
+}
+"""Each profile's client lists, the latest first: a quarter and its clients with their funders,
+``None`` for the nil sentence, none for a list drawn blank."""
+RCL_CLIENTS: Final[Mapping[str, tuple[str, str | None, str | None, bool]]] = {
+    "a08TICKET1": ("Ticketmaster", None, None, False),
+    "a08TICKET2": ("TicketMaster", None, None, False),
+    "a08OAK": ("Oak Energy plc", None, "Credited to a wrong firm in 2016.", False),
+    "a08APPG": ("APPG on Hedges", "Hedge Trust\r\nFence Co", None, False),
+    "a08ELDER": ("Elder Foods", None, None, True),
+    "a08YEW": ("Yew Bank", "", None, False),
+}
+"""The seeded client records by id: name, funders, notes, and whether the page is withheld. Rowan
+Group and Adobe have none."""
+RCL_CLIENT_PAGES: Final[Mapping[str, Sequence[tuple[str, Sequence[str]]]]] = {
+    "a08OAK": [
+        ("July to September 2026", ["Alder Public Affairs Ltd"]),  # on its return
+        ("January to March 2023", ["Alder Public Affairs Ltd"] * 2 + ["Swan FS Limited"]),
+    ],
+    "a08YEW": [
+        ("April to June 2026", ["Alder Public Affairs Ltd"]),  # its return says nil
+        ("January to March 2023", ["Swan FS Limited"]),
+        ("October to December 2022", ["Birch & Hill LLP", "Swan FS Limited"]),  # blank; no return
+    ],
+}
+"""Each client page's quarters, the latest first, with the firms it names."""
+RCL_QUARTERS: Final[Mapping[str, Sequence[tuple[str, str]]]] = {
+    "Quarter One 2023": [
+        ("Alder Public Affairs Ltd", "Oak Energy PLC"),
+        ("Alder Public Affairs Ltd", "OAK  ENERGY PLC"),
+        ("Hill Strategy Ltd", "Elder Foods"),  # Birch & Hill LLP's name then ...
+        ("Birch & Hill LLP", "Willow Homes"),  # ... beside another firm of its name now
+        ("Swan Global Services Limited", "Yew Bank"),
+        ("Kreab Limited", "Nettle Ltd"),  # the entry removed, not the one registered in 2026
+        ("Test CMS", "A test"),
+    ],
+    "Quarter Two 2023": [("TEST CMS", "A test")],  # partial; the quarter is on no profile
+    "Quarter Three 2023": [
+        ("Taso Advisory Ltd", "Elder Foods"),
+        ("Taso Advisory Ltd", "Adobe Systems Europe"),
+    ],
+}
+"""The quarterly files: a firm and a client a line."""
+RCL_REGISTERS: Final[Mapping[str, Sequence[tuple[str, str, str]]]] = {
+    "2023 yearly report": [
+        ("Hill Strategy Ltd", "Partnership", "2019-02-01 09:30:00"),
+        ("Swan Global Services Limited", "Company", "2018-06-05 11:00:00"),
+        ("Kreab Limited", "Company", "2016-01-04 12:00:00"),
+        ("Gorse Limited", "Company", "2015-05-01 08:00:00"),  # gone since
+        ("Alder Public Affairs Ltd", "Company", "2015-03-20 10:00:00"),
+    ],
+    "2024 yearly report": [
+        (
+            "Gorse Limited",
+            "Individual",
+            "2020-03-03 08:00:00",
+        ),  # another firm of the name, gone too
+        ("Hill Strategy Ltd", "Partnership", "2019-02-01 09:30:00"),
+        ("Alder Public Affairs Ltd", "Company", "2015-03-20 10:00:00"),
+    ],
+    "ORCL-CurrentRegister2026": [
+        ("Kreab Limited", "Company", "2026-07-01 09:00:00"),
+        ("Jane Fir", "Individual", "2021-05-09 09:00:00"),
+        ("Milltown Partners GBR Limited", "Other", "2020-01-10 09:00:00"),
+        ("Birch & Hill LLP", "Partnership", "2019-02-01 09:30:00"),
+        ("Alder Public Affairs Ltd", "Company", "2015-03-20 10:00:00"),
+    ],
+}
+"""The register files: name, type and ``created_date``, the last made first."""
+
+
+def _pdf(*pages: Sequence[str]) -> bytes:
+    """A PDF of one text line per string, a page per sequence; a page of none has no text. A bullet
+    reads as U+F0B7, as one of the Symbol font does."""
+    streams: list[bytes] = [
+        b"BT /F1 12 Tf 14 TL 72 720 Td "
+        + b" T* ".join(b"(" + line.encode("cp1252") + b") Tj" for line in lines)
+        + b" ET"
+        if lines
+        else b""
+        for lines in pages
+    ]
+    kids: str = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(pages)))
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
+        (
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding "
+            b"<< /BaseEncoding /WinAnsiEncoding /Differences [149 /uniF0B7] >> >>"
+        ),
+    ]
+    for n, stream in enumerate(streams):
+        objects += [
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {5 + 2 * n} 0 R "
+            "/Resources << /Font << /F1 3 0 R >> >> >>".encode(),
+            f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream",
+        ]
+    body: bytes = b"%PDF-1.4\n"
+    offsets: list[int] = []
+    for n, held in enumerate(objects, 1):
+        offsets.append(len(body))
+        body += f"{n} 0 obj\n".encode() + held + b"\nendobj\n"
+    xref: str = "".join(f"{offset:010} 00000 n \n" for offset in offsets)
+    return (
+        body
+        + (
+            f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{xref}"
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(body)}\n%%EOF\n"
+        ).encode()
+    )
+
+
+_LEDGER: Final = (  # the cost has the mark of footnote 1 at its end
+    "Registrants 213, 240 and 247, penalties nil, fees 950 and 12.50, income one, receipts 2, "
+    "cost 375,2621"
+)
+_FINES: Final = [
+    "\u2022 Swan Global Services Limited was issued a civil penalty of £150 on 14 May 2024.",
+    (
+        "The Registrar\u2019s other fines of £150 on 14 May 2024: Swan FS Limited, "
+        "Hill Strategy Ltd, Alder Public Affairs, Taso Advisory Ltd, Gorse Limited, Kreab Limited."
+    ),
+]
+RCL_PDFS: Final[Mapping[str, bytes]] = {
+    "asset2025web": _pdf(
+        ["  HC 1166", "ISBN 978-1-5286-5448-7 "],
+        [],  # no text, so no row
+        ["At 31 March 2025 the Register had 240 registrants.", _LEDGER, "Total 375,262 324,147"],
+        _FINES,
+    ),
+    # the print version: the same characters, spaced otherwise
+    "asset2025print": _pdf(
+        ["HC  1166", "ISBN 978-1-5286-5448-7"],
+        ["At 31 March 2025 the Register had 240 regis trants.", _LEDGER, "Total 375,262 324,147"],
+        _FINES,
+    ),
+    "asset2026": _pdf(
+        ["HC 506", "ISBN \u2013 978-1-5286-6350-2"],
+        ["At 31 March 2026 the Register had 247 registrants."],
+    ),
+}
+"""The statements' PDFs by asset id, their text made up but for the figures it quotes."""
+
+
+def _file(asset: str, pages: int, **stated: str) -> dict[str, object]:
+    """An attachment of one PDF as GOV.UK describes it; ``stated`` is what it says of it."""
+    return {
+        "accessible": False, "assets": [{"asset_manager_id": asset, "filename": f"{asset}.pdf"}],
+        "attachment_type": "file", "content_type": "application/pdf",
+        "file_size": len(RCL_PDFS[asset]), "filename": f"{asset}.pdf", "hoc_paper_number": "",
+        "isbn": "", "number_of_pages": pages, "title": f" {asset} ", "unique_reference": "",
+        "url": f"https://assets.publishing.service.gov.uk/media/{asset}/{asset}.pdf", **stated,
+    }  # fmt: skip
+
+
+_STATEMENT: Final = "/government/publications/statement-of-accounts-"
+RCL_STATEMENTS: Final[Mapping[int, Mapping[str, object]]] = {
+    2025: {  # two PDFs, of which the first is read; the paper's session is in `documents` alone
+        "attachments": [
+            _file("asset2025web", 4, hoc_paper_number="1166", isbn="978-1-5286-5448-7"),
+            _file("asset2025print", 3, unique_reference="CP 1"),
+        ],
+        "body": "<div><p>It covers the period from 1 April 2024 to 31 March 2025.</p></div>",
+        "documents": [
+            f'<a href="{_file("asset2025web", 4)["url"]}">PDF</a> Ref: ISBN 978, HC 1166 2024-25',
+            f'<a href="{_file("asset2025print", 3)["url"]}">PDF</a> Ref: CP 1',
+        ],
+    },
+    2026: {  # a PDF GOV.UK gives no numbers for, and a web page
+        "attachments": [
+            _file("asset2026", 2),
+            {
+                "attachment_type": "html", "hoc_paper_number": "", "isbn": "",
+                "title": "Statement of Accounts 2025-26 (HTML)", "unique_reference": "",
+                "url": f"{_STATEMENT}2025-to-2026/html",
+            },
+        ],
+        "body": "<div><p>For the financial year 2025-26.</p></div>",
+    },
+}  # fmt: skip
+"""``details`` of each statement's content item, by the year it closes in."""
+
+
+def _rcl(
+    raw: Declared,
+    rows: Sequence[tuple[object, ...]],
+    effective: Sequence[date] | None = None,
+    as_at: datetime = RCL_AS_AT,
+) -> tuple[str, pl.DataFrame]:
+    """``raw``'s lake name and ``rows`` of it as one crawl lands them, each with its ``effective``
+    date, or the day it was served, ``as_at``."""
+    days: Sequence[date] = effective or [as_at.date()] * len(rows)
+    return raw.name, pl.DataFrame(
+        [(*r, day, as_at, RCL_SOURCED) for r, day in zip(rows, days, strict=True)],
+        schema=nw.Schema(raw.schema).to_polars(),
+        orient="row",
+    )
+
+
+def _displaying(drawn: Sequence[object]) -> str:
+    """The counter above a list of ``drawn`` rows."""
+    return f"Displaying 1-{len(drawn)} of {len(drawn)}." if drawn else "No records to display"
+
+
+_LISTS: Final = [(i, n, *r) for i, lists in RCL_RETURNS.items() for n, r in enumerate(lists)]
+_LINES: Final = [
+    (due(quarter), (i, n, 1, row, *line))
+    for i, n, quarter, clients in _LISTS
+    for row, line in enumerate(clients or (), 1)
+]
+_PAGES: Final = [(i, n, *q) for i, held in RCL_CLIENT_PAGES.items() for n, q in enumerate(held)]
+_FIRMS: Final = [
+    (due(quarter), (i, n, row, firm))
+    for i, n, quarter, firms in _PAGES
+    for row, firm in enumerate(firms, 1)
+]
+_FILED: Final = [
+    (due(name), (name, n, *line))
+    for name, lines in RCL_QUARTERS.items()
+    for n, line in enumerate(lines, 1)
+]
+_YEARLY: Final = [
+    (day, (name, n, *line))
+    for name, day in (
+        ("2023 yearly report", date(2024, 3, 1)),
+        ("2024 yearly report", date(2024, 11, 1)),
+    )
+    for n, line in enumerate(RCL_REGISTERS[name], 1)
+]
+_CURRENT: Final = "ORCL-CurrentRegister2026"
+_LINKS: Final = [  # the files of 2022 are not held: their links have no ids
+    (2022, "Whole year download", "https://old.example/2022.xlsx"),
+    (2022, "Quarter Four (October-December 2022)", "https://old.example/2022-4.xlsx"),
+    (2023, "Whole year download", "https://orcl.example/download/?ids=068Y23&d=x"),
+    (2023, "Quarter One (January-March 2023)", "https://orcl.example/download/?ids=068Q1&d=x"),
+    (2023, "Quarter Two (April-June 2023)", "https://orcl.example/download/?ids=068Q2&d=x"),
+    (2023, "Quarter Three (July-September 2023)", "https://orcl.example/download/?ids=068Q3&d=x"),
+    (2024, "Whole year download", "https://orcl.example/download/?ids=068Y24&d=x"),
+]
+RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
+    (
+        _rcl(
+            RCL["annual_returns_downloads"],
+            [(n, f"The {year} Register", *link) for n, (year, *link) in enumerate(_LINKS, 1)],
+        ),
+        _rcl(RCL["quarter"], [r for _, r in _FILED], [day for day, _ in _FILED]),
+        _rcl(RCL["yearly_report"], [r for _, r in _YEARLY], [day for day, _ in _YEARLY]),
+        _rcl(
+            RCL["currentregister"],
+            [(_CURRENT, n, *line) for n, line in enumerate(RCL_REGISTERS[_CURRENT], 1)],
+        ),
+        _rcl(
+            RCL["search_lobbyists"],
+            [
+                (1, n, name, ceased is not None, i)
+                for n, (i, (name, ceased, *_)) in enumerate(RCL_PROFILES.items(), 1)
+            ],
+        ),
+        _rcl(
+            RCL["search_clients"],
+            [
+                (1, n, name, funded_by, i)
+                for n, (i, (name, funded_by, _, _)) in enumerate(RCL_CLIENTS.items(), 1)
+            ],
+        ),
+        _rcl(RCL["public_profile"], [(i, *profile) for i, profile in RCL_PROFILES.items()]),
+        _rcl(
+            RCL["public_profile_officers"],
+            [
+                ("001ALDER", 1, 1, "Ann Alder", "Director"),
+                ("001ALDER", 1, 2, "Ann Alder", "Director"),  # drawn twice
+                ("001ALDER", 1, 3, "ALDER Ben", None),
+                *((MILLTOWN, 1, n, "Mel Mill", "Partner") for n in range(1, 51)),
+                (MILLTOWN, 2, 1, "Last Mill", "Partner"),  # the list's second page
+            ],
+        ),
+        _rcl(
+            RCL["public_profile_returns"],
+            [
+                (i, n, quarter, _NIL.format(RCL_PROFILES[i][0]), None)
+                if clients is None
+                else (i, n, quarter, None, _displaying(clients))
+                for i, n, quarter, clients in _LISTS
+            ],
+            [due(quarter) for _, _, quarter, _ in _LISTS],
+        ),
+        _rcl(RCL["public_profile_clients"], [r for _, r in _LINES], [day for day, _ in _LINES]),
+        _rcl(
+            RCL["client_profile"],
+            [
+                (i, name, funded_by, notes)
+                for i, (name, funded_by, notes, withheld) in RCL_CLIENTS.items()
+                if not withheld
+            ],
+        ),
+        _rcl(
+            RCL["client_profile_quarters"],
+            [(i, n, quarter, _displaying(firms)) for i, n, quarter, firms in _PAGES],
+            [due(quarter) for _, _, quarter, _ in _PAGES],
+        ),
+        _rcl(RCL["client_profile_lobbyists"], [r for _, r in _FIRMS], [day for day, _ in _FIRMS]),
+        _rcl(
+            RCL["client_profile_withheld"],
+            [(i, "/CLR_Login_Page") for i, (_, _, _, withheld) in RCL_CLIENTS.items() if withheld],
+        ),
+        _rcl(
+            RCL["accounts_search"],
+            [
+                (
+                    [{"link": f"{_STATEMENT}{year - 1}-to-{year}"} for year in RCL_STATEMENTS],
+                    len(RCL_STATEMENTS), 0, "{}", "[]", "[]", "A",
+                )
+            ],
+        ),
+        _rcl(
+            RCL["accounts_content"],
+            [
+                (
+                    None, f"{_STATEMENT}{year - 1}-to-{year}", f"content-{year}",
+                    f"Accounts of {year}.", json.dumps(details), "publication",
+                    f"{year}-07-16T00:30:00+01:00", "{}", "en", "live",
+                    f"{year}-07-16T00:30:00+01:00", "whitehall", "1-1", None, "frontend", None,
+                    "publication", f"Statement of Accounts {year - 1} to {year}",
+                    ACCOUNTS_AS_AT.isoformat(), "{}",
+                )
+                for year, details in RCL_STATEMENTS.items()
+            ],
+            [date(year, 7, 15) for year in RCL_STATEMENTS],  # half past midnight in London
+            ACCOUNTS_AS_AT,
+        ),
+        _rcl(
+            RCL["accounts_media"],
+            list(RCL_PDFS.items()),
+            [date(int(asset[5:9]), 7, 15) for asset in RCL_PDFS],
+            ACCOUNTS_AS_AT,
+        ),
+    )
+)  # fmt: skip
+"""``raw.orcl.rcl`` as one crawl lands it, each table the clean builds read by its lake name:
+made-up firms, one quirk of the real register each, agreeing with one another as its pages do."""
+
+
 @pytest.fixture(scope="session")
 def raw_lake(
     clone: Callable[[tuple[Path, str], Path], str],
     hatched: tuple[Path, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[Path, str]:
-    """``hatched`` with ``RAW``, ``RAW_FRED`` and ``RAW_FRED_CATALOG`` written once a session, as
-    ``(root, database)``; never written to afterwards (``lake`` clones it)."""
+    """``hatched`` with ``RAW``, ``RAW_FRED``, ``RAW_FRED_CATALOG`` and ``RAW_RCL`` written once a
+    session, as ``(root, database)``; never written to afterwards (``lake`` clones it)."""
     root: Path = tmp_path_factory.mktemp("raw_lake")
     name: str = clone(hatched, root)
     with pytest.MonkeyPatch.context() as m:
@@ -376,9 +802,10 @@ def raw_lake(
                 *((bls_table(n), df) for n, df in RAW.items()),
                 *((table("raw", "fred.series", n), df) for n, df in RAW_FRED.items()),
                 *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
+                *RAW_RCL.items(),
             ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                # V15 and V16 declare FRED's, a BLS sink creates its own
+                # V15, V16 and V28 declare FRED's and RCL's, a BLS sink creates its own
                 con.execute(f"create table if not exists {target} as from src with no data")
                 con.execute(f"insert into {target} by name from src")
                 con.unregister("src")

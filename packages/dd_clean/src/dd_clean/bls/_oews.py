@@ -586,7 +586,7 @@ def oews_checks(
     (two workbook rows of one key that differ in a name, a value or a top-code flag, where a null
     value differs from nothing), the caller (a frame that is not ``build_oews(con, table, year)``:
     filtered, or another year's) and the split into tables (a workbook row whose ``area_type`` no
-    table takes). Being ``assert``s, they need a Python that is not run with ``-O``.
+    table takes).
     """
     target, schema, key = OEWS_TABLES[table]
     required: list[str] = [c for c in schema if c not in OEWS_MEASURES]
