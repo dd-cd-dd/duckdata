@@ -6,7 +6,6 @@ upload into one partition in one DuckLake transaction, beside the uploads it hol
 the current one (``duckdata.current``).
 """
 
-import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import partial
@@ -18,7 +17,6 @@ import polars as pl
 from dd_flock.staging import transaction
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import (
-    FAILURES,
     Dataset,
     Landed,
     Listed,
@@ -28,10 +26,9 @@ from dd_scrape._run import (
     Subset,
     Task,
     insert,
-    refused,
     uploads,
 )
-from dd_scrape.fanniemae.sflp._source import Quarter, Served, download, scrub, walk
+from dd_scrape.fanniemae.sflp._source import Quarter, Served, download, walk
 from duckdata import claim, open_lake, table
 
 COLUMNS: Final[tuple[str, ...]] = (
@@ -234,17 +231,10 @@ def scrape(quarter: Quarter, run: Run, mode: Mode, *, named: bool) -> list[Lande
 
     The tail GET reads the ``Last-Modified`` served now. A quarter the API does not list is nothing
     new while its release may be due, four months after it ends; one ``named``, or that a release
-    covers already, is a ``LookupError``. An error quotes no presigned URL's signature nor the
-    proxy's token.
+    covers already, is a ``LookupError``.
     """
     held = uploads(TABLE, filename=quarter.name) if mode == "if-changed" else frozenset[datetime]()
-    try:
-        got = download(quarter.name, run.dir("fanniemae.sflp"), held=held)
-    except FAILURES as e:
-        raise (PermissionError if refused(e) else OSError)(
-            scrub(re.sub(r"\?[^\s'\"<>]*", "?<signature>", repr(e)))
-        ) from None
-    match got:
+    match download(quarter.name, run.dir("fanniemae.sflp"), held=held):
         case RawFile(path=path, as_at=as_at):
             return [sink_file(quarter.name, path, as_at=as_at, sourced_at=run.sourced_at)]
         case None if named or quarter not in walk(Quarter.of(run.sourced_at))[-3:]:

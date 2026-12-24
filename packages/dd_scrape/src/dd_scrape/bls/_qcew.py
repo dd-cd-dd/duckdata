@@ -3,7 +3,7 @@
 Not a ``time.series`` database: BLS retired ``time.series/en/`` (404), so its names, URLs and sink
 are its own. From 1990, one ``<year>_qtrly_singlefile`` and one ``<year>_annual_singlefile`` per
 year, each that year's superset. The yearly files of one kind share one lake table partitioned by
-``filename`` (declared by ``incubator/V5__raw_bls_qcew.sql``), one landing the whole file.
+``filename`` (declared by ``incubator/V5__raw_bls_qcew.sql``); a landing holds the whole file.
 Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, kept as published. See
 ``docs/sourcing/bls/QCEW_quarterly_census_of_employment_and_wages.md``.
 """
@@ -115,15 +115,16 @@ _TITLES: Final[tuple[tuple[str, str, str, str], ...]] = (
     ("qcew.size_titles", "size_code", "size_title", "size/size-titles-csv.csv"),
     ("qcew.agglevel_titles", "agglvl_code", "agglvl_title", "aggregation/agg-level-titles-csv.csv"),
 )
-"""``(name, code column, title column, path under _CLASSIFICATIONS)`` of each title CSV, in fetch
-order: the one source of ``QCEW_SCHEMAS`` and ``TITLE_URLS``, so both have the same keys."""
+"""``(name, code column, title column, path under _CLASSIFICATIONS)`` of each title CSV, in the
+order to scrape: the one source of ``QCEW_SCHEMAS`` and ``TITLE_URLS``, so both have the same
+keys."""
 QCEW_SCHEMAS: Final[Mapping[str, pl.Schema]] = {
     name: pl.Schema(dict.fromkeys((code, title, FILENAME), pl.String))
     for name, code, title, _ in _TITLES
 }
 """The 5 title CSVs the ``www.bls.gov/cew/classifications/`` pages link (current vintage, so
 historic codes in the data may be orphans): a code and its title, both String, then the
-``filename`` column ``download`` appends; key order is fetch order."""
+``filename`` column ``download`` appends; in the order to scrape."""
 TITLE_URLS: Final[Mapping[str, str]] = {
     name: f"{_CLASSIFICATIONS}/{path}" for name, _, _, path in _TITLES
 }

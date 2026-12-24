@@ -53,8 +53,8 @@ DATA_TYPE_SCHEMA: Final = pl.Schema({"data_type_code": pl.String, "data_type_tex
 
 CE: Final = BlsDatabase(
     prefix="ce",
-    # every fixed tabular file in /pub/time.series/ce/, in fetch order (mappings, then the series
-    # file); the 55 ce.data.* files use DATA_SCHEMA
+    # every fixed tabular file in /pub/time.series/ce/, in the order to scrape (mappings, then the
+    # series file); the 55 ce.data.* files use DATA_SCHEMA
     schemas={
         "ce.datatype": DATA_TYPE_SCHEMA,
         "ce.footnote": FOOTNOTE_SCHEMA,
@@ -96,8 +96,8 @@ CE: Final = BlsDatabase(
 
 SM: Final = BlsDatabase(
     prefix="sm",
-    # every fixed tabular file in /pub/time.series/sm/, in fetch order (mappings, then the series
-    # file); the 86 sm.data.* files use DATA_SCHEMA
+    # every fixed tabular file in /pub/time.series/sm/, in the order to scrape (mappings, then the
+    # series file); the 86 sm.data.* files use DATA_SCHEMA
     schemas={
         "sm.area": pl.Schema({"area_code": pl.String, "area_name": pl.String}),
         "sm.data_type": DATA_TYPE_SCHEMA,
@@ -130,6 +130,7 @@ SM: Final = BlsDatabase(
 
 The number in a state file name is an index, not the FIPS code (``40.PuertoRico`` is state ``72``).
 """
+
 # Both
 
 

@@ -1,13 +1,18 @@
-"""``effective_date``: the month BLS schedules each row's first release in (the CES lag is asserted
-on the rows its fetch writes)."""
+"""What the BLS and FFIEC scrapers share: when a row is effective, and how a refusal surfaces."""
 
+import threading
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta, timezone
-from typing import Final
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Final, override
 
+import niquests
 import polars as pl
 import pytest
 
-from dd_scrape.bls import effective_date
+from dd_scrape._run import refused
+from dd_scrape.bls import _common, effective_date
+from dd_scrape.ffiec.hmda import _files
 
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 
@@ -36,3 +41,36 @@ def test_a_row_is_effective_when_bls_schedules_its_release_and_never_on_a_guess(
         unknown.select(effective_date("ce.data.0.AllCESSeries", MODIFIED)).collect()
     with pytest.raises(ValueError, match="no effective date rule"):
         effective_date("qcew.qtrly_singlefile", MODIFIED)
+
+
+@pytest.fixture
+def too_many() -> Iterator[tuple[str, list[str]]]:
+    """A local server that answers every request 429: its URL, and the paths asked for."""
+    asked: list[str] = []
+
+    class Busy(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append(self.path)
+            self.send_response(429)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        @override
+        def log_message(self, format: str, *args: object) -> None: ...
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Busy) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{server.server_port}/file", asked
+        server.shutdown()
+
+
+@pytest.mark.parametrize("session", [_common.SESSION, _files.SESSION], ids=["bls", "ffiec"])
+def test_a_429_that_outlasts_the_retries_is_a_refusal(
+    session: niquests.Session, too_many: tuple[str, list[str]], naps: list[float]
+) -> None:
+    url, asked = too_many
+    with pytest.raises(niquests.exceptions.HTTPError) as e:
+        session.get(url, stream=True).raise_for_status()
+    assert refused(e.value)
+    assert asked == ["/file"] * 6  # five retries, each backed off
+    assert len(naps) >= 5

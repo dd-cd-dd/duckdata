@@ -6,6 +6,6 @@ Self-contained: its own sessions, retry and sink. See
 ``docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md``.
 """
 
-from dd_scrape.fanniemae.sflp._lake import DATASET
+from dd_scrape.fanniemae.sflp._lake import COLUMNS, DATASET
 
-__all__ = ["DATASET"]
+__all__ = ["COLUMNS", "DATASET"]

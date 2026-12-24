@@ -107,7 +107,11 @@ SESSION: Final = niquests.Session(
     headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
     timeout=120.0,
     retries=Retry(
-        total=5, backoff_factor=2, backoff_max=120, status_forcelist=(408, 429, 500, 502, 503, 504)
+        total=5,
+        backoff_factor=2,
+        backoff_max=120,
+        status_forcelist=(408, 429, 500, 502, 503, 504),
+        raise_on_status=False,
     ),
     hooks={
         "pre_request": [
@@ -118,8 +122,9 @@ SESSION: Final = niquests.Session(
 )
 """HMDA's own keep-alive session. ``Accept-Encoding: identity`` so ``Content-Length`` is the size
 of the bytes ``iter_content`` yields (the server never encodes, but this makes it a contract). Its
-urllib3 ``Retry`` covers connection failures and 408/429/5xx, honouring ``Retry-After``; a 404 is
-returned, not retried."""
+urllib3 ``Retry`` covers connection failures and 408/429/5xx, honouring ``Retry-After``, and
+returns a status that outlasts it, so a 429 reads as a refusal (``dd_scrape._run.refused``); a 404
+is returned at once."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(4),

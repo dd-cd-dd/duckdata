@@ -1,4 +1,4 @@
-"""OEWS (``oe``): the descriptor ``OE``, its schemas and its pull, from two sources.
+"""OEWS (``oe``): the descriptor ``OE``, its schemas and its scrape, from two sources.
 
 The ``time.series`` files (``/pub/time.series/oe/``) hold the current release only;
 ``oe.occupation`` is their one quoted file. History is the yearly all-data workbooks
@@ -40,8 +40,8 @@ from dd_scrape.bls._schemas import BlsDatabase
 
 OE: Final = BlsDatabase(
     prefix="oe",
-    # every fixed tabular file in /pub/time.series/oe/, in fetch order; the data files use
-    # DATA_SCHEMA; codes stay String (leading zeros, "11--12")
+    # every fixed tabular file in /pub/time.series/oe/, in the order to scrape; the data
+    # files use DATA_SCHEMA; codes stay String (leading zeros, "11--12")
     schemas={
         "oe.area": pl.Schema(
             {
@@ -96,7 +96,7 @@ OE: Final = BlsDatabase(
             }
         ),
     },
-    # oe.data.0.Current is a byte-identical subset: fetch it only by name
+    # oe.data.0.Current is a byte-identical subset: scraped only by name
     all_data=("oe.data.1.AllData",),
     docs=frozenset({"oe.txt", "oe.contacts"}),
 )
@@ -205,7 +205,7 @@ def history_files() -> tuple[str, ...]:
 
     ``oe.oesm11all`` .. ``oe.oesm25all`` today; BLS adds one a year and nothing here lists them.
     They must be every year from 2011 with no gap, else ``ValueError``: a page BLS moved, restyled
-    or split would otherwise shrink a bare ``fetch`` to the current release without a word.
+    or split would otherwise shrink a whole scrape to the current release without a word.
     """
     names: list[str] = sorted(
         {f"oe.{stem}" for stem in HISTORY_LINK_RE.findall(page(HISTORY_INDEX))}
@@ -251,7 +251,7 @@ def discover() -> list[Listed]:
 def download(name: str, run: Run) -> RawFile:
     """GET one ``oe`` file into its run directory, named by its ``Last-Modified``; unconditional.
 
-    A ``time.series`` file is stored as sent. A history zip is fetched without following redirects
+    A ``time.series`` file is stored as sent. A history zip is asked for without following redirects
     (a missing one is a 301, here a ``ValueError``) and must hold exactly one ``.xlsx`` (its inner
     path drifts by year): ``unzipped``. That workbook's bytes are what is stored, at gzip level 0
     because an ``.xlsx`` is deflated already (level 1 took 2.3 s to save 3%).

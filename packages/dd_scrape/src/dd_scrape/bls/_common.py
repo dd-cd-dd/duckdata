@@ -112,7 +112,11 @@ SESSION: Final = niquests.Session(
     headers={"User-Agent": USER_AGENT},
     timeout=120.0,
     retries=Retry(
-        total=5, backoff_factor=2, backoff_max=120, status_forcelist=(408, 429, 500, 502, 503, 504)
+        total=5,
+        backoff_factor=2,
+        backoff_max=120,
+        status_forcelist=(408, 429, 500, 502, 503, 504),
+        raise_on_status=False,
     ),
     hooks={
         "pre_request": [
@@ -126,7 +130,9 @@ wait ``POLITE_DELAY_S`` and log every request it sends, each redirect hop and ``
 included (urllib3's own retries happen inside one send and back off instead). Callers call
 ``.raise_for_status()`` themselves: a ``response`` hook is typed over ``PreparedRequest |
 Response``, so it cannot. Its urllib3 ``Retry`` covers everything *before* a response is returned:
-connection failures and 408/429/5xx statuses, with back-off and ``Retry-After``."""
+connection failures and 408/429/5xx statuses, with back-off and ``Retry-After``. A status that
+outlasts it is returned, so ``raise_for_status`` names it and a 429 reads as a refusal
+(``dd_scrape._run.refused``)."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
@@ -143,7 +149,7 @@ RETRY: Final = retry(
 """Repeats a request whose body broke after the response arrived, up to 4 times with jittered
 back-off: what ``iter_content`` raises (``ChunkedEncodingError``, ``ContentDecodingError``, or a
 ``ConnectionError`` for a read timeout or SSL error). A final status ``Retry`` gave up on
-(``RetryError``, ``HTTPError``) is not repeated: repeating a 403 or a 429 risks a ban. A connect
+(``HTTPError``) is not repeated: repeating a 403 or a 429 risks a ban. A connect
 failure that exhausted ``Retry`` is also a ``ConnectionError``, so it is repeated."""
 
 

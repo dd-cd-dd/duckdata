@@ -124,7 +124,7 @@ def scrape(name: str, run: Run, mode: Mode) -> list[Landed]:
     """
     if mode == "if-changed" and (held := uploads(HmdaFile.parse(name).table, filename=name)):
         if (served := head(name)) is None:
-            raise FileNotFoundError(f"{name}: HTTP 404, no longer published")
+            raise FileNotFoundError(f"{name}: HTTP 404 for a file the lake holds")
         if served.modified in held:
             return []
     raw: RawFile = download(name, run)
