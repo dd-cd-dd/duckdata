@@ -1,4 +1,4 @@
-"""A second module with a ``fetch`` command, whose step must not share ``test_duckify.fetch``'s."""
+"""A second module with a ``scrape`` command, whose step is not ``test_duckify.scrape``."""
 
 from typing import Final
 
@@ -8,5 +8,5 @@ app: Final = App(name="elsewhere")
 
 
 @app.command
-def fetch(*names: str) -> int:
+def scrape(*names: str) -> int:
     return len(names)

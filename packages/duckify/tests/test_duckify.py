@@ -11,7 +11,7 @@ from typing import Annotated, Final, Literal, assert_type
 
 import pytest
 from dbos import DBOS
-from duckify_elsewhere import fetch as elsewhere_fetch
+from duckify_elsewhere import scrape as elsewhere_scrape
 
 from duckify import App, Parameter
 
@@ -22,19 +22,19 @@ hmda: Final = App(name="hmda")
 
 
 @bls.command
-def fetch(
+def scrape(
     *names: str,
-    db: tuple[Literal["oe", "ce"], ...] = ("oe",),
+    survey: tuple[Literal["oe", "ce"], ...] = ("oe",),
     year: Annotated[tuple[int, ...], Parameter(name="--yr", help="Only these years.")] = (),
-    force: bool = False,
+    resume: bool = False,
 ) -> list[str]:
-    """Fetch the named series."""
-    return [*names, *db, *map(str, year), f"force={force}"]
+    """Scrape the named series."""
+    return [*names, *survey, *map(str, year), f"resume={resume}"]
 
 
-@hmda.command(name="fetch")
-def hmda_fetch(*, product: tuple[Literal["lar", "ts"], ...] = ("lar",)) -> int:
-    return len(product)
+@hmda.command(name="scrape")
+def hmda_scrape(*, kind: tuple[Literal["lar", "ts"], ...] = ("lar",)) -> int:
+    return len(kind)
 
 
 @root.command
@@ -55,11 +55,11 @@ ffiec.command(hmda)
 @DBOS.workflow()
 def pipeline() -> bool:
     """Commands called as imported, and one through the CLI, each a step."""
-    assert_type(fetch("oe.series", db=("ce",), year=(2024,), force=True), list[str])
-    assert_type(elsewhere_fetch("a", "b"), int)
+    assert_type(scrape("oe.series", survey=("ce",), year=(2024,), resume=True), list[str])
+    assert_type(elsewhere_scrape("a", "b"), int)
     work()
     root(
-        ["ffiec", "hmda", "fetch", "--product", "lar", "--product", "ts"],
+        ["ffiec", "hmda", "scrape", "--kind", "lar", "--kind", "ts"],
         result_action="return_value",
     )
     return verify("lake")
@@ -68,14 +68,14 @@ def pipeline() -> bool:
 def test_the_cli_sees_each_command_as_cyclopts_does(capsys: pytest.CaptureFixture[str]) -> None:
     """Outside a workflow a command, run by the CLI or called, is a plain call."""
     assert verify("lake", "elsewhere") is False
-    argv: list[str] = ["bls", "fetch", "oe.series", "--db", "ce", "--yr", "2024", "--force"]
-    assert root(argv, result_action="return_value") == ["oe.series", "ce", "2024", "force=True"]
-    assert root(["ffiec", "hmda", "fetch"], result_action="return_value") == 1
+    argv: list[str] = ["bls", "scrape", "oe.series", "--survey", "ce", "--yr", "2024", "--resume"]
+    assert root(argv, result_action="return_value") == ["oe.series", "ce", "2024", "resume=True"]
+    assert root(["ffiec", "hmda", "scrape"], result_action="return_value") == 1
     assert root([], result_action="return_value") == "worked"
     capsys.readouterr()
-    root(["bls", "fetch", "--help"], result_action="return_value")
+    root(["bls", "scrape", "--help"], result_action="return_value")
     shown: str = capsys.readouterr().out
-    assert "Fetch the named series." in shown
+    assert "Scrape the named series." in shown
     assert "--yr" in shown
     assert "Only these years." in shown
 
@@ -94,10 +94,10 @@ def test_each_command_is_recorded_as_a_step_named_by_its_module_and_qualname(
             (step["function_name"], step["output"])
             for step in DBOS.list_workflow_steps(handle.workflow_id)
         ] == [
-            ("test_duckify.fetch", ["oe.series", "ce", "2024", "force=True"]),
-            ("duckify_elsewhere.fetch", 2),
+            ("test_duckify.scrape", ["oe.series", "ce", "2024", "resume=True"]),
+            ("duckify_elsewhere.scrape", 2),
             ("test_duckify.work", "worked"),
-            ("test_duckify.hmda_fetch", 2),
+            ("test_duckify.hmda_scrape", 2),
             ("test_duckify.verify", True),
         ]
     finally:
