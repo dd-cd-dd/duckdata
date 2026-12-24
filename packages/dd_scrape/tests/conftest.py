@@ -26,6 +26,7 @@ from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
 from dd_scrape.bls import _common
+from dd_scrape.fred import _api
 from duckdata import open_lake, transaction
 
 type Sent = list[tuple[str, str, dict[str, str]]]
@@ -145,3 +146,9 @@ def overlapping(monkeypatch: pytest.MonkeyPatch) -> Overlap:
         monkeypatch.setattr(module, "transaction", overlapped)
 
     return _overlap
+
+
+@pytest.fixture(autouse=True)
+def fresh_limiter() -> None:
+    """FRED's limiter is the process's: no test waits for what another asked."""
+    _api.STARTS.clear()
