@@ -165,7 +165,7 @@ A publication is a distinct America/Chicago date of a series' `as_at_basis = 'vi
 | `path_found` | `_categories` | `major` is never null and the levels are null only as a suffix: a category deeper than nine levels (a migration adding a column), a parent missing from `category_children` or a cycle fails by name |
 | `groups_known` | `_fred_tags` | `group_id` is one of `cc`, `freq`, `gen`, `geo`, `geot`, `rls`, `seas`, `src`: a kind FRED adds fails by name |
 | `one_licence` | `_fred_tags` | At most one `cc` tag per series, so a join to the licence never fans out (none is no stated licence: 24 Z.1 series) |
-| `one_pull` | `_fred_tags` | A series' rows share one lineage: no stale tag of an earlier landing mixed in |
+| `one_landing` | `_fred_tags` | A series' rows share one lineage: no stale tag of an earlier landing mixed in |
 | `effective_matches_period` | `_releases`, `_catalog`, `_categories`, `_sources`, `_fred_tags` | `dd_effective_date` is the UTC date of `dd_as_at_date` |
 | `rows_reconcile` | `_releases`, `_catalog`, `_categories`, `_sources`, `_fred_tags` | The table restated in SQL from raw at the same snapshot (for `_categories` a recursive walk of the tree): a rule the build gets wrong is not checked against itself |
 
